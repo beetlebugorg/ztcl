@@ -103,8 +103,7 @@ pub fn run(it: *tcl.Interp, out: *Io.Writer, in: *Io.Reader, words: []const []co
         return @intCast(std.math.clamp(r.asInt() orelse 1, 0, 255));
     }
     const body = if (words.len > 1)
-        \\set ztcl_code_r [{*}$argv]
-        \\if {$ztcl_code_r ne ""} {puts $ztcl_code_r}
+        \\ztcl::code::one $argv
     else
         \\ztcl::code::script $ztcl_code_text
     ;

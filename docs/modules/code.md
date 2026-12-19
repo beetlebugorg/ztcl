@@ -33,6 +33,7 @@ In a script of `package require ztcl::code`, call the tools as `ztcl::code grep 
 - A line of a file is `N<tab>TEXT`.
 - A change is `FILE:A-B +ADDED -REMOVED`. A-B is the range of the new lines. A change that only removes lines is `FILE:A -REMOVED`.
 - A long list stops at a limit. Its last line gives the count of the rest and the option that shows them.
+- In a git folder, each command adds one line to `ztcl-code/cost.tsv` of the shared git folder: the time, the command, the bytes of its output, and its run time. The line keeps no text. `./dev ledger tools` reads it.
 - An error gives the lines for the next try: the places of a text that is not unique, the lines that have the text with other white space, or the first line that differs.
 
 ## Commands

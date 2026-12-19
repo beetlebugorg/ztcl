@@ -1625,6 +1625,45 @@ A change prints FILE:A-B +ADDED -REMOVED. A command error stops the script.}
 # of each command at once, unless the result is empty or the command is
 # one of `quiet`: a command of variables, definitions, or control. An
 # error stops the script.
+# The cost of each command (#2521): one line of `cost.tsv` in the folder
+# `ztcl-code` of the shared git folder, with the time, the command, the
+# bytes of its output, and its run time in microseconds. The line keeps
+# no text of the command or of its output. Outside a git folder, or with
+# no `exec`, nothing is written. `./dev ledger tools` reads the file.
+proc ::ztcl::code::Cost {word bytes us} {
+    variable costfile
+    if {![info exists costfile]} {
+        set costfile ""
+        if {[HaveExec] && ![catch {exec git rev-parse --git-common-dir 2>@1} g] && [file isdirectory $g]} {
+            catch {
+                file mkdir [file join $g ztcl-code]
+                set costfile [file join $g ztcl-code cost.tsv]
+            }
+        }
+    }
+    if {$costfile eq "" || ![regexp {^[A-Za-z][A-Za-z0-9_:-]*$} $word]} {
+        return
+    }
+    catch {
+        set f [open $costfile a]
+        puts $f [join [list [clock seconds] $word $bytes $us] \t]
+        close $f
+    }
+}
+
+# Runs the command of the words ARGV, prints its result, and notes its cost.
+proc ::ztcl::code::one {argv} {
+    set t0 [clock microseconds]
+    set r [uplevel #0 $argv]
+    set n 0
+    if {$r ne ""} {
+        puts $r
+        set n [expr {[string length $r] + 1}]
+    }
+    Cost [lindex $argv 0] $n [expr {[clock microseconds] - $t0}]
+    return
+}
+
 proc ::ztcl::code::script {text} {
     namespace eval :: {namespace path [lsort -unique [concat [namespace path] ::ztcl::code]]}
     set quiet {set unset incr append lappend proc namespace package variable global upvar array dict lassign foreach for while if cd source puts}
@@ -1638,9 +1677,15 @@ proc ::ztcl::code::script {text} {
         if {[string trim $cmd] ne "" && ![string match "#*" [string trimleft $cmd]]} {
             catch {set word [lindex $cmd 0]}
         }
+        set t0 [clock microseconds]
         set r [uplevel #0 $cmd]
+        set n 0
         if {$r ne "" && $word ni $quiet} {
             puts $r
+            set n [expr {[string length $r] + 1}]
+        }
+        if {$word ni $quiet} {
+            Cost $word $n [expr {[clock microseconds] - $t0}]
         }
         set cmd ""
     }

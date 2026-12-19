@@ -8,6 +8,7 @@
 #   ./dev ledger                  a summary for each day
 #   ./dev ledger -week            a summary for each week
 #   ./dev ledger -json            the rows as JSON
+#   ./dev ledger tools            the commands of `ztcl code` by cost (#2521)
 #   ./dev ledger mark BRANCH      before the push of land/NAME: the numbers
 #                                 of the worker as the ref refs/ledger/NAME
 #
@@ -263,4 +264,39 @@ dev::sub ledger mark {
     set commit [exec git commit-tree $tree -m $line]
     exec git push -q origin -f $commit:refs/ledger/$branch 2>@1
     puts "ledger: refs/ledger/$branch: $line"
+}
+
+# The rows of `cost.tsv` of `ztcl code` (#2521) since SINCE (seconds), as
+# a dict of command -> {count bytes us}.
+proc dev::ledger::costs {path since} {
+    set d [dict create]
+    if {![file isfile $path]} { return $d }
+    foreach line [split [dev::read $path] \n] {
+        lassign [split $line \t] t word bytes us
+        if {![string is entier -strict $t] || $t < $since} { continue }
+        if {![string is entier -strict $bytes] || ![string is entier -strict $us]} { continue }
+        lassign [expr {[dict exists $d $word] ? [dict get $d $word] : {0 0 0}}] c b u
+        dict set d $word [list [incr c] [incr b $bytes] [incr u $us]]
+    }
+    return $d
+}
+
+dev::sub ledger tools {
+    List the commands of `ztcl code` by cost: the count of runs, the
+    bytes of output (about 4 bytes a token), and the run time, from
+    the file `ztcl-code/cost.tsv` of the git folder.
+} {
+    -days 7 "the days to count"
+} {
+    set g [exec git rev-parse --git-common-dir]
+    set since [expr {[clock seconds] - $days * 86400}]
+    set d [dev::ledger::costs [file join $g ztcl-code cost.tsv] $since]
+    if {![dict size $d]} { puts "ledger tools: no run of ztcl code in $days days"; return }
+    set rows {}
+    dict for {w v} $d { lassign $v c b u; lappend rows [list $w $c $b $u] }
+    puts [format "%-14s %6s %10s %9s %9s" command runs bytes "bytes/run" "ms/run"]
+    foreach r [lsort -integer -decreasing -index 2 $rows] {
+        lassign $r w c b u
+        puts [format "%-14s %6d %10d %9d %9.1f" $w $c $b [expr {$b / $c}] [expr {$u / 1000.0 / $c}]]
+    }
 }

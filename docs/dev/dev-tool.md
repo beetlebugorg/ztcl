@@ -292,11 +292,14 @@ An item is an issue, such as `ztk#2374`, with optional words after it. The file 
 ./dev ledger -week             # a summary for each week
 ./dev ledger -json             # the rows, with the rework of each one
 ./dev ledger mark land/fix-x   # before the push: the numbers of the worker
+./dev ledger tools             # the commands of ztcl code by cost, 7 days
 ```
 
 A row has the time of the land, the repository, the commit of main, the branch, the issues, the model, the wall time in seconds from `./dev start N`, the tool calls, the tokens, and the count of failed checks of the lander before the green land. The rework is the count of the later commits of main with a line `Fixes main:` that names the commit; `./dev ledger` counts it when it prints.
 
 The numbers of the worker cross from its host to the host of the lander as the ref `refs/ledger/land/NAME`: `./dev start N` writes the start time to `.git/dev-start/N`, and `./dev ledger mark` pushes a commit with an empty tree and one line, `START MODEL CALLS TOKENS`, each a number or `-`. With `-log FILE` it takes the calls, the tokens, and the model from a session log of Claude Code. The lander reads the line as 4 fields and rejects any other text, writes the row after the push to main, and deletes the ref of the branch that it landed. A missing or a bad ref gives empty fields: it never stops or delays a land.
+
+`ztcl code` writes one line for each command to `ztcl-code/cost.tsv` in the shared git folder (ztcl#2521): the time, the command, the bytes of its output, and its run time in microseconds. The line has no text of the command or of its output. `./dev ledger tools` lists the commands by bytes of output, with the runs, the bytes for each run, and the milliseconds for each run. `-days N` sets the period.
 
 ## The rules of the coordinator
 
