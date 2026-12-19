@@ -4,6 +4,10 @@
 # Checks that the command reference covers each registered command.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl RUNNER
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl -wasm zig-out/lib/ztcl-host.wasm
+#
+# With -wasm, it checks the commands `web::` of ztcl-host.wasm in place
+# of RUNNER: tools/docs/ref-coverage-web.mjs lists them in Node.js.
 #
 # The script runs RUNNER with each capability on, loads the built-in
 # modules, and lists each command of each namespace. Each name must be
@@ -24,7 +28,7 @@ namespace eval refcov {
     # the built-in ensembles (src/builtinens.zig), and the test commands
     # of the Tcl suite, which only `ztcl --test-commands` registers
     # (src/cli/testcmds.zig).
-    variable SKIP {^(test[a-z0-9_]+$|memory$|ztcl::json::_|ztcl::speech::_|oo::Obj\d+::my(class)?$|oo::Link$|oo::LinkPrivate$|oo::configuresupport::(PropertyDef|Result|Held)$|oo::SingletonInstance$|oo::Helpers::LinkDrop$|oo::UnknownDefinition$|tcl::SourceIndex$|tcl::InitAutoPath$|tcl::UnknownBuiltin$|tcl::LibraryIndex$|tcl::AutoWordIndex$|tcl::word::|tcl::tm::(Add|Defaults)$|auto_mkindex_parser::([A-Z]|mkindex$)|tcl::clock::SetMsg$|tcl::string::|tcl::(array|binary|chan|clock|dict|encoding|file|info|namespace|prefix|zipfs)::|oo::Info(Class|Object)|msgcat::[A-Z]|tcl::history::)}
+    variable SKIP {^(test[a-z0-9_]+$|memory$|ztcl::json::_|ztcl::speech::_|oo::Obj\d+::my(class)?$|oo::Link$|oo::LinkPrivate$|oo::configuresupport::(PropertyDef|Result|Held)$|oo::SingletonInstance$|oo::Helpers::LinkDrop$|oo::UnknownDefinition$|tcl::SourceIndex$|tcl::InitAutoPath$|tcl::UnknownBuiltin$|tcl::LibraryIndex$|tcl::AutoWordIndex$|tcl::word::|tcl::tm::(Add|Defaults)$|auto_mkindex_parser::([A-Z]|mkindex$)|tcl::clock::SetMsg$|tcl::string::|tcl::(array|binary|chan|clock|dict|encoding|file|info|namespace|prefix|zipfs)::|oo::Info(Class|Object)|msgcat::[A-Z]|tcl::history::|web::lib::|web::[a-z]+::[A-Z])}
     # The script of RUNNER: the names of the commands, and the
     # subcommands of each ensemble.
     variable SCRIPT {
@@ -70,8 +74,16 @@ proc refcov::main {argv} {
     variable ALLOW
     variable SKIP
     variable SCRIPT
+    if {[lindex $argv 0] eq "-wasm" && [llength $argv] == 2} {
+        set lister [file join [file dirname [file normalize [info script]]] ref-coverage-web.mjs]
+        if {[catch {exec node $lister [file normalize [lindex $argv 1]] 2>@1} out]} {
+            puts "FAIL: the commands of [lindex $argv 1]: $out"
+            return 1
+        }
+        return [check $out]
+    }
     if {[llength $argv] != 1} {
-        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl ZTCL"
+        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl ZTCL | -wasm HOST.wasm"
         return 2
     }
     set runner [file normalize [lindex $argv 0]]
@@ -92,6 +104,12 @@ proc refcov::main {argv} {
         puts "FAIL: the `ztcl` program exited with $code: $err"
         return 1
     }
+    return [check $out]
+}
+
+# Compares the lines `names` and `subs` of a runner with the entries.
+proc refcov::check {out} {
+    variable SKIP
     set entries [reference::parse]
     set covered {}
     set subs {}

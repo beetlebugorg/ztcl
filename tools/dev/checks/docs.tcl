@@ -186,3 +186,9 @@ check site-lang site -uses site -needs chrome {
 }
 
 }
+
+# Each command `web::` of ztcl-host.wasm has an entry in the command
+# reference (#2540).
+check ref-coverage-web docs -uses wasm-build -needs node {
+    ztcl tools/docs/ref-coverage.tcl -wasm zig-out/lib/ztcl-host.wasm
+}
