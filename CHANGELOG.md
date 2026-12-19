@@ -2,6 +2,111 @@
 
 ## Unreleased
 
+## v1.0.0-beta.23 (2026-12-18)
+
+TclOS: ztcl runs with no OS on the Raspberry Pi Zero 2 W, with a framebuffer, the GPU, the other cores, `clock`, and the event loop; the module `ztcl::ai`, a client of the Messages API of Claude; `ztcl::crypto random` with entropy from the embedder; Tcl 9.1 compatibility of `catch`, `info frame`, `zipfs mkzip`, namespaces, and the Safe Base; less memory for each word, range, and namespace; a faster interpreter for `end-N` indexes, `lassign`, a long `switch`, and `regexp`.
+
+### TclOS
+
+- **The heap keeps fewer free pages when the host asks** (ztcl#2530). `Heap.keep_min`, 4 MiB by default, is the least that a sweep keeps of free pages. A host on a board with little memory sets a smaller value, and the pages go back to the system after a peak.
+
+### Core
+
+- **The AOT checks build named code with tier 2 on x86-64.** `ztcl --jit-aot-check` and proc-fuzz follow the rule of the JIT, so a named loop no longer counts as a difference.
+- **A yield in an event handler of `vwait` or `update` in a coroutine:** it is the error "cannot yield: C stack busy", as in Tcl, where the event loop of these commands runs on the C stack. A `yieldto` there no longer resumes a coroutine that is still running (coroutine-7.13, coroutine-7.14).
+- **An imported command has its own rename and delete traces, as in Tcl.** A `trace add command` on an import no longer lands on the command it imports. The delete traces of an import run when the import goes: by `namespace forget`, by the delete of its namespace, or by the delete of the command it imports (namespace-56.6).
+- The parser reuses its buffers from word to word and keeps an exact copy of each command. A script of 100,000 short commands now peaks at 57 MB in place of 126 MB, and a body of 1.5 million commands at 1.15 GB in place of 2.18 GB. A loop in `eval` of a pure list now collects in a build with precise roots (#2482).
+- **The index words `end` and `end-N` take a short path** (#2487): `lindex`, `lrange`, `lreplace`, and the other list commands read them with no full parse. The forth benchmark with the JIT off runs 12.8% fewer instructions.
+- **A call to a proc skips two steps.** The call op uses the cached command of its site directly, and calls a proc with no switch on the kind of the command.
+- **`lappend` with more than one value or with `{*}`, and `lappend` in a `switch` arm, keep a list that the variable owns** (#2487): the next `lreplace` or `lset` of the list changes it in place with no copy. The forth benchmark with the JIT off runs 16% fewer instructions.
+- **`lassign [lrange LIST A B] NAME ...` with no result makes no list** (#2487): the interpreter writes the items of the range to the names at once. The forth benchmark with the JIT off runs 3.3% fewer instructions.
+- **The memory count of a script no longer depends on the stack that the host used before.** The zeros below the base of a script, and below a collection point, cover 64 KiB, the depth of the frames of the interpreter in a Debug build.
+- **A long `switch` finds its arm in one probe.** The table of the exact patterns is an open hash with FNV-1a in place of a walk of every hash.
+- **`switch` with 4 or more exact patterns finds its arm from a table** (#2487): the interpreter compares the string with only the pattern that can match, not with each pattern in turn. The forth benchmark with the JIT off runs 3.9% fewer instructions.
+- **Deleting many objects with variables no longer slows each lookup of a global variable**: the index of the global frame rehashes out the names of deleted variables. havlak (`1 1 30 10`) runs in 11.2 s, down from 20.2 s (#2518).
+- **The wasm build compiles again.** The layout numbers of the mark of the heap follow the size of an address, so the 32-bit records of wasm match their asserts.
+- **A decompress stream and `zlib push` take time in line with the data.** A get decodes only the new blocks of the input, in place of all of it again.
+- **A word of a command keeps its compiled form in 8 bytes.** The script, the expression, or the items of a literal word share one tagged address, where three fields took 32 bytes. The live bytes of a compiled script drop by about 8% (#2534).
+- **The parser leaves no holes in the heap.** The lists of the parser that grow free each old buffer at once, so the bytes that a compiled script charges drop by about 30% (#2534).
+- **A range of the bytecode takes 16 bytes, not 48.** The fields of a loop body move to a record of their own, so the range of a command holds only its place and its command (#2534).
+- **Less memory for a parsed script and a compiled proc.** A parsed script keeps an exact copy of its list of commands, and a compiled proc keeps exact copies of its tables; the compiler builds them in scratch memory. The live bytes of the 61 procs of `ztcl code` go from 1,831,344 to 1,374,064 (#2534).
+
+### Compatibility
+
+- **`gets` and `read` in the mode `auto` read a CR LF that two reads split as one line end** (#2383), as Tcl does: the LF no longer gives an empty line.
+- **`binary format` takes a count up to 256 MiB**, the size limit of a value of `string repeat` and `format`, where it stopped at 16 MiB (#2383).
+- **`catch` of a computed script in a proc gives the line of the `catch` in the body as `-errorline`**, as Tcl does (#2383).
+- **`chan pop` gives the error of the `finalize` of a transform as its result, with no error** (#2383), as Tcl 8.6 and 9.1 do. `close` still gives the error.
+- **info cmdcount:** a fresh interpreter gives 1, as tclsh does: the subcommand of `info cmdcount` counts after the read.
+- **`Tcl_ExprLong`, `Tcl_ExprDouble`, and `Tcl_ExprString` of an empty expression give 0** (#2383), as in Tcl, where they gave an error.
+- **A bad floating-point number that is a list gives "but got a list" in Tcl 9.1** (#2383), as in Tcl, and so does a list of one element with white space in it, such as `{a b}`.
+- **Tcl 9.1 refuses a quote, a brace, or a paren in the index of `$name(...)`.** At the level 9.1, an unescaped `"`, `{`, `}`, or `(` in the index of a variable substitution is the error `invalid character in array index`, as in tclsh 9.1, and `info complete` gives 1 for it. A missing `)` alone is an open command again, so `info complete {word $a(}` gives 0 (parse-15.38). Tcl 8.6 takes the four characters as text, as before. The caches of parsed scripts, expressions, and lambdas keep the two levels apart.
+- **The backslash-newlines of a literal word of `interp eval` count in the lines of `info frame` in the child**, in a file and in a proc, as in Tcl (#2383).
+- **`file link` checks a relative target of a symbolic link from the folder of the link**, as Tcl does, so `file link d1/l2 d2` links to `d1/d2` (#2383).
+- **A NaN with a payload shows it in its string form**, as `NaN(123456789abc)`, as in Tcl (#2383).
+- **A proc made in a namespace that its own script deleted makes the namespace again**, as in Tcl 9.1, in place of the error "unknown namespace" (#2383).
+- `string length`, `string index`, `string range`, `string replace`, and the other commands that count characters count each byte of text that starts no whole UTF-8 sequence as one character, as Tcl does. Such text comes from a C package, such as the bytes of `testbytestring` (#2383).
+- **`zipfs mkzip` of the folder `.`:** the names in the archive have no `./` at their start, as in Tcl, so `zipfs mount` and `zipfs mountdata` read the archive (zipfs-2.2, zipfs-2.8). The suite runner copies the encoding files of Tcl for a test file that reads their folder.
+- **`**` and `pow()` of doubles give the bits of the libm of glibc and musl** in each build, with an error below 0.54 ulp: the result of `12135435435354435435342423948763867876 ** -1e-18` is below 1, as in Tcl (#2514).
+
+### JIT
+
+- **Faster method calls** (#2469): a method with a compiled body takes the fast path of a proc call and reuses the cells of its frame, and the chain cache picks its set with no hash of the method name. A method call with parameters and locals costs 11 % fewer instructions, and richards runs 16 % faster.
+
+### Performance
+
+- **A deep recursion of procs reaches its old depth again** (#2487): the call of a proc no longer holds the frame of the JIT preparation on the native stack.
+
+### Modules
+
+- **The new module `ztcl::ai` is a client of the Messages API of Claude** (#2531): `ztcl::ai send` gives the text of the reply, and `ztcl::ai stream` calls a command with each piece of text as it comes. `ztcl::ai models` gives the ids of the models of the key. The key goes only into the header of the request.
+- **`ztcl::crypto random COUNT` gives bytes of entropy.** It needs the `random` capability. The bytes come from a hook of the embedder (`Interp.hosts.random`); the `ztcl` program and the C API give the entropy of the system, and with no hook the command is an error, never a pseudo-random generator. A tape records the bytes (#2536).
+
+### Platforms
+
+- **The GPU and the cores of the Pi with no OS** (#2440): the board layer of the Pi Zero 2 W gets a driver of the V3D (a clear and fills of rectangles, with a test at the start and a fall back to the CPU), an encoder of QPU instructions, one fixed thread on each core with a pool of jobs, and the top clock of the ARM.
+- **`zig build tclos` builds a Tcl OS image for the Raspberry Pi Zero 2 W** (#2440): `kernel8.img` and `config.txt` boot the board with no operating system and run the script of `-Dtclos-script`, with the output of `puts` on the UART of GPIO 14 and 15. This is the first step of the plan in `docs/dev/tclos-plan.md`.
+- **The Tcl OS has a framebuffer driver for the Raspberry Pi** (#2440): `src/uk/pi/fb.zig` allocates a framebuffer of 32-bit pixels with the mailbox of the firmware, 800 by 480 by default or the size of the display, and gives its address, pitch, and pixel format to an embedder such as the framebuffer output of ztk.
+- **TclOS on the Raspberry Pi Zero 2 W** (#2440): a unikernel image runs ztcl and ztk with no OS. It has drivers for the V3D GPU, the Wi-Fi chip, and the SD card, a job for each of the four cores, a push of a new kernel over the Wi-Fi, and an A/B boot that falls back to the old kernel when a new one fails. Shaders for the QPUs of the GPU are in a subset of Tcl, and one source compiles to GPU code and to the CPU code of the same integer raster spec.
+- **The Tcl OS image has `clock` and the event loop** (#2440): `after`, `vwait`, and `update` run on the generic timer of the Cortex-A53, and the heap uses the RAM that the firmware reports. The board has no clock with a battery, so `clock seconds` starts at 0 at the boot.
+- `regexp` with no match variables, as in `if {[regexp $re $line]}`, finds only the span of the match and skips the pass of the capture groups. A loop of such calls runs 2.5 times as fast (#2489).
+
+### Web
+
+- **The wasm libraries build again** (#2484): the observe service takes the page allocator for its stack only on the targets that switch stacks.
+
+### Tools
+
+- **aot-check passes again.** It compared the `.at` files of `--jit-dump`, which hold the address of the code and differ in each run, so each script failed. It now compares only the code (#40).
+- **`./dev ledger`** (#2520): the lander writes one row of numbers for each land, the wall time from `./dev start`, the model, the tool calls, the tokens, and the failed checks before the green land, and `./dev ledger` prints a summary for each day or week with the rework. A worker gives its numbers with `./dev ledger mark` before it pushes its branch.
+- **`tools/fuzz/api-fuzz.tcl` does not compare `info patchlevel` with a tclsh of another patch level** than the release that ztcl follows, such as tclsh 8.6.14 (#2383).
+- **`tools/docs/doc-examples.tcl` reads the output of the examples as UTF-8**, as `tools/refdoc.tcl` does, so a host with no UTF-8 locale gives the same results (#2383).
+
+### More
+
+- On x86-64, the JIT compiles a loop at the top level, or in `namespace eval`, to tier 2, as it compiles a loop of a proc. It finds the variables of the loop by name at each entry. A loop of 10 million passes at the top level runs in 68 ms, down from 420 ms (#629).
+- **`cd` with no folder goes to the home folder, and `file home` in a root folder reads `$env(HOME)`**, as in Tcl: `cd` went to `/` (#2383).
+- **A namespace that a script deletes while it runs keeps its commands until the script leaves it, as in Tcl.** The script can still call them and make procs there, while the full name of the namespace finds nothing. The commands go, with their delete traces, when the last frame in the namespace ends (tailcall-14.1).
+- **`interp eval` of a literal word gives `info frame` in the child the file and the line of the word**, and `interp debug -frame 1` gives the place of the literals of `uplevel` and of each level, as in Tcl (#2383).
+- **Tcl 9.1 suite, files N to Z:** a `yield` in a property getter or setter of `configure` is the error "cannot yield: C stack busy" (ooProp-5.x). A delete trace of a command of a namespace that is being deleted finds the commands of that namespace through a `namespace path` (namespace-7.9). A method of `oo::define` has the file and the line of its body for `info frame`, as a proc (oo-22.7, oo-22.8).
+- **The line of an error after a `catch` at the global level:** an `error msg info` in a later script of the global level, such as an `ifneeded` script, a body of `uplevel #0` or `eval`, or a handler of `after`, has the line of its own error, as in Tcl (package-3.26).
+- **A file of the Safe Base that ends with `return -level 2` returns from the caller of `source`**, and in Tcl 9 the error trace of `encoding` in a safe interp has no line for the hidden call, as in Tcl (#2383).
+- **`zlib push` on a nonblocking channel:** a read with no data yet gives nothing and is not the end of the data, as in Tcl, in place of the error "zlib push does not read a channel with -blocking 0 yet". A background `fcopy` from a socket with `zlib push gunzip` now copies the data (zlib-8.3).
+- **A method call skips the lookup of a private method when the class or the object of the running method has none.** Each object and class now records whether a private method was ever defined on it. In the AWFY benchmarks, `richards` runs 13.5 % fewer instructions, `deltablue` 10.2 %, `json` 9.2 %, `havlak` 4.6 %, and `cd` 1.0 %.
+- **observe service and memory counts:** (#2484) a request of the observe service writes the stack of procs on a stack of its own on x86-64 and arm64 Linux and macOS. The words of the native stack stay as with no request, so the collector keeps the same blocks, and the memory count with the service on equals the count with it off.
+- `regexp` and `regsub` look for the text that each match needs, such as `ERROR ` in `{ERROR (\w+)}`, before they run the engine. A search of a long text with no such text runs 4 times as fast (#2489).
+- **The stack scan on Windows** (#2513): a collection read only 128 bytes above the frame of an embedder that called `enterHost`, so it could free a value that a large frame of the host held. On Windows the scan now reads to the top of the running stack.
+- The collector waits for the room of its threshold after each collection. When memory out of the heap, or the free slots of other sizes, held the counter above the threshold, the next collection came after 1 MiB, so a script with many objects ran far more collections: havlak at its full size ran 119 and now runs 9 (#2518).
+- `namespace delete` and the delete of TclOO objects take constant time on average again: the tables of namespaces rehash when removed keys fill them. havlak at its full size took 25.2 s and now takes 14.2 s (#2518).
+- `lseq` keeps a series of more than 1024 numbers as its start, step, and count, as Tcl 9.1 does. `llength`, `lindex`, `lrange`, and `lreverse` read it with no list, so `llength [lseq 0x7fffffffffffffff]` works. Each other reader makes the list once, and the series keeps it (#2519).
+- The JIT and the fast proc call run in a build with precise roots (`-Dgc-precise`). The mark reads only the live words of each value in a list, a dict, a variable cell, and a chunk of the word stack, so stale bytes of an integer no longer keep a block alive, and the JIT and the interpreter keep the same blocks (#2526, #2482).
+- A C package in wasm gets `utf-8` from `Tcl_GetEncodingNameFromEnvironment` again, in place of `iso8859-1`: the wasm engine gives the package no environment to read (#2529).
+- **TclOS keeps the Wi-Fi network on the card, and scans for networks** (ztcl#2530). The name and the password of the network are in `WIFI.TXT` on the boot card, not in the image of the kernel. The FAT code of the card can now make a small file in the root folder. The Wi-Fi driver scans the 2.4 GHz networks with the escan of the chip, and gives the name, the signal, the channel, and the security of each.
+- The `ztcl` program for WASI builds again: the entropy of a thread group comes from the `random_get` call of the WASI host (#2536).
+- **suite on Windows:** the copy of the suite named `ztclsh`, with no `.exe`, reads the options of the suite, so a test that runs `[interpreter]` as a child gets them (basic-46.1).
+- The wasm libraries build again: the observe service names the page allocator of its stack only on the targets that switch stacks (#2484).
+- The lander closes an issue that a commit names as `Closes REPO#N` or `Closes OWNER/REPO#N` of its own repo, as well as `Closes #N` (#2527).
+
 ## v1.0.0-beta.22 (2026-12-16)
 
 Speed: each of the 14 programs of Are We Fast Yet now runs in fewer instructions than tclsh 8.6.16, and havlak went from 2.99 times the instructions of tclsh to 0.98; TclOO objects, methods, and namespaces with small records and links in place; tier 2 of the JIT with inline procs, nested loops, and loops at the top level of a script; Tcl 9.1 compatibility of zipfs, zlib, clock, encodings, safe interpreters, and `exec` on Windows; `ztcl::c64` for the 6502 of the C64 and the C128; and the Tcl 9.1 suite on one Debug build of `ztcl`.
