@@ -97,4 +97,10 @@ check wasm-point wasm -needs node {
     sh -cases node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 }
 
+
+# Each command `web::` of ztcl-host.wasm has an entry in the command
+# reference (#2540). It is in this file, after wasm-build, which it uses.
+check ref-coverage-web docs -uses wasm-build -needs node {
+    ztcl tools/docs/ref-coverage.tcl -wasm zig-out/lib/ztcl-host.wasm
+}
 }

@@ -184,10 +184,4 @@ check site-a11y site -uses site -needs chrome {
 check site-lang site -uses site -needs chrome {
     sh -cases [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-lang.tcl [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
 }
-
-# Each command `web::` of ztcl-host.wasm has an entry in the command
-# reference (#2540).
-check ref-coverage-web docs -uses wasm-build -needs node {
-    ztcl tools/docs/ref-coverage.tcl -wasm zig-out/lib/ztcl-host.wasm
-}
 }
