@@ -1,0 +1,1 @@
+- The `ztcl` program for WASI builds again: the entropy of a thread group comes from the `random_get` call of the WASI host (#2536).
