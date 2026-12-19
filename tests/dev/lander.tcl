@@ -217,6 +217,17 @@ branch land/goodword "Add notes" [list tools/check-repo.tcl $repocheck notes.txt
 lassign [dev lander check t origin/main origin/land/goodword] rc out
 check "repocheck: a clean tip passes" [list $rc [string match *check-repo* $out]] {0 0}
 
+# A change of the checks loads the table of checks of the tip with
+# `tools/dev.tcl check list` (#2540): a table that does not load stops
+# the land.
+branch land/badchecks "Break the checks" [list tools/dev.tcl "puts stderr {invalid command name \"check\"}; exit 1\n" tools/dev/checks/docs.tcl "check x docs {}\n"]
+lassign [dev lander check t origin/main origin/land/badchecks] rc out
+check "checktable: exit code" $rc 1
+check "checktable: the reason" [string match "*the checks do not load: invalid command name*" $out] 1
+branch land/goodchecks "Add a check" [list tools/dev.tcl "puts ok\n" tools/dev/checks/docs.tcl "check y docs {}\n"]
+lassign [dev lander check t origin/main origin/land/goodchecks] rc out
+check "checktable: a table that loads passes" [list $rc [string match *checks* $out]] {0 0}
+
 # 7. The ledger (ztcl#2520). A ref with a message of 4 fields.
 proc ledgerRef {branch text} {
     global wc

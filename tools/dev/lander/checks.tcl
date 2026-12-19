@@ -113,6 +113,28 @@ dev::lander::rule repocheck * {
     return "fails tools/check-repo.tcl: [string range [lindex [concat $lines [list [lindex [split $out \n] end]]] 0] 0 149]"
 }
 
+dev::lander::rule checktable * {
+    # A change of the checks of the dev tool (tools/dev/checks/,
+    # tools/dev/check*.tcl) loads the table of checks of the tip with
+    # `check list` in a worktree, with no compile. The lander runs its own
+    # copy of the tools, so a check that does not load passed the land and
+    # stopped the gate on 2026-12-19 (#2540).
+    set hit 0
+    foreach f [files $c] { if {[regexp {^tools/dev/(checks/|check)} $f]} { set hit 1 } }
+    if {!$hit} { return "" }
+    if {[catch {gitOrFail $c cat-file -e [dict get $c tip]:tools/dev.tcl}]} { return "" }
+    set wt [workFile checktable-[pid]]
+    catch {gitOrFail $c worktree remove --force $wt}
+    gitOrFail $c worktree add -q --detach $wt [dict get $c tip]
+    try {
+        set rc [catch {exec sh -c {cd "$1" && exec "$2" tools/dev.tcl check list} sh $wt [info nameofexecutable] 2>@1} out]
+    } finally {
+        catch {gitOrFail $c worktree remove --force $wt}
+    }
+    if {!$rc} { return "" }
+    return "the checks do not load: [string range [lindex [split $out \n] 0] 0 149]"
+}
+
 dev::lander::rule reference ztcl {
     # Each command that the range adds has an entry in docs/reference/: the
     # new register("NAME") of src/ (not in a test block, a test file, or a
