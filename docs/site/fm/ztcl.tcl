@@ -754,6 +754,95 @@ proc z::pdfhead {body root} {
 
 # ---- nav
 
+# The commands of an area as a tree of their namespaces: a namespace with
+# two or more commands below it is a group that shows its name once, and
+# each command in it shows only its last name. ztcl::train::bpe and
+# ztcl::train::model go in the group ztcl::train as "bpe" and "model";
+# web::call goes in the group web, and web::usb::open in the group
+# web::usb inside it. The namespace ztcl itself is no group: its commands,
+# such as ztcl::json, keep their full names. The full name stays in the
+# title of each link, and a group is open when it has the command of the
+# page. In a group, its own commands come before its namespaces.
+proc z::nestNs {items} {
+    set rows {}
+    foreach line [split [string trimright $items \n] \n] {
+        if {![regexp {^<li><a class="cmd" href="([^"]*)"([^>]*)>(.*)</a></li>$} $line -> href mark title]} {
+            lappend rows [list "" $line]
+            continue
+        }
+        lappend rows [list [z::unesc $title] $href $mark $line]
+    }
+    return [z::nestRows $rows ""]
+}
+
+# The rows below the namespace NS, in their order. A row is {} LINE for a
+# line that is no command, else NAME HREF MARK LINE.
+proc z::nestRows {rows ns} {
+    set out ""
+    # In a group, its own commands come first, then its namespaces.
+    set subs ""
+    set n [llength $rows]
+    set i 0
+    while {$i < $n} {
+        set row [lindex $rows $i]
+        set name [lindex $row 0]
+        set child [z::nsBelow $name $ns]
+        if {$child ne ""} {
+            set j $i
+            while {$j < $n && [z::nsBelow [lindex $rows $j 0] $ns] eq $child} { incr j }
+        }
+        if {$child eq "" || $j - $i < 2} {
+            if {$name eq ""} {
+                append out [lindex $row 1] \n
+            } elseif {$ns eq ""} {
+                append out [lindex $row 3] \n
+            } else {
+                lassign $row name href mark
+                append out "<li><a class=\"cmd\" href=\"$href\" title=\"[z::esc $name]\"$mark>[z::esc [z::nsTail $name $ns]]</a></li>\n"
+            }
+            incr i
+            continue
+        }
+        set group [lrange $rows $i [expr {$j - 1}]]
+        set open 0
+        foreach r $group { if {[lindex $r 2] ne ""} { set open 1 } }
+        set inner [z::nestRows $group $child]
+        # The namespace ztcl is the top of most commands: no group.
+        if {$child eq "ztcl"} {
+            append out [z::nestRows $group "ztcl:flat"]
+        } else {
+            append [expr {$ns eq "" ? "out" : "subs"}] "<li><details class=\"cmd-ns\"[expr {$open ? " open" : ""}]><summary>[z::esc [z::nsTail $child $ns]]</summary><ul>\n$inner</ul></details></li>\n"
+        }
+        set i $j
+    }
+    return $out$subs
+}
+
+# The namespace one level below NS that has the command NAME, or "" when
+# NAME is a command of NS itself. NS "ztcl:flat" is the namespace ztcl,
+# whose commands keep their full names.
+proc z::nsBelow {name ns} {
+    if {$name eq ""} { return "" }
+    set q [namespace qualifiers $name]
+    if {$ns eq "ztcl:flat"} {
+        if {$q eq "ztcl"} { return "" }
+        set rest [string range $name 6 end]
+        return ztcl::[lindex [split [string map {:: \x01} $rest] \x01] 0]
+    }
+    if {$q eq $ns} { return "" }
+    if {$ns eq ""} { return [lindex [split [string map {:: \x01} $name] \x01] 0] }
+    if {![string match ${ns}::* $name]} { return "" }
+    set rest [string range $name [string length ${ns}::] end]
+    return ${ns}::[lindex [split [string map {:: \x01} $rest] \x01] 0]
+}
+
+# The name below NS that the rail shows: the full name in the namespace
+# ztcl, else the part after NS.
+proc z::nsTail {name ns} {
+    if {$ns eq "" || $ns eq "ztcl:flat"} { return $name }
+    return [string range $name [string length ${ns}::] end]
+}
+
 # The rail of the reference: each command after the entry "Commands" of
 # the group Reference. The command of the page is the current entry, and
 # the command of a page of a subcommand is marked too (ztcl#1287).
@@ -772,6 +861,7 @@ proc z::nav {page nav} {
     }
     set rail ""
     foreach {area open items} $groups {
+        set items [z::nestNs $items]
         if {$area eq ""} { append rail $items; continue }
         append rail "<li><details class=\"cmd-area\"[expr {$open ? " open" : ""}]><summary>[esc $area]</summary><ul>\n$items</ul></details></li>\n"
     }
