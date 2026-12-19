@@ -11,7 +11,7 @@ command web::on {
     description {
         The command of the bridge `web::` of `ztcl-host.wasm` that listens to an event. EVENT is the type of the event, such as `connect`, and the interface of OBJ must have an attribute `on` followed by the type, of the type `EventHandler`, in the table of the Web IDL. A second `web::on` of the same object and the same event replaces the script. An event of an interface with no such attribute gives `web: the interface "NAME" has no event "EVENT"`.
 
-        `runEvents` of the page runs SCRIPT at the global level, with its own compute limit. Before the run, these names in SCRIPT get the values of the event, each as one list element: `%type`, `%target`, `%detail`, `%value`, `%data`, `%binary`, `%event`, and `%%` for one `%`. A script that uses `%event` releases the handle with `web::release`. [The page of `web::`](web.md#events) has the table.
+        `runEvents` of the page runs SCRIPT at the global level, with its own compute limit. Before the run, these names in SCRIPT get the values of the event, each as one list element: `%type`, `%target`, `%detail`, `%value`, `%data`, `%binary`, `%event`, and `%%` for one `%`. A script that uses `%event` releases the handle with `web::release`. [The page of `web::`](modules/web/#events) has the table.
 
         The command exists only in `ztcl-host.wasm`, after the page grants a group of `web:` with `allow`. The native `ztcl` program has no `web::` commands. The call is one compute unit.
     }
