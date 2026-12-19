@@ -45,5 +45,8 @@ check review-rule [string match {The reviewer bugs m1 was right in 1 of 5*} [dev
 check failed-rule [string match {The median land failed 2 checks*} [dev::retro::propose $ev {{failed 2} {failed 3} {failed 0}} {}]] 1
 check none [dev::retro::propose $ev {{failed 0}} {{bugs m1 4 1 0}}] {}
 
+check tool-title [dev::retro::toolTitle outline] {Tool cost: ztcl code outline prints too much}
+check tool-body [string match {### The problem*`ztcl code outline` printed 7222 bytes in 1 runs*### Size*} [dev::retro::toolBody outline 7222 1]] 1
+
 if {$fails} { puts "$fails failed"; exit 1 }
 puts "all passed"

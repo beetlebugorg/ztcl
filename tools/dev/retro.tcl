@@ -23,6 +23,8 @@
 #
 #   ./dev retro            the proposal of the events since the last retro
 #   ./dev retro -all       of the whole events log; the mark stays
+#   ./dev retro -issue     also files the tool with the most output as an
+#                          issue with no milestone, once (#2525)
 
 namespace eval dev::retro {}
 
@@ -111,6 +113,29 @@ proc dev::retro::topTool {path since} {
     return $best
 }
 
+# The title of the issue of the cost of the command W of `ztcl code`.
+proc dev::retro::toolTitle {w} { return "Tool cost: ztcl code $w prints too much" }
+
+# The body of that issue, in the fields of the Idea form, with the numbers.
+proc dev::retro::toolBody {w b c} {
+    set per [expr {$c ? $b / $c : 0}]
+    return "### The problem\n\n`ztcl code $w` printed $b bytes in $c runs in the last day, $per bytes a run (about [expr {$per / 4}] tokens). It is the command of `ztcl code` with the most output (`./dev ledger tools`).\n\n### The Tcl surface\n\nA shorter default output of `ztcl code $w`, with an option for the full output.\n\n### What it must not break\n\nThe facts that an agent needs from `$w` stay in the default output.\n\n### Size\n\nSmall.\n\n_Filed by `./dev retro -issue` (#2525)._"
+}
+
+# Files the issue of the command W, unless an open issue has its title.
+# Gives one line for the text of the retro.
+proc dev::retro::fileTool {w b c} {
+    set title [toolTitle $w]
+    if {[catch {exec gh issue list --state open --search "\"$title\" in:title" --json title -q {.[].title}} got]} {
+        return "The issue of the tool was not filed: [lindex [split $got \n] 0]\n"
+    }
+    if {$title in [split $got \n]} { return "An open issue has the title \"$title\".\n" }
+    if {[catch {exec gh issue create --title $title --label idea --body [toolBody $w $b $c]} url]} {
+        return "The issue of the tool was not filed: [lindex [split $url \n] 0]\n"
+    }
+    return "Filed: $url\n"
+}
+
 dev::command retro {
     One proposal from the numbers of the work since the last retro.
 }
@@ -121,6 +146,7 @@ dev::sub retro "" {
     write it to WORK/retro/DAY.md. A proposal changes nothing.
 } {
     -all flag "read the whole events log, and keep the mark"
+    -issue flag "file the tool with the most output as an issue, with no milestone (#2525)"
 } {
     set log [dev::lander::setting events]
     set lines [expr {[file exists $log] ? [split [string trimright [dev::read $log] \n] \n] : {}}]
@@ -151,6 +177,7 @@ dev::sub retro "" {
         if {$t ne ""} {
             lassign $t w b c
             append text "\nThe tool with the most output: ztcl code $w, $b bytes in $c runs.\n"
+            if {$issue} { append text [dev::retro::fileTool $w $b $c] }
         }
     }
     puts -nonewline $text

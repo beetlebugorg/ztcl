@@ -314,7 +314,7 @@ A land that a review agent checked carries two lines in a commit (ztcl#2522): `R
 3. A reviewer with 5 or more marked findings and a true rate under 50%: a smaller part for it in the reviews.
 4. A median of 2 or more failed checks before a green land: `./dev land -dry` before each push.
 
-It also names the command of `ztcl code` with the most output. The text goes to stdout and to `WORK/retro/DAY.md`, and `WORK/retro-mark` keeps the place in the events log, so the next run reads only new events. `-all` reads the whole log and keeps the mark. A proposal changes nothing: the owner approves it, and then it lands as code. Run it once a day, at the end of the work day, on the host of the lander.
+It also names the command of `ztcl code` with the most output. The text goes to stdout and to `WORK/retro/DAY.md`, and `WORK/retro-mark` keeps the place in the events log, so the next run reads only new events. `-all` reads the whole log and keeps the mark. A proposal changes nothing: the owner approves it, and then it lands as code. Run it once a day, at the end of the work day, on the host of the lander. With `-issue` it also files the command of `ztcl code` with the most output as an issue of the Idea form, with the numbers and no milestone (ztcl#2525). It files no second issue while one with the same title is open. `./dev queue` gives the issue to a worker as any other.
 
 ## The rules of the coordinator
 
