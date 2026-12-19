@@ -68,23 +68,16 @@ pub fn resolve(it: *Interp, c: *Cmd, argv: []const Value) Error!*Command {
         if (comptime check_caches) it.checkSite(c.resolved.?, argv[0], "the command of a site");
         return c.resolved.?;
     }
-    if (argv[0] == .str and c.dyn_epoch == it.epoch and it.sameNs(c.dyn_ns) and
-        c.dynIs(argv[0].str))
-    {
-        if (c.dyn) |d| {
-            if (comptime check_caches) it.checkSite(d, argv[0], "the command of a dynamic name");
-            return d;
-        }
-    }
+    if (argv[0] == .str) if (c.dynOf(argv[0].str, it.epoch)) |d| if (it.sameNs(d.ns)) {
+        if (comptime check_caches) it.checkSite(d.cmd.?, argv[0], "the command of a dynamic name");
+        return d.cmd.?;
+    };
     const name = try it.str(argv[0]);
     if (argv[0] == .str and !c.has_expand and c.words[0].kind != .lit and it.traces.hooks.items.len == 0) {
         const e = &it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len];
         if (e.cmd != null and e.epoch == it.epoch and e.name.ptr == name.ptr and e.name.len == name.len and it.sameNs(e.ns)) {
             if (comptime check_caches) it.checkSite(e.cmd.?, argv[0], "the command of a recent dynamic name");
-            c.dyn = e.cmd;
-            c.setDyn(name);
-            c.dyn_epoch = it.epoch;
-            c.dyn_ns = e.ns;
+            try c.setDyn(it.alloc(), e.cmd.?, name, it.epoch, e.ns);
             return e.cmd.?;
         }
     }
@@ -96,11 +89,9 @@ pub fn resolve(it: *Interp, c: *Cmd, argv: []const Value) Error!*Command {
         c.ns = it.siteNs(name);
         c.fast = if (it.no_inline) .none else cmds.classify(command, c);
     } else if (argv[0] == .str and !c.has_expand) {
-        c.dyn = command;
-        c.setDyn(argv[0].str);
-        c.dyn_epoch = it.epoch;
-        c.dyn_ns = it.siteNs(name);
-        it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len] = .{ .name = name, .epoch = it.epoch, .ns = c.dyn_ns, .cmd = command };
+        const ns = it.siteNs(name);
+        try c.setDyn(it.alloc(), command, argv[0].str, it.epoch, ns);
+        it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len] = .{ .name = name, .epoch = it.epoch, .ns = ns, .cmd = command };
     }
     return command;
 }
@@ -128,12 +119,10 @@ pub fn siteCommand(it: *Interp, c: ?*Cmd, argv: []const Value) ?*Command {
             return s.resolved.?;
         }
     }
-    if (s.dyn != null and s.dyn_epoch == it.epoch and it.sameNs(s.dyn_ns) and
-        s.dynIs(name))
-    {
-        if (comptime check_caches) it.checkSite(s.dyn.?, argv[0], "siteCommand of a dynamic name");
-        return s.dyn.?;
-    }
+    if (s.dynOf(name, it.epoch)) |d| if (it.sameNs(d.ns)) {
+        if (comptime check_caches) it.checkSite(d.cmd.?, argv[0], "siteCommand of a dynamic name");
+        return d.cmd.?;
+    };
     return null;
 }
 

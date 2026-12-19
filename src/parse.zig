@@ -129,15 +129,9 @@ pub const Cmd = struct {
     hint: u32 = 0,
     /// The step of a direct `incr`.
     by: i32 = 1,
-    /// The command of a name word that is not a literal, such as
-    /// `$obj`. It is valid for the same epoch, the same namespace, and a
-    /// name at the same address with the same length. The slice keeps
-    /// the string alive, and a string does not change while it lives.
-    dyn: ?*Command = null,
-    dyn_name: [*]const u8 = "",
-    dyn_len: u32 = 0,
-    dyn_epoch: u32 = 0,
-    dyn_ns: [*]const u8 = "",
+    /// The command of a name word that is not a literal (`DynSite`),
+    /// made at the first lookup of such a name.
+    dyn: ?*DynSite = null,
     /// The subcommand of a native ensemble at this site: the address of
     /// the command function that wrote it, or 0, and the value of its
     /// enum. See `cmds.subOf`.
@@ -158,18 +152,37 @@ pub const Cmd = struct {
         return c.cache[0..c.words.len];
     }
 
-    pub fn dynIs(c: *const Cmd, name: []const u8) bool {
-        return c.dyn_name == name.ptr and c.dyn_len == name.len;
+    /// The command of the dynamic name `name` for `epoch`, or null. The
+    /// caller checks the namespace (`DynSite.ns`).
+    pub fn dynOf(c: *const Cmd, name: []const u8, epoch: u32) ?*DynSite {
+        const d = c.dyn orelse return null;
+        if (d.cmd == null or d.epoch != epoch or d.name != name.ptr or d.len != name.len) return null;
+        return d;
     }
 
-    pub fn setDyn(c: *Cmd, name: []const u8) void {
-        // A name of 4 GiB or more keeps no cache.
-        c.dyn_len = std.math.cast(u32, name.len) orelse {
-            c.dyn = null;
-            return;
+    /// Keeps `cmd` for the dynamic name `name`. A name of 4 GiB or more
+    /// keeps no cache.
+    pub fn setDyn(c: *Cmd, a: std.mem.Allocator, cmd: *Command, name: []const u8, epoch: u32, ns: [*]const u8) !void {
+        const len = std.math.cast(u32, name.len) orelse return;
+        const d = c.dyn orelse blk: {
+            const d = try a.create(DynSite);
+            c.dyn = d;
+            break :blk d;
         };
-        c.dyn_name = name.ptr;
+        d.* = .{ .cmd = cmd, .name = name.ptr, .len = len, .epoch = epoch, .ns = ns };
     }
+};
+
+/// The command of a name word that is not a literal, such as `$obj`. It
+/// is valid for the same epoch, the same namespace, and a name at the
+/// same address with the same length. The address keeps the string
+/// alive, and a string does not change while it lives.
+pub const DynSite = struct {
+    cmd: ?*Command = null,
+    name: [*]const u8 = "",
+    len: u32 = 0,
+    epoch: u32 = 0,
+    ns: [*]const u8 = "",
 };
 
 /// The commands that run with no word stack. `evalCmd` selects the
