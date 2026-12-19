@@ -15,6 +15,7 @@ style   style
 pages   pages.fm
 search  1
 panel   1
+search_also  {ztk https://beetlebug.org/ztk/}
 wasm    playground
 # Fonts of the first view: Inter Regular (text) and Inter Bold (headings)
 # load on every page. IBM Plex Mono loads late, from the style sheet.
