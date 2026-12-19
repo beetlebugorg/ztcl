@@ -103,16 +103,42 @@ proc message {a b n} {
 }
 
 proc accept {sock addr port} {
-    fconfigure $sock -translation crlf
-    set path [lindex [gets $sock] 1]
+    # The request comes in its own time: a browser can open a socket
+    # before it has a request to send, and close it with no request.
+    fconfigure $sock -translation crlf -blocking 0
+    set ::req($sock) {}
+    fileevent $sock readable [list request $sock $addr $port]
+}
+
+# Reads the lines of the request. At the empty line after the headers,
+# gives the request to ztcl::websocket accept.
+proc request {sock addr port} {
+    while {[gets $sock line] >= 0} {
+        if {$line ne ""} {lappend ::req($sock) $line; continue}
+        set lines $::req($sock)
+        unset ::req($sock)
+        fileevent $sock readable {}
+        fconfigure $sock -blocking 1
+        upgrade $sock $addr $port $lines
+        return
+    }
+    if {[eof $sock]} {
+        # A socket that closes before its request is no client.
+        unset ::req($sock)
+        close $sock
+    }
+}
+
+proc upgrade {sock addr port lines} {
+    set path [lindex [lindex $lines 0] 1]
     set headers {}
-    while {[gets $sock line] > 0} {
+    foreach line [lrange $lines 1 end] {
         if {[regexp {^([^:]+):\s*(.*)$} $line -> name value]} {lappend headers $name $value}
     }
     if {[catch {ztcl::websocket accept $sock $headers -onmessage heard} tok]} {
         puts $sock "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
         close $sock
-        log "refused $addr:$port: not a WebSocket request"
+        log "refused $addr:$port: $tok"
         return
     }
     set ::peer($tok) $addr:$port
