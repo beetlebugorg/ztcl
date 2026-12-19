@@ -166,8 +166,8 @@ These are the differences in the page:
 
 | Error code | Cause |
 |---|---|
-| `ZTCL WEBSOCKET URL` | The URL is not `ws://` or `wss://`. |
-| `ZTCL WEBSOCKET OPTION` | A wrong option, or an option with no value. |
+| `ZTCL WEBSOCKET URL` | The URL is not `ws://` or `wss://`, or it has a control character (CR, LF, NUL, and the others below space). |
+| `ZTCL WEBSOCKET OPTION` | A wrong option, or an option with no value. A name or value of `-headers` with a control character, or a name with a colon. |
 | `ZTCL WEBSOCKET HANDSHAKE` | The server gave a status other than 101, a wrong `Sec-WebSocket-Accept`, or no answer. With `accept`: the headers do not ask for a WebSocket. |
 | `ZTCL WEBSOCKET TIMEOUT` | The handshake or `recv` took more than its time. |
 | `ZTCL WEBSOCKET TOKEN` | The token does not exist. |

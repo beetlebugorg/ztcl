@@ -492,6 +492,16 @@ proc ::ztcl::websocket::connect {url args} {
     if {![regexp {^(wss?)://([^/:]+|\[[^\]]+\])(?::(\d+))?(/.*)?$} $url - scheme host port path]} {
         return -code error -errorcode {ZTCL WEBSOCKET URL} "bad URL \"$url\": must be ws://HOST?:PORT?/PATH or wss://..."
     }
+    # CR, LF, and other control characters would end the request line or
+    # add headers and requests: the host and the path go in the request.
+    if {[regexp {[\x00-\x1f\x7f]} $url]} {
+        return -code error -errorcode {ZTCL WEBSOCKET URL} "bad URL: it has a control character"
+    }
+    dict for {k v} [dict get $o -headers] {
+        if {$k eq "" || [regexp {[\x00-\x1f\x7f:]} $k] || [regexp {[\x00-\x1f\x7f]} $v]} {
+            return -code error -errorcode {ZTCL WEBSOCKET OPTION} "bad header \"[string map {\r {\r} \n {\n}} $k]\": a name or a value has a control character"
+        }
+    }
     set host [string trim $host {[]}]
     if {$port eq ""} {set port [expr {$scheme eq "wss" ? 443 : 80}]}
     if {$path eq ""} {set path /}

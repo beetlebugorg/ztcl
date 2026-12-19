@@ -51,7 +51,9 @@ command ztcl::websocket {
         description {
             Opens a TCP connection to the host of the URL, sends the HTTP request of the handshake with a random key, and checks the answer. The status must be 101 and `Sec-WebSocket-Accept` must be the base64 of the SHA-1 of the key and the GUID of the RFC. The URL has the form `ws://HOST?:PORT?/PATH` or `wss://...`. The port is 80 for `ws` and 443 for `wss`, and the path is `/` when the URL has none. An IPv6 address goes in square brackets.
 
-            The errors: `ZTCL WEBSOCKET URL` for a URL of another form, `ZTCL WEBSOCKET OPTION` for a wrong option, `ZTCL WEBSOCKET HANDSHAKE` when the server gives another status, a wrong accept key, or no answer line, `ZTCL WEBSOCKET TIMEOUT` when the server does not answer in the time, and `ZTCL NET DENIED` when the network policy does not allow the address. A failed `connect` closes its socket.
+            The URL goes in the request line, so a URL with a control character (CR, LF, NUL, or another below space) is an error before any connection. A name or a value of `-headers` with a control character is an error too, and so is a name with a colon.
+
+            The errors: `ZTCL WEBSOCKET URL` for a URL of another form or with a control character, `ZTCL WEBSOCKET OPTION` for a wrong option, `ZTCL WEBSOCKET HANDSHAKE` when the server gives another status, a wrong accept key, or no answer line, `ZTCL WEBSOCKET TIMEOUT` when the server does not answer in the time, and `ZTCL NET DENIED` when the network policy does not allow the address. A failed `connect` closes its socket.
 
             In the browser (`ztcl-host.wasm` with the group `web:websocket`), `connect` makes a `WebSocket` of the page and gives the token at once, in the state `connecting`. `-protocols LIST` gives the subprotocols there, and `-headers` is an error. The page of the module has each difference in the browser.
         }

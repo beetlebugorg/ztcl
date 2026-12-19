@@ -323,6 +323,33 @@ test "websocket: -origin refuses a page of another site with 403" {
     );
 }
 
+test "websocket: a control character in the URL or a header is an error" {
+    try run(
+        \\proc try {script} {
+        \\    set r [catch {uplevel 1 $script} m o]
+        \\    list $r [dict get $o -errorcode] $m
+        \\}
+        \\set srv [rawsrv {apply {{ch} {}}}]
+        \\set u ws://127.0.0.1:$port
+        \\set out {}
+        \\lappend out [try {ztcl::websocket connect "$u/\nX-Injected: yes\n\nGET /smuggled"}]
+        \\lappend out [try {ztcl::websocket connect "$u/a\rb"}]
+        \\lappend out [try {ztcl::websocket connect "$u/a\x00b"}]
+        \\lappend out [try {ztcl::websocket connect "ws://127.0.0.1\n:$port/"}]
+        \\lappend out [try {ztcl::websocket connect $u/ -headers [list X "a\r\nY: b"]}]
+        \\lappend out [try {ztcl::websocket connect $u/ -headers [list "X\nY" a]}]
+        \\close $srv
+        \\join $out \n
+    ,
+        "1 {ZTCL WEBSOCKET URL} {bad URL: it has a control character}\n" ++
+            "1 {ZTCL WEBSOCKET URL} {bad URL: it has a control character}\n" ++
+            "1 {ZTCL WEBSOCKET URL} {bad URL: it has a control character}\n" ++
+            "1 {ZTCL WEBSOCKET URL} {bad URL: it has a control character}\n" ++
+            "1 {ZTCL WEBSOCKET OPTION} {bad header \"X\": a name or a value has a control character}\n" ++
+            "1 {ZTCL WEBSOCKET OPTION} {bad header \"X\\nY\": a name or a value has a control character}",
+    );
+}
+
 test "websocket: a bad Sec-WebSocket-Accept is a handshake error" {
     try run(
         \\set srv [rawsrv {apply {{ch} {}}} 1]
