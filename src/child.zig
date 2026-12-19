@@ -152,6 +152,7 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     to.max_native = from.max_native;
     to.gc.scope = from.gc.scope;
     to.heap.roots_ctx = to;
+    if (to.heap == from.heap) to.heap.setOwner(ownOf(to));
     // A child counts in its parent, so the room of the child is the
     // limit of the parent less the rest of the memory of the parent.
     if (to.parent == from) to.mem_limit = @min(to.mem_limit, from.mem_limit -| (from.memUsed() -| to.memUsed()));
@@ -172,6 +173,7 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.mem_limit = s.limit;
     to.gc.scope = s.scope;
     to.heap.roots_ctx = from;
+    if (to.heap == from.heap) to.heap.setOwner(ownOf(from));
     value.precision = @import("trace.zig").currentPrecision(from);
     to.active -= 1;
     if (to.active == 0 and !s.rebased) to.cmd_saved = to.cmd_base -| real;
@@ -680,9 +682,17 @@ fn busy(x: *const Interp) bool {
     return false;
 }
 
+/// The heap owner of `x`: null for the root of its tree.
+pub fn ownOf(x: *Interp) ?*@import("heap.zig").Owner {
+    return x.mem_own;
+}
+
 fn release(x: *Interp) void {
     const owner = x.parent.?;
+    const own = x.mem_own.?;
+    if (x.heap.own == own) x.heap.setOwner(ownOf(owner));
     x.deinit();
+    x.heap.dropOwner(own);
     var root = owner;
     while (root.parent) |p| root = p;
     for (root.kids.items, 0..) |k, i| {

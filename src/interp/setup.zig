@@ -50,6 +50,8 @@ pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
     it.own_heap = Heap.init(it.counter.allocator());
     it.own_heap.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
     it.heap = &it.own_heap;
+    it.own_heap.over_fn = Counting.ownerOver;
+    it.own_heap.over_ctx = &it.counter;
     it.setRoots();
     try it.start();
     // The JIT is on by default where the build and the system have it.
@@ -69,12 +71,21 @@ pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
     it.parent = parent;
     var root = parent;
     while (root.parent) |p| root = p;
+    const h = parent.heap;
+    const own = try h.newOwner(parent.mem_own);
+    errdefer h.dropOwner(own);
     try root.kids.append(backing, it);
     root.counter.follow(&it.counter);
+    it.mem_own = own;
     errdefer {
         _ = root.kids.pop();
         root.counter.unfollow(&it.counter);
+        if (h.own == own) h.setOwner(parent.mem_own);
+        it.mem_own = null;
     }
+    const prev = h.own;
+    h.setOwner(own);
+    defer h.setOwner(prev);
     try it.start();
     @import("../observehook.zig").added(it);
 }
@@ -119,7 +130,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     const keep = it.*;
     // No code of the old heap stays, so the machine code goes too.
     jit_mod.flush(it);
-    it.* = .{ .counter = counter, .own_heap = own, .heap = heap, .kids = keep.kids, .gc = .{ .on = keep.gc.on, .roots = keep.gc.roots, .pins = keep.gc.pins }, .held = keep.held, .jit = keep.jit };
+    it.* = .{ .counter = counter, .own_heap = own, .heap = heap, .mem_own = keep.mem_own, .kids = keep.kids, .gc = .{ .on = keep.gc.on, .roots = keep.gc.roots, .pins = keep.gc.pins }, .held = keep.held, .jit = keep.jit };
     it.held.clear();
     it.gc.pins.clearRetainingCapacity();
     it.counter.refused = false;

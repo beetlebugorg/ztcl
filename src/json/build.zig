@@ -202,7 +202,7 @@ pub const Stream = struct {
         const cost = bytes / 4096 + s.made + 1;
         s.made = 0;
         try it.spendUnits(cost);
-        if (it.overLimit()) return it.memError();
+        try it.memCheck();
     }
 
     fn faultError(s: *Stream, f: index.Fault) Error {

@@ -19,6 +19,15 @@
 //! the caller starts a new chain, and its units do not count in the
 //! caller, as in Tcl.
 //!
+//! The memory limit of a child (ztcl#2543) compares the bytes of the
+//! spans of the heap that the child and its descendants took
+//! (`Heap.Owner`) with the value of `interp limit PATH memory`. The
+//! check runs at each memory point, after a collection. Over the limit,
+//! the callback
+//! runs in the interpreter that set it; when the child is still over the
+//! limit after it, the current evaluation of the child ends with the
+//! error `memory limit exceeded` (`TCL LIMIT MEMORY`).
+//!
 //! At the floor the callback of the limit runs in the interpreter that
 //! set it, with no limit of the chain. When the limit is still exceeded
 //! after it, the child gets an error that `catch` in the child cannot
@@ -64,7 +73,55 @@ pub const Limits = struct {
     time_out: bool = false,
     /// The real count of units left at which the clock is read next.
     check_at: u64 = 0,
+    /// The memory limit in bytes of `-value`, or null for the limit of
+    /// the parent. `mem_set` is true once `interp limit memory` set it.
+    mem_value: ?u64 = null,
+    mem_set: bool = false,
+    mem_gran: u32 = 1,
+    mem_cb: Handler = .{},
+    /// True while the callback of the memory limit runs.
+    mem_busy: bool = false,
 };
+
+/// True when the memory limit of `it` is one of `interp limit memory`.
+pub fn memLimited(it: *const Interp) bool {
+    const l = it.limits orelse return false;
+    return l.mem_set and l.mem_value != null;
+}
+
+/// The interpreter of `it` and its ancestors, nearest first, that holds
+/// more than the bytes of its limit of `interp limit memory`: the spans
+/// of the heap that it and its descendants took. Null when none does.
+pub fn overOf(it: *const Interp) ?*Interp {
+    var x = it;
+    while (x.parent) |p| : (x = p) {
+        if (memLimited(x) and x.mem_own.?.bytes > x.limits.?.mem_value.?) return @constCast(x);
+    }
+    return null;
+}
+
+pub fn memOver(it: *const Interp) bool {
+    return overOf(it) != null;
+}
+
+/// `it` is over a memory limit: runs the callback of the limit of
+/// `interp limit memory` once, and gives true when no limit holds after
+/// it.
+pub fn memRaised(it: *Interp) Error!bool {
+    const x = overOf(it) orelse return false;
+    const l = x.limits.?;
+    if (l.mem_busy) return false;
+    const s = l.mem_cb.script orelse return false;
+    const in = l.mem_cb.in orelse return false;
+    l.mem_busy = true;
+    defer if (x.limits) |m| {
+        m.mem_busy = false;
+    };
+    try runHandler(x, in, s);
+    // A callback that deletes the child stops it.
+    if (x.doomed or x.limits != l) return false;
+    return !it.overLimit() and !memOver(it);
+}
 
 fn backing(x: *Interp) std.mem.Allocator {
     return x.heap.backing;
@@ -75,6 +132,7 @@ pub fn free(x: *Interp) void {
     const l = x.limits orelse return;
     if (l.cmd_cb.script) |s| backing(x).free(s);
     if (l.time_cb.script) |s| backing(x).free(s);
+    if (l.mem_cb.script) |s| backing(x).free(s);
     backing(x).destroy(l);
     x.limits = null;
 }
@@ -84,7 +142,7 @@ pub fn free(x: *Interp) void {
 pub fn forget(root: *Interp, gone: *const Interp) void {
     for (root.kids.items) |k| {
         const l = k.limits orelse continue;
-        inline for (.{ &l.cmd_cb, &l.time_cb }) |h| {
+        inline for (.{ &l.cmd_cb, &l.time_cb, &l.mem_cb }) |h| {
             if (h.in) |in| if (below(gone, in)) {
                 if (h.script) |s| backing(k).free(s);
                 h.* = .{};
@@ -349,6 +407,11 @@ fn optInt(it: *Interp, v: Value, get_int: bool) Error!?i64 {
 pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []const u8) Error!Value {
     if (args.len < 1) return it.wrongArgs(usage);
     const tw = try it.str(args[0]);
+    // The type `memory` is of ztcl. The error keeps the text of Tcl.
+    if (tw.len > 0 and std.mem.startsWith(u8, "memory", tw)) {
+        if (target == it) return it.failCode("TCL OPERATION INTERP SELF", "limits on current interpreter inaccessible", .{});
+        return memCmd(it, target, args[1..]);
+    }
     const kind: Kind = switch (pick(&.{ "commands", "time" }, tw) orelse
         return it.failCode("TCL LOOKUP INDEX {limit type}", "bad limit type \"{s}\": must be commands or time", .{tw})) {
         0 => .commands,
@@ -449,6 +512,63 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
             if (cb) |s| try setHandler(it, target, &l.time_cb, s);
         },
     }
+    return Value.empty;
+}
+
+/// `interp limit PATH memory ?-option value ...?`.
+fn memCmd(it: *Interp, target: *Interp, opts: []const Value) Error!Value {
+    const names: []const []const u8 = &.{ "-command", "-granularity", "-value" };
+    for (opts, 0..) |o, k| {
+        if (k % 2 == 1) continue;
+        const w = try it.str(o);
+        const i = pick(names, w) orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -command, -granularity, or -value", .{w});
+        if (opts.len == 1) return memQuery(it, target, names[i]);
+    }
+    if (opts.len == 0) {
+        var out: std.ArrayList(Value) = .empty;
+        for (names) |n| {
+            try out.append(it.alloc(), .{ .str = n });
+            try out.append(it.alloc(), try memQuery(it, target, n));
+        }
+        return value.wrapList(it.alloc(), out.items);
+    }
+    if (opts.len % 2 == 1) {
+        return it.failCode("TCL OPERATION INTERP LIMIT", "value missing for option \"{s}\"", .{try it.str(opts[opts.len - 1])});
+    }
+    var cb: ?[]const u8 = null;
+    var gran: ?i64 = null;
+    var val: ?Value = null;
+    var k: usize = 0;
+    while (k < opts.len) : (k += 2) {
+        const n = names[pick(names, try it.str(opts[k])).?];
+        const v = opts[k + 1];
+        if (eql(n, "-command")) {
+            cb = try it.str(v);
+        } else if (eql(n, "-granularity")) {
+            const g = try it.int86(v);
+            if (g < 1) return it.failCode("TCL OPERATION INTERP BADVALUE", "granularity must be at least 1", .{});
+            gran = g;
+        } else {
+            if (try optInt(it, v, false)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "memory limit value must be at least 0", .{});
+            val = v;
+        }
+    }
+    const l = try limitsOf(target);
+    if (val) |v| {
+        l.mem_value = if (try optInt(it, v, false)) |x| @intCast(x) else null;
+        l.mem_set = true;
+        if (target.mem_own) |o| o.limit = if (l.mem_value) |m| @intCast(@min(m, std.math.maxInt(usize))) else std.math.maxInt(usize);
+    }
+    if (gran) |g| l.mem_gran = @intCast(@min(g, std.math.maxInt(u32)));
+    if (cb) |s| try setHandler(it, target, &l.mem_cb, s);
+    return Value.empty;
+}
+
+fn memQuery(it: *Interp, target: *Interp, name: []const u8) Error!Value {
+    const l: Limits = if (target.limits) |p| p.* else .{};
+    if (eql(name, "-command")) return handlerValue(it, l.mem_cb);
+    if (eql(name, "-granularity")) return .{ .int = l.mem_gran };
+    if (l.mem_value) |v| return .{ .int = @intCast(@min(v, std.math.maxInt(i64))) };
     return Value.empty;
 }
 

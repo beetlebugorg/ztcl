@@ -462,15 +462,17 @@ command interp {
 
     subcommand limit {
         synopsis {interp limit PATH TYPE ?-OPTION VALUE ...?}
-        summary {Reads or sets the command limit or the time limit of a child.}
+        summary {Reads or sets the command limit, the time limit, or the memory limit of a child.}
         description {
-            Bounds the work of the child of PATH, so that a parent can stop a child that runs with no end. TYPE is `commands` or `time`, or a unique prefix of one. With no option, gives a dictionary of the options of the limit. With one option, gives its value. With pairs of an option and a value, sets them and gives an empty string. Each value is checked before any change.
+            Bounds the work of the child of PATH, so that a parent can stop a child that runs with no end. TYPE is `commands`, `time`, or `memory`, or a unique prefix of one. With no option, gives a dictionary of the options of the limit. With one option, gives its value. With pairs of an option and a value, sets them and gives an empty string. Each value is checked before any change.
 
             The command limit counts compute units, the count that `info cmdcount` gives in the child, so the limit stops the child at the same point in the interpreter and in the JIT, on each run. `-value N` stops the child when its count reaches N; an empty value removes the limit. The units of the child's own children count in the child. The units of an alias into the parent do not.
 
             The time limit stops the child at a time: `-seconds` since 1970 and `-milliseconds` in that second. It needs the clock of the embedder (the capability `clock`); with no clock, a time limit cannot be set. The clock is read at each `-granularity` × 100 compute units.
 
-            At the limit, the `-command` script runs at the global level of the interpreter that set it, and can raise the limit. When the limit is still passed after it, the child stops with the error `command count limit exceeded` or `time limit exceeded`. `catch` in the child does not stop that error, and each later command of the child fails until the parent changes the limit. The parent can catch the error.
+            The memory limit stops the child when its live allocations pass `-value` bytes: the count of the child, not of the process: the pages of the heap that the child and its own children took. A value of the parent, such as a large string, does not count in the child. The limit of the parent still holds for the whole tree, so a child of a limited child stops at the lower limit. An empty value removes the limit. `-granularity` is kept for the form of the other types: the memory is checked at each memory point of the child.
+
+            At the limit, the `-command` script runs at the global level of the interpreter that set it, and can raise the limit. When the limit is still passed after it, the child stops with the error `command count limit exceeded`, `time limit exceeded`, or `memory limit exceeded`. For the command and time limits, `catch` in the child does not stop that error, and each later command of the child fails until the parent changes the limit. The memory limit ends the current evaluation of the child, with the error code `TCL LIMIT MEMORY`; the value that failed is freed. A child that still holds more than the limit fails at its next evaluation, until the parent raises the limit. The parent can catch the error.
 
             PATH must not be the current interpreter. The command of a child has the same form: `$c limit commands -value 1000`.
         }
@@ -481,7 +483,7 @@ command interp {
             summary {A child of the current interpreter.}
         }
         argument TYPE {
-            type {commands or time}
+            type {commands, time, or memory}
             summary {The limit to read or set.}
         }
         option -command {
@@ -505,10 +507,11 @@ command interp {
         }
         option -value {
             type {integer, 0 or more, or empty}
-            summary {The command limit: the count of compute units of the child.}
-            description {The child stops when the count of `info cmdcount` in it reaches the value. An empty value removes the limit.}
+            summary {The command limit in compute units, or the memory limit in bytes.}
+            description {For `commands`, the child stops when the count of `info cmdcount` in it reaches the value. For `memory`, the value is the most bytes of the live allocations of the child. An empty value removes the limit.}
             example {set c [interp create]; interp limit $c commands -value 500; catch {interp eval $c {while 1 {}}} m; set m} {command count limit exceeded}
             error {interp limit [interp create] commands -value -1} {command limit value must be at least 0} {TCL OPERATION INTERP BADVALUE}
+            error {interp limit [interp create] memory -value -1} {memory limit value must be at least 0} {TCL OPERATION INTERP BADVALUE}
         }
         option -seconds {
             type {integer, 0 or more, or empty}
@@ -528,7 +531,10 @@ command interp {
         example {set c [interp create]; interp limit $c commands} {-command {} -granularity 1 -value {}}
         example {interp limit $c commands -value 1000; catch {interp eval $c {while 1 {}}} m; set m} {command count limit exceeded}
         example {interp limit $c commands -value {}; interp eval $c {set a 1}} 1
+        example {interp limit $c memory -value 2000000; list [catch {interp eval $c {set s x; while 1 {append s $s}}} m o] $m [dict get $o -errorcode]} {1 {memory limit exceeded} {TCL LIMIT MEMORY}}
+        example {interp limit $c memory} {-command {} -granularity 1 -value 2000000}
         error {interp limit {} commands -value 10} {limits on current interpreter inaccessible} {TCL OPERATION INTERP SELF}
+        difference {Tcl has no limit type `memory`. The error of a bad type keeps the text of Tcl, which names only `commands` and `time`.}
         error {interp limit $c foo} {bad limit type "foo": must be commands or time} {TCL LOOKUP INDEX {limit type}}
     }
 

@@ -153,6 +153,8 @@ pub const Span = struct {
     alignment: Alignment = .@"16",
     /// True for a span of the page pool of the heap.
     pooled: bool = false,
+    /// The interpreter that took the span (`Owner`), or null for the root.
+    owner: ?*Owner = null,
     next: ?*Span = null,
     /// A set bit: the block is free.
     free: []u64,
@@ -187,8 +189,67 @@ fn recipOf(size: usize) u64 {
     return (@as(u64, 1) << recip_shift) / size + 1;
 }
 
+/// The pages of each class and kind of one owner: `cur` serves the
+/// allocations, and `partial` has the other pages with free blocks.
+pub const Lists = struct {
+    cur: [kinds * class_count]?*Span = @splat(null),
+    partial: [kinds * class_count]?*Span = @splat(null),
+};
+
+/// The spans of a child interpreter in the heap of its tree (ztcl#2543).
+/// A span belongs to the owner that ran when the heap took it, and a
+/// small block comes only from a page of the running owner, so `bytes`
+/// is the memory of the owner and of its descendants: a span charges its
+/// bytes to its owner and to each ancestor, and its free gives them
+/// back. At the delete of a child, its spans pass to its parent. The
+/// root has no owner: its count is `Heap.bytes`.
+pub const Owner = struct {
+    lists: Lists = .{},
+    bytes: usize = 0,
+    /// Past these bytes, a charge calls `Heap.over_fn`.
+    limit: usize = std.math.maxInt(usize),
+    parent: ?*Owner = null,
+    next: ?*Owner = null,
+    /// The interpreter is gone (`Heap.dropOwner`).
+    dead: bool = false,
+
+    /// Takes the pages of the lists of `x`, a dead sibling. Each moves
+    /// its bytes from `x` to `o`; their parent counts them already.
+    fn adopt(o: *Owner, x: *Owner) void {
+        for (&x.lists.cur, &x.lists.partial, &o.lists.cur, &o.lists.partial) |c, p, *oc, *op| {
+            if (c) |s| o.take(x, s);
+            oc.* = c;
+            var at = p;
+            while (at) |s| : (at = s.next) o.take(x, s);
+            op.* = p;
+        }
+        x.lists = .{};
+    }
+
+    fn take(o: *Owner, x: *Owner, s: *Span) void {
+        s.owner = o;
+        x.bytes -|= s.len;
+        o.bytes += s.len;
+    }
+
+    fn credit(o: ?*Owner, n: usize) void {
+        var at = o;
+        while (at) |x| : (at = x.parent) x.bytes -|= n;
+    }
+};
+
 pub const Heap = struct {
     backing: Allocator,
+    /// The owner that runs: its pages are in `cur` and `partial`. Null:
+    /// the root, with its pages in `root_lists` while a child runs.
+    own: ?*Owner = null,
+    root_lists: Lists = .{},
+    /// The owners of the heap, a list through `Owner.next`.
+    owners: ?*Owner = null,
+    /// Called when a charge takes an owner past its `limit`, so that the
+    /// interpreter checks its limits at its next safe point.
+    over_fn: ?*const fn (ctx: *anyopaque) void = null,
+    over_ctx: *anyopaque = undefined,
     /// The bytes of the heap at which the next collection starts.
     threshold: usize = min_threshold,
     /// The least bytes of free pages that the pool keeps after a sweep.
@@ -474,6 +535,7 @@ pub const Heap = struct {
         h.reset();
         if (h.pool) |*p| p.deinit();
         h.pool = null;
+        h.freeOwners(true);
         h.spans.deinit(h.backing);
         h.work.deinit(h.backing);
         h.backing.free(h.table);
@@ -491,6 +553,8 @@ pub const Heap = struct {
         h.spans.clearRetainingCapacity();
         h.cur = @splat(null);
         h.partial = @splat(null);
+        h.clearOwners();
+        h.freeOwners(false);
         h.last = null;
         h.lo = std.math.maxInt(usize);
         h.hi = 0;
@@ -783,9 +847,97 @@ pub const Heap = struct {
         return s;
     }
 
+    /// Adds `o`, a child of `parent` (null: the root), to the owners.
+    /// A new owner, a child of `parent` (null: the root).
+    pub fn newOwner(h: *Heap, parent: ?*Owner) Allocator.Error!*Owner {
+        const o = try h.backing.create(Owner);
+        o.* = .{ .parent = parent, .next = h.owners };
+        h.owners = o;
+        // A loop that makes and deletes children would else take new
+        // pages for each child, and the pages of the old ones would wait
+        // for the next collection.
+        var at = o.next;
+        while (at) |x| : (at = x.next) {
+            if (x.dead and x.parent == parent) {
+                o.adopt(x);
+                break;
+            }
+        }
+        return o;
+    }
+
+    /// Ends `o`, which does not run. Its spans pass to its nearest live
+    /// ancestor at the next sweep, which visits each span, and the sweep
+    /// then frees `o`. Its count is already in its ancestors. A new
+    /// sibling takes its lists before then (`newOwner`).
+    pub fn dropOwner(h: *Heap, o: *Owner) void {
+        std.debug.assert(h.own != o);
+        o.dead = true;
+        o.limit = std.math.maxInt(usize);
+    }
+
+    /// `o`, or its nearest ancestor that is not dead.
+    fn liveOwner(o: ?*Owner) ?*Owner {
+        var at = o;
+        while (at) |x| : (at = x.parent) {
+            if (!x.dead) return x;
+        }
+        return null;
+    }
+
+    /// Frees the dead owners, once no span names them. `all` frees
+    /// each owner, for `deinit`.
+    fn freeOwners(h: *Heap, all: bool) void {
+        var at = &h.owners;
+        while (at.*) |x| {
+            if (all or x.dead) {
+                at.* = x.next;
+                h.backing.destroy(x);
+            } else at = &x.next;
+        }
+    }
+
+    /// Makes `o` the running owner, and gives the old owner its pages.
+    pub fn setOwner(h: *Heap, o: ?*Owner) void {
+        if (o == h.own) return;
+        const old = h.listsOf(h.own);
+        old.cur = h.cur;
+        old.partial = h.partial;
+        const new = h.listsOf(o);
+        h.cur = new.cur;
+        h.partial = new.partial;
+        new.* = .{};
+        h.own = o;
+    }
+
+    fn chargeOwner(h: *Heap, o: ?*Owner, n: usize) void {
+        var over = false;
+        var at = o;
+        while (at) |x| : (at = x.parent) {
+            x.bytes += n;
+            if (x.bytes > x.limit) over = true;
+        }
+        if (over) if (h.over_fn) |f| f(h.over_ctx);
+    }
+
+    fn listsOf(h: *Heap, o: ?*Owner) *Lists {
+        return if (o) |x| &x.lists else &h.root_lists;
+    }
+
+    fn clearOwners(h: *Heap) void {
+        h.root_lists = .{};
+        var at = h.owners;
+        while (at) |x| : (at = x.next) {
+            x.lists = .{};
+            if (h.spans.items.len == 0) x.bytes = 0;
+        }
+    }
+
     fn insert(h: *Heap, s: *Span) Allocator.Error!void {
         const i = h.lowerBound(s.base);
         try h.spans.insert(h.backing, i, s);
+        s.owner = h.own;
+        h.chargeOwner(s.owner, s.len);
         h.lo = @min(h.lo, s.base);
         h.hi = @max(h.hi, s.base + s.len);
         h.bytes += s.len;
@@ -796,7 +948,9 @@ pub const Heap = struct {
     fn newPage(h: *Heap, index: usize) ?*Span {
         const class = index % class_count;
         const size = class_size[class];
-        const page = pageBytes(size, h.bytes);
+        // A child sizes its pages by its own bytes: a small child of a
+        // large heap takes small pages.
+        const page = pageBytes(size, if (h.own) |o| o.bytes else h.bytes);
         const count: usize = page / size;
         const got = h.spanMem(page, span_align) orelse return null;
         const mem = got.mem;
@@ -989,6 +1143,7 @@ pub const Heap = struct {
             return false;
         }
         h.bytes += size - s.len;
+        h.chargeOwner(s.owner, size - s.len);
         h.stats.peak_bytes = @max(h.stats.peak_bytes, h.bytes);
         s.len = size;
         s.size = @intCast(@min(size, std.math.maxInt(u32)));
@@ -1011,6 +1166,7 @@ pub const Heap = struct {
             _ = h.spans.orderedRemove(h.lowerBound(s.base));
             h.last = null;
             h.bytes -= s.len;
+            Owner.credit(s.owner, s.len);
             h.freeSpan(s);
             return;
         }
@@ -1641,6 +1797,7 @@ fn sweep(h: *Heap) void {
     }
     h.cur = @splat(null);
     h.partial = @splat(null);
+    h.clearOwners();
     h.last = null;
     h.counts = @splat(.{});
     h.hints = @splat(.{});
@@ -1664,10 +1821,12 @@ fn sweep(h: *Heap) void {
             if (s.mark[0] == 0) {
                 if (poison) @memset(@as([*]u8, @ptrFromInt(s.base))[0..s.len], dead_byte);
                 h.bytes -= s.len;
+                Owner.credit(s.owner, s.len);
                 h.freeLarge(s, poison);
                 continue;
             }
             s.mark[0] = 0;
+            s.owner = Heap.liveOwner(s.owner);
             live_bytes += s.len;
             if (s.noscan) live_flat += s.len;
             items[keep] = s;
@@ -1700,20 +1859,24 @@ fn sweep(h: *Heap) void {
         }
         if (live == 0) {
             h.bytes -= s.len;
+            Owner.credit(s.owner, s.len);
             h.freeSpan(s);
             continue;
         }
         live_bytes += live * s.size;
         s.cursor = 0;
+        s.owner = Heap.liveOwner(s.owner);
         if (any_free) {
             const index = @as(usize, @intFromBool(s.noscan)) * class_count + s.class;
-            s.next = h.partial[index];
-            h.partial[index] = s;
+            const pl = if (s.owner == h.own) &h.partial else &h.listsOf(s.owner).partial;
+            s.next = pl[index];
+            pl[index] = s;
         }
         items[keep] = s;
         keep += 1;
     }
     h.spans.shrinkRetainingCapacity(keep);
+    h.freeOwners(false);
     // A collection that frees under half of the heap shows a heap that
     // grows with live data. The next one then waits for four times the
     // live bytes, so the mark cost of a growing structure stays low. A

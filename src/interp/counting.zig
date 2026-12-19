@@ -180,6 +180,14 @@ pub const Counting = struct {
         c.sync();
     }
 
+    /// A child passed the limit of its heap owner (`Heap.over_fn`): a
+    /// collection is due now, and the safe point after it checks the
+    /// limit.
+    pub fn ownerOver(ctx: *anyopaque) void {
+        const c: *Counting = @ptrCast(@alignCast(ctx));
+        c.rearm(0);
+    }
+
     /// Sets the value of `used` at which the next collection is due.
     pub fn rearm(c: *Counting, at: usize) void {
         c.gc_at = at;

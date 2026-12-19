@@ -136,7 +136,7 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     }
     if (it.cancel_flags.load(.acquire) != 0) try it.cancelPoint();
     const c = &root.counter;
-    var want = c.used >= c.gc_at or it.counter.used > it.mem_limit;
+    var want = c.used >= c.gc_at or it.counter.used > it.mem_limit or @import("../interplimit.zig").memOver(it);
     const stress = h.stress != 0;
     if (stress) want = (!gc.precise or vm_point) and h.stressDue() or it.counter.used > it.mem_limit;
     var next = c.used +| (1 << 20);
@@ -161,7 +161,16 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     // high, so the next clean point of `vm.exec` collects.
     const waiting = gc.precise and !collected and root.gc.on and it.gc.scope != 0;
     if (stress) c.rearm(0) else if (!waiting) c.rearm(next);
-    if (it.overLimit()) return it.memError();
+    try it.memCheck();
+}
+
+/// Fails when `it` is over its memory limit. A limit of `interp limit
+/// memory` runs its callback first, which can raise the limit.
+pub fn memCheck(it: *Interp) Error!void {
+    const lim = @import("../interplimit.zig");
+    if (!it.overLimit() and !lim.memOver(it)) return;
+    if (try lim.memRaised(it)) return;
+    return it.memError();
 }
 
 /// The error at the memory limit. Its message is static, so the
@@ -170,6 +179,12 @@ pub fn memError(it: *Interp) Error {
     var root = it;
     while (root.parent) |p| root = p;
     const in_thread = if (root.worker) |w| !w.is_main else false;
+    if (!it.overLimit() and @import("../interplimit.zig").memOver(it)) {
+        it.result = .{ .str = "memory limit exceeded" };
+        it.err.code = .{ .str = "TCL LIMIT MEMORY" };
+        it.err.active = false;
+        return error.TclError;
+    }
     it.result = .{ .str = if (in_thread) "the thread used too much memory: its limit is -memory of thread::create, or --thread-mem" else "the script used too much memory" };
     it.err.code = .{ .str = "NONE" };
     it.err.active = false;

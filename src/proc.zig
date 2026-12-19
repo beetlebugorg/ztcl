@@ -1490,7 +1490,7 @@ fn runRemote(it: *Interp, where: *const Where, plan: *Plan) Error!Value {
     const end = job.vt.wait(job.ctx);
     var text: std.ArrayList(u8) = .empty;
     try text.appendSlice(a, end.out);
-    if (it.overLimit()) return it.memError();
+    try it.memCheck();
     const failed = try remoteFailed(it, end, &text, plan.ignore_err);
     const res = if (plan.keep_newline) text.items else stripNewline(text.items);
     if (failed) {

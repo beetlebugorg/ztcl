@@ -695,6 +695,10 @@ pub const Interp = struct {
     /// shares the heap of its parent, so a pointer between the two
     /// interpreters keeps its target alive.
     heap: *Heap,
+    /// The count of the memory of a child in the heap of its tree
+    /// (`Heap.addOwner`). Null for the root. A pointer keeps the offsets
+    /// of the fields that the JIT reads small.
+    mem_own: ?*@import("../heap.zig").Owner = null,
     /// The most bytes that the arena can hold. Above the limit, the
     /// next command or loop pass stops the script with an error, and
     /// `catch` cannot catch this error. Call `reset` to free the memory.
@@ -1236,6 +1240,7 @@ pub const Interp = struct {
     pub const scrubStack = limits_part.scrubStack;
     pub const memPointBody = limits_part.memPointBody;
     pub const memError = limits_part.memError;
+    pub const memCheck = limits_part.memCheck;
     pub const markDirect = limits_part.markDirect;
     pub const clearDirect = limits_part.clearDirect;
     pub const takeDirect = limits_part.takeDirect;

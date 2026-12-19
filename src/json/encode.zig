@@ -66,7 +66,7 @@ pub const Writer = struct {
         w.paid_at = w.out.items.len;
         w.made = 0;
         try it.spendUnits(cost);
-        if (it.overLimit()) return it.memError();
+        try it.memCheck();
     }
 
     pub fn string(w: *Writer, s: []const u8) Error!void {

@@ -166,7 +166,13 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     defer if (own) {
         it.cmd_saved = it.cmd_base -| (it.compute_limit + it.lim_hold);
     };
-    var r = it.evalTopInner(body);
+    // A child over its limit of `interp limit memory` (ztcl#2543) fails
+    // before it runs, and at the end of a run, after a collection.
+    const lim = @import("../interplimit.zig");
+    var r = if (if (lim.memOver(it)) it.memCheck() else {}) |_| it.evalTopInner(body) else |e| e;
+    if (r) |v| {
+        if (lim.memOver(it)) r = if (it.memPointBody(false)) v else |e| e;
+    } else |_| {}
     // A refused request becomes the error of the memory limit, also
     // when a command did not pass the allocation error on.
     if (it.counter.refused) {
