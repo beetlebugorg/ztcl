@@ -304,6 +304,18 @@ The numbers of the worker cross from its host to the host of the lander as the r
 
 A land that a review agent checked carries two lines in a commit (ztcl#2522): `Reviewer: NAME MODEL`, then `Review: F1 fixed, F2 false, F3 skipped`, with one mark for each finding of the review. `fixed` is a true finding that the branch fixes, `false` is a wrong finding, and `skipped` is a true finding left for later. The lander writes one row for each review to `WORK/reviews.tsv`, and `./dev ledger reviews` lists each reviewer and model with its true rate: fixed / (fixed + false). `./dev land` warns when a branch has a `Reviewer:` line with no `Review:` line. A land with no review needs neither line.
 
+
+## The retro
+
+`./dev retro` gives one proposal from the numbers of the work since the last retro (ztcl#2523). It reads the events of the lander, the ledger rows and the review marks of the last day, and the cost file of `ztcl code`. The proposal comes from the first rule that the numbers meet:
+
+1. A red gate after a green land: a check of the land for the most common cause.
+2. A reason of a skip that 3 or more lands hit: a step for the worker before the push.
+3. A reviewer with 5 or more marked findings and a true rate under 50%: a smaller part for it in the reviews.
+4. A median of 2 or more failed checks before a green land: `./dev land -dry` before each push.
+
+It also names the command of `ztcl code` with the most output. The text goes to stdout and to `WORK/retro/DAY.md`, and `WORK/retro-mark` keeps the place in the events log, so the next run reads only new events. `-all` reads the whole log and keeps the mark. A proposal changes nothing: the owner approves it, and then it lands as code. Run it once a day, at the end of the work day, on the host of the lander.
+
 ## The rules of the coordinator
 
 `./dev coord` has the rules of the coordinator as code (ztcl#2408, jcode#41). A coordinator, such as an agent of jcode, runs `./dev coord tick` in a loop and carries out its actions. Only the action `wake` needs a decision of a model.

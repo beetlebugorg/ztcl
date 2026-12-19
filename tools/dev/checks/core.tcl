@@ -54,6 +54,12 @@ check ledger-reviews core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/ledger-reviews.tcl
 }
 
+# ./dev retro: the counts of the events and the rules of a proposal
+# (ztcl#2523).
+check retro core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/retro.tcl
+}
+
 # The AVR compiler (src/avr/): each script of tests/avr/ gives the same
 # output on the fake board in Tcl and in the simulator of each chip.
 check avr core {
