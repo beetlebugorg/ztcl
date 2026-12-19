@@ -235,3 +235,9 @@ Each step needs the board tests of the open items above first: the alpha mode of
 - Confirmed: INTSTAT bit 7 latches only while INTEN bit 7 is set (with INTEN = 0 it stayed 0 for 2 s). A write of 1 clears it.
 - Measured: with INTEN = 0x80, bit 7 comes each 16.81 ms (59.5 Hz; pixel clock 29.5 MHz). The firmware leaves INTEN at 0.
 - Not yet known: whether the firmware's VPU takes the PV2 interrupt when INTEN is set; the test held it 2 s and reset INTEN to 0 with no fault.
+
+## Board test of a plane of our own, 2026-12-19 (`tclos::plane`, ztk)
+
+- Confirmed: a plane of 800x480 ARGB in a buffer of the ARM heap, at the bus address of `v3d.busOf` (the C alias, 0xc5322000), after a clean of the cache. The list was the 7 words of the firmware, our 7 words, and the end word, at index 0xe00. DISPLACT1 took 0xe00 at the next frame, and the context words of our plane changed: the pointer context went to 0xc5451e80, about 400 lines into the buffer. The HVS reads the buffer.
+- Confirmed: the firmware list moves from boot to boot (0x994, then 0x664). Read DISPLIST1 (0x24) for its index each time; never write a fixed index back.
+- Open: the look of each alpha mode. `tclos::plane test MODE` shows a red plane with an alpha from 0 at the left to 255 at the right; `tclos::plane off` ends it. The mode that fades from the left reads the alpha of each pixel.
