@@ -232,4 +232,9 @@ check "websocket: the server echoes the message" [string match "connect: $echoUr
 set errs [pageErrors]
 check "websocket: no page errors" [expr {![llength $errs]}] [join $errs "; "]
 
+# ---- tcl_platform of a page (#2539) ----
+
+set v [evalJS {(async () => { const { Interp } = await import("./ztcl.mjs"); const t = await Interp.create(new URL("ztcl-host.wasm", location.href)); return t.eval("list $tcl_platform(os) $tcl_platform(machine) $tcl_platform(pointerSize)").result; })()}]
+check "tcl_platform: os web, machine wasm32" [expr {$v eq "web wasm32 4"}] $v
+
 done [expr {$failed ? 1 : 0}]

@@ -687,6 +687,26 @@ export class Interp {
       if (rc !== 0) throw new Error("ztcl_allow: out of memory");
     }
     if (packages) this._addLoad(packages);
+    this._setPlatform();
+  }
+
+  // Sets tcl_platform to the values of the host, as the ztcl program
+  // does: os web in a page, the os of the process in Node.js, and
+  // machine wasm32 (#2539).
+  _setPlatform() {
+    const os = nodeModule("os");
+    const p = globalThis.process?.platform;
+    const v = { platform: "unix", os: "web", osVersion: "0", machine: "wasm32", user: "", byteOrder: "littleEndian", wordSize: "4", pointerSize: "4", engine: "ztcl", pathSeparator: ":" };
+    if (os && p) {
+      const names = { linux: "Linux", darwin: "Darwin", win32: "Windows NT", freebsd: "FreeBSD", openbsd: "OpenBSD", netbsd: "NetBSD", sunos: "SunOS", aix: "AIX" };
+      v.os = names[p] ?? p;
+      v.osVersion = os.release();
+      try { v.user = os.userInfo().username; } catch { v.user = ""; }
+      if (p === "win32") { v.platform = "windows"; v.pathSeparator = ";"; }
+    }
+    const q = (s) => "{" + s.replace(/[{}\\]/g, "") + "}";
+    const r = this.eval("array set tcl_platform {" + Object.entries(v).map(([k, x]) => k + " " + q(x)).join(" ") + "}");
+    if (!r.ok) throw new Error("tcl_platform: " + r.result);
   }
 
   /// The size in bytes of the scripts and files of a bundle. Zero for a

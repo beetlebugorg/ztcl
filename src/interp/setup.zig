@@ -175,10 +175,13 @@ pub fn start(it: *Interp) Allocator.Error!void {
 
 /// Sets the variables that each interpreter has. They have fixed
 /// values on all platforms, so a script gives the same result
-/// everywhere.
+/// everywhere, except `wordSize` and `pointerSize`, which follow the
+/// target: a wasm32 build has 4-byte pointers (#2539).
+const ptr_size = std.fmt.comptimePrint("{d}", .{@sizeOf(usize)});
+
 pub fn startVars(it: *Interp) Allocator.Error!void {
     trace.installPrecision(it) catch return error.OutOfMemory;
-    _ = it.eval("array set tcl_platform {platform unix os ztcl osVersion 0 machine generic user {} byteOrder littleEndian wordSize 8 pointerSize 8 engine ztcl pathSeparator :}") catch |e| switch (e) {
+    _ = it.eval("array set tcl_platform {platform unix os ztcl osVersion 0 machine generic user {} byteOrder littleEndian wordSize " ++ ptr_size ++ " pointerSize " ++ ptr_size ++ " engine ztcl pathSeparator :}") catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => unreachable,
     };

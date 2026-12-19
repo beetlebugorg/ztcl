@@ -49,6 +49,15 @@ check(big.memorySize <= 3 * (16 << 20) + (17 << 20), "linear memory near the cap
 big.close();
 
 // Interp.call and the proxy tcl (ztcl#1516): each argument is one word.
+{
+  // tcl_platform of the host in Node.js (#2539).
+  const os = await import("node:os");
+  const names = { linux: "Linux", darwin: "Darwin", win32: "Windows NT" };
+  const pi = await Interp.create(module);
+  const r = pi.eval("list $tcl_platform(os) $tcl_platform(machine) $tcl_platform(wordSize) $tcl_platform(pointerSize) $tcl_platform(osVersion) $tcl_platform(engine)");
+  const want = [names[process.platform] ?? process.platform, "wasm32", "4", "4", os.release(), "ztcl"].join(" ");
+  check(r.ok && r.result === want, `tcl_platform in Node.js: ${r.result}`);
+}
 const ti = await Interp.create(module);
 const t = ti.tcl;
 const hostile = 'a b {c [set v 1] $y "q" \\ ; #z';

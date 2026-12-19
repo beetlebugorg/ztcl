@@ -160,6 +160,23 @@ try {
 
 `Interp.eval` sets the compute limit before each call. So the limit applies to each `eval`, and not to the sum of all calls.
 
+## tcl_platform
+
+The JS module sets the array `tcl_platform` to the values of the host:
+
+| Key | In a browser | In Node.js |
+|---|---|---|
+| `platform` | `unix` | `unix`, or `windows` on Windows |
+| `os` | `web` | `Linux`, `Darwin`, or `Windows NT`, as tclsh gives it |
+| `osVersion` | `0` | the release of the kernel (`os.release()`) |
+| `machine` | `wasm32` | `wasm32` |
+| `wordSize`, `pointerSize` | `4` | `4` |
+| `byteOrder` | `littleEndian` | `littleEndian` |
+| `engine` | `ztcl` | `ztcl` |
+| `user` | empty | the user of the process |
+
+An embedder with no JS module keeps the fixed values of the sandbox, with `wordSize` and `pointerSize` of the target.
+
 ## Limits
 
 - **Compute units.** Each command and each loop pass uses compute units. At the limit, the script stops with the error `compute limit reached`. `catch` and `try` cannot catch it. The same script stops at the same point in each browser and in Node.js.
