@@ -450,35 +450,16 @@ fn ztcl_web_serial_allow(h: *Handle) callconv(.c) i32 {
     return 0;
 }
 
-/// The Tcl wrappers of the groups of `web::` (src/web/). The helpers of
-/// `common.tcl` run before each one, and a second run of them defines
-/// the same procs again.
-const web_libs = [_]struct { group: []const u8, script: []const u8 }{
-    .{ .group = "bluetooth", .script = @embedFile("web/bluetooth.tcl") },
-    .{ .group = "gamepad", .script = @embedFile("web/gamepad.tcl") },
-    .{ .group = "midi", .script = @embedFile("web/midi.tcl") },
-    .{ .group = "usb", .script = @embedFile("web/usb.tcl") },
-    .{ .group = "hid", .script = @embedFile("web/hid.tcl") },
-    // The browser backend of the package ztcl::websocket (#2538).
-    .{ .group = "websocket", .script = @embedFile("lib/websocket.tcl") },
-};
-
 /// Runs the Tcl wrapper of the group `ptr[0..len]`, such as
 /// `bluetooth`, at the global level. The host calls it for each granted
 /// group, after `ztcl_web_allow`. Gives 0, 1 with the error in the
 /// result, or 2 for a group with no wrapper.
 fn ztcl_web_lib(h: *Handle, ptr: [*]const u8, len: usize) callconv(.c) i32 {
-    for (web_libs) |lib| {
-        if (!std.mem.eql(u8, lib.group, ptr[0..len])) continue;
-        for ([_][]const u8{ @embedFile("web/common.tcl"), lib.script }) |script| {
-            _ = h.it.eval(script) catch |e| {
-                h.result = if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e);
-                return 1;
-            };
-        }
-        return 0;
-    }
-    return 2;
+    const found = @import("wasmweb.zig").loadLib(&h.it, ptr[0..len]) catch |e| {
+        h.result = if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e);
+        return 1;
+    };
+    return if (found) 0 else 2;
 }
 
 /// Adds the channels of WebUSB: the stream commands of `wasmfiles.zig`

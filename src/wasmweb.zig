@@ -423,3 +423,32 @@ test "a reply of words and lists reads as a Tcl list" {
     at = 0;
     try std.testing.expect((try readValue(aa, out.items[0..7], &at)) == null);
 }
+
+/// The Tcl wrappers of the groups of `web::` (src/web/). The helpers of
+/// `common.tcl` run before each one, and a second run of them defines
+/// the same procs again.
+pub const libs = [_]struct { group: []const u8, script: []const u8 }{
+    .{ .group = "bluetooth", .script = @embedFile("web/bluetooth.tcl") },
+    .{ .group = "gamepad", .script = @embedFile("web/gamepad.tcl") },
+    .{ .group = "midi", .script = @embedFile("web/midi.tcl") },
+    .{ .group = "usb", .script = @embedFile("web/usb.tcl") },
+    .{ .group = "hid", .script = @embedFile("web/hid.tcl") },
+    // The browser backend of the package ztcl::websocket (#2538).
+    .{ .group = "websocket", .script = @embedFile("lib/websocket.tcl") },
+};
+
+/// The helpers that run before each wrapper of `libs`.
+pub const common = @embedFile("web/common.tcl");
+
+/// Runs `common` and the wrapper of `group`, such as `bluetooth`, at the
+/// global level of `it`. Gives false for a group with no wrapper. An
+/// embedder such as ztk.wasm calls it for each granted group.
+pub fn loadLib(it: *Interp, group: []const u8) Error!bool {
+    for (libs) |lib| {
+        if (!std.mem.eql(u8, lib.group, group)) continue;
+        _ = try it.eval(common);
+        _ = try it.eval(lib.script);
+        return true;
+    }
+    return false;
+}

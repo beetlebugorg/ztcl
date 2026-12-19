@@ -223,6 +223,11 @@ pub const jit_tier2 = @import("jit/tier2.zig");
 /// module that links ztcl and gives the import `ztcl_host.dom`, such as
 /// `ztk.wasm`. Only a module that calls `wasmdom.allow` has the command.
 pub const wasmdom = @import("wasmdom.zig");
+/// The commands `web::`, the Tcl wrappers of their groups (`libs`,
+/// `loadLib`), and the list split of the host (`split`), for a
+/// WebAssembly module that links ztcl and loads `ztcl-web.mjs`, such as
+/// `ztk.wasm`. The replies of the host go through `webasync.reply`.
+pub const wasmweb = @import("wasmweb.zig");
 /// The bundle of `ztcl build --wasm`.
 pub const wasmbundle = @import("wasmbundle.zig");
 /// The interactive shell of the `ztcl` program and its terminal, for the `ztcl` program
