@@ -114,17 +114,13 @@ set c [ztcl::websocket connect wss://echo.example.org/chat -onmessage show]
 ztcl::websocket send $c "hello"
 ```
 
-The same script with `-onmessage` runs in the `ztcl` program and in the page. The demo [WebSocket echo](https://beetlebug.org/ztcl/playground/websocket.html) connects a page to an echo server in the `ztcl` program. To run it on your computer, start the server, which prints its URL:
+The same script with `-onmessage` runs in the `ztcl` program and in the page. The demo [WebSocket echo](https://beetlebug.org/ztcl/playground/websocket.html) connects the page to an echo server in the `ztcl` program on your computer. Save [echo-server.tcl](https://github.com/beetlebugorg/ztcl/blob/main/examples/websocket/echo-server.tcl), start it with a release of `ztcl`, and give the demo the URL that it prints:
 
 ```sh
-ztcl --allow package,socket,channels,event,clock examples/websocket/echo-server.tcl
+ztcl --allow package,socket,channels,event,clock echo-server.tcl
 ```
 
-In a checkout of ztcl with `zig build wasm-host` done, serve the playground on `http://127.0.0.1:8000/playground/`, and open `websocket.html` there:
-
-```sh
-ztcl --allow file,channels,socket,event --tclsh tools/docs/playground.tcl
-```
+In your own page, the package `@beetlebug/ztcl` of npm ([WebAssembly](../webassembly.md)) has `ztcl-host.wasm` and `ztcl-web.mjs`. Turn on the group with `allow: ["web:websocket"]` and `web` set to the module `ztcl-web.mjs`.
 
 These are the differences in the page:
 
