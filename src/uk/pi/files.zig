@@ -18,7 +18,7 @@
 const std = @import("std");
 const memfs = @import("../../memfs.zig");
 const store = @import("store.zig");
-const Interp = @import("../../interp.zig").Interp;
+const Interp = @import("../../interp/interp.zig").Interp;
 
 pub const Program = struct {
     st: *store.Store,

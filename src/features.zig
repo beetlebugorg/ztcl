@@ -16,7 +16,7 @@
 const std = @import("std");
 const options = @import("build_options");
 pub const table = @import("features_table.zig");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 
 /// The comma list of `-Ddrop`, or empty.

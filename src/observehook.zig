@@ -23,7 +23,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const Interp = @import("interp.zig").Interp;
+const Interp = @import("interp/interp.zig").Interp;
 
 pub const Hooks = struct {
     ctx: *anyopaque,

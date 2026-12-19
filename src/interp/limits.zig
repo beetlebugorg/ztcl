@@ -1,0 +1,497 @@
+//! The limits of an interpreter: the memory points, the collector, the holds and the roots, the cancel of an evaluation, and the compute units.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const I = @import("interp.zig");
+const Interp = I.Interp;
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const value = @import("../value.zig");
+const cmds = @import("../cmds.zig");
+const vm = @import("../vm.zig");
+const thread_mod = @import("../thread.zig");
+const trace = @import("../trace.zig");
+const gc = @import("../gc.zig");
+const Value = I.Value;
+const Error = I.Error;
+const Script = I.Script;
+const Command = I.Command;
+const host_margin: usize = 128;
+const scrub_bytes = Interp.scrub_bytes;
+const cancel_max = Interp.cancel_max;
+const cancel_bits = Interp.cancel_bits;
+const list = Interp.list;
+const eval = Interp.eval;
+const call = Interp.call;
+const level = Interp.level;
+
+/// Starts a collection at each Nth allocation. Zero turns the mode off.
+pub fn setGcStress(it: *Interp, n: u32) void {
+    it.heap.stress = n;
+    it.heap.stress_left = 0;
+    it.heap.stress_alloc = n != 0 and gc.native_scan;
+    var root = it;
+    while (root.parent) |p| root = p;
+    root.counter.rearm(if (n != 0) 0 else @import("../heap.zig").min_threshold);
+}
+
+/// The count of collections that the heap ran.
+pub fn gcCount(it: *const Interp) u64 {
+    return it.heap.collections;
+}
+
+/// Runs a collection now. Only the roots of the collector keep a
+/// value: use `hold` for a value of the embedder.
+pub fn collect(it: *Interp) void {
+    it.gc.manual = true;
+    defer it.gc.manual = false;
+    it.heap.roots_ctx = it;
+    if (gc.allowed(it)) @import("../heap.zig").collect(it.heap);
+}
+
+/// The limit check of a safe point. `trip` is at or above the limit:
+/// the memory limit is reached, or a collection is due. `vm_point`
+/// is true only in `vm.exec`, where each live value is in memory
+/// that the collector reads.
+pub inline fn memPoint(it: *Interp, vm_point: bool) Error!void {
+    const observe = @import("../observehook.zig");
+    if (observe.hooks.load(.acquire) != null and observe.aside(it, &observeStep)) return;
+    return it.memPointCold(vm_point);
+}
+
+/// The observe service sends the interpreter to `memPoint` to write
+/// its stack: it stores the largest number in `trip`. `sync` sets
+/// `trip` again from the counts. With no other reason for the check,
+/// the result is true, and the check ends there. So the meter, the
+/// threshold of the next collection, and each count stay as with no
+/// service. The function runs on the stack of `observehook.aside`,
+/// not on the native stack of the script. The collector scans each
+/// word of the native stack, and a word that a frame did not write
+/// yet holds the word of an older call at that depth. A frame of a
+/// request, or the zeros of `memPointCold`, changed those old words.
+/// So the live bytes with the service on differed from the live bytes
+/// with it off (rule 10, #2484).
+pub fn observeStep(p: *anyopaque) callconv(.c) bool {
+    const it: *Interp = @ptrCast(@alignCast(p));
+    var root = it;
+    while (root.parent) |q| root = q;
+    @import("../observehook.zig").publish(it);
+    root.counter.sync();
+    // The decision reads the counts: the service can store in `trip`
+    // again at any time.
+    return root.counter.tripOf() < it.mem_limit and it.cancel_flags.load(.acquire) == 0;
+}
+
+/// The check of a safe point when `trip` is set and a request of the
+/// observe service is not the only reason. First it writes zeros on
+/// the native stack below this frame, where the frames of the check
+/// and of the collection go. The collector scans each word of those
+/// frames, and a word that a frame did not write yet holds the word
+/// of an older call at that depth, for example of an allocation. An
+/// old word that named a dead list kept it, so the live bytes
+/// depended on the calls before the collection, and the memory count
+/// with the observe service on differed from the count with it off
+/// (rule 10). `max_native` is at most half of each stack (a
+/// coroutine, a thread, the main thread of the host), so a frame
+/// within it has more room below than the zeros need. A frame past it
+/// (the check that fails comes later) writes no zeros (rule 5).
+pub noinline fn memPointCold(it: *Interp, vm_point: bool) Error!void {
+    @branchHint(.cold);
+    if (comptime !@import("builtin").cpu.arch.isWasm()) {
+        if (it.native_base -| @frameAddress() + scrub_bytes < it.max_native) scrubStack();
+    }
+    return it.memPointBody(vm_point);
+}
+
+/// Writes zeros on the native stack below the base of an outermost
+/// script. Its frames go on stack that the host used before: an
+/// earlier script, maybe of an interpreter that is gone, whose heap
+/// had the same addresses. A word that a frame did not write yet holds
+/// the word of that older call, and a collection reads it as a
+/// pointer. So the live bytes depended on what the thread ran before,
+/// not only on the script (rules 4 and 10, #2484). The check of a safe
+/// point writes zeros only below its own frame, not in the frames of
+/// the script above it.
+pub inline fn scrubBase(it: *Interp) void {
+    if (comptime @import("builtin").cpu.arch.isWasm()) return;
+    if (host_margin + scrub_bytes < it.max_native) scrubStack();
+}
+
+pub noinline fn scrubStack() void {
+    var buf: [scrub_bytes]u8 = undefined;
+    @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
+}
+
+pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
+    @branchHint(.cold);
+    const heap_mod = @import("../heap.zig");
+    const h = it.heap;
+    var root = it;
+    while (root.parent) |p| root = p;
+    if (it.meter != null) @import("../meter.zig").sync(it);
+    if (root != it and root.meter != null) @import("../meter.zig").sync(root);
+    if (comptime thread_mod.supported) {
+        if (root.worker) |w| try thread_mod.safePoint(it, w);
+    }
+    if (it.cancel_flags.load(.acquire) != 0) try it.cancelPoint();
+    const c = &root.counter;
+    var want = c.used >= c.gc_at or it.counter.used > it.mem_limit;
+    const stress = h.stress != 0;
+    if (stress) want = (!gc.precise or vm_point) and h.stressDue() or it.counter.used > it.mem_limit;
+    var next = c.used +| (1 << 20);
+    var collected = false;
+    if (want) {
+        it.gc.vm_point = vm_point;
+        defer it.gc.vm_point = false;
+        h.roots_ctx = it;
+        if (gc.allowed(it)) {
+            heap_mod.collect(h);
+            collected = h.mark_ok;
+            // The threshold counts the live bytes of the heap, and the
+            // counter all memory of the interpreter: the room before
+            // the next collection is the threshold less the live
+            // bytes. A counter above the threshold with memory out of
+            // the heap would else collect again after 1 MiB (#2518).
+            if (collected) next = c.used +| @max(h.threshold -| h.live_bytes, 1 << 20);
+            if (collected and c.used <= root.mem_limit) c.over_start = false;
+        }
+    }
+    // A precise build that waits for a clean safe point keeps `trip`
+    // high, so the next clean point of `vm.exec` collects.
+    const waiting = gc.precise and !collected and root.gc.on and it.gc.scope != 0;
+    if (stress) c.rearm(0) else if (!waiting) c.rearm(next);
+    if (it.overLimit()) return it.memError();
+}
+
+/// The error at the memory limit. Its message is static, so the
+/// error needs no allocation. The trace has only the message.
+pub fn memError(it: *Interp) Error {
+    var root = it;
+    while (root.parent) |p| root = p;
+    const in_thread = if (root.worker) |w| !w.is_main else false;
+    it.result = .{ .str = if (in_thread) "the thread used too much memory: its limit is -memory of thread::create, or --thread-mem" else "the script used too much memory" };
+    it.err.code = .{ .str = "NONE" };
+    it.err.active = false;
+    return error.TclError;
+}
+
+/// Precise builds: records a call from `vm.exec`. A proc continues
+/// the clean chain. A native command continues it only when
+/// `cmds.isBodyCommand` lists it.
+pub inline fn markDirect(it: *Interp, command: *const Command, words: [*]const Value) void {
+    if (!gc.isClean(it)) return;
+    switch (command.impl) {
+        .proc => it.gc.token = true,
+        .native => |f| if (cmds.isBodyCommand(f)) {
+            it.gc.direct = @intFromPtr(words);
+        },
+    }
+}
+
+/// Precise builds: ends the record of `markDirect`.
+pub inline fn clearDirect(it: *Interp) void {
+    it.gc.token = false;
+    it.gc.direct = 0;
+}
+
+/// True once for the direct call with the words `argv`. The caller
+/// then pins each value that only its frame holds.
+pub fn takeDirect(it: *Interp, argv: []const Value) bool {
+    if (!gc.precise or argv.len == 0) return false;
+    if (it.gc.direct != @intFromPtr(argv.ptr) or !gc.isClean(it)) return false;
+    it.gc.direct = 0;
+    return true;
+}
+
+/// Runs the body script of a command. In a direct call of a precise
+/// build, the body stays in the clean chain. `keep` has each address
+/// that only the frame of the command holds across the body.
+pub fn evalBody(it: *Interp, s: *Script, argv: []const Value, keep: []const usize) Error!Value {
+    if (!it.takeDirect(argv)) return it.evalScript(s);
+    const mark = it.gc.pins.items.len;
+    defer {
+        it.gc.pins.items.len = mark;
+        it.gc.token = false;
+    }
+    try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+    try it.gc.pins.appendSlice(it.heap.backing, keep);
+    s.runs = @max(s.runs, 1);
+    it.gc.token = true;
+    return it.evalScript(s);
+}
+
+/// True when the bytecode drops the result of this call. Clears the
+/// hint.
+pub fn takeDropped(it: *Interp, argv: []const Value) bool {
+    const hit = it.drop_argv == @intFromPtr(argv.ptr);
+    it.drop_argv = 0;
+    return hit;
+}
+
+/// Prepares a proc call from a body command, as `evalBody` does.
+/// Returns the mark for `endProcBody`, or null.
+pub fn beginProcBody(it: *Interp, argv: []const Value, keep: []const usize) Allocator.Error!?usize {
+    if (!it.takeDirect(argv)) return null;
+    const mark = it.gc.pins.items.len;
+    try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+    try it.gc.pins.appendSlice(it.heap.backing, keep);
+    it.gc.token = true;
+    return mark;
+}
+
+pub fn endProcBody(it: *Interp, mark: ?usize) void {
+    const m = mark orelse return;
+    it.gc.pins.items.len = m;
+    it.gc.token = false;
+}
+
+/// Precise builds: a direct call of a command that runs a body many
+/// times, such as a loop, stays in the clean chain for each run of
+/// the body (ztcl#1310). With no clean chain, a collection waits for
+/// the end of the loop. `keep` has each address that only the frame
+/// of the command holds across the runs. Returns the mark for
+/// `endBodies`, or null for a call that is not direct.
+pub fn beginBodies(it: *Interp, argv: []const Value, keep: []const usize) Allocator.Error!?usize {
+    if (!it.takeDirect(argv)) return null;
+    const mark = it.gc.pins.items.len;
+    try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+    try it.gc.pins.appendSlice(it.heap.backing, keep);
+    return mark;
+}
+
+/// Replaces address `i` of the `keep` of `beginBodies`, for a block
+/// that moves between the runs, as the list of the results of `lmap`.
+pub fn moveKept(it: *Interp, mark: ?usize, i: usize, addr: usize) void {
+    const m = mark orelse return;
+    it.gc.pins.items[m + 1 + i] = addr;
+}
+
+/// Runs one body of a command of `beginBodies`. The result is valid
+/// until the next safe point.
+pub fn runBody(it: *Interp, mark: ?usize, s: *Script, drop: bool) Error!Value {
+    if (mark == null) return if (drop) blk: {
+        try it.evalDropped(s);
+        break :blk Value.empty;
+    } else it.evalScript(s);
+    defer it.gc.token = false;
+    s.runs = @max(s.runs, 1);
+    it.gc.token = true;
+    if (drop) {
+        try it.evalDropped(s);
+        return Value.empty;
+    }
+    return it.evalScript(s);
+}
+
+pub fn endBodies(it: *Interp, mark: ?usize) void {
+    it.endProcBody(mark);
+}
+
+/// The limit check of each safe point outside `vm.exec`.
+pub inline fn checkMem(it: *Interp) Error!void {
+    if (it.counter.trip >= it.mem_limit) try it.memPoint(false);
+}
+
+/// Keeps `v` and each block that it reaches until `release(v)`. A
+/// value from `eval` is valid until the next call into the
+/// interpreter. `hold` keeps it longer.
+pub fn hold(it: *Interp, v: Value) Allocator.Error!void {
+    try it.held.hold(it.heap.backing, v);
+}
+
+/// Ends one `hold` of `v`.
+pub fn release(it: *Interp, v: Value) void {
+    it.held.release(v);
+}
+
+/// Adds a range of embedder memory that can hold values. Each
+/// aligned word of the range is a possible pointer.
+pub fn addRoot(it: *Interp, bytes: []const u8) Allocator.Error!void {
+    try it.gc.roots.append(it.heap.backing, bytes);
+}
+
+/// Ends `addRoot` for the same range.
+pub fn removeRoot(it: *Interp, bytes: []const u8) void {
+    for (it.gc.roots.items, 0..) |r, i| {
+        if (r.ptr == bytes.ptr and r.len == bytes.len) {
+            _ = it.gc.roots.swapRemove(i);
+            return;
+        }
+    }
+}
+
+/// Frees the tables of the caches that key a value by its address,
+/// and empties the text cache.
+pub fn freeCaches(it: *Interp) void {
+    it.caches.script.deinit(it.heap.backing);
+    it.caches.expr.deinit(it.heap.backing);
+    it.caches.lambda.deinit(it.heap.backing);
+    it.cmd_values.deinit(it.heap.backing);
+    it.cmd_values = .empty;
+    it.caches.script = .empty;
+    it.caches.expr = .empty;
+    it.caches.lambda = .empty;
+    it.caches.text = @splat(.{});
+    it.caches.text_hand = 0;
+    it.caches.text_used = 0;
+}
+
+/// True when this interpreter owns its heap.
+pub fn isRoot(it: *const Interp) bool {
+    return it.heap == &it.own_heap;
+}
+
+/// Tells the heap how to find the roots of a collection.
+pub fn setRoots(it: *Interp) void {
+    it.own_heap.roots_ctx = it;
+    it.own_heap.roots_fn = gc.markRoots;
+}
+
+/// Frees the memory of past evaluations and keeps the commands, the
+/// procs, the namespaces, and the point programs. Call it between
+/// evaluations. Each value in `roots` stays valid at a new address.
+/// All other values from before the call are invalid after it.
+pub fn compact(it: *Interp, roots: []Value, opts: @import("../compact.zig").Options) @import("../compact.zig").Error!void {
+    return @import("../compact.zig").run(it, roots, opts);
+}
+
+/// The bytes that the arena holds now.
+pub fn memUsed(it: *const Interp) usize {
+    return it.counter.used;
+}
+
+/// Cancels the script that runs in `it`, from any thread. The script
+/// gets an error at its next check point: "eval canceled" with the
+/// error code `TCL CANCEL ICANCEL`, or with `unwind` "eval unwound"
+/// with `TCL CANCEL IUNWIND`, which `catch` does not stop. `text` replaces
+/// the message. A script that waits in the event loop of a thread
+/// wakes.
+pub fn cancelEval(it: *Interp, unwind: bool, text: ?[]const u8) Allocator.Error!void {
+    while (!it.cancel_lock.tryLock()) {}
+    if (text) |t| {
+        const n = @min(t.len, cancel_max);
+        @memcpy(it.cancel_buf[0..n], t[0..n]);
+        it.cancel_len = @intCast(n);
+    } else it.cancel_len = null;
+    // `cancel_mem` gets its value before the flags, so a reader that
+    // sees the flags in `fits` sees the limit.
+    const first = it.cancel_flags.load(.acquire) == 0;
+    if (first) @atomicStore(usize, &it.cancel_mem, @atomicLoad(usize, &it.mem_limit, .acquire), .release);
+    _ = it.cancel_flags.fetchOr(cancel_bits.cancel | (if (unwind) cancel_bits.unwind else 0), .acq_rel);
+    if (first) @atomicStore(usize, &it.mem_limit, 0, .release);
+    it.cancel_lock.unlock();
+    if (comptime thread_mod.supported) {
+        var root = it;
+        while (root.parent) |p| root = p;
+        if (root.worker) |w| thread_mod.wakeWorker(w);
+    }
+}
+
+/// Takes a pending cancel, and gives back `mem_limit`. Gives the bits.
+/// The message goes to `buf`.
+pub fn takeCancel(it: *Interp, buf: *[cancel_max]u8) struct { bits: u32, text: ?[]const u8 } {
+    while (!it.cancel_lock.tryLock()) {}
+    defer it.cancel_lock.unlock();
+    const bits = it.cancel_flags.swap(0, .acq_rel);
+    if (bits != 0) @atomicStore(usize, &it.mem_limit, it.cancel_mem, .release);
+    const len = it.cancel_len orelse return .{ .bits = bits, .text = null };
+    it.cancel_len = null;
+    @memcpy(buf[0..len], it.cancel_buf[0..len]);
+    return .{ .bits = bits, .text = buf[0..len] };
+}
+
+/// The error of a pending cancel, at a check point.
+pub fn cancelPoint(it: *Interp) Error!void {
+    var buf: [cancel_max]u8 = undefined;
+    const c = it.takeCancel(&buf);
+    if (c.bits == 0) return;
+    const unwind = c.bits & cancel_bits.unwind != 0;
+    const msg: []const u8 = c.text orelse if (unwind) "eval unwound" else "eval canceled";
+    if (unwind) it.cancel_unwinding = true;
+    // A deleted interpreter gives the error code of Tcl.
+    if (it.doomed) {
+        var code: std.ArrayList(u8) = .empty;
+        try code.appendSlice(it.alloc(), "TCL IDELETE ");
+        try value.appendElement(it.alloc(), &code, msg, false);
+        return it.failCode(code.items, "{s}", .{msg});
+    }
+    // The error code of Tcl 8.6 has the message as its last word.
+    var code: std.ArrayList(u8) = .empty;
+    try code.appendSlice(it.alloc(), if (unwind) "TCL CANCEL IUNWIND " else "TCL CANCEL ICANCEL ");
+    try value.appendElement(it.alloc(), &code, msg, false);
+    return it.failCode(code.items, "{s}", .{msg});
+}
+
+/// True when the error that unwinds is one that a script cannot
+/// catch: the end of the compute limit or of the memory, or an
+/// unwind of a cancel.
+pub fn uncatchable(it: *Interp) bool {
+    // A count above 0 has units again: a failed limit is over.
+    if (it.compute_limit > 0) it.limit_failed = false;
+    return it.limit_failed or it.overLimit() or it.cancel_unwinding;
+}
+
+/// `compute_limit` is zero: the end of the compute limit, or the floor
+/// of an `interp limit`. Gives back with units to spend, or fails.
+pub fn limitOut(it: *Interp) Error!void {
+    @branchHint(.cold);
+    if (it.lim_hold == 0) {
+        it.limit_failed = true;
+        return it.fail("compute limit reached", .{});
+    }
+    @import("../interplimit.zig").reached(it) catch |e| {
+        it.limit_failed = true;
+        return e;
+    };
+    it.limit_failed = false;
+}
+
+/// Spends `cost` units at once, for work on large data.
+pub fn spendUnits(it: *Interp, cost: u64) Error!void {
+    var left = cost;
+    while (left > it.compute_limit) {
+        left -= it.compute_limit;
+        it.compute_limit = 0;
+        try it.limitOut();
+    }
+    it.compute_limit -= left;
+}
+
+/// The error of a charge that the units left did not cover.
+pub fn limitFail(it: *Interp) Error {
+    @branchHint(.cold);
+    it.limit_failed = true;
+    if (it.lim_hold == 0) return it.fail("compute limit reached", .{});
+    return @import("../interplimit.zig").failNow(it);
+}
+
+/// The check of `Tcl_Canceled`: 0 with no cancel, 1 for a cancel, and
+/// 2 for an unwind. With `unwind_only`, a cancel with no unwind gives
+/// 0. A pending cancel that it gives is taken, as at a check point.
+/// `it.result` and `it.err.code` get the message and the code.
+pub fn takeCanceled(it: *Interp, unwind_only: bool) Error!u2 {
+    if (it.cancel_unwinding) {
+        _ = it.failCode("TCL CANCEL IUNWIND {eval unwound}", "eval unwound", .{}) catch {};
+        return 2;
+    }
+    const bits = it.cancel_flags.load(.acquire);
+    if (bits == 0 or (unwind_only and bits & cancel_bits.unwind == 0)) return 0;
+    it.cancelPoint() catch |e| {
+        if (e != error.TclError) return e;
+        return if (it.cancel_unwinding) 2 else 1;
+    };
+    return 0;
+}
+
+/// True above the memory limit, or after the counter refused a
+/// request above the hard cap. In a top-level eval that started
+/// above the limit, only the hard cap applies.
+pub fn overLimit(it: *const Interp) bool {
+    if (it.counter.refused) return true;
+    if (it.counter.used <= it.mem_limit or it.counter.over_start) return false;
+    if (it.cancel_flags.load(.acquire) != 0) return it.counter.used > @atomicLoad(usize, &it.cancel_mem, .acquire);
+    // A stop of a thread stores zero in `mem_limit` for a moment.
+    if (comptime thread_mod.supported) return thread_mod.overLimit(it);
+    return true;
+}

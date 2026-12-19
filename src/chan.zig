@@ -20,7 +20,7 @@ const enc = @import("enc.zig");
 const proc_mod = if (@import("builtin").os.tag == .windows) @import("proc_windows.zig") else @import("proc.zig");
 const pty_mod = if (@import("builtin").os.tag == .windows) @import("pty_windows.zig") else @import("pty.zig");
 const pty_windows = @import("builtin").os.tag == .windows and pty_mod.supported;
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const fsroot = @import("fsroot.zig");
 const vfs = @import("vfs.zig");

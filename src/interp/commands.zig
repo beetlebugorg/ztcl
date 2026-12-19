@@ -1,0 +1,330 @@
+//! The table of the commands of an interpreter: the names with their namespaces, the shadow entries, and the objects of TclOO.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const I = @import("interp.zig");
+const Interp = I.Interp;
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const value = @import("../value.zig");
+const vm = @import("../vm.zig");
+const Command = I.Command;
+const removeTidy = I.removeTidy;
+const host_margin: usize = 128;
+
+pub const Commands = struct {
+    /// The map keeps each key as a full name, with its leading "::", so
+    /// a stored name reads as a name from the global namespace (#1905).
+    /// The hash and the compare skip the leading "::", so a lookup takes
+    /// either form with no copy, and each name gives back the key with
+    /// no "::", as before.
+    pub const Map = std.HashMapUnmanaged([]const u8, *Command, Ctx, std.hash_map.default_max_load_percentage);
+    pub const Ctx = struct {
+        pub fn hash(_: Ctx, k: []const u8) u64 {
+            return std.hash.Wyhash.hash(0, bare(k));
+        }
+        pub fn eql(_: Ctx, x: []const u8, y: []const u8) bool {
+            return std.mem.eql(u8, bare(x), bare(y));
+        }
+    };
+    map: Map = .empty,
+    /// The count of the commands of each namespace, by the name of the
+    /// namespace without "::" ("" for the global namespace), for the
+    /// fast path of `namespace delete` (`ns.NsIndex`). It is valid only
+    /// when `per_ns_valid` is true.
+    per_ns: std.StringHashMapUnmanaged(u32) = .empty,
+    per_ns_valid: bool = false,
+    /// The removes of `per_ns` since its last rehash (`removeTidy`).
+    per_ns_removed: u32 = 0,
+    /// The keys with "::" whose last part is an inlined name. It is
+    /// valid only when `counted` is true.
+    shadows: u32 = 0,
+    counted: bool = false,
+    /// A key that is not of the forms of the commands of an object,
+    /// `oo::Obj<digits>` and `oo::Obj<digits>::NAME`, has the text "Obj".
+    /// It never goes back to false. `Interp.addCommand` reads it.
+    obj_text: bool = false,
+    /// The count of keys `oo::Obj<digits>::NAME` with a NAME other than
+    /// `my` and `myclass`. `Interp.siteNs` reads it.
+    obj_ns_cmds: u32 = 0,
+    /// The removals since the last rehash: each leaves a tombstone.
+    removed: u32 = 0,
+
+    pub const empty: Commands = .{};
+
+    /// The name without its leading "::".
+    pub fn bare(k: []const u8) []const u8 {
+        return if (k.len >= 2 and k[0] == ':' and k[1] == ':') k[2..] else k;
+    }
+
+    /// True for a key with "::" whose last part is an inlined name. The
+    /// test reads only the end of the key: for each length of an
+    /// inlined name that ends with the last byte, it checks for "::"
+    /// before that many bytes. The leading "::" of a key does not count.
+    fn shadow(stored: []const u8) bool {
+        const key = bare(stored);
+        var lens = vm.inline_lens[if (key.len > 0) key[key.len - 1] else 0];
+        while (lens != 0) : (lens &= lens - 1) {
+            const k = @ctz(lens);
+            if (key.len < k + 2) break;
+            const at = key.len - k;
+            if (key[at - 1] == ':' and key[at - 2] == ':') return vm.isInlineName(key[at..]);
+        }
+        return false;
+    }
+
+    /// `shadow` for a key and its command. A command of `tsv.zig` such
+    /// as `tsv::set` is no shadow while its key is in the namespace
+    /// `tsv`, so the inline forms stay on. Compiled code in the
+    /// namespace `tsv` runs the core command.
+    pub fn shadowOf(key: []const u8, c: *const Command) bool {
+        if (!shadow(key)) return false;
+        return !(c.tsv_op and std.mem.startsWith(u8, bare(key), "tsv::"));
+    }
+
+    /// The count of shadows. The first call reads each key.
+    pub fn shadowCount(t: *Commands) u32 {
+        if (!t.counted) {
+            var n: u32 = 0;
+            var iter = t.map.iterator();
+            while (iter.next()) |e| {
+                if (shadowOf(e.key_ptr.*, e.value_ptr.*)) n += 1;
+            }
+            t.shadows = n;
+            t.counted = true;
+        }
+        return t.shadows;
+    }
+
+    pub fn count(t: *const Commands) u32 {
+        return t.map.count();
+    }
+
+    pub fn get(t: *const Commands, key: []const u8) ?*Command {
+        return t.map.get(key);
+    }
+
+    /// The stored key of `key`, without its leading "::".
+    pub fn getKey(t: *const Commands, key: []const u8) ?[]const u8 {
+        return bare(t.map.getKey(key) orelse return null);
+    }
+
+    /// The stored key of `key`: the full name, with "::".
+    pub fn fullKey(t: *const Commands, key: []const u8) ?[]const u8 {
+        return t.map.getKey(key);
+    }
+
+    pub fn contains(t: *const Commands, key: []const u8) bool {
+        return t.map.contains(key);
+    }
+
+    /// An entry of `iterator`: the key without its leading "::". The
+    /// pointer to the key is valid until the next call of `next`.
+    pub const Entry = struct { key_ptr: *const []const u8, value_ptr: **Command };
+
+    pub const Iterator = struct {
+        inner: Map.Iterator,
+        cur: []const u8 = "",
+        pub fn next(i: *Iterator) ?Entry {
+            const e = i.inner.next() orelse return null;
+            i.cur = bare(e.key_ptr.*);
+            return .{ .key_ptr = &i.cur, .value_ptr = e.value_ptr };
+        }
+    };
+
+    pub const KeyIterator = struct {
+        inner: Map.KeyIterator,
+        cur: []const u8 = "",
+        pub fn next(i: *KeyIterator) ?*const []const u8 {
+            const k = i.inner.next() orelse return null;
+            i.cur = bare(k.*);
+            return &i.cur;
+        }
+    };
+
+    pub fn iterator(t: *const Commands) Iterator {
+        return .{ .inner = t.map.iterator() };
+    }
+
+    pub fn keyIterator(t: *const Commands) KeyIterator {
+        return .{ .inner = t.map.keyIterator() };
+    }
+
+    /// The namespace of a key, without "::".
+    pub fn spaceOf(key: []const u8) []const u8 {
+        const k = bare(key);
+        return if (std.mem.lastIndexOf(u8, k, "::")) |i| k[0..i] else "";
+    }
+
+    /// The count of the commands of the namespace `space`. Valid only
+    /// when `per_ns_valid` is true.
+    pub fn countIn(t: *const Commands, space: []const u8) u32 {
+        return t.per_ns.get(space) orelse 0;
+    }
+
+    /// Counts the commands of each namespace again.
+    pub fn recount(t: *Commands, a: Allocator) Allocator.Error!void {
+        t.per_ns = .empty;
+        t.per_ns_removed = 0;
+        t.per_ns_valid = false;
+        var iter = t.map.keyIterator();
+        while (iter.next()) |k| {
+            const gop = try t.per_ns.getOrPut(a, spaceOf(k.*));
+            gop.value_ptr.* = if (gop.found_existing) gop.value_ptr.* + 1 else 1;
+        }
+        t.per_ns_valid = true;
+    }
+
+    /// Puts `c` under `key`. A new key is stored with its leading "::".
+    pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
+        t.tidy();
+        const gop = try t.map.getOrPut(a, key);
+        if (!gop.found_existing) {
+            gop.key_ptr.* = try withColons(a, key);
+            if (t.per_ns_valid) {
+                const n = t.per_ns.getOrPut(a, spaceOf(gop.key_ptr.*)) catch |e| {
+                    t.per_ns_valid = false;
+                    return e;
+                };
+                n.value_ptr.* = if (n.found_existing) n.value_ptr.* + 1 else 1;
+            }
+            if (oddObjText(key)) t.obj_text = true;
+            if (objNsExtra(key)) t.obj_ns_cmds += 1;
+        }
+        if (t.counted) {
+            const was = gop.found_existing and shadowOf(key, gop.value_ptr.*);
+            const now = shadowOf(key, c);
+            if (now and !was) t.shadows += 1;
+            if (was and !now) t.shadows -= 1;
+        }
+        gop.value_ptr.* = c;
+    }
+
+    /// True when `key` has the text "Obj" outside the forms
+    /// `oo::Obj<digits>` and `oo::Obj<digits>::NAME`, where NAME has no
+    /// "Obj".
+    fn oddObjText(stored: []const u8) bool {
+        const key = bare(stored);
+        const rest = if (std.mem.startsWith(u8, key, "oo::Obj")) key["oo::Obj".len..] else key;
+        return std.mem.indexOf(u8, rest, "Obj") != null;
+    }
+
+    /// The object name `oo::Obj<digits>` of a key of that form, or of
+    /// the form `oo::Obj<digits>::NAME`; else null.
+    pub fn objPart(stored: []const u8) ?[]const u8 {
+        const key = bare(stored);
+        if (!std.mem.startsWith(u8, key, "oo::Obj")) return null;
+        var i: usize = "oo::Obj".len;
+        while (i < key.len and std.ascii.isDigit(key[i])) i += 1;
+        if (i == "oo::Obj".len) return null;
+        if (i == key.len or std.mem.startsWith(u8, key[i..], "::")) return key[0..i];
+        return null;
+    }
+
+    /// True for a key `oo::Obj<digits>::NAME` with a NAME other than
+    /// `my` and `myclass`.
+    fn objNsExtra(stored: []const u8) bool {
+        const key = bare(stored);
+        const obj = objPart(key) orelse return false;
+        if (obj.len == key.len) return false;
+        const name = key[obj.len + 2 ..];
+        return !std.mem.eql(u8, name, "my") and !std.mem.eql(u8, name, "myclass");
+    }
+
+    /// True when `ns` is a namespace name of the form `oo::Obj<digits>`,
+    /// other than `oo::Obj1` and `oo::Obj2`, the namespaces of the root
+    /// classes, which have no path of `newObject`.
+    pub fn isObjNs(ns: []const u8) bool {
+        const obj = objPart(ns) orelse return false;
+        if (obj.len != ns.len) return false;
+        return !(ns.len == "oo::Obj1".len and (ns[ns.len - 1] == '1' or ns[ns.len - 1] == '2'));
+    }
+
+    /// Removes the tombstones of the map when they fill half of the slots
+    /// that hold no key.
+    /// A removal of std leaves a tombstone and gives its slot back to
+    /// the count of free slots, so the map does not grow, and a new key
+    /// takes a tombstone only when its probe run passes one. A script
+    /// that makes and destroys objects in a loop fills each free slot
+    /// with a tombstone. A lookup of a name that is not in the map then
+    /// reads the whole map, and the interpreter looks up such names on
+    /// each call from a namespace. The rehash moves the keys in place
+    /// and allocates nothing. An insert can move the keys too, so no
+    /// caller keeps a pointer into the map across `put`. The map holds
+    /// keys in at most 80% of its slots, so each rehash follows at least
+    /// capacity / 10 removals, and its cost for each removal stays
+    /// constant.
+    pub fn tidy(t: *Commands) void {
+        const room = t.map.capacity() - t.map.count();
+        if (t.removed == 0 or t.removed < room / 2) return;
+        t.map.rehash(Ctx{});
+        t.removed = 0;
+    }
+
+    fn withColons(a: Allocator, key: []const u8) Allocator.Error![]const u8 {
+        if (key.len >= 2 and key[0] == ':' and key[1] == ':') return key;
+        const k = try a.alloc(u8, key.len + 2);
+        k[0] = ':';
+        k[1] = ':';
+        @memcpy(k[2..], key);
+        return k;
+    }
+
+    pub const KV = struct { key: []const u8, value: *Command };
+
+    pub fn remove(t: *Commands, key: []const u8) bool {
+        return t.fetchRemove(key) != null;
+    }
+
+    /// Removes `key`, and gives the key without its leading "::".
+    pub fn fetchRemove(t: *Commands, key: []const u8) ?KV {
+        const kv = t.map.fetchRemove(key) orelse return null;
+        t.removed +|= 1;
+        if (t.counted and shadowOf(kv.key, kv.value)) t.shadows -= 1;
+        if (t.per_ns_valid) {
+            const space = spaceOf(kv.key);
+            if (t.per_ns.getPtr(space)) |n| {
+                n.* -= 1;
+                if (n.* == 0) _ = removeTidy(&t.per_ns, &t.per_ns_removed, space);
+            } else t.per_ns_valid = false;
+        }
+        if (objNsExtra(kv.key)) t.obj_ns_cmds -= 1;
+        return .{ .key = bare(kv.key), .value = kv.value };
+    }
+
+    pub fn ensureTotalCapacity(t: *Commands, a: Allocator, n: u32) Allocator.Error!void {
+        return t.map.ensureTotalCapacity(a, n);
+    }
+
+    /// For a copy of a table: `key` is a full key of another table.
+    pub fn getOrPutAssumeCapacity(t: *Commands, key: []const u8) Map.GetOrPutResult {
+        std.debug.assert(key.len >= 2 and key[0] == ':' and key[1] == ':');
+        const gop = t.map.getOrPutAssumeCapacity(key);
+        if (t.counted and !gop.found_existing and shadow(key)) t.shadows += 1;
+        t.per_ns_valid = false;
+        if (!gop.found_existing and oddObjText(key)) t.obj_text = true;
+        if (!gop.found_existing and objNsExtra(key)) t.obj_ns_cmds += 1;
+        return gop;
+    }
+};
+
+/// One result of `vm.shadowReached`: the namespace, the epoch of the
+/// check, and the result. A change of a command or of a namespace path
+/// changes the epoch.
+pub const ShadowSeen = struct {
+    ns: [*]const u8 = undefined,
+    len: usize = 0,
+    epoch: u32 = 0,
+    reached: bool = false,
+};
+
+/// Where `puts` writes.
+pub const Output = struct {
+    ctx: ?*anyopaque = null,
+    write: *const fn (ctx: ?*anyopaque, bytes: []const u8) void,
+    /// The output of `puts stderr`, with `err_ctx`. With null it goes to
+    /// `write`, as the output of `puts stdout` does.
+    err: ?*const fn (ctx: ?*anyopaque, bytes: []const u8) void = null,
+    err_ctx: ?*anyopaque = null,
+};

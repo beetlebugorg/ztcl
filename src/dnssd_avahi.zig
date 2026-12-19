@@ -26,7 +26,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const device = @import("device.zig");
 const services = @import("services.zig");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const dbus = @import("dbus.zig");
 const Value = @import("value.zig").Value;
 

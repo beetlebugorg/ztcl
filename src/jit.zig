@@ -50,7 +50,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const options = @import("build_options");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 
 const Allocator = std.mem.Allocator;
 const Interp = interp.Interp;

@@ -164,7 +164,7 @@ fn volume(_: ?*anyopaque, _: u32, _: f32) bool {
 }
 
 test "device_fake: the readings of each service" {
-    const it_mod = @import("interp.zig");
+    const it_mod = @import("interp/interp.zig");
     var it: it_mod.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
@@ -187,7 +187,7 @@ test "device_fake: the readings of each service" {
 }
 
 test "device_fake: DNS-SD browse and resolve (#2183)" {
-    const it_mod = @import("interp.zig");
+    const it_mod = @import("interp/interp.zig");
     var it: it_mod.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();

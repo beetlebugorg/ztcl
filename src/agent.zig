@@ -10,7 +10,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const mods = @import("modules.zig");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 
 pub const modules: []const mods.Module = &.{.{
     .name = "ztcl::agent",

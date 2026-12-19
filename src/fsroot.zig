@@ -57,7 +57,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 const sys = @import("sys.zig");

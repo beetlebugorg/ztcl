@@ -866,7 +866,7 @@ fn ztcl_set_thread_limits(h: *Handle, max_threads: u32, compute_limit: u64, mem_
     thread.setLimits(&h.it, lim);
 }
 
-const Capability = @import("interp.zig").Capability;
+const Capability = @import("interp/interp.zig").Capability;
 
 /// The capabilities that a build with threads can turn on.
 const web_caps = if (shared)

@@ -13,7 +13,7 @@
 
 const std = @import("std");
 const c = @import("c.zig");
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 const Allocator = std.mem.Allocator;
 
 /// The interpreter that calls SQLite on this thread. `enter` sets it.

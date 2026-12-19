@@ -3,7 +3,7 @@
 # pkgIndex.tcl files of auto_path, auto_load with tclIndex files,
 # auto_execok, auto_qualify, history, and the Tcl modules (tcl::tm).
 # The commands follow the manual pages library.n, package.n, and tm.n
-# of Tcl 8.6. src/interp.zig evaluates
+# of Tcl 8.6. src/interp/setup.zig evaluates
 # this file when it turns on package. A search needs the capability file
 # when it runs; with no file, it finds nothing.
 # Copyright (c) 2026 Jeremy Collins

@@ -41,7 +41,7 @@ comptime {
     if (@hasDecl(@import("build_options"), "mod_sqlite") and @import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm()) _ = @import("sqlite/sqlite.zig");
 }
 pub const version: []const u8 = if (@hasDecl(@import("build_options"), "version")) @import("build_options").version else "unknown";
-pub const interp = @import("interp.zig");
+pub const interp = @import("interp/interp.zig");
 pub const trace = @import("trace.zig");
 /// The host of the Tcl unit tests of `tests/unit/` (test builds only:
 /// only `tools/build/tcl_tests.zig` and the unit tests use it).

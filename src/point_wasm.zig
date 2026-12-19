@@ -759,7 +759,7 @@ test "the fuzzy skin proc compiles to a module in both forms" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var it: @import("interp.zig").Interp = undefined;
+    var it: @import("interp/interp.zig").Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
     var state: point.State = .{};

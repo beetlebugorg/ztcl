@@ -16,7 +16,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const trace = @import("trace.zig");
 
 const Interp = interp.Interp;

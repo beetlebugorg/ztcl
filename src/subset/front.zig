@@ -30,7 +30,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const interp = @import("../interp.zig");
+const interp = @import("../interp/interp.zig");
 const expr = @import("../expr.zig");
 const Interp = interp.Interp;
 const bound = @import("bound.zig");

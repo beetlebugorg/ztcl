@@ -37,7 +37,7 @@ const Allocator = std.mem.Allocator;
 const builtin = @import("builtin");
 const project = @import("project.zig");
 const wb = @import("../wasmbundle.zig");
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 const vfs = @import("../vfs.zig");
 const zipwrite = @import("../zipwrite.zig");
 
@@ -1478,7 +1478,7 @@ test "extensions: a module writes in the root folder, not in the folder of the p
     var it: Interp = undefined;
     try it.init(testing.allocator);
     defer it.deinit();
-    it.capabilities |= @backingInt(@import("../interp.zig").Capability.file);
+    it.capabilities |= @backingInt(@import("../interp/interp.zig").Capability.file);
     try @import("../fsroot.zig").setRoot(&it, root);
     const got = try it.eval("package require ztcl::wasm\nset c [ztcl::wasm new [binary decode hex " ++ write_mod ++ "]]\n" ++
         "list [ztcl::wasm call [ztcl::wasm instantiate $c -wasi {dirs " ++ wasi_dirs ++ "}] w] [ztcl::wasm call [ztcl::wasm instantiate $c -wasi {}] w]");

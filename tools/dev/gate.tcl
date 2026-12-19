@@ -45,7 +45,7 @@ dev::gate::steps ztcl {
 # and the Tcl 9.1 suite: no check compiles a program of its own
 # (ztcl#2507). The unit tests are a test binary of their own.
 # The JIT and the interpreter give the same results on tests/jit/ (rule 10
-# of AGENTS.md): a change of src/interp.zig once broke a test of the JIT,
+# of AGENTS.md): a change of the interpreter (src/interp/) once broke a test of the JIT,
 # and no check of the lander ran it, because the area of the JIT does not
 # cover the core (#2460, 2026-12-15).
 #

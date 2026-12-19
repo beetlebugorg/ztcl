@@ -30,7 +30,7 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const proc = @import("proc.zig");
 const vmagent = @import("vmagent.zig");
 const vmexec = @import("vmexec.zig");

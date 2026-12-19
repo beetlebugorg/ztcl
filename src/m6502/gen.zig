@@ -883,7 +883,7 @@ pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, d
     return g.build();
 }
 
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 
 /// Checks and compiles `text` for `board`. `a` is an arena: the image
 /// lives in it.

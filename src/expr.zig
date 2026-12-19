@@ -13,7 +13,7 @@
 
 const std = @import("std");
 const libm = @import("libm/libm.zig");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const scalar = @import("scalar.zig");
 const noise = @import("noise.zig");

@@ -48,6 +48,12 @@ check land-issues core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/land-issues.tcl
 }
 
+# The size of each Zig file of src/: 2,000 lines, or the row of
+# tools/dev/file-size.tsv (ztcl#537).
+check file-size core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tools/dev/file-size.tcl
+}
+
 # The review marks of the ledger: the lines "Reviewer:" and "Review:" of
 # a land (ztcl#2522).
 check ledger-reviews core {

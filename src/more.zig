@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const listsort = @import("listsort.zig");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const ucd = @import("ucd.zig");
 const cmds = @import("cmds.zig");

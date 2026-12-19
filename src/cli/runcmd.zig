@@ -44,7 +44,7 @@ const extensions = @import("extbuild.zig");
 const bn = @import("buildnative.zig");
 const zipwrite = @import("../zipwrite.zig");
 const sock = @import("../sock.zig");
-const TclVersion = @import("../interp.zig").TclVersion;
+const TclVersion = @import("../interp/interp.zig").TclVersion;
 
 pub const usage = "usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?\n";
 

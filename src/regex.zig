@@ -31,7 +31,7 @@
 
 const std = @import("std");
 const bytescan = @import("bytescan");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const ucd = @import("ucd.zig");
 const cmds = @import("cmds.zig");

@@ -9,7 +9,7 @@
 
 const std = @import("std");
 const pdf = @import("pdf");
-const interp = @import("../interp.zig");
+const interp = @import("../interp/interp.zig");
 const value = @import("../value.zig");
 const more = @import("../more.zig");
 const regex = @import("../regex.zig");

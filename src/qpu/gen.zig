@@ -59,7 +59,7 @@
 const std = @import("std");
 const enc = @import("enc.zig");
 const front = @import("../subset/front.zig");
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 
 pub const Cmd = enum { x, y, uniform, uniformf, load, loadf, tile, write, bits };
 

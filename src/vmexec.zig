@@ -42,7 +42,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const proc = @import("proc.zig");
 const vmagent = @import("vmagent.zig");
 const sys = @import("sys.zig");

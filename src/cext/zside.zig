@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const value = @import("../value.zig");
-const interp_mod = @import("../interp.zig");
+const interp_mod = @import("../interp/interp.zig");
 const Interp = interp_mod.Interp;
 const Value = value.Value;
 const Error = interp_mod.Error;

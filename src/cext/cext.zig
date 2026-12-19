@@ -19,7 +19,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const interp_mod = @import("../interp.zig");
+const interp_mod = @import("../interp/interp.zig");
 const fsroot = @import("../fsroot.zig");
 const stubs = @import("stubs.zig");
 const obj = @import("obj.zig");

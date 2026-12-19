@@ -112,17 +112,27 @@ A method of a struct can live in another file. Write the function with the struc
 
 The splits for the five largest files follow. Each split is a PR of its own after the moves of its area, with no change of behavior. The line numbers are of main at `ad53887`.
 
-### `interp.zig` (3,726 lines)
+### `interp/` (done, 2026-12-19)
 
-| New file | Lines today | Concern |
-|---|---|---|
-| `core/parse.zig` | 41 to 466 | The compiled form (`Word`, `Cmd`, `Script`) and the parser. Done in `src/parse.zig`, with `Level`; it goes to `core/` with the moves of its area. |
-| `core/frame.zig` | 467 to 638 | Variables, element links, and frames. |
-| `core/command.zig` | 639 to 1,018 | `Proc`, `Command`, the command table, `Output`, and `Counting`. |
-| `core/caps.zig` | 1,019 to 1,261 | `TclVersion`, `Capability`, `ReturnCode`, and the text cache. Done in `src/caps.zig` for the first three; the text cache stays in `interp.zig` for a later step. |
-| `core/interp.zig` | 1,262 to 2,272 | `Interp`: its fields, `init`, `reset`, and the limits. The code that turns on each capability goes to the registry (phase 3). |
-| `core/eval.zig` | 2,273 to 3,280 | `evalTop`, `evalCmd`, the fast paths, `call`, frames, and lambdas. |
-| `core/vars.zig` | 3,281 to the end | The reads and the writes of variables and elements. |
+`src/interp.zig` grew to 6,332 lines. It is now the folder `src/interp/`. `interp.zig` keeps the types of the variables and the frames, the fields of `Interp`, and one line for each method in another file. The methods are in a file for each concern:
+
+| File | Concern |
+|---|---|
+| `interp.zig` | `Var`, `Frame`, `Proc`, `Command`, the fields of `Interp`, and the method table. |
+| `commands.zig` | The table of the commands. |
+| `counting.zig` | The counting allocator of the memory limit. |
+| `state.zig` | The groups of state: the parse caches, the collector, the host services, the traces, the caches, and the error state. |
+| `setup.zig` | `init`, `reset`, `deinit`, the release of Tcl, the capabilities, and the registration of commands. |
+| `limits.zig` | The memory points, the holds and the roots, the cancel, and the compute units. |
+| `errors.zig` | The error messages, the usage messages, and the error info. |
+| `convert.zig` | A value as a string, a list, an integer, or a real. |
+| `scripts.zig` | The compiled scripts and expressions of a value or a text. |
+| `eval.zig` | `eval`, the top level, the stack of words, and `evalCmd`. |
+| `resolve.zig` | The lookup of a command at a call site, and the current namespace. |
+| `call.zig` | The calls of a command with its words, and the calls from the host. |
+| `procs.zig` | The frames of the call stack, and the calls of procs, methods, and lambdas. |
+| `vars.zig` | The lookup, the read, the write, and the unset of a variable. |
+| `links.zig` | The links of `upvar`, `global`, and of an element of an array. |
 
 ### `microvm.zig` (3,692 lines)
 

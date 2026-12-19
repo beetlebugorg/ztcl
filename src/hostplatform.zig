@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const Interp = @import("interp.zig").Interp;
+const Interp = @import("interp/interp.zig").Interp;
 
 /// The name of the user that runs ztcl: on Linux the name of the user
 /// ID in /etc/passwd, else `fallback`.

@@ -25,7 +25,7 @@
 
 const std = @import("std");
 const bytescan = @import("bytescan");
-const interp = @import("../interp.zig");
+const interp = @import("../interp/interp.zig");
 const value = @import("../value.zig");
 const dict = @import("../dict.zig");
 const Interp = interp.Interp;

@@ -45,7 +45,7 @@ const none: std.mem.Allocator = .{ .ptr = undefined, .vtable = &.{
 fn noAlloc(_: *anyopaque, _: usize, _: std.mem.Alignment, _: usize) ?[*]u8 {
     return null;
 }
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const thread = @import("thread.zig");
 const Interp = interp.Interp;

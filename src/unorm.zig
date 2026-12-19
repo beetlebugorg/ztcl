@@ -25,7 +25,7 @@
 const std = @import("std");
 const data = @import("ucd_norm.zig");
 const ucd = @import("ucd.zig");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 
 const Interp = interp.Interp;

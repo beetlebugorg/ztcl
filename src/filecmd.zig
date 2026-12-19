@@ -25,7 +25,7 @@ fn failExists(it: *Interp, comptime pre: []const u8, args: anytype) Error {
     if (it.tcl9()) return it.failCode("POSIX EEXIST {file exists}", pre ++ "file exists", args);
     return it.failCode("POSIX EEXIST {file already exists}", pre ++ "file already exists", args);
 }
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const fsroot = @import("fsroot.zig");
 const sys = @import("sys.zig");

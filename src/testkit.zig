@@ -18,7 +18,7 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
-const Interp = @import("interp.zig").Interp;
+const Interp = @import("interp/interp.zig").Interp;
 
 /// The result of `script` as text.
 pub fn eval(it: *Interp, script: []const u8) ![]const u8 {

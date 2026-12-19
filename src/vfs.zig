@@ -30,7 +30,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const zipread = @import("zipread.zig");
 const zipwrite = @import("zipwrite.zig");
 const cmds = @import("cmds.zig");

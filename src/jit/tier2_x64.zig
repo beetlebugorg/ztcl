@@ -79,7 +79,7 @@ const lower = @import("tier2_lower.zig");
 const tier1 = @import("tier1_x64.zig");
 const expr = @import("../expr.zig");
 const jit = @import("../jit.zig");
-const interp = @import("../interp.zig");
+const interp = @import("../interp/interp.zig");
 
 const Allocator = std.mem.Allocator;
 const Asm = x64.Asm;

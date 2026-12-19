@@ -55,7 +55,7 @@ const abi = @import("abi.zig");
 const enc = @import("../enc.zig");
 const encuni = @import("../encuni.zig");
 const ucd = @import("../ucd.zig");
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 
 pub const START: c_int = 0x01;
 pub const END: c_int = 0x02;

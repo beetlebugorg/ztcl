@@ -100,7 +100,7 @@ pub const Loop = struct {
     len: u32 = 0,
     sum: u64 = 0,
     /// For a named Code: the cell of each name at the last entry (#629).
-    slots: []@import("../interp.zig").VarEntry = &.{},
+    slots: []@import("../interp/interp.zig").VarEntry = &.{},
 };
 
 /// The counts of the stress schedule of tier 2: the Nth check of a guard

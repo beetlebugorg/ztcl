@@ -46,7 +46,7 @@
 
 const std = @import("std");
 const more = @import("more.zig");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const bundle = @import("wasmbundle.zig");
 const event = @import("event.zig");
 const Interp = interp.Interp;

@@ -36,7 +36,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const probe = @import("probe.zig");
 const thread = @import("thread.zig");

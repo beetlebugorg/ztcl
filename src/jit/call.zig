@@ -31,7 +31,7 @@
 
 const std = @import("std");
 const vm = @import("../vm.zig");
-const interp = @import("../interp.zig");
+const interp = @import("../interp/interp.zig");
 const jit = @import("../jit.zig");
 const gc = @import("../gc.zig");
 const helpers = @import("helpers.zig");

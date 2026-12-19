@@ -17,7 +17,7 @@
 
 const std = @import("std");
 const options = @import("build_options");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 

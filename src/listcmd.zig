@@ -9,7 +9,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const bytescan = @import("bytescan");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const scalar = @import("scalar.zig");
 const more = @import("more.zig");

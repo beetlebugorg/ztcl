@@ -21,7 +21,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const build_options = @import("build_options");
-const Interp = @import("interp.zig").Interp;
+const Interp = @import("interp/interp.zig").Interp;
 const Capability = @import("caps.zig").Capability;
 const pi = @import("uk/pi/pi.zig");
 const uart = pi.uart;

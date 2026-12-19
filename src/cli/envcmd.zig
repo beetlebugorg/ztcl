@@ -18,7 +18,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
-const TclVersion = @import("../interp.zig").TclVersion;
+const TclVersion = @import("../interp/interp.zig").TclVersion;
 const modules = @import("../modules.zig");
 const jit = @import("../jit.zig");
 

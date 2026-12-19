@@ -14,7 +14,7 @@
 const std = @import("std");
 const vm = @import("../vm.zig");
 const expr = @import("../expr.zig");
-const interp = @import("../interp.zig");
+const interp = @import("../interp/interp.zig");
 const jit = @import("../jit.zig");
 const call = @import("call.zig");
 

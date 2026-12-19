@@ -47,7 +47,7 @@ const builtin = @import("builtin");
 const threads = @import("threads.zig");
 const obj = @import("obj.zig");
 const event = @import("../event.zig");
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 
 const gpa = std.heap.c_allocator;
 const panicText = obj.panicText;

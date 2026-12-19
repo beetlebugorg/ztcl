@@ -307,7 +307,7 @@ pub fn proc(a: Allocator, seed: u64, name: []const u8) ![]u8 {
 }
 
 test "the generator makes procs that pass the check" {
-    const interp = @import("interp.zig");
+    const interp = @import("interp/interp.zig");
     const point = @import("point.zig");
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

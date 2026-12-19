@@ -21,7 +21,7 @@ const host = @import("host.zig");
 const native = @import("native.zig");
 const obj = @import("obj.zig");
 const abi = @import("abi.zig");
-const interp_mod = @import("../interp.zig");
+const interp_mod = @import("../interp/interp.zig");
 
 pub const slots = @This();
 

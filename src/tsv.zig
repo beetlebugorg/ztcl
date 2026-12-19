@@ -24,7 +24,7 @@
 
 const std = @import("std");
 const build_options = @import("build_options");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const thread = @import("thread.zig");
 const cmds = @import("cmds.zig");

@@ -21,7 +21,7 @@ test "walk_wasm.zig is walk.zig without the alignment" {
         return e;
     };
 }
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 const Value = @import("../value.zig").Value;
 
 /// The positions of both forms of stage 1, and the fault of each.

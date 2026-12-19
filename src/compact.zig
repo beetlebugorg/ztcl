@@ -22,7 +22,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const interp = @import("interp.zig");
+const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const ns = @import("ns.zig");
 const point = @import("point.zig");
@@ -420,7 +420,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         // A command value of a C package moves with the heap. Its data is
         // the id of the C command, outside the heap.
         if (h.target) |t| {
-            const x = try a.create(@import("interp.zig").Command);
+            const x = try a.create(@import("interp/interp.zig").Command);
             x.* = t.*;
             n.target = x;
         }

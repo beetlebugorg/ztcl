@@ -1136,7 +1136,7 @@ pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, d
     return g.build();
 }
 
-const Interp = @import("../interp.zig").Interp;
+const Interp = @import("../interp/interp.zig").Interp;
 const sim = @import("sim.zig");
 const St7920 = @import("st7920.zig").St7920;
 

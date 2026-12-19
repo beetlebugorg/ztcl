@@ -22,7 +22,7 @@ import { compile } from "./ztcl.mjs";
 
 const node = typeof process !== "undefined" && !!process.versions?.node && typeof window === "undefined";
 
-/// The capability bits of `Capability` in src/interp.zig.
+/// The capability bits of `Capability` in src/caps.zig.
 const CAPS = { package: 1, interp: 2, clock: 4, event: 32, thread: 2048 };
 
 /// The sizes of the shared memory in pages of 64 KiB. build.zig sets the

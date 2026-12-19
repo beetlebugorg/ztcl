@@ -45,7 +45,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const interp_mod = @import("interp.zig");
+const interp_mod = @import("interp/interp.zig");
 const Interp = interp_mod.Interp;
 const Value = interp_mod.Value;
 const Error = interp_mod.Error;
