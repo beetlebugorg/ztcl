@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebSocket echo · ztcl</title>
+<meta name="description" content="A Tcl script in the page sends messages to a WebSocket echo server with ztcl::websocket and shows each answer.">
+<link rel="canonical" href="https://beetlebug.org/ztcl/playground/websocket.html">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/ember.css">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header class="bb-top" data-current="Playground"></header>
+<main class="wrap demo">
+<h1>WebSocket: echo</h1>
+<p>A Tcl script in this page connects to a WebSocket echo server with <code>ztcl::websocket connect -onmessage</code>, the same command as in the <code>ztcl</code> program. The script runs in <code>ztcl-host.wasm</code> with the grants <code>dom</code>, <code>event</code>, and <code>web:websocket</code>. Start the echo server on your computer first:</p>
+<pre>ztcl --allow package,socket,channels,event,clock examples/websocket/echo-server.tcl</pre>
+<p id="support" class="note"></p>
+<div id="app">
+  <div class="row">
+    <input id="url" type="text" value="ws://127.0.0.1:8080/" aria-label="URL of the server" size="28">
+    <button id="go" type="button">Connect</button>
+  </div>
+  <div class="row">
+    <input id="msg" type="text" value="hello from the page" aria-label="Message" size="28">
+    <button id="send" type="button">Send</button>
+  </div>
+  <pre id="out"></pre>
+</div>
+<p class="note">A page on <code>https://</code> can open <code>ws://</code> only to the loopback address. The script is below, and the <a href="../modules/websocket/#in-the-browser">page of the module</a> tells how the browser backend works.</p>
+<pre id="src"></pre>
+</main>
+<script type="module">
+import { runDemo } from "./demo.mjs";
+await runDemo({
+  script: "websocket.tcl",
+  allow: ["web:websocket"],
+  supported: () => typeof WebSocket === "function",
+  missing: "This browser has no WebSocket.",
+  ready: "Ready. Start the echo server, then press Connect.",
+});
+</script>
+</body>
+</html>

@@ -114,7 +114,19 @@ set c [ztcl::websocket connect wss://echo.example.org/chat -onmessage show]
 ztcl::websocket send $c "hello"
 ```
 
-The same script with `-onmessage` runs in the `ztcl` program and in the page. These are the differences in the page:
+The same script with `-onmessage` runs in the `ztcl` program and in the page. The demo [WebSocket echo](https://beetlebug.org/ztcl/playground/websocket.html) connects a page to an echo server in the `ztcl` program. To run it on your computer, start the server, which prints its URL:
+
+```sh
+ztcl --allow package,socket,channels,event,clock examples/websocket/echo-server.tcl
+```
+
+In a checkout of ztcl with `zig build wasm-host` done, serve the playground on `http://127.0.0.1:8000/playground/`, and open `websocket.html` there:
+
+```sh
+ztcl --allow file,channels,socket,event --tclsh tools/docs/playground.tcl
+```
+
+These are the differences in the page:
 
 - **The group must be granted.** Without `web:websocket` in `allow`, there is no `ztcl::websocket`, and `web::new WebSocket` gives `web: the group "websocket" is not allowed`.
 - **`connect` does not wait.** It gives the token at once, in the state `connecting`. `send` keeps each message until the connection opens, and then sends them in order. A failed connection gives a `close` message with the code 1006.

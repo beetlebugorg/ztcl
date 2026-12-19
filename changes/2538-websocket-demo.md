@@ -1,0 +1,2 @@
+- **A demo of `ztcl::websocket` in the browser.** The playground page `websocket.html` sends messages from a script in `ztcl-host.wasm` to the echo server `examples/websocket/echo-server.tcl` in the `ztcl` program. `tools/docs/playground.tcl` serves the playground on the loopback address, and `tools/docs/web-demos.tcl` runs the demo in a headless Chromium against a server in the same `ztcl` (#2538).
+<!-- area: Docs -->

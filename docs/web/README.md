@@ -26,6 +26,7 @@ The demos run in a page of their own, and each one starts only after a click:
 - [A heart-rate monitor](https://beetlebug.org/ztcl/playground/bluetooth.html) shows the rate of a Bluetooth heart-rate monitor. It needs a browser with Web Bluetooth.
 - [Move the ball](https://beetlebug.org/ztcl/playground/gamepad.html) moves a ball with the left stick of a game controller.
 - [Keys](https://beetlebug.org/ztcl/playground/midi.html) plays notes to a MIDI output and lights the keys of a MIDI keyboard.
+- [WebSocket echo](https://beetlebug.org/ztcl/playground/websocket.html) sends messages to an echo server on your computer with `ztcl::websocket`.
 
 ## Support by browser
 
