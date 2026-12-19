@@ -1741,7 +1741,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-examples
-          path: examples/wasm/device-rust/*/target/wasm32-unknown-unknown/release/*.wasm
+          path: |
+            examples/wasm/device/*/target/wasm32-unknown-unknown/release/*.wasm
+            examples/wasm/device/*/*.wasm
 
   # The wasm engine of ztcl::wasm (docs/dev/wasm-engine.md): the spec
   # tests of WebAssembly 2.0 and the WASI programs of tests/wasm.

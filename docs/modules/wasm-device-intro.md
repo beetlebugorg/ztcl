@@ -51,54 +51,22 @@ A handle of `request`, `get`, or `play` ends at its event, and a handle of a wat
 
 ## Examples
 
-Each example is a crate with `crate-type = ["cdylib"]` and no dependency, built with `cargo build --release --target wasm32-unknown-unknown`. Each one starts with these helpers:
+Each example is the same module in C, Zig, Go, and Rust, in [examples/wasm/device/](../../examples/wasm/device/). The top of each source has the command that builds it:
 
-```rust
-#[link(wasm_import_module = "tk")]
-extern "C" {
-    fn log(ptr: *const u8, len: usize);
-}
+| Language | Build |
+|---|---|
+| C | `zig cc -target wasm32-wasi -mexec-model=reactor -O2 main.c -o c.wasm` |
+| Zig | `zig build-exe main.zig -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall -femit-bin=zig.wasm` |
+| Go | `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o go.wasm main.go` |
+| Rust | `cargo build --release --target wasm32-unknown-unknown`, a crate with `crate-type = ["cdylib"]` and no dependency |
 
-fn say(text: &str) {
-    unsafe { log(text.as_ptr(), text.len()) }
-}
-```
+The C and Go modules use WASI for their runtime, so the host script gives `-wasi {}`, with no folder; the runtime of Go also reads the clock, so its run needs the capability `clock`. The tab Tcl is the host script of the example: it takes the language as its argument.
 
-The output of each example is that of `ztcl --allow package,file,channels,event,CAPABILITY --fake-device host.tcl`, with the host script of [the grant](#the-grant) and the family of the example. The fake host of `--fake-device` gives the same answers in each run.
+The output of each example is that of `ztcl --allow package,file,channels,event,CAPABILITY --fake-device host.tcl LANG`, with a host script like that of [the grant](#the-grant) and the family of the example. The fake host of `--fake-device` gives the same answers in each run.
 
 ### The battery
 
-```rust
-#[link(wasm_import_module = "info")]
-extern "C" {
-    fn battery_level() -> i32;
-    fn watch(what: i32, cb: i32) -> i32;
-    fn event_f64(key: *const u8, len: usize) -> f64;
-}
-
-const BATTERY: i32 = 1;
-
-#[no_mangle]
-pub extern "C" fn app_init() {
-    let level = unsafe { battery_level() };
-    if level < 0 {
-        say("no battery level");
-        return;
-    }
-    say(&format!("now {level} %"));
-    // watched: battery = 0, network = 1
-    unsafe { watch(0, BATTERY) };
-}
-
-#[no_mangle]
-pub extern "C" fn app_event(cb: i32) {
-    if cb == BATTERY {
-        let key = "level";
-        let level = unsafe { event_f64(key.as_ptr(), key.len()) };
-        say(&format!("changed to {level} %"));
-    }
-}
-```
+<!-- example battery -->
 
 ```text
 now 80 %
@@ -109,48 +77,7 @@ changed to 82 %
 
 ### The position
 
-```rust
-#[link(wasm_import_module = "location")]
-extern "C" {
-    fn get(accuracy: i32, timeout_ms: u32, cb: i32) -> i32;
-    fn event_f64(key: *const u8, len: usize) -> f64;
-    fn event_str(key: *const u8, len: usize, buf: *mut u8, cap: usize) -> i32;
-}
-
-const FIX: i32 = 1;
-
-fn number(key: &str) -> f64 {
-    unsafe { event_f64(key.as_ptr(), key.len()) }
-}
-
-fn text(key: &str) -> String {
-    let mut buf = [0u8; 64];
-    let n = unsafe { event_str(key.as_ptr(), key.len(), buf.as_mut_ptr(), buf.len()) };
-    if n < 0 {
-        return String::new();
-    }
-    String::from_utf8_lossy(&buf[..(n as usize).min(buf.len())]).into_owned()
-}
-
-#[no_mangle]
-pub extern "C" fn app_init() {
-    // accuracy: best = 0; at most 10 s. The OS asks for the permission.
-    unsafe { get(0, 10_000, FIX) };
-}
-
-#[no_mangle]
-pub extern "C" fn app_event(cb: i32) {
-    if cb != FIX {
-        return;
-    }
-    let lat = number("latitude");
-    if lat.is_nan() {
-        say(&format!("no position: {}", text("error")));
-    } else {
-        say(&format!("at {lat}, {}, within {} m", number("longitude"), number("accuracy")));
-    }
-}
-```
+<!-- example position -->
 
 ```text
 at 42.3314, -83.0458, within 5 m
@@ -158,42 +85,7 @@ at 42.3314, -83.0458, within 5 m
 
 ### The motion sensors
 
-```rust
-#[link(wasm_import_module = "motion")]
-extern "C" {
-    fn has(kind: i32) -> i32;
-    fn watch(kind: i32, interval_ms: u32, cb: i32) -> i32;
-    fn cancel(h: i32) -> i32;
-    fn event_f64(key: *const u8, len: usize) -> f64;
-}
-
-// kind: accelerometer = 0, gyroscope = 1, rotation = 2, heading = 3
-const HEADING: i32 = 3;
-static mut WATCH: i32 = 0;
-static mut COUNT: i32 = 0;
-
-#[no_mangle]
-pub extern "C" fn app_init() {
-    if unsafe { has(HEADING) } != 1 {
-        say("no compass");
-        return;
-    }
-    unsafe { WATCH = watch(HEADING, 100, 1) };
-}
-
-#[no_mangle]
-pub extern "C" fn app_event(_cb: i32) {
-    let key = "magnetic";
-    let deg = unsafe { event_f64(key.as_ptr(), key.len()) };
-    say(&format!("heading {deg}°"));
-    unsafe {
-        COUNT += 1;
-        if COUNT == 3 {
-            cancel(WATCH);
-        }
-    }
-}
-```
+<!-- example motion -->
 
 ```text
 heading 0°
@@ -203,37 +95,7 @@ heading 60°
 
 ### A sound
 
-```rust
-#[link(wasm_import_module = "audio")]
-extern "C" {
-    fn set_session(session: i32) -> i32;
-    fn play(data: *const u8, len: usize, volume: f64, plays: u32, cb: i32) -> i32;
-    fn event_str(key: *const u8, len: usize, buf: *mut u8, cap: usize) -> i32;
-}
-
-// A WAV file of the crate, in the module.
-static DING: &[u8] = include_bytes!("ding.wav");
-
-#[no_mangle]
-pub extern "C" fn app_init() {
-    // session: ambient = 0, playback = 1, solo = 2
-    unsafe { set_session(0) };
-    let h = unsafe { play(DING.as_ptr(), DING.len(), 0.8, 1, 1) };
-    if h < 0 {
-        say("the sound did not play");
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn app_event(_cb: i32) {
-    let key = "status";
-    let mut buf = [0u8; 16];
-    let n = unsafe { event_str(key.as_ptr(), key.len(), buf.as_mut_ptr(), buf.len()) };
-    if n > 0 {
-        say(&format!("the sound ended: {}", String::from_utf8_lossy(&buf[..n as usize])));
-    }
-}
-```
+<!-- example sound -->
 
 ```text
 the sound ended: done

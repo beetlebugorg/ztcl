@@ -18,8 +18,9 @@ bench/compare/.work/
 __pycache__/
 
 # The builds of the Rust examples of the device APIs.
-examples/wasm/device-rust/*/target/
-examples/wasm/device-rust/*/Cargo.lock
+examples/wasm/device/*/target/
+examples/wasm/device/*/*.wasm
+examples/wasm/device/*/Cargo.lock
 gate-logs/
 /.dev/
 .fm-cache/

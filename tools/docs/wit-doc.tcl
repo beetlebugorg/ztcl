@@ -13,6 +13,13 @@
 # table of the enums with the number of each value. The page is not in
 # git: tools/docs/site.tcl writes it for the docs site (ztcl#2365).
 #
+# Each line `<!-- example NAME -->` of the intro becomes the sources of
+# examples/wasm/device/NAME/: the host script, then the module in C, Zig,
+# Go, and Rust, each a fenced block with the word `tab:NAME:LABEL`. The
+# plugin of the site (z::fence and z::html of docs/site/fm/ztcl.tcl) makes
+# each run of these blocks a group of tabs for the language switch
+# (ztcl#2541). The header comment of each file is not in its block.
+#
 # The parser reads the subset of WIT that the files use: package,
 # interface, type, enum (on one line or with one value on each line),
 # func, and comments of `//`. A comment just before a function or an
@@ -143,10 +150,39 @@ proc link {name} {
     return "\[wit/device/$name.wit\](../../wit/device/$name.wit)"
 }
 
+# The text of a source with no header comment: no line of `//`, `//!`,
+# or `#` (in a Tcl file) at its top, and no blank line after them.
+proc body {path} {
+    set f [open $path r]
+    fconfigure $f -encoding utf-8
+    set lines [split [string trimright [read $f]] \n]
+    close $f
+    set re [expr {[file extension $path] eq ".tcl" ? {^\s*(#|$)} : {^\s*(//|$)}}]
+    set i 0
+    while {$i < [llength $lines] && [regexp $re [lindex $lines $i]]} { incr i }
+    return [join [lrange $lines $i end] \n]
+}
+
+# The intro with each marker of an example replaced by its blocks.
+proc example_blocks {page} {
+    global root
+    set out ""
+    foreach line [split $page \n] {
+        if {![regexp {^<!-- example (\w+) -->$} $line -> name]} { append out $line\n; continue }
+        set dir [file join $root examples wasm device $name]
+        foreach {label lang file} {Tcl tcl host.tcl C c main.c Zig zig main.zig Go go main.go Rust rust src/lib.rs} {
+            append out "```$lang tab:$name:$label\n[body [file join $dir $file]]\n```\n\n"
+        }
+        set out [string trimright $out \n]\n
+    }
+    return [string trimright $out \n]\n\n
+}
+
 set f [open [file join $root docs modules wasm-device-intro.md] r]
 fconfigure $f -encoding utf-8
 set page [string trimright [read $f]]\n\n
 close $f
+set page [example_blocks $page]
 append page "## Reference\n\n"
 append page "The tables come from the WIT files. The core type is that of `ztcl::wasm`: a pointer and a length are two `i32`. The error codes of each family are those of \[the rules of each family\](wasm-host.md#the-rules-of-each-family).\n\n"
 foreach name {info location motion audio} {

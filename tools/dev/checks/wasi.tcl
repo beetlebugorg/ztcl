@@ -58,17 +58,31 @@ check wasi-component wasi -needs {wasm-tools wasmtime} {
     sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/wasm/wasi-component.tcl
 }
 
-# The device examples in Rust give the output of their expected.txt with
-# fake devices.
+# The device examples (examples/wasm/device/) in Rust, C, Zig, and Go
+# give the output of their expected.txt with fake devices. The page
+# docs/modules/wasm-device.md shows each source (ztcl#2541). Go runs when
+# the go command is on PATH; its runtime reads the clock of WASI.
 check device-examples wasi -needs cargo {
     set z [file normalize [runner]]
     set rust [wasmRust]
+    set go [expr {[auto_execok go] ne ""}]
+    if {!$go} {case go skip "no go command"}
     foreach {n cap} {battery device position location motion sensors sound audio} {
-        set d examples/wasm/device-rust/$n
+        set d examples/wasm/device/$n
         step $n
         sh ${rust}cargo build --release --target wasm32-unknown-unknown --manifest-path $d/Cargo.toml
-        set r [prog $z --allow package,file,channels,event,$cap --fake-device $d/host.tcl]
-        want $n [dict get $r out] [string trimright [dev::read $d/expected.txt] \n]
+        sh cd $d && zig cc -target wasm32-wasi -mexec-model=reactor -O2 -Wno-c23-extensions main.c -o c.wasm
+        sh cd $d && zig build-exe main.zig -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall -femit-bin=zig.wasm
+        set langs {rust c zig}
+        if {$go} {
+            sh cd $d && GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o go.wasm main.go
+            lappend langs go
+        }
+        foreach lang $langs {
+            set allow package,file,channels,event,$cap[expr {$lang eq "go" ? ",clock" : ""}]
+            set r [prog $z --allow $allow --fake-device $d/host.tcl $lang]
+            want "$n $lang" [dict get $r out] [string trimright [dev::read $d/expected.txt] \n]
+        }
     }
 }
 

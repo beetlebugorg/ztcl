@@ -483,6 +483,13 @@ proc z::fence {page info text} {
     set lang [lindex $info 0]
     set k ""
     foreach w $info { if {[regexp {^fm:(\d+)$} $w -> k]} break }
+    # A block of a group of tabs (tools/docs/wit-doc.tcl, ztcl#2541):
+    # z::tabRuns joins each run of them.
+    foreach w $info {
+        if {[regexp {^tab:([a-z0-9-]+):([A-Za-z]+)$} $w -> g label]} {
+            return "<div class=\"ztab\" data-group=\"$g\" data-tab=\"$label\"><pre><code class=\"language-[esc $lang]\">[esc $text]</code></pre></div>\n"
+        }
+    }
     if {$k eq ""} {
         if {$lang eq "console"} { return [console $text] }
         return ""
@@ -642,6 +649,7 @@ proc z::html {page body} {
         {<picture><source media="(prefers-color-scheme: dark)" srcset="\1-dark.svg"><img class="chart-img" src="\1-light.svg" alt="\2" loading="lazy"></picture>}]
     set body [regsub -all {<img src="((?:\.\./)*images/observe/[\w-]+)-light\.svg" alt="([^"]*)"\s*/?>} $body \
         {<picture><source media="(prefers-color-scheme: dark)" srcset="\1-dark.svg"><img class="term-img" src="\1-light.svg" alt="\2" loading="lazy"></picture>}]
+    set body [tabRuns $p $body]
     if {$p eq "reference/"} { append body $refIndex }
     set root [rel $p ""]
     if {$root eq "./"} { set root "" }
@@ -657,6 +665,42 @@ proc z::html {page body} {
     if {[string first {class="zshell} $body] >= 0} { dict set pg $p scripts shell 1 }
     if {[string first {class="zhelper"} $body] >= 0} { dict set pg $p scripts helper 1 }
     return $body
+}
+
+# Each run of blocks of z::fence with the same group becomes a group of
+# tabs, with the markup of z::portTabs, so docs/site/tabs.js and the
+# language switch of the top bar work on it (ztcl#2541).
+proc z::tabRuns {p body} {
+    set re {<div class="ztab" data-group="([^"]+)" data-tab="([^"]+)">(<pre><code[^>]*>[^<]*</code></pre>)</div>\s*}
+    set out ""
+    set at 0
+    set run {}
+    set group ""
+    set end 0
+    set flush {
+        if {[llength $run]} {
+            set id "ex-[regsub -all {[^a-z0-9]+} [string tolower $p$group] -]"
+            set box "<div class=\"tabs ref-langs\">"
+            set k 0
+            foreach {label html} $run {
+                append box "<input type=\"radio\" name=\"$id\" id=\"$id$k\" data-tab=\"$label\"[expr {$k == 0 ? " checked" : ""}]><label for=\"$id$k\">$label</label><div class=\"tab\">$html</div>"
+                incr k
+            }
+            append out "$box</div>\n"
+            set run {}
+        }
+    }
+    foreach {m gi li hi} [regexp -all -inline -indices $re $body] {
+        set g [string range $body {*}$gi]
+        if {[llength $run] && ($g ne $group || [lindex $m 0] != $end)} { eval $flush }
+        if {![llength $run]} { append out [string range $body $at [expr {[lindex $m 0] - 1}]] }
+        set group $g
+        lappend run [string range $body {*}$li] [string range $body {*}$hi]
+        set end [expr {[lindex $m 1] + 1}]
+        set at $end
+    }
+    eval $flush
+    return $out[string range $body $at end]
 }
 
 # The first mention of a command of the reference in a lesson links to
