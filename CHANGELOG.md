@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.0.0-beta.25 (2026-12-19)
+
+The files of `web::` in the ztcl package, for the web build of ztk; the examples of the device APIs for WebAssembly in C, Zig, Go, and Rust.
+
+### Web
+
+- **The device examples for WebAssembly in four languages**: each example of the page of the device APIs is a group of tabs in C, Zig, Go, and Rust, with its host script, and the language switch of the top bar changes it. The check `device-examples` builds and runs each one.
+- **The ztcl package has the files of `web::` for an embedder.** The paths of `build.zig.zon` add `web/ztcl-web.mjs` and the generator of the Web IDL table, so a program that builds ztcl into its WebAssembly module, such as `ztk.wasm`, gets `web::` and `ztcl::websocket`.
+
 ## v1.0.0-beta.24 (2026-12-19)
 
 `ztcl::websocket` in the browser, through the WebSocket of the page, for `ztcl-host.wasm` and for a WebAssembly module that links ztcl, such as `ztk.wasm`; `tcl_platform` with the real values in the browser and in Node.js; a page Download on the site; a parsed command in 104 bytes, down from 152, and a word in 40 bytes, down from 64; a pop from a list in place; `open` with `NONBLOCK`; Tcl tools for the TclOS board.
