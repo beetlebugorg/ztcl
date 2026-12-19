@@ -48,10 +48,17 @@ check land-issues core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/land-issues.tcl
 }
 
+# The dev tool loads: it sources each file of tools/dev/ at its start, so
+# a script there that runs on its own breaks each ./dev command
+# (2026-12-19).
+check dev-load core {
+    sh [shellQuote [file join [pwd] dev]] help
+}
+
 # The size of each Zig file of src/: 2,000 lines, or the row of
-# tools/dev/file-size.tsv (ztcl#537).
+# tools/build/file-size.tsv (ztcl#537).
 check file-size core {
-    sh [shellQuote [runner]] --allow file,channels --tclsh tools/dev/file-size.tcl
+    sh [shellQuote [runner]] --allow file,channels --tclsh tools/build/file-size.tcl
 }
 
 # The review marks of the ledger: the lines "Reviewer:" and "Review:" of

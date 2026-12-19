@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Checks the size of each Zig file of src/ (ztcl#537). A file has at
-# most 2,000 lines. A file of tools/dev/file-size.tsv has at most the
+# most 2,000 lines. A file of tools/build/file-size.tsv has at most the
 # lines of its row. A file that grows past its limit fails the check:
 # split it by concern (docs/dev/architecture.md), not past the limit.
 #
-#   ztcl --allow file,channels --tclsh tools/dev/file-size.tcl ?ROOT?
+#   ztcl --allow file,channels --tclsh tools/build/file-size.tcl ?ROOT?
 
 set root [expr {[llength $argv] ? [lindex $argv 0] : "."}]
 set limit 2000
 set rows [dict create]
-set f [open [file join $root tools dev file-size.tsv]]
+set f [open [file join $root tools build file-size.tsv]]
 foreach line [split [read $f] \n] {
     if {$line eq "" || [string index $line 0] eq "#"} continue
     lassign [split $line \t] path most
@@ -47,7 +47,7 @@ foreach p [walk [file join $root src]] {
 }
 dict for {rel most} $rows {
     if {$rel ni $seen} {
-        puts "file-size: tools/dev/file-size.tsv has a row for $rel, which is not in src/: remove the row"
+        puts "file-size: tools/build/file-size.tsv has a row for $rel, which is not in src/: remove the row"
         set bad 1
     }
 }

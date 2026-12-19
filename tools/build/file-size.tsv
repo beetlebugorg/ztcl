@@ -1,5 +1,5 @@
 # The source files over 2,000 lines, with their most lines (ztcl#537).
-# The check file-size (tools/dev/file-size.tcl) fails when a file of
+# The check file-size (tools/build/file-size.tcl) fails when a file of
 # src/ has more than 2,000 lines and no row here, or more lines than its
 # row. A row only goes down: split the file, then lower or remove its row.
 src/audio/cmd.zig	2226
