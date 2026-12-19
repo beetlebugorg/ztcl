@@ -1,0 +1,1 @@
+- TclOS: after each window of the card, the board checks that the Wi-Fi chip answers; with no answer the board starts again from the card in 15 s, with no hand on it (#2530).

@@ -753,10 +753,22 @@ fn cardWindow() void {
     const sdcard = @import("sdcard.zig");
     if (sdcard.attach()) job.f(job.ctx);
     sdcard.detach();
-    _ = sdio.resumeHost();
+    // The chip must answer on the host again: a read of CCCR 0 (the SDIO
+    // revision). With no answer the Wi-Fi is gone, and the loop would
+    // feed the watchdog with no link (2026-12-19: a card read over the
+    // remote eval left the board up with no Wi-Fi). Then the watchdog
+    // stops, and the board starts again from the card in 15 s.
+    var rev: u8 = 0;
+    if (!sdio.resumeHost() or !sdio.cmd52(false, 0, 0x00, 0, &rev)) {
+        mute = chip_mute_limit;
+        card_lost +%= 1;
+    }
     card_job.store(null, .release);
     job.done.store(true, .release);
 }
+
+/// The card windows after which the chip did not answer.
+pub var card_lost: u32 = 0;
 
 /// One turn of the loop of the Wi-Fi core (class net): the serial line,
 /// the frames of the chip, the stack, the watchdog, and the status each
