@@ -1785,7 +1785,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if (s.len > 0) if (try it.caches.subst.find(it, s, flags, substParts)) |parts| {
         for (parts) |*part| switch (part.*) {
             .lit => |b| try out.appendSlice(a, b),
-            .variable => |*ref| {
+            .variable => |ref| {
                 var one: [1]interp.Part = undefined;
                 const v = substVar(it, site, argv.len, s, ref, &one) catch |e| switch (substCode(it, e)) {
                     .stop => return .{ .str = out.items },
@@ -1921,7 +1921,7 @@ fn substIndex(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, ref: *const 
     var idx: std.ArrayList(u8) = .empty;
     for (ix) |*q| switch (q.*) {
         .lit => |b| try idx.appendSlice(a, b),
-        .variable => |*r2| try idx.appendSlice(a, try it.str(try it.readRef(r2))),
+        .variable => |r2| try idx.appendSlice(a, try it.str(try it.readRef(r2))),
         .script => |sc| {
             var lv: interp.Level = undefined;
             substLevel(it, site, argc, s, sc, &lv);
@@ -1968,7 +1968,7 @@ fn substParts(it: *Interp, s: []const u8, flags: u64) Error!?[]const interp.Part
             if (r) |ref| {
                 i = q.pos;
                 try flushLit(a, &parts, &lit);
-                try parts.append(a, .{ .variable = ref });
+                try parts.append(a, .{ .variable = try interp.boxVar(a, ref) });
                 continue;
             }
         } else if (c == '[' and flags & 2 != 0) {

@@ -702,7 +702,7 @@ const Compiler = struct {
     fn simplePart(p: *const Part) bool {
         return switch (p.*) {
             .lit, .script => true,
-            .variable => |*v| plain(v.name) and (v.index == null or simpleIndex(v.index.?)),
+            .variable => |v| plain(v.name) and (v.index == null or simpleIndex(v.index.?)),
         };
     }
 
@@ -711,7 +711,7 @@ const Compiler = struct {
     fn simpleIndex(parts: []const Part) bool {
         for (parts) |*p| switch (p.*) {
             .lit, .script => {},
-            .variable => |*v| if (v.index != null or !plain(v.name)) return false,
+            .variable => |v| if (v.index != null or !plain(v.name)) return false,
         };
         return parts.len > 0;
     }
@@ -724,7 +724,7 @@ const Compiler = struct {
     fn compilePart(c: *Compiler, p: *const Part) Error!void {
         switch (p.*) {
             .lit => |s| try c.lit(.{ .str = s }),
-            .variable => |*v| {
+            .variable => |v| {
                 if (v.index) |parts| return c.compileElem(v.name, parts);
                 _ = try c.emit(.{ .op = .load, .a = try c.slot(v.name) });
                 c.push(1);
@@ -816,7 +816,7 @@ const Compiler = struct {
         defer c.nest -= 1;
         switch (n.*) {
             .constant => |v| try c.lit(v),
-            .variable => |*r| {
+            .variable => |r| {
                 if (!plain(r.name)) return c.fallbackNode(n);
                 if (r.index) |parts| {
                     if (!simpleIndex(parts)) return c.fallbackNode(n);
@@ -1256,7 +1256,7 @@ const Compiler = struct {
     fn loadPart(c: *Compiler, p: *const Part) Error!bool {
         return switch (p.*) {
             .lit => true,
-            .variable => |*v| v.index == null and plain(v.name),
+            .variable => |v| v.index == null and plain(v.name),
             .script => |s| {
                 if (s.cmds.len != 1) return false;
                 const cmd = &s.cmds[0];

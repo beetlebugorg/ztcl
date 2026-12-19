@@ -19,6 +19,15 @@ const bytescan = @import("bytescan");
 const Allocator = std.mem.Allocator;
 const value = @import("value.zig");
 
+/// The variable part of `v`: a copy on `a` when the part keeps a pointer.
+fn varPart(comptime P: type, a: Allocator, v: anytype) !P {
+    const F = @FieldType(P, "variable");
+    if (F == @TypeOf(v)) return .{ .variable = v };
+    const p = try a.create(@TypeOf(v));
+    p.* = v;
+    return .{ .variable = p };
+}
+
 /// A braced word of a command with a backslash-newline: its index and
 /// its text in the script, with each backslash-newline.
 pub const ContWord = struct { word: u32, source: []const u8 };
@@ -545,7 +554,7 @@ pub fn Parser(comptime B: type) type {
                     if (tokens) out.backslash(from, p.pos);
                 } else if (c == '$') {
                     if (try p.varOut(O, out)) |v| {
-                        try parts.add(.{ .variable = v });
+                        try parts.add(try varPart(Part, parts.keep orelse parts.a, v));
                     } else {
                         try parts.buf.append(parts.a, '$');
                         p.pos += 1;

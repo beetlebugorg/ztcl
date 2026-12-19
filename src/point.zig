@@ -705,7 +705,7 @@ const Compiler = struct {
         switch (w.kind) {
             .lit => |v| return c.number(v),
             .single => |part| switch (part) {
-                .variable => |r| return c.variable(r),
+                .variable => |r| return c.variable(r.*),
                 .script => |s| return c.subst(s),
                 .lit => |s| return c.number(.{ .str = s }),
             },

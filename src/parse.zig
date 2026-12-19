@@ -33,9 +33,17 @@ pub const VarRef = struct {
     hint: u32 = 0,
 };
 
+/// A copy of `v` on `a`, for `Part.variable`.
+pub fn boxVar(a: std.mem.Allocator, v: VarRef) !*VarRef {
+    const p = try a.create(VarRef);
+    p.* = v;
+    return p;
+}
+
 pub const Part = union(enum) {
     lit: []const u8,
-    variable: VarRef,
+    /// Boxed, so that a part takes 24 bytes.
+    variable: *VarRef,
     script: *Script,
 };
 

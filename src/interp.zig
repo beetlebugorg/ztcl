@@ -49,6 +49,7 @@ pub const Error = error{ OutOfMemory, TclError, TclReturn, TclBreak, TclContinue
 // The compiled form and the parser (`parse.zig`).
 const parse = @import("parse.zig");
 pub const VarRef = parse.VarRef;
+pub const boxVar = parse.boxVar;
 pub const Part = parse.Part;
 pub const Word = parse.Word;
 pub const ContWord = parse.ContWord;
@@ -919,6 +920,10 @@ pub const Counting = struct {
     /// next limit check then stops the script, and `catch` cannot catch
     /// the error. `evalTop` clears the flag.
     refused: bool = false,
+    /// True while the top level stores an error in `errorInfo` and
+    /// `errorCode`. A request can then go `report_grace` bytes above the
+    /// hard cap, so the error of the memory limit reaches the caller.
+    reporting: bool = false,
     /// True while a top-level eval runs that started with live data
     /// above the memory limit. Only the hard cap then applies, so the
     /// script can free the data. A collection that brings `used` below
@@ -987,6 +992,10 @@ pub const Counting = struct {
         }
     }
 
+    /// The bytes above the hard cap for the report of an error at the top
+    /// level (`reporting`).
+    pub const report_grace: usize = 64 << 10;
+
     /// True when `more` bytes fit below the hard cap: twice the memory
     /// limit of the root interpreter. Each growth step of a builder,
     /// such as the string form of a large list, gets its memory through
@@ -994,18 +1003,22 @@ pub const Counting = struct {
     /// limit check. A request above the cap sets `refused` and fails.
     fn fits(c: *Counting, more: usize) bool {
         const root: *const Interp = @alignCast(@fieldParentPtr("counter", c));
-        if (c.used +| more <= root.mem_limit +| root.mem_limit) return true;
+        // The report of an error at the top level can go `report_grace`
+        // bytes above the cap, so the error of the memory limit reaches
+        // the caller.
+        const grace: usize = if (c.reporting) report_grace else 0;
+        if (c.used +| more <= (root.mem_limit +| root.mem_limit) +| grace) return true;
         // A cancel stores zero in `mem_limit` until the next check point.
         // The cap then comes from the limit before the cancel.
         if (root.cancel_flags.load(.acquire) != 0) {
             const lim = @atomicLoad(usize, &root.cancel_mem, .acquire);
-            if (c.used +| more <= lim +| lim) return true;
+            if (c.used +| more <= (lim +| lim) +| grace) return true;
         }
         // A stop of a thread stores zero in `mem_limit` for a moment. The
         // cap then comes from the limit of its worker.
         if (comptime thread_mod.supported) {
             const lim = thread_mod.limitOf(root);
-            if (c.used +| more <= lim +| lim) return true;
+            if (c.used +| more <= (lim +| lim) +| grace) return true;
         }
         c.refused = true;
         c.sync();
@@ -3478,7 +3491,12 @@ pub const Interp = struct {
             if (outer) it.rootCounter().clearRefused();
         }
         return r catch |e| {
-            if (e == error.TclError) try it.finishError();
+            if (e == error.TclError) {
+                const c = it.rootCounter();
+                c.reporting = true;
+                defer c.reporting = false;
+                try it.finishError();
+            }
             return e;
         };
     }
@@ -5405,7 +5423,7 @@ pub const Interp = struct {
     pub fn evalPart(it: *Interp, p: *const Part) Error!Value {
         switch (p.*) {
             .lit => |s| return .{ .str = s },
-            .variable => |*v| return it.readRef(v),
+            .variable => |v| return it.readRef(v),
             .script => |s| {
                 if (it.traces.hooks.items.len != 0) return trace.evalSubst(it, s);
                 return it.evalScript(s);

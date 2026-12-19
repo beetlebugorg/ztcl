@@ -2568,7 +2568,8 @@ test "one command that builds a large result stops below twice the memory limit"
         defer ref.deinit();
         errdefer std.debug.print("script:\n{s}\npeak: {d}\n{s}\n", .{ script, last_peak, ref.text });
         try testing.expect(std.mem.startsWith(u8, ref.text, want));
-        try testing.expect(last_peak <= 2 * limit);
+        // The report of the error can take `report_grace` more bytes.
+        try testing.expect(last_peak <= 2 * limit + tcl.interp.Counting.report_grace);
         if (!jit.built) continue;
         for ([_]bool{ false, true }) |t2| {
             test_tier2 = t2;
@@ -2576,7 +2577,7 @@ test "one command that builds a large result stops below twice the memory limit"
             const got = try runMode(script, true, std.math.maxInt(u64), 1);
             defer got.deinit();
             try testing.expectEqualStrings(ref.text, got.text);
-            try testing.expect(last_peak <= 2 * limit);
+            try testing.expect(last_peak <= 2 * limit + tcl.interp.Counting.report_grace);
         }
     }
 }
