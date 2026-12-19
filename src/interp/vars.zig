@@ -230,7 +230,7 @@ pub fn globalEntry(it: *Interp, full: []const u8) Allocator.Error!*Var {
     const cell = try it.newCell();
     const owned = try it.alloc().dupe(u8, full);
     try it.global.vars.append(it.alloc(), .{ .name = owned, .cell = cell });
-    try it.ns_index.varAdded(it, owned);
+    try it.spaces.index.varAdded(it, owned);
     return cell;
 }
 
@@ -505,17 +505,17 @@ pub fn parentNsExists(it: *Interp, name: []const u8) bool {
     var space = std.mem.trimEnd(u8, name[0..at], ":");
     if (std.mem.startsWith(u8, name, "::")) {
         space = std.mem.trimStart(u8, space, ":");
-        return space.len == 0 or it.namespaces.contains(space);
+        return space.len == 0 or it.spaces.names.contains(space);
     }
     // A relative name makes its variable below the current namespace
     // only: the fall-back to the global namespace is for a lookup, not
     // for a new variable (TclLookupSimpleVar of tclVar.c, Tcl 8.6.16:
     // TclGetNamespaceForQualName gives varNsPtr from the current
     // namespace).
-    if (it.ns.len == 0) return it.namespaces.contains(space);
+    if (it.ns.len == 0) return it.spaces.names.contains(space);
     var buf: [512]u8 = undefined;
     const full = std.fmt.bufPrint(&buf, "{s}::{s}", .{ it.ns, space }) catch return true;
-    return it.namespaces.contains(full);
+    return it.spaces.names.contains(full);
 }
 
 /// A level as Tcl reads an int: any form of `value.parseInt` within

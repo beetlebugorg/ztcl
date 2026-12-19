@@ -139,7 +139,7 @@ pub fn dropGlobal(it: *Interp, name: []const u8, cell: *Var) Allocator.Error!voi
     const g = &it.global;
     const i = g.find(it.alloc(), full) orelse return;
     if (g.vars.items[i].cell != cell) return;
-    it.ns_index.varGone(g.vars.items[i].name);
+    it.spaces.index.varGone(g.vars.items[i].name);
     it.removeGlobalAt(i);
     it.global_drops +%= 1;
 }

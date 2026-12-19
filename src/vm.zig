@@ -354,7 +354,7 @@ fn baseSafe(it: *Interp) bool {
 /// command with an inlined name. The interpreter keeps the last two
 /// results (`Interp.shadow_seen`).
 fn shadowReached(it: *Interp) bool {
-    if (it.ns.len == 0 and it.ns_path_count == 0) return false;
+    if (it.ns.len == 0 and it.spaces.path_count == 0) return false;
     for (&it.shadow_seen) |*e| {
         if (e.epoch == it.epoch and e.len == it.ns.len and e.ns == it.ns.ptr) return e.reached;
     }

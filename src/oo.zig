@@ -1125,10 +1125,10 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     // the one copy, which is also the key of the command.
     var name_buf: [32]u8 = undefined;
     const space = if (ns_in) |n| std.mem.trimStart(u8, n, ":") else std.fmt.bufPrint(&name_buf, "oo::Obj{d}", .{id}) catch unreachable;
-    if (ns_in != null and it.namespaces.contains(space)) return it.fail("can't create namespace \"{s}\": already exists", .{ns_in.?});
+    if (ns_in != null and it.spaces.names.contains(space)) return it.fail("can't create namespace \"{s}\": already exists", .{ns_in.?});
     var key = if (name_in) |n| try it.qualify(n) else space;
     if (name_in != null and it.commands.contains(key)) return it.failCode("TCL OO OVERWRITE_OBJECT", "can't create object \"{s}\": command already exists with that name", .{name_in.?});
-    const fresh = !it.namespaces.contains(space);
+    const fresh = !it.spaces.names.contains(space);
     const o = try a.create(Object);
     it.making_obj_ns = true;
     const ns = it.internNs(space);
@@ -1140,7 +1140,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     if (it.tcl9()) {
         const path = try a.alloc([]const u8, 1);
         path[0] = try it.internNs("oo::Helpers");
-        try it.ns_index.pathSet(it, path);
+        try it.spaces.index.pathSet(it, path);
         it.setNsPath(it.nsRecord(o.ns).?, path);
     }
     // A new class can change the chains of the cache. A new object that
@@ -1270,7 +1270,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     // can take its fast path (`ns.NsIndex`).
     const was = it.object_ns_ending;
     it.object_ns_ending = o.ns;
-    if (it.namespaces.contains(o.ns)) _ = it.callWords(words) catch |e| {
+    if (it.spaces.names.contains(o.ns)) _ = it.callWords(words) catch |e| {
         it.object_ns_ending = was;
         if (e == error.OutOfMemory) return e;
     };
@@ -2530,7 +2530,7 @@ fn defineSpace(it: *Interp, o: *Object, on_object: bool) []const u8 {
     const found = for (o.rd().mixins.items) |m| {
         if (defNsOf(m, on_object, 0)) |n| break n;
     } else defNsOf(o.class, on_object, 0) orelse return default;
-    if (!it.namespaces.contains(found)) return default;
+    if (!it.spaces.names.contains(found)) return default;
     return std.fmt.allocPrint(it.alloc(), "::{s}", .{found}) catch default;
 }
 
@@ -3075,7 +3075,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var space: ?[]const u8 = null;
     if (argv.len == 4 and (try it.str(argv[3])).len > 0) {
         space = try it.str(argv[3]);
-        if (it.namespaces.contains(std.mem.trimStart(u8, try it.qualify(space.?), ":"))) return it.failCode("TCL OO NAMESPACE_EXISTS", "{s} refers to an existing namespace", .{space.?});
+        if (it.spaces.names.contains(std.mem.trimStart(u8, try it.qualify(space.?), ":"))) return it.failCode("TCL OO NAMESPACE_EXISTS", "{s} refers to an existing namespace", .{space.?});
     }
     const o = try newObject(it, st, src.class, name, if (space) |sp| try it.qualify(sp) else null);
     for (src.rd().methods.keys(), src.rd().methods.values()) |k, m| {

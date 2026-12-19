@@ -381,9 +381,9 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
 
     // The records of the namespaces, in the same order. A parent comes
     // from the new table by its name.
-    var namespaces: @TypeOf(it.namespaces) = .empty;
-    try namespaces.ensureTotalCapacity(a, it.namespaces.count());
-    for (it.namespaces.keys(), it.namespaces.values()) |k, old| {
+    var namespaces: @TypeOf(it.spaces.names) = .empty;
+    try namespaces.ensureTotalCapacity(a, it.spaces.names.count());
+    for (it.spaces.names.keys(), it.spaces.names.values()) |k, old| {
         const rec = try a.create(ns.Namespace);
         try copyNsRecord(&c, a, rec, old);
         namespaces.putAssumeCapacity(k, rec);
@@ -393,7 +393,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         try c.text(&rec.name);
     }
     var global_ns: ns.Namespace = undefined;
-    try copyNsRecord(&c, a, &global_ns, &it.global_ns);
+    try copyNsRecord(&c, a, &global_ns, &it.spaces.global);
 
     var declared: @TypeOf(it.declared) = .empty;
     try declared.ensureTotalCapacity(a, it.declared.count());
@@ -465,20 +465,20 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     }
     it.commands = commands;
     it.sys_encoding = sys_encoding;
-    it.namespaces = namespaces;
+    it.spaces.names = namespaces;
     for (namespaces.values()) |rec| {
         const at = std.mem.lastIndexOf(u8, rec.name, "::") orelse {
-            rec.parent = &it.global_ns;
+            rec.parent = &it.spaces.global;
             continue;
         };
         rec.parent = namespaces.get(rec.name[0..at]);
     }
-    it.global_ns = global_ns;
+    it.spaces.global = global_ns;
     it.declared = declared;
-    var dying: @TypeOf(it.ns_dying) = .empty;
-    for (it.ns_dying.items) |d| try dying.append(a, try a.dupe(u8, d));
-    it.ns_dying = dying;
-    if (it.ns_hidden.len > 0) it.ns_hidden = try a.dupe(u8, it.ns_hidden);
+    var dying: @TypeOf(it.spaces.dying) = .empty;
+    for (it.spaces.dying.items) |d| try dying.append(a, try a.dupe(u8, d));
+    it.spaces.dying = dying;
+    if (it.spaces.hidden.len > 0) it.spaces.hidden = try a.dupe(u8, it.spaces.hidden);
     it.script_name = "";
     it.re_memo = .empty;
     it.re_bits = .empty;
@@ -503,7 +503,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     }
     it.global.vars = globals;
     // The index of the members of the namespaces names the old heap.
-    it.ns_index.invalidate();
+    it.spaces.index.invalidate();
     it.global.index = .empty;
     it.global.indexed = 0;
     it.err.code = error_code;

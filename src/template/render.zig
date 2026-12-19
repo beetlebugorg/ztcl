@@ -626,11 +626,11 @@ const Render = struct {
             len += 1;
         }
         const ns = it.ns;
-        if (h.found == null or h.epoch != it.epoch or h.ns.ptr != ns.ptr or h.ns.len != ns.len or it.ns_path_count != 0) {
+        if (h.found == null or h.epoch != it.epoch or h.ns.ptr != ns.ptr or h.ns.len != ns.len or it.spaces.path_count != 0) {
             h.found = it.findCommand(h.words[0].str);
             h.epoch = it.epoch;
             h.ns = ns;
-            if (h.found == null or it.ns_path_count != 0) return it.evalWords(words[0..len]);
+            if (h.found == null or it.spaces.path_count != 0) return it.evalWords(words[0..len]);
         }
         return it.evalWordsOf(words[0..len], h.found);
     }

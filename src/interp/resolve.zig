@@ -295,7 +295,7 @@ pub fn findCommand(it: *Interp, name: []const u8) ?*Command {
     if (std.mem.indexOf(u8, name, ":::") == null) {
         if (name.len >= 2 and name[0] == ':' and name[1] == ':') {
             if (it.commands.get(name)) |c| {
-                if (it.ns_dying.items.len == 0 or !inDying(it, std.mem.trimStart(u8, name, ":"))) return c;
+                if (it.spaces.dying.items.len == 0 or !inDying(it, std.mem.trimStart(u8, name, ":"))) return c;
                 return null;
             }
         } else {
@@ -305,7 +305,7 @@ pub fn findCommand(it: *Interp, name: []const u8) ?*Command {
                     if (it.commands.get(full)) |c| return c;
                 } else |_| {}
             }
-            if (it.ns_path_count != 0) {
+            if (it.spaces.path_count != 0) {
                 if (it.nsPath(it.ns)) |path| {
                     var buf: [256]u8 = undefined;
                     for (path) |space| {
@@ -323,7 +323,7 @@ pub fn findCommand(it: *Interp, name: []const u8) ?*Command {
 
 /// True when the command key `k` is in a namespace of `ns_dying`.
 pub fn inDying(it: *const Interp, k: []const u8) bool {
-    for (it.ns_dying.items) |d| {
+    for (it.spaces.dying.items) |d| {
         if (k.len > d.len + 2 and std.mem.startsWith(u8, k, d) and std.mem.startsWith(u8, k[d.len..], "::")) return true;
     }
     return false;
@@ -360,7 +360,7 @@ pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
             // The full name of a command of a namespace that a
             // script deleted while it ran finds nothing, as in Tcl:
             // the namespace is gone from its parent.
-            if (it.ns_dying.items.len != 0 and inDying(it, k)) return null;
+            if (it.spaces.dying.items.len != 0 and inDying(it, k)) return null;
             return k;
         }
         return it.builtinTarget(name);
@@ -371,7 +371,7 @@ pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
             if (it.commands.getKey(full)) |k| return k;
         } else |_| {}
     }
-    if (it.ns_path_count != 0) {
+    if (it.spaces.path_count != 0) {
         if (it.nsPath(it.ns)) |path| {
             var buf: [256]u8 = undefined;
             for (path) |space| {
@@ -391,7 +391,7 @@ pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
 pub inline fn setNs(it: *Interp, space: []const u8) void {
     if ((it.commands.shadows != 0 or !it.commands.counted) and (space.ptr != it.ns.ptr or space.len != it.ns.len)) it.nsMoved();
     it.ns = space;
-    if (it.ns_dying.items.len != 0) @import("../ns.zig").leftDying(it, space);
+    if (it.spaces.dying.items.len != 0) @import("../ns.zig").leftDying(it, space);
 }
 
 /// Clears the result of the guard for the namespace. The next guard
@@ -414,10 +414,10 @@ pub fn builtinTarget(it: *Interp, name: []const u8) ?[]const u8 {
 /// parents when they are new.
 pub fn internNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
     if (name.len == 0) return "";
-    if (it.namespaces.getKey(name)) |k| return k;
+    if (it.spaces.names.getKey(name)) |k| return k;
     // A namespace that a script deleted while it ran stays out of
     // the table: its name is the one of `ns_dying`.
-    for (it.ns_dying.items) |d| if (std.mem.eql(u8, d, name)) return d;
+    for (it.spaces.dying.items) |d| if (std.mem.eql(u8, d, name)) return d;
     return it.addNs(name);
 }
 
@@ -426,23 +426,23 @@ pub fn internNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
 /// namespace exists after the script leaves it (basic-15.3,
 /// Tcl bug 24d7f1a695). `leftDying` then keeps it.
 pub fn reviveNs(it: *Interp, name: []const u8) Allocator.Error!void {
-    if (name.len == 0 or it.namespaces.contains(name)) return;
+    if (name.len == 0 or it.spaces.names.contains(name)) return;
     _ = try it.addNs(name);
 }
 
 pub fn addNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
     const copy = try it.alloc().dupe(u8, name);
     const rec = try it.alloc().create(ns_mod.Namespace);
-    rec.* = .{ .name = copy, .parent = &it.global_ns };
-    try it.namespaces.put(it.alloc(), copy, rec);
+    rec.* = .{ .name = copy, .parent = &it.spaces.global };
+    try it.spaces.names.put(it.alloc(), copy, rec);
     if (!it.making_obj_ns and !it.obj_ns_odd and Commands.isObjNs(copy)) {
         it.obj_ns_odd = true;
         it.epoch += 1;
     }
     if (std.mem.lastIndexOf(u8, copy, "::")) |i| {
         const parent = try it.internNs(copy[0..i]);
-        rec.parent = it.namespaces.get(parent);
-        try it.ns_index.childAdded(it, parent);
+        rec.parent = it.spaces.names.get(parent);
+        try it.spaces.index.childAdded(it, parent);
     }
     return copy;
 }
@@ -450,13 +450,13 @@ pub fn addNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
 /// The record of the namespace `name` (no leading "::", "" for the
 /// global namespace), or null when there is none.
 pub fn nsRecord(it: *Interp, name: []const u8) ?*ns_mod.Namespace {
-    if (name.len == 0) return &it.global_ns;
-    return it.namespaces.get(name);
+    if (name.len == 0) return &it.spaces.global;
+    return it.spaces.names.get(name);
 }
 
 /// The `namespace path` of the namespace `name`, or null.
 pub fn nsPath(it: *Interp, name: []const u8) ?[]const []const u8 {
-    if (it.ns_path_count == 0) return null;
+    if (it.spaces.path_count == 0) return null;
     const rec = it.nsRecord(name) orelse return null;
     return rec.searchPath();
 }
@@ -465,8 +465,8 @@ pub fn nsPath(it: *Interp, name: []const u8) ?[]const []const u8 {
 pub fn setNsPath(it: *Interp, rec: *ns_mod.Namespace, path: ?[]const []const u8) void {
     const old = rec.searchPath();
     if (old == null and path == null) return;
-    if (old == null) it.ns_path_count += 1;
-    if (path == null) it.ns_path_count -= 1;
+    if (old == null) it.spaces.path_count += 1;
+    if (path == null) it.spaces.path_count -= 1;
     rec.path = path;
 }
 

@@ -655,6 +655,38 @@ test "removeTidy keeps a string map with no tombstones in its way (ztcl#2518)" {
 /// The limit of the nesting of scripts in scripts of a new interp.
 pub const default_max_nest: u32 = 2000;
 
+/// The namespace state of an interpreter, except the current namespace
+/// (ztcl#1638).
+pub const Spaces = struct {
+    /// The record of each namespace but the global one, by full name.
+    names: std.StringArrayHashMapUnmanaged(*ns_mod.Namespace) = .empty,
+    /// The record of the global namespace, which `names` does not
+    /// have (`nsRecord`).
+    global: ns_mod.Namespace = .{ .name = "", .parent = null },
+    /// The count of the records with a `namespace path`.
+    path_count: u32 = 0,
+    /// The members of each namespace, for the fast path of `namespace
+    /// delete` (`ns.NsIndex`).
+    index: ns_mod.NsIndex = .{},
+    /// For each deleted namespace, the count of `namespace delete` at its
+    /// last delete. `yieldto` in a namespace deleted after the start of
+    /// its coroutine is an error, as in Tcl, even when a new namespace of
+    /// the same name exists.
+    gone: std.StringHashMapUnmanaged(u64) = .empty,
+    deletes: u64 = 0,
+    /// Set for one lookup: the call of the target of an alias, which
+    /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).
+    unknown_global: bool = false,
+    unknown_depth: u32 = 0,
+    /// The namespaces that `namespace delete` ended while they ran: their
+    /// variables go when the script leaves them (`ns.leftDying`).
+    dying: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// The namespace that `namespace delete` deletes while it runs, while
+    /// the delete traces of its commands run, or empty. `namespace which`
+    /// does not find its commands (trace-34.5).
+    hidden: []const u8 = "",
+};
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -865,12 +897,8 @@ pub const Interp = struct {
     /// global namespace is "". Each name has one address (`internNs`).
     /// Change it only with `setNs`.
     ns: []const u8 = "",
-    namespaces: std.StringArrayHashMapUnmanaged(*ns_mod.Namespace) = .empty,
-    /// The record of the global namespace, which `namespaces` does not
-    /// have (`nsRecord`).
-    global_ns: ns_mod.Namespace = .{ .name = "", .parent = null },
-    /// The count of the records with a `namespace path`.
-    ns_path_count: u32 = 0,
+    /// The namespaces of the interpreter, except the current one (`Spaces`, #1638).
+    spaces: Spaces = .{},
     /// The full names that `variable` declared with no value. An unset
     /// variable keeps its cell in the global frame, so these names tell
     /// a declared variable (which exists in Tcl) from one that `unset`
@@ -880,9 +908,6 @@ pub const Interp = struct {
     /// a global cell, such as the links of an object, is valid only while
     /// this count stays the same.
     global_drops: u32 = 0,
-    /// The members of each namespace, for the fast path of `namespace
-    /// delete` (`ns.NsIndex`).
-    ns_index: ns_mod.NsIndex = .{},
     /// The namespace of the object that `oo` destroys now, while it
     /// deletes the namespace, or "".
     object_ns_ending: []const u8 = "",
@@ -908,12 +933,6 @@ pub const Interp = struct {
     coro_count: u32 = 0,
     /// The count of `zlib stream` commands made in this interpreter: it names them.
     zlib_streams: u32 = 0,
-    /// For each deleted namespace, the count of `namespace delete` at its
-    /// last delete. `yieldto` in a namespace deleted after the start of
-    /// its coroutine is an error, as in Tcl, even when a new namespace of
-    /// the same name exists.
-    ns_gone: std.StringHashMapUnmanaged(u64) = .empty,
-    ns_deletes: u64 = 0,
     coro_stacks: std.ArrayList([]u8) = .empty,
     /// The size of a new chunk of the word stack, in values. The first
     /// chunk is small, and each new chunk doubles up to `chunk_size`, so
@@ -1043,16 +1062,12 @@ pub const Interp = struct {
     /// True in a safe child of the rule of Tcl: `file` refuses the
     /// subcommands that Tcl hides (`tcl:file:atime` and the others).
     file_guard: bool = false,
-    /// Set for one lookup: the call of the target of an alias, which
-    /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).
-    unknown_global: bool = false,
     /// The key that each import key came from (`namespace import`): an
     /// import of `::b::f` into `c` gives "c::f" -> "b::f", also when
     /// `b::f` is an import itself. A `namespace forget` with qualifiers
     /// matches this key, and the delete of a key deletes the imports that
     /// came from it (`ns.dropImportsOf`).
     import_from: std.StringHashMapUnmanaged([]const u8) = .empty,
-    unknown_depth: u32 = 0,
     /// The command that runs for a name with no command.
     missing: Command = .{ .name = "unknown", .impl = .{ .native = ns_mod.dispatchUnknown } },
     /// The `-during` options of an error that `try` raises again.
@@ -1096,13 +1111,6 @@ pub const Interp = struct {
     precision: u8 = 0,
     /// The traces, the hooks, the probes, and the tape (`Traces`).
     traces: Traces = .{},
-    /// The namespaces that `namespace delete` ended while they ran: their
-    /// variables go when the script leaves them (`ns.leftDying`).
-    ns_dying: std.ArrayListUnmanaged([]const u8) = .empty,
-    /// The namespace that `namespace delete` deletes while it runs, while
-    /// the delete traces of its commands run, or empty. `namespace which`
-    /// does not find its commands (trace-34.5).
-    ns_hidden: []const u8 = "",
     /// The live links to array elements, so that the unset of an array
     /// marks its links dead.
     elem_list: std.ArrayListUnmanaged(*ElemLink) = .empty,

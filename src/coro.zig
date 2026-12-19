@@ -95,7 +95,7 @@ pub const Coro = struct {
     /// the coroutine and cannot be left, such as the compare command of
     /// `lsort`. `yield` in one of them is an error, as in Tcl.
     held: u32 = 0,
-    /// `Interp.ns_deletes` at the start.
+    /// `Interp.spaces.deletes` at the start.
     deletes_at_start: u64 = 0,
     /// The command that suspended the coroutine: `yield` or `yieldto`.
     suspended_by: []const u8 = "yield",
@@ -446,7 +446,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const given = try it.str(argv[1]);
     const name = try it.qualify(given);
     const space = @import("ns.zig").qualifiers(name);
-    if (space.len > 0 and !it.namespaces.contains(space) and !@import("ns.zig").isDying(it, space)) return it.failCode("TCL LOOKUP NAMESPACE", "can't create procedure \"{s}\": unknown namespace", .{given});
+    if (space.len > 0 and !it.spaces.names.contains(space) and !@import("ns.zig").isDying(it, space)) return it.failCode("TCL LOOKUP NAMESPACE", "can't create procedure \"{s}\": unknown namespace", .{given});
     if (space.len > 0) try it.reviveNs(space);
     // A new coroutine replaces a command of the same name.
     try @import("builtinens.zig").defining(it, name);
@@ -462,7 +462,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .it = it,
         .words = try a.dupe(Value, argv[2..]),
         .site = cmd,
-        .deletes_at_start = it.ns_deletes,
+        .deletes_at_start = it.spaces.deletes,
         .saved = .{
             .frame = &it.global,
             .ns = "",
@@ -622,7 +622,7 @@ fn cmdYield(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdYieldTo(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("yieldto command ?arg ...?");
     const c = it.coro orelse return it.failCode("TCL COROUTINE ILLEGAL_YIELD", "yieldto can only be called in a coroutine", .{});
-    if (it.ns_gone.get(it.ns)) |at| {
+    if (it.spaces.gone.get(it.ns)) |at| {
         if (at > c.deletes_at_start) return it.fail("yieldto called in deleted namespace", .{});
     }
     const words = try it.alloc().dupe(Value, argv[1..]);

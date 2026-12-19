@@ -147,7 +147,7 @@ pub inline fn popFrame(it: *Interp) void {
     it.free_frames = f;
     // A proc gives back its namespace before its frame goes: a
     // namespace that a script deleted while it ran can end now.
-    if (it.ns_dying.items.len != 0) {
+    if (it.spaces.dying.items.len != 0) {
         @branchHint(.cold);
         @import("../ns.zig").leftDying(it, it.ns);
     }
@@ -297,7 +297,7 @@ pub noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
         const words = it.tail_words orelse unreachable;
         it.tail_words = null;
         const space = it.tail_ns;
-        if (space.len > 0 and !it.namespaces.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
+        if (space.len > 0 and !it.spaces.names.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
         if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
         const name = try it.str(it.tail_name);
