@@ -114,10 +114,10 @@ set c [ztcl::websocket connect wss://echo.example.org/chat -onmessage show]
 ztcl::websocket send $c "hello"
 ```
 
-The same script with `-onmessage` runs in the `ztcl` program and in the page. The demo [WebSocket echo](https://beetlebug.org/ztcl/playground/websocket.html) connects the page to an echo server in the `ztcl` program on your computer. Save [echo-server.tcl](https://github.com/beetlebugorg/ztcl/blob/main/examples/websocket/echo-server.tcl), start it with a release of `ztcl`, and give the demo the URL that it prints:
+The same script with `-onmessage` runs in the `ztcl` program and in the page. The demo [WebSocket monitor](https://beetlebug.org/ztcl/playground/websocket.html) connects the page to a monitor server in the `ztcl` program on your computer. The server sends the CPU, memory, network, and process numbers of the machine as JSON once a second, and the page draws them and sends the commands `rate` and `top`. The server prints a line for each connect, command, and disconnect. Save [monitor-server.tcl](https://github.com/beetlebugorg/ztcl/blob/main/examples/websocket/monitor-server.tcl), start it with a release of `ztcl`, and give the demo the URL that it prints:
 
 ```sh
-ztcl --allow package,socket,channels,event,clock echo-server.tcl
+ztcl --allow package,socket,channels,event,clock,sysinfo monitor-server.tcl
 ```
 
 In your own page, the package `@beetlebug/ztcl` of npm ([WebAssembly](../webassembly.md)) has `ztcl-host.wasm` and `ztcl-web.mjs`. Turn on the group with `allow: ["web:websocket"]` and `web` set to the module `ztcl-web.mjs`.

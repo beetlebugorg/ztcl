@@ -205,30 +205,41 @@ check "mic: stop ends the blocks" [expr {[text level] eq $lvl}] [text level]
 set errs [pageErrors]
 check "mic: no page errors" [expr {![llength $errs]}] [join $errs "; "]
 
-# ---- WebSocket: the echo server of examples/websocket/ in this ztcl ----
+# ---- WebSocket: a monitor server in this ztcl sends one fixed sample ----
 
 package require ztcl::websocket
-proc echoAccept {tok} {ztcl::websocket onmessage $tok echoBack}
-proc echoBack {tok type data} {
-    if {$type eq "close"} {catch {ztcl::websocket close $tok}; return}
-    ztcl::websocket send $tok $type $data
+set ::monLog {}
+proc monAccept {tok} {
+    ztcl::websocket onmessage $tok monHeard
+    ztcl::websocket send $tok text {{"t":1,"host":"box","cores":2,"cpu":42.5,"percore":[40.0,45.0],"mem_used":1073741824,"mem_total":4294967296,"rx":2048,"tx":512,"load":[0.5,0.4,0.3],"up":7200,"top":[{"pid":7,"name":"demo","cpu":12.5,"rss":1048576}]}}
 }
-set echo [ztcl::websocket server 0 echoAccept]
-set echoUrl ws://127.0.0.1:[lindex [fconfigure $echo -sockname] 2]/
+proc monHeard {tok type data} {
+    if {$type eq "close"} {catch {ztcl::websocket close $tok}; return}
+    lappend ::monLog $data
+}
+set mon [ztcl::websocket server 0 monAccept]
+set monUrl ws://127.0.0.1:[lindex [fconfigure $mon -sockname] 2]/
 set say [open_page websocket.html {}]
 check "websocket: the page is ready" [regexp {^Ready\.} $say] $say
-evalJS "document.getElementById('url').value = [jstr $echoUrl]; document.getElementById('msg').value = 'hello wasm'"
+evalJS "document.getElementById('url').value = [jstr $monUrl]"
 evalJS {document.getElementById("go").click()}
-evalJS {document.getElementById("send").click()}
 # The page waits in the browser while this ztcl serves, so the wait
 # runs the event loop of this ztcl.
-set end [expr {[clock milliseconds] + 15000}]
-while {![string match "*echo: hello wasm*" [text out]] && [clock milliseconds] < $end} {
-    after 20 {set ::tickDone 1}
-    vwait ::tickDone
+proc waitFor {script} {
+    set end [expr {[clock milliseconds] + 15000}]
+    while {![uplevel 1 $script] && [clock milliseconds] < $end} {
+        after 20 {set ::tickDone 1}
+        vwait ::tickDone
+    }
 }
-set out [text out]
-check "websocket: the server echoes the message" [string match "connect: $echoUrl\nsent: hello wasm\necho: hello wasm\n" $out] [jstr $out]
+waitFor {expr {[evalJS {document.getElementById("cpuv").textContent}] eq "42.5 %"}}
+check "websocket: the page shows the CPU" [expr {[evalJS {document.getElementById("cpuv").textContent}] eq "42.5 %"}] ""
+check "websocket: the page shows the memory" [expr {[evalJS {document.getElementById("memv").textContent}] eq "1.0 GB of 4.0 GB"}] [evalJS {document.getElementById("memv").textContent}]
+check "websocket: the table has the process" [string match *demo* [evalJS {document.getElementById("procs").textContent}]] ""
+check "websocket: the chart has 60 bars" [expr {[evalJS {document.querySelectorAll("#cpuchart .bar").length}] == 60}] ""
+evalJS {const r = document.getElementById("rate"); r.value = "500"; r.dispatchEvent(new Event("change"))}
+waitFor {expr {[llength $::monLog] > 0}}
+check "websocket: the rate command reaches the server" [expr {$::monLog eq {{{"cmd":"rate","ms":500}}}}] [jstr $::monLog]
 set errs [pageErrors]
 check "websocket: no page errors" [expr {![llength $errs]}] [join $errs "; "]
 

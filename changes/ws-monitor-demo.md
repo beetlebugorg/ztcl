@@ -1,0 +1,2 @@
+- **A live monitor as the demo of `ztcl::websocket`.** The playground page `websocket.html` shows the CPU, the memory, the network rate, and the busiest processes of your computer in charts. The new server `examples/websocket/monitor-server.tcl` reads them with `ztcl::sysinfo`, sends one JSON message a second, takes the commands `rate` and `top`, and prints a log line for each event. The page replaces the echo demo.
+<!-- area: Web -->

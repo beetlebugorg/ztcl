@@ -3,8 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WebSocket echo · ztcl</title>
-<meta name="description" content="A Tcl script in the page sends messages to a WebSocket echo server with ztcl::websocket and shows each answer.">
+<title>WebSocket: monitor · ztcl</title>
+<meta name="description" content="A Tcl script in the page shows a live monitor of your computer: a ztcl program sends the CPU, memory, network, and process numbers over a WebSocket once a second.">
+<style>
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: 10px; margin: 16px 0; }
+.stats div { border: 1px solid var(--line); background: var(--surface); padding: 8px 12px; }
+.stats b { display: block; font: 700 22px var(--sans); font-variant-numeric: tabular-nums; color: var(--text); }
+.stats span { font-size: 13px; color: var(--text-3); }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(17em, 1fr)); gap: 14px; margin: 16px 0; }
+.charts h2 { font-size: 14px; margin: 0 0 4px; color: var(--text-3); font-weight: 600; }
+.chart { height: 110px; border: 1px solid var(--line); background: var(--surface); }
+.chart { display: flex; align-items: end; gap: 1px; padding: 2px; }
+.chart .bar, #cores .bar { flex: 1; min-width: 0; background: var(--accent); height: 0; }
+#txchart .bar { background: var(--text-3); }
+#rxchart, #txchart { height: 52px; }
+#txchart { margin-top: 6px; }
+#cores { display: flex; gap: 3px; height: 60px; align-items: end; border: 1px solid var(--line); background: var(--surface); padding: 4px; }
+table.procs { width: 100%; border-collapse: collapse; font: 14px var(--mono); }
+table.procs th, table.procs td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--line); }
+table.procs th { color: var(--text-3); font-weight: 600; }
+</style>
 <link rel="canonical" href="https://beetlebug.org/ztcl/playground/websocket.html">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/ember.css">
@@ -13,22 +31,39 @@
 <body>
 <header class="bb-top" data-current="Playground"></header>
 <main class="wrap demo">
-<h1>WebSocket: echo</h1>
-<p>A Tcl script in this page connects to a WebSocket echo server with <code>ztcl::websocket connect -onmessage</code>, the same command as in the <code>ztcl</code> program. The script runs in <code>ztcl-host.wasm</code> with the grants <code>dom</code>, <code>event</code>, and <code>web:websocket</code>. Start the echo server on your computer first:</p>
-<pre>ztcl --allow package,socket,channels,event,clock examples/websocket/echo-server.tcl</pre>
+<h1>WebSocket: monitor</h1>
+<p>A Tcl script in this page connects to a monitor server with <code>ztcl::websocket connect -onmessage</code>, the same command as in the <code>ztcl</code> program. The server runs on your computer. Once a second it reads the numbers of the machine with <code>ztcl::sysinfo</code> and sends them as JSON. The page shows the CPU load, the load of each core, the memory, the network rate, and the busiest processes. The server prints a line for each connect, command, and disconnect, so you see it work. The page script runs in <code>ztcl-host.wasm</code> with the grants <code>dom</code>, <code>event</code>, and <code>web:websocket</code>. Start the server first:</p>
+<pre>ztcl --allow package,socket,channels,event,clock,sysinfo examples/websocket/monitor-server.tcl</pre>
 <p id="support" class="note"></p>
 <div id="app">
   <div class="row">
-    <input id="url" type="text" value="ws://127.0.0.1:8080/" aria-label="URL of the server" size="28">
+    <label>Server <input id="url" type="text" value="ws://127.0.0.1:8080/" size="24"></label>
     <button id="go" type="button">Connect</button>
+    <button id="stop" class="second" type="button">Close</button>
+    <label>Rate <select id="rate"><option value="250">4 per second</option><option value="500">2 per second</option><option value="1000" selected>1 per second</option><option value="2000">every 2 s</option><option value="5000">every 5 s</option></select></label>
+    <label>Processes <select id="topn"><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
   </div>
-  <div class="row">
-    <input id="msg" type="text" value="hello from the page" aria-label="Message" size="28">
-    <button id="send" type="button">Send</button>
+  <p id="status" class="note">Not connected.</p>
+  <p id="host" class="note"></p>
+  <div class="stats">
+    <div><b id="cpuv">-</b><span>CPU</span></div>
+    <div><b id="memv">-</b><span>Memory</span></div>
+    <div><b id="rxv">-</b><span>Network in</span></div>
+    <div><b id="txv">-</b><span>Network out</span></div>
+    <div><b id="loadv">-</b><span>Load 1, 5, 15 min</span></div>
   </div>
+  <div class="charts">
+    <div><h2>CPU %, last 60 samples</h2><div id="cpuchart" class="chart"></div></div>
+    <div><h2>Network in (top) and out (below), last 60 samples</h2><div id="rxchart" class="chart"></div><div id="txchart" class="chart"></div></div>
+  </div>
+  <h2 class="note">Each core</h2>
+  <div id="cores"></div>
+  <h2 class="note">Busiest processes</h2>
+  <table class="procs"><thead><tr><th>PID</th><th>Name</th><th>CPU</th><th>Memory</th></tr></thead><tbody id="procs"></tbody></table>
+  <h2 class="note">What the page sends and receives</h2>
   <pre id="out"></pre>
 </div>
-<p class="note">A page on <code>https://</code> can open <code>ws://</code> only to the loopback address. The script is below, and the <a href="../modules/websocket/#in-the-browser">page of the module</a> tells how the browser backend works.</p>
+<p class="note">A page on <code>https://</code> can open <code>ws://</code> only to the loopback address. The script is below, and the <a href="../modules/websocket/#in-the-browser">module page</a> tells how the browser backend works.</p>
 <pre id="src"></pre>
 </main>
 <script type="module">
@@ -38,7 +73,7 @@ await runDemo({
   allow: ["web:websocket"],
   supported: () => typeof WebSocket === "function",
   missing: "This browser has no WebSocket.",
-  ready: "Ready. Start the echo server, then press Connect.",
+  ready: "Ready. Start the monitor server, then press Connect.",
 });
 </script>
 </body>
