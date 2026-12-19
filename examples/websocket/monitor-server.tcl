@@ -171,7 +171,15 @@ proc report {} {
 }
 
 set port [expr {[llength $argv] ? [lindex $argv 0] : 8080}]
-set srv [ztcl::websocket server $port accept]
+# Only the pages of the demo may read the numbers. A page of another site
+# can reach 127.0.0.1, so the server checks the Origin header. An older
+# ztcl has no -origin: the server then checks nothing, and says so.
+set origins {https://beetlebug.org http://127.0.0.1:8765 http://localhost:8765}
+if {[catch {ztcl::websocket server $port accept -origin $origins} srv opts]} {
+    if {[dict get $opts -errorcode] ne {ZTCL WEBSOCKET OPTION}} {error $srv}
+    log "this ztcl has no origin check: any page can read these numbers while the server runs"
+    set srv [ztcl::websocket server $port accept]
+}
 set s [ztcl::sysinfo sample -parts {host}]
 log "monitor of [dict get $s host name], [dict get $s host cores] cores"
 log "listening on ws://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/"

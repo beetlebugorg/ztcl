@@ -148,12 +148,14 @@ command ztcl::websocket {
     }
 
     subcommand accept {
-        synopsis {ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?}
+        synopsis {ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-origin LIST?}
         summary {Takes over a socket that an HTTP server of the script accepted, and gives the token.}
         description {
             For an HTTP server of the script on `socket -server`: the server reads the request line and the headers, routes the path, and gives a request for a WebSocket to `accept` with its socket SOCK and the dict of its headers HEADERS. The names of the headers can be in any case. `accept` checks that the request has `Upgrade: websocket` and a `Sec-WebSocket-Key`, sends the answer `101 Switching Protocols` with `Sec-WebSocket-Accept`, and gives the token of a server connection. The HTTP server and the WebSocket share one port.
 
             A request that does not ask for a WebSocket gives the error `ZTCL WEBSOCKET HANDSHAKE`, and the socket stays open: the script answers `400` and closes it. The options are those of `server`.
+
+            With `-origin LIST`, a request whose `Origin` header is not in LIST gets `403 Forbidden`, and `accept` closes the socket and gives the error `ZTCL WEBSOCKET ORIGIN`. A request with no `Origin` header, as from a native client, passes.
         }
         returns {The token of the connection.}
         see {{ztcl::websocket server} socket}
@@ -197,13 +199,17 @@ command ztcl::websocket {
             type {script}
             summary {Sets the command prefix that gets each message.}
         }
+        option -origin {
+            type {list}
+            summary {Sets the allowed values of the Origin header. Another value gets 403.}
+        }
     }
 
     subcommand server {
-        synopsis {ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS?}
+        synopsis {ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS? ?-origin LIST?}
         summary {Listens for WebSocket connections and calls a command with the token of each.}
         description {
-            Listens on PORT with `socket -server`. PORT 0 gives a free port. For each connection, it reads the request of the handshake and answers it. A request that is no WebSocket upgrade, or that has no key, gets `400 Bad Request` and a close. The server then calls COMMAND from the event loop with the token as its one argument. A script gets the token and sets `onmessage`, or reads with `recv`.
+            Listens on PORT with `socket -server`. PORT 0 gives a free port. For each connection, it reads the request of the handshake and answers it. A request that is no WebSocket upgrade, or that has no key, gets `400 Bad Request` and a close. With `-origin LIST`, a request whose `Origin` header is not in LIST gets `403 Forbidden` and a close. A request with no `Origin` header, as from a native client, passes. A browser always sends the `Origin` of its page, so `-origin` keeps the pages of other sites from a server on a local address. The server then calls COMMAND from the event loop with the token as its one argument. A script gets the token and sets `onmessage`, or reads with `recv`.
 
             The options are as for `connect`, with `-host` for the address to listen on (`127.0.0.1` by default) and `-timeout` for the time that a client can take to send its request (10000 ms by default). The options `-maxframe`, `-maxmessage`, and `-onmessage` are the defaults of each connection. A server gives no mask, and it closes a connection with the code 1002 for a frame with no mask.
 
@@ -226,7 +232,7 @@ command ztcl::websocket {
             string is integer $port
         } 1
         error {ztcl::websocket server 0} {wrong # args: should be "ztcl::websocket server port command ?arg ...?"} {TCL WRONGARGS}
-        error {ztcl::websocket server 0 accept -bogus 1} {bad option "-bogus": must be -host, -maxframe, -maxmessage, -onmessage, -timeout} {ZTCL WEBSOCKET OPTION}
+        error {ztcl::websocket server 0 accept -bogus 1} {bad option "-bogus": must be -host, -maxframe, -maxmessage, -onmessage, -timeout, -origin} {ZTCL WEBSOCKET OPTION}
         option -host {
             type {string}
             summary {Sets the address to listen on.}
@@ -246,6 +252,10 @@ command ztcl::websocket {
         option -timeout {
             type {integer}
             summary {Sets the time in milliseconds that a client can take to send its request.}
+        }
+        option -origin {
+            type {list}
+            summary {Sets the allowed values of the Origin header. Another value gets 403. With no -origin, there is no check.}
         }
     }
 

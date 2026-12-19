@@ -529,12 +529,12 @@ proc ::ztcl::websocket::connect {url args} {
 }
 
 # ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N?
-#     ?-maxmessage N? ?-onmessage SCRIPT?
+#     ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS? ?-origin LIST?
 # Listens on PORT (0 for a free port), and calls COMMAND with the token
 # of each new connection. Gives the server socket; fconfigure -sockname
 # of it gives the port.
 proc ::ztcl::websocket::server {port command args} {
-    set o [Options $args {-host 127.0.0.1 -maxframe 16777216 -maxmessage 67108864 -onmessage {} -timeout 10000}]
+    set o [Options $args {-host 127.0.0.1 -maxframe 16777216 -maxmessage 67108864 -onmessage {} -timeout 10000 -origin {}}]
     return [socket -server [list ::ztcl::websocket::Incoming $command $o] -myaddr [dict get $o -host] $port]
 }
 
@@ -551,6 +551,10 @@ proc ::ztcl::websocket::Incoming {command o sock addr port} {
             ::close $sock
             return
         }
+        if {![OriginOk $heads [dict get $o -origin]]} {
+            Forbid $sock
+            return
+        }
         Switch $sock [dict get $heads sec-websocket-key]
     }]} {
         catch {::close $sock}
@@ -560,8 +564,33 @@ proc ::ztcl::websocket::Incoming {command o sock addr port} {
     after 0 [list {*}$command $tok]
 }
 
+# True when the headers have no Origin (a native client), when LIST is
+# empty (no check), or when the Origin is in LIST. A browser sends the
+# Origin of the page, so a page of another site is refused.
+proc ::ztcl::websocket::OriginOk {heads list} {
+    if {$list eq "" || ![dict exists $heads origin]} {return 1}
+    set o [string tolower [dict get $heads origin]]
+    foreach a $list {
+        if {[string tolower $a] eq $o} {return 1}
+    }
+    return 0
+}
+
+# Answers 403 and closes the socket.
+proc ::ztcl::websocket::Forbid {sock} {
+    catch {
+        fconfigure $sock -blocking 1 -translation crlf
+        puts $sock "HTTP/1.1 403 Forbidden"
+        puts $sock "Content-Length: 0"
+        puts $sock "Connection: close"
+        puts $sock ""
+        flush $sock
+    }
+    catch {::close $sock}
+}
+
 # ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N?
-#     ?-onmessage SCRIPT?
+#     ?-onmessage SCRIPT? ?-origin LIST?
 # Takes over a socket that a server of the script accepted and that
 # sent a request with "Upgrade: websocket": an HTTP server reads the
 # request line and the headers, routes the path, and gives the socket
@@ -571,7 +600,7 @@ proc ::ztcl::websocket::Incoming {command o sock addr port} {
 # the error ZTCL WEBSOCKET HANDSHAKE and leave the socket open, so the
 # caller can answer 400 and close it.
 proc ::ztcl::websocket::accept {sock headers args} {
-    set o [Options $args {-maxframe 16777216 -maxmessage 67108864 -onmessage {}}]
+    set o [Options $args {-maxframe 16777216 -maxmessage 67108864 -onmessage {} -origin {}}]
     if {[llength $headers] & 1} {
         return -code error -errorcode {ZTCL WEBSOCKET OPTION} "the headers are not a dict: \"$headers\""
     }
@@ -582,6 +611,10 @@ proc ::ztcl::websocket::accept {sock headers args} {
     }
     if {![dict exists $heads sec-websocket-key]} {
         return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "the request has no header Sec-WebSocket-Key"
+    }
+    if {![OriginOk $heads [dict get $o -origin]]} {
+        Forbid $sock
+        return -code error -errorcode {ZTCL WEBSOCKET ORIGIN} "the Origin \"[dict get $heads origin]\" is not in -origin: the request got 403 and the socket is closed"
     }
     Switch $sock [dict get $heads sec-websocket-key]
     return [New $sock server $o]

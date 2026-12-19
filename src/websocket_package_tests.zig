@@ -282,6 +282,47 @@ test "websocket: accept takes over a socket of an HTTP server of the script (#24
     , "{text echo:hello} 1 {1 {ZTCL WEBSOCKET HANDSHAKE} 1}");
 }
 
+test "websocket: -origin refuses a page of another site with 403" {
+    try run(
+        \\proc ok {tok} {lappend ::seen $tok}
+        \\proc try {script} {
+        \\    set r [catch {uplevel 1 $script} m]
+        \\    list $r [regsub {ws://[^ ]*/} $m URL/]
+        \\}
+        \\set srv [ztcl::websocket server 0 ok -origin {https://good.example http://localhost:8765}]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set u ws://127.0.0.1:$port/
+        \\set out {}
+        \\lappend out [try {ztcl::websocket close [ztcl::websocket connect $u -headers {Origin https://good.example}]}]
+        \\lappend out [try {ztcl::websocket close [ztcl::websocket connect $u -headers {Origin HTTP://LOCALHOST:8765}]}]
+        \\lappend out [try {ztcl::websocket close [ztcl::websocket connect $u]}]
+        \\lappend out [try {ztcl::websocket connect $u -headers {Origin https://evil.example}}]
+        \\lappend out [try {ztcl::websocket connect $u -headers {Origin null}}]
+        \\close $srv
+        \\proc http {sock addr port} {
+        \\    fconfigure $sock -translation crlf
+        \\    gets $sock
+        \\    set h {}
+        \\    while {[gets $sock l] > 0} {regexp {^([^:]+):\s*(.*)$} $l -> k v; lappend h $k $v}
+        \\    if {[catch {ztcl::websocket accept $sock $h -origin https://good.example} m o]} {
+        \\        set ::acc [list [dict get $o -errorcode] [expr {$sock in [chan names]}]]
+        \\    }
+        \\}
+        \\set srv [socket -server http -myaddr 127.0.0.1 0]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\lappend out [try {ztcl::websocket connect ws://127.0.0.1:$port/ -headers {Origin https://evil.example}}]
+        \\lappend out $::acc
+        \\close $srv
+        \\join $out \n
+    ,
+        "0 {}\n0 {}\n0 {}\n" ++
+            "1 {the handshake of URL/: the server answered \"HTTP/1.1 403 Forbidden\"}\n" ++
+            "1 {the handshake of URL/: the server answered \"HTTP/1.1 403 Forbidden\"}\n" ++
+            "1 {the handshake of URL/: the server answered \"HTTP/1.1 403 Forbidden\"}\n" ++
+            "{ZTCL WEBSOCKET ORIGIN} 0",
+    );
+}
+
 test "websocket: a bad Sec-WebSocket-Accept is a handshake error" {
     try run(
         \\set srv [rawsrv {apply {{ch} {}}} 1]
@@ -357,7 +398,7 @@ test "websocket: bad options, URLs, and tokens" {
         "1 {ZTCL WEBSOCKET OPTION} {bad option \"-bogus\": must be -timeout, -headers, -maxframe, -maxmessage, -onmessage}\n" ++
             "1 {ZTCL WEBSOCKET URL} {bad URL \"http://127.0.0.1/\": must be ws://HOST?:PORT?/PATH or wss://...}\n" ++
             "1 {ZTCL WEBSOCKET OPTION} {missing value for option \"-timeout\"}\n" ++
-            "1 {ZTCL WEBSOCKET OPTION} {bad option \"-bogus\": must be -host, -maxframe, -maxmessage, -onmessage, -timeout}\n" ++
+            "1 {ZTCL WEBSOCKET OPTION} {bad option \"-bogus\": must be -host, -maxframe, -maxmessage, -onmessage, -timeout, -origin}\n" ++
             "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
             "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
             "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++

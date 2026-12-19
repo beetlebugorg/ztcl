@@ -17,8 +17,8 @@ The package needs the capabilities `package`, `socket`, `channels`, `event`, and
 
 ```tcl
 ztcl::websocket connect URL ?-timeout MS? ?-headers DICT? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?
-ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS?
-ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?
+ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS? ?-origin LIST?
+ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-origin LIST?
 ztcl::websocket send TOKEN ?text|binary? DATA
 ztcl::websocket recv TOKEN ?-timeout MS?
 ztcl::websocket ping TOKEN ?DATA?
@@ -61,7 +61,18 @@ set srv [ztcl::websocket server 0 accept]
 set port [lindex [fconfigure $srv -sockname] 2]
 ```
 
-`server` listens and calls `accept` with the token of each connection. A request with no upgrade gets `400 Bad Request`. A client and a server can run in one interpreter, because `connect` and `recv` wait in the event loop.
+`server` listens and calls `accept` with the token of each connection. A request with no upgrade gets `400 Bad Request`.
+
+### Check the Origin
+
+A browser page of any site can connect to a server on `127.0.0.1`, and the server cannot tell the page from a native client unless it checks the `Origin` header. A browser always sends the `Origin` of its page. Give the allowed values with `-origin LIST` to `server` or `accept`. A request with another `Origin` gets `403 Forbidden`, and the socket closes. `accept` also gives the error `ZTCL WEBSOCKET ORIGIN`. A request with no `Origin` header, as from a native client, passes. With no `-origin`, the server checks nothing. A server that gives private data must set `-origin`.
+
+```tcl
+set srv [ztcl::websocket server 8080 accept -origin {https://example.org http://localhost:8765}]
+```
+
+The `Origin` header is no authentication: a native program can send any value. Use it only to keep the pages of other sites out.
+ A client and a server can run in one interpreter, because `connect` and `recv` wait in the event loop.
 
 ### Take over a socket of an HTTP server
 
@@ -164,6 +175,7 @@ These are the differences in the page:
 | `ZTCL WEBSOCKET TYPE` | The type is not `text` or `binary`. |
 | `ZTCL WEBSOCKET MODE` | `recv` on a connection with `-onmessage`. In the browser: `recv` with an empty queue. |
 | `ZTCL WEBSOCKET PING`, `ZTCL WEBSOCKET REASON` | A ping or a close reason is too long. |
+| `ZTCL WEBSOCKET ORIGIN` | With `accept` and `-origin`: the `Origin` of the request is not in the list. |
 | `ZTCL WEBSOCKET CAPABILITY` | The capabilities `socket` and `event` are off. |
 | `ZTCL WEBSOCKET BROWSER` | In the browser: `server`, `accept`, `ping`, or `-headers`. |
 | `ZTCL WEBSOCKET CODE` | In the browser: a close code other than 1000 or 3000 to 4999. |
@@ -173,5 +185,5 @@ These are the differences in the page:
 
 - The package does not check that the text of a message is valid UTF-8.
 - The handshake does not negotiate extensions or subprotocols, so there is no compression.
-- A server does not check the `Origin` header.
+- A server checks the `Origin` header only with `-origin`.
 - The WebAssembly builds do not have the package.
