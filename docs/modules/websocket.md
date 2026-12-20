@@ -148,7 +148,8 @@ These are the differences in the page:
 
 - **No `ws://` from an `https://` page.** The browser blocks such mixed content. Use `wss://`. The browser does the TLS with its own certificates, so `ztcl::tls` is not needed.
 - **A binary message is bytes.** The backend sets `binaryType` to `arraybuffer`, and `-onmessage` gets the type `binary` with one character below 256 for each byte. `send TOKEN binary DATA` sends the bytes of DATA.
-- **The limits are the browser's.** `-timeout`, `-maxframe`, and `-maxmessage` are accepted and not used.
+- **The limits.** `-timeout` and `-maxframe` are accepted and not used: the browser has its own timeout and gives each message whole. `-maxmessage` works: a message over the limit, in bytes of UTF-8 for text, is not delivered. The state becomes `closed 1009 {message too big}`, the queue or `-onmessage` gets `close {1009 {message too big}}`, and the page gets the close code 4009, because a script can send only 1000 and 3000 to 4999. The browser has already received the whole message, so the limit stops a script from using it and does not stop the memory use of the browser.
+- **A close from the server frees the WebSocket.** At the close event, the package releases the handle of the WebSocket and its listeners. The token stays for `state` and `recv` until `close` frees it.
 - **The close codes of a script.** The browser takes the code 1000 or a code from 3000 to 4999 from a script. Another code gives the error `ZTCL WEBSOCKET CODE`, and a reason of more than 123 bytes is an error of the browser. `close` does not wait: it starts the close and frees the token.
 
   ```tcl

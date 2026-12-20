@@ -73,10 +73,37 @@ if {[info commands ::socket] eq "" && [info commands ::web::new] ne ""} {
         set s(pending) {}
     }
 
+    # A message over -maxmessage closes the connection, as the native
+    # side does. The browser does not give the frames, so -maxframe has
+    # no use here. A script can send only the close code 1000 or 3000 to
+    # 4999, so the close frame has the code 4009, and the state has the
+    # code 1009 of the native side.
     proc ::ztcl::websocket::Got {tok binary data} {
+        upvar #0 $tok s
+        if {![info exists s(state)] || $s(state) eq "closed"} return
+        # The bytes of the message: the page has no encoding command.
+        set n [string length $data]
+        if {!$binary} {
+            incr n [regexp -all {[\u0080-\u07ff]} $data]
+            incr n [expr {2 * [regexp -all {[\u0800-\uffff]} $data]}]
+        }
+        if {$n > $s(maxmessage)} {
+            set w $s(web)
+            set s(web) {}
+            set s(state) closed
+            set s(code) 1009
+            set s(reason) "message too big"
+            catch {web::call $w close 4009 "message too big"}
+            catch {web::release $w}
+            Deliver $tok close [list 1009 "message too big"]
+            return
+        }
         Deliver $tok [expr {$binary ? "binary" : "text"}] $data
     }
 
+    # The close event: the state is closed, and the handle of the
+    # WebSocket and its listeners go, so the script has no need to call
+    # close to free them. The token stays until close, for state and recv.
     proc ::ztcl::websocket::Gone {tok event} {
         upvar #0 $tok s
         set code 1006
@@ -90,13 +117,17 @@ if {[info commands ::socket] eq "" && [info commands ::web::new] ne ""} {
         set s(state) closed
         set s(code) $code
         set s(reason) $reason
+        set w $s(web)
+        set s(web) {}
+        catch {web::release $w}
         Deliver $tok close [list $code $reason]
     }
 
     # ztcl::websocket connect URL ?-protocols LIST? ?-onmessage SCRIPT?
     #     ?-timeout MS? ?-maxframe N? ?-maxmessage N?
-    # The browser has its own timeout and limits: the options of the
-    # native client are taken and not used. -headers is an error.
+    # The browser has its own timeout, and gives whole messages: -timeout
+    # and -maxframe are taken and not used, and -maxmessage closes the
+    # connection with a message over it. -headers is an error.
     proc ::ztcl::websocket::connect {url args} {
         variable count
         set o [Options $args {-timeout 10000 -headers {} -maxframe 16777216 -maxmessage 67108864 -onmessage {} -protocols {}}]
@@ -112,6 +143,7 @@ if {[info commands ::socket] eq "" && [info commands ::web::new] ne ""} {
         upvar #0 $tok s
         array set s {state connecting code {} reason {} queue {} pending {}}
         set s(web) $w
+        set s(maxmessage) [dict get $o -maxmessage]
         set s(onmessage) [dict get $o -onmessage]
         web::on $w open [list ::ztcl::websocket::Opened $tok]
         web::on $w message [list ::ztcl::websocket::Got $tok %binary %data]
@@ -181,8 +213,10 @@ if {[info commands ::socket] eq "" && [info commands ::web::new] ne ""} {
             return -code error -errorcode {ZTCL WEBSOCKET CODE} "bad close code \"$code\": the browser takes 1000 or 3000 to 4999"
         }
         # The browser refuses a reason of more than 123 bytes of UTF-8.
-        if {$s(state) in {connecting open}} {web::call $s(web) close $code $reason}
-        web::release $s(web)
+        if {$s(web) ne ""} {
+            if {$s(state) in {connecting open}} {web::call $s(web) close $code $reason}
+            web::release $s(web)
+        }
         unset s
         return
     }
