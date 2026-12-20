@@ -57,7 +57,7 @@ fn obj(s: *Store, r: u64) *Obj {
 }
 
 fn newObj(s: *Store, t: *const FuncType, nslots: usize, len: u32) Error!u64 {
-    if (s.grow_hook) |h| if (!h.fits(h.ctx, nslots * 8 + @sizeOf(Obj))) return error.OutOfMemory;
+    if (s.grow_hook) |h| if (!h.fits(h.ctx, nslots * 8 + @sizeOf(Obj))) return error.MemoryLimit;
     const vals = try s.gpa.alloc(u64, nslots);
     @memset(vals, 0);
     s.objs.append(s.gpa, .{ .type = t, .vals = vals, .len = len }) catch |e| {

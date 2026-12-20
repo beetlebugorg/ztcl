@@ -210,6 +210,18 @@ test "ztcl::wasm: GC structs, arrays, and i31 (#2537)" {
     try expect(m ++ "lsearch -inline [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ gc_mod ++ "]]] features] gc", "gc");
 }
 
+/// churn(n) makes n structs of 16 bytes and drops each one.
+const churn_mod = "0061736d01000000010b025f027e007e0060017f000302010107090105636875726e00000a18011600034042014202fb00001a200041016b22000d000b0b";
+
+test "ztcl::wasm: GC objects count toward the memory limit (#2537)" {
+    // There is no collection yet: the dropped structs stay, and the
+    // memory limit stops the loop with the limit error, which catch
+    // does not stop.
+    const got = try run("set m [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ churn_mod ++ "]]]\nztcl::wasm call $m churn 1000000", 0, 2 << 20);
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("!the script used too much memory", got);
+}
+
 // (module (func (export "f")))
 const bare_mod = "0061736d0100000001040160000003020100070501016600000a040102000b";
 

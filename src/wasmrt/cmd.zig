@@ -397,6 +397,8 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
             return p;
         },
         error.OutOfMemory => return error.OutOfMemory,
+        // A struct or an array of the GC types passed the memory limit.
+        error.MemoryLimit => return it.memError(),
         error.ComputeLimit => {
             if (!capped) return it.limitFail();
             return it.failCode("ZTCL WASM LIMIT", "wasm trap: compute limit reached", .{});

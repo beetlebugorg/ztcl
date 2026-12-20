@@ -58,6 +58,8 @@ pub const Trap = error{
     NullI31,
     OutOfBoundsArray,
     CastFailure,
+    /// A struct or an array would pass the memory limit of the host.
+    MemoryLimit,
     StackExhausted,
     ComputeLimit,
     InstanceDeleted,
@@ -94,6 +96,7 @@ pub fn trapText(e: anyerror) []const u8 {
         error.NullI31 => "null i31 reference",
         error.OutOfBoundsArray => "out of bounds array access",
         error.CastFailure => "cast failure",
+        error.MemoryLimit => "memory limit exceeded",
         error.StackExhausted => "call stack exhausted",
         error.ComputeLimit => "compute limit reached",
         error.InstanceDeleted => "the instance of the function is deleted",
