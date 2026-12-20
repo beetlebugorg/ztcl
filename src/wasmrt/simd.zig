@@ -775,3 +775,17 @@ fn madd(comptime T: type, a: u128, b: u128, c: u128, neg: bool) u128 {
     }
     return out;
 }
+
+test "relaxed madd is fused on each target" {
+    // (1 + 2^-12)^2 - (1 + 2^-11) is 2^-24 with one rounding, and 0 with
+    // two: the product rounds to 1 + 2^-11 first.
+    const a32: u128 = 0x3f80_0800;
+    const c32: u128 = 0xbf80_1000;
+    try std.testing.expectEqual(@as(u128, 0x3380_0000), madd(f32, a32, a32, c32, false) & 0xffff_ffff);
+    // nmadd: -(-a * a) + c is the same sum.
+    try std.testing.expectEqual(@as(u128, 0x3380_0000), madd(f32, a32 ^ 0x8000_0000, a32, c32, true) & 0xffff_ffff);
+    // The same in f64: (1 + 2^-27)^2 - (1 + 2^-26) is 2^-54.
+    const a64: u128 = 0x3ff0_0000_0200_0000;
+    const c64: u128 = 0xbff0_0000_0400_0000;
+    try std.testing.expectEqual(@as(u128, 0x3c90_0000_0000_0000), madd(f64, a64, a64, c64, false) & 0xffff_ffff_ffff_ffff);
+}
