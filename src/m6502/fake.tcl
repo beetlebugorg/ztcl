@@ -18,10 +18,18 @@ namespace eval ::ztcl::c64::fake {
     variable volume 0
     variable mem
     array set mem {}
+    variable chr
+    array set chr {}
+    variable far
+    array set far {}
 
     proc reset {} {
         variable mem
         array unset mem
+        variable chr
+        array unset chr
+        variable far
+        array unset far
         variable now 0
         variable writes {}
         variable ctrl {0 0 0}
@@ -64,7 +72,7 @@ namespace eval ::ztcl::c64::fake {
 }
 
 namespace eval ::ztcl::board {
-    namespace export sid peek poke data raster copy fill peekw
+    namespace export sid peek poke data raster copy fill peekw chr far farpeek farpeekw
 }
 
 # The address of peek and poke: 0 to 65535, or an int whose 16 bits are
@@ -207,6 +215,18 @@ proc ::ztcl::board::data {addr bytes} {
     return
 }
 
+# chr ADDR BYTES: the CHR ROM of an NES cartridge. The fake machine has
+# no PPU: it keeps the bytes in the array chr.
+proc ::ztcl::board::chr {addr bytes} {
+    set a [::ztcl::c64::fake::addr $addr]
+    foreach b $bytes {
+        if {![string is integer -strict $b] || $b < 0 || $b > 255} {error "\"$b\" is not a byte: 0 to 255"}
+        set ::ztcl::c64::fake::chr($a) $b
+        incr a
+    }
+    return
+}
+
 # raster on TABLE and raster off: the fake machine has no VIC-II.
 proc ::ztcl::board::raster {sub args} {
     switch -- $sub {
@@ -247,6 +267,30 @@ proc ::ztcl::board::fill {dst count value} {
 
 # peekw ADDR gives the int of the 2 bytes at ADDR, low byte first, with
 # the sign of bit 15.
+# far BANK ADDR BYTES: the bytes of a bank of the PRG ROM of a UxROM
+# cartridge, in the array far, by bank and address.
+proc ::ztcl::board::far {bank addr bytes} {
+    set a [::ztcl::c64::fake::addr $addr]
+    foreach b $bytes {
+        if {![string is integer -strict $b] || $b < 0 || $b > 255} {error "\"$b\" is not a byte: 0 to 255"}
+        set ::ztcl::c64::fake::far($bank,$a) $b
+        incr a
+    }
+    return
+}
+
+proc ::ztcl::board::farpeek {bank addr} {
+    set a [::ztcl::c64::fake::addr $addr]
+    if {[info exists ::ztcl::c64::fake::far($bank,$a)]} { return $::ztcl::c64::fake::far($bank,$a) }
+    return 0
+}
+
+proc ::ztcl::board::farpeekw {bank addr} {
+    set a [::ztcl::c64::fake::addr $addr]
+    set v [expr {[::ztcl::board::farpeek $bank $a] | ([::ztcl::board::farpeek $bank [expr {($a + 1) & 0xffff}]] << 8)}]
+    return [expr {$v >= 32768 ? $v - 65536 : $v}]
+}
+
 proc ::ztcl::board::peekw {addr} {
     set a [::ztcl::c64::fake::addr $addr]
     set v [expr {[::ztcl::board::peek $a] | ([::ztcl::board::peek [expr {($a + 1) & 0xffff}]] << 8)}]

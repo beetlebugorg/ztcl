@@ -213,6 +213,11 @@ pub const Asm = struct {
     next_class: u32 = 0,
     mem: [24]struct { key: u64, class: u32 } = undefined,
     n_mem: usize = 0,
+    /// A second range of I/O of the board, from `io_lo` to `io_hi` (one
+    /// past): a byte there has no value number. The NES has its PPU, its
+    /// APU, and its mapper from $2000 up.
+    io_lo: u32 = 0,
+    io_hi: u32 = 0,
 
     pub fn init(gpa: std.mem.Allocator, org: u16) Asm {
         return .{ .gpa = gpa, .org = org };
@@ -382,7 +387,7 @@ pub const Asm = struct {
     /// An operation with a number as its operand.
     pub fn op(self: *Asm, o: Op, mode: Mode, v: u16) Error!void {
         // A constant in A has a key of its own.
-        const key = if (o == .lda and mode == .imm) (@as(u64, 1) << 52) | v else numKey(mode, v);
+        const key = if (o == .lda and mode == .imm) (@as(u64, 1) << 52) | v else if (v >= self.io_lo and v < self.io_hi) null else numKey(mode, v);
         if (self.same(o, key)) return;
         try self.put(try opByte(o, mode));
         switch (mode.len()) {

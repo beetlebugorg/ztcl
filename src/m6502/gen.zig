@@ -39,6 +39,8 @@ const enc = @import("enc.zig");
 const rt_mod = @import("rt.zig");
 const board_mod = @import("board.zig");
 const sim = @import("sim.zig");
+const nes = @import("nes.zig");
+const nes_sim = @import("nes_sim.zig");
 const front = @import("../subset/front.zig");
 
 const Asm = enc.Asm;
@@ -50,7 +52,7 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `profile.builtins`.
-pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_note_name, sid_note, peek_at, peek, poke_at, poke, data, raster_at, raster, raster_off, copy, fill, peekw_at, peekw };
+pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_note_name, sid_note, peek_at, peek, poke_at, poke, data, raster_at, raster, raster_off, copy, fill, peekw_at, peekw, chr, far, farpeek, farpeekw };
 
 pub const waves = [_][]const u8{ "triangle", "saw", "pulse", "noise" };
 const filter_modes = [_][]const u8{ "low", "band", "high" };
@@ -127,6 +129,10 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::fill", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::fill DST COUNT VALUE" },
         .{ .cmd = "ztcl::board::peekw", .args = &.{.{ .name = addr_name }}, .result = .int, .usage = "ztcl::board::peekw ADDR" },
         .{ .cmd = "ztcl::board::peekw", .args = &.{.{ .value = .int }}, .result = .int, .usage = "ztcl::board::peekw ADDR" },
+        .{ .cmd = "ztcl::board::chr", .args = &.{ .{ .name = addr_name }, .bytes }, .usage = "ztcl::board::chr ADDR BYTES" },
+        .{ .cmd = "ztcl::board::far", .args = &.{ .{ .name = addr_name }, .{ .name = addr_name }, .bytes }, .usage = "ztcl::board::far BANK ADDR BYTES" },
+        .{ .cmd = "ztcl::board::farpeek", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .result = .int, .usage = "ztcl::board::farpeek BANK ADDR" },
+        .{ .cmd = "ztcl::board::farpeekw", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .result = .int, .usage = "ztcl::board::farpeekw BANK ADDR" },
     },
     .hints = &.{
         .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with after" },
@@ -140,6 +146,13 @@ comptime {
 pub const Image = struct {
     /// The address of the first byte of `bytes`: the load address.
     load: u16,
+    /// The address of the start code.
+    entry_addr: u16,
+    /// An NES cartridge: `bytes` is the PRG ROM, with its mapper and its
+    /// CHR ROM.
+    nes: bool = false,
+    mapper: u8 = 0,
+    chr: []const u8 = &.{},
     /// The BASIC line, the code, and the data.
     bytes: []const u8,
     /// The address of the static RAM; its first byte is the status.
@@ -152,11 +165,13 @@ pub const Image = struct {
     pub const Mark = struct { addr: u16, name: []const u8 };
 
     pub fn entry(img: Image) u16 {
-        return img.load + 12;
+        return img.entry_addr;
     }
 
-    /// The `.prg` file: the load address, then the bytes.
+    /// The `.prg` file: the load address, then the bytes. For the NES,
+    /// the `.nes` file.
     pub fn prg(img: Image, a: std.mem.Allocator) ![]u8 {
+        if (img.nes) return nes.file(a, img.bytes, img.chr, img.mapper);
         const out = try a.alloc(u8, img.bytes.len + 2);
         out[0] = @truncate(img.load);
         out[1] = @intCast(img.load >> 8);
@@ -169,6 +184,10 @@ pub const Error = error{ Subset, OutOfMemory };
 
 /// The bytes between the static RAM and the lowest point of the stack.
 const margin = 64;
+
+/// The least room of the software stack of an NES program, in its 2 KB
+/// of RAM.
+const nes_stack = 128;
 
 const Frame = struct {
     off: []u8,
@@ -197,6 +216,12 @@ pub const Gen = struct {
     array_off: []u32 = &.{},
     /// The bytes of ztcl::board::data, with their addresses.
     placed: std.ArrayList(struct { addr: u16, bytes: []const u8 }) = .empty,
+    /// The bytes of ztcl::board::chr, with their addresses in the CHR ROM.
+    chr_placed: std.ArrayList(struct { addr: u32, bytes: []const u8 }) = .empty,
+    /// The bytes of ztcl::board::far, with their banks and addresses.
+    far_placed: std.ArrayList(struct { bank: u8, addr: u16, bytes: []const u8 }) = .empty,
+    /// The routines of the fixed area of a UxROM cartridge.
+    fixed: ?nes.Fixed = null,
     proc_labels: []Label = &.{},
     strings: std.StringArrayHashMapUnmanaged(Label) = .empty,
     frame: Frame = undefined,
@@ -415,6 +440,7 @@ pub const Gen = struct {
     fn branch(g: *Gen, op: enc.Op, l: Label) Error!void {
         g.a.branch(op, l) catch |e| return g.encErr(e);
     }
+
     fn rtCall(g: *Gen, r: rt_mod.Routine) Error!void {
         g.rt.call(r) catch |e| return g.encErr(e);
     }
@@ -466,8 +492,12 @@ pub const Gen = struct {
 
     pub fn build(g: *Gen) Error!Image {
         const b = g.board;
-        const org = b.load + 12;
+        const org = b.org();
         g.a = .init(g.gpa, org);
+        if (b.nes) {
+            g.a.io_lo = 0x2000;
+            g.a.io_hi = 0x10000;
+        }
         g.static_l = try g.label();
         const limit_l = try g.label();
         g.rt = .{ .a = &g.a, .board = b, .static_l = g.static_l, .limit_l = limit_l };
@@ -475,7 +505,7 @@ pub const Gen = struct {
         // The static RAM: the runtime, the globals, the arrays.
         var at: u32 = rt_mod.static.size;
         g.zp_save = at;
-        at += b.zp_hi - b.zp_lo;
+        if (!b.nes) at += b.zp_hi - b.zp_lo;
         try g.zpGlobals();
         const globals_start = at;
         g.global_off = try g.gpa.alloc(u32, g.prog.globals.len);
@@ -516,7 +546,16 @@ pub const Gen = struct {
 
         // The start: set the port of the ROMs, clear the static RAM, keep
         // the 6502 stack of BASIC, set up the software stack, and the
-        // lowercase set.
+        // lowercase set. On the NES the reset code sets up the machine
+        // and calls the start.
+        if (b.nes) {
+            // The routines of the fixed area have the same addresses for
+            // each handler, so a first layout gives them now.
+            if (b.prg_banks > 2) g.fixed = nes.fixedArea(g.gpa, org, 0, g.tz(0), g.acc(0)) catch |e| return g.encErr(e);
+            const body = try g.label();
+            nes.reset(&g.a, body, if (g.fixed) |f| f.chr_copy else 0) catch |e| return g.encErr(e);
+            g.bind(body);
+        }
         try g.o0(.cld);
         if (b.port_run != 0) {
             try g.o(.lda, .imm, b.port_run);
@@ -527,7 +566,21 @@ pub const Gen = struct {
         for (g.inits.items) |x| {
             if (x.v != 0) break;
         } else g.inits.clearRetainingCapacity();
-        if (g.inits.items.len > 0) {
+        if (b.nes) {
+            // The ROM cannot hold the globals: the start stores them.
+            try g.clearStatic(0, static_size);
+            for (g.inits.items) |x| {
+                if (x.v & 0xff != 0) {
+                    try g.o(.lda, .imm, x.v & 0xff);
+                    try g.st(.sta, .abs, x.off);
+                }
+                if (x.v >> 8 != 0) {
+                    try g.o(.lda, .imm, x.v >> 8);
+                    try g.st(.sta, .abs, x.off + 1);
+                }
+            }
+            g.inits.clearRetainingCapacity();
+        } else if (g.inits.items.len > 0) {
             // The image holds the globals: clear the static RAM before
             // them and after them.
             try g.clearStatic(0, globals_start);
@@ -535,7 +588,7 @@ pub const Gen = struct {
         } else try g.clearStatic(0, static_size);
         try g.o0(.tsx);
         try g.st(.stx, .abs, rt_mod.static.saved_s);
-        if (b.zp_hi > b.zp_lo) {
+        if (b.zp_hi > b.zp_lo and !b.nes) {
             // Keep the bytes of the zero page of the globals.
             const l = try g.label();
             try g.o(.ldx, .imm, b.zp_hi - b.zp_lo - 1);
@@ -553,8 +606,10 @@ pub const Gen = struct {
             try g.a_op_l(.lda, stack_l, .hi);
             try g.o(.sta, .zp, z + 1);
         }
-        try g.o(.lda, .imm, 14);
-        try g.o(.jsr, .abs, rt_mod.chrout);
+        if (!b.nes) {
+            try g.o(.lda, .imm, 14);
+            try g.o(.jsr, .abs, rt_mod.chrout);
+        }
         g.a.jsr(g.proc_labels[0]) catch |e| return g.encErr(e);
         try g.st(.ldx, .abs, rt_mod.static.saved_s);
         try g.o0(.txs);
@@ -571,46 +626,104 @@ pub const Gen = struct {
         }
         g.rt.emitUsed() catch |e| return g.encErr(e);
         // The strings of puts.
+        const strings_at = g.a.here();
         for (g.strings.keys(), g.strings.values()) |text, l| {
             g.bind(l);
             for (text) |c| g.a.byte(rt_mod.petscii(c).?) catch |e| return g.encErr(e);
             g.a.byte(0) catch |e| return g.encErr(e);
         }
-        const static_addr = g.a.here();
-        const end = static_addr + static_size;
-        // Data in the RAM of the program puts the top of the stack below
-        // it.
-        var stack_top: u32 = b.ram_end;
-        for (g.placed.items) |p| {
-            if (p.addr < b.ram_end) stack_top = @min(stack_top, p.addr);
-        }
-        if (end + margin + 256 > stack_top) {
+        var static_addr: u32 = undefined;
+        var bytes: []u8 = undefined;
+        var chr: []u8 = &.{};
+        var nmi_at: u32 = 0;
+        if (b.nes) {
+            const h = nes.handlers(&g.a, if (g.fixed) |f| f.nmi_exit else 0) catch |e| return g.encErr(e);
+            static_addr = b.ram_lo;
+            const end = static_addr + static_size;
             g.line = 0;
-            const need = end + margin + 256 - b.load;
-            if (stack_top < b.ram_end) return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ need, b.name, stack_top - b.load, stack_top });
-            return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} for a program", .{ need, b.name, b.ram_end - b.load });
-        }
-        g.a.bindAt(stack_l, stack_top);
-        g.a.bindAt(g.static_l, static_addr);
-        g.a.bindAt(limit_l, end + margin);
-        const code = g.a.finish() catch |e| return g.encErr(e);
-        // The bytes of ztcl::board::data follow, at their addresses.
-        var top: usize = b.load + 12 + code.len;
-        for (g.placed.items) |p| top = @max(top, p.addr + p.bytes.len);
-        if (g.inits.items.len > 0) top = @max(top, static_addr + globals_end);
-        const bytes = try g.gpa.alloc(u8, top - b.load);
-        @memset(bytes, 0);
-        bytes[0..12].* = board_mod.stub(b.load);
-        @memcpy(bytes[12..][0..code.len], code);
-        for (g.placed.items) |p| @memcpy(bytes[p.addr - b.load ..][0..p.bytes.len], p.bytes);
-        for (g.inits.items) |x| {
-            bytes[static_addr - b.load + x.off] = @truncate(x.v);
-            bytes[static_addr - b.load + x.off + 1] = @intCast(x.v >> 8);
+            if (end + margin + nes_stack > b.ram_end) return g.fail("the static RAM and the stack need {d} bytes, and {s} has {d} from {d}", .{ end + margin + nes_stack - static_addr, b.name, b.ram_end - static_addr, static_addr });
+            g.a.bindAt(stack_l, b.ram_end);
+            g.a.bindAt(g.static_l, static_addr);
+            g.a.bindAt(limit_l, end + margin);
+            const code = g.a.finish() catch |e| return g.encErr(e);
+            const code_end = org + code.len;
+            const code_top: u32 = if (g.fixed != null) nes.fixed else nes.chrout;
+            if (code_end > code_top) return g.fail("the code needs {d} bytes, and the PRG ROM of {s} has {d}", .{ code.len, b.name, code_top - org });
+            for (g.placed.items) |p| {
+                if (p.addr < code_end) return g.fail("the code ends at {d}, and ztcl::board::data at {d} overlaps it", .{ code_end, p.addr });
+            }
+            bytes = try g.gpa.alloc(u8, 0x10000 - @as(u32, org));
+            @memset(bytes, 0xff);
+            @memcpy(bytes[0..code.len], code);
+            for (g.placed.items) |p| @memcpy(bytes[p.addr - org ..][0..p.bytes.len], p.bytes);
+            @memcpy(bytes[nes.chrout - org ..][0..nes.chrout_code.len], &nes.chrout_code);
+            nmi_at = g.a.labels.items[h.nmi].?;
+            var vectors = [3]u32{ nmi_at, org, g.a.labels.items[h.irq].? };
+            if (g.fixed != null) {
+                const f = nes.fixedArea(g.gpa, org, @intCast(nmi_at), g.tz(0), g.acc(0)) catch |e| return g.encErr(e);
+                @memcpy(bytes[nes.fixed - org ..][0..f.code.len], &f.code);
+                @memcpy(bytes[nes.chrout - org ..][0..nes.chrout_code.len], &nes.chrout_code);
+                vectors = .{ f.nmi, f.reset, f.irq };
+            }
+            for (vectors, 0..) |v, i| {
+                bytes[0xfffa - org + 2 * i] = @truncate(v);
+                bytes[0xfffa - org + 2 * i + 1] = @intCast(v >> 8);
+            }
+            chr = try g.gpa.alloc(u8, b.chr_size);
+            @memset(chr, 0);
+            for (g.chr_placed.items) |p| @memcpy(chr[p.addr..][0..p.bytes.len], p.bytes);
+            if (b.prg_banks > 2) {
+                // The PRG ROM in the order of the banks: bank 0 is
+                // $8000 to $BFFF of the image, the last bank is $C000 to
+                // $FFFF, and the banks between hold the far data and the
+                // tiles.
+                const prg = try g.gpa.alloc(u8, @as(usize, b.prg_banks) * 0x4000);
+                @memset(prg, 0xff);
+                @memcpy(prg[0..0x4000], bytes[0..0x4000]);
+                @memcpy(prg[prg.len - 0x4000 ..], bytes[0x4000..0x8000]);
+                @memcpy(prg[nes.chr_bank * 0x4000 ..][0..chr.len], chr);
+                for (g.far_placed.items) |p| @memcpy(prg[@as(usize, p.bank) * 0x4000 + p.addr - 0x8000 ..][0..p.bytes.len], p.bytes);
+                bytes = prg;
+                chr = &.{};
+            }
+        } else {
+            static_addr = g.a.here();
+            const end = static_addr + static_size;
+            // Data in the RAM of the program puts the top of the stack below
+            // it.
+            var stack_top: u32 = b.ram_end;
+            for (g.placed.items) |p| {
+                if (p.addr < b.ram_end) stack_top = @min(stack_top, p.addr);
+            }
+            if (end + margin + 256 > stack_top) {
+                g.line = 0;
+                const need = end + margin + 256 - b.load;
+                if (stack_top < b.ram_end) return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ need, b.name, stack_top - b.load, stack_top });
+                return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} for a program", .{ need, b.name, b.ram_end - b.load });
+            }
+            g.a.bindAt(stack_l, stack_top);
+            g.a.bindAt(g.static_l, static_addr);
+            g.a.bindAt(limit_l, end + margin);
+            const code = g.a.finish() catch |e| return g.encErr(e);
+            // The bytes of ztcl::board::data follow, at their addresses.
+            var top: usize = b.load + 12 + code.len;
+            for (g.placed.items) |p| top = @max(top, p.addr + p.bytes.len);
+            if (g.inits.items.len > 0) top = @max(top, static_addr + globals_end);
+            bytes = try g.gpa.alloc(u8, top - b.load);
+            @memset(bytes, 0);
+            bytes[0..12].* = board_mod.stub(b.load);
+            @memcpy(bytes[12..][0..code.len], code);
+            for (g.placed.items) |p| @memcpy(bytes[p.addr - b.load ..][0..p.bytes.len], p.bytes);
+            for (g.inits.items) |x| {
+                bytes[static_addr - b.load + x.off] = @truncate(x.v);
+                bytes[static_addr - b.load + x.off + 1] = @intCast(x.v >> 8);
+            }
         }
         // The marks of the profile: the start, each proc, and each
         // routine, by address.
         var marks: std.ArrayList(Image.Mark) = .empty;
-        try marks.append(g.gpa, .{ .addr = b.load + 12, .name = "start" });
+        try marks.append(g.gpa, .{ .addr = org, .name = "start" });
+        if (nmi_at != 0) try marks.append(g.gpa, .{ .addr = @intCast(nmi_at), .name = "nmi" });
         for (g.prog.procs, 0..) |p, id| {
             if (g.a.labels.items[g.proc_labels[id]]) |pos| try marks.append(g.gpa, .{ .addr = @intCast(pos), .name = if (id == 0) "top" else p.name });
         }
@@ -620,13 +733,13 @@ pub const Gen = struct {
                 if (g.a.labels.items[l]) |pos| try marks.append(g.gpa, .{ .addr = @intCast(pos), .name = "rt." ++ @tagName(r) });
             }
         }
-        if (g.strings.count() > 0) try marks.append(g.gpa, .{ .addr = @intCast(static_addr - total_strings(g)), .name = "strings" });
+        if (g.strings.count() > 0) try marks.append(g.gpa, .{ .addr = @intCast(strings_at), .name = "strings" });
         std.mem.sort(Image.Mark, marks.items, {}, struct {
             fn lt(_: void, x: Image.Mark, y: Image.Mark) bool {
                 return x.addr < y.addr;
             }
         }.lt);
-        return .{ .load = b.load, .bytes = bytes, .static_addr = @intCast(static_addr), .static_bytes = static_size, .marks = marks.items };
+        return .{ .load = b.load, .entry_addr = org, .bytes = bytes, .static_addr = @intCast(static_addr), .static_bytes = static_size, .marks = marks.items, .nes = b.nes, .mapper = b.mapper, .chr = chr };
     }
 
     /// The loop that clears `count` bytes of the static RAM from `from`.
@@ -664,12 +777,6 @@ pub const Gen = struct {
             try g.jmp(top);
             g.bind(done);
         }
-    }
-
-    fn total_strings(g: *Gen) u32 {
-        var n: u32 = 0;
-        for (g.strings.keys()) |t| n += @intCast(t.len + 1);
-        return n;
     }
 
     fn a_op_l(g: *Gen, op: enc.Op, l: Label, part: enc.Part) Error!void {
@@ -1864,7 +1971,72 @@ pub const Gen = struct {
     }
 
     fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
+        if (g.board.nes) switch (c) {
+            .sid_volume, .sid_freq, .sid_pulse, .sid_wave, .sid_gate, .sid_adsr, .sid_filter, .sid_note, .sid_note_name => return g.fail("{s} has no SID: poke the APU at $4000", .{g.board.name}),
+            .raster_at, .raster, .raster_off => return g.fail("{s} has no raster interrupt: the NMI comes at each vblank", .{g.board.name}),
+            else => {},
+        };
         switch (c) {
+            .chr => {
+                // The bytes go into the CHR ROM of the cartridge at ADDR.
+                const addr: u32 = @intCast(args[0].k.int);
+                const bytes = g.prog.data[@intCast(args[1].k.int)];
+                const b = g.board;
+                if (!b.nes) return g.fail("ztcl::board::chr: {s} has no CHR ROM", .{b.name});
+                if (addr + bytes.len > b.chr_size) return g.fail("ztcl::board::chr: the bytes from {d} to {d} are not in the CHR ROM of {s}, 0 to {d}", .{ addr, addr + bytes.len, b.name, b.chr_size });
+                for (g.chr_placed.items) |q| {
+                    if (addr < q.addr + q.bytes.len and q.addr < addr + bytes.len) return g.fail("ztcl::board::chr: the bytes at {d} and the bytes at {d} overlap", .{ addr, q.addr });
+                }
+                try g.chr_placed.append(g.gpa, .{ .addr = addr, .bytes = bytes });
+                return;
+            },
+            .far => {
+                // The bytes go into bank BANK of the PRG ROM at ADDR, from
+                // $8000 to $BFFF.
+                const b = g.board;
+                const bank: u32 = @intCast(args[0].k.int);
+                const addr: u32 = @intCast(args[1].k.int);
+                const bytes = g.prog.data[@intCast(args[2].k.int)];
+                if (b.prg_banks <= 2) return g.fail("ztcl::board::far: {s} has no banks of PRG ROM: see the board nes-uxrom", .{b.name});
+                if (bank < 1 or bank > nes.chr_bank) return g.fail("ztcl::board::far: no bank {d}: the banks of data are 1 to {d}", .{ bank, nes.chr_bank });
+                if (addr < 0x8000 or addr + bytes.len > 0xc000) return g.fail("ztcl::board::far: the bytes from {d} to {d} are not in the window of a bank, 32768 to 49152", .{ addr, addr + bytes.len });
+                if (bank == nes.chr_bank and addr < 0x8000 + b.chr_size) return g.fail("ztcl::board::far: bank {d} holds the tiles from 32768 to {d}", .{ bank, 0x8000 + b.chr_size });
+                for (g.far_placed.items) |q| {
+                    if (q.bank == bank and addr < q.addr + q.bytes.len and q.addr < addr + bytes.len) return g.fail("ztcl::board::far: the bytes at {d} and the bytes at {d} of bank {d} overlap", .{ addr, q.addr, bank });
+                }
+                try g.far_placed.append(g.gpa, .{ .bank = @intCast(bank), .addr = @intCast(addr), .bytes = bytes });
+                return;
+            },
+            .farpeek, .farpeekw => {
+                // T = ADDR and X = BANK, then the routine of the fixed
+                // area reads 2 bytes into ACC.
+                const b = g.board;
+                if (b.prg_banks <= 2) return g.fail("ztcl::board::{s}: {s} has no banks of PRG ROM: see the board nes-uxrom", .{ @tagName(c), b.name });
+                const kb = constVal(args[0]);
+                if (kb == null) {
+                    if (!pure(args[0]) or !pure(args[1])) return g.fail("ztcl::board::{s}: the bank and the address are a constant, a variable, or an expression of them", .{@tagName(c)});
+                    try g.expr(args[0]);
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o0(.pha);
+                }
+                try g.addrExpr(args[1]);
+                try g.o(.lda, .zp, g.acc(0));
+                try g.o(.sta, .zp, g.tz(0));
+                try g.o(.lda, .zp, g.acc(1));
+                try g.o(.sta, .zp, g.tz(1));
+                if (kb) |k| {
+                    try g.o(.ldx, .imm, @as(u16, @bitCast(@as(i16, @intCast(k)))) & 0xff);
+                } else {
+                    try g.o0(.pla);
+                    try g.o0(.tax);
+                }
+                try g.o(.jsr, .abs, g.fixed.?.farpeek);
+                if (c == .farpeek) {
+                    try g.o(.lda, .imm, 0);
+                    try g.o(.sta, .zp, g.acc(1));
+                }
+                return;
+            },
             // A literal address is the operand of LDA or STA; an int is a
             // pointer in ACC or T, its 16 bits read as an address.
             .peek_at => {
@@ -1955,7 +2127,7 @@ pub const Gen = struct {
                 const b = g.board;
                 if (b.data_hi == 0) return g.fail("ztcl::board::data has no memory on {s}", .{b.name});
                 const in_data = addr >= b.data_lo and addr + bytes.len <= b.data_hi;
-                const in_ram = addr >= b.load + 12 and addr + bytes.len <= b.ram_end;
+                const in_ram = !b.nes and addr >= b.load + 12 and addr + bytes.len <= b.ram_end;
                 if (!in_data and !in_ram) return g.fail("ztcl::board::data: the bytes from {d} to {d} are not in the RAM of the program, {d} to {d}, or in the data memory of {s}, {d} to {d}", .{ addr, addr + bytes.len, b.load + 12, b.ram_end, b.name, b.data_lo, b.data_hi });
                 for (g.placed.items) |q| {
                     if (addr < q.addr + q.bytes.len and q.addr < addr + bytes.len) return g.fail("ztcl::board::data: the bytes at {d} and the bytes at {d} overlap", .{ addr, q.addr });
@@ -2090,7 +2262,7 @@ pub const Gen = struct {
             .sid_gate => .sid_gate,
             .sid_adsr => .sid_adsr,
             .sid_filter => .sid_filter,
-            .sid_note, .sid_note_name, .peek_at, .peek, .poke_at, .poke, .data, .raster_at, .raster, .raster_off, .copy, .fill, .peekw_at, .peekw => unreachable,
+            .sid_note, .sid_note_name, .peek_at, .peek, .poke_at, .poke, .data, .raster_at, .raster, .raster_off, .copy, .fill, .peekw_at, .peekw, .chr, .far, .farpeek, .farpeekw => unreachable,
         });
         if (args.len > 1) {
             try g.o(.ldx, .imm, @intCast(2 * (args.len - 1)));
@@ -2123,6 +2295,15 @@ pub const RunResult = struct {
     /// The status byte at the stop: a `rt.Code`.
     code: u8,
     cycles: u64,
+    /// On the NES: the frames, the counts of the budget, and the PNG of
+    /// each frame of `shots`.
+    frames: u64 = 0,
+    work_max: u64 = 0,
+    works: u64 = 0,
+    late: u64 = 0,
+    vblank_max: u64 = 0,
+    bad: u64 = 0,
+    pngs: []const struct { frame: u64, png: []u8 } = &.{},
 };
 
 pub const RunOptions = struct {
@@ -2132,15 +2313,45 @@ pub const RunOptions = struct {
     profile: ?[]u64 = null,
     /// The writes to the SID, when not null.
     sid: ?*std.ArrayList(sim.SidWrite) = null,
+    /// On the NES: the writes to the APU, the pad of each frame, the
+    /// frames to keep as PNG, and the most frames, 0 for no limit.
+    apu: ?*std.ArrayList(nes_sim.ApuWrite) = null,
+    pads: []const u8 = &.{},
+    shots: []const u64 = &.{},
+    max_frames: u64 = 0,
 };
 
 /// Runs an image in the simulator. The output lives in `gpa`.
 pub fn simulate(gpa: std.mem.Allocator, img: Image, opts: RunOptions) !RunResult {
     var c = try sim.Cpu.init(gpa);
     defer c.deinit();
-    try c.load(img.load, img.bytes);
+    // A UxROM cartridge has more PRG ROM than the 32 KB of the CPU: bank 0
+    // at $8000 and the last bank at $C000.
+    const banked = img.nes and img.bytes.len > 0x8000;
+    if (banked) {
+        try c.load(0x8000, img.bytes[0..0x4000]);
+        try c.load(0xc000, img.bytes[img.bytes.len - 0x4000 ..]);
+    } else try c.load(img.load, img.bytes);
     c.pc = img.entry();
     c.sid = opts.sid;
+    var machine: ?*nes_sim.Nes = null;
+    defer if (machine) |m| {
+        m.deinit();
+        gpa.destroy(m);
+    };
+    if (img.nes) {
+        const m = try gpa.create(nes_sim.Nes);
+        m.* = .{ .gpa = gpa, .chr = img.chr, .mapper = img.mapper, .pads = opts.pads, .shots = opts.shots, .apu = opts.apu };
+        if (banked) {
+            m.chr_ram = try gpa.alloc(u8, 0x2000);
+            @memset(m.chr_ram, 0);
+            m.chr = m.chr_ram;
+            m.prg = img.bytes;
+        }
+        machine = m;
+        c.nes = m;
+        c.max_frames = opts.max_frames;
+    }
     var counts: ?*[0x10000]u64 = null;
     if (opts.profile != null) {
         counts = try gpa.create([0x10000]u64);
@@ -2160,10 +2371,22 @@ pub fn simulate(gpa: std.mem.Allocator, img: Image, opts: RunOptions) !RunResult
             if (img.marks.len > 0 and img.marks[m].addr <= at) out[m] += n;
         }
     }
-    return .{
+    var r: RunResult = .{
         .out = try gpa.dupe(u8, c.out.items),
         .stop = st,
         .code = c.mem[img.static_addr + rt_mod.static.status],
         .cycles = c.cycles,
     };
+    if (machine) |m| {
+        r.frames = m.frames;
+        r.work_max = m.work_max;
+        r.works = m.works;
+        r.late = m.late;
+        r.vblank_max = m.vblank_max;
+        r.bad = m.bad;
+        const ps = try gpa.alloc(@typeInfo(@TypeOf(r.pngs)).pointer.child, m.pngs.items.len);
+        for (m.pngs.items, ps) |p, *q| q.* = .{ .frame = p.frame, .png = try gpa.dupe(u8, p.png) };
+        r.pngs = ps;
+    }
+    return r;
 }

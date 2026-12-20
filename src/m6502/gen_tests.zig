@@ -27,7 +27,14 @@ fn run(b: *const board.Board, text: []const u8, opts: gen.RunOptions) !Run {
 }
 
 fn expectOut(text: []const u8, want: []const u8) !void {
-    for (board.all) |b| {
+    return expectOutOn(&board.all, text, want);
+}
+
+/// The boards with RAM at $0400 to $FFFF: the scripts that write there.
+const ram_c000 = [_]*const board.Board{ &board.c64, &board.c128 };
+
+fn expectOutOn(boards: []const *const board.Board, text: []const u8, want: []const u8) !void {
+    for (boards) |b| {
         const x = try run(b, text, .{});
         defer std.testing.allocator.free(x.out);
         std.testing.expectEqualStrings(want, x.out) catch |e| {
@@ -262,7 +269,7 @@ test "6502: the .prg starts with the load address and the BASIC line" {
 }
 
 test "6502: peek and poke" {
-    try expectOut(
+    try expectOutOn(&ram_c000,
         \\namespace import ztcl::board::*
         \\poke 1024 81
         \\poke 0xd020 300
@@ -336,7 +343,7 @@ test "6502: data at the load, and the raster table" {
 }
 
 test "6502: copy and fill" {
-    try expectOut(
+    try expectOutOn(&ram_c000,
         \\namespace import ztcl::board::*
         \\fill 0xc000 300 7
         \\poke 0xc000 1
@@ -422,7 +429,7 @@ test "6502: a compare reads variables in place, in the order of Tcl" {
 }
 
 test "6502: copy and fill of whole pages and a rest" {
-    try expectOut(
+    try expectOutOn(&ram_c000,
         \\namespace import ztcl::board::*
         \\fill 0xc000 600 5
         \\fill 0xc000 256 6
@@ -745,4 +752,110 @@ test "6502: the globals with the most uses go in the zero page, and BASIC gets i
         if ((op == 0xa5 or op == 0x85) and img.bytes[i + 1] == 0x39) found = true;
     }
     try std.testing.expect(found);
+}
+
+test "nes: the cartridge waits for the vblank, reads the pad, and copies the update list" {
+    const text =
+        \\namespace import ztcl::board::*
+        \\chr 16 {255 255 255 255 255 255 255 255 0 0 0 0 0 0 0 0}
+        \\proc waitFrame {} {
+        \\    set f [peek 0]
+        \\    while {[peek 0] == $f} {}
+        \\}
+        \\set i 0
+        \\foreach b {0x3f 0x00 4 0x0f 0x16 0x2a 0x30 0x21 0x08 0x83 1 1 1 0xff} {
+        \\    poke [expr {0x300 + $i}] $b
+        \\    incr i
+        \\}
+        \\poke 1 1
+        \\poke 4 0x80
+        \\poke 0x2000 0x80
+        \\waitFrame
+        \\poke 5 0x0a
+        \\for {set n 0} {$n < 3} {incr n} {
+        \\    waitFrame
+        \\    poke 0x401d 1
+        \\    puts "pad [peek 2] ready [peek 1]"
+        \\    poke 0x401d 0
+        \\}
+    ;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    const img = try gen.compile(arena.allocator(), &board.nes, text, &d);
+    const r = try gen.simulate(arena.allocator(), img, .{ .pads = &.{0x41}, .shots = &.{4} });
+    try std.testing.expectEqual(sim.Stop.done, r.stop);
+    try std.testing.expectEqualStrings("pad 65 ready 0\npad 65 ready 0\npad 65 ready 0\n", r.out);
+    try std.testing.expectEqual(@as(u64, 3), r.works);
+    try std.testing.expectEqual(@as(u64, 0), r.late);
+    try std.testing.expectEqual(@as(u64, 0), r.bad);
+    try std.testing.expect(r.vblank_max > 513 and r.vblank_max < 2273);
+    try std.testing.expect(r.work_max > 0 and r.work_max < 29781);
+    try std.testing.expectEqual(@as(usize, 1), r.pngs.len);
+    try std.testing.expect(std.mem.startsWith(u8, r.pngs[0].png, "\x89PNG"));
+    // The file: the header, then the PRG ROM with its vectors.
+    const f = try img.prg(arena.allocator());
+    try std.testing.expectEqual(@as(usize, 16 + 0x8000 + 0x2000), f.len);
+    try std.testing.expectEqualSlices(u8, "NES\x1a", f[0..4]);
+    try std.testing.expectEqual(@as(u8, 0x00), f[16 + 0x7ffc]);
+    try std.testing.expectEqual(@as(u8, 0x80), f[16 + 0x7ffd]);
+    try std.testing.expectEqual(@as(u8, 0xff), f[16 + 0x8000 + 16]);
+}
+
+test "nes: the errors of the build" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::sid volume 3", &d));
+    try std.testing.expect(std.mem.indexOf(u8, d.msg, "no SID") != null);
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.c64, "ztcl::board::chr 0 {1 2}", &d));
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::chr 8190 {1 2 3}", &d));
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::array a 1000", &d));
+}
+
+test "nes: a UxROM cartridge reads far data, copies the tiles to the CHR RAM, and keeps the bank in the NMI" {
+    const text =
+        \\namespace import ztcl::board::*
+        \\chr 16 {11 22 33}
+        \\far 1 0x8000 {1 2 3 4}
+        \\far 5 0xbffe {0x34 0x12}
+        \\data 0xfe00 {9}
+        \\poke 4 0x80
+        \\poke 0x2000 0x80
+        \\set s 0
+        \\for {set n 0} {$n < 2000} {incr n} {
+        \\    incr s [farpeek 1 [expr {-32768 + ($n & 3)}]]
+        \\}
+        \\set b 5
+        \\puts "$s [farpeekw $b 0xbffe] [farpeek 1 0x8003] [peek 0xfe00] [peek 0] "
+        \\poke 4 0
+        \\poke 0x2000 0
+        \\peek 0x2002
+        \\poke 0x2006 0
+        \\poke 0x2006 16
+        \\peek 0x2007
+        \\puts "[peek 0x2007] [peek 0x2007] [peek 0x2007]"
+    ;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    const img = gen.compile(arena.allocator(), &board.nes_uxrom, text, &d) catch |e| {
+        std.debug.print("line {d}: {s}\n", .{ d.line, d.msg });
+        return e;
+    };
+    const r = try gen.simulate(arena.allocator(), img, .{});
+    try std.testing.expectEqual(sim.Stop.done, r.stop);
+    try std.testing.expect(std.mem.startsWith(u8, r.out, "5000 4660 4 9 "));
+    try std.testing.expect(std.mem.endsWith(u8, r.out, "\n11 22 33\n"));
+    try std.testing.expect(r.frames > 2);
+    const f = try img.prg(arena.allocator());
+    try std.testing.expectEqual(@as(usize, 16 + 0x20000), f.len);
+    try std.testing.expectEqualSlices(u8, &.{ 'N', 'E', 'S', 0x1a, 8, 0, 0x21, 0x08 }, f[0..8]);
+    try std.testing.expectEqual(@as(u8, 7), f[11]);
+    try std.testing.expectEqual(@as(u8, 3), f[16 + 0x4000 + 2]);
+    try std.testing.expectEqual(@as(u8, 22), f[16 + 6 * 0x4000 + 17]);
+    var d2: front.Diag = .{};
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::farpeek 1 0x8000", &d2));
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes_uxrom, "ztcl::board::far 7 0x8000 {1}", &d2));
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes_uxrom, "ztcl::board::far 6 0x8000 {1}", &d2));
 }

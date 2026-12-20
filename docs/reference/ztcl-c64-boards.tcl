@@ -10,6 +10,6 @@ command ztcl::c64::boards {
     description {Each name works with `-board`.}
     returns {A list of names.}
     page modules/c64/
-    example {ztcl::c64::boards} {c64 c128}
+    example {ztcl::c64::boards} {c64 c128 nes nes-cnrom nes-uxrom}
     error {ztcl::c64::boards x} {wrong # args: should be "ztcl::c64::boards"} {TCL WRONGARGS}
 }

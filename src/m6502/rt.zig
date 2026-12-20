@@ -368,7 +368,8 @@ pub const Rt = struct {
                 // Puts back the bytes of the zero page that the globals
                 // use, from their copy after the static bytes of the
                 // runtime.
-                const n = rt.board.zp_hi - rt.board.zp_lo;
+                // An NES program has the zero page to itself.
+                const n = if (rt.board.nes) 0 else rt.board.zp_hi - rt.board.zp_lo;
                 if (n > 0) {
                     const l = try a.newLabel();
                     try rt.o(.ldx, .imm, n - 1);

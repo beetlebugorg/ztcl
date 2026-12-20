@@ -15,13 +15,21 @@
 //! with its cycle in `sid`. An RTS with an empty stack is the return to
 //! BASIC, and ends the run.
 //!
+//! With `nes` set, the machine is an NES (nes_sim.zig): the 2A03 has no
+//! decimal mode, the 2 KB of RAM repeat up to $1FFF, the PPU and the
+//! I/O are at $2000 to $401F, and a write to the ROM goes to the mapper.
+//! The NMI of the PPU interrupts the code between two instructions. A
+//! write to $401F puts a byte in the output, $401E ends the run, and
+//! $401D marks the start (1) and the end (0) of the work of a frame.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
 const enc = @import("enc.zig");
+const nes_sim = @import("nes_sim.zig");
 
-pub const Stop = enum { done, cycles, brk, bad_op };
+pub const Stop = enum { done, cycles, brk, bad_op, frames };
 
 pub const SidWrite = struct { cycle: u64, reg: u8, value: u8 };
 
@@ -53,6 +61,12 @@ pub const Cpu = struct {
     bad: u8 = 0,
     /// The cycles of the instructions at each address, when not null.
     profile: ?*[0x10000]u64 = null,
+    /// The NES around the CPU, when not null.
+    nes: ?*nes_sim.Nes = null,
+    /// The end of a run on the NES: a write to $401E.
+    halt: bool = false,
+    /// The most frames of a run on the NES, or 0 for no limit.
+    max_frames: u64 = 0,
 
     pub fn init(gpa: std.mem.Allocator) !Cpu {
         const m = try gpa.create([0x10000]u8);
@@ -71,10 +85,30 @@ pub const Cpu = struct {
     }
 
     fn rd(self: *Cpu, addr: u16) u8 {
+        if (self.nes) |n| {
+            if (addr < 0x2000) return self.mem[addr & 0x07ff];
+            if (addr < 0x4020) return n.read(addr, self.cycles);
+        }
         return self.mem[addr];
     }
 
     fn wr(self: *Cpu, addr: u16, v: u8) void {
+        if (self.nes) |n| {
+            if (addr < 0x2000) {
+                self.mem[addr & 0x07ff] = v;
+            } else if (addr == 0x401f) {
+                self.putByte(v);
+            } else if (addr == 0x401e) {
+                self.halt = true;
+            } else if (addr == 0x401d) {
+                n.mark(v, self.cycles);
+            } else if (addr < 0x4020) {
+                self.cycles += n.write(addr, v, self.cycles, self.mem);
+            } else if (addr >= 0x8000) {
+                if (n.romWrite(v, self.mem[addr])) |bank| @memcpy(self.mem[0x8000..0xc000], bank);
+            }
+            return;
+        }
         if (addr >= 0xd400 and addr <= 0xd41c) {
             if (self.sid) |l| l.append(self.gpa, .{ .cycle = self.cycles, .reg = @intCast(addr - 0xd400), .value = v }) catch {};
         }
@@ -111,12 +145,26 @@ pub const Cpu = struct {
             const s = self.step();
             if (self.profile) |p| p[pc0] += self.cycles - c0;
             if (s) |x| return x;
+            if (self.nes) |n| {
+                if (self.halt) return .done;
+                n.catchUp(self.cycles);
+                if (self.max_frames != 0 and n.frames >= self.max_frames) return .frames;
+                if (n.nmi) {
+                    n.nmi = false;
+                    self.push(@intCast(self.pc >> 8));
+                    self.push(@truncate(self.pc));
+                    self.push((self.p & ~B) | U);
+                    self.p |= I;
+                    self.pc = self.rd16(0xfffa);
+                    self.cycles += 7;
+                }
+            }
         }
         return .cycles;
     }
 
     pub fn step(self: *Cpu) ?Stop {
-        if (self.pc == chrout) {
+        if (self.pc == chrout and self.nes == null) {
             self.putByte(self.a);
             self.cycles += 40;
             return self.rts();
@@ -326,7 +374,7 @@ pub const Cpu = struct {
     fn adc(self: *Cpu, m: u8) void {
         const cin: u16 = self.p & C;
         const bin: u16 = @as(u16, self.a) + m + cin;
-        if (self.p & D == 0) {
+        if (self.p & D == 0 or self.nes != null) {
             self.flag(V, (~(self.a ^ m) & (self.a ^ @as(u8, @truncate(bin)))) & 0x80 != 0);
             self.flag(C, bin > 0xff);
             self.a = @truncate(bin);
@@ -353,7 +401,7 @@ pub const Cpu = struct {
         self.flag(V, ((self.a ^ m) & (self.a ^ r)) & 0x80 != 0);
         self.flag(C, bin >= 0);
         self.nz(r);
-        if (self.p & D == 0) {
+        if (self.p & D == 0 or self.nes != null) {
             self.a = r;
             return;
         }

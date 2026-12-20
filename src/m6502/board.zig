@@ -9,6 +9,12 @@
 //! its temporary values, and the KERNAL does not touch, so the program
 //! returns to BASIC at its end.
 //!
+//! An NES board is a cartridge: the code and its data are in the PRG ROM
+//! from $8000, with the vectors at $FFFA. The static RAM and the software
+//! stack are in the 2 KB of RAM, from $0380 to $07FF; the zero page from
+//! $26 holds the globals with the most uses. nes.zig has the start, the
+//! handler of the NMI, and the bytes of the `.nes` file.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -53,6 +59,23 @@ pub const Board = struct {
     /// and the end puts them back. 0 and 0 for none.
     zp_lo: u8 = 0,
     zp_hi: u8 = 0,
+    /// An NES cartridge: the iNES mapper (0 is NROM, 3 is CNROM), the
+    /// size of its CHR ROM, and the start of the static RAM. A board with
+    /// no `nes` loads into RAM with a BASIC line, and its static RAM
+    /// follows the image.
+    nes: bool = false,
+    mapper: u8 = 0,
+    chr_size: u32 = 0,
+    /// The banks of 16 KB of PRG ROM: 2 for NROM and CNROM. With more, a
+    /// UxROM cartridge with CHR RAM.
+    prg_banks: u8 = 2,
+    ram_lo: u16 = 0,
+
+    /// The address of the first byte of code: after the BASIC line, or
+    /// the start of the ROM.
+    pub fn org(b: *const Board) u16 {
+        return if (b.nes) b.load else b.load + 12;
+    }
 };
 
 /// The free bytes of the zero page: $FB to $FE, and the temporary bytes
@@ -91,7 +114,59 @@ pub const c128: Board = .{
     .zp = zp_cbm,
 };
 
-pub const all = [_]*const Board{ &c64, &c128 };
+/// The bytes of the zero page of an NES program: $00 to $0F for the
+/// handler of the NMI (nes.zig), then the bytes of the code generator.
+const zp_nes: Zp = .{ .acc = 0x10, .b = 0x12, .sp = 0x14, .fp = 0x16, .t = 0x18, .w = 0x1e };
+
+/// The NES (NTSC) with an NROM-256 cartridge: 32 KB of PRG ROM at $8000
+/// and 8 KB of CHR ROM. The data of `ztcl::board::data` goes in the ROM,
+/// below $FFD2.
+pub const nes: Board = .{
+    .name = "nes",
+    .what = "NES (NTSC), NROM-256: 32 KB PRG, 8 KB CHR",
+    .load = 0x8000,
+    .ram_end = 0x0800,
+    .hz = 1_789_773,
+    .zp = zp_nes,
+    .data_lo = 0x8000,
+    .data_hi = 0xffd2,
+    .zp_lo = 0x26,
+    .zp_hi = 0xfe,
+    .nes = true,
+    .mapper = 0,
+    .chr_size = 0x2000,
+    .ram_lo = 0x0380,
+};
+
+/// The NES with a CNROM cartridge: 32 KB of PRG ROM and 4 banks of 8 KB
+/// of CHR ROM. A write of N to the ROM selects bank N; the byte at that
+/// address must be N, for the bus conflict.
+pub const nes_cnrom: Board = blk: {
+    var b = nes;
+    b.name = "nes-cnrom";
+    b.what = "NES (NTSC), CNROM: 32 KB PRG, 32 KB CHR in 4 banks";
+    b.mapper = 3;
+    b.chr_size = 0x8000;
+    break :blk b;
+};
+
+/// The NES with a UxROM cartridge: 128 KB of PRG ROM in 8 banks of
+/// 16 KB, and 8 KB of CHR RAM. The code and the near data are in bank 0
+/// and the fixed bank 7, from $8000 to $FEFF; `ztcl::board::far` puts
+/// data in banks 1 to 6, and `ztcl::board::farpeek` reads it. The tiles
+/// of `ztcl::board::chr` go in bank 6, and the start copies them to the
+/// CHR RAM.
+pub const nes_uxrom: Board = blk: {
+    var b = nes;
+    b.name = "nes-uxrom";
+    b.what = "NES (NTSC), UxROM: 128 KB PRG in 8 banks, 8 KB CHR RAM";
+    b.mapper = 2;
+    b.data_hi = 0xff00;
+    b.prg_banks = 8;
+    break :blk b;
+};
+
+pub const all = [_]*const Board{ &c64, &c128, &nes, &nes_cnrom, &nes_uxrom };
 
 pub fn find(name: []const u8) ?*const Board {
     for (all) |b| if (std.mem.eql(u8, b.name, name)) return b;

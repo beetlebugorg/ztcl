@@ -19,13 +19,15 @@ const front = tcl.subset;
 
 pub const usage =
     \\usage: ztcl c64 check FILE ?-board NAME?
-    \\       ztcl c64 build FILE ?-board NAME? ?-o OUT.prg?
-    \\       ztcl c64 run FILE ?-board NAME? ?-max-cycles N? ?-sid?
+    \\       ztcl c64 build FILE ?-board NAME? ?-o OUT?
+    \\       ztcl c64 run FILE ?-board NAME? ?-max-cycles N? ?-sid? ?-frames N?
     \\       ztcl c64 boards
     \\
     \\FILE is a script of the 6502 subset of Tcl, or a .prg file for run.
-    \\The default board is c64; the other is c128. run exits with 0 at the
-    \\end of the script, 1 at an error, and 3 at the cycle limit.
+    \\The default board is c64; the others are c128, nes, nes-cnrom, and nes-uxrom.
+    \\build writes a .prg file, or a .nes file for an NES board. run exits
+    \\with 0 at the end of the script, 1 at an error, and 3 at the limit of
+    \\cycles or frames. For an NES board, run prints the cost of the frames.
     \\
 ;
 
@@ -35,6 +37,7 @@ const Opts = struct {
     out: ?[]const u8 = null,
     max_cycles: u64 = 1_000_000_000,
     sid: bool = false,
+    frames: u64 = 0,
 };
 
 fn parseOpts(args: []const [:0]const u8, out: *Io.Writer) !?Opts {
@@ -55,6 +58,12 @@ fn parseOpts(args: []const [:0]const u8, out: *Io.Writer) !?Opts {
         } else if (std.mem.eql(u8, arg, "-max-cycles") and value != null) {
             o.max_cycles = std.fmt.parseInt(u64, value.?, 10) catch {
                 try out.print("bad -max-cycles \"{s}\"\n", .{value.?});
+                return null;
+            };
+            i += 1;
+        } else if (std.mem.eql(u8, arg, "-frames") and value != null) {
+            o.frames = std.fmt.parseInt(u64, value.?, 10) catch {
+                try out.print("bad -frames \"{s}\"\n", .{value.?});
                 return null;
             };
             i += 1;
@@ -97,7 +106,13 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
     }
     const sub: []const u8 = args[0];
     if (std.mem.eql(u8, sub, "boards")) {
-        for (m.board.all) |b| try out.print("{s:<6} {s}, a .prg at ${x:0>4}\n", .{ b.name, b.what, b.load });
+        for (m.board.all) |b| {
+            if (b.nes) {
+                try out.print("{s:<9} {s}, a .nes with the PRG ROM at ${x:0>4}\n", .{ b.name, b.what, b.load });
+            } else {
+                try out.print("{s:<9} {s}, a .prg at ${x:0>4}\n", .{ b.name, b.what, b.load });
+            }
+        }
         return 0;
     }
     const o = try parseOpts(args[1..], out) orelse return 2;
@@ -107,7 +122,7 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
         return 0;
     }
     if (std.mem.eql(u8, sub, "build")) {
-        const dest = o.out orelse try defaultOut(a, o.file.?);
+        const dest = o.out orelse try defaultOut(a, o.file.?, if (o.board.nes) ".nes" else ".prg");
         return buildPrg(io, a, o.board, o.file.?, dest, out);
     }
     if (std.mem.eql(u8, sub, "run")) return runFile(io, a, o, out);
@@ -145,13 +160,19 @@ fn runFile(io: Io, a: std.mem.Allocator, o: Opts, out: *Io.Writer) !u8 {
             return 1;
         }
         const load = std.mem.readInt(u16, bytes[0..2], .little);
-        img = .{ .load = load, .bytes = bytes[2..], .static_addr = 0, .static_bytes = 0 };
+        img = .{ .load = load, .entry_addr = load + 12, .bytes = bytes[2..], .static_addr = 0, .static_bytes = 0 };
     } else {
         img = try compileFile(io, a, o.file.?, o.board, out) orelse return 1;
     }
     var sid: std.ArrayList(m.sim.SidWrite) = .empty;
-    const r = try m.gen.simulate(a, img, .{ .max_cycles = o.max_cycles, .sid = if (o.sid) &sid else null });
+    const r = try m.gen.simulate(a, img, .{ .max_cycles = o.max_cycles, .sid = if (o.sid) &sid else null, .max_frames = o.frames });
     try out.writeAll(r.out);
+    if (img.nes) {
+        if (r.out.len > 0 and r.out[r.out.len - 1] != '\n') try out.writeAll("\n");
+        try out.print("frames {d}, worst frame {d} of 29780 cycles, {d} late, vblank use {d} of 2273 cycles, {d} bad writes\n", .{
+            r.frames, r.work_max, r.late, r.vblank_max, r.bad,
+        });
+    }
     if (o.sid) {
         if (r.out.len > 0 and r.out[r.out.len - 1] != '\n') try out.writeAll("\n");
         for (sid.items) |w| try out.print("sid {d} ${x:0>4} ${x:0>2}\n", .{ w.cycle, o.board.sid + w.reg, w.value });
@@ -162,6 +183,10 @@ fn runFile(io: Io, a: std.mem.Allocator, o: Opts, out: *Io.Writer) !u8 {
             try out.print("\nstopped at the limit of {d} cycles\n", .{o.max_cycles});
             return 3;
         },
+        .frames => {
+            try out.print("stopped at the limit of {d} frames\n", .{o.frames});
+            return 3;
+        },
         else => {
             try out.print("\nthe simulator stopped: {s} at {d} cycles\n", .{ @tagName(r.stop), r.cycles });
             return 1;
@@ -169,7 +194,7 @@ fn runFile(io: Io, a: std.mem.Allocator, o: Opts, out: *Io.Writer) !u8 {
     }
 }
 
-fn defaultOut(a: std.mem.Allocator, file: []const u8) ![]const u8 {
+fn defaultOut(a: std.mem.Allocator, file: []const u8, ext: []const u8) ![]const u8 {
     const stem = if (std.mem.endsWith(u8, file, ".tcl")) file[0 .. file.len - 4] else file;
-    return std.mem.concat(a, u8, &.{ stem, ".prg" });
+    return std.mem.concat(a, u8, &.{ stem, ext });
 }

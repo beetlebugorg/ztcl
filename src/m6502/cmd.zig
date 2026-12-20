@@ -22,6 +22,7 @@ const front = @import("../subset/front.zig");
 const gen = @import("gen.zig");
 const board_mod = @import("board.zig");
 const sim = @import("sim.zig");
+const nes_sim = @import("nes_sim.zig");
 
 pub const modules: []const mods.Module = &.{.{
     .name = "ztcl::c64",
@@ -42,7 +43,24 @@ const Args = struct {
     board: *const board_mod.Board = &board_mod.c64,
     max_cycles: u64 = 100_000_000,
     profile: bool = false,
+    /// On the NES: the pad of each frame, the frames to keep as PNG, and
+    /// the most frames.
+    pads: []const u8 = &.{},
+    shots: []const u64 = &.{},
+    frames: u64 = 0,
 };
+
+/// The ints of a list, each from 0 to `max`.
+fn intList(it: *Interp, v: Value, comptime T: type, max: u64, what: []const u8) interp.Error![]T {
+    const items = try it.list(v);
+    const out = try it.alloc().alloc(T, items.len);
+    for (items, out) |x, *o| {
+        const n = try it.int(x);
+        if (n < 0 or n > max) return it.fail("bad {s} \"{d}\"", .{ what, n });
+        o.* = @intCast(n);
+    }
+    return out;
+}
 
 fn parseArgs(it: *Interp, argv: []const Value, comptime usage: []const u8, comptime run_opts: bool) interp.Error!Args {
     if (argv.len < 2 or argv.len % 2 != 0) return it.wrongArgs(usage);
@@ -55,6 +73,12 @@ fn parseArgs(it: *Interp, argv: []const Value, comptime usage: []const u8, compt
             a.board = board_mod.find(v) orelse return it.failCode("ZTCL C64 BOARD", "no board \"{s}\": see ztcl::c64::boards", .{v});
         } else if (run_opts and std.mem.eql(u8, opt, "-max-cycles")) {
             a.max_cycles = std.fmt.parseInt(u64, v, 10) catch return it.fail("bad -max-cycles \"{s}\"", .{v});
+        } else if (run_opts and std.mem.eql(u8, opt, "-pads")) {
+            a.pads = try intList(it, argv[i + 1], u8, 255, "pad");
+        } else if (run_opts and std.mem.eql(u8, opt, "-shots")) {
+            a.shots = try intList(it, argv[i + 1], u64, std.math.maxInt(u32), "shot frame");
+        } else if (run_opts and std.mem.eql(u8, opt, "-frames")) {
+            a.frames = std.fmt.parseInt(u64, v, 10) catch return it.fail("bad -frames \"{s}\"", .{v});
         } else if (run_opts and std.mem.eql(u8, opt, "-profile")) {
             a.profile = !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "no") or std.mem.eql(u8, v, "off") or std.mem.eql(u8, v, "false"));
         } else return it.wrongArgs(usage);
@@ -93,20 +117,24 @@ fn build(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
 }
 
 fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
-    const a = try parseArgs(it, argv, "ztcl::c64::run script ?-board name? ?-max-cycles n? ?-profile bool?", true);
+    const a = try parseArgs(it, argv, "ztcl::c64::run script ?-board name? ?-max-cycles n? ?-profile bool? ?-pads list? ?-shots list? ?-frames n?", true);
     var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     const img = try compile(it, arena.allocator(), a);
     var writes: std.ArrayList(sim.SidWrite) = .empty;
+    var apu: std.ArrayList(nes_sim.ApuWrite) = .empty;
     const counts: ?[]u64 = if (a.profile) arena.allocator().alloc(u64, img.marks.len) catch return error.OutOfMemory else null;
-    const r = gen.simulate(arena.allocator(), img, .{ .max_cycles = a.max_cycles, .sid = &writes, .profile = counts }) catch return error.OutOfMemory;
+    const r = gen.simulate(arena.allocator(), img, .{ .max_cycles = a.max_cycles, .sid = &writes, .profile = counts, .apu = &apu, .pads = a.pads, .shots = a.shots, .max_frames = a.frames }) catch return error.OutOfMemory;
     const status: []const u8 = switch (r.stop) {
         .done => if (r.code == 0) "done" else "error",
-        .cycles => "limit",
+        .cycles, .frames => "limit",
         else => "fault",
     };
     // The writes to the SID: {cycle reg value} each.
     var ws: std.ArrayList(Value) = .empty;
+    for (apu.items) |w| {
+        try ws.append(it.alloc(), try value.newList(it.alloc(), &.{ .{ .int = @intCast(w.cycle) }, .{ .int = w.reg }, .{ .int = w.value } }));
+    }
     for (writes.items) |w| {
         try ws.append(it.alloc(), try value.newList(it.alloc(), &.{ .{ .int = @intCast(w.cycle) }, .{ .int = w.reg }, .{ .int = w.value } }));
     }
@@ -115,8 +143,24 @@ fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
         .{ .str = "out" },    .{ .str = try it.alloc().dupe(u8, r.out) },
         .{ .str = "status" }, .{ .str = status },
         .{ .str = "cycles" }, .{ .int = @intCast(r.cycles) },
-        .{ .str = "sid" },    try value.newList(it.alloc(), ws.items),
+        .{ .str = if (img.nes) "apu" else "sid" }, try value.newList(it.alloc(), ws.items),
     });
+    if (img.nes) {
+        var ps: std.ArrayList(Value) = .empty;
+        for (r.pngs) |p| {
+            try ps.append(it.alloc(), .{ .int = @intCast(p.frame) });
+            try ps.append(it.alloc(), try value.newBytes(it.alloc(), try it.alloc().dupe(u8, p.png)));
+        }
+        try items.appendSlice(it.alloc(), &.{
+            .{ .str = "frames" },     .{ .int = @intCast(r.frames) },
+            .{ .str = "work_max" },   .{ .int = @intCast(r.work_max) },
+            .{ .str = "works" },      .{ .int = @intCast(r.works) },
+            .{ .str = "late" },       .{ .int = @intCast(r.late) },
+            .{ .str = "vblank_max" }, .{ .int = @intCast(r.vblank_max) },
+            .{ .str = "bad_writes" }, .{ .int = @intCast(r.bad) },
+            .{ .str = "shots" },      try value.newList(it.alloc(), ps.items),
+        });
+    }
     if (counts) |cs| {
         // {name cycles ...}, the most cycles first, with no zero.
         const order = arena.allocator().alloc(usize, cs.len) catch return error.OutOfMemory;

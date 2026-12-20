@@ -79,6 +79,8 @@ pub const m6502 = struct {
     pub const sim = @import("m6502/sim.zig");
     pub const enc = @import("m6502/enc.zig");
     pub const rt = @import("m6502/rt.zig");
+    pub const nes = @import("m6502/nes.zig");
+    pub const nes_sim = @import("m6502/nes_sim.zig");
 };
 pub const point_fuzz = @import("point_fuzz.zig");
 pub const compact = @import("compact.zig");
@@ -457,6 +459,8 @@ test {
     _ = @import("m6502/enc.zig");
     _ = @import("m6502/sim.zig");
     _ = @import("m6502/board.zig");
+    _ = @import("m6502/nes.zig");
+    _ = @import("m6502/nes_sim.zig");
     _ = @import("subset/front.zig");
     _ = @import("subset/bound.zig");
     _ = @import("avr/st7920.zig");
