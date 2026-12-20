@@ -541,6 +541,10 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             if (wait) if (lim_us) |l| {
                 if (timeout < 0 or timeout > l) timeout = l;
             };
+            if (wait and it.wait_deadline > 0) {
+                const l = @max(it.wait_deadline - t_now, 0);
+                if (timeout < 0 or timeout > l) timeout = l;
+            }
             if (wait and timeout < 0 and wants.items.len == 0) {
                 // A thread waits for a message while another thread can
                 // send one.
@@ -617,6 +621,9 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             }
         }
         if (ran or !wait or idle_only) return ran;
+        // The wall time limit of the embedder ends the wait: the caller
+        // gives the error (`waitCheck`).
+        if (it.wait_deadline > 0 and try now(it) >= it.wait_deadline) return false;
     }
 }
 
@@ -951,6 +958,25 @@ fn limitExceeded(it: *Interp) Error {
     return it.failCode("TCL EVENT LIMIT", "limit exceeded", .{});
 }
 
+/// Starts the wall time of the outermost `vwait` or `update` under
+/// `Interp.wait_limit`. Gives true when this call set the deadline, so
+/// it clears it at the end (`waitEnd`).
+fn waitStart(it: *Interp) Error!bool {
+    if (it.wait_limit <= 0 or it.wait_deadline != 0) return false;
+    it.wait_deadline = (try now(it)) + it.wait_limit;
+    return true;
+}
+
+fn waitEnd(it: *Interp, own: bool) void {
+    if (own) it.wait_deadline = 0;
+}
+
+/// The error of a wait that ran past `Interp.wait_limit`.
+fn waitCheck(it: *Interp) Error!void {
+    if (it.wait_deadline > 0 and try now(it) >= it.wait_deadline)
+        return it.failCode("TCL LIMIT WAIT", "the wait ran past the wall time limit of the embedder", .{});
+}
+
 fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The event loop of vwait and update runs on the native stack of the
     // command: a coroutine cannot yield in a handler of it, as in Tcl,
@@ -979,10 +1005,13 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         it.frame = f;
         it.setNs(n);
     }
+    const own = try waitStart(it);
+    defer waitEnd(it, own);
     while (!done.on) {
         if (it.compute_limit == 0) try it.limitOut();
         const got = try doOne(it, true, false);
         if (limit.exceeded(it)) return limitExceeded(it);
+        if (!done.on) try waitCheck(it);
         if (!got) return it.fail("can't wait for variable \"{s}\": would wait forever", .{name});
     }
     return Value.empty;
@@ -1138,6 +1167,8 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
     s.mask = mask;
     defer s.mask = saved_mask;
 
+    const own = try waitStart(it);
+    defer waitEnd(it, own);
     var time_up = false;
     var deadline: i64 = 0;
     var timer: ?*Timer = null;
@@ -1186,6 +1217,7 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         const step = if (it.hosts.event) |h| h.step else null;
         const got = if (step) |f| try f(it.hosts.event.?.ctx, it) else try doOne(it, true, false);
         if (limit.exceeded(it)) return limitExceeded(it);
+        try waitCheck(it);
         if (!got) {
             if (conds.items.len == 0) return it.fail("can't wait: would wait forever", .{});
             return it.fail("can't wait for variable \"{s}\": would wait forever", .{conds.items[0].name});
@@ -1211,8 +1243,11 @@ fn cmdUpdate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (o.len == 0 or !std.mem.startsWith(u8, "idletasks", o)) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be idletasks", .{o});
         idle_only = true;
     } else if (argv.len != 1) return it.wrongArgs("update ?idletasks?");
+    const own = try waitStart(it);
+    defer waitEnd(it, own);
     while (try doOne(it, false, idle_only)) {
         if (limit.exceeded(it)) return limitExceeded(it);
+        try waitCheck(it);
         if (it.compute_limit == 0) try it.limitOut();
     }
     return Value.empty;

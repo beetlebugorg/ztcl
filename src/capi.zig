@@ -135,6 +135,10 @@ pub const core = struct {
         if (h.it.hosts.clock) |*c| c.precision = @intCast(@max(1, @min(microseconds, 1_000_000)));
     }
 
+    pub fn set_wait_limit(h: *Handle, microseconds: u64) void {
+        h.it.wait_limit = @intCast(@min(microseconds, std.math.maxInt(i64)));
+    }
+
     pub fn set_compute_limit(h: *Handle, units: u64) void {
         h.it.compute_limit = units;
     }
@@ -577,6 +581,7 @@ const ztcl_eval = exp("eval");
 const ztcl_result = exp("result");
 const ztcl_allow = exp("allow");
 const ztcl_deny = exp("deny");
+const ztcl_set_wait_limit = exp("set_wait_limit");
 const ztcl_set_clock_precision = exp("set_clock_precision");
 const ztcl_set_output = exp("set_output");
 const ztcl_set_error_output = exp("set_error_output");
@@ -669,6 +674,16 @@ test "capi: clock is on in a new interp, and ztcl_deny turns it off (ztcl#2556)"
     try std.testing.expectEqual(@as(c_int, 0), ztcl_deny(h, "clock", 5));
     try std.testing.expectEqual(@as(c_int, 0), evalText(h, "list [info commands clock] [info commands time] [namespace exists ::msgcat]"));
     try std.testing.expectEqualStrings("{} {} 0", std.mem.span(ztcl_result(h, null)));
+}
+
+test "capi: a wait past the wall time limit ends with an error (ztcl#2556)" {
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_allow(h, "event", 5));
+    ztcl_set_wait_limit(h, 50_000);
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "after 60000 {set ::x 1}; vwait ::x"));
+    try std.testing.expectEqualStrings("the wait ran past the wall time limit of the embedder", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "after 10 {set ::y 1}; vwait ::y; set ::y"));
 }
 
 test "capi: ztcl_allow turns on capabilities by name" {

@@ -762,6 +762,12 @@ pub const Interp = struct {
     /// null. A catch in the frame of an `uplevel` adds "UP" and the count
     /// of levels to `-errorstack`.
     up_from: ?*Frame = null,
+    /// The most wall time, in microseconds of the event clock, that one
+    /// `vwait` or `update` can wait, or 0 for no limit (ztcl#2556). A
+    /// wait past it ends with an error, so the host gets its thread back.
+    wait_limit: i64 = 0,
+    /// The event clock at which the outermost running wait ends, or 0.
+    wait_deadline: i64 = 0,
     /// The compute units left. Each command and each loop pass uses one
     /// compute unit. Work on large data uses one unit for each 4,096 bytes.
     compute_limit: u64 = std.math.maxInt(u64),
