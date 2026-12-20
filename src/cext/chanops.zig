@@ -69,8 +69,8 @@ fn sliceOf(a: Arg) []const u8 {
 /// Runs op `op` with the arguments `args`. Sets `reply`, and gives the
 /// code.
 pub fn run(op_id: u32, args: []const Arg) i32 {
-    if (op_id > @intFromEnum(Op.close)) return fail(cchan.EINVAL);
-    const op: Op = @enumFromInt(op_id);
+    if (op_id > @backingInt(Op.close)) return fail(cchan.EINVAL);
+    const op: Op = @fromBackingInt(@intCast(op_id));
     if (args.len < 1) return fail(cchan.EINVAL);
     const ch: *cchan.Channel = @ptrFromInt(@as(usize, @intCast(intOf(args[0]))));
     const t = ch.type;
