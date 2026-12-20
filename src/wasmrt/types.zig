@@ -56,6 +56,9 @@ pub const ValType = enum(u32) {
     pub const none_heap: u32 = 0x71;
     pub const exn_heap: u32 = 0x69;
     pub const noexn_heap: u32 = 0x74;
+    /// The heap type of a reference of unreachable code: below each
+    /// heap type, and of no hierarchy.
+    pub const bot_heap: u32 = 0x7f;
 
     /// True for the byte of an abstract heap type.
     pub fn isAbstract(b: u32) bool {
@@ -108,6 +111,7 @@ pub const ValType = enum(u32) {
 
 /// The top of the hierarchy of a heap type: func, extern, exn, or any.
 pub fn heapTop(types: []const FuncType, h: u32) u32 {
+    if (h == ValType.bot_heap) return h;
     if (h & ValType.idx_bit != 0) {
         const x = h & ~ValType.idx_bit;
         if (x < types.len and types[x].kind != .func) return ValType.any_heap;
@@ -135,6 +139,7 @@ pub fn heapSub(types: []const FuncType, a: u32, b: u32) bool {
 /// and `b` a type of `tb`.
 pub fn heapSub2(ta_: []const FuncType, a: u32, tb_: []const FuncType, b: u32) bool {
     const types = ta_;
+    if (a == ValType.bot_heap) return true;
     if (a == b and (a & ValType.idx_bit == 0 or ta_.ptr == tb_.ptr)) return true;
     const ia = a & ValType.idx_bit != 0;
     const ib = b & ValType.idx_bit != 0;

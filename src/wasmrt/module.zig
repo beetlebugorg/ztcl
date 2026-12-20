@@ -378,6 +378,10 @@ pub const Reader = struct {
         const at = r.pos;
         const v = try r.signed(33);
         if (v < 0) {
+            if (v < -0x40) {
+                r.pos = at;
+                return r.fail("malformed heap type");
+            }
             const code: u32 = @intCast(v + 0x80);
             return switch (code) {
                 0x69...0x74 => code,
@@ -517,6 +521,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                         },
                         1 => blk: {
                             const t = try tableType(&s);
+                            if (t.limits.is64) m.features.memory64 = true;
                             try tables.append(a, t);
                             m.import_tables += 1;
                             break :blk .{ .table = t };
@@ -568,10 +573,12 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                         if (try s.byte() != 0) return s.fail("malformed table type");
                         var t = try tableType(&s);
                         t.init = try constExpr(&s, &c, t.elem, @intCast(globals.items.len));
+                        if (t.limits.is64) m.features.memory64 = true;
                         try tables.append(a, t);
                     } else {
                         const t = try tableType(&s);
                         if (!t.elem.defaultable()) return c.invalid(start + s.pos, "type mismatch");
+                        if (t.limits.is64) m.features.memory64 = true;
                         try tables.append(a, t);
                     }
                 }
@@ -718,9 +725,22 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
     return m;
 }
 
+/// A table type: its reference type and its limits. A flag with bit 2
+/// is a table of the table64 of memory64, with i64 addresses. The
+/// limits have 64 bits; an i32 table takes up to 2^32 - 1 elements.
 fn tableType(s: *Reader) DecodeError!TableType {
     const t = try s.refType();
-    const l = try s.limits(32);
+    const flag = try s.byte();
+    if (flag & ~@as(u8, 5) != 0) return s.fail("integer too large");
+    var l: Limits = .{ .min = try s.unsigned(64), .max = null, .is64 = flag & 4 != 0 };
+    if (flag & 1 != 0) l.max = try s.unsigned(64);
+    if (!l.is64) {
+        const big = std.math.maxInt(u32);
+        if (l.min > big or (l.max orelse 0) > big) {
+            s.diag.* = .{ .msg = "table size must be at most 2^32-1", .offset = s.base + s.pos };
+            return error.Invalid;
+        }
+    }
     if (l.max) |mx| if (mx < l.min) {
         s.diag.* = .{ .msg = "size minimum must not be greater than maximum", .offset = s.base + s.pos };
         return error.Invalid;
@@ -735,11 +755,10 @@ fn memType(s: *Reader, c: *Ctx) DecodeError!Limits {
     if (flag & ~@as(u8, 0xd) != 0) return s.fail("integer too large");
     const is64 = flag & 4 != 0;
     if (is64) c.m.features.memory64 = true;
-    // With a custom page size the limits of an i32 memory can pass 2^32
-    // pages (of 1 byte), which validation, not decoding, refuses.
-    const wide = is64 or flag & 8 != 0;
-    const min = if (wide) try s.unsigned(64) else try s.unsigned(32);
-    const max: ?u64 = if (flag & 1 != 0) (if (wide) try s.unsigned(64) else try s.unsigned(32)) else null;
+    // The limits have 64 bits in the binary format of 3.0: validation,
+    // not decoding, refuses a size too large for the memory.
+    const min = try s.unsigned(64);
+    const max: ?u64 = if (flag & 1 != 0) try s.unsigned(64) else null;
     var log2: u6 = 16;
     if (flag & 8 != 0) {
         const at = s.base + s.pos;
@@ -802,7 +821,7 @@ fn elemSection(s: *Reader, c: *Ctx) DecodeError![]const Elem {
         if (!passive_or_decl) {
             const table: u32 = if (explicit_table) try s.u32_() else 0;
             if (table >= c.m.tables.len) return c.invalid(at, "unknown table");
-            const off = try constExpr(s, c, .i32, @intCast(c.m.globals.len));
+            const off = try constExpr(s, c, if (c.m.tables[table].limits.is64) .i64 else .i32, @intCast(c.m.globals.len));
             mode = .{ .active = .{ .table = table, .offset = off } };
         } else {
             mode = if (explicit_table) .declarative else .passive;
@@ -1050,8 +1069,11 @@ pub const Compiler = struct {
         const idx: u32 = if (flags & 0x40 != 0) try r.u32_() else 0;
         const align_ = flags & 0x3f;
         const t = try k.mem(idx);
-        const offset: u64 = if (t == .i64) try r.unsigned(64) else try r.unsigned(32);
+        // The offset has 64 bits in the binary format of 3.0; an i32
+        // memory takes one below 2^32.
+        const offset = try r.unsigned(64);
         if (align_ > natural) return k.err("alignment must not be larger than natural");
+        if (t == .i32 and offset > std.math.maxInt(u32)) return k.err("offset out of range");
         return .{ .mem = idx, .off = offset, .addr = t };
     }
 
@@ -1072,6 +1094,12 @@ pub const Compiler = struct {
     fn table(k: *Compiler, idx: u32) DecodeError!ValType {
         if (idx >= k.c.m.tables.len) return k.err("unknown table");
         return k.c.m.tables[idx].elem;
+    }
+
+    /// The address type of table `idx`, which `table` checked: i32, or
+    /// i64 for a table64.
+    fn tableAddr(k: *const Compiler, idx: u32) ValType {
+        return if (k.c.m.tables[idx].limits.is64) .i64 else .i32;
     }
 };
 
@@ -1352,7 +1380,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 if (ti >= c.m.types.len) return k.err("unknown type");
                 if (c.m.types[ti].kind != .func) return k.err("type mismatch");
                 if (tab != 0) c.m.features.reference_types = true;
-                try k.pop(I);
+                try k.pop(k.tableAddr(tab));
                 const t = c.m.types[ti];
                 try k.pops(t.params);
                 try k.pushes(t.results);
@@ -1364,7 +1392,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 const idx = try r.u32_();
                 if (idx >= c.funcCount()) return k.err("unknown function");
                 const t = c.m.types[c.m.func_types[idx]];
-                if (!std.mem.eql(ValType, t.results, ft.results)) return k.err("type mismatch");
+                if (!k.subs(t.results, ft.results)) return k.err("type mismatch");
                 try k.pops(t.params);
                 try k.emit(.{ .op = 0x12, .a = idx });
                 c.m.features.tail_call = true;
@@ -1378,7 +1406,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 if (c.m.types[ti].kind != .func) return k.err("type mismatch");
                 try k.pop(ValType.ref(true, ValType.idx_bit | ti));
                 const t = c.m.types[ti];
-                if (b == 0x15 and !std.mem.eql(ValType, t.results, ft.results)) {
+                if (b == 0x15 and !k.subs(t.results, ft.results)) {
                     // The results of the callee must match the results of
                     // this function.
                     if (t.results.len != ft.results.len) return k.err("type mismatch");
@@ -1399,9 +1427,9 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 if (ti >= c.m.types.len) return k.err("unknown type");
                 if (c.m.types[ti].kind != .func) return k.err("type mismatch");
                 if (tab != 0) c.m.features.reference_types = true;
-                try k.pop(I);
+                try k.pop(k.tableAddr(tab));
                 const t = c.m.types[ti];
-                if (!std.mem.eql(ValType, t.results, ft.results)) return k.err("type mismatch");
+                if (!k.subs(t.results, ft.results)) return k.err("type mismatch");
                 try k.pops(t.params);
                 try k.emit(.{ .op = 0x13, .a = ti, .b = tab });
                 c.m.features.tail_call = true;
@@ -1472,12 +1500,13 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 const tab = try r.u32_();
                 const t = try k.table(tab);
                 c.m.features.reference_types = true;
+                const at = k.tableAddr(tab);
                 if (b == 0x25) {
-                    try k.pop(I);
+                    try k.pop(at);
                     try k.pushT(t);
                 } else {
                     try k.pop(t);
-                    try k.pop(I);
+                    try k.pop(at);
                 }
                 try k.emit(.{ .op = b, .a = tab });
             },
@@ -1540,7 +1569,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
             // ref.as_non_null
             0xd4 => {
                 const t = try k.popRef();
-                if (t) |v| try k.pushT(ValType.ref(false, v.heap())) else try k.push(Unknown);
+                try k.pushT(ValType.ref(false, if (t) |v| v.heap() else ValType.bot_heap));
                 c.m.features.typed_refs = true;
                 try k.emit(.{ .op = b });
             },
@@ -1554,7 +1583,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 const lt = (try k.label(d)).labelTypes();
                 try k.pops(lt);
                 try k.pushes(lt);
-                if (t) |v| try k.pushT(ValType.ref(false, v.heap())) else try k.push(Unknown);
+                try k.pushT(ValType.ref(false, if (t) |v| v.heap() else ValType.bot_heap));
                 c.m.features.typed_refs = true;
                 try k.emit(.{ .op = op.br_null, .a = tg.pc, .b = (@as(u64, tg.arity) << 32) | tg.height });
             },
@@ -1794,7 +1823,7 @@ fn compileFc(k: *Compiler) DecodeError!void {
             if (!k.sub(c.m.elems[e].type, tt)) return k.err("type mismatch");
             try k.pop(I);
             try k.pop(I);
-            try k.pop(I);
+            try k.pop(k.tableAddr(tab));
             c.m.features.bulk_memory = true;
             try k.emit(.{ .op = code, .a = e, .b = tab });
         },
@@ -1810,34 +1839,37 @@ fn compileFc(k: *Compiler) DecodeError!void {
             const td = try k.table(dst);
             const ts = try k.table(src);
             if (!k.sub(ts, td)) return k.err("type mismatch");
-            try k.pop(I);
-            try k.pop(I);
-            try k.pop(I);
+            // The count is i64 only when both tables are table64.
+            const ad = k.tableAddr(dst);
+            const as = k.tableAddr(src);
+            try k.pop(if (ad == .i64 and as == .i64) L else I);
+            try k.pop(as);
+            try k.pop(ad);
             c.m.features.bulk_memory = true;
             try k.emit(.{ .op = code, .a = dst, .b = src });
         },
         15 => {
             const tab = try r.u32_();
             const t = try k.table(tab);
-            try k.pop(I);
+            try k.pop(k.tableAddr(tab));
             try k.pop(t);
-            try k.pushT(I);
+            try k.pushT(k.tableAddr(tab));
             c.m.features.reference_types = true;
             try k.emit(.{ .op = code, .a = tab });
         },
         16 => {
             const tab = try r.u32_();
             _ = try k.table(tab);
-            try k.pushT(I);
+            try k.pushT(k.tableAddr(tab));
             c.m.features.reference_types = true;
             try k.emit(.{ .op = code, .a = tab });
         },
         17 => {
             const tab = try r.u32_();
             const t = try k.table(tab);
-            try k.pop(I);
+            try k.pop(k.tableAddr(tab));
             try k.pop(t);
-            try k.pop(I);
+            try k.pop(k.tableAddr(tab));
             c.m.features.reference_types = true;
             try k.emit(.{ .op = code, .a = tab });
         },

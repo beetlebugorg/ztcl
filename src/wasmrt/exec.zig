@@ -128,7 +128,14 @@ pub const Table = struct {
     /// The types of the module of the table, for a concrete `elem`.
     types: []const FuncType = &.{},
     refs: std.ArrayList(u64) = .empty,
+    /// A table64: its addresses are i64.
+    is64: bool = false,
     max: ?u64,
+
+    /// The value of an address or a count of this table in its slot.
+    pub inline fn addr(t: *const Table, x: u64) u64 {
+        return if (t.is64) x else x & 0xffff_ffff;
+    }
 };
 
 pub const Memory = struct {
@@ -421,9 +428,10 @@ pub const Store = struct {
         return old;
     }
 
-    pub fn growTable(s: *Store, t: *Table, delta: u64, fill: u64) ?u32 {
-        const old: u32 = @intCast(t.refs.items.len);
-        const want = @as(u64, old) + delta;
+    pub fn growTable(s: *Store, t: *Table, delta: u64, fill: u64) ?u64 {
+        const old: u64 = t.refs.items.len;
+        if (delta > mod.max_table) return null;
+        const want = old + delta;
         if (want > (t.max orelse mod.max_table) or want > mod.max_table) return null;
         if (!s.fits(@intCast(delta * 8))) return null;
         t.refs.appendNTimes(s.gpa, fill, @intCast(delta)) catch return null;
@@ -453,7 +461,7 @@ pub const Store = struct {
                 .table => |t| {
                     const g = got.table;
                     if (!mod.valSub2(g.types, g.elem, m.types, t.elem) or !mod.valSub2(m.types, t.elem, g.types, g.elem)) return s.linkFail(i, "incompatible import type");
-                    if (!limitsMatch(g.refs.items.len, g.max, t.limits)) return s.linkFail(i, "incompatible import type");
+                    if (g.is64 != t.limits.is64 or !limitsMatch(g.refs.items.len, g.max, t.limits)) return s.linkFail(i, "incompatible import type");
                 },
                 .mem => |l| {
                     const g = got.mem;
@@ -556,7 +564,7 @@ pub const Store = struct {
         for (m.tags[m.import_tags..], 0..) |t, i| inst.tags[tgi + i] = try s.addTag(m.types[t]);
         for (m.tables[m.import_tables..], 0..) |t, i| {
             const tab = try a.create(Table);
-            tab.* = .{ .elem = t.elem, .max = t.limits.max, .types = m.types };
+            tab.* = .{ .elem = t.elem, .max = t.limits.max, .types = m.types, .is64 = t.limits.is64 };
             inst.own_tables[i] = tab;
             made_tables += 1;
             if (t.limits.min > mod.max_table) return error.OutOfMemory;
@@ -597,7 +605,7 @@ pub const Store = struct {
         segments = true;
         for (m.elems, 0..) |e, i| switch (e.mode) {
             .active => |act| {
-                const off: u32 = @truncate(try s.evalConst(inst, act.offset));
+                const off = inst.tables[act.table].addr(@truncate(try s.evalConst(inst, act.offset)));
                 try tableInit(s, inst, act.table, @intCast(i), off, 0, @intCast(inst.elems[i].len));
                 s.dropElem(inst, @intCast(i));
             },
@@ -765,12 +773,13 @@ fn limitsMatch(size: u64, max: ?u64, want: mod.Limits) bool {
     return true;
 }
 
-fn tableInit(s: *Store, inst: *Instance, table: u32, elem: u32, d: u32, src: u32, n: u32) Error!void {
+fn tableInit(s: *Store, inst: *Instance, table: u32, elem: u32, d: u64, src: u32, n: u32) Error!void {
     const t = inst.tables[table];
     const e = inst.elems[elem];
-    if (@as(u64, src) + n > e.len or @as(u64, d) + n > t.refs.items.len) return error.OutOfBoundsTable;
+    if (@as(u64, src) + n > e.len or d > t.refs.items.len or t.refs.items.len - d < n) return error.OutOfBoundsTable;
     try s.bulk(n);
-    @memcpy(t.refs.items[d .. d + n], e[src .. src + n]);
+    const di: usize = @intCast(d);
+    @memcpy(t.refs.items[di .. di + n], e[src .. src + n]);
 }
 
 fn memoryInit(m: *Memory, bytes: []const u8, d_in: u64, src: u32, n: u32) Error!void {
@@ -1254,8 +1263,8 @@ fn run(s: *Store, addr: u32) Error!void {
                     callee = @intCast(r - 1);
                 } else {
                     sp -= 1;
-                    const i = u32of(st[sp]);
                     const tab = inst.tables[@intCast(ins.b)];
+                    const i = tab.addr(st[sp]);
                     if (i >= tab.refs.items.len) return error.UndefinedElement;
                     const r = tab.refs.items[i];
                     if (r == 0) return error.UninitializedElement;
@@ -1456,16 +1465,16 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
         },
         0x25 => {
             const t = inst.tables[ins.a];
-            const i = u32of(st[sp - 1]);
+            const i = t.addr(st[sp - 1]);
             if (i >= t.refs.items.len) return error.OutOfBoundsTable;
-            st[sp - 1] = t.refs.items[i];
+            st[sp - 1] = t.refs.items[@intCast(i)];
         },
         0x26 => {
             sp -= 2;
             const t = inst.tables[ins.a];
-            const i = u32of(st[sp]);
+            const i = t.addr(st[sp]);
             if (i >= t.refs.items.len) return error.OutOfBoundsTable;
-            t.refs.items[i] = st[sp + 1];
+            t.refs.items[@intCast(i)] = st[sp + 1];
         },
         inline 0x28...0x35 => |o| st[sp - 1] = try load(o, inst.mems[ins.a], st[sp - 1], ins.b),
         inline 0x36...0x3e => |o| {
@@ -1593,25 +1602,28 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
         },
         op.fc + 12 => {
             sp -= 3;
-            try tableInit(s, inst, @intCast(ins.b), ins.a, u32of(st[sp]), u32of(st[sp + 1]), u32of(st[sp + 2]));
+            try tableInit(s, inst, @intCast(ins.b), ins.a, inst.tables[@intCast(ins.b)].addr(st[sp]), u32of(st[sp + 1]), u32of(st[sp + 2]));
         },
         op.fc + 13 => s.dropElem(inst, ins.a),
         op.fc + 14 => {
             sp -= 3;
             const td = inst.tables[ins.a];
             const ts = inst.tables[@intCast(ins.b)];
-            const d = u32of(st[sp]);
-            const src = u32of(st[sp + 1]);
-            const n = u32of(st[sp + 2]);
-            if (@as(u64, src) + n > ts.refs.items.len or @as(u64, d) + n > td.refs.items.len) return error.OutOfBoundsTable;
+            const d = td.addr(st[sp]);
+            const src = ts.addr(st[sp + 1]);
+            const n = if (td.is64 and ts.is64) st[sp + 2] else u32of(st[sp + 2]);
+            if (src > ts.refs.items.len or ts.refs.items.len - src < n or d > td.refs.items.len or td.refs.items.len - d < n) return error.OutOfBoundsTable;
             try s.bulk(n);
-            if (d <= src) std.mem.copyForwards(u64, td.refs.items[d .. d + n], ts.refs.items[src .. src + n]) else std.mem.copyBackwards(u64, td.refs.items[d .. d + n], ts.refs.items[src .. src + n]);
+            const di: usize = @intCast(d);
+            const si: usize = @intCast(src);
+            const ni: usize = @intCast(n);
+            if (d <= src) std.mem.copyForwards(u64, td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]) else std.mem.copyBackwards(u64, td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]);
         },
         op.fc + 15 => {
             sp -= 1;
-            const n = u32of(st[sp]);
             const t = inst.tables[ins.a];
-            st[sp - 1] = if (s.growTable(t, n, st[sp - 1])) |old| old else 0xffff_ffff;
+            const n = t.addr(st[sp]);
+            st[sp - 1] = if (s.growTable(t, n, st[sp - 1])) |old| old else if (t.is64) std.math.maxInt(u64) else 0xffff_ffff;
         },
         op.fc + 16 => {
             st[sp] = inst.tables[ins.a].refs.items.len;
@@ -1620,11 +1632,12 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
         op.fc + 17 => {
             sp -= 3;
             const t = inst.tables[ins.a];
-            const d = u32of(st[sp]);
-            const n = u32of(st[sp + 2]);
-            if (@as(u64, d) + n > t.refs.items.len) return error.OutOfBoundsTable;
+            const d = t.addr(st[sp]);
+            const n = t.addr(st[sp + 2]);
+            if (d > t.refs.items.len or t.refs.items.len - d < n) return error.OutOfBoundsTable;
             try s.bulk(n);
-            @memset(t.refs.items[d .. d + n], st[sp + 1]);
+            const di: usize = @intCast(d);
+            @memset(t.refs.items[di .. di + @as(usize, @intCast(n))], st[sp + 1]);
         },
         else => unreachable,
     }

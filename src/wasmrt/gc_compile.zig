@@ -167,7 +167,7 @@ pub fn compileFb(k: *Compiler) DecodeError!void {
             const h = try r.heapType();
             const nul = sub & 1 != 0;
             const t = try k.popRef();
-            if (t) |v| if (heapTop(c.m.types, v.heap()) != heapTop(c.m.types, h)) return k.err("type mismatch");
+            if (t) |v| if (v.heap() != ValType.bot_heap and heapTop(c.m.types, v.heap()) != heapTop(c.m.types, h)) return k.err("type mismatch");
             if (sub < 22) try k.pushT(I) else try k.pushT(ValType.ref(nul, h));
             try k.emit(.{ .op = if (sub < 22) op.fb + 20 else op.fb + 22, .a = h, .b = @intFromBool(nul) });
         },

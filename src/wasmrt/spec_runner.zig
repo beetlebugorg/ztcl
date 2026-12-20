@@ -25,6 +25,9 @@ const Runner = struct {
     store: *exec.Store,
     modules: std.ArrayList(*mod.Module) = .empty,
     named: std.StringHashMapUnmanaged(*exec.Instance) = .empty,
+    /// The modules of `module_definition`, which `module_instance`
+    /// instantiates.
+    defs: std.StringHashMapUnmanaged(*const mod.Module) = .empty,
     registered: std.StringHashMapUnmanaged(*exec.Instance) = .empty,
     current: ?*exec.Instance = null,
     spectest: std.StringHashMapUnmanaged(exec.Extern) = .empty,
@@ -69,6 +72,10 @@ fn setupSpectest(r: *Runner) !void {
     t.* = .{ .elem = .funcref, .max = 20 };
     try t.refs.appendNTimes(s.gpa, 0, 10);
     try r.spectest.put(a, "table", .{ .table = t });
+    const t64 = try a.create(exec.Table);
+    t64.* = .{ .elem = .funcref, .max = 20, .is64 = true };
+    try t64.refs.appendNTimes(s.gpa, 0, 10);
+    try r.spectest.put(a, "table64", .{ .table = t64 });
     const m = try a.create(exec.Memory);
     m.* = .{ .max = 2, .bytes = try s.gpa.alloc(u8, exec.page) };
     @memset(m.bytes, 0);
@@ -253,6 +260,25 @@ fn runFile(r: *Runner, text: []const u8) !void {
             r.current = inst;
             if (str(c, "name")) |n| try r.named.put(r.a, n, inst);
             r.pass += 1;
+        } else if (std.mem.eql(u8, kind, "module_definition")) {
+            const m = loadModule(r, str(c, "filename").?, &diag) catch |e| {
+                note(r, false, line, "module", if (e == error.Malformed or e == error.Invalid) diag.msg else @errorName(e));
+                continue;
+            };
+            if (str(c, "name")) |n| try r.defs.put(r.a, n, m);
+            r.pass += 1;
+        } else if (std.mem.eql(u8, kind, "module_instance")) {
+            const m = r.defs.get(str(c, "module").?) orelse {
+                note(r, false, line, "instantiate", "no module");
+                continue;
+            };
+            const inst = instantiate(r, m) catch |e| {
+                note(r, false, line, "instantiate", if (e == error.LinkFailed) r.store.link_msg else @errorName(e));
+                continue;
+            };
+            r.current = inst;
+            if (str(c, "instance")) |n| try r.named.put(r.a, n, inst);
+            r.pass += 1;
         } else if (std.mem.eql(u8, kind, "register")) {
             const inst = if (str(c, "name")) |n| r.named.get(n) else r.current;
             if (inst) |i| try r.registered.put(r.a, str(c, "as").?, i);
@@ -368,6 +394,7 @@ pub fn main(init: std.process.Init) !u8 {
         for (r.modules.items) |m| m.deinit();
         if (r.spectest.get("memory")) |m| a.free(m.mem.bytes);
         if (r.spectest.get("table")) |t| t.table.refs.deinit(a);
+        if (r.spectest.get("table64")) |t| t.table.refs.deinit(a);
         std.debug.print("{s}: {d} pass, {d} fail, {d} skip\n", .{ r.file, r.pass, r.fail, r.skip });
         total_pass += r.pass;
         total_fail += r.fail;
