@@ -1,0 +1,2 @@
+- **A faster JIT for wasm on x86-64**: the JIT keeps the hot locals and the operands in registers, fuses each compare with its branch or select, and caches the target of each `call_indirect`. Compute kernels in C run 1.1 to 2.4 times the time of native code (8.4 times for a matrix multiply with no SIMD), and 3 to 6 times faster than before. The SQLite shell runs 12 times faster than in the interpreter.
+<!-- area: Wasm -->
