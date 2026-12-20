@@ -284,12 +284,20 @@ pub const GzipHead = struct {
     comment: ?[]const u8 = null,
     time: u32 = 0,
     /// True when the script gave a header: zlib then writes its OS byte
-    /// (0 by default), else the OS code of Unix, 3.
+    /// (0 by default), else `default_os`.
     given: bool = false,
     os: u8 = 0,
     text: bool = false,
     /// The header ends with the low 16 bits of its CRC-32.
     hcrc: bool = false,
+};
+
+/// The OS byte of a gzip header with no -header os: the OS_CODE of libz
+/// for the build target, as the tclsh of that host writes it.
+const default_os: u8 = switch (@import("builtin").os.tag) {
+    .macos, .ios, .tvos, .watchos, .visionos => 19,
+    .windows => 10,
+    else => 3,
 };
 
 /// The compressed form of `data` in `container`.
@@ -344,7 +352,7 @@ fn writeHead(ww: *std.Io.Writer, container: flate.Container, level: u4, head: Gz
             std.mem.writeInt(u32, &t, head.time, .little);
             // XFL is 2 at level 9 and 4 below level 2.
             const xfl: u8 = if (level == 9) 2 else if (level < 2) 4 else 0;
-            const os: u8 = if (head.given) head.os else 3;
+            const os: u8 = if (head.given) head.os else default_os;
             hb = .{ 0x1f, 0x8b, 8, flags, t[0], t[1], t[2], t[3], xfl, os };
             var crc = crc32(0, &hb);
             ww.writeAll(&hb) catch return error.OutOfMemory;
@@ -686,7 +694,7 @@ test "zlib: the compressor gives the bytes of zlib" {
         \\set out
     );
     defer std.testing.allocator.free(got);
-    try std.testing.expectEqualStrings("65686 2338627820 3515 1560028178 3518 3677726191 3353 104087525 3228 623314170 2841 777552048 70010 1146732095 73949 909777432 4161 4237138602 300030 3131276535 1f8b08000000000004034b4c4a0600c241243503000000", got);
+    try std.testing.expectEqualStrings(std.fmt.comptimePrint("65686 2338627820 3515 1560028178 3518 3677726191 3353 104087525 3228 623314170 2841 777552048 70010 1146732095 73949 909777432 4161 4237138602 300030 3131276535 1f8b08000000000004{x:0>2}4b4c4a0600c241243503000000", .{default_os}), got);
 }
 
 // ---- zlib stream ----
