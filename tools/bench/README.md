@@ -77,6 +77,17 @@ zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl
 
 Not run here: it needs a ReleaseFast `ztcl` program and `perf`. It prints one line for each script with the count and the baseline.
 
+### Measuring a change of speed
+
+Measure a change on a loaded host with instruction counts first, and with wall times second ([docs/dev/speed-pgw.md](../../docs/dev/speed-pgw.md) has an example):
+
+1. Build the base and the change with `zig build -Doptimize=ReleaseFast --prefix DIR`, each into its own folder.
+2. Run `jit-perf.tcl -r DIR/bin/ztcl --show FLAGS` for each build in the three modes: `--no-jit`, `--no-jit-tier2`, and no flag. Compare the counts of each script.
+3. For a script outside `bench/`, run `perf stat -x, -e instructions:u -- DIR/bin/ztcl SCRIPT` on each build.
+4. For the WebAssembly build, build `zig build wasm` for each side, and count the instructions of a `node` process that makes an `Interp` of `web/ztcl.mjs` with the module and runs `eval` of the script. The JIT of node adds noise of about 1% to such a count.
+5. For wall times, run the two builds in turn on one core (`taskset -c N`), 11 runs each, and take the median of each. Give the load of the host with the numbers.
+6. For the compile time of tier 1, give the code bytes of `--jit-stats` and the user instructions of the compile of a large app (`compile-bench.zig`).
+
 ## kostya.tcl
 
 Runs programs of kostya/benchmarks (`bf`, `bf_oo`, `base64`) on ztcl and on a tclsh. It prints the output, the user instruction count, the peak memory, and the ratio of the counts.
