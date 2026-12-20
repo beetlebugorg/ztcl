@@ -25,6 +25,12 @@
 //! result is in ACC. The return addresses are on the 6502 stack, and
 //! `enter` checks both stacks.
 //!
+//! An element of a list or an array, and a compare, is a call of a
+//! routine of rt.zig: the code of an element is the JSR and 6 bytes of
+//! data. A list of int constants is a table in the image that the
+//! routine `copy` puts in the list. A multiply, a divide, or a remainder
+//! by a power of two is a shift or a mask.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -44,11 +50,23 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `profile.builtins`.
-pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_note_name, sid_note };
+pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_note_name, sid_note, peek_at, peek, poke_at, poke };
 
 pub const waves = [_][]const u8{ "triangle", "saw", "pulse", "noise" };
 const filter_modes = [_][]const u8{ "low", "band", "high" };
 const filter_voices = [_][]const u8{ "1", "2", "3" };
+const addr_name: front.Name = .{ .parse = addrValue, .range = "0 to 65535" };
+
+/// An address of `peek` and `poke` as a literal: 0 to 65535 in decimal,
+/// or `0x` and hex digits. Null when the text is no literal address, so
+/// the form of an int takes it; -1 when it is past 65535.
+fn addrValue(text: []const u8) ?i32 {
+    const hex = std.mem.startsWith(u8, text, "0x");
+    const digits = if (hex) text[2..] else text;
+    if (digits.len == 0) return null;
+    const v = std.fmt.parseInt(u32, digits, if (hex) 16 else 10) catch |e| return if (e == error.Overflow) -1 else null;
+    return if (v > 65535) -1 else @intCast(v);
+}
 
 /// The SID register value of a note name `c4` or `a#3`: octave 0 to 9, in range up to a#7.
 /// Null when the text is no name, -1 when the register does not fit 16
@@ -90,6 +108,10 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::sid", .sub = "filter", .args = &.{ .{ .flags = &filter_modes }, .{ .value = .int }, .{ .value = .int }, .{ .flags = &filter_voices } }, .usage = "ztcl::board::sid filter low|band|high ... CUTOFF RESONANCE VOICES" },
         .{ .cmd = "ztcl::board::sid", .sub = "note", .args = &.{ .{ .value = .int }, .{ .name = .{ .parse = noteValue, .range = "c0 to a#7" } }, .{ .value = .int } }, .usage = "ztcl::board::sid note VOICE NOTE MS" },
         .{ .cmd = "ztcl::board::sid", .sub = "note", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid note VOICE NOTE MS" },
+        .{ .cmd = "ztcl::board::peek", .args = &.{.{ .name = addr_name }}, .result = .int, .usage = "ztcl::board::peek ADDR" },
+        .{ .cmd = "ztcl::board::peek", .args = &.{.{ .value = .int }}, .result = .int, .usage = "ztcl::board::peek ADDR" },
+        .{ .cmd = "ztcl::board::poke", .args = &.{ .{ .name = addr_name }, .{ .value = .int } }, .usage = "ztcl::board::poke ADDR VALUE" },
+        .{ .cmd = "ztcl::board::poke", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::poke ADDR VALUE" },
     },
     .hints = &.{
         .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with after" },
@@ -397,7 +419,73 @@ pub const Gen = struct {
     // ---- Statements ----
 
     fn block(g: *Gen, body: []const Stmt) Error!void {
-        for (body) |s| try g.stmt(s);
+        var i: usize = 0;
+        while (i < body.len) {
+            if (try g.listFill(body[i..])) |n| {
+                i += n;
+                continue;
+            }
+            try g.stmt(body[i]);
+            i += 1;
+        }
+    }
+
+    /// `set l {1 2 3 ...}` with 4 or more int constants: the front gives
+    /// the length 0 and an append for each element. The code is a table
+    /// of the elements and a copy of the table to the list, in place of
+    /// the code of each append. The bound pass gives the list room for
+    /// each element. The count of statements it takes, or null.
+    fn listFill(g: *Gen, body: []const Stmt) Error!?usize {
+        if (body.len < 5) return null;
+        const s0 = switch (body[0].k) {
+            .set_global => |x| x,
+            else => return null,
+        };
+        if (s0.e.k != .int or s0.e.k.int != 0) return null;
+        const arr = switch (body[1].k) {
+            .append => |x| x.array,
+            else => return null,
+        };
+        const ar = g.prog.arrays[arr];
+        if (ar.len == null or ar.len.? != s0.id) return null;
+        var n: usize = 0;
+        while (1 + n < body.len) : (n += 1) switch (body[1 + n].k) {
+            .append => |x| if (x.array != arr or x.e.k != .int) break,
+            else => break,
+        };
+        if (n < 4 or n > ar.size) return null;
+        g.line = body[0].line;
+        const table = try g.label();
+        const over = try g.label();
+        try g.jmp(over);
+        g.bind(table);
+        for (body[1 .. 1 + n]) |s| {
+            const v = try g.int16(s.k.append.e.k.int);
+            g.a.word(v) catch |e| return g.encErr(e);
+        }
+        g.bind(over);
+        const len = g.global_off[s0.id];
+        try g.o(.lda, .imm, @intCast(n & 0xff));
+        try g.st(.sta, .abs, len);
+        try g.o(.lda, .imm, @intCast(n >> 8));
+        try g.st(.sta, .abs, len + 1);
+        // T = the table, W = the list, W + 2 = the count of bytes.
+        const w = g.board.zp.w;
+        const base: i32 = @intCast(g.array_off[arr]);
+        try g.a_op_l(.lda, table, .lo);
+        try g.o(.sta, .zp, g.tz(0));
+        try g.a_op_l(.lda, table, .hi);
+        try g.o(.sta, .zp, g.tz(1));
+        g.a.opL(.lda, .imm, g.static_l, base, .lo) catch |e| return g.encErr(e);
+        try g.o(.sta, .zp, w);
+        g.a.opL(.lda, .imm, g.static_l, base, .hi) catch |e| return g.encErr(e);
+        try g.o(.sta, .zp, w + 1);
+        try g.o(.lda, .imm, @intCast((2 * n) & 0xff));
+        try g.o(.sta, .zp, w + 2);
+        try g.o(.lda, .imm, @intCast((2 * n) >> 8));
+        try g.o(.sta, .zp, w + 3);
+        try g.rtCall(.copy);
+        return 1 + n;
     }
 
     fn stAccSlot(g: *Gen, q: u8) Error!void {
@@ -528,40 +616,20 @@ pub const Gen = struct {
     /// below the size of an array, or below the length of a list; for
     /// `append`, below the size of the list.
     fn elemAddr(g: *Gen, array: u16, append: bool) Error!void {
+        // The routine reads 6 bytes after the JSR: the base of the
+        // array, the address of the length of the list or the size of
+        // the array, and the line for the stop.
         const ar = g.prog.arrays[array];
-        const ok = try g.label();
-        const bad = try g.label();
-        try g.o(.lda, .zp, g.acc(1));
-        try g.branch(.bmi, bad);
-        try g.o(.lda, .zp, g.acc(0));
-        if (ar.len != null and !append) {
-            const at = g.global_off[ar.len.?];
-            try g.st(.cmp, .abs, at);
-            try g.o(.lda, .zp, g.acc(1));
-            try g.st(.sbc, .abs, at + 1);
-        } else {
-            try g.o(.cmp, .imm, @intCast(ar.size & 0xff));
-            try g.o(.lda, .zp, g.acc(1));
-            try g.o(.sbc, .imm, @intCast(ar.size >> 8));
-        }
-        try g.branch(.bcc, ok);
-        g.bind(bad);
-        try g.stop(.index);
-        g.bind(ok);
-        try g.o(.lda, .zp, g.acc(0));
-        try g.o0(.asl);
-        try g.o(.sta, .zp, g.tz(0));
-        try g.o(.lda, .zp, g.acc(1));
-        try g.o0(.rol);
-        try g.o(.sta, .zp, g.tz(1));
+        const list = ar.len != null and !append;
+        try g.rtCall(if (list) .elem_list else .elem_fix);
         const base: i32 = @intCast(g.array_off[array]);
-        try g.o0(.clc);
-        try g.o(.lda, .zp, g.tz(0));
-        g.a.opL(.adc, .imm, g.static_l, base, .lo) catch |e| return g.encErr(e);
-        try g.o(.sta, .zp, g.tz(0));
-        try g.o(.lda, .zp, g.tz(1));
-        g.a.opL(.adc, .imm, g.static_l, base, .hi) catch |e| return g.encErr(e);
-        try g.o(.sta, .zp, g.tz(1));
+        g.a.wordL(g.static_l, base) catch |e| return g.encErr(e);
+        if (list) {
+            g.a.wordL(g.static_l, @intCast(g.global_off[ar.len.?])) catch |e| return g.encErr(e);
+        } else {
+            g.a.word(@intCast(ar.size)) catch |e| return g.encErr(e);
+        }
+        g.a.word(@intCast(@min(g.line, 0xffff))) catch |e| return g.encErr(e);
     }
 
     // ---- Expressions ----
@@ -743,6 +811,14 @@ pub const Gen = struct {
         }
     }
 
+    /// k when `x` is the int constant 2^k, with k from 1 to 14.
+    fn pow2(x: *const Expr) ?u8 {
+        if (x.k != .int) return null;
+        const v = x.k.int;
+        if (v < 2 or v > 16384 or v & (v - 1) != 0) return null;
+        return @intCast(@ctz(@as(u32, @intCast(v))));
+    }
+
     fn binary(g: *Gen, op: front.BinOp, x: *const Expr, y: *const Expr) Error!void {
         switch (op) {
             .land, .lor => {
@@ -765,6 +841,35 @@ pub const Gen = struct {
                 try g.truthAcc();
                 g.bind(end);
                 return;
+            },
+            // A multiply, a divide, or a remainder by a constant power of
+            // two is a shift or a mask: the same results and the same
+            // overflow stop, with no loop of 16 steps. Division rounds
+            // down in Tcl, as the arithmetic shift does.
+            .mul, .div, .mod => {
+                const swap = op == .mul and pow2(x) != null and pow2(y) == null;
+                const v = if (swap) x else y;
+                const other = if (swap) y else x;
+                if (pow2(v)) |k| {
+                    try g.expr(other);
+                    if (op == .mod) {
+                        const m: u16 = @intCast((@as(u32, 1) << @intCast(k)) - 1);
+                        try g.o(.lda, .zp, g.acc(0));
+                        try g.o(.@"and", .imm, m & 0xff);
+                        try g.o(.sta, .zp, g.acc(0));
+                        try g.o(.lda, .zp, g.acc(1));
+                        try g.o(.@"and", .imm, m >> 8);
+                        try g.o(.sta, .zp, g.acc(1));
+                        return;
+                    }
+                    try g.o(.lda, .imm, k);
+                    try g.o(.sta, .zp, g.bz(0));
+                    try g.o(.lda, .imm, 0);
+                    try g.o(.sta, .zp, g.bz(1));
+                    if (op == .mul) try g.setLine();
+                    try g.rtCall(if (op == .mul) .shl else .shr);
+                    return;
+                }
             },
             else => {},
         }
@@ -816,22 +921,51 @@ pub const Gen = struct {
                 g.bind(d);
                 try g.accFromX();
             },
-            .lt, .ge, .gt, .le => {
-                // lt and ge: ACC < B; gt and le: B < ACC.
-                const d = try g.label();
-                const yes = op == .lt or op == .gt;
-                try g.o(.ldx, .imm, @intFromBool(!yes));
-                if (op == .lt or op == .ge) try g.lessN(a0, b0) else try g.lessN(b0, a0);
-                try g.branch(.bpl, d);
-                try g.o0(if (yes) .inx else .dex);
-                g.bind(d);
-                try g.accFromX();
-            },
+            .lt => try g.rtCall(.lt),
+            .ge => try g.rtCall(.ge),
+            .gt => try g.rtCall(.gt),
+            .le => try g.rtCall(.le),
             .land, .lor => unreachable,
         }
     }
 
     fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
+        switch (c) {
+            // A literal address is the operand of LDA or STA; an int is a
+            // pointer in ACC or T, its 16 bits read as an address.
+            .peek_at => {
+                try g.o(.lda, .abs, @intCast(args[0].k.int));
+                try g.o(.sta, .zp, g.acc(0));
+                try g.o(.lda, .imm, 0);
+                try g.o(.sta, .zp, g.acc(1));
+                return;
+            },
+            .peek => {
+                try g.expr(args[0]);
+                try g.o(.ldy, .imm, 0);
+                try g.o(.lda, .indy, g.acc(0));
+                try g.o(.sta, .zp, g.acc(0));
+                try g.o(.sty, .zp, g.acc(1));
+                return;
+            },
+            .poke_at => {
+                try g.expr(args[1]);
+                try g.o(.lda, .zp, g.acc(0));
+                try g.o(.sta, .abs, @intCast(args[0].k.int));
+                return;
+            },
+            .poke => {
+                try g.expr(args[0]);
+                try g.rtCall(.push);
+                try g.expr(args[1]);
+                try g.rtCall(.pop_t);
+                try g.o(.ldy, .imm, 0);
+                try g.o(.lda, .zp, g.acc(0));
+                try g.o(.sta, .indy, g.tz(0));
+                return;
+            },
+            else => {},
+        }
         if (c == .sid_note or c == .sid_note_name) {
             // Set the frequency, gate on, wait MS, gate off.
             try g.expr(args[0]);
@@ -868,7 +1002,7 @@ pub const Gen = struct {
             .sid_gate => .sid_gate,
             .sid_adsr => .sid_adsr,
             .sid_filter => .sid_filter,
-            .sid_note, .sid_note_name => unreachable,
+            .sid_note, .sid_note_name, .peek_at, .peek, .poke_at, .poke => unreachable,
         });
         if (args.len > 1) {
             try g.o(.ldx, .imm, @intCast(2 * (args.len - 1)));

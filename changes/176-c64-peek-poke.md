@@ -1,0 +1,1 @@
+- **`ztcl::c64` peek and poke (#176):** `ztcl::board::peek ADDR` reads a byte of the memory of the C64 or the C128, and `ztcl::board::poke ADDR VALUE` writes one. ADDR is a literal address, 0 to 65535, or an int whose 16 bits are the address. A script reaches the screen, the colors, the sprites of the VIC-II, and the joystick with them. The fake machine has the two commands too.

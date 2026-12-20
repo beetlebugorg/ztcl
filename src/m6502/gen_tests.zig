@@ -251,3 +251,54 @@ test "6502: the .prg starts with the load address and the BASIC line" {
     const p = try img.prg(arena.allocator());
     try std.testing.expectEqualSlices(u8, &.{ 0x01, 0x08, 0x0b, 0x08, 10, 0, 0x9e, '2', '0', '6', '1', 0, 0, 0 }, p[0..14]);
 }
+
+test "6502: peek and poke" {
+    try expectOut(
+        \\namespace import ztcl::board::*
+        \\poke 1024 81
+        \\poke 0xd020 300
+        \\set a 1000
+        \\poke [expr {$a + 25}] -1
+        \\set c [expr {-10240 + 2}]
+        \\poke $c 7
+        \\puts "[peek 1024] [peek 53280] [peek 0x401] [peek [expr {$a + 24}]] [peek 55298]"
+    ,
+        \\81 44 255 81 7
+        \\
+    );
+    try expectBuildError("ztcl::board::poke 70000 1", "0 to 65535");
+}
+
+test "6502: a list of int constants is a table" {
+    try expectOut(
+        \\set l {3 -1 4 1 -5 9 2 6}
+        \\set t 0
+        \\foreach v $l { incr t $v }
+        \\set s 0
+        \\foreach v {10 20 30 40 50} { incr s $v }
+        \\lappend l 7
+        \\puts "[llength $l] $t [lindex $l 4] [lindex $l end] $s"
+        \\set l {1 2}
+        \\puts [llength $l]
+    ,
+        \\9 19 -5 7 150
+        \\2
+        \\
+    );
+}
+
+test "6502: a multiply, a divide, and a remainder by a power of two" {
+    try expectOut(
+        \\set x -7
+        \\set y 300
+        \\puts "[expr {$x / 4}] [expr {$x % 4}] [expr {$x * 8}] [expr {4 * $x}] [expr {$x % 16}] [expr {$y / 32}] [expr {$y % 32}]"
+        \\set z -32768
+        \\puts "[expr {$z / 2}] [expr {$z % 1024}] [expr {$y * 64}] [expr {$y / 3}]"
+    ,
+        \\-2 1 -56 -28 9 9 12
+        \\-16384 0 19200 100
+        \\
+    );
+    try expectStop("set y 5000\nset z [expr {$y * 8}]", .overflow, 2);
+    try expectStop("set y -5000\nset z [expr {2 * $y * 4}]", .overflow, 2);
+}

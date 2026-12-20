@@ -6,14 +6,20 @@
 # the clock of the fake machine and waits for nothing. `ztcl::board::sid`
 # checks its values as the compiled code does, and keeps each register
 # write as {ms reg value}: `ztcl::c64::fake sid` gives the list.
+# `ztcl::board::peek` and `ztcl::board::poke` use 64 KB of memory that
+# starts at 0, with no chips behind it.
 
 namespace eval ::ztcl::c64::fake {
     variable now 0
     variable writes {}
     variable ctrl {0 0 0}
     variable volume 0
+    variable mem
+    array set mem {}
 
     proc reset {} {
+        variable mem
+        array unset mem
         variable now 0
         variable writes {}
         variable ctrl {0 0 0}
@@ -56,7 +62,29 @@ namespace eval ::ztcl::c64::fake {
 }
 
 namespace eval ::ztcl::board {
-    namespace export sid
+    namespace export sid peek poke
+}
+
+# The address of peek and poke: 0 to 65535, or an int whose 16 bits are
+# the address, as on the machine.
+proc ::ztcl::c64::fake::addr {a} {
+    if {![string is integer -strict $a]} {error "expected an int but got \"$a\""}
+    if {$a > 65535} {error "the address $a is out of range: 0 to 65535"}
+    return [expr {$a & 0xffff}]
+}
+
+proc ::ztcl::board::peek {addr} {
+    set a [::ztcl::c64::fake::addr $addr]
+    if {[info exists ::ztcl::c64::fake::mem($a)]} {return $::ztcl::c64::fake::mem($a)}
+    return 0
+}
+
+# poke keeps the low 8 bits of VALUE.
+proc ::ztcl::board::poke {addr value} {
+    set a [::ztcl::c64::fake::addr $addr]
+    if {![string is integer -strict $value]} {error "expected an int but got \"$value\""}
+    set ::ztcl::c64::fake::mem($a) [expr {$value & 0xff}]
+    return
 }
 
 if {[info commands ::ztcl::board::array] eq ""} {

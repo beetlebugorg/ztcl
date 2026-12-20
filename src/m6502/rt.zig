@@ -69,7 +69,7 @@ pub const static = struct {
     pub const size = 20;
 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -746,6 +746,127 @@ pub const Rt = struct {
                 try rt.o0(.rts);
                 a.bind(bad);
                 try rt.fail(.sid);
+            },
+            .elem_list, .elem_fix => {
+                // T = the address of element ACC. The 6 bytes after the
+                // JSR: the base, the address of the length of the list
+                // (elem_list) or the size of the array (elem_fix), and
+                // the line. W = the address of the JSR + 2; the return
+                // goes past the 6 bytes.
+                const bad = try a.newLabel();
+                const ok = try a.newLabel();
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.w(0));
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.w(1));
+                try rt.o0(.clc);
+                try rt.o(.lda, .zp, rt.w(0));
+                try rt.o(.adc, .imm, 6);
+                try rt.o0(.tax);
+                try rt.o(.lda, .zp, rt.w(1));
+                try rt.o(.adc, .imm, 0);
+                try rt.o0(.pha);
+                try rt.o0(.txa);
+                try rt.o0(.pha);
+                try rt.o(.lda, .zp, rt.acc(1));
+                try a.branch(.bmi, bad);
+                if (r == .elem_list) {
+                    try rt.o(.ldy, .imm, 3);
+                    try rt.o(.lda, .indy, rt.w(0));
+                    try rt.o(.sta, .zp, rt.t(0));
+                    try rt.o0(.iny);
+                    try rt.o(.lda, .indy, rt.w(0));
+                    try rt.o(.sta, .zp, rt.t(1));
+                    try rt.o(.ldy, .imm, 0);
+                    try rt.o(.lda, .zp, rt.acc(0));
+                    try rt.o(.cmp, .indy, rt.t(0));
+                    try rt.o0(.iny);
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try rt.o(.sbc, .indy, rt.t(0));
+                } else {
+                    try rt.o(.ldy, .imm, 3);
+                    try rt.o(.lda, .zp, rt.acc(0));
+                    try rt.o(.cmp, .indy, rt.w(0));
+                    try rt.o0(.iny);
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try rt.o(.sbc, .indy, rt.w(0));
+                }
+                try a.branch(.bcc, ok);
+                a.bind(bad);
+                try rt.o(.ldy, .imm, 5);
+                try rt.o(.lda, .indy, rt.w(0));
+                try rt.st(.sta, .abs, static.line);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.w(0));
+                try rt.st(.sta, .abs, static.line + 1);
+                try rt.fail(.index);
+                a.bind(ok);
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o0(.asl);
+                try rt.o(.sta, .zp, rt.t(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o0(.rol);
+                try rt.o(.sta, .zp, rt.t(1));
+                try rt.o(.ldy, .imm, 1);
+                try rt.o0(.clc);
+                try rt.o(.lda, .zp, rt.t(0));
+                try rt.o(.adc, .indy, rt.w(0));
+                try rt.o(.sta, .zp, rt.t(0));
+                try rt.o0(.iny);
+                try rt.o(.lda, .zp, rt.t(1));
+                try rt.o(.adc, .indy, rt.w(0));
+                try rt.o(.sta, .zp, rt.t(1));
+                try rt.o0(.rts);
+            },
+            .lt, .ge, .gt, .le => {
+                // ACC = 1 or 0. lt and ge compare ACC < B, gt and le
+                // compare B < ACC: N xor V of the subtraction.
+                const d = try a.newLabel();
+                const v = try a.newLabel();
+                const yes = r == .lt or r == .gt;
+                const x: u16, const y: u16 = if (r == .lt or r == .ge) .{ rt.acc(0), rt.b(0) } else .{ rt.b(0), rt.acc(0) };
+                try rt.o(.ldx, .imm, @intFromBool(!yes));
+                try rt.o(.lda, .zp, x);
+                try rt.o(.cmp, .zp, y);
+                try rt.o(.lda, .zp, x + 1);
+                try rt.o(.sbc, .zp, y + 1);
+                try a.branch(.bvc, v);
+                try rt.o(.eor, .imm, 0x80);
+                a.bind(v);
+                try a.branch(.bpl, d);
+                try rt.o0(if (yes) .inx else .dex);
+                a.bind(d);
+                try rt.o(.stx, .zp, rt.acc(0));
+                try rt.o(.lda, .imm, 0);
+                try rt.o(.sta, .zp, rt.acc(1));
+                try rt.o0(.rts);
+            },
+            .copy => {
+                // Copies W + 2 bytes (1 or more) from (T) to (W).
+                const top = try rt.here();
+                try rt.o(.ldy, .imm, 0);
+                try rt.o(.lda, .indy, rt.t(0));
+                try rt.o(.sta, .indy, rt.w(0));
+                const n1 = try a.newLabel();
+                try rt.o(.inc, .zp, rt.t(0));
+                try a.branch(.bne, n1);
+                try rt.o(.inc, .zp, rt.t(1));
+                a.bind(n1);
+                const n2 = try a.newLabel();
+                try rt.o(.inc, .zp, rt.w(0));
+                try a.branch(.bne, n2);
+                try rt.o(.inc, .zp, rt.w(1));
+                a.bind(n2);
+                const n3 = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(2));
+                try a.branch(.bne, n3);
+                try rt.o(.dec, .zp, rt.w(3));
+                a.bind(n3);
+                try rt.o(.dec, .zp, rt.w(2));
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.ora, .zp, rt.w(3));
+                try a.branch(.bne, top);
+                try rt.o0(.rts);
             },
             .sid_volume => {
                 try rt.call(.check4);
