@@ -97,6 +97,22 @@ test "a proc compiles again after a flush" {
     }
 }
 
+test "the checksum stress mode sums the functions compiled before it turned on (#2564)" {
+    if (!jit.built) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    if (!jit.enable(&it, .{ .threshold = 0, .tier2 = true, .tier2_count = 1 })) return error.SkipZigTest;
+    _ = try it.eval("proc f {} { set s 0; for {set i 0} {$i < 50} {incr i} {incr s $i}; return $s }");
+    try testing.expectEqualStrings("1225", try it.str(try it.eval("f")));
+    try testing.expect(it.jit.?.stats.compiled > 0);
+    // The checks at each entry and at the flush pass: the bytes did not
+    // change, and each function has its sum.
+    jit.setOptions(it.jit.?, .{ .threshold = 0, .tier2 = true, .tier2_count = 1, .stress = jit.stress_sum });
+    try testing.expectEqualStrings("1225", try it.str(try it.eval("f")));
+    jit.flush(&it);
+}
+
 test "a child has the JIT only when its parent has it" {
     for ([_]bool{ false, true }) |want| {
         const it = try newInterp();

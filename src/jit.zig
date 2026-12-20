@@ -319,11 +319,30 @@ pub fn enable(it: *Interp, opts: Options) bool {
 fn enableWith(it: *Interp, opts: Options, a: Allocator) bool {
     if (!built) return false;
     if (it.jit) |s| {
-        s.options = opts;
+        setOptions(s, opts);
         return true;
     }
     const l = usable() orelse return false;
     return newState(it, opts, a, l, false);
+}
+
+/// Changes the options of a state that may have compiled functions. A
+/// stress mode with checksums that turns on now sums the functions and
+/// the tier 2 loops that exist: a function compiled before it had no sum,
+/// and its check at the next entry or at `flush` failed (#2564). The
+/// `ztcl` program compiles the script of `--deny` before it reads a later
+/// `--jit-stress`.
+pub fn setOptions(s: *State, opts: Options) void {
+    const was = s.options.stress & stress_sum != 0;
+    s.options = opts;
+    if (was or opts.stress & stress_sum == 0) return;
+    for (s.fns.items) |f| {
+        f.sum = sumOf(f);
+        f.enter_stress = true;
+        for (f.loops) |*rec| {
+            if (rec.code != null) rec.sum = std.hash.Wyhash.hash(0, loopBytes(rec));
+        }
+    }
 }
 
 fn newState(it: *Interp, opts: Options, a: Allocator, l: layout_mod.Layout, no_region: bool) bool {

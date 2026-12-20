@@ -1910,7 +1910,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--jit-threshold") and i + 1 < args.len) {
             i += 1;
             jit_opts.threshold = try std.fmt.parseInt(u32, args[i], 10);
-            if (it.jit) |s| s.options = jit_opts;
+            if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--spec-dump") and i + 1 < args.len) {
@@ -1923,37 +1923,37 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             i += 1;
             dump_dir = args[i];
             jit_opts.on_code = dumpCode;
-            if (it.jit) |s| s.options = jit_opts;
+            if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-stress") and i + 1 < args.len) {
             i += 1;
             jit_opts.stress = try std.fmt.parseInt(u32, args[i], 10);
-            if (it.jit) |s| s.options = jit_opts;
+            if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--no-jit-tier2")) {
             jit_opts.tier2 = false;
-            if (it.jit) |s| s.options = jit_opts;
+            if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-tier2-count") and i + 1 < args.len) {
             i += 1;
             jit_opts.tier2_count = try std.fmt.parseInt(u32, args[i], 10);
-            if (it.jit) |s| s.options = jit_opts;
+            if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-stress-alloc") and i + 1 < args.len) {
             i += 1;
             jit_opts.fail_from = try std.fmt.parseInt(u32, args[i], 10);
-            if (it.jit) |s| s.options = jit_opts;
+            if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-aot-check")) {
             jit_opts.on_code = aotCheck;
             aot_on = true;
             jit_opts.on_code_ctx = &it;
-            if (it.jit) |s| s.options = jit_opts;
+            if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-layout")) {
