@@ -260,6 +260,10 @@ pub const Heap = struct {
     /// Set by `giveBack`: the next sweep keeps no free page, so the
     /// pages of a deleted child go back to the system (ztcl#2567).
     give_back: bool = false,
+    /// The uses of the store of compiled code (`codestore.zig`), and the
+    /// bytes that they charge with no span of the heap.
+    shared: std.ArrayList(@import("codestore.zig").Use) = .empty,
+    extra: usize = 0,
     /// The bytes of the children deleted since the last sweep.
     dropped: usize = 0,
     /// The spans, sorted by address.
@@ -554,6 +558,7 @@ pub const Heap = struct {
         h.pool = null;
         h.freeOwners(true);
         h.spans.deinit(h.backing);
+        h.shared.deinit(h.backing);
         h.work.deinit(h.backing);
         h.backing.free(h.table);
         h.table = &.{};
@@ -564,6 +569,11 @@ pub const Heap = struct {
 
     /// Frees each span and keeps the heap usable.
     pub fn reset(h: *Heap) void {
+        @import("codestore.zig").release(h);
+        if (h.extra != 0) {
+            if (h.charge) |c| _ = c.func(c.ctx, h.extra, false);
+            h.extra = 0;
+        }
         h.dropSpareLarge();
         for (h.spans.items) |s| h.freeSpan(s);
         if (h.pool) |*p| _ = p.trim(h.keep_min);
@@ -925,6 +935,27 @@ pub const Heap = struct {
         h.partial = new.partial;
         new.* = .{};
         h.own = o;
+    }
+
+    /// Charges `n` bytes that the heap does not hold, as a span of `n`
+    /// bytes would be: to the counter, to the owner of the current
+    /// interp, and to the bytes of the heap (`codestore.share`).
+    pub fn chargeExtra(h: *Heap, n: usize) bool {
+        const c = h.charge orelse return false;
+        if (!c.func(c.ctx, n, true)) return false;
+        h.chargeOwner(h.own, n);
+        h.bytes += n;
+        h.extra += n;
+        return true;
+    }
+
+    /// Gives back a charge of `chargeExtra` that the owner `o` took.
+    pub fn unchargeExtra(h: *Heap, n: usize, o: ?*Owner) void {
+        if (h.charge) |c| _ = c.func(c.ctx, n, false);
+        var at = o;
+        while (at) |x| : (at = x.parent) x.bytes -|= n;
+        h.bytes -|= n;
+        h.extra -|= n;
     }
 
     fn chargeOwner(h: *Heap, o: ?*Owner, n: usize) void {

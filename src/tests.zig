@@ -7602,3 +7602,41 @@ test "a jump over more than 65,535 instructions compiles again with no fused com
     }
     try std.testing.expect(c.impl.proc.code.?.ins.len > std.math.maxInt(u16));
 }
+
+test "two interps keep one copy of the compiled parts of the same proc body (#2534)" {
+    const store = @import("codestore.zig");
+    if (!store.supported) return error.SkipZigTest;
+    const src =
+        \\proc f {n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [expr {$i * 7 % 13}] }; return $s }
+        \\f 50
+    ;
+    const s0 = store.stats();
+    var a: tcl.Interp = undefined;
+    try a.init(std.testing.allocator);
+    const want = try std.testing.allocator.dupe(u8, try a.str(try a.eval(src)));
+    defer std.testing.allocator.free(want);
+    const s1 = store.stats();
+    try std.testing.expect(s1.entries > s0.entries);
+    // The charge of an interp does not depend on what other interps did:
+    // b charges the same with a alive or gone.
+    var b: tcl.Interp = undefined;
+    try b.init(std.testing.allocator);
+    try std.testing.expectEqualStrings(want, try b.str(try b.eval(src)));
+    const with_a = b.counter.used;
+    try std.testing.expectEqual(s1.entries, store.stats().entries);
+    b.deinit();
+    a.deinit();
+    // The last user frees the entries.
+    try std.testing.expectEqual(s0.entries, store.stats().entries);
+    try b.init(std.testing.allocator);
+    defer b.deinit();
+    _ = try b.eval(src);
+    try std.testing.expectEqual(with_a, b.counter.used);
+    // A collection keeps the entries of the procs that b still has.
+    @import("interp/limits.zig").collect(&b);
+    try std.testing.expect(store.stats().entries > s0.entries);
+    _ = try b.eval("rename f {}");
+    @import("interp/limits.zig").collect(&b);
+    @import("interp/limits.zig").collect(&b);
+    try std.testing.expectEqualStrings("288", try b.str(try b.eval("proc f {n} {return 288}; f 1")));
+}

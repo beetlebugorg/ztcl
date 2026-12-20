@@ -2068,6 +2068,8 @@ fn compileProcAs(it: *Interp, p: *interp.Proc, s: *interp.Script, wide: bool) Er
         .params = params,
         .probed = if (lines != null) p else null,
     };
+    // The interps of the process keep one copy of the read-only parts.
+    _ = @import("codestore.zig").share(it.heap, code);
     // Test builds only: the JIT verifier checks each proc body.
     if (@import("builtin").is_test) @import("jit/verify.zig").testHook(code);
     if (compile_hook) |h| h(it, code);
