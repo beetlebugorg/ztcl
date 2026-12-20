@@ -1,11 +1,11 @@
-# The NES target of `ztcl::c64`
+# ztcl::nes
 
-The 6502 compiler of [`ztcl::c64`](c64.md) also makes cartridges for the NES. The boards `nes`, `nes-cnrom`, and `nes-uxrom` compile a script of the 6502 subset to the PRG ROM of a cartridge, and `ztcl::c64::build` gives the bytes of a `.nes` file. The code runs on the 2A03 of the NES with no interpreter. `ztcl::c64::run` runs the code in a simulator of the NES: the CPU, the PPU, the controllers, and the writes to the APU.
+`ztcl::nes` makes cartridges for the NES with the 6502 compiler of [`ztcl::c64`](c64.md). The boards `nes`, `nes-cnrom`, and `nes-uxrom` compile a script of the 6502 subset to the PRG ROM of a cartridge, and `ztcl::nes::build` gives the bytes of a `.nes` file. The code runs on the 2A03 of the NES with no interpreter. `ztcl::nes::run` runs the code in a simulator of the NES: the CPU, the PPU, the controllers, and the writes to the APU.
 
 ```tcl
-package require ztcl::c64
-set rom [ztcl::c64::build $script -board nes]
-set r [ztcl::c64::run $script -board nes -frames 120 -shots {60 119}]
+package require ztcl::nes
+set rom [ztcl::nes::build $script -board nes]
+set r [ztcl::nes::run $script -board nes -frames 120 -shots {60 119}]
 dict get $r work_max
 ```
 
@@ -117,7 +117,7 @@ waitFrame
 
 ## The simulator
 
-`ztcl::c64::run SCRIPT -board nes` runs the cartridge in a simulator of the NES. The PPU runs 3 dots for each cycle of the CPU, 262 lines of 341 dots in a frame, and a frame of 29,780.5 cycles. The PPU draws each line at dot 256 with the registers of that moment, so a write in the middle of a line shows from the next line. It draws the background with the scroll of `v` and the fine x, the attributes, and the first 8 sprites of each line in 8x8 or 8x16, with the priority and the flips. It sets the hit of sprite 0, the overflow, and the vblank flag, and sends the NMI. The OAM DMA takes 513 or 514 cycles. A write to the ROM of `nes-cnrom` selects a bank of the CHR ROM, and a write to the ROM of `nes-uxrom` selects the bank of PRG ROM at $8000.
+`ztcl::nes::run SCRIPT -board nes` runs the cartridge in a simulator of the NES. The PPU runs 3 dots for each cycle of the CPU, 262 lines of 341 dots in a frame, and a frame of 29,780.5 cycles. The PPU draws each line at dot 256 with the registers of that moment, so a write in the middle of a line shows from the next line. It draws the background with the scroll of `v` and the fine x, the attributes, and the first 8 sprites of each line in 8x8 or 8x16, with the priority and the flips. It sets the hit of sprite 0, the overflow, and the vblank flag, and sends the NMI. The OAM DMA takes 513 or 514 cycles. A write to the ROM of `nes-cnrom` selects a bank of the CHR ROM, and a write to the ROM of `nes-uxrom` selects the bank of PRG ROM at $8000.
 
 The simulator has these extra ports, which the hardware ignores:
 
@@ -127,7 +127,7 @@ The simulator has these extra ports, which the hardware ignores:
 | $401E | The end of the run: `status` is `done`. |
 | $401D | 1 starts the work of a frame, 0 ends it. |
 
-The options of `ztcl::c64::run` for the NES:
+The options of `ztcl::nes::run` for the NES:
 
 | Option | Use |
 |---|---|

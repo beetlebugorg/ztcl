@@ -9,6 +9,7 @@
 #   zig-out/bin/ztcl --allow file,channels,interp,package --tclsh tests/c64/run.tcl
 
 package require ztcl::c64
+package require ztcl::nes
 set dir [file dirname [file normalize [info script]]]
 set fails 0
 
@@ -82,6 +83,19 @@ foreach {script line text} {
         fail "for: $script\n  got: $msg\n  want line $line and: $text"
     }
 }
+
+# The NES has its own module.
+if {[ztcl::nes::boards] ne {nes nes-cnrom nes-uxrom}} {fail "ztcl::nes::boards: [ztcl::nes::boards]"}
+if {[lsearch -glob [ztcl::c64::boards] nes*] >= 0} {fail "ztcl::c64::boards lists an NES board"}
+if {![catch {ztcl::c64::check {puts hi} -board nes}]} {
+    fail "ztcl::c64::check takes an NES board"
+} elseif {![string match "*ZTCL C64 BOARD*" $::errorCode]} {
+    fail "wrong code for an NES board on c64: $::errorCode"
+}
+if {![catch {ztcl::nes::check {puts hi} -board c64}] || ![string match "*ZTCL NES BOARD*" $::errorCode]} {
+    fail "ztcl::nes::check takes a C64 board"
+}
+if {[string range [ztcl::nes::build {puts hi}] 0 3] ne "NES\x1a"} {fail "ztcl::nes::build has no iNES magic"}
 
 puts "c64: [expr {$fails ? "$fails failed" : "ok"}]"
 exit [expr {$fails > 0}]
