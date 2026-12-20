@@ -87,7 +87,7 @@ fn cmdListen(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     const cmd = script orelse return it.wrongArgs(usage);
     if (current(it) != null) return fail(it, "ZTCL AUDIO BUSY", "an input is open: stop it first", .{});
     const host = it.hosts.device orelse return unavailable(it);
-    const open = host.mic_open orelse return unavailable(it);
+    const open = host.mic_open orelse return missing(it, host);
     if (host.mic_close == null) return unavailable(it);
     const gpa = it.heap.backing;
     const m = try gpa.create(Mic);
@@ -110,6 +110,12 @@ fn cmdListen(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "mic{d}", .{m.id}) };
 }
 
+/// `unavailable` with the cause that the host names, if any.
+fn missing(it: *Interp, host: device.Host) Error {
+    if (host.mic_missing) |why| return fail(it, "ZTCL AUDIO UNAVAILABLE", "{s}", .{why});
+    return unavailable(it);
+}
+
 fn unavailable(it: *Interp) Error {
     return fail(it, "ZTCL AUDIO UNAVAILABLE", "a sound input is not available on this platform", .{});
 }
@@ -117,7 +123,7 @@ fn unavailable(it: *Interp) Error {
 fn cmdInputs(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len != 1) return it.wrongArgs("ztcl::audio inputs");
     const host = it.hosts.device orelse return unavailable(it);
-    const f = host.mic_inputs orelse return unavailable(it);
+    const f = host.mic_inputs orelse return missing(it, host);
     const gpa = it.heap.backing;
     var text: std.ArrayList(u8) = .empty;
     defer text.deinit(gpa);

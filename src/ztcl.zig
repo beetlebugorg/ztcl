@@ -152,6 +152,8 @@ pub const motion = @import("motion.zig");
 pub const audio = @import("audio.zig");
 pub const wasapi = @import("audio/wasapi.zig");
 pub const alsa = @import("audio/alsa.zig");
+/// The loader of the libraries of the sound devices (`setLoader`).
+pub const dynlib = @import("audio/dynlib.zig");
 pub const coreaudio = @import("audio/coreaudio.zig");
 pub const aaudio = @import("audio/aaudio.zig");
 pub const device_fake = @import("device_fake.zig");
@@ -402,6 +404,7 @@ test {
     _ = @import("audio/aaudio.zig");
     _ = @import("audio/alsa.zig");
     _ = @import("audio/alsa_in.zig");
+    _ = @import("audio/dynlib.zig");
     _ = @import("audio/wasapi_in.zig");
     _ = @import("audio/mic.zig");
     _ = device_fake;

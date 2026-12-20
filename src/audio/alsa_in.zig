@@ -22,6 +22,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");
+const dynlib = @import("dynlib.zig");
 const device = @import("../device.zig");
 
 pub const supported = builtin.os.tag == .linux and !builtin.abi.isAndroid();
@@ -63,11 +64,11 @@ const Api = struct {
 
 fn load(lib: *?*anyopaque) ?Api {
     if (comptime !loadable) return null;
-    const h = std.c.dlopen("libasound.so.2", .{ .NOW = true }) orelse return null;
+    const h = dynlib.open("libasound.so.2") orelse return null;
     var api: Api = undefined;
     inline for (@typeInfo(Api).@"struct".field_names) |fname| {
-        const p = std.c.dlsym(h, "snd_" ++ fname) orelse {
-            _ = std.c.dlclose(h);
+        const p = dynlib.sym(h, "snd_" ++ fname) orelse {
+            dynlib.close(h);
             return null;
         };
         @field(api, fname) = @ptrCast(@alignCast(p));
@@ -104,7 +105,7 @@ pub fn open(gpa: std.mem.Allocator, ring: *device.MicRing, rate: u32, name: ?[]c
     // of the sound server come next.
     const tries: []const ?[]const u8 = if (name == null) &.{ null, "pipewire", "pulse" } else &.{name};
     for (tries) |n| if (openWith(gpa, api, lib, ring, rate, n)) |c| return c;
-    _ = std.c.dlclose(lib.?);
+    dynlib.close(lib.?);
     return null;
 }
 
@@ -182,7 +183,7 @@ pub fn close(c: *Capture) void {
     _ = c.api.pcm_drop(c.pcm);
     _ = c.api.pcm_close(c.pcm);
     if (comptime loadable) {
-        if (c.lib) |l| _ = std.c.dlclose(l);
+        if (c.lib) |l| dynlib.close(l);
     }
     c.gpa.free(c.raw);
     c.gpa.free(c.mono);
@@ -222,7 +223,7 @@ pub fn inputs(gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
     if (comptime !loadable) return false;
     var lib: ?*anyopaque = null;
     const a = load(&lib) orelse return false;
-    defer _ = std.c.dlclose(lib.?);
+    defer dynlib.close(lib.?);
     var hints: ?[*]?*anyopaque = null;
     if (a.device_name_hint(-1, "pcm", &hints) < 0) return false;
     const list = hints orelse return false;

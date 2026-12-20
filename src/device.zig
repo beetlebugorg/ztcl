@@ -312,6 +312,10 @@ pub const Host = struct {
     /// Appends the names of the sound inputs to `out`, one on each line.
     /// False when the host cannot list them.
     mic_inputs: ?*const fn (ctx: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool = null,
+    /// Why the host has no sound input, for the error of `ztcl::audio
+    /// listen` and `inputs`, such as a static program that cannot load
+    /// the library of the input (ztcl#2563). Null for the plain error.
+    mic_missing: ?[]const u8 = null,
     /// Starts a screenshot of `ztcl::screen capture -command` (ztcl#2378):
     /// the host ends `job` once, from any thread, with `done` and the
     /// bytes of a PNG or with `failed`. False: the host did not take it.

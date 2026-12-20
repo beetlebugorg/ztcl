@@ -1,0 +1,1 @@
+- **A loader of the embedder for the sound libraries:** `tcl.dynlib.setLoader` gives ztcl the `dlopen` of an embedder, so a static program can open `libasound.so.2`, and a static program with no loader names the cause in the error of `ztcl::audio listen` and `inputs`. <!-- area: audio -->

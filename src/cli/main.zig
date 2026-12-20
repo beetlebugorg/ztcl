@@ -260,7 +260,7 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
     } else if (comptime tcl.coreaudio.supported) {
         coreaudio_out = .{ .gpa = gpa };
         coreaudio_out.fill(&table);
-    } else if (comptime tcl.alsa.loadable) {
+    } else if (comptime tcl.alsa.supported) {
         alsa_out = .{ .gpa = gpa };
         alsa_out.fill(&table);
     } else if (comptime !tcl.dnssd_darwin.supported and !tcl.dnssd_avahi.supported) return;

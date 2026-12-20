@@ -39,6 +39,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const dynlib = @import("dynlib.zig");
 const device = @import("../device.zig");
 const alsa_in = @import("alsa_in.zig");
 const linux = std.os.linux;
@@ -114,7 +115,7 @@ pub fn open(gpa: std.mem.Allocator, name: ?[]const u8, stream: Stream, rate: u32
     var lib: ?*anyopaque = null;
     const api = load(&lib) orelse return error.Unavailable;
     return openWith(gpa, api, lib, name, stream, rate, latency_ms) catch |e| {
-        if (lib) |l| _ = std.c.dlclose(l);
+        if (lib) |l| dynlib.close(l);
         return e;
     };
 }
@@ -175,7 +176,7 @@ pub fn close(d: *Device) void {
 fn free(d: *Device) void {
     if (d.pcm) |p| _ = d.api.pcm_close(p);
     if (comptime loadable) if (d.lib) |l| {
-        _ = std.c.dlclose(l);
+        dynlib.close(l);
     };
     d.gpa.free(d.buf);
     d.gpa.free(d.s16);
@@ -360,7 +361,15 @@ pub const HostOutput = struct {
     mic: ?*alsa_in.Capture = null,
 
     pub fn fill(o: *HostOutput, host: *device.Host) void {
-        if (comptime !loadable) return;
+        if (comptime !supported) return;
+        if (comptime !loadable) {
+            host.mic_missing = dynlib.missing;
+            return;
+        }
+        if (!dynlib.available()) {
+            host.mic_missing = dynlib.missing;
+            return;
+        }
         o.fillWith(host);
     }
 
@@ -514,11 +523,11 @@ fn quiet(_: ?[*:0]const u8, _: c_int, _: ?[*:0]const u8, _: c_int, _: ?[*:0]cons
 /// a function is missing.
 fn load(lib: *?*anyopaque) ?Api {
     if (comptime !loadable) return null;
-    const h = std.c.dlopen("libasound.so.2", .{ .NOW = true }) orelse return null;
+    const h = dynlib.open("libasound.so.2") orelse return null;
     var api: Api = undefined;
     inline for (@typeInfo(Api).@"struct".field_names) |fname| {
-        const p = std.c.dlsym(h, "snd_" ++ fname) orelse {
-            _ = std.c.dlclose(h);
+        const p = dynlib.sym(h, "snd_" ++ fname) orelse {
+            dynlib.close(h);
             return null;
         };
         @field(api, fname) = @ptrCast(@alignCast(p));
