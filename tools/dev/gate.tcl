@@ -150,6 +150,13 @@ proc dev::gate::once {repo} {
         exec git -C $src fetch -q origin 2>@1
         catch {exec git -C $src worktree remove --force $wt 2>@1}
         exec git -C $src worktree add -q --detach $wt origin/main 2>@1
+        # The packages of the main checkout: a package fetched again can
+        # differ (a fresh fetch of the SQLite zip in a build on this host
+        # keeps its top folder, so its hash does not match). The build
+        # fetches only what is missing.
+        if {[file isdirectory $src/zig-pkg]} {
+            catch {exec cp -a $src/zig-pkg $wt/ 2>@1}
+        }
         set full [exec git -C $wt rev-parse HEAD]
         set sha [string range $full 0 9]
         dev::lander::event GATE $repo "$sha start"

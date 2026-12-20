@@ -1,0 +1,1 @@
+- The gate copies the Zig packages of the main checkout into its worktree, so a package with a fetch that differs on the host does not make main red.
