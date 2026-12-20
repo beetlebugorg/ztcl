@@ -341,7 +341,8 @@ pub const Gen = struct {
         const n = g.prog.globals.len;
         g.global_zp = try g.gpa.alloc(u8, n);
         @memset(g.global_zp, 0);
-        const slots = (g.board.zp_hi - g.board.zp_lo) / 2;
+        const lo = g.board.zp_lo;
+        const slots = (g.board.zp_hi -| lo) / 2;
         if (slots == 0 or n == 0) return;
         const uses = try g.gpa.alloc(u64, n);
         @memset(uses, 0);
@@ -358,7 +359,7 @@ pub const Gen = struct {
         }.gt);
         for (order[0..@min(n, slots)], 0..) |id, k| {
             if (uses[id] == 0) break;
-            g.global_zp[id] = g.board.zp_lo + @as(u8, @intCast(2 * k));
+            g.global_zp[id] = lo + @as(u8, @intCast(2 * k));
         }
     }
 
@@ -526,9 +527,9 @@ pub const Gen = struct {
     fn setLine(g: *Gen) Error!void {
         const l: u16 = @intCast(@min(g.line, 0xffff));
         try g.o(.lda, .imm, l & 0xff);
-        try g.st(.sta, .abs, rt_mod.static.line);
+        g.rt.lineOp(.sta, 0) catch |e| return g.encErr(e);
         try g.o(.lda, .imm, l >> 8);
-        try g.st(.sta, .abs, rt_mod.static.line + 1);
+        g.rt.lineOp(.sta, 1) catch |e| return g.encErr(e);
     }
 
     /// Jumps to `l` when ACC is 0.

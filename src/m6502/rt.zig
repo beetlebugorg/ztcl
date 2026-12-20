@@ -234,6 +234,12 @@ pub const Rt = struct {
         rt.a.bind(pos);
     }
 
+    /// LDA or STA of byte i of the line for a stop.
+    pub fn lineOp(rt: *Rt, op: enc.Op, i: u8) enc.Error!void {
+        if (rt.board.zp_line != 0) return rt.o(op, .zp, rt.board.zp_line + i);
+        try rt.st(op, .abs, static.line + i);
+    }
+
     fn fail(rt: *Rt, code: Code) enc.Error!void {
         try rt.o(.lda, .imm, @backingInt(code));
         try rt.a.jmp(try rt.label(.stop_line));
@@ -356,10 +362,10 @@ pub const Rt = struct {
                 try rt.o(.sta, .zp, rt.t(1));
                 try rt.o(.ldy, .imm, 2);
                 try rt.o(.lda, .indy, rt.t(0));
-                try rt.st(.sta, .abs, static.line);
+                try rt.lineOp(.sta, 0);
                 try rt.o0(.iny);
                 try rt.o(.lda, .indy, rt.t(0));
-                try rt.st(.sta, .abs, static.line + 1);
+                try rt.lineOp(.sta, 1);
                 try rt.o(.ldy, .imm, 1);
                 try rt.o(.lda, .indy, rt.t(0));
                 try a.jmp(try rt.label(.stop_line));
@@ -403,9 +409,9 @@ pub const Rt = struct {
                 try rt.o(.sta, .zp, rt.t(1));
                 try rt.call(.puts_str);
                 try rt.putsL(at_line);
-                try rt.st(.lda, .abs, static.line);
+                try rt.lineOp(.lda, 0);
                 try rt.o(.sta, .zp, rt.acc(0));
-                try rt.st(.lda, .abs, static.line + 1);
+                try rt.lineOp(.lda, 1);
                 try rt.o(.sta, .zp, rt.acc(1));
                 try rt.call(.print_int);
                 try rt.o(.lda, .imm, 13);
@@ -870,10 +876,10 @@ pub const Rt = struct {
                 a.bind(bad);
                 try rt.o(.ldy, .imm, 5);
                 try rt.o(.lda, .indy, rt.w(0));
-                try rt.st(.sta, .abs, static.line);
+                try rt.lineOp(.sta, 0);
                 try rt.o0(.iny);
                 try rt.o(.lda, .indy, rt.w(0));
-                try rt.st(.sta, .abs, static.line + 1);
+                try rt.lineOp(.sta, 1);
                 try rt.fail(.index);
                 a.bind(ok);
                 try rt.o(.lda, .zp, rt.acc(0));

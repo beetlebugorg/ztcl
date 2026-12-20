@@ -76,6 +76,10 @@ pub const Board = struct {
     pub fn org(b: *const Board) u16 {
         return if (b.nes) b.load else b.load + 12;
     }
+    /// The 2 bytes of the zero page that hold the line for a stop, or 0
+    /// for 2 bytes of the static RAM. They are outside `zp_lo` to
+    /// `zp_hi`, which a stop puts back before it prints the line.
+    zp_line: u8 = 0,
     /// Free RAM below the load address, from `low_lo` to `low_hi` (one
     /// past), for the arrays when they fit: the image does not hold
     /// them, and the start clears them. 0 and 0 for none.
@@ -105,7 +109,10 @@ pub const c64: Board = .{
     // The temporary bytes and the float accumulators of BASIC, which
     // BASIC does not use while its ROM is off.
     .zp_lo = 0x39,
-    .zp_hi = 0x73,
+    .zp_hi = 0x71,
+    // A temporary pointer of BASIC: the start does not save it, so a
+    // stop still has its line after it puts the other bytes back.
+    .zp_line = 0x71,
     // The buffer of the tape and the screen at $0400, which the KERNAL
     // writes only at the end of the program.
     .low_lo = 0x0334,
