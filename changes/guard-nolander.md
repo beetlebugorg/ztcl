@@ -1,0 +1,1 @@
+- The guard of Claude Code allows a push to main in tile57 and lamplighter, the repos with no lander. Each other rule stays.

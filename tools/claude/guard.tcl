@@ -16,7 +16,8 @@
 #
 #   - A commit, a PR, or an issue has no attribution text: no
 #     Co-Authored-By, no Claude-Session, no "Generated with".
-#   - No push to main or master, and no force push without
+#   - No push to main or master, except in a repo of the list nolander
+#     (no lander there), and no force push without
 #     --force-with-lease.
 #   - No pull requests: no `gh pr create` and no `gh pr merge`. The only
 #     way to main is `./dev land REF`, or a push of a branch land/NAME
@@ -25,6 +26,27 @@
 #
 # start prints the short form of the work rules, which Claude Code adds
 # to the context of the session.
+
+# The repos of beetlebugorg with no lander: a push to main is the only way
+# to main there.
+set nolander {tile57 lamplighter}
+
+# The name of the repo that a push of `cmd` goes to: the folder of
+# `git -C DIR`, else of the last `cd DIR` before the push, else `cwd`; then
+# the URL of the remote origin of that folder. An empty name when the
+# folder or its remote is not known.
+proc pushRepo {cmd cwd} {
+    set dir $cwd
+    set head [string range $cmd 0 [string first push $cmd]]
+    foreach {- d} [regexp -all -inline {(?:^|[;&|]\s*)cd\s+(\S+)} $head] {set dir $d}
+    if {[regexp {git\s+-C\s+(\S+)} $head - d]} {set dir $d}
+    set dir [string trim $dir {"'}]
+    if {[string index $dir 0] eq "~" && [info exists ::env(HOME)]} {set dir $::env(HOME)[string range $dir 1 end]}
+    if {[file pathtype $dir] ne "absolute"} {set dir [file join $cwd $dir]}
+    if {[catch {exec git -C $dir remote get-url origin} url]} {return ""}
+    if {![regexp {beetlebugorg/([^/\s]+?)(?:\.git)?/?$} $url - name]} {return ""}
+    return $name
+}
 
 proc jsonParse {text} {
     set ::J $text
@@ -130,6 +152,8 @@ proc preBash {in} {
             [regexp {(?:-R|--repo)[= ]+([^/\s]+)/} $cmd - owner] && $owner ne "beetlebugorg"} {
         deny "no issue, PR, or comment in a repo outside beetlebugorg (owner rule: no upstream reports)."
     }
+    # A repo of the list nolander has no lander: a push to main is allowed
+    # there (the owner approved it on 2026-12-19).
     # No push to main or master by hand: only the lander pushes main, from
     # its own process, after its checks. Force push only with a lease. The words
     # after the match come from `string range`: a capture of a long tail
@@ -139,7 +163,8 @@ proc preBash {in} {
         if {[regexp {(^|\s)(--force|-f)(\s|$)} $args]} {
             deny "force push only with --force-with-lease, and never to main."
         }
-        if {[regexp {(^|\s|:|\+)(main|master)(\s|$)} $args] && ![regexp {\s--tags?\y|refs/tags/} $args]} {
+        if {[regexp {(^|\s|:|\+)(main|master)(\s|$)} $args] && ![regexp {\s--tags?\y|refs/tags/} $args]
+                && [pushRepo $cmd $cwd] ni $::nolander} {
             deny "no push to main by hand. Push land/NAME, or run the lander (./dev land REF): it tests and fast-forwards main."
         }
     }

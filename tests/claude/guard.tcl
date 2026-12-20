@@ -27,6 +27,13 @@ proc verdict {cmd} {
 }
 
 set long [string repeat "x" 4000]
+# Two folders with the remote of a repo with no lander, and of ztcl.
+set tmp [exec mktemp -d]
+file mkdir $tmp/nl $tmp/zt
+exec git -C $tmp/nl init -q
+exec git -C $tmp/nl remote add origin git@github.com:beetlebugorg/tile57.git
+exec git -C $tmp/zt init -q
+exec git -C $tmp/zt remote add origin https://github.com/beetlebugorg/ztcl.git
 set fails 0
 set count 0
 foreach {name cmd want} [list \
@@ -44,6 +51,10 @@ foreach {name cmd want} [list \
     "a merge after cd" "cd x && gh pr merge 5 --rebase" deny \
     "a search for the text" "grep -n 'gh pr merge' AGENTS.md" allow \
     "attribution in a commit" "git commit -m \"x\n\nCo-Authored-By: a\" # $long" deny \
+    "a push to main of a repo with no lander" "cd $tmp/nl && git push origin HEAD:main" allow \
+    "a push to main with git -C" "git -C $tmp/nl push origin main" allow \
+    "a push to main of ztcl after cd" "cd $tmp/zt && git push origin HEAD:main" deny \
+    "a force push to main of a repo with no lander" "cd $tmp/nl && git push -f origin main" deny \
     "an issue outside the org" "gh issue create -R other/repo -t x # $long" deny \
 ] {
     incr count
@@ -55,5 +66,6 @@ foreach {name cmd want} [list \
         incr fails
     }
 }
+file delete -force $tmp
 puts "guard: [expr {$count - $fails}] ok, $fails failed"
 exit [expr {$fails > 0}]
