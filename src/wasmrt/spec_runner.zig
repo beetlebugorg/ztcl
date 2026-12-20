@@ -119,19 +119,68 @@ fn parseValue(v: std.json.Value) !u64 {
     return u;
 }
 
+/// The bits of a v128 from its lanes: a list of numbers of `lane_type`.
+fn parseV128(v: std.json.Value) !u128 {
+    const lt = str(v, "lane_type") orelse return error.Unsupported;
+    const items = v.object.get("value").?.array.items;
+    const w: u7 = @intCast(128 / items.len);
+    var out: u128 = 0;
+    for (items, 0..) |x, i| {
+        const n = try std.fmt.parseInt(i128, x.string, 10);
+        const u: u128 = @as(u128, @bitCast(n)) & ((@as(u128, 1) << w) - 1);
+        out |= u << @intCast(i * w);
+    }
+    _ = lt;
+    return out;
+}
+
+/// The slots of the value `v`: two for a v128.
+fn appendValue(a: std.mem.Allocator, out: *std.ArrayList(u64), v: std.json.Value) !void {
+    if (std.mem.eql(u8, str(v, "type").?, "v128")) {
+        const x = try parseV128(v);
+        try out.appendSlice(a, &.{ @truncate(x), @truncate(x >> 64) });
+        return;
+    }
+    try out.append(a, try parseValue(v));
+}
+
+/// True when the slots `got` match the v128 `v`, lane by lane, with the
+/// NaN patterns of float lanes.
+fn matchesV128(v: std.json.Value, got: u128) bool {
+    const lt = str(v, "lane_type") orelse return false;
+    const items = v.object.get("value").?.array.items;
+    const w: u7 = @intCast(128 / items.len);
+    for (items, 0..) |x, i| {
+        const lane: u64 = @truncate((got >> @intCast(i * w)) & ((@as(u128, 1) << w) - 1));
+        const t: []const u8 = if (std.mem.eql(u8, lt, "f32")) "f32" else if (std.mem.eql(u8, lt, "f64")) "f64" else "int";
+        if (std.mem.startsWith(u8, x.string, "nan:")) {
+            if (!matchNan(t, x.string, lane)) return false;
+            continue;
+        }
+        const n = std.fmt.parseInt(i128, x.string, 10) catch return false;
+        const mask: u64 = if (w == 64) std.math.maxInt(u64) else (@as(u64, 1) << @intCast(w)) - 1;
+        if (@as(u64, @truncate(@as(u128, @bitCast(n)))) & mask != lane) return false;
+    }
+    return true;
+}
+
+/// True when `got` is a NaN of the pattern `text`: `nan:canonical` or
+/// `nan:arithmetic`, for the float type `t`.
+fn matchNan(t: []const u8, text: []const u8, got: u64) bool {
+    const canonical = std.mem.eql(u8, text, "nan:canonical");
+    if (std.mem.eql(u8, t, "f32")) {
+        const b: u32 = @truncate(got);
+        if (b & 0x7f80_0000 != 0x7f80_0000 or b & 0x007f_ffff == 0) return false;
+        return if (canonical) b & 0x7fff_ffff == 0x7fc0_0000 else b & 0x0040_0000 != 0;
+    }
+    if (got & 0x7ff0_0000_0000_0000 != 0x7ff0_0000_0000_0000 or got & 0x000f_ffff_ffff_ffff == 0) return false;
+    return if (canonical) got & 0x7fff_ffff_ffff_ffff == 0x7ff8_0000_0000_0000 else got & 0x0008_0000_0000_0000 != 0;
+}
+
 fn matches(v: std.json.Value, got: u64) bool {
     const t = str(v, "type").?;
     const text = str(v, "value") orelse return true;
-    if (std.mem.startsWith(u8, text, "nan:")) {
-        const canonical = std.mem.eql(u8, text, "nan:canonical");
-        if (std.mem.eql(u8, t, "f32")) {
-            const b: u32 = @truncate(got);
-            if (b & 0x7f80_0000 != 0x7f80_0000 or b & 0x007f_ffff == 0) return false;
-            return if (canonical) b & 0x7fff_ffff == 0x7fc0_0000 else b & 0x0040_0000 != 0;
-        }
-        if (got & 0x7ff0_0000_0000_0000 != 0x7ff0_0000_0000_0000 or got & 0x000f_ffff_ffff_ffff == 0) return false;
-        return if (canonical) got & 0x7fff_ffff_ffff_ffff == 0x7ff8_0000_0000_0000 else got & 0x0008_0000_0000_0000 != 0;
-    }
+    if (std.mem.startsWith(u8, text, "nan:")) return matchNan(t, text, got);
     if (std.mem.eql(u8, t, "funcref") and !std.mem.eql(u8, text, "null")) return got != 0;
     const want = parseValue(v) catch return false;
     return want == got;
@@ -151,17 +200,18 @@ fn doAction(r: *Runner, action: std.json.Value, results: *std.ArrayList(u64)) !v
     results.clearRetainingCapacity();
     if (std.mem.eql(u8, kind, "get")) {
         try results.append(r.a, ext.global.val);
+        if (ext.global.type.val == .v128) try results.append(r.a, ext.global.hi);
         return;
     }
     const addr = ext.func;
     const ft = r.store.funcs.items[addr].type;
     const args_json = action.object.get("args").?.array.items;
-    const args = try r.a.alloc(u64, args_json.len);
-    defer r.a.free(args);
-    for (args_json, args) |x, *y| y.* = try parseValue(x);
-    try results.resize(r.a, ft.results.len);
+    var args: std.ArrayList(u64) = .empty;
+    defer args.deinit(r.a);
+    for (args_json) |x| try appendValue(r.a, &args, x);
+    try results.resize(r.a, mod.slots(ft.results));
     r.store.own_units = 100_000_000;
-    try r.store.invoke(addr, args, results.items);
+    try r.store.invoke(addr, args.items, results.items);
 }
 
 fn note(r: *Runner, ok: bool, line: i64, what: []const u8, detail: []const u8) void {
@@ -216,10 +266,22 @@ fn runFile(r: *Runner, text: []const u8) !void {
                 continue;
             };
             const exp = c.object.get("expected").?.array.items;
-            var ok = exp.len == results.items.len;
-            if (ok) for (exp, results.items) |x, y| {
-                if (!matches(x, y)) ok = false;
-            };
+            var ok = true;
+            var at: usize = 0;
+            for (exp) |x| {
+                const v128 = std.mem.eql(u8, str(x, "type").?, "v128");
+                const n: usize = if (v128) 2 else 1;
+                if (at + n > results.items.len) {
+                    ok = false;
+                    break;
+                }
+                const got = results.items[at..][0..n];
+                if (v128) {
+                    if (!matchesV128(x, @as(u128, got[1]) << 64 | got[0])) ok = false;
+                } else if (!matches(x, got[0])) ok = false;
+                at += n;
+            }
+            if (at != results.items.len) ok = false;
             var buf: [64]u8 = undefined;
             note(r, ok, line, "assert_return", if (results.items.len > 0) std.fmt.bufPrint(&buf, "got {x}", .{results.items[0]}) catch "" else "");
         } else if (std.mem.eql(u8, kind, "assert_trap") or std.mem.eql(u8, kind, "assert_exhaustion")) {

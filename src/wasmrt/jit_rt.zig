@@ -158,8 +158,8 @@ pub fn hCall(c: *Ctx, frame_off: u64, ins: *const mod.Ins, h: u64) callconv(jcc)
 /// the store. The results go where the arguments were.
 fn callOther(s: *exec.Store, addr: u32, top: usize) exec.Error!void {
     const f = &s.funcs.items[addr];
-    const np = f.type.params.len;
-    const nr = f.type.results.len;
+    const np = mod.slots(f.type.params);
+    const nr = mod.slots(f.type.results);
     var abuf: [16]u64 = undefined;
     var rbuf: [16]u64 = undefined;
     const args = if (np <= 16) abuf[0..np] else try s.gpa.alloc(u64, np);

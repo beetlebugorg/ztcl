@@ -313,6 +313,12 @@ fn limitsValue(it: *Interp, l: mod.Limits) Error!Value {
     return value.wrapList(it.alloc(), out);
 }
 
+/// True when `ts` has a v128, which takes two slots.
+fn hasV128(ts: []const mod.ValType) bool {
+    for (ts) |t| if (t == .v128) return true;
+    return false;
+}
+
 fn toWasm(it: *Interp, t: mod.ValType, v: Value, raw: bool) Error!u64 {
     if (raw) {
         const s = try it.str(v);
@@ -696,6 +702,7 @@ fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
     const ft = st.store.funcs.items[addr].type;
     const args = argv[i..];
     if (args.len != ft.params.len) return it.failCode("ZTCL WASM ARGS", "the function \"{s}\" has {d} parameters and got {d} arguments", .{ try it.str(argv[3]), ft.params.len, args.len });
+    if (hasV128(ft.params) or hasV128(ft.results)) return it.failCode("ZTCL WASM VALUE", "the function \"{s}\" takes or gives a v128, which a call from Tcl does not pass", .{try it.str(argv[3])});
     const a = it.alloc();
     const xs = try a.alloc(u64, args.len);
     for (ft.params, args, xs) |t, v, *x| x.* = try toWasm(it, t, v, raw);
@@ -919,7 +926,7 @@ fn cmdInfo(it: *Interp, argv: []const Value) Error!Value {
     const m = (try findModule(it, argv[2])).m;
     const a = it.alloc();
     var feats: std.ArrayList(Value) = .empty;
-    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "exceptions", "tail_call", "wide_arithmetic" };
+    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "exceptions", "tail_call", "wide_arithmetic", "simd" };
     inline for (names) |n| {
         if (@field(m.features, n)) try feats.append(a, .{ .str = n });
     }
