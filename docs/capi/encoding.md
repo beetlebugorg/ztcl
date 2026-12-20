@@ -111,12 +111,12 @@ int main(int argc, char **argv) {
     Tcl_DString ds;
     const char latin1[] = "caf\xe9";
     char *utf = Tcl_ExternalToUtfDString(e, latin1, 4, &ds);
-    printf("%d bytes:", Tcl_DStringLength(&ds));
+    printf("%d bytes:", (int)Tcl_DStringLength(&ds));
     for (int i = 0; i < Tcl_DStringLength(&ds); i++) printf(" %02x", (unsigned char)utf[i]);
     printf("\n");
     Tcl_DStringFree(&ds);
     char *ext = Tcl_UtfToExternalDString(e, "na\xc3\xafve", -1, &ds);
-    printf("%d bytes: %02x\n", Tcl_DStringLength(&ds), (unsigned char)ext[2]);
+    printf("%d bytes: %02x\n", (int)Tcl_DStringLength(&ds), (unsigned char)ext[2]);
     Tcl_DStringFree(&ds);
     Tcl_FreeEncoding(e);
     Tcl_DeleteInterp(it);

@@ -57,6 +57,7 @@ docs/capi/ns.md capi/ns/ "Tcl C API: namespaces and child interpreters"
 docs/capi/thread.md capi/thread/ "Tcl C API: threads"
 docs/capi/eval.md capi/eval/ "Tcl C API: evaluation and expressions"
 docs/capi/encoding.md capi/encoding/ "Tcl C API: encodings"
+docs/capi/utf.md capi/utf/ "Tcl C API: characters"
 docs/webassembly.md webassembly/ WebAssembly
 docs/dom.md dom/ "Tcl in a web page"
 group Tools
