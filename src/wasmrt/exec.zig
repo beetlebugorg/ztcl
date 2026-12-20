@@ -1057,9 +1057,12 @@ fn run(s: *Store, addr: u32) Error!void {
                 code = func.code.ptr;
                 pc = f.pc;
             },
-            0x10, 0x11 => {
+            0x10, 0x11, 0x12, 0x13 => {
+                // 0x12 and 0x13 are the tail calls: the callee takes the
+                // frame of this function.
+                const tail = ins.op >= 0x12;
                 var callee: u32 = undefined;
-                if (ins.op == 0x10) {
+                if (ins.op == 0x10 or ins.op == 0x12) {
                     callee = inst.funcs[ins.a];
                 } else {
                     sp -= 1;
@@ -1093,12 +1096,34 @@ fn run(s: *Store, addr: u32) Error!void {
                         st = s.stack.ptr;
                         @memcpy(st[sp .. sp + nr], res);
                         sp += nr;
+                        if (tail) {
+                            // The return of this function, as op.ret.
+                            if (fp != sp - nr) std.mem.copyForwards(u64, st[fp .. fp + nr], st[sp - nr .. sp]);
+                            sp = fp + nr;
+                            if (s.frames.items.len == base_frames) {
+                                s.sp = sp;
+                                return;
+                            }
+                            const f = s.frames.pop().?;
+                            func = f.func;
+                            inst = f.inst;
+                            fp = f.fp;
+                            code = func.code.ptr;
+                            pc = f.pc;
+                        }
                     },
                     .wasm => |w| {
                         if (w.inst.dead) return error.InstanceDeleted;
                         try s.tick();
-                        if (s.frames.items.len - base_frames >= s.max_frames) return error.StackExhausted;
-                        try s.frames.append(s.gpa, .{ .func = func, .pc = @intCast(pc), .fp = fp, .inst = inst });
+                        if (tail) {
+                            // The arguments go to the start of this frame.
+                            const np = w.func.nparams;
+                            if (fp != sp - np) std.mem.copyForwards(u64, st[fp .. fp + np], st[sp - np .. sp]);
+                            sp = fp + np;
+                        } else {
+                            if (s.frames.items.len - base_frames >= s.max_frames) return error.StackExhausted;
+                            try s.frames.append(s.gpa, .{ .func = func, .pc = @intCast(pc), .fp = fp, .inst = inst });
+                        }
                         func = w.func;
                         inst = w.inst;
                         fp = sp - func.nparams;

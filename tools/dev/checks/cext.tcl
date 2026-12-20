@@ -111,6 +111,19 @@ check wasm-spec cext -needs wasm-tools {
             }
         }
     }
+    # The tail calls, from the repository of the proposal: the files of
+    # the spec at the commit above use typed references, which the engine
+    # does not read yet.
+    set tail a6003d06aefef41e20a3e36fe2e500062555c895
+    step "fetch the tail-call proposal at $tail"
+    sh git init -q $d/tail-call
+    sh git -C $d/tail-call remote add origin https://github.com/WebAssembly/tail-call.git
+    sh git -C $d/tail-call fetch -q --depth 1 origin $tail
+    sh git -C $d/tail-call checkout -q FETCH_HEAD -- test/core
+    foreach n {return_call return_call_indirect} {
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $d/tail-call/test/core/$n.wast -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
     set json [lsort [glob $d/json/*/*.json]]
     metric files [llength $json]
     step "run with the JIT"

@@ -197,6 +197,7 @@ pub const Features = struct {
     reference_types: bool = false,
     sat_trunc: bool = false,
     extended_const: bool = false,
+    tail_call: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -700,7 +701,7 @@ fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!Cons
 /// True for a first byte of an instruction of the engine.
 fn isOpcode(b: u8) bool {
     return switch (b) {
-        0x00...0x05, 0x0b...0x11, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd2, 0xfc => true,
+        0x00...0x05, 0x0b...0x13, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd2, 0xfc => true,
         else => false,
     };
 }
@@ -1151,6 +1152,32 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 try k.pops(t.params);
                 try k.pushes(t.results);
                 try k.emit(.{ .op = 0x11, .a = ti, .b = tab });
+            },
+            // return_call and return_call_indirect: the callee gives the
+            // results of this function, and its frame takes this one.
+            0x12 => {
+                const idx = try r.u32_();
+                if (idx >= c.funcCount()) return k.err("unknown function");
+                const t = c.m.types[c.m.func_types[idx]];
+                if (!std.mem.eql(ValType, t.results, ft.results)) return k.err("type mismatch");
+                try k.pops(t.params);
+                try k.emit(.{ .op = 0x12, .a = idx });
+                c.m.features.tail_call = true;
+                k.setUnreachable();
+            },
+            0x13 => {
+                const ti = try r.u32_();
+                const tab = try r.u32_();
+                if ((try k.table(tab)) != .funcref) return k.err("type mismatch");
+                if (ti >= c.m.types.len) return k.err("unknown type");
+                if (tab != 0) c.m.features.reference_types = true;
+                try k.pop(I);
+                const t = c.m.types[ti];
+                if (!std.mem.eql(ValType, t.results, ft.results)) return k.err("type mismatch");
+                try k.pops(t.params);
+                try k.emit(.{ .op = 0x13, .a = ti, .b = tab });
+                c.m.features.tail_call = true;
+                k.setUnreachable();
             },
             0x1a => {
                 _ = try k.popAny();
