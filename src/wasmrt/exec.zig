@@ -277,7 +277,10 @@ pub const Store = struct {
         }
         s.instances.deinit(s.gpa);
         s.funcs.deinit(s.gpa);
-        for (s.tags.items) |t| s.gpa.free(t.params);
+        for (s.tags.items) |t| {
+            s.gpa.free(t.params);
+            s.gpa.free(t.key);
+        }
         s.tags.deinit(s.gpa);
         for (s.exns.items) |x| s.gpa.free(x.vals);
         s.exns.deinit(s.gpa);
@@ -340,10 +343,14 @@ pub const Store = struct {
     }
 
     /// Makes a tag with the params `params`, and gives its address.
-    pub fn addTag(s: *Store, params: []const ValType) Allocator.Error!u32 {
-        const p = try s.gpa.dupe(ValType, params);
+    /// Adds a tag of type `t`. The tag keeps copies of the params and of
+    /// the key of the rec group of `t`, which an import compares.
+    pub fn addTag(s: *Store, t: FuncType) Allocator.Error!u32 {
+        const p = try s.gpa.dupe(ValType, t.params);
         errdefer s.gpa.free(p);
-        try s.tags.append(s.gpa, .{ .params = p, .results = &.{} });
+        const key = try s.gpa.dupe(u8, t.key);
+        errdefer s.gpa.free(key);
+        try s.tags.append(s.gpa, .{ .params = p, .results = &.{}, .key = key, .pos = t.pos, .super = t.super, .final = t.final });
         return @intCast(s.tags.items.len - 1);
     }
 
@@ -543,7 +550,7 @@ pub const Store = struct {
             try s.funcs.append(a, .{ .type = m.types[f.type], .kind = .{ .wasm = .{ .inst = inst, .func = f } } });
             inst.funcs[fi + i] = @intCast(s.funcs.items.len - 1);
         }
-        for (m.tags[m.import_tags..], 0..) |t, i| inst.tags[tgi + i] = try s.addTag(m.types[t].params);
+        for (m.tags[m.import_tags..], 0..) |t, i| inst.tags[tgi + i] = try s.addTag(m.types[t]);
         for (m.tables[m.import_tables..], 0..) |t, i| {
             const tab = try a.create(Table);
             tab.* = .{ .elem = t.elem, .max = t.limits.max, .types = m.types };

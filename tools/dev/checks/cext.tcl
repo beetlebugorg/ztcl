@@ -94,10 +94,8 @@ check wasm-spec cext -needs wasm-tools {
     # each a folder of test/core at a newer commit. The core files stay
     # at the commit above until the engine has the other parts of 3.0.
     # Each entry: a folder, then the files it leaves out until the
-    # engine has what they need. In exceptions, cast.wast and the type
-    # recursion of tag.wast need typed references and GC, and the module
-    # of try_table.wast uses return_call (tail calls).
-    set proposals {exceptions {cast tag try_table}}
+    # engine has what they need.
+    set proposals {exceptions {}}
     set dirs [dict keys $proposals]
     if {[llength $dirs]} {
         set p [file join [env DEV_RUN] wasm-spec-3]

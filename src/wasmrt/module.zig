@@ -39,6 +39,8 @@ pub const valSub = types_mod.valSub;
 pub const valSub2 = types_mod.valSub2;
 const readRecGroup = types_mod.readRecGroup;
 const compileFb = @import("gc_compile.zig").compileFb;
+const constExpr = @import("constexpr.zig").constExpr;
+pub const ConstReader = @import("constexpr.zig").ConstReader;
 
 /// The type of an operand during validation: a value type or 0 for the
 /// unknown type of unreachable code.
@@ -280,14 +282,14 @@ pub const Reader = struct {
         return b;
     }
 
-    fn take(r: *Reader, n: usize) DecodeError![]const u8 {
+    pub fn take(r: *Reader, n: usize) DecodeError![]const u8 {
         if (n > r.bytes.len - r.pos) return r.fail("unexpected end");
         const s = r.bytes[r.pos .. r.pos + n];
         r.pos += n;
         return s;
     }
 
-    fn unsigned(r: *Reader, comptime bits: u7) DecodeError!u64 {
+    pub fn unsigned(r: *Reader, comptime bits: u7) DecodeError!u64 {
         const max_bytes = (bits + 6) / 7;
         var result: u64 = 0;
         var i: u7 = 0;
@@ -305,7 +307,7 @@ pub const Reader = struct {
         unreachable;
     }
 
-    fn signed(r: *Reader, comptime bits: u7) DecodeError!i64 {
+    pub fn signed(r: *Reader, comptime bits: u7) DecodeError!i64 {
         const max_bytes = (bits + 6) / 7;
         var result: u64 = 0;
         var i: u7 = 0;
@@ -409,24 +411,24 @@ pub const Ctx = struct {
     data_count: ?u32 = null,
     v128s: std.ArrayList(u128) = .empty,
 
-    fn invalid(c: *Ctx, offset: usize, msg: []const u8) DecodeError {
+    pub fn invalid(c: *Ctx, offset: usize, msg: []const u8) DecodeError {
         c.diag.* = .{ .msg = msg, .offset = offset };
         return error.Invalid;
     }
 
-    fn funcCount(c: *const Ctx) usize {
+    pub fn funcCount(c: *const Ctx) usize {
         return c.m.func_types.len;
     }
 
     /// The type of `ref.func f`: a reference to the type of `f`, not
     /// null.
-    fn funcRef(c: *const Ctx, f: u32) ValType {
+    pub fn funcRef(c: *const Ctx, f: u32) ValType {
         const ti = c.m.func_types[f];
         if (ti >= c.m.types.len) return ValType.ref(false, ValType.func_heap);
         return ValType.ref(false, ValType.idx_bit | ti);
     }
 
-    fn markRef(c: *Ctx, idx: u32, count: usize) DecodeError!void {
+    pub fn markRef(c: *Ctx, idx: u32, count: usize) DecodeError!void {
         if (c.refs.bit_length < count) try c.refs.resize(c.a, count, false);
         c.refs.set(idx);
     }
@@ -775,144 +777,8 @@ fn globalType(s: *Reader) DecodeError!GlobalType {
     return .{ .val = t, .mutable = mut == 1 };
 }
 
-/// Reads and checks a constant expression of type `want`. `nglobals` is
-/// the count of globals that it can read.
-fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!ConstExpr {
-    const begin = s.pos;
-    var stack: [64]u32 = undefined;
-    var n: usize = 0;
-    while (true) {
-        const at = s.base + s.pos;
-        const b = try s.byte();
-        switch (b) {
-            0x0b => break,
-            0x41 => {
-                _ = try s.signed(32);
-                if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(ValType.i32);
-                n += 1;
-            },
-            0x42 => {
-                _ = try s.signed(64);
-                if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(ValType.i64);
-                n += 1;
-            },
-            0x43, 0x44 => {
-                _ = try s.take(if (b == 0x43) 4 else 8);
-                if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(if (b == 0x43) ValType.f32 else ValType.f64);
-                n += 1;
-            },
-            0xfd => {
-                if (try s.u32_() != 12) return c.invalid(at, "constant expression required");
-                _ = try s.take(16);
-                if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(ValType.v128);
-                n += 1;
-                c.m.features.simd = true;
-            },
-            0xd0 => {
-                const h = try s.heapType();
-                if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(ValType.ref(true, h));
-                n += 1;
-            },
-            0xd2 => {
-                const f = try s.u32_();
-                if (f >= c.funcCount()) return c.invalid(at, "unknown function");
-                try c.markRef(f, c.funcCount());
-                if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(c.funcRef(f));
-                n += 1;
-            },
-            0x23 => {
-                const g = try s.u32_();
-                // WebAssembly 3.0 reads each earlier global, imported or
-                // not (core 2.0 read only the imported ones).
-                if (g >= nglobals) return c.invalid(at, "unknown global");
-                if (c.m.globals[g].mutable) return c.invalid(at, "constant expression required");
-                if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(c.m.globals[g].val);
-                n += 1;
-            },
-            0xfb => {
-                c.m.features.gc = true;
-                const sub = try s.u32_();
-                const ts = c.m.types;
-                switch (sub) {
-                    0, 1, 6, 7, 8 => {
-                        const x = try s.u32_();
-                        const nf = if (sub == 8) try s.u32_() else 0;
-                        if (x >= ts.len) return c.invalid(at, "unknown type");
-                        const t = &ts[x];
-                        if (t.kind != (if (sub < 2) TypeKind.@"struct" else TypeKind.array)) return c.invalid(at, "type mismatch");
-                        var want_list: [1]Field = undefined;
-                        const fs: []const Field = switch (sub) {
-                            0 => t.fields,
-                            6 => blk: {
-                                if (n == 0 or stack[n - 1] != @backingInt(ValType.i32)) return c.invalid(at, "type mismatch");
-                                n -= 1;
-                                want_list[0] = t.fields[0];
-                                break :blk want_list[0..1];
-                            },
-                            7 => blk: {
-                                if (n == 0 or stack[n - 1] != @backingInt(ValType.i32)) return c.invalid(at, "type mismatch");
-                                n -= 1;
-                                break :blk &.{};
-                            },
-                            else => &.{},
-                        };
-                        if (sub == 8) {
-                            if (nf > n) return c.invalid(at, "type mismatch");
-                            for (0..nf) |_| {
-                                if (!valSub(ts, @fromBackingInt(stack[n - 1]), t.fields[0].unpacked())) return c.invalid(at, "type mismatch");
-                                n -= 1;
-                            }
-                        }
-                        var i = fs.len;
-                        while (i > 0) {
-                            i -= 1;
-                            if (n == 0 or !valSub(ts, @fromBackingInt(stack[n - 1]), fs[i].unpacked())) return c.invalid(at, "type mismatch");
-                            n -= 1;
-                        }
-                        if (sub == 1 or sub == 7) for (t.fields) |f| if (!f.unpacked().defaultable()) return c.invalid(at, "type mismatch");
-                        stack[n] = @backingInt(ValType.ref(false, ValType.idx_bit | x));
-                        n += 1;
-                    },
-                    26, 27, 28 => {
-                        if (n == 0) return c.invalid(at, "type mismatch");
-                        const v: ValType = @fromBackingInt(stack[n - 1]);
-                        if (sub == 28) {
-                            if (v != .i32) return c.invalid(at, "type mismatch");
-                            stack[n - 1] = @backingInt(ValType.ref(false, ValType.i31_heap));
-                        } else {
-                            const from: u32 = if (sub == 26) ValType.extern_heap else ValType.any_heap;
-                            if (!valSub(ts, v, ValType.ref(true, from))) return c.invalid(at, "type mismatch");
-                            stack[n - 1] = @backingInt(ValType.ref(v.nullable(), if (sub == 26) ValType.any_heap else ValType.extern_heap));
-                        }
-                    },
-                    else => return c.invalid(at, "constant expression required"),
-                }
-            },
-            0x6a, 0x6b, 0x6c, 0x7c, 0x7d, 0x7e => {
-                const t: ValType = if (b < 0x70) .i32 else .i64;
-                if (n < 2 or stack[n - 1] != @backingInt(t) or stack[n - 2] != @backingInt(t)) return c.invalid(at, "type mismatch");
-                n -= 1;
-                c.m.features.extended_const = true;
-            },
-            else => {
-                if (!isOpcode(b)) return s.fail("illegal opcode");
-                return c.invalid(at, "constant expression required");
-            },
-        }
-    }
-    if (n != 1 or !valSub(c.m.types, @fromBackingInt(stack[0]), want)) return c.invalid(s.base + s.pos, "type mismatch");
-    return .{ .code = s.bytes[begin..s.pos] };
-}
-
 /// True for a first byte of an instruction of the engine.
-fn isOpcode(b: u8) bool {
+pub fn isOpcode(b: u8) bool {
     return switch (b) {
         0x00...0x05, 0x0b...0x15, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd6, 0xfb...0xfd => true,
         else => false,
@@ -1054,6 +920,13 @@ pub const Compiler = struct {
     pub fn pop(k: *Compiler, want: ValType) DecodeError!void {
         const t = try k.popAny();
         if (t != Unknown and !k.sub(@fromBackingInt(t), want)) return k.err("type mismatch");
+    }
+
+    /// True when each type of `a` matches the type of `b` at its place.
+    fn subs(k: *const Compiler, a: []const ValType, b: []const ValType) bool {
+        if (a.len != b.len) return false;
+        for (a, b) |x, y| if (!k.sub(x, y)) return false;
+        return true;
     }
 
     pub fn sub(k: *const Compiler, a: ValType, b: ValType) bool {
@@ -1388,10 +1261,11 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                         const t = try k.tag(tg);
                         try want.appendSlice(a, c.m.types[t].params);
                     }
-                    if (ck == .catch_ref or ck == .catch_all_ref) try want.append(a, .exnref);
+                    // The exception of a *_ref catch is never null.
+                    if (ck == .catch_ref or ck == .catch_all_ref) try want.append(a, ValType.ref(false, ValType.exn_heap));
                     const d = try r.u32_();
                     const lt = (try k.label(d)).labelTypes();
-                    if (!std.mem.eql(ValType, lt, want.items)) return k.err("type mismatch");
+                    if (!k.subs(want.items, lt)) return k.err("type mismatch");
                     const idx: u32 = @intCast(k.targets.items.len);
                     try k.targets.append(a, undefined);
                     k.targets.items[idx] = try k.branchTo(d, idx, true);
@@ -1986,47 +1860,3 @@ fn compileFc(k: *Compiler) DecodeError!void {
         else => return r.fail("illegal opcode"),
     }
 }
-
-/// Reads one constant expression of `code` for `exec.zig`. The module
-/// validated it, so each read succeeds.
-pub const ConstReader = struct {
-    bytes: []const u8,
-    pos: usize = 0,
-
-    pub fn next(cr: *ConstReader) ?struct { op: u8, imm: u128 } {
-        var diag: Diag = .{};
-        var r: Reader = .{ .bytes = cr.bytes, .pos = cr.pos, .diag = &diag };
-        const b = r.byte() catch return null;
-        const imm: u128 = switch (b) {
-            0xfd => blk: {
-                _ = r.unsigned(32) catch unreachable;
-                break :blk std.mem.readInt(u128, (r.take(16) catch unreachable)[0..16], .little);
-            },
-            0x41 => @as(u32, @bitCast(@as(i32, @intCast(r.signed(32) catch unreachable)))),
-            0x42 => @as(u64, @bitCast(r.signed(64) catch unreachable)),
-            0x43 => std.mem.readInt(u32, (r.take(4) catch unreachable)[0..4], .little),
-            0x44 => std.mem.readInt(u64, (r.take(8) catch unreachable)[0..8], .little),
-            0xd0 => blk: {
-                _ = r.signed(33) catch unreachable;
-                break :blk 0;
-            },
-            0xd2, 0x23 => r.unsigned(32) catch unreachable,
-            0xfb => blk: {
-                const sub = r.u32_() catch unreachable;
-                var v: u128 = sub;
-                switch (sub) {
-                    0, 1, 6, 7 => v |= @as(u128, r.u32_() catch unreachable) << 8,
-                    8 => {
-                        v |= @as(u128, r.u32_() catch unreachable) << 8;
-                        v |= @as(u128, r.u32_() catch unreachable) << 40;
-                    },
-                    else => {},
-                }
-                break :blk v;
-            },
-            else => 0,
-        };
-        cr.pos = r.pos;
-        return .{ .op = b, .imm = imm };
-    }
-};
