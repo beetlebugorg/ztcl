@@ -1,0 +1,1 @@
+- The Docs workflow pins Flight Manual to a full commit, as the repo now requires.
