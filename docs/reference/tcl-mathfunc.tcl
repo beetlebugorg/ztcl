@@ -869,8 +869,8 @@ command tcl::mathfunc {
             summary {Any number except a negative whole number.}
         }
         example {expr {gamma(5)}} 24.0
-        example {expr {gamma(0.5)}} 1.7724538509055159
-        example {expr {gamma(-1.5)}} 2.363271801207354
+        example {expr {gamma(0.5)}} 1.772453850905516
+        example {expr {gamma(-1.5)}} 2.363271801207355
         example {expr {gamma(0)}} Inf
         error {expr {gamma(-1)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
         error {expr {gamma("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}

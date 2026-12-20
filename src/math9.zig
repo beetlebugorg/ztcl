@@ -191,7 +191,7 @@ const factorials = blk: {
 
 fn gamma(x: f64) f64 {
     if (x >= 1 and x <= 171 and x == @trunc(x)) return factorials[@intFromFloat(x - 1)];
-    return std.math.gamma(f64, x);
+    return libm.gamma(x);
 }
 fn lgamma(x: f64) f64 {
     return std.math.lgamma(f64, x);
