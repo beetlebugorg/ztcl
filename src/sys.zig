@@ -391,7 +391,17 @@ pub const supported = builtin.os.tag == .linux or is_win or on_mac or is_wasi;
 /// The targets with the channel commands: the targets of `supported`,
 /// and wasm32-freestanding with `-Dmemfs=true`, with the files of
 /// `memfs.zig` only.
-pub const channels = supported or (is_free and (memfs_on or cext_wasm)) or network_service_build;
+pub const channels = channelsOn(supported, is_free, memfs_on, cext_wasm, network_service_build);
+
+fn channelsOn(sup: bool, free: bool, mem: bool, cext: bool, net: bool) bool {
+    return sup or (free and (mem or cext)) or net;
+}
+
+test "a wasm build has no channels unless it asks for them" {
+    try std.testing.expect(!channelsOn(false, true, false, false, false));
+    try std.testing.expect(channelsOn(false, true, false, true, false));
+    try std.testing.expect(channelsOn(false, true, true, false, false));
+}
 /// `-Dcext-wasm=true`: the WebAssembly library that loads C packages,
 /// whose channels are channels of ztcl with the driver of a package
 /// (#2445).

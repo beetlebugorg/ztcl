@@ -51,7 +51,7 @@ const TCL_STDERR: c_int = 1 << 3;
 const TCL_CLOSE_WRITE: c_int = 1 << 2;
 const TCL_MODE_BLOCKING: c_int = 0;
 const TCL_MODE_NONBLOCKING: c_int = 1;
-const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else if (builtin.os.tag == .wasi) 6 else 11;
+pub const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else if (builtin.os.tag == .wasi) 6 else 11;
 pub const EINVAL: c_int = if (builtin.os.tag == .wasi) 28 else 22;
 const EIO: c_int = if (builtin.os.tag == .wasi) 29 else 5;
 const EACCES: c_int = if (builtin.os.tag == .wasi) 2 else 13;
@@ -182,7 +182,7 @@ pub const State = struct {
 };
 
 /// A channel of ztcl: its name in the interp of ztcl `handle`.
-const Link = struct { handle: u32, name: [:0]u8 };
+pub const Link = struct { handle: u32, name: [:0]u8 };
 
 /// The state of the channels of one interp of a package.
 const PerInterp = struct {
@@ -1211,7 +1211,13 @@ pub fn Tcl_Flush(c: *Channel) callconv(.c) c_int {
     if (direct(st)) |l| {
         if (st.mask & TCL_WRITABLE == 0) return OK;
         // A library with no `flush` writes each `puts` at once.
-        _ = run(l.handle, .chan_flush, &.{l.name});
+        if (run(l.handle, .chan_flush, &.{l.name}) != OK) {
+            {
+                const t = replyText();
+                swapErr(&st.err, obj.Tcl_NewStringObj(t.ptr, @intCast(t.len)));
+            }
+            return ERROR;
+        }
         return OK;
     }
     if (!canWrite(st)) return ERROR;
