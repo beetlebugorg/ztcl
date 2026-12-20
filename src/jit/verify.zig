@@ -562,6 +562,9 @@ pub var hook_failures: usize = 0;
 
 /// Runs the verifier on a new `Code` in a test build.
 pub fn testHook(code: *const Code) void {
+    // The JIT compiles no code above `max_ins`, and `verify` refuses it,
+    // so such a body is no failure (the long body of ztcl#2482).
+    if (code.ins.len > max_ins) return;
     hook_runs += 1;
     var info = (verify(std.testing.allocator, code) catch return) orelse {
         hook_failures += 1;
