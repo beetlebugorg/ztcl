@@ -5,6 +5,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | Module | What it does | Capability | Platforms |
 |---|---|---|---|
 | [`ztcl::json`](json.md) | Parses and writes JSON. | none | each target, and WebAssembly |
+| [`ztcl::csv`](csv.md) | Reads and writes CSV text. | none | each target, and WebAssembly |
 | [`ztcl::vt`](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
 | [`ztcl::tui`](tui.md) | Draws widgets of Tk in a grid of cells: frames, labels, and buttons, the packer, bindings, and the focus, with a test backend. | `tui` | each target |
 | [`ztcl::crypto`](crypto.md) | Gives MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519, ML-DSA, and ECDSA P-256 signatures, signs bytes with an Ed25519 or ML-DSA seed, and gives random bytes. | none; `random` for `random` | each native target |

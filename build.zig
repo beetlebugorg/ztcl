@@ -1515,6 +1515,8 @@ const Mod = struct {
 const all_modules = [_]Mod{
     .{ .name = "hello", .std = true },
     .{ .name = "json", .std = true },
+    // CSV with a SIMD index (ztcl#1593).
+    .{ .name = "csv", .std = true },
     .{ .name = "vt", .std = true },
     .{ .name = "probe", .std = true },
     .{ .name = "disasm", .std = true },

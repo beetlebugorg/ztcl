@@ -1,0 +1,73 @@
+# The tests of ztcl::csv.
+#
+#   zig-out/bin/ztcl tests/stdlib/csv.test
+#
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+
+set passed 0
+set failed 0
+proc test {name script want} {
+    set code [uplevel #0 [list catch $script ::res]]
+    set got [list $code $::res]
+    if {$got eq $want} {
+        incr ::passed
+    } else {
+        incr ::failed
+        puts "FAIL $name\n  got:  $got\n  want: $want"
+    }
+}
+
+package require ztcl::csv
+
+test read-1 {ztcl::csv read "a,b\n1,2\n"} {0 {{a b} {1 2}}}
+test read-2 {ztcl::csv read "a,b\r\n1,2"} {0 {{a b} {1 2}}}
+test read-3 {ztcl::csv read "\"x,\"\"y\"\"\",z"} [list 0 [list [list {x,"y"} z]]]
+test read-4 {ztcl::csv read "\"two\r\nlines\",2\n"} [list 0 [list [list "two\r\nlines" 2]]]
+test read-5 {ztcl::csv read "a,,\n,\n"} {0 {{a {} {}} {{} {}}}}
+test read-6 {ztcl::csv read ""} {0 {}}
+test read-7 {ztcl::csv read "a\n\nb\n"} {0 {a {{}} b}}
+test read-8 {ztcl::csv read {a"b,c}} {1 {a quote in a field with no quotes in row 1 column 1}}
+test read-9 {ztcl::csv read -sep {;} -quote ' "'a;b';c\n"} {0 {{{a;b} c}}}
+test header-1 {ztcl::csv read -header 1 "k,v\n1,2\n3\n"} {0 {{k 1 v 2} {k 3 v {}}}}
+test header-2 {ztcl::csv read -header yes "k\n1,2\n"} {0 {{k 1 2 2}}}
+test error-1 {list [catch {ztcl::csv read "a\nb,\"c\"d"} m] $m $::errorCode} {0 {1 {text after a closing quote in row 2 column 2} {ZT CSV QUOTE}}}
+test error-2 {ztcl::csv read "a,\"b"} {1 {a quoted field with no closing quote in row 1 column 2}}
+test error-3 {ztcl::csv read -sep ab x} {1 {-sep must be one byte other than a line end, not "ab"}}
+test error-4 {ztcl::csv read -bogus 1 x} {1 {bad option "-bogus": must be -sep, -quote, or -header}}
+test error-5 {ztcl::csv read -sep {"} x} {1 {-sep and -quote must differ}}
+test error-6 {ztcl::csv read} {1 {wrong # args: should be "ztcl::csv read ?-sep c? ?-quote c? ?-header bool? text"}}
+test write-1 {ztcl::csv write {{a b} {1 2}}} [list 0 "a,b\n1,2\n"]
+test write-2 {ztcl::csv write [list [list "x,y" {q"q} "l\nn" ""]]} [list 0 "\"x,y\",\"q\"\"q\",\"l\nn\",\n"]
+test write-3 {ztcl::csv write -sep \t {{a,b c}}} [list 0 "a,b\tc\n"]
+test write-4 {ztcl::csv write -header 1 {}} {1 {bad option "-header": must be -sep or -quote}}
+
+# A round trip of generated rows, with each special byte at each place.
+test round-1 {
+    expr {srand(1593)}
+    set bad 0
+    for {set n 0} {$n < 300} {incr n} {
+        set rows {}
+        for {set r 0} {$r < 1 + $n % 7} {incr r} {
+            set row {}
+            for {set c 0} {$c < 1 + ($n + $r) % 5} {incr c} {
+                set f ""
+                for {set k 0} {$k < int(rand() * 9)} {incr k} {
+                    append f [string index "ab,\"\n\r x" [expr {int(rand() * 8)}]]
+                }
+                lappend row $f
+            }
+            lappend rows $row
+        }
+        set back [ztcl::csv read [ztcl::csv write $rows]]
+        if {[llength $back] != [llength $rows]} {incr bad; continue}
+        foreach a $rows b $back {
+            if {[llength $a] != [llength $b]} {incr bad; break}
+            foreach x $a y $b {if {$x ne $y} {incr bad}}
+        }
+    }
+    set bad
+} {0 0}
+
+puts "csv.test: pass $passed fail $failed"
+if {$failed} {error "$failed tests failed"}
