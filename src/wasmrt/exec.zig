@@ -41,6 +41,7 @@ const Ins = mod.Ins;
 const op = mod.op;
 const jit = @import("jit.zig");
 const shared_mem = @import("shared_mem.zig");
+const cont = @import("cont.zig");
 
 pub const Trap = error{
     Unreachable,
@@ -60,6 +61,10 @@ pub const Trap = error{
     OutOfBoundsArray,
     UnalignedAtomic,
     ExpectedShared,
+    NullContinuation,
+    ContinuationConsumed,
+    UnhandledTag,
+    TooManyContinuations,
     CastFailure,
     /// A struct or an array would pass the memory limit of the host.
     MemoryLimit,
@@ -100,6 +105,10 @@ pub fn trapText(e: anyerror) []const u8 {
         error.OutOfBoundsArray => "out of bounds array access",
         error.UnalignedAtomic => "unaligned atomic",
         error.ExpectedShared => "expected shared memory",
+        error.NullContinuation => "null continuation reference",
+        error.ContinuationConsumed => "continuation already consumed",
+        error.UnhandledTag => "unhandled tag",
+        error.TooManyContinuations => "too many continuations",
         error.CastFailure => "cast failure",
         error.MemoryLimit => "memory limit exceeded",
         error.StackExhausted => "call stack exhausted",
@@ -244,7 +253,7 @@ pub const Instance = struct {
     }
 };
 
-const Frame = struct { func: *const mod.Func, pc: u32, fp: usize, inst: *Instance };
+pub const Frame = struct { func: *const mod.Func, pc: u32, fp: usize, inst: *Instance };
 
 pub const GrowHook = struct {
     ctx: ?*anyopaque,
@@ -268,6 +277,11 @@ pub const Store = struct {
     exit_code: u32 = 0,
     /// The structs and arrays of the GC types (`gc.zig`).
     objs: std.ArrayList(@import("gc.zig").Obj) = .empty,
+    /// The fiber of a continuation that runs, or the entry fiber of the
+    /// run, and each fiber of the store (`cont.zig`).
+    fiber: ?*cont.Fiber = null,
+    fibers: std.ArrayList(*cont.Fiber) = .empty,
+    live_fibers: usize = 0,
     max_frames: usize = 20_000,
     max_slots: usize = 1 << 20,
     /// The count of nested runs of the interpreter (host calls inside).
@@ -318,6 +332,7 @@ pub const Store = struct {
         s.gpa.free(s.stack);
         s.frames.deinit(s.gpa);
         @import("gc.zig").deinit(s);
+        cont.deinit(s);
     }
 
     fn freeParts(s: *Store, inst: *Instance) void {
@@ -441,10 +456,14 @@ pub const Store = struct {
     pub fn ensureStack(s: *Store, need: usize) Error!void {
         if (need <= s.stack.len) return;
         if (need > s.max_slots) return error.StackExhausted;
-        var n = @max(s.stack.len * 2, 4096);
+        // A small first stack: each continuation has its own.
+        var n = @max(s.stack.len * 2, 256);
         while (n < need) n *= 2;
         n = @min(n, s.max_slots);
-        if (!s.fits((n - s.stack.len) * 8)) return error.StackExhausted;
+        // The first stack of a new continuation that does not fit is a
+        // memory limit; a deeper call that does not fit is a deep stack.
+        if (!s.fits((n - s.stack.len) * 8))
+            return if (s.stack.len == 0) error.MemoryLimit else error.StackExhausted;
         s.stack = try s.gpa.realloc(s.stack, n);
     }
 
@@ -1195,7 +1214,14 @@ fn jitCode(m: *const Module) Error!?*const jit.Code {
 /// Runs the wasm function `addr`. Its arguments are on top of the stack.
 /// At the end its results are on top of the stack.
 fn run(s: *Store, addr: u32) Error!void {
-    const base_frames = s.frames.items.len;
+    var base_frames = s.frames.items.len;
+    // The entry fiber: the stack of the caller of this run. A suspend
+    // finds no handler below it.
+    var entry: cont.Fiber = .{ .state = .running };
+    const prev_fiber = s.fiber;
+    s.fiber = &entry;
+    defer s.fiber = prev_fiber;
+    errdefer cont.abort(s, &entry);
     var func: *const mod.Func = undefined;
     var inst: *Instance = undefined;
     var st: [*]u64 = undefined;
@@ -1227,23 +1253,50 @@ fn run(s: *Store, addr: u32) Error!void {
         pc = 0;
     }
 
+    const R: cont.Regs = .{ .func = &func, .inst = &inst, .fp = &fp, .sp = &sp, .code = &code, .pc = &pc, .st = &st, .base = &base_frames };
     while (true) {
         const ins = code[pc];
         pc += 1;
         switch (ins.op) {
             0x00 => return error.Unreachable,
+            0xe0 => try cont.new(s, inst, st, sp, ins),
+            0xe1 => sp = try cont.bind(s, inst, st, sp, ins),
+            0xe2 => try cont.@"suspend"(s, &entry, R, ins),
+            0xe3 => try cont.@"resume"(s, R, ins),
+            0xe6 => try cont.@"switch"(s, &entry, R, ins),
+            0xe5 => {
+                const k = st[sp - 1];
+                sp -= 1;
+                if (st[sp - 1] == 0) return error.NullExnRef;
+                s.pending = st[sp - 1];
+                st[sp - 1] = k;
+                const at = try cont.resumeThrow(s, R, ins);
+                try throwAt(s, &entry, R, at);
+            },
+            0xe4 => {
+                // The exception first, from the values under the
+                // continuation; then the throw in the continuation.
+                const tag = inst.tags[@intCast(ins.b >> 32)];
+                const n = s.tags.items[tag].params.len;
+                const k = st[sp - 1];
+                s.pending = try s.addExn(tag, st[sp - 1 - n .. sp - 1]);
+                sp -= n;
+                st[sp - 1] = k;
+                const at = try cont.resumeThrow(s, R, ins);
+                try throwAt(s, &entry, R, at);
+            },
             0x08 => {
                 const tag = inst.tags[ins.a];
                 const n = s.tags.items[tag].params.len;
                 s.pending = try s.addExn(tag, st[sp - n .. sp]);
                 sp -= n;
-                try unwind(s, base_frames, .{ .func = &func, .inst = &inst, .fp = &fp, .sp = &sp, .code = &code, .pc = &pc }, pc - 1);
+                try throwAt(s, &entry, R, pc - 1);
             },
             0x0a => {
                 sp -= 1;
                 if (st[sp] == 0) return error.NullExnRef;
                 s.pending = st[sp];
-                try unwind(s, base_frames, .{ .func = &func, .inst = &inst, .fp = &fp, .sp = &sp, .code = &code, .pc = &pc }, pc - 1);
+                try throwAt(s, &entry, R, pc - 1);
             },
             op.tick => try s.tick(),
             op.br => {
@@ -1294,6 +1347,10 @@ fn run(s: *Store, addr: u32) Error!void {
                 if (fp != sp - n) std.mem.copyForwards(u64, st[fp .. fp + n], st[sp - n .. sp]);
                 sp = fp + n;
                 if (s.frames.items.len == base_frames) {
+                    if (s.fiber != &entry) {
+                        try cont.ret(s, R, n);
+                        continue;
+                    }
                     s.sp = sp;
                     return;
                 }
@@ -1346,7 +1403,7 @@ fn run(s: *Store, addr: u32) Error!void {
                         h.call(h.ctx, s, args, res) catch |e| {
                             if (e != error.Exception) return e;
                             _ = s.frames.pop();
-                            try unwind(s, base_frames, .{ .func = &func, .inst = &inst, .fp = &fp, .sp = &sp, .code = &code, .pc = &pc }, pc - 1);
+                            try throwAt(s, &entry, R, pc - 1);
                             continue;
                         };
                         _ = s.frames.pop();
@@ -1359,6 +1416,10 @@ fn run(s: *Store, addr: u32) Error!void {
                             if (fp != sp - nr) std.mem.copyForwards(u64, st[fp .. fp + nr], st[sp - nr .. sp]);
                             sp = fp + nr;
                             if (s.frames.items.len == base_frames) {
+                                if (s.fiber != &entry) {
+                                    try cont.ret(s, R, nr);
+                                    continue;
+                                }
                                 s.sp = sp;
                                 return;
                             }
@@ -1396,6 +1457,21 @@ fn run(s: *Store, addr: u32) Error!void {
             },
             else => sp = try simple(s, inst, st, fp, sp, ins),
         }
+    }
+}
+
+/// Throws `s.pending` at the instruction `at`: an exception that leaves
+/// a fiber goes on in its parent, at the resume.
+fn throwAt(s: *Store, entry: *cont.Fiber, R: cont.Regs, at_in: usize) Error!void {
+    var at = at_in;
+    while (true) {
+        unwind(s, R.base.*, .{ .func = R.func, .inst = R.inst, .fp = R.fp, .sp = R.sp, .code = R.code, .pc = R.pc }, at) catch |e| {
+            if (e != error.Exception or s.fiber == entry) return e;
+            at = try cont.leave(s, R);
+            continue;
+        };
+        R.st.* = s.stack.ptr;
+        return;
     }
 }
 

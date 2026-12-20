@@ -38,6 +38,10 @@ pub const Obj = struct {
     vals: []u64,
     /// The count of elements of an array.
     len: u32 = 0,
+    /// A continuation: its top and bottom fibers, null after a resume
+    /// took it (`cont.zig`), and in `vals` the values of `cont.bind`.
+    top: ?*@import("cont.zig").Fiber = null,
+    bottom: ?*@import("cont.zig").Fiber = null,
 };
 
 /// The count of slots of a field.
@@ -52,11 +56,11 @@ pub fn fieldSlot(t: *const FuncType, y: u32) u32 {
     return n;
 }
 
-fn obj(s: *Store, r: u64) *Obj {
+pub fn obj(s: *Store, r: u64) *Obj {
     return &s.objs.items[@intCast(r & ~tag_mask)];
 }
 
-fn newObj(s: *Store, t: *const FuncType, nslots: usize, len: u32) Error!u64 {
+pub fn newObj(s: *Store, t: *const FuncType, nslots: usize, len: u32) Error!u64 {
     if (s.grow_hook) |h| if (!h.fits(h.ctx, nslots * 8 + @sizeOf(Obj))) return error.MemoryLimit;
     const vals = try s.gpa.alloc(u64, nslots);
     @memset(vals, 0);
@@ -99,6 +103,7 @@ pub fn refHas(s: *Store, types: []const FuncType, r: u64, h: u32) bool {
         ValType.eq_heap => tag == tag_i31 or tag == tag_obj,
         ValType.i31_heap => tag == tag_i31,
         ValType.struct_heap => tag == tag_obj and obj(s, r).type.kind == .@"struct",
+        ValType.cont_heap => tag == tag_obj and obj(s, r).type.kind == .cont,
         ValType.array_heap => tag == tag_obj and obj(s, r).type.kind == .array,
         ValType.func_heap, ValType.extern_heap, ValType.exn_heap => true,
         else => false,

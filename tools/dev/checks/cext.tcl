@@ -122,6 +122,20 @@ check wasm-spec cext -needs wasm-tools {
         file mkdir $d/json/$n
         sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
     }
+    # The stack switching, from the repository of the proposal: the
+    # files of test/core/stack-switching and test/core/switch.wast, with
+    # the prefix stack-switching-.
+    set ss f0b43efd4952e6520592e4d601f2c271ea6cd659
+    step "fetch the stack-switching proposal at $ss"
+    sh git init -q $d/ss
+    sh git -C $d/ss remote add origin https://github.com/WebAssembly/stack-switching.git
+    sh git -C $d/ss fetch -q --depth 1 origin $ss
+    sh git -C $d/ss checkout -q FETCH_HEAD -- test/core/stack-switching test/core/switch.wast
+    foreach f [lsort [list {*}[glob $d/ss/test/core/stack-switching/*.wast] $d/ss/test/core/switch.wast]] {
+        set n stack-switching-[file rootname [file tail $f]]
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
     # The custom page sizes, from the repository of the proposal.
     set pages 61c873a1860acad2772539164f284cc5110f1b1b
     step "fetch the custom-page-sizes proposal at $pages"

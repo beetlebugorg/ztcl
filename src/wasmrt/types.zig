@@ -56,13 +56,16 @@ pub const ValType = enum(u32) {
     pub const none_heap: u32 = 0x71;
     pub const exn_heap: u32 = 0x69;
     pub const noexn_heap: u32 = 0x74;
+    /// The continuations of the stack switching, and their bottom.
+    pub const cont_heap: u32 = 0x68;
+    pub const nocont_heap: u32 = 0x75;
     /// The heap type of a reference of unreachable code: below each
     /// heap type, and of no hierarchy.
     pub const bot_heap: u32 = 0x7f;
 
     /// True for the byte of an abstract heap type.
     pub fn isAbstract(b: u32) bool {
-        return b >= 0x69 and b <= 0x74;
+        return b >= 0x68 and b <= 0x75;
     }
 
     pub fn isRef(t: ValType) bool {
@@ -114,6 +117,7 @@ pub fn heapTop(types: []const FuncType, h: u32) u32 {
     if (h == ValType.bot_heap) return h;
     if (h & ValType.idx_bit != 0) {
         const x = h & ~ValType.idx_bit;
+        if (x < types.len and types[x].kind == .cont) return ValType.cont_heap;
         if (x < types.len and types[x].kind != .func) return ValType.any_heap;
         return ValType.func_heap;
     }
@@ -121,6 +125,7 @@ pub fn heapTop(types: []const FuncType, h: u32) u32 {
         ValType.func_heap, ValType.nofunc_heap => ValType.func_heap,
         ValType.extern_heap, ValType.noextern_heap => ValType.extern_heap,
         ValType.exn_heap, ValType.noexn_heap => ValType.exn_heap,
+        ValType.cont_heap, ValType.nocont_heap => ValType.cont_heap,
         else => ValType.any_heap,
     };
 }
@@ -154,12 +159,13 @@ pub fn heapSub2(ta_: []const FuncType, a: u32, tb_: []const FuncType, b: u32) bo
         }
         return switch (ta.kind) {
             .func => b == ValType.func_heap,
+            .cont => b == ValType.cont_heap,
             .@"struct" => b == ValType.struct_heap or b == ValType.eq_heap or b == ValType.any_heap,
             .array => b == ValType.array_heap or b == ValType.eq_heap or b == ValType.any_heap,
         };
     }
     switch (a) {
-        ValType.none_heap, ValType.nofunc_heap, ValType.noextern_heap, ValType.noexn_heap => {
+        ValType.none_heap, ValType.nofunc_heap, ValType.noextern_heap, ValType.noexn_heap, ValType.nocont_heap => {
             return heapTop(tb_, b) == heapTop(types, a);
         },
         ValType.i31_heap, ValType.struct_heap, ValType.array_heap => return b == ValType.eq_heap or b == ValType.any_heap,
@@ -194,7 +200,7 @@ pub const Field = struct {
     }
 };
 
-pub const TypeKind = enum(u8) { func, @"struct", array };
+pub const TypeKind = enum(u8) { func, @"struct", array, cont };
 
 /// A defined type: a function type, or with the GC types a struct or an
 /// array type. A type of a module has `key`, the canonical bytes of its
@@ -211,6 +217,8 @@ pub const FuncType = struct {
     key: []const u8 = "",
     pos: u32 = 0,
     owner: []const FuncType = &.{},
+    /// A continuation type: the index of its function type.
+    cont_fn: u32 = 0,
 
     pub fn eql(x: FuncType, y: FuncType) bool {
         if (x.key.len != 0 and y.key.len != 0) {
@@ -262,6 +270,10 @@ pub fn readRecGroup(s: *Reader, a: Allocator, types: *std.ArrayList(FuncType), m
     for (types.items[gs..]) |t| try keyType(a, &key, types.items, gs, gl, t);
     for (types.items) |*t| t.owner = types.items;
     for (types.items[gs..]) |*t| t.key = key.items;
+    for (types.items[gs..]) |*t| if (t.kind == .cont and types.items[t.cont_fn].kind != .func) {
+        s.diag.* = .{ .msg = "non-function type", .offset = s.base + s.pos };
+        return error.Invalid;
+    };
     for (types.items[gs..]) |*t| {
         const sx = t.super orelse continue;
         const sup = &types.items[sx];
@@ -324,6 +336,17 @@ fn readCompType(s: *Reader, a: Allocator, m: *Module) DecodeError!FuncType {
             fs[0] = try readField(s);
             return .{ .params = &.{}, .results = &.{}, .kind = .array, .fields = fs };
         },
+        0x5d => {
+            // A continuation type of the stack switching: a function
+            // type index, which validation checks.
+            m.features.stack_switching = true;
+            const x = try s.u32_();
+            if (x >= s.ntypes) {
+                s.diag.* = .{ .msg = "unknown type", .offset = s.base + s.pos };
+                return error.Invalid;
+            }
+            return .{ .params = &.{}, .results = &.{}, .kind = .cont, .cont_fn = x };
+        },
         else => return s.fail("integer representation too long"),
     }
 }
@@ -355,6 +378,7 @@ fn typeMatches(types: []const FuncType, t: *const FuncType, sup: *const FuncType
             for (t.results, sup.results) |x, y| if (!valSub(types, x, y)) return false;
             return true;
         },
+        .cont => return heapSub(types, ValType.idx_bit | t.cont_fn, ValType.idx_bit | sup.cont_fn),
         .@"struct", .array => {
             if (t.fields.len < sup.fields.len) return false;
             for (t.fields[0..sup.fields.len], sup.fields) |x, y| if (!fieldMatches(types, x, y)) return false;
@@ -407,6 +431,7 @@ fn keyType(a: Allocator, out: *std.ArrayList(u8), types: []const FuncType, gs: u
     } else try out.append(a, 'N');
     try out.append(a, @backingInt(t.kind));
     switch (t.kind) {
+        .cont => try keyHeap(a, out, types, gs, gl, ValType.idx_bit | t.cont_fn),
         .func => {
             try keyU32(a, out, @intCast(t.params.len));
             for (t.params) |v| try keyVal(a, out, types, gs, gl, v);

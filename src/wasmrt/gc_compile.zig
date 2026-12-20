@@ -165,6 +165,8 @@ pub fn compileFb(k: *Compiler) DecodeError!void {
         },
         20, 21, 22, 23 => {
             const h = try r.heapType();
+            // No test or cast takes a continuation.
+            if (heapTop(c.m.types, h) == ValType.cont_heap) return k.err("invalid cast");
             const nul = sub & 1 != 0;
             const t = try k.popRef();
             if (t) |v| if (v.heap() != ValType.bot_heap and heapTop(c.m.types, v.heap()) != heapTop(c.m.types, h)) return k.err("type mismatch");
@@ -177,6 +179,7 @@ pub fn compileFb(k: *Compiler) DecodeError!void {
             const d = try r.u32_();
             const h1 = try r.heapType();
             const h2 = try r.heapType();
+            if (heapTop(c.m.types, h1) == ValType.cont_heap or heapTop(c.m.types, h2) == ValType.cont_heap) return k.err("invalid cast");
             const rt1 = ValType.ref(flags & 1 != 0, h1);
             const rt2 = ValType.ref(flags & 2 != 0, h2);
             if (!k.sub(rt2, rt1)) return k.err("type mismatch");

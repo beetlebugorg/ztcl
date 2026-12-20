@@ -115,11 +115,13 @@ pub const Target = struct { pc: u32, arity: u32, height: u32 };
 
 /// The kinds of the catch clauses of `try_table`, as the binary format
 /// numbers them.
-pub const CatchKind = enum(u8) { catch_ = 0, catch_ref = 1, catch_all = 2, catch_all_ref = 3 };
+/// The kinds of a clause: the catches of `try_table`, and the clauses
+/// `on $tag $label` and `on $tag switch` of `resume` (`cont.zig`).
+pub const CatchKind = enum(u8) { catch_ = 0, catch_ref = 1, catch_all = 2, catch_all_ref = 3, on_label = 4, on_switch = 5 };
 
 /// A catch clause: its kind, its tag index (for `catch_` and
 /// `catch_ref`), and its target in `Func.targets`.
-pub const Catch = struct { kind: CatchKind, tag: u32, target: u32 };
+pub const Catch = struct { kind: CatchKind, tag: u32, target: u32, ty: u32 = 0 };
 
 /// The handler of one `try_table`: the pcs of its body, from `start` up
 /// to `end`, and its clauses `catches[first .. first + n]`. The handlers
@@ -242,6 +244,8 @@ pub const Features = struct {
     /// br_on_non_null of the typed function references.
     typed_refs: bool = false,
     gc: bool = false,
+    /// A continuation type or an instruction of the stack switching.
+    stack_switching: bool = false,
     /// A shared memory or an atomic instruction of the threads.
     threads: bool = false,
 };
@@ -356,7 +360,7 @@ pub const Reader = struct {
         const b = try r.byte();
         return switch (b) {
             0x7f, 0x7e, 0x7d, 0x7c, 0x7b => @fromBackingInt(b),
-            0x63, 0x64, 0x69...0x74 => r.refRest(b),
+            0x63, 0x64, 0x68...0x75 => r.refRest(b),
             else => r.fail("malformed value type"),
         };
     }
@@ -364,7 +368,7 @@ pub const Reader = struct {
     fn refType(r: *Reader) DecodeError!ValType {
         const b = try r.byte();
         return switch (b) {
-            0x63, 0x64, 0x69...0x74 => r.refRest(b),
+            0x63, 0x64, 0x68...0x75 => r.refRest(b),
             else => r.fail("malformed reference type"),
         };
     }
@@ -388,7 +392,7 @@ pub const Reader = struct {
             }
             const code: u32 = @intCast(v + 0x80);
             return switch (code) {
-                0x69...0x74 => code,
+                0x68...0x75 => code,
                 else => {
                     r.pos = at;
                     return r.fail("malformed heap type");
@@ -414,6 +418,8 @@ pub const Reader = struct {
 
 pub const Ctx = struct {
     a: Allocator,
+    /// The offset of the first tag with results, or null.
+    tag_results: ?usize = null,
     m: *Module,
     diag: *Diag,
     /// The functions that `ref.func` can name.
@@ -717,6 +723,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
     if (func_decls.len != 0 and !saw_code) return r.fail("function and code section have inconsistent lengths");
     if (c.data_count) |dc| if (dc != 0 and m.datas.len == 0) return r.fail("data count and data section have inconsistent lengths");
     if (bad_type) |at| return c.invalid(at, "unknown type");
+    if (c.tag_results) |at| if (!m.features.stack_switching) return c.invalid(at, "non-empty tag result type");
     m.types = types.items;
     m.imports = imports.items;
     m.func_types = ftypes.items;
@@ -793,7 +800,9 @@ fn tagType(s: *Reader, c: *Ctx) DecodeError!u32 {
     if (try s.byte() != 0) return s.fail("malformed tag attribute");
     const t = try s.u32_();
     if (t >= c.m.types.len) return c.invalid(s.base + s.pos, "unknown type");
-    if (c.m.types[t].results.len != 0) return c.invalid(s.base + s.pos, "non-empty tag result type");
+    // A tag with results is of the stack switching: the end of the
+    // module checks that it uses it.
+    if (c.m.types[t].results.len != 0 and c.tag_results == null) c.tag_results = s.base + s.pos;
     c.m.features.exceptions = true;
     return t;
 }
@@ -808,7 +817,7 @@ fn globalType(s: *Reader) DecodeError!GlobalType {
 /// True for a first byte of an instruction of the engine.
 pub fn isOpcode(b: u8) bool {
     return switch (b) {
-        0x00...0x05, 0x0b...0x15, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd6, 0xfb...0xfe => true,
+        0x00...0x05, 0x0b...0x15, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd6, 0xe0...0xe6, 0xfb...0xfe => true,
         else => false,
     };
 }
@@ -951,7 +960,7 @@ pub const Compiler = struct {
     }
 
     /// True when each type of `a` matches the type of `b` at its place.
-    fn subs(k: *const Compiler, a: []const ValType, b: []const ValType) bool {
+    pub fn subs(k: *const Compiler, a: []const ValType, b: []const ValType) bool {
         if (a.len != b.len) return false;
         for (a, b) |x, y| if (!k.sub(x, y)) return false;
         return true;
@@ -1053,7 +1062,7 @@ pub const Compiler = struct {
             r.pos += 1;
             return .{ .params = &.{}, .results = &.{} };
         }
-        if ((b >= 0x7b and b <= 0x7f) or (b >= 0x69 and b <= 0x74) or b == 0x63 or b == 0x64) {
+        if ((b >= 0x7b and b <= 0x7f) or (b >= 0x68 and b <= 0x75) or b == 0x63 or b == 0x64) {
             const one = try k.c.a.alloc(ValType, 1);
             one[0] = try r.valType();
             return .{ .params = &.{}, .results = one };
@@ -1092,7 +1101,7 @@ pub const Compiler = struct {
     }
 
     /// The type index of tag `idx`.
-    fn tag(k: *Compiler, idx: u32) DecodeError!u32 {
+    pub fn tag(k: *Compiler, idx: u32) DecodeError!u32 {
         if (idx >= k.c.m.tags.len) return k.err("unknown tag");
         k.c.m.features.exceptions = true;
         return k.c.m.tags[idx];
@@ -1629,6 +1638,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
             0xfd => try compileFd(&k),
             0xfb => try compileFb(&k),
             0xfe => try @import("atomics.zig").compileFe(&k),
+            0xe0...0xe6 => try @import("cont.zig").compile(&k, b),
             0xd3 => {
                 try k.pop(ValType.ref(true, ValType.eq_heap));
                 try k.pop(ValType.ref(true, ValType.eq_heap));

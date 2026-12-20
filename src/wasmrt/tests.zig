@@ -276,4 +276,5 @@ test {
     _ = @import("host_tests.zig");
     _ = @import("host_device_tests.zig");
     _ = @import("threads_tests.zig");
+    _ = @import("cont_tests.zig");
 }
