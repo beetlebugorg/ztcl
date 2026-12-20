@@ -1666,21 +1666,29 @@ proc ::ztcl::code::Cost {word bytes us} {
     }
     catch {
         set f [open $costfile a]
-        puts $f [join [list [clock seconds] $word $bytes $us] \t]
+        puts $f [join [list [expr {[Now] / 1000000}] $word $bytes $us] \t]
         close $f
     }
 }
 
+# The clock in microseconds, or 0 in an interp with no capability clock.
+proc ::ztcl::code::Now {} {
+    if {[llength [info commands ::clock]]} {
+        return [clock microseconds]
+    }
+    return 0
+}
+
 # Runs the command of the words ARGV, prints its result, and notes its cost.
 proc ::ztcl::code::one {argv} {
-    set t0 [clock microseconds]
+    set t0 [Now]
     set r [uplevel #0 $argv]
     set n 0
     if {$r ne ""} {
         puts $r
         set n [expr {[string length $r] + 1}]
     }
-    Cost [lindex $argv 0] $n [expr {[clock microseconds] - $t0}]
+    Cost [lindex $argv 0] $n [expr {[Now] - $t0}]
     return
 }
 
@@ -1697,7 +1705,7 @@ proc ::ztcl::code::script {text} {
         if {[string trim $cmd] ne "" && ![string match "#*" [string trimleft $cmd]]} {
             catch {set word [lindex $cmd 0]}
         }
-        set t0 [clock microseconds]
+        set t0 [Now]
         set r [uplevel #0 $cmd]
         set n 0
         if {$r ne "" && $word ni $quiet} {
@@ -1705,7 +1713,7 @@ proc ::ztcl::code::script {text} {
             set n [expr {[string length $r] + 1}]
         }
         if {$word ni $quiet} {
-            Cost $word $n [expr {[clock microseconds] - $t0}]
+            Cost $word $n [expr {[Now] - $t0}]
         }
         set cmd ""
     }
