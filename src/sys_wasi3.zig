@@ -58,6 +58,17 @@ pub fn set() abi.WaitSet {
     return wait_set.?;
 }
 
+/// Fills `buf` with the random bytes of `wasi:random`.
+pub fn entropy(buf: []u8) void {
+    var off: usize = 0;
+    while (off < buf.len) {
+        const r: [8]u8 = @bitCast(p3.random_random.get_random_u64.call());
+        const n = @min(8, buf.len - off);
+        @memcpy(buf[off..][0..n], r[0..n]);
+        off += n;
+    }
+}
+
 const ebadf: sys.Fail = .{ .name = "EBADF", .text = "bad file number" };
 const epipe: sys.Fail = .{ .name = "EPIPE", .text = "broken pipe" };
 

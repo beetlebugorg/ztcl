@@ -84,8 +84,9 @@ pub fn entropy(buf: []u8) void {
         // the command line when RDRAND fails (`uk/transport.zig`). The
         // image of the Raspberry Pi (`uk/pi/`) has no isolated thread.
         .freestanding => if (on_uk) @import("uk/transport.zig").entropy(buf) else @panic("no entropy on this board"),
-        // WASI: the random_get call of the host.
-        .wasi => if (buf.len > 0 and std.os.wasi.random_get(buf.ptr, buf.len) != .SUCCESS) @panic("no entropy from the WASI host"),
+        // WASI: `wasi:random` in the component of WASI 0.3, else the
+        // random_get call of the host.
+        .wasi => if (comptime @import("sys.zig").wasi_p3) @import("sys.zig").wasi3.entropy(buf) else if (buf.len > 0 and std.os.wasi.random_get(buf.ptr, buf.len) != .SUCCESS) @panic("no entropy from the WASI host"),
         else => @compileError("no entropy for this platform"),
     }
 }
