@@ -44,6 +44,7 @@ docs/embedding.md embedding/ "Embed in Zig"
 docs/libztcl.md libztcl/ "The C library (libztcl)"
 docs/capi/README.md capi/ "The Tcl C API"
 docs/capi/interp.md capi/interp/ "Tcl C API: interpreters and results"
+docs/capi/obj.md capi/obj/ "Tcl C API: values"
 docs/webassembly.md webassembly/ WebAssembly
 docs/dom.md dom/ "Tcl in a web page"
 group Tools
