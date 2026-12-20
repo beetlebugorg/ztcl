@@ -29,3 +29,4 @@ The pages:
 - [Packages and stubs](pkg.md): the init function of an extension, `Tcl_InitStubs`, and the packages of a program.
 - [Namespaces and child interpreters](ns.md): namespaces, exports, safe children, and aliases.
 - [Threads](thread.md): threads, mutexes, conditions, and events for another thread.
+- [Evaluation and expressions](eval.md): a command from its words, a file, expressions, and `Tcl_AllowExceptions`.

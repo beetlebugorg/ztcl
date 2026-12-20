@@ -730,18 +730,26 @@ pub fn callHandle(handle: u32, o: Op, words: []const []const u8) c_int {
     return host.call(handle, @backingInt(o), args, a.len);
 }
 
+/// The flags of an eval, with the flag of `Tcl_AllowExceptions`, which
+/// the eval takes.
+fn evalFlags(ip: *Interp, flags: c_int) c_int {
+    if (!ip.allow_exceptions) return flags;
+    ip.allow_exceptions = false;
+    return flags | 0x4000_0000;
+}
+
 pub fn Tcl_EvalObjEx(ip: *Interp, o: *Obj, flags: c_int) callconv(.c) c_int {
     incr(o);
     defer decr(o);
     const s = text(o);
-    const code = host.eval(ip.handle, s.ptr, s.len, flags);
+    const code = host.eval(ip.handle, s.ptr, s.len, evalFlags(ip, flags));
     takeReply(ip);
     if (code == 1) @import("errors.zig").takeError(ip);
     return code;
 }
 
 pub fn evalText(ip: *Interp, s: []const u8, flags: c_int) c_int {
-    const code = host.eval(ip.handle, s.ptr, s.len, flags);
+    const code = host.eval(ip.handle, s.ptr, s.len, evalFlags(ip, flags));
     takeReply(ip);
     if (code == 1) @import("errors.zig").takeError(ip);
     return code;

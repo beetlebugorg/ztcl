@@ -31,6 +31,9 @@ const vobj = if (native) @import("vobj.zig") else struct {};
 pub threadlocal var copy_only: bool = false;
 
 pub const TCL_EVAL_GLOBAL: c_int = 0x20000;
+/// A flag of libztcl only, from `Tcl_AllowExceptions`: the next top-level
+/// eval gives a break, a continue, or a return as its code.
+pub const ALLOW_EXCEPTIONS: c_int = 0x4000_0000;
 
 /// The `Arg` of `v`. A list keeps its elements: `len` is the count and
 /// `bits` the address of an array of `Arg`s. Text goes out in the
@@ -310,6 +313,8 @@ pub fn eval(it: *Interp, text: []const u8, flags: c_int, out: *Arg) i32 {
             return i.evalScript(try i.scriptOfText(t));
         }
     }.f;
+    if (flags & ALLOW_EXCEPTIONS != 0 and it.heap.scopes == 0) it.allow_exceptions = true;
+    defer it.allow_exceptions = false;
     if (run(it, text, flags & TCL_EVAL_GLOBAL != 0)) |v| {
         put(it, v, out);
         return 0;
