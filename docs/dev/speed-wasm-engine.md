@@ -84,8 +84,9 @@ Compile time on the old JIT: decode 48 ms + compile 144 ms. The new JIT writes 5
 | 5 | dfb70cece | A fix: the scratch register of each flush is free again (SQLite ran out of registers). `-stdin` and a fixed clock in `wasm-bench`. | same, and SQLite |
 | 6 | d21883745 | An inline cache for each `call_indirect`. | same |
 
-| 7 | 198d9f7b0 | The cache of registers moves to `jit_cache.zig`, shared by both targets. The x86-64 code goes straight into the region on Linux: the SQLite compile 100 to 82 ms. | same |
-| 8 | b4bed8b5f | The arm64 JIT on the shared cache (below). | spec, fuzz, and `zig build test` on arm64 |
+| 7 | af55a06bc | The cache of registers moves to `jit_cache.zig`, shared by both targets. The x86-64 code goes straight into the region on Linux: the SQLite compile 100 to 82 ms. | same |
+| 8 | 8acd9f87b | The arm64 JIT on the shared cache (below). | spec, fuzz, and `zig build test` on arm64 |
+| 9 | 4c9ebac01 | Guard pages: no bounds check on a load, nor on an x86-64 store (below). | spec and fuzz with `-guard` on x86-64 and arm64 |
 
 ## arm64
 
