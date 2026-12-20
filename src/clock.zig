@@ -2343,8 +2343,13 @@ pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (!it.clock.zoneinfo_paths) {
         // The folders of zoneinfo of tclsh on Unix, as clock.tcl sets them.
         it.clock.zoneinfo_paths = true;
+        // A build with no namespace ::tcl::clock, such as WebAssembly,
+        // has no folders of zoneinfo either: its host gives the zones.
         if (try it.getVarQuiet("::tcl::clock::ZoneinfoPaths") == null)
-            try it.setVar("::tcl::clock::ZoneinfoPaths", .{ .str = "/usr/share/zoneinfo /usr/share/lib/zoneinfo /usr/lib/zoneinfo /usr/local/etc/zoneinfo" });
+            it.setVar("::tcl::clock::ZoneinfoPaths", .{ .str = "/usr/share/zoneinfo /usr/share/lib/zoneinfo /usr/lib/zoneinfo /usr/local/etc/zoneinfo" }) catch |e| switch (e) {
+                error.TclError => {},
+                else => return e,
+            };
     }
     if (argv.len < 2) return it.wrongArgs("clock subcommand ?arg ...?");
     const word = try it.str(argv[1]);

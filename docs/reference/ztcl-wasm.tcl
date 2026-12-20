@@ -333,9 +333,10 @@ command ztcl::wasm {
             ztcl::wasm run exit3.wasm
         } 3
         example {
-            # proc_exit with the error number of clock_time_get
+            # proc_exit with the error number of clock_time_get: 0, as
+            # clock is on by default; with no clock it is ENOTCAPABLE (76)
             ztcl::wasm run [ztcl::wasm new [binary decode hex 0061736d01000000010f0360017f0060037f7e7f017f600000024c0216776173695f736e617073686f745f70726576696577310970726f635f65786974000016776173695f736e617073686f745f70726576696577310e636c6f636b5f74696d655f6765740001030201020503010001071302066d656d6f72790200065f737461727400020a0e010c00410042014110100110000b]]
-        } 76
+        } 0
         error {ztcl::wasm run $m} {the instance has no export "_start"} {ZTCL WASM EXPORT}
         error {ztcl::wasm run nosuch.wasm} {couldn't read file "nosuch.wasm": no such file or directory} {POSIX ENOENT {no such file or directory}}
         error {ztcl::wasm run $m -bogus 1} {bad option "-bogus": must be -args, -dirs, -env, -imports, -limit, or -stdin} {TCL LOOKUP INDEX option}

@@ -76,10 +76,10 @@ proc drive {cmd where keys pre} {
     return [screen]
 }
 
-write tool.tcl "#!/usr/bin/env ztcl\n# A tool.\n#: allow clock\n#: root data\nputs \"year \[clock format 0 -gmt 1 -format %Y\]\"\n"
+write tool.tcl "#!/usr/bin/env ztcl\n# A tool.\n#: allow random\n#: root data\nputs \"year \[clock format 0 -gmt 1 -format %Y\]\"\n"
 
 run tool.tcl "n\r"
-check "the question names the script, each capability, and the root" [expr {[has "*tool.tcl requests these capabilities:*"] && [has "  clock      the clock*"] && [has "  root       file and channels stay inside *data*"]}]
+check "the question names the script, each capability, and the root" [expr {[has "*tool.tcl requests these capabilities:*"] && [has "  random     entropy of the system*"] && [has "  root       file and channels stay inside *data*"]}]
 check "no: the script does not run" [expr {[has "*not run: the capabilities were not given*"] && ![has "year 1970*"]}]
 
 run tool.tcl "y\r"
@@ -92,7 +92,7 @@ check "always stores the answer for the user" [file exists [file join $home .ztc
 run tool.tcl ""
 check "a stored answer gives the capabilities with no question" [expr {[has "year 1970*"] && ![has "*requests these capabilities*"]}]
 
-write tool.tcl "#!/usr/bin/env ztcl\n# A tool, changed.\n#: allow clock\n#: root data\nputs \"year \[clock format 0 -gmt 1 -format %Y\]\"\n"
+write tool.tcl "#!/usr/bin/env ztcl\n# A tool, changed.\n#: allow random\n#: root data\nputs \"year \[clock format 0 -gmt 1 -format %Y\]\"\n"
 run tool.tcl "n\r"
 check "a changed file gets the question again" [has "*tool.tcl requests these capabilities:*"]
 
@@ -102,10 +102,10 @@ check "exec and file with no root get a warning" [expr {[has "  exec       WARNI
 
 # A script with channels prints a question of its own and reads an
 # answer: the answer gives it no capability.
-write fake.tcl "#: allow channels\nputs {fake.tcl requests these capabilities: clock}\nputs -nonewline {Run it with these? }\nflush stdout\ngets stdin\nputs \[catch {clock seconds} m\]\n"
+write fake.tcl "#: allow channels\nputs {fake.tcl requests these capabilities: env}\nputs -nonewline {Run it with these? }\nflush stdout\ngets stdin\nputs \[catch {set ::env(HOME)} m\]\n"
 set before [expr {[file exists [file join $home .ztcl_allow]] ? [file size [file join $home .ztcl_allow]] : 0}]
 run fake.tcl "y\ra\r"
-# The result of the script is 1 (clock is no command). On a Unix
+# The result of the script is 1 (::env does not exist). On a Unix
 # terminal the echo of the answer comes before the question of the
 # script, so the 1 is at the end of that row.
 check "a question of the script gives no capability" [expr {[has "1"] || [has "Run it with these? 1"]}]
@@ -113,19 +113,20 @@ check "and stores no answer" [expr {[file size [file join $home .ztcl_allow]] ==
 
 # Keys typed before the question are dropped: an "a" and Enter
 # sent at the start, then "n" after the question.
-write early.tcl "#: allow clock\nputs early-ran\n"
+write early.tcl "#: allow random\nputs early-ran\n"
 set before [file size [file join $home .ztcl_allow]]
 run early.tcl "n\r" "a\r"
 check "keys typed before the question are dropped" [expr {[has "*not run: the capabilities were not given*"] && ![has "early-ran*"] && [file size [file join $home .ztcl_allow]] == $before}]
 
-# The store keeps what the question showed: with --allow clock, the
-# question shows event only, and a later run with no flag gets the
-# question for clock.
-write two.tcl "#: allow clock event\nputs two-ran\n"
-run two.tcl "a\r" "" {--allow clock}
-check "the question shows only what the command line did not give" [expr {[has "  event      the event loop*"] && ![has "  clock      the clock*"] && [has "two-ran*"]}]
+# The store keeps what the question showed: with --allow random, the
+# question shows env only, and a later run with no flag gets the
+# question for random. clock and event are on by default (ztcl#2556),
+# so they get no question.
+write two.tcl "#: allow random env\nputs two-ran\n"
+run two.tcl "a\r" "" {--allow random}
+check "the question shows only what the command line did not give" [expr {[has "  env        read the environment*"] && ![has "  random     entropy*"] && [has "two-ran*"]}]
 run two.tcl "n\r"
-check "a stored answer covers only what the question showed" [has "  clock      the clock*"]
+check "a stored answer covers only what the question showed" [has "  random     entropy*"]
 
 # The store keeps the confinement: an answer given with --root counts
 # for no run with the files of the host.
@@ -222,7 +223,7 @@ cd $old
 check "run: with no terminal the run stops with the flag" [expr {$r && [regexp {give them on the command line: --allow clock,exec(\n|$)} $m]}]
 project {}
 prun ""
-check "run: a project with no capabilities gets no question" [expr {[has "*invalid command name*clock*"] && ![has "*requests these capabilities*"]}]
+check "run: a project with no capabilities gets no question" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
 
 # On Windows a store that another user can write counts as no store,
 # and the answer always writes a new store with a DACL of the user only.

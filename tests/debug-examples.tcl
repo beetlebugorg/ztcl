@@ -87,7 +87,7 @@ foreach f {slow-proc slow-proc-fixed} {
     set o [out $ztcl --report examples/debug/$f.tcl]
     has "$f: the sum" $o "299995"
     # The memory differs between the two, and the compute units are equal.
-    if {[regexp -line {^report compute=700009 } $o]} {
+    if {[regexp -line {^report compute=700011 } $o]} {
         puts "ok: $f: the compute units"
     } else {
         puts "FAIL: $f: the compute units"

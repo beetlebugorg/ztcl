@@ -227,9 +227,13 @@ const r3 = dh.eval("set e [dom create div]; dom html $e {<i>x</i>}; dom html $e"
 check(r3.ok && r3.result === "<i>x</i>", `dom html with the grant dom-html (got ${r3.result})`);
 dh.close();
 
-// #26 task 03: `clock` follows the clock of the host.
-const noClock = await Interp.create(host);
-check(noClock.eval("info commands clock").result === "", "clock is absent by default");
+// #26 task 03: `clock` follows the clock of the host. It is on by
+// default (ztcl#2556), and deny turns it off.
+const defClock = await Interp.create(host);
+check(defClock.eval("info commands clock").result === "clock", "clock is on by default");
+defClock.close();
+const noClock = await Interp.create(host, { deny: ["clock"] });
+check(noClock.eval("info commands clock").result === "", "deny clock takes clock away");
 noClock.close();
 let fake = 1700000000123;
 const c = await Interp.create(host, { allow: ["clock"], now: () => fake });

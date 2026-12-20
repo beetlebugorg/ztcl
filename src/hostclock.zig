@@ -17,8 +17,9 @@ const Host = @import("clock.zig").Host;
 const winzone = @import("winzone.zig");
 const procio = @import("procio.zig");
 
-/// True on a target with a clock of the system.
-pub const supported = !builtin.cpu.arch.isWasm() and builtin.os.tag != .freestanding;
+/// True on a target with a clock of the system. UEFI, the target of
+/// the enclave core, has none that std.Io reaches.
+pub const supported = !builtin.cpu.arch.isWasm() and builtin.os.tag != .freestanding and builtin.os.tag != .uefi;
 
 /// The default host, or null with no clock of the system.
 pub const default: ?Host = if (supported) .{

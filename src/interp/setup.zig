@@ -11,6 +11,7 @@ const pty_mod = if (@import("builtin").os.tag == .windows) @import("../pty_windo
 const Allocator = std.mem.Allocator;
 const value = @import("../value.zig");
 const cmds = @import("../cmds.zig");
+const builtin = @import("builtin");
 const builtinens = @import("../builtinens.zig");
 const vm = @import("../vm.zig");
 const jit_mod = @import("../jit.zig");
@@ -50,7 +51,7 @@ pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
     // `clock` is on by default (ztcl#2556). `deny` turns it off.
     // The host gives the time; the library has the clock of the system
     // when the embedder sets none.
-    if (comptime features.on("clock")) {
+    if (comptime features.on("clock") and builtin.os.tag != .uefi) {
         if (it.hosts.clock == null) it.hosts.clock = @import("../hostclock.zig").default;
         try it.allow(@backingInt(Capability.clock));
     }

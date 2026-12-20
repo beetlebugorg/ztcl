@@ -62,8 +62,12 @@ foreach c {interp clock open file after vwait fileevent socket exec sqlite3 thre
 if {[info exists ::env]} { lappend out env }
 puts "present: $out"
 }
-check caps-default {present: } [t /caps.tcl]
-check caps-absent {present: } [t --allow exec,thread,socket /caps.tcl]
+# clock and the event loop are on by default (ztcl#2556); --deny takes
+# them away, and no other capability is on.
+write clock.tcl {puts [llength [info commands clock]]}
+check caps-clock 1 [t /clock.tcl]
+check caps-default {present: } [t --deny clock,event /caps.tcl]
+check caps-absent {present: } [t --deny clock,event --allow exec,thread,socket /caps.tcl]
 file mkdir root/sub
 exec ln -s /etc root/out
 exec ln -s /etc/passwd root/sub/pw
