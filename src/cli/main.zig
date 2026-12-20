@@ -572,6 +572,28 @@ fn dumpCode(_: ?*anyopaque, code: ?*const tcl.jit.parts.vm.Code, bytes: []const 
     Io.Dir.cwd().writeFile(host_io, .{ .sub_path = at_path, .data = at }) catch {};
 }
 
+/// The folder of `--spec-dump`, the count of its files, and the hashes
+/// of the records that this process wrote: a body that compiles again
+/// with the same code makes no new file.
+var spec_dir: []const u8 = "";
+var spec_count: usize = 0;
+var spec_seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
+
+/// `--spec-dump DIR`: writes the raw form of each new `Code` and the
+/// result of the verifier of the JIT to a file of DIR, for
+/// tools/spec/validate.tcl (docs/dev/spec.md).
+fn specDump(it: *tcl.Interp, code: *const tcl.vm.Code) void {
+    const rec = tcl.disasm.rawRecord(it, code) catch return;
+    const h = std.hash.Wyhash.hash(0, rec);
+    const got = spec_seen.getOrPut(std.heap.page_allocator, h) catch return;
+    if (got.found_existing) return;
+    const pid: i64 = if (builtin.os.tag == .linux) std.os.linux.getpid() else 0;
+    var buf: [4096]u8 = undefined;
+    const path = std.fmt.bufPrint(&buf, "{s}/c-{d}-{d}.zsd", .{ spec_dir, pid, spec_count }) catch return;
+    spec_count += 1;
+    Io.Dir.cwd().writeFile(host_io, .{ .sub_path = path, .data = rec }) catch {};
+}
+
 /// The count of the functions of `--jit-aot-check`, and of the ones
 /// with other bytes.
 var aot_on = false;
@@ -1889,6 +1911,12 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             i += 1;
             jit_opts.threshold = try std.fmt.parseInt(u32, args[i], 10);
             if (it.jit) |s| s.options = jit_opts;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--spec-dump") and i + 1 < args.len) {
+            i += 1;
+            spec_dir = args[i];
+            tcl.vm.compile_hook = specDump;
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-dump") and i + 1 < args.len) {

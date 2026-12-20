@@ -35,6 +35,9 @@ Type `ztcl::disasm proc twice`, or `ztcl::disasm script {foreach i {1 2 3} {incr
 
 ## Commands
 
+[//]: # (commands ztcl::disasm)
+[//]: # (end commands)
+
 ### `ztcl::disasm proc NAME`
 
 Gives the listing of the body of the proc. A proc that did not run yet compiles now, as at its first call. The listing has these lines:
@@ -66,6 +69,28 @@ The disassembler decodes only the instruction forms that the JIT emits, and it c
 
 ```tcl
 ztcl::disasm machine proc twice
+```
+
+### `ztcl::disasm raw proc|lambda|script ARG`
+
+Gives each field of the bytecode as a dict, for the tools of the spec of the bytecode ([docs/dev/spec.md](../dev/spec.md)). The keys:
+
+- `ins`: one list `{op x a b c}` for each instruction.
+- `lits`: one list `{kind text}` for each literal, where `kind` is the form of the value, such as `int` or `str`.
+- `sites`: one list `{words text}` for each command site, where `words` has `lit` for a literal word and `sub` for a word with a substitution.
+- `words`, `nodes`: the count of the words and of the expression nodes of the general path.
+- `tables`: the tables of numbers of the instructions.
+- `ranges`: `{start end cmd}` for a command, or `{start end loop break continue depth}` for a loop body, with -1 for no target.
+- `names`: the name of each slot. `params`: the count of parameters. `max_stack`: the stack size. `named`: 1 for a script outside a proc. `hints`: the count of the search hints of the slots.
+
+The form is the form of this release, as the listing is.
+
+### `ztcl::disasm verify RAW`
+
+Makes bytecode from a raw form, perhaps changed, and runs the verifier of the JIT on it. Gives `ok` and the stack depth before each instruction (-1 where no path goes), or `fail`. An opcode can be a number, also one that is no instruction. The bytecode never runs. The tools of the spec use it to compare the verifier with the validator of the spec on changed bytecode.
+
+```tcl
+ztcl::disasm verify [ztcl::disasm raw proc twice]
 ```
 
 ## ::tcl::unsupported::disassemble

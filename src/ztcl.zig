@@ -218,6 +218,8 @@ pub const jit = @import("jit.zig");
 pub const wasm_aot = @import("wasm_aot/aot.zig");
 /// The bytecode and the verifier of the JIT, for the tools of the JIT.
 pub const vm = @import("vm.zig");
+/// The listings of the bytecode, and the raw form of `--spec-dump`.
+pub const disasm = @import("disasm.zig");
 pub const jit_verify = @import("jit/verify.zig");
 pub const jit_tier2 = @import("jit/tier2.zig");
 /// The command `dom` and the queue of its events, for a WebAssembly

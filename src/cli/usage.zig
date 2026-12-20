@@ -90,6 +90,7 @@ pub const main =
     \\  --jit-tier2-count N   the passes of a loop before tier 2 compiles it
     \\  --jit-stats           print what compiled
     \\  --jit-dump DIR        write the code of each compiled function to DIR
+    \\  --spec-dump DIR       write the bytecode of each compiled body to DIR, for tools/spec
     \\  --jit-aot-check       compare the code of tier 1 with the code of the AOT target
     \\  --jit-stress N        the stress modes of the JIT, for its tests
     \\  --jit-stress-alloc N  the number of the allocation of the compiler that fails first, for its tests
@@ -116,12 +117,12 @@ pub const code =
 
 /// The flags of the `ztcl` program that read the next word.
 pub const value_flags = [_][]const u8{
-    "--allow",            "--deny",            "--root",          "--net",             "--compute",        "--mem",
-    "--exec-allow",       "--exec-allow-root", "--exec-env",      "--exec-timeout",    "--registry-allow", "--credential-allow",
-    "--keychain-allow",   "--defaults-allow",  "--tcl",           "--cwd",             "--library",        "--repeat",
-    "--gc",               "--gc-stress",       "--jit-threshold", "--jit-tier2-count", "--jit-dump",       "--jit-stress",
-    "--jit-stress-alloc", "--iso-handle",      "--exe-name",      "--tensor-threads",  "--read-only",      "--gpu-memory",
-    "--root-paths",       "--services-allow",  "--dde-allow",     "--write",           "--seed",
+    "--allow",          "--deny",             "--root",           "--net",             "--compute",        "--mem",
+    "--exec-allow",     "--exec-allow-root",  "--exec-env",       "--exec-timeout",    "--registry-allow", "--credential-allow",
+    "--keychain-allow", "--defaults-allow",   "--tcl",            "--cwd",             "--library",        "--repeat",
+    "--gc",             "--gc-stress",        "--jit-threshold",  "--jit-tier2-count", "--jit-dump",       "--jit-stress",
+    "--spec-dump",      "--jit-stress-alloc", "--iso-handle",     "--exe-name",        "--tensor-threads", "--read-only",
+    "--gpu-memory",     "--root-paths",       "--services-allow", "--dde-allow",       "--write",          "--seed",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.

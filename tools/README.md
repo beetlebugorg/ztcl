@@ -13,6 +13,7 @@ The tools of the ztcl repository: checks, benchmarks, generators, and test drive
 | [fuzz/](fuzz/README.md) | The fuzzers: the JIT, JSON, Markdown, point procs, random procs, and procs compiled to wasm. |
 | [gen/](gen/README.md) | Generators of tables in `src/` from standards and outside data. |
 | [jit/](jit/README.md) | The checks of the JIT, of the AOT target, and of compiled point procs. |
+| [spec/](spec/README.md) | The spec of the bytecode: its checker, the validator made from it, the reference stepper, and the compares with the verifier of the JIT, the interpreter, and the JIT. |
 | [suite/](suite/README.md) | The Tcl test suites, tcllib, the thread tests, and the comparisons with tclsh. |
 | [test/](test/README.md) | Test drivers: the shell on a pseudo-terminal, TLS, Markdown, JSON, SQLite, and a local model. |
 | [wasm/](wasm/README.md) | The WASI build, the post-link pass, and the generators of WIT and Web IDL bindings. |

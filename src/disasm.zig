@@ -33,7 +33,7 @@ fn install(it: *Interp) Error!void {
     try it.register("tcl::unsupported::disassemble", cmdTcl);
 }
 
-const usage = "ztcl::disasm ?machine? proc|script|lambda arg";
+const usage = "ztcl::disasm ?machine|raw? proc|script|lambda arg";
 
 /// The longest text of a literal or a command in a listing.
 const max_text = 40;
@@ -85,6 +85,8 @@ fn procCode(it: *Interp, p: *interp.Proc) Error!*vm.Code {
 
 fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len >= 2 and std.mem.eql(u8, try it.str(argv[1]), "machine")) return machine(it, argv[2..]);
+    if (argv.len >= 2 and std.mem.eql(u8, try it.str(argv[1]), "raw")) return raw(it, argv[2..]);
+    if (argv.len >= 2 and std.mem.eql(u8, try it.str(argv[1]), "verify")) return verifyRaw(it, argv[2..]);
     if (argv.len != 3) return it.wrongArgs(usage);
     const t = try target(it, try it.str(argv[1]), argv[2], "ztcl::disasm");
     var out: std.ArrayList(u8) = .empty;
@@ -268,6 +270,243 @@ fn instruction(it: *Interp, out: *std.ArrayList(u8), code: *const vm.Code, i: *c
         .probe => try out.print(a, "  # line {d}", .{i.a}),
         else => {},
     }
+}
+
+// ---- The raw form, for the tools of the spec (docs/dev/spec.md) ----
+
+fn intV(n: anytype) Value {
+    return .{ .int = @intCast(n) };
+}
+
+/// A target of a jump or a loop, or -1 for no target.
+fn targetV(t: u32) Value {
+    return .{ .int = if (t == std.math.maxInt(u32)) -1 else @intCast(t) };
+}
+
+/// `ztcl::disasm raw kind arg`: each field of the `Code` as a dict, for
+/// the validator and the step rules of the spec. The fields are those
+/// that `jit/verify.zig` reads, the values of the literals, and the
+/// names of the slots.
+fn raw(it: *Interp, rest: []const Value) Error!Value {
+    if (rest.len != 2) return it.wrongArgs(usage);
+    const t = try target(it, try it.str(rest[0]), rest[1], "ztcl::disasm raw");
+    return rawOf(it, t.code);
+}
+
+/// The raw form of a `Code`, as `ztcl::disasm raw` gives it.
+pub fn rawOf(it: *Interp, code: *const vm.Code) Error!Value {
+    const a = it.alloc();
+    const ins = try a.alloc(Value, code.ins.len);
+    for (code.ins, ins) |i, *out| {
+        out.* = try value.newList(a, &.{ .{ .str = @tagName(i.op) }, intV(i.x), intV(i.a), intV(i.b), intV(i.c) });
+    }
+    const lits = try a.alloc(Value, code.lits.len);
+    for (code.lits, lits) |l, *out| {
+        out.* = try value.newList(a, &.{ .{ .str = @tagName(std.meta.activeTag(l)) }, .{ .str = try it.str(l) } });
+    }
+    const sites = try a.alloc(Value, code.sites.len);
+    for (code.sites, sites) |c, *out| {
+        const ws = try a.alloc(Value, c.words.len);
+        for (c.words, ws) |w, *o| o.* = .{ .str = if (w.kind == .lit) "lit" else "sub" };
+        out.* = try value.newList(a, &.{ try value.newList(a, ws), .{ .str = c.text } });
+    }
+    const tables = try a.alloc(Value, code.tables.len);
+    for (code.tables, tables) |tb, *out| {
+        const es = try a.alloc(Value, tb.len);
+        for (tb, es) |e, *o| o.* = intV(e);
+        out.* = try value.newList(a, es);
+    }
+    const ranges = try a.alloc(Value, code.ranges.len);
+    for (code.ranges, ranges) |r, *out| {
+        if (r.cmd() != null) {
+            out.* = try value.newList(a, &.{ intV(r.start), intV(r.end), .{ .str = "cmd" } });
+        } else {
+            const l = r.info();
+            out.* = try value.newList(a, &.{ intV(r.start), intV(r.end), .{ .str = "loop" }, targetV(l.brk), targetV(l.cont), intV(l.depth) });
+        }
+    }
+    const names = try a.alloc(Value, code.names.len);
+    for (code.names, names) |n, *out| out.* = .{ .str = n };
+    return value.newList(a, &.{
+        .{ .str = "ins" },       try value.newList(a, ins),
+        .{ .str = "lits" },      try value.newList(a, lits),
+        .{ .str = "sites" },     try value.newList(a, sites),
+        .{ .str = "words" },     intV(code.words.len),
+        .{ .str = "nodes" },     intV(code.nodes.len),
+        .{ .str = "tables" },    try value.newList(a, tables),
+        .{ .str = "ranges" },    try value.newList(a, ranges),
+        .{ .str = "names" },     try value.newList(a, names),
+        .{ .str = "params" },    intV(code.params),
+        .{ .str = "max_stack" }, intV(code.max_stack),
+        .{ .str = "named" },     intV(@intFromBool(code.named)),
+        .{ .str = "hints" },     intV(code.hints.len),
+    });
+}
+
+const verify = @import("jit/verify.zig");
+const parse = @import("parse.zig");
+
+const dummy_word: interp.Word = .{ .kind = .{ .lit = Value.empty } };
+
+/// A number of the raw form in the range of `T`.
+fn rawNum(it: *Interp, comptime T: type, v: Value) Error!T {
+    const n = try it.int(v);
+    if (n < 0 or n > std.math.maxInt(T)) return it.fail("raw form: number {d} out of range", .{n});
+    return @intCast(n);
+}
+
+/// A count of the raw form: at most `verify.max_items + 1`, so a count
+/// of a test does not make a large block.
+fn rawCount(it: *Interp, v: Value) Error!usize {
+    return @min(try rawNum(it, u32, v), verify.max_items + 1);
+}
+
+/// One record of `--spec-dump`: the list of the raw form and the result
+/// of the verifier, with each backslash written as two backslashes and
+/// each newline as a backslash and `n`, so the record is one line.
+pub fn rawRecord(it: *Interp, code: *const vm.Code) Error![]const u8 {
+    const a = it.alloc();
+    const r = try rawOf(it, code);
+    var res: Value = .{ .str = "fail" };
+    if (try verify.verify(a, code)) |info| {
+        var inf = info;
+        defer inf.deinit(a);
+        const ds = try a.alloc(Value, inf.depth.len);
+        for (inf.depth, ds) |d, *o| o.* = .{ .int = if (d == std.math.maxInt(u16)) -1 else d };
+        res = try value.newList(a, &.{ .{ .str = "ok" }, try value.newList(a, ds) });
+    }
+    const text = try it.str(try value.newList(a, &.{ r, res }));
+    var out: std.ArrayList(u8) = .empty;
+    for (text) |ch| switch (ch) {
+        '\\' => try out.appendSlice(a, "\\\\"),
+        '\n' => try out.appendSlice(a, "\\n"),
+        else => try out.append(a, ch),
+    };
+    try out.append(a, '\n');
+    return out.items;
+}
+
+/// `ztcl::disasm verify RAW`: makes a `Code` from a raw form, perhaps
+/// changed, and runs the verifier of the JIT (`jit/verify.zig`) on it.
+/// Gives `ok` and the stack depth before each instruction (-1 where no
+/// path goes), or `fail`. An opcode can be a number, also one that is no
+/// member of `Op`. The code never runs.
+fn verifyRaw(it: *Interp, rest: []const Value) Error!Value {
+    if (rest.len != 1) return it.wrongArgs("ztcl::disasm verify raw");
+    const a = it.alloc();
+    const kv = try it.list(rest[0]);
+    if (kv.len % 2 != 0) return it.fail("raw form: odd count of words", .{});
+    var code: vm.Code = .{ .ins = &.{}, .lits = &.{}, .sites = &.{}, .words = &.{}, .nodes = &.{}, .tables = &.{}, .ranges = &.{}, .names = &.{}, .max_stack = 0, .params = 0 };
+    var k: usize = 0;
+    while (k < kv.len) : (k += 2) {
+        const key = try it.str(kv[k]);
+        const v = kv[k + 1];
+        if (std.mem.eql(u8, key, "ins")) {
+            const items = try it.list(v);
+            const ins = try a.alloc(vm.Ins, items.len);
+            for (items, ins) |item, *out| {
+                const f = try it.list(item);
+                if (f.len != 5) return it.fail("raw form: an instruction needs 5 fields", .{});
+                out.* = .{ .op = .push, .x = try rawNum(it, u8, f[1]), .a = try rawNum(it, u32, f[2]), .b = try rawNum(it, u32, f[3]), .c = try rawNum(it, u16, f[4]) };
+                const name = try it.str(f[0]);
+                const byte: u8 = if (std.meta.stringToEnum(vm.Op, name)) |op| @backingInt(op) else try rawNum(it, u8, f[0]);
+                std.mem.asBytes(out)[0] = byte;
+            }
+            code.ins = ins;
+        } else if (std.mem.eql(u8, key, "lits")) {
+            const items = try it.list(v);
+            const lits = try a.alloc(Value, items.len);
+            for (items, lits) |item, *out| {
+                const f = try it.list(item);
+                if (f.len != 2) return it.fail("raw form: a literal needs 2 fields", .{});
+                const kind = try it.str(f[0]);
+                out.* = if (std.mem.eql(u8, kind, "int")) .{ .int = it.int(f[1]) catch 0 } else if (std.mem.eql(u8, kind, "str")) .{ .str = try it.str(f[1]) } else .{ .double = 0 };
+            }
+            code.lits = lits;
+        } else if (std.mem.eql(u8, key, "sites")) {
+            const items = try it.list(v);
+            const sites = try a.alloc(*interp.Cmd, items.len);
+            for (items, sites) |item, *out| {
+                const f = try it.list(item);
+                if (f.len < 1) return it.fail("raw form: a site needs its words", .{});
+                const kinds = try it.list(f[0]);
+                const ws = try a.alloc(interp.Word, kinds.len);
+                for (kinds, ws) |kd, *w| {
+                    w.* = if (std.mem.eql(u8, try it.str(kd), "lit")) .{ .kind = .{ .lit = Value.empty } } else .{ .kind = .{ .single = .{ .lit = "" } } };
+                }
+                const caches = try a.alloc(parse.Cache, kinds.len + 1);
+                @memset(caches, .{});
+                const c = try a.create(interp.Cmd);
+                c.* = .{ .words = ws, .cache = caches.ptr, .line = 0, .has_expand = false };
+                out.* = c;
+            }
+            code.sites = sites;
+        } else if (std.mem.eql(u8, key, "words")) {
+            const ws = try a.alloc(*const interp.Word, try rawCount(it, v));
+            @memset(ws, &dummy_word);
+            code.words = ws;
+        } else if (std.mem.eql(u8, key, "nodes")) {
+            // The verifier reads only the count of the nodes.
+            const ns = try a.alloc(*const @import("expr.zig").Node, try rawCount(it, v));
+            @memset(ns, @ptrFromInt(0x10000));
+            code.nodes = ns;
+        } else if (std.mem.eql(u8, key, "tables")) {
+            const items = try it.list(v);
+            const tables = try a.alloc([]const u32, items.len);
+            for (items, tables) |item, *out| {
+                const es = try it.list(item);
+                const t = try a.alloc(u32, es.len);
+                for (es, t) |e, *o| o.* = try rawNum(it, u32, e);
+                out.* = t;
+            }
+            code.tables = tables;
+        } else if (std.mem.eql(u8, key, "ranges")) {
+            const items = try it.list(v);
+            const ranges = try a.alloc(vm.Range, items.len);
+            for (items, ranges) |item, *out| {
+                const f = try it.list(item);
+                if (f.len < 3) return it.fail("raw form: a range needs 3 fields", .{});
+                const start = try rawNum(it, u32, f[0]);
+                const end = try rawNum(it, u32, f[1]);
+                if (std.mem.eql(u8, try it.str(f[2]), "loop")) {
+                    if (f.len != 6) return it.fail("raw form: a loop range needs 6 fields", .{});
+                    const l = try a.create(vm.LoopRange);
+                    const brk = try it.int(f[3]);
+                    const cont = try it.int(f[4]);
+                    l.* = .{
+                        .brk = if (brk < 0) std.math.maxInt(u32) else try rawNum(it, u32, f[3]),
+                        .cont = if (cont < 0) std.math.maxInt(u32) else try rawNum(it, u32, f[4]),
+                        .depth = try rawNum(it, u32, f[5]),
+                    };
+                    out.* = vm.Range.ofLoop(start, end, l);
+                } else {
+                    // A command range: the verifier reads no field of the command.
+                    out.* = .{ .start = start, .end = end, .ref = 0x10000 };
+                }
+            }
+            code.ranges = ranges;
+        } else if (std.mem.eql(u8, key, "names")) {
+            const items = try it.list(v);
+            const names = try a.alloc([]const u8, items.len);
+            for (items, names) |item, *out| out.* = try it.str(item);
+            code.names = names;
+        } else if (std.mem.eql(u8, key, "params")) {
+            code.params = try rawNum(it, u32, v);
+        } else if (std.mem.eql(u8, key, "max_stack")) {
+            code.max_stack = try rawNum(it, u32, v);
+        } else if (std.mem.eql(u8, key, "named")) {
+            code.named = try it.int(v) != 0;
+        } else if (std.mem.eql(u8, key, "hints")) {
+            const hs = try a.alloc(u32, try rawCount(it, v));
+            @memset(hs, 0);
+            code.hints = hs;
+        }
+    }
+    var info = (try verify.verify(a, &code)) orelse return .{ .str = "fail" };
+    defer info.deinit(a);
+    const ds = try a.alloc(Value, info.depth.len);
+    for (info.depth, ds) |d, *o| o.* = .{ .int = if (d == std.math.maxInt(u16)) -1 else d };
+    return value.newList(a, &.{ .{ .str = "ok" }, try value.newList(a, ds) });
 }
 
 // ---- ::tcl::unsupported::disassemble ----

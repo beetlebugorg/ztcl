@@ -2062,8 +2062,14 @@ fn compileProcAs(it: *Interp, p: *interp.Proc, s: *interp.Script, wide: bool) Er
     };
     // Test builds only: the JIT verifier checks each proc body.
     if (@import("builtin").is_test) @import("jit/verify.zig").testHook(code);
+    if (compile_hook) |h| h(it, code);
     return code;
 }
+
+/// A function that gets each new `Code`: `--spec-dump` of the `ztcl`
+/// program writes its raw form for the validator of the spec
+/// (docs/dev/spec.md). Null in each other run.
+pub var compile_hook: ?*const fn (*Interp, *const Code) void = null;
 
 /// Compiles a script that runs in any frame. Its variables use names.
 pub fn compileNamed(it: *Interp, s: *interp.Script) Error!*Code {
@@ -2138,6 +2144,7 @@ fn compileNamedWide(it: *Interp, s: *interp.Script, drop: bool, wide: bool) Erro
         .probed = if (lines != null) of.?.proc else null,
         .probe_top = top_base != null,
     };
+    if (compile_hook) |h| h(it, code);
     return code;
 }
 
