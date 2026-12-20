@@ -586,6 +586,24 @@ test "6502: the software stack in the free RAM holds a recursion" {
     );
 }
 
+test "6502: raster on turns the KERNAL off, and puts still prints" {
+    try expectOutC64(
+        \\namespace import ztcl::board::*
+        \\poke 0xc100 1
+        \\poke 0xc101 0x20
+        \\poke 0xc102 0xd0
+        \\poke 0xc103 5
+        \\raster on 0xc100
+        \\puts "[peek 1] [expr {[peekw 0xfffe] != 0}] [expr {[peek 789] != 234}]"
+        \\raster off
+        \\puts "[peek 1] [peek 788] [peek 789]"
+    ,
+        \\53 1 1
+        \\54 49 234
+        \\
+    );
+}
+
 test "6502: peekw reads an int of 2 bytes" {
     try expectOutC64(
         \\namespace import ztcl::board::*

@@ -401,6 +401,52 @@ pub const Gen = struct {
         };
     }
 
+    /// True when a body has `ztcl::board::raster on`.
+    fn rasterStmts(body: []const Stmt) bool {
+        for (body) |s| switch (s.k) {
+            .set_local => |x| if (rasterExpr(x.e)) return true,
+            .set_global => |x| if (rasterExpr(x.e)) return true,
+            .set_elem => |x| if (rasterExpr(x.index) or rasterExpr(x.e)) return true,
+            .append => |x| if (rasterExpr(x.e)) return true,
+            .@"if" => |x| {
+                for (x.arms) |arm| if (rasterExpr(arm.cond) or rasterStmts(arm.body)) return true;
+                if (rasterStmts(x.els)) return true;
+            },
+            .loop => |x| if (rasterExpr(x.cond) or rasterStmts(x.body) or rasterStmts(x.step)) return true,
+            .brk, .cont => {},
+            .ret => |r| if (r) |e| if (rasterExpr(e)) return true,
+            .eval => |e| if (rasterExpr(e)) return true,
+            .puts => |p| for (p.parts) |part| switch (part) {
+                .text => {},
+                .value => |e| if (rasterExpr(e)) return true,
+            },
+        };
+        return false;
+    }
+    fn rasterExpr(x: *const Expr) bool {
+        return switch (x.k) {
+            .int, .dbl, .local, .global => false,
+            .elem => |e| rasterExpr(e.index),
+            .un => |u| rasterExpr(u.a),
+            .bin => |bn| rasterExpr(bn.a) or rasterExpr(bn.b),
+            .cond => |c| for (c) |e| {
+                if (rasterExpr(e)) break true;
+            } else false,
+            .call => |c| for (c.args) |e| {
+                if (rasterExpr(e)) break true;
+            } else false,
+            .builtin => |bi| blk: {
+                const c: Cmd = @fromBackingInt(@intCast(bi.id));
+                if (c == .raster_at or c == .raster) break :blk true;
+                for (bi.args) |e| if (rasterExpr(e)) break :blk true;
+                break :blk false;
+            },
+            .func => |f| for (f.args) |e| {
+                if (rasterExpr(e)) break true;
+            } else false,
+        };
+    }
+
     fn countExpr(uses: []u64, calls: ?*std.DynamicBitSetUnmanaged, x: *const Expr, w: u64) void {
         switch (x.k) {
             .int, .dbl, .local => {},
@@ -552,6 +598,11 @@ pub const Gen = struct {
         g.static_l = try g.label();
         const limit_l = try g.label();
         g.rt = .{ .a = &g.a, .board = b, .static_l = g.static_l, .limit_l = limit_l };
+        // A program with `raster on` on a board with a port at $01 runs
+        // with the KERNAL off while the interrupt is on.
+        if (b.port_run != 0) for (g.prog.procs) |p| {
+            if (rasterStmts(p.body)) g.rt.fast = true;
+        };
 
         // The static RAM: the runtime, the globals, the arrays.
         var at: u32 = rt_mod.static.size;
@@ -682,6 +733,8 @@ pub const Gen = struct {
             try g.o(.lda, .imm, 14);
             try g.o(.jsr, .abs, rt_mod.chrout);
         }
+        try g.o(.lda, .imm, 14);
+        g.rt.chroutCall() catch |e| return g.encErr(e);
         g.a.jsr(g.proc_labels[0]) catch |e| return g.encErr(e);
         try g.st(.ldx, .abs, rt_mod.static.saved_s);
         try g.o0(.txs);
@@ -1218,7 +1271,7 @@ pub const Gen = struct {
                 };
                 if (p.newline) {
                     try g.o(.lda, .imm, 13);
-                    try g.o(.jsr, .abs, rt_mod.chrout);
+                    g.rt.chroutCall() catch |e| return g.encErr(e);
                 }
             },
         }
@@ -2377,7 +2430,7 @@ pub const Gen = struct {
             },
             .raster_at, .raster => {
                 if (c == .raster_at) try g.ldAcc(@intCast(args[0].k.int)) else try g.addrExpr(args[0]);
-                try g.rtCall(.raster_on);
+                try g.rtCall(if (g.rt.fast) .raster_hw_on else .raster_on);
                 return;
             },
             .raster_off => {

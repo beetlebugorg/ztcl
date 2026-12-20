@@ -70,7 +70,10 @@ pub const static = struct {
     pub const raster_tbl = 20;
     pub const raster_idx = 22;
     pub const raster_line = 23;
-    pub const size = 24;
+    /// The byte of `kout`, and A in the handler with the KERNAL off.
+    pub const kout_a = 24;
+    pub const irq_a = 25;
+    pub const size = 26;
 };
 
 /// The raster handler: the NOPs before the writes, and the offsets of
@@ -83,7 +86,22 @@ const raster_a2 = raster_v2 + 2;
 /// The offsets of the 9 operands of LDA abs,Y that read the table.
 const raster_sites = [_]i32{ 28, 38, 49, 59, 69, 79, 88, 95, 102 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x, zp_back, mulc, shl_x };
+/// The handler with the KERNAL ROM off (`raster_hw_irq`): the offsets
+/// from its label. The code for the timer of the CIA comes first, then
+/// the handler at `hw_base`. The handler does the first reads of the
+/// table before the writes, in the time that the KERNAL path spends in
+/// the ROM, so the writes come at the same cycle of the line.
+const hw_ret = 26;
+const hw_nmi = 32;
+const hw_base = 33;
+const hw_pre = hw_base + 9;
+const hw_v1 = hw_base + 38;
+const hw_a1 = hw_base + 40;
+const hw_v2 = hw_base + 43;
+const hw_a2 = hw_base + 45;
+const hw_sites = [_]i32{ 18, 28, 49, 59, 69, 79, 88, 95, 102 };
+
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, raster_hw_on, raster_hw_irq, raster_kstub, kout, fill, shr_x, zp_back, mulc, shl_x };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -105,6 +123,10 @@ pub const Rt = struct {
     /// The static RAM, and the lowest address of the software stack.
     static_l: Label,
     limit_l: Label,
+    /// On a board with a port at $01: the program uses the raster
+    /// interrupt, so it runs with the KERNAL ROM off while the interrupt
+    /// is on, and each CHROUT goes through `kout`.
+    fast: bool = false,
     labels: [n_routines]?Label = @splat(null),
     done: [n_routines]bool = @splat(false),
 
@@ -116,6 +138,11 @@ pub const Rt = struct {
 
     pub fn call(rt: *Rt, r: Routine) enc.Error!void {
         try rt.a.jsr(try rt.label(r));
+    }
+
+    /// JSR CHROUT, through `kout` when the KERNAL can be off.
+    pub fn chroutCall(rt: *Rt) enc.Error!void {
+        if (rt.fast) try rt.call(.kout) else try rt.o(.jsr, .abs, chrout);
     }
 
     /// Inline: stops with `code` at `line`.
@@ -415,7 +442,7 @@ pub const Rt = struct {
                 try rt.o(.sta, .zp, rt.acc(1));
                 try rt.call(.print_int);
                 try rt.o(.lda, .imm, 13);
-                try rt.o(.jsr, .abs, chrout);
+                try rt.chroutCall();
                 try rt.o0(.rts);
                 // The texts.
                 a.bind(err);
@@ -438,7 +465,7 @@ pub const Rt = struct {
                 const l = try rt.here();
                 try rt.o(.lda, .indy, rt.t(0));
                 try a.branch(.beq, end);
-                try rt.o(.jsr, .abs, chrout);
+                try rt.chroutCall();
                 try rt.o0(.iny);
                 try a.branch(.bne, l);
                 try rt.o(.inc, .zp, rt.t(1));
@@ -453,7 +480,7 @@ pub const Rt = struct {
                 try rt.o(.lda, .zp, rt.acc(1));
                 try a.branch(.bpl, pos);
                 try rt.o(.lda, .imm, '-');
-                try rt.o(.jsr, .abs, chrout);
+                try rt.chroutCall();
                 try rt.neg(rt.acc(0), rt.w(0));
                 try a.jmp(go);
                 a.bind(pos);
@@ -490,14 +517,14 @@ pub const Rt = struct {
                     try a.branch(.beq, skip);
                     try rt.o0(.txa);
                     try rt.o(.ora, .imm, '0');
-                    try rt.o(.jsr, .abs, chrout);
+                    try rt.chroutCall();
                     try rt.o(.lda, .imm, 1);
                     try rt.o(.sta, .zp, rt.w(2));
                     a.bind(skip);
                 }
                 try rt.o(.lda, .zp, rt.w(0));
                 try rt.o(.ora, .imm, '0');
-                try rt.o(.jsr, .abs, chrout);
+                try rt.chroutCall();
                 try rt.o0(.rts);
             },
             .umul => {
@@ -988,6 +1015,10 @@ pub const Rt = struct {
             },
             .raster_off => {
                 try rt.o0(.sei);
+                if (rt.fast) {
+                    try rt.o(.lda, .imm, rt.board.port_run);
+                    try rt.o(.sta, .zp, 1);
+                }
                 try rt.o(.lda, .imm, 0);
                 try rt.o(.sta, .abs, 0xd01a);
                 try rt.o(.lda, .imm, 0x31);
@@ -1097,6 +1128,238 @@ pub const Rt = struct {
                 try rt.o(.jmp, .abs, 0xea81);
                 a.bind(same);
                 try a.jmp(val);
+            },
+            .kout => {
+                // CHROUT with the KERNAL on, and then the port as it was.
+                try rt.st(.sta, .abs, static.kout_a);
+                try rt.o(.lda, .zp, 1);
+                try rt.o0(.pha);
+                try rt.o(.lda, .imm, rt.board.port_run);
+                try rt.o(.sta, .zp, 1);
+                try rt.st(.lda, .abs, static.kout_a);
+                try rt.o(.jsr, .abs, chrout);
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, 1);
+                try rt.st(.lda, .abs, static.kout_a);
+                try rt.o0(.rts);
+            },
+            .raster_hw_on => {
+                // As raster_on, for the handler of raster_hw_irq. The
+                // vector at $FFFE in the RAM under the KERNAL goes to the
+                // handler, the vector at $0314 goes to raster_kstub for
+                // the time that the KERNAL is on, and the vector of the
+                // NMI goes to an RTI. Then the KERNAL goes off.
+                try rt.o0(.sei);
+                const irq = try rt.label(.raster_hw_irq);
+                const kstub = try rt.label(.raster_kstub);
+                for (hw_sites) |site| {
+                    try rt.o(.lda, .zp, rt.acc(0));
+                    try a.opL(.sta, .abs, irq, hw_base + site, .word);
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try a.opL(.sta, .abs, irq, hw_base + site + 1, .word);
+                }
+                const one = try a.newLabel();
+                try rt.o(.ldy, .imm, 0);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try rt.st(.sta, .abs, static.raster_line);
+                try rt.o0(.sec);
+                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sta, .abs, 0xd012);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, hw_a1, .word);
+                try a.opL(.sta, .abs, irq, hw_a2, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, hw_a1 + 1, .word);
+                try a.opL(.sta, .abs, irq, hw_a2 + 1, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, hw_v1, .word);
+                try a.opL(.sta, .abs, irq, hw_v2, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try rt.st(.cmp, .abs, static.raster_line);
+                try a.branch(.bne, one);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, hw_a2, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, hw_a2 + 1, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, hw_v2, .word);
+                try rt.o0(.iny);
+                a.bind(one);
+                try rt.st(.sty, .abs, static.raster_idx);
+                try a.opL(.lda, .imm, kstub, 0, .lo);
+                try rt.o(.sta, .abs, 0x0314);
+                try a.opL(.lda, .imm, kstub, 0, .hi);
+                try rt.o(.sta, .abs, 0x0315);
+                try a.opL(.lda, .imm, irq, hw_base, .lo);
+                try rt.o(.sta, .abs, 0xfffe);
+                try a.opL(.lda, .imm, irq, hw_base, .hi);
+                try rt.o(.sta, .abs, 0xffff);
+                try a.opL(.lda, .imm, irq, hw_nmi, .lo);
+                try rt.o(.sta, .abs, 0xfffa);
+                try a.opL(.lda, .imm, irq, hw_nmi, .hi);
+                try rt.o(.sta, .abs, 0xfffb);
+                try rt.o(.lda, .abs, 0xd011);
+                try rt.o(.@"and", .imm, 0x7f);
+                try rt.o(.sta, .abs, 0xd011);
+                try rt.o(.lda, .imm, 1);
+                try rt.o(.sta, .abs, 0xd019);
+                try rt.o(.sta, .abs, 0xd01a);
+                try rt.o(.lda, .imm, (rt.board.port_run & 0xfc) | 1);
+                try rt.o(.sta, .zp, 1);
+                try rt.o0(.cli);
+                try rt.o0(.rts);
+            },
+            .raster_kstub => {
+                // The KERNAL is on (in CHROUT, or after the end): the ROM
+                // pushed A, X, and Y and came through $0314. The timer of
+                // the CIA goes to the KERNAL. A raster interrupt takes X
+                // back from the stack and goes to the handler, about 40
+                // cycles later than with the KERNAL off.
+                const ras = try a.newLabel();
+                try rt.o(.lda, .abs, 0xd019);
+                try rt.o0(.lsr);
+                try a.branch(.bcs, ras);
+                try rt.o(.jmp, .abs, 0xea31);
+                a.bind(ras);
+                try rt.o0(.pla);
+                try rt.o0(.tay);
+                try rt.o0(.pla);
+                try rt.o0(.tax);
+                try rt.o0(.tya);
+                try rt.o0(.pha);
+                const irq = try rt.label(.raster_hw_irq);
+                try a.opL(.jmp, .abs, irq, hw_pre, .word);
+            },
+            .raster_hw_irq => {
+                // The 6502 comes here from the vector at $FFFE, with the
+                // KERNAL off. The handler keeps A and Y on the stack.
+                const base = a.bytes.items.len;
+                const ret = try a.newLabel();
+                const other = try a.newLabel();
+                const next = try a.newLabel();
+                const single = try a.newLabel();
+                const same = try a.newLabel();
+                const pre = try a.newLabel();
+                // The timer of the CIA: the KERNAL goes on for $EA31, on
+                // a frame of an interrupt that returns to `ret`, which
+                // turns the KERNAL off again.
+                a.bind(other);
+                try rt.o0(.pla);
+                try rt.st(.sta, .abs, static.irq_a);
+                try a.opL(.lda, .imm, ret, 0, .hi);
+                try rt.o0(.pha);
+                try a.opL(.lda, .imm, ret, 0, .lo);
+                try rt.o0(.pha);
+                try rt.o0(.php);
+                try rt.st(.lda, .abs, static.irq_a);
+                try rt.o0(.pha);
+                try rt.o0(.txa);
+                try rt.o0(.pha);
+                try rt.o0(.tya);
+                try rt.o0(.pha);
+                try a.byte(0xa9);
+                try a.byte(rt.board.port_run);
+                try rt.o(.sta, .zp, 1);
+                try rt.o(.jmp, .abs, 0xea31);
+                std.debug.assert(a.bytes.items.len - base == hw_ret);
+                a.bind(ret);
+                try rt.o0(.pha);
+                try a.byte(0xa9);
+                try a.byte((rt.board.port_run & 0xfc) | 1);
+                try rt.o(.sta, .zp, 1);
+                try rt.o0(.pla);
+                std.debug.assert(a.bytes.items.len - base == hw_nmi);
+                try rt.o0(.rti);
+                // The raster interrupt comes one line before the line of
+                // the writes.
+                std.debug.assert(a.bytes.items.len - base == hw_base);
+                try rt.o0(.pha);
+                try rt.o(.lda, .abs, 0xd019);
+                try rt.o0(.lsr);
+                try a.branch(.bcc, other);
+                try rt.o0(.tya);
+                try rt.o0(.pha);
+                a.bind(pre);
+                std.debug.assert(a.bytes.items.len - base == hw_pre);
+                try a.byte(0xa9);
+                try a.byte(1);
+                try rt.o(.sta, .abs, 0xd019);
+                try rt.st(.ldy, .abs, static.raster_idx);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[0]);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.branch(.bne, next);
+                try rt.o(.ldy, .imm, 0);
+                try rt.st(.sty, .abs, static.raster_line);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[1]);
+                try rt.o(.lda, .absy, 0xffff);
+                a.bind(next);
+                try rt.st(.cmp, .abs, static.raster_line);
+                try rt.o0(.php);
+                try rt.st(.sta, .abs, static.raster_line);
+                // The writes. Raw bytes: the operands change.
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_v1);
+                for (0..2) |_| for ([_]u8{ 0xa9, 0, 0x8d, 0xff, 0xff }) |x| try a.byte(x);
+                std.debug.assert(a.bytes.items.len - base == hw_a2 + 2);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[2]);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, other, hw_a1, .word);
+                try a.opL(.sta, .abs, other, hw_a2, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[3]);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, other, hw_a1 + 1, .word);
+                try a.opL(.sta, .abs, other, hw_a2 + 1, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[4]);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, other, hw_v1, .word);
+                try a.opL(.sta, .abs, other, hw_v2, .word);
+                try rt.o0(.iny);
+                // A next write of the same line is the second write.
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[5]);
+                try rt.o(.lda, .absy, 0xffff);
+                try rt.st(.cmp, .abs, static.raster_line);
+                try a.branch(.bne, single);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[6]);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, other, hw_a2, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[7]);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, other, hw_a2 + 1, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == hw_base + hw_sites[8]);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, other, hw_v2, .word);
+                try rt.o0(.iny);
+                a.bind(single);
+                try rt.st(.sty, .abs, static.raster_idx);
+                try rt.o0(.plp);
+                try a.branch(.beq, same);
+                try rt.st(.lda, .abs, static.raster_line);
+                try rt.o0(.sec);
+                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sta, .abs, 0xd012);
+                try rt.o(.lda, .abs, 0xd011);
+                try rt.o(.@"and", .imm, 0x7f);
+                try rt.o(.sta, .abs, 0xd011);
+                try rt.o0(.pla);
+                try rt.o0(.tay);
+                try rt.o0(.pla);
+                try rt.o0(.rti);
+                // A third write of the line: the reads and the writes
+                // again, at once.
+                a.bind(same);
+                try a.jmp(pre);
             },
             .shr_x => {
                 // ACC = ACC >> X, X from 1 to 15, with the sign. A count
