@@ -513,10 +513,39 @@ fn load(lib: *?*anyopaque) ?Api {
         @field(api, fname) = @ptrCast(@alignCast(p));
     }
     lib.* = h;
+    // alsa-lib prints a line to stderr when an open fails, as for an
+    // unknown PCM name. The error still comes back as its code.
+    if (std.c.dlsym(h, "snd_lib_error_set_handler")) |p| quiet(@ptrCast(@alignCast(p)));
     return api;
 }
 
+/// The type of `snd_lib_error_handler_t`.
+const ErrorHandler = *const fn (file: ?[*:0]const u8, line: c_int, func: ?[*:0]const u8, err: c_int, fmt: ?[*:0]const u8, ...) callconv(.c) void;
+const SetErrorHandler = *const fn (handler: ?ErrorHandler) callconv(.c) c_int;
+
+/// Gives alsa-lib a handler of its errors that prints nothing.
+fn quiet(set: SetErrorHandler) void {
+    _ = set(&ignoreError);
+}
+
+fn ignoreError(_: ?[*:0]const u8, _: c_int, _: ?[*:0]const u8, _: c_int, _: ?[*:0]const u8, ...) callconv(.c) void {}
+
 // ---- Tests ----
+
+test "alsa: the loader gives alsa-lib a handler of its errors that prints nothing (#1623)" {
+    const T = struct {
+        var got: ?ErrorHandler = null;
+        fn set(h: ?ErrorHandler) callconv(.c) c_int {
+            got = h;
+            return 0;
+        }
+    };
+    quiet(&T.set);
+    try std.testing.expect(T.got != null);
+    try std.testing.expect(T.got.? == &ignoreError);
+    // alsa-lib calls it with a format and its arguments.
+    T.got.?("pcm.c", 2722, "snd_pcm_open_noupdate", -2, "Unknown PCM %s", "nope");
+}
 
 /// A name one byte longer than `max_name`.
 const too_long: [max_name + 1]u8 = @splat('x');
