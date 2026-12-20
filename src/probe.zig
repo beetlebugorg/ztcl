@@ -370,7 +370,7 @@ pub fn add(it: *Interp, spec: Spec) Error!u32 {
             }
         },
         .command => {
-            const c = it.findCommand(sp.target) orelse return it.fail("unknown command \"{s}\"", .{sp.target});
+            const c = try it.ownCommand(it.findCommand(sp.target) orelse return it.fail("unknown command \"{s}\"", .{sp.target}));
             if (c.impl == .proc) {
                 // A proc gets an entry probe, with the words of the call.
                 p.spec.kind = .proc;

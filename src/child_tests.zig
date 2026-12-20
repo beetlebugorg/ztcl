@@ -157,3 +157,45 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
     };
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
+
+test "safe children read their plain natives from one table of the parent (#2554)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try ev(&it,
+        \\set a [interp create -safe]
+        \\set want [lsort [interp eval $a info commands]]
+        \\set wanth [lsort [interp hidden $a]]
+        \\interp eval $a {rename list mylist; proc set2 {} {}; trace add command string delete x}
+        \\interp hide $a llength
+        \\set b [interp create -safe]
+        \\set c [interp create -safe]
+    );
+    // The first child changed its commands; the next ones have all of them.
+    try t.expectEqualStrings("1 1", try ev(&it, "list [expr {[lsort [interp eval $b info commands]] eq $want}] [expr {[lsort [interp hidden $b]] eq $wanth}]"));
+    var kids = it.children.valueIterator();
+    while (kids.next()) |k| {
+        try t.expect(k.*.it.commands.base == it.safe_base.?);
+        try t.expect(k.*.it.commands.map.count() < k.*.it.commands.count() / 2);
+    }
+    // A change in one child stays in that child.
+    try t.expectEqualStrings("{3 2} 1 0 1", try ev(&it,
+        \\interp eval $b {rename lindex li; proc lrange args {return R}}
+        \\interp eval $b {trace add execution llength enter {lappend ::seen}}
+        \\interp eval $b {set ::seen {}; llength {1 2}}
+        \\list [interp eval $c {list [lindex {1 2 3} 2] [llength {a b}]}] [catch {interp eval $b {lindex {1} 0}}] [catch {interp eval $c {lindex {1} 0}}] [interp eval $c {lrange {1 2} 0 0}]
+    ));
+    try t.expectEqualStrings("R {{llength {1 2}} enter}", try ev(&it, "interp eval $b {list [lrange 1 0 0] $::seen}"));
+    try t.expectEqualStrings("0", try ev(&it, "interp eval $c {llength [trace info execution llength]}"));
+    // Hide and expose of a shared command, and a delete of all of them.
+    try t.expectEqualStrings("1 {c b a} {}", try ev(&it,
+        \\interp hide $c lsort
+        \\interp expose $c lsort
+        \\interp hide $c lreverse
+        \\set r [list [catch {interp eval $c {lreverse {1 2}}}] [interp invokehidden $c lreverse {a b c}]]
+        \\interp eval $c {foreach x [info commands] {if {$x ni {rename foreach if info}} {rename $x {}}}}
+        \\lappend r [interp eval $c {info commands l*}]
+    ));
+    try t.expectEqualStrings("2", try ev(&it, "interp eval $b {llength {1 2}}"));
+}

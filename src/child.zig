@@ -357,6 +357,18 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         try giveCaps(it, child, reach & ~@as(u64, no));
     }
     if (child.tclsh_init and !child.is_safe) try initScript(it, child);
+    // A safe child reads the plain natives that it has in common with
+    // the other safe children of `it` from one table (#2554). The first
+    // safe child gives the table; it has run no script yet.
+    if (child.is_safe) {
+        const base = it.safe_base orelse blk: {
+            const b = try child.commands.makeBase(a);
+            it.safe_base = b;
+            break :blk b;
+        };
+        try child.commands.share(child.alloc(), base);
+        child.epoch +%= 1;
+    }
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);

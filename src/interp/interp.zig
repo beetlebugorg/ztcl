@@ -1037,6 +1037,9 @@ pub const Interp = struct {
     pkg: @import("../pkg.zig").State = .{},
     /// The child interpreters of the `interp` command.
     children: std.StringHashMapUnmanaged(*@import("../child.zig").Child) = .empty,
+    /// The shared table of the safe children of this interpreter
+    /// (`Commands.base`, #2554): made from the first safe child.
+    safe_base: ?*Commands = null,
     /// Each interpreter under this one, also a deleted one that still
     /// runs. Only the root has the list. It lives outside the heap.
     kids: std.ArrayList(*Interp) = .empty,
@@ -1382,6 +1385,7 @@ pub const Interp = struct {
     pub const flushLazyOf = resolve_part.flushLazyOf;
     pub const slotTarget = resolve_part.slotTarget;
     pub const findCommand = resolve_part.findCommand;
+    pub const ownCommand = resolve_part.ownCommand;
     pub const wordCommand = resolve_part.wordCommand;
     pub const inDying = resolve_part.inDying;
     pub const commandKey = resolve_part.commandKey;

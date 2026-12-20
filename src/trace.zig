@@ -1318,7 +1318,8 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return Value.empty;
     }
     const ops = if (k == .command) try parseCmdOps(it, argv[4]) else try parseExecOps(it, argv[4]);
-    const c = try needCommand(it, name);
+    // A command of the shared table of a safe child gets its own copy.
+    const c = try it.ownCommand(try needCommand(it, name));
     const t = if (k == .command) (try commandTraces(it, c, name, true)).? else try traceData(it, c);
     const list = if (k == .command) &t.cmds else &t.execs;
     // An insert or a remove moves each trace of the list.
@@ -1444,7 +1445,7 @@ pub fn removeExecTarget(it: *Interp, ctx: anytype, comptime match: fn (@TypeOf(c
 /// target is the command value `target` to the command `name`: a trace
 /// of `Tcl_TraceCommand` of a C package. `trace info` does not list it.
 pub fn addCommandTarget(it: *Interp, name: []const u8, ops: u8, target: *interp.Command) Error!void {
-    const c = try needCommand(it, name);
+    const c = try it.ownCommand(try needCommand(it, name));
     const t = try traceData(it, c);
     try cmds.chargeEntries(it, t.cmds.items.len);
     try t.cmds.insert(it.alloc(), 0, .{ .ops = ops, .cmd = Value.empty, .target = target });

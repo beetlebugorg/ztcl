@@ -1,0 +1,1 @@
+- **Smaller safe children:** the safe children of one interpreter read their common built-in commands from one table, and a change of a command in a child copies it first, so a safe child takes about 16 KB in place of 36 KB. <!-- area: Core -->

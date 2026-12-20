@@ -50,6 +50,16 @@ pub const Commands = struct {
     obj_ns_cmds: u32 = 0,
     /// The removals since the last rehash: each leaves a tombstone.
     removed: u32 = 0,
+    /// The shared table of a safe child (#2554): the plain natives that
+    /// each safe child of one parent has. No one changes it. A key of
+    /// `map` hides the same key of `base`, and `gone` holds the keys of
+    /// `base` that the child deleted. `hid` counts the keys of `base`
+    /// that `map` or `gone` hides.
+    base: ?*const Commands = null,
+    gone: std.HashMapUnmanaged([]const u8, void, Ctx, std.hash_map.default_max_load_percentage) = .empty,
+    hid: u32 = 0,
+    /// The allocator of `gone`, set by `share`.
+    gone_alloc: ?Allocator = null,
 
     pub const empty: Commands = .{};
 
@@ -87,7 +97,7 @@ pub const Commands = struct {
     pub fn shadowCount(t: *Commands) u32 {
         if (!t.counted) {
             var n: u32 = 0;
-            var iter = t.map.iterator();
+            var iter = t.iterator();
             while (iter.next()) |e| {
                 if (shadowOf(e.key_ptr.*, e.value_ptr.*)) n += 1;
             }
@@ -98,57 +108,162 @@ pub const Commands = struct {
     }
 
     pub fn count(t: *const Commands) u32 {
-        return t.map.count();
+        const b = t.base orelse return t.map.count();
+        return t.map.count() + b.map.count() - t.hid;
     }
 
     pub fn get(t: *const Commands, key: []const u8) ?*Command {
-        return t.map.get(key);
+        if (t.map.get(key)) |c| return c;
+        const b = t.base orelse return null;
+        if (t.gone.count() != 0 and t.gone.contains(key)) return null;
+        return b.map.get(key);
+    }
+
+    /// The entry of `base` under `key` that `map` and `gone` do not hide.
+    fn inBase(t: *const Commands, key: []const u8) ?Map.KV {
+        const b = t.base orelse return null;
+        if (t.gone.count() != 0 and t.gone.contains(key)) return null;
+        if (t.map.contains(key)) return null;
+        const e = b.map.getEntry(key) orelse return null;
+        return .{ .key = e.key_ptr.*, .value = e.value_ptr.* };
+    }
+
+    /// True when the command of `key` is an entry of the shared table:
+    /// a change of the command copies it first (`Interp.ownCommand`).
+    pub fn isShared(t: *const Commands, key: []const u8) bool {
+        return t.inBase(key) != null;
     }
 
     /// The stored key of `key`, without its leading "::".
     pub fn getKey(t: *const Commands, key: []const u8) ?[]const u8 {
-        return bare(t.map.getKey(key) orelse return null);
+        return bare(t.fullKey(key) orelse return null);
     }
 
     /// The stored key of `key`: the full name, with "::".
     pub fn fullKey(t: *const Commands, key: []const u8) ?[]const u8 {
-        return t.map.getKey(key);
+        if (t.map.getKey(key)) |k| return k;
+        return (t.inBase(key) orelse return null).key;
     }
 
     pub fn contains(t: *const Commands, key: []const u8) bool {
-        return t.map.contains(key);
+        return t.get(key) != null;
+    }
+
+    /// True when `c` and `b` are the same plain native: a command that
+    /// a child can read from the shared table.
+    pub fn plain(c: *const Command) bool {
+        return c.impl == .native and c.ctx == null and c.traces == null and c.on_delete == null and !c.imported and !c.tsv_op;
+    }
+
+    fn same(c: *const Command, b: *const Command) bool {
+        return plain(c) and plain(b) and c.impl.native == b.impl.native and c.needs == b.needs and std.mem.eql(u8, c.name, b.name);
+    }
+
+    /// Makes a shared table of the plain natives of `t`, in memory of `a`.
+    pub fn makeBase(t: *const Commands, a: Allocator) Allocator.Error!*Commands {
+        const b = try a.create(Commands);
+        b.* = .{};
+        var iter = t.iterator();
+        while (iter.next()) |e| {
+            const c = e.value_ptr.*;
+            if (!plain(c)) continue;
+            const n = try a.create(Command);
+            n.* = c.*;
+            n.name = try a.dupe(u8, c.name);
+            try b.put(a, try a.dupe(u8, e.key_ptr.*), n);
+        }
+        return b;
+    }
+
+    /// Reads the commands of `t` that equal those of `b` from `b`, and
+    /// drops their own entries. The counts start again.
+    pub fn share(t: *Commands, a: Allocator, b: *const Commands) Allocator.Error!void {
+        std.debug.assert(t.base == null);
+        // A key of `base` that the child does not have goes into `gone`,
+        // so a child with fewer capabilities sees no more commands.
+        var bi = b.map.keyIterator();
+        while (bi.next()) |k| {
+            if (!t.map.contains(k.*)) try t.gone.put(a, k.*, {});
+        }
+        var drop: std.ArrayList([]const u8) = .empty;
+        defer drop.deinit(a);
+        var iter = t.map.iterator();
+        while (iter.next()) |e| {
+            const bc = b.map.get(e.key_ptr.*) orelse continue;
+            if (same(e.value_ptr.*, bc)) try drop.append(a, e.key_ptr.*);
+        }
+        for (drop.items) |k| _ = t.map.remove(k);
+        // A new map of the size of the own entries: the old one had room
+        // for each command.
+        var small: Map = .empty;
+        try small.ensureTotalCapacity(a, t.map.count());
+        var hid: u32 = t.gone.count();
+        var mi = t.map.iterator();
+        while (mi.next()) |e| {
+            small.putAssumeCapacityNoClobber(e.key_ptr.*, e.value_ptr.*);
+            if (b.map.contains(e.key_ptr.*)) hid += 1;
+        }
+        t.map.deinit(a);
+        t.map = small;
+        t.removed = 0;
+        t.base = b;
+        t.gone_alloc = a;
+        t.hid = hid;
+        t.counted = false;
+        t.per_ns = .empty;
+        t.per_ns_valid = false;
+        t.per_ns_removed = 0;
+        t.obj_text = t.obj_text or b.obj_text;
+        var n: u32 = 0;
+        var ki = t.keyIterator();
+        while (ki.next()) |k| {
+            if (objNsExtra(k.*)) n += 1;
+        }
+        t.obj_ns_cmds = n;
     }
 
     /// An entry of `iterator`: the key without its leading "::". The
     /// pointer to the key is valid until the next call of `next`.
     pub const Entry = struct { key_ptr: *const []const u8, value_ptr: **Command };
 
+    /// The own entries first, then the entries of `base` that the own
+    /// map and `gone` do not hide. A caller writes through `value_ptr`
+    /// only to replace an imported command, which is never in `base`.
     pub const Iterator = struct {
+        t: *const Commands,
         inner: Map.Iterator,
+        in_base: bool = false,
         cur: []const u8 = "",
         pub fn next(i: *Iterator) ?Entry {
-            const e = i.inner.next() orelse return null;
-            i.cur = bare(e.key_ptr.*);
-            return .{ .key_ptr = &i.cur, .value_ptr = e.value_ptr };
+            while (true) {
+                const e = i.inner.next() orelse {
+                    if (i.in_base) return null;
+                    const b = i.t.base orelse return null;
+                    i.in_base = true;
+                    i.inner = b.map.iterator();
+                    continue;
+                };
+                if (i.in_base and (i.t.map.contains(e.key_ptr.*) or (i.t.gone.count() != 0 and i.t.gone.contains(e.key_ptr.*)))) continue;
+                i.cur = bare(e.key_ptr.*);
+                return .{ .key_ptr = &i.cur, .value_ptr = e.value_ptr };
+            }
         }
     };
 
     pub const KeyIterator = struct {
-        inner: Map.KeyIterator,
-        cur: []const u8 = "",
+        inner: Iterator,
         pub fn next(i: *KeyIterator) ?*const []const u8 {
-            const k = i.inner.next() orelse return null;
-            i.cur = bare(k.*);
-            return &i.cur;
+            const e = i.inner.next() orelse return null;
+            return e.key_ptr;
         }
     };
 
     pub fn iterator(t: *const Commands) Iterator {
-        return .{ .inner = t.map.iterator() };
+        return .{ .t = t, .inner = t.map.iterator() };
     }
 
     pub fn keyIterator(t: *const Commands) KeyIterator {
-        return .{ .inner = t.map.keyIterator() };
+        return .{ .inner = t.iterator() };
     }
 
     /// The namespace of a key, without "::".
@@ -168,7 +283,7 @@ pub const Commands = struct {
         t.per_ns = .empty;
         t.per_ns_removed = 0;
         t.per_ns_valid = false;
-        var iter = t.map.keyIterator();
+        var iter = t.keyIterator();
         while (iter.next()) |k| {
             const gop = try t.per_ns.getOrPut(a, spaceOf(k.*));
             gop.value_ptr.* = if (gop.found_existing) gop.value_ptr.* + 1 else 1;
@@ -179,7 +294,29 @@ pub const Commands = struct {
     /// Puts `c` under `key`. A new key is stored with its leading "::".
     pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
         t.tidy();
+        // A key of `base` that the child had: the new entry hides it, and
+        // the counts see no new key.
+        var from_base: ?*Command = null;
+        if (t.base) |b| if (!t.map.contains(key)) if (b.map.get(key)) |bc| {
+            if (t.gone.count() != 0 and t.gone.remove(key)) {
+                // Deleted before: a new key for the counts, still hidden.
+            } else {
+                from_base = bc;
+                t.hid += 1;
+            }
+        };
         const gop = try t.map.getOrPut(a, key);
+        if (from_base) |bc| {
+            gop.key_ptr.* = try withColons(a, key);
+            if (t.counted) {
+                const was = shadowOf(key, bc);
+                const now = shadowOf(key, c);
+                if (now and !was) t.shadows += 1;
+                if (was and !now) t.shadows -= 1;
+            }
+            gop.value_ptr.* = c;
+            return;
+        }
         if (!gop.found_existing) {
             gop.key_ptr.* = try withColons(a, key);
             if (t.per_ns_valid) {
@@ -279,8 +416,23 @@ pub const Commands = struct {
 
     /// Removes `key`, and gives the key without its leading "::".
     pub fn fetchRemove(t: *Commands, key: []const u8) ?KV {
-        const kv = t.map.fetchRemove(key) orelse return null;
-        t.removed +|= 1;
+        // A key of `base` goes into `gone`. Its room comes first, so a
+        // failed allocation leaves the table as it was.
+        var base_key: ?[]const u8 = null;
+        if (t.base) |b| if (b.map.getKey(key)) |bk| if (!(t.gone.count() != 0 and t.gone.contains(key))) {
+            t.gone.ensureUnusedCapacity(t.gone_alloc.?, 1) catch return null;
+            base_key = bk;
+        };
+        const kv = if (t.map.fetchRemove(key)) |own| blk: {
+            t.removed +|= 1;
+            break :blk own;
+        } else blk: {
+            const bk = base_key orelse return null;
+            t.gone.putAssumeCapacity(bk, {});
+            t.hid += 1;
+            break :blk Map.KV{ .key = bk, .value = t.base.?.map.get(key).? };
+        };
+        if (base_key) |bk| if (!t.gone.contains(bk)) t.gone.putAssumeCapacity(bk, {});
         if (t.counted and shadowOf(kv.key, kv.value)) t.shadows -= 1;
         if (t.per_ns_valid) {
             const space = spaceOf(kv.key);

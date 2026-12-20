@@ -1379,7 +1379,7 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
             if (try cmds.globSteps(it, tail_pat, rest, false)) try found.append(a, k.*);
         }
         for (found.items) |k| {
-            const target = it.commands.get(k).?;
+            var target = it.commands.get(k).?;
             const name = try it.qualify(k[prefix.len..]);
             if (eql(name, k)) continue;
             if (it.commands.get(name)) |old| {
@@ -1407,6 +1407,7 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
             if (eql(qualifiers(target.name), it.ns)) {
                 return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
             }
+            target = try it.ownCommand(target);
             target.imported = true;
             try builtinens.defining(it, name);
             try it.commands.put(a, name, target);

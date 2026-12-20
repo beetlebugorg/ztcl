@@ -484,3 +484,21 @@ pub fn qualify(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
     if (it.ns.len == 0) return it.alloc().dupe(u8, name);
     return std.mem.concat(it.alloc(), u8, &.{ it.ns, "::", name });
 }
+
+/// The command `c` as an own entry of `it`: a command of the shared table
+/// of a safe child (`Commands.base`, #2554) is copied first, and its key
+/// gets the copy. Call it before a change of a command that the caller
+/// found by its name: a trace, `needs`, or `imported`.
+pub fn ownCommand(it: *Interp, c: *Command) Allocator.Error!*Command {
+    const b = it.commands.base orelse return c;
+    var iter = b.map.iterator();
+    while (iter.next()) |e| {
+        if (e.value_ptr.* != c or !it.commands.isShared(e.key_ptr.*)) continue;
+        const n = try it.alloc().create(Command);
+        n.* = c.*;
+        try it.commands.put(it.alloc(), e.key_ptr.*, n);
+        it.epoch +%= 1;
+        return n;
+    }
+    return c;
+}
