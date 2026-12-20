@@ -1,0 +1,2 @@
+- **The verifier of the JIT checks five more rules of the bytecode** (#2561). It rejects an `access` of `lrange_assign` with no `lassign_drop` after it, a `str_eq_jump` with a bad form or a bad table of its chain, a `var_exists` in code outside a proc, and a `mathfunc` with a count of arguments that the function does not accept. The compiler makes no such code; the checks keep bad bytecode from another source out of the JIT.
+<!-- area: JIT -->

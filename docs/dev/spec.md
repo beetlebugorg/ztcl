@@ -123,7 +123,7 @@ The interpreter does not run the verifier: it trusts the compiler. The JIT runs 
 
 ### Gaps of `jit/verify.zig`
 
-The spec has five rules that `jit/verify.zig` does not check (`hint(new ...)`). The compiler makes no code that breaks them, so no run of ztcl reaches them today. Each one is a place where a compiler bug, or bytecode from another source, gives an access out of range in a build with no safety checks:
+The spec found five rules that `jit/verify.zig` did not check (`hint(new ...)`). The compiler makes no code that breaks them, so no run of ztcl reaches them. Each one was a place where a compiler bug, or bytecode from another source, gives an access out of range in a build with no safety checks:
 
 | Rule | What the interpreter does with bad bytecode |
 |---|---|
@@ -133,7 +133,7 @@ The spec has five rules that `jit/verify.zig` does not check (`hint(new ...)`). 
 | `var_exists` must not be in named code. | `opVarExists` reads `f.vars.items[i.a]` also in named code, where `a` is no frame slot. `namedOk` excludes the other instructions that read a frame slot. |
 | `mathfunc` must have a count of arguments that the function accepts. | `expr.applyFunc` converts the arguments into a buffer of 3 values: `abs` with 5 arguments writes past it. |
 
-The next step is to add these checks to `jit/verify.zig`, or to make the verifier from the spec.
+ztcl#2561 adds the five checks to `jit/verify.zig`, and the test "the verifier fails the five forms of #2561" of `src/jit/tests.zig` gives a code made by hand for each rule. With the checks, the two validators give the same result on each of the 20,030 codes and on each of the 60,000 changed codes of the three runs above (seeds 7, 11, and 13).
 
 ## The runtime checks that the validator makes redundant
 
@@ -175,7 +175,7 @@ With 94 templates, the generator made 9,072 cases, and the step rules ran 7,886 
 
 ## The plan
 
-1. Add the five checks of the gaps to `jit/verify.zig`, with a test for each.
+1. Done: the five checks of the gaps are in `jit/verify.zig` (ztcl#2561).
 2. Make a Zig validator from the spec (a back end of `gen.tcl`), and run it in Debug builds on each new `Code`, in the place of the test hook of `compileProc`.
 3. Remove the tag checks of `foreach_next` in tier 1 and tier 2, with the measurement above as the issue table.
 4. The step rules of the `general` instructions: `invoke`, `eval_cmd`, `word`, `node`, and the inline forms of `dict`, `lset`, `lreplace`, and `global`.

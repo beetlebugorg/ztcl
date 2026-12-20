@@ -1615,6 +1615,75 @@ test "the verifier fails a bad lindex_multi" {
     }
 }
 
+test "the verifier fails the five forms of #2561" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try defineProcs(it,
+        \\proc g {l s v} {
+        \\    lassign [lrange $l 1 end] x y
+        \\    switch -exact -- $s { a {set r 1} b {set r 2} c {set r 3} d {set r 4} default {set r 0} }
+        \\    list $x $y $r [expr {max($v, 1)}]
+        \\}
+    );
+    const code = try procCode(it, "g");
+    try testing.expect(try verifies(code));
+
+    // 1. `access` x=8 with no `lassign_drop` after it.
+    var m = try Mutable.init(a, code);
+    const acc = m.find(.access);
+    try testing.expectEqual(@as(u8, 8), m.ins[acc].x);
+    m.ins[acc + 1].op = .lassign;
+    try testing.expect(!try verifies(&m.code));
+
+    // 2. `str_eq_jump` with a form other than 0, 1, 2.
+    m = try Mutable.init(a, code);
+    const head = m.find(.str_eq_jump);
+    try testing.expectEqual(@as(u8, 2), m.ins[head].x);
+    m.ins[head + 1].x = 3;
+    try testing.expect(!try verifies(&m.code));
+
+    // 3. The head of a chain with a bad table.
+    const good = code.tables[code.ins[head].c];
+    const full = try a.dupe(u32, good);
+    for (0..full.len / 2) |p| full[2 * p + 1] = 1;
+    const long = try a.dupe(u32, good);
+    long[long.len - 1] = 100;
+    const far = try a.dupe(u32, good);
+    for (0..far.len / 2) |p| {
+        if (far[2 * p + 1] != 0) far[2 * p + 1] = good[good.len - 1] + 1;
+    }
+    const bad = [_][]const u32{ full, long, far, good[0 .. good.len - 1], &.{ 0, 0, 1, 0, 0, 0, 0, 1 } };
+    for (bad) |b| {
+        m = try Mutable.init(a, code);
+        m.tables[m.ins[head].c] = b;
+        try testing.expect(!try verifies(&m.code));
+    }
+    m = try Mutable.init(a, code);
+    m.ins[head].c = @intCast(m.tables.len);
+    try testing.expect(!try verifies(&m.code));
+
+    // 5. `mathfunc` with a count of arguments that the function does not
+    // accept: `abs` with 2.
+    m = try Mutable.init(a, code);
+    const mf = m.find(.mathfunc);
+    try testing.expectEqual(@as(u32, 2), m.ins[mf].a);
+    m.ins[mf].x = @backingInt(expr_mod.Func.abs);
+    try testing.expect(!try verifies(&m.code));
+
+    // 4. `var_exists` in named code: the same change passes in a proc body.
+    const sc = try it.compile("set s 0; for {set i 0} {$i < 3} {incr i} { incr s $i }; set s");
+    const named = try vm.compileNamed(it, sc);
+    try testing.expect(named.named);
+    m = try Mutable.init(a, named);
+    m.ins[m.find(.push)] = .{ .op = .var_exists, .a = 0 };
+    try testing.expect(!try verifies(&m.code));
+    m.code.named = false;
+    try testing.expect(try verifies(&m.code));
+}
+
 test "jit: a compute limit inside a foreach with two lists leaves the same steps" {
     const script =
         \\proc spin {a b} { set s 0; foreach x $a {y z} $b { incr s $x; set t [expr {$s % 7}] }; return $s }

@@ -98,6 +98,40 @@ fn literalWord(code: *const Code, site: u32, k: usize) bool {
     return k < cmd.words.len and cmd.words[k].kind == .lit;
 }
 
+/// The effect of `access` with the form `x`, or null.
+fn accessEffect(x: u8) ?Effect {
+    return switch (x) {
+        0, 2, 6 => .{ .need = 1, .push = 1 },
+        1, 3, 4, 5 => .{ .need = 2, .push = 1 },
+        // 8, `lrange_assign`: the list, or the integer 0 when the
+        // names are written (#2487).
+        7, 8 => .{ .need = 3, .push = 1 },
+        else => null,
+    };
+}
+
+/// True when table `t` is the table of a chain of exact tests that starts
+/// at `pc` (`switchTable` of vm.zig): a power of 2 of pairs and the count,
+/// a test with a string literal at each place of the chain, each skip
+/// inside the chain, and one empty pair or more, so that `switchFind`
+/// stops (#2561).
+fn switchTableOk(code: *const Code, t: []const u32, pc: u32) bool {
+    if (t.len < 3 or t.len % 2 != 1 or !std.math.isPowerOfTwo(t.len / 2)) return false;
+    const count = t[t.len - 1];
+    if (count < 1 or @as(u64, pc) + count >= code.ins.len) return false;
+    for (0..count) |k| {
+        const i = &code.ins[pc + k];
+        if ((opcode(i) orelse return false) != .str_eq_jump) return false;
+        if (i.a >= code.lits.len or code.lits[i.a] != .str) return false;
+    }
+    var empty = false;
+    for (0..t.len / 2) |p| {
+        if (t[2 * p + 1] > count) return false;
+        if (t[2 * p + 1] == 0) empty = true;
+    }
+    return empty;
+}
+
 /// Checks the operands of one instruction and gives its effect, or null.
 fn effect(code: *const Code, pc: u32) ?Effect {
     const i = &code.ins[pc];
@@ -182,13 +216,11 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             if (i.a >= slots) return null;
             return .{ .need = 0, .push = 0 };
         },
-        .access => return switch (i.x) {
-            0, 2, 6 => .{ .need = 1, .push = 1 },
-            1, 3, 4, 5 => .{ .need = 2, .push = 1 },
-            // 8, `lrange_assign`: the list, or the integer 0 when the
-            // names are written (#2487).
-            7, 8 => .{ .need = 3, .push = 1 },
-            else => null,
+        .access => {
+            // `opLrangeAssign` reads the table of the next instruction and
+            // skips it (#2561).
+            if (i.x == 8 and (pc + 1 >= n or (opcode(&code.ins[pc + 1]) orelse return null) != .lassign_drop)) return null;
+            return accessEffect(i.x);
         },
         .binary => {
             _ = std.enums.fromInt(expr.BinOp, i.x) orelse return null;
@@ -248,7 +280,10 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             return .{ .need = i.a, .push = 1 };
         },
         .mathfunc => {
-            if (i.a < 1 or i.x >= @typeInfo(@import("../expr.zig").Func).@"enum".field_names.len) return null;
+            if (i.a < 1 or i.x >= @typeInfo(expr.Func).@"enum".field_names.len) return null;
+            // `applyFunc` writes the arguments to a buffer of 3 (#2561).
+            const ar = @as(expr.Func, @fromBackingInt(@intCast(i.x))).arity();
+            if (i.a < ar[0] or i.a > ar[1]) return null;
             return .{ .need = i.a, .push = 1 };
         },
         .append => {
@@ -299,7 +334,8 @@ fn effect(code: *const Code, pc: u32) ?Effect {
         },
         .ret => return .{ .need = 1, .push = 1, .keeps = true, .falls = false },
         .str_eq_jump => {
-            if (i.a >= code.lits.len or code.lits[i.a] != .str or i.b >= n) return null;
+            if (i.a >= code.lits.len or code.lits[i.a] != .str or i.b >= n or i.x > 2) return null;
+            if (i.x == 2 and (i.c >= code.tables.len or !switchTableOk(code, code.tables[i.c], pc))) return null;
             return .{ .need = 1, .push = 1, .keeps = true, .target = i.b };
         },
         .lassign, .lassign_drop => {
@@ -495,6 +531,8 @@ fn namedOk(code: *const Code, main_end: usize) bool {
         const op = opcode(i) orelse return false;
         switch (op) {
             .dict_update, .dict_update_drop, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .global_link => return false,
+            // `opVarExists` reads the frame of a proc (#2561).
+            .var_exists => return false,
             .ret => if (pc + 1 != main_end) return false,
             else => {},
         }
