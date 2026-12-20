@@ -84,9 +84,31 @@ Compile time on the old JIT: decode 48 ms + compile 144 ms. The new JIT writes 5
 | 5 | dfb70cece | A fix: the scratch register of each flush is free again (SQLite ran out of registers). `-stdin` and a fixed clock in `wasm-bench`. | same, and SQLite |
 | 6 | d21883745 | An inline cache for each `call_indirect`. | same |
 
+| 7 | 198d9f7b0 | The cache of registers moves to `jit_cache.zig`, shared by both targets. The x86-64 code goes straight into the region on Linux: the SQLite compile 100 to 82 ms. | same |
+| 8 | b4bed8b5f | The arm64 JIT on the shared cache (below). | spec, fuzz, and `zig build test` on arm64 |
+
+## arm64
+
+The arm64 JIT has the same design on the shared cache: the integer locals in x25 to x28 and x12 to x15, the float locals in d8 to d15, the compute units in x24, a compare fused with its branch or its `csel`, the inline cache of `call_indirect`, and the division, the shifts, the float arithmetic, the rounding, and the conversions inline. Each function has its own trap stubs, because a conditional branch reaches only 1 MiB. The old arm64 JIT failed on the SQLite shell for this reason, so the engine ran it in the interpreter. The code goes straight into the region: `Region.beginWrite` on Linux, and the `MAP_JIT` write switch of the thread on macOS.
+
+Times on a Raspberry Pi 5 (Cortex-A76, 4 cores, no other load), in ms. Native and the JIT are the best of 3 runs; the interpreter is 1 run. The Pi has no `perf` and no wasmtime.
+
+| Kernel | Native | Interpreter | JIT before | JIT now | Before / native | Now / native |
+|---|---:|---:|---:|---:|---:|---:|
+| `loop` | 176 | 28,974 | 1,637 | 275 | 9.3 | 1.56 |
+| `matmul` | 235 | 102,720 | 19,025 | 819 | 81 | 3.48 |
+| `hash` | 214 | 9,201 | 773 | 209 | 3.6 | 0.98 |
+| `sort` | 200 | 15,366 | 1,445 | 299 | 7.2 | 1.50 |
+| `interp` | 228 | 37,669 | 4,285 | 454 | 18.8 | 1.99 |
+| `strsearch` | 145 | 11,290 | 998 | 195 | 6.9 | 1.34 |
+| `fib` | 52 | 4,833 | 339 | 97 | 6.5 | 1.86 |
+
+The SQLite shell on the Pi: the interpreter 3,854 ms (also the time before, when the JIT failed), the JIT 143 ms, plus a decode of 32 ms and a compile of 43 ms.
+
+Checks on arm64: the spec set of the `wasm-spec` check (core at fffc6e12, SIMD, exceptions, tail calls, relaxed SIMD), 53,180 pass and 32 fail with the JIT and the same with `-nojit` (the same as main on x86-64); `wasm-fuzz` seeds 1 to 3, 0 differences, on the Pi; `zig build test` for aarch64-linux under qemu. macOS has the type check only: a run on a Mac is open.
+
 Next, in order of the gain:
 
 1. Guard pages: reserve 4 GiB plus a guard for each memory and drop the bounds checks. This needs a signal handler that turns a fault into a trap, so it is a decision for an embeddable library.
 2. SIMD: the Wasm SIMD instructions inline (the interpreter has no SIMD yet).
 3. Fewer saves of locals around a call: save only the locals that are live after it.
-4. Write the code straight into the region (`Asm.initFixed` and `Region.beginWrite` of the work on the compile time).

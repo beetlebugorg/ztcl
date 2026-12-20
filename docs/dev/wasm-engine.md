@@ -49,9 +49,9 @@ The JIT is 9 times faster than the interpreter and 2.3 times the time of the Win
 
 ### arm64
 
-`jit_a64.zig` has the design of the x86-64 backend with the encoders of `src/jit/a64.zig`: x19 holds the context, x20 the frame, x21 its offset, x22 and x23 the base and the length of memory 0; a wasm call is a `bl` with a frame of 16 bytes. Its first stage writes the integer core inline: the control flow (with `br_table` as a table of branches after an `adr`), the calls, locals, globals, the loads and stores of each width with the bounds check, the constants, the compares, and the integer arithmetic, logic, shifts, and rotates. The floats, the conversions, and the rest go to `exec.simple` through the helper, as on x86-64 before their inline forms. The region of `src/jit/mem.zig` gives `MAP_JIT` with the write switch of each thread and the flush of the instruction cache on macOS, and W^X pages with the flush on Linux. iOS forbids code made at run time, so it interprets.
+`jit_a64.zig` has the design of the x86-64 backend on the shared cache of registers (`jit_cache.zig`), with the encoders of `src/jit/a64.zig`: x19 holds the context, x20 the frame, x21 its offset, x22 and x23 the base and the length of memory 0, x24 the compute units; the locals live in x25 to x28, x12 to x15, and d8 to d15; a wasm call is a `bl` with a frame of 32 bytes. Each function has its own trap stubs. The region of `src/jit/mem.zig` gives `MAP_JIT` with the write switch of each thread and the flush of the instruction cache on macOS, and W^X pages with the flush on Linux, and the code goes straight into it. iOS forbids code made at run time, so it interprets. [speed-wasm-engine.md](speed-wasm-engine.md) has the times on a Raspberry Pi 5.
 
-Checks on macOS arm64 (2026-11-30): the spec suite of 2.0 with and without the JIT, 27,412 commands and 0 failures each; `wasm-fuzz -seed 1 -count 300`, 8,176 calls and 0 differences, and with an `i32.add` changed on purpose the fuzzer fails; the WASI programs. The CI job of arm64 Linux runs the same steps. Times of a ReleaseFast runner, the best of 3 runs of `ztcl::wasm run` (C at `-O2`):
+Checks of the first arm64 JIT on macOS (2026-11-30): the spec suite of 2.0 with and without the JIT, 27,412 commands and 0 failures each; `wasm-fuzz -seed 1 -count 300`, 8,176 calls and 0 differences, and with an `i32.add` changed on purpose the fuzzer fails; the WASI programs. The CI job of arm64 Linux runs the same steps. Times of a ReleaseFast runner, the best of 3 runs of `ztcl::wasm run` (C at `-O2`):
 
 | Program | Interpreter | JIT | Ratio |
 |---|---:|---:|---:|
@@ -88,7 +88,7 @@ WASI 0.2 and 0.3 (the component model) come after the JIT tier. The canonical AB
 | 3. Tcl API and the module page | Done: `ztcl::wasm`, `docs/modules/wasm.md`. |
 | 4. WASI preview 1 | Done: programs of C (`zig cc`), Zig, and TinyGo run with the same output as wasmtime. Rust: no `wasm32-wasip1` target in the local toolchain. |
 | 5. C packages | Done: `ztcl::wasm package FILE ?prefix?` (`src/wasmrt/cext.zig`). The 12 test packages of `tests/cext` that `tools/cext/wasm-check.tcl` runs give the output of tclsh (`tools/cext/engine-check.tcl`). The SQLite package of the spike loads and runs: 20,000 inserts in one transaction took 2,397 ms with the interpreter. Next: `load FILE.wasm` in the `package` capability calls the same code. |
-| 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default. Next: the floats inline on arm64, the cache of registers on arm64, guard pages, SIMD. |
+| 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default. Next: guard pages, SIMD. |
 | 7. Component model, WASI 0.3 | Later. |
 
 ## Spec tests

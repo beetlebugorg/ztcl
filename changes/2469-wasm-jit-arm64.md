@@ -1,0 +1,2 @@
+- **A faster JIT for wasm on arm64**: the arm64 JIT has the design of the x86-64 JIT, with the hot locals and the operands in registers, each compare fused with its branch or select, and a cache for the target of each `call_indirect`. On a Raspberry Pi 5, compute kernels in C run 1.0 to 2.0 times the time of native code (3.5 times for a matrix multiply with no SIMD), and 3 to 23 times faster than before. The SQLite shell now runs in the JIT, 27 times faster than in the interpreter. Both JITs write their code straight into executable memory, with no copy.
+<!-- area: Wasm -->
