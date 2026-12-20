@@ -206,6 +206,9 @@ pub const Gen = struct {
     a: Asm = undefined,
     rt: Rt = undefined,
     static_l: Label = 0,
+    /// The label of the arrays: the static RAM, or the free RAM below
+    /// the load address of the board.
+    array_l: Label = 0,
     /// The offset in the static RAM of each global and each array.
     global_off: []u32 = &.{},
     /// The address in the zero page of a global, or 0 for none.
@@ -488,8 +491,18 @@ pub const Gen = struct {
         g.rt.stopAt(code, g.line) catch |e| return g.encErr(e);
     }
     /// An operation on the static RAM at `off`.
+    /// The mark of an offset in the free RAM below the load address, in
+    /// place of the static RAM: the frames of the procs when they fit.
+    const low_tag: u32 = 1 << 24;
+
+    /// The label and the offset of the static offset `off`.
+    fn statRef(g: *Gen, off: u32) struct { Label, u32 } {
+        return if (off >= low_tag) .{ g.array_l, off - low_tag } else .{ g.static_l, off };
+    }
+
     fn st(g: *Gen, op: enc.Op, mode: enc.Mode, off: u32) Error!void {
-        g.a.opL(op, mode, g.static_l, @intCast(off), .word) catch |e| return g.encErr(e);
+        const l, const so = g.statRef(off);
+        g.a.opL(op, mode, l, @intCast(so), .word) catch |e| return g.encErr(e);
     }
     fn acc(g: *Gen, i: u8) u16 {
         return g.board.zp.acc + i;
@@ -553,14 +566,30 @@ pub const Gen = struct {
         }
         const globals_end = at;
         g.array_off = try g.gpa.alloc(u32, g.prog.arrays.len);
+        var arrays_size: u32 = 0;
+        for (g.prog.arrays) |ar| arrays_size += ar.size * 2;
+        // The arrays, then the frames of the procs, go below the load
+        // address when they fit there.
+        const low_room: u32 = if (b.low_hi > b.low_lo) b.low_hi - b.low_lo else 0;
+        const low = arrays_size > 0 and arrays_size <= low_room;
+        const frames_size = try g.staticFrames(0);
+        const low_used: u32 = if (low) arrays_size else 0;
+        const frames_low = frames_size > 0 and low_used + frames_size <= low_room;
+        g.array_l = if (low or frames_low) try g.label() else g.static_l;
+        var arr_at: u32 = if (low) 0 else at;
         for (g.prog.arrays, 0..) |ar, i| {
             g.line = ar.line;
             if (ar.ty != .int) return g.fail("array \"{s}\": doubles are not in the 6502 back end", .{ar.name});
             if (ar.size > 0x4000) return g.fail("array \"{s}\" has {d} elements: the most on the 6502 is 16384", .{ ar.name, ar.size });
-            g.array_off[i] = at;
-            at += ar.size * 2;
+            g.array_off[i] = arr_at;
+            arr_at += ar.size * 2;
         }
-        at = try g.staticFrames(at);
+        if (!low) at = arr_at;
+        if (low or frames_low) g.a.bindAt(g.array_l, b.low_lo);
+        for (g.frame_at) |*f| if (f.*) |fo| {
+            f.* = if (frames_low) low_tag + low_used + fo else at + fo;
+        };
+        if (!frames_low) at += frames_size;
         const static_size = at;
         // The run of `set` of a constant at the start of the top level.
         g.lead_last = try g.gpa.alloc(u32, g.prog.globals.len);
@@ -620,9 +649,10 @@ pub const Gen = struct {
         } else if (g.inits.items.len > 0) {
             // The image holds the globals: clear the static RAM before
             // them and after them.
-            try g.clearStatic(0, globals_start);
-            try g.clearStatic(globals_end, static_size - globals_end);
-        } else try g.clearStatic(0, static_size);
+            try g.clearStatic(g.static_l, 0, globals_start);
+            try g.clearStatic(g.static_l, globals_end, static_size - globals_end);
+        } else try g.clearStatic(g.static_l, 0, static_size);
+        if (low or frames_low) try g.clearStatic(g.array_l, 0, low_used + (if (frames_low) frames_size else 0));
         try g.o0(.tsx);
         try g.st(.stx, .abs, rt_mod.static.saved_s);
         if (b.zp_hi > b.zp_lo and !b.nes) {
@@ -780,10 +810,10 @@ pub const Gen = struct {
     }
 
     /// The loop that clears `count` bytes of the static RAM from `from`.
-    fn clearStatic(g: *Gen, from: u32, count: u32) Error!void {
-        g.a.opL(.lda, .imm, g.static_l, @intCast(from), .lo) catch |e| return g.encErr(e);
+    fn clearStatic(g: *Gen, l: Label, from: u32, count: u32) Error!void {
+        g.a.opL(.lda, .imm, l, @intCast(from), .lo) catch |e| return g.encErr(e);
         try g.o(.sta, .zp, g.tz(0));
-        g.a.opL(.lda, .imm, g.static_l, @intCast(from), .hi) catch |e| return g.encErr(e);
+        g.a.opL(.lda, .imm, l, @intCast(from), .hi) catch |e| return g.encErr(e);
         try g.o(.sta, .zp, g.tz(1));
         const w = g.board.zp.w;
         try g.o(.lda, .imm, @intCast(count & 0xff));
@@ -972,9 +1002,9 @@ pub const Gen = struct {
         try g.o(.sta, .zp, g.tz(0));
         try g.a_op_l(.lda, table, .hi);
         try g.o(.sta, .zp, g.tz(1));
-        g.a.opL(.lda, .imm, g.static_l, base, .lo) catch |e| return g.encErr(e);
+        g.a.opL(.lda, .imm, g.array_l, base, .lo) catch |e| return g.encErr(e);
         try g.o(.sta, .zp, w);
-        g.a.opL(.lda, .imm, g.static_l, base, .hi) catch |e| return g.encErr(e);
+        g.a.opL(.lda, .imm, g.array_l, base, .hi) catch |e| return g.encErr(e);
         try g.o(.sta, .zp, w + 1);
         try g.o(.lda, .imm, @intCast((2 * n) & 0xff));
         try g.o(.sta, .zp, w + 2);
@@ -986,7 +1016,8 @@ pub const Gen = struct {
 
     /// True when ACC holds the 2 bytes of the static RAM at `off` now:
     /// a load of them needs no code.
-    fn accHolds(g: *Gen, l: Label, off: u32) bool {
+    fn accHolds(g: *Gen, l0: Label, off0: u32) bool {
+        const l, const off = if (l0 == g.static_l) g.statRef(off0) else .{ l0, off0 };
         const e = enc.Asm.numKey;
         const k = enc.Asm.labelKey;
         return g.a.equal(e(.zp, g.acc(0)).?, k(.abs, l, @intCast(off), .word).?) and
@@ -1163,7 +1194,7 @@ pub const Gen = struct {
         const list = ar.len != null and !append;
         try g.rtCall(if (list) .elem_list else .elem_fix);
         const base: i32 = @intCast(g.array_off[array]);
-        g.a.wordL(g.static_l, base) catch |e| return g.encErr(e);
+        g.a.wordL(g.array_l, base) catch |e| return g.encErr(e);
         if (list) {
             g.a.wordL(g.static_l, @intCast(g.global_off[ar.len.?])) catch |e| return g.encErr(e);
         } else {
@@ -1947,6 +1978,11 @@ pub const Gen = struct {
                         return;
                     }
                     if (op == .div) return g.shrConst(k);
+                    if (k >= 1 and k <= 7) {
+                        try g.setLine();
+                        try g.o(.ldx, .imm, k);
+                        return g.rtCall(.shl_x);
+                    }
                     try g.o(.lda, .imm, k);
                     try g.o(.sta, .zp, g.bz(0));
                     try g.o(.lda, .imm, 0);
@@ -1961,6 +1997,14 @@ pub const Gen = struct {
             .shr => if (y.k == .int and y.k.int >= 1 and y.k.int <= 15) {
                 try g.expr(x);
                 return g.shrConst(@intCast(y.k.int));
+            },
+            // A left shift by a constant from 1 to 7: one check of the
+            // overflow, then the shifts.
+            .shl => if (y.k == .int and y.k.int >= 1 and y.k.int <= 7) {
+                try g.expr(x);
+                try g.setLine();
+                try g.o(.ldx, .imm, @intCast(y.k.int));
+                return g.rtCall(.shl_x);
             },
             else => {},
         }

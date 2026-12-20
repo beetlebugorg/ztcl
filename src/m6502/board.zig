@@ -76,6 +76,11 @@ pub const Board = struct {
     pub fn org(b: *const Board) u16 {
         return if (b.nes) b.load else b.load + 12;
     }
+    /// Free RAM below the load address, from `low_lo` to `low_hi` (one
+    /// past), for the arrays when they fit: the image does not hold
+    /// them, and the start clears them. 0 and 0 for none.
+    low_lo: u16 = 0,
+    low_hi: u16 = 0,
 };
 
 /// The free bytes of the zero page: $FB to $FE, and the temporary bytes
@@ -101,6 +106,10 @@ pub const c64: Board = .{
     // BASIC does not use while its ROM is off.
     .zp_lo = 0x39,
     .zp_hi = 0x73,
+    // The buffer of the tape and the screen at $0400, which the KERNAL
+    // writes only at the end of the program.
+    .low_lo = 0x0334,
+    .low_hi = 0x0800,
 };
 
 /// The C128 in its C128 mode, bank 15: BASIC at $1C01, the BASIC ROM at

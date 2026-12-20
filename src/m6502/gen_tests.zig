@@ -521,6 +521,58 @@ test "6502: a right shift and a divide by a constant power of two" {
     );
 }
 
+test "6502: a left shift and a multiply by a constant power of two" {
+    try expectOut(
+        \\set n 0
+        \\foreach a {-16384 -16383 -1 0 1 16382 16383} {
+        \\    set n [expr {($n * 3 + ($a << 1) / 64 + ($a * 2) / 128) % 1009}]
+        \\}
+        \\foreach a {-8192 -8191 -1 0 1 8190 8191} {
+        \\    set n [expr {($n * 3 + ($a << 2) / 64 + ($a * 4) / 128) % 1009}]
+        \\}
+        \\foreach a {-4096 -4095 -1 0 1 4094 4095} {
+        \\    set n [expr {($n * 3 + ($a << 3) / 64 + ($a * 8) / 128) % 1009}]
+        \\}
+        \\foreach a {-2048 -2047 -1 0 1 2046 2047} {
+        \\    set n [expr {($n * 3 + ($a << 4) / 64 + ($a * 16) / 128) % 1009}]
+        \\}
+        \\foreach a {-1024 -1023 -1 0 1 1022 1023} {
+        \\    set n [expr {($n * 3 + ($a << 5) / 64 + ($a * 32) / 128) % 1009}]
+        \\}
+        \\foreach a {-512 -511 -1 0 1 510 511} {
+        \\    set n [expr {($n * 3 + ($a << 6) / 64 + ($a * 64) / 128) % 1009}]
+        \\}
+        \\foreach a {-256 -255 -1 0 1 254 255} {
+        \\    set n [expr {($n * 3 + ($a << 7) / 64 + ($a * 128) / 128) % 1009}]
+        \\}
+        \\puts $n
+    ,
+        \\963
+        \\
+    );
+    try expectStop("set x 256\nputs [expr {$x << 7}]", .overflow, 2);
+    try expectStop("set x -257\nputs [expr {$x * 128}]", .overflow, 2);
+    try expectStop("set x 16384\nputs [expr {$x * 2}]", .overflow, 2);
+}
+
+test "6502: the arrays and the frames go in the free RAM below the program" {
+    try expectOutC64(
+        \\ztcl::board::array a 8
+        \\proc f {x y} {
+        \\    global a
+        \\    set z [expr {$x * 10 + $y}]
+        \\    set a($x) $z
+        \\    return $z
+        \\}
+        \\set s 0
+        \\for {set i 0} {$i < 8} {incr i} { incr s [f $i 3] }
+        \\puts "$s $a(0) $a(7)"
+    ,
+        \\304 3 73
+        \\
+    );
+}
+
 test "6502: peekw reads an int of 2 bytes" {
     try expectOutC64(
         \\namespace import ztcl::board::*

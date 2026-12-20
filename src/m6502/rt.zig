@@ -83,7 +83,7 @@ const raster_a2 = raster_v2 + 2;
 /// The offsets of the 9 operands of LDA abs,Y that read the table.
 const raster_sites = [_]i32{ 28, 38, 49, 59, 69, 79, 88, 95, 102 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x, zp_back, mulc };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x, zp_back, mulc, shl_x };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -1113,15 +1113,47 @@ pub const Rt = struct {
                 try a.branch(.beq, done);
                 try rt.o0(.tax);
                 a.bind(bits);
-                const l = try rt.here();
+                // The high byte stays in A: 16 cycles a bit.
                 try rt.o(.lda, .zp, rt.acc(1));
+                const l = try rt.here();
                 try rt.o(.cmp, .imm, 0x80);
-                try rt.o(.ror, .zp, rt.acc(1));
+                try rt.o0(.ror);
                 try rt.o(.ror, .zp, rt.acc(0));
                 try rt.o0(.dex);
                 try a.branch(.bne, l);
+                try rt.o(.sta, .zp, rt.acc(1));
                 a.bind(done);
                 try rt.o0(.rts);
+            },
+            .shl_x => {
+                // ACC = ACC << X, X from 1 to 7. The int overflows when
+                // ACC is not in -2^(15-X) .. 2^(15-X)-1: then the high
+                // byte plus 2^(7-X) is 2^(8-X) or more, unsigned. The
+                // check is once, and the high byte stays in A: 12 cycles
+                // a bit.
+                const add = try a.newLabel();
+                const lim = try a.newLabel();
+                const ok = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o0(.clc);
+                try a.opL(.adc, .absx, add, 0, .word);
+                try a.opL(.cmp, .absx, lim, 0, .word);
+                try a.branch(.bcc, ok);
+                try rt.fail(.overflow);
+                a.bind(ok);
+                try rt.o(.lda, .zp, rt.acc(1));
+                const l = try rt.here();
+                try rt.o(.asl, .zp, rt.acc(0));
+                try rt.o0(.rol);
+                try rt.o0(.dex);
+                try a.branch(.bne, l);
+                try rt.o(.sta, .zp, rt.acc(1));
+                try rt.o0(.rts);
+                // The tables for X from 0 to 7 (0 is not used).
+                a.bind(add);
+                for (0..8) |k| try a.byte(if (k == 0) 0 else @as(u8, 1) << @intCast(7 - k));
+                a.bind(lim);
+                for (0..8) |k| try a.byte(if (k == 0) 0xff else @as(u8, 1) << @intCast(8 - k));
             },
             .fill, .copy => {
                 // fill writes B to W + 2 bytes (1 or more) from (W); copy
