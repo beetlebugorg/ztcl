@@ -209,7 +209,7 @@ pub fn insBytes(i: *const vm.Ins) [16]u8 {
     out[1] = i.x;
     std.mem.writeInt(u32, out[4..8], i.a, .little);
     std.mem.writeInt(u32, out[8..12], i.b, .little);
-    std.mem.writeInt(u32, out[12..16], i.c, .little);
+    std.mem.writeInt(u32, out[12..16], @as(u32, i.c), .little);
     return out;
 }
 

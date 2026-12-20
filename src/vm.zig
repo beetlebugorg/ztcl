@@ -190,12 +190,18 @@ pub const Op = enum(u8) {
 /// The mark of a literal in the table of `lindex_slots`.
 pub const lit_bit: u32 = 1 << 31;
 
+/// One instruction in 12 bytes. `c` has 16 bits: it is the target of
+/// `jf_vv` and `jf_vi`, the outer site of `lsplice`, or the table of a
+/// `str_eq_jump`. A compile that needs more bits runs again with no
+/// such form (`Compiler.wide`). The third operand of 32 bits made each
+/// instruction 16 bytes, and only a few of them use it (#2555). `b`
+/// stays at the offset 8, where the JIT reads the step of `incr`.
 pub const Ins = extern struct {
     op: Op,
     x: u8 = 0,
+    c: u16 = 0,
     a: u32 = 0,
     b: u32 = 0,
-    c: u32 = 0,
 };
 
 const no_target = std.math.maxInt(u32);
@@ -482,6 +488,11 @@ pub fn isCheck(op: Op) bool {
 
 const Compiler = struct {
     it: *Interp,
+    /// True for the second compile of a script whose first compile had
+    /// a `c` operand over 16 bits (`Ins`): no form with `c` then.
+    wide: bool = false,
+    /// Set when a `c` operand does not fit in 16 bits.
+    too_wide: bool = false,
     /// The scratch memory of the compile, outside the heap: its lists grow
     /// there, and `Code` gets an exact copy of each (`keepParts`), so a
     /// compile leaves no garbage between the blocks that it keeps (#2534).
@@ -542,7 +553,11 @@ const Compiler = struct {
 
     fn patch(c: *Compiler, at: u32) void {
         const i = &c.ins.items[at];
-        if (i.op == .jf_vv or i.op == .jf_vi) i.c = c.here() else i.a = c.here();
+        if (i.op == .jf_vv or i.op == .jf_vi) {
+            const to = c.here();
+            if (to > std.math.maxInt(u16)) c.too_wide = true;
+            i.c = @truncate(to);
+        } else i.a = c.here();
         c.label = c.here();
     }
 
@@ -658,7 +673,7 @@ const Compiler = struct {
                 .lt, .gt, .le, .ge, .eq, .ne => true,
                 else => false,
             };
-            if (compare and isVarNode(b.a) and (isVarNode(b.b) or isIntNode(b.b))) {
+            if (compare and !c.wide and isVarNode(b.a) and (isVarNode(b.b) or isIntNode(b.b))) {
                 const a = (try c.varNode(b.a)).?;
                 if (isVarNode(b.b)) {
                     return c.emit(.{ .op = .jf_vv, .x = @backingInt(b.op), .a = a, .b = (try c.varNode(b.b)).? });
@@ -1487,9 +1502,11 @@ const Compiler = struct {
         for (inner.words[2..]) |w| if (!spliceWord(w, if (k) name else null)) return false;
         const drop = c.arm_drop;
         const base = c.depth;
+        // The outer site goes in `c`, which has 16 bits.
+        if (c.sites.items.len + 2 > std.math.maxInt(u16)) return false;
         const g = try c.emit(.{ .op = .guard });
         const s = try c.slot(name);
-        _ = try c.emit(.{ .op = if (drop) .lsplice_drop else .lsplice, .a = s, .b = try c.site(inner), .c = try c.site(cmd) });
+        _ = try c.emit(.{ .op = if (drop) .lsplice_drop else .lsplice, .a = s, .b = try c.site(inner), .c = @intCast(try c.site(cmd)) });
         try c.colds.append(c.big, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
         c.depth = base;
         c.push(1);
@@ -1669,10 +1686,10 @@ const Compiler = struct {
         }
         // A long exact chain: the head gets the hashes of the patterns.
         const count = arms.items.len - @intFromBool(has_default);
-        if (!glob and count >= switch_table) {
+        if (!glob and count >= switch_table and c.tables.items.len < std.math.maxInt(u16)) {
             const head = &c.ins.items[tests[0]];
             head.x = 2;
-            head.c = try c.addTable(try switchTable(c.a, arms.items[0..count]));
+            head.c = @intCast(try c.addTable(try switchTable(c.a, arms.items[0..count])));
         }
         var ends: std.ArrayList(u32) = .empty;
         var default_jump: u32 = no_target;
@@ -1996,10 +2013,16 @@ const Compiler = struct {
 const probe_on = @import("probe.zig").enabled;
 
 pub fn compileProc(it: *Interp, p: *interp.Proc, s: *interp.Script) Error!*Code {
+    if (try compileProcAs(it, p, s, false)) |code| return code;
+    return (try compileProcAs(it, p, s, true)).?;
+}
+
+/// `compileProc`, or null when the code needs `wide` and `wide` is false.
+fn compileProcAs(it: *Interp, p: *interp.Proc, s: *interp.Script, wide: bool) Error!?*Code {
     const a = it.alloc();
     var scratch: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer scratch.deinit();
-    var c: Compiler = .{ .it = it, .a = scratch.allocator(), .keep = a, .big = it.heap.backing };
+    var c: Compiler = .{ .it = it, .a = scratch.allocator(), .keep = a, .big = it.heap.backing, .wide = wide };
     defer c.freeLists();
     for (p.params) |prm| try c.names.append(c.big, prm.name);
     if (p.has_args) try c.names.append(c.big, "args");
@@ -2017,6 +2040,7 @@ pub fn compileProc(it: *Interp, p: *interp.Proc, s: *interp.Script) Error!*Code 
     try c.compileScript(s);
     _ = try c.emit(.{ .op = .ret });
     try c.finish();
+    if (c.too_wide) return null;
     if (lines != null) try @import("probe.zig").noteScripts(it, p, &c.bases);
     const code = try a.create(Code);
     code.* = .{
@@ -2051,10 +2075,17 @@ pub fn compileDropped(it: *Interp, s: *interp.Script) Error!*Code {
 }
 
 fn compileNamedAs(it: *Interp, s: *interp.Script, drop: bool) Error!*Code {
+    if (try compileNamedWide(it, s, drop, false)) |code| return code;
+    return (try compileNamedWide(it, s, drop, true)).?;
+}
+
+/// `compileNamedAs`, or null when the code needs `wide` and `wide` is
+/// false.
+fn compileNamedWide(it: *Interp, s: *interp.Script, drop: bool, wide: bool) Error!?*Code {
     const a = it.alloc();
     var scratch: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer scratch.deinit();
-    var c: Compiler = .{ .it = it, .a = scratch.allocator(), .keep = a, .big = it.heap.backing, .named = true };
+    var c: Compiler = .{ .it = it, .a = scratch.allocator(), .keep = a, .big = it.heap.backing, .named = true, .wide = wide };
     defer c.freeLists();
     // A script of a proc body with probes gets the probes of its lines.
     const of = if (probe_on and it.traces.probes != null) @import("probe.zig").scriptOf(it, s) else null;
@@ -2083,6 +2114,7 @@ fn compileNamedAs(it: *Interp, s: *interp.Script, drop: bool) Error!*Code {
     } else try c.compileScript(s);
     _ = try c.emit(.{ .op = .ret });
     try c.finish();
+    if (c.too_wide) return null;
     const hints = try a.alloc(u32, c.names.items.len);
     @memset(hints, 0);
     const code = try a.create(Code);

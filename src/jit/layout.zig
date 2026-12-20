@@ -280,7 +280,7 @@ pub fn probe() ?Layout {
     l.code_lits = @offsetOf(vm.Code, "lits") + l.slice_ptr;
     l.code_ins = @offsetOf(vm.Code, "ins") + l.slice_ptr;
     l.ins_size = @sizeOf(vm.Ins);
-    if (l.ins_size != 16 or @offsetOf(vm.Ins, "b") != 8) return null;
+    if (l.ins_size != 12 or @offsetOf(vm.Ins, "b") != 8) return null;
 
     inline for (comptime std.meta.fieldNames(Layout)) |name| {
         if (@FieldType(Layout, name) == u32 and @field(l, name) > max_offset) return null;
@@ -290,7 +290,7 @@ pub fn probe() ?Layout {
 
 /// The marker and the version of a layout record.
 const record_magic = "ZTCLLAY";
-const record_version: u8 = 1;
+const record_version: u8 = 2;
 
 /// The bytes of a layout record.
 pub const record_len = blk: {

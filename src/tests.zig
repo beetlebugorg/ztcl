@@ -7571,3 +7571,22 @@ test "ztcl code def finds a definition and skips a file that only uses the name"
     try std.testing.expect(std.mem.indexOf(u8, got, "a.zig:2-4 pub fn widget(a: u8) u8") != null);
     try std.testing.expect(std.mem.indexOf(u8, got, "b.zig") == null);
 }
+
+test "a jump over more than 65,535 instructions compiles again with no fused compare (#2555)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The body of the `if` and of the `while` is far longer than the 16
+    // bits of the target of `jf_vv` and `jf_vi`.
+    _ = try it.eval(
+        \\set body [string repeat "incr x\n" 40000]
+        \\proc big {i n} "set x 0; if {\$i < \$n} {$body}; while {\$i < 1} {$body; incr i}; return \$x"
+    );
+    const r = try it.eval("list [big 0 1] [big 1 0] [big 2 5]");
+    try std.testing.expectEqualStrings("80000 0 40000", try it.str(r));
+    const c = it.findCommand("big").?;
+    for (c.impl.proc.code.?.ins) |in| {
+        try std.testing.expect(in.op != .jf_vv and in.op != .jf_vi);
+    }
+    try std.testing.expect(c.impl.proc.code.?.ins.len > std.math.maxInt(u16));
+}
