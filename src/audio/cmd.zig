@@ -78,6 +78,8 @@ pub const State = struct {
     device: Device = .none,
     rate: u32 = 48000,
     latency: f64 = 10,
+    /// The voices of the engine (`configure -voices`).
+    nvoices: u32 = engine_mod.max_voices,
     command: []const u8 = "",
     sounds: std.AutoArrayHashMapUnmanaged(u32, *Sound) = .empty,
     voices: std.AutoArrayHashMapUnmanaged(u32, VoiceInfo) = .empty,
@@ -339,7 +341,8 @@ fn engineOption(it: *Interp, s: *State, name: []const u8) Error!Value {
     if (eql(u8, name, "-interruption")) return .{ .str = @tagName(s.interruption) };
     if (eql(u8, name, "-nowplaying")) return .{ .str = s.nowplaying };
     if (eql(u8, name, "-category")) return .{ .str = @tagName(s.category) };
-    return it.fail("bad option \"{s}\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", .{name});
+    if (eql(u8, name, "-voices")) return .{ .int = s.nvoices };
+    return it.fail("bad option \"{s}\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, or -voices", .{name});
 }
 
 /// The render lead in ms: the time from a frame in `render` to the ear.
@@ -350,7 +353,7 @@ fn leadMs(s: *const State) u32 {
     return s.route_lead orelse s.info.latency_ms;
 }
 
-const engine_options = [_][]const u8{ "-category", "-command", "-device", "-interruption", "-latency", "-lead", "-nowplaying", "-rate" };
+const engine_options = [_][]const u8{ "-category", "-command", "-device", "-interruption", "-latency", "-lead", "-nowplaying", "-rate", "-voices" };
 
 /// The dict of `-nowplaying`: the keys `title`, `artist`, `album`, and
 /// `duration` in seconds. The strings stay in the dict of the script.
@@ -415,6 +418,11 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         } else if (std.mem.eql(u8, name, "-nowplaying")) {
             np = try nowPlaying(it, v);
             np_text = try it.str(v);
+        } else if (std.mem.eql(u8, name, "-voices")) {
+            const n = try it.int(v);
+            if (n < 1 or n > engine_mod.max_voices) return it.failCode("ZTCL AUDIO VALUE", "bad voice count \"{d}\": must be 1 to {d}", .{ n, engine_mod.max_voices });
+            s.nvoices = @intCast(n);
+            if (s.engine) |e| e.nvoices.store(s.nvoices, .release);
         } else if (std.mem.eql(u8, name, "-lead")) {
             return it.fail("option \"-lead\" is read-only", .{});
         } else _ = try engineOption(it, s, name);
@@ -435,6 +443,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         if (dev == .offline or dev == .default) {
             const e = try gpa(it).create(Engine);
             e.* = Engine.init(rate);
+            e.nvoices.store(s.nvoices, .release);
             s.engine = e;
         }
         if (dev == .default) {
@@ -653,8 +662,15 @@ fn startVoice(it: *Interp, s: *State, e: *Engine, sid: u32, snd: *Sound, v: Voic
             return x.e.cmds.push(.{ .play = .{ .id = h, .sound = x.snd, .at = x.v.at, .gain = x.v.gain, .pan = x.v.pan, .choke = x.v.choke, .loops = x.v.loops } });
         }
     };
-    const h = try device.open(it, script, .{ .script = "" }, Start{ .e = e, .snd = snd, .v = v }, Start.go) orelse
+    // Each play waits in the schedule of the engine until its start, and a
+    // full schedule refuses the play: the engine drops no note.
+    if (e.scheduled.load(.acquire) >= engine_mod.max_scheduled)
+        return it.failCode("ZTCL AUDIO FULL", "the schedule of the audio engine is full: {d} notes wait", .{engine_mod.max_scheduled});
+    _ = e.scheduled.fetchAdd(1, .acq_rel);
+    const h = try device.open(it, script, .{ .script = "" }, Start{ .e = e, .snd = snd, .v = v }, Start.go) orelse {
+        _ = e.scheduled.fetchSub(1, .acq_rel);
         return it.failCode("ZTCL AUDIO BUSY", "the audio engine is busy", .{});
+    };
     try s.voices.put(gpa(it), h, .{ .sound = sid, .gain = v.gain, .pan = v.pan, .owned = owned });
     try pump(it, s);
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "voice{d}", .{h}) };
@@ -1287,6 +1303,18 @@ fn info(it: *Interp, s: *State, args: []const Value) Error!Value {
         return value.newList(it.alloc(), items.items);
     }
     const text = try it.str(args[0]);
+    if (std.mem.eql(u8, text, "engine")) {
+        // The voices that sound, the notes that wait for a voice, and the
+        // two limits.
+        const e = s.engine;
+        const vals = [_]Value{
+            .{ .str = "playing" },  .{ .int = if (e) |x| x.playing.load(.acquire) else 0 },
+            .{ .str = "queued" },   .{ .int = if (e) |x| x.scheduled.load(.acquire) else 0 },
+            .{ .str = "voices" },   .{ .int = s.nvoices },
+            .{ .str = "schedule" }, .{ .int = engine_mod.max_scheduled },
+        };
+        return value.newList(it.alloc(), &vals);
+    }
     if (idOf(text, "pattern") != null) {
         const id = try patternId(it, s, text);
         var items: std.ArrayList(Value) = .empty;
@@ -1384,6 +1412,47 @@ fn expectError(it: *Interp, script: []const u8, msg: []const u8, code: []const u
         return;
     };
     return error.TestUnexpectedResult;
+}
+
+test "audio engine: a note takes a voice at its start, so 10,000 queued notes all sound (#2517)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try expectEval(&it,
+        \\ztcl::audio configure -device offline -rate 48000
+        \\set s [ztcl::audio load -wave sine -freq 440 -length 100 -gain 0.2]
+        \\for {set i 0} {$i < 10000} {incr i} { ztcl::audio play $s -at [expr {$i * 288}] }
+        \\ztcl::audio info engine
+    , "playing 0 queued 10000 voices 64 schedule 16384");
+    // Each second of the render has sound: no note was stolen before it
+    // started.
+    try expectEval(&it,
+        \\set pcm [ztcl::audio render 60000 -format s16]
+        \\set zero [string repeat \x00 192000]
+        \\set silent 0
+        \\for {set k 0} {$k < 60} {incr k} {
+        \\    if {[string range $pcm [expr {$k * 192000}] [expr {$k * 192000 + 191999}]] eq $zero} {incr silent}
+        \\}
+        \\list $silent [dict get [ztcl::audio info engine] queued]
+    , "0 0");
+    // A stop before the start of a note: the note never sounds. A voice
+    // count of 1 steals the playing note, never a note that waits.
+    try expectEval(&it,
+        \\ztcl::audio render 1000
+        \\ztcl::audio configure -voices 1
+        \\set a [ztcl::audio play $s -in 10]
+        \\ztcl::audio stop $a
+        \\set b [ztcl::audio play $s -in 500]
+        \\set c [ztcl::audio play $s -in 520]
+        \\set pcm [ztcl::audio render 400 -format s16]
+        \\list [expr {$pcm eq [string repeat \x00 [string length $pcm]]}] [ztcl::audio cget -voices] [dict get [ztcl::audio info engine] queued]
+    , "1 1 2");
+    try expectError(&it, "ztcl::audio configure -voices 65", "bad voice count \"65\": must be 1 to 64", "ZTCL AUDIO VALUE");
+    // A full schedule refuses a play: it drops no note.
+    try expectError(&it,
+        \\ztcl::audio configure -voices 64
+        \\for {set i 0} {$i < 20000} {incr i} { ztcl::audio play $s -in 1000000 }
+    , "the schedule of the audio engine is full: 16384 notes wait", "ZTCL AUDIO FULL");
 }
 
 test "audio engine: a voice starts at its exact frame, and render is the same each run" {
@@ -1516,7 +1585,7 @@ test "audio engine: the errors" {
     try expectError(&it, "ztcl::audio load -wave sine", "no audio device: use ztcl::audio configure -device", "ZTCL AUDIO DEVICE");
     try expectError(&it, "ztcl::audio configure -device default", "the audio device is not available on this platform", "ZTCL AUDIO UNAVAILABLE");
     try expectError(&it, "ztcl::audio configure -device loud", "bad device \"loud\": must be default, none, or offline", "NONE");
-    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", "NONE");
+    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, or -voices", "NONE");
     _ = try it.eval("ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine]");
     try expectError(&it, "ztcl::audio play sound9", "sound \"sound9\" doesn't exist", "TCL LOOKUP AUDIO sound9");
     try expectError(&it, "ztcl::audio cget voice7 -gain", "voice \"voice7\" doesn't exist", "TCL LOOKUP AUDIO voice7");

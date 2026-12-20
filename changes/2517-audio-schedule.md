@@ -1,0 +1,2 @@
+<!-- area: Modules -->
+- **Notes in the future of `ztcl::audio`** (#2517): a note of `play -in` or `play -at` waits in a schedule and takes a voice only when it starts, so the engine no longer steals a note that has yet to sound, and a full schedule (16,384 notes) gives `ZTCL AUDIO FULL` in place of a silent drop. `configure -voices N` sets the voice count, and `info engine` gives the voices, the queued notes, and the limits.

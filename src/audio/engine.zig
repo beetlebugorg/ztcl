@@ -86,6 +86,8 @@ pub const Layer = struct {
 };
 
 pub const max_voices = 64;
+/// The plays with a start frame that wait for it (`play -in`, `-at`).
+pub const max_scheduled = 16384;
 /// The frames of the fade of a stop.
 pub const fade = 64;
 
@@ -295,6 +297,23 @@ pub fn Ring(comptime T: type, comptime n: u32) type {
     };
 }
 
+/// A play that waits for its start frame.
+const Waiting = struct {
+    id: u32,
+    sound: *Sound,
+    at: u64,
+    order: u64,
+    gain: f32,
+    pan: f32,
+    choke: u16,
+    loops: u32,
+    stop_at: ?u64 = null,
+
+    fn before(a: Waiting, b: Waiting) bool {
+        return a.at < b.at or (a.at == b.at and a.order < b.order);
+    }
+};
+
 const Voice = struct {
     id: u32,
     sound: *Sound,
@@ -332,6 +351,22 @@ pub const Engine = struct {
     seqs: [max_patterns]?Seq = @splat(null),
     /// The events that a full ring dropped.
     dropped: u32 = 0,
+    /// The plays that wait for their start frame: a heap of the earliest
+    /// start, then of the first command. A note takes a voice only at its
+    /// start, so a steal never takes a note that has yet to sound.
+    waiting: [max_scheduled]Waiting = undefined,
+    nwaiting: u32 = 0,
+    /// The count of the commands of the order of plays.
+    order: u64 = 0,
+    /// The plays that the interpreter sent and that have no voice yet. The
+    /// interpreter adds 1 before it sends a play, and refuses a play at
+    /// `max_scheduled`, so the heap has room for each play.
+    scheduled: std.atomic.Value(u32) = .init(0),
+    /// The voices that the engine may use, 1 to `max_voices`
+    /// (`configure -voices`).
+    nvoices: std.atomic.Value(u32) = .init(max_voices),
+    /// The voices that played in the last buffer, for `info`.
+    playing: std.atomic.Value(u32) = .init(0),
 
     pub fn init(rate: u32) Engine {
         return .{ .rate = rate };
@@ -351,6 +386,13 @@ pub const Engine = struct {
         @memset(out, 0);
         const n: u64 = out.len / 2;
         for (&e.seqs) |*slot| if (slot.* != null) e.advance(slot, e.frame + n);
+        while (e.nwaiting > 0 and e.waiting[0].at < e.frame + n) {
+            const w = e.popWaiting();
+            const v = e.startVoice(w.id, w.sound, w.at, w.gain, w.gain, w.pan, w.choke);
+            v.loops = w.loops;
+            v.stop_at = w.stop_at;
+            _ = e.scheduled.fetchSub(1, .release);
+        }
         for (&e.voices) |*slot| {
             if (slot.*) |*v| {
                 if (e.mix(v, out, n)) |ev| {
@@ -360,6 +402,7 @@ pub const Engine = struct {
             }
         }
         e.frame += n;
+        e.playing.store(e.live(), .release);
     }
 
     /// The count of patterns that play or wait.
@@ -489,21 +532,53 @@ pub const Engine = struct {
 
     fn apply(e: *Engine, c: Cmd) void {
         switch (c) {
-            .play => |p| {
-                e.startVoice(p.id, p.sound, p.at, p.gain, p.gain, p.pan, p.choke).loops = p.loops;
+            .play => |p| e.pushWaiting(.{ .id = p.id, .sound = p.sound, .at = p.at, .order = e.order, .gain = p.gain, .pan = p.pan, .choke = p.choke, .loops = p.loops }),
+            .stop => |s| {
+                for (&e.voices) |*slot| {
+                    if (slot.*) |*v| if (v.id == s.id and v.stop_at == null) {
+                        v.stop_at = @max(s.at, e.frame);
+                    };
+                }
+                // A note that would stop at or before its start never sounds.
+                var k: u32 = 0;
+                while (k < e.nwaiting) {
+                    const w = &e.waiting[k];
+                    if (w.id == s.id and w.stop_at == null) {
+                        const at = @max(s.at, e.frame);
+                        if (at <= w.at) {
+                            e.post(.{ .id = w.id, .frame = at, .stopped = true });
+                            e.removeWaiting(k);
+                            _ = e.scheduled.fetchSub(1, .release);
+                            continue;
+                        }
+                        w.stop_at = at;
+                    }
+                    k += 1;
+                }
             },
-            .stop => |s| for (&e.voices) |*slot| {
-                if (slot.*) |*v| if (v.id == s.id and v.stop_at == null) {
-                    v.stop_at = @max(s.at, e.frame);
-                };
-            },
-            .set => |s| for (&e.voices) |*slot| {
-                if (slot.*) |*v| if (v.id == s.id) {
-                    v.gain = s.gain;
-                    v.pan = s.pan;
+            .set => |s| {
+                for (&e.voices) |*slot| {
+                    if (slot.*) |*v| if (v.id == s.id) {
+                        v.gain = s.gain;
+                        v.pan = s.pan;
+                    };
+                }
+                for (e.waiting[0..e.nwaiting]) |*w| if (w.id == s.id) {
+                    w.gain = s.gain;
+                    w.pan = s.pan;
                 };
             },
             .free => |snd| {
+                var k: u32 = 0;
+                while (k < e.nwaiting) {
+                    if (e.waiting[k].sound == snd) {
+                        e.post(.{ .id = e.waiting[k].id, .frame = e.frame, .stopped = true });
+                        e.removeWaiting(k);
+                        _ = e.scheduled.fetchSub(1, .release);
+                        continue;
+                    }
+                    k += 1;
+                }
                 for (&e.voices) |*slot| {
                     if (slot.*) |v| if (v.sound == snd) {
                         e.post(.{ .id = v.id, .frame = e.frame, .stopped = true });
@@ -570,11 +645,62 @@ pub const Engine = struct {
         }
     }
 
+    fn pushWaiting(e: *Engine, w: Waiting) void {
+        e.order += 1;
+        // The interpreter counts the plays, so the heap has room.
+        if (e.nwaiting == max_scheduled) {
+            e.dropped +|= 1;
+            _ = e.scheduled.fetchSub(1, .release);
+            return;
+        }
+        var k = e.nwaiting;
+        e.nwaiting += 1;
+        e.waiting[k] = w;
+        while (k > 0) {
+            const up = (k - 1) / 2;
+            if (!e.waiting[k].before(e.waiting[up])) break;
+            std.mem.swap(Waiting, &e.waiting[k], &e.waiting[up]);
+            k = up;
+        }
+    }
+
+    fn popWaiting(e: *Engine) Waiting {
+        const w = e.waiting[0];
+        e.removeWaiting(0);
+        return w;
+    }
+
+    /// Takes the entry `k` out of the heap. The caller gives back 1 to the
+    /// count of the interpreter.
+    fn removeWaiting(e: *Engine, k0: u32) void {
+        e.nwaiting -= 1;
+        if (k0 == e.nwaiting) return;
+        e.waiting[k0] = e.waiting[e.nwaiting];
+        var k = k0;
+        while (k > 0) {
+            const up = (k - 1) / 2;
+            if (!e.waiting[k].before(e.waiting[up])) break;
+            std.mem.swap(Waiting, &e.waiting[k], &e.waiting[up]);
+            k = up;
+        }
+        while (true) {
+            var m = k;
+            const l = 2 * k + 1;
+            const r = l + 1;
+            if (l < e.nwaiting and e.waiting[l].before(e.waiting[m])) m = l;
+            if (r < e.nwaiting and e.waiting[r].before(e.waiting[m])) m = r;
+            if (m == k) break;
+            std.mem.swap(Waiting, &e.waiting[k], &e.waiting[m]);
+            k = m;
+        }
+    }
+
     /// A free slot, or the slot of the voice to steal: the one of the
     /// lowest gain, and of those the oldest. Its end is an event.
     fn freeSlot(e: *Engine) *?Voice {
         var best: usize = 0;
-        for (&e.voices, 0..) |*slot, k| {
+        const n = @max(@min(e.nvoices.load(.acquire), max_voices), 1);
+        for (e.voices[0..n], 0..) |*slot, k| {
             const v = slot.* orelse return slot;
             const b = e.voices[best].?;
             if (v.gain < b.gain or (v.gain == b.gain and v.at < b.at)) best = k;

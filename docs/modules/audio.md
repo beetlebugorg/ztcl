@@ -82,6 +82,10 @@ set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 
 [Commands](#commands) lists the commands of the engine: `configure`, `cget`, `load`, `unload`, `play` of a sound, `pattern`, `tempo`, `stop`, `position`, `render`, and `info`.
 
+### Notes in the future
+
+A note with `play -in` or `play -at` waits in the schedule of the engine and takes a voice only when it starts, so a script can queue minutes of music ahead. The engine plays at most `-voices` notes at once (64 by default). When each voice sounds at a start, it stops the quietest voice, never a note that has yet to start. The schedule holds 16,384 notes, and a play past that fails with `ZTCL AUDIO FULL`. `ztcl::audio info engine` gives the voices that play, the notes that wait, and the two limits.
+
 ### Patterns
 
 A pattern is a Tcl list of `SOUND STEPS` pairs. A step is `X` (an accent), `x` (a hit at the gain of `-accent`), `.` (a rest), a gain from 0 to 1, or `{X TICKS}` with an offset in ticks (960 for each quarter note). The first element of a pair can have options of the track: `[list $hat -choke 1 -gain 0.7 -pan 0.3]`. A track can hold several whole bars, and a shorter track repeats inside the cycle of the longest one. This example plays two bars of a drum pattern in sixteenths with swing, changes the tempo exactly at bar 2, and reads each beat:
