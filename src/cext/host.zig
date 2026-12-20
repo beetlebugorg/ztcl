@@ -776,6 +776,8 @@ fn varEval(ip: *Interp, ...) callconv(.c) c_int {
 }
 
 pub const TCL_LEAVE_ERR_MSG: c_int = 0x200;
+pub const TCL_APPEND_VALUE: c_int = 4;
+pub const TCL_LIST_ELEMENT: c_int = 8;
 
 /// The name `name1(name2)`, or `name1`.
 pub fn varName(buf: *std.ArrayList(u8), n1: []const u8, n2: ?[]const u8) []const u8 {
@@ -832,12 +834,24 @@ pub fn Tcl_GetVar(ip: *Interp, n: [*:0]const u8, flags: c_int) callconv(.c) ?[*:
     return Tcl_GetVar2(ip, n, null, flags);
 }
 
-pub fn setVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, v: *Obj, flags: c_int) ?*Obj {
-    _ = own(v);
+pub fn setVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, v_in: *Obj, flags: c_int) ?*Obj {
+    _ = own(v_in);
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
     const n = varName(&buf, n1, n2);
     if (elementWithIndex(ip, n, n1, n2, "set", flags)) return null;
+    // TCL_APPEND_VALUE appends to the old value, and TCL_LIST_ELEMENT
+    // adds the value as a list element, with a space after an old value.
+    var v = v_in;
+    if (flags & (TCL_APPEND_VALUE | TCL_LIST_ELEMENT) != 0) {
+        const old: []const u8 = if (flags & TCL_APPEND_VALUE != 0) (if (getVar(ip, n1, n2, 0)) |o| text(o) else "") else "";
+        v = own(Tcl_NewStringObj(old.ptr, @intCast(old.len)));
+        const add = if (flags & TCL_LIST_ELEMENT != 0) blk: {
+            if (old.len > 0) obj.Tcl_AppendToObj(v, " ", 1);
+            break :blk text(own(obj.Tcl_NewListObj(1, &[_]*Obj{v_in})));
+        } else text(v_in);
+        obj.Tcl_AppendToObj(v, add.ptr, @intCast(add.len));
+    }
     if (call(ip, .var_set, &.{ Tcl_NewStringObj(n.ptr, @intCast(n.len)), v }) != 0) {
         if (flags & TCL_LEAVE_ERR_MSG != 0) {
             takeReply(ip);
