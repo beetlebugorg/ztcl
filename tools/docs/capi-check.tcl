@@ -12,7 +12,8 @@
 # output is the next text block. The line <!-- capi example: tcl-only -->
 # marks a function that libztcl does not have yet: the example runs only
 # against Tcl. Each program is built once with cc and the headers of Tcl
-# 8.6 (TCL_INCLUDE, /usr/include/tcl8.6 by default), linked with
+# 8.6 (TCL_INCLUDE, /usr/include/tcl8.6 by default) and TCL_THREADS, as
+# an extension of a threaded Tcl is, linked with
 # -ltcl8.6, and run twice: as built, and with LD_LIBRARY_PATH on the lib
 # folder of libztcl (LIBZTCL, zig-out/lib by default). The exit code is
 # the count of failures.
@@ -71,7 +72,7 @@ foreach page $pages {
         set c [file join $tmp $name.c]
         set exe [file join $tmp $name]
         set f [open $c w]; puts $f $code; close $f
-        if {[catch {exec cc -o $exe -I$inc $c -ltcl8.6 2>@1} msg]} {
+        if {[catch {exec cc -o $exe -DTCL_THREADS=1 -I$inc $c -ltcl8.6 2>@1} msg]} {
             puts "FAIL $page:$at: build: $msg"
             incr fails
             continue

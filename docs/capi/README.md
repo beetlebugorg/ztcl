@@ -2,7 +2,7 @@
 
 These pages are a reference of the C API of Tcl, the functions of `tcl.h`, for a program that embeds Tcl and for an extension. Each function has its signature, what it does, the owner of the memory and the reference counts, its errors, the releases of Tcl that have it, and an example. A user of Tcl and a user of [libztcl](../libztcl.md) read the same pages. The C ABI of ztcl itself, `ztcl.h`, is on [its own page](../embedding.md).
 
-Each example is a whole program. `tools/docs/capi-check.tcl` builds it with the headers of Tcl 8.6, runs it on the `libtcl8.6` of Tcl and on libztcl, and checks that each output is the output on the page:
+Each example is a whole program. `tools/docs/capi-check.tcl` builds it with the headers of Tcl 8.6 and `-DTCL_THREADS=1`, runs it on the `libtcl8.6` of Tcl and on libztcl, and checks that each output is the output on the page:
 
 ```sh
 zig build libztcl -Dtcl-api=8.6 --prefix /tmp/libztcl
@@ -28,3 +28,4 @@ The pages:
 - [Hash tables](hash.md): `Tcl_HashTable` with string and word keys.
 - [Packages and stubs](pkg.md): the init function of an extension, `Tcl_InitStubs`, and the packages of a program.
 - [Namespaces and child interpreters](ns.md): namespaces, exports, safe children, and aliases.
+- [Threads](thread.md): threads, mutexes, conditions, and events for another thread.
