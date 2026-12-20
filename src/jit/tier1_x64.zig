@@ -34,6 +34,8 @@ const layout = @import("layout.zig");
 const jit = @import("../jit.zig");
 const expr = @import("../expr.zig");
 const options = @import("build_options");
+const bbv = @import("ctx.zig");
+const Ctx = bbv.Ctx;
 
 const Allocator = std.mem.Allocator;
 const Asm = x64.Asm;
@@ -129,6 +131,16 @@ pub fn loadLitInt(s: *Asm, l: *const layout.Layout, index: u32, dst: Reg) Error!
     try s.movRM(dst, try x64.at(dst, @as(i64, index) * l.value_size + l.value_payload));
 }
 
+/// The counts of the versions of all compiles of the process, for
+/// `--jit-stats` and the tests: the tag checks that the templates left
+/// out for a fact of a context, the checks that they kept, and the
+/// versions.
+pub var bbv_stats: struct { removed: u64 = 0, kept: u64 = 0, versions: u64 = 0, capped: u64 = 0 } = .{};
+
+/// A version of instruction `pc` for the facts `ctx`.
+const Version = struct { pc: u32, ctx: Ctx, label: Label, next: u32 };
+const no_version = std.math.maxInt(u32);
+
 pub const Emitter = struct {
     s: *Asm,
     code: *const vm.Code,
@@ -149,6 +161,22 @@ pub const Emitter = struct {
     slows: []?Label,
     /// True when each loop head counts its passes for tier 2.
     tier2: bool = false,
+    /// The facts before the instruction that the emitter emits now, and
+    /// after it (`ctx.after`).
+    ctx: Ctx = .{},
+    out: Ctx = .{},
+    /// True while the emitter emits a version: a cell with a link or
+    /// another tag leaves the version for the generic code of the
+    /// instruction (or `leave` in a checked run).
+    versioned: bool = false,
+    leave: ?Label = null,
+    /// The versions, in the order of their creation. The emitter emits
+    /// each one after the generic code.
+    versions: std.ArrayList(Version) = .empty,
+    /// The newest version of each instruction, and the static facts of
+    /// `ctx.prune`. Empty in the tests that make an emitter by hand.
+    first_version: []u32 = &.{},
+    plan: bbv.Plan = .{ .uses = &.{}, .succ = &.{}, .loop = &.{} },
 
     fn ctxSlot() Mem {
         return .{ .base = abi.fp, .disp = abi.ctx_slot };
@@ -251,9 +279,21 @@ pub const Emitter = struct {
             else => {},
         };
         if (isCheck(i.op)) if (e.runAt(pc)) |r| try e.fastRun(pc, r);
+        // The generic code needs the facts after an instruction only on
+        // an edge that can reach a version: in a loop, or into a loop head.
+        const feeds = e.versioned or (pc < e.plan.loop.len and (e.plan.loop[pc] != 0 or (pc + 1 < e.plan.loop.len and e.plan.loop[pc + 1] == 1)));
+        var out = if (feeds) bbv.after(e.code, e.info, pc, e.ctx) else Ctx{};
+        // The generic code follows a link inline, so its facts after a
+        // cell are only the facts of the value.
+        if (!e.versioned) for (out.facts[0..out.n]) |*f| {
+            f.* &= ~Ctx.direct;
+        };
+        if (!e.versioned) out = clean(out);
+        e.out = out;
+        defer e.ctx = e.out;
         switch (i.op) {
             .pop => {},
-            .jump => try e.s.jmp(e.labels[i.a]),
+            .jump => try e.s.jmp(try e.edge(i.a, e.out)),
             .ret => try e.ret(pc),
             .step => try e.step(pc, .step),
             .guard => try e.guard(pc),
@@ -282,6 +322,46 @@ pub const Emitter = struct {
             },
             inline else => |op| try e.plain(@field(Helper, @tagName(op)), pc),
         }
+    }
+
+    /// A context with no slot of no facts.
+    fn clean(c: Ctx) Ctx {
+        var r: Ctx = .{ .stack = c.stack };
+        for (c.slots[0..c.n], c.facts[0..c.n]) |sl, f| r.setSlot(sl, f);
+        return r;
+    }
+
+    /// The label of an edge to instruction `t` with the facts `c`: a
+    /// version of `t` for `c`, made on first use, or the generic code.
+    fn edge(e: *Emitter, t: u32, full: Ctx) Error!Label {
+        // The generic code enters a version only at a loop head, and a
+        // version goes on only inside a loop.
+        const in_loop = if (t < e.plan.loop.len) e.plan.loop[t] else 0;
+        if (in_loop == 0 or (!e.versioned and in_loop != 1)) return e.labels[t];
+        const c = bbv.prune(&e.plan, t, full);
+        if (c.empty()) return e.labels[t];
+        var count: usize = 0;
+        var k = e.first_version[t];
+        while (k != no_version) : (k = e.versions.items[k].next) {
+            const v = &e.versions.items[k];
+            if (v.ctx.eql(c)) return v.label;
+            count += 1;
+        }
+        if (count >= bbv.max_versions) {
+            bbv_stats.capped += 1;
+            return e.labels[t];
+        }
+        const l = try e.s.newLabel();
+        try e.versions.append(e.a, .{ .pc = t, .ctx = c, .label = l, .next = e.first_version[t] });
+        e.first_version[t] = @intCast(e.versions.items.len - 1);
+        bbv_stats.versions += 1;
+        return l;
+    }
+
+    /// The label where the fast path of the current instruction leaves a
+    /// version: the generic code of the instruction.
+    fn leaveLabel(e: *const Emitter) Label {
+        return e.leave orelse e.labels[e.pc_now];
     }
 
     // ---- Checked runs ----
@@ -373,6 +453,7 @@ pub const Emitter = struct {
         try s.movRM(.rax, itAt(l.it_mem_trip));
         try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
         try s.jcc(.ae, restore);
+        const saved = e.ctx;
         var k = pc;
         while (k < r.end) {
             const i = e.code.ins[k];
@@ -390,13 +471,16 @@ pub const Emitter = struct {
                     };
                     const old = e.slows[k];
                     e.slows[k] = bail;
+                    e.leave = bail;
                     try e.instruction(k);
+                    e.leave = null;
                     e.slows[k] = old;
                     k += 1;
                 },
             }
         }
-        try s.jmp(e.labels[r.end]);
+        try s.jmp(try e.edge(r.end, e.ctx));
+        e.ctx = saved;
         s.bind(checked);
         s.mark(pc);
         e.pc_now = pc;
@@ -433,7 +517,20 @@ pub const Emitter = struct {
     /// to `slow_l`. The tag compare reads the full byte: a byte with high
     /// bits that the mask drops also goes to the slow path.
     fn cell(e: *Emitter, slot: u32, r: Reg, slow_l: Label) Error!void {
-        return e.cellTag(slot, r, e.l.var_val, slow_l);
+        if (!e.versioned) return e.cellTag(slot, r, e.l.var_val, slow_l);
+        // In a version, a cell with a link or another tag leaves for the
+        // generic code, so a cell that passes is a plain cell of the slot.
+        const s = e.s;
+        const l = e.l;
+        try s.movRM(r, .{ .base = abi.frame, .disp = @intCast(l.frame_items) });
+        try s.movRM(r, try x64.at(r, @as(i64, slot) * l.entry_size + l.entry_cell));
+        if (e.ctx.get(slot) & Ctx.direct != 0) {
+            bbv_stats.removed += 1;
+            return;
+        }
+        bbv_stats.kept += 1;
+        try s.cmpMI8(.{ .base = r, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
+        try s.jcc(.ne, e.leaveLabel());
     }
 
     /// `cell` for a cell with the tag `want`.
@@ -467,9 +564,15 @@ pub const Emitter = struct {
         return .{ .base = r, .disp = @intCast(e.l.var_payload + off) };
     }
 
-    /// Loads the integer of the value of cell `r` into `dst`. Another
-    /// kind goes to `slow_l`.
-    fn cellInt(e: *Emitter, r: Reg, dst: Reg, slow_l: Label) Error!void {
+    /// Loads the integer of the value of cell `r` of `slot` into `dst`.
+    /// Another kind goes to `slow_l`.
+    fn cellInt(e: *Emitter, slot: u32, r: Reg, dst: Reg, slow_l: Label) Error!void {
+        if (e.ctx.get(slot) & Ctx.int != 0) {
+            bbv_stats.removed += 1;
+            try e.s.movRM(dst, e.cellValue(r, e.l.value_payload));
+            return;
+        }
+        bbv_stats.kept += 1;
         try e.s.cmpMI8(e.cellValue(r, e.l.value_tag), @intCast(e.l.tag_int));
         try e.s.jcc(.ne, slow_l);
         try e.s.movRM(dst, e.cellValue(r, e.l.value_payload));
@@ -478,6 +581,12 @@ pub const Emitter = struct {
     /// Loads the integer of stack place `k` into `dst`. Another kind
     /// goes to `slow_l`.
     fn stackInt(e: *Emitter, k: i64, dst: Reg, slow_l: Label) Error!void {
+        if (e.ctx.stackInt(k)) {
+            bbv_stats.removed += 1;
+            try e.s.movRM(dst, try e.stackAt(k, e.l.value_payload));
+            return;
+        }
+        bbv_stats.kept += 1;
         try e.s.cmpMI8(try e.stackAt(k, e.l.value_tag), @intCast(e.l.tag_int));
         try e.s.jcc(.ne, slow_l);
         try e.s.movRM(dst, try e.stackAt(k, e.l.value_payload));
@@ -585,7 +694,7 @@ pub const Emitter = struct {
         try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
         try s.jcc(.ae, restore);
         try e.addCold(.{ .restore = .{ .at = restore, .slow = slow_l, .by = i.b } });
-        try s.jmp(e.labels[pc + i.b]);
+        try s.jmp(try e.edge(pc + i.b, e.out));
     }
 
     fn push(e: *Emitter, pc: u32) Error!void {
@@ -641,7 +750,7 @@ pub const Emitter = struct {
         const d: i64 = e.info.depth[pc];
         try e.stackInt(d - 1, .rax, try e.slow(pc));
         try e.s.aluRI(.cmp, .rax, 0);
-        try e.s.jcc(if (i.op == .jump_false) .e else .ne, e.labels[i.a]);
+        try e.s.jcc(if (i.op == .jump_false) .e else .ne, try e.edge(i.a, e.out));
     }
 
     fn toBool(e: *Emitter, pc: u32) Error!void {
@@ -725,10 +834,10 @@ pub const Emitter = struct {
         const d: i64 = e.info.depth[pc];
         const slow_l = try e.slow(pc);
         try e.cell(i.a, .r8, slow_l);
-        try e.cellInt(.r8, .rax, slow_l);
+        try e.cellInt(i.a, .r8, .rax, slow_l);
         if (i.op == .bin_vv) {
             try e.cell(i.b, .r9, slow_l);
-            try e.cellInt(.r9, .rcx, slow_l);
+            try e.cellInt(i.b, .r9, .rcx, slow_l);
         } else try e.litInt(i.b, .rcx);
         try e.arith(op, slow_l, options.jit_bug and i.op == .bin_vv);
         try e.putInt(d, .rax);
@@ -751,13 +860,13 @@ pub const Emitter = struct {
         const cond = compareCond(@fromBackingInt(@intCast(i.x))).?;
         const slow_l = try e.slow(pc);
         try e.cell(i.a, .r8, slow_l);
-        try e.cellInt(.r8, .rax, slow_l);
+        try e.cellInt(i.a, .r8, .rax, slow_l);
         if (i.op == .jf_vv) {
             try e.cell(i.b, .r9, slow_l);
-            try e.cellInt(.r9, .rcx, slow_l);
+            try e.cellInt(i.b, .r9, .rcx, slow_l);
         } else try e.litInt(i.b, .rcx);
         try e.s.aluRR(.cmp, .rax, .rcx);
-        try e.s.jcc(negate(cond), e.labels[i.c]);
+        try e.s.jcc(negate(cond), try e.edge(i.c, e.out));
     }
 
     fn incr(e: *Emitter, pc: u32) Error!void {
@@ -766,7 +875,7 @@ pub const Emitter = struct {
         const d: i64 = e.info.depth[pc];
         const slow_l = try e.slow(pc);
         try e.cell(i.a, .r8, slow_l);
-        try e.cellInt(.r8, .rax, slow_l);
+        try e.cellInt(i.a, .r8, .rax, slow_l);
         if (i.op == .incr_value) {
             try e.stackInt(d - 1, .rcx, slow_l);
         } else {
@@ -801,7 +910,9 @@ pub const Emitter = struct {
         const d: i64 = e.info.depth[pc];
         const slow_l = try e.slow(pc);
         try e.stackTag(d - 2, l.tag_list, slow_l);
-        try e.stackTag(d - 1, l.tag_int, slow_l);
+        if (e.ctx.stackInt(d - 1)) {
+            bbv_stats.removed += 1;
+        } else try e.stackTag(d - 1, l.tag_int, slow_l);
         // An unsigned compare: a negative index is out of range. An index
         // out of range goes to the helper: Tcl 8.6 keeps 32 bits of it.
         try s.movRM(.r9, try e.stackAt(d - 1, l.value_payload));
@@ -860,8 +971,9 @@ pub const Emitter = struct {
         const l = e.l;
         const d: i64 = e.info.depth[pc];
         const slow_l = try e.slow(pc);
-        try e.stackTag(d - 2, l.tag_list, slow_l);
-        try e.stackTag(d - 1, l.tag_int, slow_l);
+        // The validator proves that the state is the list and the index
+        // of `foreach_init` (docs/dev/spec.md, fact 5), so the code reads
+        // them with no tag check.
         try s.movRM(.rax, try e.stackAt(d - 1, l.value_payload));
         try s.aluRM(.cmp, .rax, try e.stackAt(d - 2, l.value_len));
         try s.jcc(.ae, e.labels[i.b]);
@@ -1057,6 +1169,38 @@ fn loopCounter(e: *Emitter, pc: u32, k: usize) Error!void {
     try e.addCold(.{ .tier_up = .{ .at = cold, .pc = pc, .back = back } });
 }
 
+/// Emits each version of `e.versions`, the new ones too. A version
+/// falls through to a new version of the next instruction, and ends with
+/// a jump when the facts are gone or the next version exists.
+fn emitVersions(e: *Emitter) Error!void {
+    const s = e.s;
+    const ins = e.code.ins;
+    var k: usize = 0;
+    while (k < e.versions.items.len) : (k += 1) {
+        const v = e.versions.items[k];
+        if (s.isBound(v.label)) continue;
+        s.bind(v.label);
+        e.versioned = true;
+        defer e.versioned = false;
+        var pc = v.pc;
+        e.ctx = v.ctx;
+        while (true) {
+            s.mark(pc);
+            e.pc_now = pc;
+            if (e.tier2) if (std.mem.indexOfScalar(u32, e.info.loop_heads, pc)) |h| try loopCounter(e, pc, h);
+            try e.instruction(pc);
+            if (!bbv.fallsThrough(ins[pc].op)) break;
+            const next = try e.edge(pc + 1, e.ctx);
+            if (next.id == e.labels[pc + 1].id or s.isBound(next)) {
+                try s.jmp(next);
+                break;
+            }
+            s.bind(next);
+            pc += 1;
+        }
+    }
+}
+
 pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify.Info, l: layout.Layout, entries: []u32, tier2: bool) Error!void {
     const n = code.ins.len;
     const labels = try a.alloc(Label, n);
@@ -1075,6 +1219,13 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     var e: Emitter = .{ .s = s, .code = code, .info = info, .l = l, .labels = labels, .stubs = stubs, .epilogue = try s.newLabel(), .a = a, .slows = slows, .tier2 = tier2 };
     defer e.colds.deinit(a);
     defer e.cold_pcs.deinit(a);
+    defer e.versions.deinit(a);
+    e.first_version = try a.alloc(u32, n);
+    defer a.free(e.first_version);
+    @memset(e.first_version, no_version);
+    // Only a loop gets versions, so code with no loop needs no plan.
+    if (info.has_loop) e.plan = try bbv.Plan.init(a, code, info);
+    defer if (info.has_loop) e.plan.deinit(a);
     try e.prologue();
     for (0..n) |pc| {
         if (!info.reachable[pc]) {
@@ -1088,8 +1239,16 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         s.mark(@intCast(pc));
         e.pc_now = @intCast(pc);
         if (tier2) if (std.mem.indexOfScalar(u32, info.loop_heads, @intCast(pc))) |k| try loopCounter(&e, @intCast(pc), k);
+        e.ctx = .{};
         try e.instruction(@intCast(pc));
+        // A fast path with facts goes to a version of the next
+        // instruction. Its generic code follows for the slow paths.
+        if (bbv.fallsThrough(code.ins[pc].op) and pc + 1 < n) {
+            const next = try e.edge(@intCast(pc + 1), e.ctx);
+            if (next.id != labels[pc + 1].id) try s.jmp(next);
+        }
     }
+    try emitVersions(&e);
     // An unreachable instruction has no code, and no reachable code
     // jumps to it. Its label goes to a trap.
     var trap = false;
@@ -1104,4 +1263,8 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     try e.emitStubs();
     try e.emitEpilogue();
     try s.finish();
+}
+
+test {
+    _ = bbv;
 }

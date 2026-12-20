@@ -1157,4 +1157,8 @@ pub fn printStats(it: *const Interp) void {
     std.debug.print("jit compiled={d} failed={d} code_bytes={d} data_bytes={d} fallbacks={d} tier2={d} exits={d} named_bytes={d} named_stops={d} aot={d} state={t}\n", .{
         st.compiled, st.failed, st.code_bytes, st.data_bytes, st.fallbacks, st.tier2, st.exits, st.named_bytes, st.named_stops, st.aot, availability(it),
     });
+    if (comptime builtin.cpu.arch == .x86_64) {
+        const b = @import("jit/tier1_x64.zig").bbv_stats;
+        std.debug.print("jit versions={d} capped={d} checks_removed={d} checks_kept={d}\n", .{ b.versions, b.capped, b.removed, b.kept });
+    }
 }

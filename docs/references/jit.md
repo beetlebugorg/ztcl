@@ -56,6 +56,14 @@ Brian T. Lewis, "An On-the-fly Bytecode Compiler for Tcl", USENIX Tcl/Tk Worksho
 
 **How ztcl uses it:** Background for the inline forms of the bytecode and their guards against a redefined command. `docs/dev/design.md` describes the forms of ztcl.
 
+### Lazy basic block versioning
+
+Maxime Chevalier-Boisvert, Marc Feeley, "Simple and Effective Type Check Removal through Lazy Basic Block Versioning", ECOOP 2015, arXiv:1411.0352. https://arxiv.org/abs/1411.0352 . The blog of Maxime Chevalier-Boisvert, Pointers Gone Wild. https://pointersgonewild.com/
+
+**License:** Paper and articles. The blog gives no license for code. YJIT is under the Ruby license.
+
+**How ztcl uses it:** The versions of tier 1 (`src/jit/ctx.zig`): the code of a block is made for the facts of the edge that reaches it, on first use, with a cap on the versions of each block and a generic version after the cap. ztcl uses the ideas and the published numbers only. ztcl has no code of the blog, Higgs, or YJIT.
+
 ### Floating-point arithmetic
 
 IEEE, "IEEE Standard for Floating-Point Arithmetic", IEEE 754-2019. https://doi.org/10.1109/IEEESTD.2019.8766229

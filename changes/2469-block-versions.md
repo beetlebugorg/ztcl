@@ -1,0 +1,2 @@
+<!-- area: JIT -->
+- **Block versions in tier 1 of the JIT** (#2469): on x86-64, tier 1 compiles a loop again for the kinds of the values that its entry proves, and leaves out the tag checks of those values. `bench/sum.tcl` runs 28% fewer instructions in tier 1 (`--no-jit-tier2`). The two tag checks of each pass of `foreach` are gone, because the validator of the bytecode proves the kinds of the state of the loop. The output, the errors, the compute units, and the memory count do not change.
