@@ -24,7 +24,6 @@ src/oo.zig	3614
 src/regex.zig	3421
 src/tensor/cmd.zig	3521
 src/tests.zig	7607
-src/thread.zig	2039
 src/typeset/layout.zig	2747
 src/ucd_norm.zig	4191
 src/vm.zig	4478
