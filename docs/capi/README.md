@@ -22,3 +22,4 @@ The pages:
 - [Commands and errors](cmd.md): `Tcl_CreateObjCommand`, the checks of the words of a command, and the codes and messages of errors.
 - [Variables](var.md): scalars, arrays, and linked C variables.
 - [Lists and dicts](list.md): the items of a list and the keys of a dict.
+- [Channels](chan.md): open, read, write, seek, and close a channel, and give it to scripts.
