@@ -90,6 +90,27 @@ check wasm-spec cext -needs wasm-tools {
         file mkdir $d/json/$n
         sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
     }
+    # The tests of the proposals of WebAssembly 3.0 that the engine has,
+    # each a folder of test/core at a newer commit. The core files stay
+    # at the commit above until the engine has the other parts of 3.0.
+    set proposals {}
+    if {[llength $proposals]} {
+        set p [file join [env DEV_RUN] wasm-spec-3]
+        set commit3 281d7a72812a99624ab144b791c8349833ec2bb8
+        step "fetch the proposal tests at $commit3"
+        file delete -force $p
+        sh git init -q $p
+        sh git -C $p remote add origin https://github.com/WebAssembly/spec.git
+        sh git -C $p fetch -q --depth 1 origin $commit3
+        sh git -C $p checkout -q FETCH_HEAD -- {*}[lmap x $proposals {string cat test/core/ $x}]
+        foreach dir $proposals {
+            foreach f [lsort [glob $p/test/core/$dir/*.wast]] {
+                set n $dir-[file rootname [file tail $f]]
+                file mkdir $d/json/$n
+                sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+            }
+        }
+    }
     set json [lsort [glob $d/json/*/*.json]]
     metric files [llength $json]
     step "run with the JIT"
