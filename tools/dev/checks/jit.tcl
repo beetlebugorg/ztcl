@@ -71,6 +71,27 @@ check jit-perf jit -needs perf {
     perfCases [sh -nofail [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl -r [shellQuote $z] --check off]
 }
 
+# The compile-time regression check: the full compile of each app of the
+# repo (tools/bench/compile-bench.zig) uses at most 10 % more user
+# instructions for each KB of input than its line of
+# tools/bench/compile-base.tsv. The apps are the Tcl files of tools/, and
+# zig-out/lib/ztcl.wasm when a check of the run built it. The goal of a
+# whole app is 100 ms (docs/dev/speed-compile.md).
+check compile-time jit -needs perf {
+    set prefix [dev::path .dev out fast]
+    step "build the compile benchmark"
+    zig build compile-bench-exe -Doptimize=ReleaseFast -p $prefix
+    set apps [list -name tools {*}[lsort [glob -nocomplain tools/*.tcl tools/*/*.tcl tools/*/*/*.tcl]]]
+    if {[file exists zig-out/lib/ztcl.wasm]} {lappend apps -- zig-out/lib/ztcl.wasm}
+    set out [sh -nofail [shellQuote [file join $prefix bin [exe compile-bench]]] -base tools/bench/compile-base.tsv {*}$apps]
+    foreach line [split $out \n] {
+        if {[regexp {^(ok|FAIL) (\S+): ([\d.]+) } $line - r name got]} {
+            metric compile-$name $got
+            case $name [expr {$r eq "ok" ? "ok" : "fail"}] [string range $line [string length $r]+1 end]
+        }
+    }
+}
+
 # Random scripts give the same output in ztcl and in tclsh 8.6. The run
 # takes about 15 s; the limit has room for the build of the fast `ztcl`
 # program when no check of the run built it first (7 min on 4 cores).

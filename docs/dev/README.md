@@ -13,6 +13,7 @@ These files are the plans, the task lists, the reviews, and the test results of 
 | [tcl9.md](tcl9.md) | The Tcl 9.1.0 baseline and the proposed choices. |
 | [tips.md](tips.md) | Each TIP of Tcl 8.7, 9.0, and 9.1, and its status in ztcl. |
 | [jit.md](jit.md), [jit-review.md](jit-review.md), [jit-tasks/](jit-tasks/README.md) | The JIT plan, its results, the review checklist, and the tasks. |
+| [speed-compile.md](speed-compile.md) | The time of a full compile of an app in both JITs, the steps, and the compile-time regression check. |
 | [perf-review.md](perf-review.md) | A performance review: the slow paths, with a measure and a proposed change for each one. |
 | [perf-ideas.md](perf-ideas.md) | 12 ranked performance ideas with their measures, designs, risks, and checks. The scripts are in `bench/ideas/`. |
 | [wasm-size.md](wasm-size.md) | The bytes of `ztcl.wasm` for each group of functions, and 8 ranked changes that make the download smaller. The size of each part of `ztcl-host.wasm` (#1261). |

@@ -1,0 +1,5 @@
+# The base of the compile-time regression check (tools/dev/checks/jit.tcl):
+# app, median ms, median user instructions, bytes of input. x86-64 Linux,
+# ReleaseFast. docs/dev/speed-compile.md says how to write it again.
+tools	257.32	349987886	1529112
+ztcl.wasm	185.43	271358413	1792488
