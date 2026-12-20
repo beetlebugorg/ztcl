@@ -84,7 +84,7 @@ set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 
 ### Notes in the future
 
-A note with `play -in` or `play -at` waits in the schedule of the engine and takes a voice only when it starts, so a script can queue minutes of music ahead. The engine plays at most `-voices` notes at once (64 by default). When each voice sounds at a start, it stops the quietest voice, never a note that has yet to start. The schedule holds 16,384 notes, and a play past that fails with `ZTCL AUDIO FULL`. `ztcl::audio info engine` gives the voices that play, the notes that wait, and the two limits.
+A note with `play -in` or `play -at` waits in the schedule of the engine and takes a voice only when it starts, so a script can queue minutes of music ahead. The engine plays at most `-voices` notes at once (64 by default). When each voice sounds at a start, it stops the quietest voice, never a note that has yet to start. The schedule holds `configure -schedule` notes, 256 by default and 16,384 at most, and a play past that fails with `ZTCL AUDIO FULL`. Its buffer is made at the first play and counts in the memory limit of the interpreter. `ztcl::audio info engine` gives the voices that play, the notes that wait, and the two limits.
 
 ### Patterns
 

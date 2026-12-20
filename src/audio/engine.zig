@@ -88,6 +88,8 @@ pub const Layer = struct {
 pub const max_voices = 64;
 /// The plays with a start frame that wait for it (`play -in`, `-at`).
 pub const max_scheduled = 16384;
+/// The plays that can wait before `configure -schedule` (ztcl#2544).
+pub const default_scheduled = 256;
 /// The frames of the fade of a stop.
 pub const fade = 64;
 
@@ -114,6 +116,10 @@ pub const Cmd = union(enum) {
     /// New options, from the next bar.
     pattern_opts: struct { slot: u8, id: u32, opts: Opts },
     tempo: struct { slot: u8, id: u32, milli: u32, when: When },
+    /// A new buffer of the schedule, with room for each play that waits.
+    /// The plays move to it, and the old buffer goes back on
+    /// `old_schedules` (ztcl#2544).
+    schedule: []Waiting,
 };
 
 /// The end of a voice or of a pattern.
@@ -298,7 +304,7 @@ pub fn Ring(comptime T: type, comptime n: u32) type {
 }
 
 /// A play that waits for its start frame.
-const Waiting = struct {
+pub const Waiting = struct {
     id: u32,
     sound: *Sound,
     at: u64,
@@ -354,7 +360,11 @@ pub const Engine = struct {
     /// The plays that wait for their start frame: a heap of the earliest
     /// start, then of the first command. A note takes a voice only at its
     /// start, so a steal never takes a note that has yet to sound.
-    waiting: [max_scheduled]Waiting = undefined,
+    /// The interpreter makes the buffer at the first play and sizes it
+    /// with `configure -schedule`, outside the thread of the audio, so it
+    /// counts in the memory limit and an engine with no play holds none.
+    waiting: []Waiting = &.{},
+    old_schedules: Ring([]Waiting, 8) = .{},
     nwaiting: u32 = 0,
     /// The count of the commands of the order of plays.
     order: u64 = 0,
@@ -532,6 +542,15 @@ pub const Engine = struct {
 
     fn apply(e: *Engine, c: Cmd) void {
         switch (c) {
+            .schedule => |q| {
+                // The interpreter sends no buffer below the plays that
+                // wait; the heap keeps its order in the copy.
+                const n = @min(e.nwaiting, q.len);
+                @memcpy(q[0..n], e.waiting[0..n]);
+                const old = e.waiting;
+                e.waiting = q;
+                if (old.len > 0 and !e.old_schedules.push(old)) e.dropped +|= 1;
+            },
             .play => |p| e.pushWaiting(.{ .id = p.id, .sound = p.sound, .at = p.at, .order = e.order, .gain = p.gain, .pan = p.pan, .choke = p.choke, .loops = p.loops }),
             .stop => |s| {
                 for (&e.voices) |*slot| {
@@ -648,7 +667,7 @@ pub const Engine = struct {
     fn pushWaiting(e: *Engine, w: Waiting) void {
         e.order += 1;
         // The interpreter counts the plays, so the heap has room.
-        if (e.nwaiting == max_scheduled) {
+        if (e.nwaiting == e.waiting.len) {
             e.dropped +|= 1;
             _ = e.scheduled.fetchSub(1, .release);
             return;
@@ -751,6 +770,8 @@ test "engine: a voice starts at its frame, in the middle of a buffer" {
     var pcm = [_]f32{ 0.5, 0.5, 0.25, 0.25, 0.125, 0.125 };
     var snd: Sound = .{ .pcm = &pcm };
     var e = Engine.init(48000);
+    var wbuf: [64]Waiting = undefined;
+    e.waiting = &wbuf;
     try std.testing.expect(e.cmds.push(.{ .play = .{ .id = 7, .sound = &snd, .at = 5, .gain = 1, .pan = 0, .choke = 0 } }));
     var out: [16]f32 = undefined;
     e.render(&out);
@@ -765,6 +786,8 @@ test "engine: the pan, the gain, and a stop with its fade" {
     var pcm: [2 * 200]f32 = @splat(1);
     var snd: Sound = .{ .pcm = &pcm, .gain = 0.5 };
     var e = Engine.init(48000);
+    var wbuf: [64]Waiting = undefined;
+    e.waiting = &wbuf;
     _ = e.cmds.push(.{ .play = .{ .id = 1, .sound = &snd, .at = 0, .gain = 1, .pan = 0.5, .choke = 0 } });
     _ = e.cmds.push(.{ .stop = .{ .id = 1, .at = 2 } });
     var out: [2 * 100]f32 = undefined;
@@ -781,6 +804,8 @@ test "engine: a choke group stops the other voice, and free gives the sound back
     var pcm: [2 * 10]f32 = @splat(1);
     var snd: Sound = .{ .pcm = &pcm };
     var e = Engine.init(48000);
+    var wbuf: [64]Waiting = undefined;
+    e.waiting = &wbuf;
     _ = e.cmds.push(.{ .play = .{ .id = 1, .sound = &snd, .at = 0, .gain = 1, .pan = 0, .choke = 3 } });
     _ = e.cmds.push(.{ .play = .{ .id = 2, .sound = &snd, .at = 0, .gain = 1, .pan = 0, .choke = 3 } });
     var out: [2 * 4]f32 = undefined;
@@ -799,6 +824,8 @@ test "engine: a pattern starts its hits at the frames of its steps, and posts it
     var tracks = [_]Track{.{ .sound = &snd, .steps = &steps }};
     var t: Tracks = .{ .tracks = &tracks, .longest = 2 };
     var e = Engine.init(48000);
+    var wbuf: [64]Waiting = undefined;
+    e.waiting = &wbuf;
     // 2/4 at 120 BPM, from frame 100: the beats are 24,000 frames apart.
     try std.testing.expect(e.cmds.push(.{ .pattern = .{ .slot = 0, .id = 5, .tracks = &t, .opts = .{ .beats = 2, .loop = 2 }, .at = 100 } }));
     var out: [2 * 256]f32 = undefined;
@@ -843,6 +870,8 @@ test "engine: a hit plays the layer of its gain, and the takes of a layer in tur
     try std.testing.expectEqual(@as(f32, 0.7), snd.pick(1)[0]);
     // The engine plays the take at the gain of the hit.
     var e = Engine.init(48000);
+    var wbuf: [64]Waiting = undefined;
+    e.waiting = &wbuf;
     _ = e.cmds.push(.{ .play = .{ .id = 1, .sound = &snd, .at = 0, .gain = 0.5, .pan = 0, .choke = 0 } });
     var out: [4]f32 = undefined;
     e.render(&out);
