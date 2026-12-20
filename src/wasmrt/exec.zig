@@ -1252,6 +1252,25 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
             st[sp] = @as(u64, inst.funcs[ins.a]) + 1;
             sp += 1;
         },
+        op.fc + 19, op.fc + 20 => {
+            const x = @as(u128, st[sp - 3]) << 64 | st[sp - 4];
+            const y = @as(u128, st[sp - 1]) << 64 | st[sp - 2];
+            const z = if (ins.op == op.fc + 19) x +% y else x -% y;
+            sp -= 2;
+            st[sp - 2] = @truncate(z);
+            st[sp - 1] = @truncate(z >> 64);
+        },
+        op.fc + 21 => {
+            const z: i128 = @as(i128, @as(i64, @bitCast(st[sp - 2]))) * @as(i64, @bitCast(st[sp - 1]));
+            const u: u128 = @bitCast(z);
+            st[sp - 2] = @truncate(u);
+            st[sp - 1] = @truncate(u >> 64);
+        },
+        op.fc + 22 => {
+            const z = @as(u128, st[sp - 2]) * st[sp - 1];
+            st[sp - 2] = @truncate(z);
+            st[sp - 1] = @truncate(z >> 64);
+        },
         op.fc + 8 => {
             sp -= 3;
             try memoryInit(inst, ins.a, u32of(st[sp]), u32of(st[sp + 1]), u32of(st[sp + 2]));
