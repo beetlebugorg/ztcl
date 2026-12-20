@@ -202,7 +202,7 @@ pub fn main(init: std.process.Init) !u8 {
                 best_d = @min(best_d, @as(u64, @intCast(t0.durationTo(t1).nanoseconds)));
                 best_c = @min(best_c, @as(u64, @intCast(t1.durationTo(t2).nanoseconds)));
             }
-            std.debug.print("{s}: decode {d:.1} ms, compile {d:.1} ms, code {d} bytes\n", .{ std.fs.path.basename(args[i + 1]), @as(f64, @floatFromInt(best_d)) / 1e6, @as(f64, @floatFromInt(best_c)) / 1e6, @import("jit_x64.zig").last_code.len });
+            std.debug.print("{s}: decode {d:.1} ms, compile {d:.1} ms, code {d} bytes\n", .{ std.fs.path.basename(args[i + 1]), @as(f64, @floatFromInt(best_d)) / 1e6, @as(f64, @floatFromInt(best_c)) / 1e6, jit.lastCode().len });
             return 0;
         }
         if (std.mem.eql(u8, a, "-dump")) {
@@ -212,7 +212,7 @@ pub fn main(init: std.process.Init) !u8 {
             const m = try mod.decode(gpa, bytes, &diag);
             defer m.deinit();
             const c = (try jit.compile(gpa, m)).?;
-            const code = @import("jit_x64.zig").last_code;
+            const code = jit.lastCode();
             try Io.Dir.cwd().writeFile(io, .{ .sub_path = args[i + 2], .data = code });
             for (c.funcs, 0..) |f, n| std.debug.print("func {d} at 0x{x}\n", .{ n, f - @intFromPtr(code.ptr) });
             jit.freeCode(gpa, c);
