@@ -100,6 +100,7 @@ docs/modules/socket.md modules/socket/ ztcl::socket
 group Modules/Devices
 docs/modules/avr.md modules/avr/ ztcl::avr
 docs/modules/c64.md modules/c64/ ztcl::c64
+docs/modules/nes.md modules/nes/ "NES target of ztcl::c64"
 docs/modules/device.md modules/device/ ztcl::device
 docs/modules/location.md modules/location/ ztcl::location
 docs/modules/motion.md modules/motion/ ztcl::motion
