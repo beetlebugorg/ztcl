@@ -313,7 +313,7 @@ static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const ob
         return TCL_OK;
     }
     if (strcmp(opname, "flush") == 0) {
-        Tcl_SetObjResult(interp, Tcl_NewIntObj(Tcl_Flush(ch)));
+        { int r = Tcl_Flush(ch); Tcl_Obj *e = NULL; Tcl_GetChannelError(ch, &e); if (e) { Tcl_SetObjResult(interp, e); return TCL_ERROR; } Tcl_SetObjResult(interp, Tcl_NewIntObj(r)); }
         return TCL_OK;
     }
     if (strcmp(opname, "seek") == 0) {

@@ -227,87 +227,46 @@ fn setChannelHooks() void {
 
 const cdrv = if (chan_ok) @import("cdrv.zig") else struct {};
 
+const zhooks = if (chan_ok) @import("zhooks.zig") else struct {};
+
+/// The driver of the native path for `zhooks.zig`.
+const Native = struct {
+    c: *cchan.Channel,
+    pub fn make(self: Native, it: *Interp, name: []const u8) Error!*zchan.Channel {
+        return cdrv.create(it, self.c, name);
+    }
+};
+
 fn hookCreate(handle: u32, name: []const u8, c: *cchan.Channel) ?[]const u8 {
-    const it = interpOf(handle);
-    const n = zside.fromModified(it, name, true) catch return null;
-    const zc = cdrv.create(it, c, n) catch return null;
-    return zside.toModified(it, zc.name) catch null;
+    return zhooks.create(interpOf(handle), name, Native{ .c = c }) catch null;
 }
 
 fn hookRename(handle: u32, old: []const u8, new: []const u8) bool {
-    const it = interpOf(handle);
-    const o = zside.fromModified(it, old, true) catch return false;
-    const n = zside.fromModified(it, new, true) catch return false;
-    if (zchan.lookup(it, n) != null) return false;
-    const c = zchan.release(it, o) orelse return false;
-    c.name = n;
-    zchan.install(it, c) catch return false;
-    zchan.takeStd(it, c) catch {};
-    return true;
+    return zhooks.rename(interpOf(handle), old, new) catch false;
 }
 
 /// A channel of a package with no channel of ztcl yet: its top layer
 /// gets one.
 fn hookRegister(handle: u32, name: []const u8, st: *cchan.State) ?[]const u8 {
-    const it = interpOf(handle);
-    const n = zside.fromModified(it, name, true) catch return null;
-    const zc = cdrv.create(it, st.top, n) catch return null;
-    return zside.toModified(it, zc.name) catch null;
+    return zhooks.create(interpOf(handle), name, Native{ .c = st.top }) catch null;
 }
 
 fn hookUnregister(handle: u32, name: []const u8) void {
-    const it = interpOf(handle);
-    _ = zchan.release(it, zside.fromModified(it, name, true) catch return);
+    zhooks.unregister(interpOf(handle), name) catch {};
 }
 
-/// The options of the stack that go from one layer to the next.
-fn copyOptions(from: *zchan.Channel, to: *zchan.Channel) void {
-    to.input = from.input;
-    to.output = from.output;
-    to.binary = from.binary;
-    to.profile = from.profile;
-    to.enc = from.enc;
-    to.enc_name = from.enc_name;
-    to.eof_in = from.eof_in;
-    to.eof_out = from.eof_out;
-    to.buffering = from.buffering;
-    to.buffersize = from.buffersize;
-    to.blocking = from.blocking;
-}
-
-/// The channel `name` of ztcl goes to the name "\x00cext:" and the
-/// name, which no script can give, and the new top layer `top` gets a
-/// channel of ztcl with the name and the options. Gives the hidden name.
 fn hookStack(handle: u32, name: []const u8, top: *cchan.Channel) ?[]const u8 {
-    const it = interpOf(handle);
-    const n = zside.fromModified(it, name, true) catch return null;
-    const c = zchan.release(it, n) orelse return null;
-    const hidden = std.fmt.allocPrint(it.alloc(), "\x00cext:{s}", .{n}) catch return null;
-    c.name = hidden;
-    zchan.install(it, c) catch return null;
-    const zc = cdrv.create(it, top, n) catch return null;
-    copyOptions(c, zc);
-    return zside.toModified(it, hidden) catch null;
+    return zhooks.stack(interpOf(handle), name, Native{ .c = top }) catch null;
 }
 
-/// The channel `name` of the top layer closes, and the channel `hidden`
-/// below takes its name and its options.
 fn hookUnstack(handle: u32, name: []const u8, hidden: []const u8) void {
-    const it = interpOf(handle);
-    const n = zside.fromModified(it, name, true) catch return;
-    const low = zchan.release(it, zside.fromModified(it, hidden, true) catch return) orelse return;
-    if (zchan.lookup(it, n)) |top| {
-        copyOptions(top, low);
-        zchan.closeChan(it, top) catch {};
-    }
-    low.name = n;
-    zchan.install(it, low) catch {};
+    zhooks.unstack(interpOf(handle), name, hidden) catch {};
 }
 
 fn hookNotify(c: *cchan.Channel, mask: c_int) void {
     const l = c.link orelse return;
     const it = interpOf(l.handle);
-    const zc = zchan.peek(it, zside.fromModified(it, l.name, true) catch return) orelse return;
+    const zc = zhooks.peek(it, l.name) orelse return;
     const d = cdrv.driverOf(zc.state()) orelse return;
     // The handlers of the scripts run now, as in Tcl. Those of an
     // interpreter with another heap run in the event loop.

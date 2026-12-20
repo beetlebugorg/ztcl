@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **The channels of a C package are channels of ztcl in the WebAssembly library** (#2445): a channel that a package makes with `Tcl_CreateChannel` in a build with `-Dcext-wasm=true` is now a channel of ztcl with the driver of the package, as in the native build, so `flush`, `seek`, `chan names`, and the stacked channels give the same result. The standard channels of a package still go to the embedder. `Tcl_Flush` of a linked channel now gives the error of the flush.
