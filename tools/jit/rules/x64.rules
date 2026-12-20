@@ -635,3 +635,32 @@ cand:
   mov qword [rcx+$stamp], 0
 @keep:
 end
+
+rule tier2-part-check-nocall
+# The step check of a part in a loop of tier 2 whose instructions make
+# no call. Another thread stops the interp with a zero memory limit, so
+# a zero test of the limit takes the place of the load and the compare
+# of the trip count: memory grows only in a call, so the trip count of
+# a no-call loop does not change in the loop.
+sym $lim disp
+sym $mlim disp
+sym $k imm
+distinct $lim $mlim
+live @exit: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  cmp qword [r15+$lim], $k
+  jb @exit
+  cmp qword [r15+$mlim], 0
+  je @exit
+  sub qword [r15+$lim], $k
+cand:
+  sub qword [r15+$lim], $k
+  jb @undo
+  cmp qword [r15+$mlim], 0
+  je @undo
+  jmp @end
+@undo:
+  add qword [r15+$lim], $k
+  jmp @exit
+end

@@ -22,4 +22,5 @@ tier1-lassign-item-0: PROVED: the graph folds the difference to false; 2754 node
 tier1-lassign-item-1: PROVED: UNSAT; 3380 nodes, paths 2 and 2; CPU: not run: the code writes the base of an address
 tier1-lassign-item-3: PROVED: UNSAT; 3374 nodes, paths 2 and 2; CPU: not run: the code writes the base of an address
 tier1-index-tag: PROVED: UNSAT; 2380 nodes, paths 2 and 2; CPU: not run: the code writes the base of an address
-rules: 24, failed: 0
+tier2-part-check-nocall: PROVED: UNSAT; 3949 nodes, paths 3 and 3; CPU: 20000 runs equal
+rules: 25, failed: 0

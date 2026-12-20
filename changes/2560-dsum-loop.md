@@ -1,0 +1,2 @@
+- **A loop of tier 2 with doubles runs in fewer instructions.** In a loop with no call, the step check tests only for a stop of the thread (a zero memory limit). The test of the loop runs at its jump back when doubles are in registers too, and the exit of a NaN check reads each double from the register that holds it, so no copy runs before the check. The loop of `bench/dsum.tcl` goes from 16 to 13 instructions in each pass.
+<!-- area: JIT -->

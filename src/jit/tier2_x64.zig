@@ -139,6 +139,9 @@ const Exit = struct {
     /// With `synced`: the integer slot registers have the values, and
     /// the exit writes them to their cells first.
     kept: bool = false,
+    /// Without `synced`: the register of each double place at the exit,
+    /// or null for its own register (`xplace`).
+    alias: ?[]const ?Xmm = null,
 };
 
 /// A constant in a register: the step of the `incr` at address `index`,
@@ -347,6 +350,16 @@ const Emitter = struct {
     fn guardExit(e: *Emitter, pc: u32, refund: u32) Error!Label {
         const l = try e.exitFrom(pc, pc, refund, exit_guard);
         if (e.stress) try e.stressCheck(try e.exitFrom(pc, pc, refund, exit_forced));
+        return l;
+    }
+
+    /// `guardExit` with no settle of the doubles first: the exit writes
+    /// each double place from the register that holds it now.
+    fn guardExitAliased(e: *Emitter, pc: u32, refund: u32) Error!Label {
+        const snap = try e.a.dupe(?Xmm, e.alias);
+        const l = try e.guardExit(pc, refund);
+        e.exits.items[e.exits.items.len - 1].alias = snap;
+        if (e.stress) e.exits.items[e.exits.items.len - 2].alias = snap;
         return l;
     }
 
@@ -1049,10 +1062,12 @@ const Emitter = struct {
         if (!safe) {
             // A NaN result is a domain error. The check exits before the
             // instruction, and the interpreter runs it again for the
-            // error. So each place goes to its register, the result goes
-            // to xmm4, and the operands keep their values until the check.
-            try e.settle(pc);
-            const nan = try e.guardExit(pc, e.left[pc - e.p.head]);
+            // error. So the exit writes each place from the register
+            // that holds it now, the result goes to xmm4, and the
+            // operands keep their values until the check. A place below
+            // the operands that shares `dest` moves first.
+            try e.settleReg(pc, k, dest);
+            const nan = try e.guardExitAliased(pc, e.left[pc - e.p.head]);
             const ax = try e.inX(a, .xmm4);
             const bx = try e.inX(b, .xmm5);
             if (ax != .xmm4) try s.movapd(.xmm4, ax);
@@ -1767,15 +1782,16 @@ const Emitter = struct {
     /// loop: the compare runs at the jump, and a true condition goes to
     /// the instruction after the head with no jump to the head (the rule
     /// `tier2-rotate` of `tools/jit/rules/x64.rules`). A false condition
-    /// goes to the head, which compares again and leaves the loop. True
-    /// when it wrote the code.
+    /// goes to the head, which compares again and leaves the loop. The
+    /// code writes no SSE register, and the `jump` settles each double
+    /// first, so a double in a register stays as at the head. True when
+    /// it wrote the code.
     fn rotate(e: *Emitter, pc: u32) Error!bool {
         const h = e.p.head;
         const i = e.code.ins[h];
         if (e.code.ins[pc].a != h or (i.op != .jf_vv and i.op != .jf_vi)) return false;
         if (h + 1 > e.p.back or e.targets[1] or !e.p.seen[1]) return false;
         if (!e.p.noCallAt(e.code, h) or e.needsFix(pc, h) or e.needsFix(h, h + 1)) return false;
-        for (e.xregs) |x| if (x != null) return false;
         for (e.p.parts) |pt| if (pt.first <= h and h <= pt.last and checkAt(e.code, pt) == h and pt.steps > 0) return false;
         const y = if (i.op == .jf_vv) e.slotReg(i.b).? else try e.lit(i.b, .rcx);
         try e.s.aluRR(.cmp, e.slotReg(i.a).?, y);
@@ -1881,7 +1897,8 @@ const Emitter = struct {
                 while (k < d) : (k += 1) {
                     const kind = e.p.kindAt(x.from, k);
                     if (kind == .any) continue;
-                    try e.writePlace(k, kind, e.xplace(k));
+                    const xr = if (x.alias) |al| (if (k - e.base < al.len) al[k - e.base] else null) else null;
+                    try e.writePlace(k, kind, xr orelse e.xplace(k));
                 }
                 try e.writeSlots();
                 if (x.refund > 0) try s.aluMI(.add, itAt(l.it_compute_limit), @intCast(x.refund));
@@ -2027,7 +2044,15 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         .heads = heads,
         .stress = stress,
     };
-    defer e.exits.deinit(a);
+    defer {
+        // A stress exit shares the snapshot of its guard.
+        var last: ?[]const ?Xmm = null;
+        for (e.exits.items) |x| if (x.alias) |al| {
+            if (last == null or last.?.ptr != al.ptr) a.free(al);
+            last = al;
+        };
+        e.exits.deinit(a);
+    }
     defer e.consts.deinit(a);
     defer e.xconsts.deinit(a);
     defer e.slows.deinit(a);
@@ -2076,6 +2101,14 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     };
     try s.reserveFor(n, 4 * n + 8);
     try e.entry();
+    // In a loop with no call the memory count does not change after the
+    // check of `entry`, so a stop of the thread, a zero `mem_limit`, is
+    // the only memory exit (the rule `tier2-part-check-nocall`).
+    var nocall = true;
+    for (0..n) |k| {
+        const pc: u32 = @intCast(p.head + k);
+        if (p.seen[k] and !p.noCallAt(code, pc)) nocall = false;
+    }
     var part: usize = 0;
     for (0..n) |k| {
         const pc: u32 = @intCast(p.head + k);
@@ -2099,9 +2132,14 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
             // thread (`thread.stopWorker`) stores zero in `mem_limit`, and
             // a loop with no call sees it only here. `rax` holds no value
             // at the start of a part.
-            try s.movRM(.rax, Emitter.itAt(l.it_mem_trip));
-            try s.aluRM(.cmp, .rax, Emitter.itAt(l.it_mem_limit));
-            try s.jcc(.ae, back);
+            if (nocall) {
+                try s.aluMI(.cmp, Emitter.itAt(l.it_mem_limit), 0);
+                try s.jcc(.e, back);
+            } else {
+                try s.movRM(.rax, Emitter.itAt(l.it_mem_trip));
+                try s.aluRM(.cmp, .rax, Emitter.itAt(l.it_mem_limit));
+                try s.jcc(.ae, back);
+            }
         }
         if (!p.seen[k]) {
             try s.ud2();

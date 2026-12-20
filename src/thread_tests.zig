@@ -166,6 +166,24 @@ test "deinit of the host ends a thread in a loop of tier 2" {
     try testing.expect(k < 10_000_000);
 }
 
+test "deinit of the host ends a thread in a loop of tier 2 with doubles" {
+    if (!thread.supported or comptime !tcl.jit.built) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    // A loop of tier 2 with no call checks only for a zero `mem_limit`
+    // (the rule `tier2-part-check-nocall`): the stop must still end it.
+    defer it.deinit();
+    _ = it.eval("thread::create {set i 0; set s 0.0; while 1 {incr i; set s [expr {$s + $i * 0.5}]; if {$i == 5000} {tsv::set hot x 1}}}") catch |e| {
+        std.debug.print("tcl error: {s}\n", .{it.str(it.result) catch ""});
+        return e;
+    };
+    var k: usize = 0;
+    while (k < 10_000_000) : (k += 1) {
+        if (std.mem.eql(u8, try it.str(try it.eval("tsv::exists hot x")), "1")) break;
+    }
+    try testing.expect(k < 10_000_000);
+}
+
 test "reset of the host ends its threads and keeps the limits" {
     if (!thread.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
