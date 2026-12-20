@@ -86,13 +86,23 @@ pub const Asm = struct {
     bad: bool = false,
     /// The marks of a listing (`marks.zig`), or null in a compile for a run.
     marks: ?*Marks = null,
+    /// True when `buf` is a slice of the caller (`initFixed`): it does not
+    /// grow, and `deinit` does not free it.
+    fixed: bool = false,
 
     pub fn init(a: Allocator) Asm {
         return .{ .a = a };
     }
 
+    /// An assembler that writes into `out`, such as the writable pages of
+    /// `mem.Region.beginWrite`, with no copy. An emit function fails with
+    /// `error.OutOfMemory` when `out` is full. `a` holds the labels.
+    pub fn initFixed(a: Allocator, out: []u8) Asm {
+        return .{ .a = a, .buf = .initBuffer(out), .fixed = true };
+    }
+
     pub fn deinit(s: *Asm) void {
-        s.buf.deinit(s.a);
+        if (!s.fixed) s.buf.deinit(s.a);
         s.labels.deinit(s.a);
         s.fixups.deinit(s.a);
     }
@@ -181,12 +191,13 @@ pub const Asm = struct {
 
     /// The slow path of `reserve`: at least double the buffer.
     noinline fn grow(s: *Asm) Allocator.Error!void {
+        if (s.fixed) return error.OutOfMemory;
         try s.buf.ensureTotalCapacity(s.a, @max(2 * s.buf.capacity, s.buf.items.len + max_len, 256));
     }
 
     /// Makes room for the code of `n` bytecode instructions at once.
     pub fn reserveFor(s: *Asm, n: usize, labels: usize) Allocator.Error!void {
-        try s.buf.ensureTotalCapacity(s.a, n * 64);
+        if (!s.fixed) try s.buf.ensureTotalCapacity(s.a, n * 64);
         try s.labels.ensureTotalCapacity(s.a, labels);
         try s.fixups.ensureTotalCapacity(s.a, labels);
     }
@@ -497,6 +508,17 @@ pub const Asm = struct {
     pub fn raw(s: *Asm, b: []const u8) Allocator.Error!void {
         try s.reserve();
         try s.put(b);
+    }
+
+    /// The first `n` bytes of `b`, at most 16: one instruction that the
+    /// caller encoded. It copies the 16 bytes with no call of `memcpy`
+    /// (`reserve` leaves room for `max_len` bytes) and keeps `n`.
+    pub inline fn rawN(s: *Asm, b: *const [16]u8, n: usize) Allocator.Error!void {
+        std.debug.assert(n <= 16);
+        try s.reserve();
+        const pos = s.buf.items.len;
+        s.buf.items.ptr[pos..][0..16].* = b.*;
+        s.buf.items.len = pos + n;
     }
 
     /// `call rel32` to a label.

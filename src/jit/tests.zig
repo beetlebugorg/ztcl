@@ -283,6 +283,37 @@ test "the region has no page that is writable and executable" {
     try testing.expectEqual(@as(u32, 7), c2());
 }
 
+test "code written in place by beginWrite runs, and no page is writable and executable" {
+    if (!jit.built or builtin.os.tag != .linux) return error.SkipZigTest;
+    const page = std.heap.pageSize();
+    var r = mem.Region.init(16 * page) orelse return error.NoRegion;
+    defer r.deinit();
+    const f1 = r.append(ret42).?;
+    // Room for 4 pages; the code uses part of one, so 3 pages go back.
+    const out = r.beginWrite(4 * page).?;
+    try testing.expectEqual(4 * page, out.len);
+    var s = if (builtin.cpu.arch == .x86_64) x64.Asm.initFixed(testing.allocator, out) else return error.SkipZigTest;
+    defer s.deinit();
+    try s.raw(ret7);
+    const f2 = r.endWrite(s.bytes().len).?;
+    try testing.expectEqual(ret7.len, f2.len);
+    try testing.expectEqual(2 * page, r.usedBytes());
+    const text = try readMaps(testing.allocator);
+    defer testing.allocator.free(text);
+    try checkMaps(text, &r);
+    for (f2.ptr[f2.len..page]) |b| try testing.expectEqual(mem.trap_byte, b);
+    const c1: *const fn () callconv(jit.cc) u32 = @ptrCast(@alignCast(f1.ptr));
+    const c2: *const fn () callconv(jit.cc) u32 = @ptrCast(@alignCast(f2.ptr));
+    try testing.expectEqual(@as(u32, 42), c1());
+    try testing.expectEqual(@as(u32, 7), c2());
+    // A fixed buffer does not grow: the emit fails when it is full.
+    var small: [28]u8 = undefined;
+    var t = x64.Asm.initFixed(testing.allocator, &small);
+    defer t.deinit();
+    try t.raw(ret7);
+    try testing.expectError(error.OutOfMemory, t.raw(ret7));
+}
+
 test "a full region returns null and keeps its functions" {
     if (!jit.built or (builtin.os.tag != .linux and builtin.os.tag != .windows)) return error.SkipZigTest;
     const page = std.heap.pageSize();

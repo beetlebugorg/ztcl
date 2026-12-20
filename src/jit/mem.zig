@@ -276,6 +276,8 @@ pub const Region = struct {
     pages: bool = false,
     /// The function table of the region on Windows.
     unwind: if (on_win) win.Unwind else void = if (on_win) undefined else {},
+    /// The writable pages of `beginWrite`, or 0.
+    writing: usize = 0,
 
     /// Reserves `limit` bytes of address space with no access, plus one
     /// page with no access before and after. Null when the system refuses.
@@ -414,6 +416,50 @@ pub const Region = struct {
             _ = c.munmap(start, r.limit + 2 * r.page);
         } else if (!spaceGive(start)) _ = linux.munmap(start, r.limit + 2 * r.page);
         r.* = undefined;
+    }
+
+    /// Makes up to `max` bytes of new pages writable, for an assembler
+    /// that writes its code in place (`x64.Asm.initFixed`), with no
+    /// buffer and no copy. Only the pages that the code touches get
+    /// memory. `endWrite` makes the code executable. Null on a system
+    /// with no `mprotect` form here (macOS, Windows, the unikernel, the
+    /// Pi), when the region is full, or when a system call fails: the
+    /// caller then assembles into a buffer and calls `append`.
+    pub fn beginWrite(r: *Region, max: usize) ?[]u8 {
+        if (comptime darwin or on_win or on_uk or on_pi) return null;
+        if (r.stopped or r.writing != 0 or max == 0) return null;
+        const len = std.mem.alignForward(usize, max, r.page);
+        const end = std.math.add(usize, r.used, len) catch return null;
+        if (end > r.limit) return null;
+        const at = r.base + r.used;
+        if (linux.errno(linux.mprotect(at, len, .{ .READ = true, .WRITE = true })) != .SUCCESS) {
+            r.stopped = true;
+            return null;
+        }
+        r.writing = len;
+        return at[0..len];
+    }
+
+    /// Makes the first `len` bytes of the pages of `beginWrite` executable
+    /// and gives them, and takes the access from the other pages. Null
+    /// when a system call fails. `len` 0 ends the write with no code.
+    pub fn endWrite(r: *Region, len: usize) ?[]const u8 {
+        std.debug.assert(r.writing != 0 and len <= r.writing);
+        const at = r.base + r.used;
+        const n = std.mem.alignForward(usize, len, r.page);
+        const rest = r.writing - n;
+        r.writing = 0;
+        if (rest != 0) _ = linux.mprotect(at + n, rest, .{});
+        if (n == 0) return at[0..0];
+        @memset(at[len..n], trap_byte);
+        if (comptime builtin.cpu.arch == .aarch64) clearCache(at, at + n);
+        if (linux.errno(linux.mprotect(at, n, .{ .READ = true, .EXEC = true })) != .SUCCESS) {
+            _ = linux.mprotect(at, n, .{});
+            r.stopped = true;
+            return null;
+        }
+        r.used += n;
+        return at[0..len];
     }
 
     /// Copies `code` to new pages and makes them executable. Null when the
