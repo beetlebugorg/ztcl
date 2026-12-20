@@ -1214,6 +1214,7 @@ pub const Interp = struct {
 
     // setup.zig
     pub const init = setup_part.init;
+    pub const initBare = setup_part.initBare;
     pub const initChild = setup_part.initChild;
     pub const reset = setup_part.reset;
     pub const start = setup_part.start;

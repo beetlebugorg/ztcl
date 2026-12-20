@@ -117,6 +117,7 @@ test "interp create -capabilities keeps a subset of the capabilities of the pare
         .{ "interp create -capabilities {exec} x", "!the parent has no capability \"exec\"" },
         .{ "c eval {interp create -capabilities {clock} e}", "!the parent has no capability \"clock\"" },
         .{ "interp exists x", "0" },
+        .{ "interp create f; f eval {info commands clock}", "clock" },
     };
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }

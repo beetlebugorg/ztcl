@@ -46,6 +46,19 @@ const lookup = Interp.lookup;
 /// Makes an interpreter with the core commands. Call `deinit` to
 /// free all its memory. The interpreter must not move after `init`.
 pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
+    try initBare(it, gpa);
+    // `clock` is on by default (ztcl#2556). `deny` turns it off.
+    // The host gives the time; the library has the clock of the system
+    // when the embedder sets none.
+    if (comptime features.on("clock")) {
+        if (it.hosts.clock == null) it.hosts.clock = @import("../hostclock.zig").default;
+        try it.allow(@backingInt(Capability.clock));
+    }
+}
+
+/// `init` with no capability, also no `clock`: the interpreter of a
+/// thread, which gets the exact set of its `-caps`.
+pub fn initBare(it: *Interp, gpa: Allocator) Allocator.Error!void {
     it.* = .{ .counter = .{ .child = gpa }, .own_heap = undefined, .heap = undefined };
     it.own_heap = Heap.init(it.counter.allocator());
     it.own_heap.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
@@ -54,13 +67,6 @@ pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
     it.own_heap.over_ctx = &it.counter;
     it.setRoots();
     try it.start();
-    // `clock` is on by default (ztcl#2556). `deny` turns it off.
-    // The host gives the time; the library has the clock of the system
-    // when the embedder sets none.
-    if (comptime features.on("clock")) {
-        if (it.hosts.clock == null) it.hosts.clock = @import("../hostclock.zig").default;
-        try it.allow(@backingInt(Capability.clock));
-    }
     // The JIT is on by default where the build and the system have it.
     // `disableJit` turns it off.
     _ = jit_mod.enable(it, .{});

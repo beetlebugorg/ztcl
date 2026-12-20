@@ -1242,7 +1242,8 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
 fn threadMain(w: *Worker, st: Start) void {
     const g = w.group;
     const x = g.gpa.create(Interp) catch return failStart(w, st);
-    x.init(g.alloc()) catch {
+    // The thread gets the exact set of its capabilities in `setup`.
+    x.initBare(g.alloc()) catch {
         g.gpa.destroy(x);
         return failStart(w, st);
     };

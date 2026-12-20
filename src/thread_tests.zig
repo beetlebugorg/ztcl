@@ -372,3 +372,12 @@ test "thread::cancel -unwind ends a thread in a loop, also in a catch (ztcl#2467
         try testing.expectEqualStrings("1", try it.str(try it.eval("thread::join $t")));
     }
 }
+
+test "thread::create -caps gives the exact set: no clock in an empty list (ztcl#2556)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    try testing.expectEqualStrings("{} {}", try it.str(try it.eval("set t [thread::create -caps {}]; thread::send $t {list [info commands clock] [info commands after]}")));
+    try testing.expectEqualStrings("clock", try it.str(try it.eval("set t [thread::create]; thread::send $t {info commands clock}")));
+}
