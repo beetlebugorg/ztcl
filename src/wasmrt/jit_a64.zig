@@ -371,7 +371,7 @@ const Compiler = struct {
 
     /// The address of an access of `n` bytes in x9, after the bounds check.
     fn address(k: *Compiler, ins: *const mod.Ins, at: i64, n: u32) !bool {
-        const end = @as(u64, ins.a) + n;
+        const end = ins.b + n;
         if (end > 0x7fff_ffff) return false;
         const s = &k.s;
         try k.ldSlotW(.x9, at);
@@ -379,7 +379,7 @@ const Compiler = struct {
         try s.cmpR(.x10, mem_len, .lsl, 0);
         try s.bcond(.hi, k.trap_labels[T.oob]);
         try s.opR(.add, .x9, mem_base, .x9, .lsl, 0);
-        if (ins.a != 0) try s.addImm(.x9, .x9, ins.a);
+        if (ins.b != 0) try s.addImm(.x9, .x9, @intCast(ins.b));
         return true;
     }
 
@@ -460,7 +460,7 @@ const Compiler = struct {
 /// Compiles all functions of `m`. Gives null when the region is full.
 pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     // The interpreter runs a module with tail calls.
-    if (m.features.tail_call or m.features.simd) return null;
+    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64) return null;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();

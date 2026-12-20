@@ -102,9 +102,25 @@ pub const Table = struct {
 pub const Memory = struct {
     bytes: []u8 = &.{},
     max: u64,
+    /// A memory of memory64: its addresses are i64.
+    is64: bool = false,
 
-    pub fn pages(m: *const Memory) u32 {
-        return @intCast(m.bytes.len / page);
+    pub fn pages(m: *const Memory) u64 {
+        return m.bytes.len / page;
+    }
+
+    /// The address of `n` bytes at `base` plus `off`, or a trap. An i32
+    /// address is the low 32 bits of its slot.
+    pub inline fn at(m: *const Memory, base: u64, off: u64, n: usize) Trap![*]u8 {
+        const b = if (m.is64) base else base & 0xffff_ffff;
+        const ea = std.math.add(u64, b, off) catch return error.OutOfBoundsMemory;
+        if (ea > m.bytes.len or m.bytes.len - ea < n) return error.OutOfBoundsMemory;
+        return m.bytes.ptr + @as(usize, @intCast(ea));
+    }
+
+    /// The value of an address or a count of this memory in its slot.
+    pub inline fn addr(m: *const Memory, x: u64) u64 {
+        return if (m.is64) x else x & 0xffff_ffff;
     }
 };
 
@@ -304,9 +320,9 @@ pub const Store = struct {
     }
 
     /// Grows a memory by `delta` pages. Gives the old count or null.
-    pub fn growMemory(s: *Store, m: *Memory, delta: u64) ?u32 {
+    pub fn growMemory(s: *Store, m: *Memory, delta: u64) ?u64 {
         const old = m.pages();
-        const want = @as(u64, old) + delta;
+        const want = std.math.add(u64, old, delta) catch return null;
         if (want > m.max) return null;
         if (delta == 0) return old;
         const bytes: usize = @intCast(want * page);
@@ -353,7 +369,7 @@ pub const Store = struct {
                 },
                 .mem => |l| {
                     const g = got.mem;
-                    if (!limitsMatch(g.pages(), if (g.max == mod.max_pages and !memHasMax(g)) null else g.max, l)) return s.linkFail(i, "incompatible import type");
+                    if (g.is64 != l.is64 or !limitsMatch(g.pages(), if (g.max == mod.max_pages and !memHasMax(g)) null else g.max, l)) return s.linkFail(i, "incompatible import type");
                 },
                 .global => |t| {
                     const g = got.global;
@@ -451,7 +467,7 @@ pub const Store = struct {
         }
         for (m.mems[m.import_mems..], 0..) |l, i| {
             const mem = try a.create(Memory);
-            mem.* = .{ .max = l.max orelse mod.max_pages };
+            mem.* = .{ .max = l.max orelse (if (l.is64) mod.max_pages64 else mod.max_pages), .is64 = l.is64 };
             inst.own_mems[i] = mem;
             made_mems += 1;
             if (l.min > 0) {
@@ -489,8 +505,8 @@ pub const Store = struct {
         };
         for (m.datas, 0..) |d, i| switch (d.mode) {
             .active => |act| {
-                const off: u32 = @truncate(s.evalConst(inst, act.offset));
-                try memoryInit(inst, @intCast(i), off, 0, @intCast(d.bytes.len));
+                const off: u64 = @truncate(s.evalConst(inst, act.offset));
+                try memoryInit(inst.mems[act.mem], inst.datas[i], off, 0, @intCast(d.bytes.len));
                 inst.datas[i] = &.{};
             },
             .passive => {},
@@ -622,11 +638,11 @@ fn tableInit(s: *Store, inst: *Instance, table: u32, elem: u32, d: u32, src: u32
     @memcpy(t.refs.items[d .. d + n], e[src .. src + n]);
 }
 
-fn memoryInit(inst: *Instance, data: u32, d: u32, src: u32, n: u32) Error!void {
-    const m = inst.mems[0];
-    const bytes = inst.datas[data];
-    if (@as(u64, src) + n > bytes.len or @as(u64, d) + n > m.bytes.len) return error.OutOfBoundsMemory;
-    @memcpy(m.bytes[d .. d + n], bytes[src .. src + n]);
+fn memoryInit(m: *Memory, bytes: []const u8, d_in: u64, src: u32, n: u32) Error!void {
+    const d = m.addr(d_in);
+    if (@as(u64, src) + n > bytes.len or d > m.bytes.len or m.bytes.len - d < n) return error.OutOfBoundsMemory;
+    const di: usize = @intCast(d);
+    @memcpy(m.bytes[di .. di + n], bytes[src .. src + n]);
 }
 
 // ---- Numbers ----
@@ -909,13 +925,11 @@ fn convert(comptime o: u16, x: u64) Trap!u64 {
     };
 }
 
-inline fn effAddr(m: *const Memory, base: u64, off: u32, comptime n: usize) Trap![*]u8 {
-    const ea = (base & 0xffff_ffff) + off;
-    if (ea + n > m.bytes.len) return error.OutOfBoundsMemory;
-    return m.bytes.ptr + @as(usize, @intCast(ea));
+inline fn effAddr(m: *const Memory, base: u64, off: u64, comptime n: usize) Trap![*]u8 {
+    return m.at(base, off, n);
 }
 
-fn load(comptime o: u16, m: *const Memory, base: u64, off: u32) Trap!u64 {
+fn load(comptime o: u16, m: *const Memory, base: u64, off: u64) Trap!u64 {
     const n: usize = switch (o) {
         0x28, 0x2a, 0x34, 0x35 => 4,
         0x29, 0x2b => 8,
@@ -938,7 +952,7 @@ fn load(comptime o: u16, m: *const Memory, base: u64, off: u32) Trap!u64 {
     };
 }
 
-fn store(comptime o: u16, m: *Memory, base: u64, off: u32, v: u64) Trap!void {
+fn store(comptime o: u16, m: *Memory, base: u64, off: u64, v: u64) Trap!void {
     switch (o) {
         0x36, 0x38, 0x3e => std.mem.writeInt(u32, (try effAddr(m, base, off, 4))[0..4], @truncate(v), .little),
         0x37, 0x39 => std.mem.writeInt(u64, (try effAddr(m, base, off, 8))[0..8], v, .little),
@@ -1216,18 +1230,19 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
             if (i >= t.refs.items.len) return error.OutOfBoundsTable;
             t.refs.items[i] = st[sp + 1];
         },
-        inline 0x28...0x35 => |o| st[sp - 1] = try load(o, inst.mems[0], st[sp - 1], ins.a),
+        inline 0x28...0x35 => |o| st[sp - 1] = try load(o, inst.mems[ins.a], st[sp - 1], ins.b),
         inline 0x36...0x3e => |o| {
             sp -= 2;
-            try store(o, inst.mems[0], st[sp], ins.a, st[sp + 1]);
+            try store(o, inst.mems[ins.a], st[sp], ins.b, st[sp + 1]);
         },
         0x3f => {
-            st[sp] = inst.mems[0].pages();
+            st[sp] = inst.mems[ins.a].pages();
             sp += 1;
         },
         0x40 => {
-            const d = u32of(st[sp - 1]);
-            st[sp - 1] = if (s.growMemory(inst.mems[0], d)) |old| old else 0xffff_ffff;
+            const m = inst.mems[ins.a];
+            const d = m.addr(st[sp - 1]);
+            st[sp - 1] = if (s.growMemory(m, d)) |old| old else if (m.is64) std.math.maxInt(u64) else 0xffff_ffff;
         },
         0x41, 0x42, 0x43, 0x44 => {
             st[sp] = ins.b;
@@ -1306,29 +1321,37 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
         },
         op.fc + 8 => {
             sp -= 3;
-            try memoryInit(inst, ins.a, u32of(st[sp]), u32of(st[sp + 1]), u32of(st[sp + 2]));
+            try memoryInit(inst.mems[@intCast(ins.b)], inst.datas[ins.a], st[sp], u32of(st[sp + 1]), u32of(st[sp + 2]));
             try s.bulk(u32of(st[sp + 2]));
         },
         op.fc + 9 => inst.datas[ins.a] = &.{},
         op.fc + 10 => {
             sp -= 3;
-            const m = inst.mems[0];
-            const d = u32of(st[sp]);
-            const src = u32of(st[sp + 1]);
-            const n = u32of(st[sp + 2]);
-            if (@as(u64, src) + n > m.bytes.len or @as(u64, d) + n > m.bytes.len) return error.OutOfBoundsMemory;
+            const md = inst.mems[ins.a];
+            const ms = inst.mems[@intCast(ins.b)];
+            const d = md.addr(st[sp]);
+            const src = ms.addr(st[sp + 1]);
+            // The count is i64 only when both memories are of memory64.
+            const n = if (md.is64 and ms.is64) st[sp + 2] else st[sp + 2] & 0xffff_ffff;
+            if (src > ms.bytes.len or ms.bytes.len - src < n or d > md.bytes.len or md.bytes.len - d < n) return error.OutOfBoundsMemory;
             try s.bulk(n);
-            if (d <= src) std.mem.copyForwards(u8, m.bytes[d .. d + n], m.bytes[src .. src + n]) else std.mem.copyBackwards(u8, m.bytes[d .. d + n], m.bytes[src .. src + n]);
+            const di: usize = @intCast(d);
+            const si: usize = @intCast(src);
+            const nn: usize = @intCast(n);
+            if (md != ms) {
+                @memcpy(md.bytes[di .. di + nn], ms.bytes[si .. si + nn]);
+            } else if (di <= si) std.mem.copyForwards(u8, md.bytes[di .. di + nn], md.bytes[si .. si + nn]) else std.mem.copyBackwards(u8, md.bytes[di .. di + nn], md.bytes[si .. si + nn]);
         },
         op.fc + 11 => {
             sp -= 3;
-            const m = inst.mems[0];
-            const d = u32of(st[sp]);
+            const m = inst.mems[ins.a];
+            const d = m.addr(st[sp]);
             const v: u8 = @truncate(st[sp + 1]);
-            const n = u32of(st[sp + 2]);
-            if (@as(u64, d) + n > m.bytes.len) return error.OutOfBoundsMemory;
+            const n = m.addr(st[sp + 2]);
+            if (d > m.bytes.len or m.bytes.len - d < n) return error.OutOfBoundsMemory;
             try s.bulk(n);
-            @memset(m.bytes[d .. d + n], v);
+            const di: usize = @intCast(d);
+            @memset(m.bytes[di .. di + @as(usize, @intCast(n))], v);
         },
         op.fc + 12 => {
             sp -= 3;
