@@ -126,6 +126,7 @@ pub fn openWith(gpa: std.mem.Allocator, api: Api, lib: ?*anyopaque, name: ?[]con
     if (rate < 8_000 or rate > 192_000) return error.Unavailable;
     const n = name orelse "default";
     if (n.len == 0 or n.len > max_name or std.mem.indexOfScalar(u8, n, 0) != null) return error.Unavailable;
+    _ = api.lib_error_set_handler(quiet);
     const d = try gpa.create(Device);
     d.* = .{ .gpa = gpa, .api = api, .stream = stream, .rate = rate, .want_ms = @max(latency_ms, 1) };
     @memcpy(d.name[0..n.len], n);
@@ -497,7 +498,17 @@ pub const Api = struct {
     pcm_delay: *const fn (pcm: *Pcm, frames: *Sframes) callconv(.c) c_int,
     pcm_prepare: *const fn (pcm: *Pcm) callconv(.c) c_int,
     pcm_drop: *const fn (pcm: *Pcm) callconv(.c) c_int,
+    lib_error_set_handler: *const fn (handler: ?ErrorHandler) callconv(.c) c_int,
 };
+
+/// `snd_lib_error_handler_t`. The C type takes the arguments of `fmt`
+/// after it; `quiet` reads none of them, so it has no variadic part.
+pub const ErrorHandler = *const fn (file: ?[*:0]const u8, line: c_int, func: ?[*:0]const u8, err: c_int, fmt: ?[*:0]const u8) callconv(.c) void;
+
+/// The error handler of alsa-lib while ztcl uses it: alsa-lib prints a
+/// line to stderr for an unknown PCM name, and the error comes back to
+/// the script as `ZTCL AUDIO UNAVAILABLE` (ztcl#1623).
+fn quiet(_: ?[*:0]const u8, _: c_int, _: ?[*:0]const u8, _: c_int, _: ?[*:0]const u8) callconv(.c) void {}
 
 /// Loads libasound and each function of `Api`. Null when the library or
 /// a function is missing.
@@ -541,6 +552,8 @@ const Fake = struct {
     /// `snd_pcm_open` fails from this open on, 0 for never.
     var open_fails_at: u32 = 0;
     var opens: std.atomic.Value(u32) = .init(0);
+    /// The handler of the last `snd_lib_error_set_handler`.
+    var handler: ?ErrorHandler = null;
     var closes: std.atomic.Value(u32) = .init(0);
     var hw_frees: std.atomic.Value(u32) = .init(0);
     var writes: std.atomic.Value(u32) = .init(0);
@@ -559,6 +572,7 @@ const Fake = struct {
         underrun_at = 0;
         gone_at = 0;
         open_fails_at = 0;
+        handler = null;
         inline for (.{ &opens, &closes, &hw_frees, &writes, &recovers, &drops, &prepares, &first }) |c| c.store(0, .monotonic);
         frames.store(0, .monotonic);
         format.store(-1, .monotonic);
@@ -579,6 +593,10 @@ const Fake = struct {
         @memcpy(opened[0..s.len], s);
         opened[s.len] = 0;
         pcm.* = @ptrCast(&pcm_byte);
+        return 0;
+    }
+    fn setHandler(h: ?ErrorHandler) callconv(.c) c_int {
+        handler = h;
         return 0;
     }
     fn closePcm(_: *Pcm) callconv(.c) c_int {
@@ -692,6 +710,7 @@ const Fake = struct {
         .pcm_delay = delay,
         .pcm_prepare = prepare,
         .pcm_drop = drop,
+        .lib_error_set_handler = setHandler,
     };
 };
 
@@ -905,6 +924,21 @@ test "the host output of ALSA opens the PCM of audio_name" {
     Fake.fail = "pcm_open";
     try std.testing.expect(host.audio_open.?(host.ctx, &st, 48_000, 20) == null);
     try std.testing.expect(host.audio_open.?(host.ctx, &st, 48_000, 20) == null);
+}
+
+test "an open sets a quiet error handler of alsa-lib before the PCM (#1623)" {
+    if (comptime !supported) return error.SkipZigTest;
+    Fake.reset();
+    Fake.fail = "pcm_open";
+    var c: Count = .{};
+    try std.testing.expectError(error.Unavailable, openWith(std.testing.allocator, Fake.api, null, "nosuch", c.stream(), 48_000, 20));
+    try std.testing.expect(Fake.handler == @as(?ErrorHandler, quiet));
+}
+
+test "an unknown PCM of the system gives Unavailable (#1623)" {
+    if (comptime !loadable) return error.SkipZigTest;
+    var c: Count = .{};
+    try std.testing.expectError(error.Unavailable, open(std.testing.allocator, "ztcl_no_such_pcm", c.stream(), 48_000, 20));
 }
 
 test "the ALSA device writes to the PCM null of the system" {
