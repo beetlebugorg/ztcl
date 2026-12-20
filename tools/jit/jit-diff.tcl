@@ -84,7 +84,9 @@ if {$stress} {
     set modes [concat [list [lindex $modes 0]] $jitModes]
     set sweepMode [concat {--jit-threshold 0} $t2 {--jit-stress 31}]
 }
-set base [concat {--report --gc off --compute 1000000000} $extra]
+# No clock and no event loop: a script such as bench/listops.tcl prints
+# the times of `time`, which differ from run to run.
+set base [concat {--report --gc off --compute 1000000000 --deny clock,event} $extra]
 set compareMem [expr {[llength $extra] == 0}]
 
 proc scripts {} {
