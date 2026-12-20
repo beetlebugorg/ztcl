@@ -32,6 +32,7 @@ const fsroot = @import("../fsroot.zig");
 const sys = @import("../sys.zig");
 const mod = @import("module.zig");
 const exec = @import("exec.zig");
+const gc = @import("gc.zig");
 const shared_mem = @import("shared_mem.zig");
 const wasi = @import("wasi.zig");
 const cext = @import("cext.zig");
@@ -177,6 +178,7 @@ pub fn closeAll(it: *Interp) void {
 fn retire(st: *State, gpa: std.mem.Allocator, r: *Rec) Error!void {
     if (r.wasi) |w| w.closeFds();
     if (r.inst_set) st.store.release(r.inst);
+    gc.unpin(&st.store, @intFromPtr(r.inst));
     try st.zombies.append(gpa, r);
 }
 
@@ -351,6 +353,7 @@ fn toWasm(it: *Interp, t: mod.ValType, v: Value, raw: bool) Error!u64 {
         .funcref, .externref => {
             const s = try it.str(v);
             if (s.len == 0 or eql(s, "null")) return 0;
+            if (std.mem.startsWith(u8, s, "wasmobj")) return objRef(it, s);
             const n = try it.int(v);
             if (n < 0) return it.failCode("ZTCL WASM VALUE", "expected a reference but got \"{s}\"", .{s});
             return @as(u64, @intCast(n)) + 1;
@@ -361,6 +364,37 @@ fn toWasm(it: *Interp, t: mod.ValType, v: Value, raw: bool) Error!u64 {
             return it.failCode("ZTCL WASM VALUE", "the type {s} has no Tcl form", .{t.name()});
         },
     }
+}
+
+/// The reference of the Tcl form `wasmobjI.G` of an object: an error
+/// when the object of that slot and generation is gone.
+fn objRef(it: *Interp, s: []const u8) Error!u64 {
+    const st = try state(it);
+    const dot = std.mem.indexOfScalar(u8, s, '.') orelse return badObj(it, s);
+    const i = std.fmt.parseInt(u32, s[7..dot], 10) catch return badObj(it, s);
+    const g = std.fmt.parseInt(u32, s[dot + 1 ..], 10) catch return badObj(it, s);
+    if (g > gc.gen_mask) return badObj(it, s);
+    const r = gc.tag_obj | (@as(u64, g) << 32) | i;
+    _ = gc.liveIndex(&st.store, r) orelse return badObj(it, s);
+    return r;
+}
+
+fn badObj(it: *Interp, s: []const u8) Error {
+    return it.failCode("ZTCL WASM VALUE", "no object \"{s}\": its instance was deleted", .{s});
+}
+
+/// The Tcl form of the reference `x`. An object stays while its
+/// instance (the one of the call that runs) lives.
+fn refValue(it: *Interp, x: u64) Error!Value {
+    if (x == 0) return Value.empty;
+    if (x & gc.tag_mask == gc.tag_obj) {
+        const st = try state(it);
+        const owner: usize = if (st.cur) |r| @intFromPtr(r.inst) else 0;
+        gc.pin(&st.store, x, owner) catch |e| return engineError(it, st, e, false);
+        return .{ .str = try std.fmt.allocPrint(it.alloc(), "wasmobj{d}.{d}", .{ x & gc.idx_mask, (x >> 32) & gc.gen_mask }) };
+    }
+    if (x - 1 > std.math.maxInt(i64)) return .{ .str = try std.fmt.allocPrint(it.alloc(), "{d}", .{x - 1}) };
+    return .{ .int = @intCast(x - 1) };
 }
 
 fn fromWasm(it: *Interp, t: mod.ValType, x: u64, raw: bool) Error!Value {
@@ -374,8 +408,8 @@ fn fromWasm(it: *Interp, t: mod.ValType, x: u64, raw: bool) Error!Value {
         .i64 => .{ .int = @bitCast(x) },
         .f32 => .{ .double = @as(f32, @bitCast(@as(u32, @truncate(x)))) },
         .f64 => .{ .double = @bitCast(x) },
-        .funcref, .externref => if (x == 0) Value.empty else .{ .int = @intCast(x - 1) },
-        else => if (t.isRef() and x != 0) .{ .int = @intCast(x - 1) } else Value.empty,
+        .funcref, .externref => refValue(it, x),
+        else => if (t.isRef()) refValue(it, x) else Value.empty,
     };
 }
 
@@ -920,6 +954,10 @@ fn cmdGlobal(it: *Interp, argv: []const Value) Error!Value {
     const e = rec.inst.exportOf(name) orelse return it.failCode("ZTCL WASM EXPORT", "the instance has no export \"{s}\"", .{name});
     if (e != .global) return it.failCode("ZTCL WASM EXPORT", "the export \"{s}\" is not a global", .{name});
     const g = e.global;
+    const st = try state(it);
+    const outer = st.cur;
+    st.cur = rec;
+    defer st.cur = outer;
     if (argv.len == 5) {
         if (!g.type.mutable) return it.failCode("ZTCL WASM GLOBAL", "the global \"{s}\" is immutable", .{name});
         g.val = try toWasm(it, g.type.val, argv[4], false);

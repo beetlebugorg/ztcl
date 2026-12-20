@@ -77,6 +77,10 @@ pub const Fiber = struct {
     /// The function of a fresh fiber: its address in the store.
     fresh: u32 = 0,
     state: State = .fresh,
+    /// An entry fiber: the fiber that its run left. `shared`: a nested
+    /// run left this fiber, and its stack is the one of the store.
+    outer: ?*Fiber = null,
+    shared: bool = false,
 };
 
 // ---- Validation ----
@@ -280,8 +284,13 @@ fn take(s: *Store, v: u64) Error!*gc.Obj {
 }
 
 fn newFiber(s: *Store) Error!*Fiber {
+    // A fiber and its first stack count as new bytes of the collection,
+    // and a collection runs before a limit stops a new one.
+    const bytes = @sizeOf(Fiber) + 256 * 8;
+    if (s.live_fibers >= max_fibers or !s.fitsPub(bytes)) try gc.collectCharged(s);
     if (s.live_fibers >= max_fibers) return error.TooManyContinuations;
-    if (s.grow_hook) |h| if (!h.fits(h.ctx, @sizeOf(Fiber))) return error.MemoryLimit;
+    if (!s.fitsPub(bytes)) return error.MemoryLimit;
+    s.gc_new += bytes;
     const f = try s.gpa.create(Fiber);
     f.* = .{};
     s.fibers.append(s.gpa, f) catch |e| {
@@ -306,6 +315,9 @@ fn finish(s: *Store, f: *Fiber) void {
 
 /// A continuation object of type `t` for the fibers `top` to `bottom`.
 fn newCont(s: *Store, t: *const FuncType, top: *Fiber, bottom: *Fiber, vals: []const u64) Error!u64 {
+    // A collection in `newObj` reads `vals`, and the fibers stay.
+    s.gc_extra = vals;
+    defer s.gc_extra = &.{};
     const v = try gc.newObj(s, t, vals.len, 0);
     const o = gc.obj(s, v);
     @memcpy(o.vals, vals);
@@ -536,6 +548,39 @@ pub fn abort(s: *Store, entry: *Fiber) void {
     cur.state = .suspended;
     s.stack = entry.stack;
     s.frames = entry.frames;
+}
+
+/// Frees the fibers `top` to `bottom` of a continuation that no root
+/// reaches.
+pub fn drop(s: *Store, top: *Fiber, bottom: *Fiber) void {
+    var g: ?*Fiber = top;
+    while (g) |f| {
+        const next = f.parent;
+        if (f.state != .done) {
+            s.gpa.free(f.stack);
+            f.frames.deinit(s.gpa);
+            f.stack = &.{};
+            f.frames = .empty;
+            f.state = .done;
+            s.live_fibers -= 1;
+        }
+        if (f == bottom) break;
+        g = next;
+    }
+}
+
+/// Frees the fibers that ended.
+pub fn sweep(s: *Store) void {
+    var j: usize = 0;
+    for (s.fibers.items) |f| {
+        if (f.state == .done) {
+            s.gpa.destroy(f);
+        } else {
+            s.fibers.items[j] = f;
+            j += 1;
+        }
+    }
+    s.fibers.shrinkRetainingCapacity(j);
 }
 
 /// Frees the fibers of a store.

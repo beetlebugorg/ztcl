@@ -277,6 +277,18 @@ pub const Store = struct {
     exit_code: u32 = 0,
     /// The structs and arrays of the GC types (`gc.zig`).
     objs: std.ArrayList(@import("gc.zig").Obj) = .empty,
+    /// The freed slots of `objs`, the bytes of objects made since the
+    /// last collection, the bytes of the live objects after it, and the
+    /// count of collections.
+    obj_free: std.ArrayList(u32) = .empty,
+    gc_new: usize = 0,
+    gc_live: usize = 0,
+    gc_runs: u64 = 0,
+    /// The objects that Tcl holds, and the address of the instance of
+    /// each (`gc.pin`).
+    pins: std.AutoArrayHashMapUnmanaged(u64, usize) = .empty,
+    /// References that a Zig function holds while it makes an object.
+    gc_extra: []const u64 = &.{},
     /// The fiber of a continuation that runs, or the entry fiber of the
     /// run, and each fiber of the store (`cont.zig`).
     fiber: ?*cont.Fiber = null,
@@ -428,6 +440,10 @@ pub const Store = struct {
         return f(h.ctx);
     }
 
+    pub fn fitsPub(s: *Store, more: usize) bool {
+        return s.fits(more);
+    }
+
     fn fits(s: *Store, more: usize) bool {
         const h = s.grow_hook orelse return true;
         return h.fits(h.ctx, more);
@@ -443,7 +459,7 @@ pub const Store = struct {
     }
 
     /// Uses one compute unit for each 4,096 items of a bulk instruction.
-    fn bulk(s: *Store, n: u64) Trap!void {
+    pub fn bulk(s: *Store, n: u64) Trap!void {
         const units = n / 4096;
         if (units == 0) return;
         if (s.units.* < units) {
@@ -1219,6 +1235,13 @@ fn run(s: *Store, addr: u32) Error!void {
     // finds no handler below it.
     var entry: cont.Fiber = .{ .state = .running };
     const prev_fiber = s.fiber;
+    entry.outer = prev_fiber;
+    // The stack of the fiber that this run leaves is in the store.
+    const prev_shared = if (prev_fiber) |p| p.shared else false;
+    if (prev_fiber) |p| p.shared = true;
+    defer if (prev_fiber) |p| {
+        p.shared = prev_shared;
+    };
     s.fiber = &entry;
     defer s.fiber = prev_fiber;
     errdefer cont.abort(s, &entry);

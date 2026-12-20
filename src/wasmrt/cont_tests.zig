@@ -1,6 +1,6 @@
 //! The tests of the stack switching of `ztcl::wasm`: a generator, the
-//! limits of a runaway module (the count and the memory of the live
-//! continuations, and the depth of the resumes), an unhandled tag, and
+//! limits of a runaway module (the collection of the continuations that
+//! it drops, and the depth of the resumes), an unhandled tag, and
 //! the JIT, which does not take a module with continuations. The hex
 //! text came from `wasm-tools parse` of the text in the comment.
 //!
@@ -59,10 +59,9 @@ test "ztcl::wasm: an unhandled tag traps (#2553)" {
 }
 
 test "ztcl::wasm: the limits of continuations (#2553)" {
-    // Each continuation of the loop stays: the memory limit stops it.
-    try expect("ztcl::wasm call $g leak", 8 << 20, "!the script used too much memory");
-    // With room in memory, the cap of live continuations stops it.
-    try expect("catch {ztcl::wasm call $g leak} msg; set msg", 512 << 20, "wasm trap: too many continuations");
+    // The loop drops each continuation, and the collection frees it
+    // (#2565): in a small memory limit, only the compute limit stops it.
+    try expect("catch {ztcl::wasm call $g leak -limit 300000} msg; set msg", 8 << 20, "wasm trap: compute limit reached");
     // Each resume nests one more: the depth limit stops it.
     try expect("catch {ztcl::wasm call $g deep} msg; set msg", 256 << 20, "wasm trap: call stack exhausted");
 }

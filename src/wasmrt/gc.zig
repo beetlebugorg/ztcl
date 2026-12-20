@@ -4,14 +4,32 @@
 //! A reference is one slot of 64 bits. 0 is null. The two top bits give
 //! the kind: 0 is a function (its address plus 1) or a reference of the
 //! host, 1 is an i31 (the low 31 bits), 2 is an object (its index in
-//! `Store.objs`), and 3 is a reference of the host made internal by
+//! `Store.objs` in the low 32 bits, and the generation of that slot
+//! above them), and 3 is a reference of the host made internal by
 //! `any.convert_extern`. `extern.convert_any` gives the reference of
 //! the host back, and keeps an i31 or an object as it is.
 //!
 //! An object keeps its type and its fields in slots: a v128 field takes
 //! two slots, and a packed field keeps its i8 or i16 in the low bits of
-//! its slot. The store keeps each object until it is freed; there is no
-//! collection yet.
+//! its slot.
+//!
+//! `collect` frees the objects that no root reaches, with mark and
+//! sweep. Objects do not move: a freed slot goes on a free list, and its
+//! next object gets the next generation, so an old reference to the
+//! slot matches no object. The roots are the value stacks of the store
+//! and of the fibers of the runs, the globals, tables, and element
+//! segments of each instance, the values of the exceptions, and the
+//! objects that Tcl holds (`pin`). A slot of a stack or of an object
+//! has no type here, so each word with the form of a live reference
+//! counts: a number can keep an object, but no object that a root
+//! reaches is freed. The fibers of a continuation that no root reaches
+//! are freed with it.
+//!
+//! A collection runs in `newObj` when the bytes of the objects made
+//! since the last one reach the bytes of the live objects (1 MiB at
+//! least), and before a memory limit error. So it runs at the same
+//! points in each run of a script, and its work uses one compute unit
+//! for each 4,096 words that it reads.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -26,6 +44,7 @@ const op = mod.op;
 const Store = exec.Store;
 const Instance = exec.Instance;
 const Error = exec.Error;
+const cont = @import("cont.zig");
 
 pub const tag_mask: u64 = 3 << 62;
 pub const tag_i31: u64 = 1 << 62;
@@ -40,9 +59,17 @@ pub const Obj = struct {
     len: u32 = 0,
     /// A continuation: its top and bottom fibers, null after a resume
     /// took it (`cont.zig`), and in `vals` the values of `cont.bind`.
-    top: ?*@import("cont.zig").Fiber = null,
-    bottom: ?*@import("cont.zig").Fiber = null,
+    top: ?*cont.Fiber = null,
+    bottom: ?*cont.Fiber = null,
+    /// The generation of the slot, and false for a freed slot.
+    gen: u32 = 0,
+    live: bool = true,
 };
+
+pub const idx_mask: u64 = 0xffff_ffff;
+pub const gen_mask: u64 = 0x3fff_ffff;
+/// The least count of new bytes between two collections.
+pub const gc_min: usize = 1 << 20;
 
 /// The count of slots of a field.
 pub fn fieldSlots(f: mod.Field) u32 {
@@ -57,18 +84,160 @@ pub fn fieldSlot(t: *const FuncType, y: u32) u32 {
 }
 
 pub fn obj(s: *Store, r: u64) *Obj {
-    return &s.objs.items[@intCast(r & ~tag_mask)];
+    return &s.objs.items[@intCast(r & idx_mask)];
+}
+
+fn bytesOf(nslots: usize) usize {
+    return nslots * 8 + @sizeOf(Obj);
+}
+
+/// The index of the live object of the reference `w`, or null.
+pub fn liveIndex(s: *const Store, w: u64) ?u32 {
+    if (w & tag_mask != tag_obj) return null;
+    const i = w & idx_mask;
+    if (i >= s.objs.items.len) return null;
+    const o = &s.objs.items[@intCast(i)];
+    if (!o.live or o.gen != (w >> 32) & gen_mask) return null;
+    return @intCast(i);
 }
 
 pub fn newObj(s: *Store, t: *const FuncType, nslots: usize, len: u32) Error!u64 {
-    if (s.grow_hook) |h| if (!h.fits(h.ctx, nslots * 8 + @sizeOf(Obj))) return error.MemoryLimit;
+    const bytes = bytesOf(nslots);
+    if (s.gc_new >= @max(gc_min, s.gc_live)) try collectCharged(s);
+    if (s.grow_hook) |h| if (!h.fits(h.ctx, bytes)) {
+        try collectCharged(s);
+        if (!h.fits(h.ctx, bytes)) return error.MemoryLimit;
+    };
     const vals = try s.gpa.alloc(u64, nslots);
     @memset(vals, 0);
-    s.objs.append(s.gpa, .{ .type = t, .vals = vals, .len = len }) catch |e| {
-        s.gpa.free(vals);
-        return e;
-    };
-    return tag_obj | (s.objs.items.len - 1);
+    var i: usize = undefined;
+    var gen: u32 = 0;
+    if (s.obj_free.pop()) |f| {
+        i = f;
+        const o = &s.objs.items[i];
+        gen = @intCast((o.gen + 1) & gen_mask);
+        o.* = .{ .type = t, .vals = vals, .len = len, .gen = gen };
+    } else {
+        if (s.objs.items.len > idx_mask) {
+            s.gpa.free(vals);
+            return error.MemoryLimit;
+        }
+        s.objs.append(s.gpa, .{ .type = t, .vals = vals, .len = len }) catch |e| {
+            s.gpa.free(vals);
+            return e;
+        };
+        i = s.objs.items.len - 1;
+    }
+    s.gc_new += bytes;
+    return tag_obj | (@as(u64, gen) << 32) | i;
+}
+
+// ---- Collection ----
+
+const Marker = struct {
+    s: *Store,
+    marks: *std.DynamicBitSetUnmanaged,
+    work: *std.ArrayList(u32),
+    words: usize = 0,
+    ok: bool = true,
+
+    fn word(m: *Marker, w: u64) void {
+        const i = liveIndex(m.s, w) orelse return;
+        if (m.marks.isSet(i)) return;
+        m.marks.set(i);
+        m.work.append(m.s.gpa, i) catch {
+            m.ok = false;
+        };
+    }
+
+    fn all(m: *Marker, ws: []const u64) void {
+        m.words += ws.len;
+        for (ws) |w| m.word(w);
+    }
+};
+
+/// Collects, and uses its compute units.
+pub fn collectCharged(s: *Store) Error!void {
+    const n = collect(s);
+    try s.bulk(n);
+}
+
+/// Frees each object that no root reaches. Gives the count of words
+/// read. With no memory for its marks it frees nothing.
+pub fn collect(s: *Store) usize {
+    const gpa = s.gpa;
+    const n = s.objs.items.len;
+    var marks = std.DynamicBitSetUnmanaged.initEmpty(gpa, n) catch return 0;
+    defer marks.deinit(gpa);
+    var work: std.ArrayList(u32) = .empty;
+    defer work.deinit(gpa);
+    s.obj_free.ensureTotalCapacity(gpa, n) catch return 0;
+    var m: Marker = .{ .s = s, .marks = &marks, .work = &work };
+    m.all(s.stack);
+    m.all(s.gc_extra);
+    // The fibers of the runs: the current one has its stack in the
+    // store, and a fiber that a nested run left keeps it there too.
+    var f = s.fiber;
+    while (f) |x| : (f = x.parent orelse x.outer) {
+        if (x != s.fiber and !x.shared) m.all(x.stack);
+    }
+    for (s.instances.items) |inst| {
+        for (inst.globals) |g| {
+            m.word(g.val);
+            m.word(g.hi);
+        }
+        for (inst.tables) |t| m.all(t.refs.items);
+        for (inst.elems) |e| m.all(e);
+    }
+    for (s.exns.items) |x| m.all(x.vals);
+    m.all(s.pins.keys());
+    while (work.pop()) |i| {
+        const o = &s.objs.items[i];
+        m.all(o.vals);
+        var g = o.top;
+        while (g) |y| {
+            m.all(y.stack);
+            if (y == o.bottom) break;
+            g = y.parent;
+        }
+    }
+    if (!m.ok) return m.words;
+    var live: usize = 0;
+    for (s.objs.items, 0..) |*o, i| {
+        if (!o.live) continue;
+        if (marks.isSet(i)) {
+            live += bytesOf(o.vals.len);
+            continue;
+        }
+        if (o.top) |top| cont.drop(s, top, o.bottom.?);
+        gpa.free(o.vals);
+        o.* = .{ .type = o.type, .vals = &.{}, .gen = o.gen, .live = false };
+        s.obj_free.appendAssumeCapacity(@intCast(i));
+    }
+    cont.sweep(s);
+    s.gc_live = live;
+    s.gc_new = 0;
+    s.gc_runs += 1;
+    m.words += n;
+    return m.words;
+}
+
+/// Keeps the object of `r` for Tcl until `unpin` of `owner`. The pin
+/// counts in the memory limit.
+pub fn pin(s: *Store, r: u64, owner: usize) Error!void {
+    _ = liveIndex(s, r) orelse return;
+    if (s.pins.contains(r)) return;
+    if (s.grow_hook) |h| if (!h.fits(h.ctx, 32)) return error.MemoryLimit;
+    try s.pins.put(s.gpa, r, owner);
+}
+
+/// Drops the pins of `owner`.
+pub fn unpin(s: *Store, owner: usize) void {
+    var i = s.pins.count();
+    while (i > 0) {
+        i -= 1;
+        if (s.pins.values()[i] == owner) s.pins.swapRemoveAt(i);
+    }
 }
 
 /// The value of a packed field as it is kept.
@@ -387,4 +556,6 @@ fn fromElem(o: *Obj, refs: []const u64, off: u64, d: u64, n: u32) Error!void {
 pub fn deinit(s: *Store) void {
     for (s.objs.items) |o| s.gpa.free(o.vals);
     s.objs.deinit(s.gpa);
+    s.obj_free.deinit(s.gpa);
+    s.pins.deinit(s.gpa);
 }
