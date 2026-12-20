@@ -1191,6 +1191,20 @@ pub fn build(b: *std.Build) void {
     const wfuzz_run = b.addRunArtifact(wfuzz);
     wfuzz_run.addPassthruArgs();
     b.step("wasm-fuzz", "Compare the wasm JIT with the interpreter on random modules: zig build wasm-fuzz -- ?-seed N? ?-count N?").dependOn(&wfuzz_run.step);
+    // The speed bench of the wasm engine: interpreter and JIT on WASI programs.
+    const wbench = b.addExecutable(.{ .name = "wasm-bench", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/wasm_bench.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+    }) });
+    wbench.root_module.addOptions("build_options", gc_options);
+    const wbench_run = b.addRunArtifact(wbench);
+    wbench_run.addPassthruArgs();
+    b.step("wasm-bench", "Time the wasm engine on WASI programs: zig build wasm-bench -- ?-runs N? FILE.wasm...").dependOn(&wbench_run.step);
+    const wtools = b.step("wasm-bench-exe", "Install wasm-bench, wasm-spec, and wasm-fuzz in zig-out/bin");
+    wtools.dependOn(&b.addInstallArtifact(wbench, .{}).step);
+    wtools.dependOn(&b.addInstallArtifact(wspec, .{}).step);
+    wtools.dependOn(&b.addInstallArtifact(wfuzz, .{}).step);
     // The probe of executable memory: `zig build jit-probe`.
     const probe_exe = b.addExecutable(.{ .name = "jit-probe", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/jit/jit-probe.zig"),
