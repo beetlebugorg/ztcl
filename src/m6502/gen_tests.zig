@@ -582,6 +582,29 @@ test "6502: a constant operand of + - & | ^ on either side" {
     try expectStop("set x -32768\nputs [expr {$x - 1}]", .overflow, 2);
 }
 
+test "6502: constants fold, and poke, copy, and fill take the short paths" {
+    try expectOutC64(
+        \\namespace import ztcl::board::*
+        \\set a 3
+        \\proc p {b} {
+        \\    global a
+        \\    poke [expr {-16384 + 40 * 2 + $b}] [expr {$a + 1}]
+        \\    poke [expr {-16384 + 1}] $a
+        \\    poke [expr {-16384 + 2}] [peek [expr {-16384 + 80 + $b}]]
+        \\    set c [expr {$b + 1}]
+        \\    poke [expr {-16384 + 3 + $b}] $c
+        \\    fill [expr {-16384 + 200}] 4 $a
+        \\    copy [expr {-16384 + 300 + $b}] [expr {-16384 + 200}] 4
+        \\    puts [expr {-16384 + 40 * 2 + 5 - 3}]
+        \\    puts [expr {(7 & 12) | (1 ^ 3) - -4}]
+        \\}
+        \\p 5
+        \\set s 0
+        \\foreach i {85 1 2 8 200 201 202 203 305 306 307 308 309} { set s [expr {($s * 3 + [peek [expr {-16384 + $i}]]) & 4095}] }
+        \\puts $s
+    , "-16302\n6\n1787\n");
+}
+
 test "6502: a compare with a constant in a condition" {
     try expectOut(
         \\set n 0

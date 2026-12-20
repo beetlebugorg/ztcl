@@ -1283,6 +1283,78 @@ pub const Gen = struct {
         };
     }
 
+    /// Pure, with no element of an array: the code of the expression
+    /// does not change T, so T can hold a pointer while it runs.
+    fn keepsT(x: *const Expr) bool {
+        return switch (x.k) {
+            .int, .dbl, .local, .global => true,
+            .elem, .call => false,
+            .un => |u| keepsT(u.a),
+            .bin => |bn| keepsT(bn.a) and keepsT(bn.b),
+            .cond => |c| keepsT(c[0]) and keepsT(c[1]) and keepsT(c[2]),
+            .builtin => |bi| blk: {
+                const c: Cmd = @fromBackingInt(@intCast(bi.id));
+                if (c != .peek and c != .peek_at and c != .peekw and c != .peekw_at) break :blk false;
+                for (bi.args) |arg| if (!keepsT(arg)) break :blk false;
+                break :blk true;
+            },
+            .func => |f| blk: {
+                for (f.args) |arg| if (!keepsT(arg)) break :blk false;
+                break :blk true;
+            },
+        };
+    }
+
+    fn fit16(v: i32) ?i32 {
+        return if (v < -32768 or v > 32767) null else v;
+    }
+
+    /// The value of an expression of constants when each step fits in
+    /// 16 bits, as `-16384 + 40 * 3`: the build computes it, and the
+    /// code loads it. A step that does not fit stays in the code, which
+    /// stops with the overflow as before.
+    fn constVal(x: *const Expr) ?i32 {
+        return switch (x.k) {
+            .int => |v| fit16(v),
+            .un => |u| if (u.op == .neg) (if (constVal(u.a)) |v| fit16(-v) else null) else null,
+            .bin => |b| blk: {
+                const l = constVal(b.a) orelse break :blk null;
+                const r = constVal(b.b) orelse break :blk null;
+                break :blk switch (b.op) {
+                    .add => fit16(l + r),
+                    .sub => fit16(l - r),
+                    .mul => fit16(l * r),
+                    .band => l & r,
+                    .bor => l | r,
+                    .bxor => l ^ r,
+                    else => null,
+                };
+            },
+            else => null,
+        };
+    }
+
+    /// A value whose low byte one LDA loads: a constant, a global, or a
+    /// variable of a static frame.
+    fn lowSimple(g: *Gen, x: *const Expr) bool {
+        if (constVal(x) != null) return true;
+        return switch (x.k) {
+            .global => true,
+            .local => g.frame.base != null,
+            else => false,
+        };
+    }
+
+    /// A = the low byte of a value that lowSimple accepts.
+    fn ldaLow(g: *Gen, x: *const Expr) Error!void {
+        if (constVal(x)) |v| return g.o(.lda, .imm, @as(u16, @bitCast(@as(i16, @intCast(v)))) & 0xff);
+        switch (x.k) {
+            .global => |id| try g.glob(.lda, id, 0),
+            .local => |sl| try g.slotOp(.lda, g.frame.off[sl], 0),
+            else => unreachable,
+        }
+    }
+
     /// The left side in ACC and the right side in B.
     fn operands(g: *Gen, x: *const Expr, y: *const Expr) Error!void {
         // A constant on the left, or a variable on the left and a right
@@ -1353,6 +1425,9 @@ pub const Gen = struct {
         const saved = g.line;
         defer g.line = saved;
         if (x.line != 0) g.line = x.line;
+        if (x.k == .bin or x.k == .un) {
+            if (constVal(x)) |v| return g.ldAcc(@bitCast(@as(i16, @intCast(v))));
+        }
         switch (x.k) {
             .int => |v| try g.ldAcc(try g.int16(v)),
             .dbl => unreachable,
@@ -1640,9 +1715,11 @@ pub const Gen = struct {
         // ORA, or EOR: no load of B. The constant can be on either side
         // of + & | ^.
         if (op == .add or op == .sub or op == .band or op == .bor or op == .bxor) {
-            const other: ?*const Expr = if (y.k == .int) x else if (x.k == .int and op != .sub) y else null;
+            const yc = constVal(y);
+            const xc = constVal(x);
+            const other: ?*const Expr = if (yc != null) x else if (xc != null and op != .sub) y else null;
             if (other) |e| {
-                const v = try g.int16(if (y.k == .int) y.k.int else x.k.int);
+                const v = try g.int16(if (yc) |c| c else xc.?);
                 try g.expr(e);
                 const f: enc.Op = switch (op) {
                     .add => .adc,
@@ -1732,6 +1809,7 @@ pub const Gen = struct {
     /// bits are the address.
     fn addrExpr(g: *Gen, x: *const Expr) Error!void {
         if (x.k == .int and x.k.int >= 0 and x.k.int <= 65535) return g.ldAcc(@intCast(x.k.int));
+        if (constVal(x)) |v| return g.ldAcc(@bitCast(@as(i16, @intCast(v))));
         return g.expr(x);
     }
 
@@ -1780,6 +1858,36 @@ pub const Gen = struct {
                 return;
             },
             .poke => {
+                // A constant address is the operand of STA. A value that
+                // one LDA loads needs no push and no pop: ACC holds the
+                // address, and LDA reads the value from its place.
+                if (constVal(args[0])) |v| {
+                    try g.expr(args[1]);
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o(.sta, .abs, @as(u16, @bitCast(@as(i16, @intCast(v)))));
+                    return;
+                }
+                if (g.lowSimple(args[1])) {
+                    try g.addrExpr(args[0]);
+                    try g.ldaLow(args[1]);
+                    try g.o(.ldy, .imm, 0);
+                    try g.o(.sta, .indy, g.acc(0));
+                    return;
+                }
+                // Two sides with no effect: the value first, its byte on
+                // the stack of the 6502 while the address goes to ACC.
+                // The order gives the same result, and a stop is on the
+                // line of the poke.
+                if (pure(args[0]) and pure(args[1])) {
+                    try g.expr(args[1]);
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o0(.pha);
+                    try g.addrExpr(args[0]);
+                    try g.o0(.pla);
+                    try g.o(.ldy, .imm, 0);
+                    try g.o(.sta, .indy, g.acc(0));
+                    return;
+                }
                 try g.addrExpr(args[0]);
                 try g.rtCall(.push);
                 try g.expr(args[1]);
@@ -1819,6 +1927,37 @@ pub const Gen = struct {
                 // W + 2 = COUNT, B = VALUE. A COUNT of 0 or below does
                 // nothing.
                 const w = g.board.zp.w;
+                // A constant COUNT above 0 and pure addresses need no
+                // stack and no test of the count: SRC goes to T, then
+                // DST to W, and the code of DST keeps T.
+                const count = constVal(args[if (c == .copy) 2 else 1]);
+                if (count != null and count.? > 0 and keepsT(args[0]) and
+                    (if (c == .copy) keepsT(args[1]) else g.lowSimple(args[2])))
+                {
+                    const n: u16 = @intCast(count.?);
+                    if (c == .copy) {
+                        try g.addrExpr(args[1]);
+                        try g.o(.lda, .zp, g.acc(0));
+                        try g.o(.sta, .zp, g.tz(0));
+                        try g.o(.lda, .zp, g.acc(1));
+                        try g.o(.sta, .zp, g.tz(1));
+                    }
+                    try g.addrExpr(args[0]);
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o(.sta, .zp, w);
+                    try g.o(.lda, .zp, g.acc(1));
+                    try g.o(.sta, .zp, w + 1);
+                    if (c == .fill) {
+                        try g.ldaLow(args[2]);
+                        try g.o(.sta, .zp, g.bz(0));
+                    }
+                    try g.o(.lda, .imm, n & 0xff);
+                    try g.o(.sta, .zp, w + 2);
+                    try g.o(.lda, .imm, n >> 8);
+                    try g.o(.sta, .zp, w + 3);
+                    try g.rtCall(if (c == .copy) .copy else .fill);
+                    return;
+                }
                 const skip = try g.label();
                 try g.addrExpr(args[0]);
                 try g.rtCall(.push);
