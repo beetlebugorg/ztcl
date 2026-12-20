@@ -445,13 +445,102 @@ fn callNative(it: *Interp, comptime name: []const u8, args: []const Value) Error
     return c.impl.native(it, argv, null);
 }
 
+/// True in the WebAssembly library of C packages, where a layer of a
+/// package has a channel of ztcl with the driver `wdrv.zig` (#2445).
+const linked = @import("../sys.zig").cext_wasm;
+
+fn zhooks() type {
+    return if (linked) @import("zhooks.zig") else struct {};
+}
+
+fn wdrv() type {
+    return if (linked) @import("wdrv.zig") else struct {};
+}
+
+/// The driver `wdrv.zig` of the layer LAYER of the package of the
+/// running call, for `zhooks.zig`.
+fn Linked(comptime H: type) type {
+    return struct {
+        layer: u32,
+        mask: i64,
+        const Self = @This();
+        fn of(it: *Interp, layer: Value, mask: Value) Error!Self {
+            if (comptime !linked) return it.fail("no channels of packages", .{});
+            return .{ .layer = @intCast(try it.int(layer)), .mask = try it.int(mask) };
+        }
+        pub fn make(self: Self, it: *Interp, name: []const u8) Error!*@import("../chan.zig").Channel {
+            return wdrv().create(it, H.pkg(), self.layer, self.mask, name);
+        }
+    };
+}
+
 /// The typed channel functions of the core, or `NoChan` in a build with
 /// no channels, and in the WebAssembly library, whose `puts` goes to the
 /// embedder until its packages have channels of ztcl (#2445).
 fn chanMod() type {
     const sys = @import("../sys.zig");
-    return if (sys.channels and !sys.cext_wasm) @import("../chan.zig") else NoChan;
+    if (comptime linked) return Mix;
+    return if (sys.channels) @import("../chan.zig") else NoChan;
 }
+
+/// With linked channels, a channel of a package goes to the channels of
+/// ztcl, and each other name to the commands of the embedder, as with
+/// no channels: stdout of a package reaches the page.
+const Mix = struct {
+    const C = @import("../chan.zig");
+    fn ours(it: *Interp, name: []const u8) bool {
+        const zc = zhooks().lookup(it, name) orelse return false;
+        return wdrv().driverOf(zc) != null;
+    }
+    fn Fwd(comptime f: []const u8) type {
+        return struct {
+            fn call(it: *Interp, name: []const u8, rest: anytype) @typeInfo(@TypeOf(@field(C, f))).@"fn".return_type.? {
+                return if (ours(it, name)) @call(.auto, @field(C, f), .{ it, name } ++ rest) else @call(.auto, @field(NoChan, f), .{ it, name } ++ rest);
+            }
+        };
+    }
+    fn slotRead(it: *Interp, name: []const u8, n: ?i64) Error!Value {
+        return Fwd("slotRead").call(it, name, .{n});
+    }
+    fn slotWrite(it: *Interp, name: []const u8, t: []const u8) Error!Value {
+        return Fwd("slotWrite").call(it, name, .{t});
+    }
+    fn slotClose(it: *Interp, name: []const u8) Error!void {
+        return Fwd("slotClose").call(it, name, .{});
+    }
+    fn slotGets(it: *Interp, name: []const u8) Error!Value {
+        return Fwd("slotGets").call(it, name, .{});
+    }
+    fn slotFlush(it: *Interp, name: []const u8) Error!void {
+        return Fwd("slotFlush").call(it, name, .{});
+    }
+    fn slotSeek(it: *Interp, name: []const u8, o: i64, w: []const u8) Error!void {
+        return Fwd("slotSeek").call(it, name, .{ o, w });
+    }
+    fn slotTell(it: *Interp, name: []const u8) Error!Value {
+        return Fwd("slotTell").call(it, name, .{});
+    }
+    fn slotEof(it: *Interp, name: []const u8) Error!Value {
+        return Fwd("slotEof").call(it, name, .{});
+    }
+    fn slotBlocked(it: *Interp, name: []const u8) Error!Value {
+        return Fwd("slotBlocked").call(it, name, .{});
+    }
+    fn slotConfigure(it: *Interp, name: []const u8, w: []const Value) Error!Value {
+        return Fwd("slotConfigure").call(it, name, .{w});
+    }
+    fn slotUngets(it: *Interp, name: []const u8, t: []const u8, e: bool) Error!Value {
+        return Fwd("slotUngets").call(it, name, .{ t, e });
+    }
+    fn slotState(it: *Interp, name: []const u8) Error!Value {
+        return Fwd("slotState").call(it, name, .{});
+    }
+    fn slotPending(it: *Interp, dir: []const u8, name: []const u8) Error!Value {
+        return if (ours(it, name)) C.slotPending(it, dir, name) else NoChan.slotPending(it, dir, name);
+    }
+    const channelNames = C.channelNames;
+    const slotPipe = NoChan.slotPipe;
+};
 
 /// The channel functions of a build with no channels: each one calls
 /// the native command of the interp with the words of the command, as
@@ -522,6 +611,13 @@ const NoChan = struct {
 /// Fails as an eval of the command `name` would when the interp has no
 /// such command, such as an interp with no channels. `ok` is false for
 /// a call with too few arguments.
+/// `needCommand`, but a channel of a package in the WebAssembly library
+/// needs no capability: it is the package's own (#2445).
+fn needChan(it: *Interp, comptime name: []const u8, ok: bool, chan: Value) Error!void {
+    if (comptime linked) if (ok) if (zhooks().lookup(it, try it.str(chan))) |zc| if (wdrv().driverOf(zc) != null) return;
+    return needCommand(it, name, ok);
+}
+
 fn needCommand(it: *Interp, comptime name: []const u8, ok: bool) Error!void {
     if (!ok) return it.fail("the operation needs a channel name", .{});
     if (it.findCommand(name) == null) return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", name }, "invalid command name \"{s}\"", .{name});
@@ -759,64 +855,64 @@ pub const ops = struct {
         return Value.empty;
     }
     pub fn chan_read(it: *Interp, args: []const Value, comptime _: type) Error!Value {
-        try needCommand(it, "read", args.len >= 1);
+        try needChan(it, "read", args.len >= 1, if (args.len >= 1) args[0] else Value.empty);
         return chanMod().slotRead(it, try it.str(args[0]), if (args.len > 1) try it.int(args[1]) else null);
     }
     pub fn chan_write(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
-        try needCommand(it, "puts", true);
+        try needChan(it, "puts", true, args[0]);
         return chanMod().slotWrite(it, try it.str(args[0]), try it.str(args[1]));
     }
     pub fn chan_close(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
-        try needCommand(it, "close", true);
+        try needChan(it, "close", true, args[0]);
         try chanMod().slotClose(it, try it.str(args[0]));
         return Value.empty;
     }
     pub fn chan_gets(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
-        try needCommand(it, "gets", true);
+        try needChan(it, "gets", true, args[0]);
         return chanMod().slotGets(it, try it.str(args[0]));
     }
     pub fn chan_flush(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
         // A library with no `flush` writes each `puts` at once.
-        if (it.findCommand("flush") == null) return Value.empty;
+        if (comptime !linked) if (it.findCommand("flush") == null) return Value.empty;
         try chanMod().slotFlush(it, try it.str(args[0]));
         return Value.empty;
     }
     pub fn chan_seek(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
-        try needCommand(it, "seek", true);
+        try needChan(it, "seek", true, args[0]);
         try chanMod().slotSeek(it, try it.str(args[0]), try it.int(args[1]), try it.str(args[2]));
         return Value.empty;
     }
     pub fn chan_tell(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
-        try needCommand(it, "tell", true);
+        try needChan(it, "tell", true, args[0]);
         return chanMod().slotTell(it, try it.str(args[0]));
     }
     pub fn chan_eof(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
-        try needCommand(it, "eof", true);
+        try needChan(it, "eof", true, args[0]);
         return chanMod().slotEof(it, try it.str(args[0]));
     }
     pub fn chan_blocked(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
-        try needCommand(it, "fblocked", true);
+        try needChan(it, "fblocked", true, args[0]);
         return chanMod().slotBlocked(it, try it.str(args[0]));
     }
     pub fn chan_pending(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
-        try needCommand(it, "chan", true);
+        try needChan(it, "chan", true, args[1]);
         return chanMod().slotPending(it, try it.str(args[0]), try it.str(args[1]));
     }
     pub fn chan_configure(it: *Interp, args: []const Value, comptime _: type) Error!Value {
-        try needCommand(it, "fconfigure", args.len >= 1);
+        try needChan(it, "fconfigure", args.len >= 1, if (args.len >= 1) args[0] else Value.empty);
         return chanMod().slotConfigure(it, try it.str(args[0]), args[1..]);
     }
     pub fn chan_ungets(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
-        try needCommand(it, "chan", true);
+        try needChan(it, "chan", true, args[0]);
         return chanMod().slotUngets(it, try it.str(args[0]), try it.str(args[1]), try it.int(args[2]) != 0);
     }
     pub fn chan_state(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
-        try needCommand(it, "fconfigure", true);
-        try needCommand(it, "chan", true);
+        try needChan(it, "fconfigure", true, args[0]);
+        try needChan(it, "chan", true, args[0]);
         return chanMod().slotState(it, try it.str(args[0]));
     }
     pub fn chan_names(it: *Interp, args: []const Value, comptime _: type) Error!Value {
-        try needCommand(it, "chan", true);
+        if (comptime !linked) try needCommand(it, "chan", true);
         return chanMod().channelNames(it, if (args.len > 0) try it.str(args[0]) else null);
     }
     pub fn chan_pipe(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
@@ -828,6 +924,39 @@ pub const ops = struct {
     }
     pub fn chan_socket(it: *Interp, args: []const Value, comptime _: type) Error!Value {
         return callNative(it, "socket", args);
+    }
+    pub fn link_create(it: *Interp, args: [3]Value, comptime H: type) Error!Value {
+        if (comptime !linked) return it.fail("no channels of packages", .{});
+        const L = try Linked(H).of(it, args[1], args[2]);
+        return .{ .str = try zhooks().create(it, try it.str(args[0]), L) };
+    }
+    pub fn link_rename(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        if (comptime !linked) return it.fail("no channels of packages", .{});
+        return .{ .int = @intFromBool(try zhooks().rename(it, try it.str(args[0]), try it.str(args[1]))) };
+    }
+    pub fn link_drop(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        if (comptime !linked) return it.fail("no channels of packages", .{});
+        try zhooks().unregister(it, try it.str(args[0]));
+        return Value.empty;
+    }
+    pub fn link_stack(it: *Interp, args: [3]Value, comptime H: type) Error!Value {
+        if (comptime !linked) return it.fail("no channels of packages", .{});
+        const L = try Linked(H).of(it, args[1], args[2]);
+        return .{ .str = try zhooks().stack(it, try it.str(args[0]), L) };
+    }
+    pub fn link_unstack(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        if (comptime !linked) return it.fail("no channels of packages", .{});
+        try zhooks().unstack(it, try it.str(args[0]), try it.str(args[1]));
+        return Value.empty;
+    }
+    pub fn link_notify(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        if (comptime !linked) return it.fail("no channels of packages", .{});
+        const zc = zhooks().lookup(it, try it.str(args[0])) orelse return Value.empty;
+        const d = wdrv().driverOf(zc) orelse return Value.empty;
+        // The handlers of the scripts run now, as in Tcl.
+        wdrv().notify(d, try it.int(args[1]));
+        _ = d.drv.vt.serve(&d.drv, it, it) catch {};
+        return Value.empty;
     }
     pub fn var_upvar(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
         const cmds = @import("../cmds.zig");
