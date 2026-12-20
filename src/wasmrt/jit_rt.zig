@@ -43,6 +43,14 @@ pub const Ctx = extern struct {
     store: u64 = 0,
     inst: u64 = 0,
     globals: u64 = 0,
+    /// The references of table 0, for the inline caches of call_indirect.
+    /// `tab_len` is 0 when the instance has no caches.
+    tab_ptr: u64 = 0,
+    tab_len: u64 = 0,
+    /// The caches of the instance (`Instance.jit_ic`), and the cache of
+    /// the call_indirect that calls `hIndirect`.
+    ic: u64 = 0,
+    ic_site: u64 = 0,
 };
 
 pub const off = struct {
@@ -57,12 +65,18 @@ pub const off = struct {
     pub const rsp_limit = @offsetOf(Ctx, "rsp_limit");
     pub const frame_off = @offsetOf(Ctx, "frame_off");
     pub const globals = @offsetOf(Ctx, "globals");
+    pub const tab_ptr = @offsetOf(Ctx, "tab_ptr");
+    pub const tab_len = @offsetOf(Ctx, "tab_len");
+    pub const ic = @offsetOf(Ctx, "ic");
+    pub const ic_site = @offsetOf(Ctx, "ic_site");
 };
 
 /// The code of one module.
 pub const Code = struct {
     entry: *const fn (ctx: *Ctx, f: usize) callconv(jcc) u64,
     funcs: []usize,
+    /// The count of the call_indirect sites of table 0 with a cache.
+    n_ic: u32 = 0,
 };
 
 // ---- Trap codes ----
@@ -125,6 +139,10 @@ pub fn refresh(c: *Ctx) void {
     if (inst.mems.len > 0) {
         c.mem_base = @intFromPtr(inst.mems[0].bytes.ptr);
         c.mem_len = inst.mems[0].bytes.len;
+    }
+    if (c.ic != 0 and inst.tables.len > 0) {
+        c.tab_ptr = @intFromPtr(inst.tables[0].refs.items.ptr);
+        c.tab_len = inst.tables[0].refs.items.len;
     }
 }
 
@@ -199,6 +217,15 @@ pub fn hIndirect(c: *Ctx, frame_off: u64, ins: *const mod.Ins, h: u64) callconv(
     if (f.kind == .wasm and f.kind.wasm.inst == inst) {
         const code: *const Code = @ptrCast(@alignCast(inst.module.jit.?));
         const idx = (@intFromPtr(f.kind.wasm.func) - @intFromPtr(inst.module.funcs.ptr)) / @sizeOf(mod.Func);
+        // The cache of the site: the next call with the same reference
+        // jumps to the code without this helper. The reference is the
+        // address of the function in the store, so the type and the
+        // instance stay the same for it.
+        if (c.ic != 0 and ins.b == 0) {
+            const e: [*]u64 = @ptrFromInt(c.ic + 16 * c.ic_site);
+            e[0] = r;
+            e[1] = code.funcs[idx];
+        }
         return code.funcs[idx];
     }
     if (f.kind == .wasm and f.kind.wasm.inst.dead) return codeOf(error.InstanceDeleted);
@@ -254,6 +281,15 @@ pub fn run(s: *exec.Store, code: *const Code, inst: *exec.Instance, idx: usize) 
         s.jit_rsp_limit = 0;
     };
     ctx.rsp_limit = s.jit_rsp_limit;
+    // The inline caches: two words for each site, and no cache when the
+    // allocation fails.
+    if (code.n_ic > 0 and inst.jit_ic.len == 0) {
+        if (s.gpa.alloc(u64, 2 * @as(usize, code.n_ic))) |ic| {
+            @memset(ic, std.math.maxInt(u64));
+            inst.jit_ic = ic;
+        } else |_| {}
+    }
+    if (inst.jit_ic.len > 0) ctx.ic = @intFromPtr(inst.jit_ic.ptr);
     refresh(&ctx);
     const rc = code.entry(&ctx, code.funcs[idx]);
     if (rc != 0) return errorOf(rc);

@@ -172,6 +172,8 @@ const Compiler = struct {
     chk: [16]u32 = @splat(0),
     /// The same for the constant addresses.
     chk_imm: u64 = 0,
+    /// The count of the inline caches of call_indirect.
+    n_ic: u32 = 0,
     /// When set, `enc` keeps the next instruction for `jcc`.
     fuse: bool = false,
     pend: [24]u8 = undefined,
@@ -1048,9 +1050,31 @@ const Compiler = struct {
                 const np: u32 = @intCast(k.m.types[ins.a].params.len);
                 try k.flushAll();
                 try k.saveLocals(true);
-                try k.callHelperRaw(@intFromPtr(&rt.hIndirect), ins, h);
                 const done = try s.newLabel();
                 const direct = try s.newLabel();
+                if (ins.b == 0 and k.n_ic < 1 << 26) {
+                    // The inline cache: the reference of the element is
+                    // the key, and the code of the function the value.
+                    const site = k.n_ic;
+                    k.n_ic += 1;
+                    const slow = try s.newLabel();
+                    try k.load(false, RAX, slotM(h - 1));
+                    k.fuse = true;
+                    try k.alu(.cmp, true, RAX, .{ .m = ctxM(off.tab_len) });
+                    try k.jcc(.ae, slow);
+                    try k.enc(null, true, &.{0xC1}, 4, .{ .r = RAX }, false, &.{3}); // shl rax, 3
+                    try k.alu(.add, true, RAX, .{ .m = ctxM(off.tab_ptr) });
+                    try k.load(true, RAX, .{ .base = RAX });
+                    try k.load(true, RCX, ctxM(off.ic));
+                    k.fuse = true;
+                    try k.alu(.cmp, true, RAX, .{ .m = .{ .base = RCX, .disp = @intCast(16 * site) } });
+                    try k.jcc(.ne, slow);
+                    try k.load(true, RAX, .{ .base = RCX, .disp = @intCast(16 * site + 8) });
+                    try k.jmpL(direct);
+                    s.bind(slow);
+                    try k.enc(null, true, &.{0xC7}, 0, .{ .m = ctxM(off.ic_site) }, false, &i32b(@intCast(site)));
+                }
+                try k.callHelperRaw(@intFromPtr(&rt.hIndirect), ins, h);
                 try k.alu(.cmp, true, RAX, .{ .imm = 64 });
                 try k.jcc(.ae, direct);
                 try k.checkRax();
@@ -1726,5 +1750,6 @@ pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     code.funcs = try gpa.alloc(usize, m.funcs.len);
     for (code.funcs, k.func_labels) |*f, l| f.* = base + s.labelPos(l);
     code.entry = @ptrFromInt(base);
+    code.n_ic = k.n_ic;
     return code;
 }

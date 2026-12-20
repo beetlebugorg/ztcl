@@ -187,6 +187,8 @@ pub const Instance = struct {
     datas: [][]const u8,
     /// True after `Store.release`.
     dead: bool = false,
+    /// The inline caches of call_indirect in the JIT (`jit_rt.run`).
+    jit_ic: []u64 = &.{},
     /// The count of other instances that import a part of this one.
     users: u32 = 0,
     /// The instances that this one imports from.
@@ -304,6 +306,7 @@ pub const Store = struct {
         for (inst.elems) |e| s.gpa.free(e);
         s.gpa.free(inst.elems);
         s.gpa.free(inst.datas);
+        s.gpa.free(inst.jit_ic);
         s.gpa.free(inst.funcs);
         s.gpa.free(inst.tables);
         s.gpa.free(inst.mems);
