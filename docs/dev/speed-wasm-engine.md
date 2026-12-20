@@ -107,8 +107,26 @@ The SQLite shell on the Pi: the interpreter 3,854 ms (also the time before, when
 
 Checks on arm64: the spec set of the `wasm-spec` check (core at fffc6e12, SIMD, exceptions, tail calls, relaxed SIMD), 53,180 pass and 32 fail with the JIT and the same with `-nojit` (the same as main on x86-64); `wasm-fuzz` seeds 1 to 3, 0 differences, on the Pi; `zig build test` for aarch64-linux under qemu. macOS has the type check only: a run on a Mac is open.
 
+## Guard pages
+
+Guard pages (`guard.zig`, [wasm-engine.md](wasm-engine.md#memory-model)) take the bounds check from each load, and on x86-64 from each store. A store of more than one byte on arm64 keeps its check. They are off by default; the embedder turns them on, and the `ztcl` program does. The same binary with and without `-guard`:
+
+| Kernel | x86-64 checks (M cycles) | x86-64 guard | Pi 5 checks (ms) | Pi 5 guard |
+|---|---:|---:|---:|---:|
+| `fib` | 199 | 194 | 95.6 | 96.0 |
+| `hash` | 413 | 402 | 209.3 | 206.6 |
+| `interp` | 1,043 | 835 | 444.3 | 389.7 |
+| `loop` | 698 | 696 | 275.0 | 268.9 |
+| `matmul` | 2,515 | 1,750 | 819.0 | 672.8 |
+| `sort` | 1,085 | 928 | 298.7 | 284.9 |
+| `strsearch` | 664 | 550 | 194.6 | 184.3 |
+| SQLite shell (ms) | 117.2 | 85.5 | 142.1 | 133.2 |
+
+x86-64: the best of 9 runs of user cycles, on a host with other load. Pi 5: the best of 5 runs. The code of the SQLite shell is 17% smaller on x86-64 (5.23 to 4.33 MB) and 10% smaller on arm64 (4.86 to 4.39 MB).
+
+Checks with guard pages: the spec set with `-guard`, 53,180 pass and 32 fail on x86-64 and on the Pi (the same as without); `wasm-fuzz -guard 1` seeds 1 to 3, 0 differences on both, with the hash of the memory after each trap; a unit test that compares the results, the traps, and the memory count of a script with guard pages on and off.
+
 Next, in order of the gain:
 
-1. Guard pages: reserve 4 GiB plus a guard for each memory and drop the bounds checks. This needs a signal handler that turns a fault into a trap, so it is a decision for an embeddable library.
-2. SIMD: the Wasm SIMD instructions inline (the interpreter has no SIMD yet).
-3. Fewer saves of locals around a call: save only the locals that are live after it.
+1. SIMD: the Wasm SIMD instructions inline (the interpreter has no SIMD yet).
+2. Fewer saves of locals around a call: save only the locals that are live after it.

@@ -273,6 +273,8 @@ The interpreter has one capability, `clock`, which `ztcl_deny(h, "clock", 5)` tu
 
 An iOS build has no JIT, so `ztcl_has_jit()` gives 0 and each proc runs in the interpreter. An App Store app cannot map memory that is both written and run. The iOS build also has no `ztcl::vt`: libghostty-vt needs the iOS SDK when the build is configured.
 
+`ztcl_wasm_guard_pages()` turns on guard pages for the memories of WebAssembly in the process. Each memory then gets a reservation of 8 GiB of address space, and the pages past its size have no access. The JIT code of WebAssembly needs no bounds check on a load, and on x86-64 also on a store. A handler of SIGSEGV and SIGBUS makes an access past the end a trap, and it sends each other fault to the handler that was there before. Guard pages are off by default, so the library installs no signal handler of its own. The `ztcl` program turns them on. They exist on Linux on x86-64 and arm64, and on arm64 macOS; elsewhere the call gives 0. Call it before the first module: a memory made before the call keeps its bounds checks. The memory count of a memory is the same with guard pages on and off.
+
 The Go binding of this API is `bindings/go/ztcl`, and the Rust binding is the crate `bindings/rust/ztcl`. Both link `libztcl-embed.a`:
 
 ```go

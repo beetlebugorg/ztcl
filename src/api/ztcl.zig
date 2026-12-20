@@ -165,5 +165,6 @@ pub const fns = [_]Fn{
         .doc = "Sets the result of a command of {register}, in its function. The function then gives 0 for a result, or 1 for an error with this text as its message.",
     },
     .{ .name = "has_jit", .kind = .static, .ret = .bool, .doc = "Tells whether the build has the JIT. An iOS build has none." },
+    .{ .name = "wasm_guard_pages", .kind = .static, .ret = .bool, .doc = "Turns on guard pages for the memories of WebAssembly in the process, and gives whether the system has them (Linux on x86-64 and arm64, and arm64 macOS). The JIT code then has no bounds checks, and a handler of SIGSEGV and SIGBUS makes an access past the end of a memory a trap. It sends each other fault to the handler that was there before. They are off by default, so the library installs no signal handler unless the embedder calls this. Call it before the first module. A signal handler that the embedder installs after this call must send the faults that it does not handle to the handler before it." },
     .{ .name = "version", .kind = .static, .ret = .cstr, .doc = "Gives the version of ztcl." },
 };

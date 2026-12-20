@@ -236,6 +236,16 @@ pub const has_wasmrt = @import("build_options").mod_wasmrt and @import("fsroot.z
 pub const wasmrt_module = if (has_wasmrt) @import("wasmrt/module.zig") else struct {};
 pub const wasmrt_jit = if (has_wasmrt) @import("wasmrt/jit.zig") else struct {};
 pub const wasmrt_jit_rt = if (has_wasmrt) @import("wasmrt/jit_rt.zig") else struct {};
+/// Turns on guard pages for the memories of WebAssembly in the process
+/// (`wasmrt/guard.zig`): the JIT code has no bounds checks, and a handler
+/// of SIGSEGV and SIGBUS makes an access past the end of a memory a
+/// trap. They are off by default, so a library installs no signal
+/// handler. The `ztcl` program turns them on. Gives false when the build
+/// or the system has no form of them.
+pub fn wasmGuardPages() bool {
+    if (comptime !has_wasmrt) return false;
+    return @import("wasmrt/guard.zig").enable();
+}
 /// The command `dom` and the queue of its events, for a WebAssembly
 /// module that links ztcl and gives the import `ztcl_host.dom`, such as
 /// `ztk.wasm`. Only a module that calls `wasmdom.allow` has the command.

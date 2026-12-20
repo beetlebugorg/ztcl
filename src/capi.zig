@@ -261,6 +261,10 @@ pub const core = struct {
         return ztcl.has_jit;
     }
 
+    pub fn wasm_guard_pages() bool {
+        return ztcl.wasmGuardPages();
+    }
+
     pub fn version() [:0]const u8 {
         return version_z;
     }

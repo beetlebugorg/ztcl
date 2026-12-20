@@ -175,6 +175,7 @@ fn appMain(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     host_io = init.io;
     host_preopens = init.preopens;
+    _ = tcl.wasmGuardPages();
     const args = try init.minimal.args.toSlice(arena);
     if (tcl.buildnative.payloadRange()) |r| return runApp(init, args, r.off, r.len);
     std.debug.print("{s}: this runtime runs only the program that ztcl build puts in it\n", .{if (args.len > 0) args[0] else "ztcl"});
@@ -1131,6 +1132,9 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     const arena = init.arena.allocator();
     const io = init.io;
     host_io = io;
+    // The program, not the library, turns on the guard pages of the
+    // memories of WebAssembly: they install a signal handler.
+    _ = tcl.wasmGuardPages();
     var args = try init.minimal.args.toSlice(arena);
     host_preopens = init.preopens;
     // A program with the name ztclsh looks, so that the `ztcl` program
