@@ -33,3 +33,4 @@ The pages:
 - [Encodings](encoding.md): conversions between UTF-8 and the bytes of another encoding, and the system encoding.
 - [Characters](utf.md): the characters of a UTF-8 string, their case and classes, and `Tcl_UniChar` arrays.
 - [Numbers and formats](format.md): numbers and booleans of strings, byte arrays, appends, `Tcl_Format`, `concat`, and ranges.
+- [Handlers and data](handlers.md): exit handlers, `Tcl_Finalize`, deletion callbacks, associated data, async handlers, and `Tcl_InterpActive`.

@@ -745,14 +745,21 @@ pub fn Tcl_EvalObjEx(ip: *Interp, o: *Obj, flags: c_int) callconv(.c) c_int {
     const code = host.eval(ip.handle, s.ptr, s.len, evalFlags(ip, flags));
     takeReply(ip);
     if (code == 1) @import("errors.zig").takeError(ip);
-    return code;
+    return asyncAfter(ip, code);
+}
+
+/// Runs the marked async handlers after an eval of C, as Tcl does after
+/// each command. A handler can change the code and the result.
+fn asyncAfter(ip: *Interp, code: c_int) c_int {
+    const f = async_invoke orelse return code;
+    return f(ip, code);
 }
 
 pub fn evalText(ip: *Interp, s: []const u8, flags: c_int) c_int {
     const code = host.eval(ip.handle, s.ptr, s.len, evalFlags(ip, flags));
     takeReply(ip);
     if (code == 1) @import("errors.zig").takeError(ip);
-    return code;
+    return asyncAfter(ip, code);
 }
 
 pub const TCL_EVAL_GLOBAL: c_int = 0x20000;

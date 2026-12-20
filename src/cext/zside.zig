@@ -609,7 +609,9 @@ pub const ops = struct {
         return .{ .int = @intCast(old) };
     }
     pub fn active(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
-        return .{ .int = @intFromBool(it.active > 0 or it.depth > 0) };
+        // A script runs, also a top-level one, which has no level. The
+        // host call of this op is one level of `nest` (`hostNative`).
+        return .{ .int = @intFromBool(it.active > 0 or it.depth > 0 or it.nest > 1) };
     }
     /// {add name ops id} or {remove name ops id}: `H.target` makes the
     /// command value of the C command `id`, and `H.isTarget` finds it.
