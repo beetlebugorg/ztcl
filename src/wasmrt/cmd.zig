@@ -32,6 +32,7 @@ const fsroot = @import("../fsroot.zig");
 const sys = @import("../sys.zig");
 const mod = @import("module.zig");
 const exec = @import("exec.zig");
+const shared_mem = @import("shared_mem.zig");
 const wasi = @import("wasi.zig");
 const cext = @import("cext.zig");
 
@@ -136,13 +137,18 @@ fn fits(ctx: ?*anyopaque, more_bytes: usize) bool {
     return it.memUsed() +| more_bytes <= it.mem_limit;
 }
 
+fn room(ctx: ?*anyopaque) usize {
+    const it: *Interp = @ptrCast(@alignCast(ctx.?));
+    return it.mem_limit -| it.memUsed();
+}
+
 fn state(it: *Interp) Error!*State {
     if (it.wasm_state) |p| return @ptrCast(@alignCast(p));
     const gpa = it.heap.backing;
     const s = try gpa.create(State);
     s.* = .{ .store = exec.Store.init(gpa) };
     s.store.units = &it.compute_limit;
-    s.store.grow_hook = .{ .ctx = it, .fits = fits };
+    s.store.grow_hook = .{ .ctx = it, .fits = fits, .room = room };
     it.wasm_state = s;
     return s;
 }
@@ -589,6 +595,10 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
     errdefer if (!done) retire(st, gpa, rec) catch freeRec(gpa, rec);
     if (o.wasi) |wo| rec.wasi = try wasi.create(it, gpa, wo, &st.pending);
     const imports = try it.alloc().alloc(exec.Extern, m.imports.len);
+    // The references of the shared memories of handles: the instance
+    // takes its own.
+    var held: std.ArrayList(*exec.Memory) = .empty;
+    defer for (held.items) |sm| shared_mem.release(sm);
     const user = if (o.imports) |v| try dict.flatPairs(it, v) else &.{};
     const links = if (o.link) |v| try dict.flatPairs(it, v) else &.{};
     for (m.imports, imports) |imp, *out| {
@@ -612,6 +622,12 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
         if (try lookupPair(it, user, imp.module)) |fv| {
             const fns = try dict.flatPairs(it, fv);
             if (try lookupPair(it, fns, imp.name)) |prefix| {
+                if (imp.desc == .mem) {
+                    const sm = (try sharedOf(it, prefix)) orelse return it.failCode("ZTCL WASM LINK", "the import \"{s}\" \"{s}\" is a memory: its value must be a handle of ztcl::wasm memory share", .{ imp.module, imp.name });
+                    try held.append(it.alloc(), sm);
+                    out.* = .{ .mem = sm };
+                    continue;
+                }
                 if (imp.desc != .func) return it.failCode("ZTCL WASM LINK", "the import \"{s}\" \"{s}\" is a {s}: only a function import can be a command", .{ imp.module, imp.name, @tagName(imp.desc) });
                 const h = try gpa.create(TclHost);
                 h.* = .{ .st = st, .it = it, .rec = rec, .type = m.types[imp.desc.func], .prefix = gpa.dupe(u8, try it.str(prefix)) catch |e| {
@@ -795,14 +811,15 @@ fn range(it: *Interp, m: *const exec.Memory, addr_v: Value, len: u64) Error!usiz
 }
 
 fn cmdMemory(it: *Interp, argv: []const Value) Error!Value {
-    const use = "ztcl::wasm memory instance size|read|write|string|grow ?arg ...?";
+    const use = "ztcl::wasm memory instance size|read|write|string|grow|share ?arg ...?";
     if (argv.len < 4) return it.wrongArgs(use);
     const rec = try findInst(it, argv[2]);
     const sub = try it.str(argv[3]);
-    const known = [_][]const u8{ "grow", "read", "size", "string", "write" };
+    const known = [_][]const u8{ "grow", "read", "share", "size", "string", "write" };
     for (known) |k| {
         if (eql(sub, k)) break;
     } else return memSubError(it, sub);
+    if (eql(sub, "share")) return memShare(it, rec, argv);
     const m = try memOf(it, rec);
     const st = try state(it);
     if (eql(sub, "size")) {
@@ -855,8 +872,33 @@ fn cmdMemory(it: *Interp, argv: []const Value) Error!Value {
     return memSubError(it, sub);
 }
 
+/// `memory instance share ?name?`: the handle of a shared memory, for
+/// an import in another interpreter, also of another thread.
+fn memShare(it: *Interp, rec: *Rec, argv: []const Value) Error!Value {
+    if (argv.len != 4 and argv.len != 5) return it.wrongArgs("ztcl::wasm memory instance share ?name?");
+    const m = if (argv.len == 5) blk: {
+        if (rec.inst.dead) return it.failCode("ZTCL WASM HANDLE", "the instance is deleted", .{});
+        const n = try it.str(argv[4]);
+        const e = rec.inst.exportOf(n) orelse return it.failCode("ZTCL WASM MEMORY", "the instance has no memory \"{s}\"", .{n});
+        if (e != .mem) return it.failCode("ZTCL WASM MEMORY", "the instance has no memory \"{s}\"", .{n});
+        break :blk e.mem;
+    } else try memOf(it, rec);
+    if (!m.shared) return it.failCode("ZTCL WASM MEMORY", "the memory is not shared", .{});
+    const id = try shared_mem.share(m);
+    return .{ .str = try std.fmt.allocPrint(it.alloc(), "wasmmem{d}", .{id}) };
+}
+
+/// The shared memory of the handle `v`, with a reference, or null when
+/// `v` is not a handle.
+fn sharedOf(it: *Interp, v: Value) Error!?*exec.Memory {
+    const s = try it.str(v);
+    if (!std.mem.startsWith(u8, s, "wasmmem")) return null;
+    const id = std.fmt.parseInt(u64, s["wasmmem".len..], 10) catch return null;
+    return shared_mem.lookup(id) orelse it.failCode("ZTCL WASM HANDLE", "the shared memory {s} is deleted", .{s});
+}
+
 fn memSubError(it: *Interp, sub: []const u8) Error {
-    return it.failCode("TCL LOOKUP INDEX subcommand", "unknown subcommand \"{s}\": must be grow, read, size, string, or write", .{sub});
+    return it.failCode("TCL LOOKUP INDEX subcommand", "unknown subcommand \"{s}\": must be grow, read, share, size, string, or write", .{sub});
 }
 
 fn isNumber(s: []const u8) bool {

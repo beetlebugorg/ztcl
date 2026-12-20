@@ -40,6 +40,7 @@ const FuncType = mod.FuncType;
 const Ins = mod.Ins;
 const op = mod.op;
 const jit = @import("jit.zig");
+const shared_mem = @import("shared_mem.zig");
 
 pub const Trap = error{
     Unreachable,
@@ -154,6 +155,13 @@ pub const Memory = struct {
     /// thread can read them while it grows.
     shared: bool = false,
     room: []u8 = &.{},
+    /// A shared memory: the instances that hold it, the largest size in
+    /// bytes in the memory limits of their stores, the lock of a grow,
+    /// and the number of its handle, or 0 (`shared_mem.zig`).
+    refs: std.atomic.Value(u32) = .init(1),
+    cap: u64 = std.math.maxInt(u64),
+    grow_lock: @import("../thread.zig").Lock = .{},
+    id: u64 = 0,
 
     pub fn pages(m: *const Memory) u64 {
         return m.bytes.len >> m.page_log2;
@@ -212,6 +220,9 @@ pub const Instance = struct {
     /// The tables, memories, and globals of this instance (not imported).
     own_tables: []*Table = &.{},
     own_mems: []*Memory = &.{},
+    /// The imported shared memories, which this instance holds. An
+    /// imported memory that is not shared can be freed first.
+    shared_imports: std.ArrayList(*Memory) = .empty,
     own_globals: []*Global = &.{},
     freed: bool = false,
     /// A value for the host, such as the WASI state.
@@ -239,6 +250,8 @@ pub const GrowHook = struct {
     ctx: ?*anyopaque,
     /// True when the store can take `more` bytes.
     fits: *const fn (ctx: ?*anyopaque, more: usize) bool,
+    /// The bytes that the store has room for, for a shared memory.
+    room: ?*const fn (ctx: ?*anyopaque) usize = null,
 };
 
 pub const Store = struct {
@@ -314,8 +327,14 @@ pub const Store = struct {
             t.refs.deinit(s.gpa);
             s.gpa.destroy(t);
         }
+        for (inst.shared_imports.items) |m| shared_mem.release(m);
+        inst.shared_imports.deinit(s.gpa);
         for (inst.own_mems) |m| {
-            s.gpa.free(if (m.shared) m.room else m.bytes);
+            if (m.shared) {
+                shared_mem.release(m);
+                continue;
+            }
+            s.gpa.free(m.bytes);
             s.gpa.destroy(m);
         }
         for (inst.own_globals) |g| s.gpa.destroy(g);
@@ -387,6 +406,13 @@ pub const Store = struct {
         return @intCast(s.funcs.items.len - 1);
     }
 
+    /// The bytes that the store has room for.
+    pub fn room(s: *Store) usize {
+        const h = s.grow_hook orelse return std.math.maxInt(usize);
+        const f = h.room orelse return std.math.maxInt(usize);
+        return f(h.ctx);
+    }
+
     fn fits(s: *Store, more: usize) bool {
         const h = s.grow_hook orelse return true;
         return h.fits(h.ctx, more);
@@ -431,11 +457,9 @@ pub const Store = struct {
         if (want > @as(u64, std.math.maxInt(usize)) >> m.page_log2) return null;
         const bytes: usize = @intCast(want << m.page_log2);
         if (!s.fits(bytes - m.bytes.len)) return null;
-        if (m.shared) {
-            // The room has the maximum: the bytes are zero already.
-            m.bytes = m.room[0..bytes];
-            return old;
-        }
+        // The room of a shared memory has the maximum: its bytes are
+        // zero already.
+        if (m.shared) return if (shared_mem.grow(m, bytes)) old else null;
         const nb = s.gpa.realloc(m.bytes, bytes) catch return null;
         @memset(nb[m.bytes.len..], 0);
         m.bytes = nb;
@@ -546,6 +570,11 @@ pub const Store = struct {
                 ti += 1;
             },
             .mem => |x| {
+                if (x.shared) {
+                    try inst.shared_imports.ensureUnusedCapacity(s.gpa, 1);
+                    if (!shared_mem.attach(x, s.room())) return error.OutOfMemory;
+                    inst.shared_imports.appendAssumeCapacity(x);
+                }
                 inst.mems[mi] = x;
                 mi += 1;
             },
@@ -593,14 +622,18 @@ pub const Store = struct {
             inst.own_mems[i] = mem;
             made_mems += 1;
             if (l.shared) {
-                // The bytes of the maximum, at the start. The bytes of
-                // the minimum count in the memory limit.
-                if (mem.max > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
-                const bytes: usize = @intCast(l.min << l.page_log2);
-                if (!s.fits(bytes)) return error.OutOfMemory;
-                mem.room = try a.alloc(u8, @intCast(mem.max << l.page_log2));
-                @memset(mem.room, 0);
-                mem.bytes = mem.room[0..bytes];
+                // In place of `mem`: a memory of the page allocator. The
+                // bytes of the minimum count in the memory limit.
+                const max = mem.max;
+                made_mems -= 1;
+                a.destroy(mem);
+                if (max > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
+                if (!s.fits(@intCast(l.min << l.page_log2))) return error.OutOfMemory;
+                const sm = try shared_mem.create(l, max, s.room());
+                inst.own_mems[i] = sm;
+                made_mems += 1;
+                inst.mems[mi + i] = sm;
+                continue;
             } else if (l.min > 0) {
                 if (l.min > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
                 const bytes: usize = @intCast(l.min << l.page_log2);

@@ -18,7 +18,7 @@ command ztcl::wasm {
     description {
         The commands of a WebAssembly engine in ztcl: a validating decoder of the binary format and an interpreter, written in Zig from the WebAssembly specification. A program in C, Rust, Zig, Go (TinyGo), AssemblyScript, or another language that compiles to wasm runs in the sandbox and the limits of the interpreter. `new` and `load` decode and validate a module, `instantiate` links its imports to Tcl commands, to other instances, or to WASI preview 1, and `call` calls its exports with Tcl values.
 
-        Load the module with `package require ztcl::wasm`. A module reaches only its linear memory and the imports that the script gives it, so the module needs no capability, except `file` for `load`, `package`, `run` of a file, and the folders of WASI. It is in the native `ztcl` programs, and `ztcl.wasm` has no `ztcl::wasm`. The engine reads core WebAssembly 2.0 and the extended constant expressions, and no SIMD, threads, exceptions, tail calls, multiple memories, or memory64.
+        Load the module with `package require ztcl::wasm`. A module reaches only its linear memory and the imports that the script gives it, so the module needs no capability, except `file` for `load`, `package`, `run` of a file, and the folders of WASI. It is in the native `ztcl` programs, and `ztcl.wasm` has no `ztcl::wasm`. The engine reads core WebAssembly 2.0 and the proposals of WebAssembly 3.0, with the threads: the page of the module lists them.
 
         A module handle is `wasmmodN` and an instance handle is `wasmN`. A subcommand has no short form. The examples of this page run in an empty root folder with the capabilities `file` and `channels`, and the setup makes the module `$m` of the function `add`, its instance `$w`, and the module `$mem` of a memory, two globals, and the function `div`.
 
@@ -109,8 +109,8 @@ command ztcl::wasm {
         option -imports {
             value DICT
             type {dict of dicts}
-            summary {Links imports to Tcl commands.}
-            description {For each import module, a dict of the import names and Tcl command prefixes. A call of the import calls the prefix with the arguments as Tcl values, and the result of the command is the result of the import. The Tcl code can call the instance again. A prefix is looked up at the call, and an error of the command is an error of `call` with its message and code.}
+            summary {Links imports to Tcl commands and shared memories.}
+            description {For each import module, a dict of the import names and Tcl command prefixes. A call of the import calls the prefix with the arguments as Tcl values, and the result of the command is the result of the import. The Tcl code can call the instance again. A prefix is looked up at the call, and an error of the command is an error of `call` with its message and code. The value of a memory import is the handle of a shared memory from `ztcl::wasm memory INSTANCE share`, also of another thread.}
             example {
                 # (import "env" "log" (func (param i32))) and (func (export "run")) that calls it with 7
                 set lm [ztcl::wasm new [binary decode hex 0061736d0100000001080260017f00600000020b0103656e76036c6f670000030201010707010372756e00010a08010600410710000b]]
@@ -427,7 +427,8 @@ command ztcl::wasm {
         synopsis {ztcl::wasm memory INSTANCE read ADDRESS LENGTH}
         synopsis {ztcl::wasm memory INSTANCE write ADDRESS BYTES ?-text?}
         synopsis {ztcl::wasm memory INSTANCE string ADDRESS ?LENGTH?}
-        summary {Reads, writes, and grows the linear memory of an instance.}
+        synopsis {ztcl::wasm memory INSTANCE share ?NAME?}
+        summary {Reads, writes, grows, and shares the linear memory of an instance.}
         description {
             Works on the memory that INSTANCE exports as `memory`, or on its first memory. A page is 65,536 bytes, and a range outside the memory is an error with the code `ZTCL WASM MEMORY`. The name of the subcommand is checked before the memory is looked up, so an unknown subcommand is the same error for an instance with no memory.
 
@@ -436,8 +437,9 @@ command ztcl::wasm {
             - `read` gives LENGTH bytes at ADDRESS as a byte string.
             - `write` writes the byte string BYTES at ADDRESS and gives the count of bytes. Each character is one byte, its low 8 bits.
             - `string` gives the UTF-8 text at ADDRESS, up to a zero byte, or up to LENGTH bytes.
+            - `share` gives the handle `wasmmemN` of the shared memory that INSTANCE exports as NAME, or of its memory, for a memory import of `-imports`. An interpreter of another thread can import it, and the handle goes through `thread::send` and `tsv`. The handle is good while an instance holds the memory. A memory that the module does not declare `shared` is an error. The bytes of a shared memory count in the memory limit of each interpreter that holds it, so a grow fails at the lowest limit.
         }
-        returns {The size, the old size, the bytes, the count of bytes, or the text.}
+        returns {The size, the old size, the bytes, the count of bytes, the text, or the handle.}
         see {binary {ztcl::wasm global}}
         argument INSTANCE {
             type handle
@@ -465,7 +467,8 @@ command ztcl::wasm {
             ztcl::wasm memory $mw write 65535 ab
         } {the range 65535 to 65537 is outside the memory of 65536 bytes} {ZTCL WASM MEMORY}
         error {ztcl::wasm memory $w size} {the instance has no memory} {ZTCL WASM MEMORY}
-        error {ztcl::wasm memory $w bogus} {unknown subcommand "bogus": must be grow, read, size, string, or write} {TCL LOOKUP INDEX subcommand}
+        error {ztcl::wasm memory $mw share} {the memory is not shared} {ZTCL WASM MEMORY}
+        error {ztcl::wasm memory $w bogus} {unknown subcommand "bogus": must be grow, read, share, size, string, or write} {TCL LOOKUP INDEX subcommand}
         error {
             set mw [ztcl::wasm instantiate $mem]
             ztcl::wasm memory $mw read -1 4
@@ -474,11 +477,11 @@ command ztcl::wasm {
         error {
             set mw [ztcl::wasm instantiate $mem]
             ztcl::wasm memory $mw bogus
-        } {unknown subcommand "bogus": must be grow, read, size, string, or write} {TCL LOOKUP INDEX subcommand}
+        } {unknown subcommand "bogus": must be grow, read, share, size, string, or write} {TCL LOOKUP INDEX subcommand}
         error {
             set mw [ztcl::wasm instantiate $mem]
             ztcl::wasm memory $mw s 16
-        } {unknown subcommand "s": must be grow, read, size, string, or write} {TCL LOOKUP INDEX subcommand}
+        } {unknown subcommand "s": must be grow, read, share, size, string, or write} {TCL LOOKUP INDEX subcommand}
         error {ztcl::wasm memory $w} {wrong # args: should be "ztcl::wasm memory instance size|read|write|string|grow ?arg ...?"} {TCL WRONGARGS}
         error {
             set mw [ztcl::wasm instantiate $mem]

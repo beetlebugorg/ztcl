@@ -249,8 +249,8 @@ test "ztcl::wasm: the order and the text of argument errors (#714)" {
     try expect("ztcl::wasm call $w div -7 2", "-3");
     try expect("catch {ztcl::wasm call $w div -inf 1} msg; string match {bad option*} $msg", "0");
     const bare = "set b [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ bare_mod ++ "]]]\n";
-    try expect(bare ++ "ztcl::wasm memory $b bogus", "!unknown subcommand \"bogus\": must be grow, read, size, string, or write");
-    try expect(bare ++ "ztcl::wasm memory $b s 16", "!unknown subcommand \"s\": must be grow, read, size, string, or write");
+    try expect(bare ++ "ztcl::wasm memory $b bogus", "!unknown subcommand \"bogus\": must be grow, read, share, size, string, or write");
+    try expect(bare ++ "ztcl::wasm memory $b s 16", "!unknown subcommand \"s\": must be grow, read, share, size, string, or write");
     try expect(bare ++ "ztcl::wasm memory $b size", "!the instance has no memory");
 }
 
@@ -275,4 +275,5 @@ test {
 test {
     _ = @import("host_tests.zig");
     _ = @import("host_device_tests.zig");
+    _ = @import("threads_tests.zig");
 }
