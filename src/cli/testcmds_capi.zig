@@ -253,14 +253,16 @@ const P = lt.parse;
 const media_table = [_]Entry{ .{ .name = "A4", .value = 0 }, .{ .name = "Legal", .value = 1 }, .{ .name = "Letter", .value = 2 }, .{ .name = null, .value = 0 } };
 const media_text = [_][*:0]const u8{ "Paper size is ISO A4", "Paper size is US Legal", "Paper size is US Letter" };
 
-/// The function of `-media`: the next word names a size of paper.
+/// The function of `-media`: the next word names a size of paper. It
+/// uses that word.
 fn parseMedia(_: ?*anyopaque, ip: *lt.obj.Interp, objc: c_int, objv: [*]const *Obj, dst: ?*anyopaque) callconv(.c) c_int {
     if (objc < 1) return -1;
     var idx: c_int = 0;
     if (lt.obj.Tcl_GetIndexFromObjStruct(ip, objv[0], @ptrCast(&media_table), @sizeOf(Entry), "media", 0, &idx) != 0) return -1;
     const out: *?[*:0]const u8 = @ptrCast(@alignCast(dst.?));
     out.* = media_text[@intCast(idx)];
-    return 1;
+    // A GENFUNC handler gives the count of the words that are left.
+    return objc - 1;
 }
 
 /// `testparseargs ?arg ...?`: Tcl_ParseArgsObjv with the options -bool,

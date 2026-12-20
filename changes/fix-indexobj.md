@@ -1,0 +1,1 @@
+- **Tcl_ParseArgsObjv goes on after a GENFUNC handler:** the parse moves past the words that the handler used, and the handler of `-media` of `testparseargs` gives the count of words left, so indexObj-7.9 to 7.11 of the Tcl 9.1 suite pass again. <!-- area: Core -->

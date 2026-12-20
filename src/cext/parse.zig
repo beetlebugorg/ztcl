@@ -1428,9 +1428,13 @@ pub fn Tcl_ParseArgsObjv(ip: *Interp, table: [*]const ArgvInfo, objc_ptr: *abi.S
                     const r = f(m.clientData, ip, @intCast(objc), objv + src, m.dstPtr);
                     if (r < 0) return argvError(left);
                     // The handler gives the count of the arguments that
-                    // are left, as the manual of Tcl_ParseArgv says, and
-                    // the parse goes on at the same place.
-                    objc = @intCast(r);
+                    // are left, as the manual of Tcl_ParseArgv says. The
+                    // parse goes on after the arguments that it used
+                    // (indexObj-7.10).
+                    const rest: usize = @intCast(r);
+                    if (rest > objc) return argvError(left);
+                    src += objc - rest;
+                    objc = rest;
                 },
                 ARGV_HELP => {
                     usage(ip, table);
