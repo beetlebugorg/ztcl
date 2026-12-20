@@ -1,2 +1,2 @@
-- **The Tcl C API reference** (`docs/capi/`): the functions of interpreters, results, values, commands, errors, variables, lists, dicts, channels, the event loop, dynamic strings, hash tables, packages, namespaces, child interpreters, threads, evaluation, and expressions, each with an example that runs on Tcl and on libztcl (#2407).
+- **The Tcl C API reference** (`docs/capi/`): the functions of interpreters, results, values, commands, errors, variables, lists, dicts, channels, the event loop, dynamic strings, hash tables, packages, namespaces, child interpreters, threads, evaluation, expressions, and encodings, each with an example that runs on Tcl and on libztcl (#2407).
 <!-- area: Docs -->

@@ -198,7 +198,24 @@ pub fn Tcl_SetSystemEncoding(ip: ?*Interp, name: ?[*:0]const u8) callconv(.c) c_
     const old = system;
     system = @ptrCast(@alignCast(h));
     Tcl_FreeEncoding(old);
+    if (ip) |i| setScriptSystem(i, std.mem.span(n));
     return OK;
+}
+
+/// Gives the system encoding to `encoding system` of the interp too, as
+/// in Tcl, where both read one value. The result stays as it was.
+fn setScriptSystem(ip: *Interp, name: []const u8) void {
+    const host = @import("host.zig");
+    const st = host.Tcl_SaveInterpState(ip, OK);
+    const words = [_]*Obj{
+        obj.Tcl_NewStringObj("encoding", 8),
+        obj.Tcl_NewStringObj("system", 6),
+        obj.Tcl_NewStringObj(name.ptr, @intCast(name.len)),
+    };
+    for (words) |w| obj.incr(w);
+    _ = host.Tcl_EvalObjv(ip, 3, &words, 0x20000);
+    for (words) |w| obj.decr(w);
+    _ = host.Tcl_RestoreInterpState(ip, st);
 }
 
 pub fn Tcl_CreateEncoding(t: *const EncodingType) callconv(.c) ?*anyopaque {
