@@ -915,6 +915,11 @@ pub const Heap = struct {
     /// Frees the dead owners, once no span names them. `all` frees
     /// each owner, for `deinit`.
     fn freeOwners(h: *Heap, all: bool) void {
+        // A use of the code store names the owner it charged: it moves to
+        // the nearest live ancestor, as the spans of a dead owner do.
+        if (!all) for (h.shared.items) |*u| {
+            u.owner = liveOwner(u.owner);
+        };
         var at = &h.owners;
         while (at.*) |x| {
             if (all or x.dead) {
