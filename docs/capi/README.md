@@ -19,3 +19,4 @@ The pages:
 
 - [Interpreters and results](interp.md): `Tcl_FindExecutable`, `Tcl_CreateInterp`, `Tcl_DeleteInterp`, `Tcl_Eval`, `Tcl_EvalEx`, `Tcl_EvalObjEx`, and the result of an interpreter.
 - [Values](obj.md): `Tcl_Obj`, the reference counts, the strings, and the numbers.
+- [Commands and errors](cmd.md): `Tcl_CreateObjCommand`, the checks of the words of a command, and the codes and messages of errors.
