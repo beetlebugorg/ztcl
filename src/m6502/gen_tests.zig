@@ -980,7 +980,6 @@ test "nes: a UxROM cartridge reads far data, copies the tiles to the CHR RAM, an
     try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes_uxrom, "ztcl::board::far 6 0x8000 {1}", &d2));
 }
 
-
 test "6502: a variable is the operand of an add, a subtract, or a mask" {
     try expectOutC64(
         \\proc f {a b} {
