@@ -792,10 +792,8 @@ const Compiler = struct {
         try k.store(true, .{ .base = RSP }, RAX);
         try k.tick();
         // The depth: the interpreter traps when the callers fill the frames.
-        try k.load(true, RAX, ctxM(off.depth));
-        try k.alu(.cmp, true, RAX, .{ .m = ctxM(off.max_depth) });
-        try k.jcc(.a, k.trap_labels[T.stack]);
-        try s.incM(.{ .base = .rbx, .disp = @intCast(off.depth) });
+        // Each frame of the JIT has 16 bytes of the native stack, so one
+        // compare checks the depth and the native stack (see `compile`).
         try k.alu(.cmp, true, RSP, .{ .m = ctxM(off.rsp_limit) });
         try k.jcc(.b, k.trap_labels[T.stack]);
         // Room on the value stack.
@@ -971,7 +969,6 @@ const Compiler = struct {
                         },
                     }
                 }
-                try s.decM(.{ .base = .rbx, .disp = @intCast(off.depth) });
                 try k.alu(.add, true, RSP, .{ .imm = 8 });
                 try s.ret();
                 return .{ .dead = true };
@@ -1063,6 +1060,15 @@ const Compiler = struct {
                     try k.condBranch(nx, conds[i], h - 2);
                     return .{ .skip = 1 };
                 };
+                if (k.next(pc)) |nx| if (nx.op == 0x1b and h >= k.nl + 4) {
+                    // select on the compare: a cmov, with no boolean.
+                    const second = try k.opndRM(h - 3);
+                    const d = try k.ownG(h - 4);
+                    try k.alu(.cmp, wide, a, b);
+                    try k.enc(null, true, &.{ 0x0F, 0x40 + @as(u8, @backingInt(neg(conds[i]))) }, d, second, false, &.{});
+                    k.vs[h - 4] = .{ .k = .gpr, .r = d };
+                    return .{ .skip = 1 };
+                };
                 const d = try k.allocG();
                 try k.alu(.cmp, wide, a, b);
                 try k.setBool(conds[i], d, h - 2);
@@ -1072,6 +1078,36 @@ const Compiler = struct {
                 const f32v = ins.op <= 0x60;
                 const i = ins.op - @as(u16, if (f32v) 0x5b else 0x61);
                 const pfx: ?u8 = if (f32v) null else 0x66;
+                if (k.next(pc)) |nx| if (nx.op == mod.op.br_if or nx.op == mod.op.jz) {
+                    const arity: u32 = @intCast(nx.b >> 32);
+                    const plain = nx.op == mod.op.jz or h - 2 - arity == @as(u32, @truncate(nx.b));
+                    if (i >= 2 or plain) {
+                        // lt and le compare b with a.
+                        const swap = i == 2 or i == 4;
+                        const x = try k.toX(if (swap) h - 1 else h - 2, f32v);
+                        const y = try k.opndX(if (swap) h - 2 else h - 1, f32v);
+                        k.h = h - 2;
+                        try k.flushAll();
+                        try k.sse(pfx, false, 0x2E, x, y);
+                        if (i >= 2) {
+                            try k.condBranch(nx, if (i == 2 or i == 3) .a else .ae, h - 2);
+                        } else {
+                            // eq is ZF and not PF; ne is not ZF or PF.
+                            const l = k.label(nx.a);
+                            const jump_on_eq = (i == 0) == (nx.op == mod.op.br_if);
+                            if (jump_on_eq) {
+                                const skip = try k.s.newLabel();
+                                try k.jcc(.p, skip);
+                                try k.jcc(.e, l);
+                                k.s.bind(skip);
+                            } else {
+                                try k.jcc(.p, l);
+                                try k.jcc(.ne, l);
+                            }
+                        }
+                        return .{ .skip = 1 };
+                    }
+                };
                 const d = try k.allocG();
                 const d2 = try k.allocG();
                 // eq ne lt gt le ge
@@ -1581,6 +1617,19 @@ pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     try k.alu(.sub, true, RSP, .{ .imm = 8 });
     try k.movRR(true, RBX, RDI);
     try k.store(true, ctxM(off.saved_rsp), RSP);
+    // The limit of the stack pointer: frame n (from 0) of this run has
+    // rsp = saved_rsp - 16 (n + 1), and the interpreter traps when n is
+    // above max_depth, so the limit is saved_rsp - 16 (max_depth + 1), or
+    // the limit of the native stack when it is higher.
+    try k.load(true, RAX, ctxM(off.max_depth));
+    try k.enc(null, true, &.{0xC1}, 4, .{ .r = RAX }, false, &.{4}); // shl rax, 4
+    try k.movRR(true, RCX, RSP);
+    try k.alu(.sub, true, RCX, .{ .r = RAX });
+    try k.alu(.sub, true, RCX, .{ .imm = 16 });
+    try k.load(true, RAX, ctxM(off.rsp_limit));
+    try k.alu(.cmp, true, RCX, .{ .r = RAX });
+    try k.enc(null, true, &.{ 0x0F, 0x47 }, RAX, .{ .r = RCX }, false, &.{}); // cmova rax, rcx
+    try k.store(true, ctxM(off.rsp_limit), RAX);
     try k.load(true, R12, ctxM(off.st_base));
     try k.alu(.add, true, R12, .{ .m = ctxM(off.frame_off) });
     try k.load(true, R13, ctxM(off.mem_base));
