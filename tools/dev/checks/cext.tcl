@@ -166,6 +166,18 @@ check wasm-spec cext -needs wasm-tools {
         file mkdir $d/json/$n
         sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
     }
+    # The custom page sizes, from the repository of the proposal.
+    set pages 61c873a1860acad2772539164f284cc5110f1b1b
+    step "fetch the custom-page-sizes proposal at $pages"
+    sh git init -q $d/pages
+    sh git -C $d/pages remote add origin https://github.com/WebAssembly/custom-page-sizes.git
+    sh git -C $d/pages fetch -q --depth 1 origin $pages
+    sh git -C $d/pages checkout -q FETCH_HEAD -- test/core/custom-page-sizes
+    foreach f [lsort [glob $d/pages/test/core/custom-page-sizes/*.wast]] {
+        set n [file rootname [file tail $f]]
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
     # The relaxed SIMD, from the repository of the proposal.
     set relaxed c3f9359af2cd607cc46b0a3274f90ea52543a2f2
     step "fetch the relaxed-simd proposal at $relaxed"

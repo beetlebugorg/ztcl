@@ -117,9 +117,11 @@ pub const Memory = struct {
     max: u64,
     /// A memory of memory64: its addresses are i64.
     is64: bool = false,
+    /// The log2 of the size of a page: 16, or 0 for pages of 1 byte.
+    page_log2: u6 = 16,
 
     pub fn pages(m: *const Memory) u64 {
-        return m.bytes.len / page;
+        return m.bytes.len >> m.page_log2;
     }
 
     /// The address of `n` bytes at `base` plus `off`, or a trap. An i32
@@ -377,7 +379,8 @@ pub const Store = struct {
         const want = std.math.add(u64, old, delta) catch return null;
         if (want > m.max) return null;
         if (delta == 0) return old;
-        const bytes: usize = @intCast(want * page);
+        if (want > @as(u64, std.math.maxInt(usize)) >> m.page_log2) return null;
+        const bytes: usize = @intCast(want << m.page_log2);
         if (!s.fits(bytes - m.bytes.len)) return null;
         const nb = s.gpa.realloc(m.bytes, bytes) catch return null;
         @memset(nb[m.bytes.len..], 0);
@@ -421,7 +424,7 @@ pub const Store = struct {
                 },
                 .mem => |l| {
                     const g = got.mem;
-                    if (g.is64 != l.is64 or !limitsMatch(g.pages(), if (g.max == mod.max_pages and !memHasMax(g)) null else g.max, l)) return s.linkFail(i, "incompatible import type");
+                    if (g.is64 != l.is64 or g.page_log2 != l.page_log2 or !limitsMatch(g.pages(), if (g.max == mod.max_pages and !memHasMax(g)) null else g.max, l)) return s.linkFail(i, "incompatible import type");
                 },
                 .global => |t| {
                     const g = got.global;
@@ -529,11 +532,13 @@ pub const Store = struct {
         }
         for (m.mems[m.import_mems..], 0..) |l, i| {
             const mem = try a.create(Memory);
-            mem.* = .{ .max = l.max orelse (if (l.is64) mod.max_pages64 else mod.max_pages), .is64 = l.is64 };
+            const most: u64 = if (l.is64) (if (l.page_log2 == 0) std.math.maxInt(u64) else mod.max_pages64) else if (l.page_log2 == 0) std.math.maxInt(u32) else mod.max_pages;
+            mem.* = .{ .max = l.max orelse most, .is64 = l.is64, .page_log2 = l.page_log2 };
             inst.own_mems[i] = mem;
             made_mems += 1;
             if (l.min > 0) {
-                const bytes: usize = @intCast(l.min * page);
+                if (l.min > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
+                const bytes: usize = @intCast(l.min << l.page_log2);
                 if (!s.fits(bytes)) return error.OutOfMemory;
                 mem.bytes = try a.alloc(u8, bytes);
                 @memset(mem.bytes, 0);

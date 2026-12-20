@@ -83,8 +83,9 @@ pub const FuncType = struct {
 };
 
 /// The limits of a table or a memory. `is64` marks a memory of
-/// memory64, with i64 addresses.
-pub const Limits = struct { min: u64, max: ?u64, is64: bool = false };
+/// memory64, with i64 addresses. `page_log2` is the log2 of the size of
+/// a page of a memory: 16, or 0 for the custom page size of 1 byte.
+pub const Limits = struct { min: u64, max: ?u64, is64: bool = false, page_log2: u6 = 16 };
 pub const TableType = struct { elem: ValType, limits: Limits };
 pub const GlobalType = struct { val: ValType, mutable: bool };
 
@@ -249,6 +250,7 @@ pub const Features = struct {
     relaxed_simd: bool = false,
     multi_memory: bool = false,
     memory64: bool = false,
+    custom_page_sizes: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -694,20 +696,35 @@ fn tableType(s: *Reader) DecodeError!TableType {
 
 fn memType(s: *Reader, c: *Ctx) DecodeError!Limits {
     const flag = try s.byte();
-    // Bit 0: a maximum. Bit 2: memory64. Bit 1 (shared) is of threads.
-    if (flag & ~@as(u8, 5) != 0) return s.fail("integer too large");
+    // Bit 0: a maximum. Bit 2: memory64. Bit 3: a custom page size
+    // after the limits. Bit 1 (shared) is of threads.
+    if (flag & ~@as(u8, 0xd) != 0) return s.fail("integer too large");
     const is64 = flag & 4 != 0;
     if (is64) c.m.features.memory64 = true;
-    const min = if (is64) try s.unsigned(64) else try s.unsigned(32);
-    const max: ?u64 = if (flag & 1 != 0) (if (is64) try s.unsigned(64) else try s.unsigned(32)) else null;
-    const most: u64 = if (is64) max_pages64 else max_pages;
-    const msg = if (is64) "memory size must be at most 2^48 pages" else "memory size must be at most 65536 pages (4GiB)";
+    // With a custom page size the limits of an i32 memory can pass 2^32
+    // pages (of 1 byte), which validation, not decoding, refuses.
+    const wide = is64 or flag & 8 != 0;
+    const min = if (wide) try s.unsigned(64) else try s.unsigned(32);
+    const max: ?u64 = if (flag & 1 != 0) (if (wide) try s.unsigned(64) else try s.unsigned(32)) else null;
+    var log2: u6 = 16;
+    if (flag & 8 != 0) {
+        const at = s.base + s.pos;
+        const n = try s.u32_();
+        if (n >= 64) return s.fail("invalid custom page size");
+        if (n != 0 and n != 16) return c.invalid(at, "invalid custom page size");
+        log2 = @intCast(n);
+        c.m.features.custom_page_sizes = true;
+    }
+    // The most pages: 65536 of 64 KiB or 2^32 - 1 of 1 byte for an i32
+    // memory, 2^48 or 2^64 - 1 for memory64.
+    const most: u64 = if (is64) (if (log2 == 0) std.math.maxInt(u64) else max_pages64) else if (log2 == 0) std.math.maxInt(u32) else max_pages;
+    const msg = if (is64) "memory size must be at most 2^48 pages" else if (log2 == 0) "memory size must be at most 2^32 - 1 bytes" else "memory size must be at most 65536 pages (4GiB)";
     if (min > most) return c.invalid(s.base + s.pos, msg);
     if (max) |mx| {
         if (mx > most) return c.invalid(s.base + s.pos, msg);
         if (mx < min) return c.invalid(s.base + s.pos, "size minimum must not be greater than maximum");
     }
-    return .{ .min = min, .max = max, .is64 = is64 };
+    return .{ .min = min, .max = max, .is64 = is64, .page_log2 = log2 };
 }
 
 /// A tag type: the attribute 0 and the index of a function type with no

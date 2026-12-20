@@ -170,6 +170,18 @@ test "ztcl::wasm: multiple memories and memory64 (#2548)" {
     try expect(m ++ "dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ multi_mod ++ "]]] features", "bulk_memory multi_memory memory64");
 }
 
+// A memory of 3 pages of 1 byte, with the exports mem, size, grow, and
+// load.
+const page1_mod = "0061736d01000000010a026000017f60017f017f030403000101050401080300071c04036d656d02000473697a6500000467726f770001046c6f616400020a150304003f000b0600200040000b070020002d00000b";
+
+test "ztcl::wasm: a page of 1 byte (#2551)" {
+    const m = "set m [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ page1_mod ++ "]]]\n";
+    try expect(m ++ "list [ztcl::wasm call $m size] [ztcl::wasm memory $m size]", "3 3");
+    try expect(m ++ "list [ztcl::wasm call $m grow 5] [ztcl::wasm call $m size] [ztcl::wasm call $m load 7]", "3 8 0");
+    try expect(m ++ "catch {ztcl::wasm call $m load 3}", "1");
+    try expect(m ++ "ztcl::wasm call $m grow 0xfffffffd", "-1");
+}
+
 // (module (func (export "f")))
 const bare_mod = "0061736d0100000001040160000003020100070501016600000a040102000b";
 
