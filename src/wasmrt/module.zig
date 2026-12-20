@@ -28,20 +28,62 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-pub const ValType = enum(u8) {
+/// A value type. A number type is its byte of the binary format. A
+/// reference type has `ref_bit`, `null_bit` when it is nullable, and its
+/// heap type in the low bits: the byte of an abstract heap type (0x70
+/// func, 0x6f extern, ...), or `idx_bit` and the index of a type.
+pub const ValType = enum(u32) {
     i32 = 0x7f,
     i64 = 0x7e,
     f32 = 0x7d,
     f64 = 0x7c,
     v128 = 0x7b,
-    funcref = 0x70,
-    externref = 0x6f,
+    funcref = ref_bit | null_bit | 0x70,
+    externref = ref_bit | null_bit | 0x6f,
     /// The reference of an exception (`exnref`), as `throw_ref` takes it.
-    exnref = 0x69,
+    exnref = ref_bit | null_bit | 0x69,
     _,
 
+    pub const ref_bit: u32 = 0x8000_0000;
+    pub const null_bit: u32 = 0x4000_0000;
+    pub const idx_bit: u32 = 0x2000_0000;
+    pub const heap_mask: u32 = 0x3fff_ffff & ~null_bit;
+
+    /// The abstract heap types.
+    pub const func_heap: u32 = 0x70;
+    pub const extern_heap: u32 = 0x6f;
+    pub const nofunc_heap: u32 = 0x73;
+    pub const noextern_heap: u32 = 0x72;
+    pub const exn_heap: u32 = 0x69;
+    pub const noexn_heap: u32 = 0x74;
+
     pub fn isRef(t: ValType) bool {
-        return t == .funcref or t == .externref or t == .exnref;
+        return @backingInt(t) & ref_bit != 0;
+    }
+
+    pub fn nullable(t: ValType) bool {
+        return @backingInt(t) & null_bit != 0;
+    }
+
+    /// The heap type of a reference type.
+    pub fn heap(t: ValType) u32 {
+        return @backingInt(t) & heap_mask;
+    }
+
+    pub fn ref(is_null: bool, h: u32) ValType {
+        return @fromBackingInt(ref_bit | (if (is_null) null_bit else 0) | h);
+    }
+
+    /// The type index of a concrete reference type, or null.
+    pub fn index(t: ValType) ?u32 {
+        if (!t.isRef() or t.heap() & idx_bit == 0) return null;
+        return t.heap() & ~idx_bit;
+    }
+
+    /// True when a local of this type has a default value: a number or a
+    /// nullable reference.
+    pub fn defaultable(t: ValType) bool {
+        return !t.isRef() or t.nullable();
     }
 
     pub fn name(t: ValType) []const u8 {
@@ -54,17 +96,47 @@ pub const ValType = enum(u8) {
             .funcref => "funcref",
             .externref => "externref",
             .exnref => "exnref",
-            _ => "unknown",
+            _ => if (t.isRef()) (if (t.heap() == func_heap or t.index() != null) "funcref" else "externref") else "unknown",
         };
     }
 };
 
+/// True when heap type `a` is a sub type of heap type `b`: before the
+/// GC types, a concrete type is a function type, and nofunc and noextern
+/// are the bottoms of func and extern. Concrete types match by the
+/// structure of their function types.
+pub fn heapSub(types: []const FuncType, a: u32, b: u32) bool {
+    if (a == b) return true;
+    const ia = a & ValType.idx_bit != 0;
+    const ib = b & ValType.idx_bit != 0;
+    if (b == ValType.func_heap) return ia or a == ValType.nofunc_heap;
+    if (b == ValType.extern_heap) return a == ValType.noextern_heap;
+    if (b == ValType.exn_heap) return a == ValType.noexn_heap;
+    if (ib) {
+        if (a == ValType.nofunc_heap) return true;
+        if (!ia) return false;
+        const xa = a & ~ValType.idx_bit;
+        const xb = b & ~ValType.idx_bit;
+        if (xa >= types.len or xb >= types.len) return false;
+        return types[xa].eql(types[xb]);
+    }
+    return false;
+}
+
+/// True when value type `a` matches value type `b`.
+pub fn valSub(types: []const FuncType, a: ValType, b: ValType) bool {
+    if (a == b) return true;
+    if (!a.isRef() or !b.isRef()) return false;
+    if (a.nullable() and !b.nullable()) return false;
+    return heapSub(types, a.heap(), b.heap());
+}
+
 /// The type of an operand during validation: a value type or 0 for the
 /// unknown type of unreachable code.
-const Unknown: u8 = 0;
+const Unknown: u32 = 0;
 /// The second slot of a v128 on the stack of the validator: a v128 takes
 /// two slots of 64 bits, so the heights count slots.
-const Hi: u8 = 1;
+const Hi: u32 = 1;
 
 /// The slots of a list of types: two for a v128, one for each other type.
 pub fn slots(ts: []const ValType) u32 {
@@ -86,7 +158,9 @@ pub const FuncType = struct {
 /// memory64, with i64 addresses. `page_log2` is the log2 of the size of
 /// a page of a memory: 16, or 0 for the custom page size of 1 byte.
 pub const Limits = struct { min: u64, max: ?u64, is64: bool = false, page_log2: u6 = 16 };
-pub const TableType = struct { elem: ValType, limits: Limits };
+/// A table type. `init`, when set, gives the value of each element at
+/// the start: a table of a type with no null needs it.
+pub const TableType = struct { elem: ValType, limits: Limits, init: ?ConstExpr = null };
 pub const GlobalType = struct { val: ValType, mutable: bool };
 
 pub const ExternKind = enum(u8) { func = 0, table = 1, mem = 2, global = 3, tag = 4 };
@@ -178,6 +252,11 @@ pub const op = struct {
     pub const jmp: u16 = 0x204;
     pub const ret: u16 = 0x205;
     pub const tick: u16 = 0x206;
+    /// br_on_null: branches with the ref popped when it is null.
+    pub const br_null: u16 = 0x207;
+    /// br_on_non_null: branches with the ref when it is not null, else
+    /// pops it.
+    pub const br_non_null: u16 = 0x208;
     pub const fc: u16 = 0x100;
     /// The SIMD instructions: 0x300 plus the opcode after 0xFD.
     pub const fd: u16 = 0x300;
@@ -251,6 +330,9 @@ pub const Features = struct {
     multi_memory: bool = false,
     memory64: bool = false,
     custom_page_sizes: bool = false,
+    /// call_ref, return_call_ref, ref.as_non_null, br_on_null, or
+    /// br_on_non_null of the typed function references.
+    typed_refs: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -276,6 +358,8 @@ const Reader = struct {
     pos: usize = 0,
     diag: *Diag,
     base: usize = 0,
+    /// The count of the types: a concrete heap type must be below it.
+    ntypes: u32 = std.math.maxInt(u32),
 
     fn fail(r: *Reader, msg: []const u8) DecodeError {
         r.diag.* = .{ .msg = msg, .offset = r.base + r.pos };
@@ -360,7 +444,8 @@ const Reader = struct {
     fn valType(r: *Reader) DecodeError!ValType {
         const b = try r.byte();
         return switch (b) {
-            0x7f, 0x7e, 0x7d, 0x7c, 0x7b, 0x70, 0x6f, 0x69 => @fromBackingInt(@intCast(b)),
+            0x7f, 0x7e, 0x7d, 0x7c, 0x7b => @fromBackingInt(b),
+            0x70, 0x6f, 0x73, 0x72, 0x69, 0x74, 0x63, 0x64 => r.refRest(b),
             else => r.fail("malformed value type"),
         };
     }
@@ -368,9 +453,38 @@ const Reader = struct {
     fn refType(r: *Reader) DecodeError!ValType {
         const b = try r.byte();
         return switch (b) {
-            0x70, 0x6f, 0x69 => @fromBackingInt(@intCast(b)),
+            0x70, 0x6f, 0x73, 0x72, 0x69, 0x74, 0x63, 0x64 => r.refRest(b),
             else => r.fail("malformed reference type"),
         };
+    }
+
+    /// The rest of a reference type after its first byte `b`: a short
+    /// form (funcref, externref, nullfuncref, nullexternref), or 0x64
+    /// (ref ht) or 0x63 (ref null ht) and a heap type.
+    fn refRest(r: *Reader, b: u8) DecodeError!ValType {
+        if (b != 0x63 and b != 0x64) return ValType.ref(true, b);
+        return ValType.ref(b == 0x63, try r.heapType());
+    }
+
+    /// A heap type: an abstract one as a negative s33, or a type index.
+    fn heapType(r: *Reader) DecodeError!u32 {
+        const at = r.pos;
+        const v = try r.signed(33);
+        if (v < 0) {
+            const code: u32 = @intCast(v + 0x80);
+            return switch (code) {
+                0x70, 0x6f, 0x73, 0x72, 0x69, 0x74 => code,
+                else => {
+                    r.pos = at;
+                    return r.fail("malformed heap type");
+                },
+            };
+        }
+        if (v >= r.ntypes) {
+            r.diag.* = .{ .msg = "unknown type", .offset = r.base + at };
+            return error.Invalid;
+        }
+        return ValType.idx_bit | @as(u32, @intCast(v));
     }
 
     fn limits(r: *Reader, comptime bits: u7) DecodeError!Limits {
@@ -399,6 +513,14 @@ const Ctx = struct {
 
     fn funcCount(c: *const Ctx) usize {
         return c.m.func_types.len;
+    }
+
+    /// The type of `ref.func f`: a reference to the type of `f`, not
+    /// null.
+    fn funcRef(c: *const Ctx, f: u32) ValType {
+        const ti = c.m.func_types[f];
+        if (ti >= c.m.types.len) return ValType.ref(false, ValType.func_heap);
+        return ValType.ref(false, ValType.idx_bit | ti);
     }
 
     fn markRef(c: *Ctx, idx: u32, count: usize) DecodeError!void {
@@ -445,7 +567,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
         const size = try r.u32_();
         const start = r.pos;
         if (size > bytes.len - start) return r.fail("section size mismatch: unexpected end");
-        var s: Reader = .{ .bytes = bytes[start .. start + size], .diag = diag, .base = start };
+        var s: Reader = .{ .bytes = bytes[start .. start + size], .diag = diag, .base = start, .ntypes = @intCast(types.items.len) };
         if (id != 0) {
             // The tag section (13) comes after the memories.
             const rank: u8 = switch (id) {
@@ -467,6 +589,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
             },
             1 => {
                 const n = try s.u32_();
+                s.ntypes = n;
                 for (0..n) |_| {
                     if (try s.byte() != 0x60) return s.fail("integer representation too long");
                     const np = try s.u32_();
@@ -540,7 +663,22 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
             },
             4 => {
                 const n = try s.u32_();
-                for (0..n) |_| try tables.append(a, try tableType(&s));
+                m.globals = globals.items;
+                m.func_types = ftypes.items;
+                for (0..n) |_| {
+                    // 0x40 0x00: a table type and its init expression.
+                    if (s.pos < s.bytes.len and s.bytes[s.pos] == 0x40) {
+                        s.pos += 1;
+                        if (try s.byte() != 0) return s.fail("malformed table type");
+                        var t = try tableType(&s);
+                        t.init = try constExpr(&s, &c, t.elem, @intCast(globals.items.len));
+                        try tables.append(a, t);
+                    } else {
+                        const t = try tableType(&s);
+                        if (!t.elem.defaultable()) return c.invalid(start + s.pos, "type mismatch");
+                        try tables.append(a, t);
+                    }
+                }
             },
             5 => {
                 const n = try s.u32_();
@@ -631,7 +769,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                     const body_size = try s.u32_();
                     const body_start = s.pos;
                     if (body_size > s.bytes.len - body_start) return s.fail("unexpected end");
-                    var b: Reader = .{ .bytes = s.bytes[body_start .. body_start + body_size], .diag = diag, .base = s.base + body_start };
+                    var b: Reader = .{ .bytes = s.bytes[body_start .. body_start + body_size], .diag = diag, .base = s.base + body_start, .ntypes = s.ntypes };
                     f.* = .{ .type = func_decls[i] };
                     try compileBody(&b, &c, f);
                     s.pos = body_start + body_size;
@@ -749,7 +887,7 @@ fn globalType(s: *Reader) DecodeError!GlobalType {
 /// the count of globals that it can read.
 fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!ConstExpr {
     const begin = s.pos;
-    var stack: [64]u8 = undefined;
+    var stack: [64]u32 = undefined;
     var n: usize = 0;
     while (true) {
         const at = s.base + s.pos;
@@ -783,9 +921,9 @@ fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!Cons
                 c.m.features.simd = true;
             },
             0xd0 => {
-                const t = try s.refType();
+                const h = try s.heapType();
                 if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(t);
+                stack[n] = @backingInt(ValType.ref(true, h));
                 n += 1;
             },
             0xd2 => {
@@ -793,7 +931,7 @@ fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!Cons
                 if (f >= c.funcCount()) return c.invalid(at, "unknown function");
                 try c.markRef(f, c.funcCount());
                 if (n == stack.len) return c.invalid(at, "constant expression too deep");
-                stack[n] = @backingInt(ValType.funcref);
+                stack[n] = @backingInt(c.funcRef(f));
                 n += 1;
             },
             0x23 => {
@@ -817,14 +955,14 @@ fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!Cons
             },
         }
     }
-    if (n != 1 or stack[0] != @backingInt(want)) return c.invalid(s.base + s.pos, "type mismatch");
+    if (n != 1 or !valSub(c.m.types, @fromBackingInt(stack[0]), want)) return c.invalid(s.base + s.pos, "type mismatch");
     return .{ .code = s.bytes[begin..s.pos] };
 }
 
 /// True for a first byte of an instruction of the engine.
 fn isOpcode(b: u8) bool {
     return switch (b) {
-        0x00...0x05, 0x0b...0x13, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd2, 0xfc, 0xfd => true,
+        0x00...0x05, 0x0b...0x15, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd6, 0xfc, 0xfd => true,
         else => false,
     };
 }
@@ -871,7 +1009,7 @@ fn elemSection(s: *Reader, c: *Ctx) DecodeError![]const Elem {
         }
         if (mode == .active) {
             const tt = c.m.tables[mode.active.table].elem;
-            if (tt != t) return c.invalid(at, "type mismatch");
+            if (!valSub(c.m.types, t, tt)) return c.invalid(at, "type mismatch");
         }
         e.* = .{ .type = t, .mode = mode, .init = init };
     }
@@ -897,6 +1035,8 @@ const Ctrl = struct {
     jz: u32 = none,
     /// The index of the handler of a `try_table` in `Compiler.handlers`.
     handler: u32 = none,
+    /// The length of the log of set locals at the start.
+    init_mark: u32 = 0,
 
     fn labelTypes(f: Ctrl) []const ValType {
         return if (f.kind == .loop) f.params else f.results;
@@ -916,7 +1056,11 @@ const Compiler = struct {
     /// The first slot of each local, and the slots of all the locals.
     local_slot: []const u32,
     nslots: u32,
-    vals: std.ArrayList(u8) = .empty,
+    vals: std.ArrayList(u32) = .empty,
+    /// The locals that are set, for the locals with no default value, and
+    /// the log of the sets since the start of each block.
+    inited: []bool = &.{},
+    init_log: std.ArrayList(u32) = .empty,
     ctrls: std.ArrayList(Ctrl) = .empty,
     code: std.ArrayList(Ins) = .empty,
     targets: std.ArrayList(Target) = .empty,
@@ -933,7 +1077,7 @@ const Compiler = struct {
         return k.c.invalid(k.at, msg);
     }
 
-    fn push(k: *Compiler, t: u8) DecodeError!void {
+    fn push(k: *Compiler, t: u32) DecodeError!void {
         try k.vals.append(k.c.a, t);
         if (t == @backingInt(ValType.v128)) try k.vals.append(k.c.a, Hi);
         if (k.vals.items.len > k.max_vals) k.max_vals = k.vals.items.len;
@@ -943,7 +1087,7 @@ const Compiler = struct {
         return k.push(@backingInt(t));
     }
 
-    fn popAny(k: *Compiler) DecodeError!u8 {
+    fn popAny(k: *Compiler) DecodeError!u32 {
         const top = &k.ctrls.items[k.ctrls.items.len - 1];
         if (k.vals.items.len == top.height) {
             if (top.unreachable_) return Unknown;
@@ -956,7 +1100,21 @@ const Compiler = struct {
 
     fn pop(k: *Compiler, want: ValType) DecodeError!void {
         const t = try k.popAny();
-        if (t != Unknown and t != @backingInt(want)) return k.err("type mismatch");
+        if (t != Unknown and !k.sub(@fromBackingInt(t), want)) return k.err("type mismatch");
+    }
+
+    fn sub(k: *const Compiler, a: ValType, b: ValType) bool {
+        return valSub(k.c.m.types, a, b);
+    }
+
+    /// Pops a reference and gives its type, or null for the unknown
+    /// type of unreachable code.
+    fn popRef(k: *Compiler) DecodeError!?ValType {
+        const t = try k.popAny();
+        if (t == Unknown) return null;
+        const v: ValType = @fromBackingInt(t);
+        if (!v.isRef()) return k.err("type mismatch");
+        return v;
     }
 
     fn pops(k: *Compiler, ts: []const ValType) DecodeError!void {
@@ -972,7 +1130,7 @@ const Compiler = struct {
     }
 
     fn pushCtrl(k: *Compiler, kind: CtrlKind, params: []const ValType, results: []const ValType) DecodeError!void {
-        try k.ctrls.append(k.c.a, .{ .kind = kind, .params = params, .results = results, .height = @intCast(k.vals.items.len), .start = @intCast(k.code.items.len) });
+        try k.ctrls.append(k.c.a, .{ .kind = kind, .params = params, .results = results, .height = @intCast(k.vals.items.len), .start = @intCast(k.code.items.len), .init_mark = @intCast(k.init_log.items.len) });
         try k.pushes(params);
     }
 
@@ -982,6 +1140,9 @@ const Compiler = struct {
         try k.pops(top.results);
         if (k.vals.items.len != top.height) return k.err("type mismatch");
         k.ctrls.items.len -= 1;
+        // The locals set in the block are not set after it.
+        for (k.init_log.items[top.init_mark..]) |i| k.inited[i] = false;
+        k.init_log.items.len = top.init_mark;
         return top;
     }
 
@@ -1038,10 +1199,9 @@ const Compiler = struct {
             r.pos += 1;
             return .{ .params = &.{}, .results = &.{} };
         }
-        if (b == 0x7f or b == 0x7e or b == 0x7d or b == 0x7c or b == 0x7b or b == 0x70 or b == 0x6f or b == 0x69) {
-            r.pos += 1;
+        if (b == 0x7f or b == 0x7e or b == 0x7d or b == 0x7c or b == 0x7b or b == 0x70 or b == 0x6f or b == 0x73 or b == 0x72 or b == 0x69 or b == 0x74 or b == 0x63 or b == 0x64) {
             const one = try k.c.a.alloc(ValType, 1);
-            one[0] = @fromBackingInt(@intCast(b));
+            one[0] = try r.valType();
             return .{ .params = &.{}, .results = one };
         }
         const idx = try r.signed(33);
@@ -1176,6 +1336,10 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
         nslots += if (t == .v128) 2 else 1;
     }
     var k: Compiler = .{ .c = c, .r = r, .f = f, .locals = locals.items, .local_slot = local_slot, .nslots = nslots };
+    // A param is set; a declared local with no default is not, until a
+    // local.set or local.tee.
+    k.inited = try a.alloc(bool, locals.items.len);
+    for (k.inited, locals.items, 0..) |*x, t, i| x.* = i < ft.params.len or t.defaultable();
     f.nlocals = nslots;
     f.nparams = slots(ft.params);
     f.nresults = slots(ft.results);
@@ -1312,7 +1476,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 for (depths) |*d| d.* = try r.u32_();
                 try k.pop(I);
                 const arity = slots((try k.label(depths[n])).labelTypes());
-                var popped: std.ArrayList(u8) = .empty;
+                var popped: std.ArrayList(u32) = .empty;
                 for (depths) |d| {
                     const lt = (try k.label(d)).labelTypes();
                     if (slots(lt) != arity) return k.err("type mismatch");
@@ -1322,7 +1486,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                     while (i > 0) {
                         i -= 1;
                         const t = try k.popAny();
-                        if (t != Unknown and t != @backingInt(lt[i])) return k.err("type mismatch");
+                        if (t != Unknown and !k.sub(@fromBackingInt(t), lt[i])) return k.err("type mismatch");
                         try popped.append(a, t);
                     }
                     i = popped.items.len;
@@ -1354,7 +1518,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
             0x11 => {
                 const ti = try r.u32_();
                 const tab = try r.u32_();
-                if ((try k.table(tab)) != .funcref) return k.err("type mismatch");
+                if (!k.sub(try k.table(tab), .funcref)) return k.err("type mismatch");
                 if (ti >= c.m.types.len) return k.err("unknown type");
                 if (tab != 0) c.m.features.reference_types = true;
                 try k.pop(I);
@@ -1375,10 +1539,31 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 c.m.features.tail_call = true;
                 k.setUnreachable();
             },
+            // call_ref and return_call_ref: a reference to a function of
+            // type ti on the stack.
+            0x14, 0x15 => {
+                const ti = try r.u32_();
+                if (ti >= c.m.types.len) return k.err("unknown type");
+                try k.pop(ValType.ref(true, ValType.idx_bit | ti));
+                const t = c.m.types[ti];
+                if (b == 0x15 and !std.mem.eql(ValType, t.results, ft.results)) {
+                    // The results of the callee must match the results of
+                    // this function.
+                    if (t.results.len != ft.results.len) return k.err("type mismatch");
+                    for (t.results, ft.results) |x, y| if (!k.sub(x, y)) return k.err("type mismatch");
+                }
+                try k.pops(t.params);
+                c.m.features.typed_refs = true;
+                try k.emit(.{ .op = b, .a = ti });
+                if (b == 0x15) {
+                    c.m.features.tail_call = true;
+                    k.setUnreachable();
+                } else try k.pushes(t.results);
+            },
             0x13 => {
                 const ti = try r.u32_();
                 const tab = try r.u32_();
-                if ((try k.table(tab)) != .funcref) return k.err("type mismatch");
+                if (!k.sub(try k.table(tab), .funcref)) return k.err("type mismatch");
                 if (ti >= c.m.types.len) return k.err("unknown type");
                 if (tab != 0) c.m.features.reference_types = true;
                 try k.pop(I);
@@ -1397,8 +1582,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 try k.pop(I);
                 const t1 = try k.popAny();
                 const t2 = try k.popAny();
-                const num1 = t1 == Unknown or !(@as(ValType, @fromBackingInt(@intCast(t1)))).isRef();
-                const num2 = t2 == Unknown or !(@as(ValType, @fromBackingInt(@intCast(t2)))).isRef();
+                const num1 = t1 == Unknown or !(@as(ValType, @fromBackingInt(t1))).isRef();
+                const num2 = t2 == Unknown or !(@as(ValType, @fromBackingInt(t2))).isRef();
                 if (!num1 or !num2) return k.err("type mismatch");
                 if (t1 != t2 and t1 != Unknown and t2 != Unknown) return k.err("type mismatch");
                 const t = if (t1 == Unknown) t2 else t1;
@@ -1421,12 +1606,19 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 if (idx >= k.locals.len) return k.err("unknown local");
                 const t = k.locals[idx];
                 switch (b) {
-                    0x20 => try k.pushT(t),
+                    0x20 => {
+                        if (!k.inited[idx]) return k.err("uninitialized local");
+                        try k.pushT(t);
+                    },
                     0x21 => try k.pop(t),
                     else => {
                         try k.pop(t);
                         try k.pushT(t);
                     },
+                }
+                if (b != 0x20 and !k.inited[idx]) {
+                    k.inited[idx] = true;
+                    try k.init_log.append(a, idx);
                 }
                 // The slot of the local, and its width in slots.
                 try k.emit(.{ .op = b, .a = k.local_slot[idx], .b = if (t == .v128) 2 else 1 });
@@ -1507,14 +1699,53 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 try k.emit(.{ .op = b });
             },
             0xd0 => {
-                const t = try r.refType();
-                try k.pushT(t);
+                const h = try r.heapType();
+                try k.pushT(ValType.ref(true, h));
                 c.m.features.reference_types = true;
                 try k.emit(.{ .op = b });
             },
+            // ref.as_non_null
+            0xd4 => {
+                const t = try k.popRef();
+                if (t) |v| try k.pushT(ValType.ref(false, v.heap())) else try k.push(Unknown);
+                c.m.features.typed_refs = true;
+                try k.emit(.{ .op = b });
+            },
+            // br_on_null: the label gets the values under the ref; the
+            // ref stays, not null, when there is no branch.
+            0xd5 => {
+                const d = try r.u32_();
+                const t = try k.popRef();
+                const at = k.pc();
+                const tg = try k.branchTo(d, at, false);
+                const lt = (try k.label(d)).labelTypes();
+                try k.pops(lt);
+                try k.pushes(lt);
+                if (t) |v| try k.pushT(ValType.ref(false, v.heap())) else try k.push(Unknown);
+                c.m.features.typed_refs = true;
+                try k.emit(.{ .op = op.br_null, .a = tg.pc, .b = (@as(u64, tg.arity) << 32) | tg.height });
+            },
+            // br_on_non_null: the last type of the label takes the ref,
+            // not null.
+            0xd6 => {
+                const d = try r.u32_();
+                const t = try k.popRef();
+                const lt = (try k.label(d)).labelTypes();
+                if (lt.len == 0) return k.err("type mismatch");
+                const last = lt[lt.len - 1];
+                if (t) |v| {
+                    if (!k.sub(ValType.ref(false, v.heap()), last)) return k.err("type mismatch");
+                } else if (!last.isRef()) return k.err("type mismatch");
+                const at = k.pc();
+                const tg = try k.branchTo(d, at, false);
+                try k.pops(lt[0 .. lt.len - 1]);
+                try k.pushes(lt[0 .. lt.len - 1]);
+                c.m.features.typed_refs = true;
+                try k.emit(.{ .op = op.br_non_null, .a = tg.pc, .b = (@as(u64, tg.arity) << 32) | tg.height });
+            },
             0xd1 => {
                 const t = try k.popAny();
-                if (t != Unknown and !(@as(ValType, @fromBackingInt(@intCast(t)))).isRef()) return k.err("type mismatch");
+                if (t != Unknown and !(@as(ValType, @fromBackingInt(t))).isRef()) return k.err("type mismatch");
                 try k.pushT(I);
                 try k.emit(.{ .op = b });
             },
@@ -1522,7 +1753,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 const idx = try r.u32_();
                 if (idx >= c.funcCount()) return k.err("unknown function");
                 if (idx >= c.refs.bit_length or !c.refs.isSet(idx)) return k.err("undeclared function reference");
-                try k.pushT(.funcref);
+                try k.pushT(c.funcRef(idx));
                 try k.emit(.{ .op = b, .a = idx });
             },
             0xfc => try compileFc(&k),
@@ -1718,7 +1949,7 @@ fn compileFc(k: *Compiler) DecodeError!void {
             const tab = try r.u32_();
             const tt = try k.table(tab);
             if (e >= c.m.elems.len) return k.err("unknown elem segment");
-            if (c.m.elems[e].type != tt) return k.err("type mismatch");
+            if (!k.sub(c.m.elems[e].type, tt)) return k.err("type mismatch");
             try k.pop(I);
             try k.pop(I);
             try k.pop(I);
@@ -1736,7 +1967,7 @@ fn compileFc(k: *Compiler) DecodeError!void {
             const src = try r.u32_();
             const td = try k.table(dst);
             const ts = try k.table(src);
-            if (td != ts) return k.err("type mismatch");
+            if (!k.sub(ts, td)) return k.err("type mismatch");
             try k.pop(I);
             try k.pop(I);
             try k.pop(I);
@@ -1810,7 +2041,10 @@ pub const ConstReader = struct {
             0x42 => @as(u64, @bitCast(r.signed(64) catch unreachable)),
             0x43 => std.mem.readInt(u32, (r.take(4) catch unreachable)[0..4], .little),
             0x44 => std.mem.readInt(u64, (r.take(8) catch unreachable)[0..8], .little),
-            0xd0 => (r.byte() catch unreachable),
+            0xd0 => blk: {
+                _ = r.signed(33) catch unreachable;
+                break :blk 0;
+            },
             0xd2, 0x23 => r.unsigned(32) catch unreachable,
             else => 0,
         };

@@ -182,6 +182,19 @@ test "ztcl::wasm: a page of 1 byte (#2551)" {
     try expect(m ++ "ztcl::wasm call $m grow 0xfffffffd", "-1");
 }
 
+// A type $ii (i32 -> i32), a function $double, and the exports apply
+// (call_ref of $double), null (call_ref of a null), and orzero
+// (br_on_null of a null gives 0).
+const callref_mod = "0061736d0100000001060160017f017f03050400000000071903056170706c790001046e756c6c0002066f727a65726f0003090501030001000a2b040700200041026c0b08002000d20014000b08002000d00014000b0f00027f4100d000d5001a1a41010b0b001f046e616d650109010006646f75626c65030601030100016204050100026969";
+
+test "ztcl::wasm: typed function references (#2537)" {
+    const m = "set m [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ callref_mod ++ "]]]\n";
+    try expect(m ++ "ztcl::wasm call $m apply 21", "42");
+    try expect(m ++ "list [catch {ztcl::wasm call $m null 1} msg] $msg", "1 {wasm trap: null function reference}");
+    try expect(m ++ "ztcl::wasm call $m orzero 0", "0");
+    try expect(m ++ "lsearch -inline [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ callref_mod ++ "]]] features] typed_refs", "typed_refs");
+}
+
 // (module (func (export "f")))
 const bare_mod = "0061736d0100000001040160000003020100070501016600000a040102000b";
 

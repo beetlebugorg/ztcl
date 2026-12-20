@@ -475,7 +475,7 @@ const Compiler = struct {
 /// Compiles all functions of `m`. Gives null when the region is full.
 pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     // The interpreter runs a module with tail calls.
-    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64) return null;
+    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64 or m.features.typed_refs) return null;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();

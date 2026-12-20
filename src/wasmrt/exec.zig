@@ -51,6 +51,8 @@ pub const Trap = error{
     UndefinedElement,
     UninitializedElement,
     IndirectCallMismatch,
+    NullFunctionReference,
+    NullReference,
     StackExhausted,
     ComputeLimit,
     InstanceDeleted,
@@ -80,6 +82,8 @@ pub fn trapText(e: anyerror) []const u8 {
         error.UndefinedElement => "undefined element",
         error.UninitializedElement => "uninitialized element",
         error.IndirectCallMismatch => "indirect call type mismatch",
+        error.NullFunctionReference => "null function reference",
+        error.NullReference => "null reference",
         error.StackExhausted => "call stack exhausted",
         error.ComputeLimit => "compute limit reached",
         error.InstanceDeleted => "the instance of the function is deleted",
@@ -527,7 +531,8 @@ pub const Store = struct {
             inst.own_tables[i] = tab;
             made_tables += 1;
             if (t.limits.min > mod.max_table) return error.OutOfMemory;
-            try tab.refs.appendNTimes(a, 0, @intCast(t.limits.min));
+            const fill: u64 = if (t.init) |e| @truncate(s.evalConst(inst, e)) else 0;
+            try tab.refs.appendNTimes(a, fill, @intCast(t.limits.min));
             inst.tables[ti + i] = tab;
         }
         for (m.mems[m.import_mems..], 0..) |l, i| {
@@ -1130,6 +1135,17 @@ fn run(s: *Store, addr: u32) Error!void {
                     pc = ins.a;
                 }
             },
+            op.br_null, op.br_non_null => {
+                const is_null = st[sp - 1] == 0;
+                if (is_null) sp -= 1;
+                if (is_null == (ins.op == op.br_null)) {
+                    const arity: usize = @intCast(ins.b >> 32);
+                    const dst = fp + @as(u32, @truncate(ins.b));
+                    if (dst != sp - arity) std.mem.copyForwards(u64, st[dst .. dst + arity], st[sp - arity .. sp]);
+                    sp = dst + arity;
+                    pc = ins.a;
+                }
+            },
             op.br_table => {
                 sp -= 1;
                 const i = u32of(st[sp]);
@@ -1160,13 +1176,19 @@ fn run(s: *Store, addr: u32) Error!void {
                 code = func.code.ptr;
                 pc = f.pc;
             },
-            0x10, 0x11, 0x12, 0x13 => {
-                // 0x12 and 0x13 are the tail calls: the callee takes the
-                // frame of this function.
-                const tail = ins.op >= 0x12;
+            0x10...0x15 => {
+                // 0x12, 0x13, and 0x15 are the tail calls: the callee
+                // takes the frame of this function.
+                const tail = ins.op == 0x12 or ins.op == 0x13 or ins.op == 0x15;
                 var callee: u32 = undefined;
                 if (ins.op == 0x10 or ins.op == 0x12) {
                     callee = inst.funcs[ins.a];
+                } else if (ins.op >= 0x14) {
+                    // call_ref: the validator checked the type.
+                    sp -= 1;
+                    const r = st[sp];
+                    if (r == 0) return error.NullFunctionReference;
+                    callee = @intCast(r - 1);
                 } else {
                     sp -= 1;
                     const i = u32of(st[sp]);
@@ -1443,6 +1465,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
             sp += 1;
         },
         0xd1 => st[sp - 1] = ofBool(st[sp - 1] == 0),
+        0xd4 => if (st[sp - 1] == 0) return error.NullReference,
         0xd2 => {
             st[sp] = @as(u64, inst.funcs[ins.a]) + 1;
             sp += 1;

@@ -349,7 +349,11 @@ fn toWasm(it: *Interp, t: mod.ValType, v: Value, raw: bool) Error!u64 {
             if (n < 0) return it.failCode("ZTCL WASM VALUE", "expected a reference but got \"{s}\"", .{s});
             return @as(u64, @intCast(n)) + 1;
         },
-        else => return it.failCode("ZTCL WASM VALUE", "the type {s} has no Tcl form", .{t.name()}),
+        else => {
+            // A typed reference (ref null? $t) has the form of funcref.
+            if (t.isRef()) return toWasm(it, if (t.heap() == mod.ValType.extern_heap) .externref else .funcref, v, raw);
+            return it.failCode("ZTCL WASM VALUE", "the type {s} has no Tcl form", .{t.name()});
+        },
     }
 }
 
@@ -365,7 +369,7 @@ fn fromWasm(it: *Interp, t: mod.ValType, x: u64, raw: bool) Error!Value {
         .f32 => .{ .double = @as(f32, @bitCast(@as(u32, @truncate(x)))) },
         .f64 => .{ .double = @bitCast(x) },
         .funcref, .externref => if (x == 0) Value.empty else .{ .int = @intCast(x - 1) },
-        else => Value.empty,
+        else => if (t.isRef() and x != 0) .{ .int = @intCast(x - 1) } else Value.empty,
     };
 }
 
@@ -926,7 +930,7 @@ fn cmdInfo(it: *Interp, argv: []const Value) Error!Value {
     const m = (try findModule(it, argv[2])).m;
     const a = it.alloc();
     var feats: std.ArrayList(Value) = .empty;
-    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "exceptions", "tail_call", "wide_arithmetic", "simd", "relaxed_simd", "multi_memory", "memory64", "custom_page_sizes" };
+    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "exceptions", "tail_call", "wide_arithmetic", "simd", "relaxed_simd", "multi_memory", "memory64", "custom_page_sizes", "typed_refs" };
     inline for (names) |n| {
         if (@field(m.features, n)) try feats.append(a, .{ .str = n });
     }

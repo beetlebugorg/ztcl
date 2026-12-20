@@ -178,6 +178,20 @@ check wasm-spec cext -needs wasm-tools {
         file mkdir $d/json/$n
         sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
     }
+    # The typed function references, from the files of the spec of
+    # WebAssembly 3.0. The files with the name of a file of the core get
+    # the prefix fr-.
+    set spec3 281d7a72812a99624ab144b791c8349833ec2bb8
+    step "fetch the spec tests of 3.0 at $spec3"
+    sh git init -q $d/spec3
+    sh git -C $d/spec3 remote add origin https://github.com/WebAssembly/spec.git
+    sh git -C $d/spec3 fetch -q --depth 1 origin $spec3
+    sh git -C $d/spec3 checkout -q FETCH_HEAD -- test/core
+    foreach n {call_ref return_call_ref br_on_null br_on_non_null ref_as_non_null local_init ref ref_is_null ref_func func select table} {
+        set j [expr {$n in {ref_is_null ref_func func select table} ? "fr-$n" : $n}]
+        file mkdir $d/json/$j
+        sh wasm-tools json-from-wast $d/spec3/test/core/$n.wast -o $d/json/$j/$j.json --wasm-dir $d/json/$j > /dev/null
+    }
     # The relaxed SIMD, from the repository of the proposal.
     set relaxed c3f9359af2cd607cc46b0a3274f90ea52543a2f2
     step "fetch the relaxed-simd proposal at $relaxed"
