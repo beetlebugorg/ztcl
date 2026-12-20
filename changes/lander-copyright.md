@@ -1,0 +1,1 @@
+- The lander refuses a branch that adds a file with an SPDX line and no copyright line before it, in each repo. Before, only the CI of ztk checked it, after the land.

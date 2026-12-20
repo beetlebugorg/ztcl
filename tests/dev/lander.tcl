@@ -217,6 +217,15 @@ branch land/goodword "Add notes" [list tools/check-repo.tcl $repocheck notes.txt
 lassign [dev lander check t origin/main origin/land/goodword] rc out
 check "repocheck: a clean tip passes" [list $rc [string match *check-repo* $out]] {0 0}
 
+# Each SPDX line of a new or changed file has the copyright line before it.
+branch land/nocopy "Add a tool" [list tools/x.tcl "# A tool.\n# SPDX-License-Identifier: BSD-2-Clause\nputs x\n"]
+lassign [dev lander check t origin/main origin/land/nocopy] rc out
+check "copyright: exit code" $rc 1
+check "copyright: the reason" [string match "*no copyright line before the SPDX line: tools/x.tcl*" $out] 1
+branch land/copy "Add a tool" [list tools/y.tcl "# A tool.\n# Copyright (c) 2026 Jeremy Collins\n# SPDX-License-Identifier: BSD-2-Clause\nputs y\n"]
+lassign [dev lander check t origin/main origin/land/copy] rc out
+check "copyright: a header with the line passes" [list $rc [string match *copyright* $out]] {0 0}
+
 # A change of the checks loads the table of checks of the tip with
 # `tools/dev.tcl check list` (#2540): a table that does not load stops
 # the land.

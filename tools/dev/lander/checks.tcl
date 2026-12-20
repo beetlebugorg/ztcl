@@ -94,6 +94,25 @@ dev::lander::rule localpath ztk {
     return ""
 }
 
+dev::lander::rule copyright * {
+    # Each SPDX line of a new or changed file has the copyright line just
+    # before it, the rule of the check copyright of both repos
+    # (tools/copyright.tcl). The check ran only in the CI of ztk, so a new
+    # file with no copyright line turned main red on 2026-12-19.
+    set bad {}
+    foreach f [files $c AM] {
+        if {$f eq "" || [regexp {\.(md|json|tsv|txt|svg|png|jpg|ttf|otf|woff2?|wasm|pdf|gz|zip)$} $f]} continue
+        if {[string match licenses/* $f]} continue
+        set prev ""
+        foreach l [lrange [split [git $c show [dict get $c tip]:$f] \n] 0 299] {
+            if {[regexp {SPDX-License-Identifier:} $l] && ![regexp {Copyright \(c\)} $prev]} { lappend bad $f; break }
+            set prev $l
+        }
+    }
+    if {[llength $bad]} { return "no copyright line before the SPDX line: [join $bad { }]" }
+    return ""
+}
+
 dev::lander::rule repocheck * {
     # A repository with tools/check-repo.tcl (the repo check of its CI: the
     # names of AI models, local paths, the version) runs it on the tip in a
