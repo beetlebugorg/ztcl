@@ -23,7 +23,16 @@ The module is in the native builds only: `src/modules.zig` leaves it out of each
 
 ## The JIT
 
-The baseline compiler reads the internal code of a module once and writes one buffer of machine code for all its functions into the executable region of `src/jit/mem.zig` (W^X), with the assembler of `src/jit/x64.zig`. It keeps the frame layout of the interpreter: `module.zig` records the height of the stack before each instruction, so the JIT addresses the same slots. A call to a function of the same instance is a native `call`; `call_indirect` checks the table and the type in a helper and then calls the code directly. The integer, memory, local, global, select, branch, and `f64` arithmetic instructions are inline. Each other instruction calls `exec.simple`, the same code that the interpreter inlines, so the two tiers give the same values and NaN bits. Traps restore the native stack of the entry and return a code.
+The compiler reads the internal code of a module once and writes one buffer of machine code for all its functions into the executable region of `src/jit/mem.zig` (W^X). It keeps the frame layout of the interpreter: `module.zig` records the height of the stack before each instruction, so the JIT addresses the same slots. On x86-64 it is one pass with a cache of registers ([speed-wasm-engine.md](speed-wasm-engine.md)):
+
+- The hot locals of each function live in registers: the integer locals in rbp, r15, rsi, rdi, and r8 to r10, the float locals in xmm8 to xmm15. A weight of 8 for each loop level picks them. A function with fewer locals gives the free registers to the scratch pool.
+- Each operand of the value stack is a slot, a register, a constant, or a local. The JIT writes the operands to their slots only at a label, a branch, a helper, or a call.
+- A compare and its `br_if`, `if`, or `select` become one `cmp` and a `jcc` or a `cmov`. The JIT keeps a compare and its jump inside 32 bytes and starts each loop on 32 bytes (the jump erratum of Skylake).
+- A bounds check of a local register stays valid until the next label or the next write of the local. A constant address has one check for each block.
+- The compute units are in r14. The depth check compares the stack pointer with one limit.
+- Each `call_indirect` of table 0 has an inline cache in the instance: the element of the table and the code of its function.
+- The integer, float, conversion, memory, local, global, select, and branch instructions are inline. Each other instruction calls `exec.simple`, the same code that the interpreter inlines, so the two tiers give the same values and NaN bits. Traps restore the native stack of the entry and return a code.
+
 
 The limits stay exact: one compute unit at the entry of a function (the interpreter counts it at the call) and one at each loop start, the same depth of 20,000 frames checked at the same point, and an explicit bounds check before each access of memory. Two cases nest runs of the store and can differ from the interpreter at their limits: a recursion through another instance or a host function (100 nested runs), and the native stack of nested runs, which share one limit of 1 MiB.
 
@@ -36,7 +45,7 @@ Numbers on 2026-11-27, x86-64 Linux under a load average of 16 (medians of 3 run
 | fib(35) and a sieve of 2,000,000 (C) | 0.057 s | 0.094 s | 0.186 s | 3.811 s | 0.420 s |
 | SQLite package: 20,000 inserts in one transaction | | | | 2,173 ms | 234 ms |
 
-The JIT is 9 times faster than the interpreter and 2.3 times the time of the Winch baseline, above the goal of 1.5 times. Next: keep the top of the value stack in registers, inline the `f32` and the compare instructions, and reserve 4 GiB plus a guard for each memory, so that loads and stores need no bounds check. Then SIMD.
+The JIT is 9 times faster than the interpreter and 2.3 times the time of the Winch baseline (before the cache of registers). [speed-wasm-engine.md](speed-wasm-engine.md) has the times after it. Next: guard pages for the bounds checks, then SIMD.
 
 ### arm64
 
@@ -79,7 +88,7 @@ WASI 0.2 and 0.3 (the component model) come after the JIT tier. The canonical AB
 | 3. Tcl API and the module page | Done: `ztcl::wasm`, `docs/modules/wasm.md`. |
 | 4. WASI preview 1 | Done: programs of C (`zig cc`), Zig, and TinyGo run with the same output as wasmtime. Rust: no `wasm32-wasip1` target in the local toolchain. |
 | 5. C packages | Done: `ztcl::wasm package FILE ?prefix?` (`src/wasmrt/cext.zig`). The 12 test packages of `tests/cext` that `tools/cext/wasm-check.tcl` runs give the output of tclsh (`tools/cext/engine-check.tcl`). The SQLite package of the spike loads and runs: 20,000 inserts in one transaction took 2,397 ms with the interpreter. Next: `load FILE.wasm` in the `package` capability calls the same code. |
-| 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default. Next: the floats inline on arm64, register caching, guard pages, SIMD. |
+| 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default. Next: the floats inline on arm64, the cache of registers on arm64, guard pages, SIMD. |
 | 7. Component model, WASI 0.3 | Later. |
 
 ## Spec tests

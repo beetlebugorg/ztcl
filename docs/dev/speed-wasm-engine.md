@@ -34,22 +34,59 @@ zig cc -O2 -o K.native K.c
 
 ## Floor, before, and now
 
-Times in ms.
+Times in ms (the first measurement, wall time):
 
-| Kernel | Native | wasmtime | Interpreter | JIT before | JIT now | Now / native |
+| Kernel | Native | wasmtime | Interpreter | JIT before |
+|---|---:|---:|---:|---:|
+| `loop` | 554 | 805 | 11,521 | 1,402 |
+| `matmul` | 354 | 1,432 | 99,254 | 6,207 |
+| `hash` | 268 | 252 | 3,189 | 452 |
+| `sort` | 533 | 688 | 17,173 | 2,004 |
+| `interp` | 539 | 841 | 15,806 | 1,868 |
+| `strsearch` | 360 | 463 | 17,126 | 1,519 |
+| `fib` | 67 | 166 | 1,687 | 227 |
+
+The wall times move by 20 % or more on this host, so the steps use the user cycles of `perf stat -e cycles:u` (millions, one run each, the whole process). "Before" is the JIT of origin/main, "now" is commit d21883745.
+
+| Kernel | Native | wasmtime | JIT before | JIT now | Before / native | Now / native |
 |---|---:|---:|---:|---:|---:|---:|
-| `loop` | 554 | 805 | 11,521 | 1,402 | | |
-| `matmul` | 354 | 1,432 | 99,254 | 6,207 | | |
-| `hash` | 268 | 252 | 3,189 | 452 | | |
-| `sort` | 533 | 688 | 17,173 | 2,004 | | |
-| `interp` | 539 | 841 | 15,806 | 1,868 | | |
-| `strsearch` | 360 | 463 | 17,126 | 1,519 | | |
-| `fib` | 67 | 166 | 1,687 | 227 | | |
+| `loop` | 590 | 1,110 | 5,093 | 748 | 8.6 | 1.27 |
+| `matmul` | 415 | 2,107 | 20,323 | 3,490 | 51.7 | 8.4 |
+| `hash` | 397 | 428 | 1,690 | 450 | 4.3 | 1.13 |
+| `sort` | 798 | 914 | 3,507 | 1,122 | 4.3 | 1.40 |
+| `interp` | 700 | 1,220 | 7,484 | 1,635 | 10.8 | 2.33 |
+| `strsearch` | 499 | 693 | 2,635 | 703 | 5.8 | 1.40 |
+| `fib` | 135 | 311 | 905 | 319 | 5.7 | 2.35 |
 
-Compile time of the JIT ("before"): 1 to 8 ms for each kernel module (`sort` 8.4 ms).
+The native `matmul` uses AVX2 (4 doubles for each instruction). The wasm module has no SIMD, so its floor in scalar code is about 2.5 times the native time. The rest of its gap is the 4 bounds checks in each pass of the inner loop: guard pages remove them.
+
+## A real program: the SQLite shell
+
+`wasm-bench -stdin q.sql sqlite-shell.wasm` runs the shell of SQLite 3.54 (1.46 MB, 2,002 functions) on a script that makes a table of 20,000 rows, an index, and 3 queries. The interpreter, the JIT, and wasmtime give the same rows.
+
+| | Time |
+|---|---:|
+| Interpreter, run | 4,575 ms |
+| JIT, run | 290 to 390 ms |
+| JIT, decode + compile | 35 + 100 ms (165 ms under load) |
+| wasmtime, whole process | 100 to 120 ms |
+
+Compile time on the old JIT: decode 48 ms + compile 144 ms. The new JIT writes 5.1 MB of code for this module. `hIndirect` took 8.7 % of the run before the inline cache of `call_indirect`.
 
 ## Steps
 
-| Step | What changed | Checks |
-|---|---|---|
-| 1 | The bench: the kernels, `wasm-bench`, the floor. | |
+| Step | Commit | What changed | Checks |
+|---|---|---|---|
+| 1 | 8f60c8467 | The bench: the kernels, `wasm-bench`, the floor. | |
+| 2 | d3045d18c | One pass with a cache of registers: locals in registers, operands in registers, fused compare and branch, inline float and conversion code, the compute units in r14. | spec 0 fail, fuzz 0 differences, `zig build test` |
+| 3 | 0486927ac | The depth check with the stack pointer, `select` as `cmov`, float compare and branch. | same |
+| 4 | c79dac657 | A compare and its jump inside 32 bytes, loops on 32 bytes, free local registers as scratch, `br_table` cases straight to the target. `interp` 1,911 to 1,636. | same |
+| 5 | dfb70cece | A fix: the scratch register of each flush is free again (SQLite ran out of registers). `-stdin` and a fixed clock in `wasm-bench`. | same, and SQLite |
+| 6 | d21883745 | An inline cache for each `call_indirect`. | same |
+
+Next, in order of the gain:
+
+1. Guard pages: reserve 4 GiB plus a guard for each memory and drop the bounds checks. This needs a signal handler that turns a fault into a trap, so it is a decision for an embeddable library.
+2. SIMD: the Wasm SIMD instructions inline (the interpreter has no SIMD yet).
+3. Fewer saves of locals around a call: save only the locals that are live after it.
+4. Write the code straight into the region (`Asm.initFixed` and `Region.beginWrite` of the work on the compile time).
