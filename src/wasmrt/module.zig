@@ -56,6 +56,16 @@ pub const ValType = enum(u8) {
 /// The type of an operand during validation: a value type or 0 for the
 /// unknown type of unreachable code.
 const Unknown: u8 = 0;
+/// The second slot of a v128 on the stack of the validator: a v128 takes
+/// two slots of 64 bits, so the heights count slots.
+const Hi: u8 = 1;
+
+/// The slots of a list of types: two for a v128, one for each other type.
+pub fn slots(ts: []const ValType) u32 {
+    var n: u32 = 0;
+    for (ts) |t| n += if (t == .v128) 2 else 1;
+    return n;
+}
 
 pub const FuncType = struct {
     params: []const ValType,
@@ -142,6 +152,8 @@ pub const op = struct {
     pub const ret: u16 = 0x205;
     pub const tick: u16 = 0x206;
     pub const fc: u16 = 0x100;
+    /// The SIMD instructions: 0x300 plus the opcode after 0xFD.
+    pub const fd: u16 = 0x300;
 };
 
 pub const Module = struct {
@@ -167,6 +179,9 @@ pub const Module = struct {
     import_globals: u32 = 0,
     /// The features that the code uses, for `ztcl::wasm info`.
     features: Features = .{},
+    /// The 16 bytes of each `v128.const` and `i8x16.shuffle`, by the
+    /// index in `a` of the instruction.
+    v128s: []const u128 = &.{},
     /// The machine code of `jit.zig`, after the first call, or null.
     jit: ?*anyopaque = null,
     /// True when the JIT could not compile the module.
@@ -199,6 +214,8 @@ pub const Features = struct {
     extended_const: bool = false,
     tail_call: bool = false,
     wide_arithmetic: bool = false,
+    /// A v128 in a type, a local, a global, or an instruction.
+    simd: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -305,8 +322,7 @@ const Reader = struct {
     fn valType(r: *Reader) DecodeError!ValType {
         const b = try r.byte();
         return switch (b) {
-            0x7f, 0x7e, 0x7d, 0x7c, 0x70, 0x6f => @fromBackingInt(@intCast(b)),
-            0x7b => r.fail("the engine has no SIMD"),
+            0x7f, 0x7e, 0x7d, 0x7c, 0x70, 0x6f, 0x7b => @fromBackingInt(@intCast(b)),
             else => r.fail("malformed value type"),
         };
     }
@@ -336,6 +352,7 @@ const Ctx = struct {
     /// The functions that `ref.func` can name.
     refs: std.DynamicBitSetUnmanaged = .{},
     data_count: ?u32 = null,
+    v128s: std.ArrayList(u128) = .empty,
 
     fn invalid(c: *Ctx, offset: usize, msg: []const u8) DecodeError {
         c.diag.* = .{ .msg = msg, .offset = offset };
@@ -597,6 +614,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
     m.tables = tables.items;
     m.mems = mems.items;
     m.globals = globals.items;
+    m.v128s = c.v128s.items;
     if (mems.items.len > 1) return c.invalid(r.pos, "multiple memories");
     return m;
 }
@@ -660,6 +678,14 @@ fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!Cons
                 stack[n] = @backingInt(if (b == 0x43) ValType.f32 else ValType.f64);
                 n += 1;
             },
+            0xfd => {
+                if (try s.u32_() != 12) return c.invalid(at, "constant expression required");
+                _ = try s.take(16);
+                if (n == stack.len) return c.invalid(at, "constant expression too deep");
+                stack[n] = @backingInt(ValType.v128);
+                n += 1;
+                c.m.features.simd = true;
+            },
             0xd0 => {
                 const t = try s.refType();
                 if (n == stack.len) return c.invalid(at, "constant expression too deep");
@@ -702,7 +728,7 @@ fn constExpr(s: *Reader, c: *Ctx, want: ValType, nglobals: u32) DecodeError!Cons
 /// True for a first byte of an instruction of the engine.
 fn isOpcode(b: u8) bool {
     return switch (b) {
-        0x00...0x05, 0x0b...0x13, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd2, 0xfc => true,
+        0x00...0x05, 0x0b...0x13, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd2, 0xfc, 0xfd => true,
         else => false,
     };
 }
@@ -786,6 +812,9 @@ const Compiler = struct {
     r: *Reader,
     f: *Func,
     locals: []const ValType,
+    /// The first slot of each local, and the slots of all the locals.
+    local_slot: []const u32,
+    nslots: u32,
     vals: std.ArrayList(u8) = .empty,
     ctrls: std.ArrayList(Ctrl) = .empty,
     code: std.ArrayList(Ins) = .empty,
@@ -803,6 +832,7 @@ const Compiler = struct {
 
     fn push(k: *Compiler, t: u8) DecodeError!void {
         try k.vals.append(k.c.a, t);
+        if (t == @backingInt(ValType.v128)) try k.vals.append(k.c.a, Hi);
         if (k.vals.items.len > k.max_vals) k.max_vals = k.vals.items.len;
     }
 
@@ -816,7 +846,9 @@ const Compiler = struct {
             if (top.unreachable_) return Unknown;
             return k.err("type mismatch");
         }
-        return k.vals.pop().?;
+        const t = k.vals.pop().?;
+        if (t == Hi) _ = k.vals.pop();
+        return if (t == Hi) @backingInt(ValType.v128) else t;
     }
 
     fn pop(k: *Compiler, want: ValType) DecodeError!void {
@@ -867,7 +899,7 @@ const Compiler = struct {
 
     /// The height of the frame now, with the locals.
     fn height(k: *const Compiler, n: usize) u32 {
-        return @intCast(k.locals.len + n);
+        return @intCast(k.nslots + n);
     }
 
     fn label(k: *Compiler, depth: u32) DecodeError!*Ctrl {
@@ -879,7 +911,7 @@ const Compiler = struct {
     /// adds a patch.
     fn branchTo(k: *Compiler, depth: u32, at: u32, target: bool) DecodeError!Target {
         const l = try k.label(depth);
-        const arity: u32 = @intCast(l.labelTypes().len);
+        const arity: u32 = slots(l.labelTypes());
         const h = k.height(l.height);
         if (l.kind == .loop) return .{ .pc = l.start, .arity = arity, .height = h };
         try k.patches.append(k.c.a, .{ .next = l.patch, .at = at, .target = target });
@@ -903,7 +935,7 @@ const Compiler = struct {
             r.pos += 1;
             return .{ .params = &.{}, .results = &.{} };
         }
-        if (b == 0x7f or b == 0x7e or b == 0x7d or b == 0x7c or b == 0x70 or b == 0x6f) {
+        if (b == 0x7f or b == 0x7e or b == 0x7d or b == 0x7c or b == 0x7b or b == 0x70 or b == 0x6f) {
             r.pos += 1;
             const one = try k.c.a.alloc(ValType, 1);
             one[0] = @fromBackingInt(@intCast(b));
@@ -1012,10 +1044,22 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
         if (!too_many) try locals.appendNTimes(a, t, n);
     }
     if (too_many) return c.invalid(r.base + r.pos, "too many locals for the engine");
-    var k: Compiler = .{ .c = c, .r = r, .f = f, .locals = locals.items };
-    f.nlocals = @intCast(locals.items.len);
-    f.nparams = @intCast(ft.params.len);
-    f.nresults = @intCast(ft.results.len);
+    for (locals.items) |t| if (t == .v128) {
+        c.m.features.simd = true;
+    };
+    for (ft.results) |t| if (t == .v128) {
+        c.m.features.simd = true;
+    };
+    const local_slot = try a.alloc(u32, locals.items.len);
+    var nslots: u32 = 0;
+    for (locals.items, local_slot) |t, *o| {
+        o.* = nslots;
+        nslots += if (t == .v128) 2 else 1;
+    }
+    var k: Compiler = .{ .c = c, .r = r, .f = f, .locals = locals.items, .local_slot = local_slot, .nslots = nslots };
+    f.nlocals = nslots;
+    f.nparams = slots(ft.params);
+    f.nresults = slots(ft.results);
     try k.ctrls.append(a, .{ .kind = .func, .params = &.{}, .results = ft.results, .height = 0 });
 
     while (k.ctrls.items.len > 0) {
@@ -1102,11 +1146,11 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 const depths = try a.alloc(u32, n + 1);
                 for (depths) |*d| d.* = try r.u32_();
                 try k.pop(I);
-                const arity = (try k.label(depths[n])).labelTypes().len;
+                const arity = slots((try k.label(depths[n])).labelTypes());
                 var popped: std.ArrayList(u8) = .empty;
                 for (depths) |d| {
                     const lt = (try k.label(d)).labelTypes();
-                    if (lt.len != arity) return k.err("type mismatch");
+                    if (slots(lt) != arity) return k.err("type mismatch");
                     // Pop the label types, then push the popped types again.
                     popped.clearRetainingCapacity();
                     var i = lt.len;
@@ -1181,8 +1225,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 k.setUnreachable();
             },
             0x1a => {
-                _ = try k.popAny();
-                try k.emit(.{ .op = 0x1a });
+                const t = try k.popAny();
+                try k.emit(.{ .op = 0x1a, .a = if (t == @backingInt(ValType.v128)) 2 else 1 });
             },
             0x1b => {
                 try k.pop(I);
@@ -1192,8 +1236,9 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 const num2 = t2 == Unknown or !(@as(ValType, @fromBackingInt(@intCast(t2)))).isRef();
                 if (!num1 or !num2) return k.err("type mismatch");
                 if (t1 != t2 and t1 != Unknown and t2 != Unknown) return k.err("type mismatch");
-                try k.push(if (t1 == Unknown) t2 else t1);
-                try k.emit(.{ .op = 0x1b });
+                const t = if (t1 == Unknown) t2 else t1;
+                try k.push(t);
+                try k.emit(.{ .op = 0x1b, .a = if (t == @backingInt(ValType.v128)) 2 else 1 });
             },
             0x1c => {
                 const n = try r.u32_();
@@ -1204,7 +1249,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 try k.pop(t);
                 try k.pushT(t);
                 c.m.features.reference_types = true;
-                try k.emit(.{ .op = 0x1b });
+                try k.emit(.{ .op = 0x1b, .a = if (t == .v128) 2 else 1 });
             },
             0x20, 0x21, 0x22 => {
                 const idx = try r.u32_();
@@ -1218,7 +1263,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                         try k.pushT(t);
                     },
                 }
-                try k.emit(.{ .op = b, .a = idx });
+                // The slot of the local, and its width in slots.
+                try k.emit(.{ .op = b, .a = k.local_slot[idx], .b = if (t == .v128) 2 else 1 });
             },
             0x23, 0x24 => {
                 const idx = try r.u32_();
@@ -1230,7 +1276,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                     if (!g.mutable) return k.err("global is immutable");
                     try k.pop(g.val);
                 }
-                try k.emit(.{ .op = b, .a = idx });
+                try k.emit(.{ .op = b, .a = idx, .b = if (g.val == .v128) 2 else 1 });
             },
             0x25, 0x26 => {
                 const tab = try r.u32_();
@@ -1315,6 +1361,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 try k.emit(.{ .op = b, .a = idx });
             },
             0xfc => try compileFc(&k),
+            0xfd => try compileFd(&k),
             else => return r.fail("illegal opcode"),
         }
     }
@@ -1322,7 +1369,106 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
     f.code = k.code.items;
     f.targets = k.targets.items;
     f.heights = k.heights.items;
-    f.max_height = @intCast(locals.items.len + k.max_vals + 1);
+    f.max_height = @intCast(nslots + k.max_vals + 1);
+}
+
+const V = ValType.v128;
+
+/// The natural alignment of the SIMD loads and stores 0 to 11, as a
+/// power of two.
+const fd_align = [_]u32{ 4, 3, 3, 3, 3, 3, 3, 0, 1, 2, 3, 4 };
+
+fn compileFd(k: *Compiler) DecodeError!void {
+    const r = k.r;
+    const c = k.c;
+    const sub = try r.u32_();
+    if (sub > 255) return r.fail("illegal opcode");
+    const code: u16 = @intCast(op.fd + sub);
+    c.m.features.simd = true;
+    switch (sub) {
+        0...10, 92, 93 => {
+            const off = try k.memarg(if (sub <= 10) fd_align[sub] else if (sub == 92) 2 else 3);
+            try k.pop(I);
+            try k.pushT(V);
+            try k.emit(.{ .op = code, .a = off });
+        },
+        11 => {
+            const off = try k.memarg(4);
+            try k.pop(V);
+            try k.pop(I);
+            try k.emit(.{ .op = code, .a = off });
+        },
+        12, 13 => {
+            const bytes = try r.take(16);
+            const v = std.mem.readInt(u128, bytes[0..16], .little);
+            if (sub == 13) {
+                for (bytes) |l| if (l >= 32) return k.err("invalid lane index");
+                try k.pop(V);
+                try k.pop(V);
+            }
+            try c.v128s.append(c.a, v);
+            try k.pushT(V);
+            try k.emit(.{ .op = code, .a = @intCast(c.v128s.items.len - 1) });
+        },
+        15...20 => {
+            try k.pop(([_]ValType{ I, I, I, L, F, D })[sub - 15]);
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        21...34 => {
+            const lane = try r.byte();
+            const shapes = [_]struct { ValType, u8, bool }{
+                .{ I, 16, false }, .{ I, 16, false }, .{ I, 16, true },
+                .{ I, 8, false },  .{ I, 8, false },  .{ I, 8, true },
+                .{ I, 4, false },  .{ I, 4, true },   .{ L, 2, false },
+                .{ L, 2, true },   .{ F, 4, false },  .{ F, 4, true },
+                .{ D, 2, false },  .{ D, 2, true },
+            };
+            const sh = shapes[sub - 21];
+            if (lane >= sh[1]) return k.err("invalid lane index");
+            if (sh[2]) try k.pop(sh[0]);
+            try k.pop(V);
+            if (sh[2]) try k.pushT(V) else try k.pushT(sh[0]);
+            try k.emit(.{ .op = code, .b = lane });
+        },
+        84...91 => {
+            const i = (sub - 84) % 4;
+            const off = try k.memarg(i);
+            const lane = try r.byte();
+            if (lane >= @as(u32, 16) >> @intCast(i)) return k.err("invalid lane index");
+            try k.pop(V);
+            try k.pop(I);
+            if (sub < 88) try k.pushT(V);
+            try k.emit(.{ .op = code, .a = off, .b = lane });
+        },
+        83, 99, 100, 131, 132, 163, 164, 195, 196 => {
+            try k.pop(V);
+            try k.pushT(I);
+            try k.emit(.{ .op = code });
+        },
+        107...109, 139...141, 171...173, 203...205 => {
+            try k.pop(I);
+            try k.pop(V);
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        82 => {
+            try k.pops(&.{ V, V, V });
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        77, 94...98, 103...106, 116, 117, 122, 124...129, 135...138, 148, 160, 161, 167...170, 192, 193, 199...202, 224, 225, 227, 236, 237, 239, 248...255 => {
+            try k.pop(V);
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        14, 35...76, 78...81, 101, 102, 110...115, 118...121, 123, 130, 133, 134, 142...147, 149...153, 155...159, 174, 177, 181...186, 188...191, 206, 209, 213...223, 228...235, 240...247 => {
+            try k.pops(&.{ V, V });
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        else => return r.fail("illegal opcode"),
+    }
 }
 
 fn compileFc(k: *Compiler) DecodeError!void {
@@ -1452,13 +1598,17 @@ pub const ConstReader = struct {
     bytes: []const u8,
     pos: usize = 0,
 
-    pub fn next(cr: *ConstReader) ?struct { op: u8, imm: u64 } {
+    pub fn next(cr: *ConstReader) ?struct { op: u8, imm: u128 } {
         var diag: Diag = .{};
         var r: Reader = .{ .bytes = cr.bytes, .pos = cr.pos, .diag = &diag };
         const b = r.byte() catch return null;
-        const imm: u64 = switch (b) {
+        const imm: u128 = switch (b) {
+            0xfd => blk: {
+                _ = r.unsigned(32) catch unreachable;
+                break :blk std.mem.readInt(u128, (r.take(16) catch unreachable)[0..16], .little);
+            },
             0x41 => @as(u32, @bitCast(@as(i32, @intCast(r.signed(32) catch unreachable)))),
-            0x42 => @bitCast(r.signed(64) catch unreachable),
+            0x42 => @as(u64, @bitCast(r.signed(64) catch unreachable)),
             0x43 => std.mem.readInt(u32, (r.take(4) catch unreachable)[0..4], .little),
             0x44 => std.mem.readInt(u64, (r.take(8) catch unreachable)[0..8], .little),
             0xd0 => (r.byte() catch unreachable),

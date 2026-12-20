@@ -108,7 +108,8 @@ pub const Memory = struct {
     }
 };
 
-pub const Global = struct { type: mod.GlobalType, val: u64 };
+/// A global. A v128 keeps its upper 64 bits in `hi`.
+pub const Global = struct { type: mod.GlobalType, val: u64, hi: u64 = 0 };
 
 pub const Extern = union(mod.ExternKind) {
     func: u32,
@@ -463,14 +464,15 @@ pub const Store = struct {
         }
         for (m.global_inits, 0..) |gexpr, i| {
             const g = try a.create(Global);
-            g.* = .{ .type = m.globals[gi + i], .val = s.evalConst(inst, gexpr) };
+            const v = s.evalConst(inst, gexpr);
+            g.* = .{ .type = m.globals[gi + i], .val = @truncate(v), .hi = @truncate(v >> 64) };
             inst.own_globals[i] = g;
             made_globals += 1;
             inst.globals[gi + i] = g;
         }
         for (m.elems, 0..) |e, i| {
             const refs = try a.alloc(u64, e.init.len);
-            for (e.init, refs) |x, *r| r.* = s.evalConst(inst, x);
+            for (e.init, refs) |x, *r| r.* = @truncate(s.evalConst(inst, x));
             inst.elems[i] = refs;
         }
         for (m.datas, 0..) |d, i| inst.datas[i] = d.bytes;
@@ -515,18 +517,18 @@ pub const Store = struct {
         inst.elems[i] = &.{};
     }
 
-    pub fn evalConst(s: *Store, inst: *const Instance, e: mod.ConstExpr) u64 {
+    pub fn evalConst(s: *Store, inst: *const Instance, e: mod.ConstExpr) u128 {
         _ = s;
         switch (e) {
             .func => |f| return @as(u64, inst.funcs[f]) + 1,
             .code => |code| {
-                var stack: [64]u64 = undefined;
+                var stack: [64]u128 = undefined;
                 var n: usize = 0;
                 var r: mod.ConstReader = .{ .bytes = code };
                 while (r.next()) |x| {
                     switch (x.op) {
                         0x0b => break,
-                        0x41, 0x42, 0x43, 0x44 => {
+                        0x41, 0x42, 0x43, 0x44, 0xfd => {
                             stack[n] = x.imm;
                             n += 1;
                         },
@@ -539,7 +541,8 @@ pub const Store = struct {
                             n += 1;
                         },
                         0x23 => {
-                            stack[n] = inst.globals[@intCast(x.imm)].val;
+                            const g = inst.globals[@intCast(x.imm)];
+                            stack[n] = @as(u128, g.hi) << 64 | g.val;
                             n += 1;
                         },
                         0x6a, 0x6b, 0x6c => {
@@ -553,8 +556,8 @@ pub const Store = struct {
                             };
                         },
                         0x7c, 0x7d, 0x7e => {
-                            const b = stack[n - 1];
-                            const av = stack[n - 2];
+                            const b: u64 = @truncate(stack[n - 1]);
+                            const av: u64 = @truncate(stack[n - 2]);
                             n -= 1;
                             stack[n - 1] = switch (x.op) {
                                 0x7c => av +% b,
@@ -575,7 +578,7 @@ pub const Store = struct {
     /// Calls the function at `addr` with `args`, and writes `results`.
     pub fn invoke(s: *Store, addr: u32, args: []const u64, results: []u64) Error!void {
         const f = &s.funcs.items[addr];
-        std.debug.assert(args.len == f.type.params.len and results.len == f.type.results.len);
+        std.debug.assert(args.len == mod.slots(f.type.params) and results.len == mod.slots(f.type.results));
         switch (f.kind) {
             .host => |h| return h.call(h.ctx, s, args, results),
             .wasm => {},
@@ -663,20 +666,20 @@ fn Bits(comptime T: type) type {
     return if (T == f32) u32 else u64;
 }
 
-fn fmin(comptime T: type, x: T, y: T) T {
+pub fn fmin(comptime T: type, x: T, y: T) T {
     if (std.math.isNan(x) or std.math.isNan(y)) return std.math.nan(T);
     if (x == y) return @bitCast(@as(Bits(T), @bitCast(x)) | @as(Bits(T), @bitCast(y)));
     return if (x < y) x else y;
 }
 
-fn fmax(comptime T: type, x: T, y: T) T {
+pub fn fmax(comptime T: type, x: T, y: T) T {
     if (std.math.isNan(x) or std.math.isNan(y)) return std.math.nan(T);
     if (x == y) return @bitCast(@as(Bits(T), @bitCast(x)) & @as(Bits(T), @bitCast(y)));
     return if (x > y) x else y;
 }
 
 /// Rounds to the nearest integer, with ties to even.
-fn nearest(comptime T: type, x: T) T {
+pub fn nearest(comptime T: type, x: T) T {
     if (std.math.isNan(x)) return x + x;
     if (std.math.isInf(x)) return x;
     const r = @round(x);
@@ -721,7 +724,7 @@ fn truncTrap(comptime I: type, x: anytype) Trap!I {
     return @intFromFloat(t);
 }
 
-fn truncSat(comptime I: type, x: anytype) I {
+pub fn truncSat(comptime I: type, x: anytype) I {
     const F = @TypeOf(x);
     if (std.math.isNan(x)) return 0;
     const t = @trunc(x);
@@ -1077,8 +1080,8 @@ fn run(s: *Store, addr: u32) Error!void {
                 const fi = &s.funcs.items[callee];
                 switch (fi.kind) {
                     .host => |h| {
-                        const np = fi.type.params.len;
-                        const nr = fi.type.results.len;
+                        const np = mod.slots(fi.type.params);
+                        const nr = mod.slots(fi.type.results);
                         var abuf: [16]u64 = undefined;
                         var rbuf: [16]u64 = undefined;
                         const args = if (np <= 16) abuf[0..np] else try s.gpa.alloc(u64, np);
@@ -1148,25 +1151,55 @@ fn run(s: *Store, addr: u32) Error!void {
 pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: usize, ins: Ins) Error!usize {
     var sp = sp_in;
     switch (ins.op) {
-        0x1a => sp -= 1,
-        0x1b => {
+        // `a` of drop and select, and `b` of the local instructions, is
+        // the width in slots: 2 for a v128.
+        op.fd...op.fd + 255 => sp = try @import("simd.zig").run(inst, st, sp, ins),
+        0x1a => sp -= if (ins.a == 2) 2 else 1,
+        0x1b => if (ins.a == 2) {
+            sp -= 3;
+            if (u32of(st[sp + 2]) == 0) {
+                st[sp - 2] = st[sp];
+                st[sp - 1] = st[sp + 1];
+            }
+        } else {
             sp -= 2;
             if (u32of(st[sp + 1]) == 0) st[sp - 1] = st[sp];
         },
         0x20 => {
             st[sp] = st[fp + ins.a];
             sp += 1;
+            if (ins.b == 2) {
+                st[sp] = st[fp + ins.a + 1];
+                sp += 1;
+            }
         },
-        0x21 => {
+        0x21 => if (ins.b == 2) {
+            sp -= 2;
+            st[fp + ins.a] = st[sp];
+            st[fp + ins.a + 1] = st[sp + 1];
+        } else {
             sp -= 1;
             st[fp + ins.a] = st[sp];
         },
-        0x22 => st[fp + ins.a] = st[sp - 1],
+        0x22 => if (ins.b == 2) {
+            st[fp + ins.a] = st[sp - 2];
+            st[fp + ins.a + 1] = st[sp - 1];
+        } else {
+            st[fp + ins.a] = st[sp - 1];
+        },
         0x23 => {
             st[sp] = inst.globals[ins.a].val;
             sp += 1;
+            if (ins.b == 2) {
+                st[sp] = inst.globals[ins.a].hi;
+                sp += 1;
+            }
         },
         0x24 => {
+            if (ins.b == 2) {
+                sp -= 1;
+                inst.globals[ins.a].hi = st[sp];
+            }
             sp -= 1;
             inst.globals[ins.a].val = st[sp];
         },
