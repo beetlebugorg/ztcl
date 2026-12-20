@@ -193,13 +193,17 @@ Puts the list of the names of the known encodings in the result, as `encoding na
 #include <string.h>
 #include <tcl.h>
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size; /* Tcl 8.6 */
+#endif
+
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
     Tcl_GetEncodingNames(it);
     Tcl_Obj *names = Tcl_GetObjResult(it);
     const char *want[] = {"utf-8", "iso8859-1", "ascii"};
-    int n;
+    Tcl_Size n;
     Tcl_Obj **v;
     Tcl_ListObjGetElements(it, names, &n, &v);
     for (int i = 0; i < 3; i++) {
