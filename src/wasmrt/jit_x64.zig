@@ -1689,7 +1689,7 @@ pub var last_code: []const u8 = &.{};
 /// Compiles all functions of `m`. Gives null when the region is full.
 pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     // The interpreter runs a module with tail calls.
-    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64 or m.features.typed_refs or m.features.gc) return null;
+    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64 or m.features.typed_refs or m.features.gc or m.features.threads) return null;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();

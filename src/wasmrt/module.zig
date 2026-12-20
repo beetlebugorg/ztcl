@@ -59,7 +59,7 @@ pub fn slots(ts: []const ValType) u32 {
 /// The limits of a table or a memory. `is64` marks a memory of
 /// memory64, with i64 addresses. `page_log2` is the log2 of the size of
 /// a page of a memory: 16, or 0 for the custom page size of 1 byte.
-pub const Limits = struct { min: u64, max: ?u64, is64: bool = false, page_log2: u6 = 16 };
+pub const Limits = struct { min: u64, max: ?u64, is64: bool = false, page_log2: u6 = 16, shared: bool = false };
 /// A table type. `init`, when set, gives the value of each element at
 /// the start: a table of a type with no null needs it.
 pub const TableType = struct { elem: ValType, limits: Limits, init: ?ConstExpr = null };
@@ -148,6 +148,8 @@ pub const Func = struct {
 
 /// The internal opcodes after the opcodes of WebAssembly.
 pub const op = struct {
+    /// The atomic instructions: 0x600 plus the opcode after 0xFE.
+    pub const fe: u16 = 0x600;
     pub const br: u16 = 0x200;
     pub const br_if: u16 = 0x201;
     pub const br_table: u16 = 0x202;
@@ -240,6 +242,8 @@ pub const Features = struct {
     /// br_on_non_null of the typed function references.
     typed_refs: bool = false,
     gc: bool = false,
+    /// A shared memory or an atomic instruction of the threads.
+    threads: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -751,8 +755,10 @@ fn tableType(s: *Reader) DecodeError!TableType {
 fn memType(s: *Reader, c: *Ctx) DecodeError!Limits {
     const flag = try s.byte();
     // Bit 0: a maximum. Bit 2: memory64. Bit 3: a custom page size
-    // after the limits. Bit 1 (shared) is of threads.
-    if (flag & ~@as(u8, 0xd) != 0) return s.fail("integer too large");
+    // after the limits. Bit 1: a shared memory of the threads.
+    if (flag & ~@as(u8, 0xf) != 0) return s.fail("integer too large");
+    const shared = flag & 2 != 0;
+    if (shared) c.m.features.threads = true;
     const is64 = flag & 4 != 0;
     if (is64) c.m.features.memory64 = true;
     // The limits have 64 bits in the binary format of 3.0: validation,
@@ -777,7 +783,8 @@ fn memType(s: *Reader, c: *Ctx) DecodeError!Limits {
         if (mx > most) return c.invalid(s.base + s.pos, msg);
         if (mx < min) return c.invalid(s.base + s.pos, "size minimum must not be greater than maximum");
     }
-    return .{ .min = min, .max = max, .is64 = is64, .page_log2 = log2 };
+    if (shared and max == null) return c.invalid(s.base + s.pos, "shared memory must have maximum");
+    return .{ .min = min, .max = max, .is64 = is64, .page_log2 = log2, .shared = shared };
 }
 
 /// A tag type: the attribute 0 and the index of a function type with no
@@ -801,7 +808,7 @@ fn globalType(s: *Reader) DecodeError!GlobalType {
 /// True for a first byte of an instruction of the engine.
 pub fn isOpcode(b: u8) bool {
     return switch (b) {
-        0x00...0x05, 0x0b...0x15, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd6, 0xfb...0xfd => true,
+        0x00...0x05, 0x0b...0x15, 0x1a...0x1c, 0x20...0x26, 0x28...0xc4, 0xd0...0xd6, 0xfb...0xfe => true,
         else => false,
     };
 }
@@ -886,7 +893,7 @@ const Ctrl = struct {
 const Patch = struct { next: u32, at: u32, target: bool };
 
 /// A memarg: the memory, the offset, and the address type of the memory.
-const MemArg = struct { mem: u32, off: u64, addr: ValType };
+pub const MemArg = struct { mem: u32, off: u64, addr: ValType, align_: u32 = 0 };
 
 pub const Compiler = struct {
     c: *Ctx,
@@ -1060,7 +1067,7 @@ pub const Compiler = struct {
 
     /// Reads a memarg: the flags, the memory index when bit 6 of the
     /// flags is set, and the offset, of 64 bits for memory64.
-    fn memarg(k: *Compiler, natural: u32) DecodeError!MemArg {
+    pub fn memarg(k: *Compiler, natural: u32) DecodeError!MemArg {
         const r = k.r;
         // Flags below 64: the alignment. From 64 to 127: the alignment
         // plus 64, and a memory index follows.
@@ -1074,7 +1081,7 @@ pub const Compiler = struct {
         const offset = try r.unsigned(64);
         if (align_ > natural) return k.err("alignment must not be larger than natural");
         if (t == .i32 and offset > std.math.maxInt(u32)) return k.err("offset out of range");
-        return .{ .mem = idx, .off = offset, .addr = t };
+        return .{ .mem = idx, .off = offset, .addr = t, .align_ = align_ };
     }
 
     /// The address type of memory `idx`: i32, or i64 for memory64.
@@ -1621,6 +1628,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
             0xfc => try compileFc(&k),
             0xfd => try compileFd(&k),
             0xfb => try compileFb(&k),
+            0xfe => try @import("atomics.zig").compileFe(&k),
             0xd3 => {
                 try k.pop(ValType.ref(true, ValType.eq_heap));
                 try k.pop(ValType.ref(true, ValType.eq_heap));

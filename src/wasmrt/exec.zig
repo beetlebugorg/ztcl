@@ -57,6 +57,8 @@ pub const Trap = error{
     NullArray,
     NullI31,
     OutOfBoundsArray,
+    UnalignedAtomic,
+    ExpectedShared,
     CastFailure,
     /// A struct or an array would pass the memory limit of the host.
     MemoryLimit,
@@ -95,6 +97,8 @@ pub fn trapText(e: anyerror) []const u8 {
         error.NullArray => "null array reference",
         error.NullI31 => "null i31 reference",
         error.OutOfBoundsArray => "out of bounds array access",
+        error.UnalignedAtomic => "unaligned atomic",
+        error.ExpectedShared => "expected shared memory",
         error.CastFailure => "cast failure",
         error.MemoryLimit => "memory limit exceeded",
         error.StackExhausted => "call stack exhausted",
@@ -145,6 +149,11 @@ pub const Memory = struct {
     is64: bool = false,
     /// The log2 of the size of a page: 16, or 0 for pages of 1 byte.
     page_log2: u6 = 16,
+    /// A shared memory of the threads. Its bytes do not move: they are
+    /// the start of `room`, the bytes of its maximum size, so another
+    /// thread can read them while it grows.
+    shared: bool = false,
+    room: []u8 = &.{},
 
     pub fn pages(m: *const Memory) u64 {
         return m.bytes.len >> m.page_log2;
@@ -306,7 +315,7 @@ pub const Store = struct {
             s.gpa.destroy(t);
         }
         for (inst.own_mems) |m| {
-            s.gpa.free(m.bytes);
+            s.gpa.free(if (m.shared) m.room else m.bytes);
             s.gpa.destroy(m);
         }
         for (inst.own_globals) |g| s.gpa.destroy(g);
@@ -422,6 +431,11 @@ pub const Store = struct {
         if (want > @as(u64, std.math.maxInt(usize)) >> m.page_log2) return null;
         const bytes: usize = @intCast(want << m.page_log2);
         if (!s.fits(bytes - m.bytes.len)) return null;
+        if (m.shared) {
+            // The room has the maximum: the bytes are zero already.
+            m.bytes = m.room[0..bytes];
+            return old;
+        }
         const nb = s.gpa.realloc(m.bytes, bytes) catch return null;
         @memset(nb[m.bytes.len..], 0);
         m.bytes = nb;
@@ -465,7 +479,7 @@ pub const Store = struct {
                 },
                 .mem => |l| {
                     const g = got.mem;
-                    if (g.is64 != l.is64 or g.page_log2 != l.page_log2 or !limitsMatch(g.pages(), if (g.max == mod.max_pages and !memHasMax(g)) null else g.max, l)) return s.linkFail(i, "incompatible import type");
+                    if (g.is64 != l.is64 or g.shared != l.shared or g.page_log2 != l.page_log2 or !limitsMatch(g.pages(), if (g.max == mod.max_pages and !memHasMax(g)) null else g.max, l)) return s.linkFail(i, "incompatible import type");
                 },
                 .global => |t| {
                     const g = got.global;
@@ -575,10 +589,19 @@ pub const Store = struct {
         for (m.mems[m.import_mems..], 0..) |l, i| {
             const mem = try a.create(Memory);
             const most: u64 = if (l.is64) (if (l.page_log2 == 0) std.math.maxInt(u64) else mod.max_pages64) else if (l.page_log2 == 0) std.math.maxInt(u32) else mod.max_pages;
-            mem.* = .{ .max = l.max orelse most, .is64 = l.is64, .page_log2 = l.page_log2 };
+            mem.* = .{ .max = l.max orelse most, .is64 = l.is64, .page_log2 = l.page_log2, .shared = l.shared };
             inst.own_mems[i] = mem;
             made_mems += 1;
-            if (l.min > 0) {
+            if (l.shared) {
+                // The bytes of the maximum, at the start. The bytes of
+                // the minimum count in the memory limit.
+                if (mem.max > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
+                const bytes: usize = @intCast(l.min << l.page_log2);
+                if (!s.fits(bytes)) return error.OutOfMemory;
+                mem.room = try a.alloc(u8, @intCast(mem.max << l.page_log2));
+                @memset(mem.room, 0);
+                mem.bytes = mem.room[0..bytes];
+            } else if (l.min > 0) {
                 if (l.min > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
                 const bytes: usize = @intCast(l.min << l.page_log2);
                 if (!s.fits(bytes)) return error.OutOfMemory;
@@ -1410,6 +1433,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
         // the width in slots: 2 for a v128.
         op.fd...op.fd + 0x113 => sp = try @import("simd.zig").run(inst, st, sp, ins),
         op.fb...op.fb + 30 => sp = try @import("gc.zig").run(s, inst, st, sp, ins),
+        op.fe...op.fe + 0x4e => sp = try @import("atomics.zig").run(inst, st, sp, ins),
         0xd3 => {
             sp -= 1;
             st[sp - 1] = ofBool(st[sp - 1] == st[sp]);

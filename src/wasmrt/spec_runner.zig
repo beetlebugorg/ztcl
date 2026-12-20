@@ -36,7 +36,55 @@ const Runner = struct {
     skip: usize = 0,
     verbose: bool = false,
     file: []const u8 = "",
+    /// The threads of the commands `thread`, by name, until a `wait`.
+    threads: std.StringHashMapUnmanaged(*Thread) = .empty,
 };
+
+/// A thread of the threads proposal: its own runner and store, with the
+/// shared modules of its parent.
+const Thread = struct {
+    r: Runner,
+    store: exec.Store,
+    arena: std.heap.ArenaAllocator,
+    cmds: []const std.json.Value,
+    thr: std.Thread = undefined,
+
+    fn main(t: *Thread) void {
+        runCommands(&t.r, t.cmds) catch |e| {
+            std.debug.print("{s}: thread stopped: {s}\n", .{ t.r.file, @errorName(e) });
+            t.r.fail += 1;
+        };
+    }
+};
+
+/// Starts the thread of command `c`.
+fn startThread(r: *Runner, c: std.json.Value) !void {
+    const gpa = r.store.gpa;
+    const t = try gpa.create(Thread);
+    t.* = .{ .r = undefined, .store = exec.Store.init(gpa), .arena = .init(gpa), .cmds = c.object.get("commands").?.array.items };
+    t.store.fixUnits();
+    t.store.jit_on = r.store.jit_on;
+    t.r = .{ .a = t.arena.allocator(), .io = r.io, .dir = r.dir, .store = &t.store, .verbose = r.verbose, .file = r.file, .spectest = r.spectest };
+    if (c.object.get("shared_module")) |x| if (x == .string) {
+        if (r.named.get(x.string)) |i| try t.r.named.put(t.r.a, x.string, i);
+    };
+    try r.threads.put(r.a, str(c, "name").?, t);
+    t.thr = try std.Thread.spawn(.{}, Thread.main, .{t});
+}
+
+/// Joins the thread of command `c` and adds its counts.
+fn joinThread(r: *Runner, c: std.json.Value) void {
+    const kv = r.threads.fetchRemove(str(c, "thread").?) orelse return;
+    const t = kv.value;
+    t.thr.join();
+    r.pass += t.r.pass;
+    r.fail += t.r.fail;
+    r.skip += t.r.skip;
+    for (t.r.modules.items) |m| m.deinit();
+    t.store.deinit();
+    t.arena.deinit();
+    r.store.gpa.destroy(t);
+}
 
 fn noop(_: ?*anyopaque, _: *exec.Store, _: []const u64, _: []u64) exec.Error!void {}
 
@@ -237,9 +285,13 @@ fn note(r: *Runner, ok: bool, line: i64, what: []const u8, detail: []const u8) v
 fn runFile(r: *Runner, text: []const u8) !void {
     const parsed = try std.json.parseFromSlice(std.json.Value, r.a, text, .{});
     defer parsed.deinit();
+    try runCommands(r, parsed.value.object.get("commands").?.array.items);
+}
+
+fn runCommands(r: *Runner, cmds: []const std.json.Value) !void {
     var results: std.ArrayList(u64) = .empty;
     defer results.deinit(r.a);
-    for (parsed.value.object.get("commands").?.array.items) |c| {
+    for (cmds) |c| {
         const kind = str(c, "type").?;
         const line = c.object.get("line").?.integer;
         var diag: mod.Diag = .{};
@@ -279,6 +331,10 @@ fn runFile(r: *Runner, text: []const u8) !void {
             r.current = inst;
             if (str(c, "instance")) |n| try r.named.put(r.a, n, inst);
             r.pass += 1;
+        } else if (std.mem.eql(u8, kind, "thread")) {
+            try startThread(r, c);
+        } else if (std.mem.eql(u8, kind, "wait")) {
+            joinThread(r, c);
         } else if (std.mem.eql(u8, kind, "register")) {
             const inst = if (str(c, "name")) |n| r.named.get(n) else r.current;
             if (inst) |i| try r.registered.put(r.a, str(c, "as").?, i);

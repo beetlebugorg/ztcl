@@ -109,6 +109,19 @@ check wasm-spec cext -needs wasm-tools {
     sh git -C $d/wide checkout -q FETCH_HEAD -- test/core/wide-arithmetic.wast
     file mkdir $d/json/wide-arithmetic
     sh wasm-tools json-from-wast $d/wide/test/core/wide-arithmetic.wast -o $d/json/wide-arithmetic/wide-arithmetic.json --wasm-dir $d/json/wide-arithmetic > /dev/null
+    # The threads, from the repository of the proposal: the files of
+    # test/core/threads with the prefix threads-.
+    set threads cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0
+    step "fetch the threads proposal at $threads"
+    sh git init -q $d/threads
+    sh git -C $d/threads remote add origin https://github.com/WebAssembly/threads.git
+    sh git -C $d/threads fetch -q --depth 1 origin $threads
+    sh git -C $d/threads checkout -q FETCH_HEAD -- test/core/threads
+    foreach f [lsort [glob $d/threads/test/core/threads/*.wast]] {
+        set n threads-[file rootname [file tail $f]]
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
     # The custom page sizes, from the repository of the proposal.
     set pages 61c873a1860acad2772539164f284cc5110f1b1b
     step "fetch the custom-page-sizes proposal at $pages"

@@ -222,6 +222,23 @@ test "ztcl::wasm: GC objects count toward the memory limit (#2537)" {
     try std.testing.expectEqualStrings("!the script used too much memory", got);
 }
 
+// (module (memory 1 1 shared)
+//  (func (export "add") (param i32) (result i32) (i32.atomic.rmw.add (i32.const 0) (local.get 0)))
+//  (func (export "wait") (param i64) (result i32) (memory.atomic.wait32 (i32.const 0) (i32.const 0) (local.get 0)))
+//  (func (export "notify") (result i32) (memory.atomic.notify (i32.const 0) (i32.const 1)))
+//  (func (export "bad") (result i32) (i32.atomic.load (i32.const 2))))
+const atomic_mod = "0061736d01000000010f0360017f017f60017e017f6000017f03050400010202050401030101071d0403616464000004776169740001066e6f7469667900020362616400030a2d040a0041002000fe1e02000b0c00410041002000fe0102000b0a0041004101fe0002000b08004102fe1002000b";
+
+test "ztcl::wasm: atomics and wait on a shared memory (#2550)" {
+    const m = "set a [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ atomic_mod ++ "]]]\n";
+    // The value is 0: a wait of 1 ms times out (2), and a wait on
+    // another value returns at once (1).
+    try expect(m ++ "list [ztcl::wasm call $a wait 1000000] [ztcl::wasm call $a add 5] [ztcl::wasm call $a add 1] [ztcl::wasm call $a wait 0]", "2 0 5 1");
+    try expect(m ++ "ztcl::wasm call $a notify", "0");
+    try expect(m ++ "ztcl::wasm call $a bad", "!wasm trap: unaligned atomic");
+    try expect(m ++ "lsearch -inline [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ atomic_mod ++ "]]] features] threads", "threads");
+}
+
 // (module (func (export "f")))
 const bare_mod = "0061736d0100000001040160000003020100070501016600000a040102000b";
 
