@@ -198,6 +198,7 @@ pub const Features = struct {
     sat_trunc: bool = false,
     extended_const: bool = false,
     tail_call: bool = false,
+    wide_arithmetic: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -1421,6 +1422,25 @@ fn compileFc(k: *Compiler) DecodeError!void {
             try k.pop(I);
             c.m.features.reference_types = true;
             try k.emit(.{ .op = code, .a = tab });
+        },
+        // The wide arithmetic of WebAssembly 3.0: i64.add128 and
+        // i64.sub128 take two 128-bit numbers as low and high halves,
+        // i64.mul_wide_s and i64.mul_wide_u give the full product of two
+        // i64 as low and high halves.
+        19, 20 => {
+            for (0..4) |_| try k.pop(L);
+            try k.pushT(L);
+            try k.pushT(L);
+            c.m.features.wide_arithmetic = true;
+            try k.emit(.{ .op = code });
+        },
+        21, 22 => {
+            try k.pop(L);
+            try k.pop(L);
+            try k.pushT(L);
+            try k.pushT(L);
+            c.m.features.wide_arithmetic = true;
+            try k.emit(.{ .op = code });
         },
         else => return r.fail("illegal opcode"),
     }
