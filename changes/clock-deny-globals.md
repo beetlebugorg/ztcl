@@ -1,0 +1,1 @@
+- **No variables left by a deny of clock:** an embedder that turns the capability `clock` off no longer leaves the global variables `c` and `n` in the interpreter. <!-- area: Core -->

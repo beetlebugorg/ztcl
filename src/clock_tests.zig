@@ -226,3 +226,15 @@ test "clock scan of Tcl 9.1: the free form checks a time that daylight time skip
     try t.expectEqualStrings("unable to convert input string: invalid time (does not exist in this time-zone)", try ev(&it, "catch {clock scan {2026-03-08 02:30:00} -timezone EST5EDT,M3.2.0,M11.1.0 -base 0} m; set m"));
     try t.expectEqualStrings("0", try ev(&it, "catch {clock scan {2026-03-08 02:30:00} -timezone EST5EDT,M3.2.0,M11.1.0 -base 0 -validate 0}"));
 }
+
+test "a deny of clock leaves no global variable" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    const before = try t.allocator.dupe(u8, try ev(&it, "lsort [info globals]"));
+    defer t.allocator.free(before);
+    try it.deny(@backingInt(tcl.interp.Capability.clock));
+    try t.expectEqualStrings(before, try ev(&it, "lsort [info globals]"));
+    try t.expectEqualStrings("", try ev(&it, "info commands clock"));
+}
