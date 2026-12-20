@@ -135,6 +135,8 @@ pub const Func = struct {
     nresults: u32 = 0,
     /// The most slots of a frame: the locals and the operands.
     max_height: u32 = 0,
+    /// The type of each local, the params first, for the JIT.
+    local_types: []const ValType = &.{},
     code: []Ins = &.{},
     targets: []Target = &.{},
     /// The height of the frame before each instruction of `code`, for the
@@ -1602,6 +1604,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
     }
     if (!r.eof()) return r.fail("section size mismatch");
     f.code = k.code.items;
+    f.local_types = locals.items;
     f.targets = k.targets.items;
     f.heights = k.heights.items;
     f.handlers = k.handlers.items;
