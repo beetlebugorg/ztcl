@@ -61,8 +61,12 @@ fn target(it: *Interp, kind: []const u8, arg: Value, cmd_name: []const u8) Error
         const items = arg.asList(it.alloc()) catch return it.fail("can't interpret \"{s}\" as a lambda expression", .{try it.str(arg)});
         if (items.len < 2 or items.len > 3) return it.fail("can't interpret \"{s}\" as a lambda expression", .{try it.str(arg)});
         // A lambda compiles as a proc with its parameters.
-        const text = try std.fmt.allocPrint(it.alloc(), "proc ::ztcl::priv::disasm_lambda {{{s}}} {{{s}}}", .{ try it.str(items[0]), try it.str(items[1]) });
-        _ = try it.eval(text);
+        // The namespace may not exist yet (#2562), and the words of the
+        // `proc` command are a list, so a brace in the lambda stays in its
+        // word.
+        _ = try it.eval("namespace eval ::ztcl::priv {}");
+        const words = [_]Value{ .{ .str = "proc" }, .{ .str = "::ztcl::priv::disasm_lambda" }, items[0], items[1] };
+        _ = try it.eval(try it.str(try value.newList(it.alloc(), &words)));
         defer _ = it.eval("rename ::ztcl::priv::disasm_lambda {}") catch {};
         const c = it.findCommand("::ztcl::priv::disasm_lambda").?;
         return .{ .code = try procCode(it, c.impl.proc), .title = "lambda", .source = try it.str(items[1]), .proc = c.impl.proc };

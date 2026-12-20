@@ -743,3 +743,15 @@ fn realNow(_: ?*anyopaque) i64 {
 fn realSleep(_: ?*anyopaque, micros: i64) void {
     tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
 }
+
+test "ztcl::disasm lambda at the first call, with a brace in its body (#2562)" {
+    if (!options.mod_disasm) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::disasm");
+    try has(try it.str(try it.eval("ztcl::disasm lambda {{x} {expr {$x + 1}}}")), "lambda");
+    try has(try it.str(try it.eval("ztcl::disasm lambda {{x} {string length \"\\}\"}}")), "lambda");
+    try std.testing.expect(it.findCommand("::ztcl::priv::disasm_lambda") == null);
+}
