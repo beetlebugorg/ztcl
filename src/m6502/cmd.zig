@@ -140,9 +140,9 @@ fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     }
     var items: std.ArrayList(Value) = .empty;
     try items.appendSlice(it.alloc(), &.{
-        .{ .str = "out" },    .{ .str = try it.alloc().dupe(u8, r.out) },
-        .{ .str = "status" }, .{ .str = status },
-        .{ .str = "cycles" }, .{ .int = @intCast(r.cycles) },
+        .{ .str = "out" },                         .{ .str = try it.alloc().dupe(u8, r.out) },
+        .{ .str = "status" },                      .{ .str = status },
+        .{ .str = "cycles" },                      .{ .int = @intCast(r.cycles) },
         .{ .str = if (img.nes) "apu" else "sid" }, try value.newList(it.alloc(), ws.items),
     });
     if (img.nes) {
