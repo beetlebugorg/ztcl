@@ -84,9 +84,10 @@ if {$stress} {
     set modes [concat [list [lindex $modes 0]] $jitModes]
     set sweepMode [concat {--jit-threshold 0} $t2 {--jit-stress 31}]
 }
-# No clock and no event loop: a script such as bench/listops.tcl prints
-# the times of `time`, which differ from run to run.
-set base [concat {--report --gc off --compute 1000000000 --deny clock,event} $extra]
+# No clock: a time from `time` or `clock` differs from run to run. The
+# event loop stays on: the scripts of tests/jit/ with `after` and `vwait`
+# need it, and their output depends only on the script.
+set base [concat {--report --gc off --compute 1000000000 --deny clock} $extra]
 set compareMem [expr {[llength $extra] == 0}]
 
 proc scripts {} {
