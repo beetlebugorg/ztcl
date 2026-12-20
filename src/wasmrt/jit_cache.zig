@@ -50,7 +50,18 @@ pub fn Loc(comptime R: type) type {
 
 /// The weight of each use of a local inside `d` loops.
 fn weightAt(d: i32) u64 {
-    return @as(u64, 1) << @intCast(3 * @min(@max(d, 0), 6));
+    // The depth is cast to u6 first: `@min` with a comptime 6 gives a u3,
+    // and `3 *` a u3 overflows at a depth of 3.
+    const n: u6 = @intCast(@min(@max(d, 0), 6));
+    return @as(u64, 1) << (3 * n);
+}
+
+test "the weight of a local grows 8 times for each loop, up to 6 loops" {
+    try std.testing.expectEqual(@as(u64, 1), weightAt(-1));
+    try std.testing.expectEqual(@as(u64, 1), weightAt(0));
+    try std.testing.expectEqual(@as(u64, 512), weightAt(3));
+    try std.testing.expectEqual(@as(u64, 1) << 18, weightAt(6));
+    try std.testing.expectEqual(@as(u64, 1) << 18, weightAt(40));
 }
 
 fn isFloat(t: mod.ValType) bool {

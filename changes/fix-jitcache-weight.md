@@ -1,0 +1,1 @@
+- The wasm JIT no longer stops with an integer overflow on a function with loops 3 or more deep, in a Debug or ReleaseSafe build.
