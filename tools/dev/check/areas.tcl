@@ -106,5 +106,6 @@ namespace eval dev::check {
         -globs {src/cext/** src/wasmrt/** src/wasm_spec.zig src/wasm_fuzz.zig src/capi.zig src/libztcl.zig
                 src/api/** tools/bindgen/** include/** bindings/** tests/capi/**
                 src/tclstub.zig src/cext_stubs.zig tests/cext/** tests/libztcl/** tests/wasm/**
-                tests/wasm-spec.sh tools/cext/** tools/libztcl/** packaging/libztcl/**}
+                tests/wasm-spec.sh tools/cext/** tools/libztcl/** packaging/libztcl/**
+                docs/capi/** tools/docs/capi-check.tcl}
 }

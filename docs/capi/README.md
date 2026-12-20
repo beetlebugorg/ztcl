@@ -1,0 +1,20 @@
+# The Tcl C API
+
+These pages are a reference of the C API of Tcl, the functions of `tcl.h`, for a program that embeds Tcl and for an extension. Each function has its signature, what it does, the owner of the memory and the reference counts, its errors, the releases of Tcl that have it, and an example. A user of Tcl and a user of [libztcl](../libztcl.md) read the same pages. The C ABI of ztcl itself, `ztcl.h`, is on [its own page](../embedding.md).
+
+Each example is a whole program. `tools/docs/capi-check.tcl` builds it with the headers of Tcl 8.6, runs it on the `libtcl8.6` of Tcl and on libztcl, and checks that each output is the output on the page:
+
+```sh
+zig build libztcl -Dtcl-api=8.6 --prefix /tmp/libztcl
+LIBZTCL=/tmp/libztcl/lib zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/docs/capi-check.tcl
+```
+
+A function has one of these tags when libztcl is not the same as Tcl:
+
+- **ztcl extension**: a function or a flag that only libztcl has.
+- **differs**: the same function with a different behavior in libztcl, with the difference.
+- **not in libztcl yet**: a function of Tcl that libztcl does not have. Its example runs only on Tcl.
+
+The pages:
+
+- [Interpreters and results](interp.md): `Tcl_FindExecutable`, `Tcl_CreateInterp`, `Tcl_DeleteInterp`, `Tcl_Eval`, `Tcl_EvalEx`, `Tcl_EvalObjEx`, and the result of an interpreter.

@@ -72,6 +72,13 @@ fn lock() void {
     while (!refs_lock.tryLock()) {}
 }
 
+/// Whether `Tcl_Preserve` holds `cd`.
+pub fn preserved(cd: ?*anyopaque) bool {
+    lock();
+    defer refs_lock.unlock();
+    return findRef(cd) != null;
+}
+
 fn findRef(cd: ?*anyopaque) ?usize {
     for (refs.items, 0..) |r, i| {
         if (r.cd == cd) return i;

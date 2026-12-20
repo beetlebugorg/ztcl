@@ -88,4 +88,4 @@ The headers of Tcl describe the ABI of libztcl, with these differences:
 - Of the notifier functions, libztcl has `Tcl_DoOneEvent`, the timer handlers, the file handlers (not on Windows, as in Tcl), `Tcl_QueueEvent`, `Tcl_ThreadQueueEvent`, and `Tcl_ThreadAlert`. `Tcl_DoWhenIdle`, `Tcl_ServiceEvent`, and the event sources are not in libztcl yet.
 - There is no Windows build yet: Zig 0.17 has no `VaList` with LLVM on x86-64 Windows. On arm64 Linux, where Zig 0.17 has no C variadic functions, the variadic functions of the API (`Tcl_AppendResult`, `Tcl_Panic`, `Tcl_ObjPrintf`, and the others) are entry points of ztcl with the `va_list` of AAPCS64 (`src/cext/va.zig`).
 
-[docs/dev/libztcl.md](dev/libztcl.md) has the internals, the list of missing functions, and the programs that were tested.
+[The Tcl C API](capi/README.md) has the functions with an example of each, checked on Tcl and on libztcl. [docs/dev/libztcl.md](dev/libztcl.md) has the internals, the list of missing functions, and the programs that were tested.

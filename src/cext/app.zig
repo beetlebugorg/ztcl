@@ -29,6 +29,7 @@ const interp_mod = @import("../interp/interp.zig");
 const value = @import("../value.zig");
 const Interp = interp_mod.Interp;
 const Shadow = cext.Shadow;
+const mem = @import("mem.zig");
 const Value = value.Value;
 const Error = interp_mod.Error;
 const Cmd = interp_mod.Cmd;
@@ -213,6 +214,11 @@ fn finalize() void {
 /// Flushes and drops the channels of the standard streams, so the
 /// descriptors 0, 1, and 2 stay open for the program, as in Tcl. Then
 /// frees the interp.
+fn freeLater(cd: ?*anyopaque) callconv(.c) void {
+    const sh: *Shadow = @ptrCast(@alignCast(cd.?));
+    free(sh.it);
+}
+
 fn free(it: *Interp) void {
     @import("notify.zig").removeInterp(it);
     _ = it.eval("foreach c {stdout stderr} {catch {flush $c}}") catch {};
@@ -271,12 +277,21 @@ pub const slots = struct {
             }
         }
         live_lock.unlock();
+        // Within Tcl_Preserve, the interp is doomed and stays until the
+        // last Tcl_Release, as in Tcl.
+        if (mem.preserved(sh)) {
+            it.doomed = true;
+            it.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+            mem.slots.Tcl_EventuallyFree(sh, @intFromPtr(&freeLater));
+            return;
+        }
         free(it);
     }
 
     /// An interp is deleted at once, so a pointer that C code still has
     /// is never in the middle of a delete, unless the interp runs a
-    /// script or is the interp of `Tcl_MainEx`.
+    /// script, is the interp of `Tcl_MainEx`, or is held by
+    /// `Tcl_Preserve`.
     pub fn Tcl_InterpDeleted(sh: *Shadow) callconv(.c) c_int {
         return @intFromBool(sh.it.doomed);
     }

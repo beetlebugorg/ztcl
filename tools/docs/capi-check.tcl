@@ -1,0 +1,91 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Builds and runs the C examples of the pages of the Tcl C API
+# (docs/capi/, ztcl#2407) against the libtcl8.6 of the system and against
+# libztcl, and checks that each output equals the output of the page.
+#
+#   zig build libztcl
+#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/docs/capi-check.tcl ?PAGE ...?
+#
+# An example is the C block after a line <!-- capi example -->, and its
+# output is the next text block. The line <!-- capi example: tcl-only -->
+# marks a function that libztcl does not have yet: the example runs only
+# against Tcl. Each program is built once with cc and the headers of Tcl
+# 8.6 (TCL_INCLUDE, /usr/include/tcl8.6 by default), linked with
+# -ltcl8.6, and run twice: as built, and with LD_LIBRARY_PATH on the lib
+# folder of libztcl (LIBZTCL, zig-out/lib by default). The exit code is
+# the count of failures.
+
+set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
+set inc [expr {[info exists env(TCL_INCLUDE)] ? $env(TCL_INCLUDE) : "/usr/include/tcl8.6"}]
+set lib [expr {[info exists env(LIBZTCL)] ? $env(LIBZTCL) : [file join $root zig-out lib]}]
+set pages $argv
+if {![llength $pages]} {set pages [lsort [glob -directory [file join $root docs capi] *.md]]}
+
+# The examples of a page: a list of {line tag code output}.
+proc examples {path} {
+    set f [open $path]
+    set lines [split [read $f] \n]
+    close $f
+    set out {}
+    set n [llength $lines]
+    for {set i 0} {$i < $n} {incr i} {
+        if {![regexp {^<!-- capi example(?:: ([a-z-]+))? -->$} [lindex $lines $i] - tag]} continue
+        set at [expr {$i + 1}]
+        set blocks {}
+        set j [expr {$i + 1}]
+        while {[llength $blocks] < 4 && $j < $n} {
+            if {[regexp {^```(c|text)$} [lindex $lines $j] - kind]} {
+                set body {}
+                incr j
+                while {$j < $n && [lindex $lines $j] ne "```"} {lappend body [lindex $lines $j]; incr j}
+                lappend blocks $kind [join $body \n]
+            }
+            incr j
+        }
+        if {[lindex $blocks 0] ne "c" || [lindex $blocks 2] ne "text"} {
+            error "$path:$at: a capi example needs a c block and then a text block"
+        }
+        lappend out [list $at $tag [lindex $blocks 1] [lindex $blocks 3]]
+        set i $j
+    }
+    return $out
+}
+
+proc run {cmd env_lib} {
+    if {$env_lib ne ""} {set cmd [list env LD_LIBRARY_PATH=$env_lib {*}$cmd]}
+    if {[catch {exec {*}$cmd 2>@1} out]} {return [list 1 $out]}
+    return [list 0 $out]
+}
+
+set tmp [file join [file dirname $lib] capi-check]
+file mkdir $tmp
+set fails 0
+set count 0
+foreach page $pages {
+    foreach ex [examples $page] {
+        lassign $ex at tag code want
+        incr count
+        set name [file rootname [file tail $page]]-$at
+        set c [file join $tmp $name.c]
+        set exe [file join $tmp $name]
+        set f [open $c w]; puts $f $code; close $f
+        if {[catch {exec cc -o $exe -I$inc $c -ltcl8.6 2>@1} msg]} {
+            puts "FAIL $page:$at: build: $msg"
+            incr fails
+            continue
+        }
+        set runs [list Tcl ""]
+        if {$tag ne "tcl-only"} {lappend runs libztcl $lib}
+        foreach {who path} $runs {
+            lassign [run [list $exe] $path] code got
+            if {$code || $got ne $want} {
+                puts "FAIL $page:$at on $who\n  got:  $got\n  want: $want"
+                incr fails
+            }
+        }
+    }
+}
+puts "capi-check: $count examples, $fails failures"
+exit [expr {min($fails, 255)}]

@@ -37,6 +37,8 @@ check libztcl cext -needs tclsh8.6 {
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/check.tcl
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
     zig build libztcl -Dtcl-api=8.6 --prefix $run/kit
+    # The examples of the pages of the Tcl C API, on Tcl and on libztcl.
+    sh -cases LIBZTCL=$run/kit/lib [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/docs/capi-check.tcl
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl $run/kit $run/kit-ztcl/bin/ztcl
     # The kit of 9.1, the default, with a ztcl of 9.1.
     zig build install -Dcext=true -p $run/kit-ztcl9
