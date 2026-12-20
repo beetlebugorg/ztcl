@@ -124,6 +124,15 @@ check wasm-spec cext -needs wasm-tools {
         file mkdir $d/json/$n
         sh wasm-tools json-from-wast $d/tail-call/test/core/$n.wast -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
     }
+    # The wide arithmetic, from the repository of the proposal.
+    set wide 93d0a5a7f5a2e09671fd1a6f1320d6af97a10b0a
+    step "fetch the wide-arithmetic proposal at $wide"
+    sh git init -q $d/wide
+    sh git -C $d/wide remote add origin https://github.com/WebAssembly/wide-arithmetic.git
+    sh git -C $d/wide fetch -q --depth 1 origin $wide
+    sh git -C $d/wide checkout -q FETCH_HEAD -- test/core/wide-arithmetic.wast
+    file mkdir $d/json/wide-arithmetic
+    sh wasm-tools json-from-wast $d/wide/test/core/wide-arithmetic.wast -o $d/json/wide-arithmetic/wide-arithmetic.json --wasm-dir $d/json/wide-arithmetic > /dev/null
     set json [lsort [glob $d/json/*/*.json]]
     metric files [llength $json]
     step "run with the JIT"
