@@ -174,6 +174,9 @@ const Frame = struct {
     off: []u8,
     locals: u8,
     exit: Label,
+    /// The offset in the static RAM of a static frame, or null for a
+    /// frame on the stack.
+    base: ?u32 = null,
 };
 
 pub const Gen = struct {
@@ -202,6 +205,13 @@ pub const Gen = struct {
     /// The last stop of an overflow: its line, its offset in the code,
     /// and its label.
     ovf_stop: ?struct { line: u32, at: usize, label: Label } = null,
+    /// True in the run of `set` of a constant at the start of the top
+    /// level: the start clears each global, so a `set` of 0 there needs
+    /// no code.
+    lead: bool = false,
+    /// The offset in the static RAM of the frame of each proc that is
+    /// not recursive, or null.
+    frame_at: []?u32 = &.{},
 
     /// A load or a store of byte `i` of global `id`: in the zero page,
     /// or in the static RAM.
@@ -209,6 +219,74 @@ pub const Gen = struct {
         const z = g.global_zp[id];
         if (z != 0) return g.o(op, .zp, z + @as(u16, i));
         return g.st(op, .abs, g.global_off[id] + i);
+    }
+
+    /// The size of the frame of a proc: the locals, 2 bytes, and the
+    /// arguments, as `enter` makes it on the stack.
+    fn frameSize(p: anytype) u32 {
+        return 2 * @as(u32, @intCast(p.slots.items.len)) + 2;
+    }
+
+    /// A proc that no chain of calls leads back to has its frame in the
+    /// static RAM: a load of a variable is LDA abs, with no Y and no
+    /// (FP),Y, and the call needs no `enter` and no `leave`. Two procs
+    /// that can be in one chain of calls have frames that do not
+    /// overlap; the others share bytes. The offset of a frame is the
+    /// longest chain of frames of its callers, as the overlays of a
+    /// linker. The end of the frames, from `at`.
+    fn staticFrames(g: *Gen, at: u32) Error!u32 {
+        const n = g.prog.procs.len;
+        g.frame_at = try g.gpa.alloc(?u32, n);
+        @memset(g.frame_at, null);
+        const calls = try g.gpa.alloc(std.DynamicBitSetUnmanaged, n);
+        const dummy = try g.gpa.alloc(u64, g.prog.globals.len + 1);
+        for (g.prog.procs, 0..) |p, i| {
+            calls[i] = try .initEmpty(g.gpa, n);
+            countStmts(dummy, &calls[i], p.body, 1);
+        }
+        // A proc is recursive when a call from it leads back to it.
+        const seen = try std.DynamicBitSetUnmanaged.initEmpty(g.gpa, n);
+        var stack: std.ArrayList(usize) = .empty;
+        var rec = try std.DynamicBitSetUnmanaged.initEmpty(g.gpa, n);
+        for (0..n) |p| {
+            var vis = try seen.clone(g.gpa);
+            stack.clearRetainingCapacity();
+            var it = calls[p].iterator(.{});
+            while (it.next()) |c| try stack.append(g.gpa, c);
+            while (stack.pop()) |q| {
+                if (q == p) {
+                    rec.set(p);
+                    break;
+                }
+                if (vis.isSet(q)) continue;
+                vis.set(q);
+                var it2 = calls[q].iterator(.{});
+                while (it2.next()) |c| try stack.append(g.gpa, c);
+            }
+        }
+        // The offsets: each callee after the frame of each caller.
+        const off = try g.gpa.alloc(u32, n);
+        @memset(off, 0);
+        var changed = true;
+        var rounds: usize = 0;
+        while (changed and rounds <= n) : (rounds += 1) {
+            changed = false;
+            for (0..n) |c| {
+                const end = off[c] + (if (rec.isSet(c)) 0 else frameSize(g.prog.procs[c]));
+                var it = calls[c].iterator(.{});
+                while (it.next()) |q| if (off[q] < end) {
+                    off[q] = end;
+                    changed = true;
+                };
+            }
+        }
+        var top = at;
+        for (0..n) |p| {
+            if (rec.isSet(p) or g.prog.procs[p].slots.items.len == 0) continue;
+            g.frame_at[p] = at + off[p];
+            top = @max(top, at + off[p] + frameSize(g.prog.procs[p]));
+        }
+        return top;
     }
 
     /// Puts the globals with the most uses in the bytes of the zero page
@@ -223,7 +301,7 @@ pub const Gen = struct {
         if (slots == 0 or n == 0) return;
         const uses = try g.gpa.alloc(u64, n);
         @memset(uses, 0);
-        for (g.prog.procs) |p| countStmts(uses, p.body, 1);
+        for (g.prog.procs) |p| countStmts(uses, null, p.body, 1);
         for (g.prog.arrays) |ar| if (ar.len) |l| {
             uses[l] = 0;
         };
@@ -240,58 +318,61 @@ pub const Gen = struct {
         }
     }
 
-    fn countStmts(uses: []u64, body: []const Stmt, w: u64) void {
+    fn countStmts(uses: []u64, calls: ?*std.DynamicBitSetUnmanaged, body: []const Stmt, w: u64) void {
         for (body) |s| switch (s.k) {
-            .set_local => |x| countExpr(uses, x.e, w),
+            .set_local => |x| countExpr(uses, calls, x.e, w),
             .set_global => |x| {
                 uses[x.id] += w;
-                countExpr(uses, x.e, w);
+                countExpr(uses, calls, x.e, w);
             },
             .set_elem => |x| {
-                countExpr(uses, x.index, w);
-                countExpr(uses, x.e, w);
+                countExpr(uses, calls, x.index, w);
+                countExpr(uses, calls, x.e, w);
             },
-            .append => |x| countExpr(uses, x.e, w),
+            .append => |x| countExpr(uses, calls, x.e, w),
             .@"if" => |x| {
                 for (x.arms) |arm| {
-                    countExpr(uses, arm.cond, w);
-                    countStmts(uses, arm.body, w);
+                    countExpr(uses, calls, arm.cond, w);
+                    countStmts(uses, calls, arm.body, w);
                 }
-                countStmts(uses, x.els, w);
+                countStmts(uses, calls, x.els, w);
             },
             .loop => |x| {
                 const lw = w *| 8;
-                countExpr(uses, x.cond, lw);
-                countStmts(uses, x.body, lw);
-                countStmts(uses, x.step, lw);
+                countExpr(uses, calls, x.cond, lw);
+                countStmts(uses, calls, x.body, lw);
+                countStmts(uses, calls, x.step, lw);
             },
             .brk, .cont => {},
-            .ret => |r| if (r) |e| countExpr(uses, e, w),
-            .eval => |e| countExpr(uses, e, w),
+            .ret => |r| if (r) |e| countExpr(uses, calls, e, w),
+            .eval => |e| countExpr(uses, calls, e, w),
             .puts => |p| {
                 for (p.parts) |part| switch (part) {
                     .text => {},
-                    .value => |e| countExpr(uses, e, w),
+                    .value => |e| countExpr(uses, calls, e, w),
                 };
-                if (p.at) |at| for (at) |e| countExpr(uses, e, w);
+                if (p.at) |at| for (at) |e| countExpr(uses, calls, e, w);
             },
         };
     }
 
-    fn countExpr(uses: []u64, x: *const Expr, w: u64) void {
+    fn countExpr(uses: []u64, calls: ?*std.DynamicBitSetUnmanaged, x: *const Expr, w: u64) void {
         switch (x.k) {
             .int, .dbl, .local => {},
             .global => |id| uses[id] += w,
-            .elem => |e| countExpr(uses, e.index, w),
-            .un => |u| countExpr(uses, u.a, w),
+            .elem => |e| countExpr(uses, calls, e.index, w),
+            .un => |u| countExpr(uses, calls, u.a, w),
             .bin => |bn| {
-                countExpr(uses, bn.a, w);
-                countExpr(uses, bn.b, w);
+                countExpr(uses, calls, bn.a, w);
+                countExpr(uses, calls, bn.b, w);
             },
-            .cond => |c| for (c) |e| countExpr(uses, e, w),
-            .call => |c| for (c.args) |e| countExpr(uses, e, w),
-            .builtin => |bi| for (bi.args) |e| countExpr(uses, e, w),
-            .func => |f| for (f.args) |e| countExpr(uses, e, w),
+            .cond => |c| for (c) |e| countExpr(uses, calls, e, w),
+            .call => |c| {
+                if (calls) |cs| cs.set(c.proc);
+                for (c.args) |e| countExpr(uses, calls, e, w);
+            },
+            .builtin => |bi| for (bi.args) |e| countExpr(uses, calls, e, w),
+            .func => |f| for (f.args) |e| countExpr(uses, calls, e, w),
         }
     }
 
@@ -402,6 +483,7 @@ pub const Gen = struct {
             g.array_off[i] = at;
             at += ar.size * 2;
         }
+        at = try g.staticFrames(at);
         const static_size = at;
 
         for (g.prog.procs) |p| try g.collect(p.body);
@@ -459,6 +541,8 @@ pub const Gen = struct {
             g.bind(l);
             try g.o(.lda, .zpx, b.zp_lo);
             try g.st(.sta, .absx, g.zp_save);
+            try g.o(.lda, .imm, 0);
+            try g.o(.sta, .zpx, b.zp_lo);
             try g.o0(.dex);
             try g.branch(.bpl, l);
         }
@@ -501,8 +585,9 @@ pub const Gen = struct {
         }
         if (end + margin + 256 > stack_top) {
             g.line = 0;
-            if (stack_top < b.ram_end) return g.fail("the program and its data need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ end - b.load, b.name, stack_top - b.load, stack_top });
-            return g.fail("the program and its data need {d} bytes, and {s} has {d} for a program", .{ end - b.load, b.name, b.ram_end - b.load });
+            const need = end + margin + 256 - b.load;
+            if (stack_top < b.ram_end) return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ need, b.name, stack_top - b.load, stack_top });
+            return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} for a program", .{ need, b.name, b.ram_end - b.load });
         }
         g.a.bindAt(stack_l, stack_top);
         g.a.bindAt(g.static_l, static_addr);
@@ -578,6 +663,7 @@ pub const Gen = struct {
 
     fn genProc(g: *Gen, id: u16) Error!void {
         const p = g.prog.procs[id];
+        g.lead = id == 0;
         g.line = p.line;
         g.bind(g.proc_labels[id]);
         const slots = p.slots.items;
@@ -588,7 +674,31 @@ pub const Gen = struct {
         const off = try g.gpa.alloc(u8, slots.len);
         for (0..nlocals) |j| off[p.nargs + j] = @intCast(2 * j);
         for (0..p.nargs) |i| off[i] = @intCast(2 * nlocals + 2 + 2 * (p.nargs - 1 - i));
-        g.frame = .{ .off = off, .locals = @intCast(2 * nlocals), .exit = try g.label() };
+        g.frame = .{ .off = off, .locals = @intCast(2 * nlocals), .exit = try g.label(), .base = g.frame_at[id] };
+        if (g.frame.base) |base| {
+            // A static frame: the check of the 6502 stack and the locals
+            // to 0. The caller puts the arguments in the frame.
+            const ok = try g.label();
+            try g.o0(.tsx);
+            try g.o(.cpx, .imm, 0x30);
+            try g.branch(.bcs, ok);
+            try g.stop(.stack);
+            g.bind(ok);
+            if (nlocals > 0) {
+                try g.o(.lda, .imm, 0);
+                try g.o(.ldx, .imm, @intCast(2 * nlocals));
+                const l = try g.label();
+                g.bind(l);
+                try g.st(.sta, .absx, base - 1);
+                try g.o0(.dex);
+                try g.branch(.bne, l);
+            }
+            try g.block(p.body);
+            try g.ldAcc(0);
+            g.bind(g.frame.exit);
+            try g.o0(.rts);
+            return;
+        }
         if (slots.len == 0) {
             // A proc with no arguments and no locals needs no frame:
             // only the check of the 6502 stack of `enter`, inline.
@@ -687,7 +797,30 @@ pub const Gen = struct {
         return 1 + n;
     }
 
+    /// True when ACC holds the 2 bytes of the static RAM at `off` now:
+    /// a load of them needs no code.
+    fn accHolds(g: *Gen, l: Label, off: u32) bool {
+        const e = enc.Asm.numKey;
+        const k = enc.Asm.labelKey;
+        return g.a.equal(e(.zp, g.acc(0)).?, k(.abs, l, @intCast(off), .word).?) and
+            g.a.equal(e(.zp, g.acc(1)).?, k(.abs, l, @intCast(off + 1), .word).?);
+    }
+
+    /// LDA or STA of byte i of the variable at q of the frame.
+    fn slotOp(g: *Gen, op: enc.Op, q: u8, i: u8) Error!void {
+        if (g.frame.base) |base| return g.st(op, .abs, base + q + i);
+        try g.o(.ldy, .imm, q + i);
+        try g.o(op, .indy, g.board.zp.fp);
+    }
+
     fn stAccSlot(g: *Gen, q: u8) Error!void {
+        if (g.frame.base != null) {
+            for (0..2) |i| {
+                try g.o(.lda, .zp, g.acc(@intCast(i)));
+                try g.slotOp(.sta, q, @intCast(i));
+            }
+            return;
+        }
         try g.o(.ldy, .imm, q);
         try g.o(.lda, .zp, g.acc(0));
         try g.o(.sta, .indy, g.board.zp.fp);
@@ -708,12 +841,23 @@ pub const Gen = struct {
 
     fn stmt(g: *Gen, s: Stmt) Error!void {
         g.line = s.line;
+        if (s.k != .set_global or s.k.set_global.e.k != .int) g.lead = false;
         switch (s.k) {
             .set_local => |x| {
                 try g.expr(x.e);
                 try g.stAccSlot(g.frame.off[x.slot]);
             },
             .set_global => |x| {
+                // A constant goes to the global with no copy in ACC.
+                if (x.e.k == .int) {
+                    const v = try g.int16(x.e.k.int);
+                    if (g.lead and v == 0) return;
+                    try g.o(.lda, .imm, v & 0xff);
+                    try g.glob(.sta, x.id, 0);
+                    if (v >> 8 != v & 0xff) try g.o(.lda, .imm, v >> 8);
+                    try g.glob(.sta, x.id, 1);
+                    return;
+                }
                 try g.expr(x.e);
                 try g.o(.lda, .zp, g.acc(0));
                 try g.glob(.sta, x.id, 0);
@@ -918,6 +1062,11 @@ pub const Gen = struct {
     /// the flags, with no 0 or 1 in ACC, and `&&` tests each side in
     /// turn, as the short circuit of Tcl does.
     fn jumpIfFalse(g: *Gen, x: *const Expr, l: Label) Error!void {
+        // A constant condition needs no test.
+        if (x.k == .int) {
+            if (x.k.int == 0) try g.jmp(l);
+            return;
+        }
         if (x.k == .bin) {
             const b = x.k.bin;
             switch (b.op) {
@@ -991,6 +1140,63 @@ pub const Gen = struct {
 
     /// True when the value is the only effect of `x`: no proc call, and
     /// no builtin but a read of memory. A stop is no effect here.
+    /// True when `x` calls no proc.
+    fn noCall(x: *const Expr) bool {
+        return switch (x.k) {
+            .int, .dbl, .local, .global => true,
+            .elem => |e| noCall(e.index),
+            .un => |u| noCall(u.a),
+            .bin => |bn| noCall(bn.a) and noCall(bn.b),
+            .cond => |c| noCall(c[0]) and noCall(c[1]) and noCall(c[2]),
+            .call => false,
+            .builtin => |bi| for (bi.args) |arg| {
+                if (!noCall(arg)) break false;
+            } else true,
+            .func => |f| for (f.args) |arg| {
+                if (!noCall(arg)) break false;
+            } else true,
+        };
+    }
+
+    /// A call of a proc with a static frame: each argument goes to its
+    /// slot of the frame, with no push, no copy, and no drop. An argument
+    /// that calls a proc can change the frame, which shares bytes with
+    /// the frames of other procs: then the arguments go on the stack
+    /// first, and to the frame after the last one.
+    fn callStatic(g: *Gen, id: u16, base: u32, args: []const *const Expr) Error!void {
+        const p = g.prog.procs[id];
+        const nl = p.slots.items.len - p.nargs;
+        const n = args.len;
+        var direct = true;
+        for (args) |arg| if (!noCall(arg)) {
+            direct = false;
+        };
+        for (args, 0..) |arg, i| {
+            try g.expr(arg);
+            if (direct) {
+                const at = base + 2 * @as(u32, @intCast(nl)) + 2 + 2 * @as(u32, @intCast(n - 1 - i));
+                for (0..2) |j| {
+                    try g.o(.lda, .zp, g.acc(@intCast(j)));
+                    try g.st(.sta, .abs, at + @as(u32, @intCast(j)));
+                }
+            } else try g.rtCall(.push);
+        }
+        if (!direct) {
+            for (0..n) |i| {
+                const at = base + 2 * @as(u32, @intCast(nl)) + 2 + 2 * @as(u32, @intCast(n - 1 - i));
+                try g.o(.ldy, .imm, @intCast(2 * (n - 1 - i)));
+                try g.o(.lda, .indy, g.board.zp.sp);
+                try g.st(.sta, .abs, at);
+                try g.o0(.iny);
+                try g.o(.lda, .indy, g.board.zp.sp);
+                try g.st(.sta, .abs, at + 1);
+            }
+            try g.o(.ldx, .imm, @intCast(2 * n));
+            try g.rtCall(.drop);
+        }
+        g.a.jsr(g.proc_labels[id]) catch |e| return g.encErr(e);
+    }
+
     fn pure(x: *const Expr) bool {
         return switch (x.k) {
             .int, .dbl, .local, .global => true,
@@ -1033,6 +1239,13 @@ pub const Gen = struct {
             .local => |sl| {
                 try g.expr(x);
                 const q = g.frame.off[sl];
+                if (g.frame.base != null) {
+                    for (0..2) |i| {
+                        try g.slotOp(.lda, q, @intCast(i));
+                        try g.o(.sta, .zp, g.bz(@intCast(i)));
+                    }
+                    return;
+                }
                 try g.o(.ldy, .imm, q);
                 try g.o(.lda, .indy, g.board.zp.fp);
                 try g.o(.sta, .zp, g.bz(0));
@@ -1080,6 +1293,14 @@ pub const Gen = struct {
             .dbl => unreachable,
             .local => |s| {
                 const q = g.frame.off[s];
+                if (g.frame.base) |base| {
+                    if (g.accHolds(g.static_l, base + q)) return;
+                    for (0..2) |i| {
+                        try g.slotOp(.lda, q, @intCast(i));
+                        try g.o(.sta, .zp, g.acc(@intCast(i)));
+                    }
+                    return;
+                }
                 try g.o(.ldy, .imm, q);
                 try g.o(.lda, .indy, g.board.zp.fp);
                 try g.o(.sta, .zp, g.acc(0));
@@ -1088,6 +1309,11 @@ pub const Gen = struct {
                 try g.o(.sta, .zp, g.acc(1));
             },
             .global => |id| {
+                if (g.global_zp[id] != 0) {
+                    const z = g.global_zp[id];
+                    const e = enc.Asm.numKey;
+                    if (g.a.equal(e(.zp, g.acc(0)).?, e(.zp, z).?) and g.a.equal(e(.zp, g.acc(1)).?, e(.zp, z + 1).?)) return;
+                } else if (g.accHolds(g.static_l, g.global_off[id])) return;
                 try g.glob(.lda, id, 0);
                 try g.o(.sta, .zp, g.acc(0));
                 try g.glob(.lda, id, 1);
@@ -1132,6 +1358,7 @@ pub const Gen = struct {
                 g.bind(end);
             },
             .call => |c| {
+                if (g.frame_at[c.proc]) |base| return g.callStatic(c.proc, base, c.args);
                 for (c.args) |arg| {
                     try g.expr(arg);
                     try g.rtCall(.push);
@@ -1155,11 +1382,16 @@ pub const Gen = struct {
                     g.bind(pos);
                 },
                 .min, .max => {
-                    try g.expr(f.args[0]);
-                    for (f.args[1..]) |arg| {
-                        try g.rtCall(.push);
-                        try g.expr(arg);
-                        try g.rtCall(.pop_left);
+                    // The first two as the operands of a binary operator:
+                    // a constant or a variable needs no push and no pop.
+                    for (f.args[1..], 1..) |arg, n| {
+                        if (n == 1) {
+                            try g.operands(f.args[0], arg);
+                        } else {
+                            try g.rtCall(.push);
+                            try g.expr(arg);
+                            try g.rtCall(.pop_left);
+                        }
                         // Keep ACC when ACC < B for min, ACC >= B for max.
                         const keep = try g.label();
                         try g.lessN(g.acc(0), g.bz(0));
@@ -1175,12 +1407,97 @@ pub const Gen = struct {
         }
     }
 
+    /// ACC >>= k, arithmetic, k from 1 to 15. 8 or more moves the high
+    /// byte to the low byte and fills the high byte with the sign; up to
+    /// 2 more shifts, or a shift of 1 or 2, are inline: CMP #$80 puts the
+    /// sign in C for the ROR.
+    fn shrConst(g: *Gen, k0: u8) Error!void {
+        var k = k0;
+        if (k >= 8) {
+            try g.o(.lda, .zp, g.acc(1));
+            try g.o(.sta, .zp, g.acc(0));
+            try g.o(.lda, .imm, 0);
+            try g.o(.ldx, .zp, g.acc(1));
+            const pos = try g.label();
+            try g.branch(.bpl, pos);
+            try g.o(.lda, .imm, 0xff);
+            g.bind(pos);
+            try g.o(.sta, .zp, g.acc(1));
+            k -= 8;
+        }
+        if (k == 0) return;
+        if (k > 2) {
+            try g.o(.ldx, .imm, k);
+            return g.rtCall(.shr_x);
+        }
+        try g.o(.lda, .zp, g.acc(1));
+        for (0..k) |_| {
+            try g.o(.cmp, .imm, 0x80);
+            try g.o0(.ror);
+            try g.o(.ror, .zp, g.acc(0));
+        }
+        try g.o(.sta, .zp, g.acc(1));
+    }
+
     /// k when `x` is the int constant 2^k, with k from 1 to 14.
     fn pow2(x: *const Expr) ?u8 {
         if (x.k != .int) return null;
         const v = x.k.int;
         if (v < 2 or v > 16384 or v & (v - 1) != 0) return null;
         return @intCast(@ctz(@as(u32, @intCast(v))));
+    }
+
+    /// A constant from 3 to 255 that is not a power of two, or 256 times
+    /// a power of two up to 8.
+    fn mulSmall(x: *const Expr) ?u16 {
+        if (x.k != .int) return null;
+        const v = x.k.int;
+        if (v < 3 or v > 2048) return null;
+        const c: u16 = @intCast(v);
+        if (c >= 256) {
+            if (c & 0xff != 0 or (c >> 8) & ((c >> 8) - 1) != 0) return null;
+            return c;
+        }
+        return if (c & (c - 1) != 0) c else null;
+    }
+
+    /// ACC = ACC * C, with the overflow stop, for a constant of mulSmall.
+    /// 256 times is a move of the low byte, when the high byte is the
+    /// sign of the low byte; then a double is ASL of the low byte and ADC
+    /// of the high byte to itself, so V is the signed overflow of the 16
+    /// bits. The others go to the routine mulc, with no loop of 16 steps.
+    fn mulConst(g: *Gen, c0: u16) Error!void {
+        var c = c0;
+        if (c < 256) {
+            try g.o(.lda, .imm, c);
+            try g.o(.sta, .zp, g.bz(0));
+            try g.setLine();
+            try g.rtCall(.mulc);
+            return;
+        }
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o0(.asl);
+        try g.o(.lda, .zp, g.acc(1));
+        try g.o(.adc, .imm, 0);
+        const ok = try g.label();
+        try g.branch(.beq, ok);
+        try g.o0(.clv);
+        try g.o(.lda, .imm, 0x40);
+        try g.o(.adc, .imm, 0x40);
+        g.bind(ok);
+        try g.overflowCheck();
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o(.sta, .zp, g.acc(1));
+        try g.o(.lda, .imm, 0);
+        try g.o(.sta, .zp, g.acc(0));
+        c >>= 8;
+        while (c > 1) : (c >>= 1) {
+            try g.o(.asl, .zp, g.acc(0));
+            try g.o(.lda, .zp, g.acc(1));
+            try g.o(.adc, .zp, g.acc(1));
+            try g.o(.sta, .zp, g.acc(1));
+            try g.overflowCheck();
+        }
     }
 
     fn binary(g: *Gen, op: front.BinOp, x: *const Expr, y: *const Expr) Error!void {
@@ -1211,6 +1528,16 @@ pub const Gen = struct {
             // overflow stop, with no loop of 16 steps. Division rounds
             // down in Tcl, as the arithmetic shift does.
             .mul, .div, .mod => {
+                if (op == .mul) {
+                    const cy = mulSmall(y);
+                    const cx = mulSmall(x);
+                    if (cy != null or cx != null) {
+                        const c = if (cy) |c| c else cx.?;
+                        try g.expr(if (cy != null) x else y);
+                        try g.mulConst(c);
+                        return;
+                    }
+                }
                 const swap = op == .mul and pow2(x) != null and pow2(y) == null;
                 const v = if (swap) x else y;
                 const other = if (swap) y else x;
@@ -1226,11 +1553,7 @@ pub const Gen = struct {
                         try g.o(.sta, .zp, g.acc(1));
                         return;
                     }
-                    if (op == .div) {
-                        try g.o(.ldx, .imm, k);
-                        try g.rtCall(.shr_x);
-                        return;
-                    }
+                    if (op == .div) return g.shrConst(k);
                     try g.o(.lda, .imm, k);
                     try g.o(.sta, .zp, g.bz(0));
                     try g.o(.lda, .imm, 0);
@@ -1244,9 +1567,7 @@ pub const Gen = struct {
             // the count.
             .shr => if (y.k == .int and y.k.int >= 1 and y.k.int <= 15) {
                 try g.expr(x);
-                try g.o(.ldx, .imm, @intCast(y.k.int));
-                try g.rtCall(.shr_x);
-                return;
+                return g.shrConst(@intCast(y.k.int));
             },
             else => {},
         }

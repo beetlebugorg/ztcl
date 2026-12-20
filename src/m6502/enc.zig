@@ -202,6 +202,17 @@ pub const Asm = struct {
     bytes: std.ArrayList(u8) = .empty,
     labels: std.ArrayList(?u32) = .empty,
     fixups: std.ArrayList(Fixup) = .empty,
+    /// Value numbers: the class of the value in A, and the class of the
+    /// value in each byte of memory that an LDA or STA used since the
+    /// last label. Two bytes with one class hold the same value. An LDA
+    /// of a byte that A equals, with N and Z from A, and an STA to a byte
+    /// that equals A, need no code. A label, a raw byte, a jump, or a
+    /// store through an index forgets all.
+    a_class: ?u32 = null,
+    nz_a: bool = false,
+    next_class: u32 = 0,
+    mem: [24]struct { key: u64, class: u32 } = undefined,
+    n_mem: usize = 0,
 
     pub fn init(gpa: std.mem.Allocator, org: u16) Asm {
         return .{ .gpa = gpa, .org = org };
@@ -226,6 +237,120 @@ pub const Asm = struct {
     pub fn bind(self: *Asm, l: Label) void {
         std.debug.assert(self.labels.items[l] == null);
         self.labels.items[l] = self.here();
+        self.forget();
+    }
+
+    fn forget(self: *Asm) void {
+        self.a_class = null;
+        self.nz_a = false;
+        self.n_mem = 0;
+    }
+
+    fn classOf(self: *const Asm, key: u64) ?u32 {
+        for (self.mem[0..self.n_mem]) |m| if (m.key == key) return m.class;
+        return null;
+    }
+
+    fn setClass(self: *Asm, key: u64, class: u32) void {
+        for (self.mem[0..self.n_mem]) |*m| if (m.key == key) {
+            m.class = class;
+            return;
+        };
+        if (self.n_mem == self.mem.len) {
+            // Drop the oldest.
+            std.mem.copyForwards(@TypeOf(self.mem[0]), self.mem[0 .. self.mem.len - 1], self.mem[1..]);
+            self.n_mem -= 1;
+        }
+        self.mem[self.n_mem] = .{ .key = key, .class = class };
+        self.n_mem += 1;
+    }
+
+    fn drop(self: *Asm, key: u64) void {
+        var k: usize = 0;
+        for (self.mem[0..self.n_mem]) |m| if (m.key != key) {
+            self.mem[k] = m;
+            k += 1;
+        };
+        self.n_mem = k;
+    }
+
+    fn newClass(self: *Asm) u32 {
+        self.next_class += 1;
+        return self.next_class;
+    }
+
+    /// True when the two keys hold the same value now.
+    pub fn equal(self: *const Asm, x: u64, y: u64) bool {
+        const cx = self.classOf(x) orelse return false;
+        const cy = self.classOf(y) orelse return false;
+        return cx == cy;
+    }
+
+    /// The key of a number operand: null for the zero page of the port
+    /// and the flags of the interrupts, and for the I/O, which can change
+    /// with no store.
+    pub fn numKey(mode: Mode, v: u16) ?u64 {
+        if (mode != .zp and mode != .abs) return null;
+        if (v < 0x10 or (v >= 0xd000 and v < 0xe000)) return null;
+        return v;
+    }
+
+    pub fn labelKey(mode: Mode, l: Label, add: i32, part: Part) ?u64 {
+        if (mode != .abs or part != .word) return null;
+        return (@as(u64, 1) << 48) | (@as(u64, l) << 24) | @as(u64, @as(u24, @truncate(@as(u32, @bitCast(add)))));
+    }
+
+    /// True when the LDA or the STA needs no code.
+    fn same(self: *const Asm, o: Op, key: ?u64) bool {
+        const k = key orelse return false;
+        const a = self.a_class orelse return false;
+        const c = self.classOf(k) orelse return false;
+        if (c != a) return false;
+        return o == .sta or (o == .lda and self.nz_a);
+    }
+
+    /// Follows A, the flags, and the memory over one instruction.
+    fn note(self: *Asm, o: Op, mode: Mode, key: ?u64) void {
+        switch (o) {
+            .sta => if (mode == .zp or mode == .abs) {
+                if (key) |k| {
+                    const a = self.a_class orelse blk: {
+                        const c = self.newClass();
+                        self.a_class = c;
+                        break :blk c;
+                    };
+                    self.setClass(k, a);
+                }
+            } else self.forget(),
+            .lda => {
+                self.nz_a = true;
+                if (key) |k| {
+                    const c = self.classOf(k) orelse blk: {
+                        const n = self.newClass();
+                        self.setClass(k, n);
+                        break :blk n;
+                    };
+                    self.a_class = c;
+                } else self.a_class = null;
+            },
+            .adc, .sbc, .@"and", .ora, .eor, .txa, .tya, .pla => {
+                self.a_class = null;
+                self.nz_a = true;
+            },
+            // X and Y are not followed: a store of one forgets the byte.
+            .stx, .sty => if (key) |k| self.drop(k) else self.forget(),
+            .asl, .lsr, .rol, .ror, .inc, .dec => if (mode == .acc) {
+                self.a_class = null;
+                self.nz_a = true;
+            } else {
+                self.nz_a = false;
+                if (key) |k| self.drop(k) else self.forget();
+            },
+            .ldx, .ldy, .cpx, .cpy, .cmp, .bit, .inx, .dex, .iny, .dey, .tax, .tay, .tsx, .txs, .plp => self.nz_a = false,
+            .clc, .sec, .cld, .sed, .cli, .sei, .clv, .nop, .pha, .php => {},
+            .bcc, .bcs, .beq, .bne, .bmi, .bpl, .bvc, .bvs => {},
+            .jmp, .jsr, .rts, .rti, .brk => self.forget(),
+        }
     }
 
     /// Binds `l` to an address outside the code, such as the RAM after it.
@@ -234,6 +359,11 @@ pub const Asm = struct {
     }
 
     pub fn byte(self: *Asm, b: u8) Error!void {
+        self.forget();
+        try self.put(b);
+    }
+
+    fn put(self: *Asm, b: u8) Error!void {
         try self.bytes.append(self.gpa, b);
     }
 
@@ -243,35 +373,44 @@ pub const Asm = struct {
 
     /// An operation with no operand, or with the accumulator.
     pub fn op0(self: *Asm, o: Op) Error!void {
-        const b = opcode(o, .imp) orelse try opByte(o, .acc);
-        try self.byte(b);
+        const imp = opcode(o, .imp);
+        const b = imp orelse try opByte(o, .acc);
+        try self.put(b);
+        self.note(o, if (imp != null) .imp else .acc, null);
     }
 
     /// An operation with a number as its operand.
     pub fn op(self: *Asm, o: Op, mode: Mode, v: u16) Error!void {
-        try self.byte(try opByte(o, mode));
+        // A constant in A has a key of its own.
+        const key = if (o == .lda and mode == .imm) (@as(u64, 1) << 52) | v else numKey(mode, v);
+        if (self.same(o, key)) return;
+        try self.put(try opByte(o, mode));
         switch (mode.len()) {
             0 => {},
             1 => {
                 if (v > 0xff) return error.Range;
-                try self.byte(@intCast(v));
+                try self.put(@intCast(v));
             },
             2 => {
-                try self.byte(@truncate(v));
-                try self.byte(@intCast(v >> 8));
+                try self.put(@truncate(v));
+                try self.put(@intCast(v >> 8));
             },
             3 => unreachable,
         }
+        self.note(o, mode, key);
     }
 
     /// An operation with a label and an addend as its operand: an
     /// address, the low or the high byte of one (with `.imm`), or the
     /// target of a branch.
     pub fn opL(self: *Asm, o: Op, mode: Mode, l: Label, add: i32, part: Part) Error!void {
-        try self.byte(try opByte(o, mode));
+        const key = labelKey(mode, l, add, part);
+        if (self.same(o, key)) return;
+        try self.put(try opByte(o, mode));
         try self.fixups.append(self.gpa, .{ .at = @intCast(self.bytes.items.len), .label = l, .add = add, .part = part });
-        try self.byte(0);
-        if (part == .word) try self.byte(0);
+        try self.put(0);
+        if (part == .word) try self.put(0);
+        self.note(o, mode, key);
     }
 
     pub fn branch(self: *Asm, o: Op, l: Label) Error!void {

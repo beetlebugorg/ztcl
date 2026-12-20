@@ -73,7 +73,7 @@ pub const static = struct {
     pub const size = 24;
 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x, zp_back };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x, zp_back, mulc };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -509,6 +509,45 @@ pub const Rt = struct {
                 for ([_]u8{ 3, 2, 1, 0 }) |i| try rt.o(.ror, .zp, rt.w(i));
                 try rt.o0(.dex);
                 try a.branch(.bne, l);
+                try rt.o0(.rts);
+            },
+            .mulc => {
+                // ACC = ACC * B, B a constant from 3 to 255: the bits of B
+                // from the low end. W holds ACC times 2^i. A partial sum
+                // and W are never larger than the full product, so V
+                // stops only an overflow of the full product.
+                const ovf = try a.newLabel();
+                const noadd = try a.newLabel();
+                const done = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.w(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .zp, rt.w(1));
+                try rt.o(.lda, .imm, 0);
+                try rt.o(.sta, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.acc(1));
+                const l = try rt.here();
+                try rt.o(.lsr, .zp, rt.b(0));
+                try a.branch(.bcc, noadd);
+                try rt.o0(.clc);
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.adc, .zp, rt.w(0));
+                try rt.o(.sta, .zp, rt.acc(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.adc, .zp, rt.w(1));
+                try rt.o(.sta, .zp, rt.acc(1));
+                try a.branch(.bvs, ovf);
+                a.bind(noadd);
+                try rt.o(.lda, .zp, rt.b(0));
+                try a.branch(.beq, done);
+                try rt.o(.asl, .zp, rt.w(0));
+                try rt.o(.lda, .zp, rt.w(1));
+                try rt.o(.adc, .zp, rt.w(1));
+                try rt.o(.sta, .zp, rt.w(1));
+                try a.branch(.bvc, l);
+                a.bind(ovf);
+                try rt.fail(.overflow);
+                a.bind(done);
                 try rt.o0(.rts);
             },
             .mul => {
@@ -1025,53 +1064,37 @@ pub const Rt = struct {
                 a.bind(done);
                 try rt.o0(.rts);
             },
-            .fill => {
-                // Writes B to W + 2 bytes (1 or more) from (W).
-                const top = try rt.here();
+            .fill, .copy => {
+                // fill writes B to W + 2 bytes (1 or more) from (W); copy
+                // copies them from (T). Whole pages first, then the rest:
+                // Y counts in the page, so a byte costs 13 cycles to fill
+                // and 18 to copy.
+                const cp = r == .copy;
+                const tail = try a.newLabel();
+                const done = try a.newLabel();
+                if (!cp) try rt.o(.lda, .zp, rt.b(0));
                 try rt.o(.ldy, .imm, 0);
-                try rt.o(.lda, .zp, rt.b(0));
+                try rt.o(.ldx, .zp, rt.w(3));
+                try a.branch(.beq, tail);
+                const pg = try rt.here();
+                if (cp) try rt.o(.lda, .indy, rt.t(0));
                 try rt.o(.sta, .indy, rt.w(0));
-                const n1 = try a.newLabel();
-                try rt.o(.inc, .zp, rt.w(0));
-                try a.branch(.bne, n1);
+                try rt.o0(.iny);
+                try a.branch(.bne, pg);
+                if (cp) try rt.o(.inc, .zp, rt.t(1));
                 try rt.o(.inc, .zp, rt.w(1));
-                a.bind(n1);
-                const n2 = try a.newLabel();
-                try rt.o(.lda, .zp, rt.w(2));
-                try a.branch(.bne, n2);
-                try rt.o(.dec, .zp, rt.w(3));
-                a.bind(n2);
-                try rt.o(.dec, .zp, rt.w(2));
-                try rt.o(.lda, .zp, rt.w(2));
-                try rt.o(.ora, .zp, rt.w(3));
-                try a.branch(.bne, top);
-                try rt.o0(.rts);
-            },
-            .copy => {
-                // Copies W + 2 bytes (1 or more) from (T) to (W).
-                const top = try rt.here();
-                try rt.o(.ldy, .imm, 0);
-                try rt.o(.lda, .indy, rt.t(0));
+                try rt.o0(.dex);
+                try a.branch(.bne, pg);
+                a.bind(tail);
+                try rt.o(.ldx, .zp, rt.w(2));
+                try a.branch(.beq, done);
+                const tl = try rt.here();
+                if (cp) try rt.o(.lda, .indy, rt.t(0));
                 try rt.o(.sta, .indy, rt.w(0));
-                const n1 = try a.newLabel();
-                try rt.o(.inc, .zp, rt.t(0));
-                try a.branch(.bne, n1);
-                try rt.o(.inc, .zp, rt.t(1));
-                a.bind(n1);
-                const n2 = try a.newLabel();
-                try rt.o(.inc, .zp, rt.w(0));
-                try a.branch(.bne, n2);
-                try rt.o(.inc, .zp, rt.w(1));
-                a.bind(n2);
-                const n3 = try a.newLabel();
-                try rt.o(.lda, .zp, rt.w(2));
-                try a.branch(.bne, n3);
-                try rt.o(.dec, .zp, rt.w(3));
-                a.bind(n3);
-                try rt.o(.dec, .zp, rt.w(2));
-                try rt.o(.lda, .zp, rt.w(2));
-                try rt.o(.ora, .zp, rt.w(3));
-                try a.branch(.bne, top);
+                try rt.o0(.iny);
+                try rt.o0(.dex);
+                try a.branch(.bne, tl);
+                a.bind(done);
                 try rt.o0(.rts);
             },
             .sid_volume => {

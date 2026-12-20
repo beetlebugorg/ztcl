@@ -330,7 +330,7 @@ test "6502: data at the load, and the raster table" {
         \\
     );
     try expectBuildError("ztcl::board::data 0xd000 {1 2}", "data memory");
-    try expectBuildError("ztcl::board::data 0x0900 {1 2}", "the program and its data need");
+    try expectBuildError("ztcl::board::data 0x0900 {1 2}", "the program, its data, and its stack need");
     try expectBuildError("ztcl::board::data 0xc000 {1 2}\nztcl::board::data 0xc001 {1 2}", "overlap");
     try expectBuildError("ztcl::board::data 0xc000 {1 256}", "not a byte");
 }
@@ -349,6 +349,99 @@ test "6502: copy and fill" {
         \\1 2 7 7 0 0 0
         \\
     );
+}
+
+test "6502: the globals start at 0, and a set of a constant needs no ACC" {
+    try expectOutC64(
+        \\set a 0
+        \\set b 0
+        \\set c -1
+        \\set d 258
+        \\set n 0
+        \\proc p {} {
+        \\    global a b c d n
+        \\    for {set i 0} {$i < 20} {incr i} { incr n; incr a 2 }
+        \\    set b 0
+        \\    return [expr {$a + $b + $c + $d + $n}]
+        \\}
+        \\puts [p]
+        \\set a 7
+        \\puts "$a $c $d"
+    ,
+        \\317
+        \\7 -1 258
+        \\
+    );
+}
+
+test "6502: a proc that is not recursive has its frame in the static RAM" {
+    // f and h share bytes of the static RAM: h calls f in an argument of
+    // f, and g calls both. fib is recursive and keeps its frame on the
+    // stack.
+    try expectOut(
+        \\proc f {a b} { set t [expr {$a * 10}]; return [expr {$t + $b}] }
+        \\proc h {x} { set y [f $x 1]; return [expr {$y + 1}] }
+        \\proc g {x} {
+        \\    set k 5
+        \\    set r [f $x [h [f 1 2]]]
+        \\    return [expr {$r + $k}]
+        \\}
+        \\proc fib {n} { if {$n < 2} { return $n }; return [expr {[fib [expr {$n - 1}]] + [fib [expr {$n - 2}]]}] }
+        \\puts "[g 3] [h 4] [fib 10]"
+    ,
+        \\157 42 55
+        \\
+    );
+}
+
+test "6502: copy and fill of whole pages and a rest" {
+    try expectOut(
+        \\namespace import ztcl::board::*
+        \\fill 0xc000 600 5
+        \\fill 0xc000 256 6
+        \\copy 0xc400 0xc0fe 300
+        \\puts "[peek 0xc0ff] [peek 0xc100] [peek 0xc257] [peek 0xc258] [peek 0xc401] [peek 0xc402] [peek 0xc52b] [peek 0xc52c]"
+    ,
+        \\6 5 5 0 6 5 5 0
+        \\
+    );
+}
+
+test "6502: a multiply by a small constant needs no loop of 16 steps" {
+    // Each product equals the product of the loop of 16 steps of the
+    // runtime, and each overflow stops.
+    try expectOut(
+        \\set vals {-32768 -10923 -10922 -4096 -128 -127 -3 -1 0 1 2 127 128 10922 10923 16383}
+        \\set ok 0
+        \\set bad 0
+        \\foreach v $vals {
+        \\    if {$v >= -10922 && $v <= 10922} {
+        \\        if {$v * 3 == 3 * $v && $v * 3 == $v + $v + $v} { incr ok } else { incr bad }
+        \\    }
+        \\    if {$v >= -128 && $v <= 127} {
+        \\        set w 256
+        \\        if {$v * 256 == $v * $w && $v * 256 == 256 * $v} { incr ok } else { incr bad }
+        \\    }
+        \\    if {$v >= -819 && $v <= 819} {
+        \\        set w 40
+        \\        if {$v * 40 == $v * $w && $v * 24 == $v * 3 * 8 && $v * 12 == $v * 6 * 2} { incr ok } else { incr bad }
+        \\    }
+        \\    if {$v >= -16 && $v <= 15} {
+        \\        set w 2048
+        \\        if {$v * 2048 == $v * $w} { incr ok } else { incr bad }
+        \\    }
+        \\}
+        \\puts "$ok $bad [expr {-128 * 256}] [expr {-10922 * 3}] [expr {-16 * 2048}]"
+    ,
+        \\34 0 -32768 -32766 -32768
+        \\
+    );
+    try expectStop("set v 10923\nputs [expr {$v * 3}]", .overflow, 2);
+    try expectStop("set v -10923\nputs [expr {$v * 3}]", .overflow, 2);
+    try expectStop("set v 128\nputs [expr {$v * 256}]", .overflow, 2);
+    try expectStop("set v -129\nputs [expr {256 * $v}]", .overflow, 2);
+    try expectStop("set v 16\nputs [expr {$v * 2048}]", .overflow, 2);
+    try expectStop("set v 820\nputs [expr {$v * 40}]", .overflow, 2);
 }
 
 test "6502: a compare in a condition branches on the flags" {
@@ -384,10 +477,12 @@ test "6502: a right shift and a divide by a constant power of two" {
         \\foreach a $vals {
         \\    set s [expr {($a >> 1) + ($a >> 3) + ($a >> 7) + ($a >> 8) + ($a >> 9) + ($a >> 15) + ($a / 32) + ($a / 256)}]
         \\    set n [expr {($n * 3 + $s) % 1009}]
+        \\    set t [expr {($a >> 2) + ($a >> 10) + ($a / 1024) + ($a / 4)}]
+        \\    set n [expr {($n * 3 + $t) % 1009}]
         \\}
         \\puts $n
     ,
-        \\510
+        \\49
         \\
     );
 }
