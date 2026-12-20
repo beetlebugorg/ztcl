@@ -50,6 +50,8 @@ docs/capi/var.md capi/var/ "Tcl C API: variables"
 docs/capi/list.md capi/list/ "Tcl C API: lists and dicts"
 docs/capi/chan.md capi/chan/ "Tcl C API: channels"
 docs/capi/event.md capi/event/ "Tcl C API: the event loop"
+docs/capi/str.md capi/str/ "Tcl C API: dynamic strings"
+docs/capi/hash.md capi/hash/ "Tcl C API: hash tables"
 docs/webassembly.md webassembly/ WebAssembly
 docs/dom.md dom/ "Tcl in a web page"
 group Tools

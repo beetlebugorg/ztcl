@@ -24,3 +24,5 @@ The pages:
 - [Lists and dicts](list.md): the items of a list and the keys of a dict.
 - [Channels](chan.md): open, read, write, seek, and close a channel, and give it to scripts.
 - [The event loop](event.md): timers, file handlers, idle handlers, and the event queue.
+- [Dynamic strings](str.md): `Tcl_DString`, lists in C strings, patterns, and UTF-8.
+- [Hash tables](hash.md): `Tcl_HashTable` with string and word keys.
