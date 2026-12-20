@@ -605,6 +605,106 @@ test "6502: constants fold, and poke, copy, and fill take the short paths" {
     , "-16302\n6\n1787\n");
 }
 
+test "6502: the first constants of the top level are in the image" {
+    // A run of `set` of constants: the values go in the image, a later
+    // `set` of a global in the run wins, and the arrays and the frames
+    // still start at 0.
+    try expectOut(
+        \\set g0 -9
+        \\set g1 -4
+        \\set g2 1
+        \\set g3 6
+        \\set g4 11
+        \\set g5 16
+        \\set g6 21
+        \\set g7 26
+        \\set g8 31
+        \\set g9 36
+        \\set g10 41
+        \\set g11 46
+        \\set g12 51
+        \\set g13 56
+        \\set g14 61
+        \\set g15 66
+        \\set g16 71
+        \\set g17 76
+        \\set g18 81
+        \\set g19 86
+        \\set g20 91
+        \\set g21 96
+        \\set g22 101
+        \\set g23 106
+        \\set g24 111
+        \\set g25 116
+        \\set g26 121
+        \\set g27 126
+        \\set g28 131
+        \\set g29 136
+        \\set g30 141
+        \\set g31 146
+        \\set g32 151
+        \\set g33 156
+        \\set g34 161
+        \\set g35 166
+        \\set g36 171
+        \\set g37 176
+        \\set g38 181
+        \\set g39 186
+        \\set g3 0
+        \\set g7 1234
+        \\set g0 -1
+        \\ztcl::board::array arr 8
+        \\proc p {} {
+        \\    global g0 g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17 g18 g19 g20 g21 g22 g23 g24 g25 g26 g27 g28 g29 g30 g31 g32 g33 g34 g35 g36 g37 g38 g39
+        \\    set s 0
+        \\    set s [expr {($s * 3 + $g0) & 4095}]
+        \\    set s [expr {($s * 3 + $g1) & 4095}]
+        \\    set s [expr {($s * 3 + $g2) & 4095}]
+        \\    set s [expr {($s * 3 + $g3) & 4095}]
+        \\    set s [expr {($s * 3 + $g4) & 4095}]
+        \\    set s [expr {($s * 3 + $g5) & 4095}]
+        \\    set s [expr {($s * 3 + $g6) & 4095}]
+        \\    set s [expr {($s * 3 + $g7) & 4095}]
+        \\    set s [expr {($s * 3 + $g8) & 4095}]
+        \\    set s [expr {($s * 3 + $g9) & 4095}]
+        \\    set s [expr {($s * 3 + $g10) & 4095}]
+        \\    set s [expr {($s * 3 + $g11) & 4095}]
+        \\    set s [expr {($s * 3 + $g12) & 4095}]
+        \\    set s [expr {($s * 3 + $g13) & 4095}]
+        \\    set s [expr {($s * 3 + $g14) & 4095}]
+        \\    set s [expr {($s * 3 + $g15) & 4095}]
+        \\    set s [expr {($s * 3 + $g16) & 4095}]
+        \\    set s [expr {($s * 3 + $g17) & 4095}]
+        \\    set s [expr {($s * 3 + $g18) & 4095}]
+        \\    set s [expr {($s * 3 + $g19) & 4095}]
+        \\    set s [expr {($s * 3 + $g20) & 4095}]
+        \\    set s [expr {($s * 3 + $g21) & 4095}]
+        \\    set s [expr {($s * 3 + $g22) & 4095}]
+        \\    set s [expr {($s * 3 + $g23) & 4095}]
+        \\    set s [expr {($s * 3 + $g24) & 4095}]
+        \\    set s [expr {($s * 3 + $g25) & 4095}]
+        \\    set s [expr {($s * 3 + $g26) & 4095}]
+        \\    set s [expr {($s * 3 + $g27) & 4095}]
+        \\    set s [expr {($s * 3 + $g28) & 4095}]
+        \\    set s [expr {($s * 3 + $g29) & 4095}]
+        \\    set s [expr {($s * 3 + $g30) & 4095}]
+        \\    set s [expr {($s * 3 + $g31) & 4095}]
+        \\    set s [expr {($s * 3 + $g32) & 4095}]
+        \\    set s [expr {($s * 3 + $g33) & 4095}]
+        \\    set s [expr {($s * 3 + $g34) & 4095}]
+        \\    set s [expr {($s * 3 + $g35) & 4095}]
+        \\    set s [expr {($s * 3 + $g36) & 4095}]
+        \\    set s [expr {($s * 3 + $g37) & 4095}]
+        \\    set s [expr {($s * 3 + $g38) & 4095}]
+        \\    set s [expr {($s * 3 + $g39) & 4095}]
+        \\    puts "$g0 $g3 $g7 $g39 $s"
+        \\    set g39 5
+        \\}
+        \\p
+        \\puts "$arr(0) $arr(7) $g39"
+    , "-1 0 1234 186 1374\n0 0 5\n");
+}
+
 test "6502: a compare with a constant in a condition" {
     try expectOut(
         \\set n 0

@@ -207,8 +207,16 @@ pub const Gen = struct {
     ovf_stop: ?struct { line: u32, at: usize, label: Label } = null,
     /// True in the run of `set` of a constant at the start of the top
     /// level: the start clears each global, so a `set` of 0 there needs
-    /// no code.
+    /// no code. A `set` of another constant there puts the value in the
+    /// image, with no code, for a global outside the zero page.
     lead: bool = false,
+    /// The values of the globals that the image holds: the offset in the
+    /// static RAM and the value.
+    inits: std.ArrayList(struct { off: u32, v: u16 }) = .empty,
+    /// The index in the run of the last `set` of each global, and the
+    /// index of the `set` that `stmt` is at.
+    lead_last: []u32 = &.{},
+    lead_i: u32 = 0,
     /// The offset in the static RAM of the frame of each proc that is
     /// not recursive, or null.
     frame_at: []?u32 = &.{},
@@ -469,12 +477,14 @@ pub const Gen = struct {
         g.zp_save = at;
         at += b.zp_hi - b.zp_lo;
         try g.zpGlobals();
+        const globals_start = at;
         g.global_off = try g.gpa.alloc(u32, g.prog.globals.len);
         for (g.prog.globals, 0..) |gl, i| {
             if (gl.ty != .int) return g.fail("global \"{s}\": doubles are not in the 6502 back end", .{gl.name});
             g.global_off[i] = at;
             at += 2;
         }
+        const globals_end = at;
         g.array_off = try g.gpa.alloc(u32, g.prog.arrays.len);
         for (g.prog.arrays, 0..) |ar, i| {
             g.line = ar.line;
@@ -485,6 +495,20 @@ pub const Gen = struct {
         }
         at = try g.staticFrames(at);
         const static_size = at;
+        // The run of `set` of a constant at the start of the top level.
+        g.lead_last = try g.gpa.alloc(u32, g.prog.globals.len);
+        @memset(g.lead_last, std.math.maxInt(u32));
+        var lead_n: u32 = 0;
+        if (g.prog.procs.len > 0) for (g.prog.procs[0].body) |s| {
+            if (s.k != .set_global or s.k.set_global.e.k != .int) break;
+            const x = s.k.set_global;
+            g.line = s.line;
+            const v = try g.int16(x.e.k.int);
+            // The last `set` of a global in the run gives its value.
+            g.lead_last[x.id] = lead_n;
+            lead_n += 1;
+            if (g.global_zp[x.id] == 0) try g.inits.append(g.gpa, .{ .off = g.global_off[x.id], .v = v });
+        };
 
         for (g.prog.procs) |p| try g.collect(p.body);
         g.proc_labels = try g.gpa.alloc(Label, g.prog.procs.len);
@@ -499,39 +523,16 @@ pub const Gen = struct {
             try g.o(.sta, .zp, 1);
         }
         const stack_l = try g.label();
-        try g.a_op_l(.lda, g.static_l, .lo);
-        try g.o(.sta, .zp, g.tz(0));
-        try g.a_op_l(.lda, g.static_l, .hi);
-        try g.o(.sta, .zp, g.tz(1));
-        const w = b.zp.w;
-        try g.o(.lda, .imm, @intCast(static_size & 0xff));
-        try g.o(.sta, .zp, w);
-        try g.o(.lda, .imm, @intCast((static_size >> 8) & 0xff));
-        try g.o(.sta, .zp, w + 1);
-        try g.o(.ldy, .imm, 0);
-        {
-            const top = try g.label();
-            const done = try g.label();
-            const nc = try g.label();
-            const nb = try g.label();
-            g.bind(top);
-            try g.o(.lda, .zp, w);
-            try g.o(.ora, .zp, w + 1);
-            try g.branch(.beq, done);
-            try g.o(.lda, .imm, 0);
-            try g.o(.sta, .indy, g.tz(0));
-            try g.o(.inc, .zp, g.tz(0));
-            try g.branch(.bne, nc);
-            try g.o(.inc, .zp, g.tz(1));
-            g.bind(nc);
-            try g.o(.lda, .zp, w);
-            try g.branch(.bne, nb);
-            try g.o(.dec, .zp, w + 1);
-            g.bind(nb);
-            try g.o(.dec, .zp, w);
-            try g.jmp(top);
-            g.bind(done);
-        }
+        // With no value other than 0, the start clears the globals.
+        for (g.inits.items) |x| {
+            if (x.v != 0) break;
+        } else g.inits.clearRetainingCapacity();
+        if (g.inits.items.len > 0) {
+            // The image holds the globals: clear the static RAM before
+            // them and after them.
+            try g.clearStatic(0, globals_start);
+            try g.clearStatic(globals_end, static_size - globals_end);
+        } else try g.clearStatic(0, static_size);
         try g.o0(.tsx);
         try g.st(.stx, .abs, rt_mod.static.saved_s);
         if (b.zp_hi > b.zp_lo) {
@@ -596,11 +597,16 @@ pub const Gen = struct {
         // The bytes of ztcl::board::data follow, at their addresses.
         var top: usize = b.load + 12 + code.len;
         for (g.placed.items) |p| top = @max(top, p.addr + p.bytes.len);
+        if (g.inits.items.len > 0) top = @max(top, static_addr + globals_end);
         const bytes = try g.gpa.alloc(u8, top - b.load);
         @memset(bytes, 0);
         bytes[0..12].* = board_mod.stub(b.load);
         @memcpy(bytes[12..][0..code.len], code);
         for (g.placed.items) |p| @memcpy(bytes[p.addr - b.load ..][0..p.bytes.len], p.bytes);
+        for (g.inits.items) |x| {
+            bytes[static_addr - b.load + x.off] = @truncate(x.v);
+            bytes[static_addr - b.load + x.off + 1] = @intCast(x.v >> 8);
+        }
         // The marks of the profile: the start, each proc, and each
         // routine, by address.
         var marks: std.ArrayList(Image.Mark) = .empty;
@@ -621,6 +627,43 @@ pub const Gen = struct {
             }
         }.lt);
         return .{ .load = b.load, .bytes = bytes, .static_addr = @intCast(static_addr), .static_bytes = static_size, .marks = marks.items };
+    }
+
+    /// The loop that clears `count` bytes of the static RAM from `from`.
+    fn clearStatic(g: *Gen, from: u32, count: u32) Error!void {
+        g.a.opL(.lda, .imm, g.static_l, @intCast(from), .lo) catch |e| return g.encErr(e);
+        try g.o(.sta, .zp, g.tz(0));
+        g.a.opL(.lda, .imm, g.static_l, @intCast(from), .hi) catch |e| return g.encErr(e);
+        try g.o(.sta, .zp, g.tz(1));
+        const w = g.board.zp.w;
+        try g.o(.lda, .imm, @intCast(count & 0xff));
+        try g.o(.sta, .zp, w);
+        try g.o(.lda, .imm, @intCast((count >> 8) & 0xff));
+        try g.o(.sta, .zp, w + 1);
+        try g.o(.ldy, .imm, 0);
+        {
+            const top = try g.label();
+            const done = try g.label();
+            const nc = try g.label();
+            const nb = try g.label();
+            g.bind(top);
+            try g.o(.lda, .zp, w);
+            try g.o(.ora, .zp, w + 1);
+            try g.branch(.beq, done);
+            try g.o(.lda, .imm, 0);
+            try g.o(.sta, .indy, g.tz(0));
+            try g.o(.inc, .zp, g.tz(0));
+            try g.branch(.bne, nc);
+            try g.o(.inc, .zp, g.tz(1));
+            g.bind(nc);
+            try g.o(.lda, .zp, w);
+            try g.branch(.bne, nb);
+            try g.o(.dec, .zp, w + 1);
+            g.bind(nb);
+            try g.o(.dec, .zp, w);
+            try g.jmp(top);
+            g.bind(done);
+        }
     }
 
     fn total_strings(g: *Gen) u32 {
@@ -855,7 +898,14 @@ pub const Gen = struct {
                 // A constant goes to the global with no copy in ACC.
                 if (x.e.k == .int) {
                     const v = try g.int16(x.e.k.int);
-                    if (g.lead and v == 0) return;
+                    if (g.lead) {
+                        // The image holds a global outside the zero
+                        // page. In the zero page, only the last `set` of
+                        // the run counts, and the start clears it.
+                        const i = g.lead_i;
+                        g.lead_i += 1;
+                        if (g.global_zp[x.id] == 0 or v == 0 or g.lead_last[x.id] != i) return;
+                    }
                     try g.o(.lda, .imm, v & 0xff);
                     try g.glob(.sta, x.id, 0);
                     if (v >> 8 != v & 0xff) try g.o(.lda, .imm, v >> 8);
