@@ -97,8 +97,10 @@ proc dev::land::onMain {dir base names cache wrap dev} {
 
 # The failure lines of the check `name` in its newest log of the
 # worktree `wt`: each line that starts with FAIL, and each case of the
-# check that failed. The path of the worktree reads WT, so a line of the
-# branch equals the line of main (ztcl#2402).
+# check that failed, or each line of the log when it has neither, with
+# each hash of 16 hex digits or more as H. The
+# path of the worktree reads WT, so a line of the branch equals the line
+# of main (ztcl#2402).
 proc dev::land::failLines {wt name} {
     set log ""
     foreach run [lsort -decreasing [glob -nocomplain -types d -directory [file join $wt .dev runs] *]] {
@@ -112,6 +114,18 @@ proc dev::land::failLines {wt name} {
             catch {set fail [expr {[lindex $line 3] eq "fail"}]}
         }
         if {$fail} {lappend out [string map [list $wt WT] $line]}
+    }
+    # A check that prints no FAIL line, such as file-size, gives each line
+    # of its log: else main keeps no lines for it, and a branch that makes
+    # the failure worse lands while main fails the check too.
+    if {![llength $out]} {
+        foreach line [split [dev::read $log] \n] {
+            set line [string trim $line]
+            if {$line eq "" || [string match "ok *" $line]} continue
+            # A hash of a cache path changes from run to run.
+            regsub -all {[0-9a-f]{16,}} $line H line
+            lappend out [string map [list $wt WT] $line]
+        }
     }
     lsort -unique $out
 }

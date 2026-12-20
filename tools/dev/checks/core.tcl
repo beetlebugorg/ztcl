@@ -48,6 +48,12 @@ check land-issues core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/land-issues.tcl
 }
 
+# The failure lines of a check that fails on main too: a branch that makes
+# the failure worse, such as a file more over its limit, stops the land.
+check land-fails core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/land-fails.tcl
+}
+
 # The dev tool loads: it sources each file of tools/dev/ at its start, so
 # a script there that runs on its own breaks each ./dev command
 # (2026-12-19).
