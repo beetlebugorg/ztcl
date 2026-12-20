@@ -231,6 +231,9 @@ var tclsh_name = false;
 var root_posix = false;
 /// The folders of `--read-only` and of `--write`, in the arena.
 var ro_dirs: std.ArrayList([]const u8) = .empty;
+/// The capabilities of `--deny`: no later `--allow`, header, or tclsh
+/// name turns them on.
+var denied: u64 = 0;
 var rw_dirs: std.ArrayList([]const u8) = .empty;
 /// The program name of a name of tclsh, as the system gave it.
 var tclsh_exe: []const u8 = "";
@@ -938,6 +941,10 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
     mainStack(&it);
+    // `clock` and the event loop are on by default, as in tclsh, with the
+    // clock of this program: the local zone and the full precision
+    // (ztcl#2556). `--deny` turns them off.
+    try allowCaps(&it, h, @backingInt(tcl.interp.Capability.clock) | @backingInt(tcl.interp.Capability.event), null);
     it.hosts.env = h.env_pairs;
     soundOutput(&it, h.gpa);
     it.output = outputOf(h, out);
@@ -1729,6 +1736,10 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
     mainStack(&it);
+    // `clock` and the event loop are on by default, as in tclsh, with the
+    // clock of this program: the local zone and the full precision
+    // (ztcl#2556). `--deny` turns them off.
+    try allowCaps(&it, h, @backingInt(tcl.interp.Capability.clock) | @backingInt(tcl.interp.Capability.event), null);
     it.hosts.env = h.env_pairs;
     soundOutput(&it, h.gpa);
     defer it.deinit();
@@ -2042,6 +2053,19 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             try allowCaps(&it, h, bits, root);
             continue;
         }
+        // `--deny LIST` turns off capabilities, such as `clock`, which is
+        // on by default (ztcl#2556). It wins over each `--allow`.
+        if (std.mem.eql(u8, arg, "--deny") and i + 1 < args.len) {
+            i += 1;
+            const bits = tcl.interp.Capability.parse(args[i]) orelse {
+                try out.print("unknown capability in \"{s}\"\n", .{args[i]});
+                out.flush() catch {};
+                host.exit(2);
+            };
+            denied |= bits;
+            try it.deny(bits);
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--dde-allow") and i + 1 < args.len) {
             i += 1;
             var list: std.ArrayList([]const u8) = .empty;
@@ -2334,7 +2358,8 @@ fn topWhy(e: anyerror) []const u8 {
 /// the clock and the event loop, the channels of stdio with `channels`,
 /// and the files of the host with `file` or `channels` unless a root
 /// folder came first.
-fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u64, root: ?[]const u8) !void {
+fn allowCaps(it: *tcl.Interp, h: *const Host, asked: u64, root: ?[]const u8) !void {
+    const bits = asked & ~denied;
     it.hosts.clock = h.clock;
     it.hosts.event = h.event;
     it.hosts.random = h.random;

@@ -134,6 +134,7 @@ pub const tzdata = @import("tzdata.zig");
 pub const encdata = @import("encdata.zig");
 pub const encuni = @import("encuni.zig");
 pub const winzone = @import("winzone.zig");
+pub const hostclock = @import("hostclock.zig");
 /// The writers of a boot image: the MBR, FAT32, squashfs, and the
 /// `dm-verity` tree, and the parts of its first process: the file
 /// `/app/boot.conf` and the kernel command line (docs/dev/boot-images.md).

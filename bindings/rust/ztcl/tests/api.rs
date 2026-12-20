@@ -55,3 +55,11 @@ fn compute_limit() {
     assert!(it.eval("while 1 {}").is_err());
     assert_eq!(it.compute_left(), 0);
 }
+
+#[test]
+fn deny_clock() {
+    let mut it = Interp::new().unwrap();
+    assert_eq!(it.eval("expr {[clock seconds] > 1700000000}").unwrap(), "1");
+    it.deny("clock").unwrap();
+    assert_eq!(it.eval("info commands clock").unwrap(), "");
+}

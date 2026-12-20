@@ -54,6 +54,13 @@ pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
     it.own_heap.over_ctx = &it.counter;
     it.setRoots();
     try it.start();
+    // `clock` is on by default (ztcl#2556). `deny` turns it off.
+    // The host gives the time; the library has the clock of the system
+    // when the embedder sets none.
+    if (comptime features.on("clock")) {
+        if (it.hosts.clock == null) it.hosts.clock = @import("../hostclock.zig").default;
+        try it.allow(@backingInt(Capability.clock));
+    }
     // The JIT is on by default where the build and the system have it.
     // `disableJit` turns it off.
     _ = jit_mod.enable(it, .{});
@@ -289,6 +296,26 @@ pub fn allow(it: *Interp, bits: u64) Allocator.Error!void {
         it.meter_mark = mark;
     }
     try it.allowCommands(bits);
+}
+
+/// Turns off capabilities: the bits of `Capability`. `deny` removes the
+/// commands of `clock`, which is on by default (`init`), and of
+/// `event`, which the programs turn on. Turn off
+/// a capability before the first script, as the `ztcl` program does
+/// with `--deny`: a proc that a script made from a command of the
+/// capability stays.
+pub fn deny(it: *Interp, bits: u64) Allocator.Error!void {
+    const clock_bit = @backingInt(Capability.clock);
+    if ((comptime features.on("clock")) and bits & it.capabilities & clock_bit != 0) try @import("../clock.zig").unregister(it);
+    // The `ztcl` and `ztk` programs turn on the event loop by default.
+    const event_bit = @backingInt(Capability.event);
+    if ((comptime features.on("event")) and bits & it.capabilities & event_bit != 0) {
+        _ = it.eval("foreach c {::after ::vwait ::update ::timer ::tcl::Bgerror ::fileevent} {if {[llength [info commands $c]]} {rename $c {}}}") catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {},
+        };
+    }
+    it.capabilities &= ~bits;
 }
 
 /// Puts each variable of `host_env` in the array `env`, as tclsh

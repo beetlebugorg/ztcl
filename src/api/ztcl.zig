@@ -58,15 +58,15 @@ pub const oom: Fail = .{ .code = 2, .text = "out of memory" };
 pub const name = "ztcl";
 
 pub const doc =
-    \\An interpreter of Tcl with no capability: no command reaches the
-    \\files, the network, the processes, the clock, or the environment of
-    \\the host, and puts goes to the writer of {set_output}. {set_root}
-    \\turns on the files of one folder, and {allow} turns on other
-    \\capabilities. A handle is for one thread at a time.
+    \\An interpreter of Tcl with one capability, clock: no command reaches
+    \\the files, the network, the processes, or the environment of the
+    \\host, and puts goes to the writer of {set_output}. {deny} turns clock
+    \\off, {set_root} turns on the files of one folder, and {allow} turns
+    \\on other capabilities. A handle is for one thread at a time.
 ;
 
 pub const fns = [_]Fn{
-    .{ .name = "new", .kind = .new, .ret = .handle, .doc = "Makes an interpreter of Tcl 9.1, with no capability, no compute limit, and a memory limit of 2 GiB." },
+    .{ .name = "new", .kind = .new, .ret = .handle, .doc = "Makes an interpreter of Tcl 9.1, with the capability clock, no compute limit, and a memory limit of 2 GiB." },
     .{ .name = "delete", .kind = .delete, .doc = "Frees the interpreter." },
     .{ .name = "set_output", .kind = .method, .params = &.{.{ .name = "w", .type = .output }}, .doc = "Sends the text of puts to w. With none, the text is lost." },
     .{ .name = "set_error_output", .kind = .method, .params = &.{.{ .name = "w", .type = .output }}, .doc = "Sends the text of puts stderr to w. With none, it goes to the writer of {set_output}." },
@@ -80,6 +80,7 @@ pub const fns = [_]Fn{
     },
     .{ .name = "set_compute_limit", .kind = .method, .params = &.{.{ .name = "units", .type = .u64 }}, .doc = "Sets the compute units that the scripts can use." },
     .{ .name = "compute_left", .kind = .method, .ret = .u64, .doc = "Gives the compute units that the scripts can still use." },
+    .{ .name = "set_clock_precision", .kind = .method, .params = &.{.{ .name = "microseconds", .type = .u64 }}, .doc = "Sets the step of the times of clock and time in microseconds: 1, the default, is the full precision of the host, and 1000 makes clock clicks and time give multiples of 1 ms, for scripts that are not trusted." },
     .{ .name = "set_mem_limit", .kind = .method, .params = &.{.{ .name = "bytes", .type = .usize }}, .doc = "Sets the memory limit in bytes." },
     .{
         .name = "set_root",
@@ -98,13 +99,27 @@ pub const fns = [_]Fn{
         .doc =
         \\Turns on the capabilities of a list of names with commas, such as
         \\"event,package", as the flag --allow of the ztcl program does. clock
-        \\and event get the clock of the host, in UTC, and channels makes
+        \\is on by default, with the clock and the zones of the system ({deny}
+        \\turns it off). event gets the clock of the host, and channels makes
         \\stdin, stdout, and stderr channels on the descriptors 0, 1, and 2 of
         \\the process. file and channels give the files of the host when there
         \\is no root of {set_root}. exec and env get a copy of the environment
         \\of the process. A capability gives a script that power of the host:
         \\exec gives it the power of the user. A build with no file layer
         \\knows no name of the host.
+        ,
+    },
+    .{
+        .name = "deny",
+        .kind = .method,
+        .params = &.{.{ .name = "names", .type = .text }},
+        .ret = .status,
+        .fails = &.{ .{ .code = 1, .text = "unknown capability in", .arg = "names" }, oom },
+        .doc =
+        \\Turns off the capabilities of a list of names with commas, as the
+        \\flag --deny of the ztcl program does. clock is on in a new
+        \\interpreter: deny "clock" before the first script makes the output
+        \\of a script depend only on the script and its inputs.
         ,
     },
     .{

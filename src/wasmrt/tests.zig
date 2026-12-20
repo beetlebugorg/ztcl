@@ -41,6 +41,7 @@ fn run(script: []const u8, caps: u64, mem_limit: usize) ![]const u8 {
     try it.init(std.testing.allocator);
     defer it.deinit();
     it.compute_limit = 10_000_000;
+    try it.deny(@backingInt(tcl.interp.Capability.clock));
     it.capabilities |= caps;
     it.mem_limit = mem_limit;
     const text = try std.mem.concat(std.testing.allocator, u8, &.{ setup, script });

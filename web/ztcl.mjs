@@ -572,7 +572,7 @@ export class Interp {
     return self;
   }
 
-  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], point = false, domRoot = null, now = null, zone = null, localZone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null, media = null, screen = null } = {}) {
+  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], deny = [], clockPrecision = 1, point = false, domRoot = null, now = null, zone = null, localZone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null, media = null, screen = null } = {}) {
     this.x = instance.exports;
     this.h = this.x.ztcl_new();
     if (!this.h) throw new Error("ztcl_new: out of memory");
@@ -603,11 +603,16 @@ export class Interp {
     this._now = now ?? (() => Date.now());
     this._zoneOf = zone;
     this._localZone = localZone;
-    if (allow.includes("clock")) {
-      if (!this.x.ztcl_clock_allow) throw new Error("clock: this module has no clock (use ztcl-host.wasm)");
+    // `clock` is on by default in a module with the clock of the host
+    // (ztcl#2556); `deny: ["clock"]` keeps it off.
+    if (allow.includes("clock") && !this.x.ztcl_clock_allow) throw new Error("clock: this module has no clock (use ztcl-host.wasm)");
+    if (this.x.ztcl_clock_allow && !deny.includes("clock")) {
       if (this.x.ztcl_clock_allow(this.h) !== 0) throw new Error("ztcl_clock_allow: out of memory");
-      allow = allow.filter((c) => c !== "clock");
+      // The step of the times in microseconds: 1000 gives multiples of
+      // 1 ms to a page that runs scripts it does not trust.
+      if (clockPrecision !== 1) this.x.ztcl_clock_precision(this.h, clockPrecision);
     }
+    allow = allow.filter((c) => c !== "clock");
     // `event` (`after`, `after idle`, `update`) in ztcl-host.wasm. The
     // events run from setTimeout on the clock `now`, and `onEvents` gets
     // the { ok, result, output } of each run.
@@ -1499,10 +1504,10 @@ export class WorkerInterp {
   /// are as for Interp.create.
   constructor(wasm, options = {}) {
     if (isOptions(wasm)) [wasm, options] = [undefined, wasm];
-    const { computeLimit = null, memLimit = null, onOutput = null, allow = [], files = null } = options;
+    const { computeLimit = null, memLimit = null, onOutput = null, allow = [], deny = [], files = null } = options;
     this.wasm = new URL(wasm ?? wasmURL(), globalThis.location?.href).href;
     // The capabilities and the files of the interpreter in the worker.
-    this.setup = { allow, files };
+    this.setup = { allow, deny, files };
     this.computeLimit = computeLimit;
     this.memLimit = memLimit;
     this.onOutput = onOutput;

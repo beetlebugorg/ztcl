@@ -17,6 +17,7 @@ async function current() {
   if (!interp) {
     interp = await Interp.create(await module, {
       allow: setup.allow ?? [],
+      deny: setup.deny ?? [],
       files: setup.files ?? null,
       onOutput: (text) => self.postMessage({ id: running, chunk: text }),
     });

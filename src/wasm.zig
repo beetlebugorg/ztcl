@@ -124,6 +124,13 @@ fn ztcl_clock_allow(h: *Handle) callconv(.c) i32 {
     return 0;
 }
 
+/// Sets the step of the times of `clock` and `time` in microseconds,
+/// in `ztcl-host.wasm` only: 1, the default, is the full precision of
+/// the page, and 1000 gives multiples of 1 ms (ztcl#2556).
+fn ztcl_clock_precision(h: *Handle, us: u32) callconv(.c) void {
+    if (h.it.hosts.clock) |*c| c.precision = @max(1, us);
+}
+
 /// The clock of the events in `ztcl-host.wasm`: the time of the run of
 /// `ztcl_run_events`, or the time of the host.
 fn eventNow(ctx: ?*anyopaque) i64 {
@@ -292,6 +299,13 @@ export fn ztcl_new() ?*Handle {
         return null;
     };
     h.it.setTclVersion(bundleTcl()) catch {
+        h.it.deinit();
+        gpa.destroy(h);
+        return null;
+    };
+    // `clock` needs the time of the page: `ztcl_clock_allow` turns it
+    // on with the host, as `web/ztcl.mjs` does by default (ztcl#2556).
+    h.it.deny(@backingInt(Capability.clock)) catch {
         h.it.deinit();
         gpa.destroy(h);
         return null;
@@ -540,6 +554,7 @@ comptime {
         @export(&ztcl_dom_event, .{ .name = "ztcl_dom_event" });
         @export(&ztcl_dom_allow, .{ .name = "ztcl_dom_allow" });
         @export(&ztcl_clock_allow, .{ .name = "ztcl_clock_allow" });
+        @export(&ztcl_clock_precision, .{ .name = "ztcl_clock_precision" });
         @export(&ztcl_events_allow, .{ .name = "ztcl_events_allow" });
         @export(&ztcl_run_events, .{ .name = "ztcl_run_events" });
         @export(&ztcl_next_event, .{ .name = "ztcl_next_event" });

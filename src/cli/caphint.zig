@@ -57,6 +57,8 @@ pub fn capabilitiesOf(gpa: std.mem.Allocator, name: []const u8) u64 {
         var it: tcl.Interp = undefined;
         if (it.init(gpa)) |_| {
             defer it.deinit();
+            // `clock` is on by default: each probe starts with none.
+            it.deny(@backingInt(Capability.clock)) catch {};
             if (it.allow(v)) |_| {
                 if (it.findCommand(name) != null) bits |= v;
             } else |_| {}
@@ -113,12 +115,14 @@ test "caphint: one command of each capability that has commands" {
     // The commands of an interpreter with no capability.
     var base: tcl.Interp = undefined;
     try base.init(gpa);
+    try base.deny(@backingInt(tcl.interp.Capability.clock));
     defer base.deinit();
     var covered: usize = 0;
     inline for (@typeInfo(Capability).@"enum".field_names, @typeInfo(Capability).@"enum".field_values) |n, v| {
         var it: tcl.Interp = undefined;
         try it.init(gpa);
         defer it.deinit();
+        try it.deny(@backingInt(Capability.clock));
         try it.allow(v);
         // The first command that this capability adds and that no other
         // capability adds.

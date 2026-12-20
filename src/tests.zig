@@ -197,9 +197,13 @@ test "no command reaches the outside world" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    for ([_][]const u8{ "open", "socket", "exec", "file", "clock", "source", "exit", "cd", "glob", "load", "after" }) |name| {
+    for ([_][]const u8{ "open", "socket", "exec", "file", "source", "exit", "cd", "glob", "load", "after" }) |name| {
         try std.testing.expect(!it.commands.contains(name));
     }
+    // `clock` is on by default (ztcl#2556), and `deny` turns it off.
+    try std.testing.expect(it.commands.contains("clock"));
+    try it.deny(@backingInt(tcl.interp.Capability.clock));
+    try std.testing.expect(!it.commands.contains("clock") and !it.commands.contains("time"));
 }
 
 test "deep nesting is an error and no crash" {
@@ -599,17 +603,18 @@ test "the optional commands are absent by default" {
     defer it.deinit();
     // A build with modules has the small `package` by default.
     try std.testing.expect((it.findCommand("package") == null) == (modules.table.len == 0));
-    for ([_][]const u8{ "tui::frame", "ztcl::sysinfo", "ztcl::sysinfo::sample", "ztcl::sysinfo::signal", "ztcl::sysinfo::nice", "interp", "clock", "file", "open", "socket", "exec", "pid", "auto_execok", "time", "timerate", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder", "ztcl::crypto::random" }) |name| {
+    for ([_][]const u8{ "tui::frame", "ztcl::sysinfo", "ztcl::sysinfo::sample", "ztcl::sysinfo::signal", "ztcl::sysinfo::nice", "interp", "file", "open", "socket", "exec", "pid", "auto_execok", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder", "ztcl::crypto::random" }) |name| {
         try std.testing.expect(it.findCommand(name) == null);
     }
     try std.testing.expectEqualStrings("1 {invalid command name \"pid\"}", try it.str(try it.eval("list [catch {pid} m] $m")));
 }
 
-test "each capability is off by default, and allow turns on its own bit" {
+test "each capability but clock is off by default, and allow turns on its own bit" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    try std.testing.expectEqual(@as(u64, 0), it.capabilities);
+    const clock: u64 = @backingInt(tcl.interp.Capability.clock);
+    try std.testing.expectEqual(clock, it.capabilities);
     try std.testing.expectEqual(@as(u64, 0), it.hidden_caps);
     inline for (@typeInfo(tcl.interp.Capability).@"enum".field_values) |v| {
         var one: tcl.Interp = undefined;
@@ -618,7 +623,7 @@ test "each capability is off by default, and allow turns on its own bit" {
         try one.allow(v);
         // `exec` includes `env` (ztcl#1179).
         const env: u64 = if (v == @backingInt(tcl.interp.Capability.exec)) @backingInt(tcl.interp.Capability.env) else 0;
-        try std.testing.expectEqual(v | env, one.capabilities);
+        try std.testing.expectEqual(v | env | clock, one.capabilities);
     }
 }
 
@@ -627,6 +632,7 @@ test "ztcl::vt keeps a terminal state with no capability" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
+    try it.deny(@backingInt(tcl.interp.Capability.clock));
     try std.testing.expectEqual(@as(u64, 0), it.capabilities);
     try std.testing.expectEqualStrings("vt0 {[2;7R} {hello {red 中}} {6 1} 2", try it.str(try it.eval(
         \\package require ztcl::vt
@@ -847,6 +853,7 @@ test "interp limit commands: the stop, the callback, and no escape" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.hosts.clock = null;
     const cases = [_][2][]const u8{
         .{ "interp limit", "!wrong # args: should be \"interp limit path limitType ?-option value ...?\"" },
         .{ "interp limit {} foo", "!bad limit type \"foo\": must be commands or time" },
@@ -942,6 +949,7 @@ test "a child has no more capabilities than its parent" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
+    try it.deny(@backingInt(tcl.interp.Capability.clock));
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     // The child has no full `package`: `ifneeded` needs the capability.
     try std.testing.expectEqualStrings("1 0", try it.str(try it.eval("interp create c; list [c eval {catch {package ifneeded a 1 {}}}] [interp issafe c]")));
@@ -1200,7 +1208,7 @@ test "clock reads the time only from the host callback" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.hosts.clock = null;
     _ = it.eval("clock seconds") catch {};
     try std.testing.expectEqualStrings("the embedder gave no clock", try it.str(it.result));
     it.hosts.clock = .{ .now = fixedClock };

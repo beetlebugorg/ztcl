@@ -40,7 +40,8 @@ pub const main =
     \\A subcommand prints its own usage: ztcl SUBCOMMAND --help
     \\
     \\Capabilities and limits:
-    \\  --allow LIST          turn on capabilities, such as file,channels,clock (default: none)
+    \\  --allow LIST          turn on capabilities, such as file,channels,event (default: clock)
+    \\  --deny LIST           turn off capabilities, such as clock; it wins over --allow
     \\  --root DIR            keep file and channels inside DIR (default: the paths of the host)
     \\  --root-paths RULES    the path rules of the root on Windows: windows or posix (default: windows)
     \\  --read-only A,B       give file and channels the host folders A,B for reading only
@@ -115,13 +116,12 @@ pub const code =
 
 /// The flags of the `ztcl` program that read the next word.
 pub const value_flags = [_][]const u8{
-    "--allow",            "--root",            "--net",            "--compute",          "--mem",
-    "--exec-allow",       "--exec-allow-root", "--exec-env",       "--exec-timeout",     "--registry-allow",
-    "--credential-allow", "--keychain-allow",  "--defaults-allow", "--tcl",              "--cwd",
-    "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
-    "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
-    "--exe-name",         "--tensor-threads",  "--read-only",      "--gpu-memory",       "--root-paths",
-    "--services-allow",   "--dde-allow",       "--write",          "--seed",
+    "--allow",            "--deny",            "--root",          "--net",             "--compute",        "--mem",
+    "--exec-allow",       "--exec-allow-root", "--exec-env",      "--exec-timeout",    "--registry-allow", "--credential-allow",
+    "--keychain-allow",   "--defaults-allow",  "--tcl",           "--cwd",             "--library",        "--repeat",
+    "--gc",               "--gc-stress",       "--jit-threshold", "--jit-tier2-count", "--jit-dump",       "--jit-stress",
+    "--jit-stress-alloc", "--iso-handle",      "--exe-name",      "--tensor-threads",  "--read-only",      "--gpu-memory",
+    "--root-paths",       "--services-allow",  "--dde-allow",     "--write",           "--seed",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.

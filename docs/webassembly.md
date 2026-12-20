@@ -2,7 +2,7 @@
 
 `zig build wasm` builds the interpreter for the browser and for Node.js. The module runs Tcl scripts with an exact compute limit and a memory limit, so a page can run scripts that its users write. [The playground](https://beetlebug.org/ztcl/playground/) uses this build.
 
-The WebAssembly build has the interpreter only, with no JIT. It has no command that reaches the host, and it has no capability that an embedder can turn on: no files, sockets, `exec`, `clock`, `interp`, or event loop. `coroutine` is present and returns an error. The `point` command is not installed. The build `ztcl-host.wasm` adds `clock`, the event loop, and `dom` when the page allows them: [Tcl in a web page](dom.md) has a live example.
+The WebAssembly build has the interpreter only, with no JIT. It has no command that reaches the host, and it has no capability that an embedder can turn on: no files, sockets, `exec`, `clock`, `interp`, or event loop. `coroutine` is present and returns an error. The `point` command is not installed. The build `ztcl-host.wasm` has `clock` by default, with the time of the page (`deny: ["clock"]` turns it off), and adds the event loop and `dom` when the page allows them: [Tcl in a web page](dom.md) has a live example.
 
 ## Install from npm
 
@@ -77,6 +77,8 @@ tcl.close();
 | `interp.memorySize` | The size of the linear memory in bytes. The memory never shrinks, so this is the peak. |
 | `interp.close()` | Frees the interpreter. |
 | `options.allow` | A list of capabilities. `ztcl.wasm` has only `"file"`, for the files of a bundle. See [Bundle a script](#bundle-a-script). With `ztcl-host.wasm`, a group of the Web APIs such as `"web:serial"` turns on the commands [`web::`](modules/web.md). |
+| `options.deny` | A list of capabilities to turn off. `["clock"]` turns off `clock`, which `ztcl-host.wasm` has by default, so the output of a script depends only on the script and its inputs. |
+| `options.clockPrecision` | With `ztcl-host.wasm`: the step of the times of `clock` and `time` in microseconds. The default, 1, is the full precision of the page; 1000 gives multiples of 1 ms, for a page that runs scripts it does not trust. |
 | `options.web` | The module `web/ztcl-web.mjs`, for a group of `web:` in `allow`. |
 | `options.files` | Files for `allow: ["file"]`, in place of the files of a bundle: an object of names and bytes (`Uint8Array` or `ArrayBuffer`). `WorkerInterp` takes it too. |
 | `interp.setFiles(files)` | Gives the scripts the files of `files`, as `options.files` does. |
@@ -86,8 +88,8 @@ tcl.close();
 | `options.onEvents(r)` | Gets the `{ ok, result, output }` of each run of the events from the timer. |
 | `options.media` | With `ztcl-host.wasm` and `allow: ["mic"]`: the object with `navigator`, `AudioContext`, `AudioWorkletNode`, `Blob`, and `URL` for the microphone of `ztcl::audio listen`. The default is `globalThis`. `mic` turns on `event` too. The page asks for the microphone at the first `listen`, and an error of the page, such as no permission, goes to `onEvents`. |
 | `options.screen` | With `ztcl-host.wasm` and `allow: ["screen"]`: a function that gives the bytes of a PNG for `ztcl::screen capture -command`. The default takes one frame of `getDisplayMedia`, with `navigator` and `document` of `options.media`. A rejection with `NotAllowedError` is the code `ZTCL SCREEN DENIED`, `AbortError` `ZTCL SCREEN CANCELED`, and another `ZTCL SCREEN UNSUPPORTED`. `screen` turns on `event` too. |
-| `options.now()` | With `ztcl-host.wasm` and `allow: ["clock"]`: the time of `clock` in milliseconds since 1970. The default is `Date.now`. |
-| `options.zone(name)` | With `allow: ["clock"]`: the TZif bytes of a zone name, such as `America/New_York`, as a `Uint8Array`, or `null`. With no `zone`, each zone but UTC and the fixed offsets is an error, and the local zone is UTC. |
+| `options.now()` | With `ztcl-host.wasm`: the time of `clock` in milliseconds since 1970. The default is `Date.now`. |
+| `options.zone(name)` | With `ztcl-host.wasm`: the TZif bytes of a zone name, such as `America/New_York`, as a `Uint8Array`, or `null`. With no `zone`, each zone but UTC and the fixed offsets is an error, and the local zone is UTC. |
 | `options.localZone` | The name of the local zone of `clock`. The default is the zone of the browser of the person at the page, from `Intl.DateTimeFormat().resolvedOptions().timeZone`; `zone` gives its bytes. |
 | `interp.run()` | Runs the scripts of a bundle. Returns `{ ok, result, output }`. |
 | `interp.bundleSize` | The bytes of the scripts and files of a bundle, or 0. |

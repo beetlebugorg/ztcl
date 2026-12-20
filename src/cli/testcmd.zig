@@ -190,12 +190,12 @@ test "test: a file sources the project, and the counts of each kind" {
     try std.testing.expectEqual(Counts{ .total = 7, .passed = 5, .skipped = 1, .failed = 1 }, c);
 }
 
-test "test: the file has no capability of the host" {
+test "test: the file has no capability of the host but clock" {
     const c = try counts(
         \\test file-1 {} -body { catch {open /etc/passwd} } -result 1
         \\test exec-1 {} -body { llength [info commands exec] } -result 0
         \\test socket-1 {} -body { llength [info commands socket] } -result 0
-        \\test clock-1 {} -body { llength [info commands clock] } -result 0
+        \\test clock-1 {} -body { llength [info commands clock] } -result 1
     );
     try std.testing.expectEqual(Counts{ .total = 4, .passed = 4 }, c);
 }

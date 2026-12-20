@@ -11,7 +11,7 @@ command clock {
     description {
         The time. `clock seconds` gives the seconds since 1970-01-01 00:00:00 UTC, the epoch. `format` makes text of a count of seconds, `scan` reads a count of seconds from text, and `add` adds days, months, and other units to a count of seconds.
 
-        The command exists only with the capability `clock`: with no capability, scripts read no time and stay deterministic. The time comes from the embedder, and so does the data of a named zone. The conversions between seconds and dates do not read the host, so `clock format` and `clock scan` with `-gmt 1` or a zone rule give the same result on each host.
+        The command exists with the capability `clock`, which is on by default. `ztcl --deny clock` and `Interp.deny` turn it off: then scripts read no time and stay deterministic. The time comes from the embedder, and so does the data of a named zone. The conversions between seconds and dates do not read the host, so `clock format` and `clock scan` with `-gmt 1` or a zone rule give the same result on each host.
 
         A time zone is one of these:
 

@@ -357,7 +357,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.dropElem();
     // A suspended coroutine has pointers on its native stack. The state of
     // TclOO has no copy routine, so an interpreter with objects stays.
-    if (it.frame != &it.global or it.nest != 0 or it.depth != 0 or it.coro_count != 0 or it.children.count() != 0 or it.capabilities != 0 or it.oo != null) return error.InterpBusy;
+    if (it.frame != &it.global or it.nest != 0 or it.depth != 0 or it.coro_count != 0 or it.children.count() != 0 or it.capabilities & ~@backingInt(interp.Capability.clock) != 0 or it.oo != null) return error.InterpBusy;
 
     // The copy makes each Code again, so the machine code goes.
     @import("jit.zig").flush(it);
@@ -441,6 +441,61 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     var sys_encoding = it.sys_encoding;
     try c.text(&sys_encoding);
 
+    // The catalogs of msgcat and the zone of `clock configure`, with the
+    // capability `clock` (on by default, ztcl#2556). The zone cache is
+    // made again at the next use.
+    var locales: @TypeOf(it.clock.locales) = .empty;
+    {
+        try locales.ensureTotalCapacity(a, it.clock.locales.count());
+        var lit = it.clock.locales.iterator();
+        while (lit.next()) |e| {
+            var inner: @TypeOf(e.value_ptr.*) = .empty;
+            try inner.ensureTotalCapacity(a, e.value_ptr.count());
+            var kit = e.value_ptr.iterator();
+            while (kit.next()) |m| {
+                const gop = inner.getOrPutAssumeCapacity(m.key_ptr.*);
+                gop.value_ptr.* = m.value_ptr.*;
+                try c.text(@constCast(gop.key_ptr));
+                try c.val(gop.value_ptr);
+            }
+            const gop = locales.getOrPutAssumeCapacity(e.key_ptr.*);
+            gop.value_ptr.* = inner;
+            try c.text(@constCast(gop.key_ptr));
+        }
+    }
+    var setup_tz = it.clock.setup_tz;
+    try c.text(&setup_tz);
+
+    // The table of `package`: the small `package` of a build with modules
+    // and the package msgcat of `clock` fill it in a new interpreter.
+    const Pkg = @import("pkg.zig").Pkg;
+    var pkgs: @TypeOf(it.pkg.table) = .empty;
+    try pkgs.ensureTotalCapacity(a, it.pkg.table.count());
+    for (it.pkg.table.keys(), it.pkg.table.values()) |k, old| {
+        const n = try a.create(Pkg);
+        n.* = .{ .version = old.version, .loading = old.loading, .from = old.from };
+        if (n.version) |*v| try c.text(v);
+        if (n.loading) |*v| try c.text(v);
+        if (n.from) |*v| try c.text(v);
+        try n.needed.ensureTotalCapacity(a, old.needed.items.len);
+        for (old.needed.items) |pair| {
+            const e = n.needed.addOneAssumeCapacity();
+            e.* = pair;
+            try c.val(&e[0]);
+            try c.val(&e[1]);
+        }
+        try n.files.ensureTotalCapacity(a, old.files.items.len);
+        for (old.files.items) |f| {
+            const e = n.files.addOneAssumeCapacity();
+            e.* = f;
+            try c.val(e);
+        }
+        pkgs.putAssumeCapacity(k, n);
+    }
+    for (pkgs.keys()) |*k| try c.text(k);
+    var pkg_unknown = it.pkg.unknown;
+    if (pkg_unknown) |*u| try c.val(u);
+
     const new_roots = try temp.dupe(Value, roots);
     for (new_roots) |*v| try c.val(v);
 
@@ -465,6 +520,12 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     }
     it.commands = commands;
     it.sys_encoding = sys_encoding;
+    it.pkg.table = pkgs;
+    it.pkg.unknown = pkg_unknown;
+    it.pkg.loads = .empty;
+    it.clock.locales = locales;
+    it.clock.zones = .empty;
+    it.clock.setup_tz = setup_tz;
     it.spaces.names = namespaces;
     for (namespaces.values()) |rec| {
         const at = std.mem.lastIndexOf(u8, rec.name, "::") orelse {

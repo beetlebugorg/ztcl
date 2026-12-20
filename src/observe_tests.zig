@@ -139,9 +139,9 @@ test "observe: the snapshot of a program with known activity" {
     const line = (try c.next()).?;
     try testing.expect(std.mem.startsWith(u8, line, "{\"id\":7,\"snapshot\":{\"protocol\":1,\"program\":\"fake.tcl\","));
     try testing.expectEqualStrings(
-        \\interp main parent=0 limit=268435456 caps=interp,thread
-        \\child interp2 parent=1 limit=268435456 caps=interp
-        \\thread tid parent=0 limit=268435456 caps=interp,thread
+        \\interp main parent=0 limit=268435456 caps=interp,clock,thread
+        \\child interp2 parent=1 limit=268435456 caps=interp,clock
+        \\thread tid parent=0 limit=268435456 caps=interp,clock,thread
         \\
     , try shape(a, line));
     // The units of main are the drop of its compute limit, at least: the

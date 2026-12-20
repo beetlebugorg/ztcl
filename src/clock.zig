@@ -38,6 +38,11 @@ pub const Host = struct {
     local: ?*const fn (ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 = null,
     /// The form of a numeric name of the zones of `zone` and `local`.
     names: Names = .data,
+    /// The step of each time, in microseconds: 1 is the full precision,
+    /// and 1000 makes `clock clicks`, `clock microseconds`, and `time`
+    /// give multiples of 1 ms, so an untrusted script cannot time the
+    /// host finely (ztcl#2556). The default is 1 on each build.
+    precision: i64 = 1,
 };
 
 /// The form of a numeric zone name of the TZif data of a host, such as
@@ -2325,7 +2330,12 @@ pub fn nowMicrosPub(it: *Interp) Error!i64 {
 
 fn nowMicros(it: *Interp) Error!i64 {
     const h = it.hosts.clock orelse return it.fail("the embedder gave no clock", .{});
-    return @import("tape.zig").time(it, .clock, h.ctx, h.now);
+    return coarse(h, try @import("tape.zig").time(it, .clock, h.ctx, h.now));
+}
+
+/// `us` rounded down to the precision of the host.
+fn coarse(h: Host, us: i64) i64 {
+    return if (h.precision > 1) us - @mod(us, h.precision) else us;
 }
 
 pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -2363,7 +2373,8 @@ pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // Tcl 9.1 (tclClock.c, ClockMonotonicObjCmd): microseconds on a clock that does not go back.
         if (args.len != 0) return it.wrongArgs("clock monotonic");
         if (it.hosts.event == null) return .{ .int = try nowMicros(it) };
-        return .{ .int = try @import("event.zig").monotonicMicros(it) };
+        const m = try @import("event.zig").monotonicMicros(it);
+        return .{ .int = if (it.hosts.clock) |h| coarse(h, m) else m };
     }
     if (eql(s, "format")) return subFormat(it, args);
     if (eql(s, "scan")) return subScan(it, args);
@@ -2566,6 +2577,20 @@ fn cmdConfigure(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
         }
     }
     return result;
+}
+
+/// Removes the commands of `register`, msgcat, and the package
+/// msgcat: the capability `clock` goes off (`Interp.deny`).
+pub fn unregister(it: *Interp) std.mem.Allocator.Error!void {
+    _ = it.eval(
+        \\foreach c {::clock ::time ::timerate} {if {[llength [info commands $c]]} {rename $c {}}}
+        \\foreach n {::tcl::clock ::msgcat} {if {[namespace exists $n]} {namespace delete $n}}
+        \\if {[llength [info commands package]]} {package forget msgcat}
+    ) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {},
+    };
+    it.clock.msgcat = false;
 }
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {

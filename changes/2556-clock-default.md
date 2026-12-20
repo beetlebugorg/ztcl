@@ -1,0 +1,2 @@
+- **`clock` is on by default**: the `ztcl` program has `clock` and the event loop by default, as tclsh does, and `--deny LIST` turns capabilities off. libztcl, the Zig API, and `ztcl-host.wasm` have `clock` by default, with UTC as the local zone. `Interp.deny`, `ztcl_deny`, and the option `deny` of `web/ztcl.mjs` turn it off, and `ztcl_set_clock_precision` and the option `clockPrecision` round the times to 1 ms for scripts that are not trusted (#2556).
+<!-- area: Core -->

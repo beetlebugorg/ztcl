@@ -1217,6 +1217,7 @@ pub const Interp = struct {
     pub const tcl9 = setup_part.tcl9;
     pub const setVersionVars = setup_part.setVersionVars;
     pub const allow = setup_part.allow;
+    pub const deny = setup_part.deny;
     pub const fillEnvArray = setup_part.fillEnvArray;
     pub const programEnv = setup_part.programEnv;
     pub const useProgramEnv = setup_part.useProgramEnv;

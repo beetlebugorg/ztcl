@@ -269,7 +269,7 @@ A channel that does not block keeps output that the peer has no room for. The lo
 
 ## Safety and determinism
 
-- In the default interpreter the commands `open`, `socket`, `exec`, `file`, `clock`, `source`, `cd`, `glob`, `after`, `vwait`, and `update` do not exist. The library has no `exit` and no `load`. A test checks this.
+- In the default interpreter the commands `open`, `socket`, `exec`, `file`, `source`, `cd`, `glob`, `after`, `vwait`, and `update` do not exist. `clock`, `time`, and `timerate` exist: the capability `clock` is on by default, and `Interp.deny` turns it off (ztcl#2556). The library has no `exit` and no `load`. A test checks this.
 - `puts` writes to a callback of the embedder.
 - Compute limit: each command and each loop pass uses one compute unit. At zero, the script stops with an error. `catch` cannot catch this error.
 - The nesting of scripts in scripts has a limit (2000 levels): `eval`, a loop body, a command substitution, `try`, `catch`. Before, `set s {eval $s}; eval $s` used up the native stack and crashed the process.

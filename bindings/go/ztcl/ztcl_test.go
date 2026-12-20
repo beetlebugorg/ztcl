@@ -99,3 +99,16 @@ func TestComputeLimit(t *testing.T) {
 		t.Fatalf("left %d", left)
 	}
 }
+
+func TestDenyClock(t *testing.T) {
+	in := newInterp(t)
+	if r, err := in.Eval("expr {[clock seconds] > 1700000000}"); err != nil || r != "1" {
+		t.Fatalf("clock is on by default: got %q, %v", r, err)
+	}
+	if err := in.Deny("clock"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := in.Eval("info commands clock"); err != nil || r != "" {
+		t.Fatalf("got %q, %v", r, err)
+	}
+}

@@ -75,7 +75,7 @@ Read [Programs and SDKs](sdks.md), [C and iOS](embedding.md#c-and-ios), and [Emb
 
 ## The sandbox
 
-A new interpreter has no file, socket, process, clock, timer, or environment. An embedder or the `--allow` flag turns on each capability by name, and a script can name its own capabilities in its first lines. `file` and channels stay inside one root folder when the embedder sets one. Each script has limits of compute, memory, nesting, and native stack, so a loop with no end or a large string stops with an error and does not crash the host. With no capability on, a script gives the same output on each run: it depends only on the script, the seed, and the inputs of the embedder.
+A new interpreter has no file, socket, process, timer, or environment. It has `clock`, which reads the time of the host; an embedder or the `--deny clock` flag turns it off. An embedder or the `--allow` flag turns on each other capability by name, and a script can name its own capabilities in its first lines. `file` and channels stay inside one root folder when the embedder sets one. Each script has limits of compute, memory, nesting, and native stack, so a loop with no end or a large string stops with an error and does not crash the host. With `clock` off and no capability on, a script gives the same output on each run: it depends only on the script, the seed, and the inputs of the embedder.
 
 Threads can run in their own process or in their own microVM, and `ztcl::meter` counts the compute, the memory, and the I/O of each thread.
 

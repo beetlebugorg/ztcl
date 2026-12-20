@@ -130,7 +130,7 @@ ztcl.sys.ignorePipeSignal(); // a write to a closed peer is an error, with no si
 
 | Capability | Data of the embedder |
 |---|---|
-| `clock` | `Interp.clock_host`: the time, the zone data of a name, and the zone of the system (`local`). With no `local`, the local zone is UTC. |
+| `clock` | `Interp.clock_host`: the time, the zone data of a name, and the zone of the system (`local`). With no `local`, the local zone is UTC. `clock` is on in a new interpreter. When the embedder sets no host, it has the clock and the zoneinfo of the system, with UTC as the local zone. `Host.precision` rounds the times down, such as 1000 for multiples of 1 ms (`ztcl_set_clock_precision` in C). `it.deny(@backingInt(ztcl.interp.Capability.clock))` turns it off. |
 | `channels`, `file` | `ztcl.fsroot.setRoot`: the one root folder. On Windows its paths follow the rules of Windows, as in tclsh: the root is the drive of the real root folder (`C:/`), and another drive, a share, or a device path is outside it. `ztcl.fsroot.setWindowsPaths(it, false)` after `setRoot` gives it the paths of POSIX. Or `ztcl.fsroot.setHost`: the real paths of the host, as in tclsh. Or `ztcl.fsroot.setReadOnly`: a list of host folders for reading only, and `ztcl.fsroot.setFolders`: that list and a list of host folders for reading and writing ([Limits](limits.md#read-only-folders)). Or `ztcl.memfs.mount`: a root folder in memory ([A root folder in memory](#a-root-folder-in-memory)). |
 | `event` | `Interp.event_host`: a clock that does not go back, and a sleep. |
 | `socket` | `Interp.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. `Interp.net_ask`, with `net_ask_ctx`, is called when the policy refuses a connection of the root interpreter, or its DNS lookup, with the host and the port: an app can ask its user. When it returns true it has changed `Interp.net`, and the check runs once again. |
@@ -269,7 +269,7 @@ if (ztcl_eval(h, "puts [expr {6*7}]", 17) != 0) fprintf(stderr, "%s\n", ztcl_res
 ztcl_delete(h);
 ```
 
-The interpreter has no capability, so no command reaches the files, the network, the processes, the clock, or the environment of the device, and `puts` goes to the function of `ztcl_set_output`. `puts stderr` goes to the function of `ztcl_set_error_output`, or to the function of `ztcl_set_output` when there is none. A handle is for one thread at a time.
+The interpreter has one capability, `clock`, which `ztcl_deny(h, "clock", 5)` turns off. No command reaches the files, the network, the processes, or the environment of the device, and `puts` goes to the function of `ztcl_set_output`. `puts stderr` goes to the function of `ztcl_set_error_output`, or to the function of `ztcl_set_output` when there is none. A handle is for one thread at a time.
 
 An iOS build has no JIT, so `ztcl_has_jit()` gives 0 and each proc runs in the interpreter. An App Store app cannot map memory that is both written and run. The iOS build also has no `ztcl::vt`: libghostty-vt needs the iOS SDK when the build is configured.
 

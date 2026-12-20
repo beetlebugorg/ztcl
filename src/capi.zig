@@ -131,6 +131,10 @@ pub const core = struct {
         try h.it.setTclVersion(ztcl.interp.TclVersion.parse(v) orelse return error.NoLevel);
     }
 
+    pub fn set_clock_precision(h: *Handle, microseconds: u64) void {
+        if (h.it.hosts.clock) |*c| c.precision = @intCast(@max(1, @min(microseconds, 1_000_000)));
+    }
+
     pub fn set_compute_limit(h: *Handle, units: u64) void {
         h.it.compute_limit = units;
     }
@@ -153,6 +157,11 @@ pub const core = struct {
     fn systemEntropy(_: ?*anyopaque, buf: []u8) bool {
         ztcl.isoproto.entropy(buf);
         return true;
+    }
+
+    pub fn deny(h: *Handle, names: []const u8) error{ UnknownName, OutOfMemory }!void {
+        const bits = ztcl.interp.Capability.parse(names) orelse return error.UnknownName;
+        try h.it.deny(bits);
     }
 
     pub fn allow(h: *Handle, names: []const u8) error{ UnknownName, OutOfMemory }!void {
@@ -567,6 +576,8 @@ const ztcl_delete = exp("delete");
 const ztcl_eval = exp("eval");
 const ztcl_result = exp("result");
 const ztcl_allow = exp("allow");
+const ztcl_deny = exp("deny");
+const ztcl_set_clock_precision = exp("set_clock_precision");
 const ztcl_set_output = exp("set_output");
 const ztcl_set_error_output = exp("set_error_output");
 const ztcl_set_root = exp("set_root");
@@ -619,9 +630,9 @@ test "capi: no command reaches the host" {
     const h = ztcl_new().?;
     defer ztcl_delete(h);
     for ([_][]const u8{
-        "clock seconds",     "open /etc/hosts", "file exists /", "socket localhost 80",
-        "exec true",         "set ::env(HOME)", "after 1",       "vwait x",
-        "package require x", "interp create",   "load x",
+        "open /etc/hosts", "file exists /", "socket localhost 80", "exec true",
+        "set ::env(HOME)", "after 1",       "vwait x",             "package require x",
+        "interp create",   "load x",
     }) |s| {
         try std.testing.expectEqual(@as(c_int, 1), evalText(h, s));
     }
@@ -641,6 +652,23 @@ test "capi: the root folder keeps the files of a script in it" {
     try std.testing.expectEqualStrings("hello", std.mem.span(ztcl_result(h, null)));
     try std.testing.expectEqual(@as(c_int, 1), evalText(h, "open /etc/hosts"));
     try std.testing.expectEqual(@as(c_int, 1), evalText(h, "exec true"));
+}
+
+test "capi: clock is on in a new interp, and ztcl_deny turns it off (ztcl#2556)" {
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "expr {[clock seconds] > 1700000000}"));
+    try std.testing.expectEqualStrings("1", std.mem.span(ztcl_result(h, null)));
+    // The default zone is UTC, and the precision is a setting.
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "clock format 0 -format %H:%M"));
+    try std.testing.expectEqualStrings("00:00", std.mem.span(ztcl_result(h, null)));
+    ztcl_set_clock_precision(h, 1000);
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "expr {[clock clicks -microseconds] % 1000 + [clock microseconds] % 1000}"));
+    try std.testing.expectEqualStrings("0", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expectEqual(@as(c_int, 1), ztcl_deny(h, "nosuch", 6));
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_deny(h, "clock", 5));
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "list [info commands clock] [info commands time] [namespace exists ::msgcat]"));
+    try std.testing.expectEqualStrings("{} {} 0", std.mem.span(ztcl_result(h, null)));
 }
 
 test "capi: ztcl_allow turns on capabilities by name" {
