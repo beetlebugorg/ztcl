@@ -150,6 +150,13 @@ fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
             try ss.append(it.alloc(), .{ .int = @intCast(sz[i]) });
         }
         try items.appendSlice(it.alloc(), &.{ .{ .str = "sizes" }, try value.newList(it.alloc(), ss.items) });
+        // {name address ...}: the address of each mark, in order.
+        var ms: std.ArrayList(Value) = .empty;
+        for (img.marks) |m| {
+            try ms.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, m.name) });
+            try ms.append(it.alloc(), .{ .int = m.addr });
+        }
+        try items.appendSlice(it.alloc(), &.{ .{ .str = "marks" }, try value.newList(it.alloc(), ms.items) });
     }
     return value.newList(it.alloc(), items.items);
 }

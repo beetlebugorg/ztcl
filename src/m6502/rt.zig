@@ -73,7 +73,7 @@ pub const static = struct {
     pub const size = 24;
 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x, zp_back };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -354,6 +354,22 @@ pub const Rt = struct {
                 try rt.o(.lda, .indy, rt.t(0));
                 try a.jmp(try rt.label(.stop_line));
             },
+            .zp_back => {
+                // Puts back the bytes of the zero page that the globals
+                // use, from their copy after the static bytes of the
+                // runtime.
+                const n = rt.board.zp_hi - rt.board.zp_lo;
+                if (n > 0) {
+                    const l = try a.newLabel();
+                    try rt.o(.ldx, .imm, n - 1);
+                    a.bind(l);
+                    try rt.st(.lda, .absx, static.size);
+                    try rt.o(.sta, .zpx, rt.board.zp_lo);
+                    try rt.o0(.dex);
+                    try a.branch(.bpl, l);
+                }
+                try rt.o0(.rts);
+            },
             .stop_line => {
                 const err = try a.newLabel();
                 const at_line = try a.newLabel();
@@ -361,6 +377,7 @@ pub const Rt = struct {
                 try rt.st(.sta, .abs, static.status);
                 try rt.st(.ldx, .abs, static.saved_s);
                 try rt.o0(.txs);
+                try a.jsr(try rt.label(.zp_back));
                 if (rt.board.port_end != 0) {
                     try rt.o(.lda, .imm, rt.board.port_end);
                     try rt.o(.sta, .zp, 1);
@@ -853,8 +870,9 @@ pub const Rt = struct {
                 // ACC = the table: 4 bytes for each write, {line, the
                 // address of the register, the value}, sorted by line,
                 // and a line 0 at the end. The interrupt of the VIC-II
-                // comes one line early, and the handler waits for the
-                // line, so a write falls in the left border.
+                // comes two lines early: the KERNAL and the handler take
+                // most of a line, and the write falls in the right border
+                // of the line before, also when the line is a bad line.
                 try rt.o0(.sei);
                 try rt.o(.lda, .zp, rt.acc(0));
                 try rt.st(.sta, .abs, static.raster_tbl);
@@ -873,7 +891,7 @@ pub const Rt = struct {
                 try rt.o(.ldy, .imm, 0);
                 try rt.o(.lda, .indy, rt.acc(0));
                 try rt.o0(.sec);
-                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sbc, .imm, 2);
                 try rt.o(.sta, .abs, 0xd012);
                 try rt.o(.lda, .imm, 1);
                 try rt.o(.sta, .abs, 0xd019);
@@ -922,13 +940,21 @@ pub const Rt = struct {
                 try rt.st(.ldy, .abs, static.raster_idx);
                 a.bind(loop);
                 try rt.o(.lda, .indy, rt.w(2));
+                try rt.st(.sta, .abs, static.raster_line);
+                // Wait for the line before, then 3 loops of 5 cycles: the
+                // write comes at the end of that line, in the border, and
+                // the new value shows from the first pixel of the line.
                 try rt.o0(.tax);
-                try rt.st(.stx, .abs, static.raster_line);
+                try rt.o0(.dex);
                 a.bind(wait);
                 try rt.o(.cpx, .abs, 0xd012);
                 try a.branch(.beq, go);
                 try a.branch(.bcs, wait);
                 a.bind(go);
+                try rt.o(.ldx, .imm, 3);
+                const dl = try rt.here();
+                try rt.o0(.dex);
+                try a.branch(.bne, dl);
                 try rt.o0(.iny);
                 try rt.o(.lda, .indy, rt.w(2));
                 try a.opL(.sta, .abs, stl, 1, .word);
@@ -945,7 +971,7 @@ pub const Rt = struct {
                 try rt.st(.cmp, .abs, static.raster_line);
                 try a.branch(.beq, loop);
                 try rt.o0(.sec);
-                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sbc, .imm, 2);
                 try rt.o(.sta, .abs, 0xd012);
                 try rt.st(.sty, .abs, static.raster_idx);
                 try a.jmp(out);
@@ -954,7 +980,7 @@ pub const Rt = struct {
                 try rt.st(.sty, .abs, static.raster_idx);
                 try rt.o(.lda, .indy, rt.w(2));
                 try rt.o0(.sec);
-                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sbc, .imm, 2);
                 try rt.o(.sta, .abs, 0xd012);
                 a.bind(out);
                 // Bit 7 of $D011 is bit 8 of the line: a write to $D011

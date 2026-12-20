@@ -186,6 +186,11 @@ pub const Gen = struct {
     static_l: Label = 0,
     /// The offset in the static RAM of each global and each array.
     global_off: []u32 = &.{},
+    /// The address in the zero page of a global, or 0 for none.
+    global_zp: []u8 = &.{},
+    /// The offset in the static RAM of the copy of the bytes of the zero
+    /// page that the globals use.
+    zp_save: u32 = 0,
     array_off: []u32 = &.{},
     /// The bytes of ztcl::board::data, with their addresses.
     placed: std.ArrayList(struct { addr: u16, bytes: []const u8 }) = .empty,
@@ -194,6 +199,101 @@ pub const Gen = struct {
     frame: Frame = undefined,
     loops: std.ArrayList(struct { brk: Label, cont: Label }) = .empty,
     line: u32 = 0,
+    /// The last stop of an overflow: its line, its offset in the code,
+    /// and its label.
+    ovf_stop: ?struct { line: u32, at: usize, label: Label } = null,
+
+    /// A load or a store of byte `i` of global `id`: in the zero page,
+    /// or in the static RAM.
+    fn glob(g: *Gen, op: enc.Op, id: u16, i: u1) Error!void {
+        const z = g.global_zp[id];
+        if (z != 0) return g.o(op, .zp, z + @as(u16, i));
+        return g.st(op, .abs, g.global_off[id] + i);
+    }
+
+    /// Puts the globals with the most uses in the bytes of the zero page
+    /// of the board: a use in a loop counts 8 times, in a loop in a loop
+    /// 64 times. A global that is the length of a list stays in the
+    /// static RAM: the runtime has its address.
+    fn zpGlobals(g: *Gen) Error!void {
+        const n = g.prog.globals.len;
+        g.global_zp = try g.gpa.alloc(u8, n);
+        @memset(g.global_zp, 0);
+        const slots = (g.board.zp_hi - g.board.zp_lo) / 2;
+        if (slots == 0 or n == 0) return;
+        const uses = try g.gpa.alloc(u64, n);
+        @memset(uses, 0);
+        for (g.prog.procs) |p| countStmts(uses, p.body, 1);
+        for (g.prog.arrays) |ar| if (ar.len) |l| {
+            uses[l] = 0;
+        };
+        const order = try g.gpa.alloc(u16, n);
+        for (order, 0..) |*slot, i| slot.* = @intCast(i);
+        std.mem.sort(u16, order, uses, struct {
+            fn gt(u: []u64, x: u16, y: u16) bool {
+                return u[x] > u[y] or (u[x] == u[y] and x < y);
+            }
+        }.gt);
+        for (order[0..@min(n, slots)], 0..) |id, k| {
+            if (uses[id] == 0) break;
+            g.global_zp[id] = g.board.zp_lo + @as(u8, @intCast(2 * k));
+        }
+    }
+
+    fn countStmts(uses: []u64, body: []const Stmt, w: u64) void {
+        for (body) |s| switch (s.k) {
+            .set_local => |x| countExpr(uses, x.e, w),
+            .set_global => |x| {
+                uses[x.id] += w;
+                countExpr(uses, x.e, w);
+            },
+            .set_elem => |x| {
+                countExpr(uses, x.index, w);
+                countExpr(uses, x.e, w);
+            },
+            .append => |x| countExpr(uses, x.e, w),
+            .@"if" => |x| {
+                for (x.arms) |arm| {
+                    countExpr(uses, arm.cond, w);
+                    countStmts(uses, arm.body, w);
+                }
+                countStmts(uses, x.els, w);
+            },
+            .loop => |x| {
+                const lw = w *| 8;
+                countExpr(uses, x.cond, lw);
+                countStmts(uses, x.body, lw);
+                countStmts(uses, x.step, lw);
+            },
+            .brk, .cont => {},
+            .ret => |r| if (r) |e| countExpr(uses, e, w),
+            .eval => |e| countExpr(uses, e, w),
+            .puts => |p| {
+                for (p.parts) |part| switch (part) {
+                    .text => {},
+                    .value => |e| countExpr(uses, e, w),
+                };
+                if (p.at) |at| for (at) |e| countExpr(uses, e, w);
+            },
+        };
+    }
+
+    fn countExpr(uses: []u64, x: *const Expr, w: u64) void {
+        switch (x.k) {
+            .int, .dbl, .local => {},
+            .global => |id| uses[id] += w,
+            .elem => |e| countExpr(uses, e.index, w),
+            .un => |u| countExpr(uses, u.a, w),
+            .bin => |bn| {
+                countExpr(uses, bn.a, w);
+                countExpr(uses, bn.b, w);
+            },
+            .cond => |c| for (c) |e| countExpr(uses, e, w),
+            .call => |c| for (c.args) |e| countExpr(uses, e, w),
+            .builtin => |bi| for (bi.args) |e| countExpr(uses, e, w),
+            .func => |f| for (f.args) |e| countExpr(uses, e, w),
+        }
+    }
 
     fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
         g.diag.line = g.line;
@@ -285,6 +385,9 @@ pub const Gen = struct {
 
         // The static RAM: the runtime, the globals, the arrays.
         var at: u32 = rt_mod.static.size;
+        g.zp_save = at;
+        at += b.zp_hi - b.zp_lo;
+        try g.zpGlobals();
         g.global_off = try g.gpa.alloc(u32, g.prog.globals.len);
         for (g.prog.globals, 0..) |gl, i| {
             if (gl.ty != .int) return g.fail("global \"{s}\": doubles are not in the 6502 back end", .{gl.name});
@@ -349,6 +452,16 @@ pub const Gen = struct {
         }
         try g.o0(.tsx);
         try g.st(.stx, .abs, rt_mod.static.saved_s);
+        if (b.zp_hi > b.zp_lo) {
+            // Keep the bytes of the zero page of the globals.
+            const l = try g.label();
+            try g.o(.ldx, .imm, b.zp_hi - b.zp_lo - 1);
+            g.bind(l);
+            try g.o(.lda, .zpx, b.zp_lo);
+            try g.st(.sta, .absx, g.zp_save);
+            try g.o0(.dex);
+            try g.branch(.bpl, l);
+        }
         for ([_]u8{ b.zp.sp, b.zp.fp }) |z| {
             try g.a_op_l(.lda, stack_l, .lo);
             try g.o(.sta, .zp, z);
@@ -360,6 +473,7 @@ pub const Gen = struct {
         g.a.jsr(g.proc_labels[0]) catch |e| return g.encErr(e);
         try g.st(.ldx, .abs, rt_mod.static.saved_s);
         try g.o0(.txs);
+        try g.rtCall(.zp_back);
         if (b.port_end != 0) {
             try g.o(.lda, .imm, b.port_end);
             try g.o(.sta, .zp, 1);
@@ -409,9 +523,11 @@ pub const Gen = struct {
         for (g.prog.procs, 0..) |p, id| {
             if (g.a.labels.items[g.proc_labels[id]]) |pos| try marks.append(g.gpa, .{ .addr = @intCast(pos), .name = if (id == 0) "top" else p.name });
         }
-        for (std.enums.values(rt_mod.Routine)) |r| {
-            const l = g.rt.labels[@backingInt(r)] orelse continue;
-            if (g.a.labels.items[l]) |pos| try marks.append(g.gpa, .{ .addr = @intCast(pos), .name = @tagName(r) });
+        // A routine has the name "rt." and its name, apart from the procs.
+        inline for (comptime std.enums.values(rt_mod.Routine)) |r| {
+            if (g.rt.labels[@backingInt(r)]) |l| {
+                if (g.a.labels.items[l]) |pos| try marks.append(g.gpa, .{ .addr = @intCast(pos), .name = "rt." ++ @tagName(r) });
+            }
         }
         if (g.strings.count() > 0) try marks.append(g.gpa, .{ .addr = @intCast(static_addr - total_strings(g)), .name = "strings" });
         std.mem.sort(Image.Mark, marks.items, {}, struct {
@@ -600,9 +716,9 @@ pub const Gen = struct {
             .set_global => |x| {
                 try g.expr(x.e);
                 try g.o(.lda, .zp, g.acc(0));
-                try g.st(.sta, .abs, g.global_off[x.id]);
+                try g.glob(.sta, x.id, 0);
                 try g.o(.lda, .zp, g.acc(1));
-                try g.st(.sta, .abs, g.global_off[x.id] + 1);
+                try g.glob(.sta, x.id, 1);
             },
             .set_elem => |x| {
                 try g.expr(x.index);
@@ -715,9 +831,19 @@ pub const Gen = struct {
 
     // ---- Expressions ----
 
+    /// The stop of an overflow: a BVS to the stop of an earlier check of
+    /// the same line, when it is in reach of a branch, else a stop of
+    /// its own. A line with 2 or more adds has one stop.
     fn overflowCheck(g: *Gen) Error!void {
+        const here = g.a.bytes.items.len;
+        if (g.ovf_stop) |s| {
+            if (s.line == g.line and here + 2 - s.at <= 128) return g.branch(.bvs, s.label);
+        }
         const ok = try g.label();
         try g.branch(.bvc, ok);
+        const stub = try g.label();
+        g.bind(stub);
+        g.ovf_stop = .{ .line = g.line, .at = g.a.bytes.items.len, .label = stub };
         try g.stop(.overflow);
         g.bind(ok);
     }
@@ -917,9 +1043,9 @@ pub const Gen = struct {
             },
             .global => |id| {
                 try g.expr(x);
-                try g.st(.lda, .abs, g.global_off[id]);
+                try g.glob(.lda, id, 0);
                 try g.o(.sta, .zp, g.bz(0));
-                try g.st(.lda, .abs, g.global_off[id] + 1);
+                try g.glob(.lda, id, 1);
                 try g.o(.sta, .zp, g.bz(1));
                 return;
             },
@@ -962,9 +1088,9 @@ pub const Gen = struct {
                 try g.o(.sta, .zp, g.acc(1));
             },
             .global => |id| {
-                try g.st(.lda, .abs, g.global_off[id]);
+                try g.glob(.lda, id, 0);
                 try g.o(.sta, .zp, g.acc(0));
-                try g.st(.lda, .abs, g.global_off[id] + 1);
+                try g.glob(.lda, id, 1);
                 try g.o(.sta, .zp, g.acc(1));
             },
             .elem => |el| {

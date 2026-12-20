@@ -48,6 +48,11 @@ pub const Board = struct {
     /// end; 0 and 0 to keep the port as it is.
     port_run: u8 = 0,
     port_end: u8 = 0,
+    /// Bytes of the zero page, from `zp_lo` to `zp_hi` (one past), for
+    /// the globals with the most uses. The start keeps their old values
+    /// and the end puts them back. 0 and 0 for none.
+    zp_lo: u8 = 0,
+    zp_hi: u8 = 0,
 };
 
 /// The free bytes of the zero page: $FB to $FE, and the temporary bytes
@@ -69,6 +74,10 @@ pub const c64: Board = .{
     .data_hi = 0xd000,
     .port_run = 0x36,
     .port_end = 0x37,
+    // The temporary bytes and the float accumulators of BASIC, which
+    // BASIC does not use while its ROM is off.
+    .zp_lo = 0x39,
+    .zp_hi = 0x73,
 };
 
 /// The C128 in its C128 mode, bank 15: BASIC at $1C01, the BASIC ROM at

@@ -476,3 +476,28 @@ test "6502: a compare with a constant in a condition" {
         \\puts $n
     , "25218\n");
 }
+
+test "6502: two adds of one line share the stop of an overflow" {
+    try expectStop("set x 100\nset y 32700\nputs [expr {$x + 1 + $y}]", .overflow, 3);
+    try expectStop("set x 32767\nset y 0\nputs [expr {$y + 1 + $x}]", .overflow, 3);
+    try expectOut("set x 100\nputs [expr {$x + 1 + 2 - 3}]", "100\n");
+}
+
+test "6502: the globals with the most uses go in the zero page, and BASIC gets its bytes back" {
+    try expectOut(
+        \\set a 1
+        \\set b 2
+        \\for {set i 0} {$i < 10} {incr i} { set a [expr {$a + $b}] }
+        \\puts "$a $b $i"
+    , "21 2 10\n");
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    const img = try gen.compile(arena.allocator(), &board.c64, "set a 0\nfor {set i 0} {$i < 3} {incr i} { incr a }\nputs $a", &d);
+    // The code has LDA $39 or STA $39: a global in the zero page.
+    var found = false;
+    for (img.bytes[0 .. img.bytes.len - 1], 0..) |op, i| {
+        if ((op == 0xa5 or op == 0x85) and img.bytes[i + 1] == 0x39) found = true;
+    }
+    try std.testing.expect(found);
+}
