@@ -244,6 +244,7 @@ pub const Features = struct {
     wide_arithmetic: bool = false,
     /// A v128 in a type, a local, a global, or an instruction.
     simd: bool = false,
+    relaxed_simd: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -1499,7 +1500,7 @@ fn compileFd(k: *Compiler) DecodeError!void {
     const r = k.r;
     const c = k.c;
     const sub = try r.u32_();
-    if (sub > 255) return r.fail("illegal opcode");
+    if (sub > 0x113) return r.fail("illegal opcode");
     const code: u16 = @intCast(op.fd + sub);
     c.m.features.simd = true;
     switch (sub) {
@@ -1581,6 +1582,25 @@ fn compileFd(k: *Compiler) DecodeError!void {
         },
         14, 35...76, 78...81, 101, 102, 110...115, 118...121, 123, 130, 133, 134, 142...147, 149...153, 155...159, 174, 177, 181...186, 188...191, 206, 209, 213...223, 228...235, 240...247 => {
             try k.pops(&.{ V, V });
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        // The relaxed SIMD of WebAssembly 3.0.
+        0x101...0x104 => {
+            c.m.features.relaxed_simd = true;
+            try k.pop(V);
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        0x100, 0x10d...0x112 => {
+            c.m.features.relaxed_simd = true;
+            try k.pops(&.{ V, V });
+            try k.pushT(V);
+            try k.emit(.{ .op = code });
+        },
+        0x105...0x10c, 0x113 => {
+            c.m.features.relaxed_simd = true;
+            try k.pops(&.{ V, V, V });
             try k.pushT(V);
             try k.emit(.{ .op = code });
         },

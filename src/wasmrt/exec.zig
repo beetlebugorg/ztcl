@@ -1295,7 +1295,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
     switch (ins.op) {
         // `a` of drop and select, and `b` of the local instructions, is
         // the width in slots: 2 for a v128.
-        op.fd...op.fd + 255 => sp = try @import("simd.zig").run(inst, st, sp, ins),
+        op.fd...op.fd + 0x113 => sp = try @import("simd.zig").run(inst, st, sp, ins),
         0x1a => sp -= if (ins.a == 2) 2 else 1,
         0x1b => if (ins.a == 2) {
             sp -= 3;

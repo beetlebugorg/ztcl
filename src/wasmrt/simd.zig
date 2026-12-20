@@ -312,6 +312,7 @@ fn splat(comptime T: type, x: u64) u128 {
 pub fn run(inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!usize {
     var sp = sp_in;
     const sub: u16 = ins.op - op.fd;
+    if (sub >= 0x100) return relaxed(inst, st, sp, ins, sub);
     switch (sub) {
         // The loads: an i32 address to a v128.
         0...10, 92, 93 => {
@@ -684,4 +685,95 @@ fn binary(sub: u16, x: u128, y: u128) u128 {
         247 => lanes2(f64, x, y, Ops(f64).pmax),
         else => unreachable,
     };
+}
+
+/// The relaxed SIMD of WebAssembly 3.0. The engine gives each one the
+/// result of a fixed choice: the deterministic instruction that it
+/// relaxes where one exists, and a fused multiply-add for madd.
+fn relaxed(inst: *exec.Instance, st: [*]u64, sp: usize, ins: Ins, sub: u16) exec.Error!usize {
+    const same: ?u16 = switch (sub) {
+        0x100 => 14, // i8x16.swizzle
+        0x101 => 248, // i32x4.trunc_sat_f32x4_s
+        0x102 => 249,
+        0x103 => 252, // i32x4.trunc_sat_f64x2_s_zero
+        0x104 => 253,
+        0x109...0x10c => 82, // v128.bitselect
+        0x10d => 232, // f32x4.min
+        0x10e => 233,
+        0x10f => 244, // f64x2.min
+        0x110 => 245,
+        0x111 => 130, // i16x8.q15mulr_sat_s
+        else => null,
+    };
+    if (same) |s| {
+        var x = ins;
+        x.op = op.fd + s;
+        return run(inst, st, sp, x);
+    }
+    switch (sub) {
+        0x105...0x108 => {
+            const a = get(st, sp - 6);
+            const b = get(st, sp - 4);
+            const c = get(st, sp - 2);
+            const neg = sub == 0x106 or sub == 0x108;
+            put(st, sp - 6, if (sub <= 0x106) madd(f32, a, b, c, neg) else madd(f64, a, b, c, neg));
+            return sp - 4;
+        },
+        0x112 => {
+            const a = get(st, sp - 4);
+            const b = get(st, sp - 2);
+            var out: u128 = 0;
+            for (0..8) |i| {
+                const p = dotPair(a, b, i);
+                out |= @as(u128, @as(u16, @truncate(@as(u32, @bitCast(p))))) << @intCast(i * 16);
+            }
+            put(st, sp - 4, out);
+            return sp - 2;
+        },
+        0x113 => {
+            const a = get(st, sp - 6);
+            const b = get(st, sp - 4);
+            const c = get(st, sp - 2);
+            var out: u128 = 0;
+            for (0..4) |i| {
+                // Each pair sum wraps to i16 first, as the dot of i16x8.
+                const lo: i16 = @truncate(dotPair(a, b, 2 * i));
+                const hi: i16 = @truncate(dotPair(a, b, 2 * i + 1));
+                const acc: i32 = @bitCast(@as(u32, @truncate(c >> @intCast(i * 32))));
+                const v = acc +% @as(i32, lo) +% @as(i32, hi);
+                out |= @as(u128, @as(u32, @bitCast(v))) << @intCast(i * 32);
+            }
+            put(st, sp - 6, out);
+            return sp - 4;
+        },
+        else => unreachable,
+    }
+}
+
+/// The sum of the products of the signed bytes 2i and 2i+1 of `a` and `b`.
+fn dotPair(a: u128, b: u128, i: usize) i32 {
+    var sum: i32 = 0;
+    for (0..2) |j| {
+        const k: u7 = @intCast((2 * i + j) * 8);
+        const x: i8 = @bitCast(@as(u8, @truncate(a >> k)));
+        const y: i8 = @bitCast(@as(u8, @truncate(b >> k)));
+        sum += @as(i32, x) * @as(i32, y);
+    }
+    return sum;
+}
+
+/// a * b + c in each lane with one rounding, or -(a * b) + c.
+fn madd(comptime T: type, a: u128, b: u128, c: u128, neg: bool) u128 {
+    const U = if (T == f32) u32 else u64;
+    const w = @bitSizeOf(T);
+    var out: u128 = 0;
+    for (0..128 / w) |i| {
+        const sh: u7 = @intCast(i * w);
+        const x: T = @bitCast(@as(U, @truncate(a >> sh)));
+        const y: T = @bitCast(@as(U, @truncate(b >> sh)));
+        const z: T = @bitCast(@as(U, @truncate(c >> sh)));
+        const r = @mulAdd(T, if (neg) -x else x, y, z);
+        out |= @as(u128, @as(U, @bitCast(r))) << sh;
+    }
+    return out;
 }
