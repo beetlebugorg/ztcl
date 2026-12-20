@@ -76,3 +76,32 @@ Step 1 is small and lands on its own. Steps 2 and 3 are weeks of work.
 The owner decides after the numbers of step 1 whether the gain is in the
 parse trees and `Code` (this plan) or elsewhere, such as the theme
 sheets that ztk#2449 already shares.
+
+## Step 2, revised: a shallow copy in place of a side table
+
+The numbers on main (codetools.tcl, 63 procs, 45 KB of body text): the
+procs after the source take 173 KB live; after a compile of each, 1.22 MB
+live and 1.69 MB charged.
+
+| Part | Count | Size each | Bytes | Kind |
+|---|---|---|---|---|
+| `Cmd` | 1,692 | 104 | 176 K | caches of one interp |
+| instructions | 10,210 | 16 | 163 K | read-only |
+| words | about 5,000 | 40 | about 200 K | read-only, but a `Part` points to a nested `Script` |
+| ranges | 1,955 | 16 | 31 K | read-only |
+| literals | 1,858 | | | records of one heap |
+
+A side table puts one more load on each call, in the VM and in the JIT.
+A shallow copy puts none: each interp keeps its own `Cmd` arrays and its
+own `Code` header, with the caches in place as now, and these point to
+the read-only parts of one shared copy: the instructions, the ranges,
+the tables, the names, and the text. The hot paths do not change.
+
+The cost of a child is then its `Cmd` arrays and `Code` headers, about
+a third of the compiled bytes, and #2555 shrinks `Cmd`.
+
+What a shared part must not hold: a pointer to a record of one heap. A
+`Word` holds a nested `Script` in a `Part`, and a literal `Value`; a
+`Code` holds `lits`. Step 3 freezes the literals in the region of the
+store, and the copy of a child copies each nested `Script` with its
+`Cmd` arrays.
