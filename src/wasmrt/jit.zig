@@ -20,6 +20,7 @@ pub const run = rt.run;
 pub const lock = rt.lock;
 pub const unlock = rt.unlock;
 pub const freeCode = rt.freeCode;
+pub const fits = rt.fits;
 
 /// The machine code of the last compile, for `wasm-bench -dump`.
 pub fn lastCode() []const u8 {

@@ -339,7 +339,9 @@ pub fn main(init: std.process.Init) !u8 {
     var i: usize = 1;
     while (i + 1 < args.len) : (i += 2) {
         const v = try std.fmt.parseInt(u64, args[i + 1], 10);
-        if (std.mem.eql(u8, args[i], "-seed")) seed = v else if (std.mem.eql(u8, args[i], "-count")) count = v;
+        if (std.mem.eql(u8, args[i], "-seed")) seed = v else if (std.mem.eql(u8, args[i], "-count")) count = v else if (std.mem.eql(u8, args[i], "-guard") and v != 0) {
+            if (!@import("guard.zig").enable()) std.debug.print("wasm-fuzz: no guard pages here\n", .{});
+        }
     }
     var prng = std.Random.DefaultPrng.init(seed);
     const r = prng.random();

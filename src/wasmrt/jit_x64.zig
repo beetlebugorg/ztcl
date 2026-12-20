@@ -59,6 +59,7 @@ const x64 = @import("../jit/x64.zig");
 const mod = @import("module.zig");
 const exec = @import("exec.zig");
 const rt = @import("jit_rt.zig");
+const guard = @import("guard.zig");
 const jc = @import("jit_cache.zig");
 const RC = jc.Cache(Compiler, u4);
 
@@ -134,6 +135,8 @@ const Compiler = struct {
     func_labels: []Label,
     trap_labels: [16]Label = undefined,
     trap_rax: Label = undefined,
+    /// No bounds checks: the code runs on a memory with guard pages.
+    guarded: bool = false,
     exit: Label = undefined,
     /// A label for each instruction that is a branch target, or null.
     targets: []?Label = &.{},
@@ -1225,7 +1228,10 @@ const Compiler = struct {
     }
 
     /// The address of an access of `n` bytes after the bounds check: the
-    /// memory operand, or null when the offset is too large.
+    /// memory operand, or null when the offset is too large. Code for a
+    /// memory with guard pages has no check: an access past the size
+    /// faults, and `guard.zig` makes the fault a trap. x86-64 writes no
+    /// byte of a store that faults.
     fn address(k: *Compiler, ins: *const mod.Ins, at: u32, n: u32) !?M {
         const end = ins.b + n;
         if (end > 0x7fff_ffff) return null;
@@ -1233,7 +1239,7 @@ const Compiler = struct {
         if (e.k == .imm) {
             const last = e.v + end;
             if (last <= 0x7fff_ffff) {
-                if (last > k.rc.chk_imm) {
+                if (last > k.rc.chk_imm and !k.guarded) {
                     k.fuse = true;
                     try k.enc(null, true, &.{0x81}, 7, .{ .m = ctxM(off.mem_len) }, false, &i32b(@intCast(last)));
                     try k.jcc(.b, k.trap_labels[T.oob]);
@@ -1244,7 +1250,7 @@ const Compiler = struct {
         }
         if (e.k == .local and k.rc.lreg[@intCast(e.v)] != jc.no_reg and !k.rc.lfloat[@intCast(e.v)]) {
             const lr: u4 = @intCast(k.rc.lreg[@intCast(e.v)]);
-            if (k.rc.chk[lr] < end) {
+            if (k.rc.chk[lr] < end and !k.guarded) {
                 const t = try k.rc.allocG();
                 try k.lea(t, .{ .base = lr, .disp = @intCast(end) });
                 k.fuse = true;
@@ -1255,11 +1261,13 @@ const Compiler = struct {
             return .{ .base = R13, .index = lr, .disp = @intCast(ins.b) };
         }
         const ar = try k.rc.toG(at);
-        const t = try k.rc.allocG();
-        try k.lea(t, .{ .base = ar, .disp = @intCast(end) });
-        k.fuse = true;
-        try k.alu(.cmp, true, t, .{ .m = ctxM(off.mem_len) });
-        try k.jcc(.a, k.trap_labels[T.oob]);
+        if (!k.guarded) {
+            const t = try k.rc.allocG();
+            try k.lea(t, .{ .base = ar, .disp = @intCast(end) });
+            k.fuse = true;
+            try k.alu(.cmp, true, t, .{ .m = ctxM(off.mem_len) });
+            try k.jcc(.a, k.trap_labels[T.oob]);
+        }
         return .{ .base = R13, .index = ar, .disp = @intCast(ins.b) };
     }
 
@@ -1418,12 +1426,14 @@ fn finish(gpa: std.mem.Allocator, m: *const mod.Module, k: *const Compiler, plac
     for (code.funcs, k.func_labels) |*f, l| f.* = base + k.s.labelPos(l);
     code.entry = @ptrFromInt(base);
     code.n_ic = k.n_ic;
+    code.guarded = k.guarded;
+    code.trap_pc = base + k.s.labelPos(k.trap_rax);
     return code;
 }
 
 /// The machine code of all functions of `m` in `s0`.
 fn assemble(a: std.mem.Allocator, m: *const mod.Module, s0: Asm, total: usize) !Compiler {
-    var k: Compiler = .{ .s = s0, .m = m, .func_labels = try a.alloc(Label, m.funcs.len), .a = a };
+    var k: Compiler = .{ .s = s0, .m = m, .func_labels = try a.alloc(Label, m.funcs.len), .a = a, .guarded = guard.active() };
     for (k.func_labels) |*l| l.* = try k.s.newLabel();
     for (&k.trap_labels) |*l| l.* = try k.s.newLabel();
     k.trap_rax = try k.s.newLabel();

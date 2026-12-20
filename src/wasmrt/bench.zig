@@ -8,7 +8,7 @@
 //! import gives the code ENOSYS. The output of the two tiers must be
 //! equal, else the program fails.
 //!
-//! Usage: wasm-bench ?-runs N? ?-tier jit|interp|both? ?-stdin FILE? FILE.wasm...
+//! Usage: wasm-bench ?-runs N? ?-tier jit|interp|both? ?-guard? ?-stdin FILE? FILE.wasm...
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -176,6 +176,10 @@ pub fn main(init: std.process.Init) !u8 {
         if (std.mem.eql(u8, a, "-stdin")) {
             i += 1;
             stdin_bytes = try Io.Dir.cwd().readFileAlloc(io, args[i], init.arena.allocator(), .limited(256 << 20));
+            continue;
+        }
+        if (std.mem.eql(u8, a, "-guard")) {
+            if (!@import("guard.zig").enable()) std.debug.print("wasm-bench: no guard pages here\n", .{});
             continue;
         }
         if (std.mem.eql(u8, a, "-tier")) {

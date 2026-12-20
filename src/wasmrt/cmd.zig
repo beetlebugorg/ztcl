@@ -143,13 +143,20 @@ fn room(ctx: ?*anyopaque) usize {
     return it.mem_limit -| it.memUsed();
 }
 
+/// The memory count of the bytes of a memory with guard pages: the same
+/// count and the same check as an allocation of the bytes.
+fn charge(ctx: ?*anyopaque, len: usize, add: bool) bool {
+    const it: *Interp = @ptrCast(@alignCast(ctx.?));
+    return interp.Counting.chargeSpan(&it.counter, len, add);
+}
+
 fn state(it: *Interp) Error!*State {
     if (it.wasm_state) |p| return @ptrCast(@alignCast(p));
     const gpa = it.heap.backing;
     const s = try gpa.create(State);
     s.* = .{ .store = exec.Store.init(gpa) };
     s.store.units = &it.compute_limit;
-    s.store.grow_hook = .{ .ctx = it, .fits = fits, .room = room };
+    s.store.grow_hook = .{ .ctx = it, .fits = fits, .room = room, .charge = charge };
     it.wasm_state = s;
     return s;
 }

@@ -51,6 +51,9 @@ pub const Ctx = extern struct {
     /// the call_indirect that calls `hIndirect`.
     ic: u64 = 0,
     ic_site: u64 = 0,
+    /// The trap exit of code with no bounds checks on a memory with
+    /// guard pages, or 0: the fault handler of `guard.zig` goes there.
+    trap_pc: u64 = 0,
 };
 
 pub const off = struct {
@@ -77,7 +80,20 @@ pub const Code = struct {
     funcs: []usize,
     /// The count of the call_indirect sites of table 0 with a cache.
     n_ic: u32 = 0,
+    /// True when the code has no bounds checks: it runs only on a memory
+    /// with guard pages (`guard.zig`).
+    guarded: bool = false,
+    /// The address of the trap exit, which takes the trap code in rax or
+    /// x0.
+    trap_pc: usize = 0,
 };
+
+/// True when `code` can run on the memory of `inst`: code with bounds
+/// checks runs on each memory, and code without them needs guard pages.
+pub fn fits(code: *const Code, inst: *const exec.Instance) bool {
+    if (!code.guarded) return true;
+    return inst.mems.len == 0 or inst.mems[0].guarded;
+}
 
 // ---- Trap codes ----
 
@@ -290,6 +306,7 @@ pub fn run(s: *exec.Store, code: *const Code, inst: *exec.Instance, idx: usize) 
         } else |_| {}
     }
     if (inst.jit_ic.len > 0) ctx.ic = @intFromPtr(inst.jit_ic.ptr);
+    if (code.guarded) ctx.trap_pc = code.trap_pc;
     refresh(&ctx);
     const rc = code.entry(&ctx, code.funcs[idx]);
     if (rc != 0) return errorOf(rc);

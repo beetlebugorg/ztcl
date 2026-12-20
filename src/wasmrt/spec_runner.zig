@@ -429,6 +429,10 @@ pub fn main(init: std.process.Init) !u8 {
             verbose = true;
             continue;
         }
+        if (std.mem.eql(u8, path, "-guard")) {
+            if (!@import("guard.zig").enable()) std.debug.print("wasm-spec: no guard pages here\n", .{});
+            continue;
+        }
         if (std.mem.eql(u8, path, "-nojit")) {
             jit_on = false;
             continue;

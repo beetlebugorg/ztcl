@@ -41,6 +41,7 @@ const Ins = mod.Ins;
 const op = mod.op;
 const jit = @import("jit.zig");
 const shared_mem = @import("shared_mem.zig");
+const guard = @import("guard.zig");
 const cont = @import("cont.zig");
 
 pub const Trap = error{
@@ -164,6 +165,9 @@ pub const Memory = struct {
     /// thread can read them while it grows.
     shared: bool = false,
     room: []u8 = &.{},
+    /// The bytes are the start of a reservation with guard pages
+    /// (`guard.zig`).
+    guarded: bool = false,
     /// A shared memory: the instances that hold it, the largest size in
     /// bytes in the memory limits of their stores, the lock of a grow,
     /// and the number of its handle, or 0 (`shared_mem.zig`).
@@ -261,6 +265,10 @@ pub const GrowHook = struct {
     fits: *const fn (ctx: ?*anyopaque, more: usize) bool,
     /// The bytes that the store has room for, for a shared memory.
     room: ?*const fn (ctx: ?*anyopaque) usize = null,
+    /// Adds bytes to the memory count, or takes them away, with the
+    /// same check as an allocation: for the bytes of a memory with guard
+    /// pages, which are not an allocation of the store.
+    charge: ?*const fn (ctx: ?*anyopaque, len: usize, add: bool) bool = null,
 };
 
 pub const Store = struct {
@@ -361,7 +369,7 @@ pub const Store = struct {
                 shared_mem.release(m);
                 continue;
             }
-            s.gpa.free(m.bytes);
+            s.freeBytes(m);
             s.gpa.destroy(m);
         }
         for (inst.own_globals) |g| s.gpa.destroy(g);
@@ -444,6 +452,23 @@ pub const Store = struct {
         return s.fits(more);
     }
 
+    /// Adds `len` bytes to the memory count of the store, or takes them
+    /// away, for the bytes of a memory that are not an allocation of
+    /// `gpa` (`guard.zig`). False when they do not fit.
+    fn charge(s: *Store, len: usize, add: bool) bool {
+        const h = s.grow_hook orelse return true;
+        const f = h.charge orelse return true;
+        return f(h.ctx, len, add);
+    }
+
+    /// Frees the bytes of the memory `m` of the store.
+    fn freeBytes(s: *Store, m: *Memory) void {
+        if (m.guarded) {
+            _ = s.charge(m.bytes.len, false);
+            guard.free(m.bytes);
+        } else s.gpa.free(m.bytes);
+    }
+
     fn fits(s: *Store, more: usize) bool {
         const h = s.grow_hook orelse return true;
         return h.fits(h.ctx, more);
@@ -495,6 +520,15 @@ pub const Store = struct {
         // The room of a shared memory has the maximum: its bytes are
         // zero already.
         if (m.shared) return if (shared_mem.grow(m, bytes)) old else null;
+        if (m.guarded) {
+            if (!s.charge(bytes - m.bytes.len, true)) return null;
+            if (!guard.grow(m.bytes.ptr, m.bytes.len, bytes)) {
+                _ = s.charge(bytes - m.bytes.len, false);
+                return null;
+            }
+            m.bytes = m.bytes.ptr[0..bytes];
+            return old;
+        }
         const nb = s.gpa.realloc(m.bytes, bytes) catch return null;
         @memset(nb[m.bytes.len..], 0);
         m.bytes = nb;
@@ -669,6 +703,22 @@ pub const Store = struct {
                 made_mems += 1;
                 inst.mems[mi + i] = sm;
                 continue;
+            } else if (guard.active() and !l.is64 and l.page_log2 == 16 and l.min <= mod.max_pages) {
+                // Guard pages: a reservation, and the bytes of the minimum
+                // in the memory count, as an allocation.
+                const bytes: usize = @intCast(l.min << l.page_log2);
+                if (!s.fits(bytes)) return error.OutOfMemory;
+                if (guard.reserve(bytes)) |b| {
+                    if (!s.charge(bytes, true)) {
+                        guard.free(b);
+                        return error.OutOfMemory;
+                    }
+                    mem.bytes = b;
+                    mem.guarded = true;
+                } else if (bytes > 0) {
+                    mem.bytes = try a.alloc(u8, bytes);
+                    @memset(mem.bytes, 0);
+                }
             } else if (l.min > 0) {
                 if (l.min > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
                 const bytes: usize = @intCast(l.min << l.page_log2);
@@ -1259,10 +1309,10 @@ fn run(s: *Store, addr: u32) Error!void {
         const w = fi.kind.wasm;
         if (w.inst.dead) return error.InstanceDeleted;
         if (jit.supported and s.jit_on) {
-            if (try jitCode(w.inst.module)) |c| {
+            if (try jitCode(w.inst.module)) |c| if (jit.fits(c, w.inst)) {
                 const idx = (@intFromPtr(w.func) - @intFromPtr(w.inst.module.funcs.ptr)) / @sizeOf(mod.Func);
                 return jit.run(s, c, w.inst, idx);
-            }
+            };
         }
         try s.tick();
         func = w.func;

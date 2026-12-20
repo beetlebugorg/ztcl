@@ -40,6 +40,7 @@ const a64 = @import("../jit/a64.zig");
 const mod = @import("module.zig");
 const exec = @import("exec.zig");
 const rt = @import("jit_rt.zig");
+const guard = @import("guard.zig");
 const jc = @import("jit_cache.zig");
 
 const Asm = a64.Asm;
@@ -119,6 +120,9 @@ const Compiler = struct {
     trap_labels: [16]Label = undefined,
     trap_used: u16 = 0,
     trap_x0: Label = undefined,
+    /// No bounds checks on loads: the code runs on a memory with guard
+    /// pages.
+    guarded: bool = false,
     exit: Label = undefined,
     /// A label for each instruction that is a branch target, or null.
     targets: []?Label = &.{},
@@ -1001,11 +1005,16 @@ const Compiler = struct {
         const s = &k.s;
         const end = ins.b + n;
         if (end > 0x7fff_ffff) return null;
+        // On a memory with guard pages, an access past the size faults
+        // and `guard.zig` makes the fault a trap. A store of more than
+        // one byte keeps its check: arm64 can write the bytes before the
+        // end of the memory when the rest of the store faults.
+        const check = !k.guarded or (ins.op >= 0x36 and ins.op <= 0x3e and n > 1);
         const e = k.rc.vs[at];
         if (e.k == .imm) {
             const last = e.v + end;
             if (last <= 0x7fff_ffff) {
-                if (last > k.rc.chk_imm) {
+                if (check and last > k.rc.chk_imm) {
                     try s.movImm(.x16, @intCast(last));
                     try k.cmp(true, MLEN, .{ .r = X16 });
                     try s.bcond(.lo, (try k.trap(T.oob)));
@@ -1017,7 +1026,7 @@ const Compiler = struct {
         }
         const ar = try k.rc.toG(at);
         const lr = if (e.k == .local) k.rc.intReg(@intCast(e.v)) else null;
-        if (lr == null or k.rc.chk[ar] < end) {
+        if (check and (lr == null or k.rc.chk[ar] < end)) {
             try k.addK(X16, ar, end);
             try k.cmp(true, X16, .{ .r = MLEN });
             try s.bcond(.hi, (try k.trap(T.oob)));
@@ -1151,12 +1160,14 @@ fn finish(gpa: std.mem.Allocator, m: *const mod.Module, k: *const Compiler, plac
     for (code.funcs, k.func_labels) |*f, l| f.* = base + k.s.labelPos(l);
     code.entry = @ptrFromInt(base);
     code.n_ic = k.n_ic;
+    code.guarded = k.guarded;
+    code.trap_pc = base + k.s.labelPos(k.trap_x0);
     return code;
 }
 
 /// The machine code of all functions of `m` in `s0`.
 fn assemble(a: std.mem.Allocator, m: *const mod.Module, s0: Asm, total: usize) !Compiler {
-    var k: Compiler = .{ .s = s0, .m = m, .func_labels = try a.alloc(Label, m.funcs.len), .a = a };
+    var k: Compiler = .{ .s = s0, .m = m, .func_labels = try a.alloc(Label, m.funcs.len), .a = a, .guarded = guard.active() };
     for (k.func_labels) |*l| l.* = try k.s.newLabel();
     k.trap_x0 = try k.s.newLabel();
     k.exit = try k.s.newLabel();

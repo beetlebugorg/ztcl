@@ -154,6 +154,45 @@ test "ztcl::wasm: memory" {
     try std.testing.expectEqualStrings("-1", got);
 }
 
+/// The output and the memory count of `script` after `setup`.
+fn runCount(script: []const u8) !struct { []const u8, usize } {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    try it.deny(@backingInt(tcl.interp.Capability.clock));
+    const text = try std.mem.concat(std.testing.allocator, u8, &.{ setup, script });
+    defer std.testing.allocator.free(text);
+    const v = try it.eval(text);
+    return .{ try std.testing.allocator.dupe(u8, try it.str(v)), it.counter.used };
+}
+
+test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2469)" {
+    const guard = @import("guard.zig");
+    // A load past the end of 1 page, a grow, the same load, and a load
+    // past the end of 2 pages, in the JIT code of `sum`.
+    const script =
+        \\set r {}
+        \\lappend r [catch {ztcl::wasm call $w sum 65530 10} e] $e
+        \\lappend r [ztcl::wasm call $w grow 1]
+        \\lappend r [ztcl::wasm call $w sum 65530 10]
+        \\lappend r [catch {ztcl::wasm call $w sum 131070 10} e] $e
+    ;
+    if (guard.active()) return error.SkipZigTest;
+    // The first run in the process makes caches of the process, so its
+    // memory count differs: the second run is the reference.
+    const warm, _ = try runCount(script);
+    std.testing.allocator.free(warm);
+    const off, const off_used = try runCount(script);
+    defer std.testing.allocator.free(off);
+    if (!guard.enable()) return error.SkipZigTest;
+    const on, const on_used = try runCount(script);
+    defer std.testing.allocator.free(on);
+    try std.testing.expectEqualStrings(off, on);
+    try std.testing.expect(std.mem.startsWith(u8, on, "1 "));
+    try std.testing.expectEqual(off_used, on_used);
+}
+
 // A memory64 memory $a of 1 page and a memory $b of 1 page, with the
 // exports put, get (a), copy (one byte of a to 5 of b), getb, size, and
 // grow (a).
