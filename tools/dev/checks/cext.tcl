@@ -85,7 +85,7 @@ check wasm-spec cext -needs wasm-tools {
     sh git -C $d fetch -q --depth 1 origin $commit
     sh git -C $d checkout -q FETCH_HEAD -- test/core
     step "convert the tests"
-    foreach f [lsort [glob $d/test/core/*.wast]] {
+    foreach f [lsort [glob $d/test/core/*.wast $d/test/core/simd/*.wast]] {
         set n [file rootname [file tail $f]]
         file mkdir $d/json/$n
         sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
