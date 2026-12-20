@@ -287,6 +287,13 @@ pub fn Tcl_GetCommandInfo(ip: *Interp, name: [*:0]const u8, info: *CmdInfo) call
 pub fn Tcl_GetCommandInfoFromToken(c: ?*Command, info: *CmdInfo) callconv(.c) c_int {
     const cmd = c orelse return 0;
     if (!cmd.live) return 0;
+    if (cmd.proc == null and cmd.nre == null) {
+        // The token of a command of ztcl (`Tcl_FindCommand`): its info
+        // calls it as `Tcl_GetCommandInfo` gives it.
+        const name = gpa.dupeSentinel(u8, cmd.name, 0) catch panicText("out of memory");
+        defer gpa.free(name);
+        return Tcl_GetCommandInfo(cmd.interp, name.ptr, info);
+    }
     infoOf(cmd, info);
     return 1;
 }

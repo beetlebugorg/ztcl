@@ -644,7 +644,8 @@ pub const ops = struct {
         if (std.mem.eql(u8, try it.str(args[0]), "add")) {
             if (args.len < 4) return it.fail("the operation exec_target needs 4 arguments", .{});
             const level = try it.int(args[2]);
-            try trace.addExecTarget(it, try H.target(it, id), if (level <= 0) 0 else @intCast(@min(level, std.math.maxInt(u32))), try it.int(args[3]) != 0);
+            // A level of 0 or less traces each level, as in Tcl.
+            try trace.addExecTarget(it, try H.target(it, id), if (level <= 0) std.math.maxInt(u32) else @intCast(@min(level, std.math.maxInt(u32))), try it.int(args[3]) != 0);
         } else _ = trace.removeExecTarget(it, id, H.isTarget);
         return Value.empty;
     }

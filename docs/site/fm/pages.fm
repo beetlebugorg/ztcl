@@ -60,6 +60,7 @@ docs/capi/encoding.md capi/encoding/ "Tcl C API: encodings"
 docs/capi/utf.md capi/utf/ "Tcl C API: characters"
 docs/capi/format.md capi/format/ "Tcl C API: numbers and formats"
 docs/capi/handlers.md capi/handlers/ "Tcl C API: handlers and data of an interpreter"
+docs/capi/token.md capi/token/ "Tcl C API: command tokens and traces"
 docs/webassembly.md webassembly/ WebAssembly
 docs/dom.md dom/ "Tcl in a web page"
 group Tools
