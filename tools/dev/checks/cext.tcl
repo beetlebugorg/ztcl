@@ -93,8 +93,13 @@ check wasm-spec cext -needs wasm-tools {
     # The tests of the proposals of WebAssembly 3.0 that the engine has,
     # each a folder of test/core at a newer commit. The core files stay
     # at the commit above until the engine has the other parts of 3.0.
-    set proposals {}
-    if {[llength $proposals]} {
+    # Each entry: a folder, then the files it leaves out until the
+    # engine has what they need. In exceptions, cast.wast and the type
+    # recursion of tag.wast need typed references and GC, and the module
+    # of try_table.wast uses return_call (tail calls).
+    set proposals {exceptions {cast tag try_table}}
+    set dirs [dict keys $proposals]
+    if {[llength $dirs]} {
         set p [file join [env DEV_RUN] wasm-spec-3]
         set commit3 281d7a72812a99624ab144b791c8349833ec2bb8
         step "fetch the proposal tests at $commit3"
@@ -102,9 +107,10 @@ check wasm-spec cext -needs wasm-tools {
         sh git init -q $p
         sh git -C $p remote add origin https://github.com/WebAssembly/spec.git
         sh git -C $p fetch -q --depth 1 origin $commit3
-        sh git -C $p checkout -q FETCH_HEAD -- {*}[lmap x $proposals {string cat test/core/ $x}]
-        foreach dir $proposals {
+        sh git -C $p checkout -q FETCH_HEAD -- {*}[lmap x $dirs {string cat test/core/ $x}]
+        dict for {dir out} $proposals {
             foreach f [lsort [glob $p/test/core/$dir/*.wast]] {
+                if {[file rootname [file tail $f]] in $out} continue
                 set n $dir-[file rootname [file tail $f]]
                 file mkdir $d/json/$n
                 sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null

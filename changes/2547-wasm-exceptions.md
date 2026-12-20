@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **Exceptions in the wasm engine** (#2547): `ztcl::wasm` reads the exception handling of WebAssembly 3.0: tags (and their imports and exports), the type `exnref`, `try_table` with `catch`, `catch_ref`, `catch_all`, and `catch_all_ref`, `throw`, and `throw_ref`. An exception that no handler catches ends the call with `wasm trap: uncaught exception`. A trap or a Tcl error is never an exception. A module with exceptions runs in the interpreter.

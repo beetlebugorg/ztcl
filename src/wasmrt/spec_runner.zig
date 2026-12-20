@@ -230,6 +230,12 @@ fn runFile(r: *Runner, text: []const u8) !void {
                 const got = exec.trapText(e);
                 note(r, std.mem.startsWith(u8, want, got) or std.mem.startsWith(u8, got, want), line, kind, got);
             }
+        } else if (std.mem.eql(u8, kind, "assert_exception")) {
+            if (doAction(r, c.object.get("action").?, &results)) |_| {
+                note(r, false, line, kind, "no exception");
+            } else |e| {
+                note(r, e == error.Exception, line, kind, @errorName(e));
+            }
         } else if (std.mem.eql(u8, kind, "assert_invalid") or std.mem.eql(u8, kind, "assert_malformed")) {
             if (!std.mem.eql(u8, str(c, "module_type") orelse "binary", "binary")) {
                 r.skip += 1;

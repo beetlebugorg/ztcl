@@ -21,6 +21,13 @@
 //! accepts the new bytes. The count of frames and the count of stack
 //! slots have a maximum, and a deeper call traps.
 //!
+//! Exceptions: `throw` keeps the values of the exception in
+//! `Store.exns` and unwinds. The innermost handler of the function whose
+//! range has the pc and whose clause matches the tag takes it: its values
+//! go to the height of the target label, as with a branch. Else the frame
+//! goes and the search goes on in the caller, up to the frame where the
+//! run began. A trap does not unwind to a handler.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -49,6 +56,10 @@ pub const Trap = error{
     InstanceDeleted,
     /// A WASI program called `proc_exit`; `Store.exit_code` has the code.
     Exit,
+    /// A wasm exception that no handler caught; `Store.pending` has it.
+    Exception,
+    /// `throw_ref` of a null reference.
+    NullExnRef,
 };
 
 pub const Error = Trap || error{
@@ -73,6 +84,8 @@ pub fn trapText(e: anyerror) []const u8 {
         error.ComputeLimit => "compute limit reached",
         error.InstanceDeleted => "the instance of the function is deleted",
         error.Exit => "exit",
+        error.Exception => "uncaught exception",
+        error.NullExnRef => "null exception reference",
         error.OutOfMemory => "out of memory",
         else => "host error",
     };
@@ -115,7 +128,12 @@ pub const Extern = union(mod.ExternKind) {
     table: *Table,
     mem: *Memory,
     global: *Global,
+    /// The address of a tag in `Store.tags`.
+    tag: u32,
 };
+
+/// An exception: the address of its tag and the values of its params.
+pub const Exn = struct { tag: u32, vals: []u64 };
 
 pub const Instance = struct {
     module: *const Module,
@@ -123,6 +141,8 @@ pub const Instance = struct {
     tables: []*Table,
     mems: []*Memory,
     globals: []*Global,
+    /// The address of each tag in `Store.tags`, imports first.
+    tags: []u32 = &.{},
     /// The references of each element segment. A drop makes it empty.
     elems: [][]const u64,
     datas: [][]const u8,
@@ -147,6 +167,7 @@ pub const Instance = struct {
             .table => .{ .table = inst.tables[e.index] },
             .mem => .{ .mem = inst.mems[e.index] },
             .global => .{ .global = inst.globals[e.index] },
+            .tag => .{ .tag = inst.tags[e.index] },
         };
     }
 
@@ -188,6 +209,14 @@ pub const Store = struct {
     /// The reason of the last link error.
     link_msg: []const u8 = "",
     link_index: usize = 0,
+    /// The type of each tag. A tag has the address of its index.
+    tags: std.ArrayList(FuncType) = .empty,
+    /// The exceptions that `throw` made. An `exnref` is the index plus 1,
+    /// and 0 is the null reference.
+    exns: std.ArrayList(Exn) = .empty,
+    /// The `exnref` of the exception that unwinds now, or of the last
+    /// one that left the store with `error.Exception`.
+    pending: u64 = 0,
 
     pub fn init(gpa: Allocator) Store {
         var s: Store = .{ .gpa = gpa, .units = undefined };
@@ -207,6 +236,10 @@ pub const Store = struct {
         }
         s.instances.deinit(s.gpa);
         s.funcs.deinit(s.gpa);
+        for (s.tags.items) |t| s.gpa.free(t.params);
+        s.tags.deinit(s.gpa);
+        for (s.exns.items) |x| s.gpa.free(x.vals);
+        s.exns.deinit(s.gpa);
         s.gpa.free(s.stack);
         s.frames.deinit(s.gpa);
     }
@@ -230,6 +263,7 @@ pub const Store = struct {
         s.gpa.free(inst.tables);
         s.gpa.free(inst.mems);
         s.gpa.free(inst.globals);
+        s.gpa.free(inst.tags);
         s.gpa.free(inst.own_tables);
         s.gpa.free(inst.own_mems);
         s.gpa.free(inst.own_globals);
@@ -238,6 +272,7 @@ pub const Store = struct {
         inst.tables = &.{};
         inst.mems = &.{};
         inst.globals = &.{};
+        inst.tags = &.{};
         inst.elems = &.{};
         inst.datas = &.{};
     }
@@ -260,6 +295,23 @@ pub const Store = struct {
             d.users -= 1;
             s.collect(d);
         }
+    }
+
+    /// Makes a tag with the params `params`, and gives its address.
+    pub fn addTag(s: *Store, params: []const ValType) Allocator.Error!u32 {
+        const p = try s.gpa.dupe(ValType, params);
+        errdefer s.gpa.free(p);
+        try s.tags.append(s.gpa, .{ .params = p, .results = &.{} });
+        return @intCast(s.tags.items.len - 1);
+    }
+
+    /// Makes an exception of tag `tag` with `vals`, and gives its `exnref`.
+    pub fn addExn(s: *Store, tag: u32, vals: []const u64) Error!u64 {
+        if (!s.fits(vals.len * 8 + @sizeOf(Exn))) return error.OutOfMemory;
+        const v = try s.gpa.dupe(u64, vals);
+        errdefer s.gpa.free(v);
+        try s.exns.append(s.gpa, .{ .tag = tag, .vals = v });
+        return s.exns.items.len;
     }
 
     pub fn addHost(s: *Store, t: FuncType, h: Host) Allocator.Error!u32 {
@@ -358,6 +410,9 @@ pub const Store = struct {
                     const g = got.global;
                     if (g.type.val != t.val or g.type.mutable != t.mutable) return s.linkFail(i, "incompatible import type");
                 },
+                .tag => |ti| {
+                    if (!m.types[ti].eql(s.tags.items[got.tag])) return s.linkFail(i, "incompatible import type");
+                },
             }
         }
     }
@@ -372,6 +427,7 @@ pub const Store = struct {
             .tables = try a.alloc(*Table, m.tables.len),
             .mems = try a.alloc(*Memory, m.mems.len),
             .globals = try a.alloc(*Global, m.globals.len),
+            .tags = try a.alloc(u32, m.tags.len),
             .elems = try a.alloc([]const u64, m.elems.len),
             .datas = try a.alloc([]const u8, m.datas.len),
             .own_tables = try a.alloc(*Table, m.tables.len - m.import_tables),
@@ -400,6 +456,7 @@ pub const Store = struct {
         var ti: usize = 0;
         var mi: usize = 0;
         var gi: usize = 0;
+        var tgi: usize = 0;
         for (imports) |e| switch (e) {
             .func => |f| {
                 inst.funcs[fi] = f;
@@ -421,11 +478,15 @@ pub const Store = struct {
                 inst.globals[gi] = g;
                 gi += 1;
             },
+            .tag => |t| {
+                inst.tags[tgi] = t;
+                tgi += 1;
+            },
         };
         // Owners of imported tables, memories, and globals.
         for (imports) |e| {
             const owner: ?*Instance = switch (e) {
-                .func => null,
+                .func, .tag => null,
                 .table => |t| s.ownerOf(.table, t),
                 .mem => |x| s.ownerOf(.mem, x),
                 .global => |g| s.ownerOf(.global, g),
@@ -439,6 +500,7 @@ pub const Store = struct {
             try s.funcs.append(a, .{ .type = m.types[f.type], .kind = .{ .wasm = .{ .inst = inst, .func = f } } });
             inst.funcs[fi + i] = @intCast(s.funcs.items.len - 1);
         }
+        for (m.tags[m.import_tags..], 0..) |t, i| inst.tags[tgi + i] = try s.addTag(m.types[t].params);
         for (m.tables[m.import_tables..], 0..) |t, i| {
             const tab = try a.create(Table);
             tab.* = .{ .elem = t.elem, .max = t.limits.max };
@@ -503,7 +565,7 @@ pub const Store = struct {
                 .table => inst.own_tables,
                 .mem => inst.own_mems,
                 .global => inst.own_globals,
-                .func => unreachable,
+                .func, .tag => unreachable,
             };
             for (list) |x| if (x == p) return inst;
         }
@@ -953,6 +1015,12 @@ fn jitCode(m: *const Module) Error!?*const jit.Code {
     const mm = @constCast(m);
     if (mm.jit) |c| return @ptrCast(@alignCast(c));
     if (mm.jit_failed) return null;
+    // The JIT has no unwind: the interpreter runs a module with
+    // exceptions.
+    if (m.features.exceptions) {
+        mm.jit_failed = true;
+        return null;
+    }
     jit.lock();
     defer jit.unlock();
     const c = jit.compile(mm.arena.child_allocator, m) catch |e| switch (e) {
@@ -1009,6 +1077,19 @@ fn run(s: *Store, addr: u32) Error!void {
         pc += 1;
         switch (ins.op) {
             0x00 => return error.Unreachable,
+            0x08 => {
+                const tag = inst.tags[ins.a];
+                const n = s.tags.items[tag].params.len;
+                s.pending = try s.addExn(tag, st[sp - n .. sp]);
+                sp -= n;
+                try unwind(s, base_frames, .{ .func = &func, .inst = &inst, .fp = &fp, .sp = &sp, .code = &code, .pc = &pc }, pc - 1);
+            },
+            0x0a => {
+                sp -= 1;
+                if (st[sp] == 0) return error.NullExnRef;
+                s.pending = st[sp];
+                try unwind(s, base_frames, .{ .func = &func, .inst = &inst, .fp = &fp, .sp = &sp, .code = &code, .pc = &pc }, pc - 1);
+            },
             op.tick => try s.tick(),
             op.br => {
                 const arity: usize = @intCast(ins.b >> 32);
@@ -1087,7 +1168,12 @@ fn run(s: *Store, addr: u32) Error!void {
                         s.sp = sp;
                         try s.tick();
                         try s.frames.append(s.gpa, .{ .func = func, .pc = @intCast(pc), .fp = fp, .inst = inst });
-                        h.call(h.ctx, s, args, res) catch |e| return e;
+                        h.call(h.ctx, s, args, res) catch |e| {
+                            if (e != error.Exception) return e;
+                            _ = s.frames.pop();
+                            try unwind(s, base_frames, .{ .func = &func, .inst = &inst, .fp = &fp, .sp = &sp, .code = &code, .pc = &pc }, pc - 1);
+                            continue;
+                        };
                         _ = s.frames.pop();
                         try s.ensureStack(sp + nr);
                         st = s.stack.ptr;
@@ -1113,6 +1199,62 @@ fn run(s: *Store, addr: u32) Error!void {
             },
             else => sp = try simple(s, inst, st, fp, sp, ins),
         }
+    }
+}
+
+/// The registers of `run` that an unwind changes.
+const Regs = struct {
+    func: **const mod.Func,
+    inst: **Instance,
+    fp: *usize,
+    sp: *usize,
+    code: *[*]const Ins,
+    pc: *usize,
+};
+
+/// Unwinds the exception `s.pending` from the instruction `at` of the
+/// current function: the innermost `try_table` with a clause for it
+/// takes it, in this frame or in a caller of this run. Each frame that
+/// the exception leaves uses one compute unit. With no handler, the run
+/// ends with `error.Exception`.
+fn unwind(s: *Store, base_frames: usize, r: Regs, at_in: usize) Error!void {
+    var at = at_in;
+    const x = s.exns.items[@intCast(s.pending - 1)];
+    try s.tick();
+    while (true) {
+        const f = r.func.*;
+        var hi = f.handlers.len;
+        while (hi > 0) {
+            hi -= 1;
+            const h = f.handlers[hi];
+            if (at < h.start or at >= h.end) continue;
+            for (f.catches[h.first .. h.first + h.n]) |c| {
+                const all = c.kind == .catch_all or c.kind == .catch_all_ref;
+                if (!all and r.inst.*.tags[c.tag] != x.tag) continue;
+                const t = f.targets[c.target];
+                const st = s.stack.ptr;
+                var dst = r.fp.* + t.height;
+                if (!all) {
+                    @memcpy(st[dst .. dst + x.vals.len], x.vals);
+                    dst += x.vals.len;
+                }
+                if (c.kind == .catch_ref or c.kind == .catch_all_ref) {
+                    st[dst] = s.pending;
+                    dst += 1;
+                }
+                r.sp.* = dst;
+                r.pc.* = t.pc;
+                return;
+            }
+        }
+        if (s.frames.items.len == base_frames) return error.Exception;
+        try s.tick();
+        const fr = s.frames.pop().?;
+        r.func.* = fr.func;
+        r.inst.* = fr.inst;
+        r.fp.* = fr.fp;
+        r.code.* = fr.func.code.ptr;
+        at = fr.pc - 1;
     }
 }
 

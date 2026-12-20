@@ -2,7 +2,8 @@
 //!
 //! `decode` reads the sections of a module in the order of the
 //! specification (core 2.0 with the bulk memory, sign extension,
-//! multi-value, reference type, and extended constant features). It
+//! multi-value, reference type, and extended constant features, and
+//! the exception handling of 3.0). It
 //! checks each LEB128 number, each name, and each section size. The
 //! code of each function goes through the validation algorithm of the
 //! appendix of the specification: a stack of operand types and a stack
@@ -17,7 +18,9 @@
 //! search. The height of a frame counts the locals first: a slot index
 //! is the index of a local or of an operand, from the start of the frame.
 //! A `loop` gives a `tick` instruction: each pass of a loop and each call
-//! uses one compute unit.
+//! uses one compute unit. A `try_table` gives no instruction either: it
+//! gives a handler, the range of pcs of its body and its catch clauses,
+//! whose targets are branch targets.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -33,10 +36,12 @@ pub const ValType = enum(u8) {
     v128 = 0x7b,
     funcref = 0x70,
     externref = 0x6f,
+    /// The reference of an exception (`exnref`), as `throw_ref` takes it.
+    exnref = 0x69,
     _,
 
     pub fn isRef(t: ValType) bool {
-        return t == .funcref or t == .externref;
+        return t == .funcref or t == .externref or t == .exnref;
     }
 
     pub fn name(t: ValType) []const u8 {
@@ -48,6 +53,7 @@ pub const ValType = enum(u8) {
             .v128 => "v128",
             .funcref => "funcref",
             .externref => "externref",
+            .exnref => "exnref",
             _ => "unknown",
         };
     }
@@ -70,13 +76,15 @@ pub const Limits = struct { min: u64, max: ?u64 };
 pub const TableType = struct { elem: ValType, limits: Limits };
 pub const GlobalType = struct { val: ValType, mutable: bool };
 
-pub const ExternKind = enum(u8) { func = 0, table = 1, mem = 2, global = 3 };
+pub const ExternKind = enum(u8) { func = 0, table = 1, mem = 2, global = 3, tag = 4 };
 
 pub const ImportDesc = union(ExternKind) {
     func: u32,
     table: TableType,
     mem: Limits,
     global: GlobalType,
+    /// The type index of the tag.
+    tag: u32,
 };
 
 pub const Import = struct { module: []const u8, name: []const u8, desc: ImportDesc };
@@ -113,8 +121,22 @@ pub const Ins = struct {
     b: u64 = 0,
 };
 
-/// The target of an entry of `br_table`.
+/// The target of an entry of `br_table` or of a catch clause.
 pub const Target = struct { pc: u32, arity: u32, height: u32 };
+
+/// The kinds of the catch clauses of `try_table`, as the binary format
+/// numbers them.
+pub const CatchKind = enum(u8) { catch_ = 0, catch_ref = 1, catch_all = 2, catch_all_ref = 3 };
+
+/// A catch clause: its kind, its tag index (for `catch_` and
+/// `catch_ref`), and its target in `Func.targets`.
+pub const Catch = struct { kind: CatchKind, tag: u32, target: u32 };
+
+/// The handler of one `try_table`: the pcs of its body, from `start` up
+/// to `end`, and its clauses `catches[first .. first + n]`. The handlers
+/// of a function are in the order of their `try_table`, so the last one
+/// whose body has a pc is the innermost one.
+pub const Handler = struct { start: u32, end: u32, first: u32, n: u32 };
 
 pub const Func = struct {
     type: u32,
@@ -129,6 +151,8 @@ pub const Func = struct {
     /// The height of the frame before each instruction of `code`, for the
     /// JIT: the slot of the top operand is `heights[i] - 1`.
     heights: []u32 = &.{},
+    handlers: []Handler = &.{},
+    catches: []Catch = &.{},
 };
 
 /// The internal opcodes after the opcodes of WebAssembly.
@@ -155,6 +179,8 @@ pub const Module = struct {
     tables: []const TableType = &.{},
     mems: []const Limits = &.{},
     globals: []const GlobalType = &.{},
+    /// The type index of each tag, imports first.
+    tags: []const u32 = &.{},
     /// The init expression of each defined global.
     global_inits: []const ConstExpr = &.{},
     exports: []const Export = &.{},
@@ -165,6 +191,7 @@ pub const Module = struct {
     import_tables: u32 = 0,
     import_mems: u32 = 0,
     import_globals: u32 = 0,
+    import_tags: u32 = 0,
     /// The features that the code uses, for `ztcl::wasm info`.
     features: Features = .{},
     /// The machine code of `jit.zig`, after the first call, or null.
@@ -197,6 +224,7 @@ pub const Features = struct {
     reference_types: bool = false,
     sat_trunc: bool = false,
     extended_const: bool = false,
+    exceptions: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -303,7 +331,7 @@ const Reader = struct {
     fn valType(r: *Reader) DecodeError!ValType {
         const b = try r.byte();
         return switch (b) {
-            0x7f, 0x7e, 0x7d, 0x7c, 0x70, 0x6f => @fromBackingInt(@intCast(b)),
+            0x7f, 0x7e, 0x7d, 0x7c, 0x70, 0x6f, 0x69 => @fromBackingInt(@intCast(b)),
             0x7b => r.fail("the engine has no SIMD"),
             else => r.fail("malformed value type"),
         };
@@ -312,7 +340,7 @@ const Reader = struct {
     fn refType(r: *Reader) DecodeError!ValType {
         const b = try r.byte();
         return switch (b) {
-            0x70, 0x6f => @fromBackingInt(@intCast(b)),
+            0x70, 0x6f, 0x69 => @fromBackingInt(@intCast(b)),
             else => r.fail("malformed reference type"),
         };
     }
@@ -378,6 +406,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
     var tables: std.ArrayList(TableType) = .empty;
     var mems: std.ArrayList(Limits) = .empty;
     var globals: std.ArrayList(GlobalType) = .empty;
+    var tags: std.ArrayList(u32) = .empty;
 
     while (!r.eof()) {
         const id = try r.byte();
@@ -386,11 +415,14 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
         if (size > bytes.len - start) return r.fail("section size mismatch: unexpected end");
         var s: Reader = .{ .bytes = bytes[start .. start + size], .diag = diag, .base = start };
         if (id != 0) {
+            // The tag section (13) comes after the memories.
             const rank: u8 = switch (id) {
-                1...9 => id,
-                12 => 10,
-                10 => 11,
-                11 => 12,
+                1...5 => id * 2,
+                13 => 11,
+                6...9 => id * 2,
+                12 => 20,
+                10 => 22,
+                11 => 24,
                 else => return r.fail("malformed section id"),
             };
             if (rank <= last_rank) return r.fail("unexpected content after last section");
@@ -450,6 +482,12 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                             m.import_globals += 1;
                             break :blk .{ .global = g };
                         },
+                        4 => blk: {
+                            const t = try tagType(&s, &c);
+                            try tags.append(a, t);
+                            m.import_tags += 1;
+                            break :blk .{ .tag = t };
+                        },
                         else => return s.fail("malformed import kind"),
                     };
                     try imports.append(a, .{ .module = mod, .name = nm, .desc = desc });
@@ -475,6 +513,11 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 const n = try s.u32_();
                 for (0..n) |_| try mems.append(a, try memType(&s, &c));
             },
+            13 => {
+                const n = try s.u32_();
+                for (0..n) |_| try tags.append(a, try tagType(&s, &c));
+                m.tags = tags.items;
+            },
             6 => {
                 m.tables = tables.items;
                 m.mems = mems.items;
@@ -499,19 +542,21 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 for (ex, 0..) |*e, i| {
                     const nm = try s.name();
                     const kind = try s.byte();
-                    if (kind > 3) return s.fail("malformed export kind");
+                    if (kind > 4) return s.fail("malformed export kind");
                     const idx = try s.u32_();
                     const count: usize = switch (kind) {
                         0 => ftypes.items.len,
                         1 => tables.items.len,
                         2 => mems.items.len,
-                        else => globals.items.len,
+                        3 => globals.items.len,
+                        else => tags.items.len,
                     };
                     if (idx >= count) return c.invalid(start + s.pos, switch (kind) {
                         0 => "unknown function",
                         1 => "unknown table",
                         2 => "unknown memory",
-                        else => "unknown global",
+                        3 => "unknown global",
+                        else => "unknown tag",
                     });
                     for (ex[0..i]) |prev| if (std.mem.eql(u8, prev.name, nm)) return c.invalid(start + s.pos, "duplicate export name");
                     e.* = .{ .name = nm, .kind = @fromBackingInt(@intCast(kind)), .index = idx };
@@ -538,6 +583,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
             },
             10 => {
                 saw_code = true;
+                m.tags = tags.items;
                 m.tables = tables.items;
                 m.mems = mems.items;
                 m.globals = globals.items;
@@ -595,6 +641,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
     m.tables = tables.items;
     m.mems = mems.items;
     m.globals = globals.items;
+    m.tags = tags.items;
     if (mems.items.len > 1) return c.invalid(r.pos, "multiple memories");
     return m;
 }
@@ -620,6 +667,17 @@ fn memType(s: *Reader, c: *Ctx) DecodeError!Limits {
         if (mx < min) return c.invalid(s.base + s.pos, "size minimum must not be greater than maximum");
     }
     return .{ .min = min, .max = max };
+}
+
+/// A tag type: the attribute 0 and the index of a function type with no
+/// results.
+fn tagType(s: *Reader, c: *Ctx) DecodeError!u32 {
+    if (try s.byte() != 0) return s.fail("malformed tag attribute");
+    const t = try s.u32_();
+    if (t >= c.m.types.len) return c.invalid(s.base + s.pos, "unknown type");
+    if (c.m.types[t].results.len != 0) return c.invalid(s.base + s.pos, "non-empty tag result type");
+    c.m.features.exceptions = true;
+    return t;
 }
 
 fn globalType(s: *Reader) DecodeError!GlobalType {
@@ -756,7 +814,7 @@ fn elemSection(s: *Reader, c: *Ctx) DecodeError![]const Elem {
 
 // ---- Function bodies ----
 
-const CtrlKind = enum { block, loop, @"if", @"else", func };
+const CtrlKind = enum { block, loop, @"if", @"else", func, try_table };
 const none: u32 = std.math.maxInt(u32);
 
 const Ctrl = struct {
@@ -771,6 +829,8 @@ const Ctrl = struct {
     patch: u32 = none,
     /// The `jz` of an `if`, until its `else`.
     jz: u32 = none,
+    /// The index of the handler of a `try_table` in `Compiler.handlers`.
+    handler: u32 = none,
 
     fn labelTypes(f: Ctrl) []const ValType {
         return if (f.kind == .loop) f.params else f.results;
@@ -792,6 +852,8 @@ const Compiler = struct {
     max_vals: usize = 0,
     at: usize = 0,
     heights: std.ArrayList(u32) = .empty,
+    handlers: std.ArrayList(Handler) = .empty,
+    catches: std.ArrayList(Catch) = .empty,
     /// The height before the instruction that the loop reads now.
     cur_h: u32 = 0,
 
@@ -901,7 +963,7 @@ const Compiler = struct {
             r.pos += 1;
             return .{ .params = &.{}, .results = &.{} };
         }
-        if (b == 0x7f or b == 0x7e or b == 0x7d or b == 0x7c or b == 0x70 or b == 0x6f) {
+        if (b == 0x7f or b == 0x7e or b == 0x7d or b == 0x7c or b == 0x70 or b == 0x6f or b == 0x69) {
             r.pos += 1;
             const one = try k.c.a.alloc(ValType, 1);
             one[0] = @fromBackingInt(@intCast(b));
@@ -925,6 +987,13 @@ const Compiler = struct {
 
     fn needMem(k: *Compiler) DecodeError!void {
         if (k.c.m.mems.len == 0) return k.err("unknown memory 0");
+    }
+
+    /// The type index of tag `idx`.
+    fn tag(k: *Compiler, idx: u32) DecodeError!u32 {
+        if (idx >= k.c.m.tags.len) return k.err("unknown tag");
+        k.c.m.features.exceptions = true;
+        return k.c.m.tags[idx];
     }
 
     fn table(k: *Compiler, idx: u32) DecodeError!ValType {
@@ -1065,6 +1134,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                     if (!std.mem.eql(ValType, fr.params, fr.results)) return k.err("type mismatch");
                     k.code.items[fr.jz].a = k.pc();
                 }
+                if (fr.kind == .try_table) k.handlers.items[fr.handler].end = k.pc();
                 if (fr.kind == .func) {
                     k.resolve(fr, k.pc());
                     // A branch to the end leaves the results at the label.
@@ -1074,6 +1144,51 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                     k.resolve(fr, k.pc());
                     try k.pushes(fr.results);
                 }
+            },
+            0x08 => {
+                const ti = try r.u32_();
+                const t = try k.tag(ti);
+                try k.pops(c.m.types[t].params);
+                try k.emit(.{ .op = 0x08, .a = ti });
+                k.setUnreachable();
+            },
+            0x0a => {
+                try k.pop(.exnref);
+                try k.emit(.{ .op = 0x0a });
+                k.setUnreachable();
+            },
+            0x1f => {
+                const bt = try k.blockType();
+                const n = try r.u32_();
+                if (n > 100_000) return r.fail("try_table too long");
+                const first: u32 = @intCast(k.catches.items.len);
+                // The labels of the clauses are outside the try_table.
+                for (0..n) |_| {
+                    const kind = try r.byte();
+                    if (kind > 3) return r.fail("malformed catch clause");
+                    const ck: CatchKind = @fromBackingInt(@intCast(kind));
+                    var tg: u32 = 0;
+                    var want: std.ArrayList(ValType) = .empty;
+                    if (ck == .catch_ or ck == .catch_ref) {
+                        tg = try r.u32_();
+                        const t = try k.tag(tg);
+                        try want.appendSlice(a, c.m.types[t].params);
+                    }
+                    if (ck == .catch_ref or ck == .catch_all_ref) try want.append(a, .exnref);
+                    const d = try r.u32_();
+                    const lt = (try k.label(d)).labelTypes();
+                    if (!std.mem.eql(ValType, lt, want.items)) return k.err("type mismatch");
+                    const idx: u32 = @intCast(k.targets.items.len);
+                    try k.targets.append(a, undefined);
+                    k.targets.items[idx] = try k.branchTo(d, idx, true);
+                    try k.catches.append(a, .{ .kind = ck, .tag = tg, .target = idx });
+                }
+                try k.pops(bt.params);
+                try k.pushCtrl(.try_table, bt.params, bt.results);
+                const h: u32 = @intCast(k.handlers.items.len);
+                try k.handlers.append(a, .{ .start = k.pc(), .end = k.pc(), .first = first, .n = @intCast(n) });
+                k.ctrls.items[k.ctrls.items.len - 1].handler = h;
+                c.m.features.exceptions = true;
             },
             0x0c => {
                 const d = try r.u32_();
@@ -1294,6 +1409,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
     f.code = k.code.items;
     f.targets = k.targets.items;
     f.heights = k.heights.items;
+    f.handlers = k.handlers.items;
+    f.catches = k.catches.items;
     f.max_height = @intCast(locals.items.len + k.max_vals + 1);
 }
 

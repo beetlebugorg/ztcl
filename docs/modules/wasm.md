@@ -4,7 +4,9 @@
 
 The module needs no capability for a module that has only its own imports. A module reaches only its linear memory and the imports that the script gives it. `ztcl::wasm load` reads a file, so it needs the capability `file`. The WASI imports follow the capabilities of the interpreter: see [WASI](#wasi).
 
-The engine reads core WebAssembly 2.0: multi-value, bulk memory, reference types, sign extension, and the non-trapping float to int conversions. It also reads the extended constant expressions. It does not read SIMD, threads, exceptions, tail calls, multiple memories, or memory64 yet. The engine passes the 27,412 binary tests of the spec test suite of WebAssembly 2.0.
+The engine reads core WebAssembly 2.0: multi-value, bulk memory, reference types, sign extension, and the non-trapping float to int conversions. It also reads the extended constant expressions and the exception handling of WebAssembly 3.0: tags, `exnref`, `try_table`, `throw`, and `throw_ref`. It does not read SIMD, threads, tail calls, typed references, multiple memories, or memory64 yet. The engine passes the 27,412 binary tests of the spec test suite of WebAssembly 2.0, and the 35 tests of `throw.wast` and `throw_ref.wast` of the exceptions of 3.0 (`./dev check run wasm-spec`, 2026-12-20, Linux x86_64).
+
+An exception that no `try_table` catches ends the call with the error `wasm trap: uncaught exception`. A trap and an error of Tcl in a host function are not exceptions: no `catch_all` takes them. Each throw, and each frame that an exception leaves, uses one compute unit. A module with exceptions runs in the interpreter, not the JIT.
 
 The module is in the native `ztcl` programs. It is not in `ztcl.wasm`. The build flag `-Dmod-wasmrt=false` leaves it out.
 

@@ -87,6 +87,60 @@ test "ztcl::wasm: traps and limits" {
     try expect("ztcl::wasm call $w spin", "!compute limit reached");
 }
 
+// (module
+//   (tag $e (param i32))
+//   (tag $f)
+//   (func $thrower (param i32) (local.get 0) (throw $e))
+//   (func (export "catch") (param i32) (result i32)
+//     (block $h (result i32)
+//       (try_table (catch $e $h) (call $thrower (local.get 0)))
+//       (i32.const -1)))
+//   (func $rethrow (param i32)
+//     (block $h (result exnref)
+//       (try_table (catch_all_ref $h) (call $thrower (local.get 0)))
+//       (return))
+//     (throw_ref))
+//   (func (export "rethrow") (param i32) (result i32)
+//     (block $h (result i32)
+//       (try_table (catch $e $h) (call $rethrow (local.get 0)))
+//       (i32.const -1)))
+//   (func (export "uncaught") (throw $f))
+//   (func (export "nullref") (throw_ref (ref.null exn)))
+//   (func $deep (param i32)
+//     (if (i32.eqz (local.get 0)) (then (throw $f)))
+//     (call $deep (i32.sub (local.get 0) (i32.const 1))))
+//   (func (export "deep") (param i32) (result i32)
+//     (block $h
+//       (try_table (catch $f $h) (call $deep (local.get 0)))
+//       (return (i32.const 0)))
+//     (i32.const 1))
+//   (func (export "spin")
+//     (loop $l
+//       (block $h (try_table (catch_all $h) (throw $f)))
+//       (br $l)))
+//   (func $down (param i32)
+//     (call $down (i32.add (local.get 0) (i32.const 1))))
+//   (func (export "overflow") (result i32)
+//     (block $h
+//       (try_table (catch_all $h) (call $down (i32.const 0)))
+//       (return (i32.const 0)))
+//     (i32.const 1)))
+const exn_mod = "0061736d0100000001110460017f0060000060017f017f6000017f030c0b00020002010100020100030d05020000000107410705636174636800010772657468726f77000308756e6361756768740004076e756c6c726566000504646565700007047370696e0008086f766572666c6f77000a0aa5010b0600200008000b1200027f1f4001000000200010000b417f0b0b110002691f40010300200010000b0f0b0a0b1200027f1f4001000000200010020b417f0b0b040008010b0500d0690a0b1100200045044008010b200041016b10060b150002401f4001000100200010060b41000f0b41010b1200034002401f4001020008010b0b0c000b0b0900200041016a10090b140002401f40010200410010090b41000f0b41010b0053046e616d65011f0400077468726f776572020772657468726f770604646565700904646f776e0322060101000168020100016803010001680701000168080200016c0101680a010001680b0702000165010166";
+
+test "ztcl::wasm: exceptions: catch, rethrow, and the limits of an unwind (#2547)" {
+    const load = "set e [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ exn_mod ++ "]]]\n";
+    try expect(load ++ "ztcl::wasm call $e catch 42", "42");
+    try expect(load ++ "ztcl::wasm call $e rethrow 7", "7");
+    try expect(load ++ "ztcl::wasm call $e uncaught", "!wasm trap: uncaught exception");
+    try expect(load ++ "ztcl::wasm call $e nullref", "!wasm trap: null exception reference");
+    try expect(load ++ "ztcl::wasm call $e deep 5000", "1");
+    // A trap is no exception: no catch_all takes it.
+    try expect(load ++ "ztcl::wasm call $e overflow", "!wasm trap: call stack exhausted");
+    // Each throw uses compute, so a loop of throws stops.
+    try expect(load ++ "catch {ztcl::wasm call $e spin -limit 1000} msg; set msg", "wasm trap: compute limit reached");
+    try expect(load ++ "expr {[lsearch [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ exn_mod ++ "]]] features] exceptions] >= 0}", "1");
+}
+
 test "ztcl::wasm: memory" {
     try expect("ztcl::wasm memory $w string 16", "hi there");
     try expect("ztcl::wasm memory $w write 100 [binary format c3 {1 2 3}]; ztcl::wasm call $w sum 100 3", "6");
