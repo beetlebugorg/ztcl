@@ -45,7 +45,7 @@ The build fails when the code, the static RAM, or the software stack does not fi
 
 The code of the script and its near data are at $8000 to $FEFF: bank 0 is at $8000 to $BFFF, and the fixed bank 7 is at $C000 to $FFFF. These commands put data in the other banks and read it:
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::board::far BANK ADDR BYTES` | Puts BYTES in bank BANK (1 to 6) at ADDR, from $8000 to $BFFF. BANK and ADDR are literals. |
 | `ztcl::board::farpeek BANK ADDR` | Gives the byte at ADDR of bank BANK. |
@@ -129,7 +129,7 @@ The simulator has these extra ports, which the hardware ignores:
 
 The options of `ztcl::nes::run` for the NES:
 
-| Option | Use |
+| Option | Description |
 |---|---|
 | `-pads LIST` | The byte of controller 1 in each frame, in the order of the frames. The last byte holds. |
 | `-frames N` | Stops the run after N frames: `status` is `limit`. |
