@@ -20,6 +20,7 @@ const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const value = @import("../value.zig");
 const obj = @import("obj.zig");
+const chanops = @import("chanops.zig");
 
 const gpa = std.heap.c_allocator;
 
@@ -599,6 +600,8 @@ pub fn argObj(a: Arg) *Obj {
 /// Runs command `id` with the `argc` arguments of `ztcl_cext_args`.
 /// Gives the code of Tcl, and the result in `reply`.
 pub fn ztcl_cext_dispatch(id: u32, argc: usize) callconv(.c) i32 {
+    // The procs of a channel of the package (`chanops.zig`).
+    if (id >= chanops.base) return chanops.run(id - chanops.base, args_area.items.ptr[0..argc]);
     const c = commands.items[id];
     const ip = c.interp;
     var small: [16]*Obj = undefined;
