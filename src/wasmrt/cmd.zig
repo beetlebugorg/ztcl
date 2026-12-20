@@ -924,7 +924,7 @@ fn cmdInfo(it: *Interp, argv: []const Value) Error!Value {
     const m = (try findModule(it, argv[2])).m;
     const a = it.alloc();
     var feats: std.ArrayList(Value) = .empty;
-    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "tail_call", "wide_arithmetic", "simd" };
+    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "tail_call", "wide_arithmetic", "simd", "relaxed_simd" };
     inline for (names) |n| {
         if (@field(m.features, n)) try feats.append(a, .{ .str = n });
     }

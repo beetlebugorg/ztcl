@@ -133,6 +133,18 @@ check wasm-spec cext -needs wasm-tools {
     sh git -C $d/wide checkout -q FETCH_HEAD -- test/core/wide-arithmetic.wast
     file mkdir $d/json/wide-arithmetic
     sh wasm-tools json-from-wast $d/wide/test/core/wide-arithmetic.wast -o $d/json/wide-arithmetic/wide-arithmetic.json --wasm-dir $d/json/wide-arithmetic > /dev/null
+    # The relaxed SIMD, from the repository of the proposal.
+    set relaxed c3f9359af2cd607cc46b0a3274f90ea52543a2f2
+    step "fetch the relaxed-simd proposal at $relaxed"
+    sh git init -q $d/relaxed
+    sh git -C $d/relaxed remote add origin https://github.com/WebAssembly/relaxed-simd.git
+    sh git -C $d/relaxed fetch -q --depth 1 origin $relaxed
+    sh git -C $d/relaxed checkout -q FETCH_HEAD -- test/core/relaxed-simd
+    foreach f [lsort [glob $d/relaxed/test/core/relaxed-simd/*.wast]] {
+        set n [file rootname [file tail $f]]
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
     set json [lsort [glob $d/json/*/*.json]]
     metric files [llength $json]
     step "run with the JIT"
