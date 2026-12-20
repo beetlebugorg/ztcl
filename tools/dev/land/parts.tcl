@@ -116,18 +116,32 @@ proc dev::land::failLines {wt name} {
         if {$fail} {lappend out [string map [list $wt WT] $line]}
     }
     # A check that prints no FAIL line, such as file-size, gives each line
-    # of its log: else main keeps no lines for it, and a branch that makes
-    # the failure worse lands while main fails the check too.
+    # of its log that names an error or a failure: else main keeps no
+    # lines for it, and a branch that makes the failure worse lands while
+    # main fails the check too. Other lines, such as the summary of a
+    # test run, change from run to run and are no failure.
     if {![llength $out]} {
         foreach line [split [dev::read $log] \n] {
             set line [string trim $line]
-            if {$line eq "" || [string match "ok *" $line]} continue
-            # A hash of a cache path changes from run to run.
-            regsub -all {[0-9a-f]{16,}} $line H line
+            if {![regexp -nocase {error|fail|panic|abort|more than} $line]} continue
+            if {[regexp {^\+- run } $line]} continue
             lappend out [string map [list $wt WT] $line]
         }
     }
-    lsort -unique $out
+    lsort -unique [lmap line $out {steady $line}]
+}
+
+# LINE with the parts that change from run to run made fixed: a hash of a
+# cache path, a time, a size of memory, and a folder named by numbers,
+# such as the folder of a process. A count of lines stays, so a file more
+# over its limit is a new line.
+proc dev::land::steady {line} {
+    regsub -all {[0-9a-f]{16,}} $line H line
+    regsub -all {\m[0-9]+(\.[0-9]+)?(ns|us|ms|s|m)\M} $line T line
+    regsub -all {MaxRSS:\S+} $line MaxRSS:M line
+    regsub -all {/[0-9]+(-[0-9]+)*(?=/)} $line /N line
+    regsub -all {(-[a-z]+)-[0-9]+(?=/|$|\s)} $line {\1-N} line
+    return $line
 }
 
 # The failure lines of the check `name` that main has not, at the commit

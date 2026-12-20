@@ -9,7 +9,8 @@
 # - A check with no FAIL line, such as file-size, gives the lines of its
 #   log, so a branch that makes the failure worse adds a line, and a
 #   branch with the same failure adds none. A hash in a cache path does
-#   not count.
+#   not count, nor a time, a size of memory, or a folder named by
+#   numbers, nor the summary lines of a test run.
 #
 # Use: ztcl --allow file,channels --tclsh tests/dev/land-fails.tcl
 
@@ -62,6 +63,20 @@ set m [tree [file join $tmp m2] wasi [format $cmd 0c4fcc21942a9e7f1b6f1c1703e4b8
 dev::write [file join $dir main-abc.wasi.fail] [join [dev::land::failLines $m wasi] \n]\n
 check "a hash of a cache path: nothing new" \
     [dev::land::newFails $dir abc [tree [file join $tmp b2] wasi [format $cmd 9f1e2d3c4b5a69788796a5b4c3d2e1f0]] wasi] {}
+
+set unit "error: 'wasmrt.tests.test.memory' failed:\n+- run test 10 pass (10 total) %s MaxRSS:%s\nBuild Summary: 3/4 steps succeeded\n"
+set m [tree [file join $tmp m3] unit [format $unit 798ms 14M]]
+dev::write [file join $dir main-abc.unit.fail] [join [dev::land::failLines $m unit] \n]\n
+check "a time and a size of memory: nothing new" \
+    [dev::land::newFails $dir abc [tree [file join $tmp b3] unit [format $unit 1.2s 15M]] unit] {}
+check "the summary of a test run is no failure line" \
+    [dev::land::failLines $m unit] [list "error: 'wasmrt.tests.test.memory' failed:"]
+
+set ex "FAIL docs/reference/x.tcl: 0 of 4 examples ran: WT/zig-out/refdoc-run/%s/examples.tcl:11: no\n"
+set m [tree [file join $tmp m4] doc [format $ex 9032-2]]
+dev::write [file join $dir main-abc.doc.fail] [join [dev::land::failLines $m doc] \n]\n
+check "a folder named by numbers: nothing new" \
+    [dev::land::newFails $dir abc [tree [file join $tmp b4] doc [format $ex 1538-7]] doc] {}
 
 file delete -force $tmp
 if {$fails} { puts "$fails failed"; exit 1 }
