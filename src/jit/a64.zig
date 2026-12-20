@@ -257,13 +257,23 @@ pub const Asm = struct {
     bad: bool = false,
     /// The marks of a listing (`marks.zig`), or null in a compile for a run.
     marks: ?*Marks = null,
+    /// True when `buf` is a slice of the caller (`initFixed`): it does not
+    /// grow, and `deinit` does not free it.
+    fixed: bool = false,
 
     pub fn init(a: Allocator) Asm {
         return .{ .a = a };
     }
 
+    /// An assembler that writes into `out`, such as the writable pages of
+    /// `mem.Region.beginWrite`, with no copy. An emit function fails with
+    /// `error.OutOfMemory` when `out` is full. `a` holds the labels.
+    pub fn initFixed(a: Allocator, out: []u8) Asm {
+        return .{ .a = a, .buf = .initBuffer(out), .fixed = true };
+    }
+
     pub fn deinit(s: *Asm) void {
-        s.buf.deinit(s.a);
+        if (!s.fixed) s.buf.deinit(s.a);
         s.labels.deinit(s.a);
         s.fixups.deinit(s.a);
     }
@@ -283,14 +293,24 @@ pub const Asm = struct {
 
     /// Makes room for the code of `n` bytecode instructions at once.
     pub fn reserveFor(s: *Asm, n: usize, labels: usize) Allocator.Error!void {
-        try s.buf.ensureTotalCapacity(s.a, n * 96);
+        if (!s.fixed) try s.buf.ensureTotalCapacity(s.a, n * 96);
         try s.labels.ensureTotalCapacity(s.a, labels);
         try s.fixups.ensureTotalCapacity(s.a, labels);
+    }
+
+    /// One instruction word that the caller encodes.
+    pub fn raw32(s: *Asm, w: u32) Allocator.Error!void {
+        try s.word(w);
     }
 
     fn word(s: *Asm, w: u32) Allocator.Error!void {
         var four: [4]u8 = undefined;
         std.mem.writeInt(u32, &four, w, .little);
+        if (s.fixed) {
+            if (s.buf.unusedCapacitySlice().len < 4) return error.OutOfMemory;
+            s.buf.appendSliceAssumeCapacity(&four);
+            return;
+        }
         try s.buf.appendSlice(s.a, &four);
     }
 

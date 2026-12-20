@@ -421,13 +421,27 @@ pub const Region = struct {
     /// Makes up to `max` bytes of new pages writable, for an assembler
     /// that writes its code in place (`x64.Asm.initFixed`), with no
     /// buffer and no copy. Only the pages that the code touches get
-    /// memory. `endWrite` makes the code executable. Null on a system
-    /// with no `mprotect` form here (macOS, Windows, the unikernel, the
-    /// Pi), when the region is full, or when a system call fails: the
-    /// caller then assembles into a buffer and calls `append`.
+    /// memory. `endWrite` makes the code executable. On macOS the
+    /// `MAP_JIT` pages become writable for this thread
+    /// (`pthread_jit_write_protect_np`) until `endWrite`. Null on a system
+    /// with no such form here (Windows, the unikernel, the Pi), on macOS
+    /// with pages of their own (`pages`), when the region is full, or when
+    /// a system call fails: the caller then assembles into a buffer and
+    /// calls `append`.
     pub fn beginWrite(r: *Region, max: usize) ?[]u8 {
-        if (comptime darwin or on_win or on_uk or on_pi) return null;
+        if (comptime on_win or on_uk or on_pi) return null;
         if (r.stopped or r.writing != 0 or max == 0) return null;
+        if (comptime darwin) {
+            if (r.pages) return null;
+            const len = std.mem.alignForward(usize, max, pack);
+            const end = std.math.add(usize, r.used, len) catch return null;
+            if (end > r.limit) return null;
+            const at = r.base + r.used;
+            write_open = true;
+            pthread_jit_write_protect_np(0);
+            r.writing = len;
+            return at[0..len];
+        }
         const len = std.mem.alignForward(usize, max, r.page);
         const end = std.math.add(usize, r.used, len) catch return null;
         if (end > r.limit) return null;
@@ -446,6 +460,17 @@ pub const Region = struct {
     pub fn endWrite(r: *Region, len: usize) ?[]const u8 {
         std.debug.assert(r.writing != 0 and len <= r.writing);
         const at = r.base + r.used;
+        if (comptime darwin) {
+            const n = std.mem.alignForward(usize, len, pack);
+            r.writing = 0;
+            @memset(at[len..n], trap_byte);
+            pthread_jit_write_protect_np(1);
+            write_open = false;
+            if (n == 0) return at[0..0];
+            sys_icache_invalidate(at, n);
+            r.used += n;
+            return at[0..len];
+        }
         const n = std.mem.alignForward(usize, len, r.page);
         const rest = r.writing - n;
         r.writing = 0;
