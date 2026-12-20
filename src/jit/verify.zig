@@ -145,7 +145,7 @@ fn effect(code: *const Code, pc: u32) ?Effect {
         },
         .push_empty => return .{ .need = 0, .push = 1 },
         .load => {
-            if (i.a >= slots or i.x > 1) return null;
+            if (i.a >= slots or i.x > vm.load_shimmer) return null;
             return .{ .need = 0, .push = 1 };
         },
         .eval_cmd => {

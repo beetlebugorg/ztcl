@@ -672,6 +672,8 @@ const Gen = struct {
                 try g.copy(local_stack, g.stackOff(sp, 0), local_c1, 0);
             },
             .load => {
+                // The work of `list_shimmer` is in the helper.
+                if (i.x == vm.load_shimmer) return false;
                 const f = try g.openFast();
                 if (i.x == 1) try g.cell(f, i.a, local_c1, &.{ l.var_val, l.var_owned }) else try g.cell(f, i.a, local_c1, &.{l.var_val});
                 try g.copy(local_stack, g.stackOff(sp, 0), local_c1, l.var_payload);

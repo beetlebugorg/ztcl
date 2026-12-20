@@ -1,0 +1,1 @@
+- **Faster dict get on an owned dict in compiled code:** tier 2 reads a dict that a proc keeps owned with no call to a helper, and a load that turns text to a list is one instruction. <!-- area: jit -->

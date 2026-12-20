@@ -450,6 +450,18 @@ pub const Emitter = struct {
         try e.addCold(.{ .link = .{ .at = link, .cell = r, .check = check, .slow = slow_l } });
     }
 
+    /// Goes to `slow_l` when the value of plain cell `r` is text, bytes,
+    /// or a form after the list: `list_shimmer` has work only there
+    /// (`vm.load_shimmer`). The tags of the forms after the list are
+    /// higher than the tag of the list.
+    fn noText(e: *Emitter, r: Reg, slow_l: Label) Error!void {
+        const tag = e.cellValue(r, e.l.value_tag);
+        try e.s.cmpMI8(tag, @intCast(e.l.tag_str));
+        try e.s.jcc(.e, slow_l);
+        try e.s.cmpMI8(tag, @intCast(e.l.tag_list));
+        try e.s.jcc(.a, slow_l);
+    }
+
     /// The memory operand of a field of the Value of cell `r`.
     fn cellValue(e: *Emitter, r: Reg, off: u32) Mem {
         return .{ .base = r, .disp = @intCast(e.l.var_payload + off) };
@@ -593,7 +605,7 @@ pub const Emitter = struct {
     fn load(e: *Emitter, pc: u32) Error!void {
         const i = e.code.ins[pc];
         const d: i64 = e.info.depth[pc];
-        if (i.x != 1) {
+        if (i.x == 0) {
             try e.cell(i.a, .rax, try e.slow(pc));
             try e.copy(abi.stack, d * e.l.value_size, .rax, e.l.var_payload);
             return;
@@ -603,6 +615,7 @@ pub const Emitter = struct {
         const owned = try e.s.newLabel();
         const done = try e.s.newLabel();
         try e.cell(i.a, .rax, owned);
+        if (i.x == vm.load_shimmer) try e.noText(.rax, try e.slow(pc));
         try e.copy(abi.stack, d * e.l.value_size, .rax, e.l.var_payload);
         try e.s.jmp(done);
         e.s.bind(owned);

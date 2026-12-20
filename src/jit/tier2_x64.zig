@@ -1699,6 +1699,34 @@ const Emitter = struct {
         const slow_l = try e.slow(pc, null);
         try e.cellPtr(i.a, .rax);
         try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
+        if (i.x != 0) {
+            // A peek of a list that the cell owns keeps it owned, as in
+            // `vm.loadSlow` and tier 1: both forms have the value at the
+            // same offset. With a variable trace the helper runs (#2483).
+            // A dict that `dict incr` keeps owned then needs no call for
+            // each `dict get` of the loop (#2560).
+            const plain = try s.newLabel();
+            const copy_l = try s.newLabel();
+            try s.jcc(.e, plain);
+            try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_owned));
+            try s.jcc(.ne, slow_l);
+            try s.aluMI32(.cmp, itAt(l.it_var_traces), 0);
+            try s.jcc(.ne, slow_l);
+            try s.jmp(copy_l);
+            s.bind(plain);
+            if (i.x == vm.load_shimmer) {
+                // `list_shimmer` has work only for text, bytes, and the
+                // forms after the list, whose tags are higher.
+                const tag: x64.Mem = .{ .base = .rax, .disp = @intCast(l.var_payload + l.value_tag) };
+                try s.cmpMI8(tag, @intCast(l.tag_str));
+                try s.jcc(.e, slow_l);
+                try s.cmpMI8(tag, @intCast(l.tag_list));
+                try s.jcc(.a, slow_l);
+            }
+            s.bind(copy_l);
+            try e.copy(abi.stack, @as(i64, e.depth(pc)) * l.value_size, .rax, l.var_payload);
+            return true;
+        }
         try s.jcc(.ne, slow_l);
         try e.copy(abi.stack, @as(i64, e.depth(pc)) * l.value_size, .rax, l.var_payload);
         return true;

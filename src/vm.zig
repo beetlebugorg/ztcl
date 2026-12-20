@@ -191,6 +191,15 @@ pub const Op = enum(u8) {
     guard_n,
 };
 
+/// The `x` of a `load` that peeks (`loadSlow`): an owned list stays
+/// owned.
+pub const load_peek: u8 = 1;
+/// The `x` of a `load` that peeks after the work of `list_shimmer` on the
+/// cell: one instruction in place of two for each inline `lindex`,
+/// `llength`, and `dict get` of a variable (#2560). A cell whose value
+/// is a list or a number has no such work, so the JIT copies it inline.
+pub const load_shimmer: u8 = 2;
+
 /// The mark of a literal in the table of `lindex_slots`.
 pub const lit_bit: u32 = 1 << 31;
 
@@ -1122,8 +1131,8 @@ const Compiler = struct {
             // a trace, the load of an index or a key can run a script, so
             // the peek then ends the ownership (`loadSlow`, ztcl#2483).
             const v = cmd.words[first].kind.single.variable;
-            _ = try c.emit(.{ .op = .list_shimmer, .a = try c.slot(v.name) });
-            _ = try c.emit(.{ .op = .load, .x = 1, .a = try c.slot(v.name) });
+            // The text of the cell gets its list, and the load peeks.
+            _ = try c.emit(.{ .op = .load, .x = load_shimmer, .a = try c.slot(v.name) });
             c.push(1);
             for (cmd.words[first + 1 ..]) |*w| try c.compileWord(w);
         } else {
@@ -1162,8 +1171,7 @@ const Compiler = struct {
         };
         if (peek) {
             const v = cmd.words[1].kind.single.variable;
-            _ = try c.emit(.{ .op = .list_shimmer, .a = try c.slot(v.name) });
-            _ = try c.emit(.{ .op = .load, .x = 1, .a = try c.slot(v.name) });
+            _ = try c.emit(.{ .op = .load, .x = load_shimmer, .a = try c.slot(v.name) });
             c.push(1);
             for (cmd.words[2..]) |*w| try c.compileWord(w);
         } else {
@@ -2261,6 +2269,11 @@ pub inline fn opListShimmer(comptime named: Named, it: *Interp, f: *Frame, code:
     return listShimmer(it, cell);
 }
 
+/// True for a value that `list_shimmer` changes: text or bytes.
+inline fn shimmers(v: Value) bool {
+    return v == .str or v == .bytes;
+}
+
 noinline fn listShimmer(it: *Interp, cell: anytype) Error!void {
     // Bytes, such as a file read with `rb`, have the text of their
     // string form: the list keeps that text, as for text.
@@ -2688,7 +2701,7 @@ pub inline fn opPop(comptime named: Named, it: *Interp, f: *Frame, code: *const 
 pub inline fn opLoad(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     if (!isNamed(named, code)) {
         const raw = f.vars.items[i.a].cell;
-        if (raw.v == .val) {
+        if (raw.v == .val and (i.x != load_shimmer or !shimmers(raw.v.val))) {
             stack[sp] = raw.v.val;
             return;
         }
@@ -2698,7 +2711,8 @@ pub inline fn opLoad(comptime named: Named, it: *Interp, f: *Frame, code: *const
     // proc (`loadSlow`): `lset` at the top level of a script then
     // changes the list in place after `lindex $l $i` read it.
     // `slotCell` settles the cell, which ends the ownership.
-    if (i.x == 1 and it.traces.vars == 0) if (it.slotTarget(code.names[i.a], &code.hints[i.a])) |t| switch (t.v) {
+    if (i.x == load_shimmer) try opListShimmer(named, it, f, code, stack, sp, i);
+    if (i.x != 0 and it.traces.vars == 0) if (it.slotTarget(code.names[i.a], &code.hints[i.a])) |t| switch (t.v) {
         .owned => |v| {
             stack[sp] = v;
             return;
@@ -2721,8 +2735,9 @@ pub inline fn opLoad(comptime named: Named, it: *Interp, f: *Frame, code: *const
 /// `load` of a slot of a proc with no plain value in the cell: a link,
 /// an owned list, or another form.
 noinline fn loadSlow(it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    if (i.x == load_shimmer) try opListShimmer(.no, it, f, code, stack, sp, i);
     const raw = f.vars.items[i.a].cell;
-    if (i.x == 1 and it.traces.vars == 0) {
+    if (i.x != 0 and it.traces.vars == 0) {
         const t = raw.target();
         if (t.v == .owned) {
             stack[sp] = t.v.owned;

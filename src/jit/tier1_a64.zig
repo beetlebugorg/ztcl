@@ -426,7 +426,16 @@ pub const Emitter = struct {
     fn load(e: *Emitter, pc: u32) Error!void {
         const i = e.code.ins[pc];
         const d: i64 = e.info.depth[pc];
-        try e.cell(i.a, rax, try e.slow(pc));
+        const slow_l = try e.slow(pc);
+        try e.cell(i.a, rax, slow_l);
+        if (i.x == vm.load_shimmer) {
+            // `list_shimmer` has work only for text, bytes, and the forms
+            // after the list, whose tags are higher (`vm.load_shimmer`).
+            try e.cmpByte(rax, e.cellValue(e.l.value_tag), e.l.tag_str);
+            try e.s.bcond(.eq, slow_l);
+            try e.cmpByte(rax, e.cellValue(e.l.value_tag), e.l.tag_list);
+            try e.s.bcond(.hi, slow_l);
+        }
         try e.copy(abi.stack, d * e.l.value_size, rax, e.l.var_payload);
     }
 

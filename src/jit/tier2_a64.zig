@@ -1347,6 +1347,30 @@ const Emitter = struct {
         const slow_l = try e.slow(pc);
         try e.cellPtr(i.a, rax);
         try e.cmpByte(rax, l.var_tag, l.var_val);
+        if (i.x != 0) {
+            // A peek of a list that the cell owns keeps it owned, as in
+            // `vm.loadSlow` and tier 1 on x86-64. With a variable trace
+            // the helper runs (#2483). A dict that `dict incr` keeps
+            // owned then needs no call for each `dict get` (#2560).
+            const plain = try e.s.newLabel();
+            const copy_l = try e.s.newLabel();
+            try e.s.bcond(.eq, plain);
+            try e.cmpByte(rax, l.var_tag, l.var_owned);
+            try e.s.bcond(.ne, slow_l);
+            try e.s.ldrW(tmp, abi.it, l.it_var_traces);
+            try e.s.cbnzW(tmp, slow_l);
+            try e.s.b(copy_l);
+            e.s.bind(plain);
+            if (i.x == vm.load_shimmer) {
+                try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_str);
+                try e.s.bcond(.eq, slow_l);
+                try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_list);
+                try e.s.bcond(.hi, slow_l);
+            }
+            e.s.bind(copy_l);
+            try e.copy(abi.stack, @as(i64, e.depth(pc)) * l.value_size, rax, l.var_payload);
+            return true;
+        }
         try e.s.bcond(.ne, slow_l);
         try e.copy(abi.stack, @as(i64, e.depth(pc)) * l.value_size, rax, l.var_payload);
         return true;
