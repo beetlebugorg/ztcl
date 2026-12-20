@@ -101,7 +101,7 @@ const hw_v2 = hw_base + 43;
 const hw_a2 = hw_base + 45;
 const hw_sites = [_]i32{ 18, 28, 49, 59, 69, 79, 88, 95, 102 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, raster_hw_on, raster_hw_irq, raster_kstub, kout, fill, shr_x, zp_back, mulc, shl_x };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, ovf, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, raster_hw_on, raster_hw_irq, raster_kstub, kout, fill, shr_x, zp_back, mulc, shl_x };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -147,8 +147,14 @@ pub const Rt = struct {
 
     /// Inline: stops with `code` at `line`.
     pub fn stopAt(rt: *Rt, code: Code, line: u32) enc.Error!void {
-        try rt.call(.stop);
-        try rt.a.byte(@backingInt(code));
+        // An overflow is the most common stop: its own routine saves the
+        // byte of the code.
+        if (code == .overflow) {
+            try rt.call(.ovf);
+        } else {
+            try rt.call(.stop);
+            try rt.a.byte(@backingInt(code));
+        }
         try rt.a.word(@intCast(@min(line, 0xffff)));
     }
 
@@ -395,6 +401,21 @@ pub const Rt = struct {
                 try rt.lineOp(.sta, 1);
                 try rt.o(.ldy, .imm, 1);
                 try rt.o(.lda, .indy, rt.t(0));
+                try a.jmp(try rt.label(.stop_line));
+            },
+            .ovf => {
+                // The 2 bytes after the JSR: the line of an overflow.
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.t(0));
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.t(1));
+                try rt.o(.ldy, .imm, 1);
+                try rt.o(.lda, .indy, rt.t(0));
+                try rt.lineOp(.sta, 0);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.t(0));
+                try rt.lineOp(.sta, 1);
+                try rt.o(.lda, .imm, @backingInt(Code.overflow));
                 try a.jmp(try rt.label(.stop_line));
             },
             .zp_back => {
@@ -1424,12 +1445,74 @@ pub const Rt = struct {
                 a.bind(lim);
                 for (0..8) |k| try a.byte(if (k == 0) 0xff else @as(u8, 1) << @intCast(8 - k));
             },
-            .fill, .copy => {
-                // fill writes B to W + 2 bytes (1 or more) from (W); copy
-                // copies them from (T). Whole pages first, then the rest:
-                // Y counts in the page, so a byte costs 13 cycles to fill
-                // and 18 to copy.
-                const cp = r == .copy;
+            .copy => {
+                // Copies W + 2 bytes (1 or more) from T to W, from the
+                // first byte to the last. The loop has 4 copies of LDA
+                // abs,X; STA abs,X; INX, and the start writes the
+                // operands: about 12 cycles for each byte. The rest
+                // below a page goes first: X counts from -REST to 0 on
+                // bases REST - 256 above the addresses, and the loop
+                // starts at the copy that makes X reach 0 at its end.
+                // Then each page: the high bytes of the operands go up
+                // by 1, and X counts from 0 to 0.
+                const body = try a.newLabel();
+                const after = try a.newLabel();
+                const done = try a.newLabel();
+                const jmpop = try a.newLabel();
+                const tab = try a.newLabel();
+                for (0..2) |side| {
+                    const lo: u16 = if (side == 0) rt.t(0) else rt.w(0);
+                    const op_off: i32 = if (side == 0) 1 else 4;
+                    try rt.o(.lda, .zp, lo);
+                    try rt.o0(.clc);
+                    try rt.o(.adc, .zp, rt.w(2));
+                    for (0..4) |k| try a.opL(.sta, .abs, body, op_off + 7 * @as(i32, @intCast(k)), .word);
+                    try rt.o(.lda, .zp, lo + 1);
+                    try rt.o(.adc, .imm, 0xff);
+                    for (0..4) |k| try a.opL(.sta, .abs, body, op_off + 1 + 7 * @as(i32, @intCast(k)), .word);
+                }
+                try rt.o(.lda, .zp, rt.w(2));
+                try a.branch(.beq, after);
+                try rt.o(.eor, .imm, 0xff);
+                try rt.o0(.tax);
+                try rt.o0(.inx);
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.@"and", .imm, 3);
+                try rt.o0(.tay);
+                try a.opL(.lda, .absy, tab, 0, .word);
+                try rt.o0(.clc);
+                try a.opL(.adc, .imm, body, 0, .lo);
+                try a.opL(.sta, .abs, jmpop, 1, .word);
+                try a.opL(.lda, .imm, body, 0, .hi);
+                try rt.o(.adc, .imm, 0);
+                try a.opL(.sta, .abs, jmpop, 2, .word);
+                // Raw bytes: the operands change.
+                a.bind(jmpop);
+                for ([_]u8{ 0x4c, 0xff, 0xff }) |x| try a.byte(x);
+                a.bind(body);
+                for (0..4) |_| for ([_]u8{ 0xbd, 0xff, 0xff, 0x9d, 0xff, 0xff, 0xe8 }) |x| try a.byte(x);
+                try a.branch(.bne, body);
+                a.bind(after);
+                for (0..4) |k| {
+                    try a.opL(.inc, .abs, body, 2 + 7 * @as(i32, @intCast(k)), .word);
+                    try a.opL(.inc, .abs, body, 5 + 7 * @as(i32, @intCast(k)), .word);
+                }
+                try rt.o(.lda, .zp, rt.w(3));
+                try a.branch(.beq, done);
+                try rt.o(.dec, .zp, rt.w(3));
+                try rt.o(.ldx, .imm, 0);
+                try a.jmp(body);
+                a.bind(done);
+                try rt.o0(.rts);
+                // The offset of the first copy for REST & 3.
+                a.bind(tab);
+                for ([_]u8{ 0, 21, 14, 7 }) |x| try a.byte(x);
+            },
+            .fill => {
+                // fill writes B to W + 2 bytes (1 or more) from (W).
+                // Whole pages first, then the rest: Y counts in the page,
+                // so a byte costs 13 cycles.
+                const cp = false;
                 const tail = try a.newLabel();
                 const done = try a.newLabel();
                 if (!cp) try rt.o(.lda, .zp, rt.b(0));

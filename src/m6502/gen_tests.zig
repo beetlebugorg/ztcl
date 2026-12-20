@@ -342,6 +342,43 @@ test "6502: data at the load, and the raster table" {
     try expectBuildError("ztcl::board::data 0xc000 {1 256}", "not a byte");
 }
 
+test "6502: a variable and a constant go to ACC in one pass" {
+    try expectOutC64(
+        \\namespace import ztcl::board::*
+        \\set g 300
+        \\proc f {i} {
+        \\    global g
+        \\    poke [expr {-16384 + $i}] 7
+        \\    poke [expr {-16368 + $g}] [expr {$i & 15}]
+        \\    poke 0xc020 $i
+        \\    return [expr {($g + 256) - ($i | 1) + ($g ^ 1)}]
+        \\}
+        \\puts "[f 5] [peek 0xc005] [peek 0xc13c] [peek 0xc020] [expr {$g - 44}]"
+    ,
+        \\852 7 5 5 256
+        \\
+    );
+}
+
+test "6502: copy of each rest of a page, and a shift to the left" {
+    try expectOutC64(
+        \\namespace import ztcl::board::*
+        \\for {set i 0} {$i < 600} {incr i} { poke [expr {-16384 + $i}] [expr {$i & 255}] }
+        \\foreach n {1 2 3 4 5 7 255 256 257 513} {
+        \\    fill -12288 600 0
+        \\    copy -12287 -16381 $n
+        \\    set sum 0
+        \\    for {set i 0} {$i < 600} {incr i} { incr sum [expr {[peek [expr {-12288 + $i}]] >> 2}] }
+        \\    puts -nonewline "$sum "
+        \\}
+        \\copy -16384 -16383 599
+        \\puts "[peek -16384] [peek -15786] [peek -15785]"
+    ,
+        \\0 1 2 3 4 8 8064 8064 8064 16128 1 87 87
+        \\
+    );
+}
+
 test "6502: copy and fill" {
     try expectOutOn(&ram_c000,
         \\namespace import ztcl::board::*
@@ -941,4 +978,18 @@ test "nes: a UxROM cartridge reads far data, copies the tiles to the CHR RAM, an
     try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::farpeek 1 0x8000", &d2));
     try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes_uxrom, "ztcl::board::far 7 0x8000 {1}", &d2));
     try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes_uxrom, "ztcl::board::far 6 0x8000 {1}", &d2));
+test "6502: a variable is the operand of an add, a subtract, or a mask" {
+    try expectOutC64(
+        \\proc f {a b} {
+        \\    return [expr {($a - $b) * 1000 + ($b + $a) * 10 + ($a & $b) + ($a | $b) - ($a ^ $b)}]
+        \\}
+        \\set x 9
+        \\set y 3
+        \\puts "[expr {$x - $y}] [expr {$y - $x}] [expr {[f $x $y] + $x}] [expr {($x + 1) & $y}] [expr {$x ^ $y}]"
+    ,
+        \\6 -6 6131 2 10
+        \\
+    );
+    try expectStop("set x 1\nset y 32767\nset z [expr {$x + 1}]\nset z [expr {$y + $x}]", .overflow, 4);
+    try expectStop("set x -2\nset y 32767\nputs [expr {$x - $y}]", .overflow, 3);
 }

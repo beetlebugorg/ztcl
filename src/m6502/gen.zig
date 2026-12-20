@@ -1156,6 +1156,15 @@ pub const Gen = struct {
         if (s.k != .set_global or s.k.set_global.e.k != .int) g.lead = false;
         switch (s.k) {
             .set_local => |x| {
+                // A constant goes to the slot with no copy in ACC.
+                if (x.e.k == .int) {
+                    const v = try g.int16(x.e.k.int);
+                    try g.o(.lda, .imm, v & 0xff);
+                    try g.slotOp(.sta, g.frame.off[x.slot], 0);
+                    if (v >> 8 != v & 0xff) try g.o(.lda, .imm, v >> 8);
+                    try g.slotOp(.sta, g.frame.off[x.slot], 1);
+                    return;
+                }
                 if (g.frame.base) |base| {
                     const dst: Opnd = .{ .stat = base + g.frame.off[x.slot] };
                     if (try g.addInPlace(dst, .{ .local = x.slot }, x.e)) return;
@@ -1302,6 +1311,102 @@ pub const Gen = struct {
     /// The stop of an overflow: a BVS to the stop of an earlier check of
     /// the same line, when it is in reach of a branch, else a stop of
     /// its own. A line with 2 or more adds has one stop.
+    /// ACC = a variable op a constant, for + - & | ^: each byte goes
+    /// from the variable through the operation to ACC, with no copy of
+    /// the variable in ACC first. A byte of 0 in a + skips its ADC.
+    fn varConstOp(g: *Gen, op: front.BinOp, e: *const Expr, v: u16) Error!void {
+        return g.varConstTo(op, e, v, g.acc(0));
+    }
+    fn varConstTo(g: *Gen, op: front.BinOp, e: *const Expr, v: u16, to: u16) Error!void {
+        const f: enc.Op = switch (op) {
+            .add => .adc,
+            .sub => .sbc,
+            .band => .@"and",
+            .bor => .ora,
+            else => .eor,
+        };
+        const arith = op == .add or op == .sub;
+        // + with a low byte of 0: the low byte is a copy, and the carry
+        // of the high byte is 0.
+        const skip_lo = op == .add and (v & 0xff) == 0;
+        if (arith and !skip_lo) try g.o0(if (op == .add) .clc else .sec);
+        for (0..2) |i| {
+            const part: u16 = if (i == 0) v & 0xff else v >> 8;
+            const idx: u8 = @intCast(i);
+            if (op == .band and part == 0) {
+                try g.o(.lda, .imm, 0);
+            } else {
+                switch (e.k) {
+                    .global => |id| try g.glob(.lda, id, @intCast(i)),
+                    .local => |sl| try g.slotOp(.lda, g.frame.off[sl], idx),
+                    else => unreachable,
+                }
+                const keep = if (arith) (i == 0 and skip_lo) else ((op == .band and part == 0xff) or (op != .band and part == 0));
+                if (!keep) {
+                    if (i == 1 and skip_lo) try g.o0(.clc);
+                    try g.o(f, .imm, part);
+                }
+            }
+            try g.o(.sta, .zp, to + idx);
+        }
+        if (arith) try g.overflowCheck();
+    }
+
+    /// The 2 bytes at `to` in the zero page = an address (as
+    /// addrExpr): a constant, a variable, or a variable op a constant go
+    /// there with no copy in ACC.
+    fn addrTo(g: *Gen, x: *const Expr, to: u16) Error!void {
+        var c: ?u16 = null;
+        if (x.k == .int and x.k.int >= 0 and x.k.int <= 65535) c = @intCast(x.k.int) else if (constVal(x)) |v| c = @bitCast(@as(i16, @intCast(v)));
+        if (c) |v| {
+            try g.o(.lda, .imm, v & 0xff);
+            try g.o(.sta, .zp, to);
+            if (v >> 8 != v & 0xff) try g.o(.lda, .imm, v >> 8);
+            try g.o(.sta, .zp, to + 1);
+            return;
+        }
+        if (g.lowSimple(x)) {
+            for (0..2) |i| {
+                switch (x.k) {
+                    .global => |id| try g.glob(.lda, id, @intCast(i)),
+                    .local => |sl| try g.slotOp(.lda, g.frame.off[sl], @intCast(i)),
+                    else => unreachable,
+                }
+                try g.o(.sta, .zp, to + @as(u16, @intCast(i)));
+            }
+            return;
+        }
+        if (x.k == .bin) {
+            const b = x.k.bin;
+            if (b.op == .add or b.op == .sub or b.op == .band or b.op == .bor or b.op == .bxor) {
+                const yc = constVal(b.b);
+                const xc = constVal(b.a);
+                const other: ?*const Expr = if (yc != null) b.a else if (xc != null and b.op != .sub) b.b else null;
+                if (other) |e| if (constVal(e) == null and g.lowSimple(e)) {
+                    return g.varConstTo(b.op, e, try g.int16(if (yc) |cv| cv else xc.?), to);
+                };
+            }
+        }
+        try g.addrExpr(x);
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o(.sta, .zp, to);
+        try g.o(.lda, .zp, g.acc(1));
+        try g.o(.sta, .zp, to + 1);
+    }
+
+    /// A global, or a local in a static frame.
+    fn plainVar(g: *Gen, x: *const Expr) bool {
+        return x.k == .global or (x.k == .local and g.frame.base != null);
+    }
+    /// An operation on byte i of a variable that plainVar accepts.
+    fn varOp(g: *Gen, op: enc.Op, x: *const Expr, i: u1) Error!void {
+        switch (x.k) {
+            .global => |id| try g.glob(op, id, i),
+            .local => |sl| try g.slotOp(op, g.frame.off[sl], i),
+            else => unreachable,
+        }
+    }
+
     fn overflowCheck(g: *Gen) Error!void {
         const here = g.a.bytes.items.len;
         if (g.ovf_stop) |s| {
@@ -2139,6 +2244,7 @@ pub const Gen = struct {
             const other: ?*const Expr = if (yc != null) x else if (xc != null and op != .sub) y else null;
             if (other) |e| {
                 const v = try g.int16(if (yc) |c| c else xc.?);
+                if (constVal(e) == null and g.lowSimple(e)) return g.varConstOp(op, e, v);
                 try g.expr(e);
                 const f: enc.Op = switch (op) {
                     .add => .adc,
@@ -2177,6 +2283,15 @@ pub const Gen = struct {
             if (v) |side| {
                 const other = if (side == y) x else y;
                 try g.expr(other);
+        // A variable operand of + - & | ^ is the operand of ADC, SBC,
+        // AND, ORA, or EOR, with no copy in B: on the right, or on the
+        // left of + & | ^ when the right side has no effect.
+        if (op == .add or op == .sub or op == .band or op == .bor or op == .bxor) {
+            const yv = g.plainVar(y);
+            const xv = g.plainVar(x);
+            const m: ?*const Expr = if (yv) y else if (xv and op != .sub and pure(y)) x else null;
+            if (m) |mv| {
+                const e = if (mv == y) x else y;
                 const f: enc.Op = switch (op) {
                     .add => .adc,
                     .sub => .sbc,
@@ -2189,6 +2304,13 @@ pub const Gen = struct {
                 for (0..2) |i| {
                     try g.o(.lda, .zp, g.acc(@intCast(i)));
                     try g.opByte(f, side, @intCast(i));
+                const ev = g.plainVar(e);
+                if (!ev) try g.expr(e);
+                if (op == .add) try g.o0(.clc);
+                if (op == .sub) try g.o0(.sec);
+                for (0..2) |i| {
+                    if (ev) try g.varOp(.lda, e, @intCast(i)) else try g.o(.lda, .zp, g.acc(@intCast(i)));
+                    try g.varOp(f, mv, @intCast(i));
                     try g.o(.sta, .zp, g.acc(@intCast(i)));
                 }
                 if (op == .add or op == .sub) try g.overflowCheck();
@@ -2363,8 +2485,10 @@ pub const Gen = struct {
                 return;
             },
             .poke_at => {
-                try g.expr(args[1]);
-                try g.o(.lda, .zp, g.acc(0));
+                if (g.lowSimple(args[1])) try g.ldaLow(args[1]) else {
+                    try g.expr(args[1]);
+                    try g.o(.lda, .zp, g.acc(0));
+                }
                 try g.o(.sta, .abs, @intCast(args[0].k.int));
                 return;
             },
@@ -2376,6 +2500,7 @@ pub const Gen = struct {
                     if (g.lowable(args[1])) {
                         try g.lowByte(args[1]);
                     } else {
+                    if (g.lowSimple(args[1])) try g.ldaLow(args[1]) else {
                         try g.expr(args[1]);
                         try g.o(.lda, .zp, g.acc(0));
                     }
@@ -2450,18 +2575,8 @@ pub const Gen = struct {
                     (if (c == .copy) keepsT(args[1]) else g.lowSimple(args[2])))
                 {
                     const n: u16 = @intCast(count.?);
-                    if (c == .copy) {
-                        try g.addrExpr(args[1]);
-                        try g.o(.lda, .zp, g.acc(0));
-                        try g.o(.sta, .zp, g.tz(0));
-                        try g.o(.lda, .zp, g.acc(1));
-                        try g.o(.sta, .zp, g.tz(1));
-                    }
-                    try g.addrExpr(args[0]);
-                    try g.o(.lda, .zp, g.acc(0));
-                    try g.o(.sta, .zp, w);
-                    try g.o(.lda, .zp, g.acc(1));
-                    try g.o(.sta, .zp, w + 1);
+                    if (c == .copy) try g.addrTo(args[1], g.tz(0));
+                    try g.addrTo(args[0], w);
                     if (c == .fill) {
                         try g.ldaLow(args[2]);
                         try g.o(.sta, .zp, g.bz(0));
