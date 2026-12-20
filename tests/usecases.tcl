@@ -22,7 +22,9 @@ proc check {name ok} {
     if {$ok} {puts "ok: $name"} else {puts "FAIL: $name"; set ::fail 1}
 }
 # The output of a program, with the standard error mixed in.
-proc out {args} {lindex [run::go {*}$args] 1}
+# Each example has 300 s: a script that waits forever, such as a watch
+# loop with the event loop on, fails the check and stops no land.
+proc out {args} {lindex [run::go -timeout 300 {*}$args] 1}
 proc has {text re} {regexp -- $re $text}
 # The first line of TEXT that starts with PREFIX and a space.
 proc line {text prefix} {
@@ -100,7 +102,7 @@ inDir $tmp/inbox {
     foreach n {"Holiday Photo.JPG" "Tax Return 2025.pdf" song.mp3 backup.tar.gz weird.xyz images/holiday-photo.jpg} {
         close [open $n w]
     }
-    out $ztcl --root . --allow file $ex/personal-tools/sort-inbox.tcl
+    out $ztcl --root . --allow file --deny event $ex/personal-tools/sort-inbox.tcl
 }
 check "sort-inbox: a second photo gets a number" [file isfile $tmp/inbox/images/holiday-photo-2.jpg]
 check "sort-inbox: .tar.gz stays whole" [file isfile $tmp/inbox/archives/backup.tar.gz]

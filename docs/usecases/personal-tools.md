@@ -62,8 +62,8 @@ The scripts of one command line share one interpreter, so `csvlib.tcl` loads fir
 
 ```sh
 cd examples/usecases/personal-tools
-ztcl --root ~/Downloads --allow file sort-inbox.tcl          # sort one time
-ztcl --root ~/Downloads --allow file,event sort-inbox.tcl    # sort, then watch
+ztcl --root ~/Downloads --allow file --deny event sort-inbox.tcl   # sort one time
+ztcl --root ~/Downloads --allow file sort-inbox.tcl                # sort, then watch
 ztcl --root sample --allow file,channels --scripts csvlib.tcl csv-report.tcl
 ztk csv-window.tcl
 ```
