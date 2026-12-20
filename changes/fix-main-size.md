@@ -1,0 +1,2 @@
+<!-- area: Tools -->
+- **The unit tests build on macOS again, and two files fit their size limits:** the assembly of the Pi board (`src/uk/pi/chain.zig`, `src/uk/pi/probe.zig`) builds only for the board, the tests of the heap move to `src/heap_tests.zig`, two tests of the event loop move to `src/event_tests.zig`, and two tests of child interpreters move to `src/child_tests.zig`, and the library path of `--library` moves to `src/cli/libpath.zig`.

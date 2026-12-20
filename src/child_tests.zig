@@ -3,6 +3,8 @@
 //! form of the list and no parse. The memory limit of the caller holds
 //! for a result that the child shares with no copy (#2473).
 //! `interp recursionlimit` raises the nesting limit with it (#2508).
+//! `interp create -capabilities` and `interp limit memory` of a child
+//! (#2532, #2543).
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -10,6 +12,19 @@
 const std = @import("std");
 const tcl = @import("ztcl.zig");
 const t = std.testing;
+
+/// Evaluates SCRIPT and compares its result, or "!" and the message of
+/// its error, with WANT.
+fn expectCase(it: *tcl.Interp, script: []const u8, want: []const u8) !void {
+    const got = if (it.eval(script)) |v| try it.str(v) else |e| blk: {
+        if (e != error.TclError) return e;
+        break :blk try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)});
+    };
+    if (!std.mem.eql(u8, got, want)) {
+        std.debug.print("script: {s}\nwant: {s}\ngot:  {s}\n", .{ script, want, got });
+        return error.TestUnexpectedResult;
+    }
+}
 const ev = @import("testkit.zig").eval;
 
 test "interp eval of a pure list keeps the list form and runs its words" {
@@ -86,4 +101,58 @@ test "interp recursionlimit raises the nesting limit to twice its value" {
     try t.expectEqual(@as(u32, 20000), it.max_nest);
     _ = try it.eval("interp create c; interp recursionlimit c 3000");
     try t.expectEqual(@as(u32, 20000), it.max_nest);
+}
+
+test "interp create -capabilities keeps a subset of the capabilities of the parent (#2532)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.clock));
+    const cases = [_][2][]const u8{
+        .{ "interp create -capabilities {clock} a; list [a eval {info commands clock}] [a eval {info commands interp}]", "clock {}" },
+        .{ "interp create -capabilities {} b; b eval {info commands clock}", "" },
+        .{ "interp create -capabilities {interp} c; c eval {interp create d; d eval {info commands clock}}", "" },
+        .{ "interp create -capabilities {bogus} x", "!unknown capability \"bogus\"" },
+        .{ "interp create -capabilities {exec} x", "!the parent has no capability \"exec\"" },
+        .{ "c eval {interp create -capabilities {clock} e}", "!the parent has no capability \"clock\"" },
+        .{ "interp exists x", "0" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const cases = [_][2][]const u8{
+        // The type keeps the error of Tcl, which has no memory limit.
+        .{ "interp limit {} foo", "!bad limit type \"foo\": must be commands or time" },
+        .{ "interp limit {} memory -value 10", "!limits on current interpreter inaccessible" },
+        .{ "interp create c; interp limit c memory", "-command {} -granularity 1 -value {}" },
+        .{ "c limit memory -foo", "!bad option \"-foo\": must be -command, -granularity, or -value" },
+        .{ "c limit memory -value -1", "!memory limit value must be at least 0" },
+        .{ "c limit memory -granularity 0", "!granularity must be at least 1" },
+        // The child stops at its limit, and the parent catches the error.
+        .{ "c limit memory -value 2000000; list [catch {c eval {set s x; while 1 {append s $s}}} m o] $m [dict get $o -errorcode]", "1 {memory limit exceeded} {TCL LIMIT MEMORY}" },
+        .{ "c limit memory -value", "2000000" },
+        // The value that failed is freed. The child keeps `s`, which is
+        // over the limit, so it runs again after the parent raises it.
+        .{ "catch {c eval {set y 1}} m; set m", "memory limit exceeded" },
+        .{ "c limit memory -value 20000000; c eval {unset s; string length [string repeat x 1000]}", "1000" },
+        // The callback runs in the parent and raises the limit.
+        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {string length [string repeat x 4000000]}] $n", "4000000 1" },
+        // A nested child gets no more than the room of its parent.
+        .{ "interp create e; e limit memory -value 2000000; interp create {e g}; e eval {interp limit g memory -value 50000000}; list [catch {e eval {g eval {set s x; while 1 {append s $s}}}} m] $m [interp limit {e g} memory -value]", "1 {memory limit exceeded} 50000000" },
+        // The count is the memory of the child: a large value of its
+        // parent does not count in it (ztcl#2543).
+        .{ "interp create p; interp create {p q}; interp limit {p q} memory -value 4000000; p eval {set big [string repeat y 20000000]}; list [p eval {q eval {string length [string repeat z 100000]}}] [catch {p eval {q eval {string repeat z 8000000}}} m] $m", "100000 1 {memory limit exceeded}" },
+        .{ "interp delete p; interp exists p", "0" },
+        // An empty value removes the limit.
+        .{ "c limit memory -value {}; c limit memory -value", "" },
+        .{ "c eval {string length [string repeat x 4000000]}", "4000000" },
+        .{ "interp delete c; interp create d; d limit memory -value 1000000 -command {interp delete d}; catch {d eval {string repeat x 4000000}} m; list $m [interp exists d]", "{memory limit exceeded} 0" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
 }

@@ -312,6 +312,7 @@ test {
     _ = @import("probe_tests.zig");
     _ = @import("debug_tests.zig");
     _ = @import("event_tests.zig");
+    _ = @import("heap_tests.zig");
     _ = @import("lsp.zig");
     _ = @import("meter_tests.zig");
     _ = @import("sysinfo_tests.zig");

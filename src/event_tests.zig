@@ -36,3 +36,45 @@ test "event: after with a time past the end of the clock is an error in Tcl 9 (#
         \\lappend r [catch {after 10 {}}]
     ));
 }
+
+test "coroutine: a yield in a handler of vwait or update in a coroutine is an error, as in Tcl (ztcl#2383)" {
+    const cap = interp.Capability;
+    for ([_]interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(cap.event));
+        @import("testkit.zig").clock = 0;
+        @import("testkit.zig").fakeEvents(&it);
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings("1 {cannot yield: C stack busy} 1 {cannot yield: C stack busy}", try it.str(try it.eval(
+            \\coroutine c apply {{} {
+            \\    after 0 {set ::r [catch {yield} ::m]}
+            \\    vwait ::r
+            \\    after 0 {set ::r2 [catch {yieldto string cat x} ::m2]}
+            \\    update
+            \\    set ::out [list $::r $::m $::r2 $::m2]
+            \\}}
+            \\set ::out
+        )));
+    }
+}
+
+test "error: an error msg info in an after handler after a caught error at the global level has the line of its own error (ztcl#2383)" {
+    const cap = interp.Capability;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.event));
+    @import("testkit.zig").clock = 0;
+    @import("testkit.zig").fakeEvents(&it);
+    try std.testing.expectEqualStrings("    (\"foreach\" body line 1)", try it.str(try it.eval(
+        \\uplevel #0 {
+        \\
+        \\    catch {error first}
+        \\}
+        \\after 0 {catch {foreach x 1 {error E EI}}; set ::done 1}
+        \\vwait ::done
+        \\lindex [split $::errorInfo "\n"] 1
+    )));
+}

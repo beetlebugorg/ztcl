@@ -22,6 +22,7 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
+const builtin = @import("builtin");
 const std = @import("std");
 const timer = @import("../a64/timer.zig");
 const watchdog = @import("watchdog.zig");
@@ -112,99 +113,103 @@ pub fn boot(img: []const u8, others: u32) noreturn {
     tclos_leave(park_page + copy_offset, load_address, @intFromPtr(img.ptr), (img.len + 15) & ~@as(usize, 15));
 }
 
+// The code of the board only: the hosts of the unit tests (macOS, x86-64)
+// do not assemble it.
 comptime {
-    asm (
-        \\.section .text
-        \\.globl tclos_leave
-        \\.balign 8
-        \\tclos_leave:
-        \\  msr daifset, #0xf
-        \\  mov x19, x0
-        \\  mov x20, x1
-        \\  mov x21, x2
-        \\  mov x22, x3
-        \\  msr cntp_ctl_el0, xzr
-        \\  msr cntv_ctl_el0, xzr
-        \\  mrs x0, sctlr_el1
-        \\  mov x1, #0x1005
-        \\  bic x0, x0, x1
-        \\  msr sctlr_el1, x0
-        \\  isb
-        \\  mrs x0, clidr_el1
-        \\  and x3, x0, #0x07000000
-        \\  lsr x3, x3, #23
-        \\  cbz x3, 15f
-        \\  mov x10, #0
-        \\11:
-        \\  add x2, x10, x10, lsr #1
-        \\  lsr x1, x0, x2
-        \\  and x1, x1, #7
-        \\  cmp x1, #2
-        \\  b.lt 14f
-        \\  msr csselr_el1, x10
-        \\  isb
-        \\  mrs x1, ccsidr_el1
-        \\  and x2, x1, #7
-        \\  add x2, x2, #4
-        \\  ubfx x4, x1, #3, #10
-        \\  clz w5, w4
-        \\  ubfx x7, x1, #13, #15
-        \\12:
-        \\  mov x9, x4
-        \\13:
-        \\  lsl x6, x9, x5
-        \\  orr x11, x10, x6
-        \\  lsl x6, x7, x2
-        \\  orr x11, x11, x6
-        \\  dc cisw, x11
-        \\  subs x9, x9, #1
-        \\  b.ge 13b
-        \\  subs x7, x7, #1
-        \\  b.ge 12b
-        \\14:
-        \\  add x10, x10, #2
-        \\  cmp x3, x10
-        \\  b.gt 11b
-        \\15:
-        \\  dsb sy
-        \\  ic iallu
-        \\  tlbi vmalle1
-        \\  dsb sy
-        \\  isb
-        \\  mov x0, x20
-        \\  mov x1, x21
-        \\  mov x2, x22
-        \\  br x19
-        \\
-        \\.section .rodata.tclos_park, "a"
-        \\.balign 64
-        \\.globl tclos_park_blob
-        \\tclos_park_blob:
-        \\  mrs x19, mpidr_el1
-        \\  and x19, x19, #3
-        \\  mov x1, #0xd8
-        \\  add x1, x1, x19, lsl #3
-        \\21:
-        \\  wfe
-        \\  ldr x2, [x1]
-        \\  cbz x2, 21b
-        \\  mov x0, #0
-        \\  br x2
-        \\.balign 64, 0
-        \\  mov x3, x0
-        \\22:
-        \\  ldp x4, x5, [x1], #16
-        \\  stp x4, x5, [x0], #16
-        \\  subs x2, x2, #16
-        \\  b.gt 22b
-        \\  dsb sy
-        \\  ic iallu
-        \\  dsb sy
-        \\  isb
-        \\  mov x0, #0
-        \\  br x3
-        \\.globl tclos_park_blob_end
-        \\tclos_park_blob_end:
-        \\.text
-    );
+    if (builtin.cpu.arch == .aarch64 and builtin.os.tag == .freestanding) {
+        asm (
+            \\.section .text
+            \\.globl tclos_leave
+            \\.balign 8
+            \\tclos_leave:
+            \\  msr daifset, #0xf
+            \\  mov x19, x0
+            \\  mov x20, x1
+            \\  mov x21, x2
+            \\  mov x22, x3
+            \\  msr cntp_ctl_el0, xzr
+            \\  msr cntv_ctl_el0, xzr
+            \\  mrs x0, sctlr_el1
+            \\  mov x1, #0x1005
+            \\  bic x0, x0, x1
+            \\  msr sctlr_el1, x0
+            \\  isb
+            \\  mrs x0, clidr_el1
+            \\  and x3, x0, #0x07000000
+            \\  lsr x3, x3, #23
+            \\  cbz x3, 15f
+            \\  mov x10, #0
+            \\11:
+            \\  add x2, x10, x10, lsr #1
+            \\  lsr x1, x0, x2
+            \\  and x1, x1, #7
+            \\  cmp x1, #2
+            \\  b.lt 14f
+            \\  msr csselr_el1, x10
+            \\  isb
+            \\  mrs x1, ccsidr_el1
+            \\  and x2, x1, #7
+            \\  add x2, x2, #4
+            \\  ubfx x4, x1, #3, #10
+            \\  clz w5, w4
+            \\  ubfx x7, x1, #13, #15
+            \\12:
+            \\  mov x9, x4
+            \\13:
+            \\  lsl x6, x9, x5
+            \\  orr x11, x10, x6
+            \\  lsl x6, x7, x2
+            \\  orr x11, x11, x6
+            \\  dc cisw, x11
+            \\  subs x9, x9, #1
+            \\  b.ge 13b
+            \\  subs x7, x7, #1
+            \\  b.ge 12b
+            \\14:
+            \\  add x10, x10, #2
+            \\  cmp x3, x10
+            \\  b.gt 11b
+            \\15:
+            \\  dsb sy
+            \\  ic iallu
+            \\  tlbi vmalle1
+            \\  dsb sy
+            \\  isb
+            \\  mov x0, x20
+            \\  mov x1, x21
+            \\  mov x2, x22
+            \\  br x19
+            \\
+            \\.section .rodata.tclos_park, "a"
+            \\.balign 64
+            \\.globl tclos_park_blob
+            \\tclos_park_blob:
+            \\  mrs x19, mpidr_el1
+            \\  and x19, x19, #3
+            \\  mov x1, #0xd8
+            \\  add x1, x1, x19, lsl #3
+            \\21:
+            \\  wfe
+            \\  ldr x2, [x1]
+            \\  cbz x2, 21b
+            \\  mov x0, #0
+            \\  br x2
+            \\.balign 64, 0
+            \\  mov x3, x0
+            \\22:
+            \\  ldp x4, x5, [x1], #16
+            \\  stp x4, x5, [x0], #16
+            \\  subs x2, x2, #16
+            \\  b.gt 22b
+            \\  dsb sy
+            \\  ic iallu
+            \\  dsb sy
+            \\  isb
+            \\  mov x0, #0
+            \\  br x3
+            \\.globl tclos_park_blob_end
+            \\tclos_park_blob_end:
+            \\.text
+        );
+    }
 }

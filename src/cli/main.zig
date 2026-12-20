@@ -143,24 +143,6 @@ var flush_each = false;
 /// checks the list in CI).
 extern "kernel32" fn SetDefaultDllDirectories(flags: u32) callconv(.winapi) i32;
 
-/// Adds the library folder of `--library` and its parent to `auto_path`,
-/// after the names that are there and once each, as init.tcl of Tcl does.
-fn addLibraryPath(it: *tcl.Interp, lib: []const u8) !void {
-    const a = it.alloc();
-    var items: std.ArrayList(tcl.Value) = .empty;
-    if (it.getVarPlain("::auto_path")) |v| {
-        try items.appendSlice(a, try it.list(v));
-    } else |_| {}
-    const parent = std.fs.path.dirname(lib);
-    for ([_]?[]const u8{ lib, parent }) |want| {
-        const w = want orelse continue;
-        for (items.items) |x| {
-            if (std.mem.eql(u8, try it.str(x), w)) break;
-        } else try items.append(a, .{ .str = w });
-    }
-    try it.setVar("::auto_path", try tcl.value.newList(a, items.items));
-}
-
 pub fn main(init: std.process.Init) !void {
     if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
     if (comptime tcl.app_only) return appMain(init);
@@ -302,21 +284,16 @@ fn tclshLevel(arg0: []const u8) ?[]const u8 {
     return null;
 }
 
+test {
+    _ = @import("libpath.zig");
+}
+
 test tclshLevel {
     try std.testing.expectEqualStrings("9.1", tclshLevel("tclsh").?);
     try std.testing.expectEqualStrings("9.1", tclshLevel("/usr/local/bin/tclsh9.1").?);
     try std.testing.expectEqualStrings("8.6", tclshLevel("C:\\bin\\tclsh8.6.EXE").?);
     try std.testing.expect(tclshLevel("ztcl") == null);
     try std.testing.expect(tclshLevel("tclsh8.5") == null);
-}
-test addLibraryPath {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.setVar("::auto_path", .{ .str = "/old /lib/tcl" });
-    try addLibraryPath(&it, "/lib/tcl/tcl9.1");
-    try addLibraryPath(&it, "/lib/tcl/tcl9.1");
-    try std.testing.expectEqualStrings("/old /lib/tcl /lib/tcl/tcl9.1", try it.str(try it.getVarPlain("::auto_path")));
 }
 
 var host_io: Io = undefined;
@@ -1977,7 +1954,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             // As init.tcl of Tcl, the library folder and its parent are
             // in auto_path, after its earlier value, so `package require`
             // finds a package in a folder of them.
-            try addLibraryPath(&it, args[i]);
+            try @import("libpath.zig").addLibraryPath(&it, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--cwd") and i + 1 < args.len) {

@@ -16,6 +16,7 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
+const builtin = @import("builtin");
 const std = @import("std");
 const board = @import("board.zig");
 const timer = @import("../a64/timer.zig");
@@ -107,43 +108,47 @@ pub fn counters() [1 + events.len]u64 {
     return out;
 }
 
+// The code of the board only: the hosts of the unit tests (macOS, x86-64)
+// do not assemble it.
 comptime {
-    asm (
-        \\.section .text
-        \\.weak tclos_irq_entry
-        \\.balign 4
-        \\tclos_irq_entry:
-        \\  sub sp, sp, #48
-        \\  stp x0, x1, [sp]
-        \\  stp x2, x3, [sp, #16]
-        \\  str x4, [sp, #32]
-        \\  mrs x0, cntp_ctl_el0
-        \\  tbz x0, #2, 1f
-        \\  adrp x0, tclos_probe_state
-        \\  add x0, x0, :lo12:tclos_probe_state
-        \\  mrs x1, mpidr_el1
-        \\  and x1, x1, #3
-        \\  add x0, x0, x1, lsl #5
-        \\  ldp x1, x2, [x0]
-        \\  ldr x3, [x0, #16]
-        \\  and x4, x2, x3
-        \\  add x1, x1, x4, lsl #4
-        \\  mrs x4, elr_el1
-        \\  stp x4, x30, [x1]
-        \\  add x2, x2, #1
-        \\  str x2, [x0, #8]
-        \\  ldr x3, [x0, #24]
-        \\  msr cntp_tval_el0, x3
-        \\1:
-        \\  mrs x0, cntv_ctl_el0
-        \\  tbz x0, #2, 2f
-        \\  msr cntv_ctl_el0, xzr
-        \\2:
-        \\  isb
-        \\  ldp x0, x1, [sp]
-        \\  ldp x2, x3, [sp, #16]
-        \\  ldr x4, [sp, #32]
-        \\  add sp, sp, #48
-        \\  eret
-    );
+    if (builtin.cpu.arch == .aarch64 and builtin.os.tag == .freestanding) {
+        asm (
+            \\.section .text
+            \\.weak tclos_irq_entry
+            \\.balign 4
+            \\tclos_irq_entry:
+            \\  sub sp, sp, #48
+            \\  stp x0, x1, [sp]
+            \\  stp x2, x3, [sp, #16]
+            \\  str x4, [sp, #32]
+            \\  mrs x0, cntp_ctl_el0
+            \\  tbz x0, #2, 1f
+            \\  adrp x0, tclos_probe_state
+            \\  add x0, x0, :lo12:tclos_probe_state
+            \\  mrs x1, mpidr_el1
+            \\  and x1, x1, #3
+            \\  add x0, x0, x1, lsl #5
+            \\  ldp x1, x2, [x0]
+            \\  ldr x3, [x0, #16]
+            \\  and x4, x2, x3
+            \\  add x1, x1, x4, lsl #4
+            \\  mrs x4, elr_el1
+            \\  stp x4, x30, [x1]
+            \\  add x2, x2, #1
+            \\  str x2, [x0, #8]
+            \\  ldr x3, [x0, #24]
+            \\  msr cntp_tval_el0, x3
+            \\1:
+            \\  mrs x0, cntv_ctl_el0
+            \\  tbz x0, #2, 2f
+            \\  msr cntv_ctl_el0, xzr
+            \\2:
+            \\  isb
+            \\  ldp x0, x1, [sp]
+            \\  ldp x2, x3, [sp, #16]
+            \\  ldr x4, [sp, #32]
+            \\  add sp, sp, #48
+            \\  eret
+        );
+    }
 }
