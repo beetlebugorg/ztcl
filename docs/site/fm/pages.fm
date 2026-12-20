@@ -53,6 +53,7 @@ docs/capi/event.md capi/event/ "Tcl C API: the event loop"
 docs/capi/str.md capi/str/ "Tcl C API: dynamic strings"
 docs/capi/hash.md capi/hash/ "Tcl C API: hash tables"
 docs/capi/pkg.md capi/pkg/ "Tcl C API: packages and stubs"
+docs/capi/ns.md capi/ns/ "Tcl C API: namespaces and child interpreters"
 docs/webassembly.md webassembly/ WebAssembly
 docs/dom.md dom/ "Tcl in a web page"
 group Tools
