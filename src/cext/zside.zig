@@ -436,9 +436,11 @@ fn callNative(it: *Interp, comptime name: []const u8, args: []const Value) Error
 }
 
 /// The typed channel functions of the core, or `NoChan` in a build with
-/// no channels, such as the WebAssembly library.
+/// no channels, and in the WebAssembly library, whose `puts` goes to the
+/// embedder until its packages have channels of ztcl (#2445).
 fn chanMod() type {
-    return if (@import("../sys.zig").channels) @import("../chan.zig") else NoChan;
+    const sys = @import("../sys.zig");
+    return if (sys.channels and !sys.cext_wasm) @import("../chan.zig") else NoChan;
 }
 
 /// The channel functions of a build with no channels: each one calls

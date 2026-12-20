@@ -391,7 +391,14 @@ pub const supported = builtin.os.tag == .linux or is_win or on_mac or is_wasi;
 /// The targets with the channel commands: the targets of `supported`,
 /// and wasm32-freestanding with `-Dmemfs=true`, with the files of
 /// `memfs.zig` only.
-pub const channels = supported or (is_free and memfs_on) or network_service_build;
+pub const channels = supported or (is_free and (memfs_on or cext_wasm)) or network_service_build;
+/// `-Dcext-wasm=true`: the WebAssembly library that loads C packages,
+/// whose channels are channels of ztcl with the driver of a package
+/// (#2445).
+pub const cext_wasm = blk: {
+    const o = @import("build_options");
+    break :blk is_free and @hasDecl(o, "cext") and o.cext;
+};
 /// `-Dmemfs=true` of build.zig.
 pub const memfs_on = blk: {
     const o = @import("build_options");
