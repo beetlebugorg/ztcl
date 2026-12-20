@@ -576,6 +576,8 @@ export class Interp {
     this.x = instance.exports;
     this.h = this.x.ztcl_new();
     if (!this.h) throw new Error("ztcl_new: out of memory");
+    // The module has no entropy source: seed rand() from the host.
+    this.x.ztcl_set_seed?.(this.h, BigInt(globalThis.crypto.getRandomValues(new Uint32Array(1))[0]));
     // Without the option, the module follows Tcl 9.1, or the release that
     // its bundle names.
     if (tcl != null) {

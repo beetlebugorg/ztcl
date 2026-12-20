@@ -121,7 +121,7 @@ pub const value_flags = [_][]const u8{
     "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
     "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
     "--exe-name",         "--tensor-threads",  "--read-only",      "--gpu-memory",       "--root-paths",
-    "--services-allow",   "--dde-allow",       "--write",            "--seed",
+    "--services-allow",   "--dde-allow",       "--write",          "--seed",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.

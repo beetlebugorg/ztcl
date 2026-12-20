@@ -85,6 +85,19 @@ puts [list [info tclversion] $argv [string trim [exec cat out.txt]] [info exists
     want "the sandbox keeps the fixed values" [dict get [prog {*}$in $z box.tcl] out] "{} ztcl 0"
 }
 
+# rand() is random in each run, and --seed N fixes it for tests.
+check seed core {
+    set z [file normalize [runner]]
+    set d [tmp seed]
+    dev::write $d/r.tcl {puts [expr {rand()}]}
+    set in [list -dir $d]
+    set a [dict get [prog {*}$in $z r.tcl] out]
+    set b [dict get [prog {*}$in $z r.tcl] out]
+    want "two runs differ" [expr {$a ne $b}] 1
+    want "--seed 1 gives the first value of srand(1)" [dict get [prog {*}$in $z --seed 1 r.tcl] out] 7.826369259425611e-6
+    want "--seed 1 twice" [dict get [prog {*}$in $z --seed 1 r.tcl] out] [dict get [prog {*}$in $z --seed 1 r.tcl] out]
+}
+
 # The arguments of a script of the `ztcl` program, as in tclsh
 # (ztcl#1862, ztcl#2385): the flags of ztcl come before the script, and
 # each word after it goes to ::argv. --scripts runs more scripts.

@@ -96,6 +96,7 @@ async function startShared(init) {
   x = { ...instance.exports, memory: init.memory };
   if (init.role === "thread") return runThread(init.arg);
   h = x.ztcl_new();
+  x.ztcl_set_seed?.(h, BigInt(globalThis.crypto.getRandomValues(new Uint32Array(1))[0]));
   setup(init);
   startPoll();
 }
@@ -139,6 +140,7 @@ async function startAsync(init) {
   const instance = await WebAssembly.instantiate(init.module, asyncImports());
   x = instance.exports;
   h = x.ztcl_new();
+  x.ztcl_set_seed?.(h, BigInt(globalThis.crypto.getRandomValues(new Uint32Array(1))[0]));
   self_id = init.id;
   x.ztcl_web_init(h, init.id, init.role === "main" ? 1 : 0);
   setup(init);

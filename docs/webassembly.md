@@ -144,6 +144,7 @@ try {
 | `ztcl_output_ptr(h)`, `ztcl_output_len(h)`, `ztcl_output_clear(h)` | The text of `puts` since the last clear. |
 | `ztcl_set_compute_limit(h, n)` | Sets the compute units that are left, as a `u64` (a `BigInt` in JS). Each script uses compute units from this count. |
 | `ztcl_set_mem_limit(h, bytes)` | Sets the memory limit. |
+| `ztcl_set_seed(h, seed)` | Fixes the seed of `rand()`. The module has no entropy source, so `web/ztcl.mjs` calls it after `ztcl_new` with a seed from `crypto.getRandomValues`. |
 | `ztcl_set_gc_stress(h, n)` | A test mode: a collection at each Nth safe point. 0 turns it off. |
 | `ztcl_bundle_size()` | The bytes of the payload of a bundle, or 0. |
 | `ztcl_bundle_run(h)` | Runs the scripts of a bundle in order. Returns 0 on success and 1 on an error. |

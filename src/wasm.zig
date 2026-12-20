@@ -325,6 +325,12 @@ export fn ztcl_compute_left(h: *Handle) u64 {
     return h.it.compute_limit;
 }
 
+/// Fixes the seed of `rand()`. The wasm module has no entropy source, so
+/// the host calls this after `ztcl_new` with a seed from `crypto`.
+export fn ztcl_set_seed(h: *Handle, seed: u64) void {
+    @import("expr.zig").setSeed(&h.it, seed);
+}
+
 export fn ztcl_set_mem_limit(h: *Handle, bytes: usize) void {
     h.it.mem_limit = bytes;
 }
