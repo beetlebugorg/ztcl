@@ -844,6 +844,10 @@ pub const Gen = struct {
         if (s.k != .set_global or s.k.set_global.e.k != .int) g.lead = false;
         switch (s.k) {
             .set_local => |x| {
+                if (g.frame.base) |base| {
+                    const dst: Opnd = .{ .stat = base + g.frame.off[x.slot] };
+                    if (try g.addInPlace(dst, .{ .local = x.slot }, x.e)) return;
+                }
                 try g.expr(x.e);
                 try g.stAccSlot(g.frame.off[x.slot]);
             },
@@ -858,6 +862,7 @@ pub const Gen = struct {
                     try g.glob(.sta, x.id, 1);
                     return;
                 }
+                if (try g.addInPlace(.{ .glob = x.id }, .{ .global = x.id }, x.e)) return;
                 try g.expr(x.e);
                 try g.o(.lda, .zp, g.acc(0));
                 try g.glob(.sta, x.id, 0);
@@ -1026,13 +1031,81 @@ pub const Gen = struct {
     /// N = 1 when x < y, signed, for the zero page words x and y.
     /// An operand of a compare: a 16-bit int in the zero page, or a
     /// constant.
-    const Opnd = union(enum) { zp: u16, imm: u16 };
+    /// An operand of 2 bytes: the zero page, a constant, the static RAM,
+    /// or a global.
+    const Opnd = union(enum) { zp: u16, imm: u16, stat: u32, glob: u16 };
 
     fn opO(g: *Gen, op: enc.Op, v: Opnd, i: u1) Error!void {
         switch (v) {
             .zp => |z| try g.o(op, .zp, z + i),
             .imm => |k| try g.o(op, .imm, if (i == 0) k & 0xff else k >> 8),
+            .stat => |off| try g.st(op, .abs, off + i),
+            .glob => |id| try g.glob(op, id, i),
         }
+    }
+
+    /// The operand of a constant, a global, or a variable of a static
+    /// frame: a compare reads it in place, with no copy to ACC or B.
+    fn memOpnd(g: *Gen, x: *const Expr) Error!?Opnd {
+        return switch (x.k) {
+            .int => |v| .{ .imm = try g.int16(v) },
+            .global => |id| .{ .glob = id },
+            .local => |sl| if (g.frame.base) |base| .{ .stat = base + g.frame.off[sl] } else null,
+            else => null,
+        };
+    }
+
+    /// A variable: a slot of the frame or a global.
+    const Var = union(enum) { local: u16, global: u16 };
+
+    fn isVar(x: *const Expr, v: Var) bool {
+        return switch (v) {
+            .local => |sl| x.k == .local and x.k.local == sl,
+            .global => |id| x.k == .global and x.k.global == id,
+        };
+    }
+
+    /// `set v [expr {$v + y}]`, `{y + $v}`, or `{$v - y}`, as `incr`
+    /// makes it, with y a constant or a variable: an add in the memory
+    /// of v, with no copy to ACC. False for any other expression.
+    fn addInPlace(g: *Gen, dst: Opnd, v: Var, e: *const Expr) Error!bool {
+        if (e.k != .bin) return false;
+        const b = e.k.bin;
+        if (b.op != .add and b.op != .sub) return false;
+        const y = if (isVar(b.a, v)) b.b else if (b.op == .add and isVar(b.b, v)) b.a else return false;
+        const yo = (try g.memOpnd(y)) orelse return false;
+        const saved = g.line;
+        defer g.line = saved;
+        if (e.line != 0) g.line = e.line;
+        const op: enc.Op = if (b.op == .add) .adc else .sbc;
+        try g.o0(if (b.op == .add) .clc else .sec);
+        for (0..2) |i| {
+            try g.opO(.lda, dst, @intCast(i));
+            try g.opO(op, yo, @intCast(i));
+            try g.opO(.sta, dst, @intCast(i));
+        }
+        try g.overflowCheck();
+        return true;
+    }
+
+    /// The two operands of a compare: in place when they can be, else
+    /// one side in ACC. Null when both sides need code that uses B.
+    fn cmpOpnds(g: *Gen, x: *const Expr, y: *const Expr) Error!?[2]Opnd {
+        const acc_v: Opnd = .{ .zp = g.acc(0) };
+        const mx = try g.memOpnd(x);
+        const my = try g.memOpnd(y);
+        if (mx != null and my != null) return .{ mx.?, my.? };
+        if (my) |v| {
+            try g.expr(x);
+            return .{ acc_v, v };
+        }
+        // Tcl reads the left side first: a variable on the left goes
+        // after the right side only when the right side has no effect.
+        if (mx) |v| if (x.k == .int or pure(y)) {
+            try g.expr(y);
+            return .{ v, acc_v };
+        };
+        return null;
     }
 
     /// lessN with operands that can be constants.
@@ -1077,15 +1150,10 @@ pub const Gen = struct {
                 },
                 .lt, .ge, .gt, .le => {
                     const skip = try g.label();
-                    // A constant side is an immediate operand.
-                    if (b.a.k == .int or b.b.k == .int) {
-                        const kx = b.a.k == .int;
-                        const v = try g.int16(if (kx) b.a.k.int else b.b.k.int);
-                        try g.expr(if (kx) b.b else b.a);
-                        const acc_v: Opnd = .{ .zp = g.acc(0) };
-                        const imm_v: Opnd = .{ .imm = v };
-                        const l_v = if (kx) imm_v else acc_v;
-                        const r_v = if (kx) acc_v else imm_v;
+                    // A constant or a variable is an operand in place.
+                    if (try g.cmpOpnds(b.a, b.b)) |ops| {
+                        const l_v = ops[0];
+                        const r_v = ops[1];
                         if (b.op == .lt or b.op == .ge) try g.lessO(l_v, r_v) else try g.lessO(r_v, l_v);
                         try g.branch(if (b.op == .lt or b.op == .gt) .bmi else .bpl, skip);
                         try g.jmp(l);
@@ -1104,15 +1172,12 @@ pub const Gen = struct {
                 .eq, .ne => {
                     const skip = try g.label();
                     const jump = try g.label();
-                    if (b.a.k == .int or b.b.k == .int) {
-                        const kx = b.a.k == .int;
-                        const v = try g.int16(if (kx) b.a.k.int else b.b.k.int);
-                        try g.expr(if (kx) b.b else b.a);
-                        try g.o(.lda, .zp, g.acc(0));
-                        try g.o(.cmp, .imm, v & 0xff);
+                    if (try g.cmpOpnds(b.a, b.b)) |ops| {
+                        try g.opO(.lda, ops[0], 0);
+                        try g.opO(.cmp, ops[1], 0);
                         try g.branch(.bne, if (b.op == .eq) jump else skip);
-                        try g.o(.lda, .zp, g.acc(1));
-                        try g.o(.cmp, .imm, v >> 8);
+                        try g.opO(.lda, ops[0], 1);
+                        try g.opO(.cmp, ops[1], 1);
                         try g.branch(if (b.op == .eq) .beq else .bne, skip);
                         g.bind(jump);
                         try g.jmp(l);

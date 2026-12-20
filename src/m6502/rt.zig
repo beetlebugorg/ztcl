@@ -73,6 +73,16 @@ pub const static = struct {
     pub const size = 24;
 };
 
+/// The raster handler: the NOPs before the writes, and the offsets of
+/// the operands that the start and the handler change.
+const raster_delay = 3;
+const raster_v1 = 9 + raster_delay;
+const raster_a1 = raster_v1 + 2;
+const raster_v2 = raster_a1 + 3;
+const raster_a2 = raster_v2 + 2;
+/// The offsets of the 9 operands of LDA abs,Y that read the table.
+const raster_sites = [_]i32{ 28, 38, 49, 59, 69, 79, 88, 95, 102 };
+
 pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x, zp_back, mulc };
 
 const n_routines = std.enums.values(Routine).len;
@@ -908,18 +918,54 @@ pub const Rt = struct {
             .raster_on => {
                 // ACC = the table: 4 bytes for each write, {line, the
                 // address of the register, the value}, sorted by line,
-                // and a line 0 at the end. The interrupt of the VIC-II
-                // comes two lines early: the KERNAL and the handler take
-                // most of a line, and the write falls in the right border
-                // of the line before, also when the line is a bad line.
+                // and a line 0 at the end. The handler reads the table
+                // with LDA abs,Y: the start puts the address of the table
+                // in those operands, and loads the first one or two
+                // writes in the operands of the two LDA # and STA at the
+                // top of the handler.
                 try rt.o0(.sei);
-                try rt.o(.lda, .zp, rt.acc(0));
-                try rt.st(.sta, .abs, static.raster_tbl);
-                try rt.o(.lda, .zp, rt.acc(1));
-                try rt.st(.sta, .abs, static.raster_tbl + 1);
-                try rt.o(.lda, .imm, 0);
-                try rt.st(.sta, .abs, static.raster_idx);
                 const irq = try rt.label(.raster_irq);
+                for (raster_sites) |site| {
+                    try rt.o(.lda, .zp, rt.acc(0));
+                    try a.opL(.sta, .abs, irq, site + raster_delay, .word);
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try a.opL(.sta, .abs, irq, site + raster_delay + 1, .word);
+                }
+                const one = try a.newLabel();
+                try rt.o(.ldy, .imm, 0);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try rt.st(.sta, .abs, static.raster_line);
+                try rt.o0(.sec);
+                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sta, .abs, 0xd012);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, raster_a1 + 1, .word);
+                try a.opL(.sta, .abs, irq, raster_a2 + 1, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, raster_a1 + 2, .word);
+                try a.opL(.sta, .abs, irq, raster_a2 + 2, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, raster_v1 + 1, .word);
+                try a.opL(.sta, .abs, irq, raster_v2 + 1, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try rt.st(.cmp, .abs, static.raster_line);
+                try a.branch(.bne, one);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, raster_a2 + 1, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, raster_a2 + 2, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try a.opL(.sta, .abs, irq, raster_v2 + 1, .word);
+                try rt.o0(.iny);
+                a.bind(one);
+                try rt.st(.sty, .abs, static.raster_idx);
                 try a.opL(.lda, .imm, irq, 0, .lo);
                 try rt.o(.sta, .abs, 0x0314);
                 try a.opL(.lda, .imm, irq, 0, .hi);
@@ -927,11 +973,6 @@ pub const Rt = struct {
                 try rt.o(.lda, .abs, 0xd011);
                 try rt.o(.@"and", .imm, 0x7f);
                 try rt.o(.sta, .abs, 0xd011);
-                try rt.o(.ldy, .imm, 0);
-                try rt.o(.lda, .indy, rt.acc(0));
-                try rt.o0(.sec);
-                try rt.o(.sbc, .imm, 2);
-                try rt.o(.sta, .abs, 0xd012);
                 try rt.o(.lda, .imm, 1);
                 try rt.o(.sta, .abs, 0xd019);
                 try rt.o(.sta, .abs, 0xd01a);
@@ -953,85 +994,102 @@ pub const Rt = struct {
             },
             .raster_irq => {
                 // The KERNAL pushed A, X, and Y. The timer of the CIA
-                // goes on to the KERNAL at $EA31. W + 2 and W + 3 point
-                // at the table, and go back to their values at the end.
-                const ras = try a.newLabel();
-                const loop = try a.newLabel();
-                const wait = try a.newLabel();
-                const go = try a.newLabel();
-                const stl = try a.newLabel();
-                const wrap = try a.newLabel();
-                const out = try a.newLabel();
+                // goes on to the KERNAL at $EA31. The interrupt comes one
+                // line before the line of the writes. The previous
+                // interrupt put the registers and the values of up to
+                // two writes of the line in the operands of two LDA #
+                // and STA, so the writes come in the right border of the
+                // line before and the blank after it, before the bad line
+                // of the line of the writes stops the 6502. With one
+                // write of the line, the second STA writes it again. Then
+                // the handler loads the next writes and sets the line of
+                // the next interrupt. A third write of a line comes at
+                // once, later in the line.
+                const is_ras = try a.newLabel();
+                const top = try a.newLabel();
+                const same = try a.newLabel();
+                const next = try a.newLabel();
+                const single = try a.newLabel();
+                const val = try a.newLabel();
+                a.bind(top);
+                const base = a.bytes.items.len;
                 try rt.o(.lda, .abs, 0xd019);
-                try rt.o(.@"and", .imm, 1);
-                try a.branch(.bne, ras);
+                try rt.o0(.lsr);
+                try a.branch(.bcs, is_ras);
                 try rt.o(.jmp, .abs, 0xea31);
-                a.bind(ras);
+                a.bind(is_ras);
+                var n: usize = 0;
+                while (n < raster_delay) : (n += 1) try rt.o0(.nop);
+                a.bind(val);
+                std.debug.assert(a.bytes.items.len - base == raster_v1);
+                // Raw bytes: the operands change, so the assembler must
+                // not take A for a known value after them.
+                for (0..2) |_| for ([_]u8{ 0xa9, 0, 0x8d, 0xff, 0xff }) |x| try a.byte(x);
+                std.debug.assert(a.bytes.items.len - base == raster_a2 + 3);
+                try rt.o(.lda, .imm, 1);
                 try rt.o(.sta, .abs, 0xd019);
-                try rt.o(.lda, .zp, rt.w(2));
-                try rt.o0(.pha);
-                try rt.o(.lda, .zp, rt.w(3));
-                try rt.o0(.pha);
-                try rt.st(.lda, .abs, static.raster_tbl);
-                try rt.o(.sta, .zp, rt.w(2));
-                try rt.st(.lda, .abs, static.raster_tbl + 1);
-                try rt.o(.sta, .zp, rt.w(3));
                 try rt.st(.ldy, .abs, static.raster_idx);
-                a.bind(loop);
-                try rt.o(.lda, .indy, rt.w(2));
-                try rt.st(.sta, .abs, static.raster_line);
-                // Wait for the line before, then 3 loops of 5 cycles: the
-                // write comes at the end of that line, in the border, and
-                // the new value shows from the first pixel of the line.
-                try rt.o0(.tax);
-                try rt.o0(.dex);
-                a.bind(wait);
-                try rt.o(.cpx, .abs, 0xd012);
-                try a.branch(.beq, go);
-                try a.branch(.bcs, wait);
-                a.bind(go);
-                try rt.o(.ldx, .imm, 3);
-                const dl = try rt.here();
-                try rt.o0(.dex);
-                try a.branch(.bne, dl);
-                try rt.o0(.iny);
-                try rt.o(.lda, .indy, rt.w(2));
-                try a.opL(.sta, .abs, stl, 1, .word);
-                try rt.o0(.iny);
-                try rt.o(.lda, .indy, rt.w(2));
-                try a.opL(.sta, .abs, stl, 2, .word);
-                try rt.o0(.iny);
-                try rt.o(.lda, .indy, rt.w(2));
-                a.bind(stl);
-                try rt.o(.sta, .abs, 0xffff);
-                try rt.o0(.iny);
-                try rt.o(.lda, .indy, rt.w(2));
-                try a.branch(.beq, wrap);
-                try rt.st(.cmp, .abs, static.raster_line);
-                try a.branch(.beq, loop);
-                try rt.o0(.sec);
-                try rt.o(.sbc, .imm, 2);
-                try rt.o(.sta, .abs, 0xd012);
-                try rt.st(.sty, .abs, static.raster_idx);
-                try a.jmp(out);
-                a.bind(wrap);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[0] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.branch(.bne, next);
                 try rt.o(.ldy, .imm, 0);
+                try rt.st(.sty, .abs, static.raster_line);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[1] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                a.bind(next);
+                try rt.st(.cmp, .abs, static.raster_line);
+                try rt.o0(.php);
+                try rt.st(.sta, .abs, static.raster_line);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[2] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, top, raster_a1 + 1, .word);
+                try a.opL(.sta, .abs, top, raster_a2 + 1, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[3] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, top, raster_a1 + 2, .word);
+                try a.opL(.sta, .abs, top, raster_a2 + 2, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[4] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, top, raster_v1 + 1, .word);
+                try a.opL(.sta, .abs, top, raster_v2 + 1, .word);
+                try rt.o0(.iny);
+                // A next write of the same line is the second write.
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[5] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try rt.st(.cmp, .abs, static.raster_line);
+                try a.branch(.bne, single);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[6] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, top, raster_a2 + 1, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[7] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, top, raster_a2 + 2, .word);
+                try rt.o0(.iny);
+                std.debug.assert(a.bytes.items.len + 1 - base == raster_sites[8] + raster_delay);
+                try rt.o(.lda, .absy, 0xffff);
+                try a.opL(.sta, .abs, top, raster_v2 + 1, .word);
+                try rt.o0(.iny);
+                a.bind(single);
                 try rt.st(.sty, .abs, static.raster_idx);
-                try rt.o(.lda, .indy, rt.w(2));
+                try rt.o0(.plp);
+                try a.branch(.beq, same);
+                try rt.st(.lda, .abs, static.raster_line);
                 try rt.o0(.sec);
-                try rt.o(.sbc, .imm, 2);
+                try rt.o(.sbc, .imm, 1);
                 try rt.o(.sta, .abs, 0xd012);
-                a.bind(out);
                 // Bit 7 of $D011 is bit 8 of the line: a write to $D011
                 // in the program can set it, so it goes back to 0.
                 try rt.o(.lda, .abs, 0xd011);
                 try rt.o(.@"and", .imm, 0x7f);
                 try rt.o(.sta, .abs, 0xd011);
-                try rt.o0(.pla);
-                try rt.o(.sta, .zp, rt.w(3));
-                try rt.o0(.pla);
-                try rt.o(.sta, .zp, rt.w(2));
                 try rt.o(.jmp, .abs, 0xea81);
+                a.bind(same);
+                try a.jmp(val);
             },
             .shr_x => {
                 // ACC = ACC >> X, X from 1 to 15, with the sign. A count

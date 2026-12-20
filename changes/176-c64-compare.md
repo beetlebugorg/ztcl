@@ -1,0 +1,1 @@
+- **`ztcl::c64` compares and adds in place (#176):** a compare in a condition reads its variables in place, and `incr` or `set x [expr {$x + y}]` adds in the memory of the variable. The check run of the C64 Lamplighter needs 10 % fewer cycles.

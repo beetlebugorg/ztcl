@@ -394,6 +394,33 @@ test "6502: a proc that is not recursive has its frame in the static RAM" {
     );
 }
 
+test "6502: a compare reads variables in place, in the order of Tcl" {
+    // bump changes g in the right side of a compare: the left side is
+    // read first. A compare of a variable of a recursive proc goes
+    // through ACC and B.
+    try expectOut(
+        \\set g 5
+        \\proc bump {} { global g; incr g 10; return 7 }
+        \\proc c {a b} {
+        \\    global g
+        \\    set n 0
+        \\    if {$a < $b} { incr n 1 }
+        \\    if {$a >= $b} { incr n 2 }
+        \\    if {$a > $g} { incr n 4 }
+        \\    if {$g <= $a} { incr n 8 }
+        \\    if {$a == $b} { incr n 16 }
+        \\    if {$a != $g} { incr n 32 }
+        \\    if {$g < [bump]} { incr n 64 }
+        \\    return $n
+        \\}
+        \\proc r {k} { if {$k <= 0} { return 0 }; if {$k > 300} { return [r [expr {$k - 300}]] }; return $k }
+        \\puts "[c 3 4] [c 4 4] [c -300 300] [c 30000 -30000] [r 1000] $g"
+    ,
+        \\97 50 33 46 100 45
+        \\
+    );
+}
+
 test "6502: copy and fill of whole pages and a rest" {
     try expectOut(
         \\namespace import ztcl::board::*
