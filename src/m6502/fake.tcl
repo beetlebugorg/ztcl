@@ -7,7 +7,9 @@
 # checks its values as the compiled code does, and keeps each register
 # write as {ms reg value}: `ztcl::c64::fake sid` gives the list.
 # `ztcl::board::peek` and `ztcl::board::poke` use 64 KB of memory that
-# starts at 0, with no chips behind it.
+# starts at 0, with no chips behind it. `ztcl::board::data` writes its
+# bytes there, and `ztcl::board::raster` keeps its table and runs no
+# interrupt.
 
 namespace eval ::ztcl::c64::fake {
     variable now 0
@@ -62,7 +64,7 @@ namespace eval ::ztcl::c64::fake {
 }
 
 namespace eval ::ztcl::board {
-    namespace export sid peek poke
+    namespace export sid peek poke data raster copy fill peekw
 }
 
 # The address of peek and poke: 0 to 65535, or an int whose 16 bits are
@@ -192,4 +194,61 @@ if {[info commands ::ztcl::c64::fake::after] eq ""} {
         }
         return [::ztcl::c64::fake::after {*}$args]
     }
+}
+
+# The bytes of a list from ADDR, as LOAD puts them in the machine.
+proc ::ztcl::board::data {addr bytes} {
+    set a [::ztcl::c64::fake::addr $addr]
+    foreach b $bytes {
+        if {![string is integer -strict $b] || $b < 0 || $b > 255} {error "\"$b\" is not a byte: 0 to 255"}
+        set ::ztcl::c64::fake::mem($a) $b
+        incr a
+    }
+    return
+}
+
+# raster on TABLE and raster off: the fake machine has no VIC-II.
+proc ::ztcl::board::raster {sub args} {
+    switch -- $sub {
+        on {
+            if {[llength $args] != 1} {error "wrong # args: should be \"ztcl::board::raster on TABLE\""}
+            set ::ztcl::c64::fake::raster [::ztcl::c64::fake::addr [lindex $args 0]]
+        }
+        off {
+            if {[llength $args] != 0} {error "wrong # args: should be \"ztcl::board::raster off\""}
+            set ::ztcl::c64::fake::raster -1
+            # The vector of the IRQ goes back to the KERNAL, $EA31.
+            set ::ztcl::c64::fake::mem(788) 49
+            set ::ztcl::c64::fake::mem(789) 234
+        }
+        default {error "bad option \"$sub\": must be on or off"}
+    }
+    return
+}
+
+# copy DST SRC COUNT copies forward, byte by byte, as the 6502 does.
+proc ::ztcl::board::copy {dst src count} {
+    set d [::ztcl::c64::fake::addr $dst]
+    set s [::ztcl::c64::fake::addr $src]
+    for {set i 0} {$i < $count} {incr i} {
+        ::ztcl::board::poke [expr {($d + $i) & 0xffff}] [::ztcl::board::peek [expr {($s + $i) & 0xffff}]]
+    }
+    return
+}
+
+# fill DST COUNT VALUE writes the low 8 bits of VALUE.
+proc ::ztcl::board::fill {dst count value} {
+    set d [::ztcl::c64::fake::addr $dst]
+    for {set i 0} {$i < $count} {incr i} {
+        ::ztcl::board::poke [expr {($d + $i) & 0xffff}] $value
+    }
+    return
+}
+
+# peekw ADDR gives the int of the 2 bytes at ADDR, low byte first, with
+# the sign of bit 15.
+proc ::ztcl::board::peekw {addr} {
+    set a [::ztcl::c64::fake::addr $addr]
+    set v [expr {[::ztcl::board::peek $a] | ([::ztcl::board::peek [expr {($a + 1) & 0xffff}]] << 8)}]
+    return [expr {$v >= 32768 ? $v - 65536 : $v}]
 }

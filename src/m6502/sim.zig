@@ -51,6 +51,8 @@ pub const Cpu = struct {
     sid: ?*std.ArrayList(SidWrite) = null,
     /// The opcode of a `bad_op` stop.
     bad: u8 = 0,
+    /// The cycles of the instructions at each address, when not null.
+    profile: ?*[0x10000]u64 = null,
 
     pub fn init(gpa: std.mem.Allocator) !Cpu {
         const m = try gpa.create([0x10000]u8);
@@ -104,7 +106,11 @@ pub const Cpu = struct {
     /// Runs until a stop, or until `limit` cycles in all.
     pub fn run(self: *Cpu, limit: u64) Stop {
         while (self.cycles < limit) {
-            if (self.step()) |s| return s;
+            const pc0 = self.pc;
+            const c0 = self.cycles;
+            const s = self.step();
+            if (self.profile) |p| p[pc0] += self.cycles - c0;
+            if (s) |x| return x;
         }
         return .cycles;
     }

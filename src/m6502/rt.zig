@@ -66,10 +66,14 @@ pub const static = struct {
     /// The control register of each voice, at 7 * (voice - 1).
     pub const ctrl = 4;
     pub const volume = 19;
-    pub const size = 20;
+    /// The table of the raster interrupt, its index, and a line.
+    pub const raster_tbl = 20;
+    pub const raster_idx = 22;
+    pub const raster_line = 23;
+    pub const size = 24;
 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, fill, shr_x };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -357,6 +361,10 @@ pub const Rt = struct {
                 try rt.st(.sta, .abs, static.status);
                 try rt.st(.ldx, .abs, static.saved_s);
                 try rt.o0(.txs);
+                if (rt.board.port_end != 0) {
+                    try rt.o(.lda, .imm, rt.board.port_end);
+                    try rt.o(.sta, .zp, 1);
+                }
                 try rt.putsL(err);
                 try rt.st(.lda, .abs, static.status);
                 try rt.o0(.asl);
@@ -839,6 +847,178 @@ pub const Rt = struct {
                 try rt.o(.stx, .zp, rt.acc(0));
                 try rt.o(.lda, .imm, 0);
                 try rt.o(.sta, .zp, rt.acc(1));
+                try rt.o0(.rts);
+            },
+            .raster_on => {
+                // ACC = the table: 4 bytes for each write, {line, the
+                // address of the register, the value}, sorted by line,
+                // and a line 0 at the end. The interrupt of the VIC-II
+                // comes one line early, and the handler waits for the
+                // line, so a write falls in the left border.
+                try rt.o0(.sei);
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.st(.sta, .abs, static.raster_tbl);
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.st(.sta, .abs, static.raster_tbl + 1);
+                try rt.o(.lda, .imm, 0);
+                try rt.st(.sta, .abs, static.raster_idx);
+                const irq = try rt.label(.raster_irq);
+                try a.opL(.lda, .imm, irq, 0, .lo);
+                try rt.o(.sta, .abs, 0x0314);
+                try a.opL(.lda, .imm, irq, 0, .hi);
+                try rt.o(.sta, .abs, 0x0315);
+                try rt.o(.lda, .abs, 0xd011);
+                try rt.o(.@"and", .imm, 0x7f);
+                try rt.o(.sta, .abs, 0xd011);
+                try rt.o(.ldy, .imm, 0);
+                try rt.o(.lda, .indy, rt.acc(0));
+                try rt.o0(.sec);
+                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sta, .abs, 0xd012);
+                try rt.o(.lda, .imm, 1);
+                try rt.o(.sta, .abs, 0xd019);
+                try rt.o(.sta, .abs, 0xd01a);
+                try rt.o0(.cli);
+                try rt.o0(.rts);
+            },
+            .raster_off => {
+                try rt.o0(.sei);
+                try rt.o(.lda, .imm, 0);
+                try rt.o(.sta, .abs, 0xd01a);
+                try rt.o(.lda, .imm, 0x31);
+                try rt.o(.sta, .abs, 0x0314);
+                try rt.o(.lda, .imm, 0xea);
+                try rt.o(.sta, .abs, 0x0315);
+                try rt.o(.lda, .imm, 1);
+                try rt.o(.sta, .abs, 0xd019);
+                try rt.o0(.cli);
+                try rt.o0(.rts);
+            },
+            .raster_irq => {
+                // The KERNAL pushed A, X, and Y. The timer of the CIA
+                // goes on to the KERNAL at $EA31. W + 2 and W + 3 point
+                // at the table, and go back to their values at the end.
+                const ras = try a.newLabel();
+                const loop = try a.newLabel();
+                const wait = try a.newLabel();
+                const go = try a.newLabel();
+                const stl = try a.newLabel();
+                const wrap = try a.newLabel();
+                const out = try a.newLabel();
+                try rt.o(.lda, .abs, 0xd019);
+                try rt.o(.@"and", .imm, 1);
+                try a.branch(.bne, ras);
+                try rt.o(.jmp, .abs, 0xea31);
+                a.bind(ras);
+                try rt.o(.sta, .abs, 0xd019);
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o0(.pha);
+                try rt.o(.lda, .zp, rt.w(3));
+                try rt.o0(.pha);
+                try rt.st(.lda, .abs, static.raster_tbl);
+                try rt.o(.sta, .zp, rt.w(2));
+                try rt.st(.lda, .abs, static.raster_tbl + 1);
+                try rt.o(.sta, .zp, rt.w(3));
+                try rt.st(.ldy, .abs, static.raster_idx);
+                a.bind(loop);
+                try rt.o(.lda, .indy, rt.w(2));
+                try rt.o0(.tax);
+                try rt.st(.stx, .abs, static.raster_line);
+                a.bind(wait);
+                try rt.o(.cpx, .abs, 0xd012);
+                try a.branch(.beq, go);
+                try a.branch(.bcs, wait);
+                a.bind(go);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.w(2));
+                try a.opL(.sta, .abs, stl, 1, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.w(2));
+                try a.opL(.sta, .abs, stl, 2, .word);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.w(2));
+                a.bind(stl);
+                try rt.o(.sta, .abs, 0xffff);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.w(2));
+                try a.branch(.beq, wrap);
+                try rt.st(.cmp, .abs, static.raster_line);
+                try a.branch(.beq, loop);
+                try rt.o0(.sec);
+                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sta, .abs, 0xd012);
+                try rt.st(.sty, .abs, static.raster_idx);
+                try a.jmp(out);
+                a.bind(wrap);
+                try rt.o(.ldy, .imm, 0);
+                try rt.st(.sty, .abs, static.raster_idx);
+                try rt.o(.lda, .indy, rt.w(2));
+                try rt.o0(.sec);
+                try rt.o(.sbc, .imm, 1);
+                try rt.o(.sta, .abs, 0xd012);
+                a.bind(out);
+                // Bit 7 of $D011 is bit 8 of the line: a write to $D011
+                // in the program can set it, so it goes back to 0.
+                try rt.o(.lda, .abs, 0xd011);
+                try rt.o(.@"and", .imm, 0x7f);
+                try rt.o(.sta, .abs, 0xd011);
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.w(3));
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.w(2));
+                try rt.o(.jmp, .abs, 0xea81);
+            },
+            .shr_x => {
+                // ACC = ACC >> X, X from 1 to 15, with the sign. A count
+                // of 8 or more moves the high byte first.
+                const bits = try a.newLabel();
+                const pos = try a.newLabel();
+                const done = try a.newLabel();
+                try rt.o(.cpx, .imm, 8);
+                try a.branch(.bcc, bits);
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .zp, rt.acc(0));
+                try rt.o(.@"and", .imm, 0x80);
+                try a.branch(.beq, pos);
+                try rt.o(.lda, .imm, 0xff);
+                a.bind(pos);
+                try rt.o(.sta, .zp, rt.acc(1));
+                try rt.o0(.txa);
+                try rt.o0(.sec);
+                try rt.o(.sbc, .imm, 8);
+                try a.branch(.beq, done);
+                try rt.o0(.tax);
+                a.bind(bits);
+                const l = try rt.here();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.cmp, .imm, 0x80);
+                try rt.o(.ror, .zp, rt.acc(1));
+                try rt.o(.ror, .zp, rt.acc(0));
+                try rt.o0(.dex);
+                try a.branch(.bne, l);
+                a.bind(done);
+                try rt.o0(.rts);
+            },
+            .fill => {
+                // Writes B to W + 2 bytes (1 or more) from (W).
+                const top = try rt.here();
+                try rt.o(.ldy, .imm, 0);
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.o(.sta, .indy, rt.w(0));
+                const n1 = try a.newLabel();
+                try rt.o(.inc, .zp, rt.w(0));
+                try a.branch(.bne, n1);
+                try rt.o(.inc, .zp, rt.w(1));
+                a.bind(n1);
+                const n2 = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(2));
+                try a.branch(.bne, n2);
+                try rt.o(.dec, .zp, rt.w(3));
+                a.bind(n2);
+                try rt.o(.dec, .zp, rt.w(2));
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.ora, .zp, rt.w(3));
+                try a.branch(.bne, top);
                 try rt.o0(.rts);
             },
             .copy => {

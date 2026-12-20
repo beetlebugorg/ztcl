@@ -41,6 +41,7 @@ const Args = struct {
     script: []const u8,
     board: *const board_mod.Board = &board_mod.c64,
     max_cycles: u64 = 100_000_000,
+    profile: bool = false,
 };
 
 fn parseArgs(it: *Interp, argv: []const Value, comptime usage: []const u8, comptime run_opts: bool) interp.Error!Args {
@@ -54,6 +55,8 @@ fn parseArgs(it: *Interp, argv: []const Value, comptime usage: []const u8, compt
             a.board = board_mod.find(v) orelse return it.failCode("ZTCL C64 BOARD", "no board \"{s}\": see ztcl::c64::boards", .{v});
         } else if (run_opts and std.mem.eql(u8, opt, "-max-cycles")) {
             a.max_cycles = std.fmt.parseInt(u64, v, 10) catch return it.fail("bad -max-cycles \"{s}\"", .{v});
+        } else if (run_opts and std.mem.eql(u8, opt, "-profile")) {
+            a.profile = !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "no") or std.mem.eql(u8, v, "off") or std.mem.eql(u8, v, "false"));
         } else return it.wrongArgs(usage);
     }
     return a;
@@ -90,12 +93,13 @@ fn build(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
 }
 
 fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
-    const a = try parseArgs(it, argv, "ztcl::c64::run script ?-board name? ?-max-cycles n?", true);
+    const a = try parseArgs(it, argv, "ztcl::c64::run script ?-board name? ?-max-cycles n? ?-profile bool?", true);
     var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     const img = try compile(it, arena.allocator(), a);
     var writes: std.ArrayList(sim.SidWrite) = .empty;
-    const r = gen.simulate(arena.allocator(), img, .{ .max_cycles = a.max_cycles, .sid = &writes }) catch return error.OutOfMemory;
+    const counts: ?[]u64 = if (a.profile) arena.allocator().alloc(u64, img.marks.len) catch return error.OutOfMemory else null;
+    const r = gen.simulate(arena.allocator(), img, .{ .max_cycles = a.max_cycles, .sid = &writes, .profile = counts }) catch return error.OutOfMemory;
     const status: []const u8 = switch (r.stop) {
         .done => if (r.code == 0) "done" else "error",
         .cycles => "limit",
@@ -106,12 +110,31 @@ fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     for (writes.items) |w| {
         try ws.append(it.alloc(), try value.newList(it.alloc(), &.{ .{ .int = @intCast(w.cycle) }, .{ .int = w.reg }, .{ .int = w.value } }));
     }
-    return value.newList(it.alloc(), &.{
+    var items: std.ArrayList(Value) = .empty;
+    try items.appendSlice(it.alloc(), &.{
         .{ .str = "out" },    .{ .str = try it.alloc().dupe(u8, r.out) },
         .{ .str = "status" }, .{ .str = status },
         .{ .str = "cycles" }, .{ .int = @intCast(r.cycles) },
         .{ .str = "sid" },    try value.newList(it.alloc(), ws.items),
     });
+    if (counts) |cs| {
+        // {name cycles ...}, the most cycles first, with no zero.
+        const order = arena.allocator().alloc(usize, cs.len) catch return error.OutOfMemory;
+        for (order, 0..) |*o, i| o.* = i;
+        std.mem.sort(usize, order, cs, struct {
+            fn gt(c: []u64, x: usize, y: usize) bool {
+                return c[x] > c[y];
+            }
+        }.gt);
+        var ps: std.ArrayList(Value) = .empty;
+        for (order) |i| {
+            if (cs[i] == 0) break;
+            try ps.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, img.marks[i].name) });
+            try ps.append(it.alloc(), .{ .int = @intCast(cs[i]) });
+        }
+        try items.appendSlice(it.alloc(), &.{ .{ .str = "profile" }, try value.newList(it.alloc(), ps.items) });
+    }
+    return value.newList(it.alloc(), items.items);
 }
 
 fn boards(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {

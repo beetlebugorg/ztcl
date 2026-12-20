@@ -50,17 +50,24 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `profile.builtins`.
-pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_note_name, sid_note, peek_at, peek, poke_at, poke };
+pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_note_name, sid_note, peek_at, peek, poke_at, poke, data, raster_at, raster, raster_off, copy, fill, peekw_at, peekw };
 
 pub const waves = [_][]const u8{ "triangle", "saw", "pulse", "noise" };
 const filter_modes = [_][]const u8{ "low", "band", "high" };
 const filter_voices = [_][]const u8{ "1", "2", "3" };
-const addr_name: front.Name = .{ .parse = addrValue, .range = "0 to 65535" };
+const addr_name: front.Name = .{ .parse = addrValue, .range = "-32768 to 65535" };
 
 /// An address of `peek` and `poke` as a literal: 0 to 65535 in decimal,
-/// or `0x` and hex digits. Null when the text is no literal address, so
-/// the form of an int takes it; -1 when it is past 65535.
+/// `0x` and hex digits, or a negative int for the same 16 bits. Null when
+/// the text is no literal address, so the form of an int takes it; -1
+/// when it is out of range.
 fn addrValue(text: []const u8) ?i32 {
+    // A negative int from -32768 to -1 is the address of its 16 bits, as
+    // an int address is.
+    if (text.len > 1 and text[0] == '-') {
+        const n = std.fmt.parseInt(u32, text[1..], 10) catch |e| return if (e == error.Overflow) -1 else null;
+        return if (n == 0 or n > 32768) -1 else @intCast(65536 - n);
+    }
     const hex = std.mem.startsWith(u8, text, "0x");
     const digits = if (hex) text[2..] else text;
     if (digits.len == 0) return null;
@@ -112,6 +119,14 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::peek", .args = &.{.{ .value = .int }}, .result = .int, .usage = "ztcl::board::peek ADDR" },
         .{ .cmd = "ztcl::board::poke", .args = &.{ .{ .name = addr_name }, .{ .value = .int } }, .usage = "ztcl::board::poke ADDR VALUE" },
         .{ .cmd = "ztcl::board::poke", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::poke ADDR VALUE" },
+        .{ .cmd = "ztcl::board::data", .args = &.{ .{ .name = addr_name }, .bytes }, .usage = "ztcl::board::data ADDR BYTES" },
+        .{ .cmd = "ztcl::board::raster", .sub = "on", .args = &.{.{ .name = addr_name }}, .usage = "ztcl::board::raster on TABLE" },
+        .{ .cmd = "ztcl::board::raster", .sub = "on", .args = &.{.{ .value = .int }}, .usage = "ztcl::board::raster on TABLE" },
+        .{ .cmd = "ztcl::board::raster", .sub = "off", .usage = "ztcl::board::raster off" },
+        .{ .cmd = "ztcl::board::copy", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::copy DST SRC COUNT" },
+        .{ .cmd = "ztcl::board::fill", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::fill DST COUNT VALUE" },
+        .{ .cmd = "ztcl::board::peekw", .args = &.{.{ .name = addr_name }}, .result = .int, .usage = "ztcl::board::peekw ADDR" },
+        .{ .cmd = "ztcl::board::peekw", .args = &.{.{ .value = .int }}, .result = .int, .usage = "ztcl::board::peekw ADDR" },
     },
     .hints = &.{
         .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with after" },
@@ -130,6 +145,11 @@ pub const Image = struct {
     /// The address of the static RAM; its first byte is the status.
     static_addr: u16,
     static_bytes: u32,
+    /// The first address of each proc and each routine of the runtime,
+    /// in the order of the addresses, for a profile.
+    marks: []const Mark = &.{},
+
+    pub const Mark = struct { addr: u16, name: []const u8 };
 
     pub fn entry(img: Image) u16 {
         return img.load + 12;
@@ -167,6 +187,8 @@ pub const Gen = struct {
     /// The offset in the static RAM of each global and each array.
     global_off: []u32 = &.{},
     array_off: []u32 = &.{},
+    /// The bytes of ztcl::board::data, with their addresses.
+    placed: std.ArrayList(struct { addr: u16, bytes: []const u8 }) = .empty,
     proc_labels: []Label = &.{},
     strings: std.StringArrayHashMapUnmanaged(Label) = .empty,
     frame: Frame = undefined,
@@ -283,9 +305,15 @@ pub const Gen = struct {
         g.proc_labels = try g.gpa.alloc(Label, g.prog.procs.len);
         for (g.proc_labels) |*l| l.* = try g.label();
 
-        // The start: clear the static RAM, keep the 6502 stack of BASIC,
-        // set up the software stack, and the lowercase set.
+        // The start: set the port of the ROMs, clear the static RAM, keep
+        // the 6502 stack of BASIC, set up the software stack, and the
+        // lowercase set.
         try g.o0(.cld);
+        if (b.port_run != 0) {
+            try g.o(.lda, .imm, b.port_run);
+            try g.o(.sta, .zp, 1);
+        }
+        const stack_l = try g.label();
         try g.a_op_l(.lda, g.static_l, .lo);
         try g.o(.sta, .zp, g.tz(0));
         try g.a_op_l(.lda, g.static_l, .hi);
@@ -322,9 +350,9 @@ pub const Gen = struct {
         try g.o0(.tsx);
         try g.st(.stx, .abs, rt_mod.static.saved_s);
         for ([_]u8{ b.zp.sp, b.zp.fp }) |z| {
-            try g.o(.lda, .imm, b.ram_end & 0xff);
+            try g.a_op_l(.lda, stack_l, .lo);
             try g.o(.sta, .zp, z);
-            try g.o(.lda, .imm, b.ram_end >> 8);
+            try g.a_op_l(.lda, stack_l, .hi);
             try g.o(.sta, .zp, z + 1);
         }
         try g.o(.lda, .imm, 14);
@@ -332,6 +360,10 @@ pub const Gen = struct {
         g.a.jsr(g.proc_labels[0]) catch |e| return g.encErr(e);
         try g.st(.ldx, .abs, rt_mod.static.saved_s);
         try g.o0(.txs);
+        if (b.port_end != 0) {
+            try g.o(.lda, .imm, b.port_end);
+            try g.o(.sta, .zp, 1);
+        }
         try g.o0(.rts);
 
         for (g.prog.procs, 0..) |p, id| {
@@ -347,17 +379,53 @@ pub const Gen = struct {
         }
         const static_addr = g.a.here();
         const end = static_addr + static_size;
-        if (end + margin + 256 > b.ram_end) {
+        // Data in the RAM of the program puts the top of the stack below
+        // it.
+        var stack_top: u32 = b.ram_end;
+        for (g.placed.items) |p| {
+            if (p.addr < b.ram_end) stack_top = @min(stack_top, p.addr);
+        }
+        if (end + margin + 256 > stack_top) {
             g.line = 0;
+            if (stack_top < b.ram_end) return g.fail("the program and its data need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ end - b.load, b.name, stack_top - b.load, stack_top });
             return g.fail("the program and its data need {d} bytes, and {s} has {d} for a program", .{ end - b.load, b.name, b.ram_end - b.load });
         }
+        g.a.bindAt(stack_l, stack_top);
         g.a.bindAt(g.static_l, static_addr);
         g.a.bindAt(limit_l, end + margin);
         const code = g.a.finish() catch |e| return g.encErr(e);
-        const bytes = try g.gpa.alloc(u8, code.len + 12);
+        // The bytes of ztcl::board::data follow, at their addresses.
+        var top: usize = b.load + 12 + code.len;
+        for (g.placed.items) |p| top = @max(top, p.addr + p.bytes.len);
+        const bytes = try g.gpa.alloc(u8, top - b.load);
+        @memset(bytes, 0);
         bytes[0..12].* = board_mod.stub(b.load);
-        @memcpy(bytes[12..], code);
-        return .{ .load = b.load, .bytes = bytes, .static_addr = @intCast(static_addr), .static_bytes = static_size };
+        @memcpy(bytes[12..][0..code.len], code);
+        for (g.placed.items) |p| @memcpy(bytes[p.addr - b.load ..][0..p.bytes.len], p.bytes);
+        // The marks of the profile: the start, each proc, and each
+        // routine, by address.
+        var marks: std.ArrayList(Image.Mark) = .empty;
+        try marks.append(g.gpa, .{ .addr = b.load + 12, .name = "start" });
+        for (g.prog.procs, 0..) |p, id| {
+            if (g.a.labels.items[g.proc_labels[id]]) |pos| try marks.append(g.gpa, .{ .addr = @intCast(pos), .name = if (id == 0) "top" else p.name });
+        }
+        for (std.enums.values(rt_mod.Routine)) |r| {
+            const l = g.rt.labels[@backingInt(r)] orelse continue;
+            if (g.a.labels.items[l]) |pos| try marks.append(g.gpa, .{ .addr = @intCast(pos), .name = @tagName(r) });
+        }
+        if (g.strings.count() > 0) try marks.append(g.gpa, .{ .addr = @intCast(static_addr - total_strings(g)), .name = "strings" });
+        std.mem.sort(Image.Mark, marks.items, {}, struct {
+            fn lt(_: void, x: Image.Mark, y: Image.Mark) bool {
+                return x.addr < y.addr;
+            }
+        }.lt);
+        return .{ .load = b.load, .bytes = bytes, .static_addr = @intCast(static_addr), .static_bytes = static_size, .marks = marks.items };
+    }
+
+    fn total_strings(g: *Gen) u32 {
+        var n: u32 = 0;
+        for (g.strings.keys()) |t| n += @intCast(t.len + 1);
+        return n;
     }
 
     fn a_op_l(g: *Gen, op: enc.Op, l: Label, part: enc.Part) Error!void {
@@ -556,8 +624,7 @@ pub const Gen = struct {
                 for (x.arms) |arm| {
                     const next = try g.label();
                     g.line = s.line;
-                    try g.expr(arm.cond);
-                    try g.jumpIfZero(next);
+                    try g.jumpIfFalse(arm.cond, next);
                     try g.block(arm.body);
                     try g.jmp(end);
                     g.bind(next);
@@ -571,8 +638,7 @@ pub const Gen = struct {
                 const brk = try g.label();
                 g.bind(top);
                 g.line = s.line;
-                try g.expr(l.cond);
-                try g.jumpIfZero(brk);
+                try g.jumpIfFalse(l.cond, brk);
                 try g.loops.append(g.gpa, .{ .brk = brk, .cont = cont });
                 try g.block(l.body);
                 _ = g.loops.pop();
@@ -684,8 +750,113 @@ pub const Gen = struct {
         g.bind(d);
     }
 
+    /// Jumps to `l` when the condition `x` is 0. A compare branches on
+    /// the flags, with no 0 or 1 in ACC, and `&&` tests each side in
+    /// turn, as the short circuit of Tcl does.
+    fn jumpIfFalse(g: *Gen, x: *const Expr, l: Label) Error!void {
+        if (x.k == .bin) {
+            const b = x.k.bin;
+            switch (b.op) {
+                .land => {
+                    try g.jumpIfFalse(b.a, l);
+                    try g.jumpIfFalse(b.b, l);
+                    return;
+                },
+                .lt, .ge, .gt, .le => {
+                    try g.operands(b.a, b.b);
+                    const skip = try g.label();
+                    // N = 1 when left < right for lt and ge, and when
+                    // right < left for gt and le.
+                    if (b.op == .lt or b.op == .ge) try g.lessN(g.acc(0), g.bz(0)) else try g.lessN(g.bz(0), g.acc(0));
+                    try g.branch(if (b.op == .lt or b.op == .gt) .bmi else .bpl, skip);
+                    try g.jmp(l);
+                    g.bind(skip);
+                    return;
+                },
+                .eq, .ne => {
+                    try g.operands(b.a, b.b);
+                    const skip = try g.label();
+                    const jump = try g.label();
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o(.cmp, .zp, g.bz(0));
+                    try g.branch(.bne, if (b.op == .eq) jump else skip);
+                    try g.o(.lda, .zp, g.acc(1));
+                    try g.o(.cmp, .zp, g.bz(1));
+                    try g.branch(if (b.op == .eq) .beq else .bne, skip);
+                    g.bind(jump);
+                    try g.jmp(l);
+                    g.bind(skip);
+                    return;
+                },
+                else => {},
+            }
+        }
+        try g.expr(x);
+        try g.jumpIfZero(l);
+    }
+
+    /// True when the value is the only effect of `x`: no proc call, and
+    /// no builtin but a read of memory. A stop is no effect here.
+    fn pure(x: *const Expr) bool {
+        return switch (x.k) {
+            .int, .dbl, .local, .global => true,
+            .elem => |e| pure(e.index),
+            .un => |u| pure(u.a),
+            .bin => |bn| pure(bn.a) and pure(bn.b),
+            .cond => |c| pure(c[0]) and pure(c[1]) and pure(c[2]),
+            .call => false,
+            .builtin => |bi| blk: {
+                const c: Cmd = @fromBackingInt(@intCast(bi.id));
+                if (c != .peek and c != .peek_at and c != .peekw and c != .peekw_at) break :blk false;
+                for (bi.args) |arg| if (!pure(arg)) break :blk false;
+                break :blk true;
+            },
+            .func => |f| blk: {
+                for (f.args) |arg| if (!pure(arg)) break :blk false;
+                break :blk true;
+            },
+        };
+    }
+
     /// The left side in ACC and the right side in B.
     fn operands(g: *Gen, x: *const Expr, y: *const Expr) Error!void {
+        // A constant on the left, or a variable on the left and a right
+        // side with no effect, goes after the right side: no push and
+        // no pop. Tcl reads the left side first, and the order gives the
+        // same value here.
+        const y_simple = y.k == .int or y.k == .local or y.k == .global;
+        if (!y_simple and (x.k == .int or ((x.k == .local or x.k == .global) and pure(y)))) {
+            try g.expr(y);
+            try g.o(.lda, .zp, g.acc(0));
+            try g.o(.sta, .zp, g.bz(0));
+            try g.o(.lda, .zp, g.acc(1));
+            try g.o(.sta, .zp, g.bz(1));
+            try g.expr(x);
+            return;
+        }
+        // A variable on the right goes to B with no push and no pop.
+        switch (y.k) {
+            .local => |sl| {
+                try g.expr(x);
+                const q = g.frame.off[sl];
+                try g.o(.ldy, .imm, q);
+                try g.o(.lda, .indy, g.board.zp.fp);
+                try g.o(.sta, .zp, g.bz(0));
+                try g.o0(.iny);
+                try g.o(.lda, .indy, g.board.zp.fp);
+                try g.o(.sta, .zp, g.bz(1));
+                return;
+            },
+            .global => |id| {
+                try g.expr(x);
+                try g.st(.lda, .abs, g.global_off[id]);
+                try g.o(.sta, .zp, g.bz(0));
+                try g.st(.lda, .abs, g.global_off[id] + 1);
+                try g.o(.sta, .zp, g.bz(1));
+                return;
+            },
+            else => {},
+        }
         try g.expr(x);
         if (y.k == .int) {
             const v = try g.int16(y.k.int);
@@ -759,8 +930,7 @@ pub const Gen = struct {
             .cond => |c| {
                 const other = try g.label();
                 const end = try g.label();
-                try g.expr(c[0]);
-                try g.jumpIfZero(other);
+                try g.jumpIfFalse(c[0], other);
                 try g.expr(c[1]);
                 try g.jmp(end);
                 g.bind(other);
@@ -862,14 +1032,27 @@ pub const Gen = struct {
                         try g.o(.sta, .zp, g.acc(1));
                         return;
                     }
+                    if (op == .div) {
+                        try g.o(.ldx, .imm, k);
+                        try g.rtCall(.shr_x);
+                        return;
+                    }
                     try g.o(.lda, .imm, k);
                     try g.o(.sta, .zp, g.bz(0));
                     try g.o(.lda, .imm, 0);
                     try g.o(.sta, .zp, g.bz(1));
-                    if (op == .mul) try g.setLine();
-                    try g.rtCall(if (op == .mul) .shl else .shr);
+                    try g.setLine();
+                    try g.rtCall(.shl);
                     return;
                 }
+            },
+            // A right shift by a constant from 1 to 15 needs no checks of
+            // the count.
+            .shr => if (y.k == .int and y.k.int >= 1 and y.k.int <= 15) {
+                try g.expr(x);
+                try g.o(.ldx, .imm, @intCast(y.k.int));
+                try g.rtCall(.shr_x);
+                return;
             },
             else => {},
         }
@@ -929,6 +1112,13 @@ pub const Gen = struct {
         }
     }
 
+    /// ACC = an address: a literal from 0 to 65535, or an int whose 16
+    /// bits are the address.
+    fn addrExpr(g: *Gen, x: *const Expr) Error!void {
+        if (x.k == .int and x.k.int >= 0 and x.k.int <= 65535) return g.ldAcc(@intCast(x.k.int));
+        return g.expr(x);
+    }
+
     fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
         switch (c) {
             // A literal address is the operand of LDA or STA; an int is a
@@ -940,8 +1130,27 @@ pub const Gen = struct {
                 try g.o(.sta, .zp, g.acc(1));
                 return;
             },
+            .peekw_at => {
+                const at: u16 = @intCast(args[0].k.int);
+                try g.o(.lda, .abs, at);
+                try g.o(.sta, .zp, g.acc(0));
+                try g.o(.lda, .abs, at +% 1);
+                try g.o(.sta, .zp, g.acc(1));
+                return;
+            },
+            .peekw => {
+                try g.addrExpr(args[0]);
+                try g.o(.ldy, .imm, 1);
+                try g.o(.lda, .indy, g.acc(0));
+                try g.o0(.tax);
+                try g.o0(.dey);
+                try g.o(.lda, .indy, g.acc(0));
+                try g.o(.sta, .zp, g.acc(0));
+                try g.o(.stx, .zp, g.acc(1));
+                return;
+            },
             .peek => {
-                try g.expr(args[0]);
+                try g.addrExpr(args[0]);
                 try g.o(.ldy, .imm, 0);
                 try g.o(.lda, .indy, g.acc(0));
                 try g.o(.sta, .zp, g.acc(0));
@@ -955,13 +1164,87 @@ pub const Gen = struct {
                 return;
             },
             .poke => {
-                try g.expr(args[0]);
+                try g.addrExpr(args[0]);
                 try g.rtCall(.push);
                 try g.expr(args[1]);
                 try g.rtCall(.pop_t);
                 try g.o(.ldy, .imm, 0);
                 try g.o(.lda, .zp, g.acc(0));
                 try g.o(.sta, .indy, g.tz(0));
+                return;
+            },
+            .data => {
+                // The bytes go into the image at ADDR: LOAD puts them
+                // there, and the code has no copy.
+                const addr: u32 = @intCast(args[0].k.int);
+                const bytes = g.prog.data[@intCast(args[1].k.int)];
+                const b = g.board;
+                if (b.data_hi == 0) return g.fail("ztcl::board::data has no memory on {s}", .{b.name});
+                const in_data = addr >= b.data_lo and addr + bytes.len <= b.data_hi;
+                const in_ram = addr >= b.load + 12 and addr + bytes.len <= b.ram_end;
+                if (!in_data and !in_ram) return g.fail("ztcl::board::data: the bytes from {d} to {d} are not in the RAM of the program, {d} to {d}, or in the data memory of {s}, {d} to {d}", .{ addr, addr + bytes.len, b.load + 12, b.ram_end, b.name, b.data_lo, b.data_hi });
+                for (g.placed.items) |q| {
+                    if (addr < q.addr + q.bytes.len and q.addr < addr + bytes.len) return g.fail("ztcl::board::data: the bytes at {d} and the bytes at {d} overlap", .{ addr, q.addr });
+                }
+                try g.placed.append(g.gpa, .{ .addr = @intCast(addr), .bytes = bytes });
+                return;
+            },
+            .raster_at, .raster => {
+                if (c == .raster_at) try g.ldAcc(@intCast(args[0].k.int)) else try g.addrExpr(args[0]);
+                try g.rtCall(.raster_on);
+                return;
+            },
+            .raster_off => {
+                try g.rtCall(.raster_off);
+                return;
+            },
+            .copy, .fill => {
+                // copy: W = DST, T = SRC, W + 2 = COUNT. fill: W = DST,
+                // W + 2 = COUNT, B = VALUE. A COUNT of 0 or below does
+                // nothing.
+                const w = g.board.zp.w;
+                const skip = try g.label();
+                try g.addrExpr(args[0]);
+                try g.rtCall(.push);
+                if (c == .copy) try g.addrExpr(args[1]) else try g.expr(args[1]);
+                try g.rtCall(.push);
+                try g.expr(args[2]);
+                if (c == .copy) {
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o(.sta, .zp, w + 2);
+                    try g.o(.lda, .zp, g.acc(1));
+                    try g.o(.sta, .zp, w + 3);
+                    try g.rtCall(.pop_t);
+                    try g.o(.lda, .zp, g.tz(0));
+                    try g.o(.sta, .zp, g.bz(0));
+                    try g.o(.lda, .zp, g.tz(1));
+                    try g.o(.sta, .zp, g.bz(1));
+                } else {
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o(.sta, .zp, g.bz(0));
+                    try g.rtCall(.pop_t);
+                    try g.o(.lda, .zp, g.tz(0));
+                    try g.o(.sta, .zp, w + 2);
+                    try g.o(.lda, .zp, g.tz(1));
+                    try g.o(.sta, .zp, w + 3);
+                }
+                try g.rtCall(.pop_t);
+                try g.o(.lda, .zp, g.tz(0));
+                try g.o(.sta, .zp, w);
+                try g.o(.lda, .zp, g.tz(1));
+                try g.o(.sta, .zp, w + 1);
+                if (c == .copy) {
+                    try g.o(.lda, .zp, g.bz(0));
+                    try g.o(.sta, .zp, g.tz(0));
+                    try g.o(.lda, .zp, g.bz(1));
+                    try g.o(.sta, .zp, g.tz(1));
+                }
+                try g.o(.lda, .zp, w + 3);
+                try g.branch(.bmi, skip);
+                try g.o(.ora, .zp, w + 2);
+                try g.branch(.beq, skip);
+                try g.rtCall(if (c == .copy) .copy else .fill);
+                g.bind(skip);
                 return;
             },
             else => {},
@@ -1002,7 +1285,7 @@ pub const Gen = struct {
             .sid_gate => .sid_gate,
             .sid_adsr => .sid_adsr,
             .sid_filter => .sid_filter,
-            .sid_note, .sid_note_name, .peek_at, .peek, .poke_at, .poke => unreachable,
+            .sid_note, .sid_note_name, .peek_at, .peek, .poke_at, .poke, .data, .raster_at, .raster, .raster_off, .copy, .fill, .peekw_at, .peekw => unreachable,
         });
         if (args.len > 1) {
             try g.o(.ldx, .imm, @intCast(2 * (args.len - 1)));
@@ -1039,6 +1322,9 @@ pub const RunResult = struct {
 
 pub const RunOptions = struct {
     max_cycles: u64 = 100_000_000,
+    /// The cycles of each mark of the image, when not null: one count
+    /// for each mark, in the order of `Image.marks`.
+    profile: ?[]u64 = null,
     /// The writes to the SID, when not null.
     sid: ?*std.ArrayList(sim.SidWrite) = null,
 };
@@ -1050,7 +1336,25 @@ pub fn simulate(gpa: std.mem.Allocator, img: Image, opts: RunOptions) !RunResult
     try c.load(img.load, img.bytes);
     c.pc = img.entry();
     c.sid = opts.sid;
+    var counts: ?*[0x10000]u64 = null;
+    if (opts.profile != null) {
+        counts = try gpa.create([0x10000]u64);
+        @memset(counts.?, 0);
+    }
+    defer if (counts) |p| gpa.destroy(p);
+    c.profile = counts;
     const st = c.run(opts.max_cycles);
+    if (opts.profile) |out| {
+        @memset(out, 0);
+        // Each address counts for the last mark at or below it; the
+        // KERNAL and the code below the first mark count for none.
+        var m: usize = 0;
+        for (counts.?, 0..) |n, at| {
+            if (n == 0) continue;
+            while (m + 1 < img.marks.len and img.marks[m + 1].addr <= at) m += 1;
+            if (img.marks.len > 0 and img.marks[m].addr <= at) out[m] += n;
+        }
+    }
     return .{
         .out = try gpa.dupe(u8, c.out.items),
         .stop = st,

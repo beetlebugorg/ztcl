@@ -44,7 +44,10 @@ foreach file [lsort [glob -directory $dir *.tcl]] {
     set text [read $f]
     close $f
     set want [fakeRun $text]
-    foreach board [ztcl::c64::boards] {
+    # A line "# boards: NAME ..." limits a file to those machines.
+    set boards [ztcl::c64::boards]
+    regexp -line {^# boards: (.*)$} $text -> boards
+    foreach board $boards {
         if {[catch {ztcl::c64::run $text -board $board} r]} {
             fail "[file tail $file] on $board: $r"
             continue

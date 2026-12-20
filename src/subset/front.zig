@@ -188,6 +188,8 @@ pub const Program = struct {
     /// each channel of `Profile.channels`; 0 for no use.
     builtin_lines: []u32 = &.{},
     channel_lines: []u32 = &.{},
+    /// The literal byte lists of the arguments of kind `bytes`.
+    data: []const []const u8 = &.{},
 };
 
 /// The kind of an argument of a builtin.
@@ -202,6 +204,9 @@ pub const ArgKind = union(enum) {
     /// A word that is a name of a value, such as a note. The form matches
     /// only a name; the next form of the same command takes the rest.
     name: Name,
+    /// A literal list of ints from 0 to 255, such as `{1 2 255}`. The
+    /// argument is the index of the list in `Program.data`.
+    bytes,
 };
 
 pub const Name = struct {
@@ -308,6 +313,7 @@ pub const Front = struct {
     arrays: std.ArrayList(Array) = .empty,
     claims: std.ArrayList(Claim) = .empty,
     objects: std.ArrayList(Object) = .empty,
+    data: std.ArrayList([]const u8) = .empty,
     object_ids: std.StringHashMapUnmanaged(u16) = .empty,
     library_loaded: bool = false,
     /// The short names of `namespace import`, and their full names.
@@ -402,7 +408,7 @@ pub const Front = struct {
         const main_body = try f.block(script, 1);
         f.procs.items[0].body = main_body;
         f.procs.items[0].state = .done;
-        var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items, .objects = f.objects.items, .builtin_lines = f.builtin_lines, .channel_lines = f.channel_lines };
+        var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items, .objects = f.objects.items, .builtin_lines = f.builtin_lines, .channel_lines = f.channel_lines, .data = f.data.items };
         var why: bound.Failure = .{};
         bound.solve(f.a, &prog, &why) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -1435,6 +1441,18 @@ pub const Front = struct {
                 }
                 if (mask == 0) return f.fail("usage: {s}. The list needs one of: {s}", .{ usage, try std.mem.join(f.a, ", ", words) });
                 args[i] = try f.mk(.int, .{ .int = mask });
+            },
+            .bytes => {
+                const t = try f.litText(&w[i - extra]) orelse return f.fail("usage: {s}. The bytes must be a literal list", .{usage});
+                const items = value_mod.parseList(f.a, t) catch return f.fail("usage: {s}. The bytes must be a list", .{usage});
+                const out = try f.a.alloc(u8, items.len);
+                for (items, 0..) |item, j| {
+                    const e = try f.number(item);
+                    if (e.k != .int or e.k.int < 0 or e.k.int > 255) return f.fail("usage: {s}. \"{s}\" is not a byte: 0 to 255", .{ usage, try f.it.str(item) });
+                    out[j] = @intCast(e.k.int);
+                }
+                try f.data.append(f.a, out);
+                args[i] = try f.mk(.int, .{ .int = @intCast(f.data.items.len - 1) });
             },
             .name => |n| {
                 const t = try f.litText(&w[i - extra]) orelse return f.fail("usage: {s}", .{usage});

@@ -39,6 +39,15 @@ fn expectOut(text: []const u8, want: []const u8) !void {
     }
 }
 
+/// The output of a script on the C64 only, for the commands that the
+/// C128 does not have.
+fn expectOutC64(text: []const u8, want: []const u8) !void {
+    const x = try run(&board.c64, text, .{});
+    defer std.testing.allocator.free(x.out);
+    try std.testing.expectEqualStrings(want, x.out);
+    try std.testing.expectEqual(sim.Stop.done, x.r.stop);
+}
+
 fn expectStop(text: []const u8, code: rt.Code, line: u32) !void {
     const x = try run(&board.c64, text, .{});
     defer std.testing.allocator.free(x.out);
@@ -266,7 +275,8 @@ test "6502: peek and poke" {
         \\81 44 255 81 7
         \\
     );
-    try expectBuildError("ztcl::board::poke 70000 1", "0 to 65535");
+    try expectBuildError("ztcl::board::poke 70000 1", "-32768 to 65535");
+    try expectBuildError("ztcl::board::poke -40000 1", "-32768 to 65535");
 }
 
 test "6502: a list of int constants is a table" {
@@ -301,4 +311,129 @@ test "6502: a multiply, a divide, and a remainder by a power of two" {
     );
     try expectStop("set y 5000\nset z [expr {$y * 8}]", .overflow, 2);
     try expectStop("set y -5000\nset z [expr {2 * $y * 4}]", .overflow, 2);
+}
+
+test "6502: data at the load, and the raster table" {
+    try expectOutC64(
+        \\namespace import ztcl::board::*
+        \\data 0xc000 {1 2 255}
+        \\data 40960 {7}
+        \\poke 0xc100 1
+        \\poke 0xc101 0x20
+        \\poke 0xc102 0xd0
+        \\poke 0xc103 5
+        \\raster on 0xc100
+        \\raster off
+        \\puts "[peek 0xc000] [peek 0xc001] [peek 0xc002] [peek 40960] [peek 788] [peek 789]"
+    ,
+        \\1 2 255 7 49 234
+        \\
+    );
+    try expectBuildError("ztcl::board::data 0xd000 {1 2}", "data memory");
+    try expectBuildError("ztcl::board::data 0x0900 {1 2}", "the program and its data need");
+    try expectBuildError("ztcl::board::data 0xc000 {1 2}\nztcl::board::data 0xc001 {1 2}", "overlap");
+    try expectBuildError("ztcl::board::data 0xc000 {1 256}", "not a byte");
+}
+
+test "6502: copy and fill" {
+    try expectOut(
+        \\namespace import ztcl::board::*
+        \\fill 0xc000 300 7
+        \\poke 0xc000 1
+        \\poke 0xc001 2
+        \\copy 0xc100 0xc000 3
+        \\copy 0xc200 0xc000 0
+        \\fill 0xc300 -1 9
+        \\puts "[peek 0xc100] [peek 0xc101] [peek 0xc102] [peek 0xc12b] [peek 0xc12c] [peek 0xc200] [peek 0xc300]"
+    ,
+        \\1 2 7 7 0 0 0
+        \\
+    );
+}
+
+test "6502: a compare in a condition branches on the flags" {
+    try expectOut(
+        \\set vals {-32768 -300 -1 0 1 255 256 32767}
+        \\set n 0
+        \\foreach a $vals {
+        \\    foreach b $vals {
+        \\        set r 0
+        \\        if {$a < $b} { incr r 1 }
+        \\        if {$a <= $b} { incr r 2 }
+        \\        if {$a > $b} { incr r 4 }
+        \\        if {$a >= $b} { incr r 8 }
+        \\        if {$a == $b} { incr r 16 }
+        \\        if {$a != $b} { incr r 32 }
+        \\        if {$a < $b && $b > 0} { incr r 64 }
+        \\        set n [expr {($n * 3 + $r) % 10007}]
+        \\    }
+        \\}
+        \\set i 0
+        \\while {$i < 5 && $i != 3} { incr i }
+        \\puts "$n $i [expr {$n > 5 ? 1 : 2}]"
+    ,
+        \\7798 3 1
+        \\
+    );
+}
+
+test "6502: a right shift and a divide by a constant power of two" {
+    try expectOut(
+        \\set vals {-32768 -32767 -257 -256 -255 -129 -1 0 1 127 255 256 257 32767}
+        \\set n 0
+        \\foreach a $vals {
+        \\    set s [expr {($a >> 1) + ($a >> 3) + ($a >> 7) + ($a >> 8) + ($a >> 9) + ($a >> 15) + ($a / 32) + ($a / 256)}]
+        \\    set n [expr {($n * 3 + $s) % 1009}]
+        \\}
+        \\puts $n
+    ,
+        \\510
+        \\
+    );
+}
+
+test "6502: peekw reads an int of 2 bytes" {
+    try expectOutC64(
+        \\namespace import ztcl::board::*
+        \\data 0xc000 {0x34 0x12 0xff 0xff 0x00 0x80}
+        \\set a -16384
+        \\puts "[peekw 0xc000] [peekw 0xc002] [peekw [expr {$a + 4}]]"
+    ,
+        \\4660 -1 -32768
+        \\
+    );
+}
+
+test "6502: a profile gives the cycles of each proc" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    const img = try gen.compile(arena.allocator(), &board.c64, "proc slow {} { for {set i 0} {$i < 50} {incr i} {} }\nslow\nputs x", &d);
+    const counts = try arena.allocator().alloc(u64, img.marks.len);
+    const r = try gen.simulate(arena.allocator(), img, .{ .profile = counts });
+    var slow: u64 = 0;
+    var sum: u64 = 0;
+    for (img.marks, counts) |m, n| {
+        if (std.mem.eql(u8, m.name, "slow")) slow = n;
+        sum += n;
+    }
+    try std.testing.expect(slow > 1000);
+    try std.testing.expect(sum <= r.cycles);
+}
+
+test "6502: a simple left side after the right side keeps the order of Tcl" {
+    try expectOut(
+        \\set g 5
+        \\proc bump {} { global g; incr g; return 1 }
+        \\set a [expr {$g + [bump]}]
+        \\set b [expr {10 - [bump]}]
+        \\set L {4 5 6 7}
+        \\set i 1
+        \\set c [expr {$i - [lindex $L $i]}]
+        \\set d [expr {3 < [lindex $L $i] * 2}]
+        \\puts "$a $b $g $c $d"
+    ,
+        \\6 9 7 -4 1
+        \\
+    );
 }

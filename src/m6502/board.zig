@@ -38,20 +38,37 @@ pub const Board = struct {
     zp: Zp,
     /// The base of the SID.
     sid: u16 = 0xd400,
+    /// The memory that `ztcl::board::data` fills at the load, from
+    /// `data_lo` to `data_hi` (one past), above the stack. 0 and 0 for
+    /// none. Data can also go in the RAM of the program above the
+    /// image: then the stack starts below the lowest such data.
+    data_lo: u16 = 0,
+    data_hi: u16 = 0,
+    /// The value of the port at $01 while the program runs, and at its
+    /// end; 0 and 0 to keep the port as it is.
+    port_run: u8 = 0,
+    port_end: u8 = 0,
 };
 
 /// The free bytes of the zero page: $FB to $FE, and the temporary bytes
 /// of BASIC from $22.
 const zp_cbm: Zp = .{ .acc = 0xfb, .b = 0xfd, .sp = 0x22, .fp = 0x24, .t = 0x26, .w = 0x28 };
 
-/// The C64 (PAL): BASIC at $0801, the BASIC ROM at $A000.
+/// The C64 (PAL): BASIC at $0801. The program turns the BASIC ROM at
+/// $A000 off while it runs ($01 = $36), so its RAM goes to $BFFF, and
+/// turns it on at the end. The KERNAL stays on.
 pub const c64: Board = .{
     .name = "c64",
     .what = "Commodore 64 (PAL)",
     .load = 0x0801,
-    .ram_end = 0xa000,
+    .ram_end = 0xc000,
     .hz = 985_248,
     .zp = zp_cbm,
+    // $C000 to $CFFF; the I/O at $D000 stops the range.
+    .data_lo = 0xc000,
+    .data_hi = 0xd000,
+    .port_run = 0x36,
+    .port_end = 0x37,
 };
 
 /// The C128 in its C128 mode, bank 15: BASIC at $1C01, the BASIC ROM at
