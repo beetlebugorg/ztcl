@@ -13,6 +13,10 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const vm_switch = @import("vm_switch.zig");
+const switchFind = vm_switch.find;
+const switchTable = vm_switch.makeTable;
+pub const textHash = vm_switch.textHash;
 const builtin = @import("builtin");
 const interp = @import("interp/interp.zig");
 const gc = @import("gc.zig");
@@ -3396,49 +3400,6 @@ noinline fn strSwitch(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
     const top = stack[sp - 1];
     if (top != .str) return 0;
     return switchFind(code.tables[i.c], top.str);
-}
-
-/// The test of the first pattern with the hash of `s` in a table of
-/// `switchTable`: pairs of a hash and its test + 1, then the count, or the count of the tests when no pattern has it. The
-/// test at that place compares the bytes, so a hash that two texts share
-/// costs only a longer walk of the chain.
-fn switchFind(table: []const u32, s: []const u8) u32 {
-    const h = textHash(s);
-    const mask: u32 = @intCast(table.len / 2 - 1);
-    var slot = h & mask;
-    while (true) : (slot = (slot + 1) & mask) {
-        const k = table[2 * slot + 1];
-        if (k == 0) return table[table.len - 1];
-        if (table[2 * slot] == h) return k - 1;
-    }
-}
-
-/// The hash of a pattern of `switch` for `strSwitch`: FNV-1a, short
-/// patterns are a few bytes.
-pub fn textHash(s: []const u8) u32 {
-    var h: u32 = 2166136261;
-    for (s) |b| h = (h ^ b) *% 16777619;
-    return h;
-}
-
-/// The table of `switchFind` for the patterns of `arms`: an open hash of
-/// twice as many places as patterns or more, a power of two. A hash keeps
-/// its first pattern, as the chain of tests does.
-fn switchTable(a: Allocator, arms: anytype) Allocator.Error![]const u32 {
-    const size = std.math.ceilPowerOfTwoAssert(usize, 2 * arms.len);
-    const table = try a.alloc(u32, 2 * size + 1);
-    @memset(table, 0);
-    table[2 * size] = @intCast(arms.len);
-    for (arms, 0..) |arm, k| {
-        const h = textHash(arm.pat);
-        const mask: u32 = @intCast(size - 1);
-        var slot = h & mask;
-        while (table[2 * slot + 1] != 0 and table[2 * slot] != h) slot = (slot + 1) & mask;
-        if (table[2 * slot + 1] != 0) continue;
-        table[2 * slot] = h;
-        table[2 * slot + 1] = @intCast(k + 1);
-    }
-    return table;
 }
 
 /// The fewest exact tests of a `switch` that get a table (`strSwitch`).
