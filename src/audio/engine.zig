@@ -86,6 +86,10 @@ pub const Layer = struct {
 };
 
 pub const max_voices = 64;
+/// The most notes of `play -in` or `play -at` that wait for their start
+/// (ztcl#2517), and the size of the queue before `configure -queue`.
+pub const max_queue = 8192;
+pub const default_queue = 256;
 /// The frames of the fade of a stop.
 pub const fade = 64;
 
@@ -112,6 +116,11 @@ pub const Cmd = union(enum) {
     /// New options, from the next bar.
     pattern_opts: struct { slot: u8, id: u32, opts: Opts },
     tempo: struct { slot: u8, id: u32, milli: u32, when: When },
+    /// The count of voices that play at one time, 1 to `max_voices`.
+    voices: u32,
+    /// A new buffer of the queue. The notes move to it, and the old
+    /// buffer goes back on `old_queues`.
+    queue: []Pending,
 };
 
 /// The end of a voice or of a pattern.
@@ -295,6 +304,10 @@ pub fn Ring(comptime T: type, comptime n: u32) type {
     };
 }
 
+/// A note of the queue: its voice, with no recording picked yet, the
+/// velocity that picks one, and the order of its play.
+pub const Pending = struct { v: Voice, vel: f32, seq: u64 = 0 };
+
 const Voice = struct {
     id: u32,
     sound: *Sound,
@@ -332,6 +345,24 @@ pub const Engine = struct {
     seqs: [max_patterns]?Seq = @splat(null),
     /// The events that a full ring dropped.
     dropped: u32 = 0,
+    /// The slots of `voices` in use: `configure -voices`.
+    voice_limit: u32 = max_voices,
+    /// The notes that wait for their start: a binary heap on the start
+    /// frame, then the order of the plays. A note takes a voice when it
+    /// starts, so a long queue of future notes steals no voice that
+    /// plays (ztcl#2517).
+    /// The interpreter makes the buffer at the first note that waits,
+    /// outside the thread of the audio, so an engine with no such note
+    /// holds none.
+    queue: []Pending = &.{},
+    queued: u32 = 0,
+    old_queues: Ring([]Pending, 8) = .{},
+    /// The order of the next play in the queue.
+    seq: u64 = 0,
+    /// The voices that play and the notes that wait, for `info` on
+    /// another thread.
+    playing_now: std.atomic.Value(u32) = .init(0),
+    queued_now: std.atomic.Value(u32) = .init(0),
 
     pub fn init(rate: u32) Engine {
         return .{ .rate = rate };
@@ -339,6 +370,11 @@ pub const Engine = struct {
 
     /// The count of voices that play or wait.
     pub fn live(e: *const Engine) u32 {
+        return e.playing() + e.queued;
+    }
+
+    /// The count of voices that have a slot.
+    pub fn playing(e: *const Engine) u32 {
         var n: u32 = 0;
         for (e.voices) |v| n += @intFromBool(v != null);
         return n;
@@ -350,6 +386,12 @@ pub const Engine = struct {
         while (e.cmds.pop()) |c| e.apply(c);
         @memset(out, 0);
         const n: u64 = out.len / 2;
+        // The notes of the queue that start in this buffer take a voice,
+        // in the order of their start.
+        while (e.queued > 0 and e.queue[0].v.at < e.frame + n) {
+            const p = e.popQueue();
+            e.startPending(p);
+        }
         for (&e.seqs) |*slot| if (slot.* != null) e.advance(slot, e.frame + n);
         for (&e.voices) |*slot| {
             if (slot.*) |*v| {
@@ -360,6 +402,8 @@ pub const Engine = struct {
             }
         }
         e.frame += n;
+        e.playing_now.store(e.playing(), .release);
+        e.queued_now.store(e.queued, .release);
     }
 
     /// The count of patterns that play or wait.
@@ -385,6 +429,80 @@ pub const Engine = struct {
         const slot = e.freeSlot();
         slot.* = .{ .id = id, .sound = snd, .pcm = snd.pick(vel), .at = at, .gain = gain, .pan = pan, .choke = choke };
         return &slot.*.?;
+    }
+
+    fn startPending(e: *Engine, p: Pending) void {
+        const v = e.startVoice(p.v.id, p.v.sound, p.v.at, p.vel, p.v.gain, p.v.pan, p.v.choke);
+        v.loops = p.v.loops;
+        v.stop_at = p.v.stop_at;
+    }
+
+    /// Puts a note in the queue. A full queue ends the note at once; the
+    /// interpreter keeps its count below the limit, so this does not
+    /// happen.
+    fn pushQueue(e: *Engine, p: Pending) void {
+        if (e.queued == e.queue.len) {
+            e.post(.{ .id = p.v.id, .frame = e.frame, .stopped = true });
+            e.dropped +|= 1;
+            return;
+        }
+        var q = p;
+        q.seq = e.seq;
+        e.seq += 1;
+        var k: usize = e.queued;
+        e.queued += 1;
+        while (k > 0) {
+            const up = (k - 1) / 2;
+            if (!before(q, e.queue[up])) break;
+            e.queue[k] = e.queue[up];
+            k = up;
+        }
+        e.queue[k] = q;
+    }
+
+    fn popQueue(e: *Engine) Pending {
+        const top = e.queue[0];
+        e.queued -= 1;
+        if (e.queued > 0) e.siftDown(0, e.queue[e.queued]);
+        return top;
+    }
+
+    fn siftDown(e: *Engine, start: usize, x: Pending) void {
+        var k = start;
+        const n = e.queued;
+        while (true) {
+            var c = 2 * k + 1;
+            if (c >= n) break;
+            if (c + 1 < n and before(e.queue[c + 1], e.queue[c])) c += 1;
+            if (!before(e.queue[c], x)) break;
+            e.queue[k] = e.queue[c];
+            k = c;
+        }
+        e.queue[k] = x;
+    }
+
+    fn before(a: Pending, b: Pending) bool {
+        return a.v.at < b.v.at or (a.v.at == b.v.at and a.seq < b.seq);
+    }
+
+    /// Removes each note of the queue for which `drop` gives true, and
+    /// posts its end.
+    fn dropQueued(e: *Engine, ctx: anytype, comptime drop: fn (@TypeOf(ctx), *Pending) bool) void {
+        var keep: u32 = 0;
+        for (e.queue[0..e.queued]) |*p| {
+            if (drop(ctx, p)) {
+                e.post(.{ .id = p.v.id, .frame = e.frame, .stopped = true });
+            } else {
+                e.queue[keep] = p.*;
+                keep += 1;
+            }
+        }
+        e.queued = keep;
+        var k: usize = keep / 2;
+        while (k > 0) {
+            k -= 1;
+            e.siftDown(k, e.queue[k]);
+        }
     }
 
     /// The pattern of a command, when it still plays.
@@ -490,18 +608,60 @@ pub const Engine = struct {
     fn apply(e: *Engine, c: Cmd) void {
         switch (c) {
             .play => |p| {
-                e.startVoice(p.id, p.sound, p.at, p.gain, p.gain, p.pan, p.choke).loops = p.loops;
+                const note: Pending = .{ .v = .{ .id = p.id, .sound = p.sound, .pcm = &.{}, .at = p.at, .gain = p.gain, .pan = p.pan, .choke = p.choke, .loops = p.loops }, .vel = p.gain };
+                // A note that starts after this buffer waits in the queue.
+                // With no buffer, as in the engine of a test, it starts now.
+                if (p.at > e.frame and e.queue.len > 0) e.pushQueue(note) else e.startPending(note);
             },
-            .stop => |s| for (&e.voices) |*slot| {
-                if (slot.*) |*v| if (v.id == s.id and v.stop_at == null) {
-                    v.stop_at = @max(s.at, e.frame);
+            .stop => |s| {
+                for (&e.voices) |*slot| {
+                    if (slot.*) |*v| if (v.id == s.id and v.stop_at == null) {
+                        v.stop_at = @max(s.at, e.frame);
+                    };
+                }
+                // A note of the queue that a stop reaches before its start
+                // ends now; a later stop waits with it.
+                const Stop = struct {
+                    id: u32,
+                    at: u64,
+                    fn f(x: @This(), p: *Pending) bool {
+                        if (p.v.id != x.id) return false;
+                        if (x.at <= p.v.at) return true;
+                        if (p.v.stop_at == null) p.v.stop_at = x.at;
+                        return false;
+                    }
+                };
+                e.dropQueued(Stop{ .id = s.id, .at = @max(s.at, e.frame) }, Stop.f);
+            },
+            .set => |s| {
+                for (&e.voices) |*slot| {
+                    if (slot.*) |*v| if (v.id == s.id) {
+                        v.gain = s.gain;
+                        v.pan = s.pan;
+                    };
+                }
+                for (e.queue[0..e.queued]) |*p| if (p.v.id == s.id) {
+                    p.v.gain = s.gain;
+                    p.v.pan = s.pan;
                 };
             },
-            .set => |s| for (&e.voices) |*slot| {
-                if (slot.*) |*v| if (v.id == s.id) {
-                    v.gain = s.gain;
-                    v.pan = s.pan;
-                };
+            .voices => |n| e.voice_limit = @max(1, @min(n, max_voices)),
+            .queue => |q| {
+                // The earliest notes move; a smaller buffer ends the rest.
+                const old = e.queue;
+                var n: u32 = 0;
+                while (e.queued > 0) {
+                    const p = e.popQueue();
+                    if (n < q.len) {
+                        q[n] = p;
+                        n += 1;
+                    } else e.post(.{ .id = p.v.id, .frame = e.frame, .stopped = true });
+                }
+                // The notes went in order of their start, so the buffer
+                // is a heap.
+                e.queue = q;
+                e.queued = n;
+                if (old.len > 0 and !e.old_queues.push(old)) e.dropped +|= 1;
             },
             .free => |snd| {
                 for (&e.voices) |*slot| {
@@ -510,6 +670,13 @@ pub const Engine = struct {
                         slot.* = null;
                     };
                 }
+                const Free = struct {
+                    snd: *Sound,
+                    fn f(x: @This(), p: *Pending) bool {
+                        return p.v.sound == x.snd;
+                    }
+                };
+                e.dropQueued(Free{ .snd = snd }, Free.f);
                 // The tracks of a pattern play no more hits of the sound.
                 for (&e.seqs) |*slot| if (slot.*) |*q| {
                     for (q.tracks.tracks) |*t| if (t.sound == snd) {
@@ -570,14 +737,26 @@ pub const Engine = struct {
         }
     }
 
-    /// A free slot, or the slot of the voice to steal: the one of the
-    /// lowest gain, and of those the oldest. Its end is an event.
+    /// A free slot of the first `voice_limit`, or the slot of the voice
+    /// to steal: the quietest one, by its gain and the gain of its sound,
+    /// and of those the oldest. A voice that has started goes before one
+    /// that waits for its frame in this buffer. Its end is an event.
     fn freeSlot(e: *Engine) *?Voice {
+        // A voice in a slot past a lower limit plays to its end.
+        for (e.voices[0..e.voice_limit]) |*slot| if (slot.* == null) return slot;
         var best: usize = 0;
-        for (&e.voices, 0..) |*slot, k| {
-            const v = slot.* orelse return slot;
+        for (e.voices[0..e.voice_limit], 0..) |*slot, k| {
+            const v = slot.*.?;
             const b = e.voices[best].?;
-            if (v.gain < b.gain or (v.gain == b.gain and v.at < b.at)) best = k;
+            const vs = v.at <= e.frame;
+            const bs = b.at <= e.frame;
+            if (vs != bs) {
+                if (vs) best = k;
+                continue;
+            }
+            const vg = v.gain * v.sound.gain;
+            const bg = b.gain * b.sound.gain;
+            if (vg < bg or (vg == bg and v.at < b.at)) best = k;
         }
         const v = e.voices[best].?;
         e.post(.{ .id = v.id, .frame = e.frame, .stopped = true });
@@ -633,6 +812,35 @@ test "engine: a voice starts at its frame, in the middle of a buffer" {
     try std.testing.expectEqual(Event{ .id = 7, .frame = 8, .stopped = false }, e.events.pop().?);
     try std.testing.expectEqual(@as(u64, 8), e.frame);
     try std.testing.expectEqual(@as(u32, 0), e.live());
+}
+
+test "engine: a note that waits takes a voice at its start, and a steal takes a voice that plays (ztcl#2517)" {
+    var pcm: [2 * 1000]f32 = @splat(0.5);
+    var snd: Sound = .{ .pcm = &pcm };
+    var q: [4]Pending = undefined;
+    var e = Engine.init(48000);
+    e.voice_limit = 2;
+    try std.testing.expect(e.cmds.push(.{ .queue = &q }));
+    // Two notes that play now, then three that wait, out of order.
+    for ([_]u64{ 0, 0, 300, 100, 200 }, 1..) |at, id| {
+        try std.testing.expect(e.cmds.push(.{ .play = .{ .id = @intCast(id), .sound = &snd, .at = at, .gain = if (id == 2) 0.5 else 1, .pan = 0, .choke = 0 } }));
+    }
+    var out: [2 * 50]f32 = undefined;
+    e.render(&out);
+    try std.testing.expectEqual(@as(u32, 2), e.playing());
+    try std.testing.expectEqual(@as(u32, 3), e.queued);
+    // Frame 100: note 4 starts and steals the quieter voice, note 2.
+    var big: [2 * 100]f32 = undefined;
+    e.render(&big);
+    try std.testing.expectEqual(Event{ .id = 2, .frame = 50, .stopped = true }, e.events.pop().?);
+    try std.testing.expectEqual(@as(u32, 2), e.queued);
+    e.render(&big);
+    e.render(&big);
+    try std.testing.expectEqual(@as(u32, 0), e.queued);
+    // Notes 5 and 3 started in order and stole notes 1 and 4.
+    try std.testing.expectEqual(@as(u32, 1), e.events.pop().?.id);
+    try std.testing.expectEqual(@as(u32, 4), e.events.pop().?.id);
+    try std.testing.expectEqual(@as(u32, 2), e.playing());
 }
 
 test "engine: the pan, the gain, and a stop with its fade" {

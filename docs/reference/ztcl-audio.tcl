@@ -319,15 +319,19 @@ command ztcl::audio {
 
             The events of the audio session of the device `default` come to `-command` as a dict: `{interruption began ?reason REASON?}`, `{interruption ended resume 0|1}`, `{route OUTPUT reason REASON lead MS}`, `{remote play|pause|toggle|next|previous}`, and `{xrun COUNT}`. `xrun` gives the buffers that the output lost since the last `xrun`: an underrun of ALSA, WASAPI, or AAudio, a buffer that CoreAudio could not fill, or an overload of the device on macOS. The sound had a gap there. OUTPUT is `speaker`, `headphones`, `bluetooth`, `airplay`, `hdmi`, `usb`, or `other`; REASON of a route is `new`, `old` (an output went away), `category`, `override`, or `other`. REASON of an interruption, from iOS 17, is `route` (iOS interrupted the audio for a lost output), `suspended` (the app went to the background), or `mic` (the built-in microphone is muted); a call, an alarm, and an older iOS give no `reason`. An interruption and the reason `old` pause the output; the voices and patterns wait. `-interruption` is `pause` (the default) or `resume`: with `resume`, the end of an interruption starts the output again when the system allows it. `configure -device default` starts a paused output again, or gives `ZTCL AUDIO INTERRUPTED` when the system does not let it play. `-nowplaying` is a dict with the keys `title`, `artist`, `album`, and `duration` (seconds) for the lock screen; a host with no lock screen keeps the option. `-category` is the category of the audio session of iOS for the output: `playback` (the default) plays in Silent mode and with the screen locked, `ambient` follows Silent mode and mixes with the sound of other apps, and `playandrecord` keeps the microphone on. While `listen` has an input open, the session is `playandrecord` with the output on the speaker. The category is set when the output starts, and at each change; other systems keep the option.
 
+            `-voices` is the count of voices that play at one time, 1 to 64, and 64 by default. A note of `play -in` or `play -at` waits in a queue sorted by its start, and takes a voice only when it starts. When each voice plays at a start, the engine stops the quietest voice that plays, by its gain and the gain of its sound, and of those the oldest; a note that has yet to start never loses its voice. `-queue` is the count of notes that can wait, 1 to 8192, and 256 by default. The queue takes memory at the first note that waits, and counts in the memory limit. A note past a full queue is an error, `ZTCL AUDIO QUEUE`, and no note is dropped. `ztcl::audio info engine` gives the voices that play, the notes that wait, and both limits.
+
             The options of a sound: `-gain`, and the read-only `-frames` and `-length` (ms). The options of a voice: `-gain`, `-pan`, and the read-only `-sound`.
 
             The options of a pattern are those of `ztcl::audio pattern`, and `-tracks` for its TRACKS. A change applies at the next bar. `-tracks` applies at the next step, with no hit played twice, and its cycle must have the same count of steps. `-countin` is read-only after the start. `cget` gives the value that a script set last, and `-tempo` gives the tempo that plays now.
         }
         returns {The options, a value, or an empty string.}
         see {{ztcl::audio cget}}
-        example {ztcl::audio configure -device offline -rate 44100; ztcl::audio configure} {-category playback -command {} -device offline -interruption pause -latency 0 -lead 0 -nowplaying {} -rate 44100}
+        example {ztcl::audio configure -device offline -rate 44100; ztcl::audio configure} {-category playback -command {} -device offline -interruption pause -latency 0 -lead 0 -nowplaying {} -queue 256 -rate 44100 -voices 64}
         error {ztcl::audio configure -device {}} {bad device "": must be default, none, or offline} NONE
-        error {ztcl::audio configure -fast 1} {bad option "-fast": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate} NONE
+        error {ztcl::audio configure -fast 1} {bad option "-fast": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -queue, -rate, or -voices} NONE
+        error {ztcl::audio configure -queue 0} {bad queue "0": must be 1 to 8192} {ZTCL AUDIO VALUE}
+        error {ztcl::audio configure -voices 65} {bad voices "65": must be 1 to 64} {ZTCL AUDIO VALUE}
         error {ztcl::audio configure -category loud} {bad category "loud": must be ambient, playandrecord, or playback} NONE
         error {ztcl::audio configure -interruption later} {bad interruption "later": must be pause or resume} NONE
         error {ztcl::audio configure -nowplaying {cover x}} {bad key "cover": must be album, artist, duration, or title} NONE
@@ -422,12 +426,14 @@ command ztcl::audio {
 
     subcommand info {
         synopsis {ztcl::audio info ?ID?}
+        synopsis {ztcl::audio info engine}
         summary {Gives the ids of the audio engine, or the facts of one.}
-        description {With no ID, gives the ids of the sounds, of the voices that play, and of the patterns, as `after info`. With ID, gives a dict: `type` (`sound`, `voice`, or `pattern`) and the options of the id without their dash.}
+        description {With no ID, gives the ids of the sounds, of the voices that play or wait, and of the patterns, as `after info`. With ID, gives a dict: `type` (`sound`, `voice`, or `pattern`) and the options of the id without their dash. `info engine` gives a dict of the engine: `playing`, the voices that play, `queued`, the notes of `play -in` or `play -at` that wait for their start, and the limits `voices` and `queue` of `configure`. A live device gives the counts of its last buffer.}
         returns {A list of ids, or a dict.}
         see {{ztcl::audio configure}}
         example {ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine -length 10]; ztcl::audio info $s} {type sound frames 480 gain 1 length 10}
         example {set m [ztcl::audio pattern [list $s {X x}] -meter 2/4]; ztcl::audio info $m} {type pattern accent 0.6 command {} countin 0 gap {} loop 0 meter 2/4 subdivision 1 swing 0 tempo 120 tracks {sound1 {X x}}}
+        example {ztcl::audio play $s -in 500; ztcl::audio info engine} {playing 0 queued 1 voices 64 queue 256} -note {The note waits 500 ms for its start.}
         error {ztcl::audio info voice5} {voice "voice5" doesn't exist} {TCL LOOKUP AUDIO voice5}
     }
 }
