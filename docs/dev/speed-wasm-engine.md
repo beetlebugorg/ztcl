@@ -87,6 +87,7 @@ Compile time on the old JIT: decode 48 ms + compile 144 ms. The new JIT writes 5
 | 7 | af55a06bc | The cache of registers moves to `jit_cache.zig`, shared by both targets. The x86-64 code goes straight into the region on Linux: the SQLite compile 100 to 82 ms. | same |
 | 8 | 8acd9f87b | The arm64 JIT on the shared cache (below). | spec, fuzz, and `zig build test` on arm64 |
 | 9 | 4c9ebac01 | Guard pages: no bounds check on a load, nor on an x86-64 store (below). | spec and fuzz with `-guard` on x86-64 and arm64 |
+| 10 | | SIMD inline on both targets, and the hot `v128` locals in vector registers (below). | spec, fuzz with `-simd 1`, with and without `-guard`, on x86-64 and arm64 |
 
 ## arm64
 
@@ -127,7 +128,22 @@ x86-64: the best of 9 runs of user cycles, on a host with other load. Pi 5: the 
 
 Checks with guard pages: the spec set with `-guard`, 53,180 pass and 32 fail on x86-64 and on the Pi (the same as without); `wasm-fuzz -guard 1` seeds 1 to 3, 0 differences on both, with the hash of the memory after each trap; a unit test that compares the results, the traps, and the memory count of a script with guard pages on and off.
 
+## SIMD
+
+The kernels of `tests/wasm/bench/simd/` use the vector types of the C compiler (16 bytes), so the wasm module has SIMD (`zig cc -O2 --target=wasm32-wasi -msimd128`) and the native program has the same vector code (`zig cc -O2`). Each kernel prints a sum, and the sums of the native program, the interpreter, and the JIT are the same.
+
+| Kernel | x86-64 native (M cycles) | JIT | JIT, guard | Interpreter | Pi 5 native (ms) | JIT | JIT, guard | Interpreter |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `dot` | 147 | 328 | 240 | 30,507 | 53 | 107.9 | 77.0 | 12,459.9 |
+| `saxpy` | 182 | 323 | 199 | 35,474 | 55 | 131.8 | 112.2 | 17,403.9 |
+| `matmul` | 52 | 191 | 134 | 24,803 | 29 | 65.5 | 48.9 | 8,828.2 |
+| `bytesearch` | 50 | 93 | 72 | 7,792 | 19 | 42.1 | 41.5 | 4,892.1 |
+| `blend` | 47 | 105 | 97 | 10,519 | 30 | 54.2 | 53.7 | 6,045.0 |
+
+x86-64: the best of 3 runs of user cycles of the whole process, on a host with other load; the interpreter is 1 run. Pi 5: the native time is the best of 3 runs of the process, the JIT time the best of 3 runs in `wasm-bench`. With guard pages the JIT takes 1.1 to 2.6 times the cycles of native code on x86-64, and 1.5 to 2.2 times the time on the Pi. With guard pages the JIT is 108 to 185 times faster than the interpreter.
+
+An operand can refer to the register of a `v128` local, with no copy at each `local.get`. On x86-64 with guard pages, this took `dot` from 51.0 to 36.8 ms and `saxpy` from 50.7 to 45.5 ms. The rest of the gap: the bounds checks on arm64 stores, a copy of a local register before each operation that writes its first operand on x86-64, and the address of each load in a scratch register.
+
 Next, in order of the gain:
 
-1. SIMD: the Wasm SIMD instructions inline (the interpreter has no SIMD yet).
-2. Fewer saves of locals around a call: save only the locals that are live after it.
+1. Fewer saves of locals around a call: save only the locals that are live after it.

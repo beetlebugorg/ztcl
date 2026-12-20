@@ -1,0 +1,2 @@
+<!-- area: Wasm -->
+- **SIMD in the JIT for wasm** (#2469): the JIT compiles the `v128` instructions of WebAssembly inline, with SSE4.2 on x86-64 and NEON on arm64, and keeps the hot `v128` locals in vector registers. A module with SIMD no longer runs in the interpreter, except on an x86-64 CPU without SSE4.2. With guard pages, kernels in C with vector types take 1.1 to 2.6 times the time of native code, and run 108 to 185 times faster than in the interpreter. The results, the NaN bits, the traps, the compute units, and the memory count are the same as in the interpreter.

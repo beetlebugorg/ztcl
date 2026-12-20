@@ -42,6 +42,7 @@ const exec = @import("exec.zig");
 const rt = @import("jit_rt.zig");
 const guard = @import("guard.zig");
 const jc = @import("jit_cache.zig");
+const simd = @import("jit_a64_simd.zig");
 
 const Asm = a64.Asm;
 const Reg = a64.Reg;
@@ -131,6 +132,9 @@ const Compiler = struct {
     rc: RC = .{},
     /// The count of the inline caches of call_indirect.
     n_ic: u32 = 0,
+    /// The 16-byte constants of the SIMD code of the current function,
+    /// after its trap stubs.
+    consts: std.ArrayList(struct { l: Label, v: u128 }) = .empty,
 
     // ---- The moves of the cache of registers ----
 
@@ -197,6 +201,35 @@ const Compiler = struct {
         try k.w(0x2F00E400 | u(x)); // movi d, #0
     }
 
+    /// A v128 between a vector register and its slots: `ldr q` and
+    /// `str q` take an offset of a multiple of 16, so an odd slot goes
+    /// through x17.
+    pub fn ldV(k: *Compiler, x: u5, slot: u32) !void {
+        const o = 8 * @as(u32, slot);
+        if (o % 16 == 0 and o < 65536) return k.w(0x3DC00000 | (o / 16) << 10 | u(FRAME) << 5 | x);
+        try k.addK(X17, FRAME, o);
+        try k.w(0x3DC00000 | u(X17) << 5 | x);
+    }
+
+    pub fn stV(k: *Compiler, slot: u32, x: u5) !void {
+        const o = 8 * @as(u32, slot);
+        if (o % 16 == 0 and o < 65536) return k.w(0x3D800000 | (o / 16) << 10 | u(FRAME) << 5 | x);
+        try k.addK(X17, FRAME, o);
+        try k.w(0x3D800000 | u(X17) << 5 | x);
+    }
+
+    pub fn movV(k: *Compiler, d: u5, x: u5) !void {
+        if (d != x) try k.w(0x4EA01C00 | u(x) << 16 | u(x) << 5 | d); // orr d.16b, x, x
+    }
+
+    /// The label of the 16-byte constant `v` after the trap stubs.
+    pub fn constV(k: *Compiler, v: u128) !Label {
+        for (k.consts.items) |c| if (c.v == v) return c.l;
+        const l = try k.s.newLabel();
+        try k.consts.append(k.a, .{ .l = l, .v = v });
+        return l;
+    }
+
     pub fn xToG(k: *Compiler, f32v: bool, r: u5, x: u5) !void {
         try k.w((if (f32v) @as(u32, 0x1E260000) else 0x9E660000) | u(x) << 5 | r);
     }
@@ -207,7 +240,7 @@ const Compiler = struct {
 
     // ---- Words ----
 
-    fn w(k: *Compiler, word: u32) !void {
+    pub fn w(k: *Compiler, word: u32) !void {
         try k.s.raw32(word);
     }
 
@@ -223,7 +256,7 @@ const Compiler = struct {
         }
     }
 
-    fn cmp(k: *Compiler, wide: bool, a: u5, b: Src) !void {
+    pub fn cmp(k: *Compiler, wide: bool, a: u5, b: Src) !void {
         switch (b) {
             .r => |r| try k.w(sf(wide) | 0x6B000000 | u(r) << 16 | u(a) << 5 | ZR),
             .imm => |v| try k.w(sf(wide) | 0x71000000 | @as(u32, v) << 10 | u(a) << 5 | ZR),
@@ -234,7 +267,7 @@ const Compiler = struct {
         try k.w(sf(wide) | 0x6A000000 | u(a) << 16 | u(a) << 5 | ZR);
     }
 
-    fn cset(k: *Compiler, d: u5, c: Cond) !void {
+    pub fn cset(k: *Compiler, d: u5, c: Cond) !void {
         // csinc wd, wzr, wzr, !c
         try k.w(0x1A800400 | u(ZR) << 16 | @as(u32, @backingInt(neg(c))) << 12 | u(ZR) << 5 | d);
     }
@@ -244,7 +277,7 @@ const Compiler = struct {
     }
 
     /// A load or a store with the register offset `[n, m]`.
-    fn memR(k: *Compiler, base: u32, t: u5, n: u5, m: u5) !void {
+    pub fn memR(k: *Compiler, base: u32, t: u5, n: u5, m: u5) !void {
         try k.w(base | 0x00206800 | u(m) << 16 | u(n) << 5 | t);
     }
 
@@ -257,7 +290,7 @@ const Compiler = struct {
     }
 
     /// `d = n + v`; a large `v` uses x16 or x17.
-    fn addK(k: *Compiler, d: u5, n: u5, v: u64) !void {
+    pub fn addK(k: *Compiler, d: u5, n: u5, v: u64) !void {
         if (v < 4096) return k.alu(.add, true, d, n, .{ .imm = @intCast(v) });
         const t: u5 = if (d != n) d else if (d != X16) X16 else X17;
         try k.s.movImm(reg(t), @bitCast(v));
@@ -307,7 +340,7 @@ const Compiler = struct {
 
     /// An instruction of `exec.simple` in the helper: the operands go to
     /// their slots first.
-    fn helper(k: *Compiler, f: usize, ins: *const mod.Ins) !void {
+    pub fn helper(k: *Compiler, f: usize, ins: *const mod.Ins) !void {
         try k.rc.flushAll();
         try k.rc.saveLocals(false);
         try k.callHelperRaw(f, ins, k.rc.h);
@@ -337,6 +370,11 @@ const Compiler = struct {
             try s.b(k.trap_x0);
         }
         k.trap_used = 0;
+        for (k.consts.items) |c| {
+            s.bind(c.l);
+            for (0..4) |i| try k.w(@truncate(c.v >> @intCast(32 * i)));
+        }
+        k.consts.clearRetainingCapacity();
     }
 
     fn label(k: *Compiler, pc: u32) Label {
@@ -400,7 +438,9 @@ const Compiler = struct {
             if (lr == jc.no_reg) continue;
             const r: u5 = @intCast(lr);
             if (l < f.nparams) {
-                if (k.rc.lfloat[l]) try k.ldX(false, r, @intCast(l)) else try k.ldG(r, @intCast(l));
+                if (k.rc.lwide[l]) {
+                    try k.ldV(r, @intCast(l));
+                } else if (k.rc.lfloat[l]) try k.ldX(false, r, @intCast(l)) else try k.ldG(r, @intCast(l));
             } else {
                 if (k.rc.lfloat[l]) try k.zeroX(r) else try k.movG(r, ZR);
             }
@@ -571,7 +611,7 @@ const Compiler = struct {
                 if (ins.a < k.m.import_funcs) {
                     try k.helper(@intFromPtr(&rt.hCall), ins);
                     const t = k.m.funcType(ins.a);
-                    k.rc.clearRange(h - @as(u32, @intCast(t.params.len)), @intCast(t.results.len));
+                    k.rc.clearRange(h - mod.slots(t.params), mod.slots(t.results));
                     return .{};
                 }
                 const callee = &k.m.funcs[ins.a - k.m.import_funcs];
@@ -582,7 +622,7 @@ const Compiler = struct {
                 k.rc.clearRange(h - callee.nparams, callee.nresults);
             },
             0x11 => {
-                const np: u32 = @intCast(k.m.types[ins.a].params.len);
+                const np: u32 = mod.slots(k.m.types[ins.a].params);
                 try k.rc.flushAll();
                 try k.rc.saveLocals(true);
                 const done = try s.newLabel();
@@ -626,10 +666,10 @@ const Compiler = struct {
                 try k.directCall(h - 1 - np, X8, null);
                 s.bind(done);
                 try k.rc.restoreLocals(true);
-                k.rc.clearRange(h - 1 - np, @intCast(k.m.types[ins.a].results.len));
+                k.rc.clearRange(h - 1 - np, mod.slots(k.m.types[ins.a].results));
             },
             0x1a => {},
-            0x1b => {
+            0x1b => if (ins.a == 2) try simd.select(k, h) else {
                 // select: the bits of the first value when the i32 is not zero.
                 const c = try k.rc.toG(h - 1);
                 const b = try k.rc.toG(h - 2);
@@ -639,9 +679,11 @@ const Compiler = struct {
                 try k.csel(true, d, a, b, .ne);
                 k.rc.vs[h - 3] = .{ .k = .gpr, .r = d };
             },
-            0x20 => k.rc.vs[h] = .{ .k = .local, .v = ins.a },
-            0x21, 0x22 => try k.setLocal(ins.a, h - 1, ins.op == 0x22),
-            0x23, 0x24 => {
+            0x20 => if (ins.b == 2) try k.rc.getV(h, ins.a) else {
+                k.rc.vs[h] = .{ .k = .local, .v = ins.a };
+            },
+            0x21, 0x22 => if (ins.b == 2) try k.rc.setLocalV(ins.a, h - 2) else try k.setLocal(ins.a, h - 1, ins.op == 0x22),
+            0x23, 0x24 => if (ins.b == 2) try k.helper(@intFromPtr(&rt.hSimple), ins) else {
                 const val: i64 = @offsetOf(exec.Global, "val");
                 if (ins.op == 0x23) {
                     const d = try k.rc.allocG();
@@ -688,7 +730,7 @@ const Compiler = struct {
                     try k.condBranch(nx, conds[i], h - 2);
                     return .{ .skip = 1 };
                 };
-                if (k.next(pc)) |nx| if (nx.op == 0x1b and h >= k.rc.nl + 4) {
+                if (k.next(pc)) |nx| if (nx.op == 0x1b and nx.a != 2 and h >= k.rc.nl + 4) {
                     // select on the compare: a csel, with no boolean.
                     const second = try k.rc.toG(h - 3);
                     const first = try k.rc.toG(h - 4);
@@ -851,6 +893,7 @@ const Compiler = struct {
                 try k.w(sf(i >= 4) | base | ft(f32v) | u(x) << 5 | d);
                 k.rc.vs[h - 1] = .{ .k = .gpr, .r = d };
             } else try k.helper(@intFromPtr(&rt.hSimple), ins),
+            mod.op.fd...mod.op.fd + 0x113 => if (!try simd.instruction(k, ins, h)) try k.helper(@intFromPtr(&rt.hSimple), ins),
             else => try k.helper(@intFromPtr(&rt.hSimple), ins),
         }
         return .{};
@@ -1001,7 +1044,7 @@ const Compiler = struct {
     /// memory (x17 or a register with the address), or null when the
     /// offset is too large. Nothing may use x16 or x17 between this and
     /// the access.
-    fn address(k: *Compiler, ins: *const mod.Ins, at: u32, n: u32) !?u5 {
+    pub fn address(k: *Compiler, ins: *const mod.Ins, at: u32, n: u32) !?u5 {
         const s = &k.s;
         const end = ins.b + n;
         if (end > 0x7fff_ffff) return null;
@@ -1009,7 +1052,8 @@ const Compiler = struct {
         // and `guard.zig` makes the fault a trap. A store of more than
         // one byte keeps its check: arm64 can write the bytes before the
         // end of the memory when the rest of the store faults.
-        const check = !k.guarded or (ins.op >= 0x36 and ins.op <= 0x3e and n > 1);
+        const store = (ins.op >= 0x36 and ins.op <= 0x3e) or ins.op == mod.op.fd + 11 or (ins.op >= mod.op.fd + 88 and ins.op <= mod.op.fd + 91);
+        const check = !k.guarded or (store and n > 1);
         const e = k.rc.vs[at];
         if (e.k == .imm) {
             const last = e.v + end;
@@ -1126,7 +1170,7 @@ pub var last_code: []const u8 = &.{};
 /// Compiles all functions of `m`. Gives null when the region is full.
 pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     // The interpreter runs a module with tail calls.
-    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64 or m.features.typed_refs or m.features.gc or m.features.threads or m.features.stack_switching) return null;
+    if (m.features.tail_call or m.features.multi_memory or m.features.memory64 or m.features.typed_refs or m.features.gc or m.features.threads or m.features.stack_switching) return null;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();

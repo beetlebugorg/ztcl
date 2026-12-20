@@ -193,6 +193,25 @@ test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2
     try std.testing.expectEqual(off_used, on_used);
 }
 
+// SIMD in the JIT (#2469): a v128 select after a compare, a v128 local,
+// and a call that gives a v128.
+//   (func (export "sel") (param i32 i32) (result i64)
+//     v128.const i64x2 1 2  v128.const i64x2 3 4
+//     local.get 0  local.get 1  i32.lt_s  select  i64x2.extract_lane 1)
+//   (func (export "dot") (param f32 f32) (result f32) (local v128)
+//     local.get 0 f32x4.splat  local.get 1 f32x4.splat  f32x4.mul
+//     local.tee 2  local.get 2  f32x4.add  f32x4.extract_lane 3)
+//   (func $v (param i32) (result v128) local.get 0 i32x4.splat i32.const 1 i32x4.shl)
+//   (func (export "lane") (param i32) (result i32) local.get 0 call $v i32x4.extract_lane 2)
+const simd_mod = "0061736d0100000001170460027f7f017e60027d7d017d60017f017b60017f017f030504000102030714030373656c000003646f740001046c616e6500030a61042f00fd0c01000000000000000200000000000000fd0c0300000000000000040000000000000020002001481bfd1d010b1901017b2000fd132001fd13fde60122022002fde401fd1f030b0b002000fd114101fdab010b090020001002fd1b020b000b046e616d65010401020176";
+
+test "ztcl::wasm: SIMD in the JIT (#2469)" {
+    const m = "set s [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ simd_mod ++ "]]]\n";
+    try expect(m ++ "list [ztcl::wasm call $s sel 1 2] [ztcl::wasm call $s sel 2 1]", "2 4");
+    try expect(m ++ "ztcl::wasm call $s dot 1.5 2.0", "6.0");
+    try expect(m ++ "ztcl::wasm call $s lane 21", "42");
+}
+
 // A memory64 memory $a of 1 page and a memory $b of 1 page, with the
 // exports put, get (a), copy (one byte of a to 5 of b), getb, size, and
 // grow (a).

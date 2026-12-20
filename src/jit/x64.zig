@@ -528,6 +528,18 @@ pub const Asm = struct {
         try s.rel32(l);
     }
 
+    /// An instruction with the memory operand `[rip + l]` and no
+    /// immediate: an optional legacy prefix, a REX prefix when `reg` needs
+    /// one, the opcode bytes, and the ModRM byte of the RIP form.
+    pub fn insRip(s: *Asm, prefix: ?u8, opcode: []const u8, reg: u4, l: Label) Allocator.Error!void {
+        try s.reserve();
+        if (prefix) |p| try s.byte(p);
+        if (reg >= 8) try s.byte(0x44);
+        try s.put(opcode);
+        try s.byte(0x05 | (@as(u8, reg) & 7) << 3);
+        try s.rel32(l);
+    }
+
     /// `lea dst, [rip + l]`.
     pub fn leaRip(s: *Asm, dst: Reg, l: Label) Allocator.Error!void {
         try s.reserve();

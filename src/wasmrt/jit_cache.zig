@@ -19,6 +19,14 @@
 //! - `ldX(f32, x, slot)`, `stX(f32, slot, x)`, `movX(d, s)`, `zeroX(x)`:
 //!   the float registers. An f32 in a slot has its 4 bytes and zeros.
 //! - `xToG(f32, r, x)`, `gToX(f32, x, r)`: the bits between the two.
+//! - `ldV(x, slot)`, `stV(slot, x)`: a v128 between a vector register
+//!   and its two slots.
+//!
+//! A v128 operand takes two entries of the model: the first is in its
+//! slots or in a vector register (`wide`), and the second is always
+//! `slot`, so a flush of the first writes both slots. A v128 local can
+//! live in a float register (`lwide`); a call and a helper save it, as a
+//! platform keeps at most the low 64 bits of a vector register.
 //!
 //! And these declarations of `B`: `local_g` and `local_x` (the registers
 //! of locals, in their order of use), `scratch_g` and `scratch_x` (the
@@ -43,6 +51,8 @@ pub fn Loc(comptime R: type) type {
         /// For `xmm`: the value is an f32, so its slot gets 4 bytes and
         /// zeros.
         f32: bool = false,
+        /// For `xmm`: the register holds a v128, which fills two slots.
+        wide: bool = false,
         /// For `imm`: the bits. For `local`: the index of the local.
         v: u64 = 0,
     };
@@ -86,6 +96,8 @@ pub fn Cache(comptime B: type, comptime R: type) type {
         lreg: []u8 = &.{},
         lfloat: []bool = &.{},
         lf32: []bool = &.{},
+        /// The first slot of a v128 local.
+        lwide: []bool = &.{},
         /// The registers that the current instruction uses.
         pin_g: u32 = 0,
         pin_x: u32 = 0,
@@ -206,7 +218,7 @@ pub fn Cache(comptime B: type, comptime R: type) type {
             switch (e.k) {
                 .slot => return,
                 .gpr => try b.stG(i, e.r),
-                .xmm => try b.stX(e.f32, i, e.r),
+                .xmm => if (e.wide) try b.stV(i, e.r) else try b.stX(e.f32, i, e.r),
                 .imm => if (!try b.stImm(i, e.v)) {
                     const r = try c.allocG();
                     try b.immG(r, e.v);
@@ -217,7 +229,9 @@ pub fn Cache(comptime B: type, comptime R: type) type {
                     const l: u32 = @intCast(e.v);
                     const lr = c.lreg[l];
                     if (lr != no_reg) {
-                        if (c.lfloat[l]) {
+                        if (c.lwide[l]) {
+                            try b.stV(i, @intCast(lr));
+                        } else if (c.lfloat[l]) {
                             try b.stX(c.lf32[l], i, @intCast(lr));
                         } else {
                             try b.stG(i, @intCast(lr));
@@ -352,6 +366,70 @@ pub fn Cache(comptime B: type, comptime R: type) type {
             return x;
         }
 
+        /// A vector register with the v128 of operands `i` and `i + 1`, to
+        /// read only: the register of a v128 local for a `local` entry.
+        pub fn toV(c: *Self, i: u32) !R {
+            const e = c.vs[i];
+            if (e.k == .local) return @intCast(c.lreg[@intCast(e.v)]);
+            return c.ownV(i);
+        }
+
+        /// A scratch vector register with the v128 of operand `i`, which
+        /// the caller can change when it writes the result in place of
+        /// the operand.
+        pub fn ownV(c: *Self, i: u32) !R {
+            const e = c.vs[i];
+            if (e.k == .local) {
+                const x = try c.allocX();
+                try c.be().movV(x, @intCast(c.lreg[@intCast(e.v)]));
+                c.setV(i, x);
+                return x;
+            }
+            if (e.k == .xmm) {
+                std.debug.assert(e.wide);
+                c.pinX(e.r);
+                return e.r;
+            }
+            std.debug.assert(e.k == .slot);
+            const x = try c.allocX();
+            try c.be().ldV(x, i);
+            c.setV(i, x);
+            return x;
+        }
+
+        /// A `local.get` of the v128 local `l`: a reference to its
+        /// register, or a load of its slots.
+        pub fn getV(c: *Self, i: u32, l: u32) !void {
+            if (c.lreg[l] != no_reg) {
+                c.vs[i] = .{ .k = .local, .v = l, .wide = true };
+                c.vs[i + 1] = .{};
+                return;
+            }
+            const x = try c.allocX();
+            try c.be().ldV(x, l);
+            c.setV(i, x);
+        }
+
+        /// A `local.set` or `local.tee` of the v128 local `l` from operand
+        /// `i`. The operands below that read the old value keep it.
+        pub fn setLocalV(c: *Self, l: u32, i: u32) !void {
+            const b = c.be();
+            var j = c.nl;
+            while (j < i) : (j += 1) {
+                if (c.vs[j].k == .local and c.vs[j].v == l) try c.flushAt(j);
+            }
+            const e = c.vs[i];
+            if (e.k == .local and e.v == l) return;
+            const x = try c.toV(i);
+            if (c.lreg[l] != no_reg) try b.movV(@intCast(c.lreg[l]), x) else try b.stV(l, x);
+        }
+
+        /// Puts the v128 in the vector register `x` at operand `i`.
+        pub fn setV(c: *Self, i: u32, x: R) void {
+            c.vs[i] = .{ .k = .xmm, .r = x, .wide = true };
+            c.vs[i + 1] = .{};
+        }
+
         /// Writes the locals in registers to their slots: all of them
         /// before a wasm call, the ones that a helper can change before a
         /// helper.
@@ -359,7 +437,9 @@ pub fn Cache(comptime B: type, comptime R: type) type {
             const b = c.be();
             for (c.lreg, 0..) |lr, l| {
                 if (lr == no_reg) continue;
-                if (c.lfloat[l]) {
+                if (c.lwide[l]) {
+                    try b.stV(@intCast(l), @intCast(lr));
+                } else if (c.lfloat[l]) {
                     if (all or !B.calleeSavedX(@intCast(lr))) try b.stX(false, @intCast(l), @intCast(lr));
                 } else if (all or !B.calleeSaved(@intCast(lr))) {
                     try b.stG(@intCast(l), @intCast(lr));
@@ -371,7 +451,9 @@ pub fn Cache(comptime B: type, comptime R: type) type {
             const b = c.be();
             for (c.lreg, 0..) |lr, l| {
                 if (lr == no_reg) continue;
-                if (c.lfloat[l]) {
+                if (c.lwide[l]) {
+                    try b.ldV(@intCast(lr), @intCast(l));
+                } else if (c.lfloat[l]) {
                     if (all or !B.calleeSavedX(@intCast(lr))) try b.ldX(false, @intCast(lr), @intCast(l));
                 } else if (all or !B.calleeSaved(@intCast(lr))) {
                     try b.ldG(@intCast(lr), @intCast(l));
@@ -408,14 +490,32 @@ pub fn Cache(comptime B: type, comptime R: type) type {
             @memset(c.lreg, no_reg);
             c.lfloat = try a.alloc(bool, n);
             c.lf32 = try a.alloc(bool, n);
+            c.lwide = try a.alloc(bool, n);
+            @memset(c.lwide, false);
             const weight = try a.alloc(u64, n);
             @memset(weight, 0);
             const ok = try a.alloc(bool, n);
-            for (0..n) |l| {
-                const t = if (l < f.local_types.len) f.local_types[l] else mod.ValType.v128;
-                c.lfloat[l] = isFloat(t);
-                c.lf32[l] = t == .f32;
-                ok[l] = inRegister(t);
+            // The type of each slot: a v128 local has two slots.
+            var sl: usize = 0;
+            for (f.local_types) |t| {
+                const w: usize = if (t == .v128) 2 else 1;
+                for (sl..@min(sl + w, n)) |l| {
+                    c.lfloat[l] = isFloat(t);
+                    c.lf32[l] = t == .f32;
+                    ok[l] = inRegister(t);
+                }
+                if (t == .v128 and sl < n) {
+                    // The first slot takes a float register for both.
+                    c.lfloat[sl] = true;
+                    c.lwide[sl] = true;
+                    ok[sl] = true;
+                }
+                sl += w;
+            }
+            for (@min(sl, n)..n) |l| {
+                c.lfloat[l] = false;
+                c.lf32[l] = false;
+                ok[l] = false;
             }
             // The loop depth of each instruction, from the backward
             // branches.

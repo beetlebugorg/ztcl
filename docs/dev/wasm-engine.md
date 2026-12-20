@@ -32,6 +32,19 @@ The compiler reads the internal code of a module once and writes one buffer of m
 - The compute units are in r14. The depth check compares the stack pointer with one limit.
 - Each `call_indirect` of table 0 has an inline cache in the instance: the element of the table and the code of its function.
 - The integer, float, conversion, memory, local, global, select, and branch instructions are inline. Each other instruction calls `exec.simple`, the same code that the interpreter inlines, so the two tiers give the same values and NaN bits. Traps restore the native stack of the entry and return a code.
+- The SIMD instructions are inline too (`jit_x64_simd.zig`, `jit_a64_simd.zig`, below).
+
+### SIMD
+
+A `v128` is two slots of the frame, and one vector register in the cache: an entry of the cache with the flag `wide` holds the register, and the entry of the second slot is empty. The hot `v128` locals live in the float registers of the locals. The constants of a function go in a pool after its code: x86-64 reads them with a RIP-relative operand, arm64 with `adr` and `ldr q`.
+
+- x86-64 uses SSE up to SSE4.2 (`pcmpgtq` for `i64x2.gt_s`). The JIT checks the bits of CPUID leaf 1 for SSSE3, SSE4.1, and SSE4.2; without them a module with SIMD runs in the interpreter.
+- arm64 uses NEON, which each arm64 CPU has. A shuffle is a `tbl` of two registers (v30 and v31).
+- `f32x4.min` and its group give the canonical NaN for a NaN operand, as the interpreter does: a compare of each operand with itself makes the mask of the NaN lanes. `ceil`, `floor`, `trunc`, and `nearest` give the quiet NaN of their operand on both tiers.
+- The interpreter gives each relaxed instruction a fixed result. The JIT compiles a relaxed instruction inline when its result is the result of the strict form (`relaxed_swizzle`, `relaxed_trunc`, `relaxed_laneselect`, `relaxed_min`, `relaxed_max`, `relaxed_q15mulr`).
+- These instructions call `exec.simple`: the variable shifts of `i8x16` on x86-64, `relaxed_madd`, `relaxed_nmadd`, the relaxed dot products, and `global.get` and `global.set` of a `v128`.
+
+Checks: the 58 SIMD files of the spec set (25,477 commands) and the full set (53,180 pass, 32 fail, the same failures with `-nojit`), with and without `-guard`, on x86-64 and on a Pi 5. `wasm-fuzz -simd 1` adds a `v128` local and the SIMD instructions to the random functions: seeds 1 to 3 and 11 to 25 give 0 differences on x86-64, and seeds 1 to 3 give 0 on the Pi, with and without `-guard`. With `paddd` changed to `psubd` on purpose, 47 spec commands fail and the fuzzer finds 8 differences.
 
 
 The limits stay exact: one compute unit at the entry of a function (the interpreter counts it at the call) and one at each loop start, the same depth of 20,000 frames checked at the same point, and an explicit bounds check before each access of memory. Two cases nest runs of the store and can differ from the interpreter at their limits: a recursion through another instance or a host function (100 nested runs), and the native stack of nested runs, which share one limit of 1 MiB.
@@ -45,7 +58,7 @@ Numbers on 2026-11-27, x86-64 Linux under a load average of 16 (medians of 3 run
 | fib(35) and a sieve of 2,000,000 (C) | 0.057 s | 0.094 s | 0.186 s | 3.811 s | 0.420 s |
 | SQLite package: 20,000 inserts in one transaction | | | | 2,173 ms | 234 ms |
 
-The JIT is 9 times faster than the interpreter and 2.3 times the time of the Winch baseline (before the cache of registers). [speed-wasm-engine.md](speed-wasm-engine.md) has the times after it. Next: guard pages for the bounds checks, then SIMD.
+The JIT is 9 times faster than the interpreter and 2.3 times the time of the Winch baseline (before the cache of registers). [speed-wasm-engine.md](speed-wasm-engine.md) has the times after it. Guard pages and SIMD came after.
 
 ### arm64
 
@@ -94,7 +107,7 @@ WASI 0.2 and 0.3 (the component model) come after the JIT tier. The canonical AB
 | 3. Tcl API and the module page | Done: `ztcl::wasm`, `docs/modules/wasm.md`. |
 | 4. WASI preview 1 | Done: programs of C (`zig cc`), Zig, and TinyGo run with the same output as wasmtime. Rust: no `wasm32-wasip1` target in the local toolchain. |
 | 5. C packages | Done: `ztcl::wasm package FILE ?prefix?` (`src/wasmrt/cext.zig`). The 12 test packages of `tests/cext` that `tools/cext/wasm-check.tcl` runs give the output of tclsh (`tools/cext/engine-check.tcl`). The SQLite package of the spike loads and runs: 20,000 inserts in one transaction took 2,397 ms with the interpreter. Next: `load FILE.wasm` in the `package` capability calls the same code. |
-| 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default. Next: guard pages, SIMD. |
+| 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default, with guard pages and SIMD. |
 | 7. Component model, WASI 0.3 | Later. |
 
 ## Spec tests

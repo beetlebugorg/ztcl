@@ -61,6 +61,7 @@ const exec = @import("exec.zig");
 const rt = @import("jit_rt.zig");
 const guard = @import("guard.zig");
 const jc = @import("jit_cache.zig");
+const simd = @import("jit_x64_simd.zig");
 const RC = jc.Cache(Compiler, u4);
 
 const Asm = x64.Asm;
@@ -150,6 +151,8 @@ const Compiler = struct {
     fuse: bool = false,
     pend: [24]u8 = undefined,
     pend_n: usize = 0,
+    /// The 16-byte constants of the SIMD code, after the code.
+    consts: std.ArrayList(struct { l: Label, v: u128 }) = .empty,
 
     // ---- The moves of the cache of registers ----
 
@@ -206,6 +209,32 @@ const Compiler = struct {
         try k.sse(null, false, 0x57, x, .{ .r = x }); // xorps
     }
 
+    pub fn ldV(k: *Compiler, x: u4, slot: u32) !void {
+        try k.enc(0xF3, false, &.{ 0x0F, 0x6F }, x, .{ .m = slotM(slot) }, false, &.{}); // movdqu
+    }
+
+    pub fn stV(k: *Compiler, slot: u32, x: u4) !void {
+        try k.enc(0xF3, false, &.{ 0x0F, 0x7F }, x, .{ .m = slotM(slot) }, false, &.{});
+    }
+
+    pub fn movV(k: *Compiler, d: u4, x: u4) !void {
+        if (d != x) try k.movX(d, x);
+    }
+
+    /// The label of the 16-byte constant `v` after the code.
+    pub fn constV(k: *Compiler, v: u128) !Label {
+        for (k.consts.items) |c| if (c.v == v) return c.l;
+        const l = try k.s.newLabel();
+        try k.consts.append(k.a, .{ .l = l, .v = v });
+        return l;
+    }
+
+    /// An SSE instruction with the operand `[rip + l]`.
+    pub fn ripOp(k: *Compiler, pfx: ?u8, opc: []const u8, x: u4, l: Label) !void {
+        if (k.pend_n > 0) try k.emitPend();
+        try k.s.insRip(pfx, opc, x, l);
+    }
+
     pub fn xToG(k: *Compiler, f32v: bool, r: u4, x: u4) !void {
         try k.sse(0x66, !f32v, 0x7E, x, .{ .r = r });
     }
@@ -216,7 +245,7 @@ const Compiler = struct {
 
     // ---- Bytes ----
 
-    fn enc(k: *Compiler, pfx: ?u8, w: bool, opc: []const u8, reg: u4, rm: RM, byte: bool, imm: []const u8) !void {
+    pub fn enc(k: *Compiler, pfx: ?u8, w: bool, opc: []const u8, reg: u4, rm: RM, byte: bool, imm: []const u8) !void {
         var b: [24]u8 = undefined;
         var n: usize = 0;
         if (pfx) |p| {
@@ -289,7 +318,7 @@ const Compiler = struct {
         try k.s.raw(b[0..n]);
     }
 
-    fn emitPend(k: *Compiler) !void {
+    pub fn emitPend(k: *Compiler) !void {
         const n = k.pend_n;
         k.pend_n = 0;
         try k.s.raw(k.pend[0..n]);
@@ -301,7 +330,7 @@ const Compiler = struct {
         return b;
     }
 
-    fn movRR(k: *Compiler, w: bool, d: u4, r: u4) !void {
+    pub fn movRR(k: *Compiler, w: bool, d: u4, r: u4) !void {
         if (d == r and w) return;
         try k.enc(null, w, &.{0x8B}, d, .{ .r = r }, false, &.{});
     }
@@ -340,7 +369,7 @@ const Compiler = struct {
         }
     }
 
-    fn alu(k: *Compiler, o: Alu, w: bool, d: u4, sv: Src) !void {
+    pub fn alu(k: *Compiler, o: Alu, w: bool, d: u4, sv: Src) !void {
         const base: u8 = @backingInt(o) * 8;
         switch (sv) {
             .r => |r| try k.enc(null, w, &.{base + 3}, d, .{ .r = r }, false, &.{}),
@@ -368,16 +397,16 @@ const Compiler = struct {
         try k.s.jmp(l);
     }
 
-    fn setcc(k: *Compiler, c: Cond, d: u4) !void {
+    pub fn setcc(k: *Compiler, c: Cond, d: u4) !void {
         try k.enc(null, false, &.{ 0x0F, 0x90 + @as(u8, @backingInt(c)) }, 0, .{ .r = d }, true, &.{});
     }
 
-    fn movzx8(k: *Compiler, d: u4, r: u4) !void {
+    pub fn movzx8(k: *Compiler, d: u4, r: u4) !void {
         try k.enc(null, false, &.{ 0x0F, 0xB6 }, d, .{ .r = r }, true, &.{});
     }
 
     /// An SSE instruction: `pfx 0F op` with an xmm in the reg field.
-    fn sse(k: *Compiler, pfx: ?u8, w: bool, o: u8, d: u4, rm: RM) !void {
+    pub fn sse(k: *Compiler, pfx: ?u8, w: bool, o: u8, d: u4, rm: RM) !void {
         try k.enc(pfx, w, &.{ 0x0F, o }, d, rm, false, &.{});
     }
 
@@ -489,7 +518,7 @@ const Compiler = struct {
 
     /// An instruction of `exec.simple` in the helper: the operands go to
     /// their slots first.
-    fn helper(k: *Compiler, f: usize, ins: *const mod.Ins) !void {
+    pub fn helper(k: *Compiler, f: usize, ins: *const mod.Ins) !void {
         try k.rc.flushAll();
         try k.rc.saveLocals(false);
         try k.callHelperRaw(f, ins, k.rc.h);
@@ -577,7 +606,9 @@ const Compiler = struct {
             if (lr == jc.no_reg) continue;
             const r: u4 = @intCast(lr);
             if (l < f.nparams) {
-                if (k.rc.lfloat[l]) try k.sse(0xF2, false, 0x10, r, .{ .m = slotM(@intCast(l)) }) else try k.load(true, r, slotM(@intCast(l)));
+                if (k.rc.lwide[l]) {
+                    try k.ldV(r, @intCast(l));
+                } else if (k.rc.lfloat[l]) try k.sse(0xF2, false, 0x10, r, .{ .m = slotM(@intCast(l)) }) else try k.load(true, r, slotM(@intCast(l)));
             } else {
                 if (k.rc.lfloat[l]) try k.sse(null, false, 0x57, r, .{ .r = r }) else try k.movImm(r, 0);
             }
@@ -734,7 +765,7 @@ const Compiler = struct {
                 if (ins.a < k.m.import_funcs) {
                     try k.helper(@intFromPtr(&rt.hCall), ins);
                     const t = k.m.funcType(ins.a);
-                    k.rc.clearRange(h - @as(u32, @intCast(t.params.len)), @intCast(t.results.len));
+                    k.rc.clearRange(h - mod.slots(t.params), mod.slots(t.results));
                     return .{};
                 }
                 const callee = &k.m.funcs[ins.a - k.m.import_funcs];
@@ -745,7 +776,7 @@ const Compiler = struct {
                 k.rc.clearRange(h - callee.nparams, callee.nresults);
             },
             0x11 => {
-                const np: u32 = @intCast(k.m.types[ins.a].params.len);
+                const np: u32 = mod.slots(k.m.types[ins.a].params);
                 try k.rc.flushAll();
                 try k.rc.saveLocals(true);
                 const done = try s.newLabel();
@@ -781,10 +812,10 @@ const Compiler = struct {
                 try k.directCall(h - 1 - np, RAX, null);
                 s.bind(done);
                 try k.rc.restoreLocals(true);
-                k.rc.clearRange(h - 1 - np, @intCast(k.m.types[ins.a].results.len));
+                k.rc.clearRange(h - 1 - np, mod.slots(k.m.types[ins.a].results));
             },
             0x1a => {},
-            0x1b => {
+            0x1b => if (ins.a == 2) try simd.select(k, h) else {
                 // select: the bits of the first value when the i32 is not zero.
                 const c = try k.rc.toG(h - 1);
                 const b = try k.opndRM(h - 2);
@@ -793,9 +824,11 @@ const Compiler = struct {
                 try k.enc(null, true, &.{ 0x0F, 0x44 }, d, b, false, &.{}); // cmove
                 k.rc.vs[h - 3] = .{ .k = .gpr, .r = d };
             },
-            0x20 => k.rc.vs[h] = .{ .k = .local, .v = ins.a },
-            0x21, 0x22 => try k.setLocal(ins.a, h - 1, ins.op == 0x22),
-            0x23, 0x24 => {
+            0x20 => if (ins.b == 2) try k.rc.getV(h, ins.a) else {
+                k.rc.vs[h] = .{ .k = .local, .v = ins.a };
+            },
+            0x21, 0x22 => if (ins.b == 2) try k.rc.setLocalV(ins.a, h - 2) else try k.setLocal(ins.a, h - 1, ins.op == 0x22),
+            0x23, 0x24 => if (ins.b == 2) try k.helper(@intFromPtr(&rt.hSimple), ins) else {
                 const g = try k.rc.allocG();
                 try k.load(true, g, ctxM(off.globals));
                 try k.load(true, g, .{ .base = g, .disp = @intCast(8 * @as(i64, ins.a)) });
@@ -841,7 +874,7 @@ const Compiler = struct {
                     try k.condBranch(nx, conds[i], h - 2);
                     return .{ .skip = 1 };
                 };
-                if (k.next(pc)) |nx| if (nx.op == 0x1b and h >= k.rc.nl + 4) {
+                if (k.next(pc)) |nx| if (nx.op == 0x1b and nx.a != 2 and h >= k.rc.nl + 4) {
                     // select on the compare: a cmov, with no boolean.
                     const second = try k.opndRM(h - 3);
                     const d = try k.rc.ownG(h - 4);
@@ -1077,6 +1110,7 @@ const Compiler = struct {
                 try k.sse(if (to32) 0xF2 else 0xF3, false, 0x5A, d, a);
                 k.rc.vs[h - 1] = .{ .k = .xmm, .r = d, .f32 = to32 };
             },
+            mod.op.fd...mod.op.fd + 0x113 => if (!try simd.instruction(k, ins, h)) try k.helper(@intFromPtr(&rt.hSimple), ins),
             else => try k.helper(@intFromPtr(&rt.hSimple), ins),
         }
         return .{};
@@ -1232,7 +1266,7 @@ const Compiler = struct {
     /// memory with guard pages has no check: an access past the size
     /// faults, and `guard.zig` makes the fault a trap. x86-64 writes no
     /// byte of a store that faults.
-    fn address(k: *Compiler, ins: *const mod.Ins, at: u32, n: u32) !?M {
+    pub fn address(k: *Compiler, ins: *const mod.Ins, at: u32, n: u32) !?M {
         const end = ins.b + n;
         if (end > 0x7fff_ffff) return null;
         const e = k.rc.vs[at];
@@ -1383,6 +1417,13 @@ const Compiler = struct {
         try k.saveUnits(RCX);
         try k.load(true, RSP, ctxM(off.saved_rsp));
         try s.jmp(k.exit);
+        if (k.consts.items.len > 0) try s.alignTo(16);
+        for (k.consts.items) |c| {
+            s.bind(c.l);
+            var b: [16]u8 = undefined;
+            std.mem.writeInt(u128, &b, c.v, .little);
+            try s.raw(&b);
+        }
     }
 };
 
@@ -1392,7 +1433,8 @@ pub var last_code: []const u8 = &.{};
 /// Compiles all functions of `m`. Gives null when the region is full.
 pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     // The interpreter runs a module with tail calls.
-    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64 or m.features.typed_refs or m.features.gc or m.features.threads or m.features.stack_switching) return null;
+    if (m.features.simd and !simd.cpuOk()) return null;
+    if (m.features.tail_call or m.features.multi_memory or m.features.memory64 or m.features.typed_refs or m.features.gc or m.features.threads or m.features.stack_switching) return null;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
