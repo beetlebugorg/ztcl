@@ -4993,16 +4993,28 @@ test "coroutine: ended coroutines keep neither a stack nor the locals of a call 
     // its command. A free frame must not keep the 1 MB local of a call.
     _ = try it.eval(
         \\proc w {} { yield; set big [string repeat x 1000000]; string length $big }
-        \\set s {}
-        \\for {set i 0} {$i < 12} {incr i} { coroutine ::r$i w; append s "::r$i\n" }
-        \\eval $s
+        \\proc round {} {
+        \\    set s {}
+        \\    for {set i 0} {$i < 12} {incr i} { coroutine ::r$i w; append s "::r$i\n" }
+        \\    uplevel #0 $s
+        \\}
     );
-    // The collector scans the native stack, and the frames of the eval
-    // above leave old words there that can point at an ended coroutine.
-    scrubStack();
-    it.collect();
-    // The pool keeps 4 stacks. The rest of the memory is small.
-    try std.testing.expect(it.memUsed() < 4 * tcl.heap.coro_stack_bytes + (6 << 20));
+    // The collector scans the native stack, and a word of an old frame can
+    // still point at an ended coroutine, so one round can keep a few MB:
+    // how many depends on the registers and the stack, not on the script.
+    // A leak grows with each round of 12 coroutines (12 MB), and old words
+    // do not, so the test compares the memory after 1 and after 4 rounds.
+    var used: [4]usize = undefined;
+    for (&used) |*u| {
+        _ = try it.eval("round");
+        scrubStack();
+        it.collect();
+        u.* = it.memUsed();
+    }
+    // The pool keeps 4 stacks, and the rest is small after at least one
+    // round: the old words differ from round to round.
+    try std.testing.expect(std.mem.min(usize, &used) < 4 * tcl.heap.coro_stack_bytes + (6 << 20));
+    try std.testing.expect(used[3] < used[0] + (6 << 20));
 }
 
 test "regexp: a text with a wide character keeps the offsets of its characters (#2404)" {
