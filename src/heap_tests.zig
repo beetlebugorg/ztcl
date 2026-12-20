@@ -411,3 +411,29 @@ test "the memory count of a heap with a page pool does not depend on the arenas"
     try std.testing.expectEqual(counts[0], counts[1]);
     try std.testing.expectEqual(charged[0], charged[1]);
 }
+
+test "after giveBack a sweep keeps no free page (#2567)" {
+    if (!pagepool.supported) return error.SkipZigTest;
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    var charge: TestCharge = .{};
+    h.usePool(.{ .ctx = &charge, .func = TestCharge.func }, std.testing.allocator);
+    const a = h.allocator();
+    for (0..8 * 1024) |_| {
+        const p = try a.alloc(u8, 1000);
+        @memset(p, 0x5a);
+    }
+    // A child of a quarter of the heap asks for a collection; a small one
+    // does not.
+    try std.testing.expect(!h.giveBack(h.bytes / 8));
+    try std.testing.expect(h.giveBack(h.bytes / 8));
+    var ctx: u8 = 0;
+    h.roots_ctx = &ctx;
+    h.roots_fn = noRoots;
+    heap.collect(&h);
+    try std.testing.expectEqual(@as(usize, 0), h.pool.?.free_committed);
+    try std.testing.expect(!h.give_back);
+    try std.testing.expectEqual(@as(usize, 0), h.dropped);
+    // The next sweep keeps its pages again.
+    try std.testing.expectEqual(h.keep_min, h.keepFree());
+}

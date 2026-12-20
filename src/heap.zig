@@ -257,6 +257,11 @@ pub const Heap = struct {
     /// smaller value: the pages then go back to the system after a peak,
     /// at the cost of more maps after the next one.
     keep_min: usize = 4 << 20,
+    /// Set by `giveBack`: the next sweep keeps no free page, so the
+    /// pages of a deleted child go back to the system (ztcl#2567).
+    give_back: bool = false,
+    /// The bytes of the children deleted since the last sweep.
+    dropped: usize = 0,
     /// The spans, sorted by address.
     spans: std.ArrayList(*Span) = .empty,
     lo: usize = std.math.maxInt(usize),
@@ -527,7 +532,19 @@ pub const Heap = struct {
     /// size then gives back no page, and a heap after a peak gives back
     /// the pages above its new threshold.
     pub fn keepFree(h: *const Heap) usize {
+        if (h.give_back) return 0;
         return @max(h.keep_min, h.threshold -| h.bytes);
+    }
+
+    /// Notes the delete of a child of `bytes`: the next sweep gives each
+    /// free page back to the system. True when the children deleted since
+    /// the last sweep hold a quarter of the heap: the caller then starts a
+    /// collection, so a loop of deletes costs few collections.
+    pub fn giveBack(h: *Heap, bytes: usize) bool {
+        if (h.pool == null) return false;
+        h.give_back = true;
+        h.dropped +|= bytes;
+        return h.dropped *| 4 >= h.bytes;
     }
 
     /// Frees all memory of the heap.
@@ -1894,5 +1911,7 @@ fn sweep(h: *Heap) void {
     // The free pages above what the heap fills before its next collection
     // go back to the system.
     if (h.pool) |*p| _ = p.trim(h.keepFree());
+    h.give_back = false;
+    h.dropped = 0;
     // The bounds may be wider than the spans. That is safe.
 }

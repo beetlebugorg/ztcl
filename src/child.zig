@@ -693,11 +693,15 @@ pub fn ownOf(x: *Interp) ?*@import("heap.zig").Owner {
 fn release(x: *Interp) void {
     const owner = x.parent.?;
     const own = x.mem_own.?;
+    const bytes = own.bytes;
     if (x.heap.own == own) x.heap.setOwner(ownOf(owner));
     x.deinit();
     x.heap.dropOwner(own);
     var root = owner;
     while (root.parent) |p| root = p;
+    // The next safe point collects, and its sweep gives the pages of the
+    // child back to the system (#2567).
+    if (root.heap.giveBack(bytes)) root.counter.rearm(0);
     for (root.kids.items, 0..) |k, i| {
         if (k == x) {
             _ = root.kids.swapRemove(i);

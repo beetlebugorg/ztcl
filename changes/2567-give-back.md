@@ -1,0 +1,1 @@
+- **Memory back to the system after interp delete:** the delete of child interpreters starts a collection once they hold a quarter of the heap, and that sweep gives each free page back to the system: a test of 40 safe children goes back to 12.5 MB in place of 16.3 MB. <!-- area: Core -->
