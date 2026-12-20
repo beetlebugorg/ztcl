@@ -801,13 +801,13 @@ fn cmdMemory(it: *Interp, argv: []const Value) Error!Value {
     const st = try state(it);
     if (eql(sub, "size")) {
         if (argv.len != 4) return it.wrongArgs("ztcl::wasm memory instance size");
-        return .{ .int = m.pages() };
+        return .{ .int = @intCast(m.pages()) };
     }
     if (eql(sub, "grow")) {
         if (argv.len != 5) return it.wrongArgs("ztcl::wasm memory instance grow pages");
         const n = try it.int(argv[4]);
         if (n < 0) return it.failCode("ZTCL WASM MEMORY", "the count of pages must be 0 or more", .{});
-        return .{ .int = if (st.store.growMemory(m, @intCast(n))) |old| old else -1 };
+        return .{ .int = if (st.store.growMemory(m, @intCast(n))) |old| @intCast(old) else -1 };
     }
     if (eql(sub, "read")) {
         if (argv.len != 6) return it.wrongArgs("ztcl::wasm memory instance read address length");
@@ -926,7 +926,7 @@ fn cmdInfo(it: *Interp, argv: []const Value) Error!Value {
     const m = (try findModule(it, argv[2])).m;
     const a = it.alloc();
     var feats: std.ArrayList(Value) = .empty;
-    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "exceptions", "tail_call", "wide_arithmetic", "simd", "relaxed_simd" };
+    const names = [_][]const u8{ "bulk_memory", "sign_ext", "multi_value", "reference_types", "sat_trunc", "extended_const", "exceptions", "tail_call", "wide_arithmetic", "simd", "relaxed_simd", "multi_memory", "memory64" };
     inline for (names) |n| {
         if (@field(m.features, n)) try feats.append(a, .{ .str = n });
     }

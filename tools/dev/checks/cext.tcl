@@ -139,6 +139,33 @@ check wasm-spec cext -needs wasm-tools {
     sh git -C $d/wide checkout -q FETCH_HEAD -- test/core/wide-arithmetic.wast
     file mkdir $d/json/wide-arithmetic
     sh wasm-tools json-from-wast $d/wide/test/core/wide-arithmetic.wast -o $d/json/wide-arithmetic/wide-arithmetic.json --wasm-dir $d/json/wide-arithmetic > /dev/null
+    # Multiple memories and memory64, from the repositories of the
+    # proposals. The files of multiple memories take the place of the
+    # files of the core that read a memory index as a zero byte.
+    foreach {name commit} {
+        multi-memory cf8b5aa27257311b8eac80ae83f4ba22ee308064
+        memory64 9003cd5e24e53b84cd9027ea3dd7ae57159a6db1
+    } {
+        step "fetch the $name proposal at $commit"
+        sh git init -q $d/$name
+        sh git -C $d/$name remote add origin https://github.com/WebAssembly/$name.git
+        sh git -C $d/$name fetch -q --depth 1 origin $commit
+        sh git -C $d/$name checkout -q FETCH_HEAD -- test/core
+    }
+    set mm $d/multi-memory/test/core
+    set files [glob $mm/multi-memory/*.wast]
+    foreach n {align binary imports memory memory-multi} {
+        file delete -force $d/json/$n
+        lappend files $mm/$n.wast
+    }
+    foreach n {address64 align64 endianness64 float_memory64 load64 memory64 memory_grow64 memory_redundancy64 memory_trap64} {
+        lappend files $d/memory64/test/core/$n.wast
+    }
+    foreach f [lsort $files] {
+        set n [file rootname [file tail $f]]
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
     # The relaxed SIMD, from the repository of the proposal.
     set relaxed c3f9359af2cd607cc46b0a3274f90ea52543a2f2
     step "fetch the relaxed-simd proposal at $relaxed"

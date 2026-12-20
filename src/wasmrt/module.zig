@@ -82,7 +82,9 @@ pub const FuncType = struct {
     }
 };
 
-pub const Limits = struct { min: u64, max: ?u64 };
+/// The limits of a table or a memory. `is64` marks a memory of
+/// memory64, with i64 addresses.
+pub const Limits = struct { min: u64, max: ?u64, is64: bool = false };
 pub const TableType = struct { elem: ValType, limits: Limits };
 pub const GlobalType = struct { val: ValType, mutable: bool };
 
@@ -245,6 +247,8 @@ pub const Features = struct {
     /// A v128 in a type, a local, a global, or an instruction.
     simd: bool = false,
     relaxed_simd: bool = false,
+    multi_memory: bool = false,
+    memory64: bool = false,
 };
 
 pub const DecodeError = error{ Malformed, Invalid, OutOfMemory };
@@ -259,6 +263,9 @@ pub const Diag = struct {
 pub const max_funcs = 1_000_000;
 pub const max_locals = 50_000;
 pub const max_pages = 65536;
+/// The most pages of a memory of memory64: 2^48, the 2^64 bytes of its
+/// addresses.
+pub const max_pages64: u64 = 1 << 48;
 pub const max_table = 10_000_000;
 pub const max_params = 1000;
 
@@ -419,6 +426,9 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
 
     var func_decls: []const u32 = &.{};
     var last_rank: u8 = 0;
+    // The offset of a function of an unknown type: invalid, and reported
+    // after the decode of the sections that come before its first use.
+    var bad_type: ?usize = null;
     var saw_code = false;
     var types: std.ArrayList(FuncType) = .empty;
     var imports: std.ArrayList(Import) = .empty;
@@ -520,7 +530,8 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 const d = try a.alloc(u32, n);
                 for (d) |*t| {
                     t.* = try s.u32_();
-                    if (t.* >= m.types.len) return c.invalid(start + s.pos, "unknown type");
+                    // A malformed later section is the error before this one.
+                    if (t.* >= m.types.len and bad_type == null) bad_type = start + s.pos;
                 }
                 func_decls = d;
                 try ftypes.appendSlice(a, d);
@@ -587,7 +598,9 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
             8 => {
                 const idx = try s.u32_();
                 if (idx >= ftypes.items.len) return c.invalid(start + s.pos, "unknown function");
-                const t = m.types[ftypes.items[idx]];
+                // A function of an unknown type is reported at the end.
+                const ti = ftypes.items[idx];
+                const t = if (ti < m.types.len) m.types[ti] else FuncType{ .params = &.{}, .results = &.{} };
                 if (t.params.len != 0 or t.results.len != 0) return c.invalid(start + s.pos, "start function");
                 m.start = idx;
             },
@@ -602,6 +615,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 c.data_count = try s.u32_();
             },
             10 => {
+                if (bad_type) |at| return c.invalid(at, "unknown type");
                 saw_code = true;
                 m.tags = tags.items;
                 m.tables = tables.items;
@@ -635,7 +649,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                         0, 2 => {
                             const mem: u32 = if (flag == 2) try s.u32_() else 0;
                             if (mem >= mems.items.len) return c.invalid(start + s.pos, "unknown memory");
-                            const off = try constExpr(&s, &c, .i32, @intCast(globals.items.len));
+                            const off = try constExpr(&s, &c, if (mems.items[mem].is64) .i64 else .i32, @intCast(globals.items.len));
                             const len = try s.u32_();
                             d.* = .{ .mode = .{ .active = .{ .mem = mem, .offset = off } }, .bytes = try s.take(len) };
                         },
@@ -655,6 +669,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
     }
     if (func_decls.len != 0 and !saw_code) return r.fail("function and code section have inconsistent lengths");
     if (c.data_count) |dc| if (dc != 0 and m.datas.len == 0) return r.fail("data count and data section have inconsistent lengths");
+    if (bad_type) |at| return c.invalid(at, "unknown type");
     m.types = types.items;
     m.imports = imports.items;
     m.func_types = ftypes.items;
@@ -663,7 +678,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
     m.globals = globals.items;
     m.tags = tags.items;
     m.v128s = c.v128s.items;
-    if (mems.items.len > 1) return c.invalid(r.pos, "multiple memories");
+    if (mems.items.len > 1) m.features.multi_memory = true;
     return m;
 }
 
@@ -679,15 +694,20 @@ fn tableType(s: *Reader) DecodeError!TableType {
 
 fn memType(s: *Reader, c: *Ctx) DecodeError!Limits {
     const flag = try s.byte();
-    if (flag > 1) return s.fail("integer too large");
-    const min = try s.unsigned(32);
-    const max: ?u64 = if (flag == 1) try s.unsigned(32) else null;
-    if (min > max_pages) return c.invalid(s.base + s.pos, "memory size must be at most 65536 pages (4GiB)");
+    // Bit 0: a maximum. Bit 2: memory64. Bit 1 (shared) is of threads.
+    if (flag & ~@as(u8, 5) != 0) return s.fail("integer too large");
+    const is64 = flag & 4 != 0;
+    if (is64) c.m.features.memory64 = true;
+    const min = if (is64) try s.unsigned(64) else try s.unsigned(32);
+    const max: ?u64 = if (flag & 1 != 0) (if (is64) try s.unsigned(64) else try s.unsigned(32)) else null;
+    const most: u64 = if (is64) max_pages64 else max_pages;
+    const msg = if (is64) "memory size must be at most 2^48 pages" else "memory size must be at most 65536 pages (4GiB)";
+    if (min > most) return c.invalid(s.base + s.pos, msg);
     if (max) |mx| {
-        if (mx > max_pages) return c.invalid(s.base + s.pos, "memory size must be at most 65536 pages (4GiB)");
+        if (mx > most) return c.invalid(s.base + s.pos, msg);
         if (mx < min) return c.invalid(s.base + s.pos, "size minimum must not be greater than maximum");
     }
-    return .{ .min = min, .max = max };
+    return .{ .min = min, .max = max, .is64 = is64 };
 }
 
 /// A tag type: the attribute 0 and the index of a function type with no
@@ -868,6 +888,9 @@ const Ctrl = struct {
 
 const Patch = struct { next: u32, at: u32, target: bool };
 
+/// A memarg: the memory, the offset, and the address type of the memory.
+const MemArg = struct { mem: u32, off: u64, addr: ValType };
+
 const Compiler = struct {
     c: *Ctx,
     r: *Reader,
@@ -1010,18 +1033,27 @@ const Compiler = struct {
         return k.c.m.types[@intCast(idx)];
     }
 
-    fn memarg(k: *Compiler, natural: u32) DecodeError!u32 {
+    /// Reads a memarg: the flags, the memory index when bit 6 of the
+    /// flags is set, and the offset, of 64 bits for memory64.
+    fn memarg(k: *Compiler, natural: u32) DecodeError!MemArg {
         const r = k.r;
-        const align_ = try r.u32_();
-        const offset = try r.u32_();
-        if (k.c.m.mems.len == 0) return k.err("unknown memory 0");
-        if (align_ >= 32) return r.fail("malformed memop flags");
+        // Flags below 64: the alignment. From 64 to 127: the alignment
+        // plus 64, and a memory index follows.
+        const flags = try r.u32_();
+        if (flags >= 128) return r.fail("malformed memop flags");
+        const idx: u32 = if (flags & 0x40 != 0) try r.u32_() else 0;
+        const align_ = flags & 0x3f;
+        const t = try k.mem(idx);
+        const offset: u64 = if (t == .i64) try r.unsigned(64) else try r.unsigned(32);
         if (align_ > natural) return k.err("alignment must not be larger than natural");
-        return offset;
+        return .{ .mem = idx, .off = offset, .addr = t };
     }
 
-    fn needMem(k: *Compiler) DecodeError!void {
-        if (k.c.m.mems.len == 0) return k.err("unknown memory 0");
+    /// The address type of memory `idx`: i32, or i64 for memory64.
+    fn mem(k: *Compiler, idx: u32) DecodeError!ValType {
+        if (idx >= k.c.m.mems.len) return k.err(if (idx == 0) "unknown memory 0" else "unknown memory");
+        if (idx != 0) k.c.m.features.multi_memory = true;
+        return if (k.c.m.mems[idx].is64) .i64 else .i32;
     }
 
     /// The type index of tag `idx`.
@@ -1409,24 +1441,24 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
             },
             0x28...0x35 => {
                 const i = b - 0x28;
-                const off = try k.memarg(load_align[i]);
-                try k.pop(I);
+                const ma = try k.memarg(load_align[i]);
+                try k.pop(ma.addr);
                 try k.pushT(load_types[i]);
-                try k.emit(.{ .op = b, .a = off });
+                try k.emit(.{ .op = b, .a = ma.mem, .b = ma.off });
             },
             0x36...0x3e => {
                 const i = b - 0x36;
-                const off = try k.memarg(store_align[i]);
+                const ma = try k.memarg(store_align[i]);
                 try k.pop(store_types[i]);
-                try k.pop(I);
-                try k.emit(.{ .op = b, .a = off });
+                try k.pop(ma.addr);
+                try k.emit(.{ .op = b, .a = ma.mem, .b = ma.off });
             },
             0x3f, 0x40 => {
-                if (try r.byte() != 0) return r.fail("zero byte expected");
-                try k.needMem();
-                if (b == 0x40) try k.pop(I);
-                try k.pushT(I);
-                try k.emit(.{ .op = b });
+                const idx = try r.u32_();
+                const t = try k.mem(idx);
+                if (b == 0x40) try k.pop(t);
+                try k.pushT(t);
+                try k.emit(.{ .op = b, .a = idx });
             },
             0x41 => {
                 const v = try r.signed(32);
@@ -1505,16 +1537,16 @@ fn compileFd(k: *Compiler) DecodeError!void {
     c.m.features.simd = true;
     switch (sub) {
         0...10, 92, 93 => {
-            const off = try k.memarg(if (sub <= 10) fd_align[sub] else if (sub == 92) 2 else 3);
-            try k.pop(I);
+            const ma = try k.memarg(if (sub <= 10) fd_align[sub] else if (sub == 92) 2 else 3);
+            try k.pop(ma.addr);
             try k.pushT(V);
-            try k.emit(.{ .op = code, .a = off });
+            try k.emit(.{ .op = code, .a = ma.mem, .b = ma.off });
         },
         11 => {
-            const off = try k.memarg(4);
+            const ma = try k.memarg(4);
             try k.pop(V);
-            try k.pop(I);
-            try k.emit(.{ .op = code, .a = off });
+            try k.pop(ma.addr);
+            try k.emit(.{ .op = code, .a = ma.mem, .b = ma.off });
         },
         12, 13 => {
             const bytes = try r.take(16);
@@ -1551,13 +1583,14 @@ fn compileFd(k: *Compiler) DecodeError!void {
         },
         84...91 => {
             const i = (sub - 84) % 4;
-            const off = try k.memarg(i);
+            const ma = try k.memarg(i);
             const lane = try r.byte();
             if (lane >= @as(u32, 16) >> @intCast(i)) return k.err("invalid lane index");
             try k.pop(V);
-            try k.pop(I);
+            try k.pop(ma.addr);
             if (sub < 88) try k.pushT(V);
-            try k.emit(.{ .op = code, .a = off, .b = lane });
+            // The lane goes in the top byte of `a`, above the memory.
+            try k.emit(.{ .op = code, .a = ma.mem | @as(u32, lane) << 24, .b = ma.off });
         },
         83, 99, 100, 131, 132, 163, 164, 195, 196 => {
             try k.pop(V);
@@ -1624,15 +1657,15 @@ fn compileFc(k: *Compiler) DecodeError!void {
         },
         8 => {
             const d = try r.u32_();
-            if (try r.byte() != 0) return r.fail("zero byte expected");
-            try k.needMem();
+            const idx = try r.u32_();
+            const t = try k.mem(idx);
             const dc = c.data_count orelse return r.fail("data count section required");
             if (d >= dc) return k.err("unknown data segment");
             try k.pop(I);
             try k.pop(I);
-            try k.pop(I);
+            try k.pop(t);
             c.m.features.bulk_memory = true;
-            try k.emit(.{ .op = code, .a = d });
+            try k.emit(.{ .op = code, .a = d, .b = idx });
         },
         9 => {
             const d = try r.u32_();
@@ -1641,15 +1674,27 @@ fn compileFc(k: *Compiler) DecodeError!void {
             c.m.features.bulk_memory = true;
             try k.emit(.{ .op = code, .a = d });
         },
-        10, 11 => {
-            if (try r.byte() != 0) return r.fail("zero byte expected");
-            if (sub == 10 and try r.byte() != 0) return r.fail("zero byte expected");
-            try k.needMem();
-            try k.pop(I);
-            try k.pop(I);
-            try k.pop(I);
+        10 => {
+            // memory.copy: the memory of the destination, then of the source.
+            const dst = try r.u32_();
+            const src = try r.u32_();
+            const td = try k.mem(dst);
+            const ts = try k.mem(src);
+            // The count is i64 only when both memories are of memory64.
+            try k.pop(if (td == .i64 and ts == .i64) L else I);
+            try k.pop(ts);
+            try k.pop(td);
             c.m.features.bulk_memory = true;
-            try k.emit(.{ .op = code });
+            try k.emit(.{ .op = code, .a = dst, .b = src });
+        },
+        11 => {
+            const idx = try r.u32_();
+            const t = try k.mem(idx);
+            try k.pop(t);
+            try k.pop(I);
+            try k.pop(t);
+            c.m.features.bulk_memory = true;
+            try k.emit(.{ .op = code, .a = idx });
         },
         12 => {
             const e = try r.u32_();
