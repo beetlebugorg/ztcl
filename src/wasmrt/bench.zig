@@ -8,7 +8,7 @@
 //! import gives the code ENOSYS. The output of the two tiers must be
 //! equal, else the program fails.
 //!
-//! Usage: wasm-bench ?-runs N? ?-tier jit|interp|both? FILE.wasm...
+//! Usage: wasm-bench ?-runs N? ?-tier jit|interp|both? ?-stdin FILE? FILE.wasm...
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -31,6 +31,9 @@ fn memOf(s: *exec.Store) []u8 {
 }
 
 var cur_mem: ?*exec.Memory = null;
+/// The bytes of standard input (`-stdin FILE`), and the read position.
+var stdin_bytes: []const u8 = "";
+var stdin_pos: usize = 0;
 
 fn rd32(m: []u8, at: u64) u32 {
     return std.mem.readInt(u32, m[@intCast(at)..][0..4], .little);
@@ -57,15 +60,49 @@ fn hostCall(ctx: ?*anyopaque, s: *exec.Store, args: []const u64, results: []u64)
         }
         wr32(m, args[3], total);
         r = 0;
+    } else if (std.mem.eql(u8, n, "fd_read") and args[0] == 0) {
+        const m = memOf(s);
+        var total: u32 = 0;
+        var i: u32 = 0;
+        while (i < @as(u32, @truncate(args[2]))) : (i += 1) {
+            const iov = args[1] + 8 * i;
+            const p = rd32(m, iov);
+            const l = rd32(m, iov + 4);
+            const k = @min(l, stdin_bytes.len - stdin_pos);
+            @memcpy(m[p .. p + k], stdin_bytes[stdin_pos .. stdin_pos + k]);
+            stdin_pos += k;
+            total += @intCast(k);
+            if (k < l) break;
+        }
+        wr32(m, args[3], total);
+        r = 0;
     } else if (std.mem.eql(u8, n, "proc_exit")) {
         s.exit_code = @truncate(args[0]);
         return error.Exit;
-    } else if (std.mem.eql(u8, n, "args_sizes_get") or std.mem.eql(u8, n, "environ_sizes_get")) {
+    } else if (std.mem.eql(u8, n, "args_sizes_get")) {
+        // One argument, the name "x".
+        const m = memOf(s);
+        wr32(m, args[0], 1);
+        wr32(m, args[1], 2);
+        r = 0;
+    } else if (std.mem.eql(u8, n, "args_get")) {
+        const m = memOf(s);
+        wr32(m, args[0], @truncate(args[1]));
+        m[@intCast(args[1])] = 'x';
+        m[@intCast(args[1] + 1)] = 0;
+        r = 0;
+    } else if (std.mem.eql(u8, n, "environ_sizes_get")) {
         const m = memOf(s);
         wr32(m, args[0], 0);
         wr32(m, args[1], 0);
         r = 0;
-    } else if (std.mem.eql(u8, n, "args_get") or std.mem.eql(u8, n, "environ_get")) {
+    } else if (std.mem.eql(u8, n, "environ_get")) {
+        r = 0;
+    } else if (std.mem.eql(u8, n, "fd_prestat_get")) {
+        r = 8; // EBADF: no preopened folders
+    } else if (std.mem.eql(u8, n, "clock_time_get")) {
+        // A fixed time, so that the runs are the same.
+        std.mem.writeInt(u64, memOf(s)[@intCast(args[2])..][0..8], 0, .little);
         r = 0;
     } else if (std.mem.eql(u8, n, "fd_fdstat_get")) {
         const m = memOf(s);
@@ -108,6 +145,7 @@ fn runOnce(gpa: std.mem.Allocator, io: Io, bytes: []const u8, jit_on: bool) !Res
         compile_ns = @intCast(t0.durationTo(Io.Clock.awake.now(io)).nanoseconds);
     }
     const start = inst.exportOf("_start") orelse return error.NoStart;
+    stdin_pos = 0;
     const t1 = Io.Clock.awake.now(io);
     store.invoke(start.func, &.{}, &.{}) catch |e| switch (e) {
         error.Exit => {},
@@ -133,6 +171,11 @@ pub fn main(init: std.process.Init) !u8 {
         if (std.mem.eql(u8, a, "-runs")) {
             i += 1;
             runs = try std.fmt.parseInt(usize, args[i], 10);
+            continue;
+        }
+        if (std.mem.eql(u8, a, "-stdin")) {
+            i += 1;
+            stdin_bytes = try Io.Dir.cwd().readFileAlloc(io, args[i], init.arena.allocator(), .limited(256 << 20));
             continue;
         }
         if (std.mem.eql(u8, a, "-tier")) {

@@ -354,26 +354,23 @@ const Compiler = struct {
         k.pin_g |= @as(u16, 1) << r;
     }
 
+    /// Frees a register that a flush used for one move.
+    fn unpinG(k: *Compiler, r: u4) void {
+        k.pin_g &= ~(@as(u16, 1) << r);
+    }
+
     fn pinX(k: *Compiler, r: u4) void {
         k.pin_x |= @as(u16, 1) << r;
-    }
-
-    fn heldG(k: *Compiler, r: u4) bool {
-        if (k.pin_g & (@as(u16, 1) << r) != 0) return true;
-        for (k.vs[k.nl..k.h]) |e| if (e.k == .gpr and e.r == r) return true;
-        return false;
-    }
-
-    fn heldX(k: *Compiler, r: u4) bool {
-        if (k.pin_x & (@as(u16, 1) << r) != 0) return true;
-        for (k.vs[k.nl..k.h]) |e| if (e.k == .xmm and e.r == r) return true;
-        return false;
     }
 
     /// A free scratch register, pinned. With none free, the lowest
     /// operand in a scratch register goes to its slot.
     fn allocG(k: *Compiler) !u4 {
-        for (k.scratch_buf[0..k.nscratch]) |r| if (!k.heldG(r)) {
+        var used: u16 = k.pin_g;
+        for (k.vs[k.nl..k.h]) |e| {
+            if (e.k == .gpr) used |= @as(u16, 1) << e.r;
+        }
+        for (k.scratch_buf[0..k.nscratch]) |r| if (used & (@as(u16, 1) << r) == 0) {
             k.pinG(r);
             return r;
         };
@@ -391,7 +388,11 @@ const Compiler = struct {
     }
 
     fn allocX(k: *Compiler) !u4 {
-        for (scratch_x) |r| if (!k.heldX(r)) {
+        var used: u16 = k.pin_x;
+        for (k.vs[k.nl..k.h]) |e| {
+            if (e.k == .xmm) used |= @as(u16, 1) << e.r;
+        }
+        for (scratch_x) |r| if (used & (@as(u16, 1) << r) == 0) {
             k.pinX(r);
             return r;
         };
@@ -439,6 +440,7 @@ const Compiler = struct {
                     const r = try k.allocG();
                     try k.movImm(r, e.v);
                     try k.store(true, slotM(i), r);
+                    k.unpinG(r);
                 }
             },
             .local => {
@@ -454,6 +456,7 @@ const Compiler = struct {
                     const r = try k.allocG();
                     try k.load(true, r, slotM(l));
                     try k.store(true, slotM(i), r);
+                    k.unpinG(r);
                 }
             },
         }
@@ -1701,6 +1704,10 @@ pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     try k.alu(.add, true, RSP, .{ .imm = 8 });
     for ([_]Reg{ .r15, .r14, .r13, .r12, .rbp, .rbx }) |r| try s.pop(r);
     try s.ret();
+    // Room for the code at once: about 12 bytes for each instruction.
+    var total: usize = 0;
+    for (m.funcs) |f| total += f.code.len;
+    try s.buf.ensureTotalCapacity(a, s.buf.items.len + 12 * total + 4096);
     for (m.funcs, 0..) |_, i| try k.function(i);
     try k.stubs();
     try s.finish();
