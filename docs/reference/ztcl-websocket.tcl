@@ -203,7 +203,7 @@ command ztcl::websocket {
         }
         option -origin {
             type {list}
-            summary {Sets the allowed values of the Origin header. Another value gets 403.}
+            summary {Sets the allowed values of the Origin header: a request with another value gets 403.}
         }
     }
 
@@ -257,7 +257,7 @@ command ztcl::websocket {
         }
         option -origin {
             type {list}
-            summary {Sets the allowed values of the Origin header. Another value gets 403. With no -origin, there is no check.}
+            summary {Sets the allowed values of the Origin header: a request with another value gets 403, and with no `-origin` there is no check.}
         }
     }
 
