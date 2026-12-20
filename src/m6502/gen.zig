@@ -230,6 +230,14 @@ pub const Gen = struct {
     /// The last stop of an overflow: its line, its offset in the code,
     /// and its label.
     ovf_stop: ?struct { line: u32, at: usize, label: Label } = null,
+    /// The conditional jumps, in the order of the code. The first pass
+    /// writes each as an inverted branch over a JMP, and keeps the
+    /// label and the address of the JMP. The second pass writes a
+    /// short branch for each jump whose target was in reach of a
+    /// branch: the code only gets smaller, so it stays in reach.
+    sites: std.ArrayList(struct { label: Label, at: u32 }) = .empty,
+    short: ?[]const bool = null,
+    site_i: u32 = 0,
     /// True in the run of `set` of a constant at the start of the top
     /// level: the start clears each global, so a `set` of 0 there needs
     /// no code. A `set` of another constant there puts the value in the
@@ -441,6 +449,38 @@ pub const Gen = struct {
         g.a.branch(op, l) catch |e| return g.encErr(e);
     }
 
+    fn invert(op: enc.Op) enc.Op {
+        return switch (op) {
+            .bcc => .bcs,
+            .bcs => .bcc,
+            .beq => .bne,
+            .bne => .beq,
+            .bmi => .bpl,
+            .bpl => .bmi,
+            .bvc => .bvs,
+            else => .bvc,
+        };
+    }
+
+    /// Jumps to `l` when the branch `op` is not taken: a short branch
+    /// when the first pass found `l` in reach, else `op` over a JMP.
+    fn jumpUnless(g: *Gen, op: enc.Op, l: Label) Error!void {
+        const i = g.site_i;
+        g.site_i += 1;
+        if (g.short) |sh| {
+            if (i < sh.len and sh[i]) return g.branch(invert(op), l);
+        }
+        const skip = try g.label();
+        try g.branch(op, skip);
+        if (g.short == null) try g.sites.append(g.gpa, .{ .label = l, .at = g.a.here() });
+        try g.jmp(l);
+        g.bind(skip);
+    }
+
+    /// Jumps to `l` when the branch `op` is taken.
+    fn jumpIf(g: *Gen, op: enc.Op, l: Label) Error!void {
+        return g.jumpUnless(invert(op), l);
+    }
     fn rtCall(g: *Gen, r: rt_mod.Routine) Error!void {
         g.rt.call(r) catch |e| return g.encErr(e);
     }
@@ -480,12 +520,9 @@ pub const Gen = struct {
 
     /// Jumps to `l` when ACC is 0.
     fn jumpIfZero(g: *Gen, l: Label) Error!void {
-        const skip = try g.label();
         try g.o(.lda, .zp, g.acc(0));
         try g.o(.ora, .zp, g.acc(1));
-        try g.branch(.bne, skip);
-        try g.jmp(l);
-        g.bind(skip);
+        try g.jumpUnless(.bne, l);
     }
 
     // ---- The image ----
@@ -1306,55 +1343,63 @@ pub const Gen = struct {
                     return;
                 },
                 .lt, .ge, .gt, .le => {
-                    const skip = try g.label();
                     // A constant or a variable is an operand in place.
                     if (try g.cmpOpnds(b.a, b.b)) |ops| {
                         const l_v = ops[0];
                         const r_v = ops[1];
                         if (b.op == .lt or b.op == .ge) try g.lessO(l_v, r_v) else try g.lessO(r_v, l_v);
-                        try g.branch(if (b.op == .lt or b.op == .gt) .bmi else .bpl, skip);
-                        try g.jmp(l);
-                        g.bind(skip);
+                        try g.jumpUnless(if (b.op == .lt or b.op == .gt) .bmi else .bpl, l);
                         return;
                     }
                     try g.operands(b.a, b.b);
                     // N = 1 when left < right for lt and ge, and when
                     // right < left for gt and le.
                     if (b.op == .lt or b.op == .ge) try g.lessN(g.acc(0), g.bz(0)) else try g.lessN(g.bz(0), g.acc(0));
-                    try g.branch(if (b.op == .lt or b.op == .gt) .bmi else .bpl, skip);
-                    try g.jmp(l);
-                    g.bind(skip);
+                    try g.jumpUnless(if (b.op == .lt or b.op == .gt) .bmi else .bpl, l);
                     return;
                 },
                 .eq, .ne => {
+                    // eq: a jump when a byte differs. ne: a jump when
+                    // both bytes are equal.
                     const skip = try g.label();
-                    const jump = try g.label();
                     if (try g.cmpOpnds(b.a, b.b)) |ops| {
                         try g.opO(.lda, ops[0], 0);
                         try g.opO(.cmp, ops[1], 0);
-                        try g.branch(.bne, if (b.op == .eq) jump else skip);
+                        if (b.op == .eq) try g.jumpIf(.bne, l) else try g.branch(.bne, skip);
                         try g.opO(.lda, ops[0], 1);
                         try g.opO(.cmp, ops[1], 1);
-                        try g.branch(if (b.op == .eq) .beq else .bne, skip);
-                        g.bind(jump);
-                        try g.jmp(l);
+                        try g.jumpUnless(if (b.op == .eq) .beq else .bne, l);
                         g.bind(skip);
                         return;
                     }
                     try g.operands(b.a, b.b);
                     try g.o(.lda, .zp, g.acc(0));
                     try g.o(.cmp, .zp, g.bz(0));
-                    try g.branch(.bne, if (b.op == .eq) jump else skip);
+                    if (b.op == .eq) try g.jumpIf(.bne, l) else try g.branch(.bne, skip);
                     try g.o(.lda, .zp, g.acc(1));
                     try g.o(.cmp, .zp, g.bz(1));
-                    try g.branch(if (b.op == .eq) .beq else .bne, skip);
-                    g.bind(jump);
-                    try g.jmp(l);
+                    try g.jumpUnless(if (b.op == .eq) .beq else .bne, l);
                     g.bind(skip);
                     return;
                 },
                 else => {},
             }
+        }
+        // `!` of a variable in its place: a jump when a byte is not 0.
+        if (x.k == .un and x.k.un.op == .not) {
+            const v = x.k.un.a;
+            if ((v.k == .global or v.k == .local) and g.wordSimple(v)) {
+                try g.opByte(.lda, v, 0);
+                try g.opByte(.ora, v, 1);
+                return g.jumpUnless(.beq, l);
+            }
+        }
+        // A variable in its place: LDA and ORA of its bytes, with no copy
+        // to ACC.
+        if ((x.k == .global or x.k == .local) and g.wordSimple(x)) {
+            try g.opByte(.lda, x, 0);
+            try g.opByte(.ora, x, 1);
+            return g.jumpUnless(.bne, l);
         }
         try g.expr(x);
         try g.jumpIfZero(l);
@@ -1510,6 +1555,57 @@ pub const Gen = struct {
             .local => |sl| try g.slotOp(.lda, g.frame.off[sl], 0),
             else => unreachable,
         }
+    }
+
+    /// A value whose two bytes are each one operand: a constant, a
+    /// global, or a variable of a static frame.
+    fn wordSimple(g: *Gen, x: *const Expr) bool {
+        return g.lowSimple(x);
+    }
+
+    /// OP with byte i of a value that wordSimple accepts as the operand.
+    fn opByte(g: *Gen, op: enc.Op, x: *const Expr, i: u1) Error!void {
+        if (constVal(x)) |v| {
+            const w: u16 = @bitCast(@as(i16, @intCast(v)));
+            return g.o(op, .imm, if (i == 0) w & 0xff else w >> 8);
+        }
+        switch (x.k) {
+            .global => |id| try g.glob(op, id, i),
+            .local => |sl| try g.slotOp(op, g.frame.off[sl], i),
+            else => unreachable,
+        }
+    }
+
+    /// True when lowByte gives the low byte of x: a value that lowSimple
+    /// accepts, or + - & | ^ of such a value and a value of lowByte.
+    fn lowable(g: *Gen, x: *const Expr) bool {
+        if (g.lowSimple(x)) return true;
+        if (x.k != .bin) return false;
+        const b = x.k.bin;
+        return switch (b.op) {
+            .add, .sub, .band, .bor, .bxor => g.lowSimple(b.b) and g.lowable(b.a),
+            else => false,
+        };
+    }
+
+    /// A = the low byte of a value that lowable accepts. Only the low
+    /// byte goes to a byte of memory, and the low byte of a sum does not
+    /// depend on the high bytes, so a sum here has no stop of an
+    /// overflow, as in Tcl, which has no overflow.
+    fn lowByte(g: *Gen, x: *const Expr) Error!void {
+        if (g.lowSimple(x)) return g.ldaLow(x);
+        const b = x.k.bin;
+        try g.lowByte(b.a);
+        const f: enc.Op = switch (b.op) {
+            .add => .adc,
+            .sub => .sbc,
+            .band => .@"and",
+            .bor => .ora,
+            else => .eor,
+        };
+        if (b.op == .add) try g.o0(.clc);
+        if (b.op == .sub) try g.o0(.sec);
+        try g.opByte(f, b.b, 0);
     }
 
     /// The left side in ACC and the right side in B.
@@ -1868,6 +1964,34 @@ pub const Gen = struct {
             },
             else => {},
         }
+        // Two operands of + - & | ^ that are each a constant, a global, or
+        // a variable of a static frame: each byte is LDA, the op with the
+        // other side, and STA, with no copy to ACC or B first.
+        // A constant on the left of + & | ^ goes to the right.
+        const sw = op != .sub and constVal(x) != null and constVal(y) == null and g.wordSimple(y);
+        const lx = if (sw) y else x;
+        const ry = if (sw) x else y;
+        if ((op == .add or op == .sub or op == .band or op == .bor or op == .bxor) and
+            g.wordSimple(lx) and g.wordSimple(ry) and constVal(lx) == null and
+            (constVal(ry) == null or op == .add or op == .sub))
+        {
+            const f: enc.Op = switch (op) {
+                .add => .adc,
+                .sub => .sbc,
+                .band => .@"and",
+                .bor => .ora,
+                else => .eor,
+            };
+            if (op == .add) try g.o0(.clc);
+            if (op == .sub) try g.o0(.sec);
+            for (0..2) |i| {
+                try g.opByte(.lda, lx, @intCast(i));
+                try g.opByte(f, ry, @intCast(i));
+                try g.o(.sta, .zp, g.acc(@intCast(i)));
+            }
+            if (op == .add or op == .sub) try g.overflowCheck();
+            return;
+        }
         // A constant operand of + - & | ^ is the operand of ADC, SBC, AND,
         // ORA, or EOR: no load of B. The constant can be on either side
         // of + & | ^.
@@ -1900,6 +2024,33 @@ pub const Gen = struct {
                         try g.o(.lda, .zp, g.acc(@intCast(i)));
                         try g.o(f, .imm, part);
                     }
+                    try g.o(.sta, .zp, g.acc(@intCast(i)));
+                }
+                if (op == .add or op == .sub) try g.overflowCheck();
+                return;
+            }
+        }
+        // One side a global or a variable of a static frame: the other
+        // side goes to ACC, and the op reads the variable from its place,
+        // with no copy to B. + & | ^ can swap their sides.
+        if (op == .add or op == .sub or op == .band or op == .bor or op == .bxor) {
+            const commute = op != .sub;
+            const v: ?*const Expr = if (g.wordSimple(y)) y else if (commute and g.wordSimple(x) and pure(y)) x else null;
+            if (v) |side| {
+                const other = if (side == y) x else y;
+                try g.expr(other);
+                const f: enc.Op = switch (op) {
+                    .add => .adc,
+                    .sub => .sbc,
+                    .band => .@"and",
+                    .bor => .ora,
+                    else => .eor,
+                };
+                if (op == .add) try g.o0(.clc);
+                if (op == .sub) try g.o0(.sec);
+                for (0..2) |i| {
+                    try g.o(.lda, .zp, g.acc(@intCast(i)));
+                    try g.opByte(f, side, @intCast(i));
                     try g.o(.sta, .zp, g.acc(@intCast(i)));
                 }
                 if (op == .add or op == .sub) try g.overflowCheck();
@@ -2084,14 +2235,18 @@ pub const Gen = struct {
                 // one LDA loads needs no push and no pop: ACC holds the
                 // address, and LDA reads the value from its place.
                 if (constVal(args[0])) |v| {
-                    try g.expr(args[1]);
-                    try g.o(.lda, .zp, g.acc(0));
+                    if (g.lowable(args[1])) {
+                        try g.lowByte(args[1]);
+                    } else {
+                        try g.expr(args[1]);
+                        try g.o(.lda, .zp, g.acc(0));
+                    }
                     try g.o(.sta, .abs, @as(u16, @bitCast(@as(i16, @intCast(v)))));
                     return;
                 }
-                if (g.lowSimple(args[1])) {
+                if (g.lowable(args[1])) {
                     try g.addrExpr(args[0]);
-                    try g.ldaLow(args[1]);
+                    try g.lowByte(args[1]);
                     try g.o(.ldy, .imm, 0);
                     try g.o(.sta, .indy, g.acc(0));
                     return;
@@ -2272,8 +2427,23 @@ pub const Gen = struct {
 };
 
 /// Compiles a checked program for `board`.
+/// Two passes: the first finds the conditional jumps that a short
+/// branch reaches, and the second writes them as short branches. `gpa`
+/// is an arena, so the first pass needs no free.
 pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, diag: *front.Diag) Error!Image {
-    var g: Gen = .{ .gpa = gpa, .board = board, .prog = prog, .diag = diag };
+    var g1: Gen = .{ .gpa = gpa, .board = board, .prog = prog, .diag = diag };
+    // An error of the first pass, such as code that does not fit, comes
+    // again from the second pass, or goes away with the smaller code.
+    _ = g1.build() catch {};
+    const short = try gpa.alloc(bool, g1.sites.items.len);
+    for (g1.sites.items, short) |site, *sh| {
+        sh.* = false;
+        if (site.label >= g1.a.labels.items.len) continue;
+        const t = g1.a.labels.items[site.label] orelse continue;
+        const d = @as(i64, t) - @as(i64, site.at);
+        sh.* = d >= -128 and d <= 127;
+    }
+    var g: Gen = .{ .gpa = gpa, .board = board, .prog = prog, .diag = diag, .short = short };
     return g.build();
 }
 

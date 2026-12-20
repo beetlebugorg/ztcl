@@ -1,0 +1,2 @@
+- **`ztcl::c64` smaller code (#176):** a conditional jump to a target in reach is one short branch: the compiler runs two passes, and the second writes a short branch for each jump that the first found in reach. An add, a subtract, or a bit operation reads a global or a variable of a static frame from its place, with no copy to the registers of the code generator. `if {$v}` and `if {!$v}` test the bytes of the variable in place. A `poke` of a sum computes only the low byte, with no overflow stop, as Tcl has no overflow.
+<!-- area: Modules -->
