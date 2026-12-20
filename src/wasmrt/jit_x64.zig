@@ -380,7 +380,7 @@ const Compiler = struct {
 
     /// The address of an access of `n` bytes in rax, after the bounds check.
     fn address(k: *Compiler, ins: *const mod.Ins, at: i64, n: u32) !bool {
-        const end = @as(u64, ins.a) + n;
+        const end = ins.b + n;
         if (end > 0x7fff_ffff) return false;
         try k.s.movRM32(.rax, slot(at));
         try k.s.lea(.rcx, .{ .base = .rax, .disp = @intCast(end) });
@@ -401,7 +401,7 @@ const Compiler = struct {
             try k.callHelper(@intFromPtr(&rt.hSimple), ins, @intCast(hi));
             return k.checkRax();
         }
-        const m: Mem = .{ .base = .rax, .disp = @intCast(ins.a) };
+        const m: Mem = .{ .base = .rax, .disp = @intCast(ins.b) };
         const s = &k.s;
         switch (ins.op) {
             0x28, 0x2a, 0x35 => try s.insM(null, false, &.{0x8B}, 0, m),
@@ -429,7 +429,7 @@ const Compiler = struct {
             try k.callHelper(@intFromPtr(&rt.hSimple), ins, @intCast(hi));
             return k.checkRax();
         }
-        const m: Mem = .{ .base = .rax, .disp = @intCast(ins.a) };
+        const m: Mem = .{ .base = .rax, .disp = @intCast(ins.b) };
         const s = &k.s;
         try s.movRM(.rcx, slot(hi - 1));
         switch (n) {
@@ -475,7 +475,7 @@ const Compiler = struct {
 /// Compiles all functions of `m`. Gives null when the region is full.
 pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     // The interpreter runs a module with tail calls.
-    if (m.features.tail_call or m.features.simd) return null;
+    if (m.features.tail_call or m.features.simd or m.features.multi_memory or m.features.memory64) return null;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();

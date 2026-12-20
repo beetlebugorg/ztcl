@@ -62,12 +62,10 @@ fn Unsigned(comptime T: type) type {
     return @Int(.unsigned, @bitSizeOf(T));
 }
 
-/// The address of `n` bytes of memory 0 at `base` plus `off`.
-fn at(inst: *exec.Instance, base: u64, off: u32, n: usize) exec.Error![*]u8 {
-    const m = inst.mems[0];
-    const ea = (base & 0xffff_ffff) + off;
-    if (ea + n > m.bytes.len) return error.OutOfBoundsMemory;
-    return m.bytes.ptr + @as(usize, @intCast(ea));
+/// The address of `n` bytes at `base` plus `off` in the memory of `a`:
+/// its low 24 bits (the top byte holds a lane).
+fn at(inst: *exec.Instance, base: u64, a: u32, off: u64, n: usize) exec.Error![*]u8 {
+    return inst.mems[a & 0xff_ffff].at(base, off, n);
 }
 
 fn cmp(comptime T: type, k: u8, x: u128, y: u128) u128 {
@@ -325,7 +323,7 @@ pub fn run(inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!
                 9, 92 => 4,
                 else => unreachable,
             };
-            const p = try at(inst, base, ins.a, n);
+            const p = try at(inst, base, ins.a, ins.b, n);
             const v: u128 = switch (sub) {
                 0 => std.mem.readInt(u128, p[0..16], .little),
                 1 => loadExtend(i8, i16, p),
@@ -346,7 +344,7 @@ pub fn run(inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!
             sp += 1;
         },
         11 => {
-            const p = try at(inst, st[sp - 3], ins.a, 16);
+            const p = try at(inst, st[sp - 3], ins.a, ins.b, 16);
             std.mem.writeInt(u128, p[0..16], get(st, sp - 2), .little);
             sp -= 3;
         },
@@ -476,28 +474,28 @@ pub fn run(inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!
         },
         // The lanes of memory: `a` is the offset, `b` the lane.
         84...87 => {
-            const l: usize = @intCast(ins.b);
+            const l: usize = ins.a >> 24;
             const w = get(st, sp - 2);
             const base = st[sp - 3];
             const v: u128 = switch (sub) {
                 84 => blk: {
                     var a = ar(u8, w);
-                    a[l] = (try at(inst, base, ins.a, 1))[0];
+                    a[l] = (try at(inst, base, ins.a, ins.b, 1))[0];
                     break :blk bits(a);
                 },
                 85 => blk: {
                     var a = ar(u16, w);
-                    a[l] = std.mem.readInt(u16, (try at(inst, base, ins.a, 2))[0..2], .little);
+                    a[l] = std.mem.readInt(u16, (try at(inst, base, ins.a, ins.b, 2))[0..2], .little);
                     break :blk bits(a);
                 },
                 86 => blk: {
                     var a = ar(u32, w);
-                    a[l] = std.mem.readInt(u32, (try at(inst, base, ins.a, 4))[0..4], .little);
+                    a[l] = std.mem.readInt(u32, (try at(inst, base, ins.a, ins.b, 4))[0..4], .little);
                     break :blk bits(a);
                 },
                 else => blk: {
                     var a = ar(u64, w);
-                    a[l] = std.mem.readInt(u64, (try at(inst, base, ins.a, 8))[0..8], .little);
+                    a[l] = std.mem.readInt(u64, (try at(inst, base, ins.a, ins.b, 8))[0..8], .little);
                     break :blk bits(a);
                 },
             };
@@ -505,14 +503,14 @@ pub fn run(inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!
             put(st, sp - 2, v);
         },
         88...91 => {
-            const l: usize = @intCast(ins.b);
+            const l: usize = ins.a >> 24;
             const w = get(st, sp - 2);
             const base = st[sp - 3];
             switch (sub) {
-                88 => (try at(inst, base, ins.a, 1))[0] = ar(u8, w)[l],
-                89 => std.mem.writeInt(u16, (try at(inst, base, ins.a, 2))[0..2], ar(u16, w)[l], .little),
-                90 => std.mem.writeInt(u32, (try at(inst, base, ins.a, 4))[0..4], ar(u32, w)[l], .little),
-                else => std.mem.writeInt(u64, (try at(inst, base, ins.a, 8))[0..8], ar(u64, w)[l], .little),
+                88 => (try at(inst, base, ins.a, ins.b, 1))[0] = ar(u8, w)[l],
+                89 => std.mem.writeInt(u16, (try at(inst, base, ins.a, ins.b, 2))[0..2], ar(u16, w)[l], .little),
+                90 => std.mem.writeInt(u32, (try at(inst, base, ins.a, ins.b, 4))[0..4], ar(u32, w)[l], .little),
+                else => std.mem.writeInt(u64, (try at(inst, base, ins.a, ins.b, 8))[0..8], ar(u64, w)[l], .little),
             }
             sp -= 3;
         },

@@ -100,6 +100,22 @@ test "ztcl::wasm: memory" {
     try std.testing.expectEqualStrings("-1", got);
 }
 
+// A memory64 memory $a of 1 page and a memory $b of 1 page, with the
+// exports put, get (a), copy (one byte of a to 5 of b), getb, size, and
+// grow (a).
+const multi_mod = "0061736d01000000011d0660027e7f0060017e017f60017e0060017f017f6000017e60017e017e0307060001020304050505020401000107290603707574000003676574000104636f70790002046765746200030473697a6500040467726f7700050a35060900200020013a00000b070020002d00000b0c00410520004101fc0a01000b080020002d4001000b04003f000b0600200040000b000e046e616d65060702000161010162";
+
+test "ztcl::wasm: multiple memories and memory64 (#2548)" {
+    const m = "set m [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ multi_mod ++ "]]]\n";
+    try expect(m ++ "ztcl::wasm call $m put 65535 7; ztcl::wasm call $m get 65535", "7");
+    try expect(m ++ "ztcl::wasm call $m put 65535 7; ztcl::wasm call $m copy 65535; ztcl::wasm call $m getb 5", "7");
+    try expect(m ++ "catch {ztcl::wasm call $m get 65536}", "1");
+    try expect(m ++ "catch {ztcl::wasm call $m get -1}", "1");
+    try expect(m ++ "list [ztcl::wasm call $m grow 1] [ztcl::wasm call $m size]", "1 2");
+    try expect(m ++ "ztcl::wasm call $m grow 0x1000000000000", "-1");
+    try expect(m ++ "dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ multi_mod ++ "]]] features", "bulk_memory multi_memory memory64");
+}
+
 // (module (func (export "f")))
 const bare_mod = "0061736d0100000001040160000003020100070501016600000a040102000b";
 
