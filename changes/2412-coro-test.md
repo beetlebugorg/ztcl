@@ -1,0 +1,1 @@
+- **A steady test of the memory of ended coroutines:** the test of #2412 no longer fails now and then on a loaded host: old words on the native stack can keep one round of coroutines, and the test compares rounds. <!-- area: Core -->
