@@ -967,6 +967,18 @@ pub fn build(b: *std.Build) void {
     bench_run.addPassthruArgs();
     b.step("bench", "Run the benchmark of the point procs").dependOn(&bench_run.step);
 
+    // The full compile of an app (tools/bench/compile-bench.zig).
+    const cbench_exe = b.addExecutable(.{ .name = "compile-bench", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/bench/compile-bench.zig"),
+        .target = target,
+        .optimize = .fast,
+        .imports = &.{.{ .name = "ztcl", .module = fast }},
+    }) });
+    const cbench_run = b.addRunArtifact(cbench_exe);
+    cbench_run.addPassthruArgs();
+    b.step("compile-bench", "Print the time of the full compile of an app: zig build compile-bench -- FILE... [-- FILE...]").dependOn(&cbench_run.step);
+    b.step("compile-bench-exe", "Install zig-out/bin/compile-bench").dependOn(&b.addInstallArtifact(cbench_exe, .{}).step);
+
     // The suite runner: the runner with the test commands of
     // tools/build/suite_cmds.zig. Only `zig build suite-runner` builds it.
     const runner_mod = b.createModule(.{

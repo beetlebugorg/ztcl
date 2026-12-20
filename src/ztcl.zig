@@ -222,6 +222,16 @@ pub const vm = @import("vm.zig");
 pub const disasm = @import("disasm.zig");
 pub const jit_verify = @import("jit/verify.zig");
 pub const jit_tier2 = @import("jit/tier2.zig");
+/// The driver of tier 1, its region, and its layout, for
+/// `tools/bench/compile-bench.zig`.
+pub const jit_tier1 = @import("jit/tier1.zig");
+pub const jit_mem = @import("jit/mem.zig");
+pub const jit_layout = @import("jit/layout.zig");
+/// The decoder and the JIT of the wasm engine, for the same tool.
+pub const has_wasmrt = @import("build_options").mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm();
+pub const wasmrt_module = if (has_wasmrt) @import("wasmrt/module.zig") else struct {};
+pub const wasmrt_jit = if (has_wasmrt) @import("wasmrt/jit.zig") else struct {};
+pub const wasmrt_jit_rt = if (has_wasmrt) @import("wasmrt/jit_rt.zig") else struct {};
 /// The command `dom` and the queue of its events, for a WebAssembly
 /// module that links ztcl and gives the import `ztcl_host.dom`, such as
 /// `ztk.wasm`. Only a module that calls `wasmdom.allow` has the command.
