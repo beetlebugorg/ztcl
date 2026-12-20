@@ -101,10 +101,6 @@ fn neg(c: Cond) Cond {
     return @fromBackingInt(@intCast(@backingInt(c) ^ 1));
 }
 
-fn isScratchG(r: u4) bool {
-    return r == RAX or r == RCX or r == RDX or r == R11;
-}
-
 fn calleeSaved(r: u4) bool {
     return r == RBP or r == R15;
 }
@@ -176,6 +172,14 @@ const Compiler = struct {
     chk: [16]u32 = @splat(0),
     /// The same for the constant addresses.
     chk_imm: u64 = 0,
+    /// When set, `enc` keeps the next instruction for `jcc`.
+    fuse: bool = false,
+    pend: [24]u8 = undefined,
+    pend_n: usize = 0,
+    /// The scratch registers: rax, rcx, rdx, r11, and the registers of
+    /// locals that no local of the function uses.
+    scratch_buf: [11]u4 = undefined,
+    nscratch: usize = 0,
 
     // ---- Bytes ----
 
@@ -241,7 +245,21 @@ const Compiler = struct {
             b[n] = v;
             n += 1;
         }
+        if (k.fuse) {
+            // The next jcc emits it, so that the pair fits in 32 bytes.
+            k.fuse = false;
+            k.pend = b;
+            k.pend_n = n;
+            return;
+        }
+        if (k.pend_n > 0) try k.emitPend();
         try k.s.raw(b[0..n]);
+    }
+
+    fn emitPend(k: *Compiler) !void {
+        const n = k.pend_n;
+        k.pend_n = 0;
+        try k.s.raw(k.pend[0..n]);
     }
 
     fn i32b(v: i32) [4]u8 {
@@ -301,8 +319,20 @@ const Compiler = struct {
         }
     }
 
+    /// A conditional jump, after the flag instruction of `fuse` when there
+    /// is one. Skylake runs a jump (or a fused compare and jump) that
+    /// crosses or ends at a boundary of 32 bytes from the legacy decoder,
+    /// so NOPs move such a pair to the next 32 bytes.
     fn jcc(k: *Compiler, c: Cond, l: Label) !void {
+        const pos = k.s.here() % 32;
+        if (pos + k.pend_n + 6 >= 32) try k.s.alignTo(32);
+        if (k.pend_n > 0) try k.emitPend();
         try k.s.jcc(c, l);
+    }
+
+    fn jmpL(k: *Compiler, l: Label) !void {
+        if (k.s.here() % 32 + 5 >= 32) try k.s.alignTo(32);
+        try k.s.jmp(l);
     }
 
     fn setcc(k: *Compiler, c: Cond, d: u4) !void {
@@ -343,7 +373,7 @@ const Compiler = struct {
     /// A free scratch register, pinned. With none free, the lowest
     /// operand in a scratch register goes to its slot.
     fn allocG(k: *Compiler) !u4 {
-        for (scratch_g) |r| if (!k.heldG(r)) {
+        for (k.scratch_buf[0..k.nscratch]) |r| if (!k.heldG(r)) {
             k.pinG(r);
             return r;
         };
@@ -493,6 +523,14 @@ const Compiler = struct {
     }
 
     /// The operand `i` as the source of an integer instruction.
+    /// The operand `i` of an instruction of 64 bits (`wide`) or 32 bits.
+    /// A 32-bit instruction takes the low 32 bits of each constant.
+    fn opndW(k: *Compiler, i: u32, wide: bool) !Src {
+        const e = k.vs[i];
+        if (!wide and e.k == .imm) return .{ .imm = @bitCast(@as(u32, @truncate(e.v))) };
+        return k.opnd(i);
+    }
+
     fn opnd(k: *Compiler, i: u32) !Src {
         const e = k.vs[i];
         switch (e.k) {
@@ -696,6 +734,7 @@ const Compiler = struct {
     }
 
     fn tick(k: *Compiler) !void {
+        k.fuse = true;
         try k.alu(.sub, true, R14, .{ .imm = 1 });
         try k.jcc(.b, k.trap_labels[T.compute]);
     }
@@ -762,6 +801,12 @@ const Compiler = struct {
                 gi += 1;
             }
         }
+        @memcpy(k.scratch_buf[0..scratch_g.len], &scratch_g);
+        k.nscratch = scratch_g.len;
+        for (local_g[gi..]) |r| {
+            k.scratch_buf[k.nscratch] = r;
+            k.nscratch += 1;
+        }
     }
 
     fn function(k: *Compiler, idx: usize) !void {
@@ -794,6 +839,7 @@ const Compiler = struct {
         // The depth: the interpreter traps when the callers fill the frames.
         // Each frame of the JIT has 16 bytes of the native stack, so one
         // compare checks the depth and the native stack (see `compile`).
+        k.fuse = true;
         try k.alu(.cmp, true, RSP, .{ .m = ctxM(off.rsp_limit) });
         try k.jcc(.b, k.trap_labels[T.stack]);
         // Room on the value stack.
@@ -839,6 +885,8 @@ const Compiler = struct {
                 k.pin_g = 0;
                 k.pin_x = 0;
                 if (!dead) try k.flushAll();
+                // A loop starts on 32 bytes, for the fetch of the decoder.
+                if (f.code[pc].op == mod.op.tick) try s.alignTo(32);
                 s.bind(l);
                 dead = false;
                 k.h = f.heights[pc];
@@ -898,19 +946,20 @@ const Compiler = struct {
             mod.op.br => {
                 try k.flushAll();
                 try k.moveValues(h, @intCast(ins.b >> 32), @as(u32, @truncate(ins.b)));
-                try s.jmp(k.label(ins.a));
+                try k.jmpL(k.label(ins.a));
                 return .{ .dead = true };
             },
             mod.op.br_if, mod.op.jz => {
                 const r = try k.toG(h - 1);
                 k.h = h - 1;
                 try k.flushAll();
+                k.fuse = true;
                 try k.enc(null, false, &.{0x85}, r, .{ .r = r }, false, &.{});
                 try k.condBranch(ins, .ne, h - 1);
             },
             mod.op.jmp => {
                 try k.flushAll();
-                try s.jmp(k.label(ins.a));
+                try k.jmpL(k.label(ins.a));
                 return .{ .dead = true };
             },
             mod.op.br_table => {
@@ -933,9 +982,14 @@ const Compiler = struct {
                 try k.tables.append(k.a, .{ .at = s.here(), .cases = cases });
                 var i: u32 = 0;
                 while (i < n) : (i += 1) try s.raw(&.{ 0, 0, 0, 0 });
-                for (cases, 0..) |l, j| {
+                for (cases, 0..) |*l, j| {
                     const t = k.f.targets[ins.a + j];
-                    s.bind(l);
+                    // A case that moves no values jumps to its target.
+                    if (h - 1 - t.arity == t.height) {
+                        l.* = k.label(t.pc);
+                        continue;
+                    }
+                    s.bind(l.*);
                     try k.moveValues(h - 1, t.arity, t.height);
                     try s.jmp(k.label(t.pc));
                 }
@@ -1039,6 +1093,7 @@ const Compiler = struct {
                 if (k.next(pc)) |nx| if (nx.op == mod.op.br_if or nx.op == mod.op.jz) {
                     k.h = h - 1;
                     try k.flushAll();
+                    k.fuse = true;
                     try k.enc(null, wide, &.{0x85}, r, .{ .r = r }, false, &.{});
                     try k.condBranch(nx, .e, h - 1);
                     return .{ .skip = 1 };
@@ -1052,10 +1107,11 @@ const Compiler = struct {
                 const i = ins.op - @as(u16, if (wide) 0x51 else 0x46);
                 const conds = [_]Cond{ .e, .ne, .l, .b, .g, .a, .le, .be, .ge, .ae };
                 const a = try k.toG(h - 2);
-                const b = try k.opnd(h - 1);
+                const b = try k.opndW(h - 1, wide);
                 if (k.next(pc)) |nx| if (nx.op == mod.op.br_if or nx.op == mod.op.jz) {
                     k.h = h - 2;
                     try k.flushAll();
+                    k.fuse = true;
                     try k.alu(.cmp, wide, a, b);
                     try k.condBranch(nx, conds[i], h - 2);
                     return .{ .skip = 1 };
@@ -1088,6 +1144,7 @@ const Compiler = struct {
                         const y = try k.opndX(if (swap) h - 2 else h - 1, f32v);
                         k.h = h - 2;
                         try k.flushAll();
+                        k.fuse = true;
                         try k.sse(pfx, false, 0x2E, x, y);
                         if (i >= 2) {
                             try k.condBranch(nx, if (i == 2 or i == 3) .a else .ae, h - 2);
@@ -1161,7 +1218,7 @@ const Compiler = struct {
                     ai = h - 1;
                     bi = h - 2;
                 }
-                const b = try k.opnd(bi);
+                const b = try k.opndW(bi, wide);
                 const d = try k.ownG(ai);
                 switch (b) {
                     .imm => |v| try k.enc(null, wide, &.{0x69}, d, .{ .r = d }, false, &i32b(v)),
@@ -1326,7 +1383,7 @@ const Compiler = struct {
                     if (k.vs[j].k == .local and k.vs[j].v == l) try k.flushAt(j);
                 }
                 const lr: u4 = @intCast(k.lreg[l]);
-                const b = try k.opnd(bi);
+                const b = try k.opndW(bi, wide);
                 try k.valueTo(lr, ai);
                 try k.alu(o, wide, lr, b);
                 k.chk[lr] = 0;
@@ -1334,7 +1391,7 @@ const Compiler = struct {
                 return 1;
             }
         };
-        const b = try k.opnd(bi);
+        const b = try k.opndW(bi, wide);
         const d = try k.ownG(ai);
         try k.alu(o, wide, d, b);
         k.vs[h - 2] = .{ .k = .gpr, .r = d };
@@ -1455,6 +1512,7 @@ const Compiler = struct {
             const last = e.v + end;
             if (last <= 0x7fff_ffff) {
                 if (last > k.chk_imm) {
+                    k.fuse = true;
                     try k.enc(null, true, &.{0x81}, 7, .{ .m = ctxM(off.mem_len) }, false, &i32b(@intCast(last)));
                     try k.jcc(.b, k.trap_labels[T.oob]);
                     k.chk_imm = last;
@@ -1467,6 +1525,7 @@ const Compiler = struct {
             if (k.chk[lr] < end) {
                 const t = try k.allocG();
                 try k.lea(t, .{ .base = lr, .disp = @intCast(end) });
+                k.fuse = true;
                 try k.alu(.cmp, true, t, .{ .m = ctxM(off.mem_len) });
                 try k.jcc(.a, k.trap_labels[T.oob]);
                 k.chk[lr] = @intCast(end);
@@ -1476,6 +1535,7 @@ const Compiler = struct {
         const ar = try k.toG(at);
         const t = try k.allocG();
         try k.lea(t, .{ .base = ar, .disp = @intCast(end) });
+        k.fuse = true;
         try k.alu(.cmp, true, t, .{ .m = ctxM(off.mem_len) });
         try k.jcc(.a, k.trap_labels[T.oob]);
         return .{ .base = R13, .index = ar, .disp = @intCast(ins.b) };

@@ -140,6 +140,28 @@ pub fn main(init: std.process.Init) !u8 {
             tier = args[i];
             continue;
         }
+        if (std.mem.eql(u8, a, "-compile")) {
+            // -compile FILE.wasm: the best time of the decode and of the
+            // compile, of `runs` runs.
+            const bytes = try Io.Dir.cwd().readFileAlloc(io, args[i + 1], init.arena.allocator(), .limited(256 << 20));
+            var best_d: u64 = std.math.maxInt(u64);
+            var best_c: u64 = std.math.maxInt(u64);
+            var r: usize = 0;
+            while (r < runs) : (r += 1) {
+                var diag: mod.Diag = .{};
+                const t0 = Io.Clock.awake.now(io);
+                const m = try mod.decode(gpa, bytes, &diag);
+                defer m.deinit();
+                const t1 = Io.Clock.awake.now(io);
+                const c = (try jit.compile(gpa, m)).?;
+                const t2 = Io.Clock.awake.now(io);
+                jit.freeCode(gpa, c);
+                best_d = @min(best_d, @as(u64, @intCast(t0.durationTo(t1).nanoseconds)));
+                best_c = @min(best_c, @as(u64, @intCast(t1.durationTo(t2).nanoseconds)));
+            }
+            std.debug.print("{s}: decode {d:.1} ms, compile {d:.1} ms, code {d} bytes\n", .{ std.fs.path.basename(args[i + 1]), @as(f64, @floatFromInt(best_d)) / 1e6, @as(f64, @floatFromInt(best_c)) / 1e6, @import("jit_x64.zig").last_code.len });
+            return 0;
+        }
         if (std.mem.eql(u8, a, "-dump")) {
             // -dump FILE.wasm OUT: the machine code and the offset of each function.
             const bytes = try Io.Dir.cwd().readFileAlloc(io, args[i + 1], init.arena.allocator(), .limited(256 << 20));
