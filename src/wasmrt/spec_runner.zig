@@ -269,16 +269,22 @@ fn runFile(r: *Runner, text: []const u8) !void {
             var ok = true;
             var at: usize = 0;
             for (exp) |x| {
-                const v128 = std.mem.eql(u8, str(x, "type").?, "v128");
+                // An `either` holds the results that each choice of a
+                // relaxed instruction may give.
+                const either = std.mem.eql(u8, str(x, "type").?, "either");
+                const alts: []const std.json.Value = if (either) x.object.get("values").?.array.items else &.{x};
+                const v128 = std.mem.eql(u8, str(alts[0], "type").?, "v128");
                 const n: usize = if (v128) 2 else 1;
                 if (at + n > results.items.len) {
                     ok = false;
                     break;
                 }
                 const got = results.items[at..][0..n];
-                if (v128) {
-                    if (!matchesV128(x, @as(u128, got[1]) << 64 | got[0])) ok = false;
-                } else if (!matches(x, got[0])) ok = false;
+                var any = false;
+                for (alts) |y| {
+                    if (if (v128) matchesV128(y, @as(u128, got[1]) << 64 | got[0]) else matches(y, got[0])) any = true;
+                }
+                if (!any) ok = false;
                 at += n;
             }
             if (at != results.items.len) ok = false;
