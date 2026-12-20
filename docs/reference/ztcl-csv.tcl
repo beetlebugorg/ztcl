@@ -16,10 +16,10 @@ command ztcl::csv {
     }
     returns {The result of the subcommand.}
     page modules/csv/
-    names {ztcl::csv::read ztcl::csv::write}
+    names {ztcl::csv::read ztcl::csv::write ztcl::csv::gets}
     see {split join list dict}
     example {ztcl::csv read "a,b\n1,\"x,y\"\n"} {{a b} {1 x,y}}
-    error {ztcl::csv bogus} {unknown or ambiguous subcommand "bogus": must be read, or write} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::csv bogus} {unknown or ambiguous subcommand "bogus": must be gets, read, or write} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand read {
         synopsis {ztcl::csv read ?-sep C? ?-quote C? ?-header BOOL? TEXT}
@@ -80,6 +80,35 @@ command ztcl::csv {
             description {One byte other than a line end and other than the separator. The default is `"`.}
             example {ztcl::csv write -quote ' {{x,y}}} "'x,y'\n"
             error {ztcl::csv write -quote {,} {}} {-sep and -quote must differ} {ZT CSV OPTION}
+        }
+    }
+
+    subcommand gets {
+        synopsis {ztcl::csv gets ?-sep C? ?-quote C? CHAN VARNAME}
+        summary {Reads one row of CSV from a channel.}
+        capability channels
+        flags {--allow file,channels}
+        description {
+            Reads lines of CHAN until its quotes close, puts the fields of the row in VARNAME, and gives their count, or -1 at the end of the channel, as `gets` does. A large file is read a row at a time. The options are those of `read`.
+        }
+        returns {The count of fields, or -1 at the end.}
+        example {set f [file tempfile p]; puts $f "a,\"b\nc\""; seek $f 0; list [ztcl::csv gets $f row] $row [ztcl::csv gets $f row]} "2 {a {b\nc}} -1"
+        error {ztcl::csv gets stdin} {wrong # args: should be "ztcl::csv gets ?-sep c? ?-quote c? chan varName"} {TCL WRONGARGS}
+        option -sep {
+            value C
+            type string
+            summary {Sets the byte between the fields.}
+            description {As the option of `read`.}
+            example {set f [file tempfile p]; puts $f "a;b"; seek $f 0; list [ztcl::csv gets -sep {;} $f row] $row} {2 {a b}}
+            error {ztcl::csv gets -sep ab stdin row} {-sep must be one byte other than a line end, not "ab"} {ZT CSV OPTION}
+        }
+        option -quote {
+            value C
+            type string
+            summary {Sets the byte that quotes a field.}
+            description {As the option of `read`.}
+            example {set f [file tempfile p]; puts $f "'a,b',c"; seek $f 0; list [ztcl::csv gets -quote ' $f row] $row} {2 {a,b c}}
+            error {ztcl::csv gets -bogus 1 stdin row} {bad option "-bogus": must be -sep or -quote} {ZT CSV OPTION}
         }
     }
 }

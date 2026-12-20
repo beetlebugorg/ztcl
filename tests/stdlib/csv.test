@@ -69,6 +69,19 @@ test round-1 {
     set bad
 } {0 0}
 
+# A row at a time from a channel.
+test gets-1 {
+    set f [file tempfile path]
+    puts -nonewline $f "a,b\n\"x\ny\",z\n\nlast"
+    seek $f 0
+    set out {}
+    while {[set n [ztcl::csv gets $f row]] >= 0} {lappend out $n $row}
+    close $f
+    file delete $path
+    set out
+} [list 0 [list 2 {a b} 2 [list "x\ny" z] 1 {{}} 1 last]]
+test gets-2 {ztcl::csv gets stdin} {1 {wrong # args: should be "ztcl::csv gets ?-sep c? ?-quote c? chan varName"}}
+
 # The tcllib names.
 package require csv
 test tcllib-1 {csv::split {a,"b,c",d}} {0 {a b,c d}}

@@ -2,6 +2,7 @@
 //!
 //!   ztcl::csv read ?-sep C? ?-quote C? ?-header BOOL? TEXT
 //!   ztcl::csv write ?-sep C? ?-quote C? ROWS
+//!   ztcl::csv gets ?-sep C? ?-quote C? CHAN VAR
 //!
 //! `read` makes the index of the field ends in one pass (`index.zig`),
 //! then cuts the fields at its places. A field that starts with the
@@ -42,8 +43,34 @@ const modules_list = [_]mods.Module{.{
     .install = install,
     .script =
     \\namespace eval ::ztcl::csv {
-    \\    namespace export read write
+    \\    namespace export read write gets
     \\    namespace ensemble create
+    \\    # gets ?-sep C? ?-quote C? CHAN VAR: reads lines until the quotes
+    \\    # close, puts the fields of the row in VAR, and gives their count,
+    \\    # or -1 at the end of the channel.
+    \\    proc gets {args} {
+    \\        if {[llength $args] < 2 || [llength $args] % 2} {
+    \\            return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "ztcl::csv gets ?-sep c? ?-quote c? chan varName"}
+    \\        }
+    \\        set opts [lrange $args 0 end-2]
+    \\        lassign [lrange $args end-1 end] chan var
+    \\        upvar 1 $var row
+    \\        set q \"
+    \\        foreach {o v} $opts {
+    \\            if {$o eq "-quote"} {set q $v} elseif {$o ne "-sep"} {
+    \\                return -code error -errorcode {ZT CSV OPTION} "bad option \"$o\": must be -sep or -quote"
+    \\            }
+    \\        }
+    \\        ::ztcl::csv::read {*}$opts {}
+    \\        if {[::gets $chan text] < 0} {return -1}
+    \\        while {([string length $text] - [string length [string map [list $q {}] $text]]) % 2} {
+    \\            if {[::gets $chan more] < 0} break
+    \\            append text \n $more
+    \\        }
+    \\        set rows [::ztcl::csv::read {*}$opts $text]
+    \\        set row [expr {[llength $rows] ? [lindex $rows 0] : [list {}]}]
+    \\        return [llength $row]
+    \\    }
     \\}
     ,
 }};
