@@ -18,7 +18,7 @@ The tape has these inputs:
 | `stat` | The data of a path: `file exists`, `file mtime`, `file size`, `file stat`, and the other queries of a path. |
 | `list` | The names in a folder, for `glob`. |
 | `command` | The result or the error of `exec` and `pid`. A replay does not run the programs of `exec`. |
-| `random`, `env` | Bytes of entropy from the system, and a read of an environment variable. No command of the core reads them now. The commands of the Batteries milestone use these entries. |
+| `random`, `env` | Bytes of entropy from the system, and a read of an environment variable. `rand()` reads the entropy for its first seed, so a replay gives the same numbers. The commands of the Batteries milestone use these entries. |
 
 A replay opens the same files and sockets as the run, and their data comes from the tape. When the script asks for an input in another order or at another compute unit, the replay stops with the error code `ZTCL TAPE DIVERGED`, and the report has a `tape` line that names the entry. With `--explain`, the second run replays the inputs of the first run, so the changes are exact also for a script with capabilities.
 

@@ -22,7 +22,7 @@ command tcl::mathfunc {
     names {tcl::mathfunc::trunc tcl::mathfunc::acosh tcl::mathfunc::asinh tcl::mathfunc::atanh tcl::mathfunc::cbrt tcl::mathfunc::copysign tcl::mathfunc::dim tcl::mathfunc::erf tcl::mathfunc::erfc tcl::mathfunc::exp2 tcl::mathfunc::expm1 tcl::mathfunc::fma tcl::mathfunc::gamma tcl::mathfunc::isfinite tcl::mathfunc::isinf tcl::mathfunc::isnan tcl::mathfunc::isnormal tcl::mathfunc::issubnormal tcl::mathfunc::isunordered tcl::mathfunc::ldexp tcl::mathfunc::lgamma tcl::mathfunc::log1p tcl::mathfunc::log2 tcl::mathfunc::logb tcl::mathfunc::nextafter tcl::mathfunc::remainder tcl::mathfunc::signbit}
     release {Tcl 9.1 adds the functions of C99 and the tests of the class of a float, such as `trunc`, `log2`, `cbrt`, and `isnan`.}
     release {In Tcl 8.6 `int` keeps the low 64 bits of the integer part, as `wide` does. In Tcl 9.1 `int` gives the whole integer part, as `entier` does.}
-    difference {`rand()` has a fixed seed in a new interpreter, so a script with no capability gives the same output in each run. Tcl seeds it from the clock; ztcl with the capability `random` seeds it from the entropy of the system.}
+    difference {Tcl seeds `rand()` from the clock. ztcl seeds it from the entropy of the host. The program flag `--seed N` fixes the seed, for tests.}
     difference {The functions of Tcl 9.1 come from `std.math` of Zig. The last digit of a result can differ from tclsh 9.1.0.}
     example {expr {max(3, 9, 4)}} 9
     example {expr {round(2.5)}} 3
@@ -471,15 +471,15 @@ command tcl::mathfunc {
         description {
             Gives the next value of the pseudo-random generator of the interpreter: a float greater than 0 and less than 1. `srand` sets the seed and gives the first value. The generator is the one of Tcl, the minimal standard generator of Park and Miller, so a seed gives the numbers of tclsh.
 
-            A new interpreter has a fixed seed, so the values are the same in each run of a script. The first `rand()` of a new interpreter is the same as the result of `srand(1)`. With the capability `random`, as in a `ztcl` program with the name `tclsh`, the first `rand()` before any `srand` takes its seed from the entropy of the system, so each run gives new values, as in tclsh. The wasm build has no such source, and keeps the seed 1.
+            The first `rand()` before any `srand` takes its seed from the entropy of the host, so each run gives new values, as in tclsh. No capability is needed. A host with no entropy source keeps the seed 1. For tests, `ztcl --seed N` fixes the seed as `srand(N)` does, so `--seed 1` gives the first value of `srand(1)`.
         }
         returns {A float greater than 0 and less than 1.}
         see {{tcl::mathfunc srand}}
-        example {expr {rand()}} 7.826369259425611e-6 -note {The first value of a new interpreter.}
+        example {expr {srand(1)}} 7.826369259425611e-6 -note {The first value of the seed 1.}
         example {expr {srand(42)}} 0.00032870750889587566
         example {expr {rand()}} 0.5245871020129822 -note {The next value after srand(42), as in tclsh.}
         error {expr {rand(1)}} {too many arguments for math function "rand"} {TCL WRONGARGS}
-        difference {Tcl seeds the generator from the clock, so its values change from run to run.}
+        difference {Tcl seeds the generator from the clock. ztcl seeds it from the entropy of the host. Both change from run to run.}
     }
 
     subcommand round {

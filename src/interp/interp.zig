@@ -871,10 +871,10 @@ pub const Interp = struct {
     chunks: std.ArrayList([]Value) = .empty,
     chunk: usize = 0,
     top: usize = 0,
-    /// The seed of `rand()` (`expr.nextRand`). A new interpreter has the
-    /// seed of `srand(1)`. With the capability `random`, the first
-    /// `rand()` before any `srand` takes a seed from the entropy of the
-    /// system, where Tcl seeds from the clock (#2116).
+    /// The seed of `rand()` (`expr.nextRand`). The first `rand()` before
+    /// any `srand` takes a seed from the entropy of the host, where Tcl
+    /// seeds from the clock (#2116). `expr.setSeed` fixes it, for tests.
+    /// A host with no entropy keeps the seed 1.
     rand_state: u64 = 1,
     /// No `rand()` or `srand()` ran yet.
     rand_fresh: bool = true,

@@ -2006,6 +2006,16 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             it.exe_name = args[i];
             continue;
         }
+        if (std.mem.eql(u8, arg, "--seed") and i + 1 < args.len) {
+            i += 1;
+            const n = std.fmt.parseInt(i64, args[i], 10) catch {
+                try out.print("bad --seed \"{s}\": must be an integer\n", .{args[i]});
+                out.flush() catch {};
+                host.exit(2);
+            };
+            tcl.expr.setSeed(&it, @bitCast(n));
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--root") and i + 1 < args.len) {
             i += 1;
             root = args[i];

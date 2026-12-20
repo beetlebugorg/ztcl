@@ -1130,22 +1130,14 @@ fn intDoubleOrder(i: i64, d: f64) ?std.math.Order {
 pub fn nextRand(it: *Interp) Error!f64 {
     if (it.rand_fresh) {
         it.rand_fresh = false;
-        // With `random` on, a first `rand()` with no `srand` takes its seed
-        // from the system, as tclsh takes one from the clock
-        // (`ExprRandFunc` of `generic/tclBasic.c`). With it off the seed
-        // stays 1, so a sandboxed script gives the same numbers on each run.
-        // A recorded run keeps the seed on its tape.
-        // The wasm build has no random source of a system: there the seed
-        // stays 1.
-        const has_source = switch (@import("builtin").os.tag) {
-            .linux, .macos, .ios, .windows => true,
-            else => false,
-        };
-        if (has_source and it.capabilities & @backingInt(interp.Capability.random) != 0) {
-            var n: usize = 4;
-            if (try @import("tape.zig").bytes(it, .random, &n, fillSeed)) |b| {
-                if (b.len == 4) it.rand_state = seedOf(std.mem.readInt(u32, b[0..4], .little));
-            }
+        // A first `rand()` with no `srand` takes its seed from the host
+        // entropy, as tclsh takes one from the clock (`ExprRandFunc` of
+        // `generic/tclBasic.c`). `setSeed` fixes the seed for tests.
+        // A recorded run keeps the seed on its tape. A host with no
+        // entropy at all keeps the seed 1.
+        var ctx: SeedCtx = .{ .host = it.hosts.random };
+        if (try @import("tape.zig").bytes(it, .random, &ctx, fillSeed)) |b| {
+            if (b.len == 4) it.rand_state = seedOf(std.mem.readInt(u32, b[0..4], .little));
         }
     }
     const s: i64 = @intCast(it.rand_state);
@@ -1156,14 +1148,31 @@ pub fn nextRand(it: *Interp) Error!f64 {
     return @as(f64, @floatFromInt(n)) * (1.0 / @as(f64, rand_im));
 }
 
+const SeedCtx = struct { host: ?interp.RandomHost };
+
+/// Four bytes of entropy: the host of the embedder first, else the
+/// system. Null when neither exists.
 fn fillSeed(ctx: ?*anyopaque, al: std.mem.Allocator) std.mem.Allocator.Error!?[]const u8 {
-    const n: *const usize = @ptrCast(@alignCast(ctx.?));
-    const buf = try al.alloc(u8, n.*);
+    const c: *const SeedCtx = @ptrCast(@alignCast(ctx.?));
+    const buf = try al.alloc(u8, 4);
+    if (c.host) |h| {
+        if (h.fill(h.ctx, buf)) return buf;
+    }
     switch (@import("builtin").os.tag) {
-        .linux, .macos, .ios, .windows => @import("isoproto.zig").entropy(buf),
-        else => @memset(buf, 1),
+        .linux, .macos, .ios, .windows, .wasi => @import("isoproto.zig").entropy(buf),
+        else => {
+            al.free(buf);
+            return null;
+        },
     }
     return buf;
+}
+
+/// Fixes the seed of `rand()` as `srand(n)` does, for tests and replay
+/// (`--seed N` of the `ztcl` program).
+pub fn setSeed(it: *Interp, n: u64) void {
+    it.rand_fresh = false;
+    it.rand_state = seedOf(n);
 }
 
 /// The seed of the low 31 bits of `n`. A seed of 0 or 0x7FFFFFFF changes
@@ -1367,25 +1376,24 @@ test "minF, maxF, and clamp give a fixed result for zeros and NaN" {
     try std.testing.expectEqual(bits(0.5), bits(clamp(nan, 0.5, 1.0)));
 }
 
-test "rand() takes a seed from the system only with the capability random (#2116)" {
+test "rand() takes a seed from the system, and setSeed fixes it (#2116)" {
     const first = struct {
-        fn of(caps: u64, script: []const u8) !f64 {
+        fn of(seed: ?u64, script: []const u8) !f64 {
             var it: Interp = undefined;
             try it.init(std.testing.allocator);
             defer it.deinit();
-            if (caps != 0) try it.allow(caps);
+            if (seed) |n| setSeed(&it, n);
             const v = try it.eval(script);
             return std.fmt.parseFloat(f64, try it.str(v));
         }
     }.of;
-    const random = @backingInt(interp.Capability.random);
-    // With no capability, the seed is 1, as srand(1) gives it.
-    try std.testing.expectEqual(@as(f64, 7.826369259425611e-6), try first(0, "expr {rand()}"));
-    // With `random`, two interpreters start at two seeds. The chance of
-    // one seed in both is 1 in 2^31.
-    const a = try first(random, "expr {rand()}");
-    const b = try first(random, "expr {rand()}");
+    // A fixed seed of 1 gives the numbers of srand(1).
+    try std.testing.expectEqual(@as(f64, 7.826369259425611e-6), try first(1, "expr {rand()}"));
+    // Two interpreters start at two seeds. The chance of one seed in both
+    // is 1 in 2^31.
+    const a = try first(null, "expr {rand()}");
+    const b = try first(null, "expr {rand()}");
     try std.testing.expect(a != b);
     // srand sets the seed in both cases.
-    try std.testing.expectEqual(@as(f64, 0.2630755762863325), try first(random, "expr {srand(2)}; expr {rand()}"));
+    try std.testing.expectEqual(@as(f64, 0.2630755762863325), try first(null, "expr {srand(2)}; expr {rand()}"));
 }

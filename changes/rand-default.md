@@ -1,0 +1,1 @@
+- **`rand()` is random by default** (#2116): the first `rand()` before any `srand` takes its seed from the entropy of the host in each build, with no capability. The capability `random` stays as a name and does nothing for `rand()`. `ztcl --seed N` fixes the seed, for tests. A recorded run keeps the seed on its tape.
