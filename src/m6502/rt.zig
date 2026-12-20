@@ -146,6 +146,41 @@ pub const Rt = struct {
     }
 
     /// Inline: stops with `code` at `line`.
+    /// fill writes B to W + 2 bytes (1 or more) from (W); with `cp`, a
+    /// copy reads them from (T). Whole pages first, then the rest: Y
+    /// counts in the page, so a byte costs 13 cycles to fill and 18 to
+    /// copy. The copy of an NES program uses it: its code is in ROM, so
+    /// the copy with operands in the code does not work there.
+    fn byteLoop(rt: *Rt, cp: bool) enc.Error!void {
+        const a = rt.a;
+        const tail = try a.newLabel();
+        const done = try a.newLabel();
+        if (!cp) try rt.o(.lda, .zp, rt.b(0));
+        try rt.o(.ldy, .imm, 0);
+        try rt.o(.ldx, .zp, rt.w(3));
+        try a.branch(.beq, tail);
+        const pg = try rt.here();
+        if (cp) try rt.o(.lda, .indy, rt.t(0));
+        try rt.o(.sta, .indy, rt.w(0));
+        try rt.o0(.iny);
+        try a.branch(.bne, pg);
+        if (cp) try rt.o(.inc, .zp, rt.t(1));
+        try rt.o(.inc, .zp, rt.w(1));
+        try rt.o0(.dex);
+        try a.branch(.bne, pg);
+        a.bind(tail);
+        try rt.o(.ldx, .zp, rt.w(2));
+        try a.branch(.beq, done);
+        const tl = try rt.here();
+        if (cp) try rt.o(.lda, .indy, rt.t(0));
+        try rt.o(.sta, .indy, rt.w(0));
+        try rt.o0(.iny);
+        try rt.o0(.dex);
+        try a.branch(.bne, tl);
+        a.bind(done);
+        try rt.o0(.rts);
+    }
+
     pub fn stopAt(rt: *Rt, code: Code, line: u32) enc.Error!void {
         // An overflow is the most common stop: its own routine saves the
         // byte of the code.
@@ -1445,7 +1480,7 @@ pub const Rt = struct {
                 a.bind(lim);
                 for (0..8) |k| try a.byte(if (k == 0) 0xff else @as(u8, 1) << @intCast(8 - k));
             },
-            .copy => {
+            .copy => if (rt.board.nes) try rt.byteLoop(true) else {
                 // Copies W + 2 bytes (1 or more) from T to W, from the
                 // first byte to the last. The loop has 4 copies of LDA
                 // abs,X; STA abs,X; INX, and the start writes the
@@ -1508,38 +1543,7 @@ pub const Rt = struct {
                 a.bind(tab);
                 for ([_]u8{ 0, 21, 14, 7 }) |x| try a.byte(x);
             },
-            .fill => {
-                // fill writes B to W + 2 bytes (1 or more) from (W).
-                // Whole pages first, then the rest: Y counts in the page,
-                // so a byte costs 13 cycles.
-                const cp = false;
-                const tail = try a.newLabel();
-                const done = try a.newLabel();
-                if (!cp) try rt.o(.lda, .zp, rt.b(0));
-                try rt.o(.ldy, .imm, 0);
-                try rt.o(.ldx, .zp, rt.w(3));
-                try a.branch(.beq, tail);
-                const pg = try rt.here();
-                if (cp) try rt.o(.lda, .indy, rt.t(0));
-                try rt.o(.sta, .indy, rt.w(0));
-                try rt.o0(.iny);
-                try a.branch(.bne, pg);
-                if (cp) try rt.o(.inc, .zp, rt.t(1));
-                try rt.o(.inc, .zp, rt.w(1));
-                try rt.o0(.dex);
-                try a.branch(.bne, pg);
-                a.bind(tail);
-                try rt.o(.ldx, .zp, rt.w(2));
-                try a.branch(.beq, done);
-                const tl = try rt.here();
-                if (cp) try rt.o(.lda, .indy, rt.t(0));
-                try rt.o(.sta, .indy, rt.w(0));
-                try rt.o0(.iny);
-                try rt.o0(.dex);
-                try a.branch(.bne, tl);
-                a.bind(done);
-                try rt.o0(.rts);
-            },
+            .fill => try rt.byteLoop(false),
             .sid_volume => {
                 try rt.call(.check4);
                 try rt.o(.sta, .zp, rt.b(0));

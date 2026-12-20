@@ -256,6 +256,10 @@ pub const Gen = struct {
     /// The offset in the static RAM of the frame of each proc that is
     /// not recursive, or null.
     frame_at: []?u32 = &.{},
+    /// With no recursion, the most procs in a chain of calls from the
+    /// top level: one check of the 6502 stack at the start covers each
+    /// call. Null when a proc checks the stack at its start.
+    call_depth: ?u32 = null,
 
     /// A load or a store of byte `i` of global `id`: in the zero page,
     /// or in the static RAM.
@@ -307,6 +311,27 @@ pub const Gen = struct {
                 var it2 = calls[q].iterator(.{});
                 while (it2.next()) |c| try stack.append(g.gpa, c);
             }
+        }
+        // With no recursion, the longest chain of calls from the top
+        // level gives the most bytes of the 6502 stack: 2 for each call.
+        if (rec.count() == 0) {
+            const depth = try g.gpa.alloc(u32, n);
+            @memset(depth, 0);
+            var again = true;
+            var r: usize = 0;
+            while (again and r <= n) : (r += 1) {
+                again = false;
+                for (0..n) |c| {
+                    var it = calls[c].iterator(.{});
+                    while (it.next()) |q| if (depth[q] < depth[c] + 1) {
+                        depth[q] = depth[c] + 1;
+                        again = true;
+                    };
+                }
+            }
+            var most: u32 = 0;
+            for (depth) |d| most = @max(most, d);
+            if (2 * most <= 0x60) g.call_depth = most;
         }
         // The offsets: each callee after the frame of each caller.
         const off = try g.gpa.alloc(u32, n);
@@ -617,7 +642,6 @@ pub const Gen = struct {
             at += 2;
         }
         const globals_end = at;
-        g.array_off = try g.gpa.alloc(u32, g.prog.arrays.len);
         var arrays_size: u32 = 0;
         for (g.prog.arrays) |ar| arrays_size += ar.size * 2;
         // The arrays, then the frames of the procs, go below the load
@@ -629,6 +653,7 @@ pub const Gen = struct {
         const frames_low = frames_size > 0 and low_used + frames_size <= low_room;
         g.array_l = if (low or frames_low) try g.label() else g.static_l;
         var arr_at: u32 = if (low) 0 else at;
+        g.array_off = try g.gpa.alloc(u32, g.prog.arrays.len);
         for (g.prog.arrays, 0..) |ar, i| {
             g.line = ar.line;
             if (ar.ty != .int) return g.fail("array \"{s}\": doubles are not in the 6502 back end", .{ar.name});
@@ -690,7 +715,7 @@ pub const Gen = struct {
         } else g.inits.clearRetainingCapacity();
         if (b.nes) {
             // The ROM cannot hold the globals: the start stores them.
-            try g.clearStatic(0, static_size);
+            try g.clearStatic(g.static_l, 0, static_size);
             for (g.inits.items) |x| {
                 if (x.v & 0xff != 0) {
                     try g.o(.lda, .imm, x.v & 0xff);
@@ -731,10 +756,8 @@ pub const Gen = struct {
         }
         if (!b.nes) {
             try g.o(.lda, .imm, 14);
-            try g.o(.jsr, .abs, rt_mod.chrout);
+            g.rt.chroutCall() catch |e| return g.encErr(e);
         }
-        try g.o(.lda, .imm, 14);
-        g.rt.chroutCall() catch |e| return g.encErr(e);
         g.a.jsr(g.proc_labels[0]) catch |e| return g.encErr(e);
         try g.st(.ldx, .abs, rt_mod.static.saved_s);
         try g.o0(.txs);
@@ -820,15 +843,21 @@ pub const Gen = struct {
             for (g.placed.items) |p| {
                 if (p.addr < b.ram_end) stack_top = @min(stack_top, p.addr);
             }
-            if (end + margin + 256 > stack_top) {
+            const stack_need: u32 = if (stack_low) 0 else margin + 256;
+            if (end + stack_need > stack_top) {
                 g.line = 0;
-                const need = end + margin + 256 - b.load;
+                const need = end + stack_need - b.load;
                 if (stack_top < b.ram_end) return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ need, b.name, stack_top - b.load, stack_top });
                 return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} for a program", .{ need, b.name, b.ram_end - b.load });
             }
-            g.a.bindAt(stack_l, stack_top);
             g.a.bindAt(g.static_l, static_addr);
-            g.a.bindAt(limit_l, end + margin);
+            if (stack_low) {
+                g.a.bindAt(stack_l, b.low_hi);
+                g.a.bindAt(limit_l, b.low_lo + low_all + margin);
+            } else {
+                g.a.bindAt(stack_l, stack_top);
+                g.a.bindAt(limit_l, end + margin);
+            }
             const code = g.a.finish() catch |e| return g.encErr(e);
             // The bytes of ztcl::board::data follow, at their addresses.
             var top: usize = b.load + 12 + code.len;
@@ -843,42 +872,6 @@ pub const Gen = struct {
                 bytes[static_addr - b.load + x.off] = @truncate(x.v);
                 bytes[static_addr - b.load + x.off + 1] = @intCast(x.v >> 8);
             }
-        const static_addr = g.a.here();
-        const end = static_addr + static_size;
-        // Data in the RAM of the program puts the top of the stack below
-        // it.
-        var stack_top: u32 = b.ram_end;
-        for (g.placed.items) |p| {
-            if (p.addr < b.ram_end) stack_top = @min(stack_top, p.addr);
-        }
-        const stack_need: u32 = if (stack_low) 0 else margin + 256;
-        if (end + stack_need > stack_top) {
-            g.line = 0;
-            const need = end + stack_need - b.load;
-            if (stack_top < b.ram_end) return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ need, b.name, stack_top - b.load, stack_top });
-            return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} for a program", .{ need, b.name, b.ram_end - b.load });
-        }
-        g.a.bindAt(g.static_l, static_addr);
-        if (stack_low) {
-            g.a.bindAt(stack_l, b.low_hi);
-            g.a.bindAt(limit_l, b.low_lo + low_all + margin);
-        } else {
-            g.a.bindAt(stack_l, stack_top);
-            g.a.bindAt(limit_l, end + margin);
-        }
-        const code = g.a.finish() catch |e| return g.encErr(e);
-        // The bytes of ztcl::board::data follow, at their addresses.
-        var top: usize = b.load + 12 + code.len;
-        for (g.placed.items) |p| top = @max(top, p.addr + p.bytes.len);
-        if (g.inits.items.len > 0) top = @max(top, static_addr + globals_end);
-        const bytes = try g.gpa.alloc(u8, top - b.load);
-        @memset(bytes, 0);
-        bytes[0..12].* = board_mod.stub(b.load);
-        @memcpy(bytes[12..][0..code.len], code);
-        for (g.placed.items) |p| @memcpy(bytes[p.addr - b.load ..][0..p.bytes.len], p.bytes);
-        for (g.inits.items) |x| {
-            bytes[static_addr - b.load + x.off] = @truncate(x.v);
-            bytes[static_addr - b.load + x.off + 1] = @intCast(x.v >> 8);
         }
         // The marks of the profile: the start, each proc, and each
         // routine, by address.
@@ -989,12 +982,7 @@ pub const Gen = struct {
         if (g.frame.base) |base| {
             // A static frame: the check of the 6502 stack and the locals
             // to 0. The caller puts the arguments in the frame.
-            const ok = try g.label();
-            try g.o0(.tsx);
-            try g.o(.cpx, .imm, 0x30);
-            try g.branch(.bcs, ok);
-            try g.stop(.stack);
-            g.bind(ok);
+            try g.stackCheck(id);
             if (nlocals > 0) {
                 try g.o(.lda, .imm, 0);
                 try g.o(.ldx, .imm, @intCast(2 * nlocals));
@@ -1004,8 +992,7 @@ pub const Gen = struct {
                 try g.o0(.dex);
                 try g.branch(.bne, l);
             }
-            try g.block(p.body);
-            try g.ldAcc(0);
+            try g.procBody(p.body);
             g.bind(g.frame.exit);
             try g.o0(.rts);
             return;
@@ -1013,14 +1000,8 @@ pub const Gen = struct {
         if (slots.len == 0) {
             // A proc with no arguments and no locals needs no frame:
             // only the check of the 6502 stack of `enter`, inline.
-            const ok = try g.label();
-            try g.o0(.tsx);
-            try g.o(.cpx, .imm, 0x30);
-            try g.branch(.bcs, ok);
-            try g.stop(.stack);
-            g.bind(ok);
-            try g.block(p.body);
-            try g.ldAcc(0);
+            try g.stackCheck(id);
+            try g.procBody(p.body);
             g.bind(g.frame.exit);
             try g.o0(.rts);
             return;
@@ -1028,12 +1009,43 @@ pub const Gen = struct {
         try g.setLine();
         try g.o(.ldx, .imm, g.frame.locals);
         try g.rtCall(.enter);
-        try g.block(p.body);
-        try g.ldAcc(0);
+        try g.procBody(p.body);
         g.bind(g.frame.exit);
         try g.o(.ldx, .imm, g.frame.locals);
         try g.rtCall(.leave);
         try g.o0(.rts);
+    }
+
+    /// The check of the 6502 stack at the start of a proc: in each proc,
+    /// or with no recursion one check at the start of the top level for
+    /// the longest chain of calls.
+    fn stackCheck(g: *Gen, id: u16) Error!void {
+        var lim: u16 = 0x30;
+        if (g.call_depth) |d| {
+            if (id != 0) return;
+            lim += @intCast(2 * d);
+        }
+        const ok = try g.label();
+        try g.o0(.tsx);
+        try g.o(.cpx, .imm, lim);
+        try g.branch(.bcs, ok);
+        try g.stop(.stack);
+        g.bind(ok);
+    }
+
+    /// The body of a proc, and its value in ACC: 0 at the end. A return
+    /// at the end needs no jump to the exit, which follows.
+    fn procBody(g: *Gen, body: []const Stmt) Error!void {
+        if (body.len > 0 and body[body.len - 1].k == .ret) {
+            const last = body[body.len - 1];
+            try g.block(body[0 .. body.len - 1]);
+            g.line = last.line;
+            g.lead = false;
+            if (last.k.ret) |x| try g.expr(x) else try g.ldAcc(0);
+            return;
+        }
+        try g.block(body);
+        try g.ldAcc(0);
     }
 
     // ---- Statements ----
@@ -1392,19 +1404,6 @@ pub const Gen = struct {
         try g.o(.sta, .zp, to);
         try g.o(.lda, .zp, g.acc(1));
         try g.o(.sta, .zp, to + 1);
-    }
-
-    /// A global, or a local in a static frame.
-    fn plainVar(g: *Gen, x: *const Expr) bool {
-        return x.k == .global or (x.k == .local and g.frame.base != null);
-    }
-    /// An operation on byte i of a variable that plainVar accepts.
-    fn varOp(g: *Gen, op: enc.Op, x: *const Expr, i: u1) Error!void {
-        switch (x.k) {
-            .global => |id| try g.glob(op, id, i),
-            .local => |sl| try g.slotOp(op, g.frame.off[sl], i),
-            else => unreachable,
-        }
     }
 
     fn overflowCheck(g: *Gen) Error!void {
@@ -2274,24 +2273,17 @@ pub const Gen = struct {
                 return;
             }
         }
-        // One side a global or a variable of a static frame: the other
-        // side goes to ACC, and the op reads the variable from its place,
-        // with no copy to B. + & | ^ can swap their sides.
+        // One side a global or a variable of a static frame: the op reads
+        // it from its place, with no copy to B. + & | ^ can swap their
+        // sides. The other side goes to ACC, or is the operand of the
+        // LDA when it is a variable too.
         if (op == .add or op == .sub or op == .band or op == .bor or op == .bxor) {
             const commute = op != .sub;
             const v: ?*const Expr = if (g.wordSimple(y)) y else if (commute and g.wordSimple(x) and pure(y)) x else null;
             if (v) |side| {
                 const other = if (side == y) x else y;
-                try g.expr(other);
-        // A variable operand of + - & | ^ is the operand of ADC, SBC,
-        // AND, ORA, or EOR, with no copy in B: on the right, or on the
-        // left of + & | ^ when the right side has no effect.
-        if (op == .add or op == .sub or op == .band or op == .bor or op == .bxor) {
-            const yv = g.plainVar(y);
-            const xv = g.plainVar(x);
-            const m: ?*const Expr = if (yv) y else if (xv and op != .sub and pure(y)) x else null;
-            if (m) |mv| {
-                const e = if (mv == y) x else y;
+                const direct = g.wordSimple(other);
+                if (!direct) try g.expr(other);
                 const f: enc.Op = switch (op) {
                     .add => .adc,
                     .sub => .sbc,
@@ -2301,17 +2293,10 @@ pub const Gen = struct {
                 };
                 if (op == .add) try g.o0(.clc);
                 if (op == .sub) try g.o0(.sec);
-                for (0..2) |i| {
-                    try g.o(.lda, .zp, g.acc(@intCast(i)));
-                    try g.opByte(f, side, @intCast(i));
-                const ev = g.plainVar(e);
-                if (!ev) try g.expr(e);
-                if (op == .add) try g.o0(.clc);
-                if (op == .sub) try g.o0(.sec);
-                for (0..2) |i| {
-                    if (ev) try g.varOp(.lda, e, @intCast(i)) else try g.o(.lda, .zp, g.acc(@intCast(i)));
-                    try g.varOp(f, mv, @intCast(i));
-                    try g.o(.sta, .zp, g.acc(@intCast(i)));
+                for (0..2) |k| {
+                    if (direct) try g.opByte(.lda, other, @intCast(k)) else try g.o(.lda, .zp, g.acc(@intCast(k)));
+                    try g.opByte(f, side, @intCast(k));
+                    try g.o(.sta, .zp, g.acc(@intCast(k)));
                 }
                 if (op == .add or op == .sub) try g.overflowCheck();
                 return;
@@ -2500,7 +2485,6 @@ pub const Gen = struct {
                     if (g.lowable(args[1])) {
                         try g.lowByte(args[1]);
                     } else {
-                    if (g.lowSimple(args[1])) try g.ldaLow(args[1]) else {
                         try g.expr(args[1]);
                         try g.o(.lda, .zp, g.acc(0));
                     }

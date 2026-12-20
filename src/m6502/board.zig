@@ -71,11 +71,6 @@ pub const Board = struct {
     prg_banks: u8 = 2,
     ram_lo: u16 = 0,
 
-    /// The address of the first byte of code: after the BASIC line, or
-    /// the start of the ROM.
-    pub fn org(b: *const Board) u16 {
-        return if (b.nes) b.load else b.load + 12;
-    }
     /// The 2 bytes of the zero page that hold the line for a stop, or 0
     /// for 2 bytes of the static RAM. They are outside `zp_lo` to
     /// `zp_hi`, which a stop puts back before it prints the line.
@@ -85,6 +80,12 @@ pub const Board = struct {
     /// them, and the start clears them. 0 and 0 for none.
     low_lo: u16 = 0,
     low_hi: u16 = 0,
+
+    /// The address of the first byte of code: after the BASIC line, or
+    /// the start of the ROM.
+    pub fn org(b: *const Board) u16 {
+        return if (b.nes) b.load else b.load + 12;
+    }
 };
 
 /// The free bytes of the zero page: $FB to $FE, and the temporary bytes
