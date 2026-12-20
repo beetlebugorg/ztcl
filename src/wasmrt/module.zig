@@ -1271,7 +1271,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 if (fr.kind == .func) {
                     k.resolve(fr, k.pc());
                     // A branch to the end leaves the results at the label.
-                    k.cur_h = k.height(fr.height + fr.results.len);
+                    k.cur_h = k.height(fr.height + slots(fr.results));
                     try k.emit(.{ .op = op.ret });
                 } else {
                     k.resolve(fr, k.pc());

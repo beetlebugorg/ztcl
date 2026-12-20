@@ -141,14 +141,17 @@ fn Ops(comptime T: type) type {
         fn sqrt(x: T) T {
             return @sqrt(x);
         }
+        // A NaN gives x + x, the quiet NaN of the same payload, on each
+        // target and in each build: the JIT gives the bits of `roundps`
+        // and `frintp`, which quiet it the same way.
         fn ceil(x: T) T {
-            return @ceil(x);
+            return if (std.math.isNan(x)) x + x else @ceil(x);
         }
         fn floor(x: T) T {
-            return @floor(x);
+            return if (std.math.isNan(x)) x + x else @floor(x);
         }
         fn trunc(x: T) T {
-            return @trunc(x);
+            return if (std.math.isNan(x)) x + x else @trunc(x);
         }
         fn nearest(x: T) T {
             return exec.nearest(T, x);
