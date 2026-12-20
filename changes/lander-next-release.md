@@ -1,0 +1,1 @@
+- The land comment named a release that went out, such as v1.0.0-beta.24 after v1.0.0-beta.25, when a release number had no tag: the next release is now one past the highest tag.

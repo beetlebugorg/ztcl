@@ -195,7 +195,7 @@ lassign [dev lander shots t origin/main shots 7] rc out
 check "shots: none for another issue" $out ""
 
 # 6. The next release of a comment is never a release that went out: a
-# name that is already a tag goes up to the first number with no tag.
+# name that is already a tag goes up to one past the highest tag.
 wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext v1.0.0-beta.1\n"
 check "next: no tag" [lindex [dev lander next t] 1] v1.0.0-beta.1
 g $wc tag v1.0.0-beta.1
@@ -205,6 +205,12 @@ g $wc push -q origin v1.0.0-beta.1 v1.0.0-beta.2
 # fetch of main does not bring them to the checkout.
 g $wc tag -d v1.0.0-beta.1 v1.0.0-beta.2
 check "next: past the tags of origin" [lindex [dev lander next t] 1] v1.0.0-beta.3
+# A skipped release (no tag v1.0.0-beta.3 or 4) does not stop the count
+# below the highest tag.
+g $wc tag v1.0.0-beta.5
+g $wc push -q origin v1.0.0-beta.5
+g $wc tag -d v1.0.0-beta.5
+check "next: past a skipped release" [lindex [dev lander next t] 1] v1.0.0-beta.6
 wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\n"
 
 # The repo check of a repository (tools/check-repo.tcl) runs on the tip.
