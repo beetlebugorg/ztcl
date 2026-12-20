@@ -175,8 +175,13 @@ pub const Asm = struct {
 
     /// Makes room for one instruction. Each public emit function calls
     /// it first, so the parts of the encoding append with no check.
-    fn reserve(s: *Asm) Allocator.Error!void {
-        try s.buf.ensureUnusedCapacity(s.a, max_len);
+    inline fn reserve(s: *Asm) Allocator.Error!void {
+        if (s.buf.capacity - s.buf.items.len < max_len) try s.grow();
+    }
+
+    /// The slow path of `reserve`: at least double the buffer.
+    noinline fn grow(s: *Asm) Allocator.Error!void {
+        try s.buf.ensureTotalCapacity(s.a, @max(2 * s.buf.capacity, s.buf.items.len + max_len, 256));
     }
 
     /// Makes room for the code of `n` bytecode instructions at once.
@@ -186,15 +191,15 @@ pub const Asm = struct {
         try s.fixups.ensureTotalCapacity(s.a, labels);
     }
 
-    fn byte(s: *Asm, b: u8) Allocator.Error!void {
+    inline fn byte(s: *Asm, b: u8) Allocator.Error!void {
         s.buf.appendAssumeCapacity(b);
     }
 
-    fn put(s: *Asm, b: []const u8) Allocator.Error!void {
+    inline fn put(s: *Asm, b: []const u8) Allocator.Error!void {
         s.buf.appendSliceAssumeCapacity(b);
     }
 
-    fn i32le(s: *Asm, v: i32) Allocator.Error!void {
+    inline fn i32le(s: *Asm, v: i32) Allocator.Error!void {
         var b: [4]u8 = undefined;
         std.mem.writeInt(i32, &b, v, .little);
         try s.put(&b);
@@ -203,7 +208,7 @@ pub const Asm = struct {
     /// The REX prefix, when one is needed. `byte_regs` names the fields
     /// that hold 8-bit registers: then `spl`, `bpl`, `sil`, and `dil`
     /// need a REX prefix.
-    fn rex(s: *Asm, w: bool, reg: u4, rm: Rm, byte_regs: Bytes) Allocator.Error!void {
+    inline fn rex(s: *Asm, w: bool, reg: u4, rm: Rm, byte_regs: Bytes) Allocator.Error!void {
         var v: u8 = 0x40;
         if (w) v |= 8;
         if (reg >= 8) v |= 4;
@@ -221,7 +226,7 @@ pub const Asm = struct {
     }
 
     /// The ModRM byte, the SIB byte, and the displacement.
-    fn modrm(s: *Asm, reg: u4, rm: Rm) Allocator.Error!void {
+    inline fn modrm(s: *Asm, reg: u4, rm: Rm) Allocator.Error!void {
         const rr: u8 = @as(u8, reg) & 7;
         switch (rm) {
             .reg => |q| try s.byte(0xC0 | rr << 3 | (@as(u8, q) & 7)),
@@ -241,7 +246,7 @@ pub const Asm = struct {
 
     /// One instruction with an optional legacy prefix, a REX prefix when
     /// needed, the opcode bytes, and the ModRM part.
-    fn op(s: *Asm, prefix: ?u8, w: bool, opcode: []const u8, reg: u4, rm: Rm, byte_regs: Bytes) Allocator.Error!void {
+    inline fn op(s: *Asm, prefix: ?u8, w: bool, opcode: []const u8, reg: u4, rm: Rm, byte_regs: Bytes) Allocator.Error!void {
         if (prefix) |p| try s.byte(p);
         try s.rex(w, reg, rm, byte_regs);
         try s.put(opcode);
