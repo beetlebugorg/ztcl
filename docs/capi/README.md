@@ -26,3 +26,4 @@ The pages:
 - [The event loop](event.md): timers, file handlers, idle handlers, and the event queue.
 - [Dynamic strings](str.md): `Tcl_DString`, lists in C strings, patterns, and UTF-8.
 - [Hash tables](hash.md): `Tcl_HashTable` with string and word keys.
+- [Packages and stubs](pkg.md): the init function of an extension, `Tcl_InitStubs`, and the packages of a program.
