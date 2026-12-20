@@ -133,6 +133,23 @@ fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
             try ps.append(it.alloc(), .{ .int = @intCast(cs[i]) });
         }
         try items.appendSlice(it.alloc(), &.{ .{ .str = "profile" }, try value.newList(it.alloc(), ps.items) });
+        // {name bytes ...}: the bytes from each mark to the next, the
+        // most first. The marks are in the order of their addresses.
+        const sz = arena.allocator().alloc(u64, img.marks.len) catch return error.OutOfMemory;
+        for (sz, 0..) |*z, i| z.* = if (i + 1 < img.marks.len) img.marks[i + 1].addr - img.marks[i].addr else 0;
+        for (order, 0..) |*o, i| o.* = i;
+        std.mem.sort(usize, order, sz, struct {
+            fn gt(c: []u64, x: usize, y: usize) bool {
+                return c[x] > c[y];
+            }
+        }.gt);
+        var ss: std.ArrayList(Value) = .empty;
+        for (order) |i| {
+            if (sz[i] == 0) break;
+            try ss.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, img.marks[i].name) });
+            try ss.append(it.alloc(), .{ .int = @intCast(sz[i]) });
+        }
+        try items.appendSlice(it.alloc(), &.{ .{ .str = "sizes" }, try value.newList(it.alloc(), ss.items) });
     }
     return value.newList(it.alloc(), items.items);
 }

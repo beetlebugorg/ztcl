@@ -473,6 +473,21 @@ pub const Gen = struct {
         for (0..nlocals) |j| off[p.nargs + j] = @intCast(2 * j);
         for (0..p.nargs) |i| off[i] = @intCast(2 * nlocals + 2 + 2 * (p.nargs - 1 - i));
         g.frame = .{ .off = off, .locals = @intCast(2 * nlocals), .exit = try g.label() };
+        if (slots.len == 0) {
+            // A proc with no arguments and no locals needs no frame:
+            // only the check of the 6502 stack of `enter`, inline.
+            const ok = try g.label();
+            try g.o0(.tsx);
+            try g.o(.cpx, .imm, 0x30);
+            try g.branch(.bcs, ok);
+            try g.stop(.stack);
+            g.bind(ok);
+            try g.block(p.body);
+            try g.ldAcc(0);
+            g.bind(g.frame.exit);
+            try g.o0(.rts);
+            return;
+        }
         try g.setLine();
         try g.o(.ldx, .imm, g.frame.locals);
         try g.rtCall(.enter);
@@ -739,6 +754,29 @@ pub const Gen = struct {
     }
 
     /// N = 1 when x < y, signed, for the zero page words x and y.
+    /// An operand of a compare: a 16-bit int in the zero page, or a
+    /// constant.
+    const Opnd = union(enum) { zp: u16, imm: u16 };
+
+    fn opO(g: *Gen, op: enc.Op, v: Opnd, i: u1) Error!void {
+        switch (v) {
+            .zp => |z| try g.o(op, .zp, z + i),
+            .imm => |k| try g.o(op, .imm, if (i == 0) k & 0xff else k >> 8),
+        }
+    }
+
+    /// lessN with operands that can be constants.
+    fn lessO(g: *Gen, x: Opnd, y: Opnd) Error!void {
+        const d = try g.label();
+        try g.opO(.lda, x, 0);
+        try g.opO(.cmp, y, 0);
+        try g.opO(.lda, x, 1);
+        try g.opO(.sbc, y, 1);
+        try g.branch(.bvc, d);
+        try g.o(.eor, .imm, 0x80);
+        g.bind(d);
+    }
+
     fn lessN(g: *Gen, x: u16, y: u16) Error!void {
         const d = try g.label();
         try g.o(.lda, .zp, x);
@@ -763,8 +801,23 @@ pub const Gen = struct {
                     return;
                 },
                 .lt, .ge, .gt, .le => {
-                    try g.operands(b.a, b.b);
                     const skip = try g.label();
+                    // A constant side is an immediate operand.
+                    if (b.a.k == .int or b.b.k == .int) {
+                        const kx = b.a.k == .int;
+                        const v = try g.int16(if (kx) b.a.k.int else b.b.k.int);
+                        try g.expr(if (kx) b.b else b.a);
+                        const acc_v: Opnd = .{ .zp = g.acc(0) };
+                        const imm_v: Opnd = .{ .imm = v };
+                        const l_v = if (kx) imm_v else acc_v;
+                        const r_v = if (kx) acc_v else imm_v;
+                        if (b.op == .lt or b.op == .ge) try g.lessO(l_v, r_v) else try g.lessO(r_v, l_v);
+                        try g.branch(if (b.op == .lt or b.op == .gt) .bmi else .bpl, skip);
+                        try g.jmp(l);
+                        g.bind(skip);
+                        return;
+                    }
+                    try g.operands(b.a, b.b);
                     // N = 1 when left < right for lt and ge, and when
                     // right < left for gt and le.
                     if (b.op == .lt or b.op == .ge) try g.lessN(g.acc(0), g.bz(0)) else try g.lessN(g.bz(0), g.acc(0));
@@ -774,9 +827,24 @@ pub const Gen = struct {
                     return;
                 },
                 .eq, .ne => {
-                    try g.operands(b.a, b.b);
                     const skip = try g.label();
                     const jump = try g.label();
+                    if (b.a.k == .int or b.b.k == .int) {
+                        const kx = b.a.k == .int;
+                        const v = try g.int16(if (kx) b.a.k.int else b.b.k.int);
+                        try g.expr(if (kx) b.b else b.a);
+                        try g.o(.lda, .zp, g.acc(0));
+                        try g.o(.cmp, .imm, v & 0xff);
+                        try g.branch(.bne, if (b.op == .eq) jump else skip);
+                        try g.o(.lda, .zp, g.acc(1));
+                        try g.o(.cmp, .imm, v >> 8);
+                        try g.branch(if (b.op == .eq) .beq else .bne, skip);
+                        g.bind(jump);
+                        try g.jmp(l);
+                        g.bind(skip);
+                        return;
+                    }
+                    try g.operands(b.a, b.b);
                     try g.o(.lda, .zp, g.acc(0));
                     try g.o(.cmp, .zp, g.bz(0));
                     try g.branch(.bne, if (b.op == .eq) jump else skip);
@@ -1055,6 +1123,42 @@ pub const Gen = struct {
                 return;
             },
             else => {},
+        }
+        // A constant operand of + - & | ^ is the operand of ADC, SBC, AND,
+        // ORA, or EOR: no load of B. The constant can be on either side
+        // of + & | ^.
+        if (op == .add or op == .sub or op == .band or op == .bor or op == .bxor) {
+            const other: ?*const Expr = if (y.k == .int) x else if (x.k == .int and op != .sub) y else null;
+            if (other) |e| {
+                const v = try g.int16(if (y.k == .int) y.k.int else x.k.int);
+                try g.expr(e);
+                const f: enc.Op = switch (op) {
+                    .add => .adc,
+                    .sub => .sbc,
+                    .band => .@"and",
+                    .bor => .ora,
+                    else => .eor,
+                };
+                if (op == .add) try g.o0(.clc);
+                if (op == .sub) try g.o0(.sec);
+                for (0..2) |i| {
+                    const part: u16 = if (i == 0) v & 0xff else v >> 8;
+                    // An AND with $FF or an ORA or EOR with 0 keeps the
+                    // byte; an AND with 0 clears it.
+                    if (op != .add and op != .sub) {
+                        if ((op == .band and part == 0xff) or (op != .band and part == 0)) continue;
+                    }
+                    if (op == .band and part == 0) {
+                        try g.o(.lda, .imm, 0);
+                    } else {
+                        try g.o(.lda, .zp, g.acc(@intCast(i)));
+                        try g.o(f, .imm, part);
+                    }
+                    try g.o(.sta, .zp, g.acc(@intCast(i)));
+                }
+                if (op == .add or op == .sub) try g.overflowCheck();
+                return;
+            }
         }
         try g.operands(x, y);
         const a0 = g.acc(0);

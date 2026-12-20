@@ -437,3 +437,42 @@ test "6502: a simple left side after the right side keeps the order of Tcl" {
         \\
     );
 }
+
+test "6502: a proc with no variables has no frame and still stops a deep recursion" {
+    try expectOut("set n 0\nproc tick {} { global n; incr n }\ntick\ntick\nputs $n", "2\n");
+    try expectStop("proc down {} { down }\ndown", .stack, 1);
+}
+
+test "6502: a constant operand of + - & | ^ on either side" {
+    try expectOut(
+        \\set x 300
+        \\puts [expr {$x + 5}]
+        \\puts [expr {5 + $x}]
+        \\puts [expr {$x - 301}]
+        \\puts [expr {$x & 255}]
+        \\puts [expr {255 & $x}]
+        \\puts [expr {$x & -256}]
+        \\puts [expr {$x | 3}]
+        \\puts [expr {$x ^ 256}]
+        \\puts [expr {-16384 + $x}]
+    , "305\n305\n-1\n44\n44\n256\n303\n44\n-16084\n");
+    try expectStop("set x 32767\nputs [expr {$x + 1}]", .overflow, 2);
+    try expectStop("set x -32768\nputs [expr {$x - 1}]", .overflow, 2);
+}
+
+test "6502: a compare with a constant in a condition" {
+    try expectOut(
+        \\set n 0
+        \\foreach v {-32768 -5 0 4 5 6 32767} {
+        \\    if {$v < 5} { incr n 1 }
+        \\    if {$v >= 5} { incr n 10 }
+        \\    if {$v > 5} { incr n 100 }
+        \\    if {$v <= 5} { incr n 1000 }
+        \\    if {5 < $v} { incr n 10000 }
+        \\    if {$v == 5} { incr n -1 }
+        \\    if {5 != $v} { incr n -2 }
+        \\    if {-5 > $v} { incr n -3 }
+        \\}
+        \\puts $n
+    , "25218\n");
+}
