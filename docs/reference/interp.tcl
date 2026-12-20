@@ -60,7 +60,7 @@ command interp {
         error {interp transfer} {wrong # args: should be "interp transfer srcPath channel destPath"} {TCL WRONGARGS} -tcl 9.1
     }
     subcommand create {
-        synopsis {interp create ?-safe? ?-meter NAME? ?--? ?PATH?}
+        synopsis {interp create ?-safe? ?-capabilities LIST? ?-meter NAME? ?--? ?PATH?}
         summary {Makes a new child interpreter and gives its path.}
         description {
             Makes a new interpreter at PATH and gives PATH. With no PATH the name is `interpN`, with the first N from 0 that no child of the current interpreter has. A PATH with more than one name makes a child of the interpreter of the path before the last name, and that interpreter must exist.
@@ -102,6 +102,16 @@ command interp {
             description {With `-safe`, the child gets each command of each capability of its parent as a hidden command, also the ones that the safe interpreter of Tcl has visible, such as `chan`, `clock`, `time`, and `interp`, and the commands of ztcl such as `ztcl::file` (the hidden command `ztcl:file`). A capability that the parent lacks gives no command. Each child of the child is strict too. An embedder sets `Interp.safe_strict` for each safe child of an interpreter. The message of a bad option lists only `-safe` and `--`.}
             example {set t [interp create -safe -strict]; interp eval $t {info commands interp}} {}
             noerrors {A flag has no value to check.}
+        }
+        option -capabilities {
+            ztcl 1.0.0-beta.26
+            value LIST
+            type {list of capability names}
+            summary {Gives the child only some capabilities of its parent.}
+            description {The child gets only the capabilities of LIST, such as `socket` and `file`, and no command of the others. Each name must be a capability that the parent has, visible or hidden: a child never has more capabilities than its parent. An empty list gives the child none. With `-safe`, the commands of the capabilities of LIST are hidden as usual. Each child of the child has at most its capabilities. The network policy of the child is that of its parent. The message of a bad option lists only `-safe` and `--`.}
+            example {interp create -capabilities {} bare; interp eval bare {info commands interp}} {}
+            error {interp create -capabilities {bogus} x} {unknown capability "bogus"} {TCL VALUE CAPABILITY}
+            error {interp create -capabilities {exec} x} {the parent has no capability "exec"} {TCL VALUE CAPABILITY}
         }
         option -meter {
             ztcl 1.0.0-beta.1

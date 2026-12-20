@@ -248,7 +248,9 @@ pub fn resolve(it: *Interp, path: Value) Error!*Interp {
     return cur;
 }
 
-fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.TclVersion) Error!*Interp {
+/// `caps`, from `-capabilities`, keeps only those capabilities of the
+/// parent (ztcl#2532). Null keeps each one.
+fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?u64) Error!*Interp {
     const a = it.alloc();
     const raw = it.heap.backing;
     const child = raw.create(Interp) catch return error.OutOfMemory;
@@ -329,7 +331,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         // interpreter that gets its messages. A child has no `vm`, so
         // the limits of `vm_host` count the guests of one interpreter.
         const no_thread = ~@as(u64, @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm));
-        try child.allow((if (child.fs_ok()) it.capabilities else it.capabilities & ~@as(u64, 8 | 16)) & no_thread);
+        const keep = caps orelse std.math.maxInt(u64);
+        try child.allow((if (child.fs_ok()) it.capabilities else it.capabilities & ~@as(u64, 8 | 16)) & no_thread & keep);
         // `exit` and `load` of the parent, which no capability gives:
         // Tcl gives each child both. A parent with neither gives none.
         for ([_][]const u8{ "exit", "load" }) |n| {
@@ -348,7 +351,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     // not even a hidden one.
     if (child.is_safe) {
         const event = @backingInt(interp.Capability.event);
-        const reach = it.capabilities | it.hidden_caps;
+        const reach = (it.capabilities | it.hidden_caps) & (caps orelse std.math.maxInt(u64));
         try child.allow(reach & event);
         const no = event | @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm);
         try giveCaps(it, child, reach & ~@as(u64, no));
@@ -1409,6 +1412,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
         var strict = false;
         var ver = it.tcl;
         var meter_name: ?[]const u8 = null;
+        var caps: ?Value = null;
         var path: ?Value = null;
         var k: usize = 0;
         var end_opts = false;
@@ -1440,6 +1444,13 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
                     ver = interp.TclVersion.parse(t) orelse return it.failCode("TCL VALUE TCLVERSION", "bad Tcl version \"{s}\": must be 8.6, 9.0, or 9.1", .{t});
                     continue;
                 }
+                // `-capabilities LIST` is an option of ztcl#2532: the
+                // child gets only these capabilities of its parent.
+                if (eql(o, "-capabilities") and k + 1 < args.len) {
+                    k += 1;
+                    caps = args[k];
+                    continue;
+                }
                 // `-meter NAME` is an option of ztcl#243, with the
                 // capability `meter`: the child counts in that meter.
                 if (eql(o, "-meter") and k + 1 < args.len and it.capabilities & @backingInt(interp.Capability.meter) != 0) {
@@ -1452,7 +1463,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             if (path != null) return it.wrongArgs("interp create ?-safe? ?--? ?path?");
             path = args[k];
         }
-        return createPath(it, path, safe, strict, ver, meter_name);
+        return createPath(it, path, safe, strict, ver, meter_name, caps);
     }
     if (eql(sub, "delete")) {
         for (args) |v| {
@@ -1562,7 +1573,7 @@ fn passChanCmd(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move: 
 /// `interp create` after its options: makes the child at the path of
 /// list `path` from `it`, or a new name `interpN` with no path, and
 /// gives the path. The C slot `Tcl_CreateSlave` calls it too.
-pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: interp.TclVersion, meter_name: ?[]const u8) Error!Value {
+pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: interp.TclVersion, meter_name: ?[]const u8, caps: ?Value) Error!Value {
     const a = it.alloc();
     const i: usize = 0;
     var one: [1]Value = undefined;
@@ -1588,7 +1599,20 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
             if (!parent.children.contains(name) and parent.findCommand(name) == null) break;
         }
     }
-    const child = try create(parent, name, safe, strict, ver);
+    var keep: ?u64 = null;
+    if (caps) |v| {
+        var bits: u64 = 0;
+        for (try it.list(v)) |w| {
+            const n = try it.str(w);
+            const c = std.meta.stringToEnum(interp.Capability, n) orelse
+                return it.failCode("TCL VALUE CAPABILITY", "unknown capability \"{s}\"", .{n});
+            if ((parent.capabilities | parent.hidden_caps) & @backingInt(c) == 0)
+                return it.failCode("TCL VALUE CAPABILITY", "the parent has no capability \"{s}\"", .{n});
+            bits |= @backingInt(c);
+        }
+        keep = bits;
+    }
+    const child = try create(parent, name, safe, strict, ver, keep);
     if (meter_name) |mn| {
         const mt = @import("meter.zig");
         const m = try (try mt.registry(it)).obtain(mn);

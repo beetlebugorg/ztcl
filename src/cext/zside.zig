@@ -689,7 +689,7 @@ pub const ops = struct {
         // A child needs the capability `interp`, as the command does.
         if (it.capabilities & @backingInt(interp_mod.Capability.interp) == 0)
             return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", "::interp" }, "invalid command name \"::interp\"", .{});
-        return @import("../child.zig").createPath(it, args[0], try it.int(args[1]) != 0, false, it.tcl, null);
+        return @import("../child.zig").createPath(it, args[0], try it.int(args[1]) != 0, false, it.tcl, null, null);
     }
     pub fn ns_find(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
         const ns = @import("../ns.zig");

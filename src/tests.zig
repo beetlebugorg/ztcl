@@ -874,6 +874,24 @@ test "interp limit commands: the stop, the callback, and no escape" {
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
 
+test "interp create -capabilities keeps a subset of the capabilities of the parent (#2532)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.clock));
+    const cases = [_][2][]const u8{
+        .{ "interp create -capabilities {clock} a; list [a eval {info commands clock}] [a eval {info commands interp}]", "clock {}" },
+        .{ "interp create -capabilities {} b; b eval {info commands clock}", "" },
+        .{ "interp create -capabilities {interp} c; c eval {interp create d; d eval {info commands clock}}", "" },
+        .{ "interp create -capabilities {bogus} x", "!unknown capability \"bogus\"" },
+        .{ "interp create -capabilities {exec} x", "!the parent has no capability \"exec\"" },
+        .{ "c eval {interp create -capabilities {clock} e}", "!the parent has no capability \"clock\"" },
+        .{ "interp exists x", "0" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
 test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
