@@ -166,6 +166,9 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     defer if (own) {
         it.cmd_saved = it.cmd_base -| (it.compute_limit + it.lim_hold);
     };
+    // The limits of an embedder on the interpreter itself (libztcl).
+    const self_lim = own and !it.self_limited and @import("../interplimit.zig").enterSelf(it);
+    defer if (self_lim) @import("../interplimit.zig").leaveSelf(it);
     // A child over its limit of `interp limit memory` (ztcl#2543) fails
     // before it runs, and at the end of a run, after a collection.
     const lim = @import("../interplimit.zig");

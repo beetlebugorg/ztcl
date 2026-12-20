@@ -10,7 +10,9 @@
 # stub libraries of Tcl 9 (tests/libztcl/stubs9ext.c) and loads it. At
 # 8.6 it runs tests/libztcl/tommath86.c, the bignum functions of a
 # _tkinter of 8.6 (ztcl#1968), with the headers of the kit. At each
-# level it runs tests/libztcl/events.c, the event functions (ztcl#1969).
+# level it runs tests/libztcl/events.c, the event functions (ztcl#1969),
+# and tests/libztcl/limits.c, the limits of an interp on itself
+# (ztcl#2568).
 # Use: tools/libztcl/size9.sh [zig]
 # CC is the C compiler: cc by default, `zig cc` on Windows.
 # Exit status: 0 passed, 1 failed.
@@ -29,8 +31,8 @@ for level in 8.6 9.0 9.1; do
         continue
     fi
     # At 8.6, the bignum functions that a _tkinter of 8.6 imports.
-    tests="size9 new9 tommath9 events"
-    [ "$level" = 8.6 ] && tests="tommath86 events"
+    tests="size9 new9 tommath9 events limits"
+    [ "$level" = 8.6 ] && tests="tommath86 events limits"
     for t in $tests; do
         # tommath86 uses the headers of Tcl 8.6.16 of the kit.
         hdr=""

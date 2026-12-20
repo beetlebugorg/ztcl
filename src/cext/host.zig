@@ -213,6 +213,12 @@ pub const Op = enum(u32) {
     /// {name text atEnd}: puts the bytes of `text` (one character each)
     /// back into the input of the channel (`chan.slotUngets`).
     chan_ungets = 53,
+    /// {value endMs cmdGran timeGran fn ctx}: the limits of the interp on
+    /// itself (`interplimit.setSelf`); an empty value or end is no
+    /// limit, and fn and ctx are the addresses of the C handler.
+    limit_self = 54,
+    /// The `TCL_LIMIT_*` bits of the exceeded limits of the interp.
+    limit_out = 55,
     _,
 };
 

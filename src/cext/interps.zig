@@ -1046,6 +1046,35 @@ fn timeOver(l: *Limit) bool {
     return l.time.sec < t.sec or (l.time.sec == t.sec and l.time.usec < t.usec);
 }
 
+/// Gives the active limits of `l` to the interp of ztcl, which checks
+/// them in each eval (`interplimit.setSelf`), as Tcl does.
+fn sync(l: *Limit) void {
+    var list: std.ArrayList(*Obj) = .empty;
+    if (l.active & LIMIT_COMMANDS != 0) push(&list, obj.Tcl_NewWideIntObj(l.commands)) else word(&list, "");
+    if (l.active & LIMIT_TIME != 0) {
+        push(&list, obj.Tcl_NewWideIntObj(@as(i64, l.time.sec) * 1000 + @divFloor(@as(i64, l.time.usec), 1000)));
+    } else word(&list, "");
+    push(&list, obj.Tcl_NewWideIntObj(l.gran_commands));
+    push(&list, obj.Tcl_NewWideIntObj(l.gran_time));
+    push(&list, obj.Tcl_NewWideIntObj(@intCast(@intFromPtr(&nativeHandler))));
+    push(&list, obj.Tcl_NewWideIntObj(@intCast(@intFromPtr(l))));
+    _ = op(l.ip, .limit_self, &list);
+}
+
+/// The handler that ztcl calls at a limit of an eval: the C handlers of
+/// the type run, and can raise the limit.
+fn nativeHandler(ctx: ?*anyopaque, ty: c_int) callconv(.c) void {
+    const l: *Limit = @ptrCast(@alignCast(ctx.?));
+    l.exceeded |= ty;
+    runHandlers(l, ty);
+}
+
+/// The `TCL_LIMIT_*` bits of the limits that stopped an eval of ztcl.
+fn outBits(l: *Limit) c_int {
+    if (l.active == 0 or opNone(l.ip, .limit_out) != OK) return 0;
+    return @intCast(replyInt());
+}
+
 fn runHandlers(l: *Limit, ty: c_int) void {
     // A handler can remove handlers, so the list is copied first.
     const copy = gpa.dupe(Handler, l.handlers.items) catch oom();
@@ -1084,13 +1113,15 @@ pub fn Tcl_LimitCheck(ip: *Interp) callconv(.c) c_int {
 }
 
 pub fn Tcl_LimitExceeded(ip: *Interp) callconv(.c) c_int {
-    return @intFromBool(limitOf(ip).exceeded != 0);
+    const l = limitOf(ip);
+    return @intFromBool((l.exceeded | outBits(l)) & l.active != 0);
 }
 
 pub fn Tcl_LimitSetCommands(ip: *Interp, n: abi.Size) callconv(.c) void {
     const l = limitOf(ip);
     l.commands = @intCast(n);
     l.exceeded &= ~LIMIT_COMMANDS;
+    sync(l);
 }
 
 pub fn Tcl_LimitGetCommands(ip: *Interp) callconv(.c) abi.Size {
@@ -1101,6 +1132,7 @@ pub fn Tcl_LimitSetTime(ip: *Interp, t: *const Time) callconv(.c) void {
     const l = limitOf(ip);
     l.time = t.*;
     l.exceeded &= ~LIMIT_TIME;
+    sync(l);
 }
 
 pub fn Tcl_LimitGetTime(ip: *Interp, t: *Time) callconv(.c) void {
@@ -1111,6 +1143,7 @@ pub fn Tcl_LimitSetGranularity(ip: *Interp, ty: c_int, g: c_int) callconv(.c) vo
     if (g < 1) return;
     const l = limitOf(ip);
     if (ty == LIMIT_COMMANDS) l.gran_commands = g else if (ty == LIMIT_TIME) l.gran_time = g;
+    if (l.active != 0) sync(l);
 }
 
 pub fn Tcl_LimitGetGranularity(ip: *Interp, ty: c_int) callconv(.c) c_int {
@@ -1123,17 +1156,21 @@ pub fn Tcl_LimitTypeEnabled(ip: *Interp, ty: c_int) callconv(.c) c_int {
 }
 
 pub fn Tcl_LimitTypeExceeded(ip: *Interp, ty: c_int) callconv(.c) c_int {
-    return @intFromBool(limitOf(ip).exceeded & ty != 0);
+    const l = limitOf(ip);
+    return @intFromBool((l.exceeded | outBits(l)) & l.active & ty != 0);
 }
 
 pub fn Tcl_LimitTypeSet(ip: *Interp, ty: c_int) callconv(.c) void {
-    limitOf(ip).active |= ty;
+    const l = limitOf(ip);
+    l.active |= ty;
+    sync(l);
 }
 
 pub fn Tcl_LimitTypeReset(ip: *Interp, ty: c_int) callconv(.c) void {
     const l = limitOf(ip);
     l.active &= ~ty;
     l.exceeded &= ~ty;
+    sync(l);
 }
 
 /// `TclZipfs_Mount` of Tcl 9 (ztcl#1362). libztcl has no zipfs: the

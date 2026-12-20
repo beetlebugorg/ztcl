@@ -61,6 +61,11 @@ const Handler = struct {
     in: ?*Interp = null,
 };
 
+/// The function of the C handlers of a limit of an interpreter on
+/// itself (`Tcl_LimitAddHandler` of libztcl): it gets the type, 1 for
+/// commands and 2 for time, as the `TCL_LIMIT_*` bits.
+pub const Native = *const fn (ctx: ?*anyopaque, kind: c_int) callconv(.c) void;
+
 pub const Limits = struct {
     value: ?u64 = null,
     cmd_gran: u32 = 1,
@@ -81,6 +86,10 @@ pub const Limits = struct {
     mem_cb: Handler = .{},
     /// True while the callback of the memory limit runs.
     mem_busy: bool = false,
+    /// The C handlers of a limit that the embedder set on the
+    /// interpreter itself (`setSelf`).
+    native: ?Native = null,
+    native_ctx: ?*anyopaque = null,
 };
 
 /// True when the memory limit of `it` is one of `interp limit memory`.
@@ -258,6 +267,7 @@ pub fn reached(it: *Interp) Error!void {
             .commands => l.cmd_cb,
             .time => l.time_cb,
         };
+        if (l.native) |f| f(l.native_ctx, if (h.kind == .commands) 1 else 2);
         if (cb.script) |s| if (cb.in) |in| try runHandler(it, in, s);
         apply(it, it.compute_limit + it.lim_hold);
         if (it.compute_limit > 0) return;
@@ -268,6 +278,10 @@ pub fn reached(it: *Interp) Error!void {
         }
         return failHit(it, again);
     }
+    // An eval of an embedder on an interpreter that stays over its own
+    // limit fails with no message, as in Tcl (TclLimitExceeded at the
+    // start of Tcl_EvalObjv).
+    if (h.at == it and it.self_limited) return it.failCode("NONE", "", .{});
     return failHit(it, h);
 }
 
@@ -361,6 +375,59 @@ fn runHandler(it: *Interp, in: *Interp, script: []const u8) Error!void {
     const r = in.eval(text);
     child.leave(it, in, s);
     _ = r catch |e| if (e == error.OutOfMemory) return e;
+}
+
+// ---- The limits of an embedder on the interpreter itself ----
+
+/// Sets the command limit (a value of `info cmdcount`) and the time
+/// limit (milliseconds since 1970) of `it` on itself, for the
+/// `Tcl_Limit*` functions of libztcl. Null takes a limit away. Each
+/// eval of `it` from the embedder checks them (`enterSelf`), and a
+/// change in a running eval takes effect at once.
+pub fn setSelf(it: *Interp, cmd_value: ?u64, end_ms: ?i64, cmd_gran: u32, time_gran: u32, native: ?Native, ctx: ?*anyopaque) Error!void {
+    if (cmd_value == null and end_ms == null and it.limits == null) return;
+    const l = try limitsOf(it);
+    if (l.value != cmd_value) l.cmd_out = false;
+    if (l.end_ms != end_ms) {
+        l.time_out = false;
+        l.check_at = std.math.maxInt(u64);
+    }
+    l.value = cmd_value;
+    l.end_ms = end_ms;
+    l.cmd_gran = @max(cmd_gran, 1);
+    l.time_gran = @max(time_gran, 1);
+    l.native = native;
+    l.native_ctx = ctx;
+    if (it.self_limited) {
+        const real = it.compute_limit + it.lim_hold;
+        if (end_ms != null and l.check_at == std.math.maxInt(u64)) l.check_at = real;
+        apply(it, real);
+    }
+}
+
+/// The `TCL_LIMIT_*` bits of the limits of `it` that are exceeded.
+pub fn selfOut(it: *const Interp) c_int {
+    const l = it.limits orelse return 0;
+    return @as(c_int, @intFromBool(l.cmd_out)) | @as(c_int, @intFromBool(l.time_out)) << 1;
+}
+
+/// The start of an eval of a root interpreter with limits on itself:
+/// the limits hold back their units. Gives true when it did.
+pub fn enterSelf(it: *Interp) bool {
+    const l = it.limits orelse return false;
+    if (it.parent != null or (l.value == null and l.end_ms == null)) return false;
+    const real = it.compute_limit + it.lim_hold;
+    started(it, real);
+    it.self_limited = true;
+    apply(it, real);
+    return true;
+}
+
+/// The end of the eval of `enterSelf`: the units come back.
+pub fn leaveSelf(it: *Interp) void {
+    it.compute_limit += it.lim_hold;
+    it.lim_hold = 0;
+    it.self_limited = false;
 }
 
 // ---- The command ----

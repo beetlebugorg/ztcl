@@ -802,6 +802,9 @@ pub const Interp = struct {
     /// `info cmdcount` is `cmd_base` less the real count left while the
     /// interpreter runs. `cmd_saved` keeps the count between calls.
     cmd_base: u64 = std.math.maxInt(u64),
+    /// True in an eval with limits of the embedder on the interpreter
+    /// itself (`interplimit.enterSelf`).
+    self_limited: bool = false,
     cmd_saved: u64 = 0,
     /// The subcommands of `info` that ran as a second command, as in the
     /// ensemble of Tcl: `info cmdcount` adds them.

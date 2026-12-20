@@ -720,6 +720,18 @@ pub const ops = struct {
     pub fn ns_unknown(it: *Interp, args: []const Value, comptime _: type) Error!Value {
         return @import("../ns.zig").unknownIn(it, try spaceArg(it, args), args[1..]);
     }
+    pub fn limit_self(it: *Interp, args: [6]Value, comptime _: type) Error!Value {
+        const lim = @import("../interplimit.zig");
+        const v: ?u64 = if ((try it.str(args[0])).len == 0) null else @intCast(@max(try it.int(args[0]), 0));
+        const end: ?i64 = if ((try it.str(args[1])).len == 0) null else try it.int(args[1]);
+        const f: usize = @intCast(try it.int(args[4]));
+        const ctx: usize = @intCast(try it.int(args[5]));
+        try lim.setSelf(it, v, end, @intCast(@max(try it.int(args[2]), 1)), @intCast(@max(try it.int(args[3]), 1)), if (f == 0) null else @ptrFromInt(f), if (ctx == 0) null else @ptrFromInt(ctx));
+        return Value.empty;
+    }
+    pub fn limit_out(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
+        return .{ .int = @import("../interplimit.zig").selfOut(it) };
+    }
     pub fn ens_exists(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
         return .{ .int = @intFromBool(try @import("../ns.zig").ensembleExists(it, try it.str(args[0]))) };
     }
