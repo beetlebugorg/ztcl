@@ -386,6 +386,11 @@ const unsafe_commands = [_][]const u8{ "cd", "exec", "exit", "fconfigure", "file
 /// (`handleOf`) and a handle to its interp (`interpOf`). Gives the code
 /// of Tcl, and the value or the message in `out`.
 pub fn call(it: *Interp, op: u32, args: []const Arg, out: *Arg, comptime H: type) i32 {
+    // An operation can run a script, such as the setup of a child. The
+    // scan of the collector starts at this frame, so the values of the
+    // operation stay alive during it.
+    it.enterHost();
+    defer it.leaveHost();
     const r = callRun(it, op, args, H) catch |e| return codeOf(it, e, out);
     put(it, r, out);
     return 0;

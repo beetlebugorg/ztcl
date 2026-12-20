@@ -95,14 +95,18 @@ As `Tcl_GetString`, and puts the count of bytes in LENGTHPTR. The string can hol
 #include <stdio.h>
 #include <tcl.h>
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size; /* Tcl 8.6 */
+#endif
+
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
     Tcl_Obj *v = Tcl_NewStringObj("caf\xc3\xa9", -1);
     Tcl_IncrRefCount(v);
-    int n;
+    Tcl_Size n;
     Tcl_GetStringFromObj(v, &n);
-    printf("%d bytes, %d characters\n", n, (int)Tcl_GetCharLength(v));
+    printf("%d bytes, %d characters\n", (int)n, (int)Tcl_GetCharLength(v));
     Tcl_DecrRefCount(v);
     Tcl_DeleteInterp(it);
     return 0;
@@ -201,7 +205,7 @@ the list and its item are freed
 int Tcl_IsShared(Tcl_Obj *objPtr);
 ```
 
-Gives 1 when the reference count of a value is above 1. A shared value must not change.
+Gives 1 when the reference count of a value is above 1. A shared value must not change. In libztcl the count holds only the references of C code: a value that a variable of the script also holds is not shared.
 
 **Memory.** None.
 
@@ -217,9 +221,13 @@ Gives 1 when the reference count of a value is above 1. A shared value must not 
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
-    Tcl_Eval(it, "set a {1 2 3}");
-    Tcl_Obj *v = Tcl_GetVar2Ex(it, "a", NULL, 0);
+    Tcl_Obj *v = Tcl_NewStringObj("1 2 3", -1);
+    Tcl_IncrRefCount(v);
     printf("shared: %d\n", Tcl_IsShared(v));
+    Tcl_IncrRefCount(v);
+    printf("shared: %d\n", Tcl_IsShared(v));
+    Tcl_DecrRefCount(v);
+    Tcl_DecrRefCount(v);
     Tcl_DeleteInterp(it);
     return 0;
 }
@@ -229,6 +237,7 @@ Output:
 
 ```text
 shared: 0
+shared: 1
 ```
 
 ## `Tcl_DuplicateObj`

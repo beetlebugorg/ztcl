@@ -162,10 +162,10 @@ Output:
 hi {}
 ```
 
-## `Tcl_CreateSlave`
+## `Tcl_CreateChild`
 
 ```c
-Tcl_Interp *Tcl_CreateSlave(Tcl_Interp *interp, const char *name, int isSafe);
+Tcl_Interp *Tcl_CreateChild(Tcl_Interp *interp, const char *name, int isSafe);
 ```
 
 Makes a child interpreter of INTERP with the path NAME, as `interp create` does. With ISSAFE 1 it is a safe interpreter.
@@ -174,7 +174,7 @@ Makes a child interpreter of INTERP with the path NAME, as `interp create` does.
 
 **Errors.** NULL with a message in INTERP when the name is in use.
 
-**Versions.** Tcl 8.6, 9.0, and 9.1. In Tcl 9.0 and 9.1 its name is `Tcl_CreateChild`, and 8.6.16 has that name too.
+**Versions.** Tcl 8.6, 9.0, and 9.1. In Tcl 8.6, `Tcl_CreateChild` is a macro of `Tcl_CreateChild`, the old name.
 
 <!-- capi example -->
 ```c
@@ -184,7 +184,7 @@ Makes a child interpreter of INTERP with the path NAME, as `interp create` does.
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
-    Tcl_Interp *child = Tcl_CreateSlave(it, "worker", 1);
+    Tcl_Interp *child = Tcl_CreateChild(it, "worker", 1);
     Tcl_Eval(child, "expr {2 + 3}");
     printf("%s\n", Tcl_GetStringResult(child));
     Tcl_Eval(child, "open /etc/hostname");
@@ -226,7 +226,7 @@ Makes the command CHILDCMD in CHILDINTERP that calls TARGETCMD in TARGETINTERP w
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
-    Tcl_Interp *child = Tcl_CreateSlave(it, "c", 1);
+    Tcl_Interp *child = Tcl_CreateChild(it, "c", 1);
     Tcl_Eval(it, "proc log {level msg} {return \"$level: $msg\"}");
     const char *pre[] = {"INFO"};
     Tcl_CreateAlias(child, "log", it, "log", 1, pre);
@@ -249,13 +249,13 @@ INFO: started
 int Tcl_IsSafe(Tcl_Interp *interp);
 ```
 
-Gives 1 for a safe interpreter. `Tcl_MakeSafe` makes an interpreter safe: it removes the commands that reach the host.
+Gives 1 for a safe interpreter: one that `Tcl_CreateChild` made with ISSAFE 1, or that `Tcl_MakeSafe` made safe. A safe interpreter has no commands that reach the host.
 
 **Memory.** None.
 
 **Errors.** None.
 
-**Versions.** Tcl 8.6, 9.0, and 9.1.
+**Versions.** Tcl 8.6, 9.0, and 9.1. `Tcl_MakeSafe` is not in the library of Tcl 9.1.
 
 <!-- capi example -->
 ```c
@@ -265,12 +265,11 @@ Gives 1 for a safe interpreter. `Tcl_MakeSafe` makes an interpreter safe: it rem
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
-    Tcl_Interp *child = Tcl_CreateSlave(it, "c", 0);
-    printf("%d %d\n", Tcl_IsSafe(it), Tcl_IsSafe(child));
-    Tcl_MakeSafe(child);
-    printf("%d\n", Tcl_IsSafe(child));
-    Tcl_Eval(child, "llength [info commands exec]");
-    printf("%s\n", Tcl_GetStringResult(child));
+    Tcl_Interp *plain = Tcl_CreateChild(it, "plain", 0);
+    Tcl_Interp *safe = Tcl_CreateChild(it, "safe", 1);
+    printf("%d %d %d\n", Tcl_IsSafe(it), Tcl_IsSafe(plain), Tcl_IsSafe(safe));
+    Tcl_Eval(safe, "llength [info commands exec]");
+    printf("%s\n", Tcl_GetStringResult(safe));
     Tcl_DeleteInterp(it);
     return 0;
 }
@@ -279,7 +278,6 @@ int main(int argc, char **argv) {
 Output:
 
 ```text
-0 0
-1
+0 0 1
 0
 ```

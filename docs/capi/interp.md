@@ -1,6 +1,6 @@
 # The Tcl C API: interpreters and results
 
-The functions that make an interpreter, run scripts in it, and read and set its result. Each example is a whole program. `tools/docs/capi-check.tcl` builds it with the headers of Tcl 8.6, runs it on the `libtcl8.6` of Tcl and on [libztcl](../libztcl.md), and checks that each output is the output on this page.
+The functions that make an interpreter, run scripts in it, and read and set its result. Each example is a whole program, checked on Tcl and on [libztcl](../libztcl.md) as [the index](README.md) tells.
 
 ## `Tcl_FindExecutable`
 
@@ -274,12 +274,16 @@ Gives the result of the interpreter as a value, with its type: a list stays a li
 #include <stdio.h>
 #include <tcl.h>
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size; /* Tcl 8.6 */
+#endif
+
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
     Tcl_Eval(it, "list 1 2 3");
     Tcl_Obj *r = Tcl_GetObjResult(it);
-    int n;
+    Tcl_Size n;
     Tcl_ListObjLength(it, r, &n);
     printf("%d items: %s\n", (int)n, Tcl_GetString(r));
     Tcl_DeleteInterp(it);

@@ -216,13 +216,17 @@ Splits a string as a list into an array of C strings.
 #include <stdio.h>
 #include <tcl.h>
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size; /* Tcl 8.6 */
+#endif
+
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
-    int count;
+    Tcl_Size count;
     const char **items;
     Tcl_SplitList(it, "a {b c} \\{d", &count, &items);
-    for (int i = 0; i < count; i++) printf("%d: %s\n", i, items[i]);
+    for (Tcl_Size i = 0; i < count; i++) printf("%d: %s\n", (int)i, items[i]);
     Tcl_Free((char *)items);
     int code = Tcl_SplitList(it, "{open", &count, &items);
     printf("%d %s\n", code, Tcl_GetStringResult(it));

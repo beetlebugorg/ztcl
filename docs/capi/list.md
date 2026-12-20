@@ -101,15 +101,19 @@ Gives the count and the array of the items of a list.
 #include <stdio.h>
 #include <tcl.h>
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size; /* Tcl 8.6 */
+#endif
+
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
     Tcl_Obj *l = Tcl_NewStringObj("x {y z} w", -1);
     Tcl_IncrRefCount(l);
-    int n;
+    Tcl_Size n;
     Tcl_Obj **items;
     Tcl_ListObjGetElements(it, l, &n, &items);
-    for (int i = 0; i < n; i++) printf("%d: %s\n", i, Tcl_GetString(items[i]));
+    for (Tcl_Size i = 0; i < n; i++) printf("%d: %s\n", (int)i, Tcl_GetString(items[i]));
     Tcl_DecrRefCount(l);
     Tcl_DeleteInterp(it);
     return 0;
@@ -143,14 +147,18 @@ Gives the count of the items of a list.
 #include <stdio.h>
 #include <tcl.h>
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size; /* Tcl 8.6 */
+#endif
+
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
     Tcl_Obj *l = Tcl_NewStringObj("1 2 {3 4}", -1);
     Tcl_IncrRefCount(l);
-    int n;
+    Tcl_Size n;
     Tcl_ListObjLength(it, l, &n);
-    printf("%d\n", n);
+    printf("%d\n", (int)n);
     Tcl_DecrRefCount(l);
     Tcl_DeleteInterp(it);
     return 0;
@@ -431,14 +439,18 @@ Gives the count of the keys of a dict.
 #include <stdio.h>
 #include <tcl.h>
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size; /* Tcl 8.6 */
+#endif
+
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
     Tcl_Obj *d = Tcl_NewStringObj("a 1 b 2 a 3", -1);
     Tcl_IncrRefCount(d);
-    int n;
+    Tcl_Size n;
     Tcl_DictObjSize(it, d, &n);
-    printf("%d\n", n);
+    printf("%d\n", (int)n);
     Tcl_DecrRefCount(d);
     Tcl_DeleteInterp(it);
     return 0;

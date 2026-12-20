@@ -397,7 +397,9 @@ pub const extra = struct {
     }
 
     pub fn Tcl_PkgInitStubsCheck(sh: *Shadow, version: [*:0]const u8, exact: c_int) callconv(.c) ?[*:0]const u8 {
-        return @import("host.zig").slots.Tcl_PkgRequireEx(&sh.core, "Tcl", version, exact, null);
+        // The macro Tcl_InitStubs of Tcl 9 puts the version of its
+        // headers above the low byte of `exact`.
+        return @import("host.zig").slots.Tcl_PkgRequireEx(&sh.core, "Tcl", version, exact & 0xff, null);
     }
 
     /// The text of the memory use of `Tcl_GetMemoryInfo`, which needs a

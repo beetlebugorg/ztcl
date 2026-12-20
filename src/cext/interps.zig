@@ -711,6 +711,20 @@ pub fn Tcl_CreateSlave(ip: *Interp, name: [*:0]const u8, safe: c_int) callconv(.
     return Tcl_GetSlave(ip, name);
 }
 
+// Tcl 9 names these three calls Tcl_CreateChild, Tcl_GetChild, and
+// Tcl_GetParent.
+pub fn Tcl_CreateChild(ip: *Interp, name: [*:0]const u8, safe: c_int) callconv(.c) ?*Interp {
+    return Tcl_CreateSlave(ip, name, safe);
+}
+
+pub fn Tcl_GetChild(ip: *Interp, name: [*:0]const u8) callconv(.c) ?*Interp {
+    return Tcl_GetSlave(ip, name);
+}
+
+pub fn Tcl_GetParent(ip: *Interp) callconv(.c) ?*Interp {
+    return Tcl_GetMaster(ip);
+}
+
 pub fn Tcl_GetInterpPath(ip: *Interp, child: *Interp) callconv(.c) c_int {
     var list: std.ArrayList(*Obj) = .empty;
     handleWord(&list, child);

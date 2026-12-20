@@ -17,10 +17,17 @@
 # -ltcl8.6, and run twice: as built, and with LD_LIBRARY_PATH on the lib
 # folder of libztcl (LIBZTCL, zig-out/lib by default). The exit code is
 # the count of failures.
+#
+# With TCL9, the folder of a built Tcl 9 source tree (its generic/ and
+# unix/ folders), each program is also built with those headers, linked
+# with its libtcl9.1, and run on it and on the libtcl9.1 of libztcl
+# (LIBZTCL9, zig-out/lib by default).
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 set inc [expr {[info exists env(TCL_INCLUDE)] ? $env(TCL_INCLUDE) : "/usr/include/tcl8.6"}]
 set lib [expr {[info exists env(LIBZTCL)] ? $env(LIBZTCL) : [file join $root zig-out lib]}]
+set tcl9 [expr {[info exists env(TCL9)] ? $env(TCL9) : ""}]
+set lib9 [expr {[info exists env(LIBZTCL9)] ? $env(LIBZTCL9) : [file join $root zig-out lib]}]
 set pages $argv
 if {![llength $pages]} {set pages [lsort [glob -directory [file join $root docs capi] *.md]]}
 
@@ -72,18 +79,25 @@ foreach page $pages {
         set c [file join $tmp $name.c]
         set exe [file join $tmp $name]
         set f [open $c w]; puts $f $code; close $f
-        if {[catch {exec cc -o $exe -DTCL_THREADS=1 -I$inc $c -ltcl8.6 2>@1} msg]} {
-            puts "FAIL $page:$at: build: $msg"
-            incr fails
-            continue
+        set builds [list 8.6 $exe [list -I$inc $c -ltcl8.6] $lib]
+        if {$tcl9 ne ""} {
+            lappend builds 9.1 $exe-9 [list -I$tcl9/generic $c -L$tcl9/unix -ltcl9.1 \
+                -Wl,--enable-new-dtags,-rpath,$tcl9/unix] $lib9
         }
-        set runs [list Tcl ""]
-        if {$tag ne "tcl-only"} {lappend runs libztcl $lib}
-        foreach {who path} $runs {
-            lassign [run [list $exe] $path] code got
-            if {$code || $got ne $want} {
-                puts "FAIL $page:$at on $who\n  got:  $got\n  want: $want"
+        foreach {ver out flags zlib} $builds {
+            if {[catch {exec cc -o $out -DTCL_THREADS=1 {*}$flags 2>@1} msg]} {
+                puts "FAIL $page:$at: build for Tcl $ver: $msg"
                 incr fails
+                continue
+            }
+            set runs [list "Tcl $ver" ""]
+            if {$tag ne "tcl-only"} {lappend runs "libztcl $ver" $zlib}
+            foreach {who path} $runs {
+                lassign [run [list $out] $path] code got
+                if {$code || $got ne $want} {
+                    puts "FAIL $page:$at on $who\n  got:  $got\n  want: $want"
+                    incr fails
+                }
             }
         }
     }

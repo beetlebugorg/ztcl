@@ -8,7 +8,7 @@ An extension is a shared library with an init function `Name_Init` that `load` c
 const char *Tcl_InitStubs(Tcl_Interp *interp, const char *version, int exact);
 ```
 
-Sets up the stubs table of an extension from INTERP, and checks that the Tcl of the interpreter has VERSION or a later release of the same major version (or exactly VERSION when EXACT is 1). It gives the version of the Tcl. An extension compiles with `-DUSE_TCL_STUBS`, links `libtclstub`, and calls it first in its init function. In a program that links libtcl, it checks the version only.
+Sets up the stubs table of an extension from INTERP, and checks that the Tcl of the interpreter has VERSION, such as `TCL_VERSION` of the headers of the build, or a later release of the same major version (or exactly VERSION when EXACT is 1). It gives the version of the Tcl. An extension compiles with `-DUSE_TCL_STUBS`, links `libtclstub`, and calls it first in its init function. In a program that links libtcl, it checks the version only.
 
 **Memory.** None.
 
@@ -24,10 +24,10 @@ Sets up the stubs table of an extension from INTERP, and checks that the Tcl of 
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
-    const char *v = Tcl_InitStubs(it, "8.6", 0);
+    const char *v = Tcl_InitStubs(it, TCL_VERSION, 0);
     printf("%s\n", v != NULL ? "stubs ready" : Tcl_GetStringResult(it));
-    v = Tcl_InitStubs(it, "9.0", 0);
-    printf("%s\n", v == NULL && Tcl_StringMatch(Tcl_GetStringResult(it), "version conflict for package \"Tcl\": have 8.6.*, need 9.0") ? "too old for 9.0" : "?");
+    v = Tcl_InitStubs(it, "10.0", 0);
+    printf("%s\n", v == NULL && Tcl_StringMatch(Tcl_GetStringResult(it), "version conflict for package \"Tcl\": have *, need 10.0") ? "too old for 10.0" : "?");
     Tcl_DeleteInterp(it);
     return 0;
 }
@@ -37,7 +37,7 @@ Output:
 
 ```text
 stubs ready
-too old for 9.0
+too old for 10.0
 ```
 
 ## `Tcl_PkgProvide`
@@ -65,7 +65,7 @@ static int Ping(ClientData cd, Tcl_Interp *it, int objc, Tcl_Obj *const objv[]) 
 }
 
 static int Demo_Init(Tcl_Interp *it) {
-    if (Tcl_InitStubs(it, "8.6", 0) == NULL) return TCL_ERROR;
+    if (Tcl_InitStubs(it, TCL_VERSION, 0) == NULL) return TCL_ERROR;
     Tcl_CreateObjCommand(it, "demo::ping", Ping, NULL, NULL);
     return Tcl_PkgProvide(it, "demo", "1.2");
 }
@@ -115,7 +115,7 @@ static int Ping(ClientData cd, Tcl_Interp *it, int objc, Tcl_Obj *const objv[]) 
 }
 
 static int Demo_Init(Tcl_Interp *it) {
-    if (Tcl_InitStubs(it, "8.6", 0) == NULL) return TCL_ERROR;
+    if (Tcl_InitStubs(it, TCL_VERSION, 0) == NULL) return TCL_ERROR;
     Tcl_CreateObjCommand(it, "demo::ping", Ping, NULL, NULL);
     return Tcl_PkgProvide(it, "demo", "1.2");
 }
@@ -162,7 +162,7 @@ static int Ping(ClientData cd, Tcl_Interp *it, int objc, Tcl_Obj *const objv[]) 
 }
 
 static int Demo_Init(Tcl_Interp *it) {
-    if (Tcl_InitStubs(it, "8.6", 0) == NULL) return TCL_ERROR;
+    if (Tcl_InitStubs(it, TCL_VERSION, 0) == NULL) return TCL_ERROR;
     Tcl_CreateObjCommand(it, "demo::ping", Ping, NULL, NULL);
     return Tcl_PkgProvide(it, "demo", "1.2");
 }

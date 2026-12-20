@@ -235,7 +235,10 @@ fn findEntry(t: *Table, key_c: ?*const anyopaque) callconv(.c) ?*Entry {
     return null;
 }
 
-fn createEntry(t: *Table, key_c: ?*const anyopaque, new: ?*c_int) callconv(.c) ?*Entry {
+fn createEntry(t: *Table, key_c: ?*const anyopaque, new_c: ?*c_int) callconv(.c) ?*Entry {
+    // The Tcl_FindHashEntry macro of Tcl 9 calls the create proc with
+    // the flag pointer -1.
+    const new = if (@intFromPtr(new_c) == std.math.maxInt(usize)) null else new_c;
     const key: ?*anyopaque = @constCast(key_c);
     const hash = hashOf(t, key);
     const b = bucketOf(t, hash);
@@ -246,8 +249,8 @@ fn createEntry(t: *Table, key_c: ?*const anyopaque, new: ?*c_int) callconv(.c) ?
             return x;
         }
     }
-    // With no flag pointer, the create proc only finds, as in Tcl 8.6:
-    // a program can call it in place of the find proc.
+    // With no flag pointer, the create proc only finds: a program of
+    // Tcl 8.6 can call it in place of the find proc.
     const n = new orelse return null;
     n.* = 1;
     const x: *Entry = if (t.type.alloc_entry) |f| f(t, key).? else blk: {
