@@ -12,6 +12,9 @@
 //! field that does not start with one. With `-header 1`, the first
 //! row gives the keys, and each other row is a dict.
 //!
+//! `compat.tcl` gives the tcllib names `csv::split`, `csv::join`,
+//! `csv::joinlist`, and `csv::iscomplete` on these commands.
+//!
 //! `write` quotes only a field that has the separator, the quote, a
 //! carriage return, or a line feed, and ends each row with a line feed.
 //!
@@ -35,6 +38,7 @@ const Cmd = interp.Cmd;
 const modules_list = [_]mods.Module{.{
     .name = "ztcl::csv",
     .version = "1.0",
+    .aliases = &.{.{ .name = "csv", .version = "0.8.1", .script = @embedFile("compat.tcl") }},
     .install = install,
     .script =
     \\namespace eval ::ztcl::csv {

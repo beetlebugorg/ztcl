@@ -69,5 +69,15 @@ test round-1 {
     set bad
 } {0 0}
 
+# The tcllib names.
+package require csv
+test tcllib-1 {csv::split {a,"b,c",d}} {0 {a b,c d}}
+test tcllib-2 {csv::split "a;b\n" {;}} {0 {a b}}
+test tcllib-3 {csv::join {a b,c {say "hi"}}} {0 {a,"b,c","say ""hi"""}}
+test tcllib-4 {csv::join {a b} , \" always} {0 {"a","b"}}
+test tcllib-5 {csv::joinlist {{a b} {c d}}} [list 0 "a,b\nc,d\n"]
+test tcllib-6 {list [csv::iscomplete {a,"b}] [csv::iscomplete {a,"b"}]} {0 {0 1}}
+test tcllib-7 {package present csv} {0 0.8.1}
+
 puts "csv.test: pass $passed fail $failed"
 if {$failed} {error "$failed tests failed"}
