@@ -482,7 +482,7 @@ command ztcl::wasm {
             set mw [ztcl::wasm instantiate $mem]
             ztcl::wasm memory $mw s 16
         } {unknown subcommand "s": must be grow, read, share, size, string, or write} {TCL LOOKUP INDEX subcommand}
-        error {ztcl::wasm memory $w} {wrong # args: should be "ztcl::wasm memory instance size|read|write|string|grow ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::wasm memory $w} {wrong # args: should be "ztcl::wasm memory instance size|read|write|string|grow|share ?arg ...?"} {TCL WRONGARGS}
         error {
             set mw [ztcl::wasm instantiate $mem]
             ztcl::wasm memory $mw grow
