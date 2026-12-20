@@ -7659,3 +7659,48 @@ test "ztcl code def finds a definition and skips a file that only uses the name"
     try std.testing.expect(std.mem.indexOf(u8, got, "a.zig:2-4 pub fn widget(a: u8) u8") != null);
     try std.testing.expect(std.mem.indexOf(u8, got, "b.zig") == null);
 }
+
+test "zz MEASURE2534 the bytes of the compiled procs of codetools.tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const vm = @import("vm.zig");
+    const text = @embedFile("codetools.tcl");
+    _ = try it.eval("namespace eval ::m {}");
+    @import("interp/limits.zig").collect(&it);
+    const h0 = it.heap.usedBytes();
+    const c0 = it.counter.used;
+    _ = try it.eval("namespace eval ::m {" ++ text ++ "\n}");
+    @import("interp/limits.zig").collect(&it);
+    std.debug.print("\nMEASURE2534 after-source live={d} charged={d}\n", .{ it.heap.usedBytes() - h0, it.counter.used - c0 });
+    var iter = it.commands.iterator();
+    var n: usize = 0;
+    var text_bytes: usize = 0;
+    var st: [9]usize = @splat(0);
+    while (iter.next()) |e| {
+        const c = e.value_ptr.*;
+        switch (c.impl) {
+            .proc => |p| {
+                if (p.code != null) continue;
+                if (p.script == null) p.script = try it.compile(try it.str(p.body));
+                if (p.code == null) p.code = try vm.compileProc(&it, p, p.script.?);
+                n += 1;
+                const cd = p.code.?;
+                st[0] += p.script.?.cmds.len;
+                st[1] += cd.ins.len;
+                st[2] += cd.lits.len;
+                st[3] += cd.sites.len;
+                st[4] += cd.words.len;
+                st[5] += cd.nodes.len;
+                st[6] += cd.ranges.len;
+                st[7] += cd.names.len;
+                for (p.script.?.cmds) |cm| st[8] += cm.words.len;
+                text_bytes += (try it.str(p.body)).len;
+            },
+            else => {},
+        }
+    }
+    @import("interp/limits.zig").collect(&it);
+    std.debug.print("\nMEASURE2534 procs={d} body={d} live={d} charged={d}\n", .{ n, text_bytes, it.heap.usedBytes() - h0, it.counter.used - c0 });
+    std.debug.print("MEASURE2534 topcmds={d} ins={d}x{d} lits={d} sites={d} words={d} nodes={d} ranges={d}x{d} names={d} topwords={d} Cmd={d} Word={d}\n", .{ st[0], st[1], @sizeOf(vm.Ins), st[2], st[3], st[4], st[5], st[6], @sizeOf(vm.Range), st[7], st[8], @sizeOf(@import("parse.zig").Cmd), @sizeOf(@import("parse.zig").Word) });
+}
