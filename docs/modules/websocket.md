@@ -152,16 +152,16 @@ These are the differences in the page:
 - **A close from the server frees the WebSocket.** At the close event, the package releases the handle of the WebSocket and its listeners. The token stays for `state` and `recv` until `close` frees it.
 - **The close codes of a script.** The browser takes the code 1000 or a code from 3000 to 4999 from a script. Another code gives the error `ZTCL WEBSOCKET CODE`, and a reason of more than 123 bytes is an error of the browser. `close` does not wait: it starts the close and frees the token.
 
-  ```tcl
-  ztcl::websocket close $c 4000 "the user left"
-  ```
+```tcl
+ztcl::websocket close $c 4000 "the user left"
+```
 
 - **No ping.** The browser answers the pings of the server and sends none of its own: `ping` gives the error `ZTCL WEBSOCKET BROWSER`.
 - **No backpressure on `send`.** `send` gives the message to the browser and does not wait. The browser keeps the bytes that it did not send yet in `bufferedAmount`. A script that sends much reads it before the next `send`:
 
-  ```tcl
-  if {[web::get [set ${c}(web)] bufferedAmount] < 1048576} {ztcl::websocket send $c $chunk}
-  ```
+```tcl
+if {[web::get [set ${c}(web)] bufferedAmount] < 1048576} {ztcl::websocket send $c $chunk}
+```
 
 ## Errors
 
