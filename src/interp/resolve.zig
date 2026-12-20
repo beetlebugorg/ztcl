@@ -126,6 +126,24 @@ pub fn siteCommand(it: *Interp, c: ?*Cmd, argv: []const Value) ?*Command {
     return null;
 }
 
+/// The command of the first word `word` of a call with no site, such as
+/// the words of `lsort -command`, `uplevel` of a list, or a callback.
+/// A string word uses the table of recent dynamic names of `resolve`:
+/// the address and the length of the name, the epoch, and the namespace
+/// mark of `siteNs` (ztcl#2469). A collection clears the table, so an
+/// address is never the address of another name. Null for no command.
+pub fn wordCommand(it: *Interp, word: Value, name: []const u8) ?*Command {
+    if (word != .str or it.traces.hooks.items.len != 0 or it.cmd_values.count() != 0) return it.findCommand(name);
+    const e = &it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len];
+    if (e.cmd != null and e.epoch == it.epoch and e.name.ptr == name.ptr and e.name.len == name.len and it.sameNs(e.ns)) {
+        if (comptime check_caches) it.checkSite(e.cmd.?, word, "the command of a recent word");
+        return e.cmd.?;
+    }
+    const command = it.findCommand(name) orelse return null;
+    e.* = .{ .name = name, .epoch = it.epoch, .ns = it.siteNs(name), .cmd = command };
+    return command;
+}
+
 /// The command that `resolve` finds for `name` with no cache.
 pub fn freshCommand(it: *Interp, name: []const u8) *Command {
     const command = it.findCommand(name) orelse return &it.missing;

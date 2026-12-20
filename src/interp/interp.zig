@@ -1382,6 +1382,7 @@ pub const Interp = struct {
     pub const flushLazyOf = resolve_part.flushLazyOf;
     pub const slotTarget = resolve_part.slotTarget;
     pub const findCommand = resolve_part.findCommand;
+    pub const wordCommand = resolve_part.wordCommand;
     pub const inDying = resolve_part.inDying;
     pub const commandKey = resolve_part.commandKey;
     pub const setNs = resolve_part.setNs;

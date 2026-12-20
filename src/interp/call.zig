@@ -160,7 +160,7 @@ pub fn callWords(it: *Interp, argv: []const Value) Error!Value {
     if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
     const name = try it.str(argv[0]);
-    const command = it.findCommand(name) orelse &it.missing;
+    const command = it.wordCommand(argv[0], name) orelse &it.missing;
     if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null);
     return it.call(command, argv, null);
 }
@@ -172,7 +172,7 @@ pub fn callWordsDirect(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len == 0 or it.traces.hooks.items.len != 0) return it.callWords(argv);
     if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
-    const command = it.findCommand(try it.str(argv[0])) orelse &it.missing;
+    const command = it.wordCommand(argv[0], try it.str(argv[0])) orelse &it.missing;
     it.markDirect(command, argv.ptr);
     defer it.clearDirect();
     return it.call(command, argv, null);
@@ -246,7 +246,7 @@ pub fn evalWordsOf(it: *Interp, items: []const Value, found: ?*Command) Error!Va
     @memcpy(argv, items);
     const command = found orelse blk: {
         const name = it.str(argv[0]) catch |e| return it.noteWords(argv, e);
-        break :blk it.findCommand(name) orelse &it.missing;
+        break :blk it.wordCommand(argv[0], name) orelse &it.missing;
     };
     if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null) catch |e| it.noteWords(argv, e);
     if (clean) it.markDirect(command, argv.ptr);

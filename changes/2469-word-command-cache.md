@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **Faster calls of a command by its words** (#2469): `lsort -command`, `uplevel` and `eval` of a list, and other calls with no call site now find the command in the table of recent names of the interpreter, with the same checks of the epoch and the namespace as a call site. `bench/ideas/calls.tcl` runs 7.6% fewer instructions in the `ztcl` program and 13% fewer in the WebAssembly build.
