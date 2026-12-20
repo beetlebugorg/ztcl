@@ -592,6 +592,10 @@ pub const Gen = struct {
         };
         if (!frames_low) at += frames_size;
         const static_size = at;
+        // The software stack goes in the rest of the low RAM when its
+        // margin and 256 bytes fit there; it grows down from low_hi.
+        const low_all: u32 = low_used + (if (frames_low) frames_size else 0);
+        const stack_low = b.low_hi > b.low_lo and low_all + margin + 256 <= low_room;
         // The run of `set` of a constant at the start of the top level.
         g.lead_last = try g.gpa.alloc(u32, g.prog.globals.len);
         @memset(g.lead_last, std.math.maxInt(u32));
@@ -786,6 +790,42 @@ pub const Gen = struct {
                 bytes[static_addr - b.load + x.off] = @truncate(x.v);
                 bytes[static_addr - b.load + x.off + 1] = @intCast(x.v >> 8);
             }
+        const static_addr = g.a.here();
+        const end = static_addr + static_size;
+        // Data in the RAM of the program puts the top of the stack below
+        // it.
+        var stack_top: u32 = b.ram_end;
+        for (g.placed.items) |p| {
+            if (p.addr < b.ram_end) stack_top = @min(stack_top, p.addr);
+        }
+        const stack_need: u32 = if (stack_low) 0 else margin + 256;
+        if (end + stack_need > stack_top) {
+            g.line = 0;
+            const need = end + stack_need - b.load;
+            if (stack_top < b.ram_end) return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} below ztcl::board::data at {d}", .{ need, b.name, stack_top - b.load, stack_top });
+            return g.fail("the program, its data, and its stack need {d} bytes, and {s} has {d} for a program", .{ need, b.name, b.ram_end - b.load });
+        }
+        g.a.bindAt(g.static_l, static_addr);
+        if (stack_low) {
+            g.a.bindAt(stack_l, b.low_hi);
+            g.a.bindAt(limit_l, b.low_lo + low_all + margin);
+        } else {
+            g.a.bindAt(stack_l, stack_top);
+            g.a.bindAt(limit_l, end + margin);
+        }
+        const code = g.a.finish() catch |e| return g.encErr(e);
+        // The bytes of ztcl::board::data follow, at their addresses.
+        var top: usize = b.load + 12 + code.len;
+        for (g.placed.items) |p| top = @max(top, p.addr + p.bytes.len);
+        if (g.inits.items.len > 0) top = @max(top, static_addr + globals_end);
+        const bytes = try g.gpa.alloc(u8, top - b.load);
+        @memset(bytes, 0);
+        bytes[0..12].* = board_mod.stub(b.load);
+        @memcpy(bytes[12..][0..code.len], code);
+        for (g.placed.items) |p| @memcpy(bytes[p.addr - b.load ..][0..p.bytes.len], p.bytes);
+        for (g.inits.items) |x| {
+            bytes[static_addr - b.load + x.off] = @truncate(x.v);
+            bytes[static_addr - b.load + x.off + 1] = @intCast(x.v >> 8);
         }
         // The marks of the profile: the start, each proc, and each
         // routine, by address.

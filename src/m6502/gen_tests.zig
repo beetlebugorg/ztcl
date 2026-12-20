@@ -573,6 +573,19 @@ test "6502: the arrays and the frames go in the free RAM below the program" {
     );
 }
 
+test "6502: the software stack in the free RAM holds a recursion" {
+    try expectOutC64(
+        \\ztcl::board::array a 4
+        \\proc f {n} { if {$n < 2} { return $n }; return [expr {[f [expr {$n - 1}]] + [f [expr {$n - 2}]]}] }
+        \\proc g {n} { if {$n == 0} { return 0 }; return [expr {1 + [g [expr {$n - 1}]]}] }
+        \\set a(3) 5
+        \\puts "[f 12] [g 40] $a(3)"
+    ,
+        \\144 40 5
+        \\
+    );
+}
+
 test "6502: peekw reads an int of 2 bytes" {
     try expectOutC64(
         \\namespace import ztcl::board::*
