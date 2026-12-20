@@ -1316,7 +1316,8 @@ const Emitter = struct {
     }
 
     /// `lappend` of one value to the list of a plain cell with room at
-    /// its end. Each check comes before the first write. The slow path
+    /// its end, or of a cell that owns its list when the result goes
+    /// nowhere. Each check comes before the first write. The slow path
     /// is a call of the helper.
     fn lappend(e: *Emitter, pc: u32) Error!bool {
         const s = e.s;
@@ -1333,7 +1334,15 @@ const Emitter = struct {
         const slow_l = try e.slow(pc, if (saved) t else null);
         try e.cellPtr(i.a, .rax);
         try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
-        try s.jcc(.ne, slow_l);
+        if (e.p.nextIs(e.code, e.targets, pc, .pop)) {
+            // The result goes nowhere: a list that the cell owns grows in
+            // place too and stays owned, as in `opLappend` (#2560).
+            const plain_l = try s.newLabel();
+            try s.jcc(.e, plain_l);
+            try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_owned));
+            try s.jcc(.ne, slow_l);
+            s.bind(plain_l);
+        } else try s.jcc(.ne, slow_l);
         try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_payload + l.value_tag) }, @intCast(l.tag_list));
         try s.jcc(.ne, slow_l);
         try s.movRM(t, .{ .base = .rax, .disp = @intCast(l.var_payload + l.value_len) });

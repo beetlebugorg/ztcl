@@ -1140,7 +1140,15 @@ const Emitter = struct {
         const slow_l = try e.slow(pc);
         try e.cellPtr(i.a, rax);
         try e.cmpByte(rax, l.var_tag, l.var_val);
-        try s.bcond(.ne, slow_l);
+        if (e.p.nextIs(e.code, e.targets, pc, .pop)) {
+            // The result goes nowhere: a list that the cell owns grows in
+            // place too and stays owned, as in `opLappend` (#2560).
+            const plain_l = try s.newLabel();
+            try s.bcond(.eq, plain_l);
+            try e.cmpByte(rax, l.var_tag, l.var_owned);
+            try s.bcond(.ne, slow_l);
+            s.bind(plain_l);
+        } else try s.bcond(.ne, slow_l);
         try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_list);
         try s.bcond(.ne, slow_l);
         try e.s.ldr(t16, rax, l.var_payload + l.value_len);
