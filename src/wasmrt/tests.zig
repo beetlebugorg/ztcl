@@ -195,6 +195,21 @@ test "ztcl::wasm: typed function references (#2537)" {
     try expect(m ++ "lsearch -inline [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ callref_mod ++ "]]] features] typed_refs", "typed_refs");
 }
 
+/// A struct with a mutable i32 field, an array of mutable i8, and i31:
+/// point(x) gives x + 1 after a struct.set, bytes(n) gives the length of
+/// an array of n bytes of 300 plus its first byte (44), i31(x) gives x
+/// through ref.i31, and oob reads past an array of 2.
+const gc_mod = "0061736d010000000113045f027f017e005e780160017f017f6000017f03050402020203071d0405706f696e7400000562797465730001036933310002036f6f6200030a5704230101630020004205fb0000210120012001fb02000041016afb0500002001fb0200000b1b0101640141ac022000fb060121012001fb0f20014100fb0d016a0b08002000fb1cfb1d0b0c004102fb07014102fb0d010b0029046e616d65020b0200010101700101010161040a020002707401036172720a09010002000178010179";
+
+test "ztcl::wasm: GC structs, arrays, and i31 (#2537)" {
+    const m = "set m [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ gc_mod ++ "]]]\n";
+    try expect(m ++ "ztcl::wasm call $m point 41", "42");
+    try expect(m ++ "ztcl::wasm call $m bytes 7", "51");
+    try expect(m ++ "ztcl::wasm call $m i31 -5", "-5");
+    try expect(m ++ "list [catch {ztcl::wasm call $m oob} msg] $msg", "1 {wasm trap: out of bounds array access}");
+    try expect(m ++ "lsearch -inline [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ gc_mod ++ "]]] features] gc", "gc");
+}
+
 // (module (func (export "f")))
 const bare_mod = "0061736d0100000001040160000003020100070501016600000a040102000b";
 

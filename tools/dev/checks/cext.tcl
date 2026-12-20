@@ -192,6 +192,20 @@ check wasm-spec cext -needs wasm-tools {
         file mkdir $d/json/$j
         sh wasm-tools json-from-wast $d/spec3/test/core/$n.wast -o $d/json/$j/$j.json --wasm-dir $d/json/$j > /dev/null
     }
+    # The GC types: the files of test/core/gc with the prefix gc-, and
+    # the files of 3.0 that take the place of the core files: a constant
+    # expression of 3.0 reads each earlier global, not only an import.
+    sh git -C $d/spec3 checkout -q FETCH_HEAD -- test/core/gc
+    foreach f [lsort [glob $d/spec3/test/core/gc/*.wast]] {
+        set j gc-[file rootname [file tail $f]]
+        file mkdir $d/json/$j
+        sh wasm-tools json-from-wast $f -o $d/json/$j/$j.json --wasm-dir $d/json/$j > /dev/null
+    }
+    foreach n {ref_null type-equivalence global data elem} {
+        file delete -force $d/json/$n
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $d/spec3/test/core/$n.wast -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
     # The relaxed SIMD, from the repository of the proposal.
     set relaxed c3f9359af2cd607cc46b0a3274f90ea52543a2f2
     step "fetch the relaxed-simd proposal at $relaxed"

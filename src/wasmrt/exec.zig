@@ -53,6 +53,11 @@ pub const Trap = error{
     IndirectCallMismatch,
     NullFunctionReference,
     NullReference,
+    NullStruct,
+    NullArray,
+    NullI31,
+    OutOfBoundsArray,
+    CastFailure,
     StackExhausted,
     ComputeLimit,
     InstanceDeleted,
@@ -84,6 +89,11 @@ pub fn trapText(e: anyerror) []const u8 {
         error.IndirectCallMismatch => "indirect call type mismatch",
         error.NullFunctionReference => "null function reference",
         error.NullReference => "null reference",
+        error.NullStruct => "null structure reference",
+        error.NullArray => "null array reference",
+        error.NullI31 => "null i31 reference",
+        error.OutOfBoundsArray => "out of bounds array access",
+        error.CastFailure => "cast failure",
         error.StackExhausted => "call stack exhausted",
         error.ComputeLimit => "compute limit reached",
         error.InstanceDeleted => "the instance of the function is deleted",
@@ -112,6 +122,8 @@ pub const FuncInst = struct {
 
 pub const Table = struct {
     elem: ValType,
+    /// The types of the module of the table, for a concrete `elem`.
+    types: []const FuncType = &.{},
     refs: std.ArrayList(u64) = .empty,
     max: ?u64,
 };
@@ -143,8 +155,9 @@ pub const Memory = struct {
     }
 };
 
-/// A global. A v128 keeps its upper 64 bits in `hi`.
-pub const Global = struct { type: mod.GlobalType, val: u64, hi: u64 = 0 };
+/// A global. A v128 keeps its upper 64 bits in `hi`. `types` are the
+/// types of its module, for a concrete reference type.
+pub const Global = struct { type: mod.GlobalType, val: u64, hi: u64 = 0, types: []const FuncType = &.{} };
 
 pub const Extern = union(mod.ExternKind) {
     func: u32,
@@ -219,6 +232,8 @@ pub const Store = struct {
     own_units: u64 = std.math.maxInt(u64),
     grow_hook: ?GrowHook = null,
     exit_code: u32 = 0,
+    /// The structs and arrays of the GC types (`gc.zig`).
+    objs: std.ArrayList(@import("gc.zig").Obj) = .empty,
     max_frames: usize = 20_000,
     max_slots: usize = 1 << 20,
     /// The count of nested runs of the interpreter (host calls inside).
@@ -265,6 +280,7 @@ pub const Store = struct {
         s.exns.deinit(s.gpa);
         s.gpa.free(s.stack);
         s.frames.deinit(s.gpa);
+        @import("gc.zig").deinit(s);
     }
 
     fn freeParts(s: *Store, inst: *Instance) void {
@@ -419,11 +435,11 @@ pub const Store = struct {
             if (@as(mod.ExternKind, want.desc) != @as(mod.ExternKind, got)) return s.linkFail(i, "incompatible import type");
             switch (want.desc) {
                 .func => |ti| {
-                    if (!m.types[ti].eql(s.funcs.items[got.func].type)) return s.linkFail(i, "incompatible import type");
+                    if (!s.funcs.items[got.func].type.subOf(&m.types[ti])) return s.linkFail(i, "incompatible import type");
                 },
                 .table => |t| {
                     const g = got.table;
-                    if (g.elem != t.elem) return s.linkFail(i, "incompatible import type");
+                    if (!mod.valSub2(g.types, g.elem, m.types, t.elem) or !mod.valSub2(m.types, t.elem, g.types, g.elem)) return s.linkFail(i, "incompatible import type");
                     if (!limitsMatch(g.refs.items.len, g.max, t.limits)) return s.linkFail(i, "incompatible import type");
                 },
                 .mem => |l| {
@@ -432,7 +448,7 @@ pub const Store = struct {
                 },
                 .global => |t| {
                     const g = got.global;
-                    if (g.type.val != t.val or g.type.mutable != t.mutable) return s.linkFail(i, "incompatible import type");
+                    if (g.type.mutable != t.mutable or !mod.valSub2(g.types, g.type.val, m.types, t.val) or (t.mutable and !mod.valSub2(m.types, t.val, g.types, g.type.val))) return s.linkFail(i, "incompatible import type");
                 },
                 .tag => |ti| {
                     if (!m.types[ti].eql(s.tags.items[got.tag])) return s.linkFail(i, "incompatible import type");
@@ -527,11 +543,11 @@ pub const Store = struct {
         for (m.tags[m.import_tags..], 0..) |t, i| inst.tags[tgi + i] = try s.addTag(m.types[t].params);
         for (m.tables[m.import_tables..], 0..) |t, i| {
             const tab = try a.create(Table);
-            tab.* = .{ .elem = t.elem, .max = t.limits.max };
+            tab.* = .{ .elem = t.elem, .max = t.limits.max, .types = m.types };
             inst.own_tables[i] = tab;
             made_tables += 1;
             if (t.limits.min > mod.max_table) return error.OutOfMemory;
-            const fill: u64 = if (t.init) |e| @truncate(s.evalConst(inst, e)) else 0;
+            const fill: u64 = if (t.init) |e| @truncate(try s.evalConst(inst, e)) else 0;
             try tab.refs.appendNTimes(a, fill, @intCast(t.limits.min));
             inst.tables[ti + i] = tab;
         }
@@ -552,15 +568,15 @@ pub const Store = struct {
         }
         for (m.global_inits, 0..) |gexpr, i| {
             const g = try a.create(Global);
-            const v = s.evalConst(inst, gexpr);
-            g.* = .{ .type = m.globals[gi + i], .val = @truncate(v), .hi = @truncate(v >> 64) };
+            const v = try s.evalConst(inst, gexpr);
+            g.* = .{ .type = m.globals[gi + i], .val = @truncate(v), .hi = @truncate(v >> 64), .types = m.types };
             inst.own_globals[i] = g;
             made_globals += 1;
             inst.globals[gi + i] = g;
         }
         for (m.elems, 0..) |e, i| {
             const refs = try a.alloc(u64, e.init.len);
-            for (e.init, refs) |x, *r| r.* = @truncate(s.evalConst(inst, x));
+            for (e.init, refs) |x, *r| r.* = @truncate(try s.evalConst(inst, x));
             inst.elems[i] = refs;
         }
         for (m.datas, 0..) |d, i| inst.datas[i] = d.bytes;
@@ -568,7 +584,7 @@ pub const Store = struct {
         segments = true;
         for (m.elems, 0..) |e, i| switch (e.mode) {
             .active => |act| {
-                const off: u32 = @truncate(s.evalConst(inst, act.offset));
+                const off: u32 = @truncate(try s.evalConst(inst, act.offset));
                 try tableInit(s, inst, act.table, @intCast(i), off, 0, @intCast(inst.elems[i].len));
                 s.dropElem(inst, @intCast(i));
             },
@@ -577,7 +593,7 @@ pub const Store = struct {
         };
         for (m.datas, 0..) |d, i| switch (d.mode) {
             .active => |act| {
-                const off: u64 = @truncate(s.evalConst(inst, act.offset));
+                const off: u64 = @truncate(try s.evalConst(inst, act.offset));
                 try memoryInit(inst.mems[act.mem], inst.datas[i], off, 0, @intCast(d.bytes.len));
                 inst.datas[i] = &.{};
             },
@@ -605,8 +621,7 @@ pub const Store = struct {
         inst.elems[i] = &.{};
     }
 
-    pub fn evalConst(s: *Store, inst: *const Instance, e: mod.ConstExpr) u128 {
-        _ = s;
+    pub fn evalConst(s: *Store, inst: *Instance, e: mod.ConstExpr) Error!u128 {
         switch (e) {
             .func => |f| return @as(u64, inst.funcs[f]) + 1,
             .code => |code| {
@@ -616,6 +631,41 @@ pub const Store = struct {
                 while (r.next()) |x| {
                     switch (x.op) {
                         0x0b => break,
+                        // A GC instruction: the opcode after 0xFB in the
+                        // low byte, the type above it, and the count of
+                        // array.new_fixed from bit 40.
+                        0xfb => {
+                            const sub: u16 = @as(u8, @truncate(x.imm));
+                            const ins: Ins = .{ .op = op.fb + sub, .a = @truncate(x.imm >> 8), .b = @truncate(x.imm >> 40) };
+                            // The operands: one entry of the stack each, a
+                            // v128 in two slots.
+                            const types = inst.module.types;
+                            var ops: usize = 1;
+                            var wide = false;
+                            switch (sub) {
+                                0 => ops = types[ins.a].fields.len,
+                                1 => ops = 0,
+                                6 => ops = 2,
+                                8 => ops = @intCast(ins.b),
+                                else => {},
+                            }
+                            if (sub == 6 or sub == 8) wide = types[ins.a].fields[0].pack == 0 and types[ins.a].fields[0].val == .v128;
+                            var slots: [130]u64 = undefined;
+                            var sp: usize = 0;
+                            for (stack[n - ops .. n], 0..) |v, i| {
+                                const w = if (sub == 0) types[ins.a].fields[i].pack == 0 and types[ins.a].fields[i].val == .v128 else wide and !(sub == 6 and i == 1);
+                                slots[sp] = @truncate(v);
+                                sp += 1;
+                                if (w) {
+                                    slots[sp] = @truncate(v >> 64);
+                                    sp += 1;
+                                }
+                            }
+                            const top = try @import("gc.zig").run(s, inst, &slots, sp, ins);
+                            n -= ops;
+                            stack[n] = slots[top - 1];
+                            n += 1;
+                        },
                         0x41, 0x42, 0x43, 0x44, 0xfd => {
                             stack[n] = x.imm;
                             n += 1;
@@ -1197,7 +1247,7 @@ fn run(s: *Store, addr: u32) Error!void {
                     const r = tab.refs.items[i];
                     if (r == 0) return error.UninitializedElement;
                     callee = @intCast(r - 1);
-                    if (!s.funcs.items[callee].type.eql(inst.module.types[ins.a])) return error.IndirectCallMismatch;
+                    if (!s.funcs.items[callee].type.subOf(&inst.module.types[ins.a])) return error.IndirectCallMismatch;
                 }
                 const fi = &s.funcs.items[callee];
                 switch (fi.kind) {
@@ -1337,6 +1387,11 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
         // `a` of drop and select, and `b` of the local instructions, is
         // the width in slots: 2 for a v128.
         op.fd...op.fd + 0x113 => sp = try @import("simd.zig").run(inst, st, sp, ins),
+        op.fb...op.fb + 30 => sp = try @import("gc.zig").run(s, inst, st, sp, ins),
+        0xd3 => {
+            sp -= 1;
+            st[sp - 1] = ofBool(st[sp - 1] == st[sp]);
+        },
         0x1a => sp -= if (ins.a == 2) 2 else 1,
         0x1b => if (ins.a == 2) {
             sp -= 3;

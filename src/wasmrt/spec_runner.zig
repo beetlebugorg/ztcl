@@ -112,6 +112,8 @@ fn parseValue(v: std.json.Value) !u64 {
     const text = str(v, "value") orelse return error.Unsupported;
     if (std.mem.eql(u8, text, "null")) return 0;
     if (std.mem.eql(u8, t, "externref")) return (try std.fmt.parseInt(u64, text, 10)) + 1;
+    // A reference of the host in the hierarchy of any: made internal.
+    if (std.mem.eql(u8, t, "anyref")) return ((try std.fmt.parseInt(u64, text, 10)) + 1) | @import("gc.zig").tag_ext;
     if (std.mem.eql(u8, t, "funcref")) return error.Unsupported;
     const n = try std.fmt.parseInt(i128, text, 10);
     const u: u64 = @truncate(@as(u128, @bitCast(n)));

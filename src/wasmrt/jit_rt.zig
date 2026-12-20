@@ -195,7 +195,7 @@ pub fn hIndirect(c: *Ctx, frame_off: u64, ins: *const mod.Ins, h: u64) callconv(
     if (r == 0) return codeOf(error.UninitializedElement);
     const callee: u32 = @intCast(r - 1);
     const f = &s.funcs.items[callee];
-    if (!f.type.eql(inst.module.types[ins.a])) return codeOf(error.IndirectCallMismatch);
+    if (!f.type.subOf(&inst.module.types[ins.a])) return codeOf(error.IndirectCallMismatch);
     if (f.kind == .wasm and f.kind.wasm.inst == inst) {
         const code: *const Code = @ptrCast(@alignCast(inst.module.jit.?));
         const idx = (@intFromPtr(f.kind.wasm.func) - @intFromPtr(inst.module.funcs.ptr)) / @sizeOf(mod.Func);
