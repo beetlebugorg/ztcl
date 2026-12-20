@@ -64,7 +64,7 @@ The step also installs the development kit of [docs/libztcl.md](../libztcl.md): 
 `src/libztcl.zig` is the root of the library. Each named slot of the public, internal, and internal platform stubs tables (`src/cext/slots.zig`) is an exported function with the name of Tcl and the C ABI. A slot gets the function of the first group of `src/cext/stubs.zig` that has it: the same function that a C package reaches through the stubs table. A slot with no function gets a function that writes the slot name to the standard error and aborts:
 
 ```
-libztcl: the program called Tcl_DoWhenIdle (slot 116 of the public stubs table), which ztcl does not have
+libztcl: the program called Tcl_ServiceAll (slot 221 of the public stubs table), which ztcl does not have
 ```
 
 So a program loads, and it stops at the first call of a missing function with the name of that function. The functions of `tcl.h` outside the stubs table are `Tcl_MainEx`, `Tcl_PkgInitStubsCheck`, and `Tcl_GetMemoryInfo`, from `src/cext/app.zig`, and `Tcl_Main` as a function for a program built against older headers. The libtcl8.6 of Arch Linux exports 884 functions. libztcl exports 815 functions. The 86 other functions of libtcl8.6 are the bignum functions of the tommath stubs table (`TclBN_*`) and 8 helpers of the Unix port (`TclpGetPwNam` and others).
@@ -166,7 +166,7 @@ None of the subjects above imports a missing function now. The slots that Expect
 ## Not done
 
 - The Unix helpers outside the four tables.
-- The other functions of the notifier: `Tcl_DoWhenIdle`, `Tcl_CancelIdleCall`, `Tcl_ServiceEvent`, `Tcl_ServiceAll`, and `Tcl_DeleteEvents`.
+- The other functions of the notifier: `Tcl_ServiceEvent`, `Tcl_ServiceAll`, and `Tcl_DeleteEvents`.
 - ztcl does not call `Tcl_AsyncInvoke` between commands yet.
 - The memory of an interp: NaviServer on libztcl uses 9 times the memory of NaviServer on Tcl (issue #526).
 - The JIT in interps of `Tcl_CreateInterp`, and compiled code shared across the interps of the threads.

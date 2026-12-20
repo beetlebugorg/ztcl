@@ -49,6 +49,7 @@ docs/capi/cmd.md capi/cmd/ "Tcl C API: commands and errors"
 docs/capi/var.md capi/var/ "Tcl C API: variables"
 docs/capi/list.md capi/list/ "Tcl C API: lists and dicts"
 docs/capi/chan.md capi/chan/ "Tcl C API: channels"
+docs/capi/event.md capi/event/ "Tcl C API: the event loop"
 docs/webassembly.md webassembly/ WebAssembly
 docs/dom.md dom/ "Tcl in a web page"
 group Tools

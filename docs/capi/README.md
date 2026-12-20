@@ -23,3 +23,4 @@ The pages:
 - [Variables](var.md): scalars, arrays, and linked C variables.
 - [Lists and dicts](list.md): the items of a list and the keys of a dict.
 - [Channels](chan.md): open, read, write, seek, and close a channel, and give it to scripts.
+- [The event loop](event.md): timers, file handlers, idle handlers, and the event queue.

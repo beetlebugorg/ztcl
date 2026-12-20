@@ -31,6 +31,8 @@
 //!    embedder with a loop of its own, such as libztk with the windows of
 //!    its Apps (ztk#1680). libztk calls `addSource` and keeps no notifier
 //!    of its own.
+//! 6. With `TCL_IDLE_EVENTS`, the idle handlers of `Tcl_DoWhenIdle` that
+//!    are there at the start of the step, in order.
 //!
 //! When no step ran and `TCL_DONT_WAIT` is not set, the thread waits on
 //! the condition of its queue until the next timer, a `Tcl_ThreadAlert`,
@@ -307,6 +309,23 @@ fn pending(q: *Queue) bool {
     return p;
 }
 
+/// The idle handlers of `Tcl_DoWhenIdle` of this thread, in order.
+const Idle = struct { proc: *const fn (?*anyopaque) callconv(.c) void, cd: ?*anyopaque };
+threadlocal var idles: std.ArrayList(Idle) = .empty;
+
+/// Runs the idle handlers that are there now. A handler that one of them
+/// adds waits for the next pass, as in Tcl.
+fn runIdles() bool {
+    const n = idles.items.len;
+    if (n == 0) return false;
+    var i: usize = 0;
+    while (i < n and idles.items.len > 0) : (i += 1) {
+        const h = idles.orderedRemove(0);
+        h.proc(h.cd);
+    }
+    return true;
+}
+
 fn doOne(flags_in: c_int) c_int {
     var flags = flags_in;
     if (flags & ANY == 0) flags |= ANY;
@@ -317,6 +336,7 @@ fn doOne(flags_in: c_int) c_int {
         if (flags & FILE_EVENTS != 0 and runFiles()) return 1;
         if (flags & (TIMER_EVENTS | FILE_EVENTS | IDLE_EVENTS) != 0 and runInterps(flags)) return 1;
         if (runSources(flags)) return 1;
+        if (flags & IDLE_EVENTS != 0 and runIdles()) return 1;
         if (flags & DONT_WAIT != 0) return 0;
         const now = nowUs();
         var next: ?i64 = if (flags & TIMER_EVENTS != 0) nextTimer() else null;
@@ -374,6 +394,18 @@ pub const slots = struct {
     /// is ignored.
     pub fn Tcl_DeleteTimerHandler(token: ?*anyopaque) callconv(.c) void {
         event.cancelTimer(token);
+    }
+
+    pub fn Tcl_DoWhenIdle(proc: *const fn (?*anyopaque) callconv(.c) void, cd: ?*anyopaque) callconv(.c) void {
+        idles.append(std.heap.c_allocator, .{ .proc = proc, .cd = cd }) catch panicText("out of memory");
+    }
+
+    /// Removes each idle handler with this proc and client data.
+    pub fn Tcl_CancelIdleCall(proc: *const fn (?*anyopaque) callconv(.c) void, cd: ?*anyopaque) callconv(.c) void {
+        var i: usize = 0;
+        while (i < idles.items.len) {
+            if (idles.items[i].proc == proc and idles.items[i].cd == cd) _ = idles.orderedRemove(i) else i += 1;
+        }
     }
 
     pub fn Tcl_CreateEventSource(setup: ?SetupProc, check: ?SetupProc, cd: ?*anyopaque) callconv(.c) void {
