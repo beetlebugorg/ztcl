@@ -7,6 +7,8 @@
 //! `run` runs a script or a `.prg` file in the simulator with the output
 //! of CHROUT on stdout, and exits with the code of the stop; `-sid` prints
 //! each write to the SID with its cycle. `boards` lists the machines.
+//! `ztcl nes` is the same code with the NES boards: a `Family` has what
+//! differs.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -17,40 +19,68 @@ const tcl = @import("ztcl");
 const m = tcl.m6502;
 const front = tcl.subset;
 
+/// What differs between `ztcl c64` and `ztcl nes`.
+const Family = struct {
+    name: []const u8,
+    default: *const m.board.Board,
+    nes: bool,
+    usage: []const u8,
+};
+
 pub const usage =
     \\usage: ztcl c64 check FILE ?-board NAME?
     \\       ztcl c64 build FILE ?-board NAME? ?-o OUT?
-    \\       ztcl c64 run FILE ?-board NAME? ?-max-cycles N? ?-sid? ?-frames N?
+    \\       ztcl c64 run FILE ?-board NAME? ?-max-cycles N? ?-sid?
     \\       ztcl c64 boards
     \\
     \\FILE is a script of the 6502 subset of Tcl, or a .prg file for run.
-    \\The default board is c64; the others are c128, nes, nes-cnrom, and nes-uxrom.
-    \\build writes a .prg file, or a .nes file for an NES board. run exits
-    \\with 0 at the end of the script, 1 at an error, and 3 at the limit of
-    \\cycles or frames. For an NES board, run prints the cost of the frames.
+    \\The default board is c64; the other is c128. build writes a .prg file.
+    \\run exits with 0 at the end of the script, 1 at an error, and 3 at the
+    \\limit of cycles. For the NES, see ztcl nes.
     \\
 ;
 
+pub const nes_usage =
+    \\usage: ztcl nes check FILE ?-board NAME?
+    \\       ztcl nes build FILE ?-board NAME? ?-o OUT?
+    \\       ztcl nes run FILE ?-board NAME? ?-max-cycles N? ?-frames N?
+    \\       ztcl nes boards
+    \\
+    \\FILE is a script of the 6502 subset of Tcl.
+    \\The default board is nes; the others are nes-cnrom and nes-uxrom.
+    \\build writes a .nes file. run exits with 0 at the end of the script, 1
+    \\at an error, and 3 at the limit of cycles or frames. run prints the
+    \\cost of the frames.
+    \\
+;
+
+const c64_family: Family = .{ .name = "c64", .default = &m.board.c64, .nes = false, .usage = usage };
+const nes_family: Family = .{ .name = "nes", .default = &m.board.nes, .nes = true, .usage = nes_usage };
+
 const Opts = struct {
     file: ?[]const u8 = null,
-    board: *const m.board.Board = &m.board.c64,
+    board: *const m.board.Board,
     out: ?[]const u8 = null,
     max_cycles: u64 = 1_000_000_000,
     sid: bool = false,
     frames: u64 = 0,
 };
 
-fn parseOpts(args: []const [:0]const u8, out: *Io.Writer) !?Opts {
-    var o: Opts = .{};
+fn parseOpts(f: Family, args: []const [:0]const u8, out: *Io.Writer) !?Opts {
+    var o: Opts = .{ .board = f.default };
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const arg: []const u8 = args[i];
         const value: ?[]const u8 = if (i + 1 < args.len) args[i + 1] else null;
         if (std.mem.eql(u8, arg, "-board") and value != null) {
             o.board = m.board.find(value.?) orelse {
-                try out.print("no board \"{s}\": see ztcl c64 boards\n", .{value.?});
+                try out.print("no board \"{s}\": see ztcl {s} boards\n", .{ value.?, f.name });
                 return null;
             };
+            if (o.board.nes != f.nes) {
+                try out.print("no board \"{s}\": see ztcl {s} boards\n", .{ value.?, f.name });
+                return null;
+            }
             i += 1;
         } else if (std.mem.eql(u8, arg, "-o") and value != null) {
             o.out = value;
@@ -72,12 +102,12 @@ fn parseOpts(args: []const [:0]const u8, out: *Io.Writer) !?Opts {
         } else if (o.file == null and arg.len > 0 and arg[0] != '-') {
             o.file = arg;
         } else {
-            try out.writeAll(usage);
+            try out.writeAll(f.usage);
             return null;
         }
     }
     if (o.file == null) {
-        try out.writeAll(usage);
+        try out.writeAll(f.usage);
         return null;
     }
     return o;
@@ -100,13 +130,23 @@ fn compileFile(io: Io, a: std.mem.Allocator, path: []const u8, board: *const m.b
 }
 
 pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Writer) !u8 {
+    return runFamily(c64_family, io, a, args, out);
+}
+
+/// `ztcl nes`.
+pub fn runNes(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Writer) !u8 {
+    return runFamily(nes_family, io, a, args, out);
+}
+
+fn runFamily(f: Family, io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Writer) !u8 {
     if (args.len == 0) {
-        try out.writeAll(usage);
+        try out.writeAll(f.usage);
         return 2;
     }
     const sub: []const u8 = args[0];
     if (std.mem.eql(u8, sub, "boards")) {
         for (m.board.all) |b| {
+            if (b.nes != f.nes) continue;
             if (b.nes) {
                 try out.print("{s:<9} {s}, a .nes with the PRG ROM at ${x:0>4}\n", .{ b.name, b.what, b.load });
             } else {
@@ -115,7 +155,7 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
         }
         return 0;
     }
-    const o = try parseOpts(args[1..], out) orelse return 2;
+    const o = try parseOpts(f, args[1..], out) orelse return 2;
     if (std.mem.eql(u8, sub, "check")) {
         _ = try compileFile(io, a, o.file.?, o.board, out) orelse return 1;
         try out.print("{s}: ok for {s}\n", .{ o.file.?, o.board.name });
@@ -126,7 +166,7 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
         return buildPrg(io, a, o.board, o.file.?, dest, out);
     }
     if (std.mem.eql(u8, sub, "run")) return runFile(io, a, o, out);
-    try out.writeAll(usage);
+    try out.writeAll(f.usage);
     return 2;
 }
 

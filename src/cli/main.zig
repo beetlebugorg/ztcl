@@ -1083,6 +1083,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "build", @import("buildcmd.zig").usage },
         .{ "avr", @import("avr.zig").usage },
         .{ "c64", @import("c64.zig").usage },
+        .{ "nes", @import("c64.zig").nes_usage },
         .{ "firmware", @import("firmware.zig").usage },
         .{ "runtime", tcl.runtimecmd.usage },
         .{ "sdk", tcl.sdkcmd.usage },
@@ -1188,7 +1189,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (setup == null and (args.len == 2 or args.len == 3) and std.mem.eql(u8, args[1], "help") and
         if (Io.Dir.cwd().access(io, "help", .{})) |_| false else |_| true)
     {
-        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, run, runtime, sdk, test, top, or version";
+        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, nes, run, runtime, sdk, test, top, or version";
         if (args.len == 3) {
             var found = false;
             var it = std.mem.splitSequence(u8, known, ", ");
@@ -1501,6 +1502,14 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var c64_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &c64_buf);
         const code = try @import("c64.zig").run(io, arena, args[2..], &c64_w.interface);
         c64_w.interface.flush() catch {};
+        if (code != 0) std.process.exit(code);
+        return;
+    }
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "nes")) {
+        var nes_buf: [4096]u8 = undefined;
+        var nes_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &nes_buf);
+        const code = try @import("c64.zig").runNes(io, arena, args[2..], &nes_w.interface);
+        nes_w.interface.flush() catch {};
         if (code != 0) std.process.exit(code);
         return;
     }

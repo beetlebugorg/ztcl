@@ -10,8 +10,8 @@ dict get $r work_max
 ```
 
 ```sh
-ztcl c64 build game.tcl -board nes -o game.nes
-ztcl c64 run game.tcl -board nes -max-cycles 3000000
+ztcl nes build game.tcl -board nes -o game.nes
+ztcl nes run game.tcl -board nes -max-cycles 3000000
 ```
 
 | Board | Cartridge |
