@@ -54,6 +54,7 @@ set TASKS {
     base64 {data ms - -}
     json {data ms - -}
     csv {data ms - -}
+    csv_lib {data ms - -}
     weblog {text ms - -}
     wordfreq {text ms - -}
     strfmt {text ms 1000000 10000}
@@ -94,9 +95,16 @@ foreach task [dict keys $TASKS] {
     }
 }
 
+# csv_lib compares the package csv of tcllib in tclsh with the same
+# names on ztcl::csv (#1593): Tcl only.
+foreach lang {python go zig} {
+    dict set MISSING [list csv_lib $lang] "the task measures the package csv of Tcl"
+}
+
 # The tasks of tclsh that need a package outside the core of Tcl.
 set TCL_DEPS {
     json {json "the core of Tcl has no JSON parser; give tcllib with --tcl-deps"}
+    csv_lib {csv "the core of Tcl has no CSV parser; give tcllib with --tcl-deps"}
     tls {tls "the core of Tcl has no TLS; give tcltls with --tcl-deps"}
 }
 

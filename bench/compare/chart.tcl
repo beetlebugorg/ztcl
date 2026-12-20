@@ -50,6 +50,7 @@ set TITLES {
     base64 "base64 encode and decode, 16 MB"
     json "JSON parse and write again, 25 MB"
     csv "CSV to a report, 1,000,000 rows"
+    csv_lib "CSV to a report with the package csv, 1,000,000 rows"
     weblog "Web log, 200,000 lines: a regex, counts by status and path"
     wordfreq "Word frequency, 20 MB of text"
     strfmt "Build a string of 1,000,000 formatted lines"
@@ -96,6 +97,7 @@ set SHORT {
     base64 "base64, 16 MiB"
     json "JSON, 25 MB"
     csv "CSV, 1,000,000 rows"
+    csv_lib "CSV, package csv"
     weblog "Web log regex"
     wordfreq "Word frequency"
     strfmt "Format 1,000,000 lines"
@@ -110,7 +112,7 @@ set SHORT {
 }
 
 # The tasks that the summary lines count as real-world tasks.
-set REAL {base64 json csv weblog wordfreq strfmt template sort_int sort_str http tls}
+set REAL {base64 json csv csv_lib weblog wordfreq strfmt template sort_int sort_str http tls}
 
 # The marks of the other languages on the summary chart. marks adds a
 # triangle for each older tclsh, up and down in turn.
