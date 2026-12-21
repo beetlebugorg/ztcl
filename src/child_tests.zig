@@ -236,3 +236,36 @@ fn childListCount(parent_first: bool) !usize {
 test "the memory count of a child does not depend on the lists that its parent parsed (#2534)" {
     try std.testing.expectEqual(try childListCount(false), try childListCount(true));
 }
+
+test "two small children share the 4 KB carriers of their sub-pages, each with its own count (#2534)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create -safe a; interp create -safe b");
+    const work = " eval {set l {}; for {set i 0} {$i < 40} {incr i} {lappend l [string repeat x $i]}; llength $l}";
+    try std.testing.expectEqualStrings("40", try it.str(try it.eval("a" ++ work)));
+    try std.testing.expectEqualStrings("40", try it.str(try it.eval("b" ++ work)));
+    const heap = @import("heap.zig");
+    const a = (try @import("child.zig").resolve(&it, .{ .str = "a" })).mem_own.?;
+    const b = (try @import("child.zig").resolve(&it, .{ .str = "b" })).mem_own.?;
+    var shared = false;
+    var a_bytes: usize = 0;
+    for (it.heap.spans.items) |s| {
+        if (s.owner == a) a_bytes += s.len;
+        const c = s.carrier orelse continue;
+        try std.testing.expectEqual(heap.sub_bytes, s.len);
+        if (s.owner != a) continue;
+        for (it.heap.spans.items) |u| {
+            if (u.carrier == c and u.owner == b) shared = true;
+        }
+    }
+    try std.testing.expect(shared);
+    try std.testing.expectEqual(a_bytes, a.bytes);
+    _ = try it.eval("interp delete a");
+    try std.testing.expectEqualStrings("40", try it.str(try it.eval("b eval {llength $l}")));
+    try std.testing.expectEqualStrings(
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        try it.str(try it.eval("b eval {lindex $l end}")),
+    );
+}

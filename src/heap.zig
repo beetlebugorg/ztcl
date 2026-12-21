@@ -62,6 +62,21 @@ pub fn childPageBytes(size: usize, owner_bytes: usize) usize {
     return pageBytes(size, owner_bytes);
 }
 pub const small_child: usize = 512 << 10;
+/// The bytes of a sub-page: a small child takes a page of 1 KiB for a
+/// class of at most 1 KiB, cut from a 4 KiB carrier that sub-pages of
+/// other owners share. Each sub-page is a span with its own owner, so
+/// the count of each owner stays exact (ztcl#2534).
+pub const sub_bytes: usize = 1024;
+const subs_per_carrier = 4096 / sub_bytes;
+
+/// A 4 KiB block of memory cut into sub-pages. A set bit of `used`: the
+/// sub-page is a span. The carrier goes when its last sub-page goes.
+pub const Carrier = struct {
+    mem: [*]u8,
+    pooled: bool,
+    used: u8 = 0,
+    next: ?*Carrier = null,
+};
 /// The places of `Heap.spare_large`, and the most bytes of the blocks
 /// that they keep.
 const spare_large_max = 128;
@@ -165,6 +180,8 @@ pub const Span = struct {
     pooled: bool = false,
     /// The interpreter that took the span (`Owner`), or null for the root.
     owner: ?*Owner = null,
+    /// The carrier of a sub-page, or null.
+    carrier: ?*Carrier = null,
     next: ?*Span = null,
     /// A set bit: the block is free.
     free: []u64,
@@ -254,6 +271,8 @@ pub const Heap = struct {
     /// the root, with its pages in `root_lists` while a child runs.
     own: ?*Owner = null,
     root_lists: Lists = .{},
+    /// The carriers of sub-pages (`takeSub`).
+    carriers: ?*Carrier = null,
     /// The owners of the heap, a list through `Owner.next`.
     owners: ?*Owner = null,
     /// Called when a charge takes an owner past its `limit`, so that the
@@ -720,8 +739,44 @@ pub const Heap = struct {
     }
 
     fn freeSpan(h: *Heap, s: *Span) void {
+        if (s.carrier) |c| {
+            h.releaseSub(c, s.base);
+            return h.freeMeta(s);
+        }
         h.spanFree(@ptrFromInt(s.base), s.len, s.alignment, s.pooled);
         h.freeMeta(s);
+    }
+
+    /// A free sub-page of a carrier, or of a new carrier.
+    fn takeSub(h: *Heap) ?struct { mem: [*]u8, c: *Carrier } {
+        var at = h.carriers;
+        while (at) |c| : (at = c.next) {
+            if (c.used == (1 << subs_per_carrier) - 1) continue;
+            const k: u3 = @intCast(@ctz(~c.used));
+            c.used |= @as(u8, 1) << k;
+            return .{ .mem = c.mem + @as(usize, k) * sub_bytes, .c = c };
+        }
+        const c = h.backing.create(Carrier) catch return null;
+        const got = h.spanMem(4096, span_align) orelse {
+            h.backing.destroy(c);
+            return null;
+        };
+        c.* = .{ .mem = got.mem, .pooled = got.pooled, .used = 1, .next = h.carriers };
+        h.carriers = c;
+        return .{ .mem = got.mem, .c = c };
+    }
+
+    fn releaseSub(h: *Heap, c: *Carrier, base: usize) void {
+        const k: u3 = @intCast((base - @intFromPtr(c.mem)) / sub_bytes);
+        c.used &= ~(@as(u8, 1) << k);
+        if (c.used != 0) return;
+        var link = &h.carriers;
+        while (link.*) |x| : (link = &x.next) if (x == c) {
+            link.* = c.next;
+            break;
+        };
+        h.spanFree(c.mem, 4096, span_align, c.pooled);
+        h.backing.destroy(c);
     }
 
     /// `zero` is true when each byte of the memory is zero: a new mapping
@@ -1021,6 +1076,8 @@ pub const Heap = struct {
         // A child sizes its pages by its own bytes: a small child of a
         // large heap takes small pages.
         const page = if (h.own) |o| childPageBytes(size, o.bytes) else pageBytes(size, h.bytes);
+        const sub = page == 4096 and size <= sub_bytes and h.own != null;
+        if (sub) return h.newSubPage(index, size);
         const count: usize = page / size;
         const got = h.spanMem(page, span_align) orelse return null;
         const mem = got.mem;
@@ -1053,6 +1110,35 @@ pub const Heap = struct {
 
     /// A large block. A block that a scan reads gets zero bytes from
     /// `keep` on; its user writes the bytes below `keep` (`allocFill`).
+    fn newSubPage(h: *Heap, index: usize, size: u32) ?*Span {
+        const got = h.takeSub() orelse return null;
+        const count: usize = sub_bytes / size;
+        const s = h.makeSpan((count + 63) / 64, .{
+            .base = @intFromPtr(got.mem),
+            .len = sub_bytes,
+            .size = size,
+            .recip = recipOf(size),
+            .count = @intCast(count),
+            .nwords = 0,
+            .class = @intCast(index % class_count),
+            .noscan = index >= class_count,
+            .large = false,
+            .carrier = got.c,
+            .free = &.{},
+            .mark = &.{},
+        }) orelse {
+            h.releaseSub(got.c, @intFromPtr(got.mem));
+            return null;
+        };
+        var i: usize = 0;
+        while (i < count) : (i += 1) s.free[i >> 6] |= @as(u64, 1) << @intCast(i & 63);
+        h.insert(s) catch {
+            h.freeSpan(s);
+            return null;
+        };
+        return s;
+    }
+
     fn allocLarge(h: *Heap, len: usize, alignment: Alignment, keep: usize) ?[*]u8 {
         const a = alignment.max(span_align);
         const size = std.mem.alignForward(usize, len, 16);
@@ -1179,7 +1265,7 @@ pub const Heap = struct {
     fn findCached(h: *Heap, addr: usize) ?*Span {
         const c = addr >> chunk_shift;
         const e = &h.find_cache[c & (find_slots - 1)];
-        if (e.gen == h.find_gen and e.chunk == c) return e.span;
+        if (e.gen == h.find_gen and e.chunk == c) if (e.span) |sp| if (addr -% sp.base < sp.len) return sp;
         const s = h.find(addr) orelse return null;
         e.* = .{ .chunk = c, .span = s, .gen = h.find_gen };
         return s;
