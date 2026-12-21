@@ -52,6 +52,16 @@ pub fn pageBytes(size: usize, heap_bytes: usize) usize {
     return @max(16 * 1024, std.mem.alignForward(usize, size * 8, 4096));
 }
 pub const small_heap: usize = 2 << 20;
+
+/// The bytes of a page of a child with `owner_bytes`. A small child
+/// takes a page of one 4 KiB chunk, or of one block of a class above
+/// 4 KiB: each class that a child touches keeps a page with free
+/// blocks, and a child touches many classes (ztcl#2534).
+pub fn childPageBytes(size: usize, owner_bytes: usize) usize {
+    if (owner_bytes < small_child) return std.mem.alignForward(usize, size, 4096);
+    return pageBytes(size, owner_bytes);
+}
+pub const small_child: usize = 512 << 10;
 /// The places of `Heap.spare_large`, and the most bytes of the blocks
 /// that they keep.
 const spare_large_max = 128;
@@ -1003,7 +1013,7 @@ pub const Heap = struct {
         const size = class_size[class];
         // A child sizes its pages by its own bytes: a small child of a
         // large heap takes small pages.
-        const page = pageBytes(size, if (h.own) |o| o.bytes else h.bytes);
+        const page = if (h.own) |o| childPageBytes(size, o.bytes) else pageBytes(size, h.bytes);
         const count: usize = page / size;
         const got = h.spanMem(page, span_align) orelse return null;
         const mem = got.mem;
