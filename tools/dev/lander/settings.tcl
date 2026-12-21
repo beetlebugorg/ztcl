@@ -19,6 +19,7 @@
 
 namespace eval dev::lander {
     variable settings {}
+    variable settingsTime ""
 }
 
 proc dev::lander::settingsFile {} {
@@ -30,11 +31,14 @@ proc dev::lander::settingsFile {} {
 
 proc dev::lander::loadSettings {} {
     variable settings
+    variable settingsTime
     set work [file join [dev::path] .dev lander]
     set s [dict create work $work events "" next "the next release" \
         repos [dict create ztcl [dev::path]] ignore {}]
     set f [settingsFile]
+    set settingsTime ""
     if {$f ne "" && [file exists $f]} {
+        set settingsTime [file mtime $f]
         set got [string trim [dev::read $f]]
         if {[catch {dict size $got}]} { dev::fail "lander: $f is not a dict" }
         set s [dict merge $s $got]
@@ -47,9 +51,18 @@ proc dev::lander::loadSettings {} {
     return $s
 }
 
+# A setting. A change of the settings file takes effect at the next
+# read, so a lander that runs for days sees a new `next` at once.
 proc dev::lander::setting {name} {
     variable settings
-    if {$settings eq ""} { loadSettings }
+    variable settingsTime
+    if {$settings eq ""} {
+        loadSettings
+    } else {
+        set f [settingsFile]
+        set t [expr {$f ne "" && [file exists $f] ? [file mtime $f] : ""}]
+        if {$t ne $settingsTime} { loadSettings }
+    }
     dict get $settings $name
 }
 
@@ -106,7 +119,7 @@ proc dev::lander::nextOf {repo} {
     # The highest tag HEAD<number>: a release number with no tag below it
     # (a skipped release) does not stop the count.
     foreach line [split [git $c ls-remote --tags origin refs/tags/$head*] \n] {
-        if {[regexp "refs/tags/[string map {. \\.} $head](\\d+)\$" $line -> t] && $t >= $num} {
+        if {[regexp "refs/tags/[string map {. \.} $head](\\d+)\$" $line -> t] && $t >= $num} {
             set num [expr {$t + 1}]
         }
     }

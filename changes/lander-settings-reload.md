@@ -1,0 +1,1 @@
+- The lander reads its settings file again when it changes, so a new `next` release name takes effect without a restart.
