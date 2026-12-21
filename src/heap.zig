@@ -52,6 +52,8 @@ pub fn pageBytes(size: usize, heap_bytes: usize) usize {
     return @max(16 * 1024, std.mem.alignForward(usize, size * 8, 4096));
 }
 pub const small_heap: usize = 2 << 20;
+/// The budget of an owner with no limit on the way to the root.
+const no_budget: isize = std.math.maxInt(isize) >> 1;
 
 /// The bytes of a page of a child with `owner_bytes`. A small child
 /// takes a page of one 4 KiB chunk, or of one block of a class above
@@ -235,6 +237,23 @@ pub const Owner = struct {
     bytes: usize = 0,
     /// Past these bytes, a charge calls `Heap.over_fn`.
     limit: usize = std.math.maxInt(usize),
+    /// The count of the limit (ztcl#2569): `base`, the bytes of the
+    /// marked blocks and of the extra charges of the owner and its
+    /// descendants at the last collection that the owner started, plus
+    /// `grown`, the bytes of the blocks that they took since. A collection
+    /// that another interp starts changes neither, so the count depends
+    /// only on the steps of the owner and of its tree, not on the
+    /// collections of the shared heap. `bytes` stays the count of spans.
+    base: usize = 0,
+    grown: usize = 0,
+    /// The extra charges of the owner and its descendants.
+    extra: usize = 0,
+    /// The bytes of the marked blocks of the owner alone, during a sweep.
+    marked: usize = 0,
+    /// During a sweep: the sweep leaves the pages of the owner as they
+    /// are (`Heap.keepsCaches`), so the addresses that the owner takes
+    /// next depend only on its own steps.
+    keep: bool = false,
     parent: ?*Owner = null,
     next: ?*Owner = null,
     /// The interpreter is gone (`Heap.dropOwner`).
@@ -278,6 +297,16 @@ pub const Heap = struct {
     /// Called when a charge takes an owner past its `limit`, so that the
     /// interpreter checks its limits at its next safe point.
     over_fn: ?*const fn (ctx: *anyopaque) void = null,
+    /// The bytes that the running owner may take before its count passes
+    /// the limit of the owner or of an ancestor. Each block subtracts its
+    /// bytes, and a value below 0 takes the slow path (`budgetOut`). With
+    /// no limit on the way to the root the budget is a large number.
+    budget: isize = no_budget,
+    /// The value of `budget` after its last refill.
+    budget_start: isize = no_budget,
+    /// The owner whose count passed a limit: the next collection sets
+    /// the counts of it and of its ancestors.
+    rebase: ?*Owner = null,
     over_ctx: *anyopaque = undefined,
     /// The bytes of the heap at which the next collection starts.
     threshold: usize = min_threshold,
@@ -601,6 +630,9 @@ pub const Heap = struct {
 
     /// Frees each span and keeps the heap usable.
     pub fn reset(h: *Heap) void {
+        h.rebase = null;
+        h.budget = no_budget;
+        h.budget_start = no_budget;
         @import("codestore.zig").release(h);
         h.tuses.clearRetainingCapacity();
         if (h.extra != 0) {
@@ -1004,6 +1036,8 @@ pub const Heap = struct {
     /// Makes `o` the running owner, and gives the old owner its pages.
     pub fn setOwner(h: *Heap, o: ?*Owner) void {
         if (o == h.own) return;
+        h.flushBudget();
+        defer h.refillBudget();
         const old = h.listsOf(h.own);
         old.cur = h.cur;
         old.partial = h.partial;
@@ -1023,16 +1057,128 @@ pub const Heap = struct {
         h.chargeOwner(h.own, n);
         h.bytes += n;
         h.extra += n;
+        var at = h.own;
+        while (at) |x| : (at = x.parent) x.extra += n;
+        h.spend(n);
         return true;
     }
 
     /// Gives back a charge of `chargeExtra` that the owner `o` took.
     pub fn unchargeExtra(h: *Heap, n: usize, o: ?*Owner) void {
         if (h.charge) |c| _ = c.func(c.ctx, n, false);
+        var ex = o;
+        while (ex) |x| : (ex = x.parent) x.extra -|= n;
         var at = o;
         while (at) |x| : (at = x.parent) x.bytes -|= n;
         h.bytes -|= n;
         h.extra -|= n;
+    }
+
+    /// After the sweep of a collection: the owner whose budget ran out
+    /// and its ancestors take the marked bytes and the extra charges of
+    /// their trees as their counts. Each other owner keeps its count.
+    fn rebaseCounts(h: *Heap) void {
+        h.flushBudget();
+        if (h.rebase) |r0| {
+            const r = liveOwner(r0);
+            var at = r;
+            while (at) |x| : (at = x.parent) x.base = x.extra;
+            var o = h.owners;
+            while (o) |x| : (o = x.next) {
+                if (x.marked == 0) continue;
+                // Each owner of the chain whose tree holds x.
+                var up: ?*Owner = x;
+                while (up) |y| : (up = y.parent) {
+                    var c = r;
+                    while (c) |z| : (c = z.parent) if (z == y) {
+                        z.base += x.marked;
+                        break;
+                    };
+                }
+            }
+            at = r;
+            while (at) |x| : (at = x.parent) x.grown = 0;
+            h.rebase = null;
+        }
+        var o = h.owners;
+        while (o) |x| : (o = x.next) {
+            x.marked = 0;
+            x.keep = false;
+        }
+        h.refillBudget();
+    }
+
+    /// True when a collection keeps the caches of the interp of `o`
+    /// whole: `o` or an ancestor has a limit, and the collection is not
+    /// one that `o` or a descendant started (`rebase`). The caches of an
+    /// interp hold blocks of its count, so a sweep of them at the time of
+    /// another interp would change the count (ztcl#2569).
+    pub fn keepsCaches(h: *const Heap, o: *Owner) bool {
+        var limited = false;
+        var at: ?*Owner = o;
+        while (at) |x| : (at = x.parent) {
+            if (x.limit != std.math.maxInt(usize)) limited = true;
+        }
+        if (!limited) return false;
+        var r = liveOwner(h.rebase);
+        while (r) |x| : (r = x.parent) if (x == o) return false;
+        return true;
+    }
+
+    /// The count of `o` for its limit (`Owner.base`).
+    pub fn countOf(h: *Heap, o: *Owner) usize {
+        h.flushBudget();
+        return o.base +| o.grown;
+    }
+
+    /// Adds the bytes that the running owner took since the last refill
+    /// to its count and to the counts of its ancestors.
+    fn flushBudget(h: *Heap) void {
+        const spent: usize = @intCast(@max(0, h.budget_start - h.budget));
+        h.budget_start = h.budget;
+        if (spent == 0) return;
+        var at = h.own;
+        while (at) |x| : (at = x.parent) x.grown +|= spent;
+    }
+
+    /// Sets the budget of the running owner: the least room under a limit
+    /// on the way to the root.
+    pub fn refillBudget(h: *Heap) void {
+        h.flushBudget();
+        var room: usize = no_budget;
+        var at = h.own;
+        while (at) |x| : (at = x.parent) {
+            if (x.limit == std.math.maxInt(usize)) continue;
+            room = @min(room, x.limit -| (x.base +| x.grown));
+        }
+        h.budget = @intCast(room);
+        h.budget_start = h.budget;
+    }
+
+    /// The budget of the running owner ran out: its count, or the count
+    /// of an ancestor, passed a limit, so a collection is due at the next
+    /// safe point, and that collection sets the counts.
+    fn budgetOut(h: *Heap) void {
+        h.flushBudget();
+        var over = false;
+        var at = h.own;
+        while (at) |x| : (at = x.parent) {
+            if (x.base +| x.grown > x.limit) over = true;
+        }
+        if (over) {
+            h.rebase = h.own;
+            // No refill until the collection: one call is enough.
+            h.budget = no_budget;
+            h.budget_start = no_budget;
+            if (h.over_fn) |f| f(h.over_ctx);
+            return;
+        }
+        h.refillBudget();
+    }
+
+    inline fn spend(h: *Heap, n: usize) void {
+        h.budget -%= @bitCast(n);
+        if (h.budget < 0) h.budgetOut();
     }
 
     fn chargeOwner(h: *Heap, o: ?*Owner, n: usize) void {
@@ -1053,6 +1199,7 @@ pub const Heap = struct {
         h.root_lists = .{};
         var at = h.owners;
         while (at) |x| : (at = x.next) {
+            if (x.keep) continue;
             x.lists = .{};
             if (h.spans.items.len == 0) x.bytes = 0;
         }
@@ -1168,6 +1315,7 @@ pub const Heap = struct {
             return null;
         };
         if (!noscan and !got.zero) @memset(mem[@min(keep, size)..size], 0);
+        h.spend(size);
         return mem;
     }
 
@@ -1218,6 +1366,7 @@ pub const Heap = struct {
             }
             break :blk h.allocSlow(index) orelse return null;
         };
+        h.spend(class_size[index % class_count]);
         if (kind == 0) @memset(p[keep..class_size[classOf(len)]], 0);
         return p;
     }
@@ -1304,6 +1453,9 @@ pub const Heap = struct {
         s.len = size;
         s.size = @intCast(@min(size, std.math.maxInt(u32)));
         h.hi = @max(h.hi, s.base + size);
+        // The count of the limit takes the full new size, as a copy to a
+        // new block would: the growth in place depends on the addresses.
+        h.spend(size);
         return true;
     }
 
@@ -1951,8 +2103,15 @@ fn sweep(h: *Heap) void {
         for (h.spans.items) |s| @memset(s.mark, 0);
         return;
     }
-    h.cur = @splat(null);
-    h.partial = @splat(null);
+    // An owner that keeps its pages keeps its lists too, in their order,
+    // so its next blocks come from the same places (ztcl#2569).
+    var ko = h.owners;
+    while (ko) |x| : (ko = x.next) x.keep = !x.dead and h.keepsCaches(x);
+    const own_keep = if (h.own) |o| o.keep else false;
+    if (!own_keep) {
+        h.cur = @splat(null);
+        h.partial = @splat(null);
+    }
     h.clearOwners();
     h.last = null;
     h.counts = @splat(.{});
@@ -1972,6 +2131,23 @@ fn sweep(h: *Heap) void {
     var keep: usize = 0;
     const items = h.spans.items;
     for (items) |s| {
+        if (s.owner) |o| if (o.keep) {
+            // A collection that this owner did not start frees none of
+            // its blocks (ztcl#2569).
+            var in_use: usize = s.len;
+            if (!s.large) {
+                var nfree: usize = 0;
+                for (s.free[0..s.nwords]) |w| nfree += @popCount(w);
+                in_use = (s.count - nfree) * s.size;
+            }
+            @memset(s.mark, 0);
+            used_before += in_use;
+            live_bytes += in_use;
+            if (s.large and s.noscan) live_flat += s.len;
+            items[keep] = s;
+            keep += 1;
+            continue;
+        };
         if (s.large) {
             used_before += s.len;
             if (s.mark[0] == 0) {
@@ -1983,6 +2159,7 @@ fn sweep(h: *Heap) void {
             }
             s.mark[0] = 0;
             s.owner = Heap.liveOwner(s.owner);
+            if (s.owner) |o| o.marked += s.len;
             live_bytes += s.len;
             if (s.noscan) live_flat += s.len;
             items[keep] = s;
@@ -2022,6 +2199,7 @@ fn sweep(h: *Heap) void {
         live_bytes += live * s.size;
         s.cursor = 0;
         s.owner = Heap.liveOwner(s.owner);
+        if (s.owner) |o| o.marked += live * s.size;
         if (any_free) {
             const index = @as(usize, @intFromBool(s.noscan)) * class_count + s.class;
             const pl = if (s.owner == h.own) &h.partial else &h.listsOf(s.owner).partial;
@@ -2032,6 +2210,7 @@ fn sweep(h: *Heap) void {
         keep += 1;
     }
     h.spans.shrinkRetainingCapacity(keep);
+    h.rebaseCounts();
     h.freeOwners(false);
     // A collection that frees under half of the heap shows a heap that
     // grows with live data. The next one then waits for four times the

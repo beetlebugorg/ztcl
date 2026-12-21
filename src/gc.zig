@@ -260,6 +260,28 @@ fn dropAddressCaches(it: *Interp) void {
     it.dyn_names = @splat(.{});
 }
 
+fn keeps(h: *Heap, k: *Interp) bool {
+    const o = k.mem_own orelse return false;
+    return h.keepsCaches(o);
+}
+
+/// Marks what each cache of `k` holds, for a collection that keeps its
+/// caches whole (`Heap.keepsCaches`): the entries, their texts, the ends
+/// of its growing strings, and the caches that compare an address.
+fn markKeptCaches(k: *Interp, h: *Heap) void {
+    inline for (.{ &k.caches.script, &k.caches.expr, &k.caches.lambda, &k.cmd_values }) |map| {
+        var e = map.iterator();
+        while (e.next()) |x| {
+            if (x.key_ptr.len != 0) heap_mod.markWord(h, x.key_ptr.ptr);
+            heap_mod.markRange(h, @intFromPtr(x.value_ptr), @sizeOf(@TypeOf(x.value_ptr.*)));
+        }
+    }
+    for (&k.tails) |*t| if (t.end != 0) heap_mod.markWord(h, t.end - 1);
+    if (k.caches.list) |c| heap_mod.markRange(h, @intFromPtr(c), @sizeOf(@TypeOf(c.*)));
+    if (k.caches.fixed) |f| heap_mod.markRange(h, @intFromPtr(&f.subst), @sizeOf(@TypeOf(f.subst)));
+    heap_mod.markRange(h, @intFromPtr(&k.dyn_names), @sizeOf(@TypeOf(k.dyn_names)));
+}
+
 /// Marks the value of each cache entry whose text is live. A compiled
 /// form can hold the text of another entry, so this runs to a fixed point.
 fn markCaches(root: *Interp, h: *Heap) void {
@@ -326,7 +348,7 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
     var root = it;
     while (root.parent) |p| root = p;
     sweepCaches(root, h);
-    for (root.kids.items) |k| sweepCaches(k, h);
+    for (root.kids.items) |k| if (!keeps(h, k)) sweepCaches(k, h);
     @import("codestore.zig").sweep(h);
     @import("proctmpl.zig").sweep(root, h);
     if (weak_hook) |f| f(h);
@@ -342,7 +364,9 @@ pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
     var root = it;
     while (root.parent) |p| root = p;
     dropAddressCaches(root);
-    for (root.kids.items) |k| dropAddressCaches(k);
+    for (root.kids.items) |k| {
+        if (keeps(h, k)) markKeptCaches(k, h) else dropAddressCaches(k);
+    }
     if (!markInterp(root, h)) return false;
     for (root.kids.items) |k| if (!markInterp(k, h)) return false;
     if (native_scan and it.gc.scope != 0) {

@@ -454,8 +454,9 @@ fn cmdTestOwner(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     it.collect();
     const h = it.heap;
     const o = c.it.mem_own orelse return it.fail("child \"{s}\" has no owner", .{name});
-    var n: [12]u64 = @splat(0);
-    const K = enum { spans, used, slack, scan, noscan, le64, le256, le1k, le8k, large, store, nspans };
+    var n: [13]u64 = @splat(0);
+    const K = enum { spans, used, slack, scan, noscan, le64, le256, le1k, le8k, large, store, nspans, count };
+    n[@backingInt(K.count)] = h.countOf(o);
     for (h.spans.items) |s| {
         if (s.owner != o) continue;
         n[@backingInt(K.spans)] += s.len;

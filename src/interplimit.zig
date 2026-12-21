@@ -99,12 +99,12 @@ pub fn memLimited(it: *const Interp) bool {
 }
 
 /// The interpreter of `it` and its ancestors, nearest first, that holds
-/// more than the bytes of its limit of `interp limit memory`: the spans
-/// of the heap that it and its descendants took. Null when none does.
+/// more than the bytes of its limit of `interp limit memory` in the
+/// count of its heap owner (`Heap.countOf`). Null when none does.
 pub fn overOf(it: *const Interp) ?*Interp {
     var x = it;
     while (x.parent) |p| : (x = p) {
-        if (memLimited(x) and x.mem_own.?.bytes > x.limits.?.mem_value.?) return @constCast(x);
+        if (memLimited(x) and x.heap.countOf(x.mem_own.?) > x.limits.?.mem_value.?) return @constCast(x);
     }
     return null;
 }
@@ -625,6 +625,7 @@ fn memCmd(it: *Interp, target: *Interp, opts: []const Value) Error!Value {
         l.mem_value = if (try optInt(it, v, false)) |x| @intCast(x) else null;
         l.mem_set = true;
         if (target.mem_own) |o| o.limit = if (l.mem_value) |m| @intCast(@min(m, std.math.maxInt(usize))) else std.math.maxInt(usize);
+        target.heap.refillBudget();
     }
     if (gran) |g| l.mem_gran = @intCast(@min(g, std.math.maxInt(u32)));
     if (cb) |s| try setHandler(it, target, &l.mem_cb, s);
