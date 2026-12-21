@@ -1,0 +1,1 @@
+- The docs build takes ztcl 1.0.0-beta.25 until the npm package of 1.0.0-beta.26 is published.
