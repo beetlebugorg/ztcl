@@ -1,0 +1,1 @@
+- **Trusted people:** `.github/VOUCHED.td` lists the people whom the owner trusts, in the format of vouch. Work on an issue from a vouched person starts with no approval of the owner. `tools/vouch.tcl` reads and writes the list.

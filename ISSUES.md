@@ -1,6 +1,6 @@
 # Issues
 
-An issue is a request, and the owner approves each request before the work starts.
+An issue is a request, and the owner approves each request before the work starts. An issue from a person whom the owner vouches for needs no approval: see [Trusted people](#trusted-people).
 
 This page is for a person or an AI agent who opens a GitHub issue of ztcl or ztk to report a bug, give an idea, or ask a question. The same page is in both repositories.
 
@@ -62,3 +62,13 @@ Say what you read first: the page of the docs, the command reference, or the exa
 2. For an issue that is ready, the coordinator writes a summary on the issue: the scope, the checks that show the work is done, and the platforms.
 3. The owner approves the summary or not. With the approval, the issue goes into a milestone.
 4. An agent of the project does the work. The project gives no dates.
+
+## Trusted people
+
+The file `.github/VOUCHED.td` lists the people whom the owner trusts, in the format of [vouch](https://github.com/mitchellh/vouch). The same list is in both repositories.
+
+- An issue from a vouched person gets the label **vouched**. The coordinator triages it as usual, and the work starts with no approval of the owner.
+- The issue of a denounced person is closed.
+- An issue from any other person follows the steps above.
+
+Only the owner adds a person to the list or denounces one. `tools/vouch.tcl` reads and writes the list.
