@@ -1,0 +1,1 @@
+- **The plan of a release:** one section says how the owner signs a release on their own machine and what each publish step checks.

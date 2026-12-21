@@ -19,8 +19,9 @@ same commit each day and report green or the failing lines.
 
 **A release is a choice.** To release, pick the newest commit that is green
 on each platform. `tools/release/tag.tcl VERSION` tags it, and
-`release.yml` publishes the files of that green run, checked against its
-`SHA256SUMS`: the GitHub release and the tap. The release builds nothing
+`release.yml` makes a draft release of the files of that green run,
+checked against its `SHA256SUMS`. The owner signs and publishes it (below),
+and the tap follows. The release builds nothing
 and tests nothing. A tag never moves.
 
 ## What changes
@@ -36,11 +37,30 @@ The Go and Rust files of the bindings are on the commit of the tag, not on
 `main`. The daily run generates them in the same way, and the release
 checks the hash of each file.
 
-## Secrets: only the signing key, and only on the owner's machine
+## Secrets and the gate: the owner's signature
 
-As in the plan of ztk. npm is not a part of the release of ztcl. The
-Homebrew tap pulls each new release with the `GITHUB_TOKEN` of its own
-repository, so `HOMEBREW_TAP_TOKEN` goes away. The manifest of the runtimes
-of `ztcl runtime` keeps its Ed25519 signature: the tag makes a draft release
-with the unsigned manifest, and the owner signs and publishes it on their
-own machine with `tools/release/sign.tcl VERSION`. CI never holds the key.
+The release stores no secret in CI, and the signature of the owner is the
+one thing that lets a release out. npm is not a part of the release of ztcl.
+
+1. The tag makes a draft release of the files of the green run, with
+   `SHA256SUMS` and the unsigned manifest of the runtimes, and stops.
+2. The owner runs `tools/release/sign.tcl VERSION` on their own machine. It downloads
+   `SHA256SUMS` of the draft and checks each file of the draft against it.
+   It asks for the Ed25519 key (from a password manager or a hardware key),
+   and signs two things: `SHA256SUMS`, as `SHA256SUMS.sig`, which covers
+   each file of the release; and the manifest of the runtimes, which a
+   device checks offline. It uploads both signatures and publishes the
+   draft. The key is never stored in CI.
+3. Each publish step after it checks `SHA256SUMS.sig` against the public
+   key of the owner (the key of the runtimes of ztk and ztcl, also committed in the tap), and each file
+   against `SHA256SUMS`, and stops on a mismatch:
+   - the Homebrew tap: a workflow of the tap reads the newest
+     release and writes the formula with the `GITHUB_TOKEN` of its own
+     repository. It runs on a schedule, or at once by hand (`gh workflow
+     run update.yml -R beetlebugorg/homebrew-tap -f repo=ztcl -f
+     tag=vVERSION`). The release pushes nothing, so `HOMEBREW_TAP_TOKEN` goes away.
+
+Anyone with access to a workflow can start a publish step, an agent too;
+only a release that the owner signed goes out. A GitHub Environment with
+the owner as the one required reviewer can also hold each publish job until
+the owner approves it, as a second lock.
