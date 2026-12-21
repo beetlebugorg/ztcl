@@ -1263,8 +1263,11 @@ fn jitCode(m: *const Module) Error!?*const jit.Code {
     }
     jit.lock();
     defer jit.unlock();
+    // With no memory for the code, as when the system maps no more
+    // pages of code, the interpreter runs the module, with the same
+    // results, and a later call tries the JIT again.
     const c = jit.compile(mm.arena.child_allocator, m) catch |e| switch (e) {
-        error.OutOfMemory => return error.OutOfMemory,
+        error.OutOfMemory => return null,
         else => {
             mm.jit_failed = true;
             return null;

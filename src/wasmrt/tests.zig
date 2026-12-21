@@ -141,6 +141,18 @@ test "ztcl::wasm: exceptions: catch, rethrow, and the limits of an unwind (#2547
     try expect(load ++ "expr {[lsearch [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ exn_mod ++ "]]] features] exceptions] >= 0}", "1");
 }
 
+test "ztcl::wasm: 200 live instances each run and read their memory" {
+    // On macOS the system can map no more pages of code for the JIT when
+    // many modules live; the calls then run in the interpreter.
+    try expect("set n 0\n" ++
+        "for {set i 0} {$i < 200} {incr i} {\n" ++
+        "  set x [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ test_mod ++ "]] -imports {env {cb cb}}]\n" ++
+        "  ztcl::wasm memory $x write 100 [binary format c3 {1 2 3}]\n" ++
+        "  incr n [ztcl::wasm call $x sum 100 3]\n" ++
+        "}\n" ++
+        "set n", "1200");
+}
+
 test "ztcl::wasm: memory" {
     try expect("ztcl::wasm memory $w string 16", "hi there");
     try expect("ztcl::wasm memory $w write 100 [binary format c3 {1 2 3}]; ztcl::wasm call $w sum 100 3", "6");
