@@ -330,7 +330,7 @@ pub const core = struct {
         }
         const item = x.queue.items[x.head];
         x.head += 1;
-        return .{ .final = @intFromBool(item.kind == .final), .start = item.start, .end = item.end, .text = item.text.ptr, .len = item.text.len };
+        return .{ .final = @intFromBool(item.kind != .partial), .start = item.start, .end = item.end, .text = item.text.ptr, .len = item.text.len };
     }
 
     pub fn stream_close(x: *Stream) void {

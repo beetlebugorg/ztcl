@@ -511,17 +511,20 @@ const StreamH = struct {
     it: *Interp,
     partial: []u8,
     final: []u8,
+    /// The script of the end of each utterance, with `-end`.
+    end: []u8,
     language: ?[]u8,
     mode: []u8,
 };
 
-const stream_usage = "MODEL stream ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-threads N? ?-step MS? ?-silence MS? ?-partial SCRIPT? ?-final SCRIPT?";
+const stream_usage = "MODEL stream ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-threads N? ?-step MS? ?-silence MS? ?-partial SCRIPT? ?-final SCRIPT? ?-end SCRIPT?";
 
 fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
     const gpa = it.heap.backing;
     var cfg: stream_mod.Config = .{ .opts = .{ .threads = @max(1, it.tensor_threads) } };
     var partial: []const u8 = "";
     var final: []const u8 = "";
+    var end: []const u8 = "";
     var language: ?[]const u8 = null;
     var mode: []const u8 = "verbatim";
     if (args.len % 2 != 0) return it.wrongArgs(stream_usage);
@@ -555,7 +558,11 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
             partial = try it.str(v);
         } else if (eql(opt, "-final")) {
             final = try it.str(v);
-        } else return fail(it, "bad option \"{s}\": must be -final, -language, -mode, -partial, -rate, -silence, -step, or -threads", .{opt});
+        } else if (eql(opt, "-end")) {
+            // The text of an utterance goes out whole at its end.
+            end = try it.str(v);
+            cfg.whole = true;
+        } else return fail(it, "bad option \"{s}\": must be -end, -final, -language, -mode, -partial, -rate, -silence, -step, or -threads", .{opt});
     }
     if (language) |l| {
         var known = false;
@@ -564,7 +571,7 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
     }
     const sh = try gpa.create(StreamH);
     errdefer gpa.destroy(sh);
-    sh.* = .{ .stream = null, .model = h, .it = it, .partial = try gpa.dupe(u8, partial), .final = try gpa.dupe(u8, final), .language = if (language) |l| try gpa.dupe(u8, l) else null, .mode = try gpa.dupe(u8, mode) };
+    sh.* = .{ .stream = null, .model = h, .it = it, .partial = try gpa.dupe(u8, partial), .final = try gpa.dupe(u8, final), .end = try gpa.dupe(u8, end), .language = if (language) |l| try gpa.dupe(u8, l) else null, .mode = try gpa.dupe(u8, mode) };
     cfg.opts.language = sh.language;
     cfg.opts.mode = sh.mode;
     sh.stream = stream_mod.Stream.open(std.heap.smp_allocator, h.model, cfg) catch {
@@ -595,6 +602,7 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
 fn freeStreamH(sh: *StreamH, gpa: std.mem.Allocator) void {
     gpa.free(sh.partial);
     gpa.free(sh.final);
+    gpa.free(sh.end);
     if (sh.language) |l| gpa.free(l);
     gpa.free(sh.mode);
     gpa.destroy(sh);
@@ -644,7 +652,11 @@ fn deliver(cur: ?*Interp, it: *Interp, sh: *StreamH) Error!bool {
     s.take(&list) catch return error.OutOfMemory;
     var ran = false;
     for (list.items) |r| {
-        const script = if (r.kind == .final) sh.final else sh.partial;
+        const script = switch (r.kind) {
+            .partial => sh.partial,
+            .final => sh.final,
+            .end => sh.end,
+        };
         if (script.len == 0) continue;
         const d = [_]Value{
             .{ .str = "text" },  .{ .str = try it.alloc().dupe(u8, r.text) },

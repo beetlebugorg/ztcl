@@ -138,6 +138,7 @@ $s close
 - `-language`, `-mode`, and `-threads` are the same as for `transcribe`.
 - `-step MS` (600 by default) is the new audio between two passes. `-silence MS` (300 by default) is the silence that ends an utterance.
 - `-partial SCRIPT` and `-final SCRIPT` run with a dict appended: `text`, and `start` and `end` in seconds of the stream. A partial text can still change. A final text does not change.
+- `-end SCRIPT` runs once for each utterance, at its endpoint after the silence of `-silence`, with the same dict: the text of the whole utterance, and `end` at the end of its last frame with voice. With `-end`, no text is final before the end of its utterance: the words of each pass go out as partial text, and `-final` does not run. An app that talks back starts its answer from `-end`.
 - `STREAM feed DATA` adds samples: a tensor of f32 or f64 of rank 1, or a list of numbers.
 - `STREAM flush` ends the utterance at the end of the samples, waits for its text, and runs the scripts at once. It needs no event loop.
 - `STREAM info` gives `seconds`, `passes`, and `pass` (the time of the last pass in milliseconds).

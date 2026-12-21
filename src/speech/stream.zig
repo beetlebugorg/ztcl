@@ -42,7 +42,11 @@
 //!    delay the early pass. On a fast machine, the latency from the end
 //!    of the voice to the final text is then `silence_ms`. On a slow
 //!    machine it is `silence_ms` and one pass.
-//! 7. `flush` makes an endpoint at the end of the audio that the caller
+//! 7. With `whole`, the words of a pass all go out as a partial result,
+//!    and the endpoint gives one result of the kind `end` with the text of
+//!    the whole utterance: no text is final before the end of the
+//!    utterance.
+//! 8. `flush` makes an endpoint at the end of the audio that the caller
 //!    gave, and waits until the worker has done it.
 //!
 //! The words of two passes compare with no case and with no punctuation
@@ -68,6 +72,9 @@ pub const Config = struct {
     step_ms: u32 = 600,
     /// The silence that ends an utterance.
     silence_ms: u32 = 300,
+    /// One `end` result with the text of each utterance at its endpoint,
+    /// and no final result before it.
+    whole: bool = false,
     /// The longest utterance. Whisper reads at most 30 s.
     max_ms: u32 = 25_000,
     /// The rate of the samples of `feed`.
@@ -77,7 +84,8 @@ pub const Config = struct {
     opts: speech.Options = .{},
 };
 
-pub const Kind = enum { partial, final };
+/// `end` is the whole text of an utterance at its endpoint, with `whole`.
+pub const Kind = enum { partial, final, end };
 
 pub const Result = struct {
     kind: Kind,
@@ -138,6 +146,9 @@ pub const Stream = struct {
     /// `early_n` is 0 when there is no early pass.
     early: std.ArrayList([]u8) = .empty,
     early_n: usize = 0,
+    /// The decoder of the tests: the text of the first n samples of the
+    /// utterance, in place of the model.
+    fake: ?*const fn (n: usize) []const u8 = null,
 
     /// A stream on `model`, which must stay alive until `close`.
     pub fn open(gpa: std.mem.Allocator, model: *const speech.Model, cfg: Config) !*Stream {
@@ -406,6 +417,13 @@ pub const Stream = struct {
 
     /// The words of one pass over utt[0..n].
     fn decode(s: *Stream, n: usize, words: *std.ArrayList([]u8)) !void {
+        if (s.fake) |f| {
+            var it = std.mem.tokenizeAny(u8, f(n), " ");
+            while (it.next()) |w| try words.append(s.gpa, try s.gpa.dupe(u8, w));
+            s.last_n = n;
+            s.last_ns = 1;
+            return;
+        }
         const t0 = thread.nowNs();
         const segs = try s.model.transcribe(s.gpa, s.utt.items[0..n], s.cfg.opts);
         defer speech.freeSegments(s.gpa, segs);
@@ -429,7 +447,7 @@ pub const Stream = struct {
     }
 
     fn post(s: *Stream, kind: Kind, words: []const []u8, end: usize) !void {
-        if (words.len == 0 and kind == .final) return;
+        if (words.len == 0 and kind != .partial) return;
         const text = try std.mem.join(s.gpa, " ", words);
         errdefer s.gpa.free(text);
         s.lock.lock();
@@ -450,7 +468,7 @@ pub const Stream = struct {
         try s.decode(n, &words);
         var agree: usize = 0;
         while (agree < words.items.len and agree < s.prev.items.len and same(words.items[agree], s.prev.items[agree])) agree += 1;
-        if (agree > s.stable) {
+        if (agree > s.stable and !s.cfg.whole) {
             try s.post(.final, words.items[s.stable..agree], n);
             s.stable = agree;
         }
@@ -496,7 +514,7 @@ pub const Stream = struct {
             std.mem.swap(std.ArrayList([]u8), &words, &s.early);
         } else if (n >= rate / 10) try s.decode(n, &words);
         s.dropEarly();
-        if (s.stable < words.items.len) try s.post(.final, words.items[s.stable..], @min(n, s.voiced_end));
+        if (s.stable < words.items.len) try s.post(if (s.cfg.whole) .end else .final, words.items[s.stable..], @min(n, s.voiced_end));
         s.dropWords();
         s.stable = 0;
         s.talking = false;
@@ -557,4 +575,52 @@ test "stream: the early pass of the endpoint runs only when it ends in time" {
     try std.testing.expectEqual(rate / 2 + Stream.tail, s.endN());
     s.voiced_end = rate;
     try std.testing.expectEqual(@as(usize, rate), s.endN());
+}
+
+/// The fake text of the test of `whole`: a word for each 200 ms.
+fn fakeWords(n: usize) []const u8 {
+    const all = "a b c d e f g h i j k l m n o p q r s t";
+    const k = @min(n / (rate / 5), 20);
+    return if (k == 0) "" else all[0 .. 2 * k - 1];
+}
+
+test "stream: with whole, each utterance gives one end after its silence and no final" {
+    const gpa = std.testing.allocator;
+    var s: Stream = .{ .gpa = gpa, .model = undefined, .cfg = .{ .step_ms = 300, .silence_ms = 400, .whole = true }, .fake = fakeWords };
+    defer {
+        for (s.out.items) |r| gpa.free(r.text);
+        s.out.deinit(gpa);
+        s.utt.deinit(gpa);
+        s.dropWords();
+        s.prev.deinit(gpa);
+        s.dropEarly();
+        s.early.deinit(gpa);
+    }
+    var tone: [frame]f32 = undefined;
+    for (&tone, 0..) |*v, j| v.* = 0.2 * @sin(@as(f32, @floatFromInt(j)) * 0.3);
+    const quiet: [frame]f32 = @splat(0);
+    // Two utterances of 1.5 s and 1 s, each after 1 s of silence and
+    // with 1 s of silence after it: frames of 20 ms.
+    for (0..2) |u| {
+        for (0..50) |_| try s.consume(&quiet, false);
+        for (0..@as(usize, if (u == 0) 75 else 50)) |_| try s.consume(&tone, false);
+        for (0..50) |_| try s.consume(&quiet, false);
+    }
+    var ends: usize = 0;
+    var partials: usize = 0;
+    for (s.out.items) |r| switch (r.kind) {
+        .final => return error.EarlyFinal,
+        .partial => partials += 1,
+        .end => {
+            ends += 1;
+            // The end of the voice: 2.5 s and 5.5 s into the stream.
+            const voiced: f64 = if (ends == 1) 2.5 else 5.5;
+            try std.testing.expectApproxEqAbs(voiced, r.end, 0.05);
+            try std.testing.expect(r.text.len > 0);
+        },
+    };
+    try std.testing.expectEqual(@as(usize, 2), ends);
+    try std.testing.expect(partials > 0);
+    // The end is the last result of each utterance.
+    try std.testing.expectEqual(Kind.end, s.out.items[s.out.items.len - 1].kind);
 }
