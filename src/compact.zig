@@ -578,20 +578,22 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.free_vars = null;
     it.free_frames = null;
     it.freeCaches();
-    it.caches.list = .{};
-    it.caches.subst = .{};
+    if (it.caches.list) |lc| lc.* = .{};
+    if (it.caches.fixed) |f| {
+        f.subst = .{};
+        f.regex = @splat(.{});
+    }
     it.chunks = .empty;
     it.chunk = 0;
     it.top = 0;
-    it.caches.regex = @splat(.{});
     it.tails = @splat(.{});
     it.next_tail = 0;
     it.epoch +%= 1;
-    const old = it.own_heap;
+    const old = it.own_heap.?.*;
     next.stress = old.stress;
     next.stress_alloc = old.stress_alloc;
     next.collections = old.collections;
-    it.own_heap = next;
+    it.own_heap.?.* = next;
     it.setRoots();
     var dead = old;
     dead.deinit();

@@ -532,18 +532,18 @@ test "the text cache gives the same script to a text that comes again" {
     // A text that comes again at a new address has one script.
     _ = try it.eval("proc t {} {eval {set y 0} {;for {set i 0} {$i < 3} {incr i} {incr y}}; return $y}; t; t");
     var n: usize = 0;
-    for (it.caches.text) |e| if (e.script != null) {
+    for (it.caches.fixed.?.text) |e| if (e.script != null) {
         n += 1;
     };
     try std.testing.expectEqual(@as(usize, 1), n);
     // The count and the bytes stay in their bounds.
     _ = try it.eval("for {set i 0} {$i < 200} {incr i} {eval set z$i [string repeat x 4000]}");
-    try std.testing.expect(it.caches.text_used <= 256 << 10);
+    try std.testing.expect(it.caches.fixed.?.text_used <= 256 << 10);
     try it.compact(&.{}, .{});
-    try std.testing.expectEqual(@as(usize, 0), it.caches.text_used);
+    try std.testing.expectEqual(@as(usize, 0), it.caches.fixed.?.text_used);
     try std.testing.expectEqualStrings("3", try evalStr(&it, "t"));
     try it.reset();
-    try std.testing.expectEqual(@as(usize, 0), it.caches.text_used);
+    try std.testing.expectEqual(@as(usize, 0), it.caches.fixed.?.text_used);
 }
 
 fn callCompact(it: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.Error!tcl.Value {

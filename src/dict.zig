@@ -224,7 +224,7 @@ fn readPairs(it: *Interp, v: Value) Error![]const Value {
     // the pairs come from the parse cache, so a loop that reads the same
     // string pays for the parse and the check of the keys one time.
     if (v == .str and v.str.len > 0) {
-        if (try it.caches.list.find(it, v.str, pairs_salt, makePairs)) |p| return p;
+        if (try (try it.listCache()).find(it, v.str, pairs_salt, makePairs)) |p| return p;
     }
     const p = try pairs(it, v);
     // A list with unique keys is its own dict form, so the mark of a

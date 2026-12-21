@@ -347,20 +347,52 @@ pub fn freeCaches(it: *Interp) void {
     it.caches.script = .empty;
     it.caches.expr = .empty;
     it.caches.lambda = .empty;
-    it.caches.text = @splat(.{});
-    it.caches.text_hand = 0;
-    it.caches.text_used = 0;
+    if (it.caches.fixed) |f| {
+        f.text = @splat(.{});
+        f.text_hand = 0;
+        f.text_used = 0;
+    }
+}
+
+/// The caches of fixed size, made at the first use from the allocator
+/// of the record of the interp.
+pub fn fixedCaches(it: *Interp) Allocator.Error!*@import("state.zig").Caches.Fixed {
+    if (it.caches.fixed) |f| return f;
+    const f = try it.counter.child.create(@import("state.zig").Caches.Fixed);
+    f.* = .{};
+    it.caches.fixed = f;
+    return f;
+}
+
+/// The cache of parsed lists of `it`, made at its first use from the
+/// allocator of the record of the interp.
+pub fn listCache(it: *Interp) Allocator.Error!*@import("state.zig").ListCache {
+    if (it.caches.list) |c| return c;
+    const c = try it.counter.child.create(@import("state.zig").ListCache);
+    c.* = .{};
+    it.caches.list = c;
+    return c;
+}
+
+/// Frees the caches of fixed size.
+pub fn dropFixedCaches(it: *Interp) void {
+    if (it.caches.list) |c| it.counter.child.destroy(c);
+    it.caches.list = null;
+    const f = it.caches.fixed orelse return;
+    it.caches.fixed = null;
+    it.counter.child.destroy(f);
 }
 
 /// True when this interpreter owns its heap.
 pub fn isRoot(it: *const Interp) bool {
-    return it.heap == &it.own_heap;
+    return if (it.own_heap) |h| it.heap == h else false;
 }
 
 /// Tells the heap how to find the roots of a collection.
 pub fn setRoots(it: *Interp) void {
-    it.own_heap.roots_ctx = it;
-    it.own_heap.roots_fn = gc.markRoots;
+    const h = it.own_heap.?;
+    h.roots_ctx = it;
+    h.roots_fn = gc.markRoots;
 }
 
 /// Frees the memory of past evaluations and keeps the commands, the

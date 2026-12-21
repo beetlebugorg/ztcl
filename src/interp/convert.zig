@@ -83,7 +83,7 @@ pub fn listError(it: *Interp, v: Value) Error {
 /// The items of the string `s` through the parse cache
 /// (`ListCache`). Each caller only reads the items.
 pub fn cachedList(it: *Interp, s: []const u8) Error![]const Value {
-    return try it.caches.list.find(it, s, 0, makeList) orelse it.parseList(.{ .str = s });
+    return try (try it.listCache()).find(it, s, 0, makeList) orelse it.parseList(.{ .str = s });
 }
 
 pub fn makeList(it: *Interp, text: []const u8, _: u64) Error!?[]const Value {

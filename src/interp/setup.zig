@@ -60,12 +60,14 @@ pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
 /// `init` with no capability, also no `clock`: the interpreter of a
 /// thread, which gets the exact set of its `-caps`.
 pub fn initBare(it: *Interp, gpa: Allocator) Allocator.Error!void {
-    it.* = .{ .counter = .{ .child = gpa }, .own_heap = undefined, .heap = undefined };
-    it.own_heap = Heap.init(it.counter.allocator());
-    it.own_heap.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
-    it.heap = &it.own_heap;
-    it.own_heap.over_fn = Counting.ownerOver;
-    it.own_heap.over_ctx = &it.counter;
+    it.* = .{ .counter = .{ .child = gpa }, .heap = undefined };
+    const h = try gpa.create(Heap);
+    h.* = Heap.init(it.counter.allocator());
+    h.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
+    it.own_heap = h;
+    it.heap = h;
+    h.over_fn = Counting.ownerOver;
+    h.over_ctx = &it.counter;
     it.setRoots();
     try it.start();
     // The JIT is on by default where the build and the system have it.
@@ -77,7 +79,7 @@ pub fn initBare(it: *Interp, gpa: Allocator) Allocator.Error!void {
 /// Makes a child interpreter that uses the heap of `parent`.
 pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
     const backing = parent.heap.backing;
-    it.* = .{ .counter = .{ .child = backing }, .own_heap = Heap.init(backing), .heap = parent.heap };
+    it.* = .{ .counter = .{ .child = backing }, .heap = parent.heap };
     // The family list makes the child a root of the collector. The
     // child joins it before its first allocation.
     // The collector finds the root through this field, also while
@@ -136,7 +138,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     if (it.points) |s| s.programs = .empty;
     it.freeCaches();
     it.tail_words = null;
-    if (it.isRoot()) it.own_heap.reset();
+    if (it.isRoot()) it.own_heap.?.reset();
     it.counter.releaseSpare();
     const counter = it.counter;
     const own = it.own_heap;
@@ -144,7 +146,9 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     const keep = it.*;
     // No code of the old heap stays, so the machine code goes too.
     jit_mod.flush(it);
-    it.* = .{ .counter = counter, .own_heap = own, .heap = heap, .mem_own = keep.mem_own, .kids = keep.kids, .gc = .{ .on = keep.gc.on, .roots = keep.gc.roots, .pins = keep.gc.pins }, .held = keep.held, .jit = keep.jit };
+    if (keep.caches.fixed) |f| f.* = .{};
+    if (keep.caches.list) |c| c.* = .{};
+    it.* = .{ .caches = .{ .fixed = keep.caches.fixed, .list = keep.caches.list }, .counter = counter, .own_heap = own, .heap = heap, .mem_own = keep.mem_own, .kids = keep.kids, .gc = .{ .on = keep.gc.on, .roots = keep.gc.roots, .pins = keep.gc.pins }, .held = keep.held, .jit = keep.jit };
     it.held.clear();
     it.gc.pins.clearRetainingCapacity();
     it.counter.refused = false;
@@ -528,12 +532,16 @@ pub fn deinit(it: *Interp) void {
         for (it.fs.ro) |m| @import("../sys.zig").close(m.fd);
     } else if (@import("../memfs.zig").isMem(it.fs.fd)) @import("../memfs.zig").close(it.fs.fd);
     it.freeCaches();
+    it.dropFixedCaches();
     it.gc.roots.deinit(it.heap.backing);
     it.held.deinit(it.heap.backing);
     it.gc.pins.deinit(it.heap.backing);
     if (it.isRoot()) {
         it.kids.deinit(it.heap.backing);
-        it.own_heap.deinit();
+        const h = it.own_heap.?;
+        h.deinit();
+        it.own_heap = null;
+        it.counter.child.destroy(h);
     }
     it.counter.releaseSpare();
     jit_mod.destroy(it);

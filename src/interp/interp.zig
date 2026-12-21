@@ -690,7 +690,9 @@ pub const Spaces = struct {
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
-    own_heap: Heap,
+    /// The heap of a root, out of the record: a child uses the heap of
+    /// its root and has none.
+    own_heap: ?*Heap = null,
     /// The heap that holds the values of this interpreter. A child
     /// shares the heap of its parent, so a pointer between the two
     /// interpreters keeps its target alive.
@@ -1272,6 +1274,9 @@ pub const Interp = struct {
     pub const addRoot = limits_part.addRoot;
     pub const removeRoot = limits_part.removeRoot;
     pub const freeCaches = limits_part.freeCaches;
+    pub const fixedCaches = limits_part.fixedCaches;
+    pub const dropFixedCaches = limits_part.dropFixedCaches;
+    pub const listCache = limits_part.listCache;
     pub const isRoot = limits_part.isRoot;
     pub const setRoots = limits_part.setRoots;
     pub const compact = limits_part.compact;

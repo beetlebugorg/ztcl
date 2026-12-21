@@ -219,7 +219,8 @@ pub fn scriptAt(it: *Interp, v: Value) Error!*Script {
 pub fn scriptOfText(it: *Interp, text: []const u8) Error!*Script {
     if (text.len > text_cache_max) return it.compile(text);
     const h = std.hash.Wyhash.hash(0, text);
-    for (&it.caches.text) |*e| {
+    const f = try it.fixedCaches();
+    for (&f.text) |*e| {
         const sc = e.script orelse continue;
         if (e.hash == h and std.mem.eql(u8, e.text, text)) {
             e.used = true;
@@ -229,23 +230,24 @@ pub fn scriptOfText(it: *Interp, text: []const u8) Error!*Script {
     const copy = try it.alloc().dupe(u8, text);
     const sc = try it.compile(copy);
     var e = it.textCacheEvict();
-    while (it.caches.text_used + copy.len > text_cache_bytes) e = it.textCacheEvict();
+    while (f.text_used + copy.len > text_cache_bytes) e = it.textCacheEvict();
     e.* = .{ .hash = h, .text = copy, .script = sc };
-    it.caches.text_used += copy.len;
+    f.text_used += copy.len;
     return sc;
 }
 
 /// Empties the next entry of the clock that has no hit since the hand
-/// went past it, and gives that entry.
+/// went past it, and gives that entry. The caches of fixed size exist.
 pub fn textCacheEvict(it: *Interp) *TextCacheEntry {
+    const f = it.caches.fixed.?;
     while (true) {
-        const e = &it.caches.text[it.caches.text_hand];
-        it.caches.text_hand = (it.caches.text_hand + 1) % text_cache_size;
+        const e = &f.text[f.text_hand];
+        f.text_hand = (f.text_hand + 1) % text_cache_size;
         if (e.used) {
             e.used = false;
             continue;
         }
-        it.caches.text_used -= e.text.len;
+        f.text_used -= e.text.len;
         e.* = .{};
         return e;
     }

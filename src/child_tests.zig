@@ -199,3 +199,40 @@ test "safe children read their plain natives from one table of the parent (#2554
     ));
     try t.expectEqualStrings("2", try ev(&it, "interp eval $b {llength {1 2}}"));
 }
+
+test "a child makes no fixed caches until it needs them, and its own list cache (#2534)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The record holds no heap and no cache of fixed size.
+    try std.testing.expect(@sizeOf(tcl.Interp) < 16 << 10);
+    _ = try it.eval("interp create -safe k; k eval {set l {a b c}; llength $l}");
+    const k = try @import("child.zig").resolve(&it, .{ .str = "k" });
+    try std.testing.expect(k.own_heap == null);
+    try std.testing.expect(try k.listCache() != try it.listCache());
+    try std.testing.expect(k.caches.fixed == null);
+    // A use of a cache of its own makes it, and the delete frees it.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("k eval {regexp a abc}")));
+    try std.testing.expect(k.caches.fixed != null);
+    _ = try it.eval("interp delete k");
+}
+
+/// The memory count of the child `k` after it runs a script of lists,
+/// with or without the same lists parsed first by the parent.
+fn childListCount(parent_first: bool) !usize {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const lists = "set n 0; foreach s {{a b c} {d e f g} {1 2 3 4 5}} {incr n [llength $s]; incr n [llength $s]}; set n";
+    if (parent_first) _ = try it.eval(lists);
+    _ = try it.eval("interp create -safe k");
+    const k = try @import("child.zig").resolve(&it, .{ .str = "k" });
+    try std.testing.expectEqualStrings("24", try it.str(try it.eval("k eval {" ++ lists ++ "}")));
+    return k.mem_own.?.bytes;
+}
+
+test "the memory count of a child does not depend on the lists that its parent parsed (#2534)" {
+    try std.testing.expectEqual(try childListCount(false), try childListCount(true));
+}

@@ -32,6 +32,7 @@ pub fn register(it: *Interp) !void {
     try it.register("testexprdoubleobj", exprCmd(.double, true));
     try it.register("memory", cmdMemory);
     try it.register("testguard", cmdTestGuard);
+    try it.register("testowner", cmdTestOwner);
     // A build with the C API (-Dcext=true) has the test commands that call it.
     if (comptime has_capi) try @import("testcmds_capi.zig").register(it);
 }
@@ -437,4 +438,50 @@ fn exprCmd(comptime kind: ExprKind, comptime obj: bool) tcl.interp.NativeFn {
             }
         }
     }.call;
+}
+
+/// `testowner CHILD`: the heap bytes of the owner of the child interp
+/// CHILD (a name of a child of this interp), after a collection, as a
+/// dict. `owner` is the count of the owner and its descendants; `spans`
+/// the bytes of the pages and large blocks it holds; `used` the bytes of
+/// its blocks in use, by kind (`scan`, which can hold a pointer, and
+/// `noscan`, such as text) and by block size; `slack` the free blocks
+/// of its pages; `store` the charges of its uses of the code store.
+fn cmdTestOwner(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testowner child");
+    const name = try it.str(argv[1]);
+    const c = it.children.get(name) orelse return it.fail("no child \"{s}\"", .{name});
+    it.collect();
+    const h = it.heap;
+    const o = c.it.mem_own orelse return it.fail("child \"{s}\" has no owner", .{name});
+    var n: [12]u64 = @splat(0);
+    const K = enum { spans, used, slack, scan, noscan, le64, le256, le1k, le8k, large, store, nspans };
+    for (h.spans.items) |s| {
+        if (s.owner != o) continue;
+        n[@backingInt(K.spans)] += s.len;
+        n[@backingInt(K.nspans)] += 1;
+        var used: u64 = s.len;
+        if (!s.large) {
+            var nfree: u64 = 0;
+            for (s.free[0..s.nwords]) |w| nfree += @popCount(w);
+            used = (s.count - nfree) * s.size;
+            n[@backingInt(K.slack)] += s.len - used;
+        }
+        n[@backingInt(K.used)] += used;
+        n[@backingInt(if (s.noscan) K.noscan else K.scan)] += used;
+        const b: K = if (s.large) .large else if (s.size <= 64) .le64 else if (s.size <= 256) .le256 else if (s.size <= 1024) .le1k else .le8k;
+        n[@backingInt(b)] += used;
+    }
+    for (h.shared.items) |u| {
+        if (u.owner == o) n[@backingInt(K.store)] += u.size;
+    }
+    const a = it.alloc();
+    const out = try a.alloc(Value, 2 * (n.len + 1));
+    out[0] = .{ .str = "owner" };
+    out[1] = .{ .int = @intCast(o.bytes) };
+    for (n, 0..) |v, i| {
+        out[2 + 2 * i] = .{ .str = @tagName(@as(K, @fromBackingInt(@intCast(i)))) };
+        out[3 + 2 * i] = .{ .int = @intCast(v) };
+    }
+    return tcl.value.wrapList(a, out);
 }

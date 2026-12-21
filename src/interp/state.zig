@@ -349,18 +349,29 @@ pub const Caches = struct {
     /// length. The collector keeps an entry while its key is live, as for
     /// `script`.
     lambda: std.AutoHashMapUnmanaged(Interp.SliceKey, *Proc) = .empty,
-    /// The scripts of texts that come again at a new address, such as
-    /// event scripts and the joined words of `eval`. The key is the text.
-    /// The entries are in the interpreter, so a collection marks each
-    /// script and its text as a root.
-    text: [text_cache_size]TextCacheEntry = @splat(.{}),
-    text_hand: u32 = 0,
-    text_used: usize = 0,
-    /// The parsed form of strings that a read command sees again.
-    list: ListCache = .{},
-    subst: SubstCache = .{},
-    /// The last compiled regular expressions.
-    regex: [@import("../regex.zig").cache_size]@import("../regex.zig").CacheEntry = @splat(.{}),
+    /// The caches of fixed size, out of the record and made at their
+    /// first use (`Interp.fixedCaches`): a child that runs little does
+    /// not pay their 44 KB. The collector marks their words as words of
+    /// the record.
+    fixed: ?*Fixed = null,
+    /// The parsed form of strings that a read command sees again, made
+    /// at its first use (`Interp.listCache`). Each interp has its own:
+    /// a hit on a parse of another interp would change the memory count.
+    list: ?*ListCache = null,
+
+    pub const Fixed = struct {
+        /// The scripts of texts that come again at a new address, such as
+        /// event scripts and the joined words of `eval`. The key is the text.
+        /// The entries are in the interpreter, so a collection marks each
+        /// script and its text as a root.
+        text: [text_cache_size]TextCacheEntry = @splat(.{}),
+        text_hand: u32 = 0,
+        text_used: usize = 0,
+        /// The parsed form of strings that `subst` sees again.
+        subst: SubstCache = .{},
+        /// The last compiled regular expressions.
+        regex: [@import("../regex.zig").cache_size]@import("../regex.zig").CacheEntry = @splat(.{}),
+    };
 };
 
 /// The state of the current error of an `Interp` (`Interp.err`): its

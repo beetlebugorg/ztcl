@@ -1,0 +1,2 @@
+- **A child interpreter costs 56 KB less memory outside the heap.** The record of an interpreter shrinks from 64 KB to 9.5 KB: the heap struct of a root is out of the record, and a child, which uses the heap of its root, has none. The caches of fixed size are made at their first use, and the cache of parsed lists apart from the others. A new safe child takes 18 KB in place of 74 KB plus its list cache when it parses a list.
+<!-- area: Core -->

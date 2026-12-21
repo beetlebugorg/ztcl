@@ -1782,7 +1782,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     const s = try it.str(argv[argv.len - 1]);
     var out: std.ArrayList(u8) = .empty;
     const flags: u64 = @as(u64, @intFromBool(do_bs)) | @as(u64, @intFromBool(do_cmd)) << 1 | @as(u64, @intFromBool(do_var)) << 2;
-    if (s.len > 0) if (try it.caches.subst.find(it, s, flags, substParts)) |parts| {
+    if (s.len > 0) if (try (try it.fixedCaches()).subst.find(it, s, flags, substParts)) |parts| {
         for (parts) |*part| switch (part.*) {
             .lit => |b| try out.appendSlice(a, b),
             .variable => |ref| {

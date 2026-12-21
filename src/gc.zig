@@ -224,14 +224,19 @@ fn markLevels(h: *Heap, first: ?*interp.Level) void {
     while (lv) |l| : (lv = l.next) heap_mod.markRange(h, @intFromPtr(l), @sizeOf(interp.Level));
 }
 
-/// Marks the words of the struct `it`, except the bounds `lo` and `hi`
-/// of its own heap. The lowest block of the heap starts at `lo`, so a
-/// scan of that word keeps the block alive with no reference to it.
+/// Marks the words of the struct `it` and of the struct of its own heap,
+/// except the bounds `lo` and `hi` of that heap. The lowest block of the
+/// heap starts at `lo`, so a scan of that word keeps the block alive
+/// with no reference to it.
 fn markInterpWords(it: *const Interp, h: *Heap) void {
-    const base = @intFromPtr(it);
-    const end = base + @sizeOf(Interp);
-    const lo = @intFromPtr(&it.own_heap.lo);
-    const hi = @intFromPtr(&it.own_heap.hi);
+    heap_mod.markRange(h, @intFromPtr(it), @sizeOf(Interp));
+    if (it.caches.fixed) |f| heap_mod.markRange(h, @intFromPtr(f), @sizeOf(@TypeOf(f.*)));
+    if (it.caches.list) |c| heap_mod.markRange(h, @intFromPtr(c), @sizeOf(@TypeOf(c.*)));
+    const own = it.own_heap orelse return;
+    const base = @intFromPtr(own);
+    const end = base + @sizeOf(Heap);
+    const lo = @intFromPtr(&own.lo);
+    const hi = @intFromPtr(&own.hi);
     const a = @min(lo, hi);
     const b = @max(lo, hi);
     const w = @sizeOf(usize);
@@ -248,8 +253,8 @@ fn markInterpWords(it: *const Interp, h: *Heap) void {
 /// its next append, and the copy made a block large enough to start the
 /// next collection: 200,000 appends to one string of 6 MB took 50 s.
 fn dropAddressCaches(it: *Interp) void {
-    it.caches.list = .{};
-    it.caches.subst = .{};
+    if (it.caches.list) |c| c.* = .{};
+    if (it.caches.fixed) |f| f.subst = .{};
     // The table of recent dynamic names keeps no name alive: a name
     // that only it holds is garbage, and its address can come back.
     it.dyn_names = @splat(.{});

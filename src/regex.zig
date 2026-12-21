@@ -1543,7 +1543,7 @@ pub const cache_size = 64;
 /// The compiled form of a pattern. A cache with one place for each hash
 /// keeps the last patterns, so a loop does not compile its pattern again.
 pub fn compile(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
-    const slot = &it.caches.regex[@intCast(std.hash.Wyhash.hash(0, pat) % cache_size)];
+    const slot = &(try it.fixedCaches()).regex[@intCast(std.hash.Wyhash.hash(0, pat) % cache_size)];
     if (slot.re) |re| {
         if (std.meta.eql(slot.opts, opts) and std.mem.eql(u8, slot.pat, pat)) return re;
     }
