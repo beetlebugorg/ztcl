@@ -170,9 +170,8 @@ test "deinit of the host ends a thread in a loop of tier 2 with doubles" {
     if (!thread.supported or comptime !tcl.jit.built) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try host(&it);
-    // A loop of tier 2 with no call checks only for the largest number
-    // in `trip` (the rule `tier2-part-check-nocall`): the stop stores it,
-    // and must still end the loop.
+    // The stop stores zero in `mem_limit`, and the memory check of a
+    // loop of tier 2 with no call must still end the loop.
     defer it.deinit();
     _ = it.eval("thread::create {set i 0; set s 0.0; while 1 {incr i; set s [expr {$s + $i * 0.5}]; if {$i == 5000} {tsv::set hot x 1}}}") catch |e| {
         std.debug.print("tcl error: {s}\n", .{it.str(it.result) catch ""});

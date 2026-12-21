@@ -2101,17 +2101,6 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     };
     try s.reserveFor(n, 4 * n + 8);
     try e.entry();
-    // In a loop with no call the counts do not change after the check of
-    // `entry`, so `trip` is below the limit, and below the largest
-    // number. Only another thread stores the largest number there: a
-    // stop of the thread (`thread.stopWorker`) and a request of the
-    // observe service (#2578). So the check of a part is one compare
-    // (the rule `tier2-part-check-nocall`).
-    var nocall = true;
-    for (0..n) |k| {
-        const pc: u32 = @intCast(p.head + k);
-        if (p.seen[k] and !p.noCallAt(code, pc)) nocall = false;
-    }
     var part: usize = 0;
     for (0..n) |k| {
         const pc: u32 = @intCast(p.head + k);
@@ -2131,16 +2120,14 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
             const back = try e.exit(pc, pt.steps);
             try s.aluMI(.sub, Emitter.itAt(l.it_compute_limit), @intCast(pt.steps));
             try s.jcc(.b, back);
-            // The memory check of a step, as in tier 1. `rax` holds no
-            // value at the start of a part.
-            if (nocall) {
-                try s.aluMI(.cmp, Emitter.itAt(l.it_mem_trip), -1);
-                try s.jcc(.e, back);
-            } else {
-                try s.movRM(.rax, Emitter.itAt(l.it_mem_trip));
-                try s.aluRM(.cmp, .rax, Emitter.itAt(l.it_mem_limit));
-                try s.jcc(.ae, back);
-            }
+            // The memory check of a step, as in tier 1, also in a loop
+            // with no call: another thread stores the largest number in
+            // `trip` (a request of the observe service, #2578) or zero
+            // in `mem_limit` (a cancel or a stop of the thread). `rax`
+            // holds no value at the start of a part.
+            try s.movRM(.rax, Emitter.itAt(l.it_mem_trip));
+            try s.aluRM(.cmp, .rax, Emitter.itAt(l.it_mem_limit));
+            try s.jcc(.ae, back);
         }
         if (!p.seen[k]) {
             try s.ud2();

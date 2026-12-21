@@ -952,6 +952,20 @@ test "interp cancel and the uncatchable unwind" {
     th.join();
     try std.testing.expectError(error.TclError, r);
     try std.testing.expectEqualStrings("from a thread", try it.str(it.result));
+    // A cancel while the loop runs, after the JIT has compiled it: a
+    // loop of tier 2 with no call must read the zero `mem_limit`.
+    const L = struct {
+        fn run(x: *tcl.Interp) void {
+            const t0 = tcl.thread.nowNs();
+            while (tcl.thread.nowNs() - t0 < 300 * std.time.ns_per_ms) std.Thread.yield() catch {};
+            x.cancelEval(false, "late") catch {};
+        }
+    };
+    const th2 = try std.Thread.spawn(.{}, L.run, .{&it});
+    const r2 = it.eval("set i 0; while 1 {incr i}");
+    th2.join();
+    try std.testing.expectError(error.TclError, r2);
+    try std.testing.expectEqualStrings("late", try it.str(it.result));
     // A message longer than `cancel_max` stops at the end of the buffer.
     const long: [tcl.Interp.cancel_max + 10]u8 = @splat('x');
     try it.cancelEval(false, &long);
