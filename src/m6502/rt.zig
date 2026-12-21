@@ -101,7 +101,7 @@ const hw_v2 = hw_base + 43;
 const hw_a2 = hw_base + 45;
 const hw_sites = [_]i32{ 18, 28, 49, 59, 69, 79, 88, 95, 102 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, ovf, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, lt, ge, gt, le, raster_on, raster_off, raster_irq, raster_hw_on, raster_hw_irq, raster_kstub, kout, fill, shr_x, zp_back, mulc, shl_x };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, ovf, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg, copy, elem_list, elem_fix, elem_byte, lt, ge, gt, le, raster_on, raster_off, raster_irq, raster_hw_on, raster_hw_irq, raster_kstub, kout, fill, shr_x, zp_back, mulc, shl_x };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -911,7 +911,7 @@ pub const Rt = struct {
                 a.bind(bad);
                 try rt.fail(.sid);
             },
-            .elem_list, .elem_fix => {
+            .elem_list, .elem_fix, .elem_byte => {
                 // T = the address of element ACC. The 6 bytes after the
                 // JSR: the base, the address of the length of the list
                 // (elem_list) or the size of the array (elem_fix), and
@@ -965,11 +965,12 @@ pub const Rt = struct {
                 try rt.lineOp(.sta, 1);
                 try rt.fail(.index);
                 a.bind(ok);
+                // An element of a byte array is 1 byte, else 2.
                 try rt.o(.lda, .zp, rt.acc(0));
-                try rt.o0(.asl);
+                if (r != .elem_byte) try rt.o0(.asl);
                 try rt.o(.sta, .zp, rt.t(0));
                 try rt.o(.lda, .zp, rt.acc(1));
-                try rt.o0(.rol);
+                if (r != .elem_byte) try rt.o0(.rol);
                 try rt.o(.sta, .zp, rt.t(1));
                 try rt.o(.ldy, .imm, 1);
                 try rt.o0(.clc);

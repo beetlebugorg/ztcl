@@ -98,11 +98,20 @@ proc ::ztcl::board::poke {addr value} {
 }
 
 if {[info commands ::ztcl::board::array] eq ""} {
+    # A byte array keeps the low byte of each value, as the 6502 does,
+    # with a trace on the writes.
     proc ::ztcl::board::array {name size {type int}} {
-        if {$type ne "int"} {error "the type of an array on the 6502 is int"}
+        if {$type ni {int byte}} {error "the type of an array on the 6502 is int or byte"}
         upvar #0 $name a
         for {set i 0} {$i < $size} {incr i} {set a($i) 0}
+        if {$type eq "byte"} {
+            trace add variable a write ::ztcl::board::ByteOnly
+        }
         return
+    }
+    proc ::ztcl::board::ByteOnly {name key op} {
+        upvar #0 $name a
+        set a($key) [expr {$a($key) & 255}]
     }
 }
 

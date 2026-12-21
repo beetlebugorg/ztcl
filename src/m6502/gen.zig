@@ -104,6 +104,7 @@ fn noteValue(text: []const u8) ?i32 {
 pub const profile: front.Profile = .{
     .name = "the 6502",
     .array_cmd = "ztcl::board::array",
+    .byte_arrays = true,
     .doubles = false,
     .funcs = &.{ .int, .abs, .min, .max },
     .builtins = &.{
@@ -643,7 +644,7 @@ pub const Gen = struct {
         }
         const globals_end = at;
         var arrays_size: u32 = 0;
-        for (g.prog.arrays) |ar| arrays_size += ar.size * 2;
+        for (g.prog.arrays) |ar| arrays_size += ar.size * elemSize(ar);
         // The arrays, then the frames of the procs, go below the load
         // address when they fit there.
         const low_room: u32 = if (b.low_hi > b.low_lo) b.low_hi - b.low_lo else 0;
@@ -657,9 +658,10 @@ pub const Gen = struct {
         for (g.prog.arrays, 0..) |ar, i| {
             g.line = ar.line;
             if (ar.ty != .int) return g.fail("array \"{s}\": doubles are not in the 6502 back end", .{ar.name});
-            if (ar.size > 0x4000) return g.fail("array \"{s}\" has {d} elements: the most on the 6502 is 16384", .{ ar.name, ar.size });
+            const most: u32 = if (ar.byte) 0x8000 else 0x4000;
+            if (ar.size > most) return g.fail("array \"{s}\" has {d} elements: the most on the 6502 is {d}", .{ ar.name, ar.size, most });
             g.array_off[i] = arr_at;
-            arr_at += ar.size * 2;
+            arr_at += ar.size * elemSize(ar);
         }
         if (!low) at = arr_at;
         if (low or frames_low) g.a.bindAt(g.array_l, b.low_lo);
@@ -1220,7 +1222,12 @@ pub const Gen = struct {
                 try g.rtCall(.push);
                 try g.expr(x.e);
                 try g.rtCall(.pop_t);
-                try g.stAccT();
+                if (g.prog.arrays[x.array].byte) {
+                    // The low byte: a byte array keeps the value & 255.
+                    try g.o(.ldy, .imm, 0);
+                    try g.o(.lda, .zp, g.acc(0));
+                    try g.o(.sta, .indy, g.tz(0));
+                } else try g.stAccT();
             },
             .append => |x| {
                 try g.expr(x.e);
@@ -1298,6 +1305,11 @@ pub const Gen = struct {
         }
     }
 
+    /// The bytes of an element of an array.
+    fn elemSize(ar: front.Array) u32 {
+        return if (ar.byte) 1 else 2;
+    }
+
     /// T = the address of element ACC of the array. The index must be
     /// below the size of an array, or below the length of a list; for
     /// `append`, below the size of the list.
@@ -1307,7 +1319,7 @@ pub const Gen = struct {
         // the array, and the line for the stop.
         const ar = g.prog.arrays[array];
         const list = ar.len != null and !append;
-        try g.rtCall(if (list) .elem_list else .elem_fix);
+        try g.rtCall(if (list) .elem_list else if (ar.byte) .elem_byte else .elem_fix);
         const base: i32 = @intCast(g.array_off[array]);
         g.a.wordL(g.array_l, base) catch |e| return g.encErr(e);
         if (list) {
@@ -1947,8 +1959,12 @@ pub const Gen = struct {
                 try g.o(.ldy, .imm, 0);
                 try g.o(.lda, .indy, g.tz(0));
                 try g.o(.sta, .zp, g.acc(0));
-                try g.o0(.iny);
-                try g.o(.lda, .indy, g.tz(0));
+                if (g.prog.arrays[el.array].byte) {
+                    try g.o(.lda, .imm, 0);
+                } else {
+                    try g.o0(.iny);
+                    try g.o(.lda, .indy, g.tz(0));
+                }
                 try g.o(.sta, .zp, g.acc(1));
             },
             .un => |u| {

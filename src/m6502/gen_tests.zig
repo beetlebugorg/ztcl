@@ -268,6 +268,25 @@ test "6502: the .prg starts with the load address and the BASIC line" {
     try std.testing.expectEqualSlices(u8, &.{ 0x01, 0x08, 0x0b, 0x08, 10, 0, 0x9e, '2', '0', '6', '1', 0, 0, 0 }, p[0..14]);
 }
 
+test "6502: a byte array keeps the low byte of each value" {
+    try expectOut(
+        \\ztcl::board::array b 300 byte
+        \\ztcl::board::array w 2
+        \\for {set i 0} {$i < 300} {incr i} { set b($i) [expr {$i * 3}] }
+        \\set w(0) 7
+        \\set w(1) 9
+        \\set b(5) -1
+        \\set t 0
+        \\for {set i 0} {$i < 100} {incr i} { incr t $b($i) }
+        \\puts "$b(0) $b(1) $b(5) $b(86) $b(299) $t $w(0) $w(1)"
+    ,
+        \\0 3 255 2 129 11506 7 9
+        \\
+    );
+    try expectStop("ztcl::board::array a 4 byte\nset i 4\nset a($i) 1", .index, 3);
+    try expectBuildError("ztcl::board::array a 4 word", "int|double|byte");
+}
+
 test "6502: peek and poke" {
     try expectOutOn(&ram_c000,
         \\namespace import ztcl::board::*
@@ -931,6 +950,10 @@ test "nes: the errors of the build" {
     try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.c64, "ztcl::board::chr 0 {1 2}", &d));
     try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::chr 8190 {1 2 3}", &d));
     try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::array a 1000", &d));
+    // A byte array takes 1 byte for each element (#2572).
+    _ = try gen.compile(arena.allocator(), &board.nes, "ztcl::board::array a 800 byte\nset a(799) 1", &d);
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.nes, "ztcl::board::array a 1000 byte", &d));
+    try std.testing.expect(std.mem.indexOf(u8, d.msg, "static RAM") != null);
 }
 
 test "nes: a UxROM cartridge reads far data, copies the tiles to the CHR RAM, and keeps the bank in the NMI" {

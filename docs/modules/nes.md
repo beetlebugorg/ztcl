@@ -39,7 +39,7 @@ The `.nes` file has a header of NES 2.0, the PRG ROM, and the CHR ROM. The namet
 
 On `nes-uxrom` the code and the data end at $FEFF, and the fixed area from $FF00 to $FFD1 holds the routines that change the bank (below).
 
-The build fails when the code, the static RAM, or the software stack does not fit. The static RAM and the stack get 1,152 bytes; the stack needs at least 128 bytes and a margin of 64. `ztcl::board::data` puts bytes in the PRG ROM, at $8000 to $FFD1, above the code. `ztcl::board::chr ADDR BYTES` puts bytes in the CHR ROM: ADDR is from 0 to the size of the CHR ROM. A tile is 16 bytes: 8 bytes of the low plane, then 8 bytes of the high plane.
+The build fails when the code, the static RAM, or the software stack does not fit. The static RAM and the stack get 1,152 bytes; the stack needs at least 128 bytes and a margin of 64. An array takes 2 bytes for each element, and an array of `ztcl::board::array NAME SIZE byte` takes 1: a map of 32 by 30 cells fits as bytes, and a value for each of 256 columns takes 256 bytes. `ztcl::board::data` puts bytes in the PRG ROM, at $8000 to $FFD1, above the code. `ztcl::board::chr ADDR BYTES` puts bytes in the CHR ROM: ADDR is from 0 to the size of the CHR ROM. A tile is 16 bytes: 8 bytes of the low plane, then 8 bytes of the high plane.
 
 ## The banks of `nes-uxrom`
 

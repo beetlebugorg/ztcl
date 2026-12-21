@@ -137,7 +137,9 @@ pub const Proc = struct {
 pub const Global = struct { name: []const u8, ty: Type };
 /// A fixed array, or a list: an array with its length in the global
 /// `len`. The bound pass (bound.zig) sets the size of a list.
-pub const Array = struct { name: []const u8, ty: Type, size: u32, len: ?u16 = null, line: u32 = 0 };
+/// `byte`: an int array of 1 byte for each element, from 0 to 255, of a
+/// profile with `byte_arrays`.
+pub const Array = struct { name: []const u8, ty: Type, size: u32, len: ?u16 = null, line: u32 = 0, byte: bool = false };
 
 pub const Claim = struct { name: []const u8, line: u32 };
 
@@ -247,6 +249,8 @@ pub const Profile = struct {
     hints: []const Hint = &.{},
     /// A double in `puts`.
     puts_double: bool = false,
+    /// The array command takes the type `byte`.
+    byte_arrays: bool = false,
     /// The command whose subcommand `text X Y STRING ?-font small|big?`
     /// draws text in the graphics, such as "ztcl::board::lcd", and the
     /// index of its builtin that marks the use, `<lcd> at`.
@@ -1165,22 +1169,26 @@ pub const Front = struct {
     fn arrayCmd(f: *Front, w: []interp.Word) Error!void {
         const ac = f.profile.array_cmd.?;
         if (f.scope.proc != 0) return f.fail("{s} must be at the top level", .{ac});
-        if (w.len != 3 and w.len != 4) return f.fail("usage: {s} name size ?int|double?", .{ac});
+        const types = if (f.profile.byte_arrays) "int|double|byte" else "int|double";
+        if (w.len != 3 and w.len != 4) return f.fail("usage: {s} name size ?{s}?", .{ ac, types });
         const name = try f.litText(&w[1]) orelse return f.fail("the name of an array must be a plain word", .{});
         if (f.array_ids.contains(name) or f.global_ids.contains(name)) return f.fail("\"{s}\" is already a variable", .{name});
         const st = try f.litText(&w[2]) orelse return f.fail("the size of an array must be a number", .{});
         const size = std.fmt.parseInt(u32, st, 10) catch return f.fail("the size of an array must be a number", .{});
         if (size == 0 or size > 65535) return f.fail("the size of an array must be 1 to 65535", .{});
         var ty: Type = .int;
+        var byte = false;
         if (w.len == 4) {
             const t = try f.litText(&w[3]) orelse "";
             if (eql(t, "double")) {
                 if (!f.profile.doubles) return f.fail("{s} has no doubles", .{f.profile.name});
                 ty = .double;
-            } else if (!eql(t, "int")) return f.fail("the type of an array is int or double", .{});
+            } else if (eql(t, "byte") and f.profile.byte_arrays) {
+                byte = true;
+            } else if (!eql(t, "int")) return f.fail("the type of an array is {s}", .{types});
         }
         try f.array_ids.put(f.a, name, @intCast(f.arrays.items.len));
-        try f.arrays.append(f.a, .{ .name = name, .ty = ty, .size = size });
+        try f.arrays.append(f.a, .{ .name = name, .ty = ty, .size = size, .line = f.line, .byte = byte });
     }
 
     // ---- Values ----
