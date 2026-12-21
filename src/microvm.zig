@@ -342,6 +342,19 @@ fn storeFail(it: *Interp, e: vmstore.Error) Error {
 /// The current release of `name`, checked, for `create -image`.
 pub const Resolved = struct { kernel: []u8, initrd: ?[]u8, cmdline: []const u8, disks: [][]u8 };
 
+/// The option of the command line that probes the virtio devices of the
+/// framework in parallel, or "". Each device waits about 1 ms for its
+/// reset, so a parallel probe saves about 2.4 ms of boot, but the names
+/// /dev/vda, /dev/vdb, ... then follow the order in which the probes end.
+/// Only an image that names its disks by PARTUUID in its command line
+/// takes it; an image that names /dev/vda takes the probe in order
+/// (ztcl#2574).
+pub fn asyncProbe(cmdline: []const u8) []const u8 {
+    if (std.mem.indexOf(u8, cmdline, "/dev/vd") != null) return "";
+    if (std.mem.indexOf(u8, cmdline, "PARTUUID=") == null) return "";
+    return "driver_async_probe=virtio-pci ";
+}
+
 pub fn resolveImage(it: *Interp, name: []const u8) Error!Resolved {
     const s = try store(it);
     defer s.close();
@@ -1280,10 +1293,7 @@ const mac = if (on_mac) struct {
             const r = try resolveImage(it, name);
             cfg.kernel = r.kernel;
             cfg.initrd = r.initrd;
-            // The virtio devices of the framework probe in parallel: each
-            // waits about 1 ms for its reset, and the root waits for its
-            // disk (dm-mod.waitfor), so this saves about 2.4 ms of boot.
-            cfg.cmdline = try std.fmt.allocPrint(a, "console=hvc0 driver_async_probe=virtio-pci {s}", .{r.cmdline});
+            cfg.cmdline = try std.fmt.allocPrint(a, "console=hvc0 {s}{s}", .{ asyncProbe(r.cmdline), r.cmdline });
             // The disks of the image come first: /dev/vda is its root.
             var all: std.ArrayList(vz.Disk) = .empty;
             for (r.disks) |p| try all.append(a, .{ .path = p, .read_only = true });

@@ -357,3 +357,10 @@ test "ztcl::vm program: the checks of fetch and path, with no network" {
     var walk = tmpdir.iterate();
     try std.testing.expect(try walk.next(std.testing.io) == null);
 }
+
+test "a guest probes its disks in order unless its image names them by PARTUUID (#2574)" {
+    const probe = @import("microvm.zig").asyncProbe;
+    try std.testing.expectEqualStrings("", probe("root=/dev/dm-0 dm-mod.waitfor=/dev/vda,/dev/vdb"));
+    try std.testing.expectEqualStrings("", probe("root=/dev/dm-0 quiet"));
+    try std.testing.expectEqualStrings("driver_async_probe=virtio-pci ", probe("dm-mod.waitfor=PARTUUID=6a1d4b2e-0000-4000-8000-000000000001"));
+}
