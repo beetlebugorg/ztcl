@@ -35,3 +35,12 @@ and tests nothing. A tag never moves.
 The Go and Rust files of the bindings are on the commit of the tag, not on
 `main`. The daily run generates them in the same way, and the release
 checks the hash of each file.
+
+## Secrets: only the signing key, and only on the owner's machine
+
+As in the plan of ztk. npm is not a part of the release of ztcl. The
+Homebrew tap pulls each new release with the `GITHUB_TOKEN` of its own
+repository, so `HOMEBREW_TAP_TOKEN` goes away. The manifest of the runtimes
+of `ztcl runtime` keeps its Ed25519 signature: the tag makes a draft release
+with the unsigned manifest, and the owner signs and publishes it on their
+own machine with `tools/release/sign.tcl VERSION`. CI never holds the key.
