@@ -307,11 +307,12 @@ fn hookUnstack(handle: u32, name: []const u8, hidden: []const u8) void {
 fn hookNotify(c: *cchan.Channel, mask: c_int) void {
     const l = c.link orelse return;
     const it = interpOf(l.handle);
-    const zc = zchan.lookup(it, zside.fromModified(it, l.name, true) catch return) orelse return;
-    const d = cdrv.driverOf(zc) orelse return;
-    // The handlers of the scripts run now, as in Tcl.
+    const zc = zchan.peek(it, zside.fromModified(it, l.name, true) catch return) orelse return;
+    const d = cdrv.driverOf(zc.state()) orelse return;
+    // The handlers of the scripts run now, as in Tcl. Those of an
+    // interpreter with another heap run in the event loop.
     cdrv.notify(d, mask);
-    _ = d.drv.vt.serve(&d.drv, it, it) catch {};
+    if (zc.link == null or zc.on(it).posted != 0) _ = zchan.extServe(it, it, zc.name) catch {};
 }
 
 fn hookAdopt(handle: u32, fd: c_int, mask: c_int, sock: bool) ?[]const u8 {

@@ -34,6 +34,7 @@ const value = @import("value.zig");
 const chan = @import("chan.zig");
 const zlib = @import("zlib.zig");
 const more = @import("more.zig");
+const refl = @import("chanrefl.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -85,19 +86,18 @@ pub const Xform = struct {
     /// any, for a command of `it`, and gives the bytes of the result.
     fn call(x: *Xform, it: *Interp, m: Method, data: ?[]const u8) Error![]const u8 {
         if (x.zl) |z| return z.handle(it, @tagName(m), data);
-        const n: usize = if (data != null) 3 else 2;
-        const words = try it.alloc().alloc(Value, x.prefix.len + n);
-        @memcpy(words[0..x.prefix.len], x.prefix);
-        words[x.prefix.len] = .{ .str = @tagName(m) };
-        words[x.prefix.len + 1] = .{ .str = x.name };
+        var words: [3]Value = .{ .{ .str = @tagName(m) }, .{ .str = x.name }, Value.empty };
         if (data) |d| {
             // A copy: the buffers of the channel change after the call.
-            words[x.prefix.len + 2] = try more.bytesValue(it, try it.alloc().dupe(u8, d));
+            words[2] = try more.bytesValue(it, try it.alloc().dupe(u8, d));
         }
         const was = x.busy;
         x.busy = true;
         defer x.busy = was;
-        const got = try @import("chanrefl.zig").callMethod(it, x.owner, words, @tagName(m));
+        const c = x.c;
+        c.calls += 1;
+        defer c.calls -= 1;
+        const got = try refl.callMethod(it, x.owner, x.prefix, words[0..if (data != null) 3 else 2], @tagName(m));
         return more.bytesOf(it, got);
     }
 
@@ -148,6 +148,7 @@ pub const Xform = struct {
     fn finalize(x: *Xform, it: *Interp) Error!void {
         if (x.finalized) return;
         x.finalized = true;
+        defer if (x.owner) |o| dropHandler(o, x.name);
         _ = try x.call(it, .finalize, null);
     }
 
@@ -284,6 +285,7 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     try takeBuffered(it, c, x);
     c.filter = &x.filter;
     c.xform = x;
+    if (c.link != null) try keepHandlers(c);
     return .{ .str = c.name };
 }
 
@@ -310,6 +312,7 @@ pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
     try takeBuffered(it, c, x);
     c.filter = &x.filter;
     c.xform = x;
+    if (c.link != null) try keepHandlers(c);
     return .{ .str = c.name };
 }
 
@@ -397,9 +400,67 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
     return Value.empty;
 }
 
+/// The words of each handler of `c`, which goes to another heap, stay in
+/// the interpreter that runs them.
+pub fn keepHandlers(c: *Channel) Error!void {
+    if (refl.ofDriver(c.drv)) |r| if (r.owner) |o| try keep(o, c.name, r.prefix);
+    var x = c.xform;
+    while (x) |t| : (x = t.under) if (t.zl == null) if (t.owner) |o| try keep(o, t.name, t.prefix);
+}
+
+fn keep(o: *Interp, name: []const u8, prefix: []const Value) Error!void {
+    if (o.chans.handlers.contains(name)) return;
+    try o.chans.handlers.put(o.alloc(), try o.alloc().dupe(u8, name), prefix);
+}
+
+pub fn dropHandler(o: *Interp, name: []const u8) void {
+    _ = o.chans.handlers.swapRemove(name);
+}
+
+/// Copies the driver and the transforms of `old` to the record
+/// `n`, which goes to the place `c` in the heap of `it`. The words of a
+/// handler stay where they are (`keepHandlers`). A TLS layer is in no
+/// heap, and stays too. `from` owns the heap of `old`.
+pub fn copyLayers(it: *Interp, from: *Interp, old: *Channel, n: *Channel, c: *Channel) Error!void {
+    var base = old.filter;
+    if (old.drv) |d| {
+        const l = try d.vt.copy(d, it, c);
+        n.drv = l.drv;
+        base = l.filter;
+        n.filter = base;
+    }
+    const top = old.xform orelse return;
+    if (n.drv == null) {
+        var x = top;
+        while (x.under) |u| x = u;
+        base = x.below;
+    }
+    const nx = try copyXform(it, from, top, base, c);
+    n.xform = nx;
+    n.filter = &nx.filter;
+}
+
+fn copyXform(it: *Interp, from: *Interp, x: *const Xform, base: ?*chan.Filter, c: *Channel) Error!*Xform {
+    const a = it.alloc();
+    const under = if (x.under) |u| try copyXform(it, from, u, base, c) else null;
+    const n = try a.create(Xform);
+    n.* = x.*;
+    n.c = c;
+    n.under = under;
+    n.below = if (under) |u| &u.filter else base;
+    n.name = try a.dupe(u8, x.name);
+    n.head = try a.dupe(u8, x.head);
+    n.pending = .empty;
+    try n.pending.appendSlice(a, x.pending.items[x.ppos..]);
+    n.ppos = 0;
+    if (x.zl) |z| n.zl = try z.copy(it, from);
+    return n;
+}
+
 /// The interpreter `gone` ends: the transforms of the channel `c`, which
 /// another interpreter holds, lose the handlers that ran in it.
 pub fn ownerGone(c: *Channel, gone: *Interp) void {
+    if (c.link != null and c.state() != c) ownerGone(c.state(), gone);
     var x = c.xform;
     while (x) |t| : (x = t.under) if (t.owner == gone) {
         t.owner = null;

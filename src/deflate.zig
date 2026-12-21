@@ -252,6 +252,14 @@ pub const Deflate = struct {
     bi_buf: u16 = 0,
     bi_valid: u5 = 0,
 
+    /// A copy with its memory from `gpa`.
+    pub fn copy(d: *const Deflate, gpa: Allocator) Allocator.Error!*Deflate {
+        const n = try gpa.create(Deflate);
+        @memcpy(std.mem.asBytes(n), std.mem.asBytes(d));
+        n.gpa = gpa;
+        return n;
+    }
+
     /// A compressor at `level`, with `dict` as the preset dictionary.
     /// zlib: deflate.c, deflateInit2_, lm_init, and deflateSetDictionary.
     pub fn create(gpa: Allocator, level: u4, dict: []const u8) E!*Deflate {

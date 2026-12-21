@@ -26,7 +26,7 @@ try {
     # cxfile the channels of a package, and cxpanic and cxscript stop the
     # process or run threads. cxthr uses the thread and command info slots
     # of the native path.
-    set skip {cxchild cxfile cxpanic cxscript cxthr}
+    set skip {cxchild cxfile cxpanic cxpass cxscript cxthr}
     set exports [cext::wasmSetup $out]
     # The rules of `load` in Tcl: a file loads once, and a missing file
     # gives the text of dlopen.

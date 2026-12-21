@@ -343,7 +343,7 @@ pub fn options(it: *Interp, c: *chan.Channel, out: *std.ArrayList(Value)) Error!
 /// Tcl does.
 fn sockNames(it: *Interp, c: *chan.Channel) Error!Value {
     const first = sys.sockName(c.fd) orelse return Value.empty;
-    if (c.kind != .server or c.sibling == null) return nameList(it, first);
+    if (c.kind != .server or chan.siblings(c) == null) return nameList(it, first);
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
     var cur: ?*chan.Channel = c;

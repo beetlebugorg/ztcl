@@ -118,6 +118,38 @@ test "package tls: tls::socket and tls::status against a loopback server" {
     );
 }
 
+test "a TLS channel goes to another heap, and lives past the interp that opened it (#2569)" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_][]const u8{ "share", "transfer" }) |op| {
+        var e: Echo = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}) };
+        defer e.listener.deinit(io);
+        const th = try std.Thread.spawn(.{}, Echo.run, .{&e});
+        defer th.join();
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        var path: [256]u8 = undefined;
+        try tcl.fsroot.setRoot(&it, try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+        try it.allow(@backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels) | @backingInt(Cap.interp));
+        it.child_own_heap = true;
+        var buf: [1024]u8 = undefined;
+        const script = try std.fmt.bufPrint(&buf,
+            \\interp create c; interp create d
+            \\set s [c eval {{package require ztcl::tls; ztcl::tls socket -verify 0 -servername localhost.test 127.0.0.1 {d}}}]
+            \\c eval "puts -nonewline $s hello; flush $s"; set out [c eval "read $s 6"]
+            \\interp {s} c $s {{}}; lappend out [read $s 4]; interp delete c
+            \\puts -nonewline $s two; flush $s; lappend out [read $s 6]
+            \\interp transfer {{}} $s d; lappend out [d eval "read $s 2"]
+            \\d eval "puts -nonewline $s three; flush $s"; lappend out [d eval "read $s 10"]
+            \\interp delete d; set out
+        , .{ e.listener.socket.address.getPort(), op });
+        try std.testing.expectEqualStrings("echo:h ello echo:t wo echo:three", try eval(&it, script));
+    }
+}
+
 test "package tls: tls::import starts TLS on an open socket" {
     if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
     const io = std.testing.io;

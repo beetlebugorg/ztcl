@@ -43,11 +43,8 @@ const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else 11;
 pub const CDrv = struct {
     filter: zchan.Filter = .{ .read = fRead, .write = fWrite, .closeWrite = fCloseWrite, .deinit = fDeinit },
     drv: zchan.Driver = .{ .vt = &vtable },
-    it: *Interp,
     zc: *zchan.Channel,
     ch: *cchan.Channel,
-    /// The events of `Tcl_NotifyChannel` that wait for the loop.
-    posted: c_int = 0,
     /// The events of the last call of the watch proc.
     watching: c_int = 0,
     /// The bytes at the end of the last write that the output proc did
@@ -57,8 +54,7 @@ pub const CDrv = struct {
 };
 
 const vtable: zchan.Driver.VTable = .{
-    .ready = dReady,
-    .serve = dServe,
+    .copy = dCopy,
     .rewatch = dRewatch,
     .left = dLeft,
     .seek = dSeek,
@@ -107,6 +103,8 @@ fn fRead(f: *zchan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
     var err: c_int = 0;
     // A read asks for `-buffersize` bytes at most, as in Tcl.
     const want = @min(buf.len, @as(usize, @intCast(@max(d.zc.buffersize, 1))), std.math.maxInt(c_int));
+    d.zc.calls += 1;
+    defer d.zc.calls -= 1;
     const n = input(d.ch.data, buf.ptr, @intCast(want), &err);
     if (n >= 0) return @intCast(n);
     if (err == EAGAIN) {
@@ -121,6 +119,8 @@ fn fWrite(f: *zchan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const output = d.ch.type.output orelse return it.fail("channel \"{s}\" wasn't opened for writing", .{d.zc.name});
     const had = d.wleft;
     d.wleft = 0;
+    d.zc.calls += 1;
+    defer d.zc.calls -= 1;
     var at: usize = 0;
     while (at < data.len) {
         const rest = data[at..];
@@ -172,7 +172,7 @@ pub fn create(it: *Interp, ch: *cchan.Channel, name: []const u8) Error!*zchan.Ch
     const zc = try a.create(zchan.Channel);
     zc.* = .{ .name = try a.dupe(u8, name), .fd = -1, .readable = ch.mask & TCL_READABLE != 0, .writable = ch.mask & TCL_WRITABLE != 0, .mem = true };
     const d = try a.create(CDrv);
-    d.* = .{ .it = it, .zc = zc, .ch = ch };
+    d.* = .{ .zc = zc, .ch = ch };
     zc.drv = &d.drv;
     zc.filter = &d.filter;
     try zchan.install(it, zc);
@@ -182,40 +182,25 @@ pub fn create(it: *Interp, ch: *cchan.Channel, name: []const u8) Error!*zchan.Ch
 /// `Tcl_NotifyChannel` of the layer: the events go to the handlers of
 /// the scripts in the next pass of the loop.
 pub fn notify(d: *CDrv, mask: c_int) void {
-    d.posted |= mask & (TCL_READABLE | TCL_WRITABLE);
+    zchan.post(d.zc, @intCast((mask & (TCL_READABLE | TCL_WRITABLE)) >> 1));
 }
 
 /// Calls the watch proc when the events with a handler change.
 pub fn rewatch(d: *CDrv) Error!void {
     const c = d.zc;
-    var now: c_int = 0;
-    if (c.wants(.read)) now |= TCL_READABLE;
-    if (c.wants(.write) or d.wleft > 0) now |= TCL_WRITABLE;
+    var now: c_int = @as(c_int, c.wants()) << 1;
+    if (d.wleft > 0) now |= TCL_WRITABLE;
     if (now == d.watching) return;
     d.watching = now;
     const watch = d.ch.type.watch orelse return;
     watch(d.ch.data, now);
 }
 
-fn dReady(x: *zchan.Driver, it: *Interp) bool {
-    const d = ofD(x);
-    const c = d.zc;
-    const h = c.on(it);
-    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
-    return (d.posted & TCL_READABLE != 0 and h.read != null) or (d.posted & TCL_WRITABLE != 0 and h.write != null) or buffered;
-}
-
-fn dServe(x: *zchan.Driver, cur: *Interp, it: *Interp) Error!bool {
-    const d = ofD(x);
-    const c = d.zc;
-    const h = c.on(it);
-    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
-    const rd = d.posted & TCL_READABLE != 0 or buffered;
-    const wr = d.posted & TCL_WRITABLE != 0;
-    // An event with no script of `it` waits for the interp that has one.
-    if (h.read != null or !c.wants(.read)) d.posted &= ~TCL_READABLE;
-    if (h.write != null or !c.wants(.write)) d.posted &= ~TCL_WRITABLE;
-    return zchan.serve(cur, it, c.name, rd, wr);
+fn dCopy(x: *zchan.Driver, it: *Interp, c: *zchan.Channel) Error!zchan.Layer {
+    const n = try it.alloc().create(CDrv);
+    n.* = ofD(x).*;
+    n.zc = c;
+    return .{ .drv = &n.drv, .filter = &n.filter };
 }
 
 fn dRewatch(x: *zchan.Driver, _: *Interp) Error!void {

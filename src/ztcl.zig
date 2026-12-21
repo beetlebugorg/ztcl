@@ -290,6 +290,7 @@ test {
     _ = @import("dns_tests.zig");
     _ = @import("clock_tests.zig");
     _ = @import("child_tests.zig");
+    _ = @import("chanheap_tests.zig");
     _ = @import("proctmpl_tests.zig");
     _ = @import("chancompat_tests.zig");
     _ = @import("linux_tests.zig");

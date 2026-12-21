@@ -69,6 +69,14 @@ fn stateOf(c: *chan.Channel) *State {
     return @ptrCast(@alignCast(c.udp.?));
 }
 
+/// A copy of the state of `c` in the memory `a` of another heap.
+pub fn copyState(a: std.mem.Allocator, c: *chan.Channel) std.mem.Allocator.Error!*anyopaque {
+    const n = try a.create(State);
+    n.* = stateOf(c).*;
+    n.remote_host = try a.dupe(u8, n.remote_host);
+    return n;
+}
+
 /// Reads one datagram into `room` for `chan.fillMore`. A datagram whose
 /// sender the policy refuses is dropped, and the read goes on to the
 /// next one. A datagram of no bytes is not the end of the data, so a

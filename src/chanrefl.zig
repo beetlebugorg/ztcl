@@ -12,8 +12,8 @@
 //! `blocking` from `fconfigure`, and `watch` from `chan event`.
 //!
 //! The event loop has no descriptor to poll for such a channel. The
-//! script posts an event with `chan postevent`, and `ready` and `serve`
-//! (from `chan.extReady` and `chan.extServe`) run the handlers of the
+//! script posts an event with `chan postevent`, and `chan.zig`
+//! (`extReady` and `extServe`) runs the handlers of the
 //! posted events in the next pass of the loop.
 //!
 //! The checks and the messages follow tclsh 8.6.16: the method list of
@@ -62,8 +62,6 @@ pub const Refl = struct {
     methods: u16,
     /// The events of the last `watch`: 1 read, 2 write.
     watching: u8 = 0,
-    /// The events of `chan postevent` that wait for the event loop.
-    posted: u8 = 0,
     finalized: bool = false,
     /// The bytes at the end of the last write that `write` did not take
     /// because it failed with `EAGAIN`. They stay in the buffer of the
@@ -77,21 +75,23 @@ pub const Refl = struct {
     /// Calls the method `m` with the channel name and `args`, for a
     /// command of `it`, which gets the result or the error.
     pub fn call(r: *Refl, it: *Interp, m: Method, args: []const Value) Error!Value {
-        const words = try it.alloc().alloc(Value, r.prefix.len + 2 + args.len);
-        @memcpy(words[0..r.prefix.len], r.prefix);
-        words[r.prefix.len] = .{ .str = @tagName(m) };
-        words[r.prefix.len + 1] = .{ .str = r.c.name };
-        @memcpy(words[r.prefix.len + 2 ..], args);
-        return callMethod(it, r.owner, words, @tagName(m));
+        const words = try it.alloc().alloc(Value, 2 + args.len);
+        words[0] = .{ .str = @tagName(m) };
+        words[1] = .{ .str = r.c.name };
+        @memcpy(words[2..], args);
+        const c = r.c;
+        c.calls += 1;
+        defer c.calls -= 1;
+        return callMethod(it, r.owner, r.prefix, words, @tagName(m));
     }
 };
 
 /// Calls a method of a handler of a reflected channel or transform. A
 /// code other than ok and error is an error with no level, as in Tcl.
 /// The handler runs in `owner`, and `it` gets the result or the error.
-pub fn callMethod(it: *Interp, owner: ?*Interp, words: []const Value, method: []const u8) Error!Value {
+pub fn callMethod(it: *Interp, owner: ?*Interp, prefix: []const Value, words: []const Value, method: []const u8) Error!Value {
     const in = owner orelse return it.fail("Owner lost", .{});
-    const code: u32 = if (@import("child.zig").callIn(it, in, words)) |v| return v else |e| switch (e) {
+    const code: u32 = if (@import("child.zig").callIn(it, in, prefix, words)) |v| return v else |e| switch (e) {
         error.TclBreak => 3,
         error.TclContinue => 4,
         error.TclCustom => it.err.custom_code,
@@ -168,8 +168,7 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
 }
 
 const vtable: chan.Driver.VTable = .{
-    .ready = dReady,
-    .serve = dServe,
+    .copy = dCopy,
     .rewatch = dRewatch,
     .left = dLeft,
     .seek = dSeek,
@@ -184,17 +183,16 @@ fn ofD(d: *chan.Driver) *Refl {
 }
 
 /// The handler of a reflected channel, or null for another driver.
-fn ofDriver(d: ?*chan.Driver) ?*Refl {
+pub fn ofDriver(d: ?*chan.Driver) ?*Refl {
     const x = d orelse return null;
     return if (x.vt == &vtable) ofD(x) else null;
 }
 
-fn dReady(d: *chan.Driver, it: *Interp) bool {
-    return ready(it, ofD(d));
-}
-
-fn dServe(d: *chan.Driver, cur: *Interp, it: *Interp) Error!bool {
-    return serve(cur, it, ofD(d));
+fn dCopy(d: *chan.Driver, it: *Interp, c: *Channel) Error!chan.Layer {
+    const n = try it.alloc().create(Refl);
+    n.* = ofD(d).*;
+    n.c = c;
+    return .{ .drv = &n.drv, .filter = &n.filter };
 }
 
 fn dRewatch(d: *chan.Driver, it: *Interp) Error!void {
@@ -244,15 +242,16 @@ fn fDeinit(f: *chan.Filter, it: *Interp) void {
     if (r.finalized) return;
     // The handlers go first, one by one, and each change of the events
     // calls `watch`, as in Tcl.
-    if (r.c.wants(.read)) {
+    if (r.c.wants() & 1 != 0) {
         r.c.dropSide(true);
         rewatch(it, r) catch {};
     }
-    if (r.c.wants(.write)) {
+    if (r.c.wants() & 2 != 0) {
         r.c.dropSide(false);
         rewatch(it, r) catch {};
     }
     r.finalized = true;
+    defer if (r.owner) |o| @import("chanxform.zig").dropHandler(o, r.c.name);
     _ = r.call(it, .finalize, &.{}) catch |e| {
         if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.err.code };
     };
@@ -322,7 +321,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
 /// Calls `watch` when the events with a handler change.
 pub fn rewatch(it: *Interp, r: *Refl) Error!void {
     const c = r.c;
-    const now: u8 = @as(u8, @intFromBool(c.wants(.read))) | @as(u8, @intFromBool(c.wants(.write) or r.wleft > 0)) << 1;
+    const now: u8 = c.wants() | @as(u8, @intFromBool(r.wleft > 0)) << 1;
     if (now == r.watching or r.owner == null) return;
     r.watching = now;
     var evs: std.ArrayList(Value) = .empty;
@@ -339,6 +338,7 @@ pub fn rewatch(it: *Interp, r: *Refl) Error!void {
 /// The interpreter `gone` ends: the channel `c`, which another
 /// interpreter holds, loses the handler that ran in it.
 pub fn ownerGone(c: *Channel, gone: *Interp) void {
+    if (c.link != null and c.state() != c) ownerGone(c.state(), gone);
     const r = ofDriver(c.drv) orelse return;
     if (r.owner == gone) r.owner = null;
 }
@@ -349,7 +349,7 @@ pub fn postevent(it: *Interp, argv: []const Value) Error!Value {
     const name = try it.str(argv[2]);
     const c = it.chans.table.get(name) orelse
         return it.failWord("TCL LOOKUP CHANNEL", name, "can not find reflected channel named \"{s}\"", .{name});
-    const r = ofDriver(c.drv) orelse
+    const r = ofDriver(c.state().drv) orelse
         return it.failWord("TCL LOOKUP CHANNEL", name, "can not find reflected channel named \"{s}\"", .{name});
     const evs = try it.list(argv[3]);
     if (evs.len == 0) return it.fail("bad event list: is empty", .{});
@@ -360,30 +360,10 @@ pub fn postevent(it: *Interp, argv: []const Value) Error!Value {
     }
     if (mask & ~r.watching != 0) return it.fail("tried to post events channel \"{s}\" is not interested in", .{name});
     // The handlers of the events run now, as in Tcl 8.6.
-    r.posted |= mask;
-    _ = try serve(it, it, r);
+    // Those of other heaps run in the event loop.
+    chan.post(c, mask);
+    if (c.link == null or c.on(it).posted != 0) _ = try chan.extServe(it, it, c.name);
     return Value.empty;
-}
-
-/// True when a posted event has a handler of `it` to run.
-pub fn ready(it: *const Interp, r: *const Refl) bool {
-    const c = r.c;
-    const h = c.on(it);
-    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
-    return (r.posted & 1 != 0 and h.read != null) or (r.posted & 2 != 0 and h.write != null) or buffered;
-}
-
-/// Runs the handlers of the posted events.
-pub fn serve(cur: *Interp, it: *Interp, r: *Refl) Error!bool {
-    const c = r.c;
-    const h = c.on(it);
-    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
-    const rd = r.posted & 1 != 0 or buffered;
-    const wr = r.posted & 2 != 0;
-    // An event with no script of `it` waits for the interpreter that has one.
-    if (h.read != null or !c.wants(.read)) r.posted &= ~@as(u8, 1);
-    if (h.write != null or !c.wants(.write)) r.posted &= ~@as(u8, 2);
-    return chan.serve(cur, it, c.name, rd, wr);
 }
 
 /// `seek` of a reflected channel: `whence` is 0, 1, or 2. Gives the new
