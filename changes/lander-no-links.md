@@ -1,0 +1,1 @@
+- The lander refuses a change that adds a link to an absolute path or out of the tree, such as a link of a cache folder.

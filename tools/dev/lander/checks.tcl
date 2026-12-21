@@ -105,7 +105,7 @@ dev::lander::rule copyright * {
         if {[string match licenses/* $f]} continue
         set prev ""
         foreach l [lrange [split [git $c show [dict get $c tip]:$f] \n] 0 299] {
-            if {[regexp {SPDX-License-Identifier:} $l] && ![regexp {Copyright \(c\)} $prev]} { lappend bad $f; break }
+            if {[regexp {^\s*(#|//!?|/?\*|--|;+|<!--)\s*SPDX-License-Identifier:} $l] && ![regexp {Copyright \(c\)} $prev]} { lappend bad $f; break }
             set prev $l
         }
     }
@@ -241,6 +241,26 @@ dev::lander::rule docs * {
         if {[regexp {^(docs|changes|book)/} $f]} { return "" }
     }
     return "no docs or changes/ entry"
+}
+
+dev::lander::rule links * {
+    # A change adds no link that leaves the tree: a link to an absolute
+    # path, or one that goes up out of the repository. A tool that links
+    # a cache folder (.zig-cache) into a checkout made main red once.
+    foreach line [split [git $c diff --raw --no-abbrev [dict get $c base] [dict get $c tip]] \n] {
+        if {![regexp {^:\S+ 120000 \S+ (\S+) A\t(.+)$} $line -> sha path]} continue
+        set to [git $c cat-file blob $sha]
+        if {[string match /* $to]} { return "a link to an absolute path: $path" }
+        set level [expr {[file dirname $path] eq "." ? 0 : [llength [file split [file dirname $path]]]}]
+        foreach part [file split $to] {
+            if {$part eq ".."} {
+                if {[incr level -1] < 0} { return "a link out of the tree: $path" }
+            } elseif {$part ne "."} {
+                incr level
+            }
+        }
+    }
+    return ""
 }
 
 # Runs the checks of the table on a range. Gives "" or the first reason.
