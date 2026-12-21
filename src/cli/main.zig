@@ -148,9 +148,14 @@ pub fn main(init: std.process.Init) !void {
     if (comptime tcl.app_only) return appMain(init);
     if (comptime debug_stack) {
         var result: anyerror!void = {};
-        const t = try std.Thread.spawn(.{ .stack_size = 256 << 20 }, runOnThread, .{ init, &result });
-        t.join();
-        return result;
+        // A host with little memory, such as the guest of 256 MB of an
+        // isolated thread, cannot reserve the stack:
+        // the program then runs on the main thread with its usual limit.
+        if (std.Thread.spawn(.{ .stack_size = 256 << 20 }, runOnThread, .{ init, &result })) |t| {
+            on_big_stack = true;
+            t.join();
+            return result;
+        } else |_| {}
     }
     return runWith(init, null);
 }
@@ -163,6 +168,9 @@ pub fn main(init: std.process.Init) !void {
 /// of jit-diff need about 19 MB. The main thread of Linux has the stack
 /// of `ulimit -s`, often 8 MiB.
 const debug_stack = builtin.mode == .debug and builtin.os.tag == .linux;
+
+/// True while the program runs on the thread of `debug_stack`.
+var on_big_stack = false;
 
 fn runOnThread(init: std.process.Init, result: *anyerror!void) void {
     result.* = runWith(init, null);
@@ -950,7 +958,9 @@ fn envPairs(a: std.mem.Allocator, map: *std.process.Environ.Map) ![]const [:0]co
 /// (thread.nativeFor).
 fn mainStack(it: *tcl.Interp) void {
     if (comptime builtin.os.tag == .windows) it.max_native = 8 << 20;
-    if (comptime debug_stack) it.max_native = 64 << 20;
+    if (comptime debug_stack) if (on_big_stack) {
+        it.max_native = 64 << 20;
+    };
 }
 
 pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !void {

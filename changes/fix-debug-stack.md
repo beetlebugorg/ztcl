@@ -1,0 +1,1 @@
+- **A Debug `ztcl` in a small VM guest:** when the thread with the large native stack cannot start, `ztcl` runs on its main thread with the normal native limit, and no longer exits at start.
