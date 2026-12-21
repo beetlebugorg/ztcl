@@ -391,6 +391,10 @@ proc z::source {page text} {
             lappend edits [mark $text $s2 [list file [string trim $name]]]
             continue
         }
+        # The examples of the Tcl C API are C blocks that
+        # tools/docs/capi-check.tcl compiles and runs: the site shows them
+        # as they are.
+        if {[regexp {^<!-- capi example(?:: [a-z-]+)? -->$} $c]} { continue }
         if {$lang ne "tcl"} { error "a comment line is not just before a tcl block: $c" }
         if {[string match "<!-- run:*" $c]} { continue }
         switch -regexp -matchvar m -- $c {

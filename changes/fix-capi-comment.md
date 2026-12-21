@@ -1,0 +1,1 @@
+- **The docs site:** the pages of the Tcl C API build again: the site shows a C block after the line `<!-- capi example -->` as it is.
