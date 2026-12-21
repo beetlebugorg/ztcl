@@ -160,14 +160,14 @@ pub fn main(init: std.process.Init) !void {
     return runWith(init, null);
 }
 
-/// A Debug build on Linux runs the program on a thread with a stack of
+/// A Debug build on Linux and macOS runs the program on a thread with a stack of
 /// 256 MiB, and the scripts get 64 MiB of it (`mainStack`). A proc call
 /// level of the interpreter with no JIT uses about 37 KB of native stack
 /// in a Debug build, so 300 nested calls of tests/jit/depth.tcl pass
 /// the 5 MiB of a release build, and the 500 calls of the stack check
 /// of jit-diff need about 19 MB. The main thread of Linux has the stack
-/// of `ulimit -s`, often 8 MiB.
-const debug_stack = builtin.mode == .debug and builtin.os.tag == .linux;
+/// of `ulimit -s`, often 8 MiB, and the main thread of macOS has 8 MiB.
+const debug_stack = builtin.mode == .debug and (builtin.os.tag == .linux or builtin.os.tag == .macos);
 
 /// True while the program runs on the thread of `debug_stack`.
 var on_big_stack = false;
