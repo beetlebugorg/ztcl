@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: MIT
 #
 # The plugin of the ztcl docs site. It has the parts of
