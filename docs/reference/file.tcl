@@ -368,7 +368,7 @@ command file {
     subcommand executable {
         synopsis {file executable NAME}
         summary {Tests whether a file has a permission to run.}
-        description {Gives 1 when NAME exists and has a permission to run, else 0. A new file of `open` has none.}
+        description {Gives 1 when NAME exists and has a permission to run, else 0. A new file of `open` has none. Windows has no such permission: there, a file with the extension `.exe`, `.com`, `.cmd`, or `.bat` gives 1.}
         returns {1 or 0.}
         see {{file readable} exec}
         argument NAME {

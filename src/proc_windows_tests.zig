@@ -257,3 +257,50 @@ test "tcl::process on Windows: list, status, purge, autopurge, and the exit code
     try t.expectEqualStrings("1 0", try ev(&it, "tcl::process purge; set f [open {|cmd.exe /c exit 0}]; set p [pid $f]; set r [list [llength [tcl::process list]] [lindex [tcl::process status -wait $p] 1]]; close $f; set r"));
     try t.expectEqualStrings("{}", try ev(&it, "tcl::process purge; list [tcl::process list]"));
 }
+
+test "exec on Windows: auto_execok has the separators of the Tcl level (#2576)" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    const script =
+        \\set r {}
+        \\foreach n {whoami dir} {
+        \\    set p [lindex [auto_execok $n] 0]
+        \\    lappend r [string match */* $p] [string match {*\\*} $p]
+        \\}
+        \\lappend r [expr {[string length [exec {*}[auto_execok whoami]]] > 0}]
+    ;
+    try it.setTclVersion(.v8_6);
+    try t.expectEqualStrings("1 0 1 0 1", try ev(&it, script));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("0 1 0 1 1", try ev(&it, script));
+}
+
+test "file executable on Windows: a file with the extension of a program (#2575)" {
+    if (!on) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    const dir = try std.fmt.allocPrint(t.allocator, "cd [file normalize .zig-cache/tmp/{s}]", .{tmp.sub_path});
+    defer t.allocator.free(dir);
+    _ = try ev(&it, dir);
+    // The values of tclsh 8.6.16 and 9.1.0.
+    try t.expectEqualStrings("a.exe 1 777 b.COM 1 777 c.cmd 1 777 d.Bat 1 777 e.ps1 0 666 f.exe.txt 0 666 .exe 0 666", try ev(&it,
+        \\set r {}
+        \\foreach n {a.exe b.COM c.cmd d.Bat e.ps1 f.exe.txt .exe} {
+        \\    close [open $n w]
+        \\    file stat $n s
+        \\    lappend r $n [file executable $n] [format %o [expr {$s(mode) & 0o777}]]
+        \\}
+        \\set r
+    ));
+    try t.expectEqualStrings("a.exe b.COM c.cmd d.Bat", try ev(&it, "lsort [glob -types {f x} *]"));
+    try t.expectEqualStrings("555", try ev(&it, "file attributes a.exe -readonly 1; file stat a.exe s; file attributes a.exe -readonly 0; format %o [expr {$s(mode) & 0o777}]"));
+    // A folder keeps its bits.
+    try t.expectEqualStrings("40777", try ev(&it, "file mkdir g.exe; file stat g.exe s; format %o $s(mode)"));
+}

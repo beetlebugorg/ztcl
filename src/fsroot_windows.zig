@@ -450,7 +450,29 @@ pub fn stat(it: *Interp, rel: []const u8) Error!fsroot.StatResult {
     }
     defer _ = CloseHandle(h);
     if (!insideRoot(it, h)) return .{ .err = .ACCES };
-    return statHandle(h);
+    return withExec(statHandle(h), rel);
+}
+
+/// The data `r` of the file `path` with the bits of a program: Windows has
+/// none, and Tcl sets them for a file with the extension of a program.
+fn withExec(r: fsroot.StatResult, path: []const u8) fsroot.StatResult {
+    var out = r;
+    switch (out) {
+        .ok => |*x| if (x.mode & 0o170000 == 0o100000 and isProgramName(path)) {
+            x.mode |= 0o111;
+        },
+        .err => {},
+    }
+    return out;
+}
+
+fn isProgramName(path: []const u8) bool {
+    const base = path[if (std.mem.lastIndexOfAny(u8, path, "/\\")) |i| i + 1 else 0..];
+    if (base.len < 5) return false;
+    for ([_][]const u8{ ".exe", ".com", ".cmd", ".bat" }) |e| {
+        if (std.ascii.endsWithIgnoreCase(base, e)) return true;
+    }
+    return false;
 }
 
 /// The data of an open file, for `chan configure -stat`.
@@ -1152,7 +1174,7 @@ pub fn hostStat(it: *Interp, path: []const u8) Error!fsroot.StatResult {
     const h = CreateFileW(wide.ptr, file_read_attributes | synchronize, share_all, null, open_existing, flag_backup_semantics, null);
     if (h == invalid_handle) return .{ .err = lastError() };
     defer _ = CloseHandle(h);
-    return statHandle(h);
+    return withExec(statHandle(h), path);
 }
 
 extern "kernel32" fn GetLogicalDrives() callconv(.winapi) DWORD;

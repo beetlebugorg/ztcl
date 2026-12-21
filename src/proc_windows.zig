@@ -1442,6 +1442,13 @@ fn cmdPid(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.wrapList(it.alloc(), out.items);
 }
 
+/// A copy of `path` with the separators that `auto_execok` gives.
+fn levelPath(it: *Interp, path: []const u8) Error![]const u8 {
+    const out = try it.alloc().dupe(u8, path);
+    if (it.tcl9()) std.mem.replaceScalar(u8, out, '/', '\\') else std.mem.replaceScalar(u8, out, '\\', '/');
+    return out;
+}
+
 /// The built-in commands of cmd.exe, which have no program file.
 const cmd_builtins = [_][]const u8{ "assoc", "call", "cd", "cls", "color", "copy", "date", "del", "dir", "echo", "erase", "exit", "ftype", "for", "if", "md", "mkdir", "mklink", "move", "path", "pause", "prompt", "rd", "ren", "rename", "rmdir", "set", "start", "time", "title", "type", "ver", "vol" };
 
@@ -1450,7 +1457,8 @@ const cmd_builtins = [_][]const u8{ "assoc", "call", "cd", "cls", "color", "copy
 /// for it. The lookup is `resolve`, so the `PATH` and the allowlist of
 /// the embedder apply, and no result is kept for a later call. The
 /// `PATH` is the one that `exec` gives its program: the array `env` as
-/// it is now, when the environment came from the host.
+/// it is now, when the environment came from the host. The separators are
+/// `/` in Tcl 8.6 and `\` in Tcl 9.
 fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("auto_execok name");
     const word = try it.str(argv[1]);
@@ -1463,10 +1471,7 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const root = if (it.getVarOpt("::env(SystemRoot)") catch null) |v| try it.str(v) else "C:\\Windows";
             break :blk try std.mem.concat(it.alloc(), u8, &.{ root, "\\system32\\cmd.exe" });
         };
-        // The separators of a script, as `file normalize` gives them.
-        const fwd = try it.alloc().dupe(u8, shell);
-        std.mem.replaceScalar(u8, fwd, '\\', '/');
-        var out = [3]Value{ .{ .str = fwd }, .{ .str = "/c" }, .{ .str = word } };
+        var out = [3]Value{ .{ .str = try levelPath(it, shell) }, .{ .str = "/c" }, .{ .str = word } };
         return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
     };
     const saved_env = try it.useProgramEnv(it.alloc());
@@ -1481,7 +1486,7 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         },
         else => return e,
     };
-    var out = [1]Value{.{ .str = path }};
+    var out = [1]Value{.{ .str = try levelPath(it, path) }};
     return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
 }
 
