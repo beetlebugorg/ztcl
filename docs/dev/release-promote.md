@@ -35,3 +35,29 @@ and tests nothing. A tag never moves.
 The Go and Rust files of the bindings are on the commit of the tag, not on
 `main`. The daily run generates them in the same way, and the release
 checks the hash of each file.
+
+## The gate: the owner's signature
+
+The signature of the owner is the one thing that lets a release out. The
+trigger of each publish step is open, and each step checks the signature.
+
+1. The owner runs `tools/release-sign.tcl VERSION` on their own machine. It
+   downloads `SHA256SUMS` of the draft release, checks each file of the
+   draft against it, asks for the Ed25519 key (from a password manager or a
+   hardware key), and uploads `SHA256SUMS.sig`. `SHA256SUMS` names each
+   file of the release, the manifest of the runtimes with it, so one
+   signature covers the release. The manifest keeps its own signature too,
+   which a device checks offline.
+2. Each publish step checks `SHA256SUMS.sig` against the public key of the
+   owner (the key of the runtimes of ztk and ztcl, also committed in the tap),
+   and each file against `SHA256SUMS`, and stops on a mismatch:
+   - the publish of the draft release;
+   - the update of the Homebrew tap: a workflow of the tap repository,
+     started by hand (`gh workflow run update.yml -R
+     beetlebugorg/homebrew-tap -f repo=ztcl -f tag=vVERSION`), with the
+     `GITHUB_TOKEN` of the tap.
+
+Anyone with access to a workflow can start a publish step, an agent too;
+only a release that the owner signed goes out. A GitHub Environment with the
+owner as the one required reviewer can also hold each publish job until the
+owner approves it, as a second lock.
