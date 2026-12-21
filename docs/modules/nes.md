@@ -1,4 +1,4 @@
-# ztcl::nes
+# Module `ztcl::nes`
 
 `ztcl::nes` makes cartridges for the NES with the 6502 compiler of [`ztcl::c64`](c64.md). The boards `nes`, `nes-cnrom`, and `nes-uxrom` compile a script of the 6502 subset to the PRG ROM of a cartridge, and `ztcl::nes::build` gives the bytes of a `.nes` file. The code runs on the 2A03 of the NES with no interpreter. `ztcl::nes::run` runs the code in a simulator of the NES: the CPU, the PPU, the controllers, and the writes to the APU.
 
