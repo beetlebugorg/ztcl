@@ -78,9 +78,10 @@ pub fn observeStep(p: *anyopaque) callconv(.c) bool {
     while (root.parent) |q| root = q;
     @import("../observehook.zig").publish(it);
     root.counter.sync();
-    // The decision reads the counts: the service can store in `trip`
-    // again at any time.
-    return root.counter.tripOf() < it.mem_limit and it.cancel_flags.load(.acquire) == 0;
+    // The decision reads the counts alone: the service can ask again
+    // at any time, and a new request must not send the check on to
+    // `memPointCold`, whose zeros on the stack change the live bytes.
+    return root.counter.tripOfCounts() < it.mem_limit and it.cancel_flags.load(.acquire) == 0;
 }
 
 /// The check of a safe point when `trip` is set and a request of the

@@ -700,7 +700,11 @@ fn freeWorker(g: *Group, w: *Worker) void {
 pub fn stopWorker(w: *Worker, bits: u32) void {
     w.lock.lock();
     _ = w.flags.fetchOr(bits, .acq_rel);
-    if (w.it) |x| @atomicStore(usize, &x.mem_limit, 0, .release);
+    if (w.it) |x| {
+        @atomicStore(usize, &x.mem_limit, 0, .release);
+        // A loop of tier 2 with no call reads only `trip` (#2578).
+        @atomicStore(usize, &x.counter.trip, std.math.maxInt(usize), .release);
+    }
     w.lock.unlock();
     w.ev.signal();
     poke(w);

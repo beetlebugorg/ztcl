@@ -11,8 +11,10 @@
 //! change on its own thread, so the interpreter writes them: the service
 //! sets `Slot.want` and the largest number in `counter.trip`, and the
 //! next limit check takes the cold path `memPoint`, which calls
-//! `publish` on a stack of its own (`aside`). `memPoint` sets `trip`
-//! again, so a request costs one visit of the cold path. An idle interpreter makes no check and keeps its
+//! `publish` on a stack of its own (`aside`). `counter.poke` keeps
+//! `trip` there through an allocation until `publish` clears it, and
+//! `memPoint` sets `trip` again, so a request costs one visit of the cold
+//! path. An idle interpreter makes no check and keeps its
 //! last text. The slot is a seqlock: `seq` is odd while the interpreter
 //! writes, and `read` copies the text only between two equal even
 //! values. The slot lives in the interpreter, so it lives as long as the
@@ -157,6 +159,7 @@ pub fn request(it: *Interp) void {
         }
     }
     it.observe_slot.want.store(true, .monotonic);
+    @atomicStore(bool, &it.counter.poke, true, .monotonic);
     @atomicStore(usize, &it.counter.trip, std.math.maxInt(usize), .monotonic);
 }
 
@@ -164,6 +167,7 @@ pub fn request(it: *Interp) void {
 /// service asked. `memPoint` calls it on the thread of `it`.
 pub fn publish(it: *Interp) void {
     const s = &it.observe_slot;
+    @atomicStore(bool, &it.counter.poke, false, .monotonic);
     if (!s.want.load(.monotonic)) return;
     s.want.store(false, .monotonic);
     _ = s.seq.fetchAdd(1, .acq_rel);

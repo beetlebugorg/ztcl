@@ -20,6 +20,11 @@ pub const Counting = struct {
     /// The value that a limit check reads: `used`, or the largest number
     /// when a collection is due. One compare serves both checks.
     trip: usize = 0,
+    /// True while the observe service waits for the interpreter to
+    /// publish (`observehook.request`). `sync` then keeps `trip` at the
+    /// largest number, so an allocation before the next limit check
+    /// does not lose the request (#2578). Another thread sets it.
+    poke: bool = false,
     /// The value of `used` at which a collection is due.
     gc_at: usize = @import("../heap.zig").min_threshold,
     /// The counters of the child interpreters. A child shares the heap
@@ -83,6 +88,13 @@ pub const Counting = struct {
     /// collection is due or a request was refused, 0 after a start over
     /// the limit, and `used` otherwise.
     pub fn tripOf(c: *const Counting) usize {
+        if (@atomicLoad(bool, &c.poke, .monotonic)) return std.math.maxInt(usize);
+        return c.tripOfCounts();
+    }
+
+    /// `tripOf` with no request of the observe service: the value that
+    /// the counts alone give.
+    pub fn tripOfCounts(c: *const Counting) usize {
         return if (c.used >= c.gc_at or c.refused)
             std.math.maxInt(usize)
         else if (c.over_start)
@@ -97,7 +109,7 @@ pub const Counting = struct {
         var f = c.followers;
         while (f) |x| : (f = x.next_follower) {
             x.used = c.used;
-            x.trip = c.trip;
+            x.trip = if (@atomicLoad(bool, &x.poke, .monotonic)) std.math.maxInt(usize) else c.trip;
             x.refused = c.refused;
             x.over_start = c.over_start;
         }
