@@ -557,6 +557,10 @@ pub const Proc = struct {
     /// inline code of tier 2 compares it to know the body that it copied.
     /// A copy of the interp keeps it: the body is the same.
     id: u64 = 0,
+    /// A template of `proctmpl.zig`, which no interp writes, and the next
+    /// template of its hash.
+    template: bool = false,
+    next_template: ?*Proc = null,
 
     /// The counter has the size of a pointer: wasm32 has no atomic of 64
     /// bits. Only 64-bit targets inline a proc, and there it has 64 bits.
@@ -1053,6 +1057,9 @@ pub const Interp = struct {
     /// The state of the collector (src/gc.zig).
     gc: Gc = .{},
     parent: ?*Interp = null,
+    /// The templates of the procs of the children of a root, by hash
+    /// (`proctmpl.zig`). The table holds them weakly.
+    proc_templates: std.AutoHashMapUnmanaged(u64, ?*Proc) = .empty,
     is_safe: bool = false,
     /// The Tcl release that the commands follow. `setTclVersion` changes it.
     tcl: TclVersion = .v8_6,

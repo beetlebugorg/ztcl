@@ -147,6 +147,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     // No code of the old heap stays, so the machine code goes too.
     jit_mod.flush(it);
     if (keep.caches.fixed) |f| f.* = .{};
+    it.proc_templates.deinit(heap.backing);
     if (keep.caches.list) |c| c.* = .{};
     it.* = .{ .caches = .{ .fixed = keep.caches.fixed, .list = keep.caches.list }, .counter = counter, .own_heap = own, .heap = heap, .mem_own = keep.mem_own, .kids = keep.kids, .gc = .{ .on = keep.gc.on, .roots = keep.gc.roots, .pins = keep.gc.pins }, .held = keep.held, .jit = keep.jit };
     it.held.clear();
@@ -533,6 +534,7 @@ pub fn deinit(it: *Interp) void {
     } else if (@import("../memfs.zig").isMem(it.fs.fd)) @import("../memfs.zig").close(it.fs.fd);
     it.freeCaches();
     it.dropFixedCaches();
+    it.proc_templates.deinit(it.heap.backing);
     it.gc.roots.deinit(it.heap.backing);
     it.held.deinit(it.heap.backing);
     it.gc.pins.deinit(it.heap.backing);

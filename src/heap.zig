@@ -273,6 +273,8 @@ pub const Heap = struct {
     /// The uses of the store of compiled code (`codestore.zig`), and the
     /// bytes that they charge with no span of the heap.
     shared: std.ArrayList(@import("codestore.zig").Use) = .empty,
+    /// The uses of the templates of procs (`proctmpl.zig`).
+    tuses: std.ArrayList(@import("proctmpl.zig").Use) = .empty,
     extra: usize = 0,
     /// The bytes of the children deleted since the last sweep.
     dropped: usize = 0,
@@ -569,6 +571,7 @@ pub const Heap = struct {
         h.freeOwners(true);
         h.spans.deinit(h.backing);
         h.shared.deinit(h.backing);
+        h.tuses.deinit(h.backing);
         h.work.deinit(h.backing);
         h.backing.free(h.table);
         h.table = &.{};
@@ -580,6 +583,7 @@ pub const Heap = struct {
     /// Frees each span and keeps the heap usable.
     pub fn reset(h: *Heap) void {
         @import("codestore.zig").release(h);
+        h.tuses.clearRetainingCapacity();
         if (h.extra != 0) {
             if (h.charge) |c| _ = c.func(c.ctx, h.extra, false);
             h.extra = 0;
@@ -928,6 +932,9 @@ pub const Heap = struct {
         // A use of the code store names the owner it charged: it moves to
         // the nearest live ancestor, as the spans of a dead owner do.
         if (!all) for (h.shared.items) |*u| {
+            u.owner = liveOwner(u.owner);
+        };
+        if (!all) for (h.tuses.items) |*u| {
             u.owner = liveOwner(u.owner);
         };
         var at = &h.owners;

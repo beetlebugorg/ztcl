@@ -896,23 +896,30 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const space = ns.qualifiers(name);
     if (space.len > 0 and !it.spaces.names.contains(space) and !ns.isDying(it, space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
     if (space.len > 0) try it.reviveNs(space);
-    const p = try makeProc(it, argv[2], argv[3]);
-    if (cmd) |c| try infoframe.procOrigin(it, p, c);
-    // The proc runs in the namespace of its name.
-    p.ns = try it.internNs(space);
+    const tmpl = try @import("proctmpl.zig").find(it, argv[2], argv[3], cmd, space);
+    const p = tmpl orelse own: {
+        const q = try makeProc(it, argv[2], argv[3]);
+        if (cmd) |c| try infoframe.procOrigin(it, q, c);
+        // The proc runs in the namespace of its name.
+        q.ns = try it.internNs(space);
+        break :own q;
+    };
     try @import("builtinens.zig").defining(it, name);
     const prev = it.commands.get(name);
     if (prev) |old| {
         try trace.commandEvent(it, old, name, "", 2);
         // The delete trace can delete the namespace of the proc. The new
-        // proc keeps it (Bug 0e4d88b650, Tcl_CreateObjCommand).
-        p.ns = try it.internNs(space);
+        // proc keeps it (Bug 0e4d88b650, Tcl_CreateObjCommand). A
+        // template has the name already and is not written.
+        const again = try it.internNs(space);
+        if (!p.template) p.ns = again;
     }
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .proc = p } };
     // A new key changes the epoch only when a cached lookup can change
     // (`Interp.addCommand`). A replaced proc changes it below.
     try it.addCommand(name, c, false);
+    if (tmpl) |tp| try @import("proctmpl.zig").used(it, c, tp);
     // The command that the proc replaces is deleted, as in Tcl: its
     // delete proc runs, and the command of a child deletes the child.
     if (prev) |old| if (old.on_delete) |f| f(it, old);
@@ -1093,7 +1100,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (origin) kv.value.name = new_key;
     if (comptime features.on("oo")) if (origin) @import("oo.zig").commandRenamed(kv.value, new_key);
     // A proc runs in the namespace of its new name, as in Tcl.
-    if (origin and kv.value.impl == .proc) kv.value.impl.proc.ns = try it.internNs(ns.qualifiers(new_key));
+    if (origin and kv.value.impl == .proc) (try @import("proctmpl.zig").own(it, kv.value)).ns = try it.internNs(ns.qualifiers(new_key));
     try ns.renameImportKey(it, old, new_key);
     return Value.empty;
 }

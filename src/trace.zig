@@ -1601,7 +1601,7 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
         // A proc of the hook gets the traced command as the command of its
         // call, for `info frame`.
         _ = try if (h.target != null) interp.callTarget(it, hook, &words.?) else switch (hook.impl) {
-            .proc => |p| it.callProcFast(p, &words.?, c),
+            .proc => |p| it.callProcFast(if (p.template) try @import("proctmpl.zig").own(it, hook) else p, &words.?, c),
             .native => it.call(hook, &words.?, null),
         };
     }

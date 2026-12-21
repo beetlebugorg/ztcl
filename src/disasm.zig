@@ -47,7 +47,7 @@ fn target(it: *Interp, kind: []const u8, arg: Value, cmd_name: []const u8) Error
         const name = try it.str(arg);
         const c = it.findCommand(name) orelse return it.fail("\"{s}\" isn't a procedure", .{name});
         const p = switch (c.impl) {
-            .proc => |p| p,
+            .proc => try @import("proctmpl.zig").own(it, c),
             .native => return it.fail("\"{s}\" isn't a procedure", .{name}),
         };
         return .{ .code = try procCode(it, p), .title = name, .source = try it.str(p.body), .proc = p };

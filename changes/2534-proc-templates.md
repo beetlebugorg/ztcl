@@ -1,0 +1,2 @@
+- **The children of one interpreter share the procs that they define the same way.** A `proc` in a child that matches a proc of a sibling, byte for byte, points at one shared template; the first call gives the child a private copy. Each child is charged the size of the template, so its memory count does not depend on its siblings. A child that defines the Tk library script and does not call it keeps 93 KB of blocks in place of 136 KB.
+<!-- area: Core -->

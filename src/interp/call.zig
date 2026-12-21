@@ -61,7 +61,7 @@ pub fn call(it: *Interp, command: *Command, argv: []const Value, c: ?*Cmd) Error
             if (it.level() > it.max_depth and !tclCompiles(c)) return it.levelFail();
             return f(it, argv, c);
         },
-        .proc => |p| return it.callProcFast(p, argv, c),
+        .proc => |p| return it.callProcFast(if (p.template) try @import("../proctmpl.zig").own(it, command) else p, argv, c),
     }
 }
 

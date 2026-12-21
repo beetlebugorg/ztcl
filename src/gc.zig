@@ -328,6 +328,7 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
     sweepCaches(root, h);
     for (root.kids.items) |k| sweepCaches(k, h);
     @import("codestore.zig").sweep(h);
+    @import("proctmpl.zig").sweep(root, h);
     if (weak_hook) |f| f(h);
     if (comptime @import("build_options").mod_tensor) @import("tensor/gpu.zig").sweep(root, h);
     return true;

@@ -308,7 +308,7 @@ pub noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
         const command = it.findCommand(name) orelse &it.missing;
         it.setNs(home);
         const r = if (it.traces.hooks.items.len != 0) trace.callHooked(it, command, words, null) else switch (command.impl) {
-            .proc => |p| it.runProc(p, words, words[1..], null, site, null),
+            .proc => |p| it.runProc(if (p.template) try @import("../proctmpl.zig").own(it, command) else p, words, words[1..], null, site, null),
             .native => native: {
                 // A native command of the namespace, such as `my`, reads
                 // its own full name.
@@ -350,7 +350,10 @@ pub fn callLambda(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd)
     return it.procTail(it.runProc(p, argv, argv[2..], argv[1], site, null), site);
 }
 
-pub inline fn runProc(it: *Interp, p: *Proc, argv: []const Value, args: []const Value, lambda: ?Value, site: ?*const Cmd, method: ?*const anyopaque) Error!Value {
+pub inline fn runProc(it: *Interp, given: *Proc, argv: []const Value, args: []const Value, lambda: ?Value, site: ?*const Cmd, method: ?*const anyopaque) Error!Value {
+    // A template is not written: a path that did not give its command a
+    // private copy runs one of its own (`proctmpl.zig`).
+    const p = if (given.template) try @import("../proctmpl.zig").copy(it, given) else given;
     const np = p.params.len;
     if (args.len > np and !p.has_args) return it.usageOf(p, argv, lambda);
     // The same rule as `runProcFast`: `takeFrame` clears the hint.

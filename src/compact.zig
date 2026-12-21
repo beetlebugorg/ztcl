@@ -587,6 +587,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.chunk = 0;
     it.top = 0;
     it.tails = @splat(.{});
+    @import("proctmpl.zig").forget(it);
     it.next_tail = 0;
     it.epoch +%= 1;
     const old = it.own_heap.?.*;
