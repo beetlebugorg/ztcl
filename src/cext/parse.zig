@@ -23,6 +23,7 @@
 
 const std = @import("std");
 const abi = @import("abi.zig");
+const api = @import("api.zig");
 const value = @import("../value.zig");
 const obj = @import("obj.zig");
 const scalar = @import("../scalar.zig");
@@ -1431,7 +1432,13 @@ pub fn Tcl_ParseArgsObjv(ip: *Interp, table: [*]const ArgvInfo, objc_ptr: *abi.S
                     // are left, as the manual of Tcl_ParseArgv says. The
                     // parse goes on after the arguments that it used
                     // (indexObj-7.10).
-                    const rest: usize = @intCast(r);
+                    // Tcl 8.6 gives the count that it used, and the
+                    // parse of 8.6 follows it (tests/cext/cxparse.tcl
+                    // compares with tclsh 8.6).
+                    const rest: usize = if (comptime api.level == .v8_6) blk: {
+                        if (@as(usize, @intCast(r)) > objc) return argvError(left);
+                        break :blk objc - @as(usize, @intCast(r));
+                    } else @intCast(r);
                     if (rest > objc) return argvError(left);
                     src += objc - rest;
                     objc = rest;
