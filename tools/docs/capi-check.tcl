@@ -12,9 +12,8 @@
 # output is the next text block. The line <!-- capi example: tcl-only -->
 # marks a function that libztcl does not have yet: the example runs only
 # against Tcl. Each program is built once with cc and the headers of Tcl
-# 8.6 (TCL_INCLUDE, /usr/include/tcl8.6 by default) and TCL_THREADS, as
-# an extension of a threaded Tcl is, linked with
-# -ltcl8.6, and run twice: as built, and with LD_LIBRARY_PATH on the lib
+# 8.6 and TCL_THREADS, as an extension of a threaded Tcl is, linked with
+# its libtcl8.6, and run twice: as built, and with LD_LIBRARY_PATH on the lib
 # folder of libztcl (LIBZTCL, zig-out/lib by default). The exit code is
 # the count of failures.
 #
@@ -24,7 +23,18 @@
 # (LIBZTCL9, zig-out/lib by default).
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
-set inc [expr {[info exists env(TCL_INCLUDE)] ? $env(TCL_INCLUDE) : "/usr/include/tcl8.6"}]
+source [file join $root tools lib run.tcl]
+source [file join $root tools lib cext.tcl]
+# The headers and the library of Tcl 8.6 come from the tclConfig.sh of
+# tclsh8.6 (TCLSH), as for the C package checks. TCL_INCLUDE gives the
+# headers in place of it. With no Tcl 8.6 for development, the check
+# skips.
+if {![info exists env(TCLSH)]} {set env(TCLSH) tclsh8.6}
+if {[catch {cext::init} msg] || ![string match *tcl8.6* $cext::libspec]} {
+    puts "capi-check: skip: no Tcl 8.6 for development (tclsh8.6 and its tclConfig.sh)"
+    exit 0
+}
+set inc [expr {[info exists env(TCL_INCLUDE)] ? [list -I$env(TCL_INCLUDE)] : $cext::include}]
 set lib [expr {[info exists env(LIBZTCL)] ? $env(LIBZTCL) : [file join $root zig-out lib]}]
 set tcl9 [expr {[info exists env(TCL9)] ? $env(TCL9) : ""}]
 set lib9 [expr {[info exists env(LIBZTCL9)] ? $env(LIBZTCL9) : [file join $root zig-out lib]}]
@@ -79,13 +89,13 @@ foreach page $pages {
         set c [file join $tmp $name.c]
         set exe [file join $tmp $name]
         set f [open $c w]; puts $f $code; close $f
-        set builds [list 8.6 $exe [list -I$inc $c -ltcl8.6] $lib]
+        set builds [list 8.6 $exe [list {*}$inc $c {*}$cext::libspec] $lib]
         if {$tcl9 ne ""} {
             lappend builds 9.1 $exe-9 [list -I$tcl9/generic $c -L$tcl9/unix -ltcl9.1 \
                 -Wl,--enable-new-dtags,-rpath,$tcl9/unix] $lib9
         }
         foreach {ver out flags zlib} $builds {
-            if {[catch {exec cc -o $out -DTCL_THREADS=1 {*}$flags 2>@1} msg]} {
+            if {[catch {exec {*}$cext::cc -o $out -DTCL_THREADS=1 {*}$flags 2>@1} msg]} {
                 puts "FAIL $page:$at: build for Tcl $ver: $msg"
                 incr fails
                 continue
