@@ -324,6 +324,7 @@ pub fn read(it: *Interp, h: Hit, what: []const u8, path: []const u8) Error![]con
 }
 
 fn isDirError(it: *Interp, what: []const u8, path: []const u8) Error {
+    if (it.tcl9()) return it.failCode("POSIX EISDIR {is a directory}", "{s} \"{s}\": is a directory", .{ what, path });
     return it.failCode("POSIX EISDIR {illegal operation on a directory}", "{s} \"{s}\": illegal operation on a directory", .{ what, path });
 }
 
@@ -684,7 +685,10 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
             switch (@import("sys.zig").write(fd, bytes[off..])) {
                 .n => |n| off += n,
                 .again => {},
-                .err => |f| return it.failCode(try std.fmt.allocPrint(a, "POSIX {s} {{{s}}}", .{ f.name, f.text }), "{s}{s}", .{ what, f.text }),
+                .err => |f0| {
+                    const f = @import("sys.zig").atLevel(f0, it.tcl9());
+                    return it.failCode(try std.fmt.allocPrint(a, "POSIX {s} {{{s}}}", .{ f.name, f.text }), "{s}{s}", .{ what, f.text });
+                },
             }
         }
         return Value.empty;

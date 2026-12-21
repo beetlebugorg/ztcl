@@ -412,7 +412,10 @@ pub fn Commands(comptime stateOf: fn (*Interp) *State, comptime gpa: std.mem.All
                 const data = bundleData(s.payload, name) orelse return notFound(it, "open", path);
                 return .{ .str = try newChan(it, "zipfs", .{ .name = "", .fixed = data, .binary = acc.binary }) };
             }
-            if (name.len == 0) return it.failCode("POSIX EISDIR {illegal operation on a directory}", "couldn't open \"{s}\": illegal operation on a directory", .{path});
+            if (name.len == 0) {
+                if (it.tcl9()) return it.failCode("POSIX EISDIR {is a directory}", "couldn't open \"{s}\": is a directory", .{path});
+                return it.failCode("POSIX EISDIR {illegal operation on a directory}", "couldn't open \"{s}\": illegal operation on a directory", .{path});
+            }
             const a = it.alloc();
             const f = s.files.get(name) orelse blk: {
                 const old = bundleData(s.payload, name);

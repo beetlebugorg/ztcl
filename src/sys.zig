@@ -440,6 +440,15 @@ pub const OpenFlags = struct {
 /// A host error, as the POSIX name and the text of Tcl.
 pub const Fail = struct { name: []const u8, text: []const u8 };
 
+/// The text of `f` at the Tcl level of an interp: Tcl 9 names EISDIR
+/// "is a directory", and Tcl 8.6 "illegal operation on a directory".
+pub fn atLevel(f: Fail, tcl9: bool) Fail {
+    if (tcl9 and std.mem.eql(u8, f.name, "EISDIR")) return .{ .name = f.name, .text = isdir_text9 };
+    return f;
+}
+
+pub const isdir_text9 = "is a directory";
+
 pub fn failOf(e: Errno) Fail {
     if (comptime is_win) return win.failOf(e);
     return switch (e) {

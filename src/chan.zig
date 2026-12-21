@@ -432,7 +432,8 @@ pub fn notConn(it: *Interp) sys.Fail {
     return .{ .name = "ENOTCONN", .text = if (it.tcl9()) "transport endpoint is not connected" else "socket is not connected" };
 }
 
-fn sysError(it: *Interp, f: sys.Fail, what: []const u8) Error {
+fn sysError(it: *Interp, f0: sys.Fail, what: []const u8) Error {
+    const f = sys.atLevel(f0, it.tcl9());
     const code = try std.fmt.allocPrint(it.alloc(), "POSIX {s} {{{s}}}", .{ f.name, f.text });
     return it.failCode(code, "{s}{s}", .{ what, f.text });
 }

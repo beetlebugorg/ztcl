@@ -153,6 +153,20 @@ test "the hidden commands and the aliases of a safe interp of Tcl 8.6 and 9.1 (#
     try std.testing.expectEqualStrings("clock 1 1 1 1 1 1 86400", try it.str(try it.eval(probe)));
 }
 
+test "EISDIR has the text of the Tcl level (#2570)" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+    try tcl.fsroot.setRoot(&it, ".");
+    const probe = "set f [open . r]; set r [list [catch {read $f} m o] [lindex [dict get $o -errorcode] 2] [regsub {.*: } $m {}]]; close $f; set r";
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("1 {illegal operation on a directory} {illegal operation on a directory}", try it.str(try it.eval(probe)));
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("1 {is a directory} {is a directory}", try it.str(try it.eval(probe)));
+}
+
 test "tcl::process of Tcl 9.1: list, status, purge, autopurge" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
