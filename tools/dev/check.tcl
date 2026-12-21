@@ -160,6 +160,7 @@ dev::sub check run {
         if {[llength $areas] && [dict get $::dev::check::checks $n area] ni $areas} continue
         set n
     }]
+    set run [dev::check::withUses $all $run]
     set later {}
     if {$land} {
         if {$changed eq ""} {dev::fail "-land needs -changed"}
@@ -172,6 +173,7 @@ dev::sub check run {
             if {[llength $names] && $n ni $names} continue
             set n
         }]
+        set run [dev::check::withUses $all $run]
         if {!$slow} {
             set later [lmap n $::dev::check::later {
                 if {$n ni $run || $n in $skip} continue
@@ -247,6 +249,21 @@ dev::sub check run {
 # GITDIR/ztcl-gate/COMMIT records the run. The hook of Claude Code
 # (tools/claude/guard.tcl) lets `gh pr merge` go only for a PR whose head
 # commit has a stamp: the branch was rebased and tested before the merge.
+# The checks of RUN and each check that one of them names with -uses,
+# in the order of ALL: a check that reads the output of another check,
+# such as ref-coverage-web of wasm-build, does not run without it.
+proc dev::check::withUses {all run} {
+    set want [dict create]
+    set todo $run
+    while {[llength $todo]} {
+        set todo [lassign $todo n]
+        if {[dict exists $want $n]} continue
+        dict set want $n 1
+        lappend todo {*}[dict get $::dev::check::checks $n uses]
+    }
+    return [lmap n $all {if {![dict exists $want $n]} continue; set n}]
+}
+
 proc dev::check::stamp {} {
     if {[catch {exec git status --porcelain --untracked-files=no} dirty] || $dirty ne ""} {
         dev::events::emit note "" "note: no gate stamp: the tree has changes that are not committed"
