@@ -202,7 +202,7 @@ jobs:
       # disk first.
       - name: Boot with the disks in both orders
         run: |
-          sudo apt-get install -y -qq qemu-system-x86 qemu-system-arm > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-system-arm > /dev/null
           tclsh tools/vm-guest/test-disk-order.tcl rel
       - name: Sign with the test key
         run: |

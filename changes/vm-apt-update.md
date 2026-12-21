@@ -1,0 +1,1 @@
+- **The VM guest workflow:** the step that boots the disks in both orders updates the package index before it installs QEMU, so an old index no longer stops the run.
