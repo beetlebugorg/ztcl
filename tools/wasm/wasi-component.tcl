@@ -83,7 +83,9 @@ check "a missing script" 2 [lindex [run -err merge none.tcl] 0]
 lassign [run -in "expr {1+2}\n" -err merge] rc o
 check "commands from stdin" "% 3 %" [oneLine [lindex [run -in "expr {1+2}\n"] 1]]
 write caps.tcl "puts \[info commands file\]|\[info commands exec\]|\[info commands socket\]|\[info commands after\]|\[info commands clock\]\n"
-check "no capability" "||||" [out caps.tcl]
+# `clock` and the event loop are on by default, as in tclsh.
+check "no capability" "||||" [out --deny clock,event caps.tcl]
+check "clock and the event loop by default" "|||after|clock" [out caps.tcl]
 check "an unknown capability" 2 [lindex [run --allow nope caps.tcl] 0]
 write loop.tcl "while 1 {}\n"
 check "the compute limit" 1 [lindex [run --compute 100000 loop.tcl] 0]
