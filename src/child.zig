@@ -360,10 +360,10 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     if (child.tclsh_init and !child.is_safe) try initScript(it, child);
     // A safe child reads the plain natives that it has in common with
     // the other safe children of `it` from one table (#2554). The first
-    // safe child gives the table; it has run no script yet. A child with
-    // a heap of its own keeps its own table: the records of the table
-    // live in the heap of the first child (ztcl#2569).
-    if (child.is_safe and child.heap == it.heap) {
+    // safe child gives the table; it has run no script yet. The records
+    // of the table are copies in the heap of `it`, which outlives each
+    // child, so a child with a heap of its own reads them too (ztcl#2569).
+    if (child.is_safe) {
         const base = it.safe_base orelse blk: {
             const b = try child.commands.makeBase(a);
             it.safe_base = b;
@@ -410,7 +410,12 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     it.epoch += 1;
     // A child with a heap of its own starts from its live bytes: the
     // garbage of its setup does not count toward its limit (ztcl#2569).
-    if (own_heap) child.collect();
+    // The pages of that garbage go back to the system: this heap has no
+    // sibling that uses them.
+    if (own_heap) {
+        child.collect();
+        if (child.heap.pool) |*p| _ = p.trim(0);
+    }
     return child;
 }
 
@@ -870,13 +875,18 @@ fn evalContext(t: *Interp) Error!void {
     t.setVar("::errorInfo", .{ .str = out.items }) catch {};
 }
 
-/// Runs the command `words` of `it` in `target`, as `interp eval` does,
-/// and gives the result or the error to `it`. A handler of a channel
-/// runs so in the interpreter that made it.
-pub fn callIn(it: *Interp, target: *Interp, words: []const Value) Error!Value {
-    if (target == it) return it.callWords(words);
-    const copy = try target.alloc().alloc(Value, words.len);
-    for (words, copy) |v, *o| o.* = try carry(it, target, v);
+/// Runs a command in `target`, as `interp eval` does, and gives the
+/// result or the error to `it`. The words are `prefix`, which are values
+/// of `target`, and then `words`, which are values of `it`. A handler of
+/// a channel runs so in the interpreter that made it.
+pub fn callIn(it: *Interp, target: *Interp, prefix: []const Value, words: []const Value) Error!Value {
+    const copy = try target.alloc().alloc(Value, prefix.len + words.len);
+    @memcpy(copy[0..prefix.len], prefix);
+    if (target == it) {
+        @memcpy(copy[prefix.len..], words);
+        return it.callWords(copy);
+    }
+    for (words, copy[prefix.len..]) |v, *o| o.* = try carry(it, target, v);
     const s = enter(it, target);
     defer leave(it, target, s);
     const was = target.allow_exceptions;

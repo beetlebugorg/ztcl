@@ -207,7 +207,7 @@ test "a child makes no fixed caches until it needs them, and its own list cache 
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     // The record holds no heap and no cache of fixed size.
     try std.testing.expect(@sizeOf(tcl.Interp) < 16 << 10);
-    _ = try it.eval("interp create -safe k; k eval {set l {a b c}; llength $l}");
+    _ = try it.eval("interp create k; k eval {set l {a b c}; llength $l}");
     const k = try @import("child.zig").resolve(&it, .{ .str = "k" });
     try std.testing.expect(k.own_heap == null);
     try std.testing.expect(try k.listCache() != try it.listCache());
@@ -242,7 +242,7 @@ test "two small children share the 4 KB carriers of their sub-pages, each with i
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.interp));
-    _ = try it.eval("interp create -safe a; interp create -safe b");
+    _ = try it.eval("interp create a; interp create b");
     const work = " eval {set l {}; for {set i 0} {$i < 40} {incr i} {lappend l [string repeat x $i]}; llength $l}";
     try std.testing.expectEqualStrings("40", try it.str(try it.eval("a" ++ work)));
     try std.testing.expectEqualStrings("40", try it.str(try it.eval("b" ++ work)));
@@ -497,4 +497,58 @@ test "the maker of a server socket accepts after interp transfer (#2580)" {
         \\mk; interp transfer c $s {}; interp delete c
         \\list [catch {close $s}] [catch {socket 127.0.0.1 $port}]
     ));
+}
+
+test "a file that two heaps share has one position, and lives past the interp that opened it (#2569)" {
+    if (comptime !tcl.interp.chan_supported) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.file) | @backingInt(C.channels) | @backingInt(C.event) | @backingInt(C.clock));
+    it.child_own_heap = true;
+    var buf: [256]u8 = undefined;
+    try tcl.fsroot.setRoot(&it, try std.fmt.bufPrint(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+    _ = try it.eval("set p f");
+    const r = try it.eval(
+        \\interp create a; interp create b
+        \\a eval [list set p $p]
+        \\a eval {set f [open $p w+]; fconfigure $f -encoding iso8859-2 -translation lf; puts $f "one\ntwo\nthree\nfour"; seek $f 0; gets $f}
+        \\set f [a eval {set f}]
+        \\interp share a $f {}
+        \\interp share {} $f b
+        \\set out [gets $f]
+        \\lappend out [b eval [list gets $f]] [a eval {gets $f}] [fconfigure $f -encoding]
+        \\seek $f 0 end
+        \\a eval {puts -nonewline $f five}
+        \\interp delete a
+        \\b eval [list puts $f six]
+        \\seek $f 0
+        \\lappend out [string map {\n ,} [read $f]]
+        \\close $f
+        \\lappend out [catch {puts $f x}] [b eval [list seek $f 4]] [b eval [list gets $f]]
+        \\interp transfer b $f {}
+        \\interp delete b
+        \\lappend out [gets $f] [catch {close $f}]
+    );
+    try std.testing.expectEqualStrings("two three four iso8859-2 one,two,three,four,fivesix, 1 {} two three 0", try it.str(r));
+}
+
+test "a script of a safe child with its own heap stops at the same step whatever garbage the parent made (#2569)" {
+    var first: ?i64 = null;
+    for ([_]usize{ 0, 5000 }) |junk| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        it.child_own_heap = true;
+        var buf: [300]u8 = undefined;
+        _ = try it.eval("interp create -safe c; interp limit c memory -value 400000; c eval {set n 0}");
+        const r = try it.eval(try std.fmt.bufPrint(&buf, "set r -1; for {{set i 0}} {{$i < 20000}} {{incr i}} {{set j [lrepeat 50 [string repeat x [expr {{{d} + $i % 7}}]]]; if {{[catch {{c eval {{lappend l [string repeat y 40]}}}}]}} {{set r $i; break}}}}; set r", .{junk}));
+        const n = try it.int(r);
+        try std.testing.expect(n > 0);
+        if (first) |f| try std.testing.expectEqual(f, n) else first = n;
+    }
 }

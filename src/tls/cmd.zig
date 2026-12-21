@@ -83,7 +83,8 @@ fn systemRoots() []const x509.Cert {
     return system.?.slice();
 }
 
-/// The state of one TLS channel.
+/// The state of one TLS channel. It is in no heap of an interpreter, as
+/// the channel can go to another heap, and it has pointers to itself.
 const Tls = struct {
     filter: chan.Filter = .{ .read = read, .write = write, .closeWrite = closeWrite, .deinit = deinit, .buffered = buffered },
     c: client.Client,
@@ -316,10 +317,10 @@ const Tls = struct {
         t.sendAll(it, fd, w.buffered()) catch {};
     }
 
-    fn deinit(f: *chan.Filter, it: *Interp) void {
+    fn deinit(f: *chan.Filter, _: *Interp) void {
         const t = of(f);
         t.arena.deinit();
-        it.alloc().destroy(t);
+        std.heap.page_allocator.destroy(t);
     }
 };
 
@@ -363,7 +364,7 @@ fn parseOpts(it: *Interp, words: []const Value) Error!Opts {
 /// The state of a new TLS channel for the host `host`, with the client
 /// set up from `o`. The caller owns it until the filter is on a channel.
 fn newTls(it: *Interp, o: Opts, host_word: []const u8) Error!*Tls {
-    const t = try it.alloc().create(Tls);
+    const t = try std.heap.page_allocator.create(Tls);
     t.* = .{ .c = undefined, .arena = .init(std.heap.page_allocator) };
     errdefer Tls.deinit(&t.filter, it);
     const a = t.arena.allocator();

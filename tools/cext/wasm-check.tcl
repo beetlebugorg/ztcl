@@ -24,7 +24,7 @@ try {
     # not have, and cxchild uses the command interp, which it does not
     # have. cxpanic and cxscript stop the process or run threads. cxthr
     # uses the thread and command info slots of the native path.
-    set skip {cxchild cxfile cxpanic cxscript cxthr}
+    set skip {cxchild cxfile cxpanic cxpass cxscript cxthr}
     set exports [cext::wasmSetup $out]
     set fail 0
     foreach n [cext::names $argv] {

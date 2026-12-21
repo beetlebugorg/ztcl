@@ -71,15 +71,17 @@ pub const Filter = struct {
 /// `Filter` reads and writes the data; these are the other methods.
 /// `seek` gives null when the driver cannot seek. `cget` and `cgetall`
 /// give null, and `configure` false, when the driver has no options.
+/// A driver and the filter that is a part of it.
+pub const Layer = struct { drv: *Driver, filter: *Filter };
+
 pub const Driver = struct {
     vt: *const VTable,
     /// The last read had no data yet, and is not the end.
     again: bool = false,
 
     pub const VTable = struct {
-        /// True when the event loop must call `serve` at once.
-        ready: *const fn (d: *Driver) bool,
-        serve: *const fn (d: *Driver, cur: *Interp, it: *Interp) Error!bool,
+        /// A copy of the driver for the record `c`, with the memory of `it`.
+        copy: *const fn (d: *Driver, it: *Interp, c: *Channel) Error!Layer,
         /// Tells the driver which events have handlers now.
         rewatch: *const fn (d: *Driver, it: *Interp) Error!void,
         /// The count of bytes at the end of the write buffer that the
@@ -217,21 +219,304 @@ pub const Channel = struct {
     /// The top transform of `chan push` (`chanxform.zig`), or null.
     /// The top transform is also `filter`.
     xform: ?*xform_mod.Xform = null,
+    /// The records of the channel in other heaps, or null (`Link`).
+    link: ?*Link = null,
+    /// No interpreter holds this record of a linked channel. The maker of
+    /// a server socket accepts with it, or a background `fcopy` uses it.
+    idle: bool = false,
+    /// The events of a driver (`chan postevent`, `Tcl_NotifyChannel`) that
+    /// wait for the handlers of this record: 1 read, 2 write.
+    posted: u8 = 0,
+    /// The count of the methods of a handler that run now. The state
+    /// stays in its record until they end.
+    calls: u32 = 0,
+
+    /// The record with the state of the channel.
+    pub fn state(c: *Channel) *Channel {
+        return if (c.link) |l| l.cur else c;
+    }
+
+    /// The events with a script in a record of the channel: 1 read,
+    /// 2 write.
+    pub fn wants(c: *const Channel) u8 {
+        const l = c.link orelse return own(c);
+        var m: u8 = 0;
+        for (l.list.items) |h| m |= own(h.c);
+        return m;
+    }
+
+    fn own(c: *const Channel) u8 {
+        return @as(u8, @intFromBool(c.on_read != null)) | @as(u8, @intFromBool(c.on_write != null)) << 1;
+    }
 };
+
+/// A channel that interps of two heaps hold (ztcl#2569). A heap can end
+/// before the other one, and no collector marks for another heap, so each
+/// heap has its own record of the channel. One record, `cur`, has the
+/// state: the buffers, the flags, and the options. `sync` copies the
+/// state to the record that a command uses next. The scripts of
+/// `fileevent` stay in the record of their interp, as in Tcl. The link
+/// itself is in memory of the embedder, and goes with the second last
+/// record.
+pub const Link = struct {
+    gpa: std.mem.Allocator,
+    cur: *Channel,
+    /// A record, and the interp that owns its heap.
+    list: std.ArrayList(struct { root: *Interp, c: *Channel }) = .empty,
+
+    fn at(l: *const Link, root: *const Interp) ?*Channel {
+        for (l.list.items) |h| if (h.root == root) return h.c;
+        return null;
+    }
+
+    fn rootOf(l: *const Link, c: *const Channel) *Interp {
+        for (l.list.items) |h| if (h.c == c) return h.root;
+        unreachable;
+    }
+
+    /// True when an interpreter holds a record other than `c`.
+    fn others(l: *const Link, c: *const Channel) bool {
+        for (l.list.items) |h| if (h.c != c and !h.c.idle) return true;
+        return false;
+    }
+
+    /// Copies the state to the record `c`, with the memory of `it`.
+    fn move(l: *Link, it: *Interp, c: *Channel) Error!void {
+        const old = l.cur;
+        const a = it.alloc();
+        var n = old.*;
+        n.name = c.name;
+        n.refs = c.refs;
+        n.link = c.link;
+        n.on_read = c.on_read;
+        n.on_write = c.on_write;
+        n.maker = c.maker;
+        n.sibling = c.sibling;
+        n.idle = c.idle;
+        n.posted = c.posted;
+        n.calls = 0;
+        n.copy_in = c.copy_in;
+        n.copy_out = c.copy_out;
+        n.rbuf = .empty;
+        try n.rbuf.appendSlice(a, old.rbuf.items);
+        n.wbuf = .empty;
+        try n.wbuf.appendSlice(a, old.wbuf.items);
+        n.enc_name = try a.dupe(u8, old.enc_name);
+        n.buffering = try a.dupe(u8, old.buffering);
+        n.zip_point = try a.dupe(u8, old.zip_point);
+        n.accept = try a.dupe(u8, old.accept);
+        n.peer_host = try a.dupe(u8, old.peer_host);
+        n.later = try a.dupe(sys.Addr, old.later);
+        n.pids = try a.dupe(i32, old.pids);
+        // A table of an encoding is in the heap of its interp.
+        if (old.enc != null and old.enc.? != .utf16) n.enc = try enc.forChannel(it, old.enc_name) orelse
+            return it.failCode("TCL OPERATION INTERP HEAP", "cannot use channel \"{s}\": its encoding \"{s}\" is not in this interpreter", .{ c.name, old.enc_name });
+        if (old.udp != null) n.udp = try @import("udp.zig").copyState(a, old);
+        try xform_mod.copyLayers(it, l.rootOf(old), old, &n, c);
+        c.* = n;
+        old.rbuf = .empty;
+        old.wbuf = .empty;
+        old.rpos = 0;
+        l.cur = c;
+    }
+
+    /// Takes the record `c` out. The state goes to another record first.
+    /// With no memory for the buffers, that record gets the rest. With no
+    /// memory for a handler or a transform, the channel is closed: its
+    /// bytes must not go out with no transform.
+    fn drop(l: *Link, c: *Channel) void {
+        const next = for (l.list.items) |h| {
+            if (h.c != c) break h;
+        } else unreachable;
+        if (l.cur == c) l.move(next.root, next.c) catch {
+            if (c.drv != null or c.xform != null) {
+                if (!c.mem) sys.close(c.fd);
+                c.fd = -1;
+                c.read_closed = true;
+                c.write_closed = true;
+                next.c.fail = .{ .name = "ENOMEM", .text = "not enough memory" };
+            } else next.c.filter = c.filter;
+            next.c.mem = c.mem;
+            next.c.fd = c.fd;
+            next.c.wfd = c.wfd;
+            next.c.read_closed = c.read_closed;
+            next.c.write_closed = c.write_closed;
+            l.cur = next.c;
+        };
+        for (l.list.items, 0..) |h, i| if (h.c == c) {
+            _ = l.list.swapRemove(i);
+            break;
+        };
+        c.link = null;
+        if (l.list.items.len > 1) return;
+        // The last record has the state now, or takes it.
+        if (l.cur != next.c) unreachable;
+        next.c.link = null;
+        l.list.deinit(l.gpa);
+        l.gpa.destroy(l);
+    }
+};
+
+/// Makes the record `c` of `it` the one with the state.
+fn sync(it: *Interp, c: *Channel) Error!void {
+    const l = c.link orelse return;
+    if (l.cur == c) return;
+    if (l.cur.calls > 0) return it.fail("channel \"{s}\" is busy", .{c.name});
+    try l.move(it, c);
+}
+
+/// The channel `name` of `it`, with its state, or null.
+fn synced(it: *Interp, name: []const u8) ?*Channel {
+    const c = heldOrServer(it, name) orelse return null;
+    if (c.link == null) return c;
+    const res = it.result;
+    const code = it.err.code;
+    sync(it, c) catch {
+        it.result = res;
+        it.err.code = code;
+        return null;
+    };
+    return c;
+}
+
+/// No interpreter of the heap of `it` holds the record `c` of a linked
+/// channel any more. The maker of a server socket keeps its record, and
+/// a background `fcopy` keeps the record that it uses to its end.
+fn leave(it: *Interp, c: *Channel) void {
+    if (c.maker != null) {
+        c.idle = true;
+        return;
+    }
+    if (c.copy_in != null or c.copy_out != null) {
+        const root = it.heapRoot();
+        if (root.chans.lent.append(root.alloc(), c)) |_| {
+            c.idle = true;
+            return;
+        } else |_| {}
+    }
+    c.link.?.drop(c);
+}
+
+/// The last interpreter that holds the linked channel `c` closes it. The
+/// records that no interpreter holds go, and `c` is alone.
+fn endLink(it: *Interp, c: *Channel) void {
+    sync(it, c) catch {};
+    while (c.link) |l| {
+        const m = for (l.list.items) |h| {
+            if (h.c != c) break h.c;
+        } else unreachable;
+        l.drop(m);
+        m.idle = false;
+        m.copy_in = null;
+        m.copy_out = null;
+        endServer(m);
+    }
+}
+
+/// True when a background `fcopy` reads (`in`) or writes the channel.
+fn copying(c: *const Channel, in: bool) bool {
+    const l = c.link orelse return if (in) c.copy_in != null else c.copy_out != null;
+    for (l.list.items) |h| if (if (in) h.c.copy_in != null else h.c.copy_out != null) return true;
+    return false;
+}
+
+/// A background `fcopy` no longer uses the record `c`.
+fn copyEnd(c: *Channel, in: bool) void {
+    if (in) c.copy_in = null else c.copy_out = null;
+    if (!c.idle or c.maker != null or c.copy_in != null or c.copy_out != null) return;
+    c.idle = false;
+    if (c.link) |l| l.drop(c);
+}
+
+/// The first of the other sockets of a server on more than one address.
+pub fn siblings(c: *const Channel) ?*Channel {
+    const l = c.link orelse return c.sibling;
+    for (l.list.items) |h| if (h.c.sibling) |s| return s;
+    return null;
+}
+
+/// `interp share` and `interp transfer` of the channel `c` of `src` to an
+/// interp `dst` with another heap.
+fn passAcross(it: *Interp, src: *Interp, dst: *Interp, c: *Channel, move: bool) Error!void {
+    const root = dst.heapRoot();
+    if (c.link == null) {
+        const gpa = @import("probe.zig").embedderAlloc(it);
+        const l = try gpa.create(Link);
+        l.* = .{ .gpa = gpa, .cur = c };
+        l.list.append(gpa, .{ .root = src.heapRoot(), .c = c }) catch |e| {
+            gpa.destroy(l);
+            return e;
+        };
+        c.link = l;
+    }
+    const l = c.link.?;
+    errdefer if (l.list.items.len == 1) {
+        c.link = null;
+        l.list.deinit(l.gpa);
+        l.gpa.destroy(l);
+    };
+    if (l.at(root)) |d| {
+        // The heap has a record: `dst` holds it, or another interp there.
+        if (dst.chans.table.get(c.name) != d) {
+            try dst.chans.table.put(dst.alloc(), d.name, d);
+            if (d.idle) d.idle = false else d.refs += 1;
+            if (d.maker == dst) _ = dst.chans.servers.orderedRemove(d.name);
+        }
+    } else {
+        const a = dst.alloc();
+        const d = try a.create(Channel);
+        d.* = .{ .name = try a.dupe(u8, c.name), .fd = c.fd, .readable = c.readable, .writable = c.writable };
+        try dst.chans.table.put(a, d.name, d);
+        l.list.append(l.gpa, .{ .root = root, .c = d }) catch |e| {
+            _ = dst.chans.table.orderedRemove(d.name);
+            return e;
+        };
+        d.link = l;
+    }
+    try xform_mod.keepHandlers(l.cur);
+    if (move) {
+        try letGo(src, c);
+        if (c.refs > 0) c.refs -= 1 else leave(src, c);
+    }
+}
 
 /// True when the channel `name` with no descriptor has an event to
 /// serve: a reflected channel or a channel of a C package.
 pub fn extReady(it: *Interp, name: []const u8) bool {
     const c = it.chans.table.get(name) orelse return false;
-    const d = c.drv orelse return false;
-    return d.vt.ready(d);
+    if (c.state().drv == null) return false;
+    return (c.posted & 1 != 0 and c.on_read != null) or (c.posted & 2 != 0 and c.on_write != null) or dataWaits(c);
+}
+
+/// True when the channel has read data for the handler of the record `c`.
+fn dataWaits(c: *Channel) bool {
+    const s = c.state();
+    return c.on_read != null and s.rpos < s.rbuf.items.len and !s.blocked;
+}
+
+/// Posts the events `mask` (1 read, 2 write) of a driver to each record
+/// with a handler.
+pub fn post(c: *Channel, mask: u8) void {
+    const l = c.link orelse {
+        c.posted |= mask;
+        return;
+    };
+    for (l.list.items) |h| h.c.posted |= mask & h.c.own();
+}
+
+/// The channel `name` of `it`, whichever record has the state.
+pub fn peek(it: *Interp, name: []const u8) ?*Channel {
+    return it.chans.table.get(name);
 }
 
 /// Serves the events of the channel `name` with no descriptor.
 pub fn extServe(cur: *Interp, it: *Interp, name: []const u8) Error!bool {
-    const c = it.chans.table.get(name) orelse return false;
-    const d = c.drv orelse return false;
-    return d.vt.serve(d, cur, it);
+    const c = synced(it, name) orelse return false;
+    if (c.drv == null) return false;
+    const rd = c.posted & 1 != 0 or dataWaits(c);
+    const wr = c.posted & 2 != 0;
+    c.posted = 0;
+    return serve(cur, it, c.name, rd, wr);
 }
 
 pub const State = struct {
@@ -244,6 +529,12 @@ pub const State = struct {
     next_rc: u32 = 0,
     /// The number of the next handle `rtN` of `chan push`.
     next_rt: u32 = 0,
+    /// The words of the handlers of this interpreter for channels that
+    /// other heaps hold, by the name `rcN` or `rtN`. They live here.
+    handlers: std.StringArrayHashMapUnmanaged([]const Value) = .empty,
+    /// The records of this heap that a background `fcopy` uses and that
+    /// no interpreter of the heap holds.
+    lent: std.ArrayList(*Channel) = .empty,
     /// The error of a `finalize` of a reflected channel or transform in
     /// the last close, for `close` to give.
     close_error: ?struct { result: Value, code: Value } = null,
@@ -409,10 +700,11 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
     };
     if (src == dst) return;
-    // The record of a channel lives in the heap of the interp that
-    // opened it. An interp with a heap of its own (ztcl#2569) cannot
-    // hold a record of another heap yet: that heap can end first.
-    if (src.heap != dst.heap) return it.failCode("TCL OPERATION INTERP HEAP", "cannot pass channel \"{s}\" between interpreters with separate heaps", .{name});
+    if (src.heap != dst.heap) {
+        try passAcross(it, src, dst, c, move);
+        if (b != 0) dst.chans.std_closed &= ~b;
+        return;
+    }
     if (dst.chans.table.get(name) == c) {
         // The two interps hold it already: a move leaves one holder.
         if (move) {
@@ -432,7 +724,9 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
 
 pub fn find(it: *Interp, v: Value) Error!*Channel {
     const name = try it.str(v);
-    return it.chans.table.get(name) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
+    const c = it.chans.table.get(name) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
+    try sync(it, c);
+    return c;
 }
 
 /// ENOTCONN with the text of the release: Tcl 9.1 says "transport
@@ -1056,6 +1350,7 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
 pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!bool {
     if (v != .bytes) return putsTo(it, name, try it.str(v), newline);
     const c = it.chans.table.get(name) orelse return false;
+    try sync(it, c);
     try writeData(it, c, v, newline);
     return true;
 }
@@ -1063,6 +1358,7 @@ pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!b
 /// `puts` on a channel of this module. Gives false for an unknown name.
 pub fn putsTo(it: *Interp, name: []const u8, text: []const u8, newline: bool) Error!bool {
     const c = it.chans.table.get(name) orelse return false;
+    try sync(it, c);
     try writeText(it, c, text);
     if (newline) try writeText(it, c, "\n");
     return true;
@@ -1284,6 +1580,8 @@ fn setBinary(c: *Channel) void {
 }
 
 fn closeFds(it: *Interp, c: *Channel) void {
+    c.copy_in = null;
+    c.copy_out = null;
     if (c.filter) |f| {
         if (!c.write_closed) f.closeWrite(f, it, outFd(c));
         f.deinit(f, it);
@@ -1307,6 +1605,19 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         c.refs -= 1;
         return;
     }
+    if (c.link) |l| {
+        if (l.others(c)) {
+            const r = flushOut(it, c);
+            c.on_read = null;
+            c.on_write = null;
+            if (l.cur == c) if (c.drv) |d| d.vt.rewatch(d, it) catch {};
+            try letGo(it, c);
+            leave(it, c);
+            return r;
+        }
+        try sync(it, c);
+        endLink(it, c);
+    }
     if (c.writable and !c.draining) try endEncoding(it, c);
     if (c.writable and c.eof_out != 0 and !c.draining) {
         try c.wbuf.append(it.alloc(), c.eof_out);
@@ -1322,6 +1633,8 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         c.name = try std.fmt.allocPrint(it.alloc(), "\x00drain{d}", .{it.chans.next});
         it.chans.next += 1;
         c.draining = true;
+        c.copy_in = null;
+        c.copy_out = null;
         c.on_read = null;
         c.on_write = null;
         try it.chans.table.put(it.alloc(), c.name, c);
@@ -1381,6 +1694,14 @@ pub fn closeAll(it: *Interp) void {
             if (c.maker == it) makerGone(c);
             continue;
         }
+        if (c.link) |l| {
+            if (c.maker == it) makerGone(c);
+            if (l.others(c)) {
+                leave(it, c);
+                continue;
+            }
+            endLink(it, c);
+        }
         // The descriptors 0, 1, and 2 of `useStdio` belong to the process,
         // which writes to them after the interp: the report of the leak
         // check of a Debug build goes to stderr at the exit. In a sandbox
@@ -1395,8 +1716,16 @@ pub fn closeAll(it: *Interp) void {
         }
     }
     it.chans.table = .empty;
-    for (it.chans.servers.values()) |c| makerGone(c);
+    for (it.chans.servers.values()) |c| {
+        makerGone(c);
+        if (c.idle) if (c.link) |l| l.drop(c);
+    }
     it.chans.servers = .empty;
+    for (it.chans.lent.items) |c| if (c.idle) {
+        c.idle = false;
+        if (c.link) |l| l.drop(c);
+    };
+    it.chans.lent = .empty;
     ownerGone(it);
 }
 
@@ -1485,6 +1814,8 @@ pub fn progress(it: *Interp, c: *Channel) void {
 /// it.
 pub fn release(it: *Interp, name: []const u8) ?*Channel {
     const c = it.chans.table.get(name) orelse return null;
+    // Another heap has a record with this name.
+    if (c.link != null) return null;
     event.unwatch(it, name);
     _ = it.chans.table.orderedRemove(name);
     return c;
@@ -1497,7 +1828,7 @@ pub fn install(it: *Interp, c: *Channel) Error!void {
 }
 
 pub fn lookup(it: *Interp, name: []const u8) ?*Channel {
-    return it.chans.table.get(name);
+    return synced(it, name);
 }
 
 /// The names of the channels of `it` that match `pat`, for `chan names`
@@ -1526,7 +1857,7 @@ fn heldOrServer(it: *Interp, name: []const u8) ?*Channel {
 
 /// What the event loop waits for on a channel, or null.
 pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: bool, write: bool, ready: bool } {
-    const c = heldOrServer(it, name) orelse return null;
+    const c = synced(it, name) orelse return null;
     // A channel of a C package or a reflected channel has no
     // descriptor: see `extReady`.
     if (c.drv != null) return null;
@@ -1546,7 +1877,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
 /// and whether it can read now from its buffer. Null for a channel with
 /// no descriptor, which `vwait` takes as ready.
 pub fn probeFds(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, ready: bool } {
-    const c = it.chans.table.get(name) orelse return null;
+    const c = synced(it, name) orelse return null;
     if (c.drv != null) return null;
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
@@ -1555,7 +1886,7 @@ pub fn probeFds(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read
 
 /// Runs the handlers of a channel that is ready. `cur` runs the loop.
 pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_write: bool) Error!bool {
-    const c = heldOrServer(it, name) orelse return false;
+    const c = synced(it, name) orelse return false;
     var ran = false;
     if (c.kind == .server) {
         while (try @import("tape.zig").accept(it, c.fd)) |conn| {
@@ -2462,8 +2793,8 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3 or argv.len > 7 or argv.len % 2 == 0) return it.wrongArgs("fcopy input output ?-size size? ?-command callback?");
     const from = try find(it, argv[1]);
     const to = try find(it, argv[2]);
-    if (from.copy_in != null) return it.fail("channel \"{s}\" is busy", .{from.name});
-    if (to.copy_out != null) return it.fail("channel \"{s}\" is busy", .{to.name});
+    if (copying(from, true)) return it.fail("channel \"{s}\" is busy", .{from.name});
+    if (copying(to, false)) return it.fail("channel \"{s}\" is busy", .{to.name});
     if (!from.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{from.name});
     if (!to.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{to.name});
     var limit: ?usize = null;
@@ -2486,7 +2817,7 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // A background copy: each step copies the data that is ready
         // and does not block, then the callback runs with the count.
         const task = try it.alloc().create(Fcopy);
-        task.* = .{ .from = from.name, .to = to.name, .limit = limit, .command = cb };
+        task.* = .{ .from = from, .to = to, .limit = limit, .command = cb };
         from.copy_in = task;
         to.copy_out = task;
         try event.later(it, 0, fcopyStep, task);
@@ -2629,8 +2960,8 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
 
 /// A background `fcopy`.
 const Fcopy = struct {
-    from: []const u8,
-    to: []const u8,
+    from: *Channel,
+    to: *Channel,
     limit: ?usize,
     command: Value,
     total: usize = 0,
@@ -2639,24 +2970,22 @@ const Fcopy = struct {
 fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
     const task: *Fcopy = @ptrCast(@alignCast(ctx));
     const a = it.alloc();
-    // A channel of the copy is the one of its name only while it has
-    // this copy: a closed channel gives its name to the next open of
-    // the same descriptor, and the copy then ends with no callback.
-    var from_or = it.chans.table.get(task.from);
-    var to_or = it.chans.table.get(task.to);
-    if (from_or) |f| if (f.copy_in != task) {
-        from_or = null;
-    };
-    if (to_or) |t| if (t.copy_out != task) {
-        to_or = null;
-    };
-    const from = from_or orelse {
-        if (to_or) |t| t.copy_out = null;
+    // The records are the ones of the copy, whichever interpreter holds
+    // the channels now. The close of a channel ends the copy with no
+    // callback.
+    const from = task.from;
+    const to = task.to;
+    if (from.copy_in != task or to.copy_out != task) {
+        if (from.copy_in == task) copyEnd(from, true);
+        if (to.copy_out == task) copyEnd(to, false);
         return;
-    };
-    const to = to_or orelse {
-        from.copy_in = null;
-        return;
+    }
+    for ([_]*Channel{ from, to }) |c| sync(it, c) catch |e| {
+        if (e != error.TclError or it.uncatchable()) return e;
+        // A handler of the channel runs now.
+        it.err.active = false;
+        it.result = Value.empty;
+        return event.later(it, 5, fcopyStep, task);
     };
     var err: ?[]const u8 = null;
     // The step reads only the data that is ready.
@@ -2676,8 +3005,8 @@ fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
         return event.later(it, 5, fcopyStep, task);
     }
     flushOut(it, to) catch {};
-    from.copy_in = null;
-    to.copy_out = null;
+    copyEnd(from, true);
+    copyEnd(to, false);
     var words: std.ArrayList(Value) = .empty;
     try words.appendSlice(a, try it.list(task.command));
     try words.append(a, .{ .int = @intCast(task.total) });

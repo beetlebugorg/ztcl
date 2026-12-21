@@ -739,6 +739,23 @@ pub const Stream = struct {
         s.def = null;
     }
 
+    fn copy(s: *const Stream, it: *Interp, from: *Interp) Error!Stream {
+        const a = it.alloc();
+        var n = s.*;
+        n.input = .empty;
+        try n.input.appendSlice(a, s.input.items);
+        n.output = .empty;
+        try n.output.appendSlice(a, s.output.items);
+        n.dec = .empty;
+        try n.dec.appendSlice(a, s.dec.items);
+        n.dict = try a.dupe(u8, s.dict);
+        if (s.head.name) |v| n.head.name = try a.dupe(u8, v);
+        if (s.head.comment) |v| n.head.comment = try a.dupe(u8, v);
+        n.head_value = .{ .str = try a.dupe(u8, try from.str(s.head_value)) };
+        if (s.def) |d| n.def = try d.copy(a);
+        return n;
+    }
+
     fn container(s: *const Stream) flate.Container {
         return switch (s.mode) {
             .compress, .decompress => .zlib,
@@ -1070,6 +1087,13 @@ pub const Push = struct {
         z.wr.dict = z.dict;
         try feed(it, &z.wr, .sync, "");
         return take(it, &z.wr);
+    }
+
+    /// A copy in the heap of `it`. `from` owns the heap of `z`.
+    pub fn copy(z: *const Push, it: *Interp, from: *Interp) Error!*Push {
+        const n = try it.alloc().create(Push);
+        n.* = .{ .wr = try z.wr.copy(it, from), .rd = try z.rd.copy(it, from), .dict = try it.alloc().dupe(u8, z.dict) };
+        return n;
     }
 
     pub fn checksum(z: *const Push, writable: bool) u32 {
