@@ -1,0 +1,1 @@
+- **The VM image test:** the test of a changed root disk changes the first byte of the partition, not the protective MBR of the GPT disk of vm-image-v3.

@@ -38,11 +38,13 @@ set caps vm,file,channels,clock
 set rc [run::inherit $ztcl --root . --allow $caps $here/test-kvm-image.tcl]
 if {$rc} {finish $rc}
 # One byte of the root disk in the store changes, after the install
-# checked its SHA-256: dm-verity in the guest refuses the block.
+# checked its SHA-256: dm-verity in the guest refuses the block. The
+# byte is the first one of the partition (vmg::gpt puts it at LBA 40):
+# byte 0 is the protective MBR of the GPT disk, which no guest reads.
 set obj $work/store/objects/[vmg::sum rel/x86_64-root.img]
 exec chmod u+w $obj
 set f [open $obj r+b]
-seek $f 0
+seek $f [expr {40 * 512}]
 puts -nonewline $f \xff
 close $f
 vmg::write mode bad
