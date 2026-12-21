@@ -35,3 +35,4 @@ The pages:
 - [Numbers and formats](format.md): numbers and booleans of strings, byte arrays, appends, `Tcl_Format`, `concat`, and ranges.
 - [Handlers and data](handlers.md): exit handlers, `Tcl_Finalize`, deletion callbacks, associated data, async handlers, and `Tcl_InterpActive`.
 - [Command tokens and traces](token.md): `Tcl_FindCommand`, the info of a token, and the traces of execution and of rename and delete.
+- [Limits](limits.md): the limits of commands and of time, their handlers, and their granularity.
