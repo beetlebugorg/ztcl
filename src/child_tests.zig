@@ -340,3 +340,115 @@ test "the parent counts the bytes of a child with its own heap, and gets them ba
     it.collect();
     try std.testing.expect(it.counter.used < before + 300000);
 }
+
+/// A handler of `chan create` and one of `chan push`, for a child.
+const handlers =
+    \\proc H {cmd id args} {switch $cmd {
+    \\  initialize {return {initialize finalize watch read write configure cget cgetall blocking seek}}
+    \\  read {return "a\nb\n"}
+    \\  write {string length [lindex $args 0]}
+    \\  cget {return v}
+    \\  cgetall {return {-x v}}
+    \\  seek {return 7}
+    \\}}
+    \\proc X {cmd id args} {switch $cmd {
+    \\  initialize {return {initialize finalize read write flush drain clear}}
+    \\  read {string toupper [lindex $args 0]}
+    \\  write {lindex $args 0}
+    \\}}
+;
+
+test "a channel of chan create gives Owner lost after the delete of its interp (#2579)" {
+    if (comptime !tcl.interp.chan_supported) return;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = "zig-out/refl-owner";
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(t.io, root) catch {};
+    try cwd.createDirPath(t.io, root);
+    defer cwd.deleteTree(t.io, root) catch {};
+    try @import("fsroot.zig").setRoot(&it, root);
+    try it.allow(@backingInt(tcl.interp.Capability.interp) | @backingInt(tcl.interp.Capability.channels));
+    _ = try it.eval("proc T s {if {[catch {uplevel #0 $s} m]} {return E$m}; return ok$m}; set R {" ++ handlers ++ "}");
+    // Each command that calls the handler fails. The others work.
+    try t.expectEqualStrings(
+        "{EOwner lost} {EOwner lost} {EOwner lost} {EOwner lost} {EOwner lost} {EOwner lost} {EOwner lost} {EOwner lost} ok0",
+        try ev(&it,
+            \\set out {}
+            \\foreach op {share transfer} {
+            \\  set out {}
+            \\  foreach s {{gets $f} {puts $f a; flush $f} {fconfigure $f -x} {fconfigure $f} {fconfigure $f -blocking 0} {seek $f 0} {tell $f} {close $f} {eof $f}} {
+            \\    interp create c; c eval $R
+            \\    set f [c eval {chan create {read write} H}]
+            \\    interp $op c $f {}; interp delete c
+            \\    lappend out [T $s]; catch {close $f}
+            \\  }
+            \\}
+            \\set out
+        ),
+    );
+    // The bytes that the channel has read are still there.
+    try t.expectEqualStrings("a okb {EOwner lost}", try ev(&it,
+        \\interp create c; c eval $R
+        \\set f [c eval {chan create {read write} H}]
+        \\set a [c eval [list gets $f]]
+        \\interp transfer c $f {}; interp delete c
+        \\set out [list $a [T {gets $f}] [T {gets $f}]]; catch {close $f}; set out
+    ));
+    // The child goes in its own handler.
+    try t.expectEqualStrings("E {EOwner lost} {EOwner lost}", try ev(&it,
+        \\interp create c; c alias bye interp delete c
+        \\c eval {proc H {cmd args} {if {$cmd eq "read"} {bye; return "a\n"}; return {initialize finalize watch read}}}
+        \\set f [c eval {chan create read H}]; interp transfer c $f {}
+        \\list [string index [T {gets $f}] 0] [T {gets $f}] [T {close $f}]
+    ));
+    // The delete of the child runs `finalize`, which calls an alias.
+    try t.expectEqualStrings("{initialize finalize} b", try ev(&it,
+        \\set ::seen {}; interp create c; c alias tell apply {{m} {lappend ::seen $m}}
+        \\c eval {proc H {cmd args} {tell $cmd; return {initialize finalize watch read}}; chan create read H}
+        \\interp delete c; interp create c; set r [c eval {string index abc 1}]; interp delete c; list $::seen $r
+    ));
+    // An error of a live handler goes to the interp that runs the command.
+    try t.expectEqualStrings("Eoops", try ev(&it,
+        \\interp create c
+        \\c eval {proc H {cmd args} {if {$cmd eq "read"} {error oops}; return {initialize finalize watch read}}}
+        \\set f [c eval {chan create read H}]; interp share c $f {}
+        \\set r [T {gets $f}]; close $f; interp delete c; set r
+    ));
+}
+
+test "a transform gives Owner lost after the delete of its interp, and zlib push works on (#2579)" {
+    if (comptime !tcl.interp.chan_supported) return;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = "zig-out/xform-owner";
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(t.io, root) catch {};
+    try cwd.createDirPath(t.io, root);
+    defer cwd.deleteTree(t.io, root) catch {};
+    try @import("fsroot.zig").setRoot(&it, root);
+    try it.allow(@backingInt(tcl.interp.Capability.interp) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    _ = try it.eval("proc T s {if {[catch {uplevel #0 $s} m]} {return E$m}; return ok$m}; set R {" ++ handlers ++ "}");
+    try t.expectEqualStrings(
+        "{EOwner lost} {EOwner lost} {EOwner lost} {okOwner lost} okaa {EOwner lost}",
+        try ev(&it,
+            \\set out {}
+            \\foreach s {{gets $f} {puts $f a; flush $f} {seek $f 0} {chan pop $f} {chan pop $f; gets $f} {close $f}} {
+            \\  set f [open x.txt w+]; puts $f "aa\nbb"; seek $f 0
+            \\  interp create c; c eval $R; interp transfer {} $f c; c eval "chan push $f X"
+            \\  interp transfer c $f {}; interp delete c
+            \\  lappend out [T $s]; catch {close $f}
+            \\}
+            \\set out
+        ),
+    );
+    try t.expectEqualStrings("aa okbb okcc ok", try ev(&it,
+        \\set f [open z.gz wb]; puts -nonewline $f [zlib gzip "aa\nbb\ncc\n"]; close $f
+        \\set f [open z.gz rb]; interp create c; interp transfer {} $f c
+        \\c eval "zlib push gunzip $f"; set a [c eval "gets $f"]
+        \\interp transfer c $f {}; interp delete c
+        \\list $a [T {gets $f}] [T {gets $f}] [T {close $f}]
+    ));
+}

@@ -48,7 +48,10 @@ fn bit(m: Method) u16 {
 
 pub const Xform = struct {
     filter: chan.Filter = .{ .read = fRead, .write = fWrite, .closeWrite = fCloseWrite, .deinit = fDeinit },
-    it: *Interp,
+    /// The interpreter that runs the handler, or null after its delete:
+    /// each method then fails with "Owner lost", as in Tcl (ztcl#2579).
+    /// `zlib push` has no handler and works on.
+    owner: ?*Interp,
     c: *Channel,
     name: []const u8,
     prefix: []const Value,
@@ -79,9 +82,8 @@ pub const Xform = struct {
     }
 
     /// Calls the method `m` with the handle and the bytes `data`, if
-    /// any, and gives the bytes of the result.
-    fn call(x: *Xform, m: Method, data: ?[]const u8) Error![]const u8 {
-        const it = x.it;
+    /// any, for a command of `it`, and gives the bytes of the result.
+    fn call(x: *Xform, it: *Interp, m: Method, data: ?[]const u8) Error![]const u8 {
         if (x.zl) |z| return z.handle(it, @tagName(m), data);
         const n: usize = if (data != null) 3 else 2;
         const words = try it.alloc().alloc(Value, x.prefix.len + n);
@@ -95,11 +97,11 @@ pub const Xform = struct {
         const was = x.busy;
         x.busy = true;
         defer x.busy = was;
-        const got = try @import("chanrefl.zig").callMethod(it, words, @tagName(m));
+        const got = try @import("chanrefl.zig").callMethod(it, x.owner, words, @tagName(m));
         return more.bytesOf(it, got);
     }
 
-    fn readBelow(x: *Xform, buf: []u8) Error!usize {
+    fn readBelow(x: *Xform, it: *Interp, buf: []u8) Error!usize {
         if (x.head.len > 0) {
             const n = @min(buf.len, x.head.len);
             @memcpy(buf[0..n], x.head[0..n]);
@@ -111,54 +113,54 @@ pub const Xform = struct {
         // and is not at the end, as in Tcl (zlib-8.3).
         if (x.zl != null and !x.c.blocking and x.below == null and !x.c.mem) {
             var w = [_]@import("sys.zig").Want{.{ .fd = x.c.fd, .read = true }};
-            @import("sys.zig").poll(x.it.alloc(), &w, 0);
+            @import("sys.zig").poll(it.alloc(), &w, 0);
             if (!w[0].can_read) {
                 x.wait = true;
                 return 0;
             }
         }
-        if (x.below) |b| return b.read(b, x.it, x.c.fd, buf);
-        return chan.rawRead(x.it, x.c, buf);
+        if (x.below) |b| return b.read(b, it, x.c.fd, buf);
+        return chan.rawRead(it, x.c, buf);
     }
 
-    fn writeBelow(x: *Xform, data: []const u8) Error!void {
+    fn writeBelow(x: *Xform, it: *Interp, data: []const u8) Error!void {
         if (data.len == 0) return;
-        if (x.below) |b| return b.write(b, x.it, chan.writeFd(x.c), data);
-        return chan.rawWrite(x.it, x.c, data);
+        if (x.below) |b| return b.write(b, it, chan.writeFd(x.c), data);
+        return chan.rawWrite(it, x.c, data);
     }
 
     /// `flush`, with its result written below, on a channel that can
     /// write.
-    fn flushLayer(x: *Xform) Error!void {
+    fn flushLayer(x: *Xform, it: *Interp) Error!void {
         if (!x.has(.flush)) return;
-        const out = try x.call(.flush, null);
-        if (x.c.writable) try x.writeBelow(out);
+        const out = try x.call(it, .flush, null);
+        if (x.c.writable) try x.writeBelow(it, out);
     }
 
     /// `drain` at the close of a channel that reads, before `flush`: its
     /// result goes.
-    fn drainAtClose(x: *Xform) void {
+    fn drainAtClose(x: *Xform, it: *Interp) void {
         if (x.drained or x.finalized or !x.c.readable or !x.has(.drain)) return;
         x.drained = true;
-        _ = x.call(.drain, null) catch {};
+        _ = x.call(it, .drain, null) catch {};
     }
 
-    fn finalize(x: *Xform) Error!void {
+    fn finalize(x: *Xform, it: *Interp) Error!void {
         if (x.finalized) return;
         x.finalized = true;
-        _ = try x.call(.finalize, null);
+        _ = try x.call(it, .finalize, null);
     }
 
     /// `clear` at a seek and a write: the held bytes go. Tcl drops the
     /// result and the error of `clear`.
-    pub fn clear(x: *Xform) Error!void {
+    pub fn clear(x: *Xform, it: *Interp) Error!void {
         x.pending.clearRetainingCapacity();
         x.ppos = 0;
         x.drained = false;
-        if (x.has(.clear)) _ = x.call(.clear, null) catch |e| {
+        if (x.has(.clear)) _ = x.call(it, .clear, null) catch |e| {
             if (e == error.OutOfMemory) return e;
-            x.it.err.active = false;
-            x.it.result = Value.empty;
+            it.err.active = false;
+            it.result = Value.empty;
         };
     }
 };
@@ -184,11 +186,11 @@ fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
         var tmp: [4096]u8 = undefined;
         var size: usize = @min(tmp.len, @as(usize, @intCast(@max(x.c.buffersize, 1))));
         if (x.has(.@"limit?")) {
-            const got = try x.call(.@"limit?", null);
+            const got = try x.call(it, .@"limit?", null);
             const lim = std.fmt.parseInt(i64, std.mem.trim(u8, got, " \t\n"), 10) catch 0;
             if (lim > 0 and lim < size) size = @intCast(lim);
         }
-        const n = try x.readBelow(tmp[0..size]);
+        const n = try x.readBelow(it, tmp[0..size]);
         if (n == 0 and x.wait) {
             x.wait = false;
             f.again = true;
@@ -196,10 +198,10 @@ fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
         }
         if (n == 0) {
             x.drained = true;
-            if (x.has(.drain)) try x.pending.appendSlice(it.alloc(), try x.call(.drain, null));
+            if (x.has(.drain)) try x.pending.appendSlice(it.alloc(), try x.call(it, .drain, null));
             continue;
         }
-        const out = if (x.has(.read)) try x.call(.read, tmp[0..n]) else tmp[0..n];
+        const out = if (x.has(.read)) try x.call(it, .read, tmp[0..n]) else tmp[0..n];
         // A handler that popped its transform in `read` drops these
         // bytes, and the read goes on through the new top of the stack.
         if (x.finalized) {
@@ -210,25 +212,25 @@ fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
     }
 }
 
-fn fWrite(f: *chan.Filter, _: *Interp, _: i32, data: []const u8) Error!void {
+fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const x = of(f);
     // A write drops the read side, as a seek does.
-    x.clear() catch {};
-    try x.writeBelow(if (x.has(.write)) try x.call(.write, data) else data);
+    x.clear(it) catch {};
+    try x.writeBelow(it, if (x.has(.write)) try x.call(it, .write, data) else data);
 }
 
 /// The close of the write side: `flush`, then the layer below.
 fn fCloseWrite(f: *chan.Filter, it: *Interp, fd: i32) void {
     const x = of(f);
-    x.drainAtClose();
-    x.flushLayer() catch {};
+    x.drainAtClose(it);
+    x.flushLayer(it) catch {};
     if (x.below) |b| b.closeWrite(b, it, fd);
 }
 
 fn fDeinit(f: *chan.Filter, it: *Interp) void {
     const x = of(f);
-    x.drainAtClose();
-    x.finalize() catch |e| {
+    x.drainAtClose(it);
+    x.finalize(it) catch |e| {
         if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.err.code };
     };
     if (x.below) |b| b.deinit(b, it);
@@ -278,7 +280,7 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     // The output so far goes below the new transform.
     try chan.flushChannel(it, c);
     const x = try it.alloc().create(Xform);
-    x.* = .{ .it = it, .c = c, .name = name, .prefix = prefix, .methods = methods, .below = c.filter, .under = c.xform };
+    x.* = .{ .owner = it, .c = c, .name = name, .prefix = prefix, .methods = methods, .below = c.filter, .under = c.xform };
     try takeBuffered(it, c, x);
     c.filter = &x.filter;
     c.xform = x;
@@ -304,7 +306,7 @@ pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
     if (c.writable) methods |= bit(.write) | bit(.flush);
     try chan.flushChannel(it, c);
     const x = try it.alloc().create(Xform);
-    x.* = .{ .it = it, .c = c, .name = name, .prefix = &.{}, .methods = methods, .below = c.filter, .under = c.xform, .zl = z };
+    x.* = .{ .owner = it, .c = c, .name = name, .prefix = &.{}, .methods = methods, .below = c.filter, .under = c.xform, .zl = z };
     try takeBuffered(it, c, x);
     c.filter = &x.filter;
     c.xform = x;
@@ -337,7 +339,7 @@ pub fn zlibSet(it: *Interp, c: *Channel, o: []const u8, v: Value) Error!bool {
             return it.fail("bad value for -flush: must be one of full or sync", .{});
         if (c.writable) {
             try chan.flushChannel(it, c);
-            try x.writeBelow(try z.syncFlush(it));
+            try x.writeBelow(it, try z.syncFlush(it));
         }
         return true;
     }
@@ -356,16 +358,24 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
         try chan.flushChannel(it, c);
         c.filter = x.below;
         c.xform = x.under;
-        try x.finalize();
+        try x.finalize(it);
         return Value.empty;
     }
+    if (x.owner == null and x.zl == null) {
+        // The handler is gone: the layer goes with no method, and the
+        // error is the result, as in Tcl.
+        c.filter = x.below;
+        c.xform = x.under;
+        x.finalized = true;
+        return .{ .str = "Owner lost" };
+    }
     try chan.flushChannel(it, c);
-    try x.flushLayer();
+    try x.flushLayer(it);
     if (c.readable) {
         // The bytes of the transform go to the read buffer, after the
         // bytes that the channel read through it before.
         try c.rbuf.appendSlice(it.alloc(), x.pending.items[x.ppos..]);
-        if (!x.drained and x.has(.drain)) try c.rbuf.appendSlice(it.alloc(), try x.call(.drain, null));
+        if (!x.drained and x.has(.drain)) try c.rbuf.appendSlice(it.alloc(), try x.call(it, .drain, null));
         // The bytes after the end of a stream of zlib push are data of
         // the channel: they are read again after the pop (zlib-13.2).
         if (x.zl) |z| if (z.rd.done and z.rd.used < z.rd.input.items.len) {
@@ -379,7 +389,7 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
     c.xform = x.under;
     // An error of `finalize` is the result of the pop, with no error,
     // as in Tcl (iortrans-ea69b0258a9833cb).
-    x.finalize() catch |e| {
+    x.finalize(it) catch |e| {
         if (e != error.TclError or it.uncatchable()) return e;
         try it.finishError();
         return it.result;
@@ -387,14 +397,23 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
     return Value.empty;
 }
 
+/// The interpreter `gone` ends: the transforms of the channel `c`, which
+/// another interpreter holds, lose the handlers that ran in it.
+pub fn ownerGone(c: *Channel, gone: *Interp) void {
+    var x = c.xform;
+    while (x) |t| : (x = t.under) if (t.owner == gone) {
+        t.owner = null;
+    };
+}
+
 /// A seek: each transform runs `flush`, whose result goes, then `clear`.
-pub fn clearAll(c: *Channel) Error!void {
+pub fn clearAll(it: *Interp, c: *Channel) Error!void {
     var x = c.xform;
     while (x) |t| : (x = t.under) {
-        if (t.has(.flush)) _ = try t.call(.flush, null);
+        if (t.has(.flush)) _ = try t.call(it, .flush, null);
         // A handler that popped its transform in `flush` ends the walk.
         if (t.finalized) return;
-        try t.clear();
+        try t.clear(it);
     }
 }
 

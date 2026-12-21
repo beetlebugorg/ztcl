@@ -81,7 +81,7 @@ pub const Driver = struct {
         ready: *const fn (d: *Driver) bool,
         serve: *const fn (d: *Driver, cur: *Interp, it: *Interp) Error!bool,
         /// Tells the driver which events have handlers now.
-        rewatch: *const fn (d: *Driver) Error!void,
+        rewatch: *const fn (d: *Driver, it: *Interp) Error!void,
         /// The count of bytes at the end of the write buffer that the
         /// driver could not take yet.
         left: *const fn (d: *const Driver) usize,
@@ -1365,6 +1365,27 @@ pub fn closeAll(it: *Interp) void {
         }
     }
     it.chans.table = .empty;
+    ownerGone(it);
+}
+
+/// The interpreter `gone` ends. A channel that it made, or that has a
+/// transform of it, and that another interpreter holds now, loses the
+/// handler (ztcl#2579). `gone` has no children any more, and an
+/// interpreter with no handler has nothing to look for.
+fn ownerGone(gone: *Interp) void {
+    if (gone.chans.next_rc == 0 and gone.chans.next_rt == 0) return;
+    var root = gone;
+    while (root.parent) |p| root = p;
+    if (root != gone) ownerGoneIn(root, gone);
+}
+
+fn ownerGoneIn(it: *Interp, gone: *Interp) void {
+    for (it.chans.table.values()) |c| {
+        refl_mod.ownerGone(c, gone);
+        xform_mod.ownerGone(c, gone);
+    }
+    var kids = it.children.valueIterator();
+    while (kids.next()) |k| ownerGoneIn(k.*.it, gone);
 }
 
 /// Adds a channel on an open descriptor. `prefix` starts its name.
@@ -1600,7 +1621,7 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         slot.* = try it.alloc().dupe(u8, script);
         try event.watch(it, c.name);
     }
-    if (c.drv) |d| try d.vt.rewatch(d);
+    if (c.drv) |d| try d.vt.rewatch(d, it);
     return Value.empty;
 }
 
@@ -2076,7 +2097,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (c.drv) |d| {
         try flushOut(it, c);
-        try xform_mod.clearAll(c);
+        try xform_mod.clearAll(it, c);
         _ = try d.vt.seek(d, it, off + adjust, whence) orelse
             return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
         c.rbuf.clearRetainingCapacity();
@@ -2090,7 +2111,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A pipe has no place to seek to.
     if (c.kind == .pipe) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
     try flushOut(it, c);
-    try xform_mod.clearAll(c);
+    try xform_mod.clearAll(it, c);
     switch (sys.seek(c.fd, off + adjust, @intCast(whence))) {
         .at => {},
         .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error during seek on \"{s}\": ", .{c.name})),

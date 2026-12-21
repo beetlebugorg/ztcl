@@ -719,8 +719,10 @@ fn release(x: *Interp) void {
     }
     const own = x.mem_own.?;
     const bytes = own.bytes;
-    if (x.heap.own == own) x.heap.setOwner(ownOf(owner));
+    // The end of a channel runs its handler, which can call an alias of
+    // the parent and so make `own` current again (ztcl#2579).
     x.deinit();
+    if (x.heap.own == own) x.heap.setOwner(ownOf(owner));
     x.heap.dropOwner(own);
     const root = owner.heapRoot();
     // The next safe point collects, and its sweep gives the pages of the
@@ -866,6 +868,21 @@ fn evalContext(t: *Interp) Error!void {
     try out.appendSlice(a, info);
     try out.print(a, "\n    (\"interp eval\" body line {d})", .{t.err.proc_line});
     t.setVar("::errorInfo", .{ .str = out.items }) catch {};
+}
+
+/// Runs the command `words` of `it` in `target`, as `interp eval` does,
+/// and gives the result or the error to `it`. A handler of a channel
+/// runs so in the interpreter that made it.
+pub fn callIn(it: *Interp, target: *Interp, words: []const Value) Error!Value {
+    if (target == it) return it.callWords(words);
+    const copy = try target.alloc().alloc(Value, words.len);
+    for (words, copy) |v, *o| o.* = try carry(it, target, v);
+    const s = enter(it, target);
+    defer leave(it, target, s);
+    const was = target.allow_exceptions;
+    target.allow_exceptions = true;
+    defer target.allow_exceptions = was;
+    return if (target.evalTopWords(copy)) |v| carry(target, it, v) else |e| passError(it, target, e);
 }
 
 fn passErrorAfter(from: *Interp, to: *Interp, e: Error) Error!Value {

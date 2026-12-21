@@ -1,0 +1,2 @@
+- **A channel whose handler is gone fails with "Owner lost".** A script crashed the host when it used a channel of `chan create`, or a channel with a transform of `chan push`, after the interpreter that made it was deleted. Each command that calls the handler now gives the error of Tcl. A transform of `zlib push` works on. An error of a handler that runs in another interpreter now goes to the interpreter that uses the channel.
+<!-- area: Core -->

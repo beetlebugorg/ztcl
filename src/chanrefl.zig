@@ -52,7 +52,10 @@ fn bit(m: Method) u16 {
 pub const Refl = struct {
     filter: chan.Filter = .{ .read = fRead, .write = fWrite, .closeWrite = fCloseWrite, .deinit = fDeinit },
     drv: chan.Driver = .{ .vt = &vtable },
-    it: *Interp,
+    /// The interpreter that made the channel, which runs the handler.
+    /// Null after its delete: each method then fails with "Owner lost",
+    /// as in Tcl (ztcl#2579).
+    owner: ?*Interp,
     c: *Channel,
     /// The words of the command prefix.
     prefix: []const Value,
@@ -71,22 +74,24 @@ pub const Refl = struct {
         return r.methods & bit(m) != 0;
     }
 
-    /// Calls the method `m` with the channel name and `args`.
-    pub fn call(r: *Refl, m: Method, args: []const Value) Error!Value {
-        const it = r.it;
+    /// Calls the method `m` with the channel name and `args`, for a
+    /// command of `it`, which gets the result or the error.
+    pub fn call(r: *Refl, it: *Interp, m: Method, args: []const Value) Error!Value {
         const words = try it.alloc().alloc(Value, r.prefix.len + 2 + args.len);
         @memcpy(words[0..r.prefix.len], r.prefix);
         words[r.prefix.len] = .{ .str = @tagName(m) };
         words[r.prefix.len + 1] = .{ .str = r.c.name };
         @memcpy(words[r.prefix.len + 2 ..], args);
-        return callMethod(it, words, @tagName(m));
+        return callMethod(it, r.owner, words, @tagName(m));
     }
 };
 
 /// Calls a method of a handler of a reflected channel or transform. A
 /// code other than ok and error is an error with no level, as in Tcl.
-pub fn callMethod(it: *Interp, words: []const Value, method: []const u8) Error!Value {
-    const code: u32 = if (it.callWords(words)) |v| return v else |e| switch (e) {
+/// The handler runs in `owner`, and `it` gets the result or the error.
+pub fn callMethod(it: *Interp, owner: ?*Interp, words: []const Value, method: []const u8) Error!Value {
+    const in = owner orelse return it.fail("Owner lost", .{});
+    const code: u32 = if (@import("child.zig").callIn(it, in, words)) |v| return v else |e| switch (e) {
         error.TclBreak => 3,
         error.TclContinue => 4,
         error.TclCustom => it.err.custom_code,
@@ -109,7 +114,7 @@ fn of(f: *chan.Filter) *Refl {
 fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
     const r = of(f);
     const want: usize = @min(buf.len, @as(usize, @intCast(@max(r.c.buffersize, 1))));
-    const got = r.call(.read, &.{.{ .int = @intCast(want) }}) catch |e| {
+    const got = r.call(it, .read, &.{.{ .int = @intCast(want) }}) catch |e| {
         if (e == error.TclError and isEagain(it)) {
             r.drv.again = true;
             return 0;
@@ -139,7 +144,7 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         // The text is a copy: the write buffer of the channel changes
         // after the call, and the script can keep the value.
         const own = try more.bytesValue(it, try it.alloc().dupe(u8, rest));
-        const got = r.call(.write, &.{own}) catch |e| {
+        const got = r.call(it, .write, &.{own}) catch |e| {
             // `EAGAIN`: the handler can not take the bytes now. They
             // wait, and the channel asks for write events (ioCmd.test
             // 24.15).
@@ -147,7 +152,7 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
                 it.err.active = false;
                 it.result = Value.empty;
                 r.wleft = rest.len;
-                try rewatch(r);
+                try rewatch(it, r);
                 return;
             }
             return e;
@@ -159,7 +164,7 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         if (n > rest.len) return it.fail("write wrote more than requested", .{});
         at += @intCast(n);
     }
-    if (had > 0) try rewatch(r);
+    if (had > 0) try rewatch(it, r);
 }
 
 const vtable: chan.Driver.VTable = .{
@@ -192,8 +197,8 @@ fn dServe(d: *chan.Driver, cur: *Interp, it: *Interp) Error!bool {
     return serve(cur, it, ofD(d));
 }
 
-fn dRewatch(d: *chan.Driver) Error!void {
-    return rewatch(ofD(d));
+fn dRewatch(d: *chan.Driver, it: *Interp) Error!void {
+    return rewatch(it, ofD(d));
 }
 
 /// The count of bytes at the end of the last write that wait.
@@ -206,27 +211,27 @@ fn dSeek(d: *chan.Driver, it: *Interp, off: i64, whence: usize) Error!?i64 {
     return seek(it, ofD(d), off, whence);
 }
 
-fn dBlocking(d: *chan.Driver, _: *Interp, on: bool) Error!void {
+fn dBlocking(d: *chan.Driver, it: *Interp, on: bool) Error!void {
     const r = ofD(d);
-    if (r.has(.blocking)) _ = try r.call(.blocking, &.{.{ .int = @intFromBool(on) }});
+    if (r.has(.blocking)) _ = try r.call(it, .blocking, &.{.{ .int = @intFromBool(on) }});
 }
 
-fn dCget(d: *chan.Driver, _: *Interp, name: []const u8) Error!?Value {
+fn dCget(d: *chan.Driver, it: *Interp, name: []const u8) Error!?Value {
     const r = ofD(d);
     if (!r.has(.cget)) return null;
-    return try r.call(.cget, &.{.{ .str = name }});
+    return try r.call(it, .cget, &.{.{ .str = name }});
 }
 
-fn dCgetall(d: *chan.Driver, _: *Interp) Error!?Value {
+fn dCgetall(d: *chan.Driver, it: *Interp) Error!?Value {
     const r = ofD(d);
     if (!r.has(.cgetall)) return null;
-    return try r.call(.cgetall, &.{});
+    return try r.call(it, .cgetall, &.{});
 }
 
-fn dConfigure(d: *chan.Driver, _: *Interp, name: []const u8, v: Value) Error!bool {
+fn dConfigure(d: *chan.Driver, it: *Interp, name: []const u8, v: Value) Error!bool {
     const r = ofD(d);
     if (!r.has(.configure)) return false;
-    _ = try r.call(.configure, &.{ .{ .str = name }, v });
+    _ = try r.call(it, .configure, &.{ .{ .str = name }, v });
     return true;
 }
 
@@ -241,14 +246,14 @@ fn fDeinit(f: *chan.Filter, it: *Interp) void {
     // calls `watch`, as in Tcl.
     if (r.c.on_read != null) {
         r.c.on_read = null;
-        rewatch(r) catch {};
+        rewatch(it, r) catch {};
     }
     if (r.c.on_write != null) {
         r.c.on_write = null;
-        rewatch(r) catch {};
+        rewatch(it, r) catch {};
     }
     r.finalized = true;
-    _ = r.call(.finalize, &.{}) catch |e| {
+    _ = r.call(it, .finalize, &.{}) catch |e| {
         if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.err.code };
     };
 }
@@ -306,7 +311,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     const c = try a.create(Channel);
     c.* = .{ .name = name, .fd = -1, .readable = readable, .writable = writable, .mem = true };
     const r = try a.create(Refl);
-    r.* = .{ .it = it, .c = c, .prefix = prefix, .methods = methods };
+    r.* = .{ .owner = it, .c = c, .prefix = prefix, .methods = methods };
     c.drv = &r.drv;
     c.filter = &r.filter;
     try it.chans.table.put(a, name, c);
@@ -315,20 +320,27 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
 }
 
 /// Calls `watch` when the events with a handler change.
-pub fn rewatch(r: *Refl) Error!void {
+pub fn rewatch(it: *Interp, r: *Refl) Error!void {
     const c = r.c;
     const now: u8 = @as(u8, @intFromBool(c.on_read != null)) | @as(u8, @intFromBool(c.on_write != null or r.wleft > 0)) << 1;
-    if (now == r.watching) return;
+    if (now == r.watching or r.owner == null) return;
     r.watching = now;
     var evs: std.ArrayList(Value) = .empty;
-    if (now & 1 != 0) try evs.append(r.it.alloc(), .{ .str = "read" });
-    if (now & 2 != 0) try evs.append(r.it.alloc(), .{ .str = "write" });
+    if (now & 1 != 0) try evs.append(it.alloc(), .{ .str = "read" });
+    if (now & 2 != 0) try evs.append(it.alloc(), .{ .str = "write" });
     // Tcl drops the result and the error of `watch`.
-    _ = r.call(.watch, &.{try value.wrapList(r.it.alloc(), evs.items)}) catch |e| {
+    _ = r.call(it, .watch, &.{try value.wrapList(it.alloc(), evs.items)}) catch |e| {
         if (e == error.OutOfMemory) return e;
-        r.it.err.active = false;
-        r.it.result = Value.empty;
+        it.err.active = false;
+        it.result = Value.empty;
     };
+}
+
+/// The interpreter `gone` ends: the channel `c`, which another
+/// interpreter holds, loses the handler that ran in it.
+pub fn ownerGone(c: *Channel, gone: *Interp) void {
+    const r = ofDriver(c.drv) orelse return;
+    if (r.owner == gone) r.owner = null;
 }
 
 /// `chan postevent channel eventspec`.
@@ -379,7 +391,7 @@ pub fn seek(it: *Interp, r: *Refl, off: i64, whence: usize) Error!?i64 {
         1 => "current",
         else => "end",
     };
-    const got = try it.int(try r.call(.seek, &.{ .{ .int = off }, .{ .str = base } }));
+    const got = try it.int(try r.call(it, .seek, &.{ .{ .int = off }, .{ .str = base } }));
     if (got < 0) return it.fail("Tried to seek before origin", .{});
     return got;
 }
