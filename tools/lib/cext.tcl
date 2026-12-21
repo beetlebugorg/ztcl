@@ -165,7 +165,7 @@ proc cext::darwinFix {file} {
 # OUT, at most LIMIT lines (0 for all). It gives 1 on a difference.
 proc cext::compare {n out limit} {
     set want $out/$n.want
-    if {![catch {exec diff -u $want $out/$n.got} diff]} {
+    if {![catch {exec diff -a -u $want $out/$n.got} diff]} {
         puts "$n: ok ([regexp -all {\n} [run::read $want]] lines)"
         return 0
     }
@@ -220,7 +220,7 @@ proc cext::runIn {dir prog in out args} {
 # with the folder named OUT, at most LIMIT lines (0 for all). It gives 1
 # on a difference.
 proc cext::diffFiles {name want got out suffix differs limit} {
-    if {![catch {exec diff -u $want $got} diff]} {
+    if {![catch {exec diff -a -u $want $got} diff]} {
         puts "$name: ok$suffix"
         return 0
     }
