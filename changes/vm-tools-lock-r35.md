@@ -1,0 +1,1 @@
+- **The packages of the guest image (#2574):** BusyBox 1.37.0-r35 in place of r32, which Alpine no longer serves, so the image builds again.
