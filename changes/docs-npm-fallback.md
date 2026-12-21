@@ -1,0 +1,1 @@
+- **The docs build:** when the npm package of the release in `ZTCL_VERSION` is not published yet, the playground takes the latest package on npm, with a warning, and the docs build no longer stops.

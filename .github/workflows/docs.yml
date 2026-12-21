@@ -60,7 +60,14 @@ jobs:
         run: |
           d="$RUNNER_TEMP/npm"
           mkdir -p "$d" zig-out/lib
-          (cd "$d" && npm pack -q "@beetlebug/ztcl@$ZTCL_VERSION")
+          # A release is on GitHub before the owner approves its npm
+          # package: until then, take the latest package on npm.
+          v="$ZTCL_VERSION"
+          if ! npm view "@beetlebug/ztcl@$v" version | grep -q .; then
+            v=$(npm view @beetlebug/ztcl dist-tags.latest)
+            echo "::warning::@beetlebug/ztcl@$ZTCL_VERSION is not on npm yet: the playground uses $v"
+          fi
+          (cd "$d" && npm pack -q "@beetlebug/ztcl@$v")
           tar -xzf "$d"/beetlebug-ztcl-*.tgz -C "$d"
           cp "$d"/package/*.wasm zig-out/lib/
           # The table of the Web IDL files is not in git (ztcl#2365):
