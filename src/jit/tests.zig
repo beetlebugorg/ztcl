@@ -497,6 +497,48 @@ test "the unwinder of Windows walks through a JIT frame" {
     for (mine[1..n], walk_frames[walk_count - (n - 1) .. walk_count]) |a, b| try testing.expectEqual(a, b);
 }
 
+test "the unwinder of Windows walks through the frames of a wasm module (#2577)" {
+    if (!jit.built or builtin.os.tag != .windows) return error.SkipZigTest;
+    const page = std.heap.pageSize();
+    var r = mem.Region.init(4 * page) orelse return error.NoRegion;
+    defer r.deinit();
+    // The entry code of `wasmrt/jit_x64.zig`, with 0 in rbp as a local of
+    // a function can have, and a function with a frame of one word that
+    // calls the helper in rdi.
+    const entry = [_]u8{
+        0x53, 0x55, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, // push rbx, rbp, r12, r13, r14, r15
+        0x48, 0x83, 0xEC, 0x08, // sub rsp, 8
+        0x31, 0xED, // xor ebp, ebp
+        0xE8, 0x0F, 0x00, 0x00, 0x00, // call the function after the entry code
+        0x48, 0x83, 0xC4, 0x08, // add rsp, 8
+        0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B, 0xC3, // pop r15 to r12, rbp, rbx; ret
+    };
+    const function = [_]u8{
+        0x48, 0x83, 0xEC, 0x08, // sub rsp, 8
+        0xFF, 0xD7, // call rdi
+        0x48, 0x83, 0xC4, 0x08, 0xC3, // add rsp, 8; ret
+    };
+    const f = r.appendFrame(&(entry ++ function), .{ .wasm = entry.len }).?;
+    const func: *const fn (*const anyopaque) callconv(jit.cc) u32 = @ptrCast(@alignCast(f.ptr));
+    var mine: [32]?*anyopaque = undefined;
+    const n = walk(&mine);
+    try testing.expectEqual(@as(u32, 7), func(@ptrCast(&walkHelper)));
+    // The walk has one frame of the function and one of the entry code,
+    // then the callers of this test.
+    const lo = @intFromPtr(f.ptr);
+    var in_entry: usize = 0;
+    var in_function: usize = 0;
+    for (walk_frames[0..walk_count]) |p| {
+        const a = @intFromPtr(p);
+        if (a < lo or a >= lo + f.len) continue;
+        if (a < lo + entry.len) in_entry += 1 else in_function += 1;
+    }
+    try testing.expectEqual(@as(usize, 1), in_function);
+    try testing.expectEqual(@as(usize, 1), in_entry);
+    try testing.expect(n >= 2 and walk_count >= n + 2);
+    for (mine[1..n], walk_frames[walk_count - (n - 1) .. walk_count]) |a, b| try testing.expectEqual(a, b);
+}
+
 // ---- Executable memory on arm64 macOS ----
 
 const darwin_arm = builtin.os.tag == .macos and builtin.cpu.arch == .aarch64;

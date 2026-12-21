@@ -133,6 +133,8 @@ const Compiler = struct {
     s: Asm,
     m: *const mod.Module,
     f: *const mod.Func = undefined,
+    /// The bytes of the entry code, which is before the functions.
+    entry_len: usize = 0,
     func_labels: []Label,
     trap_labels: [16]Label = undefined,
     trap_rax: Label = undefined,
@@ -1455,7 +1457,7 @@ pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
         }
     }
     const k = try assemble(a, m, Asm.init(a), total);
-    const placed = region.append(k.s.bytes()) orelse return null;
+    const placed = region.appendFrame(k.s.bytes(), .{ .wasm = k.entry_len }) orelse return null;
     return finish(gpa, m, &k, placed);
 }
 
@@ -1510,6 +1512,7 @@ fn assemble(a: std.mem.Allocator, m: *const mod.Module, s0: Asm, total: usize) !
     try k.alu(.add, true, RSP, .{ .imm = 8 });
     for ([_]Reg{ .r15, .r14, .r13, .r12, .rbp, .rbx }) |r| try s.pop(r);
     try s.ret();
+    k.entry_len = s.buf.items.len;
     // Room for the code at once: about 12 bytes for each instruction.
     if (!s.fixed) try s.buf.ensureTotalCapacity(a, s.buf.items.len + 12 * total + 4096);
     for (m.funcs, 0..) |_, i| try k.function(i);

@@ -126,6 +126,25 @@ const win = struct {
         0x00, 0x30, 0x00, 0x50, // UWOP_PUSH_NONVOL rbx, rbp
     };
 
+    /// The unwind info of a wasm function (`wasmrt/jit_x64.zig`): its
+    /// frame is one word, and `rbp` holds a local, so it is no frame
+    /// register. The function saves no register: the entry code does.
+    const wasm_info_at = 40;
+    const wasm_info = [_]u8{
+        0x01, 0x00, 0x01, 0x00, // version 1, no prologue, 1 code, no frame register
+        0x00, 0x02, 0x00, 0x00, // UWOP_ALLOC_SMALL 8, and the fill to 2 codes
+    };
+
+    /// The unwind info of the entry code of a wasm module: the pushes of
+    /// rbx, rbp, and r12 to r15, then one word.
+    const entry_info_at = 48;
+    const entry_info = [_]u8{
+        0x01, 0x00, 0x07, 0x00, // version 1, no prologue, 7 codes, no frame register
+        0x00, 0x02, // UWOP_ALLOC_SMALL 8
+        0x00, 0xF0, 0x00, 0xE0, 0x00, 0xD0, 0x00, 0xC0, // UWOP_PUSH_NONVOL r15, r14, r13, r12
+        0x00, 0x50, 0x00, 0x30, 0x00, 0x00, // UWOP_PUSH_NONVOL rbp, rbx, and the fill to 8 codes
+    };
+
     /// The growable function table of a region, so exceptions, stack
     /// traces, and debuggers walk through JIT frames.
     const Unwind = struct {
@@ -137,7 +156,10 @@ const win = struct {
         fn init(start: [*]u8, total: usize, max_fns: usize) ?Unwind {
             const page = std.heap.pageSize();
             if (VirtualAlloc(start, page, mem_commit, page_readwrite) == null) return null;
+            comptime std.debug.assert(info_at + info.len <= wasm_info_at and wasm_info_at + wasm_info.len <= entry_info_at);
             @memcpy(start[info_at..][0..info.len], &info);
+            @memcpy(start[wasm_info_at..][0..wasm_info.len], &wasm_info);
+            @memcpy(start[entry_info_at..][0..entry_info.len], &entry_info);
             var old: u32 = 0;
             if (VirtualProtect(start, page, page_readonly, &old) == 0) return null;
             const max: u32 = @intCast(max_fns);
@@ -151,12 +173,22 @@ const win = struct {
             return .{ .table = table.?, .entries = entries, .max = max };
         }
 
-        /// Adds the function at `at`. The functions come in the order of
-        /// their addresses, as the table needs.
-        fn add(u: *Unwind, start: [*]u8, at: [*]u8, len: usize) void {
+        /// Adds the code at `at` with its frame. The code comes in the
+        /// order of the addresses, as the table needs.
+        fn add(u: *Unwind, start: [*]u8, at: [*]u8, len: usize, frame: Frame) void {
+            switch (frame) {
+                .tcl => u.addRange(start, at, len, info_at),
+                .wasm => |entry| {
+                    u.addRange(start, at, entry, entry_info_at);
+                    u.addRange(start, at + entry, len - entry, wasm_info_at);
+                },
+            }
+        }
+
+        fn addRange(u: *Unwind, start: [*]u8, at: [*]u8, len: usize, at_info: u32) void {
             if (u.count == u.max) return;
             const off: u32 = @intCast(at - start);
-            u.entries[u.count] = .{ .begin = off, .end = off + @as(u32, @intCast(len)), .unwind = info_at };
+            u.entries[u.count] = .{ .begin = off, .end = off + @as(u32, @intCast(len)), .unwind = at_info };
             u.count += 1;
             RtlGrowFunctionTable(u.table, u.count);
         }
@@ -257,6 +289,11 @@ fn spaceGive(start: [*]u8) bool {
     return true;
 }
 
+/// The frame of the code that `Region.appendFrame` gets, for the unwinder
+/// of Windows: the frame of tier 1, or the code of a wasm module, which
+/// starts with that many bytes of entry code.
+pub const Frame = union(enum) { tcl, wasm: usize };
+
 pub const Region = struct {
     /// The first usable page. The guard page is before it.
     base: [*]u8,
@@ -330,7 +367,7 @@ pub const Region = struct {
 
     /// The three steps on Windows: a commit with read and write, the copy,
     /// and read and execute, with the flush of the instruction cache.
-    fn appendWindows(r: *Region, code: []const u8) ?[]const u8 {
+    fn appendWindows(r: *Region, code: []const u8, frame: Frame) ?[]const u8 {
         const len = std.mem.alignForward(usize, code.len, r.page);
         const end = std.math.add(usize, r.used, len) catch return null;
         if (end > r.limit) return null;
@@ -348,7 +385,7 @@ pub const Region = struct {
             return null;
         }
         _ = win.FlushInstructionCache(win.GetCurrentProcess(), at, len);
-        r.unwind.add(r.base - 2 * r.page, at, code.len);
+        r.unwind.add(r.base - 2 * r.page, at, code.len, frame);
         r.used = end;
         return at[0..code.len];
     }
@@ -491,11 +528,16 @@ pub const Region = struct {
     /// region is full or a system call fails. After null from a failed
     /// system call, each later call returns null.
     pub fn append(r: *Region, code: []const u8) ?[]const u8 {
+        return r.appendFrame(code, .tcl);
+    }
+
+    /// `append` for code with the frame `frame`.
+    pub fn appendFrame(r: *Region, code: []const u8, frame: Frame) ?[]const u8 {
         if (r.stopped or code.len == 0) return null;
         r.appends += 1;
         if (r.fail_second and r.appends % 2 == 0) return null;
         if (comptime darwin) return if (r.pages) r.appendPages(code) else r.appendDarwin(code);
-        if (comptime on_win) return r.appendWindows(code);
+        if (comptime on_win) return r.appendWindows(code, frame);
         if (comptime on_uk) return r.appendUnikernel(code);
         if (comptime on_pi) return r.appendPi(code);
         const len = std.mem.alignForward(usize, code.len, r.page);
