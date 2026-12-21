@@ -228,7 +228,8 @@ pub const Verity = struct {
     salt: []const u8 = "",
     data_block: u32 = 4096,
     hash_block: u32 = 4096,
-    /// The offset of the hash tree in the file of the disk, in bytes.
+    /// The offset of the hash tree from the start of the data, in bytes:
+    /// the start of the partition when the disk has `partition_offset`.
     hash_offset: u64 = 0,
 };
 
@@ -237,6 +238,10 @@ pub const Disk = struct {
     file: []const u8,
     sha256: []const u8,
     size: u64 = 0,
+    /// The offset in bytes of the one GPT partition that holds the data
+    /// and the tree of a disk of `vm-image-v3` and later, which the command
+    /// line names by its PARTUUID (ztcl#2574). 0: no partition table.
+    partition_offset: u64 = 0,
     read_only: bool = true,
     verity: ?Verity = null,
 };
@@ -490,4 +495,15 @@ test "vmimage: the SSH keys of the release sign only release 1, the runtime key 
             try std.testing.expectEqual(@as(u64, 2), k.min_counter);
         } else try std.testing.expectEqual(@as(u64, 1), k.max_counter);
     }
+}
+
+test "vmimage: a disk of vm-image-v3 with a GPT partition named by PARTUUID (#2574)" {
+    const a = std.testing.allocator;
+    const h = "84358619f5ea5190a14355c6bf1dac2442989c2da66f6d184309c0dcd6a600cd";
+    const json = "{\"name\":\"root\",\"file\":\"x86_64-root.img\",\"sha256\":\"" ++ h ++ "\",\"size\":860160,\"partition_offset\":20480,\"read_only\":true,\"verity\":{\"root_hash\":\"" ++ h ++ "\",\"hash_offset\":806912}}";
+    const p = try std.json.parseFromSlice(Disk, a, json, .{ .ignore_unknown_fields = true });
+    defer p.deinit();
+    try std.testing.expectEqual(@as(u64, 20480), p.value.partition_offset);
+    const k: File = .{ .file = "k", .sha256 = h };
+    try checkArch(.{ .kernel = k, .cmdline = "dm-mod.waitfor=PARTUUID=84358619-f5ea-4190-a143-55c6bf1dac24 dm-mod.create=\"root,,,ro,0 1576 verity 1 PARTUUID=84358619-f5ea-4190-a143-55c6bf1dac24 PARTUUID=84358619-f5ea-4190-a143-55c6bf1dac24 4096 4096 197 197 sha256 " ++ h ++ " -\"", .disks = &.{p.value} });
 }

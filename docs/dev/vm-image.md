@@ -117,11 +117,11 @@ which downloads it with `gh` and checks it with `zig build vm-image-verify -Dvm-
 `image.tcl` makes the read-only root disk of each architecture: a squashfs of BusyBox with a link for each applet (`/bin/sh`, `/bin/ls`, ...), the time zone data in `/usr/share/zoneinfo`, and the agent, padded to whole 4 KiB blocks, then the `dm-verity` hash tree after the data (`veritysetup format --no-superblock`, with a salt that comes from the name of the architecture). The command line of the manifest boots it with no initramfs:
 
 ```
-init=/sbin/agent root=/dev/dm-0 rootfstype=squashfs ro dm-mod.waitfor=/dev/vda
-dm-mod.create="root,,,ro,0 SECTORS verity 1 /dev/vda /dev/vda 4096 4096 BLOCKS BLOCKS sha256 ROOT_HASH SALT"
+init=/sbin/agent root=/dev/dm-0 rootfstype=squashfs ro dm-mod.waitfor=PARTUUID=UUID
+dm-mod.create="root,,,ro,0 SECTORS verity 1 PARTUUID=UUID PARTUUID=UUID 4096 4096 BLOCKS BLOCKS sha256 ROOT_HASH SALT"
 ```
 
-The disk is the first virtio-blk disk of the guest (`/dev/vda`), read-only. A block that does not match the tree gives an error of read in the guest. The build is reproducible: the kernel and BusyBox get a fixed time, user, and host (`SOURCE_DATE_EPOCH`, `KBUILD_BUILD_*`), and squashfs gets fixed times and owners. The log of `image.tcl` prints the SHA-256 of the kernel and of the disk, and the root hash, of each architecture.
+The disk is a GPT disk with one partition at LBA 40 that holds the squashfs and its tree (`vmg::gpt` of `tools/lib/vmg.tcl`, after section 5.3 of the UEFI 2.10 specification), read-only. UUID is the PARTUUID of the partition, made from the root hash. The guest on macOS probes its virtio disks in parallel, so the names `/dev/vda` and `/dev/vdb` can swap from boot to boot; the kernel finds the partition by its PARTUUID in each order. The manifest gives the offset of the partition in `partition_offset`, and `hash_offset` counts from the start of the partition. The images `vm-image-v1` and `vm-image-v2` have no partition table and name `/dev/vda` and `/dev/vdb`: ztcl probes their disks in order (ztcl#2574). `tools/vm-guest/test-disk-order.tcl` boots a release in QEMU with the disks in both orders. A block that does not match the tree gives an error of read in the guest. The build is reproducible: the kernel and BusyBox get a fixed time, user, and host (`SOURCE_DATE_EPOCH`, `KBUILD_BUILD_*`), and squashfs gets fixed times and owners. The log of `image.tcl` prints the SHA-256 of the kernel and of the disk, and the root hash, of each architecture.
 
 ### The tools disk
 

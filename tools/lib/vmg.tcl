@@ -94,3 +94,76 @@ proc vmg::cpio {root out {gzip 0}} {
     }
     cd $old
 }
+
+# A GUID of 32 hex digits from the hex digits of HEX, as the text of the
+# command line: version 4 and the variant of RFC 4122, so that the kernel
+# and the tools read it as a random GUID.
+proc vmg::guid {hex} {
+    set h [string tolower [string range $hex 0 31]]
+    set h [string replace $h 12 12 4]
+    scan [string index $h 16] %x n
+    set v [format %x [expr {($n & 0x3) | 0x8}]]
+    set h [string replace $h 16 16 $v]
+    return "[string range $h 0 7]-[string range $h 8 11]-[string range $h 12 15]-[string range $h 16 19]-[string range $h 20 31]"
+}
+
+# The 16 bytes of a GUID on the disk: the first three fields are little
+# endian, the last two are bytes in order (UEFI 2.10, appendix A).
+proc vmg::guidBytes {guid} {
+    lassign [split $guid -] a b c d e
+    binary format issH4H12 0x$a 0x$b 0x$c $d $e
+}
+
+# A GPT header of 512 bytes for vmg::gpt: MY is its LBA, ALT the LBA of
+# the other header, AT the first LBA of its entries.
+proc vmg::gptHeader {my alt at first_usable last_usable diskguid ecrc} {
+    set h [binary format a8iiiiwwww "EFI PART" 0x10000 92 0 0 $my $alt $first_usable $last_usable]
+    append h [vmg::guidBytes $diskguid] [binary format wiii $at 128 128 $ecrc]
+    set h [string replace $h 16 19 [binary format i [zlib crc32 $h]]]
+    return $h[string repeat \0 [expr {512 - 92}]]
+}
+
+# Wraps the image IN in a GPT disk OUT with one partition at LBA 40 (on a
+# 4 KiB bound), of type "Linux filesystem data" and with the unique GUID
+# PARTUUID and the name NAME (ASCII, at most 36 letters). The layout
+# follows UEFI 2.10, section 5.3: a protective MBR in LBA 0, the header
+# in LBA 1, 128 entries of 128 bytes in LBAs 2 to 33, and the backup
+# entries and header at the end of the disk. The disk GUID is DISKGUID. The same inputs give the same bytes. The size of IN is
+# a multiple of 4,096. Returns the offset of the partition in bytes.
+proc vmg::gpt {in out name partuuid diskguid} {
+    set data [file size $in]
+    if {$data % 4096} {vmg::die "gpt: $in is not a multiple of 4096 bytes"}
+    set first 40
+    set sectors [expr {$data / 512}]
+    # The backup: 32 sectors of entries and one of the header, after the
+    # partition, with the end of the disk on a 4 KiB bound.
+    set total [expr {(($first + $sectors + 33 + 7) / 8) * 8}]
+    set last [expr {$total - 1}]
+    set entry [vmg::guidBytes 0fc63daf-8483-4772-8e79-3d69d8477de4]
+    append entry [vmg::guidBytes $partuuid]
+    append entry [binary format www $first [expr {$first + $sectors - 1}] 0]
+    # The name in UTF-16LE, 72 bytes with zeros after it.
+    foreach ch [split $name ""] {append entry [binary format s [scan $ch %c]]}
+    append entry [string repeat \0 [expr {72 - 2 * [string length $name]}]]
+    set entries $entry[string repeat \0 [expr {127 * 128}]]
+    set ecrc [zlib crc32 $entries]
+    set lu [expr {$total - 34}]
+    set primary [vmg::gptHeader 1 $last 2 34 $lu $diskguid $ecrc]
+    set backup [vmg::gptHeader $last 1 [expr {$total - 33}] 34 $lu $diskguid $ecrc]
+    # The protective MBR: one entry of type 0xEE over the disk.
+    set mbr [string repeat \0 446]
+    append mbr [binary format cc3cc3ii 0 {0 2 0} 0xee {0xff 0xff 0xff} 1 [expr {min($total - 1, 0xffffffff)}]]
+    append mbr [string repeat \0 48] \x55\xaa
+    set f [open $out w]
+    fconfigure $f -translation binary
+    puts -nonewline $f $mbr$primary$entries
+    puts -nonewline $f [string repeat \0 [expr {($first - 34) * 512}]]
+    set i [open $in]
+    fconfigure $i -translation binary
+    fcopy $i $f
+    close $i
+    puts -nonewline $f [string repeat \0 [expr {($total - 33 - $first - $sectors) * 512}]]
+    puts -nonewline $f $entries$backup
+    close $f
+    return [expr {$first * 512}]
+}

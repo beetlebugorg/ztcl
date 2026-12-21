@@ -41,3 +41,11 @@ Microsoft, the documentation of Winsock 2 (https://learn.microsoft.com/windows/w
 **License:** the text of the documents. ztcl copies no text and no code from them.
 
 **How ztcl uses it:** `src/vm/nat/os_windows.zig`, the system calls of the NAT engine of `-net nat` on the Windows Hypervisor Platform: the poll set of the engine on `WSAPoll`, the sockets of the UDP flows and of the TCP connections, and the DNS server of the host.
+
+## The GUID partition table
+
+UEFI Forum, "Unified Extensible Firmware Interface (UEFI) Specification", version 2.10, section 5.3 (GUID Partition Table Disk Layout) and appendix A (GUID and Time Formats). https://uefi.org/specifications
+
+**License:** the text of the specification. ztcl copies no text and no code from it. No partition tool was read.
+
+**How ztcl uses it:** `vmg::gpt` of `tools/lib/vmg.tcl` writes the disks of the guest image as GPT disks with one partition: the protective MBR, the primary and backup headers with their CRC-32, the array of 128 entries, and the byte order of a GUID on the disk (ztcl#2574). The command line of the image names the partition by its PARTUUID, which `dm-mod.create` and `dm-mod.waitfor` accept, as a boot in QEMU shows.

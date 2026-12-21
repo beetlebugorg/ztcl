@@ -197,6 +197,13 @@ jobs:
           cp in/vm-guest-x86_64/ztcl-agent rel/x86_64-ztcl-agent
           tclsh tools/vm-guest/manifest.tcl ztcl-guest-test "0.0.0-${GITHUB_SHA::12}" "${GITHUB_RUN_NUMBER}" 0.1.0 \
             in/vm-guest/arm64.json in/vm-guest-x86_64/x86_64.json > rel/manifest.json
+      # The guest finds its disks in each order (ztcl#2574): QEMU with no
+      # KVM, both architectures, the root disk first and then the tools
+      # disk first.
+      - name: Boot with the disks in both orders
+        run: |
+          sudo apt-get install -y -qq qemu-system-x86 qemu-system-arm > /dev/null
+          tclsh tools/vm-guest/test-disk-order.tcl rel
       - name: Sign with the test key
         run: |
           key=$(mktemp)

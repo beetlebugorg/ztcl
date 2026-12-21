@@ -17,7 +17,7 @@ if {$mode eq "good"} {
     puts "start to the first exec: [expr {([clock microseconds] - $t0) / 1000.0}] ms"
     check "the root is dm-verity on squashfs" [string match "root*squashfs ro*" [string map {\n " "} [dict get $r stdout]]] 1
     check "the root is read-only" [dict get [ztcl::vm exec $vm {*}$sh {echo x > /x 2>/dev/null; echo $?}] stdout] "1\n"
-    # The tools disk: dm-1 on /dev/vdb, through dm-verity, with bash and git
+    # The tools disk: dm-1 on the partition of the second disk, through dm-verity, with bash and git
     # of musl in a chroot. The first read of the disk through verity can
     # take longer than the 30 s with no output of exec on the nested KVM
     # of a `ztcl` program, so this exec waits up to 3 minutes.

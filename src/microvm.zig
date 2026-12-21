@@ -1294,7 +1294,8 @@ const mac = if (on_mac) struct {
             cfg.kernel = r.kernel;
             cfg.initrd = r.initrd;
             cfg.cmdline = try std.fmt.allocPrint(a, "console=hvc0 {s}{s}", .{ asyncProbe(r.cmdline), r.cmdline });
-            // The disks of the image come first: /dev/vda is its root.
+            // The disks of the image come first. The command line names its
+            // root by PARTUUID (vm-image-v3) or as /dev/vda (ztcl#2574).
             var all: std.ArrayList(vz.Disk) = .empty;
             for (r.disks) |p| try all.append(a, .{ .path = p, .read_only = true });
             image_disks = r.disks.len;
@@ -3743,7 +3744,8 @@ const win = if (on_whp) struct {
         g.* = .{ .name = "", .machine = undefined, .kernel = &.{}, .initrd = &.{}, .cmdline = &.{}, .disks = &.{}, .disk_fds = &.{}, .console_vm = -1, .console_host = -1, .warm = warm };
         var made = false;
         errdefer if (!made) freeGuest(it, g);
-        // The disks of an image come first, read-only: /dev/vda is its root.
+        // The disks of an image come first, read-only. Its command line
+        // names its root by PARTUUID (vm-image-v3) or as /dev/vda.
         var image_disks: []i32 = &.{};
         if (image) |name| {
             const l = try loadImage(it, ga, name);

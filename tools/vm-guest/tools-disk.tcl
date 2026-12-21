@@ -7,9 +7,10 @@
 #
 #   ARCH=arm64 tclsh tools/vm-guest/tools-disk.tcl
 #
-#   out/tools.img      a squashfs of the packages (the musl C library, bash,
-#                      git, jq, the root certificates, and their libraries)
-#                      with its dm-verity hash tree after the data
+#   out/tools.img      a GPT disk with one partition: a squashfs of the
+#                      packages (the musl C library, bash, git, jq, the
+#                      root certificates, and their libraries) with its
+#                      dm-verity hash tree after the data
 #   out/tools.json     its entry for the disks of the manifest
 #   out/busybox        BusyBox of the package busybox-static (musl, static)
 #   out/zoneinfo/      the time zone data of the package tzdata
@@ -104,10 +105,20 @@ set v [vmg::verity $out/tools.img $salt $out/tools-verity.txt]
 set blocks [dict get $v blocks]
 set data [dict get $v data]
 set hash [dict get $v hash]
+# The disk is a GPT disk with one partition that holds the squashfs and
+# its tree. The command line names the partition by its PARTUUID, which
+# comes from the root hash: the order of the disks in the guest can
+# change from boot to boot (ztcl#2574).
+set uuid [vmg::guid $hash]
+file rename -force $out/tools.img $out/tools.part
+set part [vmg::gpt $out/tools.part $out/tools.img tools $uuid [vmg::guid $salt]]
+file delete $out/tools.part
 set sum [vmg::sum $out/tools.img]
-vmg::write $out/tools.json "\{\"name\":\"tools\",\"file\":\"$arch-tools.img\",\"sha256\":\"$sum\",\"size\":[file size $out/tools.img],\"read_only\":true,\"verity\":\{\"root_hash\":\"$hash\",\"salt\":\"$salt\",\"data_block\":4096,\"hash_block\":4096,\"hash_offset\":$data\}\}\n"
-# The table of dm-verity for the second disk, /dev/vdb, for image.tcl.
-vmg::write $out/tools-table.txt "0 [expr {$blocks * 8}] verity 1 /dev/vdb /dev/vdb 4096 4096 $blocks $blocks sha256 $hash $salt\n"
+vmg::write $out/tools.json "\{\"name\":\"tools\",\"file\":\"$arch-tools.img\",\"sha256\":\"$sum\",\"size\":[file size $out/tools.img],\"partition_offset\":$part,\"read_only\":true,\"verity\":\{\"root_hash\":\"$hash\",\"salt\":\"$salt\",\"data_block\":4096,\"hash_block\":4096,\"hash_offset\":$data\}\}\n"
+# The table of dm-verity for the tools disk, and the device that the
+# kernel waits for, for image.tcl.
+vmg::write $out/tools-table.txt "0 [expr {$blocks * 8}] verity 1 PARTUUID=$uuid PARTUUID=$uuid 4096 4096 $blocks $blocks sha256 $hash $salt\n"
+vmg::write $out/tools-device.txt PARTUUID=$uuid\n
 file delete -force $work
 puts "$arch: tools.img $sum"
 puts "$arch: tools verity root hash $hash"
