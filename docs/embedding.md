@@ -325,6 +325,7 @@ bindgen writes `include/ztcl.h` and both bindings from the model of the API, `sr
 | `ztcl_result_ptr`, `ztcl_result_len` | The result or the error message. |
 | `ztcl_output_ptr`, `ztcl_output_len`, `ztcl_output_clear` | The text of `puts`. |
 | `ztcl_set_compute_limit`, `ztcl_set_mem_limit` | The limits. |
+| `ztcl_set_child_heap(h, 1)` | Each later child of `interp create` gets a heap of its own, so its count of `interp limit memory` is exact. |
 | `ztcl_set_gc_stress(h, n)` | A test mode: a collection at each Nth safe point. |
 
 The result pointer is valid until the next `ztcl_eval`. The build reclaims memory while a script runs. A long loop in a native command other than `catch`, `try`, `eval`, `uplevel`, `apply`, `namespace eval`, or a method, for example the body of `lmap`, holds its garbage until that command ends. The memory limit still stops it.

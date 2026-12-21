@@ -171,9 +171,15 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     defer if (self_lim) @import("../interplimit.zig").leaveSelf(it);
     // A child over its limit of `interp limit memory` (ztcl#2543) fails
     // before it runs, and at the end of a run, after a collection.
+    // A child with a heap of its own collects first, outside a script:
+    // its count then has no garbage, so it stops at the same step as a
+    // count of its live pages (ztcl#2569).
     const lim = @import("../interplimit.zig");
+    const own_heap = it.parent != null and it.isRoot();
+    if (own_heap and lim.memOver(it)) it.collect();
     var r = if (if (lim.memOver(it)) it.memCheck() else {}) |_| it.evalTopInner(body) else |e| e;
     if (r) |v| {
+        if (own_heap and lim.memOver(it)) it.collect();
         if (lim.memOver(it)) r = if (it.memPointBody(false)) v else |e| e;
     } else |_| {}
     // A refused request becomes the error of the memory limit, also
@@ -200,8 +206,7 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
 /// the script can free the data. The script `s` is a pin during the
 /// collection, because no other root holds it.
 pub fn startTop(it: *Interp, keep: usize) Allocator.Error!void {
-    var root = it;
-    while (root.parent) |p| root = p;
+    const root = it.heapRoot();
     const c = &root.counter;
     c.setOverStart(false);
     if (c.used <= root.mem_limit) return;
@@ -213,9 +218,7 @@ pub fn startTop(it: *Interp, keep: usize) Allocator.Error!void {
 
 /// The counter of the root interpreter. Only it counts allocations.
 pub fn rootCounter(it: *Interp) *Counting {
-    var root = it;
-    while (root.parent) |p| root = p;
-    return &root.counter;
+    return &it.heapRoot().counter;
 }
 
 /// The top-level eval of `interp eval`, which passes codes on as with

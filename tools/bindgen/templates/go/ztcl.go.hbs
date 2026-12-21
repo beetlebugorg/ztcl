@@ -60,6 +60,14 @@ type Error struct{ Message string }
 
 func (e *Error) Error() string { return e.Message }
 
+// cBool is the C int of a bool parameter.
+func cBool(b bool) C.int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // Command is the function of a command of Register. It gets the words of
 // one call, the name of the command first, and gives the result of the
 // command, or an error whose text is the message of the Tcl error.

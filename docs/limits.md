@@ -54,6 +54,7 @@ The heap of an interpreter and its children never goes above twice the memory li
 - At the limit, the script stops with the error `the script used too much memory`.
 - The collector can move the point of the error between two runs. `--gc off` (Zig: `gc_on = false`) makes it exact.
 - `ztcl`: `--mem BYTES` (default 2 GiB). Zig: `Interp.mem_limit`. JS: `memLimit`.
+- `interp limit PATH memory` counts the pages of the heap that a child took. A child shares the heap and the collector of its parent by default, so its count can change with the garbage of the parent. An embedder gives each new child a heap of its own with `ztcl_set_child_heap(h, 1)` (Zig: `Interp.child_own_heap`): the count of such a child depends only on its own scripts, and values pass between the heaps as copies. `interp share` and `interp transfer` of a channel between two heaps then fail.
 - The process can hold up to 16 MiB more than the count of the heap. These are free pages of the heap that the interpreter keeps for its next pages, so a collection does not give them to the system and map them again. The count and the limit do not include them. Zig: `Interp.counter.spare.max` (0 gives each free page back at once).
 
 Nesting limits also protect the native stack: the recursion limit of Tcl, 1000 levels by default (`interp recursionlimit`), 2000 levels of nested scripts, and a limit of the native stack itself.

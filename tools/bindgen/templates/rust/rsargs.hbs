@@ -1,1 +1,1 @@
-{{#each params}}, {{#if (eq type "text")}}{{name}}.as_ptr() as *const c_char, {{name}}.len(){{else}}{{name}}{{/if}}{{/each}}
+{{#each params}}, {{#if (eq type "text")}}{{name}}.as_ptr() as *const c_char, {{name}}.len(){{else if (eq type "bool")}}{{name}} as c_int{{else}}{{name}}{{/if}}{{/each}}

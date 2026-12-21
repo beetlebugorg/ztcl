@@ -487,9 +487,7 @@ fn install(it: *Interp) interp.Error!void {
 /// The memory count of the root interpreter of `it`, which the heap of
 /// each of its children uses.
 fn counterOf(it: *Interp) *interp.Counting {
-    var root = it;
-    while (root.parent) |p| root = p;
-    return &root.counter;
+    return &it.heapRoot().counter;
 }
 
 /// Counts the pages of the terminal toward the memory limit: the change

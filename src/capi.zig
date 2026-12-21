@@ -147,6 +147,10 @@ pub const core = struct {
         return h.it.compute_limit;
     }
 
+    pub fn set_child_heap(h: *Handle, own: bool) void {
+        h.it.child_own_heap = own;
+    }
+
     pub fn set_mem_limit(h: *Handle, bytes: usize) void {
         h.it.mem_limit = bytes;
     }
@@ -358,6 +362,7 @@ fn cTypes(comptime T: type) []const type {
         Output => &.{ ?OutputFn, ?*anyopaque },
         Command => &.{ ?CommandFn, ?*anyopaque },
         u64, usize => &.{T},
+        bool => &.{c_int},
         else => @compileError("cApi: no C form of " ++ @typeName(T)),
     };
 }
@@ -471,6 +476,7 @@ fn run(comptime f: model.Fn, c: anytype) CResult(@typeInfo(@TypeOf(@field(core, 
             []const u8 => c[k][0..c[k + 1]],
             Output => .{ .f = c[k], .ctx = c[k + 1] },
             Command => .{ .f = c[k], .ctx = c[k + 1] },
+            bool => c[k] != 0,
             else => c[k],
         };
         k += comptime cTypes(T).len;
@@ -511,6 +517,7 @@ fn checkModel(comptime f: model.Fn, comptime got: []const type, comptime got_ret
         .output => .{ ?OutputFn, ?*anyopaque },
         .command => .{ ?CommandFn, ?*anyopaque },
         .u64 => .{u64},
+        .bool => .{c_int},
         .usize => .{usize},
         else => @compileError(name ++ ": no C form of the parameter " ++ p.name),
     };

@@ -85,8 +85,7 @@ pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
     // The collector finds the root through this field, also while
     // the child runs its startup script.
     it.parent = parent;
-    var root = parent;
-    while (root.parent) |p| root = p;
+    const root = parent.heapRoot();
     const h = parent.heap;
     const own = try h.newOwner(parent.mem_own);
     errdefer h.dropOwner(own);
@@ -102,6 +101,39 @@ pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
     const prev = h.own;
     h.setOwner(own);
     defer h.setOwner(prev);
+    try it.start();
+    @import("../observehook.zig").added(it);
+}
+
+/// Makes a child interpreter with a heap of its own (ztcl#2569): the
+/// collector of the parent never marks its pages, so its count depends
+/// only on its own scripts. Values cross between the two heaps as
+/// copies (`child.carry`).
+pub fn initChildOwn(it: *Interp, parent: *Interp) Allocator.Error!void {
+    // The allocator under the counter of the heap root: the counter of
+    // the child counts its own bytes once, and `Counting.up` gives them
+    // to the parent.
+    const gpa = parent.heapRoot().counter.child;
+    it.* = .{ .counter = .{ .child = gpa }, .heap = undefined };
+    it.parent = parent;
+    // The record of the heap counts in the parent, as the record of the
+    // interpreter does.
+    const h = try parent.heap.backing.create(Heap);
+    errdefer parent.heap.backing.destroy(h);
+    h.* = Heap.init(it.counter.allocator());
+    h.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
+    h.small = true;
+    // The free pages of a sweep go back at once: the count of the child
+    // is its live pages, as the count of a heap owner is.
+    h.keep_min = 0;
+    it.own_heap = h;
+    it.heap = h;
+    h.over_fn = Counting.ownerOver;
+    h.over_ctx = &it.counter;
+    it.counter.up = &parent.heapRoot().counter;
+    it.counter.up_owner = parent.mem_own;
+    errdefer it.counter.detach();
+    it.setRoots();
     try it.start();
     @import("../observehook.zig").added(it);
 }
@@ -506,9 +538,7 @@ pub fn deinit(it: *Interp) void {
     @import("../meter.zig").deinitInterp(it);
     if (comptime thread_mod.supported) thread_mod.endGroup(it);
     if (!it.isRoot()) {
-        var root = it.parent.?;
-        while (root.parent) |p| root = p;
-        root.counter.unfollow(&it.counter);
+        it.parent.?.heapRoot().counter.unfollow(&it.counter);
     }
     @import("../child.zig").destroyAll(it);
     @import("../interplimit.zig").free(it);
@@ -543,7 +573,8 @@ pub fn deinit(it: *Interp) void {
         const h = it.own_heap.?;
         h.deinit();
         it.own_heap = null;
-        it.counter.child.destroy(h);
+        // A child with a heap of its own got the record from its parent.
+        if (it.parent) |p| p.heap.backing.destroy(h) else it.counter.child.destroy(h);
     }
     it.counter.releaseSpare();
     jit_mod.destroy(it);

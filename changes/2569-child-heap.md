@@ -1,0 +1,2 @@
+- **A child can have a heap of its own.** `ztcl_set_child_heap(h, 1)` (Zig: `Interp.child_own_heap`) gives each later child of `interp create` a heap of its own. Its count of `interp limit memory` then depends only on its own scripts: the garbage of the parent no longer moves the step at which it stops. The parent and its limits still count the bytes of the child. `interp share` and `interp transfer` of a channel between two heaps fail for now.
+<!-- area: Core -->

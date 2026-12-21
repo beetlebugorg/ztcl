@@ -55,8 +55,7 @@ fn eql(a: []const u8, b: []const u8) bool {
 fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
     const s = try from.str(v);
     if (from.heap == to.heap and (s.len == 0 or from.heap.find(@intFromPtr(s.ptr)) != null)) {
-        var root = to;
-        while (root.parent) |p| root = p;
+        const root = to.heapRoot();
         if (!root.counter.admits(s.len)) return error.OutOfMemory;
         return .{ .str = s };
     }
@@ -254,11 +253,13 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     const a = it.alloc();
     const raw = it.heap.backing;
     const child = raw.create(Interp) catch return error.OutOfMemory;
-    child.initChild(it) catch {
+    const own_heap = it.child_own_heap;
+    (if (own_heap) child.initChildOwn(it) else child.initChild(it)) catch {
         raw.destroy(child);
         return error.OutOfMemory;
     };
     child.parent = it;
+    child.child_own_heap = own_heap;
     // An error of the setup below frees the child.
     errdefer release(child);
     child.is_safe = safe or it.is_safe;
@@ -359,8 +360,10 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     if (child.tclsh_init and !child.is_safe) try initScript(it, child);
     // A safe child reads the plain natives that it has in common with
     // the other safe children of `it` from one table (#2554). The first
-    // safe child gives the table; it has run no script yet.
-    if (child.is_safe) {
+    // safe child gives the table; it has run no script yet. A child with
+    // a heap of its own keeps its own table: the records of the table
+    // live in the heap of the first child (ztcl#2569).
+    if (child.is_safe and child.heap == it.heap) {
         const base = it.safe_base orelse blk: {
             const b = try child.commands.makeBase(a);
             it.safe_base = b;
@@ -405,6 +408,9 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     if (std.mem.lastIndexOf(u8, key, "::")) |ix| _ = try it.internNs(key[0..ix]);
     try it.commands.put(a, key, cmd);
     it.epoch += 1;
+    // A child with a heap of its own starts from its live bytes: the
+    // garbage of its setup does not count toward its limit (ztcl#2569).
+    if (own_heap) child.collect();
     return child;
 }
 
@@ -704,13 +710,19 @@ pub fn ownOf(x: *Interp) ?*@import("heap.zig").Owner {
 
 fn release(x: *Interp) void {
     const owner = x.parent.?;
+    if (x.isRoot()) {
+        // A child with a heap of its own (ztcl#2569) frees the heap.
+        x.deinit();
+        x.counter.detach();
+        owner.heap.backing.destroy(x);
+        return;
+    }
     const own = x.mem_own.?;
     const bytes = own.bytes;
     if (x.heap.own == own) x.heap.setOwner(ownOf(owner));
     x.deinit();
     x.heap.dropOwner(own);
-    var root = owner;
-    while (root.parent) |p| root = p;
+    const root = owner.heapRoot();
     // The next safe point collects, and its sweep gives the pages of the
     // child back to the system (#2567).
     if (root.heap.giveBack(bytes)) root.counter.rearm(0);
@@ -923,7 +935,9 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
     }
     const t = al.target;
     const words = try t.alloc().alloc(Value, al.words.len + argv.len - 1);
-    @memcpy(words[0..al.words.len], al.words);
+    if (t.heap == it.heap) @memcpy(words[0..al.words.len], al.words) else {
+        for (al.words, words[0..al.words.len]) |v, *o| o.* = try carry(it, t, v);
+    }
     for (argv[1..], words[al.words.len..]) |v, *o| o.* = try carry(it, t, v);
     const s = enter(it, t);
     const r = callTarget(t, words, true) catch |e| blk: {
@@ -973,8 +987,13 @@ fn callTarget(t: *Interp, words: []Value, other: bool) Error!Value {
 pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Interp, words: []const Value) Error!Value {
     const a = src.alloc();
     if (words.len > 0) try checkLoop(it, src, src_name, target, try it.str(words[0]));
-    const copy = try target.alloc().alloc(Value, words.len);
-    for (words, copy) |v, *o| o.* = try carry(it, target, v);
+    // The words live in the heap of the alias record, the heap of
+    // `src`: a target with a heap of its own gets copies at each call
+    // (`aliasRun`), so no record of one heap points into another
+    // (ztcl#2569).
+    const home = if (src.heap == target.heap) target else src;
+    const copy = try home.alloc().alloc(Value, words.len);
+    for (words, copy) |v, *o| o.* = try carry(it, home, v);
     const al = try a.create(Alias);
     // The name of an alias counts from the global namespace, as in Tcl,
     // also when the command runs in another namespace.

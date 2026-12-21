@@ -31,8 +31,7 @@ pub fn setGcStress(it: *Interp, n: u32) void {
     it.heap.stress = n;
     it.heap.stress_left = 0;
     it.heap.stress_alloc = n != 0 and gc.native_scan;
-    var root = it;
-    while (root.parent) |p| root = p;
+    const root = it.heapRoot();
     root.counter.rearm(if (n != 0) 0 else @import("../heap.zig").min_threshold);
 }
 
@@ -74,8 +73,7 @@ pub inline fn memPoint(it: *Interp, vm_point: bool) Error!void {
 /// with it off (rule 10, #2484).
 pub fn observeStep(p: *anyopaque) callconv(.c) bool {
     const it: *Interp = @ptrCast(@alignCast(p));
-    var root = it;
-    while (root.parent) |q| root = q;
+    const root = it.heapRoot();
     @import("../observehook.zig").publish(it);
     root.counter.sync();
     // The decision reads the counts alone: the service can ask again
@@ -136,7 +134,8 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
         if (root.worker) |w| try thread_mod.safePoint(it, w);
     }
     if (it.cancel_flags.load(.acquire) != 0) try it.cancelPoint();
-    const c = &root.counter;
+    const hroot = it.heapRoot();
+    const c = &hroot.counter;
     var want = c.used >= c.gc_at or it.counter.used > it.mem_limit or @import("../interplimit.zig").memOver(it);
     const stress = h.stress != 0;
     if (stress) want = (!gc.precise or vm_point) and h.stressDue() or it.counter.used > it.mem_limit;
@@ -155,13 +154,18 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
             // bytes. A counter above the threshold with memory out of
             // the heap would else collect again after 1 MiB (#2518).
             if (collected) next = c.used +| @max(h.threshold -| h.live_bytes, 1 << 20);
-            if (collected and c.used <= root.mem_limit) c.over_start = false;
+            if (collected and c.used <= hroot.mem_limit) c.over_start = false;
         }
     }
     // A precise build that waits for a clean safe point keeps `trip`
     // high, so the next clean point of `vm.exec` collects.
-    const waiting = gc.precise and !collected and root.gc.on and it.gc.scope != 0;
+    const waiting = gc.precise and !collected and hroot.gc.on and it.gc.scope != 0;
     if (stress) c.rearm(0) else if (!waiting) c.rearm(next);
+    // A child with a heap of its own past only its limit of `interp limit
+    // memory` waits for a clean point, which collects first: its count
+    // then has no garbage, so it stops at the same step in each run
+    // (ztcl#2569). The hard cap still holds in between.
+    if (waiting and it.parent != null and it.isRoot() and !it.overLimit()) return;
     try it.memCheck();
 }
 
@@ -387,6 +391,16 @@ pub fn dropFixedCaches(it: *Interp) void {
 /// True when this interpreter owns its heap.
 pub fn isRoot(it: *const Interp) bool {
     return if (it.own_heap) |h| it.heap == h else false;
+}
+
+/// The interpreter that owns the heap of `it`: the nearest ancestor,
+/// or `it`, whose `own_heap` is the heap of `it`. A child with an own
+/// heap is its own heap root; a child on the shared heap climbs to
+/// the interpreter that made the heap.
+pub fn heapRoot(it: *const Interp) *Interp {
+    var r = it;
+    while (!r.isRoot()) r = r.parent orelse break;
+    return @constCast(r);
 }
 
 /// Tells the heap how to find the roots of a collection.

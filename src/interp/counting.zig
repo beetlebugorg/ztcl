@@ -32,6 +32,17 @@ pub const Counting = struct {
     /// keeps the check of the memory limit one load in each interpreter.
     followers: ?*Counting = null,
     next_follower: ?*Counting = null,
+    /// A child with a heap of its own (ztcl#2569): the counter of the
+    /// heap root of its parent, and the heap owner of its parent. Each
+    /// change of `used` goes to both, so the limits of the parent and of
+    /// `interp limit memory` of each ancestor count the child.
+    up: ?*Counting = null,
+    up_owner: ?*@import("../heap.zig").Owner = null,
+    /// The bytes that `up` and `up_owner` count for this counter.
+    sent: usize = 0,
+    /// The limit of `interp limit memory` on an interpreter with a heap
+    /// of its own: past it, a safe point is due, which checks the limit.
+    lim: usize = std.math.maxInt(usize),
     /// True after the counter refused a request above the hard cap. The
     /// next limit check then stops the script, and `catch` cannot catch
     /// the error. `evalTop` clears the flag.
@@ -105,6 +116,7 @@ pub const Counting = struct {
 
     pub fn sync(c: *Counting) void {
         c.mem_peak = @max(c.mem_peak, c.used);
+        if (c.used > c.lim) c.gc_at = 0;
         c.trip = c.tripOf();
         var f = c.followers;
         while (f) |x| : (f = x.next_follower) {
@@ -113,6 +125,49 @@ pub const Counting = struct {
             x.refused = c.refused;
             x.over_start = c.over_start;
         }
+        if (c.up != null and c.used != c.sent) c.send();
+    }
+
+    /// Gives the change of `used` since the last call to `up` and to the
+    /// owners of `up_owner`. An owner past its limit makes the next safe
+    /// point of this counter check the limits.
+    fn send(c: *Counting) void {
+        const u = c.up.?;
+        var over = false;
+        var at = c.up_owner;
+        if (c.used > c.sent) {
+            const d = c.used - c.sent;
+            u.used += d;
+            while (at) |o| : (at = o.parent) {
+                o.bytes += d;
+                if (o.bytes > o.limit) over = true;
+            }
+        } else {
+            const d = c.sent - c.used;
+            u.used -|= d;
+            while (at) |o| : (at = o.parent) o.bytes -|= d;
+        }
+        c.sent = c.used;
+        u.sync();
+        var x: ?*Counting = u;
+        while (x) |y| : (x = y.up) if (y.used > y.lim) {
+            over = true;
+        };
+        if (over) {
+            c.gc_at = 0;
+            c.trip = c.tripOf();
+        }
+    }
+
+    /// Ends the link of `up`: the parent no longer counts this counter.
+    pub fn detach(c: *Counting) void {
+        if (c.up == null) return;
+        const keep = c.used;
+        c.used = 0;
+        c.send();
+        c.used = keep;
+        c.up = null;
+        c.up_owner = null;
     }
 
     /// The bytes above the hard cap for the report of an error at the top
@@ -130,6 +185,11 @@ pub const Counting = struct {
         // bytes above the cap, so the error of the memory limit reaches
         // the caller.
         const grace: usize = if (c.reporting) report_grace else 0;
+        if (c.up) |u| if (!u.fits(more)) {
+            c.refused = true;
+            c.sync();
+            return false;
+        };
         if (c.used +| more <= (root.mem_limit +| root.mem_limit) +| grace) return true;
         // A cancel stores zero in `mem_limit` until the next check point.
         // The cap then comes from the limit before the cancel.

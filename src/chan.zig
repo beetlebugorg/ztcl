@@ -403,6 +403,10 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
     };
     if (src == dst) return;
+    // The record of a channel lives in the heap of the interp that
+    // opened it. An interp with a heap of its own (ztcl#2569) cannot
+    // hold a record of another heap yet: that heap can end first.
+    if (src.heap != dst.heap) return it.failCode("TCL OPERATION INTERP HEAP", "cannot pass channel \"{s}\" between interpreters with separate heaps", .{name});
     if (dst.chans.table.get(name) == c) {
         // The two interps hold it already: a move leaves one holder.
         if (move) {

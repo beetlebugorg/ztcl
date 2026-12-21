@@ -345,6 +345,11 @@ export fn ztcl_set_seed(h: *Handle, seed: u64) void {
     @import("expr.zig").setSeed(&h.it, seed);
 }
 
+/// Gives each later child of `interp create` a heap of its own (ztcl#2569).
+export fn ztcl_set_child_heap(h: *Handle, own: bool) void {
+    h.it.child_own_heap = own;
+}
+
 export fn ztcl_set_mem_limit(h: *Handle, bytes: usize) void {
     h.it.mem_limit = bytes;
 }

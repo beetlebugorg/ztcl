@@ -269,3 +269,74 @@ test "two small children share the 4 KB carriers of their sub-pages, each with i
         try it.str(try it.eval("b eval {lindex $l end}")),
     );
 }
+
+/// The step at which the child `c` stops at its limit of 600 KB while
+/// the parent makes `junk` bytes of garbage at each step.
+fn ownHeapStop(junk: usize, own: bool) !i64 {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.child_own_heap = own;
+    _ = try it.eval("interp create c; interp limit c memory -value 600000; c eval {set l {}; set n 0}");
+    var buf: [512]u8 = undefined;
+    const r = try it.eval(try std.fmt.bufPrint(&buf,
+        \\set g {d}; set r -1
+        \\for {{set i 0}} {{$i < 100000}} {{incr i}} {{
+        \\    if {{$g}} {{set junk [string repeat x [expr {{$g + $i % 7}}]]; set junk2 [lrepeat 50 $junk]}}
+        \\    if {{[catch {{c eval {{incr n; lappend l [string repeat y 40]; if {{$n % 3 == 0}} {{set l [lrange $l 1 end]}}}}}} e]}} {{set r $i; break}}
+        \\}}
+        \\set r
+    , .{junk}));
+    return try it.int(r);
+}
+
+test "a child with its own heap stops at the same step whatever garbage the parent made (#2569)" {
+    const first = try ownHeapStop(0, true);
+    // The shared heap stops near step 3600 with the same limit.
+    try std.testing.expect(first > 2500);
+    for ([_]usize{ 100, 5000, 50000 }) |junk| try std.testing.expectEqual(first, try ownHeapStop(junk, true));
+}
+
+test "a child with its own heap runs aliases, results, and errors across the heaps (#2569)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.child_own_heap = true;
+    _ = try it.eval("interp create -safe c; proc up {args} {return [string toupper [join $args -]]}; c alias up up; c alias low string tolower");
+    const c = try @import("child.zig").resolve(&it, .{ .str = "c" });
+    try std.testing.expect(c.isRoot());
+    try std.testing.expect(c.heap != it.heap);
+    for (0..3) |_| {
+        it.collect();
+        c.collect();
+        try std.testing.expectEqualStrings("A-B-C", try it.str(try it.eval("c eval {up a b c}")));
+        try std.testing.expectEqualStrings("xy", try it.str(try it.eval("c eval {low XY}")));
+        try std.testing.expectEqualStrings("boom", try it.str(try it.eval("catch {c eval {error boom}} m; set m")));
+        try std.testing.expectEqualStrings("3", try it.str(try it.eval("c eval {set v [list 1 2 3]; llength $v}")));
+    }
+    try std.testing.expect(it.counter.used >= c.counter.used);
+    _ = try it.eval("interp delete c");
+}
+
+test "the parent counts the bytes of a child with its own heap, and gets them back at its delete (#2569)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.child_own_heap = true;
+    const before = it.counter.used;
+    _ = try it.eval("interp create c");
+    const c = try @import("child.zig").resolve(&it, .{ .str = "c" });
+    _ = try it.eval("c eval {set big [string repeat x 300000]}; interp create c2; c2 eval {set big [string repeat y 200000]}");
+    try std.testing.expect(c.counter.used >= 300000);
+    try std.testing.expect(it.counter.used - before >= c.counter.used);
+    try std.testing.expect(it.counter.used - before >= 500000);
+    // A limit of the parent stops the child.
+    _ = try it.eval("interp create d; interp limit d memory -value 400000; d eval {interp create e}");
+    try std.testing.expectEqualStrings("memory limit exceeded", try it.str(try it.eval("catch {d eval {e eval {set s [string repeat z 600000]; string length $s}}} m; set m")));
+    _ = try it.eval("interp delete c; interp delete c2; interp delete d");
+    it.collect();
+    try std.testing.expect(it.counter.used < before + 300000);
+}

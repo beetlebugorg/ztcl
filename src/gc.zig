@@ -174,8 +174,7 @@ fn scanFrom(job: *Job, sp: usize) callconv(.c) void {
 /// True when a collection is safe for the running interpreter `it`.
 pub fn allowed(it: *const Interp) bool {
     if (!supported) return false;
-    var root = it;
-    while (root.parent) |p| root = p;
+    const root = it.heapRoot();
     if (!root.gc.on) return false;
     // At nest 0 no frame of a script runs: only a call of `collect`.
     if (it.nest == 0 and it.gc.scope == 0) return it.gc.manual;
@@ -323,8 +322,7 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx));
     if (!allowed(it)) return false;
     if (!markLive(ctx, h)) return false;
-    var root = it;
-    while (root.parent) |p| root = p;
+    const root = it.heapRoot();
     sweepCaches(root, h);
     for (root.kids.items) |k| sweepCaches(k, h);
     @import("codestore.zig").sweep(h);
@@ -339,8 +337,7 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
 /// a caller inside a native command keeps the values of that frame.
 pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx));
-    var root = it;
-    while (root.parent) |p| root = p;
+    const root = it.heapRoot();
     dropAddressCaches(root);
     for (root.kids.items) |k| dropAddressCaches(k);
     if (!markInterp(root, h)) return false;
@@ -361,8 +358,7 @@ pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
 /// command is in memory that the collector reads (`markLive`).
 pub fn inCleanCommand(it: *const Interp) bool {
     if (!precise or !supported) return false;
-    var root = it;
-    while (root.parent) |p| root = p;
+    const root = it.heapRoot();
     return root.gc.on and it.gc.scope != 0 and it.nest != 0 and isClean(it);
 }
 

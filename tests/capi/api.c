@@ -66,6 +66,12 @@ int main(void) {
     CHECK(eval(h, "rename s {}; info commands s") == 0 && strcmp(result(h), "") == 0);
     CHECK(calls == 3);
 
+    // A child with a heap of its own needs the capability interp.
+    CHECK(ztcl_allow(h, "interp", 6) == 0);
+    ztcl_set_child_heap(h, 1);
+    CHECK(eval(h, "interp create c; c alias up string toupper; c eval {up ok}") == 0 && strcmp(result(h), "OK") == 0);
+    CHECK(eval(h, "interp delete c") == 0);
+
     ztcl_delete(h);
     if (failed) return 1;
     puts("capi: ok");

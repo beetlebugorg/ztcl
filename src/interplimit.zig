@@ -98,13 +98,20 @@ pub fn memLimited(it: *const Interp) bool {
     return l.mem_set and l.mem_value != null;
 }
 
+/// The bytes of `x` and its descendants: the spans of its heap owner, or
+/// the count of its own heap (ztcl#2569), which also has the bytes of
+/// each descendant.
+pub fn bytesOf(x: *const Interp) usize {
+    return if (x.mem_own) |o| o.bytes else x.counter.used;
+}
+
 /// The interpreter of `it` and its ancestors, nearest first, that holds
 /// more than the bytes of its limit of `interp limit memory`: the spans
 /// of the heap that it and its descendants took. Null when none does.
 pub fn overOf(it: *const Interp) ?*Interp {
     var x = it;
     while (x.parent) |p| : (x = p) {
-        if (memLimited(x) and x.mem_own.?.bytes > x.limits.?.mem_value.?) return @constCast(x);
+        if (memLimited(x) and bytesOf(x) > x.limits.?.mem_value.?) return @constCast(x);
     }
     return null;
 }
@@ -624,7 +631,11 @@ fn memCmd(it: *Interp, target: *Interp, opts: []const Value) Error!Value {
     if (val) |v| {
         l.mem_value = if (try optInt(it, v, false)) |x| @intCast(x) else null;
         l.mem_set = true;
-        if (target.mem_own) |o| o.limit = if (l.mem_value) |m| @intCast(@min(m, std.math.maxInt(usize))) else std.math.maxInt(usize);
+        const cap: usize = if (l.mem_value) |m| @intCast(@min(m, std.math.maxInt(usize))) else std.math.maxInt(usize);
+        if (target.mem_own) |o| o.limit = cap else if (target.isRoot() and target.parent != null) {
+            target.counter.lim = cap;
+            target.counter.sync();
+        }
     }
     if (gran) |g| l.mem_gran = @intCast(@min(g, std.math.maxInt(u32)));
     if (cb) |s| try setHandler(it, target, &l.mem_cb, s);

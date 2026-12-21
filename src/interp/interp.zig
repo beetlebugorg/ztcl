@@ -697,6 +697,10 @@ pub const Interp = struct {
     /// The heap of a root, out of the record: a child uses the heap of
     /// its root and has none.
     own_heap: ?*Heap = null,
+    /// A child that `interp create` makes gets a heap of its own, with
+    /// an exact memory count (ztcl#2569). A child has the flag of its
+    /// parent. Only the embedder sets it.
+    child_own_heap: bool = false,
     /// The heap that holds the values of this interpreter. A child
     /// shares the heap of its parent, so a pointer between the two
     /// interpreters keeps its target alive.
@@ -1231,6 +1235,7 @@ pub const Interp = struct {
     pub const init = setup_part.init;
     pub const initBare = setup_part.initBare;
     pub const initChild = setup_part.initChild;
+    pub const initChildOwn = setup_part.initChildOwn;
     pub const reset = setup_part.reset;
     pub const start = setup_part.start;
     pub const startVars = setup_part.startVars;
@@ -1285,6 +1290,7 @@ pub const Interp = struct {
     pub const dropFixedCaches = limits_part.dropFixedCaches;
     pub const listCache = limits_part.listCache;
     pub const isRoot = limits_part.isRoot;
+    pub const heapRoot = limits_part.heapRoot;
     pub const setRoots = limits_part.setRoots;
     pub const compact = limits_part.compact;
     pub const memUsed = limits_part.memUsed;
