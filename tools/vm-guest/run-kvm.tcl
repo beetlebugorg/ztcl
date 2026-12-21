@@ -47,6 +47,9 @@ set ::env(OUT) $dir
 if {[catch {exec $ztcl --allow file,channels,exec,env --tclsh $here/pack-iso.tcl > /dev/null 2>@stderr} - opts]} {exit [run::status $opts]}
 set ::env(ZTCL_VM_ISO_KERNEL) $dir/$kernel
 set ::env(ZTCL_VM_ISO_INITRD) $dir/iso.cpio
+# The whole console of each guest goes to stderr, so a guest that
+# fails shows its panic in the log of the run, not only its last bytes.
+set ::env(ZTCL_VM_ISO_DEBUG) 1
 vmg::must timeout 120 $ztcl --allow vm,thread,clock,event $here/test-kvm-iso.tcl
 # The snapshots, restores, and clones (ztcl#468).
 exit [run::inherit $ztcl --root . --allow vm,file,channels,clock,event $here/test-kvm-snapshot.tcl]
