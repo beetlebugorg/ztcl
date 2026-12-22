@@ -19,7 +19,7 @@ command scan {
 
         With VARNAME arguments, `scan` puts each value in the next variable, and gives the count of values that it read. A variable of a conversion that read no value does not change. When STRING ends before the first conversion, the result is -1. Each VARNAME must have a conversion of its own.
 
-        An integer of `%d` with no size has 64 bits in Tcl 8.6 and 32 bits in Tcl 9.1. A value that the bits do not hold becomes the largest or the smallest integer of that size, such as 2147483647. With `l` it has 64 bits, and with `ll` it has any count of digits.
+        An integer of `%d` with no size has 64 bits in Tcl 8.6 and 32 bits in Tcl 9.1. A value that the bits do not hold becomes the largest or the smallest integer of that size, such as 2147483647. In Tcl 9.1, a value from 2147483648 to 4294967295 keeps its low 32 bits, so 4294967295 is -1. With `l` it has 64 bits, and with `ll` it has any count of digits.
     }
     returns {The list of the values, or with VARNAME arguments the count of values read, or -1 when STRING ends before the first conversion.}
     see {format regexp split {string is}}
@@ -34,7 +34,7 @@ command scan {
         type string
         summary {The template: text and conversion specifiers that start with `%`.}
         choice %d {A signed integer in decimal.}
-        choice %u {An integer in decimal, given as an unsigned number: -1 is the largest unsigned number of the size.}
+        choice %u {An integer in decimal, given as an unsigned number: -1 is 18446744073709551615.}
         choice %i {A signed integer in the form of its prefix: `0x` for hexadecimal, `0` for octal, else decimal.}
         choice %o {An integer in octal.}
         choice %x {An integer in hexadecimal, with or without `0x`. `%X` is the same.}
