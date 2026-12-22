@@ -316,7 +316,9 @@ proc reference::refdoc {args} {
     foreach pair $exec_env { lappend env_flags --exec-env $pair }
     set here [pwd]
     cd $root
-    set failed [catch {exec [runner] --allow interp,file,channels,exec {*}$env_flags --tclsh [file join $root tools refdoc.tcl] {*}$args 2>@1} out opts]
+    # A run of the examples of an entry ends after 3 minutes, so a stuck
+    # example is a failure with its name and does not stop the check.
+    set failed [catch {exec [runner] --allow interp,file,channels,exec --exec-timeout 180000 {*}$env_flags --tclsh [file join $root tools refdoc.tcl] {*}$args 2>@1} out opts]
     cd $here
     set code 0
     if {$failed} {
