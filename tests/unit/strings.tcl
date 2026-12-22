@@ -257,3 +257,4 @@ test {regexp/2599 a class starts no range} {lmap re {{[\d-z]} {[a-\d]} {[[:digit
 test {regexp/2599 a - after a class at the end of a bracket} {list [regexp {[\d-]} -] [regexp {[[:digit:]-]} -]} {1 1}
 test {regexp/2599 a backslash before a letter that is not ASCII} {lmap re {\\\u00e9 \[\\\u00e9\] \\\u0663} {catch {regexp $re x} m; regsub {.*: } $m {}}} [lrepeat 3 {invalid escape \ sequence}]
 test {regexp/2599 a backslash before another character that is not ASCII} {list [regexp \\\u20ac \u20ac] [regexp (?e)\\\u00e9 \u00e9]} {1 1}
+test {regexp/2599 the options need their whole name} {list [catch {regexp -indice A a} m] [string range $m 0 9] [catch {regsub -al A a x} m] [string range $m 0 9] [catch {regsub -noc A a x} m] [string range $m 0 9] [regexp -noc A a]} {1 {bad option} 1 {bad option} 1 {bad option} 1}
