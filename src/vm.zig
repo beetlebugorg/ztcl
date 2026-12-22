@@ -2424,10 +2424,11 @@ noinline fn slowIncr(it: *Interp, name: []const u8, by: Value) Error!Value {
 
 /// `lappend` by the general path. In a proc the read of the variable runs
 /// no read trace, as the compiled `lappend` of Tcl reads it; at the top
-/// level it runs the trace, as in Tcl.
+/// level it runs the trace, as in Tcl. Code that finds its variables by
+/// name, such as the script of `catch`, can run in both.
 noinline fn slowLappend(it: *Interp, name: []const u8, v: Value, quiet: bool) Error!Value {
     const argv = [_]Value{ .{ .str = "lappend" }, .{ .str = name }, v };
-    if (quiet) return listcmd.lappendQuiet(it, &argv);
+    if (quiet or cmds.inProc(it)) return listcmd.lappendQuiet(it, &argv);
     return cmds.cmdLappend(it, &argv, null);
 }
 
@@ -3720,7 +3721,7 @@ pub inline fn opLappendItems(comptime named: Named, it: *Interp, f: *Frame, code
     all[0] = .{ .str = "lappend" };
     all[1] = .{ .str = code.names[i.a] };
     @memcpy(all[2..], vals);
-    stack[sp - n] = if (!general and !isNamed(named, code)) try listcmd.lappendQuiet(it, all) else try cmds.cmdLappend(it, all, null);
+    stack[sp - n] = if (!general and (!isNamed(named, code) or cmds.inProc(it))) try listcmd.lappendQuiet(it, all) else try cmds.cmdLappend(it, all, null);
 }
 
 /// The stack has the list of `lmap`, the list and the index of the loop,
