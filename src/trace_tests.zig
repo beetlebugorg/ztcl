@@ -419,3 +419,11 @@ test "an error of a trace names the link to the element (ztcl#2599)" {
         .{ "set a 1; list [catch {incr a(x)} m] $m", "1 {can't read \"a(x)\": variable isn't array}" },
     });
 }
+
+test "a delete trace finds only the older traces of its command (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; proc c {} {lappend ::r in}; ";
+    try check(&.{
+        .{ start ++ "trace add execution c enter {log 1}; trace add execution c leave {log 2}; trace add command c delete {log [trace info execution c]; c;#}; trace add execution c leave {log 3}; trace add execution c enterstep {log 4}; rename c {}; set r", "{{{leave {log 2}} {enter {log 1}}}} {1 c enter} in" },
+        .{ start ++ "trace add command c delete {log A [llength [trace info command c]] [trace info execution c];#}; trace add execution c leave log; trace add command c delete {log B [llength [trace info command c]] [trace info execution c];#}; rename c {}; set r", "{B 2 {{leave log}}} {A 1 {}}" },
+    });
+}

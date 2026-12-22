@@ -187,6 +187,8 @@ const ExecTrace = struct {
     busy: bool = false,
     /// The trace is no longer on the command.
     gone: bool = false,
+    /// The place of the trace in the order of `trace add`.
+    order: u32 = 0,
 };
 pub const CmdTraces = struct {
     /// Rename (1) and delete (2) traces, newest first.
@@ -1471,9 +1473,10 @@ fn execTraced(it: *Interp, self: *interp.Command, lname: []const u8, argv: []con
     var shown = try it.str(it.result);
     const code_text = try std.fmt.allocPrint(a, "{d}", .{code});
     // The leave traces run oldest first, and not after a delete of the
-    // command. A trace that the call added runs too.
+    // command or while its delete traces run. A trace that the call added
+    // runs too.
     const leave = try a.dupe(*ExecTrace, t.execs.items);
-    var li = leave.len;
+    var li = if (t.busy & 2 != 0) 0 else leave.len;
     while (li > 0) {
         li -= 1;
         const tr = leave[li];
@@ -1505,8 +1508,22 @@ pub fn commandEvent(it: *Interp, c: *interp.Command, old: []const u8, new: []con
     const new_full = if (new.len == 0) "" else try std.fmt.allocPrint(a, "::{s}", .{std.mem.trimStart(u8, new, ":")});
     try cmds.chargeEntries(it, t.cmds.items.len);
     const snapshot = try a.dupe(*ExecTrace, t.cmds.items);
+    const made = it.traces.made;
     for (snapshot) |tr| {
-        if (tr.ops & bit == 0 or tr.gone) continue;
+        if (tr.gone) continue;
+        // A delete takes the traces off one by one, newest first, so the
+        // script of a delete trace finds only the older ones, as in Tcl.
+        if (bit == 2) for ([_]*std.ArrayList(*ExecTrace){ &t.cmds, &t.execs }) |list| {
+            var keep: usize = 0;
+            for (list.items) |x| {
+                x.gone = x.order > tr.order and x.order <= made;
+                if (x.gone) continue;
+                list.items[keep] = x;
+                keep += 1;
+            }
+            list.shrinkRetainingCapacity(keep);
+        };
+        if (tr.ops & bit == 0) continue;
         if (tr.target == null and (try it.str(tr.cmd)).len == 0) continue;
         const words = [_][]const u8{ old_full, new_full, if (bit == 1) "rename" else "delete" };
         _ = if (tr.target) |x| try runTarget(it, x, &words) else try runHook(it, tr.cmd, &words);
@@ -1690,6 +1707,8 @@ pub const ExecHook = struct {
 fn newTrace(it: *Interp, tr: ExecTrace) Error!*ExecTrace {
     const p = try it.alloc().create(ExecTrace);
     p.* = tr;
+    it.traces.made +%= 1;
+    p.order = it.traces.made;
     return p;
 }
 
