@@ -789,12 +789,19 @@ fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
     }
 }
 
+/// The time of `after`, or null for a word that is no wide integer. Only
+/// Tcl 8.6 reads an integer from 2^63 to 2^64-1, as its low 64 bits.
+fn msOf(it: *Interp, v: Value) Error!?i64 {
+    if (!it.tcl9()) return @import("bigint.zig").wide86(it, v);
+    return if (v == .str) value.parseIntStrict(v.str) else v.asInt();
+}
+
 fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("after option ?arg ...?");
     const s = try state(it);
     const a = it.alloc();
     const first = try it.str(argv[1]);
-    if (argv[1].asInt()) |ms_in| {
+    if (try msOf(it, argv[1])) |ms_in| {
         const ms = @max(ms_in, 0);
         const h = it.hosts.event orelse return it.fail("the embedder gave no event clock", .{});
         // Tcl 9 keeps the time of a timer in microseconds of the
@@ -825,7 +832,7 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             sub = sub orelse n;
         }
     }
-    if (sub == null or sub.?.len == 0) return it.failCode("TCL LOOKUP INDEX argument", "bad argument \"{s}\": must be cancel, idle, info, or an integer", .{first});
+    if (sub == null or sub.?.len == 0) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "argument", first }, "bad argument \"{s}\": must be cancel, idle, info, or an integer", .{first});
     if (eql(sub.?, "idle")) {
         if (argv.len < 3) return it.wrongArgs("after idle script ?script ...?");
         const t = try s.a.create(Timer);
