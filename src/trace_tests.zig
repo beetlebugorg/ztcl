@@ -403,6 +403,22 @@ test "a trace that unsets its element and sets it again gives the new value (ztc
     });
 }
 
+test "array unset with a pattern runs the unset traces of each element (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; array set k {x 1 y 2 xx 3}; ";
+    try check(&.{
+        .{ start ++ "trace add variable k unset {log k}; trace add variable k(x) unset {log kx}; array unset k x; array unset k q; list $r [trace info variable k(x)] [lsort [array names k]]", "{{k k x unset} {kx k x unset}} {} {xx y}" },
+        .{ start ++ "trace add variable k(x) read log; array unset k x*; list $r [trace info variable k(x)] [array get k]", "{} {} {y 2}" },
+        .{ start ++ "trace add variable k(x) unset {set ::k(x) 5; error e;#}; array unset k x*; lsort [array get k]", "2 5 x y" },
+    });
+}
+
+test "a trace that deletes the array ends an array unset (ztcl#2599)" {
+    // tclsh ends with a panic in this case.
+    try check(&.{
+        .{ "array set k {x 1 y 2}; trace add variable k(x) unset {unset ::k;#}; array unset k *; array exists k", "0" },
+    });
+}
+
 test "the unset traces of an array run for a missing element with a trace or a link (ztcl#2599)" {
     const start = "set r {}; proc log args {lappend ::r $args}; ";
     try check(&.{

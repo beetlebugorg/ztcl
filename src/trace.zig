@@ -918,6 +918,12 @@ pub fn arrayElemOp(it: *Interp, cell: *Var, name: []const u8, idx: []const u8, e
     }
 }
 
+/// Whether the unset of an element of `t` runs a trace or removes one.
+pub fn watchesUnset(t: *const Traced) bool {
+    for (t.list.items) |tr| if (tr.elem != null or tr.ops & op_unset != 0) return true;
+    return false;
+}
+
 /// Whether the cell is an array, with or with no traces.
 pub fn isArray(cell: *const Var) bool {
     return switch (cell.v) {

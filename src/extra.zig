@@ -798,6 +798,17 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     for (m.keys(), 0..) |k, i| {
                         if (try cmds.globSteps(it, p, k, false)) try gone.append(a, i);
                     }
+                    if (cell.?.v == .traced and trace.watchesUnset(cell.?.v.traced)) {
+                        // A trace can change the array and each other name,
+                        // so each unset finds its element anew.
+                        const names = try a.alloc([]const u8, gone.items.len);
+                        for (gone.items, names) |i, *n| n.* = try std.fmt.allocPrint(a, "{s}({s})", .{ name, m.keys()[i] });
+                        for (names) |n| {
+                            try cmds.chargeEntries(it, m.count());
+                            if (try it.getVarQuiet(n) != null) _ = try it.unsetVar(n);
+                        }
+                        return Value.empty;
+                    }
                     // The elements of `env` go from the other interps of
                     // its family too (`envshare.zig`).
                     if (cell.?.v == .traced) if (cell.?.v.traced.env) |fam| {

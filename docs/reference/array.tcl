@@ -166,7 +166,7 @@ command array {
         synopsis {array unset ARRAYNAME ?PATTERN?}
         summary {Removes the elements of an array that match a pattern, or the whole array.}
         description {
-            With PATTERN, removes each element whose name matches the glob pattern, with the rules of `string match`, and the array stays, also when it has no element left. With no PATTERN, removes the whole array variable, as `unset` does.
+            With PATTERN, removes each element whose name matches the glob pattern, with the rules of `string match`, and the array stays, also when it has no element left. The unset traces of each such element run. With no PATTERN, removes the whole array variable, as `unset` does.
 
             A name with no variable is no error. A variable with a plain value stays as it is.
         }
