@@ -76,13 +76,15 @@ const Args = struct {
         return bigint.digits(s.it, v, base, case);
     }
     pub fn number(s: Args, k: usize) Error!?Value {
-        const n = try expr.numberOf(s.it, s.argv[k]) orelse return null;
+        const v = s.argv[k];
+        if (v == .double or v == .int) return v;
+        const n = try expr.numberOf(s.it, v) orelse return null;
         // An integer of more than 64 bits is decimal text here.
         return n.asNumber();
     }
     /// Charges `n` bytes of padding before they are written.
     pub fn work(s: Args, n: usize) Error!void {
-        return stringcmd.chargeWork(s.it, n);
+        if (n >= stringcmd.bytes_per_unit) try stringcmd.chargeWork(s.it, n);
     }
     pub fn failCode(s: Args, code: []const u8, comptime fmt: []const u8, args: anytype) Error {
         return s.it.failCode(code, fmt, args);
@@ -277,12 +279,26 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 } else {
                     const low = try src.low64(v);
                     const bits: u16 = if (sp.full or !(short or narrow)) 64 else if (short) 16 else 32;
+                    // The magnitude, or the bits of an unsigned conversion.
                     const u: u64 = if (sp.full) @abs(low) else if (signed) blk: {
                         const kept = low << @intCast(64 - bits) >> @intCast(64 - bits);
                         neg = kept < 0;
                         break :blk @abs(kept);
                     } else @as(u64, @bitCast(low)) & (@as(u64, std.math.maxInt(u64)) >> @intCast(64 - bits));
-                    body = digit_buf[0..std.fmt.printInt(&digit_buf, u, base, case, .{})];
+                    if (base == 10) {
+                        body = digit_buf[0..std.fmt.printInt(&digit_buf, u, 10, .lower, .{})];
+                    } else {
+                        const shift: u6 = @ctz(base);
+                        var rest = u;
+                        var at = digit_buf.len;
+                        while (true) {
+                            at -= 1;
+                            digit_buf[at] = std.fmt.digitToChar(@intCast(rest & (base - 1)), case);
+                            rest >>= shift;
+                            if (rest == 0) break;
+                        }
+                        body = digit_buf[at..];
+                    }
                 }
                 // An unsigned conversion has a sign only with `ll`.
                 if (signed or sp.full) sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
@@ -342,15 +358,23 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         // an integer after them.
         try src.work(pad + zeros);
         try out.ensureUnusedCapacity(a, pad + sign.len + prefix.len + zeros + body.len + tail.len);
-        if (!sp.left and !sp.zero) out.appendNTimesAssumeCapacity(' ', pad);
-        out.appendSliceAssumeCapacity(sign);
-        out.appendSliceAssumeCapacity(prefix);
-        if (!sp.left and sp.zero) out.appendNTimesAssumeCapacity('0', pad);
+        if (pad + zeros == 0) {
+            // Most fields have no padding, and an append of no bytes has
+            // the cost of a call.
+            for (sign) |ch| out.appendAssumeCapacity(ch);
+            for (prefix) |ch| out.appendAssumeCapacity(ch);
+            out.appendSliceAssumeCapacity(body);
+            continue;
+        }
+        if (pad > 0 and !sp.left and !sp.zero) out.appendNTimesAssumeCapacity(' ', pad);
+        for (sign) |ch| out.appendAssumeCapacity(ch);
+        for (prefix) |ch| out.appendAssumeCapacity(ch);
+        if (pad > 0 and !sp.left and sp.zero) out.appendNTimesAssumeCapacity('0', pad);
         if (kind == .float) out.appendSliceAssumeCapacity(body);
-        out.appendNTimesAssumeCapacity('0', zeros);
+        if (zeros > 0) out.appendNTimesAssumeCapacity('0', zeros);
         if (kind != .float) out.appendSliceAssumeCapacity(body);
-        out.appendSliceAssumeCapacity(tail);
-        if (sp.left) out.appendNTimesAssumeCapacity(if (sp.zero and kind == .text) '0' else ' ', pad);
+        for (tail) |ch| out.appendAssumeCapacity(ch);
+        if (pad > 0 and sp.left) out.appendNTimesAssumeCapacity(if (sp.zero and kind == .text) '0' else ' ', pad);
     }
     return out.items;
 }
