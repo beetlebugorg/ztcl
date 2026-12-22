@@ -3828,13 +3828,21 @@ test "format: a large width or precision stops at the limits (#2599)" {
         var it: tcl.Interp = undefined;
         try it.init(std.testing.allocator);
         defer it.deinit();
+        try it.setTclVersion(.v9_1);
         it.gc.on = false;
         it.mem_limit = 8 << 20;
         try std.testing.expectError(error.TclError, it.eval(try std.fmt.bufPrint(&buf, "format {s} 1", .{f})));
         try std.testing.expectEqualStrings("max size for a Tcl value exceeded", try it.str(it.result));
+        // A count of more than 32 bits, in the format and in a `*`: a
+        // `usize` of a 32-bit target does not hold it.
+        const at = std.mem.indexOf(u8, f, "2000000000").?;
+        for ([_][2][]const u8{ .{ "99999999999", "" }, .{ "4294967296", "" }, .{ "*", "4294967296" } }) |c| {
+            const big = try std.fmt.bufPrint(&buf, "format {s}{s}{s} {s} 1", .{ f[0..at], c[0], f[at + 10 ..], c[1] });
+            try std.testing.expectError(error.TclError, it.eval(big));
+            try std.testing.expectEqualStrings("max size for a Tcl value exceeded", try it.str(it.result));
+        }
         // One digit less stops at the memory limit, before the allocation.
-        const n = std.mem.indexOf(u8, f, "2000000000").?;
-        const script = try std.fmt.bufPrint(&buf, "format {s}200000000{s} 1", .{ f[0..n], f[n + 10 ..] });
+        const script = try std.fmt.bufPrint(&buf, "format {s}200000000{s} 1", .{ f[0..at], f[at + 10 ..] });
         try std.testing.expectError(error.TclError, it.eval(script));
         try std.testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
         try std.testing.expect(it.counter.mem_peak <= 2 * it.mem_limit);
