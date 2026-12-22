@@ -1721,7 +1721,7 @@ fn verifyFuzz(a: Allocator, io: Io, seed: u64, count: u64, seconds: ?u64, start:
                     i.x = @intCast(r.below(4));
                     i.a = operandValue(&r, 0, ins.len);
                     i.b = operandValue(&r, 0, ins.len);
-                    i.c = operandValue(&r, 0, ins.len);
+                    i.c = @truncate(operandValue(&r, 0, ins.len));
                 }
                 if (r.chance(70)) ins[ins.len - 1] = .{ .op = .ret };
                 code.ranges = &.{};
@@ -1734,16 +1734,24 @@ fn verifyFuzz(a: Allocator, io: Io, seed: u64, count: u64, seconds: ?u64, start:
                         1 => i.x = @intCast(r.below(8)),
                         2 => i.a = operandValue(&r, i.a, ins.len),
                         3 => i.b = operandValue(&r, i.b, ins.len),
-                        4 => i.c = operandValue(&r, i.c, ins.len),
+                        4 => i.c = @truncate(operandValue(&r, i.c, ins.len)),
                         else => {
                             const ranges = try ar.dupe(Range, code.ranges);
                             if (ranges.len > 0) {
                                 const rg = &ranges[@intCast(r.below(ranges.len))];
-                                switch (r.below(4)) {
-                                    0 => rg.brk = operandValue(&r, rg.brk, ins.len),
-                                    1 => rg.cont = operandValue(&r, rg.cont, ins.len),
-                                    2 => rg.depth = operandValue(&r, rg.depth, 4),
-                                    else => rg.end = operandValue(&r, rg.end, ins.len),
+                                const part = r.below(4);
+                                if (part == 3) {
+                                    rg.end = operandValue(&r, rg.end, ins.len);
+                                } else if (rg.cmd() == null) {
+                                    // A copy: the real proc keeps its targets.
+                                    const l = try ar.create(vm.LoopRange);
+                                    l.* = rg.info().*;
+                                    switch (part) {
+                                        0 => l.brk = operandValue(&r, l.brk, ins.len),
+                                        1 => l.cont = operandValue(&r, l.cont, ins.len),
+                                        else => l.depth = operandValue(&r, l.depth, 4),
+                                    }
+                                    rg.* = .ofLoop(rg.start, rg.end, l);
                                 }
                             }
                             code.ranges = ranges;
