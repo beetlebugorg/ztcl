@@ -187,3 +187,13 @@ test {a delete trace that deletes the target of the new alias} {
     proc a {} {}; trace add command a delete {interp delete c ;#}
     list [catch {interp alias {} a c list} m] $m [info commands a]
 } {1 {cannot define or rename alias "a": interpreter deleted} {}} -allow interp -ztcl {tclsh makes an alias of the deleted interpreter}
+
+# The traces of a hidden command, and of one with a new name.
+test {a command that interp expose gives a new name} {
+    proc x {} {}; trace add command x delete {lappend ::log}
+    interp hide {} x; interp expose {} x y; rename y {}; set log
+} {::y {} delete} -allow interp
+test {the execution traces of a hidden command} {
+    proc x {} {return r}; trace add execution x {enter leave} {lappend ::log}
+    interp hide {} x; list [interp invokehidden {} x] $log
+} {r {x enter x 0 r leave}} -allow interp

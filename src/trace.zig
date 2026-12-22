@@ -1404,7 +1404,8 @@ fn callPlain(it: *Interp, command: *interp.Command, lname: []const u8, argv: []c
 }
 
 fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
-    const self = it.findCommand(lname) orelse return it.call(&it.missing, argv, c);
+    const hidden = if (it.hidden_call) |h| (if (h.argv == argv.ptr) h.cmd else null) else null;
+    const self = hidden orelse it.findCommand(lname) orelse return it.call(&it.missing, argv, c);
     return execRun(it, self, lname, argv, c, true);
 }
 
@@ -1434,7 +1435,8 @@ fn execTraced(it: *Interp, self: *interp.Command, lname: []const u8, argv: []con
     // An enter trace can delete the command, or put a new command in its
     // place. The new one then runs with its leave traces and no enter
     // trace, as in Tcl.
-    const now = it.findCommand(lname) orelse &it.missing;
+    const hidden = if (it.hidden_call) |h| h.argv == argv.ptr else false;
+    const now = if (hidden and onCommand(it, self)) self else it.findCommand(lname) orelse &it.missing;
     if (now != self) {
         if (wrapped(now)) return execTraced(it, now, lname, argv, c, false, held);
         return it.call(now, argv, c);
@@ -1496,7 +1498,13 @@ fn execTraced(it: *Interp, self: *interp.Command, lname: []const u8, argv: []con
 /// Whether `c` is still a command: a trace or the call can delete it, and
 /// its traces go with it. After a rename, `c` has its new name.
 fn onCommand(it: *Interp, c: *const interp.Command) bool {
-    return it.commands.get(c.name) == c;
+    if (it.commands.get(c.name) == c) return true;
+    // `interp invokehidden` runs a command with another table.
+    if (it.hidden_call) |h| if (h.cmd == c) {
+        var hidden = it.hidden.valueIterator();
+        while (hidden.next()) |v| if (v.* == c) return true;
+    };
+    return false;
 }
 
 /// Runs the rename or delete traces of a command. While they run, a
