@@ -79,7 +79,11 @@ const State = struct {
     /// old handle gives an error.
     docs: std.ArrayList(?Handle) = .empty,
     fonts: std.ArrayList(FontRec) = .empty,
-    hy: ?hyph.Hyphenator = null,
+    /// The hyphenator of each language of `hyph.langs`, made at its first use.
+    hy: [hyph.langs.len]?hyph.Hyphenator = @splat(null),
+    /// The hyphenator of the last `-patterns`, and a copy of its text, so
+    /// that a loop with the same patterns makes it one time.
+    own: ?struct { text: []u8, hy: hyph.Hyphenator } = null,
 };
 
 fn installPdf(it: *Interp) Error!void {
@@ -104,7 +108,11 @@ pub fn closeAll(it: *Interp) void {
     s.docs.deinit(gpa);
     for (s.fonts.items) |f| gpa.free(f.data);
     s.fonts.deinit(gpa);
-    if (s.hy) |*h| h.deinit();
+    for (&s.hy) |*o| if (o.*) |*h| h.deinit();
+    if (s.own) |*o| {
+        o.hy.deinit();
+        gpa.free(o.text);
+    }
     gpa.destroy(s);
     it.typeset_state = null;
 }
@@ -117,10 +125,37 @@ fn state(it: *Interp) Error!*State {
     return s;
 }
 
-fn hyphenator(it: *Interp) Error!*hyph.Hyphenator {
+/// The hyphenator of `hyph.langs[lang]`; American English is 0.
+fn hyphenator(it: *Interp, lang: usize) Error!*hyph.Hyphenator {
     const s = try state(it);
-    if (s.hy == null) s.hy = try hyph.Hyphenator.init(it.heap.backing, hyph.en_us_patterns, hyph.en_us_exceptions);
-    return &s.hy.?;
+    if (s.hy[lang] == null) s.hy[lang] = try hyph.Hyphenator.initLang(it.heap.backing, lang);
+    return &s.hy[lang].?;
+}
+
+/// The hyphenator of the options `-lang` and `-patterns`. With a text of
+/// patterns, `-lang` gives only the fewest letters at the ends of a word.
+/// It lives until the next `-patterns`.
+fn hyphenatorOf(it: *Interp, lang: ?Value, patterns: ?Value) Error!*hyph.Hyphenator {
+    const v = patterns orelse return hyphenator(it, if (lang) |l| try checkLang(it, l) else 0);
+    const known = if (lang) |l| hyph.findLang(try it.str(l)) else null;
+    const text = try it.str(v);
+    const s = try state(it);
+    if (s.own == null or !std.mem.eql(u8, s.own.?.text, text)) {
+        try charge(it, 1 + text.len / 64);
+        const gpa = it.heap.backing;
+        const copy = try gpa.dupe(u8, text);
+        errdefer gpa.free(copy);
+        const h = try hyph.Hyphenator.initText(gpa, text);
+        if (s.own) |*o| {
+            o.hy.deinit();
+            gpa.free(o.text);
+        }
+        s.own = .{ .text = copy, .hy = h };
+    }
+    const h = &s.own.?.hy;
+    h.left_min = if (known) |k| hyph.langs[k].left_min else 2;
+    h.right_min = if (known) |k| hyph.langs[k].right_min else 2;
+    return h;
 }
 
 fn charge(it: *Interp, units: u64) Error!void {
@@ -1132,9 +1167,10 @@ fn badValue(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
 }
 
 fn cmdHyphenate(it: *Interp, argv: []const Value) Error!Value {
-    if (argv.len != 3 and !(argv.len == 5 and std.mem.eql(u8, try it.str(argv[3]), "-lang"))) return it.wrongArgs("ztcl::typeset hyphenate word ?-lang en-us?");
-    if (argv.len == 5) try checkLang(it, argv[4]);
-    const h = try hyphenator(it);
+    const usage = "ztcl::typeset hyphenate word ?-lang language? ?-patterns text?";
+    if (argv.len < 3) return it.wrongArgs(usage);
+    const o = try options(it, argv[3..], &.{ "-lang", "-patterns" }, usage);
+    const h = try hyphenatorOf(it, o[0], o[1]);
     const w = try it.str(argv[2]);
     var marks: [64]bool = undefined;
     if (w.len > 64 or h.hyphenate(w, &marks) == 0) return .{ .str = w };
@@ -1208,7 +1244,7 @@ fn cmdFont(it: *Interp, argv: []const Value) Error!Value {
     return it.wrongArgs(usage);
 }
 
-const break_opts = [_][]const u8{ "-width", "-font", "-size", "-method", "-hyphenate", "-indent", "-tolerance", "-align", "-lang" };
+const break_opts = [_][]const u8{ "-width", "-font", "-size", "-method", "-hyphenate", "-indent", "-tolerance", "-align", "-lang", "-patterns" };
 
 fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!para.Options {
     const o = try options(it, argv, &break_opts, usage);
@@ -1229,15 +1265,15 @@ fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Err
         const al = try it.str(v);
         po.@"align" = std.meta.stringToEnum(para.Align, al) orelse return it.failWord("TCL LOOKUP INDEX alignment", al, "unknown alignment \"{s}\": must be justify, left, right, or center", .{al});
     }
-    if (o[8]) |v| try checkLang(it, v);
-    po.hy = try hyphenator(it);
+    po.hy = try hyphenatorOf(it, o[8], o[9]);
     po.max_steps = @intCast(@min(@as(u64, it.compute_limit) *| 64, std.math.maxInt(usize)));
     return po;
 }
 
-fn checkLang(it: *Interp, v: Value) Error!void {
+/// The index in `hyph.langs` of the language `v`.
+fn checkLang(it: *Interp, v: Value) Error!usize {
     const l = try it.str(v);
-    if (!std.ascii.eqlIgnoreCase(l, "en-us") and !std.ascii.eqlIgnoreCase(l, "en")) return it.failCode("ZTCL TYPESET LANG", "no hyphenation patterns for \"{s}\": the languages are en-us", .{l});
+    return hyph.findLang(l) orelse it.failCode("ZTCL TYPESET LANG", "no hyphenation patterns for \"{s}\": the languages are " ++ hyph.lang_names ++ "; -patterns takes the text of others", .{l});
 }
 
 fn runBreak(it: *Interp, a: std.mem.Allocator, text: []const u8, po: para.Options) Error!para.Result {
@@ -1250,7 +1286,7 @@ fn runBreak(it: *Interp, a: std.mem.Allocator, text: []const u8, po: para.Option
 /// `ztcl::typeset break text -width w ?options?`: a list of lines, each
 /// a dict of text, ratio, width, hyphen, and words {x word ...}.
 fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
-    const usage = "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang en-us?";
+    const usage = "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang language? ?-patterns text?";
     if (argv.len < 5) return it.wrongArgs(usage);
     const po = try paraOptions(it, argv[3..], usage);
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
@@ -1612,7 +1648,7 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
     var msgs: std.ArrayList(u8) = .empty;
     defer msgs.deinit(gpa);
     const limit: usize = @intCast(@min(@as(u64, it.compute_limit) *| 64, std.math.maxInt(usize)));
-    const stats = layout.typeset(gpa, a, d, fonts, st, try hyphenator(it), chapters.items, runner, &msgs, limit) catch |e| return docError(it, e);
+    const stats = layout.typeset(gpa, a, d, fonts, st, try hyphenator(it, 0), chapters.items, runner, &msgs, limit) catch |e| return docError(it, e);
     try charge(it, stats.lines);
     var out: std.ArrayList(Value) = .empty;
     inline for (@typeInfo(layout.Stats).@"struct".field_names) |name| {
@@ -1722,6 +1758,19 @@ test "ztcl::typeset: markdown names itself in its usage (#762)" {
     try t.expectEqualStrings("wrong # args: should be \"ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?\" | TCL WRONGARGS", try outcome(&it, "ztcl::typeset book $d {}"));
 }
 
+test "ztcl::typeset: -patterns takes the patterns of a language that is not in the program (#1565)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try t.expectEqualStrings("no hyphenation patterns for \"de\": the languages are da, en-us, es, fr, it, or pt; -patterns takes the text of others | ZTCL TYPESET LANG", try outcome(&it, "ztcl::typeset hyphenate wort -lang de"));
+    try t.expectEqualStrings("ab-ba xy-xy abb-aa", try outcome(&it,
+        \\list [ztcl::typeset hyphenate abba -lang de -patterns "b1b"] [ztcl::typeset hyphenate xyxy -patterns "y1x"] [ztcl::typeset hyphenate abbaa -patterns "b1b abb-aa"]
+    ));
+    // The program's own patterns come back, and break takes the option.
+    try t.expectEqualStrings("type-set-ting abba", try outcome(&it, "list [ztcl::typeset hyphenate typesetting] [ztcl::typeset hyphenate abba]"));
+    try t.expectEqualStrings("ab- babb", try outcome(&it, "lmap l [ztcl::typeset break abbabb -width 5 -patterns b1b] {dict get $l text}"));
+}
+
 test "ztcl::typeset: an unknown subcommand, option, and value have error codes (#762)" {
     var it: Interp = undefined;
     try testInterp(&it);
@@ -1729,7 +1778,7 @@ test "ztcl::typeset: an unknown subcommand, option, and value have error codes (
     const sub = "unknown subcommand \"{s}\": must be book, break, epub, font, html, hyphenate, justify, markdown, pages, or svg | TCL LOOKUP SUBCOMMAND {s}";
     try t.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try outcome(&it, "ztcl::typeset bogus"));
     try t.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "h", "h" }), try outcome(&it, "ztcl::typeset h x"));
-    try t.expectEqualStrings("unknown option \"-bogus\": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang | TCL LOOKUP INDEX option -bogus", try outcome(&it, "ztcl::typeset justify x -width 5 -bogus 1"));
+    try t.expectEqualStrings("unknown option \"-bogus\": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang, -patterns | TCL LOOKUP INDEX option -bogus", try outcome(&it, "ztcl::typeset justify x -width 5 -bogus 1"));
     try t.expectEqualStrings("unknown method \"bogus\": must be total or greedy | TCL LOOKUP INDEX method bogus", try outcome(&it, "ztcl::typeset break x -width 7 -method bogus"));
     try t.expectEqualStrings("unknown alignment \"up\": must be justify, left, right, or center | TCL LOOKUP INDEX alignment up", try outcome(&it, "ztcl::typeset break x -width 7 -align up"));
     try t.expectEqualStrings("-lines is 1 to 10000, -columns 1 to 100, -gap 0 to 100 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset pages {3} -lines 0"));
