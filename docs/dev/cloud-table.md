@@ -75,3 +75,46 @@ a newline as `%0A`, and `=` as `%3D`.
    `^[A-Za-z0-9_]+(\[\])?(\.[A-Za-z0-9_]+(\[\])?)*$` is not written: warn
    `cloud-models: skip the waiter NAME`.
 8. Documentation text of the model is never written.
+
+## The reader
+
+`src/cloud/table.zig` reads the table into the structures that the
+generic client uses. `src/cloud/val.zig` has the value tree of the
+protocols, and `src/cloud/models.zig` lists the tables that the build
+puts in. `load` receives an arena, the text, and a `Diag`. It copies
+each value into the arena, so the table does not point into the text.
+
+- Line 1 must be `ztcl-cloud-table 1`, line 2 must be `provider NAME`,
+  and line 3 must be the `service` record. Each later line is one
+  record. The reader counts lines from 1.
+- A value is a positional word or the text after `=`. A value of `-` is
+  the empty string, except for `in` and `out` of an `op`, where it is
+  null. The reader decodes `%XX` in each value. A `%` with no two hex
+  digits after it is an error.
+- An empty line, a line with an unknown first word, and a line that has
+  a field where its name belongs are `unknown record`. A field that the
+  record does not have, and a flag other than `req`, `flat`, or `attr`,
+  are `unknown field`.
+- An `m` record belongs to the last `shape` record, and that shape must
+  be a `structure`. An `a` record belongs to the last `wait`.
+- A shape name in an `m`, `list`, `map`, or `op` record resolves to the
+  index of its `shape` record after the whole text is read. The `in`
+  and `out` shapes of an operation must be structures.
+- The `payload` of a structure is one of its members, and a structure has
+  no member twice. The operation of a `page` or a `wait` is in the table.
+- The method of an operation has only capital letters. Its URI starts with
+  `/` and has printable ASCII characters. Each `{NAME}` of the path is an
+  input member with `loc=uri`.
+- A `ts` is `iso8601`, `rfc822`, or `unixTimestamp`. The `delay` and the `max`
+  of a waiter are 1 or more.
+- The operations, shapes, pages, and waiters come sorted by name in byte
+  order. The reader checks the order and rejects a duplicate name, so
+  `op`, `shapeNamed`, `page`, and `waiter` are binary searches.
+- The limits are 100,000 shapes, 10,000 operations, and 64 MiB of text.
+- On an error, `load` returns `error.BadTable` and sets `diag.line` and
+  `diag.what`. The texts of `diag.what` are `not a table of version 1`,
+  `no provider`, `no service`, `unknown record`, `unknown field`,
+  `bad escape`, `unknown shape`, `duplicate name`, `not sorted`,
+  `member outside a structure`, `bad number`, `not a structure`,
+  `unknown member`, `unknown operation`, `unknown time form`, `bad method`,
+  `bad URI`, and `too large`.
