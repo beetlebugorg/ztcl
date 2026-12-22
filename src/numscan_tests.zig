@@ -50,3 +50,29 @@ test "scanNumber reads the longest number at the start" {
     try eq(N{ .ok = true, .end = 3, .double = false }, value.scanNumber(" -1.5", .{ .prefix = true, .int_only = true }));
     try eq(false, value.scanNumber("inf", .{ .int_only = true }).ok);
 }
+
+test "bigint: an integer above 64 bits in a list or a byte array (ztcl#2599)" {
+    const n = "18446744073709551610";
+    for ([_][2][]const u8{
+        .{ "binary encode hex [binary format w [list " ++ n ++ "]]", "faffffffffffffff" },
+        .{ "binary encode hex [binary format W* [list [list " ++ n ++ "] 1]]", "fffffffffffffffa0000000000000001" },
+        .{ "binary encode hex [binary format c [list " ++ n ++ "]]", "fa" },
+        .{ "binary encode hex [binary format i [binary format a* " ++ n ++ "]]", "faffffff" },
+        .{ "catch {binary format w [list 18446744073709551616]}", "" },
+        .{ "expr {[list " ++ n ++ "] + 1}", "18446744073709551611" },
+    }) |case| for ([_][]const u8{ "8.6", "9.1" }) |level| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.tcl = if (level[0] == '8') .v8_6 else .v9_1;
+        const want = if (case[1].len > 0) case[1] else if (level[0] == '8') "1" else "0";
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(case[0])));
+    };
+    // The level 8.6 sorts by the low 64 bits.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.tcl = .v8_6;
+    const sorted = try it.eval("lsort -integer [list [list " ++ n ++ "] 1 [binary format a* " ++ n ++ "] -7]");
+    try std.testing.expectEqualStrings("-7 " ++ n ++ " " ++ n ++ " 1", try it.str(sorted));
+}
