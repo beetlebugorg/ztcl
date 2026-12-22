@@ -1254,10 +1254,15 @@ fn wrapped(c: *const interp.Command) bool {
     return c.impl == .native and c.impl.native == &execCall;
 }
 
-/// Calls `command` with the words `argv`. A command with an execution
-/// trace finds itself by `lname`, which differs from the first word for
-/// the target of an alias. No state outlives the call.
+/// Calls the target `command` of an alias with the words `argv`, with the
+/// execution hooks. A command with an execution trace finds itself by
+/// `lname`, which differs from the first word. No state outlives the call.
 pub fn callNamed(it: *Interp, command: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
+    if (it.traces.hooks.items.len != 0) return hookedRun(it, command, lname, argv, c);
+    return callPlain(it, command, lname, argv, c);
+}
+
+fn callPlain(it: *Interp, command: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
     if (wrapped(command)) return execCallNamed(it, lname, argv, c);
     return it.call(command, argv, c);
 }
@@ -1641,14 +1646,37 @@ pub fn hookedCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
 /// Runs the hooks for the call of `command` with `argv`, then the call.
 /// An error or another code of a hook stops the call.
 pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c: ?*Cmd) Error!Value {
-    if (command == &it.missing or it.traces.quiet != 0) return it.call(command, argv, c);
-    try runExecHooks(it, command, argv, c);
-    if (!hasLeaveStep(it)) return it.call(command, argv, c);
+    return hookedRun(it, command, try it.str(argv[0]), argv, c);
+}
+
+fn hookedRun(it: *Interp, command: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
+    if (command == &it.missing or it.traces.quiet != 0) return callPlain(it, command, lname, argv, c);
+    const known = it.findCommand(lname) == command;
+    const epoch = it.epoch;
+    try runExecHooks(it, command, argv, c, false);
+    // A hook can delete or replace the command, as an enter trace can.
+    const now = if (known and it.epoch != epoch) it.findCommand(lname) orelse &it.missing else command;
+    return stepRun(it, now, argv, .{ .command = now, .lname = lname, .argv = argv, .c = c });
+}
+
+/// The call that `stepRun` makes.
+const Run = struct { command: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd };
+
+/// Makes the call `run`, then runs the `leavestep` traces for the words
+/// `argv` of `command`. A built-in ensemble runs its subcommand itself. In
+/// Tcl it calls the command of its map, such as `::tcl::string::length`, so
+/// the step traces see that command too.
+fn stepRun(it: *Interp, command: *interp.Command, argv: []const Value, run: Run) Error!Value {
+    const steps = for (it.traces.hooks.items) |h| {
+        if (h.step != null and !h.dead) break true;
+    } else false;
+    if (!steps) return callPlain(it, run.command, run.lname, run.argv, run.c);
+    const sub = try @import("builtinens.zig").mapped(it, command, argv);
     var code: i64 = 0;
     var failure: ?Error = null;
     var out: Value = Value.empty;
     const hold: HeldTail = .begin(it, argv);
-    const r = it.call(command, argv, c);
+    const r = if (sub) |words| stepSub(it, words, run) else callPlain(it, run.command, run.lname, run.argv, run.c);
     const tail = hold.end(it);
     if (r) |v| {
         out = v;
@@ -1659,13 +1687,15 @@ pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c:
     }
     try runLeaveSteps(it, argv, code);
     if (failure) |e| return e;
-    if (tail) |x| return HeldTail.run(it, x, argv, c);
+    if (tail) |x| return HeldTail.run(it, x, argv, run.c);
     return out;
 }
 
-fn hasLeaveStep(it: *Interp) bool {
-    for (it.traces.hooks.items) |h| if (h.step) |st| if (st.ops & 8 != 0 and !h.dead and !st.busy and !st.gone) return true;
-    return false;
+/// The steps of the command of a map with the words `words`.
+fn stepSub(it: *Interp, words: []const Value, run: Run) Error!Value {
+    const command = it.findCommand(try it.str(words[0])) orelse &it.missing;
+    try runExecHooks(it, command, words, null, true);
+    return stepRun(it, command, words, run);
 }
 
 /// The text of a command for a step trace: its source text, or the
@@ -1709,7 +1739,9 @@ fn execLevel(it: *Interp) u32 {
     return it.nest -| it.traces.subst;
 }
 
-fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?*Cmd) Error!void {
+/// Runs the hooks before the call of `command`. With `only_steps`, the
+/// hooks of the C packages do not run.
+fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?*Cmd, only_steps: bool) Error!void {
     const level = execLevel(it);
     const a = it.alloc();
     const snapshot = try a.dupe(*ExecHook, it.traces.hooks.items);
@@ -1722,6 +1754,7 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
             _ = try execScript(it, st, .enter, text, &.{ text, "enterstep" });
             continue;
         }
+        if (only_steps) continue;
         const hook = h.target orelse it.findCommand(h.cmd) orelse continue;
         if (words == null) {
             const text: Value = if (c != null and c.?.text.len > 0) .{ .str = c.?.text } else try value.newList(a, argv);
