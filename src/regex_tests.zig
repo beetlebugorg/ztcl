@@ -158,3 +158,27 @@ test "regexp: the DFA of the capture pass gives the captures and the units of th
         try std.testing.expectEqual(units[0], units[2]);
     }
 }
+
+test "regexp: a bracket with many ranges out of order (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The ranges I..I+I%5 overlap, meet, or leave a gap, and come in an
+    // order that is not sorted. The list `in` has the expected characters.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval(
+        \\set set {}
+        \\for {set i 0} {$i < 900} {incr i} {
+        \\    set lo [expr {0x4000 + ($i * 577) % 4000}]
+        \\    append set [format %c-%c $lo [expr {$lo + $i % 5}]]
+        \\    for {set c $lo} {$c <= $lo + $i % 5} {incr c} {set in($c) 1}
+        \\}
+        \\set bad {}
+        \\for {set c 0x3FF0} {$c < 0x5010} {incr c} {
+        \\    set x [format %c $c]
+        \\    set want [info exists in([expr {$c + 0}])]
+        \\    if {[regexp "\[$set\]" $x] != $want} {lappend bad $c}
+        \\    if {[regexp "\[^$set\]" $x] == $want} {lappend bad ^$c}
+        \\}
+        \\set bad
+    )));
+}
