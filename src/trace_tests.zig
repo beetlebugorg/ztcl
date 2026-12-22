@@ -337,6 +337,22 @@ test "lappend of one value in a proc runs no read trace (ztcl#2599)" {
     });
 }
 
+test "a coroutine cannot yield in the script of a trace (ztcl#2599)" {
+    const start = "proc t args {lappend ::r [catch {yield Y} m o] $m [dict get $o -errorcode]}; set r {}; set v 1; ";
+    const busy = "1 {cannot yield: C stack busy} {TCL COROUTINE CANT_YIELD}";
+    try check(&.{
+        .{ start ++ "trace add variable v {read write unset} t; coroutine A apply {{} {set ::v 2; set ::v; unset ::v; return}}; set r", busy ++ " " ++ busy ++ " " ++ busy },
+        .{ start ++ "proc c {} {set z 1}; trace add execution c {enter leave enterstep leavestep} t; coroutine A c; set r", busy ++ " " ++ busy ++ " " ++ busy ++ " " ++ busy },
+        .{ start ++ "proc c {} {}; trace add command c {rename delete} t; coroutine A apply {{} {rename c d; rename d {}}}; set r", busy ++ " " ++ busy },
+        .{ "proc t {n i op} {if {$::phase} {lappend ::r $i} elseif {$i eq {x}} {yield Y} elseif {$i eq {y}} {A}}; set phase 0; set r {}; array set a {x 0 y 0 z 0}; trace add variable a write t; catch {coroutine A apply {{} {set ::a(x) 1}}} m; lappend r $m [catch {set a(y) 2}]; set phase 1; set a(x) 5; set a(z) 6; set r", "{can't set \"::a(x)\": cannot yield: C stack busy} 1 x z" },
+        // A `yieldto` that fails leaves no command for the next yield.
+        .{ "proc t args {catch {yieldto lappend ::r bad}}; set r {}; set v 1; trace add variable v write t; lappend r [coroutine A apply {{} {set ::v 2; yield y1; return e}}] [A]; set r", "y1 e" },
+        // A coroutine that starts and ends in the script can yield.
+        .{ "proc t args {lappend ::r [coroutine B apply {{} {set x [yield 1]; lappend ::r $x; yield 2; return 3}}] [B q] [B] [info commands B]}; set r {}; set v 1; trace add variable v write t; coroutine A apply {{} {set ::v 2; yield; set ::v 3}}; A; set r", "q 1 2 3 {} q 1 2 3 {}" },
+        .{ "proc t args {lappend ::r [catch B m] $m}; set r {}; coroutine B apply {{} {yield 1; yield 2; return 3}}; set v 1; trace add variable v write t; coroutine A apply {{} {set ::v 2; yield x; set ::v 4}}; A; set r", "0 2 0 3" },
+    });
+}
+
 test "the step traces of a command end at its delete (ztcl#2599)" {
     try check(&.{
         .{ "set r {}; proc log args {lappend ::r $args}; proc c {} {set a 1; rename c {}; set b 2}; trace add execution c {enterstep leavestep} log; list [c] $r", "2 {{{set a 1} enterstep} {{set a 1} 0 1 leavestep} {{rename c {}} enterstep}}" },

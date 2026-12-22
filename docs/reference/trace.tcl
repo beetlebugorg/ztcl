@@ -47,6 +47,8 @@ command trace {
 
             For `variable`, NAME is a variable, an array, or an element, and need not exist. OPS has `read`, `write`, `unset`, and `array`. PREFIX gets three more words: the name of the variable as the code used it, the key of the element or an empty string, and the op. A trace of an array runs for each element, with the key. A write trace runs after the write, and a read trace runs before the read, so each can set the variable with `upvar` to change the value that the code sees. An error of a read or a write trace is the error of the read or the write, with the message `can't read "NAME": MESSAGE` or `can't set "NAME": MESSAGE`. `incr`, `lappend`, and the `dict` commands that write drop an error of a read trace and start with no value. An unset trace runs after the variable is gone, and its error is not passed on.
 
+            The script of a trace cannot `yield` from a coroutine that runs around it.
+
             For `command`, NAME must be a command. OPS has `rename` and `delete`. PREFIX gets three more words: the full old name, the full new name or an empty string for a delete, and the op.
 
             For `execution`, NAME must be a command. OPS has `enter`, `leave`, `enterstep`, and `leavestep`. An `enter` trace gets the command with its words, as a list, and `enter`. A `leave` trace gets the command, the return code, the result, and `leave`.
