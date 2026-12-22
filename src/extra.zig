@@ -639,7 +639,16 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         };
     }
     const name = try it.str(argv[2]);
-    const cell = try it.findVar(it.frame, name, false);
+    var cell = try it.findVar(it.frame, name, false);
+    const base, const index = interp.Interp.splitName(name);
+    if (cell == null and index != null) {
+        if (try it.findVar(it.frame, base, sub == .set and it.parentNsExists(base))) |c| {
+            if (c.v == .undef) c.v = .{ .arr = try interp.newArray(a) };
+            if (c.v == .traced) try trace.arrayElemOp(it, c, base, index.?);
+        }
+        // The trace can delete the variable.
+        cell = null;
+    }
     // Follows LocateArray in generic/tclVar.c of Tcl: array traces fire
     // only on an array or an undefined variable, not on a scalar.
     if (cell != null and cell.?.v == .traced and cell.?.v.traced.inner != .val) try trace.arrayOp(it, cell.?, name);
@@ -670,8 +679,10 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 const c = (try it.findVar(it.frame, name, true)).?;
                 const scalar = if (c.v == .traced) c.v.traced.inner == .val else c.v != .undef;
                 if (scalar) {
-                    // Tcl names the first element that it cannot set.
-                    if (items.len > 0) return it.failCode(try it.str(try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } })), "can't set \"{s}({s})\": variable isn't array", .{ name, try it.str(items[0]) });
+                    // Tcl names the first element that it cannot set, except
+                    // in the compiled form of a proc.
+                    const compiled = cmds.inProc(it) and cmds.literalWord(cmd, 1) and cmds.literalWord(cmd, 2) and std.mem.eql(u8, word, "set");
+                    if (items.len > 0 and !compiled) return it.failCode(try it.str(try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } })), "can't set \"{s}({s})\": variable isn't array", .{ name, try it.str(items[0]) });
                     return it.failCode("TCL WRITE ARRAY", "can't array set \"{s}\": variable isn't array", .{name});
                 }
                 const m = try interp.newArray(a);
