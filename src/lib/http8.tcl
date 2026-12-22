@@ -530,6 +530,10 @@ proc http::Connected {token} {
     # A request of the queue that ended before its turn.
     if {$state(status) ne ""} return
     set sock $state(sock)
+    if {$state(reusing) && [Stale $sock]} {
+        if {[catch {OpenSocket $token} err]} {Finish $token $err}
+        return
+    }
     fileevent $sock writable {}
     if {[catch {fconfigure $sock -error} err] == 0 && $err ne ""} {
         Finish $token "connect failed $err"
@@ -1004,9 +1008,15 @@ proc http::KeepOpen {token} {
     # The server answered before the end of the body of a POST: the rest
     # of that body cannot go out now.
     if {[info exists state(posterror)] || [info exists state(shortquery)] || $state(queryoffset) < $state(querylength)} {return 0}
-    # Bytes after the reply belong to no request.
-    if {[catch {chan pending input $state(sock)} n] || $n > 0} {return 0}
+    if {[Stale $state(sock)]} {return 0}
     return 1
+}
+
+# 1 when an idle socket cannot serve a request: the server closed it, or
+# sent bytes that belong to no request. The read does not block. `chan
+# pending` does not count the decoded bytes of a TLS channel.
+proc http::Stale {sock} {
+    return [expr {[catch {read $sock 1} data] || $data ne "" || [eof $sock]}]
 }
 
 # Keeps the persistent socket for the next request of the queue. With
