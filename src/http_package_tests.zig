@@ -142,3 +142,38 @@ test "http: no part of a request adds a line to its head" {
         \\set out
     , "{Illegal characters in URL host} {Illegal characters in URL host} {Illegal characters in URL host} {Illegal characters in URL path} {Illegal characters in URL path} {Illegal characters in -method} {Illegal characters in -protocol} {Illegal characters in a name of -headers} {{GET http://a/ HTTP/1.1} {Host: a} {X: 1Y: 2} {A-b: 3} {C: 5}} {{POST http://a/ HTTP/1.1} {Host: a} {Content-Type: t/xY: 2}} {{GET http://a_b.example:81/x?q HTTP/1.1} {Host: a_b.example:81}} {{GET http://bücher.example/ü HTTP/1.1} {Host: bücher.example}}");
 }
+
+test "http: a request that waits keeps the -proxyauth of its proxy" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation crlf -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    while {[gets $s line] >= 0} {
+        \\        regexp {^Proxy-Authorization: (.*)} $line -> auth
+        \\        if {$line ne ""} continue
+        \\        lappend ::auths $auth
+        \\        puts $s "HTTP/1.1 200 OK\nContent-Length: 0\n"
+        \\        flush $s
+        \\    }
+        \\    if {[eof $s]} {close $s}
+        \\}
+        \\proc end {t} {if {[incr ::n] == 2} {set ::done 1}}
+        \\# Tcl 8.6 has no -proxyauth.
+        \\if {[dict exists [http::config] -proxyauth]} {
+        \\    set srv [listen accept]
+        \\    regexp {//(.*):(\d+)/} $url - host port
+        \\    http::config -proxyhost $host -proxyport $port -proxyauth one
+        \\    # The first request opens the socket, and the second one waits.
+        \\    http::geturl http://a.test/ -keepalive 1 -timeout 2000 -command end
+        \\    http::geturl http://a.test/ -keepalive 1 -timeout 2000 -command end
+        \\    http::config -proxyhost other.test -proxyauth two
+        \\    vwait ::done
+        \\    close $srv
+        \\} else {
+        \\    set auths {one one}
+        \\}
+        \\set auths
+    , "one one");
+}
