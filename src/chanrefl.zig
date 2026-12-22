@@ -270,6 +270,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
             writable = true;
         } else return it.failWord("TCL LOOKUP INDEX mode", m, "bad mode \"{s}\": must be read or write", .{m});
     }
+    if (it.chans.ending) return it.fail("cannot create a channel: the interpreter ends", .{});
     const prefix = try it.alloc().dupe(Value, try it.list(argv[3]));
     const text = try it.str(argv[3]);
     const name = try std.fmt.allocPrint(it.alloc(), "rc{d}", .{chan.State.number(it, .next_rc)});

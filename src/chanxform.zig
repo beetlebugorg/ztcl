@@ -241,6 +241,7 @@ fn fDeinit(f: *chan.Filter, it: *Interp) void {
 pub fn push(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 4) return it.wrongArgs("chan push channel cmdprefix");
     const c = try chan.findChannel(it, argv[2]);
+    if (it.chans.ending) return it.fail("cannot push a transform: the interpreter ends", .{});
     const prefix = try it.alloc().dupe(Value, try it.list(argv[3]));
     const text = try it.str(argv[3]);
     const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{chan.State.number(it, .next_rt)});
