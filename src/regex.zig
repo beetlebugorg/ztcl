@@ -1160,21 +1160,9 @@ const Parser = struct {
                 return @intCast(n);
             },
             'x' => {
-                // Tcl 8.6 reads at most two digits (lexescape of
-                // regc_lex.c).
-                if (!p.it.tcl9()) {
-                    const v = p.hexDigits(2) orelse return p.fail(Fault.escape);
-                    return @intCast(v);
-                }
-                // All hex digits count, and the last two give the value.
-                var n: u32 = 0;
-                var k: usize = 0;
-                while (p.more() and p.peek() < 128 and std.ascii.isHex(@intCast(p.peek()))) : (k += 1) {
-                    n = (n *% 16 +% (std.fmt.charToDigit(@intCast(p.peek()), 16) catch 0)) & 0xFFFF;
-                    p.pos += 1;
-                }
-                if (k == 0) return p.fail(Fault.escape);
-                return @intCast(n);
+                // One or two digits (re_syntax.n of Tcl 8.6 and 9.1).
+                const v = p.hexDigits(2) orelse return p.fail(Fault.escape);
+                return @intCast(v);
             },
             '0' => {
                 var n: u32 = 0;
