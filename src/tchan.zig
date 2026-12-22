@@ -29,6 +29,8 @@ const thread = @import("thread.zig");
 const chan = @import("chan.zig");
 const sys = @import("sys.zig");
 const serial = @import("serial.zig");
+const enc = @import("enc.zig");
+const udp = @import("udp.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -75,7 +77,29 @@ fn freeDetached(a: Allocator, d: *Detached) void {
     r.deinit(a);
     a.free(d.c.buffering);
     a.free(d.c.peer_host);
+    a.free(d.c.enc_name);
+    a.free(d.c.zip_point);
+    a.free(d.c.later);
+    if (d.c.udp != null) udp.freeState(a, &d.c);
     a.destroy(d);
+}
+
+/// Gives `to`, a copy of the record `from`, its own copy in `a` of each
+/// slice and of the UDP state. The buffers and the name are not part of
+/// it. After an error `to` has only copies that are complete.
+fn copyFields(a: Allocator, from: *Channel, to: *Channel) Allocator.Error!void {
+    to.buffering = "";
+    to.peer_host = "";
+    to.enc_name = "";
+    to.zip_point = "";
+    to.later = &.{};
+    to.udp = null;
+    to.buffering = try a.dupe(u8, from.buffering);
+    to.peer_host = try a.dupe(u8, from.peer_host);
+    to.enc_name = try a.dupe(u8, from.enc_name);
+    to.zip_point = try a.dupe(u8, from.zip_point);
+    to.later = try a.dupe(sys.Addr, from.later);
+    if (from.udp != null) to.udp = try udp.copyState(a, from);
 }
 
 fn table(it: *Interp, g: *Group) Error!*Table {
@@ -105,6 +129,7 @@ fn check(it: *Interp, name: []const u8) Error!*Channel {
     if (c.filter != null) return it.fail("cannot move TLS channel \"{s}\"", .{name});
     if (c.kind == .pipe or c.link != null) return it.fail("channel is shared", .{});
     if (c.draining) return notFound(it, name);
+    if (c.copy_in != null or c.copy_out != null) return it.fail("channel \"{s}\" is busy", .{name});
     try chan.flushChannel(it, c);
     if (c.wbuf.items.len > 0) return it.fail("cannot move channel \"{s}\" with output that waits", .{name});
     return c;
@@ -125,17 +150,18 @@ fn detachChannel(it: *Interp, name: []const u8) Error!void {
         return full;
     };
     d.c.rbuf = .empty;
-    d.c.rbuf.appendSlice(a, c.rbuf.items[c.rpos..]) catch {
-        a.free(d.c.name);
-        a.destroy(d);
-        return full;
-    };
     d.c.rpos = 0;
     d.c.wbuf = .empty;
     // The scripts are in the heap of this thread.
     d.c.handlers = null;
-    d.c.buffering = a.dupe(u8, c.buffering) catch &.{};
-    d.c.peer_host = a.dupe(u8, c.peer_host) catch &.{};
+    copyFields(a, c, &d.c) catch {
+        freeDetached(a, d);
+        return full;
+    };
+    d.c.rbuf.appendSlice(a, c.rbuf.items[c.rpos..]) catch {
+        freeDetached(a, d);
+        return full;
+    };
     t.lock.lock();
     t.list.append(g.gpa, d) catch {
         t.lock.unlock();
@@ -170,8 +196,12 @@ fn attachChannel(it: *Interp, name: []const u8) Error!void {
     c.name = ha.dupe(u8, d.c.name) catch |e| return putBack(t, g, d, e);
     c.rbuf = .empty;
     c.rbuf.appendSlice(ha, d.c.rbuf.items) catch |e| return putBack(t, g, d, e);
-    c.buffering = ha.dupe(u8, d.c.buffering) catch |e| return putBack(t, g, d, e);
-    c.peer_host = ha.dupe(u8, d.c.peer_host) catch |e| return putBack(t, g, d, e);
+    copyFields(ha, &d.c, c) catch |e| return putBack(t, g, d, e);
+    // The table of an encoding is in the heap of its interpreter.
+    if (d.c.enc != null and d.c.enc.? != .utf16) {
+        c.enc = enc.forChannel(it, d.c.enc_name) catch |e| return putBack(t, g, d, e);
+        if (c.enc == null) return putBack(t, g, d, it.fail("unknown encoding \"{s}\"", .{d.c.enc_name}));
+    }
     chan.install(it, c) catch |e| return putBack(t, g, d, e);
     freeDetached(g.alloc(), d);
 }
@@ -289,11 +319,11 @@ fn putStr(a: Allocator, l: *std.ArrayList(u8), s: []const u8) !void {
 }
 
 /// Takes the channel `name` out of `it` for another process. Only a file
-/// or a socket goes: a channel in memory, a terminal, or a channel with
-/// a sibling stays.
+/// or a TCP socket goes: a channel in memory, a terminal, a UDP socket, a
+/// socket with a DNS lookup that runs, or a channel with a sibling stays.
 pub fn shipOut(it: *Interp, a: Allocator, name: []const u8) Error!Ship {
     const c = try check(it, name);
-    if (c.mem or c.pty or c.sibling != null or c.fail != null)
+    if (c.mem or c.pty or c.sibling != null or c.fail != null or c.udp != null or c.dns_job != null)
         return it.failCode("ZTCL ISOLATION TRANSFER", "channel \"{s}\" cannot move to another process", .{name});
     var s: Ship = .{ .bytes = &.{} };
     const has_fd = !c.read_closed or c.wfd < 0;
