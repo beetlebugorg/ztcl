@@ -1363,7 +1363,18 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
         const words = try arena.alloc([]const u8, args.len - 2);
         for (args[2..], words) |w, *d| d.* = w;
-        const status = try tcl.testcmd.run(io, init.gpa, arena, Io.Dir.cwd(), words, &out_w.interface, &err_w.interface);
+        // The capabilities of `test_allow` and `--allow` come with the
+        // hosts of the program, as `--allow` of `ztcl` (ztcl#1371).
+        var in_buf: [1024]u8 = undefined;
+        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        var test_host = nativeHost(init, words, &out_w.interface, &in_r.interface);
+        const grant: tcl.testcmd.Grant = .{ .ctx = &test_host, .apply = struct {
+            fn apply(ctx: ?*anyopaque, it: *tcl.Interp, bits: u64) anyerror!void {
+                const h: *const Host = @ptrCast(@alignCast(ctx.?));
+                try allowCaps(it, h, bits, null);
+            }
+        }.apply };
+        const status = try tcl.testcmd.run(io, init.gpa, arena, Io.Dir.cwd(), words, &out_w.interface, &err_w.interface, grant);
         out_w.interface.flush() catch {};
         err_w.interface.flush() catch {};
         if (status != 0) std.process.exit(status);

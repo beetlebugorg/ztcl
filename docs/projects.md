@@ -114,7 +114,7 @@ ztcl test tests/foobar.test
 tests/foobar.test:	Total	1	Passed	1	Skipped	0	Failed	0
 ```
 
-- Each file runs in a new interpreter with no capability: no file of the host, no channel, no process, no socket, and no clock. The files of the project are at `//zipfs:/app/`, read-only, as in `ztcl run`, so a test file sources the code of the project with `[file dirname [info script]]`.
+- Each file runs in a new interpreter with no capability: no file of the host, no channel, no process, no socket, and no clock. The key `test_allow` of the project file gives the tests capabilities, apart from `allow`, and `--allow a,b` adds more for one run: `ztcl test --allow file,channels`. The files of the project are at `//zipfs:/app/`, read-only, as in `ztcl run`, so a test file sources the code of the project with `[file dirname [info script]]`.
 - The interpreter has the commands of tcltest that a test file uses: `test`, `testConstraint`, `customMatch`, and `cleanupTests`. `test` has both forms: `test NAME DESC BODY RESULT`, and the options `-constraints`, `-setup`, `-body`, `-cleanup`, `-result`, `-returnCodes`, `-match` (`exact`, `glob`, or `regexp`), `-output`, and `-errorOutput`.
 - A failed test prints the report of tcltest. An error of a test file counts as a failure of the file. The status is 0 when each test passes, and 1 otherwise.
 - With more than one file, a last line `all:` gives the sums.
@@ -164,6 +164,7 @@ requires {}
 | `read_only` | The host folders that `file` and channels read, and nothing else, as with `--read-only` ([Limits](limits.md#read-only-folders)). A relative folder is below the folder of the project, so the project file works where it is cloned; `ztcl build` makes it absolute at the time of the build. An app or a tool. |
 | `write` | The host folders that `file` and channels read and write, as with `--write`, in the same list as `read_only`. A folder of `read_only` cannot be inside a folder of `write`. Relative folders as for `read_only`. An app or a tool. |
 | `tests` | The folder of the tests. |
+| `test_allow` | The capabilities of the tests of `ztcl test`, with the names of `--allow`. None by default. |
 | `requires` | The dependencies: an import path and its version. |
 | `icon` | The icon of an app: a PNG file. |
 | `documents` | The document types of an app: a list of dicts, each with keys such as `name`, `ext`, `mime`, `uti`, `icon`, and `role`. The keys are free: the build of each platform reads the ones it needs. |

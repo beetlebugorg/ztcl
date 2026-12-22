@@ -83,6 +83,9 @@ pub const Project = struct {
     /// (`--write`), in the same list as `read_only`.
     write: []const []const u8 = &.{},
     tests: []const u8 = "tests",
+    /// The capabilities of the tests of `ztcl test` (ztcl#1371), apart
+    /// from `allow`: none by default.
+    test_allow: []const []const u8 = &.{},
     icon: ?[]const u8 = null,
     /// The document types of an app (ztk#2346): each one is a dict, such as
     /// of `name`, `ext`, `mime`, `uti`, `icon`, and `role`. A target can
@@ -130,12 +133,12 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, test_allow, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
         .format, .kind => &.{ .app, .tool, .library, .firmware },
-        .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
+        .tcl, .files, .data, .allow, .tests, .test_allow, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
         .name, .version, .main => &.{ .app, .tool, .firmware },
         .path => &.{ .app, .tool, .library },
         .net, .limits, .targets, .read_only, .write => &.{ .app, .tool },
@@ -425,6 +428,12 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
                     return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, or tensor-threads", .{l.key});
             },
             .tests => p.tests = v,
+            .test_allow => {
+                const names = try r.list(key, v);
+                for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null)
+                    return r.fail("unknown capability \"{s}\" in test_allow", .{n});
+                p.test_allow = names;
+            },
             .icon => p.icon = v,
             .documents => p.documents = try r.dicts(key, v),
             .extensions => {
@@ -501,6 +510,15 @@ fn expectErr(text: []const u8, line: u32, message: []const u8) !void {
             try testing.expectEqual(line, e.line);
         },
     }
+}
+
+test "project: test_allow names the capabilities of the tests (#1371)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const p = (try read(arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\ntest_allow {file channels}")).ok;
+    try testing.expectEqual(@as(usize, 2), p.test_allow.len);
+    try testing.expectEqual(@as(usize, 0), p.allow.len);
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ntest_allow webview", 5, "unknown capability \"webview\" in test_allow");
 }
 
 test "project: the file of ztcl init foobar" {

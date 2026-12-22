@@ -18,6 +18,12 @@
 //! tcltest. An error of the file counts as a failure of the file. The
 //! status is 0 when each file passes, and 1 otherwise.
 //!
+//! The key `test_allow` of the project file and the flag `--allow a,b`
+//! add capabilities to each test file (ztcl#1371). The caller gives a
+//! `Grant`, which turns them on with the hosts of the program, as
+//! `--allow` of `ztcl` does. With no grant, the bits go to the
+//! interpreter with no host.
+//!
 //! The files are the words after `test`, or else each file
 //! `tests/*.test` below the folder of the key `tests`, in sorted order.
 //!
@@ -33,7 +39,14 @@ const vfs = @import("../vfs.zig");
 const envcmd = @import("envcmd.zig");
 const value = @import("../value.zig");
 
-pub const usage = "usage: ztcl test ?FILE ...?\n";
+pub const usage = "usage: ztcl test ?--allow CAP,CAP? ?FILE ...?\n";
+
+/// Turns on the capabilities `bits` in a test interpreter, with the hosts
+/// of the program.
+pub const Grant = struct {
+    ctx: ?*anyopaque = null,
+    apply: *const fn (ctx: ?*anyopaque, it: *interp.Interp, bits: u64) anyerror!void,
+};
 
 /// The tcltest of a test file.
 pub const tcltest = @embedFile("test/tcltest.tcl");
@@ -49,7 +62,7 @@ fn writeTo(ctx: ?*anyopaque, bytes: []const u8) void {
 /// Runs the test file `name` of the payload in a new interpreter, with the
 /// output to `out`. Gives the counts, or null after an error of the file,
 /// which goes to `out`.
-pub fn runFile(gpa: Allocator, payload: []const u8, tcl: interp.TclVersion, name: []const u8, out: *Io.Writer) !?Counts {
+pub fn runFile(gpa: Allocator, payload: []const u8, tcl: interp.TclVersion, name: []const u8, out: *Io.Writer, bits: u64, grant: ?Grant) !?Counts {
     var it: interp.Interp = undefined;
     try it.init(gpa);
     defer it.deinit();
@@ -61,6 +74,12 @@ pub fn runFile(gpa: Allocator, payload: []const u8, tcl: interp.TclVersion, name
     };
     try it.setTclVersion(tcl);
     try it.allow(@backingInt(interp.Capability.embedded));
+    if (bits != 0) {
+        if (grant) |g| g.apply(g.ctx, &it, bits) catch |e| {
+            try out.print("{s}: the capabilities: {s}\n", .{ name, @errorName(e) });
+            return null;
+        } else try it.allow(bits);
+    }
     _ = it.eval(tcltest) catch {
         try out.print("{s}: the tcltest of ztcl test failed: {s}\n", .{ name, it.str(it.result) catch "error" });
         return null;
@@ -84,12 +103,26 @@ pub fn runFile(gpa: Allocator, payload: []const u8, tcl: interp.TclVersion, name
 
 /// Runs the command. `args` are the words after `test`. Gives the exit
 /// code.
-pub fn run(io: Io, gpa: Allocator, a: Allocator, dir: Io.Dir, args: []const []const u8, out: *Io.Writer, err: *Io.Writer) !u8 {
+pub fn run(io: Io, gpa: Allocator, a: Allocator, dir: Io.Dir, args_in: []const []const u8, out: *Io.Writer, err: *Io.Writer, grant: ?Grant) !u8 {
+    var args = args_in;
     if (args.len > 0 and (std.mem.eql(u8, args[0], "--help") or std.mem.eql(u8, args[0], "-h"))) {
         try out.writeAll(usage);
         return 0;
     }
+    var bits: u64 = 0;
+    while (args.len > 0 and std.mem.eql(u8, args[0], "--allow")) {
+        if (args.len < 2) {
+            try err.writeAll(usage);
+            return 1;
+        }
+        bits |= interp.Capability.parse(args[1]) orelse {
+            try err.print("ztcl test: bad capability list \"{s}\"\n", .{args[1]});
+            return 1;
+        };
+        args = args[2..];
+    }
     const proj = try runcmd.readProject(io, a, dir, "ztcl test", err) orelse return 1;
+    for (proj.test_allow) |n| bits |= @backingInt(std.meta.stringToEnum(interp.Capability, n).?);
     if (proj.requires.len > 0) {
         try err.writeAll("ztcl test: ztcl test does not yet load the packages of requires\n");
         return 1;
@@ -143,7 +176,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, dir: Io.Dir, args: []const []co
     var sum: Counts = .{};
     var bad: u32 = 0;
     for (names.items) |name| {
-        const c = try runFile(gpa, payload, tcl, name, out) orelse {
+        const c = try runFile(gpa, payload, tcl, name, out, bits, grant) orelse {
             bad += 1;
             try out.flush();
             continue;
@@ -165,6 +198,10 @@ fn payloadOf(a: Allocator, files: []const runcmd.File) ![]u8 {
 }
 
 fn counts(text: []const u8) !Counts {
+    return countsWith(text, 0);
+}
+
+fn countsWith(text: []const u8, bits: u64) !Counts {
     var out_buf: [8192]u8 = undefined;
     var out: Io.Writer = .fixed(&out_buf);
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -173,7 +210,7 @@ fn counts(text: []const u8) !Counts {
         .{ .name = "lib/x.tcl", .data = "proc twice {n} { expr {2 * $n} }" },
         .{ .name = "tests/x.test", .data = text },
     });
-    return (try runFile(std.testing.allocator, payload, interp.TclVersion.host_default, "tests/x.test", &out)) orelse error.TestUnexpectedResult;
+    return (try runFile(std.testing.allocator, payload, interp.TclVersion.host_default, "tests/x.test", &out, bits, null)) orelse error.TestUnexpectedResult;
 }
 
 test "test: a file sources the project, and the counts of each kind" {
@@ -198,6 +235,14 @@ test "test: the file has no capability of the host but clock" {
         \\test clock-1 {} -body { llength [info commands clock] } -result 1
     );
     try std.testing.expectEqual(Counts{ .total = 4, .passed = 4 }, c);
+}
+
+test "test: the capabilities of test_allow and --allow (#1371)" {
+    const text =
+        \\test interp-1 {} -body { llength [info commands interp] } -result 1
+    ;
+    try std.testing.expectEqual(Counts{ .total = 1, .failed = 1 }, try counts(text));
+    try std.testing.expectEqual(Counts{ .total = 1, .passed = 1 }, try countsWith(text, @backingInt(interp.Capability.interp)));
 }
 
 test "test: a file of Tcl requires the package tcltest (#2388)" {
