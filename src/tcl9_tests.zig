@@ -302,6 +302,8 @@ test "lsearch: an empty list for -index is no -index (#2599)" {
         \\1
         \\-subindices cannot be used without -index option
     , r);
+}
+
 test "scan skips the white space of Unicode (ztcl#2599)" {
     try check(0, &.{
         .{ "scan \\u00a05 %d", "5", "5" },
