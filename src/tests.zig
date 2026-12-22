@@ -6314,6 +6314,13 @@ test "oo: the level of a constructor, a destructor, and eval (#2599)" {
     });
 }
 
+test "oo: nextto from a filter to a later method (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method m {} {lappend ::r Am; my h}; method h {} {lappend ::r h}; method g {} {lappend ::r g; my h}}; oo::class create B {superclass A; method m {} {return B}; method f args {lappend ::r F; if {[llength $::r]<20} {my g}; nextto A {*}$args}; filter f}; B create b; b m; set r", "F g h Am F g h h", null },
+        .{ "oo::class create A {forward m b h; method h {} {lappend ::r h}}; oo::class create B {superclass A; method m {} {return B}; method f args {lappend ::r [self target]; if {[lindex [self target] 1] eq \"m\"} {nextto A} else next}; filter f}; B create b; b m; set r", "{::B m} {::A h} h", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
