@@ -63,10 +63,6 @@ pub const Refl = struct {
     /// The events of the last `watch`: 1 read, 2 write.
     watching: u8 = 0,
     finalized: bool = false,
-    /// The bytes at the end of the last write that `write` did not take
-    /// because it failed with `EAGAIN`. They stay in the buffer of the
-    /// channel, and `watch` asks for write events until they go.
-    wleft: usize = 0,
 
     pub fn has(r: *const Refl, m: Method) bool {
         return r.methods & bit(m) != 0;
@@ -136,11 +132,8 @@ fn isEagain(it: *Interp) bool {
 
 fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const r = of(f);
-    const had = r.wleft;
-    r.wleft = 0;
-    var at: usize = 0;
-    while (at < data.len) {
-        const rest = data[at..];
+    var w: chan.Direct = .init(r.c, data);
+    while (w.rest()) |rest| {
         // The text is a copy: the write buffer of the channel changes
         // after the call, and the script can keep the value.
         const own = try more.bytesValue(it, try it.alloc().dupe(u8, rest));
@@ -151,7 +144,7 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
             if (e == error.TclError and isEagain(it)) {
                 it.err.active = false;
                 it.result = Value.empty;
-                r.wleft = rest.len;
+                w.wait(&r.drv);
                 try rewatch(it, r);
                 return;
             }
@@ -159,25 +152,22 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         };
         const n = try it.int(got);
         // A negative count is a failed write: the bytes go.
-        if (n < 0) {
-            r.wleft = 0;
-            return;
-        }
+        if (n < 0) return w.took(rest.len);
         if (n == 0) return it.fail("write wrote nothing", .{});
         if (n > rest.len) return it.fail("write wrote more than requested", .{});
-        at += @intCast(n);
+        w.took(@intCast(n));
+        // A flush in the handler can have got `EAGAIN`, but now the driver
+        // takes bytes.
+        if (r.drv.waits) {
+            r.drv.waits = false;
+            try rewatch(it, r);
+        }
     }
-    // A write of a handler to the same channel can have left bytes: they
-    // are in the new buffer of the channel, and none of `data` wait.
-    const nested = r.wleft > 0;
-    r.wleft = 0;
-    if (had > 0 or nested) try rewatch(it, r);
 }
 
 const vtable: chan.Driver.VTable = .{
     .copy = dCopy,
     .rewatch = dRewatch,
-    .left = dLeft,
     .seek = dSeek,
     .blocking = dBlocking,
     .cget = dCget,
@@ -204,12 +194,6 @@ fn dCopy(d: *chan.Driver, it: *Interp, c: *Channel) Error!chan.Layer {
 
 fn dRewatch(d: *chan.Driver, it: *Interp) Error!void {
     return rewatch(it, ofD(d));
-}
-
-/// The count of bytes at the end of the last write that wait.
-fn dLeft(d: *const chan.Driver) usize {
-    const r: *const Refl = @alignCast(@fieldParentPtr("drv", d));
-    return r.wleft;
 }
 
 fn dSeek(d: *chan.Driver, it: *Interp, off: i64, whence: usize) Error!?i64 {
@@ -329,7 +313,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
 /// Calls `watch` when the events with a handler change.
 pub fn rewatch(it: *Interp, r: *Refl) Error!void {
     const c = r.c;
-    const now: u8 = c.wants() | @as(u8, @intFromBool(r.wleft > 0)) << 1;
+    const now: u8 = c.wants() | @as(u8, @intFromBool(r.drv.waits)) << 1;
     if (now == r.watching or r.owner == null) return;
     r.watching = now;
     var evs: std.ArrayList(Value) = .empty;
@@ -370,7 +354,7 @@ pub fn postevent(it: *Interp, argv: []const Value) Error!Value {
     // The handlers of the events run now, as in Tcl 8.6.
     // Those of other heaps run in the event loop.
     chan.post(c, mask);
-    if (c.link == null or c.on(it).posted != 0) _ = try chan.extServe(it, it, c.name);
+    if (c.link == null or r.drv.room or c.on(it).posted != 0) _ = try chan.extServe(it, it, c.name);
     return Value.empty;
 }
 

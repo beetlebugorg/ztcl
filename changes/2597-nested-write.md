@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **A write inside the write method of a channel handler** (#2597): the write method of `chan create` or `chan push` can write to its own channel and flush it, also when it then gives `EAGAIN` or takes a part of the bytes. Before, bytes were lost or came twice. The method gets at most `-buffersize` bytes in a call. After `EAGAIN`, the output waits for a write event or for the close, as in Tcl.

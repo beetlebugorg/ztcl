@@ -78,15 +78,20 @@ pub const Driver = struct {
     vt: *const VTable,
     /// The last read had no data yet, and is not the end.
     again: bool = false,
+    /// The last write ended with `EAGAIN`. The output waits for a write
+    /// event of the driver, or for the close.
+    waits: bool = false,
+    /// A write event came while the output waits.
+    room: bool = false,
+    /// The bytes at the end of the last write of a layer above the driver
+    /// that the driver did not take.
+    left: usize = 0,
 
     pub const VTable = struct {
         /// A copy of the driver for the record `c`, with the memory of `it`.
         copy: *const fn (d: *Driver, it: *Interp, c: *Channel) Error!Layer,
         /// Tells the driver which events have handlers now.
         rewatch: *const fn (d: *Driver, it: *Interp) Error!void,
-        /// The count of bytes at the end of the write buffer that the
-        /// driver could not take yet.
-        left: *const fn (d: *const Driver) usize,
         seek: *const fn (d: *Driver, it: *Interp, off: i64, whence: usize) Error!?i64,
         blocking: *const fn (d: *Driver, it: *Interp, on: bool) Error!void,
         cget: *const fn (d: *Driver, it: *Interp, name: []const u8) Error!?Value,
@@ -573,6 +578,9 @@ fn dataWaits(c: *Channel, h: Handler) bool {
 /// Posts the events `mask` (1 read, 2 write) of a driver to each
 /// interpreter with a script for one of them.
 pub fn post(c: *Channel, mask: u8) void {
+    if (c.state().drv) |d| {
+        if (mask & 2 != 0 and d.waits) d.room = true;
+    }
     const l = c.link orelse return postOwn(c, mask);
     for (l.list.items) |h| postOwn(h.c, mask);
 }
@@ -591,6 +599,8 @@ pub fn peek(it: *Interp, name: []const u8) ?*Channel {
 pub fn extServe(cur: *Interp, it: *Interp, name: []const u8) Error!bool {
     const c = synced(it, name) orelse return false;
     if (c.drv == null) return false;
+    try writeWaiting(it, c);
+    if (synced(it, name) != c) return true;
     const h = c.on(it);
     const rd = h.posted & 1 != 0 or dataWaits(c, h);
     const wr = h.posted & 2 != 0;
@@ -904,19 +914,111 @@ fn flushFull(it: *Interp, c: *Channel) Error!void {
     const len = c.wbuf.items.len;
     // A UDP channel sends its buffer as one datagram at the flush.
     if (len < bs or c.kind == .udp) return;
+    if (c.filter) |f| if (!c.connecting and c.fail == null) return flushLayer(it, c, f, false);
     const n = len - len % bs;
     const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
     c.wbuf.items.len = n;
     try flushOut(it, c);
-    // A handler of a layer can have written more after these bytes.
-    if (c.filter != null) return c.wbuf.insertSlice(it.alloc(), @min(waiting(c), c.wbuf.items.len), keep);
     try c.wbuf.appendSlice(it.alloc(), keep);
 }
 
-/// The count of bytes at the start of the write buffer that the driver
-/// could not take yet.
-fn waiting(c: *const Channel) usize {
-    return if (c.drv) |d| d.vt.left(d) else 0;
+/// Gives the output to the layer `f`, as Tcl does: a script handler gets
+/// at most `-buffersize` bytes in a call. The layer has the bytes in
+/// `in_write`, so a handler can write to its own channel: the new bytes
+/// go to `wbuf`, after them. A flush in the handler goes on with
+/// `in_write`, which writes the bytes of the outer call again
+/// (iortrans-5.11). After `EAGAIN` the rest waits for a write event.
+/// With `whole` false, only full buffers go.
+fn flushLayer(it: *Interp, c: *Channel, f: *Filter, whole: bool) Error!void {
+    const nested = c.in_write.len > 0;
+    const script = c.drv != null or if (c.xform) |x| x.zl == null else false;
+    const size: usize = @intCast(@max(c.buffersize, 1));
+    defer if (!nested) {
+        c.in_write = "";
+    };
+    // The buffer of the first bytes, for the next output.
+    var first: ?std.ArrayList(u8) = null;
+    while (if (c.drv) |d| !d.waits else true) {
+        if (c.in_write.len == 0) {
+            const len = c.wbuf.items.len;
+            const n = if (whole) len else len - len % size;
+            if (n == 0) break;
+            var rest: std.ArrayList(u8) = .empty;
+            try rest.appendSlice(it.alloc(), c.wbuf.items[n..]);
+            c.in_write = c.wbuf.items[0..n];
+            if (first == null) first = c.wbuf;
+            c.wbuf = rest;
+        }
+        const all = c.in_write;
+        const data = if (script) all[0..@min(size, all.len)] else all;
+        f.write(f, it, outFd(c), data) catch |e| {
+            c.in_write = "";
+            return e;
+        };
+        // A handler closed the channel, or took the layer away.
+        if (c.filter != f) {
+            c.in_write = "";
+            return;
+        }
+        // `Direct` moves `in_write` on for a driver with no transform.
+        if (c.drv != null and c.xform == null) continue;
+        const left = if (c.drv) |d| @min(d.left, data.len) else 0;
+        if (c.in_write.ptr == all.ptr and c.in_write.len == all.len) c.in_write = all[data.len - left ..];
+    }
+    if (nested) return;
+    if (c.in_write.len > 0) return c.wbuf.insertSlice(it.alloc(), 0, c.in_write);
+    if (first) |*b| if (b.capacity > c.wbuf.capacity) {
+        b.items.len = c.wbuf.items.len;
+        @memcpy(b.items, c.wbuf.items);
+        c.wbuf = b.*;
+    };
+}
+
+/// The place in `data`, the bytes of one write of a driver. When
+/// `flushLayer` calls the driver with no transform above it, the place is
+/// the one of `in_write`, which a flush in the handler can move.
+pub const Direct = struct {
+    c: ?*Channel,
+    data: []const u8,
+
+    pub fn init(c: *Channel, data: []const u8) Direct {
+        if (c.drv) |d| d.left = 0;
+        return .{ .c = if (c.in_write.len > 0 and c.in_write.ptr == data.ptr) c else null, .data = data };
+    }
+
+    /// The bytes to write now, or null at the end.
+    pub fn rest(w: *const Direct) ?[]const u8 {
+        const c = w.c orelse return if (w.data.len > 0) w.data else null;
+        const at = @intFromPtr(c.in_write.ptr) -% @intFromPtr(w.data.ptr);
+        return if (c.in_write.len == 0 or at >= w.data.len) null else w.data[at..];
+    }
+
+    /// The driver took `n` bytes.
+    pub fn took(w: *Direct, n: usize) void {
+        const now = w.rest() orelse return;
+        const k = @min(n, now.len);
+        if (w.c) |c| c.in_write = c.in_write[k..] else w.data = w.data[k..];
+    }
+
+    /// The driver gave `EAGAIN`.
+    pub fn wait(w: *const Direct, d: *Driver) void {
+        d.waits = true;
+        d.left = if (w.c == null) w.data.len else 0;
+    }
+};
+
+/// Writes the output that waited for a write event of the driver.
+fn writeWaiting(it: *Interp, c: *Channel) Error!void {
+    const d = c.drv orelse return;
+    if (!d.room) return;
+    d.room = false;
+    d.waits = false;
+    flushOut(it, c) catch |e| {
+        if (e != error.TclError or it.uncatchable()) return e;
+        it.err.active = false;
+        it.result = Value.empty;
+    };
+    if (c.drv == d) try d.vt.rewatch(d, it);
 }
 
 fn flushOut(it: *Interp, c: *Channel) Error!void {
@@ -935,30 +1037,7 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
         defer c.wbuf.clearRetainingCapacity();
         return @import("udp.zig").send(it, c, c.wbuf.items);
     }
-    if (c.filter) |f| {
-        // A handler of the layer can write to the channel, so the channel
-        // has a new buffer while the layer has this one.
-        // A flush in that handler first writes the bytes of the outer
-        // write again, as Tcl does (iortrans-5.11).
-        if (c.in_write.len > 0) {
-            try f.write(f, it, outFd(c), c.in_write);
-            if (c.wbuf.items.len == 0 or c.filter != f) return;
-        }
-        var out = c.wbuf;
-        c.wbuf = .empty;
-        const outer = c.in_write;
-        c.in_write = out.items;
-        defer c.in_write = outer;
-        try f.write(f, it, outFd(c), out.items);
-        // The bytes that a reflected channel could not take yet stay,
-        // before the bytes that a handler wrote.
-        const left = out.items[out.items.len - @min(waiting(c), out.items.len) ..];
-        if (c.wbuf.items.len > 0) return c.wbuf.insertSlice(it.alloc(), 0, left);
-        std.mem.copyForwards(u8, out.items[0..left.len], left);
-        out.items.len = left.len;
-        c.wbuf = out;
-        return;
-    }
+    if (c.filter) |f| return flushLayer(it, c, f, true);
     var at: usize = 0;
     while (at < c.wbuf.items.len) {
         switch (sys.write(outFd(c), c.wbuf.items[at..])) {
@@ -1788,7 +1867,11 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         };
         c.eof_out = 0;
     }
+    // The close writes the output that waits.
+    const waited = if (c.drv) |d| d.waits else false;
+    if (waited) c.drv.?.waits = false;
     const w = flushOut(it, c);
+    if (waited) if (c.drv) |d| d.vt.rewatch(d, it) catch {};
     if (r) |_| {
         r = w;
     } else |_| {}
