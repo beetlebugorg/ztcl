@@ -459,3 +459,37 @@ test "websocket: the package is absent without the capabilities" {
         try std.testing.expectEqualStrings("0", try eval(&it, "llength [info commands ztcl::websocket]"));
     }
 }
+
+test "websocket: text or a close reason with bad UTF-8 closes with 1007" {
+    try run(
+        \\proc wait {ms} {after $ms {set ::go 1}; vwait ::go}
+        \\proc got {tok type data} {lappend ::out $type $data; set ::tok $tok}
+        \\# Sends FRAMES, a list of opcodes and payloads, with a mask of zeros.
+        \\proc client {frames} {
+        \\    set ch [socket 127.0.0.1 $::port]
+        \\    fconfigure $ch -translation binary -blocking 0
+        \\    puts -nonewline $ch "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        \\    flush $ch
+        \\    wait 50
+        \\    read $ch
+        \\    foreach {op data} $frames {
+        \\        puts -nonewline $ch [binary format ccI [expr {0x80 | $op}] [expr {0x80 | [string length $data]}] 0]$data
+        \\    }
+        \\    flush $ch
+        \\    wait 50
+        \\    binary scan [read $ch] @2Su code
+        \\    read $ch
+        \\    lappend ::out $code [eof $ch] [lindex [ztcl::websocket state $::tok] 0]
+        \\    close $ch
+        \\    ztcl::websocket close $::tok
+        \\}
+        \\
+        \\set srv [ztcl::websocket server 0 list -onmessage got]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\client [list 1 ok 1 \xff 1 after]
+        \\client [list 8 \x03\xe8\xff]
+        \\client [list 8 \x03\xe8h\xc3\xa9]
+        \\close $srv
+        \\set out
+    , "text ok close {1007 {a text message is not valid UTF-8}} 1007 1 closed close {1007 {the close reason is not valid UTF-8}} 1007 1 closed close {1000 hé} 1000 1 closed");
+}
