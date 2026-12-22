@@ -3142,8 +3142,10 @@ noinline fn lsetPath(comptime drop: bool, it: *Interp, f: *Frame, code: *const C
 }
 
 pub inline fn opVarExists(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
-    _ = .{ named, it, code };
-    stack[sp] = .{ .int = @intFromBool(f.vars.items[i.a].cell.target().exists()) };
+    _ = named;
+    const cell = f.vars.items[i.a].cell.target();
+    const there = if (cell.v == .traced or cell.v == .elem) try @import("trace.zig").exists(it, cell, code.names[i.a], null) else cell.exists();
+    stack[sp] = .{ .int = @intFromBool(there) };
 }
 
 /// A read of an element of a plain array needs one lookup of the index,
