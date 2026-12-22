@@ -481,3 +481,19 @@ test "string is dict -failindex counts each character one time (ztcl#2599)" {
         .{ "catch {string is dict -failindex i \"\\u65e5  \\{\"; set i} m; set m", "bad class \"dict\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit", "3" },
     });
 }
+
+test "string is -failindex reads the number forms of Tcl 9.1 (ztcl#2599)" {
+    try check(0, &.{
+        .{ "string is integer -failindex i {08 x}; set i", "1", "3" },
+        .{ "string is entier -failindex i 1_000x; set i", "1", "5" },
+        .{ "string is double -failindex i 08x; set i", "1", "2" },
+        .{ "string is entier -failindex i 0d12x; set i", "1", "4" },
+        .{ "string is double -failindex i 1_0.2_5x; set i", "1", "7" },
+        .{ "string is double -failindex i 0o7_7x; set i", "3", "5" },
+        .{ "string is double 0x1_f", "0", "1" },
+        .{ "string is double 0b1_01", "0", "1" },
+        .{ "string is double 08", "0", "1" },
+        .{ "string is double 1_0.5", "0", "1" },
+        .{ "string is double 1._5", "0", "0" },
+    });
+}

@@ -1027,10 +1027,12 @@ fn classOk(class: []const u8, c: u21) bool {
 
 /// The index of `string is -failindex` for a text that is not a number
 /// of the class: the end of the longest number at its start, as
-/// `TclParseNumber` in `StringIsCmd` of Tcl 8.6 (generic/tclCmdMZ.c),
-/// or 0 when no number is there.
-fn numberPrefix(s: []const u8, double: bool) usize {
-    const n = value.scanNumber(s, .{ .prefix = true, .int_only = !double });
+/// `TclParseNumber` in `StringIsCmd` of Tcl (generic/tclCmdMZ.c), or 0
+/// when no number is there. After a `_` that no digit follows, as in
+/// `127_`, Tcl 9.1 gives the index of the last digit, and this index is
+/// one more.
+fn numberPrefix(it: *Interp, s: []const u8, double: bool) usize {
+    const n = value.scanNumber(s, .{ .prefix = true, .int_only = !double, .nine = it.tcl9() });
     return if (n.ok) n.end else 0;
 }
 
@@ -1103,16 +1105,12 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
             if (ok and eql(cl, "integer") and (n.?.int > 0xFFFFFFFF or n.?.int < -0x80000000)) ok = false;
         }
         if (!ok) {
-            at = if (n != null) -1 else @intCast(numberPrefix(s, false));
+            at = if (n != null) -1 else @intCast(numberPrefix(it, s, false));
         }
     } else if (eql(cl, "double")) {
-        // The number forms of Tcl 9.1, such as 1_000.5, in the forms of 8.6.
-        const body = value.tcl9Form(s) orelse value.trimSpace(s);
-        const prefix = numberPrefix(body, true);
-        const plain = prefix == body.len and value.parseDouble(body) != null;
-        const named = value.parseDouble(body) != null and body.len > 0 and !std.ascii.isDigit(body[body.len - 1]) and body[body.len - 1] != '.';
-        ok = v == .double or v == .int or plain or named or (expr.intArg(it, v) catch null) != null;
-        if (!ok) at = @intCast(numberPrefix(s, true));
+        const end = numberPrefix(it, s, true);
+        ok = v == .double or v == .int or end == s.len;
+        if (!ok) at = @intCast(end);
     } else if (eql(cl, "list")) {
         ok = true;
         if (value.listFault(s) != null) {
