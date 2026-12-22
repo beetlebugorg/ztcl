@@ -336,3 +336,10 @@ test "lappend of one value in a proc runs no read trace (ztcl#2599)" {
         .{ start ++ "lappend a(x) 1 2; lappend v 1 2}; p; set r", "{a x read} {a x write} {v {} read} {v {} write}" },
     });
 }
+
+test "the step traces of a command end at its delete (ztcl#2599)" {
+    try check(&.{
+        .{ "set r {}; proc log args {lappend ::r $args}; proc c {} {set a 1; rename c {}; set b 2}; trace add execution c {enterstep leavestep} log; list [c] $r", "2 {{{set a 1} enterstep} {{set a 1} 0 1 leavestep} {{rename c {}} enterstep}}" },
+        .{ "set r {}; proc log args {lappend ::r $args}; proc c {} {rename c d; set b 2}; trace add execution c leavestep log; list [c] $r", "2 {{{rename c d} 0 {} leavestep} {{set b 2} 0 2 leavestep}}" },
+    });
+}
