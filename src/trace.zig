@@ -859,7 +859,11 @@ const Target = struct { cell: *Var, idx: ?[]const u8 };
 
 fn targetOf(it: *Interp, name: []const u8, make: bool) Error!?Target {
     const base, const idx = Interp.splitName(name);
-    const cell = try it.findVar(it.frame, base, make) orelse return null;
+    const cell = try it.findVar(it.frame, base, false) orelse new: {
+        if (!make) return null;
+        if (std.mem.indexOf(u8, base, "::") != null and !it.parentNsExists(base)) return cmds.noParent(it, "trace", name, base);
+        break :new (try it.findVar(it.frame, base, true)).?;
+    };
     if (idx == null and cell.v == .elem) return .{ .cell = cell.v.elem.array, .idx = cell.v.elem.index };
     return .{ .cell = cell, .idx = idx };
 }
