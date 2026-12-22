@@ -157,3 +157,44 @@ test "chan reentry: a finalize method that opens channels at the end of an inter
         \\list [expr {$made + $bad}] [llength [interp children]]
     );
 }
+
+test "chan reentry: a write handler that writes to its channel keeps each byte in order (#2597)" {
+    // The handler takes 10 bytes in each call, and writes 200,000 bytes in
+    // the first, which grow the write buffer.
+    try both(0, "200 200000 xxxxxxxxxx 1",
+        \\proc h {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize watch write}}
+        \\  write {
+        \\    set s [lindex $args 0]
+        \\    if {[incr ::n] == 1} {puts -nonewline $ch [string repeat y 200000]; set s [string range $s 0 9]}
+        \\    append ::got $s
+        \\    return [string length $s]
+        \\  }
+        \\}}
+        \\set c [chan create write h]
+        \\fconfigure $c -buffering full -buffersize 1000000 -translation binary
+        \\puts -nonewline $c [string repeat x 200]; flush $c; close $c
+        \\list [regexp -all x $got] [regexp -all y $got] [string range $got 0 9] [regexp {^x+y+$} $got]
+    );
+}
+
+test "chan reentry: bytes that wait after a nested write go out one time (#2597)" {
+    // The nested flush writes the bytes of the outer write too, as in Tcl.
+    // Its last write gets EAGAIN, and the outer write then takes all of
+    // its bytes.
+    try both(0, "xxxxxxxxxxxxNNNN",
+        \\proc h {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize watch write}}
+        \\  write {
+        \\    set s [lindex $args 0]
+        \\    if {[incr ::n] == 1} {puts -nonewline $ch NNNN; flush $ch}
+        \\    if {[string match N* $s] && [incr ::e] == 1} {return -code error EAGAIN}
+        \\    append ::got $s
+        \\    return [string length $s]
+        \\  }
+        \\}}
+        \\set c [chan create write h]; fconfigure $c -translation binary
+        \\puts -nonewline $c xxxxxx; flush $c; close $c
+        \\set got
+    );
+}

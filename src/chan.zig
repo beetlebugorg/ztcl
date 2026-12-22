@@ -107,6 +107,8 @@ pub const Channel = struct {
     rbuf: std.ArrayList(u8) = .empty,
     rpos: usize = 0,
     wbuf: std.ArrayList(u8) = .empty,
+    /// The bytes that a layer writes now, while its handler runs.
+    in_write: []const u8 = "",
     at_eof: bool = false,
     /// `gets` in the mode auto ended a line at a CR that was the last
     /// byte of the buffer: an LF that comes next is part of that line
@@ -894,11 +896,19 @@ fn flushFull(it: *Interp, c: *Channel) Error!void {
     const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
     c.wbuf.items.len = n;
     try flushOut(it, c);
+    // A handler of a layer can have written more after these bytes.
+    if (c.filter != null) return c.wbuf.insertSlice(it.alloc(), @min(waiting(c), c.wbuf.items.len), keep);
     try c.wbuf.appendSlice(it.alloc(), keep);
 }
 
+/// The count of bytes at the start of the write buffer that the driver
+/// could not take yet.
+fn waiting(c: *const Channel) usize {
+    return if (c.drv) |d| d.vt.left(d) else 0;
+}
+
 fn flushOut(it: *Interp, c: *Channel) Error!void {
-    if (c.wbuf.items.len == 0) return;
+    if (c.wbuf.items.len == 0 and c.in_write.len == 0) return;
     settle(it, c);
     if (c.connecting) {
         // The data waits for the end of the connect.
@@ -914,15 +924,27 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
         return @import("udp.zig").send(it, c, c.wbuf.items);
     }
     if (c.filter) |f| {
-        f.write(f, it, outFd(c), c.wbuf.items) catch |e| {
-            c.wbuf.clearRetainingCapacity();
-            return e;
-        };
-        // The bytes that a reflected channel could not take yet stay.
-        const keep = if (c.drv) |d| d.vt.left(d) else 0;
-        const n = c.wbuf.items.len;
-        std.mem.copyForwards(u8, c.wbuf.items[0..keep], c.wbuf.items[n - keep ..]);
-        c.wbuf.items.len = keep;
+        // A handler of the layer can write to the channel, so the channel
+        // has a new buffer while the layer has this one.
+        // A flush in that handler first writes the bytes of the outer
+        // write again, as Tcl does (iortrans-5.11).
+        if (c.in_write.len > 0) {
+            try f.write(f, it, outFd(c), c.in_write);
+            if (c.wbuf.items.len == 0 or c.filter != f) return;
+        }
+        var out = c.wbuf;
+        c.wbuf = .empty;
+        const outer = c.in_write;
+        c.in_write = out.items;
+        defer c.in_write = outer;
+        try f.write(f, it, outFd(c), out.items);
+        // The bytes that a reflected channel could not take yet stay,
+        // before the bytes that a handler wrote.
+        const left = out.items[out.items.len - @min(waiting(c), out.items.len) ..];
+        if (c.wbuf.items.len > 0) return c.wbuf.insertSlice(it.alloc(), 0, left);
+        std.mem.copyForwards(u8, out.items[0..left.len], left);
+        out.items.len = left.len;
+        c.wbuf = out;
         return;
     }
     var at: usize = 0;
