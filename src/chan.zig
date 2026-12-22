@@ -3016,7 +3016,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (!eql(b, "full") and !eql(b, "line") and !eql(b, "none")) return it.fail("bad value for -buffering: must be one of full, line, or none", .{});
             c.buffering = try a.dupe(u8, b);
         } else if (eql(o, "-buffersize")) {
-            c.buffersize = std.math.clamp(try it.int(v), 1, 1 << 20);
+            c.buffersize = std.math.clamp(try it.int86(v), 1, 1 << 20);
         } else if (eql(o, "-encoding")) {
             c.blocked = false;
             c.lazy_enc = false;
