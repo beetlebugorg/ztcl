@@ -1250,7 +1250,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
         try special(a, o, &chain, .dtor);
         if (chain.items.len > 0) {
             const words = try a.dupe(Value, &.{ try fullV(it, o), .{ .str = "destroy" } });
-            var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = words, .skip = 2, .name = "<destructor>", .kind = .dtor };
+            var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = words, .skip = 2, .name = "<destructor>", .kind = .dtor, .shown = &.{} };
             const saved = it.result;
             // The destructor of a call of `destroy` is one more level, as
             // in Tcl.
@@ -2167,6 +2167,14 @@ fn callOf(it: *Interp, f: *const interp.Frame) ?*Call {
         if (c.level != 0 and c.level < f.level) return null;
     }
     return null;
+}
+
+/// The words of `info level` for the frame `f` of a method that `next` or
+/// `nextto` runs, or of a destructor, or null for the words of the call.
+pub fn levelWords(it: *Interp, f: *const interp.Frame) Error!?[]const Value {
+    const c = callOf(it, f) orelse return null;
+    const head = c.shown orelse return null;
+    return try std.mem.concat(it.alloc(), Value, &.{ head, c.argv[c.skip..] });
 }
 
 fn cmdNext(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

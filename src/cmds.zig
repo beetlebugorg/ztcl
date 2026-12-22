@@ -2516,6 +2516,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (target <= 0 or target > it.frame.level) return it.fail("bad level \"{s}\"", .{pattern.?});
         var f = it.frame;
         while (f.level > target) f = f.parent.?;
+        if (comptime features.on("oo")) if (try @import("oo.zig").levelWords(it, f)) |words| return value.newList(a, words);
         return value.newList(a, f.argv);
     } else if (which == .vars) {
         return infoVars(it, pattern);
