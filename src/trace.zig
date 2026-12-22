@@ -664,16 +664,12 @@ fn drop(it: *Interp, cell: *Var) void {
     it.epoch += 1;
 }
 
-/// Runs the unset traces of the locals of a frame that ends.
+/// Unsets the traced locals of a frame that ends, as Tcl does: the unset
+/// traces of the elements run too, and those of a variable with no value.
+/// `f` is not the current frame, so a trace script adds no local to it.
 pub fn frameGone(it: *Interp, f: *interp.Frame) void {
     for (f.vars.items) |e| {
-        if (e.cell.v != .traced) continue;
-        const t = e.cell.v.traced;
-        if (t.inner != .undef) {
-            t.inner = .undef;
-            _ = fire(it, t, e.name, null, op_unset) catch {};
-        }
-        drop(it, e.cell);
+        if (e.cell.v == .traced) _ = unset(it, e.cell, e.name, null) catch {};
     }
 }
 
