@@ -198,6 +198,23 @@ fn fromJdPlain(jd: i64, change: i64) i64 {
 
 // ---- Zones ----
 
+/// The largest time, in seconds from 1970, whose date the calendar
+/// computes. It leaves room for the offset of a zone and for the
+/// Julian day in the i64 arithmetic.
+const date_max: i64 = 1 << 62;
+/// The largest year, and the largest count of months or days in the
+/// fields of a date.
+const field_max: i64 = @divTrunc(date_max, 366 * 86400);
+
+fn tooLarge(it: *Interp) Error {
+    return it.failCode(if (it.tcl9()) "CLOCK dateTooLarge" else "CLOCK integervalueTooLarge", "integer value too large to represent", .{});
+}
+
+/// `t` as a time whose date the calendar can compute.
+fn datable(it: *Interp, t: i128) Error!i64 {
+    return if (t > date_max or t < -date_max) tooLarge(it) else @intCast(t);
+}
+
 /// A POSIX rule: `Mm.w.d`, `Jn` (1 to 365, with no February 29), or
 /// `n` (0 to 365). For `J` and `n`, `month` holds the day.
 const Rule = struct { month: i64, week: i64, dow: i64, time: i64, kind: u8 = 'M' };
@@ -342,7 +359,7 @@ fn parseRule(s: []const u8, i: *usize) ?Rule {
         if (kind == 'J') i.* += 1;
         var v: i64 = 0;
         const from = i.*;
-        while (i.* < s.len and std.ascii.isDigit(s[i.*])) : (i.* += 1) v = v * 10 + (s[i.*] - '0');
+        while (i.* < s.len and std.ascii.isDigit(s[i.*])) : (i.* += 1) v = v *| 10 +| (s[i.*] - '0');
         if (i.* == from or (kind == 'J' and (v < 1 or v > 365)) or (kind == 'n' and v > 365)) return null;
         var time: i64 = 7200;
         if (i.* < s.len and s[i.*] == '/') {
@@ -357,8 +374,9 @@ fn parseRule(s: []const u8, i: *usize) ?Rule {
     for (&nums, 0..) |*n, k| {
         var v: i64 = 0;
         const from = i.*;
-        while (i.* < s.len and std.ascii.isDigit(s[i.*])) : (i.* += 1) v = v * 10 + (s[i.*] - '0');
-        if (i.* == from) return null;
+        while (i.* < s.len and std.ascii.isDigit(s[i.*])) : (i.* += 1) v = v *| 10 +| (s[i.*] - '0');
+        // No month, week, or day is above the days of a year.
+        if (i.* == from or v > 366) return null;
         n.* = v;
         if (k < 2) {
             if (i.* >= s.len or s[i.*] != '.') return null;
@@ -1184,7 +1202,8 @@ fn starSeconds(year: i64, frac_year: i64, frac_day: i64, day_div: i64) i64 {
     return 86400 * jd - 210866803200 + @divTrunc(86400 * frac_day, day_div);
 }
 
-fn ctxAt(it: *Interp, secs: i64, z: *const Zone, locale: []const u8) Ctx {
+fn ctxAt(it: *Interp, secs: i64, z: *const Zone, locale: []const u8) Error!Ctx {
+    _ = try datable(it, secs);
     const here = at(z, secs);
     const local = secs + here.offset;
     const d = fromJd(@divFloor(local, 86400) + epoch_jd, changeDate(it, locale));
@@ -1200,7 +1219,7 @@ fn subFormat(it: *Interp, args: []const Value) Error!Value {
     if (it.tcl9() and (secs > 0x00F0000000000000 or secs < -0x00F0000000000000)) return it.failCode(try codeWord(it, "CLOCK badOption", try it.str(args[0])), "integer value too large to represent", .{});
     const o = try parseOpts(it, args[1..], usage, true, false);
     const z = try zoneOf(it, o.zone);
-    const c = ctxAt(it, secs, z, o.locale);
+    const c = try ctxAt(it, secs, z, o.locale);
     var out: std.ArrayList(u8) = .empty;
     try formatInto(it, &out, o.format orelse "%a %b %d %H:%M:%S %Z %Y", &c, 0);
     return .{ .str = out.items };
@@ -1805,6 +1824,7 @@ const Scan = struct {
                         fd = fd * 10 + (p.s[p.i] - '0');
                         div *= 10;
                     }
+                    if (yr > field_max) return dateTooLarge(p.it);
                     f.secs = starSeconds(yr, fy, fd, div);
                 },
                 'u', 'w' => {
@@ -1900,14 +1920,15 @@ const Scan = struct {
             }
         }
         const b = best orelse return false;
+        if (@abs(b) > field_max) return dateTooLarge(p.it);
         p.i += best_len;
         p.f.century = @divFloor(b, 100);
         return true;
     }
 };
 
-fn baseFields(it: *Interp, base: i64, z: *const Zone, locale: []const u8) Date {
-    return ctxAt(it, base, z, locale).d;
+fn baseFields(it: *Interp, base: i64, z: *const Zone, locale: []const u8) Error!Date {
+    return (try ctxAt(it, base, z, locale)).d;
 }
 
 /// The century of a year of two digits, from the settings of
@@ -1951,18 +1972,28 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         p.ws();
         if (!ok or p.i != text.len) return it.failCode("CLOCK badInputString", "input string does not match supplied format", .{});
         f = p.f;
+        // The arithmetic of the date takes no larger field. A count of
+        // seconds has its own check.
+        inline for (comptime std.meta.fieldNames(Fields)) |n| {
+            if (@TypeOf(@field(f, n)) != ?i64 or comptime (eql(n, "secs") or eql(n, "local_secs"))) continue;
+            if (@field(f, n)) |v| if (@abs(v) > field_max) return dateTooLarge(it);
+        }
     }
     const check = it.tcl9() and o.validate;
-    if (f.local_secs) |ls| return .{ .int = if (f.offset) |off| ls - off else localToUtc(z, ls) };
+    if (f.local_secs) |ls| {
+        const local = try datable(it, ls);
+        return .{ .int = if (f.offset) |off| local - off else localToUtc(z, local) };
+    }
     if (f.secs) |s| {
         // Tcl 9.1 checks a day of the week against the day of the seconds.
         if (check) if (f.dow) |w| {
+            _ = try datable(it, s);
             const jd = @divFloor(s + at(z, s).offset, 86400) + epoch_jd;
             if (@mod(jd + 1, 7) != @mod(w, 7)) return invalid(it, "invalid day of week", "day of week");
         };
         return .{ .int = s };
     }
-    const b = baseFields(it, base, z, o.locale);
+    const b = try baseFields(it, base, z, o.locale);
     if (check) try validFields(it, &f, b.year, change);
     // The groups of fields of clock.tcl of Tcl 8.6. Tcl 9.1 keeps the
     // rule below: the rightmost group of fields.
@@ -2057,6 +2088,10 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     return .{ .int = utc };
 }
 
+fn dateTooLarge(it: *Interp) Error {
+    return it.failCode("CLOCK dateTooLarge", "requested date too large to represent", .{});
+}
+
 /// The error of `-validate` in Tcl 9.1: the message and the last word
 /// of the error code.
 fn invalid(it: *Interp, what: []const u8, code: []const u8) Error {
@@ -2118,7 +2153,7 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
 fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zone) Error!Value {
     const a = it.alloc();
     const change: i64 = 2361222;
-    const b = ctxAt(it, base, given, o.locale);
+    const b = try ctxAt(it, base, given, o.locale);
     const r = switch (try @import("clockfree.zig").scan(a, text, .{ b.d.year, b.d.month, b.d.day }, it.tcl9())) {
         .ok => |r| r,
         .fail => |e| {
@@ -2142,6 +2177,7 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         m = dt[1];
         d = dt[2];
         if (r.time == null) sod = 0;
+        for ([_]i64{ y, m, d }) |v| if (@abs(v) > field_max) return dateTooLarge(it);
     }
     if (r.zone) |zn| {
         // FormatNumericTimeZone of clock.tcl.
@@ -2196,7 +2232,7 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         var ord = om[0];
         var diff: i64 = undefined;
         // The month after the relative months and days.
-        const cur = ctxAt(it, secs, z, o.locale).d.month;
+        const cur = (try ctxAt(it, secs, z, o.locale)).d.month;
         if (ord > 0) {
             diff = om[1] - cur;
             if (diff <= 0) diff += 12;
@@ -2210,15 +2246,16 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         secs = (try subAdd(it, &args)).asInt() orelse secs;
     }
     if (r.weekday) |wd| {
-        const d2 = ctxAt(it, secs, z, o.locale).d;
+        const d2 = (try ctxAt(it, secs, z, o.locale)).d;
         // WeekdayOnOrBefore of clock.tcl.
         const j = d2.jd + 6;
         const k = @mod(wd[1] + 6, 7);
+        if (@abs(wd[0]) > field_max) return tooLarge(it);
         var jw = j - @mod(j - k, 7) + 7 * wd[0];
         if (wd[0] > 0) jw -= 7;
         secs = localToUtc(z, (jw - epoch_jd) * 86400 + @mod(secs + at(z, secs).offset, 86400));
     }
-    if (r.rel) |rel| secs += rel[2];
+    if (r.rel) |rel| secs = std.math.add(i64, secs, rel[2]) catch return tooLarge(it);
     return .{ .int = secs };
 }
 
@@ -2255,9 +2292,9 @@ fn unitOf(it: *Interp, word: []const u8) Error!Unit {
 /// each step skips Saturday and Sunday. A count from a weekend starts
 /// at the Friday before it, so a Saturday plus one weekday is the
 /// Monday, and minus one is the Thursday. Zero keeps the day.
-fn weekdays(dow: i64, n: i64) i64 {
+fn weekdays(dow: i64, n: i64) i128 {
     if (n == 0) return 0;
-    var days: i64 = 0;
+    var days: i128 = 0;
     var d = dow;
     if (d == 0 or d == 6) {
         days -= if (d == 6) 1 else 2;
@@ -2265,7 +2302,7 @@ fn weekdays(dow: i64, n: i64) i64 {
     }
     const weeks = @divTrunc(n, 5);
     const rest = n - weeks * 5;
-    days += weeks * 7 + rest;
+    days += @as(i128, weeks) * 7 + rest;
     if (d + rest > 5) days += 2;
     if (d + rest < 1) days -= 2;
     return days;
@@ -2292,27 +2329,34 @@ fn subAdd(it: *Interp, args: []const Value) Error!Value {
     for (steps.items) |st| {
         const n = st[0].asInt() orelse return it.failCode("CLOCK badInt", "expected integer but got {s}", .{try it.gotText(st[0])});
         switch (try unitOf(it, try it.str(st[1]))) {
-            .seconds => t += n,
-            .minutes => t += n * 60,
-            .hours => t += n * 3600,
+            .seconds, .minutes, .hours => |u| {
+                const unit: i128 = switch (u) {
+                    .hours => 3600,
+                    .minutes => 60,
+                    else => 1,
+                };
+                t = std.math.cast(i64, t + n * unit) orelse return tooLarge(it);
+            },
             .days, .week, .weeks, .weekdays => |u| {
-                const here = at(z, t);
+                const here = at(z, try datable(it, t));
                 const local = t + here.offset;
-                const days = switch (u) {
-                    .week, .weeks => n * 7,
+                const days: i128 = switch (u) {
+                    .week, .weeks => @as(i128, n) * 7,
                     .weekdays => weekdays(@mod(@divFloor(local, 86400) + 4, 7), n),
                     else => n,
                 };
-                t = localToUtc(z, local + days * 86400);
+                t = localToUtc(z, try datable(it, local + days * 86400));
             },
             .months, .years => |u| {
-                const here = at(z, t);
+                const here = at(z, try datable(it, t));
                 const local = t + here.offset;
                 const d = fromJd(@divFloor(local, 86400) + epoch_jd, change);
-                const months = if (u == .years) n * 12 else n;
+                const months = @as(i128, n) * @as(i128, if (u == .years) 12 else 1);
                 const mz = d.month - 1 + months;
-                const y = d.year + @divFloor(mz, 12);
-                const m = @mod(mz, 12) + 1;
+                const year = d.year + @divFloor(mz, 12);
+                if (@abs(year) > field_max) return tooLarge(it);
+                const y: i64 = @intCast(year);
+                const m: i64 = @intCast(@mod(mz, 12) + 1);
                 const greg = toJd(y, m, 1, change) >= change;
                 const lens = [_]i64{ 31, if (isLeap(y, greg)) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
                 const day = @min(d.day, lens[@intCast(m - 1)]);
@@ -2474,7 +2518,8 @@ fn cmdConfigure(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
                     5 => &c.min_year,
                     else => &c.max_year,
                 };
-                if (set) p.* = try it.int(v);
+                // An int leaves room for the sum of a century and a year.
+                if (set) p.* = try it.cInt(v);
                 result = .{ .int = p.* };
             },
             7 => result = .{ .double = 5373484.499999994 },
