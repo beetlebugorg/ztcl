@@ -140,6 +140,7 @@ pub fn cInt(it: *Interp, v: Value) Error!i32 {
 /// The number of `v` as a float: an integer or a floating-point
 /// number, with the error of Tcl for any other value.
 pub fn real(it: *Interp, v: Value) Error!f64 {
-    const n = v.asNumber() orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try it.gotText(v)});
-    return if (n == .int) @floatFromInt(n.int) else n.double;
+    const expr = @import("../expr.zig");
+    const n = try expr.numberOf(it, v) orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try it.gotText(v)});
+    return expr.toF(n);
 }
