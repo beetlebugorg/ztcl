@@ -111,6 +111,10 @@ pub const core = struct {
     pub fn delete(h: *Handle) void {
         h.result.deinit(gpa);
         h.info.deinit(gpa);
+        // `Interp.deinit` runs no delete callback: free the commands of
+        // `ztcl_register` here.
+        var ci = h.it.commands.iterator();
+        while (ci.next()) |e| if (e.value_ptr.*.on_delete) |od| if (od == &hostGone) hostGone(&h.it, e.value_ptr.*);
         h.it.deinit();
         freeEnv(h.env);
         gpa.destroy(h);
@@ -320,8 +324,9 @@ fn freeEnv(env: [][:0]u8) void {
 }
 
 fn hostGone(_: *ztcl.Interp, c: *ztcl.interp.Command) void {
-    const hc: *HostCmd = @ptrCast(@alignCast(c.ctx.?));
+    const hc: *HostCmd = @ptrCast(@alignCast(c.ctx orelse return));
     gpa.destroy(hc);
+    c.ctx = null;
 }
 
 /// A call of a command of `ztcl_register`: the words go to the callback

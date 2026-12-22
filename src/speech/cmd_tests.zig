@@ -25,3 +25,77 @@ test "speech: families, and load needs the capability file" {
     try std.testing.expectEqualStrings("!ztcl::speech load: a file needs the capability \"file\"", try run(&it, "ztcl::speech load /x"));
     try std.testing.expectEqualStrings("!wrong # args: should be \"ztcl::speech load path ?-weights file|int8?\"", try run(&it, "ztcl::speech load"));
 }
+
+/// A whisper model of zeros, the smallest that `load` takes, in the
+/// folder `m` of the root of the interp. The script gives the folder.
+const tiny_model =
+    \\set d m
+    \\file mkdir $d
+    \\set f [open $d/config.json w]
+    \\puts $f {{"model_type":"whisper","d_model":16,"encoder_layers":1,"decoder_layers":1,
+    \\ "encoder_attention_heads":1,"decoder_attention_heads":1,"encoder_ffn_dim":16,
+    \\ "decoder_ffn_dim":16,"num_mel_bins":8,"vocab_size":16,"max_source_positions":1500,
+    \\ "max_target_positions":8,"eos_token_id":0}}
+    \\close $f
+    \\set f [open $d/tokenizer.json w]
+    \\puts $f {{"model":{"vocab":{"<|startoftranscript|>":0,"<|en|>":1,"<|translate|>":2,"<|transcribe|>":3}}}}
+    \\close $f
+    \\set t {}
+    \\proc add {name args} {lappend ::t $name $args}
+    \\proc attn {p} {
+    \\    foreach x {q k v out} {add $p.${x}_proj.weight 16 16}
+    \\    foreach x {q v out} {add $p.${x}_proj.bias 16}
+    \\}
+    \\proc ln {p} {add $p.weight 16; add $p.bias 16}
+    \\add model.encoder.conv1.weight 16 8 3
+    \\add model.encoder.conv1.bias 16
+    \\add model.encoder.conv2.weight 16 16 3
+    \\add model.encoder.conv2.bias 16
+    \\add model.encoder.embed_positions.weight 1500 16
+    \\set p model.encoder.layers.0
+    \\ln $p.self_attn_layer_norm; attn $p.self_attn; ln $p.final_layer_norm
+    \\add $p.fc1.weight 16 16; add $p.fc1.bias 16; add $p.fc2.weight 16 16; add $p.fc2.bias 16
+    \\ln model.encoder.layer_norm
+    \\add model.decoder.embed_tokens.weight 16 16
+    \\add model.decoder.embed_positions.weight 8 16
+    \\set p model.decoder.layers.0
+    \\ln $p.self_attn_layer_norm; attn $p.self_attn; ln $p.encoder_attn_layer_norm
+    \\attn $p.encoder_attn; ln $p.final_layer_norm
+    \\add $p.fc1.weight 16 16; add $p.fc1.bias 16; add $p.fc2.weight 16 16; add $p.fc2.bias 16
+    \\ln model.decoder.layer_norm
+    \\set at 0
+    \\set h {}
+    \\foreach {name shape} $t {
+    \\    set n 4
+    \\    foreach s $shape {set n [expr {$n * $s}]}
+    \\    lappend h "\"$name\":{\"dtype\":\"F32\",\"shape\":\[[join $shape ,]\],\"data_offsets\":\[$at,[incr at $n]\]}"
+    \\}
+    \\set h "{[join $h ,]}"
+    \\set f [open $d/model.safetensors wb]
+    \\puts -nonewline $f [binary format w [string length $h]]$h[binary format x$at]
+    \\close $f
+    \\set d
+;
+
+test "speech: deinit frees a model and a stream with no close" {
+    if (!on) return error.SkipZigTest;
+    // The root of the interp is a temp folder of its own, so two runs
+    // never share the folder of the model.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const linux = tcl.sys.os;
+    const rc = if (@import("builtin").os.tag == .macos)
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+    else
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+    _ = try it.eval("package require ztcl::speech");
+    try std.testing.expectEqualStrings("", try run(&it, tiny_model ++ "\nreturn"));
+    try std.testing.expectEqualStrings("whisper", try run(&it, "set m [ztcl::speech load $d]; dict get [$m info] family"));
+    try std.testing.expectEqualStrings("stream1", try run(&it, "$m stream"));
+}

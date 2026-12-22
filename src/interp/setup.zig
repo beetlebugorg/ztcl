@@ -30,6 +30,7 @@ const Capability = I.Capability;
 const on_free = @import("builtin").os.tag == .freestanding;
 const chan_supported = @import("../sys.zig").channels;
 const crypto_on = @hasDecl(@import("build_options"), "mod_crypto") and @import("build_options").mod_crypto and !@import("builtin").cpu.arch.isWasm();
+const speech_on = @import("build_options").mod_speech and @import("build_options").mod_tensor and !@import("builtin").cpu.arch.isWasm() and @import("builtin").os.tag != .freestanding;
 const sqlite_on = @hasDecl(@import("build_options"), "mod_sqlite") and @import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm();
 const fs_supported = @import("../fsroot.zig").files;
 const exec_supported = proc_mod.supported;
@@ -152,6 +153,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     @import("../event.zig").forget(it);
     if (comptime chan_supported) @import("../chan.zig").closeAll(it);
     @import("../watch.zig").closeAll(it);
+    if (comptime speech_on) @import("../speech/cmd.zig").closeAll(it);
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
@@ -550,6 +552,7 @@ pub fn deinit(it: *Interp) void {
     it.hosts.dns_cache.deinit(it.heap.backing);
     if (it.template) |t| t.deinit(it.heap.backing);
     @import("../watch.zig").closeAll(it);
+    if (comptime speech_on) @import("../speech/cmd.zig").closeAll(it);
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
