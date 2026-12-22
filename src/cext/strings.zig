@@ -601,6 +601,9 @@ const ObjArgs = struct {
         if (obj.Tcl_GetWideIntFromObj(null, s.objv[k], &w) != OK) return s.fail("expected integer but got \"{s}\"", .{obj.text(s.objv[k])});
         return w;
     }
+    pub fn char(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!i64 {
+        return s.int(k);
+    }
     pub fn intArg(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!Value {
         return .{ .int = try s.int(k) };
     }
