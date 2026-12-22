@@ -1310,7 +1310,8 @@ const Parser = struct {
                 if (name.len >= buf.len) return p.fail(Fault.ctype);
                 for (name, 0..) |x, i| buf[i] = if (x < 128) @intCast(x) else '?';
                 const cl = std.meta.stringToEnum(Class, buf[0..name.len]) orelse return p.fail(Fault.ctype);
-                s.addClass(cl);
+                // With no regard to case, Tcl takes these two as [:alnum:].
+                s.addClass(if (p.opts.nocase and (cl == .upper or cl == .lower)) .alnum else cl);
                 p.info |= Info.locale;
                 p.pos = k + 2;
                 continue;
