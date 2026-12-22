@@ -124,3 +124,35 @@ test "chan reentry: the finalize method of a closed channel finds no channel (#2
         \\list $l [string map [list $c C] $m] $n
     );
 }
+
+test "chan reentry: a read handler that reads its channel leaves no unwritten bytes (#2597)" {
+    try both(0, "100000 0",
+        \\proc h {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize watch read}}
+        \\  read {if {[incr ::n] == 1} {for {set i 0} {$i < 6} {incr i} {read $ch 60000}}; string repeat z [lindex $args 0]}
+        \\}}
+        \\set c [chan create read h]
+        \\fconfigure $c -translation binary -buffersize 60000
+        \\set d [read $c 100000]; close $c
+        \\list [string length $d] [regexp -all {[^z]} $d]
+    );
+}
+
+test "chan reentry: a long read through zlib keeps no buffer of a fill (#2597)" {
+    if (comptime !tcl.interp.chan_supported or !tcl.fsroot.supported) return error.SkipZigTest;
+    var b: Bench = undefined;
+    try b.init(.v9_1, 0);
+    defer b.deinit();
+    // The text does not compress well, so a fill gives some KB, and the
+    // buffer of a fill has 1 MB. One command reads it all.
+    _ = try ev(&b.it,
+        \\set x 1; set d {}
+        \\for {set i 0} {$i < 100000} {incr i} {set x [expr {($x * 1103515245 + 12345) % 2147483648}]; append d [format %08x $x]}
+        \\set f [open z.gz wb]; puts -nonewline $f [zlib gzip $d]; close $f
+        \\set f [open z.gz rb]; zlib push gunzip $f; fconfigure $f -translation binary -buffersize 1000000
+    );
+    const before = b.it.heap.bytes;
+    b.it.heap.stats.peak_bytes = before;
+    try t.expectEqualStrings("800000", try ev(&b.it, "string length [read $f]"));
+    try t.expect(b.it.heap.stats.peak_bytes - before < 16 << 20);
+}
