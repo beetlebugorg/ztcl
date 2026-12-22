@@ -159,9 +159,7 @@ pub fn cmdLset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (try lsetPlain(it, name, idxs, argv[argv.len - 1], dropped)) |out| return out;
     }
     const old = try it.getVar(name);
-    const out = try lsetRec(it, old, idxs, argv[argv.len - 1]);
-    try it.setVar(name, out);
-    return out;
+    return it.setVarResult(name, try lsetRec(it, old, idxs, argv[argv.len - 1]));
 }
 
 // ---- lsort ----
