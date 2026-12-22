@@ -1271,6 +1271,20 @@ fn funcArgError(it: *Interp, v: Value, f: Func) Error {
     return it.failCode("TCL VALUE NUMBER", "expected {s} but got \"{s}\"{s}", .{ what, s, octal });
 }
 
+/// The double at or above the integer `x` when `up`, else the one at or
+/// below it. `near` is the double nearest to `x`, which can be on the
+/// other side of an integer above 2^53 (#2586).
+fn roundInt(it: *Interp, x: Value, near: f64, up: bool) Error!f64 {
+    if (@abs(near) < 1 << 53) return near;
+    // An integer past the largest double is on the inner side of infinity.
+    const past: std.math.Order = if (std.math.isInf(near))
+        (if (near > 0) .gt else .lt)
+    else
+        try orderOf(it, try toEntier(it, .{ .double = near }), x) orelse return near;
+    if (up) return if (past == .lt) std.math.nextAfter(f64, near, std.math.inf(f64)) else near;
+    return if (past == .gt) std.math.nextAfter(f64, near, -std.math.inf(f64)) else near;
+}
+
 /// The built-in function `f` of `expr` on the values of its arguments,
 /// for the tree of an expression (`callFunc`) and the bytecode
 /// (`vm.opMathFunc`). The parser checked the count of the arguments.
@@ -1330,8 +1344,8 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
         .asin => std.math.asin(fx),
         .atan => std.math.atan(fx),
         .atan2 => std.math.atan2(fx, toF(buf[1])),
-        .ceil => @ceil(fx),
-        .floor => @floor(fx),
+        .ceil => if (x == .double) @ceil(fx) else try roundInt(it, x, fx, true),
+        .floor => if (x == .double) @floor(fx) else try roundInt(it, x, fx, false),
         .cos => libm.cos(fx),
         .cosh => libm.cosh(fx),
         .exp => libm.exp(fx),
