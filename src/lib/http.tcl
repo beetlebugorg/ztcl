@@ -55,7 +55,13 @@ namespace eval ::http {
     # The protocols: the default port and the command that opens the
     # channel.
     variable urlTypes
-    array set urlTypes {http {80 ::socket} https {443 ::http::TlsSocket}}
+    array set urlTypes {
+        http {80 ::socket {} 0 0}
+        https {443 ::http::TlsSocket ::http::socketCmd 0 1}
+    }
+    # The command that opens the socket below the TLS channel. Secure sets
+    # it to a command that gives the tunnel of a proxy.
+    variable socketCmd ::socket
     # The persistent sockets by host and port, the request that uses
     # each, and the requests that wait for each.
     variable socketMap
@@ -166,12 +172,24 @@ proc http::TlsSocket {args} {
     set args [lsearch -all -inline -not -exact $args -async]
     if {[lindex $args 0] eq "-myaddr"} {set args [lrange $args 2 end]}
     lassign $args host port
+    variable socketCmd
+    if {$socketCmd ne "::socket"} {
+        return [ztcl::tls import [{*}$socketCmd $host $port] -servername $host]
+    }
     return [ztcl::tls socket -servername $host $host $port]
 }
 
-proc http::register {proto port command} {
+proc http::register {proto port command {socketCmdVarName {}} {useSockThread 0} {endToEndProxy 0}} {
     variable urlTypes
-    set urlTypes([string tolower $proto]) [list $port $command]
+    foreach v {useSockThread endToEndProxy} {
+        if {![string is boolean -strict [set $v]]} {
+            return -code error "expected boolean value but got \"[set $v]\""
+        }
+    }
+    if {$endToEndProxy && $socketCmdVarName eq ""} {
+        return -code error "endToEndProxy needs a socketCmdVarName"
+    }
+    set urlTypes([string tolower $proto]) [list $port $command $socketCmdVarName $useSockThread $endToEndProxy]
 }
 
 proc http::unregister {proto} {
@@ -393,7 +411,7 @@ proc http::geturl {url args} {
         return -code error "Missing value for option [lindex $args end]"
     }
     lassign [ParseUrl $url [dict get $opts -strict]] proto host port srvurl
-    lassign $urlTypes($proto) defport defcmd
+    lassign $urlTypes($proto) defport defcmd cmdvar - endtoend
     if {$port eq ""} {set port $defport; set hostport $host} else {set hostport $host:$port}
     if {[string first : $host] >= 0} {
         set hostport "\[$host\][expr {$port == $defport ? "" : ":$port"}]"
@@ -409,7 +427,7 @@ proc http::geturl {url args} {
         binary 0 body {} charset {} coding {} connection keep-alive
         currentsize 0 http {} meta {} requestHeaders {} queryoffset 0 querylength 0
         headersize 0 reusing 0 sock {} state connecting status {} totalsize 0
-        transfer {} type text/html
+        transfer {} tunnel {} tunneled 0 type text/html
     }
     set state(url) $url
     set state(charset) $::http::defaultCharset
@@ -453,14 +471,21 @@ proc http::geturl {url args} {
     if {![catch {uplevel #0 [concat $http(-proxyfilter) [list $host]]} p] &&
             [llength $p] == 2} {
         lassign $p target tport
-        set state(proxy) 1
-        set srvurl $proto://$hostport$srvurl
+        if {$endtoend} {
+            # The request goes to the server, through the proxy.
+            set bracket [expr {[string first : $host] >= 0 ? "\[$host\]" : $host}]
+            set state(tunnel) [list $bracket:$port $host $port $cmdvar]
+        } else {
+            set state(proxy) 1
+            set srvurl $proto://$hostport$srvurl
+        }
     }
     set state(srvurl) $srvurl
     set state(hostport) $hostport
     # The socket of one protocol must not serve another one: https on the
-    # port of an http socket would go out in the clear.
-    set state(key) [list $target:$tport $defcmd]
+    # port of an http socket would go out in the clear. A tunnel serves the
+    # server at its end only.
+    set state(key) [list $target:$tport $defcmd {*}[lrange $state(tunnel) 0 0]]
     # A request can wait, and config can name another proxy before it goes.
     set state(proxyauth) $http(-proxyauth)
     set state(target) [list $target $tport]
@@ -516,7 +541,8 @@ proc http::OpenSocket {token} {
     variable socketQueue
     variable sockOwner
     unset -nocomplain sockOwner($state(sock))
-    set cmd $state(defcmd)
+    set state(tunneled) 0
+    set cmd [expr {$state(tunnel) eq "" ? $state(defcmd) : "::socket"}]
     if {[info exists state(-myaddr)]} {lappend cmd -myaddr $state(-myaddr)}
     if {[info exists state(-command)]} {lappend cmd -async}
     set sock [uplevel #0 [concat $cmd $state(target)]]
@@ -539,6 +565,131 @@ proc http::OpenSocket {token} {
     }
 }
 
+# Asks the proxy for a connection to the server. A Proxy-Authorization of
+# -headers goes to the proxy, in place of -proxyauth.
+proc http::AskProxy {token} {
+    variable http
+    variable $token
+    upvar 0 $token state
+    set sock $state(sock)
+    set name [lindex $state(tunnel) 0]
+    set auth [expr {[info exists state(proxyauth)] ? [CleanValue $state(proxyauth)] : ""}]
+    foreach {k v} $state(-headers) {
+        if {[string equal -nocase $k Proxy-Authorization]} {set auth $v}
+    }
+    set req "CONNECT $name HTTP/1.1\r\nHost: $name\r\n"
+    append req "User-Agent: [CleanValue $http(-useragent)]\r\n"
+    if {$auth ne ""} {append req "Proxy-Authorization: $auth\r\n"}
+    set state(state) proxy
+    fconfigure $sock -translation binary -blocking 0 -buffering full
+    if {[catch {
+        puts -nonewline $sock [encoding convertto -profile replace iso8859-1 $req\r\n]
+        flush $sock
+    } err]} {
+        Finish $token $err
+        return
+    }
+    fileevent $sock readable [list http::ProxyEvent $token $sock]
+}
+
+# Reads the answer of the proxy. A 2xx opens the tunnel, and each other
+# answer ends the request with an error: its text is not from the server.
+proc http::ProxyEvent {token given} {
+    variable $token
+    upvar 0 $token state
+    if {![array exists state]} {
+        Gone $token $given
+        return
+    }
+    set sock $state(sock)
+    set name [lindex $state(tunnel) 0]
+    while {1} {
+        if {[catch {gets $sock line} n]} {
+            Finish $token $n
+            return
+        }
+        if {[Large $token $n]} return
+        if {$n < 0} {
+            if {[eof $sock]} {
+                Finish $token "the proxy closed the connection before its answer for $name"
+            }
+            return
+        }
+        set line [string trimright $line \r]
+        if {$state(http) eq ""} {
+            set state(http) [CleanValue $line]
+            if {![regexp {^HTTP/1\.[0-9] [0-9]{3}( |$)} $line]} {
+                Finish $token "bad answer of the proxy for $name: [string range $state(http) 0 200]"
+                return
+            }
+        } elseif {$line eq ""} {
+            set code [ncode $token]
+            if {$code >= 200} break
+            # An interim answer.
+            set state(http) ""
+            set state(meta) {}
+        } elseif {[regexp {^([^:]+):[ \t]*(.*)$} $line -> k v]} {
+            lappend state(meta) [string tolower $k] [string trim $v]
+        }
+    }
+    if {$code >= 300} {
+        Finish $token "the proxy refused the connection to $name: [string range $state(http) 0 200]"
+        return
+    }
+    # The server sends no byte before the client starts TLS, so such a byte
+    # is from the proxy.
+    if {[Stale $sock]} {
+        Finish $token "the proxy closed the connection or sent data after its answer for $name"
+        return
+    }
+    array set state {http {} meta {} headersize 0}
+    Secure $token
+}
+
+# Runs the command of the protocol on the tunnel, and sends the request.
+# The variable of http::register gives the command its socket.
+proc http::Secure {token} {
+    variable $token
+    upvar 0 $token state
+    variable socketMap
+    variable sockOwner
+    lassign $state(tunnel) name host port cmdvar
+    set sock $state(sock)
+    fileevent $sock readable {}
+    fconfigure $sock -blocking 1
+    if {[catch {
+        upvar #0 $cmdvar var
+        set old $var
+        set var [list ::http::Tunnel $sock]
+        try {
+            set new [uplevel #0 [concat $state(defcmd) [list $host $port]]]
+        } finally {
+            set var $old
+        }
+    } err]} {
+        if {[Active $token]} {Finish $token $err}
+        return
+    }
+    if {![Active $token]} {
+        # The request ended while the command ran.
+        catch {close $new}
+        return
+    }
+    if {$new ne $sock} {
+        unset -nocomplain sockOwner($sock)
+        set sockOwner($new) $token
+        if {[info exists socketMap($state(key))] && $socketMap($state(key)) eq $sock} {
+            set socketMap($state(key)) $new
+        }
+        set state(sock) $new
+    }
+    set state(tunneled) 1
+    Connected $token $new
+}
+
+# The socket command of a protocol for a request through a proxy.
+proc http::Tunnel {sock args} {return $sock}
+
 # Writes the request line and the headers, and then the body.
 proc http::Connected {token {given ""}} {
     variable http
@@ -558,6 +709,10 @@ proc http::Connected {token {given ""}} {
     fileevent $sock writable {}
     if {[catch {fconfigure $sock -error} err] == 0 && $err ne ""} {
         Finish $token "connect failed: $err"
+        return
+    }
+    if {$state(tunnel) ne "" && !$state(tunneled) && !$state(reusing)} {
+        AskProxy $token
         return
     }
     set state(state) header
@@ -581,6 +736,8 @@ proc http::Connected {token {given ""}} {
     }
     foreach {k v} $state(-headers) {
         if {[string tolower $k] eq "host"} continue
+        # The credentials of the proxy do not go to the server.
+        if {$state(tunnel) ne "" && [string tolower $k] eq "proxy-authorization"} continue
         if {[string tolower $k] eq "content-length"} {set state(querylength) $v}
         append req "$k: $v\r\n"
     }

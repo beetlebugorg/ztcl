@@ -375,7 +375,9 @@ command http {
             summary {Sends each request through a proxy at HOST.}
             description {With a HOST, each request goes to the proxy at HOST and `-proxyport`, with the full URL in its request line. An empty HOST (the default) sends each request to its own host.
 
-An `https` request through a proxy is not private from the proxy: the TLS channel ends at the proxy, and the proxy reads the request and the reply. There is no `CONNECT` tunnel, so the proxy must accept TLS.}
+An `https` request asks the proxy for a tunnel with `CONNECT HOST:PORT` and starts TLS with the server inside it. The proxy sees the name and the port of the server, the user agent, and its own credentials, and no part of the request. The certificate check uses the name of the server. An answer of the proxy other than 2xx is an error of the request, with the line of the proxy in its message, such as `the proxy refused the connection to a.example:443: HTTP/1.1 407 Proxy Authentication Required`. A `Proxy-Authorization` in `-headers` goes to the proxy only.
+
+A protocol of `http::register` has a tunnel only with `endToEndProxy`. With no tunnel, its channel ends at the proxy, which can read the request.}
             example {
                 http::config -proxyhost 127.0.0.1 -proxyport [lindex [fconfigure $srv -sockname] 2]
                 http::data [http::geturl http://example.invalid/milk]
@@ -839,12 +841,14 @@ http::config -proxynot} {*.example} -tcl 9.1
     }
 
     subcommand register {
-        synopsis {http::register PROTOCOL PORT COMMAND}
+        synopsis {http::register PROTOCOL PORT COMMAND ?VARIABLE? ?THREAD? ?TUNNEL?}
         summary {Adds a protocol of URLs with its default port and the command that opens its socket.}
         description {
             Makes `geturl` accept URLs of PROTOCOL, in any case. PORT is the port of a URL with no port. COMMAND opens the channel: it runs with the words of `socket` (`?-myaddr ADDRESS? ?-async? HOST PORT`) and gives a channel. Each URL of `http` runs `::socket`, and each URL of `https` runs a command that opens a TLS channel of `ztcl::tls`. A second `register` of a protocol replaces the first.
+
+            The arguments VARIABLE, THREAD, and TUNNEL are in Tcl 9.1 only. With TUNNEL 1, a request through a proxy asks it for a tunnel to the server with `CONNECT`. Then `geturl` sets VARIABLE to a command that gives the socket of the tunnel, runs COMMAND with the host and the port of the server, and sets VARIABLE back. COMMAND must open its socket with the command in VARIABLE, as `tls::socket` does: `http::register https 443 ::tls::socket ::tls::socketCmd 0 1`. The protocol `https` of the start has a tunnel in Tcl 8.6 too.
         }
-        returns {A list of PORT and COMMAND.}
+        returns {A list of PORT and COMMAND, and in Tcl 9.1 of VARIABLE, THREAD, and TUNNEL too.}
         see {{http unregister} socket}
         argument PROTOCOL {
             type string
@@ -858,19 +862,41 @@ http::config -proxynot} {*.example} -tcl 9.1
             type {command prefix}
             summary {The command that opens the channel of a request.}
         }
-        example {http::register myp 8080 ::socket} {8080 ::socket}
+        argument VARIABLE {
+            type {variable name}
+            optional
+            default {{}}
+            summary {The global name of the variable with the socket command of COMMAND.}
+        }
+        argument THREAD {
+            type boolean
+            optional
+            default 0
+            summary {Accepted for code of Tcl 9.1: ztcl opens each socket in the thread of the script.}
+        }
+        argument TUNNEL {
+            type boolean
+            optional
+            default 0
+            summary {Makes a request through a proxy use a tunnel to the server.}
+        }
+        example {http::register myp 8080 ::socket} {8080 ::socket {} 0 0} -tcl 9.1
+        example {http::register myp 8080 ::socket} {8080 ::socket} -tcl 8.6
         example {
             http::register myp 80 ::socket
             http::data [http::geturl myp://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/a]
         } {GET /a}
-        error {http::register a} {wrong # args: should be "http::register proto port command"} {TCL WRONGARGS}
+        error {http::register a} {wrong # args: should be "http::register proto port command ?socketCmdVarName? ?useSockThread? ?endToEndProxy?"} {TCL WRONGARGS} -tcl 9.1
+        error {http::register a} {wrong # args: should be "http::register proto port command"} {TCL WRONGARGS} -tcl 8.6
+        error {http::register a 1 b v 0 maybe} {expected boolean value but got "maybe"} NONE -tcl 9.1
+        error {http::register a 1 b {} 0 1} {endToEndProxy needs a socketCmdVarName} NONE -tcl 9.1
     }
 
     subcommand unregister {
         synopsis {http::unregister PROTOCOL}
         summary {Removes a protocol of URLs.}
         description {Removes PROTOCOL, in any case, so `geturl` gives an error for its URLs.}
-        returns {The list of the port and the command of the protocol.}
+        returns {The list that `http::register` gave for the protocol.}
         see {{http register}}
         argument PROTOCOL {
             type string
@@ -879,7 +905,11 @@ http::config -proxynot} {*.example} -tcl 9.1
         example {
             http::register myp 8080 ::socket
             http::unregister MYP
-        } {8080 ::socket}
+        } {8080 ::socket {} 0 0} -tcl 9.1
+        example {
+            http::register myp 8080 ::socket
+            http::unregister MYP
+        } {8080 ::socket} -tcl 8.6
         error {http::unregister nope} {unsupported url type "nope"} NONE
         error {http::unregister} {wrong # args: should be "http::unregister proto"} {TCL WRONGARGS}
     }
