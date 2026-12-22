@@ -221,7 +221,7 @@ static const char *const ops[] = {
     "open", "write", "wbytes", "read", "rbytes", "gets", "getsobj", "flush",
     "seek", "tell", "eof", "blocked", "cfg", "close", "info", "push", "pop",
     "raw", "std", "events", "ungets", "names", "closed", "file", "fd",
-    "error", "same", "notify", "tee", "src", "loose", NULL
+    "error", "same", "notify", "tee", "src", "loose", "pages", NULL
 };
 
 static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[]) {
@@ -457,6 +457,15 @@ static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const ob
         m->data = ckalloc(m->cap);
         m->chan = Tcl_CreateChannel(&memType, "loose", m, TCL_READABLE | TCL_WRITABLE);
         Tcl_SetObjResult(interp, Tcl_NewIntObj(Tcl_WriteChars(m->chan, "data", -1)));
+        return TCL_OK;
+    }
+    if (strcmp(opname, "pages") == 0) {
+        /* The size of the memory of the package in WebAssembly. */
+#ifdef __wasm__
+        Tcl_SetObjResult(interp, Tcl_NewIntObj((int)__builtin_wasm_memory_size(0)));
+#else
+        Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
+#endif
         return TCL_OK;
     }
     if (strcmp(opname, "events") == 0) {

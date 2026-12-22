@@ -24,12 +24,18 @@ pub fn install() void {
     cchan.hooks = .{ .register = &register, .unregister = &unregister, .stack = &stack, .unstack = &unstack, .adopt = &adopt, .create = &create, .rename = &rename, .notify = &notify };
 }
 
-/// The text of the reply of the last host operation, in C memory.
+/// The text of the last `replyText`.
+var name_buf: std.ArrayList(u8) = .empty;
+
+/// The text of the reply of the last host operation. It stays until the
+/// next hook, and `chan.zig` copies it before that (`Hooks`).
 fn replyText() ?[]const u8 {
     const o = host.objOf(host.reply);
     obj.incr(o);
     defer obj.decr(o);
-    return gpa.dupe(u8, obj.text(o)) catch null;
+    name_buf.clearRetainingCapacity();
+    name_buf.appendSlice(gpa, obj.text(o)) catch return null;
+    return name_buf.items;
 }
 
 fn num(buf: []u8, n: anytype) []const u8 {
@@ -58,7 +64,6 @@ fn stack(handle: u32, name: []const u8, top: *cchan.Channel) ?[]const u8 {
 fn rename(handle: u32, old: []const u8, new: []const u8) bool {
     if (host.callHandle(handle, .link_rename, &.{ old, new }) != 0) return false;
     const t = replyText() orelse return false;
-    defer gpa.free(t);
     return std.mem.eql(u8, t, "1");
 }
 

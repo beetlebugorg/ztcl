@@ -149,6 +149,15 @@ try cxchan cfg $r
 try cxchan write $r x
 try cxchan close $r
 try cxchan info nosuch
+# The memory of a package does not grow with the count of the channels
+# that it opened and closed (ztcl#2445).
+set m [cxchan open]
+proc churn {n} {while {[incr n -1] >= 0} {cxchan close [cxchan open]}}
+churn 1000
+set pages [cxchan pages $m]
+churn 20000
+puts "the memory grew by [expr {[cxchan pages $m] - $pages}] pages"
+cxchan close $m
 # An output proc that writes to another channel, and an input proc that
 # reads from another channel (ztcl#2445). The other channel has less
 # data than the buffers of the calls, and then more.

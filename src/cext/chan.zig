@@ -188,7 +188,9 @@ pub fn anyInterp() ?*Interp {
 }
 
 /// The hooks of the native path for the channels of the interp of ztcl.
-/// The WebAssembly path has none.
+/// The WebAssembly path has its own (`whooks.zig`). The memory of a name
+/// that a hook gives is not the caller's: the caller copies the name
+/// before the next hook, and does not free it.
 pub const Hooks = struct {
     /// Makes channel `name` of the package a channel of ztcl.
     register: *const fn (handle: u32, name: []const u8, st: *State) ?[]const u8,
