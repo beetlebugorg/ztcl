@@ -101,7 +101,7 @@ HEADERS is a dict of the headers of the request, with names in any case. A reque
 
 ## Limits and closes
 
-The limit of a frame is `-maxframe` (16 MiB), and the limit of a message with its fragments is `-maxmessage` (64 MiB). A larger frame or message closes the connection with the code 1009. A server that sends a masked frame, or a client that sends a frame with no mask, gets the code 1002. A connection that ends with no close frame gives the code 1006.
+The limit of a frame is `-maxframe` (16 MiB), and the limit of a message with its fragments is `-maxmessage` (64 MiB). A larger frame or message closes the connection with the code 1009. A server that sends a masked frame, or a client that sends a frame with no mask, gets the code 1002. A text message or a close reason that is not valid UTF-8 closes the connection with the code 1007. A connection that ends with no close frame gives the code 1006.
 
 ```tcl
 lassign [ztcl::websocket state $c] state code reason
@@ -184,7 +184,6 @@ if {[web::get [set ${c}(web)] bufferedAmount] < 1048576} {ztcl::websocket send $
 
 ## Limits of this version
 
-- The package does not check that the text of a message is valid UTF-8.
 - The handshake does not negotiate extensions or subprotocols, so there is no compression.
 - A server checks the `Origin` header only with `-origin`.
 - The WebAssembly builds do not have the package.

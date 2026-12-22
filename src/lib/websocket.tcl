@@ -382,7 +382,10 @@ proc ::ztcl::websocket::Readable {tok} {
                 set reason ""
                 if {[string length $payload] >= 2} {
                     binary scan $payload Su code
-                    set reason [encoding convertfrom utf-8 [string range $payload 2 end]]
+                    if {![Utf8 [string range $payload 2 end] reason]} {
+                        set code 1007
+                        set reason "the close reason is not valid UTF-8"
+                    }
                 }
                 if {$s(state) eq "open"} {
                     catch {Write $tok [Frame 8 [expr {$code == 1005 ? "" : [binary format S $code]}] [expr {$s(role) eq "client"}]]}
@@ -399,9 +402,25 @@ proc ::ztcl::websocket::Readable {tok} {
     if {$s(state) ne "closed" && [eof $s(sock)]} {Closed $tok 1006 "the connection ended with no close frame"}
 }
 
+# Decodes UTF-8 into the variable VAR. Gives 0 for bytes that are not
+# valid. Tcl 9 raises an error for them. Tcl 8.6 takes each such byte as
+# a character, so the bytes of the result differ from the input.
+proc ::ztcl::websocket::Utf8 {bytes var} {
+    upvar 1 $var text
+    if {[catch {
+        set out [encoding convertfrom utf-8 $bytes]
+        set same [expr {[encoding convertto utf-8 $out] eq $bytes}]
+    }] || !$same} {return 0}
+    set text $out
+    return 1
+}
+
 proc ::ztcl::websocket::Message {tok type data} {
     upvar #0 $tok s
-    if {$type eq "text"} {set data [encoding convertfrom utf-8 $data]}
+    if {$type eq "text" && ![Utf8 $data data]} {
+        Fail $tok 1007 "a text message is not valid UTF-8"
+        return
+    }
     if {$s(onmessage) ne ""} {
         after 0 [list {*}$s(onmessage) $tok $type $data]
     } else {
@@ -412,7 +431,11 @@ proc ::ztcl::websocket::Message {tok type data} {
 
 proc ::ztcl::websocket::Fail {tok code why} {
     upvar #0 $tok s
-    catch {Write $tok [Frame 8 [binary format S $code]$why [expr {$s(role) eq "client"}]]}
+    # An endpoint sends one close frame, and close has sent it in the
+    # state closing.
+    if {$s(state) eq "open"} {
+        catch {Write $tok [Frame 8 [binary format S $code]$why [expr {$s(role) eq "client"}]]}
+    }
     Closed $tok $code $why
 }
 
