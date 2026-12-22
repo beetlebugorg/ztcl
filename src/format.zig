@@ -227,6 +227,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             next += 1;
         }
         var sign: []const u8 = "";
+        var prefix: []const u8 = "";
         var body: []const u8 = "";
         // The zeros of the precision before the body, or in a float after
         // its digits, and the exponent that follows them.
@@ -237,7 +238,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             'd', 'i', 'u', 'x', 'X', 'o', 'b' => .int,
             else => .float,
         };
-        sw: switch (conv) {
+        switch (conv) {
             's' => {
                 body = try src.str(arg_at);
                 // The precision counts characters.
@@ -258,75 +259,43 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 const nb = std.unicode.wtf8Encode(c, &b) catch unreachable;
                 body = try a.dupe(u8, b[0..nb]);
             },
-            'd', 'i' => {
-                const iv = try src.intArg(arg_at);
-                if (iv == .str and sp.full) {
-                    const t = value.trimSpace(iv.str);
-                    const neg = t[0] == '-';
-                    sign = if (neg) (if (nine and sp.alt) "-0d" else "-") else if (sp.plus) (if (nine and sp.alt) "+0d" else "+") else if (sp.space) (if (nine and sp.alt) " 0d" else " ") else if (nine and sp.alt) "0d" else "";
-                    body = if (neg) t[1..] else t;
-                    break :sw;
-                }
-                var v = try src.low64(iv);
-                if (short) v = @as(i16, @truncate(v)) else if (narrow) v = @as(i32, @truncate(v));
-                // Tcl 9 gives the prefix 0d to a value that is not 0.
-                const dp = nine and sp.alt and v != 0;
-                sign = if (v < 0) (if (dp) "-0d" else "-") else if (sp.plus) (if (dp) "+0d" else "+") else if (sp.space) (if (dp) " 0d" else " ") else if (dp) "0d" else "";
-                body = std.fmt.bufPrint(&digit_buf, "{d}", .{@abs(v)}) catch unreachable;
-            },
-            'u', 'x', 'X', 'o', 'b' => {
-                const uv = try src.intArg(arg_at);
+            'd', 'i', 'u', 'x', 'X', 'o', 'b' => {
+                const signed = conv == 'd' or conv == 'i';
+                const v = try src.intArg(arg_at);
+                // An integer of more than 64 bits is text.
+                var neg = if (v == .str) value.trimSpace(v.str)[0] == '-' else v.int < 0;
                 // Tcl 8.6 refuses %llu for each value.
-                if (sp.full and conv == 'u' and (!nine or (if (uv == .str) uv.str.len > 0 and value.trimSpace(uv.str)[0] == '-' else uv.int < 0))) return src.fail("unsigned bignum format is invalid", .{});
-                if (sp.full and (uv == .str or uv.int < 0)) {
-                    const base: u8 = switch (conv) {
-                        'u' => 10,
-                        'o' => 8,
-                        'b' => 2,
-                        else => 16,
-                    };
-                    const t = try src.digits(uv, base, if (conv == 'X') .upper else .lower);
-                    const neg = t[0] == '-';
-                    // The alternate form has its prefix after the sign.
-                    // Tcl 9 gives 0o for octal and 0x for %X.
-                    const pre: []const u8 = if (!sp.alt) "" else switch (conv) {
-                        'x' => "0x",
-                        'X' => if (nine) "0x" else "0X",
-                        'o' => if (nine) "0o" else "0",
-                        'b' => "0b",
-                        else => "",
-                    };
-                    sign = if (neg) switch (pre.len) {
-                        0 => "-",
-                        1 => "-0",
-                        else => switch (pre[1]) {
-                            'x' => "-0x",
-                            'X' => "-0X",
-                            'o' => "-0o",
-                            else => "-0b",
-                        },
-                    } else pre;
-                    body = if (neg) t[1..] else t;
-                    break :sw;
+                if (sp.full and conv == 'u' and (!nine or neg)) return src.fail("unsigned bignum format is invalid", .{});
+                const base: u8 = switch (conv) {
+                    'd', 'i', 'u' => 10,
+                    'o' => 8,
+                    'b' => 2,
+                    else => 16,
+                };
+                const case: std.fmt.Case = if (conv == 'X') .upper else .lower;
+                if (sp.full and v == .str) {
+                    body = std.mem.trimStart(u8, if (base == 10) value.trimSpace(v.str) else try src.digits(v, base, case), "-");
+                } else {
+                    const low = try src.low64(v);
+                    const bits: u16 = if (sp.full or !(short or narrow)) 64 else if (short) 16 else 32;
+                    const u: u64 = if (sp.full) @abs(low) else if (signed) blk: {
+                        const kept = low << @intCast(64 - bits) >> @intCast(64 - bits);
+                        neg = kept < 0;
+                        break :blk @abs(kept);
+                    } else @as(u64, @bitCast(low)) & (@as(u64, std.math.maxInt(u64)) >> @intCast(64 - bits));
+                    body = digit_buf[0..std.fmt.printInt(&digit_buf, u, base, case, .{})];
                 }
-                const v = try src.low64(uv);
-                var u: u64 = @bitCast(v);
-                if (short) u &= 0xffff else if (narrow) u &= 0xffffffff;
-                body = switch (conv) {
-                    'u' => std.fmt.bufPrint(&digit_buf, "{d}", .{u}),
-                    'x' => std.fmt.bufPrint(&digit_buf, "{x}", .{u}),
-                    'X' => std.fmt.bufPrint(&digit_buf, "{X}", .{u}),
-                    'o' => std.fmt.bufPrint(&digit_buf, "{o}", .{u}),
-                    else => std.fmt.bufPrint(&digit_buf, "{b}", .{u}),
-                } catch unreachable;
-                // Tcl 9 gives the prefix 0o for octal and 0x for %X, and
-                // no prefix for the value 0.
-                if (sp.alt) sign = switch (conv) {
-                    'x' => if (nine and u == 0) "" else "0x",
-                    'X' => if (nine) (if (u == 0) "" else "0x") else "0X",
-                    'o' => if (u == 0) "" else if (nine) "0o" else "0",
-                    'b' => if (nine and u == 0) "" else "0b",
-                    else => "",
+                // An unsigned conversion has a sign only with `ll`.
+                if (signed or sp.full) sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
+                const zero = body[0] == '0';
+                // Tcl 9 gives 0d for decimal, 0o for octal, and 0x for
+                // %X, and no prefix for the value 0.
+                if (sp.alt and !(zero and (nine or conv == 'o'))) prefix = switch (conv) {
+                    'x' => "0x",
+                    'X' => if (nine) "0x" else "0X",
+                    'o' => if (nine) "0o" else "0",
+                    'b' => "0b",
+                    else => if (nine and (signed or sp.full)) "0d" else "",
                 };
             },
             else => {
@@ -358,7 +327,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         if (nine and sp.zero and sp.left and kind == .int) sp.left = false;
         if (zeros > max_size) return src.fail("max size for a Tcl value exceeded", .{});
         // The width counts characters.
-        var len = sign.len + zeros + tail.len;
+        var len = sign.len + prefix.len + zeros + tail.len;
         for (body) |ch| {
             if (ch & 0xC0 != 0x80) len += 1;
         }
@@ -366,9 +335,10 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         // The digits of a float come before its zeros, and the digits of
         // an integer after them.
         try src.work(pad + zeros);
-        try out.ensureUnusedCapacity(a, pad + sign.len + zeros + body.len + tail.len);
+        try out.ensureUnusedCapacity(a, pad + sign.len + prefix.len + zeros + body.len + tail.len);
         if (!sp.left and !sp.zero) out.appendNTimesAssumeCapacity(' ', pad);
         out.appendSliceAssumeCapacity(sign);
+        out.appendSliceAssumeCapacity(prefix);
         if (!sp.left and sp.zero) out.appendNTimesAssumeCapacity('0', pad);
         if (kind == .float) out.appendSliceAssumeCapacity(body);
         out.appendNTimesAssumeCapacity('0', zeros);

@@ -611,12 +611,9 @@ const ObjArgs = struct {
     pub fn narrow(_: ObjArgs) bool {
         return false;
     }
-    pub fn digits(s: ObjArgs, v: Value, base: u8, case: std.fmt.Case) error{ Format, OutOfMemory }![]const u8 {
-        var buf: [72]u8 = undefined;
-        const neg = v.int < 0;
-        const n = std.fmt.printInt(buf[1..], @abs(v.int), base, case, .{});
-        buf[0] = '-';
-        return s.a.dupe(u8, buf[@intFromBool(!neg) .. 1 + n]);
+    /// Only an integer of more than 64 bits has text, and `int` gives none.
+    pub fn digits(_: ObjArgs, _: Value, _: u8, _: std.fmt.Case) error{ Format, OutOfMemory }![]const u8 {
+        unreachable;
     }
     pub fn number(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!?Value {
         var d: f64 = 0;
