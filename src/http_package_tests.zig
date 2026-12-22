@@ -261,3 +261,28 @@ test "http: a socket with data left over does not serve the next request" {
         \\set out
     , "{ok ok} {ok ok} 1 {ok ok} {ok ok} 1 {ok ok} {ok ok} 1");
 }
+
+test "http: a persistent socket serves one protocol" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation crlf -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    while {[gets $s line] >= 0} {
+        \\        if {$line eq ""} {puts $s "HTTP/1.1 200 OK\nContent-Length: 0\n"; flush $s}
+        \\    }
+        \\    if {[eof $s]} {close $s}
+        \\}
+        \\# The command of the protocol counts its sockets.
+        \\proc secure {args} {incr ::secure; socket {*}$args}
+        \\set secure 0
+        \\http::register secure 1 secure
+        \\set srv [listen accept]
+        \\foreach u [list $url $url secure[string range $url 4 end] secure[string range $url 4 end] $url] {
+        \\    lappend out [http::status [http::geturl $u -keepalive 1 -timeout 2000]] $secure
+        \\}
+        \\close $srv
+        \\set out
+    , "ok 0 ok 0 ok 1 ok 1 ok 1");
+}

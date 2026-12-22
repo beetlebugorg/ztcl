@@ -423,7 +423,9 @@ proc http::geturl {url args} {
     }
     set state(srvurl) $srvurl
     set state(hostport) $hostport
-    set state(key) $target:$tport
+    # The socket of one protocol must not serve another one: https on the
+    # port of an http socket would go out in the clear.
+    set state(key) [list $target:$tport $defcmd]
     set state(target) [list $target $tport]
     set state(defcmd) $defcmd
 
