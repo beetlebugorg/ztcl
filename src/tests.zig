@@ -5412,6 +5412,12 @@ test "oo: a code of a destructor goes to the background handler (#2599)" {
     });
 }
 
+test "oo: the constructor of a mixin of a superclass runs first (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create M {constructor {} {lappend ::r cM; next}; destructor {lappend ::r dM; next}}; oo::class create A {constructor {} {lappend ::r cA; next}; destructor {lappend ::r dA; next}; mixin M}; oo::class create B {superclass A; constructor {} {lappend ::r cB; next}; destructor {lappend ::r dB; next}}; catch {B create b}; catch {oo::define B constructor {} {}; oo::define A constructor {} {}; oo::define M constructor {} {}; B create b}; catch {b destroy}; set r", "cM cB cA dM dB dA dM dB dA", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
