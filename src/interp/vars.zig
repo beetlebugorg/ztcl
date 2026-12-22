@@ -495,7 +495,7 @@ pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
         gop.value_ptr.* = v;
         return;
     }
-    if (cell.v == .arr) return it.fail("can't set \"{s}\": variable is array", .{full});
+    if (cell.v == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{full});
     cell.v = .{ .val = v };
 }
 

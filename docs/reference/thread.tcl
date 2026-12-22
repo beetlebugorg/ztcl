@@ -235,7 +235,7 @@ command thread {
             error {
                 set t [thread::create -stack 262144]
                 thread::send $t {proc r {n} {r [expr {$n + 1}]}; r 0}
-            } {too many nested evaluations (infinite loop?)} NONE
+            } {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}
             error {thread::create -stack 1000 {}} {bad stack size "1000": must be from 262144 to 67108864} NONE
             error {thread::create -stack 262144 -isolation process {}} {-stack needs -isolation interp} NONE
         }
