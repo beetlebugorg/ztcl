@@ -3612,6 +3612,34 @@ test "binary scan has the field C in Tcl 9.1 only (TIP 586)" {
     }
 }
 
+test "binary scan checks the characters of one long string one time in Tcl 9.1" {
+    const more = @import("more.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    // zlib and binary format keep the low byte of a character. The byte
+    // form that they leave does not hide the error of binary scan.
+    try std.testing.expectEqualStrings(
+        "300 1 {expected code point values below 0xff but value at byte offset 299 was 0x100} 1 233",
+        try it.str(try it.eval(
+            \\set wide [string repeat \u00e9 299]\u0100
+            \\set r [string length [binary format a* $wide]]
+            \\lappend r [catch {binary scan $wide cu v} m] $m
+            \\set s [string repeat \u00e9 300]
+            \\lappend r [binary scan $s @299cu v] $v
+        )),
+    );
+    // Another check of the characters finds the character above U+00FF.
+    // The second call reads only the entry, so it does not find it.
+    const s = try it.str(try it.eval("set wide"));
+    const fresh: tcl.Value = .{ .str = s };
+    try std.testing.expectError(error.TclError, more.bytesStrict(&it, fresh));
+    it.heap.bytes_of = @splat(.{});
+    it.heap.putBytes(s, "abc", false);
+    try std.testing.expectEqualStrings("abc", try more.bytesStrict(&it, fresh));
+}
+
 test "format %llu is an error in Tcl 8.6, and wide values keep 64 bits (#1691)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

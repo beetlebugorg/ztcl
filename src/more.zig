@@ -659,9 +659,10 @@ fn isAscii(s: []const u8) bool {
 /// allocation: a string has at least one byte for each character.
 pub fn toBytes(it: *Interp, s: []const u8) Error![]const u8 {
     // A string that `binary` made or read before has its byte form.
-    if (s.len >= bytes_form_min) if (it.heap.cachedBytes(s)) |b| return b;
+    if (s.len >= bytes_form_min) if (it.heap.cachedBytes(s)) |e| return e.bytes;
     if (isAscii(s)) return s;
     const out = try it.alloc().alloc(u8, s.len);
+    var wide = false;
     var o: usize = 0;
     var i: usize = 0;
     while (i < s.len) {
@@ -693,11 +694,12 @@ pub fn toBytes(it: *Interp, s: []const u8) Error![]const u8 {
             i += 1;
             continue;
         };
+        wide = wide or cp > 0xFF;
         out[o] = @truncate(cp);
         o += 1;
         i += n;
     }
-    if (s.len >= bytes_form_min) it.heap.putBytes(s, out[0..o]);
+    if (s.len >= bytes_form_min) it.heap.putBytes(s, out[0..o], wide);
     return out[0..o];
 }
 
@@ -718,17 +720,19 @@ pub fn bytesOf(it: *Interp, v: Value) Error![]const u8 {
 pub fn bytesStrict(it: *Interp, v: Value) Error![]const u8 {
     if (v == .bytes or !it.tcl9()) return bytesOf(it, v);
     const s = try it.str(v);
-    if (!isAscii(s)) {
-        var i: usize = 0;
-        var at: usize = 0;
-        while (i < s.len) : (at += 1) {
-            const n = std.unicode.utf8ByteSequenceLength(s[i]) catch 1;
-            if (n > 1 and i + n <= s.len) {
-                const cp = std.unicode.wtf8Decode(s[i .. i + n]) catch 0;
-                if (cp > 0xFF) return it.failCode("TCL VALUE BYTES", "expected code point values below 0xff but value at byte offset {d} was 0x{x}", .{ at, cp });
-            }
-            i += n;
+    // The byte form of a string says if a character does not fit, so a
+    // loop of `binary scan` over one string checks it one time.
+    if (s.len >= bytes_form_min) if (it.heap.cachedBytes(s)) |e| if (!e.wide) return e.bytes;
+    if (isAscii(s)) return s;
+    var i: usize = 0;
+    var at: usize = 0;
+    while (i < s.len) : (at += 1) {
+        const n = std.unicode.utf8ByteSequenceLength(s[i]) catch 1;
+        if (n > 1 and i + n <= s.len) {
+            const cp = std.unicode.wtf8Decode(s[i .. i + n]) catch 0;
+            if (cp > 0xFF) return it.failCode("TCL VALUE BYTES", "expected code point values below 0xff but value at byte offset {d} was 0x{x}", .{ at, cp });
         }
+        i += n;
     }
     return toBytes(it, s);
 }
