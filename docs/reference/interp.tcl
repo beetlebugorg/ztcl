@@ -311,7 +311,7 @@ command interp {
             A script of the parent calls it through an alias of the child, or from another thread. A cancel of an interpreter that runs no script stops the next script of that interpreter. `interp cancel` with no PATH stops the script that calls it.
         }
         returns {An empty string.}
-        see {{interp eval} {thread cancel} catch}
+        see {{interp eval} thread::cancel catch}
         argument PATH {
             type {interpreter path}
             optional

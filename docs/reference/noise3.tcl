@@ -16,7 +16,7 @@ command noise3 {
         `expr` has the same function as `noise3(X, Y, Z)`, and `noise2(X, Y)` is `noise3(X, Y, 0)`. The function in `expr` and the vector code of a point proc give the same bits as the command.
     }
     returns {A float.}
-    see {{tcl::mathfunc rand} expr}
+    see {tcl::mathfunc::rand expr}
     argument X {
         type number
         summary {The x coordinate.}

@@ -15,7 +15,7 @@ command remquo {
         The command is in Tcl 9.1 only.
     }
     returns {A list of a float and an integer: the remainder and the low bits of the quotient.}
-    see {{tcl::mathfunc remainder} {tcl::mathfunc fmod} divmod}
+    see {tcl::mathfunc::remainder tcl::mathfunc::fmod divmod}
     argument DIVIDEND {
         type number
         summary {The number to divide.}

@@ -52,7 +52,7 @@ command thread {
         }
         returns {The id of the new thread, such as `tid0x2`.}
         flags {--allow meter}
-        see {{thread send} {thread join} {thread release}}
+        see {thread::send thread::join thread::release}
         argument SCRIPT {
             type script
             optional
@@ -265,7 +265,7 @@ command thread {
         }
         returns {The result of the script, the return code with VARNAME, or an empty string with `-async`.}
         flags {--allow event}
-        see {{thread broadcast} {thread create} vwait}
+        see {thread::broadcast thread::create vwait}
         argument ID {
             type {thread id}
             summary {The thread that runs the script.}
@@ -333,7 +333,7 @@ command thread {
         summary {Sends a script to each other thread of the group.}
         description {The command `thread::broadcast` sends SCRIPT with `-async` to each thread of the group except the calling thread, and gives an empty string at once. An error of the script in a thread goes to the proc of `thread::errorproc` or to the output.}
         returns {An empty string.}
-        see {{thread send}}
+        see {thread::send}
         argument SCRIPT {
             type script
             summary {The script for each other thread.}
@@ -356,7 +356,7 @@ command thread {
             A thread with no script of `thread::create` runs `thread::wait`. In the main thread, `thread::wait` waits with no end unless another thread releases the main thread, so call it only in a thread.
         }
         returns {An empty string.}
-        see {{thread release} {thread unwind} vwait}
+        see {thread::release thread::unwind vwait}
         example {
             set t [thread::create {set ::n 1; thread::wait}]
             thread::send $t {incr ::n}
@@ -374,7 +374,7 @@ command thread {
         summary {Gives the id of the calling thread.}
         description {The command `thread::id` gives the id of the thread that runs it. The main thread of a group is `tid0x1`.}
         returns {A thread id.}
-        see {{thread names}}
+        see {thread::names}
         example {thread::id} tid0x1
         example {
             set t [thread::create]
@@ -388,7 +388,7 @@ command thread {
         summary {Gives the ids of the threads of the group.}
         description {The command `thread::names` gives the id of each thread of the group that runs, with the main thread, in no set order. The workers of the pools of `tpool` are not in the list.}
         returns {A list of thread ids.}
-        see {{thread id} {thread exists}}
+        see {thread::id thread::exists}
         example {thread::names} tid0x1
         example {
             thread::create
@@ -402,7 +402,7 @@ command thread {
         summary {Tests if a thread runs.}
         description {The command `thread::exists` gives 1 when the thread ID runs in the group, and 0 for a thread that ended or never existed.}
         returns {1 or 0.}
-        see {{thread names}}
+        see {thread::names}
         argument ID {
             type {thread id}
             summary {The thread to test.}
@@ -424,7 +424,7 @@ command thread {
             The command `thread::join` waits until the thread ID ends and gives its exit status: the status of `thread::exit`, 0 for the end of its script, or 1 for an error. The thread must come from `thread::create -joinable`. While it waits, the caller runs the scripts that other threads send to it.
         }
         returns {The exit status, an integer.}
-        see {{thread create} {thread exit}}
+        see {thread::create thread::exit}
         argument ID {
             type {thread id}
             summary {A joinable thread.}
@@ -451,7 +451,7 @@ command thread {
         summary {Adds one to the reference count of a thread.}
         description {The command `thread::preserve` adds one to the reference count of the thread ID, or of the calling thread, and gives the new count. A new thread has the count 0, or 1 with `-preserved`. Each `thread::release` subtracts one, and at 0 the `thread::wait` of the thread returns.}
         returns {The new reference count.}
-        see {{thread release}}
+        see {thread::release}
         argument ID {
             type {thread id}
             optional
@@ -473,7 +473,7 @@ command thread {
             The command `thread::release` subtracts one from the reference count of the thread ID, or of the calling thread, and gives the new count. The count does not go below 0. At 0, the `thread::wait` of the thread returns, and the thread ends at the end of its script. A release of the main thread changes its count and does not end it.
         }
         returns {The new reference count.}
-        see {{thread preserve} {thread wait} {thread unwind}}
+        see {thread::preserve thread::wait thread::unwind}
         argument ID {
             type {thread id}
             optional
@@ -513,7 +513,7 @@ command thread {
         }
         returns {An empty string.}
         flags {--allow event}
-        see {{thread send} {interp cancel}}
+        see {thread::send {interp cancel}}
         argument ID {
             type {thread id}
             summary {The thread to stop.}
@@ -570,7 +570,7 @@ command thread {
         summary {Ends the wait of the calling thread.}
         description {The command `thread::unwind` is `thread::release` for the calling thread: at the count 0 the `thread::wait` of the thread returns. In the main thread it has no effect.}
         returns {An empty string.}
-        see {{thread wait} {thread release}}
+        see {thread::wait thread::release}
         example {
             set t [thread::create -joinable]
             thread::send $t thread::unwind
@@ -587,7 +587,7 @@ command thread {
             The command `thread::exit` ends the calling thread at once, with STATUS as its exit status for `thread::join`. The default status is 666. A `catch` cannot stop it. A `thread::send` that waits for the script that calls it gets the error `thread::exit` with the code `THREAD STOPPED`. The main thread cannot end with `thread::exit`: use `exit`.
         }
         returns {The command does not return.}
-        see {{thread join} exit}
+        see {thread::join exit}
         argument STATUS {
             type integer
             optional
@@ -615,7 +615,7 @@ command thread {
             The command `thread::configure` gives the options of the thread ID and their values as a list, gives the value of one OPTION, or sets one or more options. A set parses each value first, so an error leaves the thread as it was.
         }
         returns {A list of options and values, one value, or an empty string for a set.}
-        see {{thread send}}
+        see {thread::send}
         argument ID {
             type {thread id}
             summary {The thread.}
@@ -683,7 +683,7 @@ command thread {
         }
         returns {An empty string, or the name of the proc.}
         flags {--allow event}
-        see {{thread send} {interp bgerror}}
+        see {thread::send {interp bgerror}}
         argument PROC {
             type {command name}
             optional
@@ -716,7 +716,7 @@ command thread {
         }
         returns {An empty string.}
         flags {--allow channels,file}
-        see {{thread detach} {thread attach} open}
+        see {thread::detach thread::attach open}
         argument ID {
             type {thread id}
             summary {The thread that gets the channel.}
@@ -748,7 +748,7 @@ command thread {
         description {The command `thread::detach` is the first half of `thread::transfer`: it removes CHANNEL from the calling thread, and a later `thread::attach` in a thread of the group puts it in that thread. A detached channel that no thread attaches closes at the end of the group. The examples of this page run with `--allow thread --allow channels,file`.}
         returns {An empty string.}
         flags {--allow channels,file}
-        see {{thread attach} {thread transfer}}
+        see {thread::attach thread::transfer}
         argument CHANNEL {
             type {channel name}
             summary {A channel of the calling thread.}
@@ -773,7 +773,7 @@ command thread {
         description {The command `thread::attach` is the second half of `thread::transfer`: it puts CHANNEL, which a `thread::detach` took out of a thread of the group, in the calling thread with the same name. The examples of this page run with `--allow thread --allow channels,file`.}
         returns {An empty string.}
         flags {--allow channels,file}
-        see {{thread detach} {thread transfer}}
+        see {thread::detach thread::transfer}
         argument CHANNEL {
             type {channel name}
             summary {A detached channel.}
@@ -804,7 +804,7 @@ command thread {
             The handles of `thread::mutex`, `thread::rwmutex`, and `thread::cond` come from one counter of the group.
         }
         returns {The handle for `create`, else an empty string.}
-        see {{thread rwmutex} {thread cond} {thread eval} {tsv lock}}
+        see {thread::rwmutex thread::cond thread::eval tsv::lock}
         argument MUTEX {
             type {mutex handle}
             summary {A handle of `thread::mutex create`.}
@@ -862,7 +862,7 @@ command thread {
             A thread that holds a read lock or the write lock and asks for the write lock gets an error. The waits work as for `thread::mutex`.
         }
         returns {The handle for `create`, else an empty string.}
-        see {{thread mutex} {thread cond}}
+        see {thread::mutex thread::cond}
         argument MUTEX {
             type {mutex handle}
             summary {A handle of `thread::rwmutex create`.}
@@ -908,7 +908,7 @@ command thread {
             A wait can end with no notify, so test the state that the wait is for in a loop. A wait waits in slices of 50 ms and checks the stop flag of the thread after each one.
         }
         returns {The handle for `create`, else an empty string.}
-        see {{thread mutex}}
+        see {thread::mutex}
         argument COND {
             type {condition handle}
             summary {A handle of `thread::cond create`.}
@@ -951,7 +951,7 @@ command thread {
         summary {Runs a script while the calling thread holds a mutex.}
         description {The command `thread::eval` locks MUTEX, or a mutex of the group with no `-lock`, runs the script, and unlocks the mutex, also after an error. Two or more ARG words are joined with spaces into one script, as `eval` does.}
         returns {The result of the script.}
-        see {{thread mutex} {tsv lock} eval}
+        see {thread::mutex tsv::lock eval}
         argument ARG {
             type script
             repeats

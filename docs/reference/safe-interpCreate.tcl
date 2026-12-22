@@ -220,7 +220,7 @@ command safe::interpCreate {
             A new `-accessPath` gives the child new tokens and a new `auto_path`. CHILD must be a child of `safe::interpCreate` or `safe::interpInit`.
         }
         returns {A list of options and values, or an empty string for a change.}
-        see {safe::interpCreate {safe::interpCreate interpAddToAccessPath}}
+        see {safe::interpCreate safe::interpAddToAccessPath}
         argument CHILD {
             type {interpreter path}
             summary {The safe child.}
@@ -275,7 +275,7 @@ command safe::interpCreate {
         summary {Adds a folder to the access path of a safe child and gives its token.}
         description {The command `safe::interpAddToAccessPath`. It adds FOLDER at the end of the access path of CHILD and gives its token, such as `$p(:2:)`. A FOLDER that is in the path already gives its token, and the path does not change.}
         returns {The token of the folder.}
-        see {{safe::interpCreate interpFindInAccessPath} {safe::interpCreate interpConfigure}}
+        see {safe::interpFindInAccessPath safe::interpConfigure}
         argument CHILD {
             type {interpreter path}
             summary {The safe child.}
@@ -296,7 +296,7 @@ command safe::interpCreate {
         summary {Gives the token of a folder of the access path of a safe child.}
         description {The command `safe::interpFindInAccessPath`. It gives the token of FOLDER in the access path of CHILD. A script of the parent gives the token to the child, which uses it in place of the folder.}
         returns {The token of the folder.}
-        see {{safe::interpCreate interpAddToAccessPath}}
+        see {safe::interpAddToAccessPath}
         argument CHILD {
             type {interpreter path}
             summary {The safe child.}
