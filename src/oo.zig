@@ -12,6 +12,9 @@
 //!    and then its superclasses in order. A method that the walk finds
 //!    a second time moves to the later place.
 //!
+//! A walk of a part of the chain stops at the first method that is not
+//! exported, for a call that sees only the exported methods (`View`).
+//!
 //! The first method of the chain runs, and `next` runs the one after
 //! it. A method body is a proc that runs in the namespace of the
 //! object. A stack of call records gives `self` and `next` the object
@@ -283,7 +286,7 @@ const ChainEntry = struct {
     name: []const u8 = "",
     epoch: u64 = 0,
     chain: []const Link = &.{},
-    /// The method is exported: a call of the object command can see it.
+    /// The chain is of a call that sees only the exported methods.
     public: bool = false,
 };
 
@@ -1373,36 +1376,74 @@ fn addLink(a: std.mem.Allocator, out: *std.ArrayList(Link), m: *Method, filter: 
     try out.append(a, .{ .m = m, .filter = filter });
 }
 
+/// The part of the methods that one step of a walk can see. The first
+/// entry of the name on a way from the object to a superclass gives the
+/// export state for the rest of this way. A mixin is a way of its own:
+/// its entry changes nothing for the class that has the mixin.
+const View = struct {
+    /// The call sees only the exported methods.
+    public: bool,
+    /// An entry of this way was exported, or the call sees each method.
+    known: bool = false,
+
+    const all: View = .{ .public = false, .known = true };
+
+    /// The view after the entry `m`, or null when `m` ends the way.
+    fn past(v: View, m: *const Method) ?View {
+        if (v.known or m.private) return v;
+        return if (v.public and !isExported(m)) null else .{ .public = v.public, .known = true };
+    }
+};
+
+fn isExported(m: *const Method) bool {
+    return m.exported orelse byName(m.name);
+}
+
 /// Adds the methods of a class and its ancestors. `part` 0 adds the
 /// mixins and the classes, 1 only the mixins of the classes, and 2
 /// only the classes.
-fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32, part: u8) Error!void {
+fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32, part: u8, view: View) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
-    if (part != 2) for (cls.mixins.items) |m| try classLinks(a, m, name, out, filter, depth + 1, 0);
-    if (part != 1) if (cls.methods.get(name)) |m| {
-        if (m.kind != .none and !m.private) try addLink(a, out, m, filter);
-    };
-    for (cls.supers.items) |s| try classLinks(a, s, name, out, filter, depth + 1, part);
+    if (part != 2) for (cls.mixins.items) |m| try classLinks(a, m, name, out, filter, depth + 1, 0, view);
+    var rest = view;
+    if (cls.methods.get(name)) |m| {
+        rest = view.past(m) orelse return;
+        if (part != 1 and m.kind != .none and !m.private) try addLink(a, out, m, filter);
+    }
+    for (cls.supers.items) |s| try classLinks(a, s, name, out, filter, depth + 1, part, rest);
 }
 
 /// The delegates of a class object and of its ancestors, as implicit
 /// mixins of the class object (TIP 478: classmethod).
-fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32) Error!void {
+fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32, view: View) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
-    if (cls.delegate) |d| try classLinks(a, d, name, out, filter, 0, 0);
-    for (cls.supers.items) |s| try delegateLinks(a, s, name, out, filter, depth + 1);
+    if (cls.delegate) |d| try classLinks(a, d, name, out, filter, 0, 0, view);
+    for (cls.supers.items) |s| try delegateLinks(a, s, name, out, filter, depth + 1, view);
 }
 
-fn methodLinks(a: std.mem.Allocator, o: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool) Error!void {
-    for (o.rd().mixins.items) |m| try classLinks(a, m, name, out, filter, 0, 0);
-    if (o.cls != null) try delegateLinks(a, o, name, out, filter, 0);
-    try classLinks(a, o.class, name, out, filter, 0, 1);
-    if (o.rd().methods.get(name)) |m| {
+fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, given: View) Error!void {
+    const a = it.alloc();
+    const own = o.rd().methods.get(name);
+    var view = given;
+    var hidden = false;
+    if (own) |m| {
+        if (view.past(m)) |v| view = v else {
+            // An `unexport` of the object itself hides the methods of its
+            // class, and in Tcl 8.6 those of its mixins too.
+            if (!it.tcl9()) return;
+            hidden = true;
+        }
+    }
+    for (o.rd().mixins.items) |m| try classLinks(a, m, name, out, filter, 0, 0, view);
+    if (o.cls != null) try delegateLinks(a, o, name, out, filter, 0, view);
+    if (hidden) return;
+    try classLinks(a, o.class, name, out, filter, 0, 1, view);
+    if (own) |m| {
         if (m.kind != .none and !m.private) try addLink(a, out, m, filter);
     }
-    try classLinks(a, o.class, name, out, filter, 0, 2);
+    try classLinks(a, o.class, name, out, filter, 0, 2, view);
 }
 
 fn classFilters(a: std.mem.Allocator, c: *Object, out: *std.ArrayList([]const u8), depth: u32) Error!void {
@@ -1413,8 +1454,11 @@ fn classFilters(a: std.mem.Allocator, c: *Object, out: *std.ArrayList([]const u8
     for (cls.supers.items) |s| try classFilters(a, s, out, depth + 1);
 }
 
-/// The chain of a method call: the filters, then the methods.
-fn chainOf(a: std.mem.Allocator, o: *Object, name: []const u8, out: *std.ArrayList(Link)) Error!void {
+/// The chain of a method call: the filters, then the methods. With
+/// `public`, it has only the methods that a call of the object command
+/// can see.
+fn chainOf(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), public: bool) Error!void {
+    const a = it.alloc();
     var filters: std.ArrayList([]const u8) = .empty;
     if (!o.filtering) for (o.rd().mixins.items) |m| try classFilters(a, m, &filters, 0);
     if (!o.filtering) {
@@ -1429,9 +1473,9 @@ fn chainOf(a: std.mem.Allocator, o: *Object, name: []const u8, out: *std.ArrayLi
         }
         if (dup) continue;
         try seen.append(a, f);
-        try methodLinks(a, o, f, out, true);
+        try methodLinks(it, o, f, out, true, .all);
     }
-    try methodLinks(a, o, name, out, false);
+    try methodLinks(it, o, name, out, false, if (public) .{ .public = true } else .all);
 }
 
 fn specialOf(c: *Class, kind: @FieldType(Call, "kind")) ?*Method {
@@ -1452,69 +1496,62 @@ fn special(a: std.mem.Allocator, o: *Object, out: *std.ArrayList(Link), kind: @F
     try specialClass(a, o.class, out, kind, 0);
 }
 
-fn exportedClass(c: *Object, name: []const u8, depth: u32) ?bool {
-    const cls = c.cls orelse return null;
-    if (depth > 64) return null;
-    for (cls.mixins.items) |m| if (exportedClass(m, name, depth + 1)) |b| return b;
-    if (cls.methods.get(name)) |m| if (!m.private) {
-        if (m.exported) |b| return b;
-        // A method has its own flag, as in Tcl: a name with a lower-case
-        // first letter is public, also over a private method of a
-        // superclass, such as `unknown` of oo::object.
-        if (m.kind != .none) return byName(name);
-    };
-    for (cls.supers.items) |s| if (exportedClass(s, name, depth + 1)) |b| return b;
-    return null;
-}
-
-fn isPublic(o: *Object, name: []const u8) bool {
-    if (o.rd().methods.get(name)) |m| if (!m.private) {
-        if (m.exported) |b| return b;
-        if (m.kind != .none) return byName(name);
-    };
-    for (o.rd().mixins.items) |m| if (exportedClass(m, name, 0)) |b| return b;
-    if (exportedClass(o.class, name, 0)) |b| return b;
-    return byName(name);
-}
-
 /// The default of a new method: public when its name starts with a
 /// lower-case letter.
 fn byName(name: []const u8) bool {
     return name.len > 0 and std.ascii.isLower(name[0]);
 }
 
-fn classNames(a: std.mem.Allocator, c: *Object, out: *std.StringArrayHashMapUnmanaged(void), depth: u32) Error!void {
-    const cls = c.cls orelse return;
-    if (depth > 64) return;
-    for (cls.mixins.items) |m| try classNames(a, m, out, depth + 1);
-    for (cls.methods.keys(), cls.methods.values()) |k, m| {
-        if (m.kind != .none and !m.private) try out.put(a, k, {});
+/// The names of the methods of a list, in the order of the search. The
+/// first entry of a name gives its export state, also over a mixin that
+/// is callable, as in Tcl. A name is real when an entry has a body.
+const NameSet = struct {
+    map: std.StringArrayHashMapUnmanaged(struct { public: bool, real: bool }) = .empty,
+
+    fn add(set: *NameSet, a: std.mem.Allocator, m: *const Method) Error!void {
+        if (m.private) return;
+        const e = try set.map.getOrPut(a, m.name);
+        if (!e.found_existing) e.value_ptr.* = .{ .public = isExported(m), .real = false };
+        if (m.kind != .none) e.value_ptr.real = true;
     }
-    for (cls.supers.items) |s| try classNames(a, s, out, depth + 1);
-}
+
+    fn addClass(set: *NameSet, a: std.mem.Allocator, c: *Object, depth: u32) Error!void {
+        const cls = c.cls orelse return;
+        if (depth > 64) return;
+        for (cls.mixins.items) |m| try set.addClass(a, m, depth + 1);
+        for (cls.methods.values()) |m| try set.add(a, m);
+        for (cls.supers.items) |s| try set.addClass(a, s, depth + 1);
+    }
+
+    /// The names of the real methods. `private` adds the names that are
+    /// not exported.
+    fn list(set: *const NameSet, a: std.mem.Allocator, private: bool) Error![][]const u8 {
+        var out: std.ArrayList([]const u8) = .empty;
+        for (set.map.keys(), set.map.values()) |k, v| {
+            if (v.real and (private or v.public)) try out.append(a, k);
+        }
+        return out.items;
+    }
+};
 
 /// The method names of an object, sorted. `private` adds the names
 /// that are not exported.
 fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]const []const u8 {
     const a = it.alloc();
-    var set: std.StringArrayHashMapUnmanaged(void) = .empty;
-    for (o.rd().methods.keys(), o.rd().methods.values()) |k, m| {
-        if (m.kind != .none and !m.private) try set.put(a, k, {});
-    }
+    var set: NameSet = .{};
+    for (o.rd().methods.values()) |m| try set.add(a, m);
     if (all) {
-        for (o.rd().mixins.items) |m| try classNames(a, m, &set, 0);
-        try classNames(a, o.class, &set, 0);
+        // In Tcl 9.1, a method that the class itself does not export is
+        // in no list, also when a mixin of the class exports it.
+        if (it.tcl9()) if (o.class.cls) |c| for (c.methods.values()) |m| {
+            if (!isExported(m)) try set.add(a, m);
+        };
+        try set.addClass(a, o.class, 0);
+        for (o.rd().mixins.items) |m| try set.addClass(a, m, 0);
     }
-    var out: std.ArrayList([]const u8) = .empty;
-    for (set.keys()) |k| {
-        if (private or isPublic(o, k)) try out.append(a, k);
-    }
-    std.mem.sort([]const u8, out.items, {}, struct {
-        fn lt(_: void, x: []const u8, y: []const u8) bool {
-            return std.mem.order(u8, x, y) == .lt;
-        }
-    }.lt);
-    return out.items;
+    const out = try set.list(a, private);
+    std.mem.sort([]const u8, out, {}, lessStr);
+    return out;
 }
 
 // ---- Calls ----
@@ -1830,7 +1867,7 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
         // A private method precedes the mixins, after the filters, and
         // `next` goes on to the chain of the name (TIP 500).
         var chain: std.ArrayList(Link) = .empty;
-        try chainOf(a, o, name, &chain);
+        try chainOf(it, o, name, &chain, public_only);
         var at: usize = 0;
         while (at < chain.items.len and chain.items[at].filter) at += 1;
         try chain.insert(a, at, .{ .m = pm });
@@ -1843,16 +1880,13 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
     const ways: []ChainEntry = if (shared) instSet(o.class.cls.?, name) else if (o.chains) |c| c else &.{};
     if (!o.filtering) {
         for (ways) |*e| {
-            if (e.epoch != st.epoch or !sameName(e.name, name)) continue;
-            if (public_only and !e.public) break;
+            if (e.epoch != st.epoch or e.public != public_only or !sameName(e.name, name)) continue;
             var call: Call = .{ .obj = o, .chain = e.chain, .at = 0, .argv = argv, .skip = skip, .name = name };
             return run(it, st, &call);
         }
     }
     var chain: std.ArrayList(Link) = .empty;
-    const public = isPublic(o, name);
-    const visible = !public_only or public;
-    if (visible) try chainOf(a, o, name, &chain);
+    try chainOf(it, o, name, &chain, public_only);
     var real = false;
     for (chain.items) |l| {
         if (!l.filter) real = true;
@@ -1876,12 +1910,12 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
             o.next_chain = (o.next_chain + 1) % chain_ways;
             break :blk e;
         };
-        e.* = .{ .name = name, .epoch = st.epoch, .chain = chain.items, .public = public };
+        e.* = .{ .name = name, .epoch = st.epoch, .chain = chain.items, .public = public_only };
     }
     if (!real) {
         // The `unknown` method gets the name and the arguments.
         chain = .empty;
-        try chainOf(a, o, "unknown", &chain);
+        try chainOf(it, o, "unknown", &chain, false);
         var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = skip - 1, .name = "unknown" };
         if (chain.items.len == 0) return mUnknown(it, st, &call, argv[skip - 1 ..]);
         return run(it, st, &call);
@@ -1934,7 +1968,7 @@ pub fn objCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if (argv.len < 2) {
         // A call with no method name goes to a scripted `unknown`.
         var chain: std.ArrayList(Link) = .empty;
-        try chainOf(it.alloc(), o, "unknown", &chain);
+        try chainOf(it, o, "unknown", &chain, false);
         if (chain.items.len == 0 or chain.items[0].m.kind == .native) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(argv[0])});
         var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = 1, .name = "unknown" };
         return run(it, st, &call);
@@ -3280,24 +3314,13 @@ fn methodList(it: *Interp, o: *Object, map: *const Methods, class_side: bool, op
     // caller sees, and a script outside each method sees none.
     if (local and !all) return Value.empty;
     if (local) private = true;
-    var set: std.StringArrayHashMapUnmanaged(void) = .empty;
     if (class_side) {
-        if (all) try classNames(a, o, &set, 0) else for (map.keys(), map.values()) |k, m| {
-            if (m.kind != .none and !m.private) try set.put(a, k, {});
-        }
+        var set: NameSet = .{};
+        if (all) try set.addClass(a, o, 0) else for (map.values()) |m| try set.add(a, m);
+        const out = try set.list(a, private);
         // With -all the names are sorted, as in Tcl.
-        if (all) set.sort(struct {
-            keys: []const []const u8,
-            pub fn lessThan(c: @This(), x: usize, y: usize) bool {
-                return lessStr({}, c.keys[x], c.keys[y]);
-            }
-        }{ .keys = set.keys() });
-        var out: std.ArrayList(Value) = .empty;
-        for (set.keys()) |k| {
-            const public = exportedClass(o, k, 0) orelse (k.len > 0 and std.ascii.isLower(k[0]));
-            if (private or public) try out.append(a, .{ .str = k });
-        }
-        return value.wrapList(a, out.items);
+        if (all) std.mem.sort([]const u8, out, {}, lessStr);
+        return strings(it, out);
     }
     return strings(it, try methodNames(it, o, all, private));
 }
@@ -3365,14 +3388,14 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
     if (eql(s, "call")) {
         var chain: std.ArrayList(Link) = .empty;
         var name = try it.str(args[1]);
-        try chainOf(a, o, name, &chain);
+        try chainOf(it, o, name, &chain, false);
         var real = false;
         for (chain.items) |l| {
             if (!l.filter) real = true;
         }
         if (!real) {
             chain = .empty;
-            try chainOf(a, o, "unknown", &chain);
+            try chainOf(it, o, "unknown", &chain, false);
             name = "unknown";
         }
         return callList(it, o, chain.items, name, !real);
@@ -3437,11 +3460,11 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
         const name = try it.str(args[1]);
         var filters: std.ArrayList([]const u8) = .empty;
         try classFilters(a, o, &filters, 0);
-        for (filters.items) |f| try classLinks(a, o, f, &chain, true, 0, 0);
+        for (filters.items) |f| try classLinks(a, o, f, &chain, true, 0, 0, .all);
         const before = chain.items.len;
-        try classLinks(a, o, name, &chain, false, 0, 0);
+        try classLinks(a, o, name, &chain, false, 0, 0, .all);
         if (chain.items.len == before) {
-            try classLinks(a, o, "unknown", &chain, false, 0, 0);
+            try classLinks(a, o, "unknown", &chain, false, 0, 0, .all);
             return callList(it, o, chain.items, "unknown", true);
         }
         return callList(it, o, chain.items, name, false);
