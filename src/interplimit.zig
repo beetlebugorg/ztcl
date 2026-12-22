@@ -59,6 +59,9 @@ const Handler = struct {
     script: ?[]u8 = null,
     /// The interpreter that runs the script: the one that set it.
     in: ?*Interp = null,
+    /// The script runs. A limit that is met again in it does not run it
+    /// a second time, as in Tcl. A new script starts with false.
+    active: bool = false,
 };
 
 /// The function of the C handlers of a limit of an interpreter on
@@ -264,11 +267,17 @@ pub fn reached(it: *Interp) Error!void {
     };
     if (!out) {
         const cb = switch (h.kind) {
-            .commands => l.cmd_cb,
-            .time => l.time_cb,
+            .commands => &l.cmd_cb,
+            .time => &l.time_cb,
         };
         if (l.native) |f| f(l.native_ctx, if (h.kind == .commands) 1 else 2);
-        if (cb.script) |s| if (cb.in) |in| try runHandler(it, in, s);
+        if (!cb.active) if (cb.script) |s| if (cb.in) |in| {
+            cb.active = true;
+            defer if (h.at.limits == l) {
+                cb.active = false;
+            };
+            try runHandler(it, in, s);
+        };
         apply(it, it.compute_limit + it.lim_hold);
         if (it.compute_limit > 0) return;
         const again = find(it, it.lim_hold);

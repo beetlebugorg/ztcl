@@ -685,6 +685,28 @@ test "interp invokehidden of a command that deletes its own child" {
     }
 }
 
+test "the callback of interp limit does not run in itself (ztcl#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The results come from tclsh 8.6.14 and 9.1.0.
+    try expectCase(&it,
+        \\interp create c; set n 0
+        \\proc h {} { incr ::n; catch {c eval {set x 1; set y 2}} ::m; interp limit c commands -value [expr {[interp limit c commands -value] + 1000}] }
+        \\interp limit c commands -value [expr {[c eval info cmdcount] + 5}] -command h
+        \\list [c eval {for {set i 0} {$i < 100} {incr i} {set q $i}; set q}] $n $m
+    , "99 1 {command count limit exceeded}");
+    // A callback that the callback sets is another one, and runs.
+    try expectCase(&it,
+        \\interp create d; set l {}
+        \\proc h2 {} { interp limit d commands -command h3; lappend ::l [catch {d eval {set x 1}}] }
+        \\proc h3 {} { lappend ::l h3; interp limit d commands -value [expr {[interp limit d commands -value] + 1000}] }
+        \\interp limit d commands -value [expr {[d eval info cmdcount] + 5}] -command h2
+        \\list [d eval {for {set i 0} {$i < 100} {incr i} {set q $i}; set q}] $l
+    , "99 {h3 0}");
+}
+
 test "interp create below a child over its memory limit is an error" {
     for ([_]bool{ false, true }) |own| {
         var it: tcl.Interp = undefined;
