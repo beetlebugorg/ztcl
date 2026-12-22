@@ -666,12 +666,20 @@ fn treeCommands(at: *const Interp) usize {
     return n;
 }
 
+/// The alias of the command `c`, or null when `c` is no alias. An
+/// execution trace puts its wrapper on the command, and the alias is
+/// then under it.
+fn aliasIn(c: *const interp.Command) ?*Alias {
+    const impl = if (c.traces) |x| x.orig orelse c.impl else c.impl;
+    if (impl != .native or impl.native != &aliasCall) return null;
+    return @ptrCast(@alignCast(c.ctx.?));
+}
+
 fn dropAliases(at: *Interp, gone: *const Interp) void {
     var keys: std.ArrayList([]const u8) = .empty;
     var iter = at.commands.iterator();
     while (iter.next()) |e| {
-        if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &aliasCall) {
-            const al: *Alias = @ptrCast(@alignCast(e.value_ptr.*.ctx.?));
+        if (aliasIn(e.value_ptr.*)) |al| {
             if (inTree(gone, al.target)) keys.append(at.alloc(), e.key_ptr.*) catch {};
         }
     }
@@ -681,8 +689,7 @@ fn dropAliases(at: *Interp, gone: *const Interp) void {
     keys.clearRetainingCapacity();
     var hid = at.hidden.iterator();
     while (hid.next()) |e| {
-        if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &aliasCall) {
-            const al: *Alias = @ptrCast(@alignCast(e.value_ptr.*.ctx.?));
+        if (aliasIn(e.value_ptr.*)) |al| {
             if (inTree(gone, al.target)) keys.append(at.alloc(), e.key_ptr.*) catch {};
         }
     }
@@ -1070,8 +1077,7 @@ fn checkLoop(it: *Interp, src: *Interp, name: []const u8, target: *Interp, first
             return it.failCode("TCL OPERATION INTERP ALIASLOOP", "cannot define or rename alias \"{s}\": would create a loop", .{name});
         }
         const c = t.findCommand(try std.mem.concat(it.alloc(), u8, &.{ "::", bare })) orelse return;
-        if (c.impl != .native or c.impl.native != &aliasCall) return;
-        const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+        const al = aliasIn(c) orelse return;
         if (al.words.len == 0) return;
         t = al.target;
         cmd = try al.target.str(al.words[0]);
@@ -1081,8 +1087,7 @@ fn checkLoop(it: *Interp, src: *Interp, name: []const u8, target: *Interp, first
 /// The check of `rename` for an alias: the new name must not make a
 /// loop. Other commands pass.
 pub fn checkRename(it: *Interp, c: *const interp.Command, new_name: []const u8) Error!void {
-    if (c.impl != .native or c.impl.native != &aliasCall) return;
-    const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+    const al = aliasIn(c) orelse return;
     if (al.words.len == 0) return;
     try checkLoop(it, it, new_name, al.target, try al.target.str(al.words[0]));
 }
@@ -1102,9 +1107,8 @@ fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: 
         var iter = if (in_hidden) src.hidden.iterator() else src.commands.iterator();
         while (iter.next()) |e| {
             const c = e.value_ptr.*;
-            if (c.impl != .native or c.impl.native != &aliasCall) continue;
             if (!in_hidden) if (skip) |k| if (eql(e.key_ptr.*, std.mem.trimStart(u8, k, ":"))) continue;
-            const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+            const al = aliasIn(c) orelse continue;
             if (eql(al.token, token)) return .{ .key = e.key_ptr.*, .al = al, .hidden = in_hidden };
         }
     }
@@ -1125,16 +1129,14 @@ fn deleteAlias(it: *Interp, src: *Interp, token: []const u8) Error!Value {
 pub fn aliasOf(src: *Interp, name_in: []const u8) Error!?struct { target: *Interp, words: []const Value } {
     const name = if (std.mem.startsWith(u8, name_in, "::")) name_in else try std.mem.concat(src.alloc(), u8, &.{ "::", name_in });
     const c = src.findCommand(name) orelse return null;
-    if (c.impl != .native or c.impl.native != &aliasCall) return null;
-    const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+    const al = aliasIn(c) orelse return null;
     return .{ .target = al.target, .words = al.words };
 }
 
 /// The target interpreter and the words of the alias command `c`, or
 /// null when `c` is no alias (`captree_tests.zig`).
 pub fn aliasOfCommand(c: *const interp.Command) ?struct { target: *Interp, words: []const Value } {
-    if (c.impl != .native or c.impl.native != &aliasCall) return null;
-    const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+    const al = aliasIn(c) orelse return null;
     return .{ .target = al.target, .words = al.words };
 }
 
@@ -1143,15 +1145,13 @@ fn aliasNames(it: *Interp, src: *Interp) Error!Value {
     try cmds.chargeEntries(it, src.commands.count());
     var iter = src.commands.iterator();
     while (iter.next()) |e| {
-        if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &aliasCall) {
-            const al: *Alias = @ptrCast(@alignCast(e.value_ptr.*.ctx.?));
+        if (aliasIn(e.value_ptr.*)) |al| {
             try out.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, al.token) });
         }
     }
     var hid = src.hidden.iterator();
     while (hid.next()) |e| {
-        if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &aliasCall) {
-            const al: *Alias = @ptrCast(@alignCast(e.value_ptr.*.ctx.?));
+        if (aliasIn(e.value_ptr.*)) |al| {
             try out.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, al.token) });
         }
     }

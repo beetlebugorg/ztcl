@@ -491,3 +491,16 @@ test "each interp that holds a channel has its own fileevent scripts" {
         \\close $srv; set out
     ));
 }
+
+test "an alias with a trace goes at the delete of its target interp" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try t.expectEqualStrings("up t {invalid command name \"up\"} {}", try ev(&it,
+        \\interp create c; interp alias {} up c target; c eval {proc target args {return t}}
+        \\trace add execution up enter {apply {args {}}}
+        \\set r [list [interp aliases] [up]]; interp delete c
+        \\catch {up} m; lappend r $m [interp aliases]
+    ));
+}
