@@ -382,3 +382,18 @@ test "scan %f reads -0 as an integer (ztcl#2599)" {
         .{ "scan -0e5 %f", "-0.0", "-0.0" },
     });
 }
+
+test "scan reads one size, and only h for %c, %s, %n, and %[ (ztcl#2599)" {
+    try check(0, &.{
+        .{ "catch {scan 300 %hhd} m; set m", "bad scan conversion character \"h\"", "bad scan conversion character \"h\"" },
+        .{ "catch {scan 12 %llld} m; set m", "bad scan conversion character \"l\"", "bad scan conversion character \"l\"" },
+        .{ "catch {scan 12 %hld} m; set m", "bad scan conversion character \"l\"", "bad scan conversion character \"l\"" },
+        .{ "catch {scan 12 %ls} m; set m", "field size modifier may not be specified in %s conversion", "field size modifier may not be specified in %s conversion" },
+        .{ "catch {scan 12 %lc} m; set m", "field size modifier may not be specified in %c conversion", "field size modifier may not be specified in %c conversion" },
+        .{ "catch {scan 12 %Ln} m; set m", "field size modifier may not be specified in %n conversion", "field size modifier may not be specified in %n conversion" },
+        .{ "catch {scan 12 %l\\[1\\]} m; set m", "field size modifier may not be specified in %[ conversion", "field size modifier may not be specified in %[ conversion" },
+        .{ "catch {scan ab %0c} m; set m", "field width may not be specified in %c conversion", "field width may not be specified in %c conversion" },
+        .{ "scan 12 %hs%hn", "12 2", "12 2" },
+        .{ "scan 12 %hc", "49", "49" },
+    });
+}
