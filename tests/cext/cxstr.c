@@ -46,6 +46,7 @@ static void Fmt(Tcl_Interp *interp, const char *label, const char *fmt, int objc
 
 int Cxstr_Init(Tcl_Interp *interp) {
     Tcl_Obj *o, *v[4];
+    Tcl_Obj *big[6];
     Tcl_DString ds;
     Tcl_UniChar ch, *u;
     char buf[64];
@@ -66,6 +67,13 @@ int Cxstr_Init(Tcl_Interp *interp) {
     Put("printf pct", Tcl_ObjPrintf("100%% %s", "done"));
     Put("printf utf", Tcl_ObjPrintf("%.2s|%5s|", "\xc3\xa9t\xc3\xa9", "\xc3\xa9"));
     Put("printf bad", Tcl_ObjPrintf(bad, 1));
+    Put("printf mix", Tcl_ObjPrintf("%d|%5ld|%-6lld|%s|%.*s|%08.3f|%#x|%c|%%", -7, 123456789012L, 9LL, "ab", 2, "xyz", 3.14159, 255, 65));
+    Put("printf hh", Tcl_ObjPrintf("%hhd", 1));
+    Put("printf unsigned", Tcl_ObjPrintf("%x|%lx|%llx|%lu|%hx|%u", -1, -1L, -1LL, -1L, -1, 7u));
+    Put("printf nine", Tcl_ObjPrintf("%zd", (size_t)5));
+    Put("printf pointer", Tcl_ObjPrintf("%d|%p", 7, (void *)out));
+    Put("printf hexfloat", Tcl_ObjPrintf("%d|%a", 7, 1.5));
+    Put("printf binary", Tcl_ObjPrintf("%d|%b", 7, 5));
     o = Tcl_NewStringObj("pre:", -1);
     Tcl_AppendPrintfToObj(o, "%s=%d", "x", 5);
     Tcl_AppendPrintfToObj(o, ";%s", "end");
@@ -87,6 +95,25 @@ int Cxstr_Init(Tcl_Interp *interp) {
     Fmt(interp, "format end", "abc%", 0, v);
     Fmt(interp, "format char", "%c", 1, v + 1);
     Fmt(interp, "format wide", "%lld %llx", 1, v + 3);
+    big[0] = Tcl_NewStringObj("ab", -1);
+    big[1] = Tcl_NewWideIntObj((Tcl_WideInt)4611686018427387904LL);
+    big[2] = Tcl_NewStringObj("-99999999999999999999", -1);
+    big[3] = Tcl_NewStringObj("0xFFFFFFFFFFFFFFFFFFFF", -1);
+    big[4] = Tcl_NewStringObj("5000000000", -1);
+    big[5] = Tcl_NewStringObj("NaN", -1);
+    for (i = 0; i < 6; i++) Tcl_IncrRefCount(big[i]);
+    Fmt(interp, "format big", "%lld|%lld", 2, big + 2);
+    Fmt(interp, "format big hex", "%llx|%#llX", 2, big + 2);
+    Fmt(interp, "format big octal", "%llo|%#llo", 2, big + 2);
+    Fmt(interp, "format big long", "%ld|%ld", 2, big + 2);
+    Fmt(interp, "format big double", "%f|%g", 2, big + 2);
+    Fmt(interp, "format big char", "%c", 1, big + 4);
+    Fmt(interp, "format big text", "%s", 1, big + 3);
+    Fmt(interp, "format nan", "%f", 1, big + 5);
+    o = Tcl_NewStringObj("", 0);
+    PutInt("appendformat wide rc", Tcl_AppendFormatToObj(interp, o, "%5s|%lld", 2, big));
+    Put("appendformat wide", o);
+    for (i = 0; i < 6; i++) Tcl_DecrRefCount(big[i]);
     o = Tcl_NewStringObj("[", -1);
     n = Tcl_AppendFormatToObj(interp, o, "%s|%5s]", 2, v);
     PutInt("appendformat rc", n);

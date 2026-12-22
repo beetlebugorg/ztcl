@@ -97,7 +97,7 @@ fn clamp(a: *MpInt) void {
 }
 
 /// The value of `a`, in a new `Managed` that the caller frees.
-fn load(a: *const MpInt) !Big {
+pub fn load(a: *const MpInt) !Big {
     const d = digits(a);
     const bits = d.len * digit_bits;
     const n = @max(1, (bits + limb_bits - 1) / limb_bits);
@@ -841,7 +841,7 @@ fn radixText(a: *const MpInt, radix: c_int) ![]u8 {
 
 /// The value of an integer of Tcl 9: white space, a sign, a prefix 0x,
 /// 0o, 0b, or 0d, and `_` between digits. Null for other text.
-fn parseInteger(text: []const u8) ?Big {
+pub fn parseInteger(text: []const u8) ?Big {
     var s = std.mem.trim(u8, text, " \t\n\r\x0b\x0c");
     var neg = false;
     if (s.len > 0 and (s[0] == '-' or s[0] == '+')) {
