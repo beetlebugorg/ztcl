@@ -23,6 +23,8 @@ A row above the chart gives the pass rate of the tests that apply. Another site,
 ./dev suite pages -dir DIR
 ```
 
+`./dev suite pages -platforms DIR` does the same with the runs of several platforms, one folder for each ([generated.md](generated.md)). The counts are then the combined counts, and the key `run` has the version of ztcl.
+
 ## The JSON
 
 ```json

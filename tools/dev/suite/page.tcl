@@ -10,9 +10,10 @@
 # The text of the page of the results, as a list of lines.
 proc dev::pages::page {meta names tot jtot btot reasons blocked diffs rowsOut fails skips} {
     variable buckets
+    variable platforms
     set out {}
     lappend out "# Tcl 8.6.16 suite results" ""
-    lappend out "`./dev suite pages` makes this page. Do not edit it by hand. Run on [get $meta date ?] at commit `[get $meta commit ?]`, with the `ztcl` program `zig-out/bin/ztcl --test-commands` ([get $meta optimize ?]) on all [llength $names] test files. `docs/dev/suite-tests.tsv` has one line for each test." ""
+    lappend out "`./dev suite pages` makes this page. Do not edit it by hand. Run on [get $meta date ?] at commit `[get $meta commit ?]`[expr {[get $meta version ""] ne "" ? ", version [dict get $meta version][expr {[string first , [get $meta platform ""]] >= 0 ? ", on [dict get $meta platform]" : ""}]" : ""}], with the `ztcl` program `zig-out/bin/ztcl --test-commands` ([get $meta optimize ?]) on all [llength $names] test files. `docs/dev/suite-tests.tsv` has one line for each test." ""
     lappend out "A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test." ""
     lappend out "## Totals" "" "| Run | Total | Pass | Fail | Skip | Unreached |" "|---|---|---|---|---|---|"
     lappend out "| Interpreter | [commas [dict get $tot total]] | [commas [dict get $tot pass]] | [commas [dict get $tot fail]] | [commas [dict get $tot skip]] | [commas [dict get $tot unreached]] |"
@@ -27,13 +28,19 @@ proc dev::pages::page {meta names tot jtot btot reasons blocked diffs rowsOut fa
             lassign [split $line \t] n p jp
             dict set c9 $n [list [int $p] [int $jp]]
         }
+        set jpass [lindex [dict get $c9 total] 1]
+        if {[dict exists $platforms 9 jpass]} {set jpass [dict get $platforms 9 jpass]}
         lappend out "## Tcl 9.1.0" ""
         set t9 [totals [countResults 9]]
         lappend out "`./dev suite pages -run` runs the [dict get $t9 files] test files of Tcl 9.1.0 with `--tcl 9.1`, with and without the JIT. `docs/dev/suite9-tests.tsv` has one line for each test, and `docs/dev/suite-counts-9.tsv` has the pass count of each file. The scheduled CI run checks the counts. The counts do not compare with the counts of 8.6.16: the files differ." ""
         lappend out "| Run | Total | Apply | Pass | Pass rate |" "|---|---|---|---|---|"
         lappend out "| Interpreter | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas [dict get $t9 pass]] | [pct [dict get $t9 pass] [dict get $t9 apply]] |"
-        lappend out "| JIT (`-j`) | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas [lindex [dict get $c9 total] 1]] | [pct [lindex [dict get $c9 total] 1] [dict get $t9 apply]] |" ""
-        lappend out "The pass count of the interpreter comes from the records of the tests, as on the page Compatibility. The pass count of the JIT comes from the summary line of each file. A file that stops before its summary line has no count there." ""
+        lappend out "| JIT (`-j`) | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas $jpass] | [pct $jpass [dict get $t9 apply]] |" ""
+        if {[dict size $platforms]} {
+            lappend out "The counts are of the combined records of the platforms. `docs/dev/suite-counts-9.tsv` has the counts of linux-x86_64 only, for the checks." ""
+        } else {
+            lappend out "The pass count of the interpreter comes from the records of the tests, as on the page Compatibility. The pass count of the JIT comes from the summary line of each file. A file that stops before its summary line has no count there." ""
+        }
         lappend out "A test applies when it is outside the buckets `design`, `platform`, `internals`, and `tcl`, as for 8.6.16. The rules of `tools/suite/suite9-buckets.tsv` come before the rules of `tools/suite/suite-buckets.tsv`. `tools/suite/suite9-scope.tsv` has the test count of each file." ""
         lappend out "The test commands of the C API run in the `ztcl` program of `zig build -Dcext=true`, with `--test-commands`. The stand-ins are in `src/cli/testcmds_capi.zig`." ""
         lappend out "These commands of the Tcl test binary check the internal forms of values in Tcl, which ztcl does not have. They have no stand-in, by design, and their tests stay skipped. The counts are of the run of all 176 files at commit `1e9c2a38`." ""

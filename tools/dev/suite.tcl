@@ -57,7 +57,7 @@ namespace eval dev::suite {
 }
 
 # The pages of the results (docs/dev/suite.md and docs/compatibility.md).
-foreach f {pages page compat chart table} {
+foreach f {pages combine page compat chart table} {
     source [file join [file dirname [info script]] suite $f.tcl]
 }
 

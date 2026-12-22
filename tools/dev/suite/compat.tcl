@@ -244,8 +244,11 @@ proc dev::pages::compatMd {} {
     set used [lmap k $open {if {![dict get $tot $k] && $k eq "untriaged"} continue; set k}]
 
     set run {}
-    set m [regexp -inline {Run on (\S+) at commit `([0-9a-f]+)`} [dev::read [dev::path docs dev suite.md]]]
-    if {$m ne ""} {set run [list date [lindex $m 1] commit [lindex $m 2]]}
+    set m [regexp -inline {Run on (\S+) at commit `([0-9a-f]+)`(?:, version ([^\s,]+))?} [dev::read [dev::path docs dev suite.md]]]
+    if {$m ne ""} {
+        set run [list date [lindex $m 1] commit [lindex $m 2]]
+        if {[lindex $m 3] ne ""} {lappend run version [lindex $m 3]}
+    }
 
     # The data of the chart.
     set res {}
@@ -282,7 +285,7 @@ proc dev::pages::compatMd {} {
 
     set out {}
     set when ""
-    if {[llength $run]} {set when " The run is from [dict get $run date], at commit `[dict get $run commit]`."}
+    if {[llength $run]} {set when " The run is from [dict get $run date], at commit `[dict get $run commit]`[expr {[dict exists $run version] ? ", version [dict get $run version]" : ""}]."}
     lappend out "# Compatibility" ""
     lappend out "ztcl runs the test suite of Tcl 8.6.16: [dict size $per] files with [commas $total] tests.$when [commas $nap] of the tests do not apply to ztcl. Of the [commas $applicable] tests that apply, [commas $npass] pass ([pct $npass $applicable]) and [commas $opened] are open." ""
     if {[llength $t9]} {
@@ -292,6 +295,7 @@ proc dev::pages::compatMd {} {
         lappend out "| Tcl 9.1.0 | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas [dict get $t9 pass]] | [pct [dict get $t9 pass] [dict get $t9 apply]] |" ""
         lappend out "The pass rate is the count of the tests that pass, divided by the count of the tests that apply." ""
     }
+    lappend out {*}[platformSection]
     lappend out "A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs." ""
     lappend out "## Totals" "" "| Tests | Count | Share of all tests |" "|---|--:|--:|"
     lappend out "| All tests | [commas $total] | 100 % |"

@@ -17,7 +17,9 @@
 #    optimize). files9.tsv, tests9.tsv, files9-jit.tsv, and tests9-jit.tsv
 #    are the same runs of the Tcl 9.1.0 suite. With -run, the command
 #    makes DIR with four runs of `./dev suite run -all`, one after the
-#    other: the http tests of the runs use the same local port.
+#    other: the http tests of the runs use the same local port. With
+#    -platforms, the command makes DIR from the runs of several platforms
+#    (suite/combine.tcl).
 # 2. tools/suite/suite-buckets.tsv puts each test that does not pass into a
 #    bucket. The first rule that matches a test is its bucket: a kind
 #    (skip, fail, unreached, or *), a glob for `file/test name`, a
@@ -105,6 +107,49 @@ proc dev::pages::rules {{rel 8}} {
         }
     }
     return $rules
+}
+
+# The name of the platform of this host, for example linux-x86_64.
+proc dev::pages::host {} {
+    set os [switch -glob -- $::tcl_platform(os) {Darwin {set - macos} Windows* {set - windows} default {string tolower $::tcl_platform(os)}}]
+    set cpu [string map {amd64 x86_64 aarch64 arm64} [string tolower $::tcl_platform(machine)]]
+    return $os-$cpu
+}
+
+# The version of ztcl in build.zig.zon.
+proc dev::pages::version {} {
+    if {![regexp {\.version = "([^"]+)"} [dev::read [dev::path build.zig.zon]] - v]} {dev::fail "build.zig.zon: no version"}
+    return $v
+}
+
+# Whether the version a is older than b. A version is 1.2.3 or
+# 1.2.3-beta.4, and a beta is older than its release.
+proc dev::pages::older {a b} {
+    set keys [lmap v [list $a $b] {
+        if {[scan $v %d.%d.%d-beta.%d x y z n] < 4} {set n 1000000}
+        scan $v %d.%d.%d x y z
+        list $x $y $z $n
+    }]
+    foreach i [lindex $keys 0] j [lindex $keys 1] {
+        if {$i != $j} {return [expr {$i < $j}]}
+    }
+    return 0
+}
+
+# Fails when the pages are of an older version than the newest release. tags
+# has the tags v*, the newest first, and json is docs/site/compat.json.
+proc dev::pages::checkAge {tags json} {
+    set tag [lindex [lsearch -all -inline -regexp $tags {^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$}] 0]
+    if {$tag eq ""} {dev::fail "suite pages: no tag v*, so the last release is not known"}
+    set have "a run with no version"
+    set old 1
+    if {[regexp {"version": "([^"]+)"} $json - have]} {
+        set old [older $have [string range $tag 1 end]]
+    }
+    if {$old} {
+        dev::fail "suite pages: the results of the suites are of $have, and the last release is $tag: run the suites on each platform, then ./dev suite pages -platforms"
+    }
+    puts "the results of the suites are of $have, and the last release is $tag"
 }
 
 # The files of a release (8 or 9): the suffix of the logs, the scope, the
@@ -214,11 +259,8 @@ proc dev::pages::get {d key default} {
 # docs/dev/suite9-tests.tsv and docs/dev/suite-counts-9.tsv, and no page.
 proc dev::pages::suiteMd {d {rel 8} {lower 0}} {
     variable buckets
-    set meta [dict create]
-    foreach line [lines [file join $d meta]] {
-        set i [string first \t $line]
-        if {$i < 0} {dict set meta $line ""} else {dict set meta [string range $line 0 $i-1] [string range $line $i+1 end]}
-    }
+    variable platforms
+    set meta [loadMeta [file join $d meta]]
     set fs [files $rel]
     set lg [dict get $fs log]
     set rules [rules $rel]
@@ -305,6 +347,13 @@ proc dev::pages::suiteMd {d {rel 8} {lower 0}} {
     # only goes up (ztcl#2365). A count under its floor keeps the floor,
     # so the check fails until a change fixes the drop. With -lower, a
     # count can go down, for a test that left the suite.
+    # The checks run on one platform, so the floors of combined runs are the
+    # counts of the platform floorPlatform. With no run of it, they stay.
+    set floors {}
+    if {[dict size $platforms]} {
+        set floors [dict get $platforms $rel floors]
+        if {$floors eq ""} return
+    }
     set path [dev::path docs dev [dict get $fs counts]]
     set old {}
     if {!$lower && [file exists $path]} {
@@ -320,6 +369,7 @@ proc dev::pages::suiteMd {d {rel 8} {lower 0}} {
     foreach r $rowsOut {
         set p [lindex $r 3]
         set jp [lindex $r 7]
+        if {$floors ne ""} {lassign [get $floors [lindex $r 0] {0 0}] p jp}
         if {[dict exists $old [lindex $r 0]]} {
             lassign [dict get $old [lindex $r 0]] op ojp
             if {[string is integer -strict $op] && $op > $p} {set p $op}
@@ -346,12 +396,28 @@ dev::sub suite pages {
     zig build -Dcext=true (the Debug `ztcl` program with the C API).
 } {
     -dir      ""            "the folder of the logs (default with -run: a new folder in the temp folder)"
+    -platforms ""           "the folder with one folder of logs for each platform; the pages show the combined results"
+    -check    flag          "write nothing: fail when the pages are of an older version than the newest tag v*"
     -run      flag          "run all files of both suites with the suite runners, without and with the JIT, into the folder"
     -j        1             "with -run, the count of files that run at one time; 0 is one for each core"
     -optimize Debug         "the optimize mode of the build, for the page"
     -lower    flag          "let a floor of docs/dev/suite-counts*.tsv go down, for a test that left the suite"
 } {
-    if {$run} {
+    if {$check} {
+        dev::pages::checkAge [dev::git tag --list v* --sort=-creatordate] [dev::read [dev::path docs site compat.json]]
+        return
+    }
+    set dev::pages::platforms {}
+    if {$platforms ne ""} {
+        if {$run || $dir ne ""} {dev::fail "suite pages: -platforms goes with no -dir and no -run"}
+        set dir [string trim [exec mktemp -d [dev::tmpRoot]/ztcl-suite-run.XXXXXX]]
+        try {
+            dev::pages::combineRuns $platforms $dir
+        } on error {msg opts} {
+            file delete -force $dir
+            return -options $opts $msg
+        }
+    } elseif {$run} {
         if {$dir eq ""} {
             set tmp [dev::tmpRoot]
             set dir [string trim [exec mktemp -d $tmp/ztcl-suite-run.XXXXXX]]
@@ -369,9 +435,9 @@ dev::sub suite pages {
                 -out $dir/files$suffix.tsv -records $dir/tests$suffix.tsv > $dir/out$suffix.txt 2>@1}
             puts "$tag$extra: [lindex [split [string trimright [dev::read $dir/out$suffix.txt]] \n] end]"
         }
-        dev::write [file join $dir meta] "date\t[clock format [clock seconds] -format %Y-%m-%d -timezone :UTC]\ncommit\t[string trim [dev::git rev-parse --short HEAD]]\noptimize\t$optimize\n"
+        dev::write [file join $dir meta] "date\t[clock format [clock seconds] -format %Y-%m-%d -timezone :UTC]\ncommit\t[string trim [dev::git rev-parse --short HEAD]]\noptimize\t$optimize\nplatform\t[dev::pages::host]\nversion\t[dev::pages::version]\n"
     } elseif {$dir eq ""} {
-        dev::fail "suite pages: give -dir or -run"
+        dev::fail "suite pages: give -dir, -platforms, or -run"
     } elseif {![file exists [file join $dir meta]]} {
         dev::fail "suite pages: no meta in $dir"
     }

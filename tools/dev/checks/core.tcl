@@ -114,6 +114,12 @@ check retro core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/retro.tcl
 }
 
+# ./dev suite pages -platforms: how the runs of several platforms combine
+# (ztcl#2610).
+check suite-combine core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/suite-combine.tcl
+}
+
 # The AVR compiler (src/avr/): each script of tests/avr/ gives the same
 # output on the fake board in Tcl and in the simulator of each chip.
 check avr core {

@@ -78,9 +78,12 @@ skip	*	^http2\.9\.[0-9]+$	feature	the `http` package
 *	resolver.test/*		internals	the C API of Tcl
 *	result.test/*		internals	the C API of Tcl
 *	stringObj.test/*		internals	the C API of Tcl
-*	macOSX*.test/*		platform	macOS only
-*	registry.test/*		platform	Windows only
-*	win*.test/*		platform	Windows only
+skip	macOSX*.test/*		platform	macOS only
+unreached	macOSX*.test/*		platform	macOS only
+skip	registry.test/*		platform	Windows only
+unreached	registry.test/*		platform	Windows only
+skip	win*.test/*		platform	Windows only
+unreached	win*.test/*		platform	Windows only
 # Commands of the Tcl bytecode compiler.
 fail	*	tcl::unsupported::(disassemble|getbytecode|assemble)|invalid command name "assemble"	design	inspects the bytecode of Tcl; ztcl has its own bytecode
 # Missing subcommands and options.

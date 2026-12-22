@@ -57,4 +57,6 @@ The pass count of each file of the Tcl suites is a floor in `docs/dev/suite-coun
 
 - Only the nightly job changes the floors, the records, and the pages of the results: `./dev suite pages -run`, then a commit of the files. A change does not edit them.
 - A floor only goes up. When a count of the run is under its floor, `./dev suite pages` keeps the floor, so the check fails until a change fixes the drop.
+- `./dev suite pages -platforms DIR` writes the pages from the runs of several platforms. DIR has one folder for each platform, with the files of its runs and `meta` (the head of `tools/dev/suite/combine.tcl`). A test fails when it fails on one platform or more, and passes when it passes on each platform where it applies. The floors come from the run on `linux-x86_64`, the platform of the checks.
+- `./dev suite pages -check` fails when the pages are of an older version than the last release.
 - `./dev suite pages -lower` lets a floor go down, for a test that left the suite. Give the reason in the commit.
