@@ -99,6 +99,9 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     if (std.mem.indexOfAny(u8, net, "\r\n\t") != null or (net.len > 0 and (try sock.parsePolicy(a, net)) == null))
         return .{ .err = "bad network policy in the key net: must be loopback, any, or allow= and a list of rules" };
     if (proj.limits.len > 0) return .{ .err = "ztcl run does not yet apply the key limits" };
+    // The environment of the programs of `exec` (ztcl#1370).
+    const exec_env = try a.alloc([]const u8, proj.exec_env.len);
+    for (proj.exec_env, exec_env) |e, *o| o.* = try std.fmt.allocPrint(a, "{s}={s}", .{ e.key, e.value });
     var entries: std.ArrayList(File) = .empty;
     try entries.append(a, .{ .name = main, .data = main_data });
     for (files) |f| {
@@ -112,7 +115,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     const has_ext = for (entries.items) |e| {
         if (std.mem.eql(u8, e.name, extensions.loader_name)) break true;
     } else false;
-    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
+    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net, .exec_env = exec_env };
     try entries.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = zipwrite.write(a, entries.items, false) catch |e| switch (e) {
         error.TooLarge => return .{ .err = "the files of the project are too large for a payload" },
@@ -295,6 +298,18 @@ test "run: the key net goes to the manifest of the payload" {
         const m = try bn.Manifest.parse(a, try z.extract(a, z.find(bn.manifest_name).?));
         try std.testing.expectEqualStrings(c.net, m.net);
     }
+}
+
+test "run: the key exec-env goes to the manifest of the payload" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const r = try payloadOf(a, try parsed(a, "format 1\nkind tool\nname a\nmain m.tcl\nexec-env {PATH /bin LANG {C x}}\n"), "", &.{});
+    const z = try zipread.Archive.parse(a, r.ok);
+    const m = try bn.Manifest.parse(a, try z.extract(a, z.find(bn.manifest_name).?));
+    try std.testing.expectEqual(@as(usize, 2), m.exec_env.len);
+    try std.testing.expectEqualStrings("PATH=/bin", m.exec_env[0]);
+    try std.testing.expectEqualStrings("LANG=C x", m.exec_env[1]);
 }
 
 test "run: a library, requires, a bad net, and limits are errors" {

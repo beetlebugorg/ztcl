@@ -71,7 +71,7 @@ ztcl build --target x86_64-linux-musl
 ./build/hello               # prints what `ztcl run` prints
 ```
 
-`--target`, `--aot`, `--allow`, and `--tcl` work as in the full form; `--allow` and `--tcl` replace the values of the project file. A library has no program to build, and `requires` and `net` are errors here too.
+`--target`, `--aot`, `--allow`, and `--tcl` work as in the full form; `--allow` and `--tcl` replace the values of the project file. A library has no program to build, and `requires` is an error here too. The program has the network policy of `net`, with the values and the errors of `--net`.
 
 The key `limits` of an app or a tool can set the limits of its threads. `ztcl build` writes them into the program, as the limit flags of `ztcl build` do. A program takes no `ztcl` flags, so this is the way to raise the memory limit of a thread (256 MiB by default):
 
@@ -80,6 +80,13 @@ limits {thread-mem 1073741824 threads 8}
 ```
 
 The keys are `threads`, `threads-process`, `thread-compute`, `thread-mem`, `threads-compute`, and `threads-mem`, with the meaning of the `ztcl` flags of the same names ([Threads](threads.md)), and `tensor-threads`, the count of threads of `ztcl::tensor` ([tensor](modules/tensor.md#threads)). A program has 1 tensor thread without it. A limit flag of the command line of `ztcl build` wins over the project. The keys `compute` and `mem` of `limits` are still errors of `ztcl build`.
+
+The key `exec-timeout` of `limits` is the longest run time of a pipeline of `exec` in milliseconds, as `--exec-timeout` gives it; 0 is no limit. The key `exec-env` is a dict of names and values: each program of `exec` gets this environment in place of yours, as with one `--exec-env NAME=VALUE` for each pair. A name is not empty and has no `=`. `ztcl build` writes both into the program, and `ztcl run` applies `exec-env`:
+
+```tcl
+limits {exec-timeout 5000}
+exec-env {PATH /usr/bin:/bin LANG C.UTF-8}
+```
 
 ## Commands in Rust and Go
 
@@ -161,6 +168,7 @@ requires {}
 | `board` | The board of a firmware, from `ztcl avr boards` ([`ztcl::avr`](modules/avr.md#a-firmware-project)). |
 | `files` | The files and folders of the program. |
 | `allow` | The capabilities of the program, with the names of `--allow`. |
+| `exec-env` | The environment of each program of `exec`: a dict of names and values, as with `--exec-env`. An app or a tool. |
 | `read_only` | The host folders that `file` and channels read, and nothing else, as with `--read-only` ([Limits](limits.md#read-only-folders)). A relative folder is below the folder of the project, so the project file works where it is cloned; `ztcl build` makes it absolute at the time of the build. An app or a tool. |
 | `write` | The host folders that `file` and channels read and write, as with `--write`, in the same list as `read_only`. A folder of `read_only` cannot be inside a folder of `write`. Relative folders as for `read_only`. An app or a tool. |
 | `tests` | The folder of the tests. |

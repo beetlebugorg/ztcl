@@ -74,6 +74,9 @@ pub const Project = struct {
     allow: []const []const u8 = &.{},
     net: ?[]const u8 = null,
     limits: []const Pair = &.{},
+    /// The environment of each program of `exec`, in place of the one
+    /// of the user, as `--exec-env NAME=VALUE` gives it (ztcl#1370).
+    exec_env: []const Pair = &.{},
     /// The host folders that `file` and the channels read, and nothing
     /// else (`--read-only` of the `ztcl` program). A relative folder is
     /// below the folder of the project: `resolveFolders` makes it
@@ -125,12 +128,16 @@ pub const thread_limits = [_][]const u8{ "threads", "threads-process", "thread-c
 /// kernel, as the flag `--tensor-threads` (ztcl#1858).
 pub const tensor_threads_key = "tensor-threads";
 
+/// The key of `limits` with the longest run time of a pipeline of
+/// `exec` in milliseconds, as the flag `--exec-timeout` (ztcl#1370).
+pub const exec_timeout_key = "exec-timeout";
+
 pub fn isThreadLimit(key: []const u8) bool {
     for (thread_limits) |k| if (std.mem.eql(u8, k, key)) return true;
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, @"exec-env", tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
@@ -138,7 +145,7 @@ fn kindsOf(k: Key) []const Kind {
         .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
         .name, .version, .main => &.{ .app, .tool, .firmware },
         .path => &.{ .app, .tool, .library },
-        .net, .limits, .targets, .read_only, .write => &.{ .app, .tool },
+        .net, .limits, .@"exec-env", .targets, .read_only, .write => &.{ .app, .tool },
         .board => &.{.firmware},
         .provides, .license => &.{.library},
         .id, .icon, .documents => &.{.app},
@@ -421,8 +428,17 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             },
             .limits => {
                 p.limits = try r.dict(key, v);
-                for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !isThreadLimit(l.key) and !std.mem.eql(u8, l.key, tensor_threads_key))
-                    return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, or tensor-threads", .{l.key});
+                for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !isThreadLimit(l.key) and !std.mem.eql(u8, l.key, tensor_threads_key) and !std.mem.eql(u8, l.key, exec_timeout_key))
+                    return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, tensor-threads, or exec-timeout", .{l.key});
+            },
+            .@"exec-env" => {
+                p.exec_env = try r.dict(key, v);
+                for (p.exec_env) |ev| {
+                    if (ev.key.len == 0 or std.mem.indexOfAny(u8, ev.key, "=\n\x00") != null)
+                        return r.fail("bad name \"{s}\" in exec-env: a name is not empty and has no = and no newline", .{ev.key});
+                    if (std.mem.indexOfAny(u8, ev.value, "\n\x00") != null)
+                        return r.fail("bad value of {s} in exec-env: a value has no newline", .{ev.key});
+                }
             },
             .tests => p.tests = v,
             .icon => p.icon = v,
@@ -602,7 +618,16 @@ test "project: the errors of the reader, with their lines" {
     try testing.expect(!isThreadLimit("mem"));
     const tt = (try read(tl_arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\nlimits {tensor-threads 4}")).ok;
     try testing.expectEqualStrings(tensor_threads_key, tt.limits[0].key);
-    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nlimits {cpu 1}", 5, "unknown key \"cpu\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, or tensor-threads");
+    // The exec timeout and the exec environment (ztcl#1370).
+    const ex = (try read(tl_arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\nlimits {exec-timeout 5000}\nexec-env {PATH /usr/bin LANG C}")).ok;
+    try testing.expectEqualStrings(exec_timeout_key, ex.limits[0].key);
+    try testing.expectEqual(@as(usize, 2), ex.exec_env.len);
+    try testing.expectEqualStrings("LANG", ex.exec_env[1].key);
+    try testing.expectEqualStrings("C", ex.exec_env[1].value);
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nexec-env {A=B C}", 5, "bad name \"A=B\" in exec-env: a name is not empty and has no = and no newline");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nexec-env {A}", 5, "the value of exec-env is not a dict: it has an odd count of elements");
+    try expectErr("format 1\nkind library\nname a\nexec-env {A B}", 3, "the key exec-env is not for a project of the kind library");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nlimits {cpu 1}", 5, "unknown key \"cpu\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, tensor-threads, or exec-timeout");
     try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {console 1}}", 5, "the key console is not for the target ios");
     try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {tv {}}", 5, "bad platform \"tv\" of targets: must be android, ios, linux, macos, web, or windows");
     try expectErr("format 1\nkind tool\nname a", 1, "a project of the kind tool has no key main");

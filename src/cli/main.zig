@@ -1043,6 +1043,16 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
         tcl.thread.setLimits(&it, lim);
     }
     if (m.tensor_threads > 0) it.tensor_threads = m.tensor_threads;
+    // The keys exec-timeout of limits and exec-env of a project, as
+    // --exec-timeout and --exec-env give them (ztcl#1370).
+    if (comptime exec_ok) {
+        if (m.exec_timeout) |t| it.hosts.exec.timeout_ms = t;
+        if (m.exec_env.len > 0) {
+            const env = try arena.alloc([:0]const u8, m.exec_env.len);
+            for (m.exec_env, env) |e, *o| o.* = try arena.dupeSentinel(u8, e, 0);
+            it.hosts.exec.env = env;
+        }
+    }
     if (!m.jit) it.disableJit();
     // ZTCL_JIT_STATS gives the line of `--jit-stats` at exit, for
     // tools/jit/aot-build.tcl. A script cannot read the counts.

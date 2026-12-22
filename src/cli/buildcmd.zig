@@ -191,9 +191,25 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                 try out.writeAll("ztcl build: ztcl.project has no key main\n");
                 return 2;
             };
-            if (proj.requires.len > 0 or proj.net != null) {
-                try out.writeAll("ztcl build: ztcl build does not yet apply the keys requires and net\n");
+            if (proj.requires.len > 0) {
+                try out.writeAll("ztcl build: ztcl build does not yet apply the key requires\n");
                 return 2;
+            }
+            // The network policy of `socket`, with the values and the
+            // errors of `--net` (ztcl#1370).
+            if (proj.net) |n0| {
+                const n = std.mem.trim(u8, n0, " \t");
+                if (std.mem.indexOfAny(u8, n, "\r\n\t") != null or (try tcl.sock.parsePolicy(a, n)) == null) {
+                    try out.writeAll("ztcl build: bad network policy in the key net: must be loopback, any, or allow= and a list of rules\n");
+                    return 2;
+                }
+                if (!std.mem.eql(u8, n, "loopback")) nat.net = n;
+            }
+            // The environment of the programs of `exec`, as `--exec-env`.
+            if (proj.exec_env.len > 0) {
+                const xenv = try a.alloc([]const u8, proj.exec_env.len);
+                for (proj.exec_env, xenv) |e, *o| o.* = try std.fmt.allocPrint(a, "{s}={s}", .{ e.key, e.value });
+                nat.exec_env = xenv;
             }
             // The limits of the threads go into the program, as the
             // limit flags of the command line do. A flag of the command
@@ -207,6 +223,14 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                     };
                     // A flag of the command line wins.
                     if (nat.tensor_threads == 0) nat.tensor_threads = n;
+                    continue;
+                }
+                if (std.mem.eql(u8, l.key, project.exec_timeout_key)) {
+                    const ms = std.fmt.parseInt(u32, l.value, 10) catch {
+                        try out.print("ztcl build: exec-timeout of limits in ztcl.project needs a count of milliseconds, 0 for no limit: \"{s}\"\n", .{l.value});
+                        return 2;
+                    };
+                    nat.exec_timeout = ms;
                     continue;
                 }
                 if (!project.isThreadLimit(l.key)) {
@@ -472,6 +496,11 @@ const Native = struct {
     limits: []const u8 = "",
     /// `--tensor-threads N` or the key `tensor-threads` of `limits`.
     tensor_threads: u32 = 0,
+    /// The keys net, exec-timeout of limits, and exec-env of the
+    /// project (ztcl#1370).
+    net: []const u8 = "",
+    exec_timeout: ?u32 = null,
+    exec_env: []const []const u8 = &.{},
 };
 
 /// The count of `--tensor-threads` or of the key of a project: a number
@@ -494,7 +523,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads, .net = nat.net, .exec_timeout = nat.exec_timeout, .exec_env = nat.exec_env };
     try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});

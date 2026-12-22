@@ -266,6 +266,12 @@ pub const Manifest = struct {
     /// `--tensor-threads`, or 0 for the default of the library, 1
     /// (ztcl#1858).
     tensor_threads: u32 = 0,
+    /// The longest run time of a pipeline of `exec` in milliseconds, as
+    /// `--exec-timeout`, or null for none (ztcl#1370).
+    exec_timeout: ?u32 = null,
+    /// The environment of each program of `exec`, each one NAME=VALUE,
+    /// as `--exec-env`: the key `exec-env` of a project (ztcl#1370).
+    exec_env: []const []const u8 = &.{},
 
     pub fn write(m: Manifest, a: Allocator) Allocator.Error![]u8 {
         var out: std.ArrayList(u8) = .empty;
@@ -279,6 +285,8 @@ pub const Manifest = struct {
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
         if (m.tensor_threads > 0) try out.print(a, "tensor_threads {d}\n", .{m.tensor_threads});
+        if (m.exec_timeout) |t| try out.print(a, "exec_timeout {d}\n", .{t});
+        for (m.exec_env) |e| try out.print(a, "exec_env {s}\n", .{e});
         return out.items;
     }
 
@@ -286,6 +294,7 @@ pub const Manifest = struct {
     pub fn parse(a: Allocator, text: []const u8) Allocator.Error!Manifest {
         var m: Manifest = .{};
         var scripts: std.ArrayList([]const u8) = .empty;
+        var env: std.ArrayList([]const u8) = .empty;
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |line| {
             const sp = std.mem.indexOfScalar(u8, line, ' ') orelse continue;
@@ -301,8 +310,11 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
             if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
+            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = std.fmt.parseInt(u32, val, 10) catch null;
+            if (std.mem.eql(u8, key, "exec_env")) try env.append(a, val);
         }
         m.scripts = scripts.items;
+        m.exec_env = env.items;
         return m;
     }
 };
@@ -471,6 +483,13 @@ test "buildnative: the manifest" {
     const lim_text = try lim.write(arena.allocator());
     try std.testing.expectEqualStrings("script main.tcl\nlimits --threads 64 --threads-process 4\n", lim_text);
     try std.testing.expectEqualStrings("--threads 64 --threads-process 4", (try Manifest.parse(arena.allocator(), lim_text)).limits);
+    // The exec timeout and the exec environment go through (ztcl#1370).
+    const ex: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_timeout = 0, .exec_env = &.{ "PATH=/bin", "A=b c" } };
+    const ex_back = try Manifest.parse(arena.allocator(), try ex.write(arena.allocator()));
+    try std.testing.expectEqual(@as(?u32, 0), ex_back.exec_timeout);
+    try std.testing.expectEqual(@as(usize, 2), ex_back.exec_env.len);
+    try std.testing.expectEqualStrings("A=b c", ex_back.exec_env[1]);
+    try std.testing.expectEqual(@as(?u32, null), (try Manifest.parse(arena.allocator(), lim_text)).exec_timeout);
     // The threads of ztcl::tensor are a line of their own (ztcl#1858).
     const tt: Manifest = .{ .scripts = &.{"main.tcl"}, .tensor_threads = 6 };
     const tt_text = try tt.write(arena.allocator());
