@@ -241,7 +241,14 @@ pub fn hostTarget() []const u8 {
     return @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag);
 }
 
-/// The text of `.ztcl/manifest`.
+/// True for a value that cannot be in a line of the manifest: it has a
+/// line end or a NUL. The reader of `ztcl.project` has the same rule.
+pub fn badValue(text: []const u8) bool {
+    return std.mem.indexOfAny(u8, text, "\r\n\x00") != null;
+}
+
+/// The text of `.ztcl/manifest`: a line `KEY VALUE` for each setting.
+/// Only `script` has more than one line.
 pub const Manifest = struct {
     scripts: []const []const u8 = &.{},
     allow: []const u8 = "",
@@ -267,7 +274,11 @@ pub const Manifest = struct {
     /// (ztcl#1858).
     tensor_threads: u32 = 0,
 
-    pub fn write(m: Manifest, a: Allocator) Allocator.Error![]u8 {
+    /// The text of the manifest. A value with a line end or a NUL gives
+    /// `error.BadName`, because it can add a line, such as `allow exec`.
+    pub fn write(m: Manifest, a: Allocator) (error{BadName} || Allocator.Error)![]u8 {
+        for (m.scripts) |s| if (badValue(s)) return error.BadName;
+        for ([_][]const u8{ m.allow, m.root orelse "", m.read_only, m.writable, m.limits, m.net }) |v| if (badValue(v)) return error.BadName;
         var out: std.ArrayList(u8) = .empty;
         for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
         if (m.allow.len > 0) try out.print(a, "allow {s}\n", .{m.allow});
@@ -477,6 +488,29 @@ test "buildnative: the manifest" {
     try std.testing.expectEqualStrings("script main.tcl\ntensor_threads 6\n", tt_text);
     try std.testing.expectEqual(@as(u32, 6), (try Manifest.parse(arena.allocator(), tt_text)).tensor_threads);
     try std.testing.expectEqual(@as(u32, 0), dflt.tensor_threads);
+}
+
+test "buildnative: the manifest has one line for each setting" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // The writer: a value with a line end or a NUL is an error.
+    for ([_][]const u8{ "x\nallow exec", "x\rallow exec", "x\x00" }) |bad| {
+        for ([_]Manifest{
+            .{ .scripts = &.{ "main.tcl", bad } },
+            .{ .allow = bad },
+            .{ .root = bad },
+            .{ .read_only = bad },
+            .{ .writable = bad },
+            .{ .limits = bad },
+            .{ .net = bad },
+        }) |m| try std.testing.expectError(error.BadName, m.write(a));
+    }
+    // Each setting at once, and an unknown key.
+    const all: Manifest = .{ .scripts = &.{ "ext/load.tcl", "main.tcl" }, .allow = "file", .root = "/r", .read_only = "/a,/b", .writable = "/c", .jit = false, .tcl = .v8_6, .limits = "--threads 2", .net = "any", .tensor_threads = 3 };
+    const text = try all.write(a);
+    const back = try Manifest.parse(a, try std.mem.concat(a, u8, &.{ text, "later x\n" }));
+    try std.testing.expectEqualStrings(text, try back.write(a));
 }
 
 test "buildnative: the version line and the manifest of a program for ztcl version" {

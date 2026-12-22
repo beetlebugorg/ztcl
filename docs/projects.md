@@ -134,7 +134,7 @@ test greet-2 {the output of a proc} -body {
 
 ## The project file
 
-`ztcl.project` is Tcl words: one `key value` pair on each line, with `#` comments. ztcl reads it with the parser of Tcl and runs no command, so a word with `$`, `[`, or a backslash out of braces is an error.
+`ztcl.project` is Tcl words: one `key value` pair on each line, with `#` comments. ztcl reads it with the parser of Tcl and runs no command, so a word with `$`, `[`, or a backslash out of braces is an error. A list can have line ends between its elements. A single value with a line end or a NUL is an error.
 
 ```tcl
 format   1
