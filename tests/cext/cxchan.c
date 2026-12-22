@@ -19,6 +19,9 @@ typedef struct Mem {
     int watch;     /* the last mask of the watch proc */
     int nonblock;  /* the mode of the last call of the block mode proc */
     int empty;     /* input gives EAGAIN at the end of the data */
+    Tcl_Channel tee; /* the output proc writes `side` bytes to it first */
+    Tcl_Channel src; /* the input proc reads `side` bytes of it last */
+    int side;
     Tcl_Channel chan;
 } Mem;
 
@@ -45,12 +48,25 @@ static int MemInput(ClientData cd, char *buf, int n, int *err) {
     if (k < 0) k = 0;
     memcpy(buf, m->data + m->pos, k);
     m->pos += k;
+    if (m->src != NULL) {
+        char *t = ckalloc(m->side);
+        Tcl_Read(m->src, t, m->side);
+        ckfree(t);
+        Tcl_Seek(m->src, 0, SEEK_SET);
+    }
     return k;
 }
 
 static int MemOutput(ClientData cd, const char *buf, int n, int *err) {
     Mem *m = cd;
     (void)err;
+    if (m->tee != NULL) {
+        char *t = ckalloc(m->side);
+        memset(t, '#', m->side);
+        Tcl_Write(m->tee, t, m->side);
+        Tcl_Flush(m->tee);
+        ckfree(t);
+    }
     if (m->pos + n > m->cap) {
         m->cap = (m->pos + n) * 2;
         m->data = ckrealloc(m->data, m->cap);
@@ -205,7 +221,7 @@ static const char *const ops[] = {
     "open", "write", "wbytes", "read", "rbytes", "gets", "getsobj", "flush",
     "seek", "tell", "eof", "blocked", "cfg", "close", "info", "push", "pop",
     "raw", "std", "events", "ungets", "names", "closed", "file", "fd",
-    "error", "same", "notify", NULL
+    "error", "same", "notify", "tee", "src", NULL
 };
 
 static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[]) {
@@ -421,6 +437,15 @@ static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const ob
         int mask;
         if (objc != 4 || Tcl_GetIntFromObj(interp, objv[3], &mask) != TCL_OK) return TCL_ERROR;
         Tcl_NotifyChannel(ch, mask);
+        return TCL_OK;
+    }
+    if (strcmp(opname, "tee") == 0 || strcmp(opname, "src") == 0) {
+        /* The procs of chan use the channel at objv[3] during a call. */
+        Mem *m = Tcl_GetChannelInstanceData(ch);
+        if (objc != 5 || Tcl_GetIntFromObj(interp, objv[4], &m->side) != TCL_OK) return TCL_ERROR;
+        Tcl_Channel other = Tcl_GetChannel(interp, Tcl_GetString(objv[3]), NULL);
+        if (other == NULL) return TCL_ERROR;
+        if (opname[0] == 't') m->tee = other; else m->src = other;
         return TCL_OK;
     }
     if (strcmp(opname, "events") == 0) {

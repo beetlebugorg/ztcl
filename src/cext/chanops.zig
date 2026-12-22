@@ -45,8 +45,22 @@ const TCL_CLOSE_WRITE: c_int = 1 << 2;
 const ENOMEM: c_int = if (@import("builtin").os.tag == .wasi) 48 else 12;
 
 /// The bytes of the last reply of bytes: the glue copies them out
-/// before the next call.
+/// before the next call. A proc can call ztcl, and ztcl can run another
+/// op of the package before the proc returns. So an op that gives its
+/// proc a buffer has the list to itself during the call (`take`), and a
+/// nested op starts with an empty list.
 var bytes: std.ArrayList(u8) = .empty;
+
+fn take() std.ArrayList(u8) {
+    defer bytes = .empty;
+    return bytes;
+}
+
+/// Makes `b` the list again, in place of the list of a nested op.
+fn give(b: std.ArrayList(u8)) void {
+    bytes.deinit(std.heap.c_allocator);
+    bytes = b;
+}
 
 fn int(n: i64) Arg {
     return .{ .kind = 1, .len = 0, .bits = @bitCast(n) };
@@ -79,16 +93,23 @@ pub fn run(op_id: u32, args: []const Arg) i32 {
         .input => {
             const input = t.input orelse return ok(0);
             const want: usize = @intCast(@max(intOf(args[1]), 0));
-            bytes.ensureTotalCapacity(std.heap.c_allocator, @max(want, 1)) catch return fail(ENOMEM);
-            const n = input(ch.data, bytes.items.ptr, @intCast(@min(want, std.math.maxInt(c_int))), &err);
+            var buf = take();
+            defer give(buf);
+            buf.ensureTotalCapacity(std.heap.c_allocator, @max(want, 1)) catch return fail(ENOMEM);
+            const n = input(ch.data, buf.items.ptr, @intCast(@min(want, std.math.maxInt(c_int))), &err);
             if (n < 0) return fail(err);
-            host.reply = textArg(bytes.items.ptr[0..@intCast(n)]);
+            host.reply = textArg(buf.items.ptr[0..@intCast(n)]);
             return 0;
         },
         .output => {
             const output = t.output orelse return fail(cchan.EINVAL);
-            const data = sliceOf(args[1]);
-            const n = output(ch.data, data.ptr, @intCast(@min(data.len, std.math.maxInt(c_int))), &err);
+            // The data is in the exchange buffer, which a call of the proc
+            // to ztcl uses again or moves, so the proc gets a copy.
+            var data = take();
+            defer give(data);
+            data.clearRetainingCapacity();
+            data.appendSlice(std.heap.c_allocator, sliceOf(args[1])) catch return fail(ENOMEM);
+            const n = output(ch.data, data.items.ptr, @intCast(@min(data.items.len, std.math.maxInt(c_int))), &err);
             if (n < 0) return fail(err);
             return ok(n);
         },
