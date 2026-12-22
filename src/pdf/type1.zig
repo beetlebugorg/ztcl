@@ -13,7 +13,8 @@
 //! and 2) draws its two curves from the seven points of its moves; the
 //! other subroutines give their numbers back to `pop`. `seac` draws a
 //! glyph of the standard encoding with an accent. The limits are 10
-//! levels of subroutines and 65 536 operators a glyph.
+//! levels of subroutines and 65 536 operators a glyph with its accent. A
+//! part of a `seac` that is a `seac` too is an error.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -255,6 +256,9 @@ const Run = struct {
     ox: f64 = 0,
     oy: f64 = 0,
     done: bool = false,
+    /// True for the base glyph or the accent of a seac, which cannot be
+    /// a seac.
+    part: bool = false,
 
     fn glyph(r: *Run, gid: u32, ox: f64, oy: f64) Error!void {
         if (gid >= r.f.charstrings.len) return;
@@ -488,15 +492,16 @@ const Run = struct {
 
     /// seac: the base glyph, then the accent moved by (adx - asb, ady).
     fn seac(r: *Run, asb: f64, adx: f64, ady: f64, bchar: f64, achar: f64) Error!void {
+        if (r.part) return error.BadFont;
         if (!(bchar >= 0 and bchar < 256 and achar >= 0 and achar < 256)) return error.BadFont;
         const base = r.f.stdGid(@intFromFloat(bchar)) orelse return;
         const accent = r.f.stdGid(@intFromFloat(achar)) orelse return;
         const ox = r.ox;
         const oy = r.oy;
-        var sub: Run = .{ .f = r.f, .p = r.p };
+        var sub: Run = .{ .f = r.f, .p = r.p, .ops = r.ops, .part = true };
         try sub.glyph(base, ox, oy);
         try r.p.close();
-        sub = .{ .f = r.f, .p = r.p };
+        sub = .{ .f = r.f, .p = r.p, .ops = sub.ops, .part = true };
         try sub.glyph(accent, ox + adx - asb, oy + ady);
         try r.p.close();
     }
@@ -578,4 +583,16 @@ test "Type 1: eexec, the charstrings, a subroutine, the encoding, and flex" {
     const h = Font.init(a, hex.items, null) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(usize, 2), h.charstrings.len);
     try std.testing.expect(Font.init(a, data[0..100], null) == null);
+}
+
+test "Type 1: a seac of a seac is an error" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // 0 0 0 65 65 seac: the glyph "A" from itself.
+    const z = 139;
+    var f: Font = .{ .charstrings = &.{&.{ z, z, z, z + 65, z + 65, 12, 6 }} };
+    try f.names.put(a, "A", 0);
+    var p: Pen = .{ .a = a, .m = .{ 1, 0, 0, 1, 0, 0 } };
+    try std.testing.expectError(error.BadFont, f.draw(&p, 0));
 }

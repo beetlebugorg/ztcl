@@ -440,6 +440,9 @@ const Run = struct {
     dx: f64 = 0,
     dy: f64 = 0,
     done: bool = false,
+    /// True for the base glyph or the accent of a seac, which cannot be
+    /// a seac.
+    part: bool = false,
 
     fn glyph(r: *Run, gid: u32, dx: f64, dy: f64) Error!void {
         const cs = r.f.charstrings.get(gid) catch return error.BadFont;
@@ -709,6 +712,7 @@ const Run = struct {
     /// `endchar` with adx ady bchar achar: the base glyph, then the accent
     /// moved by (adx, ady).
     fn seac(r: *Run) Error!void {
+        if (r.part) return error.BadFont;
         const s = r.s[r.n - 4 .. r.n];
         const adx = s[0];
         const ady = s[1];
@@ -717,10 +721,9 @@ const Run = struct {
         const accent = r.f.stdGid(@intFromFloat(s[3])) orelse return;
         const x0 = r.dx;
         const y0 = r.dy;
-        var sub: Run = .{ .f = r.f, .p = r.p, .subrs = r.subrs, .ops = r.ops };
+        var sub: Run = .{ .f = r.f, .p = r.p, .subrs = r.subrs, .ops = r.ops, .part = true };
         try sub.glyph(base, x0, y0);
         try r.p.close();
-        sub.ops = 0;
         try sub.glyph(accent, x0 + adx, y0 + ady);
         try r.p.close();
     }
@@ -729,6 +732,14 @@ const Run = struct {
 /// A small CFF font for the tests: glyph 1 is "A", a square from (0, 0)
 /// to (500, 500) of a local subroutine, a line, and a curve.
 pub fn testCff(a: std.mem.Allocator) ![]u8 {
+    // A width of 600, a move to (0, 0), a line to (100, 0), the subroutine,
+    // a curve, and endchar. 600 is 247 + (600 - 108) / 256.
+    const z = 139;
+    return testCffOf(a, &.{ 248, 236, z, z, 21, z + 100, z, 5, z - 107, 10, z, z + 50, z - 50, z + 50, z - 50, z, 8, 14 });
+}
+
+/// `testCff` with the charstring `glyph` for glyph 1.
+fn testCffOf(a: std.mem.Allocator, glyph: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     const T = struct {
         fn int29(l: *std.ArrayList(u8), al: std.mem.Allocator, v: i32) !void {
@@ -760,9 +771,6 @@ pub fn testCff(a: std.mem.Allocator) ![]u8 {
     }.b;
     // The local subroutine 0 (index -107 with the bias of 107): a line up.
     const subr = [_]u8{ n(0), n(100), 5, 11 };
-    // A width of 600, a move to (0, 0), a line to (100, 0), the subroutine,
-    // a curve, and endchar. 600 is 247 + (600 - 108) / 256.
-    const glyph = [_]u8{ 248, 236, n(0), n(0), 21, n(100), n(0), 5, n(-107), 10, n(0), n(50), n(-50), n(50), n(-50), n(0), 8, 14 };
     const notdef = [_]u8{14};
     try out.appendSlice(a, &.{ 1, 0, 4, 1 });
     try T.index(&out, a, &.{"T"});
@@ -791,7 +799,7 @@ pub fn testCff(a: std.mem.Allocator) ![]u8 {
     try T.index(&out, a, &.{});
     // The charset of format 0: glyph 1 is SID 34, "A".
     try out.appendSlice(a, &.{ 0, 0, 34 });
-    try T.index(&out, a, &.{ &notdef, &glyph });
+    try T.index(&out, a, &.{ &notdef, glyph });
     var priv: std.ArrayList(u8) = .empty;
     try T.int29(&priv, a, priv_len);
     try priv.append(a, 19);
@@ -824,4 +832,15 @@ test "CFF: the standard strings, the charset, a subroutine, the width, and a cur
     try std.testing.expect(segs[4] == .close);
     // A cut font gives no font.
     try std.testing.expect(Font.init(a, data[0..20]) == null);
+}
+
+test "CFF: a seac of a seac is an error" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // 0 0 65 65 endchar: the glyph "A" from itself.
+    const z = 139;
+    const f = Font.init(a, try testCffOf(a, &.{ z, z, z + 65, z + 65, 14 })) orelse return error.TestUnexpectedResult;
+    var p: Pen = .{ .a = a, .m = .{ 1, 0, 0, 1, 0, 0 } };
+    try std.testing.expectError(error.BadFont, f.draw(&p, 1));
 }
