@@ -1446,6 +1446,17 @@ fn removeCommand(it: *Interp, o: *Object, f: interp.NativeFn) Error!void {
     }
 }
 
+/// The type of a method in `self call`, `info object call`, and `info
+/// class methodtype`. At the level of Tcl 8.6, `<cloned>` of oo::object is
+/// a method with a body.
+fn implName(it: *Interp, m: *const Method) Error![]const u8 {
+    return switch (m.kind) {
+        .proc => "method",
+        .forward => "forward",
+        else => if (!it.tcl9() and eql(m.name, "<cloned>")) "method" else try std.fmt.allocPrint(it.alloc(), "core method: \"{s}\"", .{m.name}),
+    };
+}
+
 /// Ends the objects of a namespace that goes away: an object with this
 /// namespace, and with a `prefix`, each object with a command below it.
 pub fn namespaceGone(it: *Interp, space: []const u8, prefix: ?[]const u8) Error!void {
@@ -2301,13 +2312,7 @@ fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unkn
         const kind: []const u8 = if (l.by != null) "filter" else if (unknown) "unknown" else if (m.private) "private" else "method";
         _ = name;
         const where: Value = if (of_class) try fullV(it, m.owner) else .{ .str = "object" };
-        const impl: []const u8 = switch (m.kind) {
-            .proc => "method",
-            .forward => "forward",
-            else => "core method: \"" ++ "",
-        };
-        var impl_v: Value = .{ .str = impl };
-        if (m.kind == .native) impl_v = .{ .str = try std.fmt.allocPrint(a, "core method: \"{s}\"", .{m.name}) };
+        const impl_v: Value = .{ .str = try implName(it, m) };
         _ = o;
         try out.append(a, try value.newList(a, &.{ .{ .str = kind }, .{ .str = m.name }, where, impl_v }));
     }
@@ -3463,11 +3468,7 @@ fn methodInfo(it: *Interp, map: *const Methods, what: []const u8, name: []const 
     if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage_text});
     const m = map.get(name);
     if (m == null or m.?.kind == .none) return it.failCode(try lookupCode(it, "METHOD", name), "unknown method \"{s}\"", .{name});
-    if (eql(what, "methodtype")) return .{ .str = switch (m.?.kind) {
-        .proc => "method",
-        .forward => "forward",
-        else => "core method: \"" ++ "",
-    } };
+    if (eql(what, "methodtype")) return .{ .str = try implName(it, m.?) };
     if (eql(what, "definition")) {
         if (m.?.kind != .proc) return it.failCode(try lookupCode(it, "METHOD", name), "definition not available for this kind of method", .{});
         return value.newList(a, &.{ m.?.params, m.?.body });
