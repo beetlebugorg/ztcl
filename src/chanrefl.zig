@@ -33,6 +33,7 @@ const value = @import("value.zig");
 const chan = @import("chan.zig");
 const more = @import("more.zig");
 const event = @import("event.zig");
+const coro = @import("coro.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -82,11 +83,21 @@ pub const Refl = struct {
     }
 };
 
+/// Calls the method `initialize` with the words `words`. A `yield` in it
+/// is an error, as in each other method.
+pub fn callInitialize(it: *Interp, words: []const Value) Error!Value {
+    coro.hold(it, 1);
+    defer coro.hold(it, -1);
+    return it.callWords(words);
+}
+
 /// Calls a method of a handler of a reflected channel or transform. A
 /// code other than ok and error is an error with no level, as in Tcl.
 /// The handler runs in `owner`, and `it` gets the result or the error.
 pub fn callMethod(it: *Interp, owner: ?*Interp, prefix: []const Value, words: []const Value, method: []const u8) Error!Value {
     const in = owner orelse return it.fail("Owner lost", .{});
+    coro.hold(it, 1);
+    defer coro.hold(it, -1);
     const code: u32 = if (@import("child.zig").callIn(it, in, prefix, words)) |v| return v else |e| switch (e) {
         error.TclBreak => 3,
         error.TclContinue => 4,
@@ -275,7 +286,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     words[prefix.len] = .{ .str = "initialize" };
     words[prefix.len + 1] = .{ .str = name };
     words[prefix.len + 2] = try value.wrapList(it.alloc(), mode.items);
-    const got = try it.callWords(words);
+    const got = try callInitialize(it, words);
 
     var methods: u16 = 0;
     const listed = it.list(got) catch |e| {
