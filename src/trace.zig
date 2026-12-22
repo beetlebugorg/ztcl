@@ -833,6 +833,16 @@ pub fn arrayOp(it: *Interp, cell: *Var, name: []const u8) Error!void {
     }
 }
 
+/// Runs the `array` traces of an element with no value. Tcl runs none for
+/// an element that has one, and none of the whole array.
+pub fn arrayElemOp(it: *Interp, cell: *Var, name: []const u8, idx: []const u8) Error!void {
+    const t = cell.v.traced;
+    if (t.inner == .val or (t.inner == .arr and t.inner.arr.contains(idx))) return;
+    if (try fireOf(it, t, name, idx, op_array, true)) |msg| {
+        return traceFail(it, "array", "can't trace array", name, idx, msg);
+    }
+}
+
 // ---- The command ----
 
 fn parseVarOps(it: *Interp, v: Value) Error!u8 {
