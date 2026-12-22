@@ -97,6 +97,10 @@ fn runnerLog(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
 }
 const builtin = @import("builtin");
 const Io = std.Io;
+
+/// The app runtime prints a panic with no stack trace (`apppanic.zig`).
+/// The `ztcl` program has the handler of the standard library.
+pub const panic = if (@import("ztcl").app_only) @import("apppanic.zig").panic else std.debug.FullPanic(std.debug.defaultPanic);
 const tcl = @import("ztcl");
 const shell = struct {
     const shell = tcl.shell;
@@ -188,6 +192,7 @@ fn appMain(init: std.process.Init) !void {
     host_preopens = init.preopens;
     _ = tcl.wasmGuardPages();
     const args = try init.minimal.args.toSlice(arena);
+    if (comptime tcl.panic_plant) if (args.len > 1 and std.mem.eql(u8, args[1], "--panic-plant")) @panic("a planted panic");
     if (tcl.buildnative.payloadRange()) |r| return runApp(init, args, r.off, r.len);
     std.debug.print("{s}: this runtime runs only the program that ztcl build puts in it\n", .{if (args.len > 0) args[0] else "ztcl"});
     std.process.exit(64);

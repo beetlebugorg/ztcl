@@ -138,6 +138,17 @@ A call of a command that is not in the runtime gives an error that names its fea
 
 `-Dprofile=edge` gives one build these parts: `zig build -Dprofile=edge` installs the runtime as `zig-out/bin/ztcl`. A flag on the command line wins over the profile. `-Dmod-text=true` adds the module `ztcl::text`, `-Djit=true` adds the JIT, `-Dtzdata=true` adds the time zones, and `-Denc-tables=true` adds the encoding tables. `-Ddrop=LIST` replaces the list of the features that the profile leaves out. The profile cannot have `-Dcext` or `-Daot-region`.
 
+## A panic
+
+A panic is a bug in ztcl. An edge runtime and a runtime of `--strip` print the message and the address, with no stack trace, and end with a signal:
+
+```text
+panic: MESSAGE
+address 0x10a2b3c, image base 0x1000000
+```
+
+Put the two lines, the version of ztcl, and the target in the report of the bug.
+
 ## Compiled code
 
 `--aot` compiles the procs of the program to machine code at build time. The code goes into the code region of the runtime, a part of its text segment, so the program needs no executable memory at run time: it has no page that is writable and executable, and on macOS no `MAP_JIT`. The runtime must be a build of `zig build -Daot-region` for the CPU and the system of the computer that runs `ztcl build`. The `ztcl` of such a build is its own runtime:

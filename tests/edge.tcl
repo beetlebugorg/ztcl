@@ -3,7 +3,8 @@
 #
 # Checks the edge runtimes (docs/build.md, ztcl#1387): the build of each
 # target, a program in the runtime of this host, the errors of the parts
-# that are not in it, and the flags that win over -Dprofile=edge.
+# that are not in it, the flags that win over -Dprofile=edge, and the
+# message of a panic.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/edge.tcl [ztcl]
 #
@@ -65,7 +66,7 @@ check "the profile with -Dcext" {1 1} [list [expr {$rc != 0}] [string match "*-D
 
 # The arguments after -Dprofile=edge win over the profile: the module text
 # is in the build, and socket is not. tls needs socket, so it goes too.
-zig -Dprofile=edge -Ddrop=socket,interp,jit,tls -Dmod-text=true -p $tmp/flags
+zig -Dprofile=edge -Ddrop=socket,interp,jit,tls -Dmod-text=true -Dpanic-plant=true -p $tmp/flags
 set flags $tmp/flags/bin/ztcl
 
 if {$tcl_platform(os) eq "Linux"} {
@@ -85,6 +86,11 @@ command "thread::create" is not in this build: the build left out the feature th
     check "a module that is not in the runtime" {package "ztcl::vt" is not in this build: the build left out the feature vt (rebuild with --keep vt)} \
         [program $edge package [errors {{package require ztcl::vt}}]]
     check "the module of -Dmod-text" 1 [program $flags package {puts [expr {[package require ztcl::text] > 0}]}]
+
+    lassign [run::go $flags --panic-plant] rc out
+    check "the message of a panic has no stack trace" 1 \
+        [regexp {^panic: a planted panic\naddress 0x[0-9a-f]+, image base 0x[0-9a-f]+$} [string trim $out]]
+    check "a panic ends the process with a signal" 1 [expr {$rc != 0}]
 }
 if {[auto_execok wasmtime] ne ""} {
     check "the runtime of WASI starts" 1 [string match "*runs only the program that ztcl build puts in it*" \

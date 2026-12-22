@@ -917,6 +917,9 @@ pub fn build(b: *std.Build) void {
         else
             b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = b.fmt("{s}-{s}", .{ @tagName(b.graph.host.result.cpu.arch), @tagName(b.graph.host.result.os.tag) }) }) catch unreachable);
         const r = at.result;
+        // A test reaches this panic with the argument --panic-plant
+        // (tests/edge.tcl).
+        const panic_plant = b.option(bool, "panic-plant", "Plant a panic in the app runtime for its test") orelse false;
         const app: AppRuntime = .{
             .drop = drop,
             .jit = jit_given orelse !edge,
@@ -925,6 +928,7 @@ pub fn build(b: *std.Build) void {
             .tzdata = tzdata_on,
             .enc_tables = enc_tables_given orelse if (edge) false else null,
             .size_plant = size_plant,
+            .panic_plant = panic_plant,
         };
         const app_install = b.addInstallArtifact(addAppRuntime(b, at, app), .{});
         app_step.dependOn(&app_install.step);
@@ -2240,12 +2244,16 @@ const AppRuntime = struct {
     /// Null for the default of the target: true, and false for wasm.
     enc_tables: ?bool,
     size_plant: usize,
+    panic_plant: bool,
 };
 
 /// The app runtime for the target `at`, in ReleaseSmall and stripped, as
-/// `runtimes`.
+/// `runtimes`. It prints a panic with no stack trace (src/cli/apppanic.zig),
+/// so it has no unwind tables. Windows keeps them: its x64 and arm64 ABI
+/// use them to find the handler of an exception.
 fn addAppRuntime(b: *std.Build, at: std.Build.ResolvedTarget, o: AppRuntime) *std.Build.Step.Compile {
     const r = at.result;
+    const unwind: ?std.builtin.UnwindTables = if (r.os.tag == .windows) null else .none;
     const opts = b.addOptions();
     opts.addOption(bool, "gc_precise", false);
     opts.addOption(bool, "aot", false);
@@ -2254,13 +2262,14 @@ fn addAppRuntime(b: *std.Build, at: std.Build.ResolvedTarget, o: AppRuntime) *st
     opts.addOption(bool, "aot_region", false);
     addModuleOptions(b, opts, o.on);
     opts.addOption(usize, "size_plant", o.size_plant);
+    opts.addOption(bool, "panic_plant", o.panic_plant);
     opts.addOption(bool, "tsan_plant", false);
     opts.addOption(bool, "observe", o.observe);
     opts.addOption(bool, "tzdata", o.tzdata);
     if (o.enc_tables) |v| opts.addOption(bool, "enc_tables", v);
     opts.addOption([]const u8, "drop", o.drop);
     opts.addOption(bool, "app_only", true);
-    const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small });
+    const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small, .unwind_tables = unwind });
     lib.addOptions("build_options", opts);
     addVt(b, lib, at, .small);
     const exe = b.addExecutable(.{ .name = "ztcl", .root_module = b.createModule(.{
@@ -2268,6 +2277,7 @@ fn addAppRuntime(b: *std.Build, at: std.Build.ResolvedTarget, o: AppRuntime) *st
         .target = at,
         .optimize = .small,
         .strip = true,
+        .unwind_tables = unwind,
         .imports = &.{.{ .name = "ztcl", .module = lib }},
     }) });
     // The interpreter can use 5 MiB of native stack, as in the `ztcl` program.
