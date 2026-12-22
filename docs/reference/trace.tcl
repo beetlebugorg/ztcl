@@ -20,7 +20,6 @@ command trace {
     returns {The result of the subcommand.}
     see {set unset rename proc array}
     release {Tcl 8.6 has the old subcommands `variable`, `vdelete`, and `vinfo`, and Tcl 9.1 has no such subcommands.}
-    difference {`enterstep` and `leavestep` traces are accepted and listed by `trace info`, and they never run. In Tcl they run for each command in the body of a proc.}
     example {
         set log {}
         set v 0
