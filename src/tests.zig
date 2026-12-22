@@ -5508,6 +5508,35 @@ test "oo: a class that becomes an instance of its subclass (#2599)" {
     });
 }
 
+test "a deleted namespace stays for each frame that runs in it (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {constructor {} {variable v 1; proc [namespace current]::h {} {return h}}; method f args {next; variable v; list [incr v] [h]}; filter f; method m {} {rename [self] {}}}; set r [list [[A new] m] [[A new] destroy]]; lappend r [info commands ::oo::*::h] [info vars ::oo::*::v]", "{2 h} {2 h} {} {}", null },
+        .{ "oo::class create A {constructor {} {variable v 1}; method m {} {[self] destroy}}; oo::class create B {superclass A; method m {} {next; variable v; incr v}}; [B new] m", "2", null },
+        .{ "namespace eval q {proc h {} {return h}; variable v 1; proc p {} {kill; variable v; list [catch h m] $m [incr v]}}; proc kill {} {namespace delete ::q}; q::p", "0 h 2", null },
+        .{ "namespace eval q {proc h {} {return h}; variable v 1; proc p {} {uplevel 1 {namespace delete ::q}; variable v; list [catch h m] $m [incr v]}}; list [q::p] [info commands ::q::*]", "{0 h 2} {}", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; uplevel #0 {m::q}; list [catch {q}] [info exists v]}; proc q {} {}}; namespace eval m {proc q {} {namespace delete ::n}}; list [n::p] [info commands n::*]", "{0 1} {}", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; uplevel 1 {uplevel #0 {m::q}}; list [catch {q}] [info exists v]}; proc q {} {}}; namespace eval m {proc q {} {namespace delete ::n}}; list [n::p] [info commands n::*]", "{0 1} {}", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; coroutine c apply {{} {yield; m::q}}; c; list [catch {q}] [info exists v]}; proc q {} {}}; namespace eval m {proc q {} {namespace delete ::n}}; list [n::p] [info commands n::*]", "{0 1} {}", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; after 0 {m::q; set ::done 1}; vwait ::done; list [catch {q}] [info exists v]}; proc q {} {}}; namespace eval m {proc q {} {namespace delete ::n}}; list [n::p] [info commands n::*]", "{0 1} {}", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; yield; yield [list [catch {q}] [info exists v]]; q}; proc q {} {return Q}}; coroutine c n::p; namespace delete n; set r [list [c] [info commands n::*]]; proc ::x {} {}; x; list $r [c] [info commands c]", "{{0 1} {}} Q {}", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; yield; q}; proc q {} {return Q}}; coroutine c n::p; namespace delete n; rename c {}; namespace eval n {info commands q}", "", null },
+        .{ "oo::class create A {method m {} {uplevel #0 {namespace delete ::n}}}; oo::class create B {superclass A; method m {} {next}}; B create b; namespace eval n {proc p {} {b m; list [catch q]}; proc q {} {}}; list [n::p] [info commands n::*]", "0 {}", null },
+        .{ "oo::class create B {forward m list fw}; oo::class create A {superclass B; method m {} {set ns [self namespace]; namespace eval $ns {proc h {} {return h}; variable v 1}; my variable v; namespace delete $ns; next; list [catch {h}] [info exists v]}}; [A new] m", "0 1", null },
+        .{ "namespace eval n {proc w {} {yield}; coroutine cc w}; namespace delete n; list [catch {n::cc} e] $e [namespace exists n] [info commands n::*]", "1 {invalid command name \"n::cc\"} 0 {}", null },
+        .{ "namespace eval n {namespace eval s {}; proc w {} {yield}; coroutine s::cc w}; namespace delete n; list [catch {n::s::cc} e] $e", "1 {invalid command name \"n::s::cc\"}", null },
+        .{ "set r {}; namespace eval n {proc w {} {set v 1; trace add variable v unset {lappend ::r gone;#}; yield}; coroutine cc w}; trace add command n::cc delete {lappend ::r}; namespace delete n; set r", "::n::cc {} delete gone", null },
+        .{ "set r {}; namespace eval n {proc w {} {namespace delete ::n; lappend ::r [info coroutine] [catch {yield 5} e] $e; return R}}; lappend r [catch {coroutine n::cc n::w} e] $e; lappend r [catch {n::cc} e] $e", "0 5 1 {invalid command name \"n::cc\"}", null },
+        .{ "set r {}; namespace eval n {proc w {} {yield; namespace delete ::n; lappend ::r [info coroutine] [namespace current]; yield 7; lappend ::r after}; coroutine cc w; proc q {} {}}; lappend r [catch {n::cc} e] $e [catch {n::cc} e] $e", "{} ::n 0 7 1 {invalid command name \"n::cc\"}", null },
+        .{ "namespace eval n {proc w {} {yield; q}; proc q {} {return Q}}; coroutine cc n::w; namespace delete n; list [catch {n::q}] [cc] [catch {cc}]", "1 Q 1", null },
+        .{ "namespace eval m {namespace eval n {proc w {} {yield; q}; proc q {} {return Q}}}; coroutine cc m::n::w; namespace delete m; namespace eval m {proc a {} {}}; list [info commands m::*] [cc] [info commands m::*]", "::m::a Q ::m::a", null },
+        .{ "namespace eval n {proc w {} {yield}; coroutine cc w; namespace export *}; namespace eval k {namespace import ::n::cc}; namespace delete n; list [info commands k::*]", "{}", null },
+        .{ "namespace eval n {proc w {} {yield; set v 1; trace add variable v unset {namespace delete ::n;#}; yield}; coroutine cc w; cc}; list [catch {namespace delete n} e] $e [namespace exists n]", "0 {} 0", null },
+        .{ "namespace eval n {proc w {} {yield}; coroutine cc w}; rename n::cc zz; namespace delete n; list [zz] [namespace exists n] [catch {zz}]", "{} 0 1", null },
+        .{ "oo::class create C {method m {} {coroutine cc my w; return [info commands cc]}; method w {} {yield; return [self]}; destructor {lappend ::r d}}; set r {}; C create o; lappend r [o m]; o destroy; lappend r [catch {o m}] [info commands ::oo::Obj*::cc]", "cc d 1 {}", null },
+        .{ "oo::class create C {method w {} {yield; return [self]}; destructor {lappend ::r d}}; set r {}; C create o; coroutine cc o w; o destroy; lappend r [info commands o] [catch {cc} e] $e", "d {} 0 {}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
