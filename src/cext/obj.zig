@@ -992,14 +992,6 @@ pub fn Tcl_DiscardResult(state: *SavedResult) callconv(.c) void {
     state.obj = null;
 }
 
-/// Moves the result of `src` to `dst`.
-pub fn Tcl_TransferResult(src: *Interp, _: c_int, dst: ?*Interp) callconv(.c) void {
-    const to = dst orelse return;
-    if (to == src) return;
-    Tcl_SetObjResult(to, result(src));
-    Tcl_ResetResult(src);
-}
-
 pub fn Tcl_AppendElement(ip: *Interp, s: [*:0]const u8) callconv(.c) void {
     const r = ownResult(ip);
     var out: std.ArrayList(u8) = .empty;

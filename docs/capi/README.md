@@ -37,4 +37,5 @@ The pages:
 - [Command tokens and traces](token.md): `Tcl_FindCommand`, the info of a token, and the traces of execution and of rename and delete.
 - [Limits](limits.md): the limits of commands and of time, their handlers, and their granularity.
 - [Variable traces and upvar](trace.md): `Tcl_TraceVar2`, `Tcl_UntraceVar2`, `Tcl_VarTraceInfo2`, and `Tcl_UpVar2`.
+- [Saved state and return options](state.md): `Tcl_SaveInterpState`, `Tcl_SetReturnOptions`, `Tcl_GetErrorLine`, and `Tcl_TransferResult`.
 - [Regular expressions](regexp.md): match an expression, compile it, and give the ranges of the match and of its groups.
