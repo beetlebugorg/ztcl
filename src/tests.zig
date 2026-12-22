@@ -6004,6 +6004,14 @@ test "oo: info class call and info object call give the chain of a public call (
     });
 }
 
+test "oo: deletemethod and renamemethod of an export with no method (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {export f; unexport g}; list [catch {oo::define A renamemethod f h} m] $m [catch {oo::define A deletemethod h g} m] $m [catch {oo::define A deletemethod h} m] $m", "0 {} 0 {} 1 {method h does not exist}", null },
+        .{ "oo::class create A {export f; method k {} {}}; list [catch {oo::define A renamemethod k f} m o] $m [dict get $o -errorcode] [info class methods A]", "1 {method called f already exists} {TCL OO RENAME_OVER} k", null },
+        .{ "oo::class create A; A create a; oo::objdefine a {export f; renamemethod f g; deletemethod g}; list [catch {oo::objdefine a deletemethod g} m] $m", "1 {method g does not exist}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
