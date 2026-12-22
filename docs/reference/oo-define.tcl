@@ -601,7 +601,6 @@ command oo::define {
         }
         returns {An empty string.}
         see {{oo::define deletemethod} {oo::objdefine renamemethod}}
-        difference {For an OLD that is the same as NEW, Tcl 8.6 gives `cannot rename method to itself` with the code `TCL OO RENAME_TO_SELF`.}
         argument OLD {
             type {method name}
             summary {The name of a method of the class.}

@@ -2953,8 +2953,11 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         const from = try it.str(args[0]);
         const to = try it.str(args[1]);
         const m = methods.get(from) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{from}), "method {s} does not exist", .{from});
+        if (eql(from, to)) return it.failCode("TCL OO RENAME_TO_SELF", "cannot rename method to itself", .{});
         if (methods.contains(to)) return it.failCode("TCL OO RENAME_OVER", "method called {s} already exists", .{to});
         _ = methods.orderedRemove(from);
+        // The method keeps its export state under the new name.
+        m.exported = isExported(m);
         m.name = try a.dupe(u8, to);
         try methods.put(a, m.name, m);
         return Value.empty;
