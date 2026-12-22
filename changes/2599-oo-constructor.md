@@ -1,0 +1,2 @@
+<!-- area: Compatibility -->
+- **A constructor of TclOO that ends with `return -code` or `return -level 2` is an error** (#2599): the call that makes the object fails with the result of the constructor, as in Tcl. A `return -code break` or `continue` ended the loop of the caller, and a `return -level 2` ended the proc of the caller. The method `<cloned>` of `oo::copy` has the same rule, and a copy that fails runs the destructor.
