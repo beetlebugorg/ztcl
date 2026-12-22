@@ -245,14 +245,14 @@ pub fn parseIndex(s: []const u8, wide: bool) IndexParse {
         if (t.len == 0) return .{ .bad = "" };
         var i: usize = 1;
         while (i < t.len and t[i] != '+' and t[i] != '-') i += 1;
-        // Tcl 9.1 allows no space before the sign of an offset ...
-        if (wide and i < t.len and std.ascii.isWhitespace(t[i - 1])) return .{ .bad = "" };
+        // Tcl allows no space before the sign of an offset ...
+        if (i < t.len and std.ascii.isWhitespace(t[i - 1])) return .{ .bad = "" };
         base = indexInt(t[0..i], wide) orelse return .{ .bad = t[0..i] };
         rest = t[i..];
     }
     if (rest.len == 0) return .{ .word = .{ .from_end = from_end, .n = base } };
     // ... or after it.
-    if (wide and rest.len > 1 and std.ascii.isWhitespace(rest[1])) return .{ .bad = "" };
+    if (rest.len > 1 and std.ascii.isWhitespace(rest[1])) return .{ .bad = "" };
     const off = indexInt(rest[1..], wide) orelse return .{ .bad = rest[1..] };
     return .{ .word = .{ .from_end = from_end, .n = if (rest[0] == '+') base +| off else base -| off } };
 }
