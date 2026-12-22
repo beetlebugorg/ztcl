@@ -1589,18 +1589,19 @@ fn specialOf(c: *Class, kind: @FieldType(Call, "kind")) ?*Method {
     return if (kind == .ctor) c.ctor else c.dtor;
 }
 
-fn specialClass(a: std.mem.Allocator, c: *Object, out: *std.ArrayList(Link), kind: @FieldType(Call, "kind"), depth: u32) Error!void {
+fn specialClass(a: std.mem.Allocator, c: *Object, out: *std.ArrayList(Link), kind: @FieldType(Call, "kind"), depth: u32, part: u8) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
-    for (cls.mixins.items) |m| try specialClass(a, m, out, kind, depth + 1);
-    if (specialOf(cls, kind)) |m| try addLink(a, out, m, false);
-    for (cls.supers.items) |s| try specialClass(a, s, out, kind, depth + 1);
+    if (part != 2) for (cls.mixins.items) |m| try specialClass(a, m, out, kind, depth + 1, 0);
+    if (part != 1) if (specialOf(cls, kind)) |m| try addLink(a, out, m, false);
+    for (cls.supers.items) |s| try specialClass(a, s, out, kind, depth + 1, part);
 }
 
 /// The chain of the constructors or of the destructors of an object. A
 /// mixin of the object itself adds none, as in Tcl.
 fn special(a: std.mem.Allocator, o: *Object, out: *std.ArrayList(Link), kind: @FieldType(Call, "kind")) Error!void {
-    try specialClass(a, o.class, out, kind, 0);
+    try specialClass(a, o.class, out, kind, 0, 1);
+    try specialClass(a, o.class, out, kind, 0, 2);
 }
 
 /// The default of a new method: public when its name starts with a
