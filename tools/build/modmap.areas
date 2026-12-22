@@ -51,6 +51,10 @@ src/wasm_out.zig stdlib
 src/wasm_link.zig stdlib
 # stdcmd: the commands of the batteries, on stdlib.
 src/json/ stdcmd
+src/highlight/ stdlib
+src/highlight/cmd.zig stdcmd
+src/highlight/tests.zig tests
+src/highlight/cmd_tests.zig tests
 src/search/ stdlib
 src/search/cmd.zig stdcmd
 # The Markdown reader (i1198) folds the case of a label with the case
