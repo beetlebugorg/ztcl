@@ -4241,6 +4241,26 @@ test "a hexadecimal integer below -2^63 or in a list is past 64 bits (#2599)" {
     }
 }
 
+test "a C int of Tcl 8.6 takes no hexadecimal integer past 32 bits (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach v {0xffffffffffffffff 0xffffffff80000000 0xffffffff7fffffff -0xffffffffffffffff -0xfffffffffffffffe 0x41 -0xffffffbf} {
+        \\    lappend r [catch {format %c $v} m] [scan $m %c]
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "1 105 1 105 1 105 1 105 1 105 0 65 0 65",
+        "0 65533 0 65533 1 105 1 105 1 105 0 65 1 105",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

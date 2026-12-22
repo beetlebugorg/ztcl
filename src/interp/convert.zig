@@ -118,7 +118,7 @@ pub fn int86(it: *Interp, v: Value) Error!i64 {
 /// value above INT_MAX.
 pub fn cInt(it: *Interp, v: Value) Error!i32 {
     const overflow = "integer value too large to represent";
-    const n = v.asInt() orelse {
+    const n = v.asIntStrict() orelse {
         // An integer of more than 64 bits. Tcl 9.1 reads one below 2^64 as
         // its low 64 bits, so 2^64-1 is -1.
         const bigint = @import("../bigint.zig");
