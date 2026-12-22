@@ -1831,8 +1831,9 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
     const was_filtering = call.obj.filtering;
     if (call.chain[call.at].by != null) {
         call.obj.filtering = true;
-    } else if (call.at > 0 and call.chain[call.at - 1].by != null) {
-        // The method after the last filter runs with filters again.
+    } else if (call.chain[0].by != null) {
+        // The methods after the filters run with filters again. `nextto`
+        // can pass the first of them.
         call.obj.filtering = false;
     }
     defer call.obj.filtering = was_filtering;
