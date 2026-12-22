@@ -674,10 +674,10 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (args.len != 3) return it.wrongArgs("string range string first last");
             // A first index of end+1 or more gives an empty string with no
             // read of the last index, as the compiled `string range` of Tcl
-            // does (#1610).
+            // does (#1610). In Tcl 9.1 the first such index is end+2.
             if (args[1] == .str and std.mem.startsWith(u8, args[1].str, "end")) {
                 const k = index(it, args[1], 0) catch |e| if (e == error.TclError) -1 else return e;
-                if (k >= 0) return Value.empty;
+                if (k >= @intFromBool(it.tcl9())) return Value.empty;
             }
             if (args[0] == .bytes) {
                 const d = args[0].bytes.data;
@@ -755,7 +755,11 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             }
             const needle = try it.str(args[0]);
             const hay = try it.str(args[1]);
-            if (needle.len == 0) return .{ .int = -1 };
+            if (needle.len == 0) {
+                // A bad index is an error also with an empty needle.
+                if (args.len == 3) _ = try index(it, args[2], 0);
+                return .{ .int = -1 };
+            }
             // The indexes count characters; the search uses bytes.
             const n = charCountOf(it, hay);
             const count: i64 = @intCast(n);

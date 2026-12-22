@@ -472,3 +472,13 @@ test "the digits of NaN(HEX) have no _ (ztcl#2599)" {
         .{ "catch {expr {double(\"NaN(1_2)\")}}", "1", "1" },
     });
 }
+
+test "string first, last, and range give the error of a bad index (ztcl#2599)" {
+    try check(0, &.{
+        .{ "catch {string first {} abc x} m; set m", "bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?", "bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "catch {string last {} abc x} m; set m", "bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?", "bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "string first {} abc 1", "-1", "-1" },
+        .{ "catch {string range abc end+1 x} m; set m", "", "bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "catch {string range abc end+2 x} m; set m", "", "" },
+    });
+}
