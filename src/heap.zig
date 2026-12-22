@@ -376,7 +376,8 @@ pub const Heap = struct {
     /// does not change. A block of the page pool is not charged to the
     /// counter while it is kept, and its reuse charges it again, so the
     /// memory limit sees the same bytes as with no list (ztcl#1641).
-    spare_large: [spare_large_max]SpareLarge = @splat(.{}),
+    /// The list comes with the first dead large block.
+    spare_large: []SpareLarge = &.{},
     stress_left: u32 = 0,
     /// The character counts of the last long strings in heap blocks.
     /// The bytes of a block do not change while the block is live, so
@@ -402,7 +403,7 @@ pub const Heap = struct {
     next_grapheme: u8 = 0,
 
     const find_slots = 64;
-    const FindSlot = struct { chunk: usize = 0, span: ?*Span = null, gen: u32 = 0 };
+    const FindSlot = struct { span: ?*Span = null, gen: u32 = 0 };
 
     pub const Count = struct { ptr: usize = 0, len: usize = 0, n: usize = 0 };
     pub const BytesOf = struct { ptr: usize = 0, len: usize = 0, bytes: []const u8 = &.{} };
@@ -419,9 +420,11 @@ pub const Heap = struct {
         mark_ns: u64 = 0,
         sweep_ns: u64 = 0,
         max_pause_ns: u64 = 0,
-        /// The pauses of the last `pause_ring` collections, in ns, for the
-        /// percentiles.
-        pauses: [pause_ring]u32 = @splat(0),
+        /// The first pauses, in ns, for the percentiles. Most heaps have
+        /// few collections: the ring of the last `pause_ring` pauses comes
+        /// after `few` of them, so the record of a heap fits in a page.
+        first: [few]u32 = @splat(0),
+        ring: []u32 = &.{},
         npauses: u64 = 0,
         /// The bytes that the program allocated up to the last
         /// collection, and the bytes that the sweeps freed.
@@ -432,19 +435,31 @@ pub const Heap = struct {
         start_ns: u64 = 0,
 
         pub const pause_ring = 1024;
+        const few = 8;
 
-        fn pause(st: *Stats, ns: u64) void {
-            st.pauses[@intCast(st.npauses % pause_ring)] = @intCast(@min(ns, std.math.maxInt(u32)));
+        /// With no memory for the ring, the last `few` pauses count.
+        fn pause(st: *Stats, a: Allocator, ns: u64) void {
+            if (st.npauses == few and st.ring.len == 0) if (a.alloc(u32, pause_ring)) |r| {
+                @memcpy(r[0..few], &st.first);
+                st.ring = r;
+            } else |_| {};
+            const ring = st.list();
+            ring[@intCast(st.npauses % ring.len)] = @intCast(@min(ns, std.math.maxInt(u32)));
             st.npauses += 1;
             st.max_pause_ns = @max(st.max_pause_ns, ns);
+        }
+
+        fn list(st: *Stats) []u32 {
+            return if (st.ring.len > 0) st.ring else &st.first;
         }
 
         /// The pause at fraction `q` (0.5 for the median) of the pauses in
         /// the ring, in ns. 0 with no collection.
         pub fn percentile(st: *const Stats, q: f64, scratch: *[pause_ring]u32) u64 {
-            const n: usize = @intCast(@min(st.npauses, pause_ring));
+            const from: []const u32 = if (st.ring.len > 0) st.ring else &st.first;
+            const n: usize = @intCast(@min(st.npauses, from.len));
             if (n == 0) return 0;
-            @memcpy(scratch[0..n], st.pauses[0..n]);
+            @memcpy(scratch[0..n], from[0..n]);
             std.mem.sort(u32, scratch[0..n], {}, std.sort.asc(u32));
             const at: usize = @intFromFloat(@floor(q * @as(f64, @floatFromInt(n - 1)) + 0.5));
             return scratch[@min(at, n - 1)];
@@ -474,7 +489,9 @@ pub const Heap = struct {
 
     /// Starts the counts again, as at a new heap.
     pub fn resetStats(h: *Heap, now_ns: u64) void {
-        h.stats = .{ .start_ns = now_ns, .peak_bytes = h.bytes, .allocated = 0 };
+        // The ring stays: `npauses` is below `few` again, so its first
+        // places fill from the start.
+        h.stats = .{ .start_ns = now_ns, .peak_bytes = h.bytes, .allocated = 0, .ring = h.stats.ring };
         h.alloc_base = h.usedBytes();
     }
 
@@ -586,9 +603,20 @@ pub const Heap = struct {
         return h.dropped *| 4 >= h.bytes;
     }
 
+    /// The allocator of the records that an idle heap does not need. The
+    /// memory limit does not see them, as it does not see the record of
+    /// the heap of a root interpreter.
+    fn recordAlloc(h: *const Heap) Allocator {
+        return if (h.pool) |*p| p.gpa else h.backing;
+    }
+
     /// Frees all memory of the heap.
     pub fn deinit(h: *Heap) void {
         h.reset();
+        h.recordAlloc().free(h.spare_large);
+        h.spare_large = &.{};
+        h.recordAlloc().free(h.stats.ring);
+        h.stats.ring = &.{};
         if (h.pool) |*p| p.deinit();
         h.pool = null;
         h.freeOwners(true);
@@ -818,7 +846,7 @@ pub const Heap = struct {
 
     /// A kept large block of `size` bytes and alignment `a`, or null.
     fn takeSpareLarge(h: *Heap, size: usize, a: Alignment) ?SpanMem {
-        for (&h.spare_large) |*e| {
+        for (h.spare_large) |*e| {
             if (e.len == size and e.alignment == a) if (e.ptr) |p| {
                 if (e.pooled) {
                     const c = h.charge.?;
@@ -843,8 +871,12 @@ pub const Heap = struct {
     /// list each large string of a loop got new pages (ztcl#1641).
     fn freeLarge(h: *Heap, s: *Span, poison: bool) void {
         if (poison or s.len > spare_large_bytes) return h.freeSpan(s);
+        if (h.spare_large.len == 0) {
+            h.spare_large = h.recordAlloc().alloc(SpareLarge, spare_large_max) catch return h.freeSpan(s);
+            @memset(h.spare_large, .{});
+        }
         var at: ?*SpareLarge = null;
-        for (&h.spare_large) |*e| {
+        for (h.spare_large) |*e| {
             if (e.ptr == null) {
                 at = e;
                 break;
@@ -853,7 +885,7 @@ pub const Heap = struct {
         }
         const e = at orelse return h.freeSpan(s);
         var total: usize = s.len;
-        for (&h.spare_large) |*o| if (o != e and o.ptr != null) {
+        for (h.spare_large) |*o| if (o != e and o.ptr != null) {
             total += o.len;
         };
         if (total > spare_large_bytes) return h.freeSpan(s);
@@ -867,7 +899,7 @@ pub const Heap = struct {
     }
 
     fn dropSpareLarge(h: *Heap) void {
-        for (&h.spare_large) |*e| h.dropSpare(e);
+        for (h.spare_large) |*e| h.dropSpare(e);
     }
 
     /// Gives the block of a place of `spare_large` back to the page pool
@@ -1270,9 +1302,9 @@ pub const Heap = struct {
     fn findCached(h: *Heap, addr: usize) ?*Span {
         const c = addr >> chunk_shift;
         const e = &h.find_cache[c & (find_slots - 1)];
-        if (e.gen == h.find_gen and e.chunk == c) if (e.span) |sp| if (addr -% sp.base < sp.len) return sp;
+        if (e.gen == h.find_gen) if (e.span) |sp| if (addr -% sp.base < sp.len) return sp;
         const s = h.find(addr) orelse return null;
-        e.* = .{ .chunk = c, .span = s, .gen = h.find_gen };
+        e.* = .{ .span = s, .gen = h.find_gen };
         return s;
     }
 
@@ -1903,7 +1935,7 @@ fn collectOnce(h: *Heap) void {
     defer {
         const t2 = clock();
         h.stats.gc_ns += t2 -| t0;
-        h.stats.pause(t2 -| t0);
+        h.stats.pause(h.recordAlloc(), t2 -| t0);
     }
     h.mark_ok = true;
     h.work.clearRetainingCapacity();

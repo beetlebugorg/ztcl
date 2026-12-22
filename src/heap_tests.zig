@@ -437,3 +437,26 @@ test "after giveBack a sweep keeps no free page (#2567)" {
     // The next sweep keeps its pages again.
     try std.testing.expectEqual(h.keep_min, h.keepFree());
 }
+
+test "the record of an idle heap fits in a page, and its lists come with their first use (#2569)" {
+    if (@sizeOf(usize) == 8) try std.testing.expect(@sizeOf(Heap) <= 4096);
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    const a = h.allocator();
+    for (0..8) |_| heap.collect(&h);
+    try std.testing.expect(h.spare_large.len == 0 and h.stats.ring.len == 0);
+    // The ninth pause makes the ring, which has the first ones too.
+    h.stats.first = .{ 1, 2, 3, 4, 5, 6, 7, 8 };
+    heap.collect(&h);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 2, 3, 4, 5, 6, 7, 8 }, h.stats.ring[0..8]);
+    var scratch: [Heap.Stats.pause_ring]u32 = undefined;
+    try std.testing.expectEqual(@as(u64, 1), h.stats.percentile(0, &scratch));
+    h.resetStats(1);
+    try std.testing.expectEqual(@as(u64, 0), h.stats.percentile(1, &scratch));
+    heap.collect(&h);
+    try std.testing.expectEqual(@as(u64, 1), h.stats.npauses);
+    // A dead large block makes the list.
+    _ = try a.alloc(u8, 100_000);
+    heap.collect(&h);
+    try std.testing.expect(h.spare_large.len > 0);
+}
