@@ -91,10 +91,8 @@ pub fn makeList(it: *Interp, text: []const u8, _: u64) Error!?[]const Value {
 }
 
 pub fn int(it: *Interp, v: Value) Error!i64 {
-    const n = v.asInt() orelse return it.failInt(v);
     // Only Tcl 8.6 reads 0xffffffffffffffff as -1.
-    if (n < 0 and v == .str and it.tcl9() and value.parseIntStrict(v.str) == null) return it.failInt(v);
-    return n;
+    return (if (it.tcl9()) v.asIntStrict() else v.asInt()) orelse it.failInt(v);
 }
 
 /// `int` for an argument that Tcl 8.6 reads with `Tcl_GetIntFromObj`,
