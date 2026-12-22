@@ -771,7 +771,7 @@ pub fn domainError(it: *Interp) Error {
     return it.failCode("ARITH DOMAIN {domain error: argument not in valid range}", "domain error: argument not in valid range", .{});
 }
 
-fn toF(v: Value) f64 {
+pub fn toF(v: Value) f64 {
     return switch (v) {
         .int => |i| @floatFromInt(i),
         .double => |d| d,
