@@ -544,7 +544,9 @@ http::config -proxynot} {*.example} -tcl 9.1
         synopsis {http::status TOKEN}
         summary {Gives the status of a request.}
         description {
-            Gives `ok` for a request that ended with a reply, `eof` when the server closed the socket with no reply, `error` for a failure, `timeout` for the end of `-timeout`, and `reset` or the reason of `http::reset`. A request with `-command` that has not ended gives an empty string. An unknown token gives `error`.
+            Gives `ok` for a request that ended with a reply, `eof` when the server closed the socket with no reply or before the end of the reply, `error` for a failure, `timeout` for the end of `-timeout`, and `reset` or the reason of `http::reset`. A request with `-command` that has not ended gives an empty string. An unknown token gives `error`.
+
+            With `eof`, `http::data` gives the part of the body that came. A part of a compressed body that does not decode stays compressed.
         }
         returns {The status of the request.}
         see {{http ncode} {http error} {http wait}}

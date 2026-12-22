@@ -654,8 +654,10 @@ proc http::Event {token} {
         if {![info exists state(sock)]} return
         if {[string is integer -strict $n]} {incr state(currentsize) $n}
         Progress $token
-        if {[eof $sock] || ($state(totalsize) > 0 && $state(currentsize) >= $state(totalsize))} {
+        if {$state(totalsize) > 0 && $state(currentsize) >= $state(totalsize)} {
             Done $token
+        } elseif {[eof $sock]} {
+            Done $token [expr {$state(totalsize) > 0 ? "eof" : "ok"}]
         } elseif {$state(status) eq ""} {
             fileevent $sock readable [list http::Event $token]
         }
@@ -678,8 +680,9 @@ proc http::Event {token} {
             if {$state(state) eq "length" && $state(currentsize) >= $state(totalsize)} {
                 Done $token
             } elseif {[eof $sock]} {
+                # With a Content-Length, the end of the data comes too soon.
                 set state(connection) close
-                Done $token
+                Done $token [expr {$state(state) eq "length" ? "eof" : "ok"}]
             }
         }
     } err]} {
@@ -769,8 +772,10 @@ proc http::Chunks {token} {
         }
     }
     if {[eof $sock]} {
+        # The body is complete at the chunk of size 0. As in Tcl, a
+        # trailer with no empty line at its end is no error.
         set state(connection) close
-        Done $token
+        Done $token [expr {$state(chunk) == -2 ? "ok" : "eof"}]
     }
 }
 
@@ -795,16 +800,12 @@ proc http::Progress {token} {
     }
 }
 
-# The end of the data before the reply.
+# The end of the data before the reply or in its headers.
 proc http::Eof {token} {
     variable $token
     upvar 0 $token state
-    if {$state(http) eq ""} {
-        set state(status) eof
-        Finish $token
-    } else {
-        Done $token
-    }
+    set state(status) eof
+    Finish $token
 }
 
 # Sends the request again on a new socket, when the server closed a
@@ -833,8 +834,10 @@ proc http::Retry {token} {
     return 1
 }
 
-# The reply is complete: decodes the body and finishes.
-proc http::Done {token} {
+# The end of the body: decodes it and finishes with STATUS, which is eof
+# for a body that is not complete. A part of a body that does not decode
+# stays as it came.
+proc http::Done {token {status ok}} {
     variable $token
     upvar 0 $token state
     if {[catch {
@@ -856,11 +859,11 @@ proc http::Done {token} {
             set body ""
         }
         set state(body) $body
-    } err]} {
+    } err] && $status eq "ok"} {
         Finish $token $err
         return
     }
-    set state(status) ok
+    set state(status) $status
     Finish $token
 }
 
