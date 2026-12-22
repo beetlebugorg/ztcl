@@ -34,11 +34,15 @@ a newline as `%0A`, and `=` as `%3D`.
    `-` when it is absent. A model with no `metadata.xmlNamespace`, such as
    that of S3, can have the namespace on the inputs and the members. `X` is
    that namespace when all of them have the same one.
-4. One `op NAME METHOD URI in=SHAPE out=SHAPE wrap=W ?root=R?` for each
+4. One `op NAME METHOD URI in=SHAPE out=SHAPE wrap=W ?root=R? ?auth=none?` for each
    operation, sorted by name (byte order). `in` and `out` are the input and
    output shapes, or `-`. `W` is `output.resultWrapper`, or `-`. `root=R`
    is written only when the model has `input.locationName` (the root
-   element of an XML request body).
+   element of an XML request body). `auth=none` is for an operation whose
+   request has no signature, such as `AssumeRoleWithWebIdentity` of STS. The
+   tool leaves out an operation with `endpoint.hostPrefix`, because its
+   request goes to another host, and an operation with a signature other
+   than v4: warn `cloud-models: skip the operation NAME: REASON`.
 5. One `shape` record for each shape that an operation reaches through its
    input or output, sorted by name. A shape that no operation reaches is
    not written.
@@ -58,6 +62,8 @@ a newline as `%0A`, and `=` as `%3D`.
      - `req` when the structure lists the member in `required`. `flat`
        when the member has `flattened`. `attr` when the member has
        `xmlAttribute`.
+     A deprecated member with the wire name of another member is not
+     written: warn `cloud-models: skip the member SHAPE.NAME: another member has its name`.
    - `shape NAME list MEMBERSHAPE ?m=W? ?flat?`. `m` is the `locationName`
      of the member. `flat` when the list or its member has `flattened`.
    - `shape NAME map KEYSHAPE VALUESHAPE ?k=W? ?v=W? ?flat?`.
@@ -65,16 +71,19 @@ a newline as `%0A`, and `=` as `%3D`.
      `long`, `boolean`, `double`, `float`, `timestamp`, `blob`). `ts` is
      `timestampFormat`. An `enum` list is not written.
 6. One `page OP in=T out=T limit=K result=R` for each paginator, sorted by
-   operation. `limit` is `-` when absent. A paginator whose `input_token`,
-   `output_token`, or `result_key` is a list, or whose operation is not in
-   the model, is not written: warn `cloud-models: skip the pages of OP`.
+   operation. `limit` is `-` when absent. `R` is one
+   member or two or more with `,` between them. A paginator whose
+   `input_token` or `output_token` is a list, whose token or result is not
+   the name of a member, or whose operation is not in the table, is not
+   written: warn `cloud-models: skip the pages of OP`.
 7. One `wait NAME op=OP delay=D max=N` for each waiter, sorted by name,
    then one `a STATE MATCHER ARGUMENT EXPECTED` for each acceptor in order.
    `ARGUMENT` is `-` for `status` and `error`. `EXPECTED` is `true` or
    `false` for a boolean, and the decimal text of a number. A waiter with a
    `path`, `pathAll`, or `pathAny` acceptor whose argument does not match
    `^[A-Za-z0-9_]+(\[\])?(\.[A-Za-z0-9_]+(\[\])?)*$` is not written: warn
-   `cloud-models: skip the waiter NAME`.
+   `cloud-models: skip the waiter NAME`. The same is true when its operation
+   is not in the table.
 8. Documentation text of the model is never written.
 
 ## The reader
@@ -103,9 +112,22 @@ each value into the arena, so the table does not point into the text.
   and `out` shapes of an operation must be structures.
 - The `payload` of a structure is one of its members, and a structure has
   no member twice. The operation of a `page` or a `wait` is in the table.
+- The protocol is `ec2`, `query`, `json`, `rest-json`, or `rest-xml`, and
+  `sign` is `v4`. The prefix has the characters of a host name. The
+  `signname`, `target`, `json`, and `version` have only letters, digits, `.`,
+  `_`, and `-`.
 - The method of an operation has only capital letters. Its URI starts with
-  `/` and has printable ASCII characters. Each `{NAME}` of the path is an
-  input member with `loc=uri`.
+  `/` and has printable ASCII characters. The path has no empty segment, no
+  dot segment, and no `%`. Each `{NAME}` of the path is an input member with
+  `loc=uri`, and each such member is in the path.
+- A member of the path is a scalar, and a member with `loc=headers` is a map
+  of scalars. The key of a map is a scalar. The name of a header has only
+  the characters of RFC 9110. In a protocol with XML, the name of each
+  element is an XML name.
+- Two members of a structure do not have one wire name at one place.
+- The tokens, the limit, and the results of a `page` are members of its
+  operation. The state of an acceptor is `success`, `failure`, or `retry`, and
+  its matcher is `path`, `pathAll`, `pathAny`, `status`, or `error`.
 - A `ts` is `iso8601`, `rfc822`, or `unixTimestamp`. The `delay` and the `max`
   of a waiter are 1 or more.
 - The operations, shapes, pages, and waiters come sorted by name in byte
@@ -117,8 +139,10 @@ each value into the arena, so the table does not point into the text.
   `no provider`, `no service`, `unknown record`, `unknown field`,
   `bad escape`, `unknown shape`, `duplicate name`, `not sorted`,
   `member outside a structure`, `bad number`, `not a structure`,
-  `unknown member`, `unknown operation`, `unknown time form`, `bad method`,
-  `bad URI`, and `too large`.
+  `unknown member`, `unknown operation`, `unknown time form`,
+  `unknown protocol`, `unknown signature`, `unknown state`, `unknown matcher`,
+  `bad method`, `bad URI`, `bad prefix`, `bad word`, `bad name`, `bad kind`, and
+  `too large`.
 
 ## The parameters of a call
 
@@ -306,8 +330,9 @@ the code `NotFound` (404), `Forbidden` (403), `PermanentRedirect` (301), or
 `s3Address` gives the host. A bucket of 3 to 63 bytes of `a`-`z`, `0`-`9`, and
 `-`, with a letter or a digit at each end, goes in the host:
 `BUCKET.s3.REGION.amazonaws.com`. A region has only `a`-`z`, `0`-`9`, and `-`.
-`sigv4.validRegion` checks it for the signer and for each address, because
-other characters can name another host. The path loses its first segment. Another
+`sigv4.serviceHost` checks it and makes the host name of each service, because
+other characters can name another host. A region of China has the domain
+`amazonaws.com.cn`. A region with `-iso` is `error.BadRegion`. The path loses its first segment. Another
 bucket stays in the path, and the host is `s3.REGION.amazonaws.com`.
 
 ## The tables of the build
@@ -328,9 +353,9 @@ same tables from the files of DIR. Do not edit a table by hand.
 
 | Table | Operations | Bytes | Bytes with deflate |
 |---|---|---|---|
-| `ec2` | 869 | 884,233 | 117,317 |
-| `s3` | 119 | 159,718 | 16,818 |
-| `sts` | 15 | 12,031 | 2,046 |
+| `ec2` | 869 | 884,345 | 117,213 |
+| `s3` | 118 | 154,045 | 16,207 |
+| `sts` | 15 | 12,051 | 2,055 |
 
 A program that embeds the three tables grows by their size, about 1.06 MB.
 The tables are not compressed, because that is below 1.5 MB. No program
@@ -352,7 +377,7 @@ call and each pause through a `Caller`, so it has no network and no clock.
 - The waiter gives up after `max` tries, or before a pause that ends after
   the time limit of the caller. The default limit is `delay` times `max`.
 - `pages` calls the operation again with the token of each answer, for at
-  most 100 pages. The result is the last answer with the joined list and no
+  most 100 pages. The result is the last answer with each joined list and no
   token.
 - `operations` lists the operations of a table, and `help` lists the members
   of one operation with their kinds.

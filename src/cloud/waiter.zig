@@ -136,7 +136,8 @@ pub const Paged = union(enum) {
 /// answer with the lists of each page in one list, and with no token. `a`
 /// must be an arena.
 pub fn pages(a: Allocator, page: *const table.Page, op: *const table.Op, input: val.Val, caller: Caller) !Paged {
-    var items: std.ArrayList(val.Val) = .empty;
+    const lists = try a.alloc(std.ArrayList(val.Val), page.results.len);
+    @memset(lists, .empty);
     var next = input;
     for (0..max_pages) |_| {
         const got = try caller.call(caller.ctx, op, next);
@@ -144,14 +145,17 @@ pub fn pages(a: Allocator, page: *const table.Page, op: *const table.Op, input: 
             .ok => |v| v,
             .api => return .{ .api = got },
         };
-        if (val.get(answer, page.result)) |v| {
-            if (v == .list) try items.appendSlice(a, v.list);
+        for (lists, page.results) |*list, name| {
+            const v = val.get(answer, name) orelse continue;
+            if (v == .list) try list.appendSlice(a, v.list);
         }
         const token = val.get(answer, page.out) orelse val.Val{ .str = "" };
         if (token != .str or token.str.len == 0) {
-            const last = try with(a, answer, page.out, null);
-            if (items.items.len == 0) return .{ .ok = last };
-            return .{ .ok = try with(a, last, page.result, .{ .list = items.items }) };
+            var last = try with(a, answer, page.out, null);
+            for (lists, page.results) |list, name| {
+                if (list.items.len > 0) last = try with(a, last, name, .{ .list = list.items });
+            }
+            return .{ .ok = last };
         }
         next = try with(a, input, page.in, token);
     }
@@ -391,6 +395,19 @@ test "the pages of a list" {
     var empty = try Script.init(&.{ok(none)});
     defer empty.deinit();
     try testing.expect(val.eql(none, (try empty.list(of(.{}))).ok));
+}
+
+test "the pages of two lists" {
+    const one = of(.{ .Contents = .{.{ .Key = "a" }}, .CommonPrefixes = .{"x/"}, .Next = "t" });
+    const two = of(.{ .Contents = .{.{ .Key = "b" }}, .KeyCount = "1" });
+    var s = try Script.init(&.{ ok(one), ok(two) });
+    defer s.deinit();
+    const page: table.Page = .{ .op = "", .in = "Token", .out = "Next", .limit = "", .results = &.{ "Contents", "CommonPrefixes" } };
+    const got = try pages(s.f.arena.allocator(), &page, &s.f.t.ops[0], of(.{}), s.caller());
+    try testing.expect(val.eql(
+        of(.{ .Contents = .{ .{ .Key = "a" }, .{ .Key = "b" } }, .KeyCount = "1", .CommonPrefixes = .{"x/"} }),
+        got.ok,
+    ));
 }
 
 test "too many pages, and an error on a page" {

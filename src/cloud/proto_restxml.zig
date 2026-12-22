@@ -185,13 +185,14 @@ fn isDnsName(bucket: []const u8) bool {
 /// and the first segment of the path goes away. Other buckets stay in the
 /// path. `error.BadRegion` is a region that is no part of a host name.
 pub fn s3Address(a: Allocator, region: []const u8, w: *wire.Wire, bucket: []const u8) error{ OutOfMemory, BadRegion }![]const u8 {
-    if (!sigv4.validRegion(region)) return error.BadRegion;
-    if (!isDnsName(bucket)) return std.fmt.allocPrint(a, "s3.{s}.amazonaws.com", .{region});
-    if (std.mem.startsWith(u8, w.path, "/") and std.mem.startsWith(u8, w.path[1..], bucket)) {
+    const dns = isDnsName(bucket);
+    const prefix = if (dns) try std.mem.concat(a, u8, &.{ bucket, ".s3" }) else "s3";
+    const host = try sigv4.serviceHost(a, prefix, region);
+    if (dns and std.mem.startsWith(u8, w.path, "/") and std.mem.startsWith(u8, w.path[1..], bucket)) {
         const tail = w.path[1 + bucket.len ..];
         if (tail.len == 0) w.path = "/" else if (tail[0] == '/') w.path = tail;
     }
-    return std.fmt.allocPrint(a, "{s}.s3.{s}.amazonaws.com", .{ bucket, region });
+    return host;
 }
 
 /// The value of a 2xx answer. The result can point into the answer. S3 can
@@ -332,7 +333,7 @@ test "the address of a bucket" {
 test "a region cannot change the host" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    for ([_][]const u8{ "@evil.example#", "x\r\nX-Evil: 1", "evil.example/", "" }) |region| {
+    for ([_][]const u8{ "@evil.example#", "x\r\nX-Evil: 1", "evil.example/", "", "us-iso-east-1" }) |region| {
         for ([_][]const u8{ "bkt", "My.Bucket" }) |bucket| {
             var w: wire.Wire = .{ .method = "GET", .path = "/bkt/k", .query = &.{}, .headers = &.{}, .body = "" };
             try testing.expectError(error.BadRegion, s3Address(arena.allocator(), region, &w, bucket));

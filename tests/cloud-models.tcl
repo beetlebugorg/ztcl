@@ -147,6 +147,55 @@ foreach {ns2 want} [list $ns http://x/ {"xmlNamespace":{"uri":"http://z/"}} -] {
     }
 }
 
+# An operation with a host prefix or another signature is left out, with its
+# pages and waiters. A deprecated member with the name of another one is left
+# out. A paginator can have two results, and no expression as a token.
+file mkdir $tmp/skip
+put $tmp/skip/service-2.json {{
+ "metadata":{"endpointPrefix":"s","protocol":"rest-xml"},
+ "operations":{
+  "Host":{"http":{"method":"POST","requestUri":"/"},"input":{"shape":"X"},"endpoint":{"hostPrefix":"{A}."}},
+  "Bearer":{"http":{"method":"POST","requestUri":"/"},"authtype":"bearer"},
+  "Open":{"http":{"method":"POST","requestUri":"/"},"authtype":"none"},
+  "Open2":{"http":{"method":"POST","requestUri":"/"},"auth":["smithy.api#noAuth"]},
+  "Raw":{"http":{"method":"POST","requestUri":"/"},"input":{"shape":"Y"},"authtype":"v4-unsigned-body"}
+ },
+ "shapes":{
+  "X":{"type":"structure","members":{}},
+  "Y":{"type":"structure","members":{"Old":{"shape":"S","locationName":"N","deprecated":true},"New":{"shape":"S","locationName":"N"},"Alone":{"shape":"S","deprecated":true}}},
+  "S":{"type":"string"}
+ }
+}}
+put $tmp/skip/paginators-1.json {{"pagination":{
+ "Host":{"input_token":"A","output_token":"B","result_key":"C"},
+ "Open":{"input_token":"A","output_token":"B || C[-1].D","result_key":"C"},
+ "Raw":{"input_token":"A","output_token":"B","result_key":["C","D"]}
+}}}
+put $tmp/skip/waiters-2.json {{"waiters":{"W":{"operation":"Host","delay":1,"maxAttempts":1,"acceptors":[]}}}}
+set r [tool $tmp/skip s]
+set want {
+    "op Open POST / in=- out=- wrap=- auth=none"
+    "op Open2 POST / in=- out=- wrap=- auth=none"
+    "op Raw POST / in=Y out=- wrap=-"
+    "shape S string"
+    "shape Y structure"
+    "m New S in=N out=N"
+    "m Alone S"
+    "page Raw in=A out=B limit=- result=C,D"
+}
+if {[lrange [split [string trim [dict get $r out]] \n] 3 end] eq [list {*}$want] && [dict get $r err] eq "cloud-models: skip the operation Bearer: its signature is not v4
+cloud-models: skip the operation Host: it has a host prefix
+cloud-models: skip the member Y.Old: another member has its name
+cloud-models: skip the pages of Host
+cloud-models: skip the pages of Open
+cloud-models: skip the waiter W
+"} {
+    ok "the operations, members, and pages that are left out"
+} else {
+    bad "the operations, members, and pages that are left out"
+    puts [dict get $r out][dict get $r err]
+}
+
 if {[llength $argv] == 1} {
     foreach service {ec2 s3 sts} {
         set r [tool [file join [lindex $argv 0] $service] $service]

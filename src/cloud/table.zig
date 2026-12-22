@@ -54,6 +54,8 @@ pub const Op = struct {
     out: ?u32,
     wrap: []const u8,
     root: []const u8,
+    /// The request has no signature: `auth=none`.
+    unsigned: bool = false,
 };
 
 pub const Page = struct {
@@ -61,7 +63,8 @@ pub const Page = struct {
     in: []const u8,
     out: []const u8,
     limit: []const u8,
-    result: []const u8,
+    /// The members with the lists: one or more.
+    results: []const []const u8,
 };
 
 pub const Acceptor = struct {
@@ -144,6 +147,7 @@ const OpTmp = struct {
     out_name: ?[]const u8,
     wrap: []const u8,
     root: []const u8,
+    unsigned: bool,
     line: u32,
 };
 
@@ -299,6 +303,7 @@ fn parseOp(a: Allocator, it: *Tokens, line: u32, diag: *Diag) Error!OpTmp {
     var out_raw: ?[]const u8 = null;
     var wrap_raw: ?[]const u8 = null;
     var root_raw: ?[]const u8 = null;
+    var unsigned = false;
     while (it.next()) |tok| {
         const f = splitField(tok) orelse return fail(diag, line, "unknown field");
         if (f.key.len == 0) return fail(diag, line, "unknown field");
@@ -314,6 +319,9 @@ fn parseOp(a: Allocator, it: *Tokens, line: u32, diag: *Diag) Error!OpTmp {
         } else if (eql(f.key, "root")) {
             if (root_raw != null) return fail(diag, line, "unknown field");
             root_raw = f.val;
+        } else if (eql(f.key, "auth")) {
+            if (unsigned or !eql(f.val, "none")) return fail(diag, line, "unknown field");
+            unsigned = true;
         } else return fail(diag, line, "unknown field");
     }
     if (in_raw == null or out_raw == null or wrap_raw == null) return fail(diag, line, "unknown record");
@@ -325,6 +333,7 @@ fn parseOp(a: Allocator, it: *Tokens, line: u32, diag: *Diag) Error!OpTmp {
         .out_name = try shapeRef(a, out_raw.?, diag, line),
         .wrap = try value(a, wrap_raw.?, diag, line),
         .root = if (root_raw) |raw| try value(a, raw, diag, line) else "",
+        .unsigned = unsigned,
         .line = line,
     };
 }
@@ -502,12 +511,16 @@ fn parsePage(a: Allocator, it: *Tokens, line: u32, diag: *Diag) Error!Page {
     }
     if (in_raw == null or out_raw == null or limit_raw == null or result_raw == null)
         return fail(diag, line, "unknown record");
+    // A comma is between two results, and no member name has one.
+    var results: std.ArrayList([]const u8) = .empty;
+    var items = std.mem.splitScalar(u8, result_raw.?, ',');
+    while (items.next()) |item| try results.append(a, try value(a, item, diag, line));
     return .{
         .op = try value(a, name_raw, diag, line),
         .in = try value(a, in_raw.?, diag, line),
         .out = try value(a, out_raw.?, diag, line),
         .limit = try value(a, limit_raw.?, diag, line),
-        .result = try value(a, result_raw.?, diag, line),
+        .results = results.items,
     };
 }
 
@@ -547,14 +560,76 @@ fn parseWait(a: Allocator, it: *Tokens, line: u32, diag: *Diag) Error!WaiterTmp 
     };
 }
 
+/// The characters of a header name: RFC 9110, section 5.6.2.
+pub fn isTokenChar(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or std.mem.indexOfScalar(u8, "!#$%&'*+-.^_`|~", c) != null;
+}
+
 /// A method such as `GET`. It goes on the request line as it is.
 fn validMethod(method: []const u8) bool {
     for (method) |c| if (c < 'A' or c > 'Z') return false;
     return method.len > 0;
 }
 
+/// True for the characters of a host name, such as `runtime.lex`.
+fn validPrefix(prefix: []const u8) bool {
+    var labels = std.mem.splitScalar(u8, prefix, '.');
+    while (labels.next()) |x| {
+        if (x.len == 0 or x[0] == '-' or x[x.len - 1] == '-') return false;
+        for (x) |c| if (!std.ascii.isLower(c) and !std.ascii.isDigit(c) and c != '-') return false;
+    }
+    return true;
+}
+
+/// True for text that goes in a header or in the scope of a signature.
+fn validWord(word: []const u8) bool {
+    for (word) |c| if (!std.ascii.isAlphanumeric(c) and std.mem.indexOfScalar(u8, "._-", c) == null) return false;
+    return true;
+}
+
+/// True for the name of an element or an attribute.
+fn validXmlName(name: []const u8) bool {
+    for (name, 0..) |c, i| {
+        const start = std.ascii.isAlphabetic(c) or c == '_';
+        if (!start and (i == 0 or (!std.ascii.isDigit(c) and std.mem.indexOfScalar(u8, ".:-", c) == null))) return false;
+    }
+    return true;
+}
+
+fn isScalar(kind: Kind) bool {
+    return kind != .structure and kind != .list and kind != .map;
+}
+
+/// True when a member can be at its place: a scalar in the path, or a map in
+/// a group of headers.
+fn validPlace(shapes: []const Shape, m: *const Member) bool {
+    const s = &shapes[m.shape];
+    const item = switch (s.kind) {
+        .list => shapes[s.item].kind,
+        .map => shapes[s.value].kind,
+        else => s.kind,
+    };
+    return switch (m.loc) {
+        .body => true,
+        .uri => isScalar(s.kind),
+        .statusCode => s.kind == .integer or s.kind == .long,
+        .header => s.kind != .map and isScalar(item),
+        .headers => s.kind == .map and isScalar(item),
+        .querystring => isScalar(item) or
+            (s.kind == .map and item == .list and isScalar(shapes[shapes[s.value].item].kind)),
+    };
+}
+
+fn hasMember(shapes: []const Shape, index: ?u32, name: []const u8) bool {
+    const i = index orelse return false;
+    for (shapes[i].members) |m| if (eql(m.name, name)) return true;
+    return false;
+}
+
 /// A path that starts with `/`, with an optional query. Each `{NAME}` or
-/// `{NAME+}` of the path is a member of `input` with `loc=uri`.
+/// `{NAME+}` of the path is a member of `input` with `loc=uri`, and each such
+/// member is in the path. A client can change a path with an empty segment,
+/// a dot segment, or a `%`, so the path has none.
 fn validUri(uri: []const u8, input: ?*const Shape) bool {
     if (!std.mem.startsWith(u8, uri, "/")) return false;
     for (uri) |c| if (c <= ' ' or c >= 0x7f or c == '#') return false;
@@ -573,6 +648,18 @@ fn validUri(uri: []const u8, input: ?*const Shape) bool {
         } else return false;
         rest = rest[close + 1 ..];
     }
+    const path = uri[0..query];
+    if (std.mem.indexOfScalar(u8, path, '%') != null or std.mem.indexOf(u8, path, "//") != null) return false;
+    var segments = std.mem.splitScalar(u8, path, '/');
+    while (segments.next()) |x| if (eql(x, ".") or eql(x, "..")) return false;
+    if (input) |s| for (s.members) |m| if (m.loc == .uri) {
+        var labels = std.mem.splitScalar(u8, path, '{');
+        _ = labels.next();
+        while (labels.next()) |x| {
+            const text = x[0..std.mem.indexOfScalar(u8, x, '}').?];
+            if (eql(std.mem.trimEnd(u8, text, "+"), m.in)) break;
+        } else return false;
+    };
     return true;
 }
 
@@ -704,6 +791,16 @@ pub fn load(arena: Allocator, text: []const u8, diag: *Diag) error{ OutOfMemory,
                 .xmlns = xmlns.?,
             };
             have_service = true;
+            const s = &service;
+            for ([_][]const u8{ "ec2", "query", "json", "rest-json", "rest-xml" }) |p| {
+                if (eql(s.protocol, p)) break;
+            } else return fail(diag, 3, "unknown protocol");
+            if (!eql(s.sign, "v4")) return fail(diag, 3, "unknown signature");
+            if (!validPrefix(s.prefix)) return fail(diag, 3, "bad prefix");
+            for ([_][]const u8{ s.signname, s.target, s.json, s.version }) |text_word| {
+                if (!validWord(text_word)) return fail(diag, 3, "bad word");
+            }
+            if (s.signname.len == 0) return fail(diag, 3, "bad word");
             continue;
         }
 
@@ -764,6 +861,12 @@ pub fn load(arena: Allocator, text: []const u8, diag: *Diag) error{ OutOfMemory,
         } else if (eql(word, "a")) {
             const wi = last_wait orelse return fail(diag, line_no, "unknown record");
             const ac = try parseAcceptor(arena, &it, line_no, diag);
+            for ([_][]const u8{ "success", "failure", "retry" }) |state| {
+                if (eql(ac.state, state)) break;
+            } else return fail(diag, line_no, "unknown state");
+            for ([_][]const u8{ "path", "pathAll", "pathAny", "status", "error" }) |matcher| {
+                if (eql(ac.matcher, matcher)) break;
+            } else return fail(diag, line_no, "unknown matcher");
             try acceptors.append(arena, ac);
             waiters.items[wi].acceptor_count += 1;
         } else return fail(diag, line_no, "unknown record");
@@ -793,6 +896,7 @@ pub fn load(arena: Allocator, text: []const u8, diag: *Diag) error{ OutOfMemory,
                     return fail(diag, s.line, "unknown shape");
                 shape_out[i].value = findShape(shape_out, s.value_ref) orelse
                     return fail(diag, s.line, "unknown shape");
+                if (!isScalar(shape_out[shape_out[i].key].kind)) return fail(diag, s.line, "bad kind");
             },
             else => {},
         }
@@ -810,6 +914,37 @@ pub fn load(arena: Allocator, text: []const u8, diag: *Diag) error{ OutOfMemory,
             .flat = m.flat,
             .attr = m.attr,
         };
+    }
+    // In a protocol with XML, a name is that of an element.
+    const is_xml = !std.mem.endsWith(u8, service.protocol, "json");
+    if (is_xml) for (shape_out, shapes.items) |*s, tmp| {
+        for ([_][]const u8{ s.item_name, s.key_name, s.value_name }) |name|
+            if (!validXmlName(name)) return fail(diag, tmp.line, "bad name");
+    };
+    var wire_names: std.StringHashMapUnmanaged(void) = .empty;
+    for (shapes.items) |s| {
+        // Two members with one name at one place overwrite each other.
+        wire_names.clearRetainingCapacity();
+        const end = s.member_start + s.member_count;
+        for (member_out[s.member_start..end], members.items[s.member_start..end]) |*m, tmp| {
+            if (!validPlace(shape_out, m)) return fail(diag, tmp.line, "bad kind");
+            if (m.loc == .statusCode) continue;
+            const is_header = m.loc == .header or m.loc == .headers;
+            for ([_][]const u8{ m.in, m.out }, [_][]const u8{ "in", "out" }) |name, side| {
+                // A group of headers can have an empty prefix.
+                if (name.len == 0 and m.loc != .headers) return fail(diag, tmp.line, "bad name");
+                if (is_header) for (name) |c| {
+                    if (!isTokenChar(c)) return fail(diag, tmp.line, "bad name");
+                };
+                if (is_xml and m.loc == .body and !validXmlName(name)) return fail(diag, tmp.line, "bad name");
+                const key = try std.fmt.allocPrint(arena, "{s} {t} {s}", .{ side, m.loc, name });
+                // The name of a header has no case.
+                if (is_header) for (key) |*c| {
+                    c.* = std.ascii.toLower(c.*);
+                };
+                if ((try wire_names.getOrPut(arena, key)).found_existing) return fail(diag, tmp.line, "duplicate name");
+            }
+        }
     }
     for (shapes.items, 0..) |s, i| {
         if (s.kind == .structure)
@@ -834,6 +969,8 @@ pub fn load(arena: Allocator, text: []const u8, diag: *Diag) error{ OutOfMemory,
             if (shape_out[si].kind != .structure) return fail(diag, o.line, "not a structure");
             out_index = si;
         }
+        if (o.name.len == 0 or !validWord(o.name)) return fail(diag, o.line, "bad name");
+        if (is_xml and (!validXmlName(o.root) or !validXmlName(o.wrap))) return fail(diag, o.line, "bad name");
         if (!validMethod(o.method)) return fail(diag, o.line, "bad method");
         if (!validUri(o.uri, if (in_index) |si| &shape_out[si] else null)) return fail(diag, o.line, "bad URI");
         op_out[i] = .{
@@ -844,6 +981,7 @@ pub fn load(arena: Allocator, text: []const u8, diag: *Diag) error{ OutOfMemory,
             .out = out_index,
             .wrap = o.wrap,
             .root = o.root,
+            .unsigned = o.unsigned,
         };
     }
     const waiter_out = try arena.alloc(Waiter, waiters.items.len);
@@ -863,7 +1001,13 @@ pub fn load(arena: Allocator, text: []const u8, diag: *Diag) error{ OutOfMemory,
         .pages = pages.items,
         .waiters = waiter_out,
     };
-    for (t.pages, page_lines.items) |p, line| if (t.op(p.op) == null) return fail(diag, line, "unknown operation");
+    for (t.pages, page_lines.items) |p, line| {
+        const o = t.op(p.op) orelse return fail(diag, line, "unknown operation");
+        const known = hasMember(t.shapes, o.in, p.in) and hasMember(t.shapes, o.out, p.out) and
+            (p.limit.len == 0 or hasMember(t.shapes, o.in, p.limit));
+        if (!known) return fail(diag, line, "unknown member");
+        for (p.results) |name| if (!hasMember(t.shapes, o.out, name)) return fail(diag, line, "unknown member");
+    }
     for (waiters.items) |w| if (t.op(w.op) == null) return fail(diag, w.line, "unknown operation");
     return t;
 }
@@ -944,7 +1088,8 @@ test "the page of DescribeInstances" {
     const p = t.page("DescribeInstances").?;
     try std.testing.expectEqualStrings("NextToken", p.in);
     try std.testing.expectEqualStrings("MaxResults", p.limit);
-    try std.testing.expectEqualStrings("Reservations", p.result);
+    try std.testing.expectEqual(1, p.results.len);
+    try std.testing.expectEqualStrings("Reservations", p.results[0]);
 }
 
 test "the waiter InstanceRunning" {
@@ -970,17 +1115,17 @@ test "percent decoding" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var diag: Diag = .{};
-    const t = try load(arena.allocator(), head ++ "op X POST / in=- out=- wrap=- root=A%20B%3d\n", &diag);
-    try std.testing.expectEqualStrings("A B=", t.ops[0].root);
+    const t = try load(arena.allocator(), head ++ "op X POST / in=- out=- wrap=- root=-\nshape S structure\nm A%20B%3d T in=a out=a\nshape T string\n", &diag);
+    try std.testing.expectEqualStrings("A B=", t.shapes[0].members[0].name);
 }
 
 test "an escaped value has UTF-8 text, and = in a URI" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var diag: Diag = .{};
-    const t = try load(arena.allocator(), head ++ "op X GET /a?b%3D%26%22%25 in=- out=- wrap=%C3%A9\n", &diag);
+    const t = try load(arena.allocator(), head ++ "op X GET /a?b%3D%26%22%25 in=S out=- wrap=-\nshape S structure payload=%C3%A9\nm %C3%A9 T in=e out=e\nshape T string\n", &diag);
     try std.testing.expectEqualStrings("/a?b=&\"%", t.ops[0].uri);
-    try std.testing.expectEqualStrings("\u{e9}", t.ops[0].wrap);
+    try std.testing.expectEqualStrings("\u{e9}", t.shapes[0].payload);
     try expectBad(head ++ "op X GET /a?b=c in=- out=- wrap=-\n", 4, "unknown record");
 }
 
@@ -1115,10 +1260,12 @@ test "error bad method and bad URI" {
     const tail = " in=S out=- wrap=-\nshape S structure\nm A T in=a loc=uri\nm B T\nshape T string\n";
     for ([_][]const u8{ "GET%0D%0AX:1", "get", "G%20T", "-" }) |method| {
         var buf: [256]u8 = undefined;
-        try expectBad(try std.fmt.bufPrint(&buf, head ++ "op X {s} /" ++ tail, .{method}), 4, "bad method");
+        try expectBad(try std.fmt.bufPrint(&buf, head ++ "op X {s} /{{a}}" ++ tail, .{method}), 4, "bad method");
     }
     for ([_][]const u8{
-        "noslash", "/{Nope}", "/{B}", "/{a", "/a}", "/{a{a}}", "/%0D%0A", "/a%20b", "/%C3%A9", "/a%23b", "/?x%3D{a}", "-",
+        "//evil.example/x", "/../x",   "/x/.",      "/./x", "/%252e%252e/x", "/a//{a}", "/",       "/{a}/%25",
+        "noslash",          "/{Nope}", "/{B}",      "/{a",  "/a}",           "/{a{a}}", "/%0D%0A", "/a%20b",
+        "/%C3%A9",          "/a%23b",  "/?x%3D{a}", "-",
     }) |uri| {
         var buf: [256]u8 = undefined;
         try expectBad(try std.fmt.bufPrint(&buf, head ++ "op X GET {s}" ++ tail, .{uri}), 4, "bad URI");
@@ -1129,6 +1276,78 @@ test "error bad method and bad URI" {
     _ = try load(arena.allocator(), head ++ "op X GET /b/{a}-{a+}?x%3Dy" ++ tail, &diag);
     // An operation with no input has no label.
     try expectBad(head ++ "op X GET /{a} in=- out=- wrap=-\n", 4, "bad URI");
+}
+
+test "error in the service record" {
+    const Case = struct { []const u8, []const u8 };
+    for ([_]Case{
+        .{ "protocol=PROTO version=1 prefix=s sign=v4 signname=s target=T json=-", "unknown protocol" },
+        .{ "protocol=ec2 version=1 prefix=s sign=zz signname=s target=T json=-", "unknown signature" },
+        .{ "protocol=ec2 version=1 prefix=@evil.example/ sign=v4 signname=s target=T json=-", "bad prefix" },
+        .{ "protocol=ec2 version=1 prefix=- sign=v4 signname=s target=T json=-", "bad prefix" },
+        .{ "protocol=ec2 version=1 prefix=a..b sign=v4 signname=s target=T json=-", "bad prefix" },
+        .{ "protocol=ec2 version=1 prefix=s sign=v4 signname=a%0D%0Ab target=T json=-", "bad word" },
+        .{ "protocol=ec2 version=1 prefix=s sign=v4 signname=- target=T json=-", "bad word" },
+        .{ "protocol=json version=1 prefix=s sign=v4 signname=s target=T%0D%0AX:1 json=1.1", "bad word" },
+        .{ "protocol=json version=1 prefix=s sign=v4 signname=s target=T json=1.1%0D%0AX:1", "bad word" },
+    }) |c| {
+        var buf: [256]u8 = undefined;
+        try expectBad(try std.fmt.bufPrint(&buf, "ztcl-cloud-table 1\nprovider aws\nservice s {s} xmlns=-\n", .{c[0]}), 3, c[1]);
+    }
+}
+
+test "error in a member, a name, and an acceptor" {
+    const xml = "ztcl-cloud-table 1\nprovider aws\n" ++
+        "service s protocol=rest-xml version=1 prefix=s sign=v4 signname=s target=- json=- xmlns=-\n";
+    const op = "op X POST / in=S out=S wrap=-\n";
+    const tail = "shape T string\n";
+    const Case = struct { []const u8, u32, []const u8 };
+    for ([_]Case{
+        .{ op ++ "shape S structure\nm A T in=X:1%0D%0AY loc=header\n" ++ tail, 6, "bad name" },
+        .{ op ++ "shape S structure\nm A T in=X- loc=headers\n" ++ tail, 6, "bad kind" },
+        .{ op ++ "shape M map T S\nshape S structure\nm A M in=X- loc=headers\n" ++ tail, 7, "bad kind" },
+        .{ op ++ "shape M map T T\nshape S structure\nm A M loc=header\n" ++ tail, 7, "bad kind" },
+        .{ op ++ "shape S structure\nm A T loc=statusCode\n" ++ tail, 6, "bad kind" },
+        .{ op ++ "shape S structure\nm A S loc=querystring\n", 6, "bad kind" },
+        .{ op ++ "shape M map S T\nshape S structure\nm A M\n" ++ tail, 5, "bad kind" },
+        .{ op ++ "shape S structure\nm A T in=x><y\n" ++ tail, 6, "bad name" },
+        .{ op ++ "shape S structure\nm A T out=1x\n" ++ tail, 6, "bad name" },
+        .{ op ++ "shape S structure\nm A T in=-\n" ++ tail, 6, "bad name" },
+        .{ op ++ "shape L list T m=a><b\nshape S structure\n" ++ tail, 5, "bad name" },
+        .{ op ++ "shape M map T T k=a%20b\nshape S structure\n" ++ tail, 5, "bad name" },
+        .{ "op X POST / in=- out=- wrap=- root=a><b\n", 4, "bad name" },
+        .{ "op X%0A POST / in=- out=- wrap=-\n", 4, "bad name" },
+        .{ "op X GET /{a} in=S out=- wrap=-\nshape S structure\nm A S in=a loc=uri\n", 6, "bad kind" },
+        .{ "op X GET / in=S out=- wrap=-\nshape S structure\nm A T loc=uri\n" ++ tail, 4, "bad URI" },
+        .{ op ++ "shape S structure\nm A T in=z\nm B T in=z\n" ++ tail, 7, "duplicate name" },
+        .{ op ++ "shape S structure\nm A T out=z\nm B T out=z\n" ++ tail, 7, "duplicate name" },
+        .{ op ++ "shape S structure\nm A T in=x-a loc=header\nm B T in=X-A loc=header\n" ++ tail, 7, "duplicate name" },
+        .{ op ++ "shape S structure\nm N T\npage X in=N out=b limit=- result=N\n" ++ tail, 7, "unknown member" },
+        .{ op ++ "shape S structure\nm N T\npage X in=N out=N limit=c result=N\n" ++ tail, 7, "unknown member" },
+        .{ op ++ "shape S structure\nm N T\npage X in=N out=N limit=- result=N,c\n" ++ tail, 7, "unknown member" },
+        .{ op ++ "wait W op=X delay=1 max=1\na yyy status - 200\nshape S structure\n", 6, "unknown state" },
+        .{ op ++ "wait W op=X delay=1 max=1\na retry zzz - 200\nshape S structure\n", 6, "unknown matcher" },
+        .{ "op X POST / in=- out=- wrap=- auth=v4\n", 4, "unknown field" },
+    }) |c| {
+        const text = try std.mem.concat(std.testing.allocator, u8, &.{ xml, c[0] });
+        defer std.testing.allocator.free(text);
+        expectBad(text, c[1], c[2]) catch |err| {
+            std.debug.print("table: {s}\n", .{c[0]});
+            return err;
+        };
+    }
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diag = .{};
+    // One name at two places, two results, and an operation with no signature.
+    const t = try load(arena.allocator(), xml ++ "op X GET /{a} in=S out=S wrap=- auth=none\nshape S structure\n" ++
+        "m A T in=a loc=uri\nm B T in=a out=b\nm C T in=a out=c loc=header\npage X in=A out=A limit=- result=B,C\n" ++ tail, &diag);
+    try std.testing.expect(t.ops[0].unsigned);
+    try std.testing.expectEqual(2, t.pages[0].results.len);
+    // JSON can have each name.
+    _ = try load(arena.allocator(), "ztcl-cloud-table 1\nprovider aws\n" ++
+        "service s protocol=json version=1 prefix=s sign=v4 signname=s target=T json=1.1 xmlns=-\n" ++
+        op ++ "shape S structure\nm A T in=$<x out=$<x\n" ++ tail, &diag);
 }
 
 test "error too large" {

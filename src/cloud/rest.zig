@@ -153,9 +153,7 @@ fn appendItem(a: Allocator, out: *std.ArrayList(u8), s: *const table.Shape, text
 
 /// The characters of a header name: RFC 9110, section 5.6.2.
 fn isToken(name: []const u8) bool {
-    for (name) |ch| {
-        if (!std.ascii.isAlphanumeric(ch) and std.mem.indexOfScalar(u8, "!#$%&'*+-.^_`|~", ch) == null) return false;
-    }
+    for (name) |ch| if (!table.isTokenChar(ch)) return false;
     return name.len > 0;
 }
 

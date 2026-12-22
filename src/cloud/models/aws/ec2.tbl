@@ -16554,6 +16554,7 @@ page DescribeVpcEndpointConnectionNotifications in=NextToken out=NextToken limit
 page DescribeVpcEndpointConnections in=NextToken out=NextToken limit=MaxResults result=VpcEndpointConnections
 page DescribeVpcEndpointServiceConfigurations in=NextToken out=NextToken limit=MaxResults result=ServiceConfigurations
 page DescribeVpcEndpointServicePermissions in=NextToken out=NextToken limit=MaxResults result=AllowedPrincipals
+page DescribeVpcEndpointServices in=NextToken out=NextToken limit=MaxResults result=ServiceDetails,ServiceNames
 page DescribeVpcEndpoints in=NextToken out=NextToken limit=MaxResults result=VpcEndpoints
 page DescribeVpcPeeringConnections in=NextToken out=NextToken limit=MaxResults result=VpcPeeringConnections
 page DescribeVpcs in=NextToken out=NextToken limit=MaxResults result=Vpcs

@@ -2,8 +2,8 @@ ztcl-cloud-table 1
 provider aws
 service sts protocol=query version=2011-06-15 prefix=sts sign=v4 signname=sts target=- json=- xmlns=https://sts.amazonaws.com/doc/2011-06-15/
 op AssumeRole POST / in=AssumeRoleRequest out=AssumeRoleResponse wrap=AssumeRoleResult
-op AssumeRoleWithSAML POST / in=AssumeRoleWithSAMLRequest out=AssumeRoleWithSAMLResponse wrap=AssumeRoleWithSAMLResult
-op AssumeRoleWithWebIdentity POST / in=AssumeRoleWithWebIdentityRequest out=AssumeRoleWithWebIdentityResponse wrap=AssumeRoleWithWebIdentityResult
+op AssumeRoleWithSAML POST / in=AssumeRoleWithSAMLRequest out=AssumeRoleWithSAMLResponse wrap=AssumeRoleWithSAMLResult auth=none
+op AssumeRoleWithWebIdentity POST / in=AssumeRoleWithWebIdentityRequest out=AssumeRoleWithWebIdentityResponse wrap=AssumeRoleWithWebIdentityResult auth=none
 op AssumeRoot POST / in=AssumeRootRequest out=AssumeRootResponse wrap=AssumeRootResult
 op DecodeAuthorizationMessage POST / in=DecodeAuthorizationMessageRequest out=DecodeAuthorizationMessageResponse wrap=DecodeAuthorizationMessageResult
 op GetAccessKeyInfo POST / in=GetAccessKeyInfoRequest out=GetAccessKeyInfoResponse wrap=GetAccessKeyInfoResult

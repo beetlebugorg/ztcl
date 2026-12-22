@@ -119,7 +119,6 @@ op UpdateBucketMetadataJournalTableConfiguration PUT /{Bucket}?metadataJournalTa
 op UpdateObjectEncryption PUT /{Bucket}/{Key+}?encryption in=UpdateObjectEncryptionRequest out=UpdateObjectEncryptionResponse wrap=-
 op UploadPart PUT /{Bucket}/{Key+} in=UploadPartRequest out=UploadPartOutput wrap=-
 op UploadPartCopy PUT /{Bucket}/{Key+} in=UploadPartCopyRequest out=UploadPartCopyOutput wrap=-
-op WriteGetObjectResponse POST /WriteGetObjectResponse in=WriteGetObjectResponseRequest out=- wrap=-
 shape AbacStatus structure
 m Status BucketAbacStatus
 shape AbortDate timestamp
@@ -294,7 +293,6 @@ shape ClientToken string
 shape CloudFunction string
 shape CloudFunctionConfiguration structure
 m Id NotificationId
-m Event Event
 m Events EventList in=Event out=Event
 m CloudFunction CloudFunction
 m InvocationRole CloudFunctionInvocationRole
@@ -1063,7 +1061,6 @@ m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=h
 m PartNumber PartNumber in=partNumber out=partNumber loc=querystring
 m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
 m ChecksumMode ChecksumMode in=x-amz-checksum-mode out=x-amz-checksum-mode loc=header
-shape GetObjectResponseStatusCode integer
 shape GetObjectRetentionOutput structure payload=Retention
 m Retention ObjectLockRetention
 shape GetObjectRetentionRequest structure
@@ -2137,7 +2134,6 @@ m Events EventList in=Event out=Event req
 m Filter NotificationConfigurationFilter
 shape QueueConfigurationDeprecated structure
 m Id NotificationId
-m Event Event
 m Events EventList in=Event out=Event
 m Queue QueueArn
 shape QueueConfigurationList list QueueConfiguration flat
@@ -2233,8 +2229,6 @@ shape RequestPaymentConfiguration structure
 m Payer Payer req
 shape RequestProgress structure
 m Enabled EnableRequestProgress
-shape RequestRoute string
-shape RequestToken string
 shape ResponseCacheControl string
 shape ResponseContentDisposition string
 shape ResponseContentEncoding string
@@ -2426,7 +2420,6 @@ m Filter NotificationConfigurationFilter
 shape TopicConfigurationDeprecated structure
 m Id NotificationId
 m Events EventList in=Event out=Event
-m Event Event
 m Topic TopicArn
 shape TopicConfigurationList list TopicConfiguration flat
 shape Transition structure
@@ -2557,58 +2550,12 @@ m IndexDocument IndexDocument
 m RedirectAllRequestsTo RedirectAllRequestsTo
 m RoutingRules RoutingRules
 shape WebsiteRedirectLocation string
-shape WriteGetObjectResponseRequest structure payload=Body
-m RequestRoute RequestRoute in=x-amz-request-route out=x-amz-request-route loc=header req
-m RequestToken RequestToken in=x-amz-request-token out=x-amz-request-token loc=header req
-m Body Body
-m StatusCode GetObjectResponseStatusCode in=x-amz-fwd-status out=x-amz-fwd-status loc=header
-m ErrorCode ErrorCode in=x-amz-fwd-error-code out=x-amz-fwd-error-code loc=header
-m ErrorMessage ErrorMessage in=x-amz-fwd-error-message out=x-amz-fwd-error-message loc=header
-m AcceptRanges AcceptRanges in=x-amz-fwd-header-accept-ranges out=x-amz-fwd-header-accept-ranges loc=header
-m CacheControl CacheControl in=x-amz-fwd-header-Cache-Control out=x-amz-fwd-header-Cache-Control loc=header
-m ContentDisposition ContentDisposition in=x-amz-fwd-header-Content-Disposition out=x-amz-fwd-header-Content-Disposition loc=header
-m ContentEncoding ContentEncoding in=x-amz-fwd-header-Content-Encoding out=x-amz-fwd-header-Content-Encoding loc=header
-m ContentLanguage ContentLanguage in=x-amz-fwd-header-Content-Language out=x-amz-fwd-header-Content-Language loc=header
-m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
-m ContentRange ContentRange in=x-amz-fwd-header-Content-Range out=x-amz-fwd-header-Content-Range loc=header
-m ContentType ContentType in=x-amz-fwd-header-Content-Type out=x-amz-fwd-header-Content-Type loc=header
-m ChecksumCRC32 ChecksumCRC32 in=x-amz-fwd-header-x-amz-checksum-crc32 out=x-amz-fwd-header-x-amz-checksum-crc32 loc=header
-m ChecksumCRC32C ChecksumCRC32C in=x-amz-fwd-header-x-amz-checksum-crc32c out=x-amz-fwd-header-x-amz-checksum-crc32c loc=header
-m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-fwd-header-x-amz-checksum-crc64nvme out=x-amz-fwd-header-x-amz-checksum-crc64nvme loc=header
-m ChecksumSHA1 ChecksumSHA1 in=x-amz-fwd-header-x-amz-checksum-sha1 out=x-amz-fwd-header-x-amz-checksum-sha1 loc=header
-m ChecksumSHA256 ChecksumSHA256 in=x-amz-fwd-header-x-amz-checksum-sha256 out=x-amz-fwd-header-x-amz-checksum-sha256 loc=header
-m ChecksumSHA512 ChecksumSHA512 in=x-amz-fwd-header-x-amz-checksum-sha512 out=x-amz-fwd-header-x-amz-checksum-sha512 loc=header
-m ChecksumMD5 ChecksumMD5 in=x-amz-fwd-header-x-amz-checksum-md5 out=x-amz-fwd-header-x-amz-checksum-md5 loc=header
-m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-fwd-header-x-amz-checksum-xxhash64 out=x-amz-fwd-header-x-amz-checksum-xxhash64 loc=header
-m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-fwd-header-x-amz-checksum-xxhash3 out=x-amz-fwd-header-x-amz-checksum-xxhash3 loc=header
-m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-fwd-header-x-amz-checksum-xxhash128 out=x-amz-fwd-header-x-amz-checksum-xxhash128 loc=header
-m DeleteMarker DeleteMarker in=x-amz-fwd-header-x-amz-delete-marker out=x-amz-fwd-header-x-amz-delete-marker loc=header
-m ETag ETag in=x-amz-fwd-header-ETag out=x-amz-fwd-header-ETag loc=header
-m Expires Expires in=x-amz-fwd-header-Expires out=x-amz-fwd-header-Expires loc=header
-m Expiration Expiration in=x-amz-fwd-header-x-amz-expiration out=x-amz-fwd-header-x-amz-expiration loc=header
-m LastModified LastModified in=x-amz-fwd-header-Last-Modified out=x-amz-fwd-header-Last-Modified loc=header
-m MissingMeta MissingMeta in=x-amz-fwd-header-x-amz-missing-meta out=x-amz-fwd-header-x-amz-missing-meta loc=header
-m Metadata Metadata in=x-amz-meta- out=x-amz-meta- loc=headers
-m ObjectLockMode ObjectLockMode in=x-amz-fwd-header-x-amz-object-lock-mode out=x-amz-fwd-header-x-amz-object-lock-mode loc=header
-m ObjectLockLegalHoldStatus ObjectLockLegalHoldStatus in=x-amz-fwd-header-x-amz-object-lock-legal-hold out=x-amz-fwd-header-x-amz-object-lock-legal-hold loc=header
-m ObjectLockRetainUntilDate ObjectLockRetainUntilDate in=x-amz-fwd-header-x-amz-object-lock-retain-until-date out=x-amz-fwd-header-x-amz-object-lock-retain-until-date loc=header
-m PartsCount PartsCount in=x-amz-fwd-header-x-amz-mp-parts-count out=x-amz-fwd-header-x-amz-mp-parts-count loc=header
-m ReplicationStatus ReplicationStatus in=x-amz-fwd-header-x-amz-replication-status out=x-amz-fwd-header-x-amz-replication-status loc=header
-m RequestCharged RequestCharged in=x-amz-fwd-header-x-amz-request-charged out=x-amz-fwd-header-x-amz-request-charged loc=header
-m Restore Restore in=x-amz-fwd-header-x-amz-restore out=x-amz-fwd-header-x-amz-restore loc=header
-m ServerSideEncryption ServerSideEncryption in=x-amz-fwd-header-x-amz-server-side-encryption out=x-amz-fwd-header-x-amz-server-side-encryption loc=header
-m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-fwd-header-x-amz-server-side-encryption-customer-algorithm out=x-amz-fwd-header-x-amz-server-side-encryption-customer-algorithm loc=header
-m SSEKMSKeyId SSEKMSKeyId in=x-amz-fwd-header-x-amz-server-side-encryption-aws-kms-key-id out=x-amz-fwd-header-x-amz-server-side-encryption-aws-kms-key-id loc=header
-m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-fwd-header-x-amz-server-side-encryption-customer-key-MD5 out=x-amz-fwd-header-x-amz-server-side-encryption-customer-key-MD5 loc=header
-m StorageClass StorageClass in=x-amz-fwd-header-x-amz-storage-class out=x-amz-fwd-header-x-amz-storage-class loc=header
-m TagCount TagCount in=x-amz-fwd-header-x-amz-tagging-count out=x-amz-fwd-header-x-amz-tagging-count loc=header
-m VersionId ObjectVersionId in=x-amz-fwd-header-x-amz-version-id out=x-amz-fwd-header-x-amz-version-id loc=header
-m BucketKeyEnabled BucketKeyEnabled in=x-amz-fwd-header-x-amz-server-side-encryption-bucket-key-enabled out=x-amz-fwd-header-x-amz-server-side-encryption-bucket-key-enabled loc=header
 shape WriteOffsetBytes long
 shape Years integer
 page ListBuckets in=ContinuationToken out=ContinuationToken limit=MaxBuckets result=Buckets
 page ListDirectoryBuckets in=ContinuationToken out=ContinuationToken limit=MaxDirectoryBuckets result=Buckets
 page ListObjectAnnotations in=ContinuationToken out=NextContinuationToken limit=MaxAnnotationResults result=Annotations
+page ListObjectsV2 in=ContinuationToken out=NextContinuationToken limit=MaxKeys result=Contents,CommonPrefixes
 page ListParts in=PartNumberMarker out=NextPartNumberMarker limit=MaxParts result=Parts
 wait BucketExists op=HeadBucket delay=5 max=20
 a success status - 200

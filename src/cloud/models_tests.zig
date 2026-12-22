@@ -40,7 +40,7 @@ test "each table loads" {
             const o = f.t.op(p.op).?;
             try testing.expect(has(f.t.shape(o.in.?), p.in));
             try testing.expect(has(f.t.shape(o.out.?), p.out));
-            try testing.expect(has(f.t.shape(o.out.?), p.result));
+            for (p.results) |name| try testing.expect(has(f.t.shape(o.out.?), name));
         }
     }
     var ec2 = try load("ec2");
@@ -50,6 +50,23 @@ test "each table loads" {
     var s3 = try load("s3");
     defer s3.deinit();
     for ([_][]const u8{ "PutObject", "GetObject", "DeleteObject", "ListObjectsV2" }) |name| try testing.expect(s3.t.op(name) != null);
+}
+
+test "the operations with another host, with no signature, and with two lists" {
+    var s3 = try load("s3");
+    defer s3.deinit();
+    // The host of this one starts with a value of the request.
+    try testing.expectEqual(null, s3.t.op("WriteGetObjectResponse"));
+    const page = s3.t.page("ListObjectsV2").?;
+    try testing.expectEqualStrings("NextContinuationToken", page.out);
+    try testing.expectEqualStrings("Contents", page.results[0]);
+    try testing.expectEqualStrings("CommonPrefixes", page.results[1]);
+    var sts = try load("sts");
+    defer sts.deinit();
+    for (sts.t.ops) |op| {
+        const open = std.mem.eql(u8, op.name, "AssumeRoleWithSAML") or std.mem.eql(u8, op.name, "AssumeRoleWithWebIdentity");
+        try testing.expectEqual(open, op.unsigned);
+    }
 }
 
 test "ec2: DescribeInstances and RunInstances" {
