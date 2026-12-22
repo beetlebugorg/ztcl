@@ -34,6 +34,9 @@ const max_tree_depth = 64;
 /// The most `/Length` references that wait for each other. A valid file
 /// has 2: the length of an object stream that holds a length.
 const max_lengths = 8;
+/// The most page tree nodes that are direct dictionaries. A node of a
+/// reference is read once, and a direct one again at each use.
+const max_direct_nodes = 1 << 16;
 /// The most pages.
 pub const max_pages = 1 << 20;
 
@@ -76,6 +79,13 @@ pub const Document = struct {
     entries: std.AutoHashMapUnmanaged(u32, Entry) = .empty,
     cache: std.AutoHashMapUnmanaged(u32, Object) = .empty,
     loading: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// The bytes that the parser read since the start of the open or of
+    /// the repair, and the decoded bytes of the object streams, for
+    /// `spent`.
+    parsed: u64 = 0,
+    decoded: u64 = 0,
+    /// The limit of `spent` left out an object.
+    cut: bool = false,
     /// How many `/Length` references `lengthOf` follows now.
     lengths: u8 = 0,
     objstms: std.AutoHashMapUnmanaged(u32, ObjStm) = .empty,
@@ -361,6 +371,17 @@ pub const Document = struct {
         }
     }
 
+    /// Whether the parser read more than a file of this size needs: a
+    /// valid file reads each byte a few times. A string or an array with
+    /// no end goes to the end of the file, so many of them would cost
+    /// quadratic time.
+    fn spent(d: *Document) bool {
+        if (d.parsed <= 16 * (d.bytes.len + d.decoded) + (4 << 20)) return false;
+        if (!d.cut) d.warn("the objects of the file take too long to read: some are left out", .{});
+        d.cut = true;
+        return true;
+    }
+
     fn parser(d: *Document, buf: []const u8) parse.Parser {
         var p = parse.Parser.init(d.arena(), buf);
         p.length_fn = lengthOf;
@@ -380,9 +401,10 @@ pub const Document = struct {
     /// The indirect object `num` at `at`, or null when another object or
     /// no object is there.
     fn parseAt(d: *Document, at: usize, num: u32) ?Object {
-        if (at >= d.bytes.len) return null;
+        if (at >= d.bytes.len or d.spent()) return null;
         var p = d.parser(d.bytes);
         p.lx.pos = at;
+        defer d.parsed += p.lx.pos - at;
         const r = p.indirect() catch return null;
         if (r.ref.num != num) return null;
         return r.object;
@@ -390,9 +412,10 @@ pub const Document = struct {
 
     fn parseIn(d: *Document, stm: ObjStm, index: u32) ?Object {
         const at = stm.offsets[index];
-        if (at >= stm.data.len) return null;
+        if (at >= stm.data.len or d.spent()) return null;
         var p = d.parser(stm.data);
         p.lx.pos = at;
+        defer d.parsed += p.lx.pos - at;
         // An object in an object stream is never a stream itself.
         return p.object() catch null;
     }
@@ -425,6 +448,7 @@ pub const Document = struct {
         }
         const stm: ObjStm = .{ .data = data, .nums = nums[0..k], .offsets = offs[0..k] };
         d.objstms.put(d.arena(), num, stm) catch return null;
+        d.decoded += data.len;
         return stm;
     }
 
@@ -529,6 +553,7 @@ pub const Document = struct {
         var n: usize = 0;
         while (n < max_sections) : (n += 1) {
             if (seen.contains(off)) break;
+            if (d.spent()) return false;
             seen.put(d.arena(), off, {}) catch return false;
             const t = d.readSection(off) orelse {
                 if (d.base > 0) if (d.readSection(off +| d.base)) |t2| {
@@ -589,10 +614,12 @@ pub const Document = struct {
         lx.skipWhite();
         if (std.mem.startsWith(u8, d.bytes[lx.pos..], "xref")) {
             lx.pos += 4;
+            defer d.parsed += lx.pos - off;
             return d.readTable(&lx);
         }
         var p = d.parser(d.bytes);
         p.lx.pos = off;
+        defer d.parsed += p.lx.pos - off;
         const r = p.indirect() catch return null;
         if (r.object != .stream) return null;
         const s = r.object.stream;
@@ -630,6 +657,7 @@ pub const Document = struct {
         }
         var p = d.parser(d.bytes);
         p.lx.pos = lx.pos;
+        defer d.parsed += p.lx.pos - lx.pos;
         const t = p.object() catch return null;
         return if (t == .dict) t.dict else null;
     }
@@ -695,6 +723,8 @@ pub const Document = struct {
         if (d.scanned) return;
         d.scanned = true;
         d.repaired = true;
+        d.parsed = 0;
+        d.decoded = 0;
         d.warn("the cross-reference table is damaged: the file was scanned", .{});
         const b = d.bytes;
         var found: std.AutoHashMapUnmanaged(u32, Entry) = .empty;
@@ -722,19 +752,25 @@ pub const Document = struct {
             try found.put(d.arena(), num, .{ .offset = .{ .at = i, .gen = gen } });
         }
         // The objects found replace the table, and the trailers merge,
-        // the last one first.
+        // the last one first. The last one is read first too, so a limit
+        // of `spent` drops the oldest ones.
         d.entries = found;
         d.cache = .empty;
         d.objstms = .empty;
         var trailers: std.ArrayList(Dict) = .empty;
-        pos = 0;
-        while (std.mem.indexOfPos(u8, b, pos, "trailer")) |at| {
-            pos = at + 7;
+        pos = b.len;
+        while (std.mem.lastIndexOf(u8, b[0..pos], "trailer")) |at| {
+            pos = at;
+            if (d.spent()) break;
             var p = d.parser(b);
-            p.lx.pos = pos;
+            p.lx.pos = at + "trailer".len;
+            defer d.parsed += p.lx.pos - at;
             const t = p.object() catch continue;
             if (t == .dict) try trailers.append(d.arena(), t.dict);
         }
+        std.mem.reverse(Dict, trailers.items);
+        // The objects have their own limit.
+        d.parsed = 0;
         // The dictionaries of cross-reference streams are trailers too.
         // The loop reads a copy of the objects found, as it adds the
         // objects of object streams to `entries`.
@@ -764,6 +800,8 @@ pub const Document = struct {
             if (!d.mergeTrailer(trailers.items[k], firstT)) return error.OutOfMemory;
             firstT = false;
         }
+        // The scan is over: the reads of the document start at zero.
+        d.parsed = 0;
     }
 
     /// Finds the catalog when no trailer names it: the object of type
@@ -803,7 +841,8 @@ pub const Document = struct {
         const cat = d.catalog() orelse return error.Damaged;
         const root = cat.get("Pages") orelse Object.null;
         const base: Inherit = .{ .resources = null, .media = .{ 0, 0, 612, 792 }, .crop = null, .rotate = 0 };
-        try d.walk(root, base, 0, &seen, &out);
+        var direct: u32 = max_direct_nodes;
+        try d.walk(root, base, 0, &seen, &direct, &out);
         if (out.items.len == 0) d.warn("the page tree has no pages", .{});
         d.pages = out.items;
         return out.items;
@@ -811,7 +850,7 @@ pub const Document = struct {
 
     const Inherit = struct { resources: ?Object, media: [4]f64, crop: ?[4]f64, rotate: i64 };
 
-    fn walk(d: *Document, node: Object, inh: Inherit, depth: usize, seen: *std.AutoHashMapUnmanaged(u32, void), out: *std.ArrayList(Page)) Error!void {
+    fn walk(d: *Document, node: Object, inh: Inherit, depth: usize, seen: *std.AutoHashMapUnmanaged(u32, void), direct: *u32, out: *std.ArrayList(Page)) Error!void {
         if (depth > max_tree_depth or out.items.len >= max_pages) return;
         var ref: ?Ref = null;
         if (node == .ref) {
@@ -821,6 +860,9 @@ pub const Document = struct {
             }
             try seen.put(d.arena(), node.ref.num, {});
             ref = node.ref;
+        } else {
+            if (direct.* == 0) return;
+            direct.* -= 1;
         }
         const o = d.resolve(node);
         if (o != .dict) return;
@@ -838,7 +880,7 @@ pub const Document = struct {
         if (is_pages) {
             const k = kids orelse return;
             if (k != .array) return;
-            for (k.array) |kid| try d.walk(kid, here, depth + 1, seen, out);
+            for (k.array) |kid| try d.walk(kid, here, depth + 1, seen, direct, out);
             return;
         }
         try out.append(d.arena(), .{
@@ -1028,4 +1070,38 @@ test "a chain of streams with the length in the next stream opens" {
     const pages = try d.pageList();
     try tst.expectEqual(@as(usize, 1), pages.len);
     try tst.expectEqualStrings("q", d.resolve(pages[0].dict.get("Contents").?).stream.raw);
+}
+
+test "a repair reads a bounded number of bytes" {
+    const a = tst.allocator;
+    const head = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj\n3 0 obj << /Type /Page >> endobj\n";
+    // Each trailer, and each object, has a string to the end of the file.
+    for ([_][]const u8{ "trailer[(", " 9 0 obj [(" }) |word| {
+        var b: std.ArrayList(u8) = .empty;
+        defer b.deinit(a);
+        try b.appendSlice(a, head);
+        for (0..20_000) |i| {
+            if (word[0] == ' ') try b.print(a, " {d}", .{i + 10});
+            try b.appendSlice(a, if (word[0] == ' ') word[2..] else word);
+        }
+        try b.appendSlice(a, " trailer << /Root 1 0 R >>\n");
+        const d = try Document.open(a, b.items, .{});
+        defer d.deinit();
+        try tst.expectEqual(@as(usize, 1), (try d.pageList()).len);
+        try tst.expect(d.cut);
+    }
+}
+
+test "a page tree of direct nodes that share their array ends" {
+    const bytes =
+        \\%PDF-1.4
+        \\1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+        \\2 0 obj << /Type /Pages /Kids [3 0 R << /Kids 4 0 R >>] >> endobj
+        \\3 0 obj << /Type /Page >> endobj
+        \\4 0 obj [<< /Kids 4 0 R >> << /Kids 4 0 R >> << /Kids 4 0 R >>] endobj
+        \\trailer << /Root 1 0 R >>
+    ;
+    const d = try Document.open(tst.allocator, bytes, .{});
+    defer d.deinit();
+    try tst.expectEqual(@as(usize, 1), (try d.pageList()).len);
 }

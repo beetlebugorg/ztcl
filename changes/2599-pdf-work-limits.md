@@ -1,0 +1,2 @@
+<!-- area: Modules -->
+- **`ztcl::pdf` ends on small files that repeat their parts**: a TrueType glyph of 64 parts in 8 levels, a tint function that names one function 200 times in 8 levels, a number tree or a page tree that names its own nodes, and a file of many strings with no end made `display`, `pageinfo`, `pages`, or `open` run for minutes or without end. Each one has a limit of its total work now, and a function that a file names many times loads once.

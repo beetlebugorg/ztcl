@@ -11,28 +11,36 @@ const Document = @import("doc.zig").Document;
 const text = @import("text.zig");
 
 const max_depth = 32;
+/// The most nodes and entries that one search reads. A tree can name one
+/// node many times at each level.
+const max_steps = 1 << 20;
 
 /// The entry of a number tree with the largest key at or below `key`,
 /// and that key.
 pub fn floor(d: *Document, tree: obj.Object, key: i64) ?struct { key: i64, value: obj.Object } {
     var best: ?struct { key: i64, value: obj.Object } = null;
-    floorIn(d, tree, key, 0, &best);
+    var left: usize = max_steps;
+    floorIn(d, tree, key, 0, &left, &best);
     return if (best) |b| .{ .key = b.key, .value = b.value } else null;
 }
 
-fn floorIn(d: *Document, node: obj.Object, key: i64, depth: usize, best: anytype) void {
-    if (depth > max_depth) return;
+fn floorIn(d: *Document, node: obj.Object, key: i64, depth: usize, left: *usize, best: anytype) void {
+    if (depth > max_depth or left.* == 0) return;
+    left.* -= 1;
     const n = d.resolve(node);
     if (n != .dict) return;
     if (d.get(n.dict, "Nums")) |nums| if (nums == .array) {
         var i: usize = 0;
-        while (i + 1 < nums.array.len) : (i += 2) {
+        while (i + 1 < nums.array.len and left.* > 0) : (i += 2) {
+            left.* -= 1;
             const k = d.resolve(nums.array[i]).integer() orelse continue;
             if (k <= key and (best.* == null or k >= best.*.?.key)) best.* = .{ .key = k, .value = nums.array[i + 1] };
         }
     };
     if (d.get(n.dict, "Kids")) |kids| if (kids == .array) {
         for (kids.array) |kid| {
+            if (left.* == 0) return;
+            left.* -= 1;
             const kd = d.resolve(kid);
             if (kd != .dict) continue;
             // A kid whose range starts after the key has no entry for it.
@@ -40,7 +48,7 @@ fn floorIn(d: *Document, node: obj.Object, key: i64, depth: usize, best: anytype
                 const lo = d.resolve(lim.array[0]).integer() orelse 0;
                 if (lo > key) continue;
             };
-            floorIn(d, kid, key, depth + 1, best);
+            floorIn(d, kid, key, depth + 1, left, best);
         }
     };
 }
@@ -89,4 +97,19 @@ fn roman(out: *std.ArrayList(u8), a: std.mem.Allocator, n: u64, lower: bool) !vo
             for (s) |c| try out.append(a, if (lower) std.ascii.toLower(c) else c);
         }
     }
+}
+
+test "a number tree that names its own node ends" {
+    const bytes =
+        \\%PDF-1.4
+        \\1 0 obj << /Type /Catalog /Pages 2 0 R /PageLabels 4 0 R >> endobj
+        \\2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj
+        \\3 0 obj << /Type /Page >> endobj
+        \\4 0 obj << /Nums [0 << /P (x) >>] /Kids [4 0 R 4 0 R 4 0 R 4 0 R] >> endobj
+        \\trailer << /Root 1 0 R >>
+    ;
+    const d = try Document.open(std.testing.allocator, bytes, .{});
+    defer d.deinit();
+    const l = (try pageLabel(d, d.arena(), 0)).?;
+    try std.testing.expectEqualStrings("x", l);
 }
