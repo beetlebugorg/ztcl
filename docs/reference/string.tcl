@@ -376,7 +376,7 @@ command string {
 
             - `*` matches any text, also an empty one.
             - `?` matches one character.
-            - `[chars]` matches one character of the set. `a-z` in a set is a range. A set with no `]` runs to the end of the pattern. A set has no negation: `^` and `!` are characters of the set.
+            - `[chars]` matches one character of the set. `a-z` in a set is a range. A set with no `]` runs to the end of the pattern. A set has no negation: `^`, `!`, and a backslash are characters of the set, and the first `]` closes it.
             - `\x` matches the character x, so `\*` matches a star.
 
             An empty PATTERN matches only an empty STRING, and `*` matches each string.
