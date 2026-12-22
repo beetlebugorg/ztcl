@@ -29,7 +29,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `zig build -Dcext=true` | Builds the Debug `ztcl` program with the C API. The Tcl 9.1 suite and jit-diff use this one program. No check compiles a program of its own. |
 | `zig build test` | Runs the unit tests. |
 | `zig build run -- script.tcl` | Runs a script. |
-| `zig build bench` | Runs the point proc benchmark. |
+| `zig build bench` | Runs the benchmarks of the point procs and of the metrics core. `zig build metrics-bench` runs the second one alone. |
 | `zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench.tcl --tclsh tclsh` | Compares the scripts in `bench/` with a tclsh. `--tclsh NAME=PATH`, given more than once, adds a column for each release. A time counts only when the output of ztcl equals the output of the tclsh. |
 | `zig build wasm` | Builds the WebAssembly library. |
 | `node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm` | Tests `web/ztcl.mjs` and the Node.js example. |

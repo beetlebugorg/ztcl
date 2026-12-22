@@ -183,7 +183,7 @@ CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/b
 ## Benchmarks
 
 ```sh
-zig build bench                                 # the point procs
+zig build bench                                 # the point procs and the metrics core
 zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench.tcl --tclsh <path to tclsh>  # the scripts in bench/
 ```
 

@@ -965,7 +965,19 @@ pub fn build(b: *std.Build) void {
     }) });
     const bench_run = b.addRunArtifact(bench_exe);
     bench_run.addPassthruArgs();
-    b.step("bench", "Run the benchmark of the point procs").dependOn(&bench_run.step);
+    const bench_step = b.step("bench", "Run the benchmarks of the point procs and of the metrics");
+    bench_step.dependOn(&bench_run.step);
+    // The time of one record of the metrics core (docs/dev/metrics.md).
+    // It runs after the point procs, so that each one has the CPU alone.
+    const metrics_exe = b.addExecutable(.{ .name = "metrics-bench", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/metrics/bench.zig"),
+        .target = target,
+        .optimize = .fast,
+    }) });
+    const metrics_run = b.addRunArtifact(metrics_exe);
+    metrics_run.step.dependOn(&bench_run.step);
+    bench_step.dependOn(&metrics_run.step);
+    b.step("metrics-bench", "Run the benchmark of the metrics").dependOn(&b.addRunArtifact(metrics_exe).step);
 
     // The full compile of an app (tools/bench/compile-bench.zig).
     const cbench_exe = b.addExecutable(.{ .name = "compile-bench", .root_module = b.createModule(.{
