@@ -108,7 +108,7 @@ command interp {
             value LIST
             type {list of capability names}
             summary {Gives the child only some capabilities of its parent.}
-            description {The child gets only the capabilities of LIST, such as `socket` and `file`, and no command of the others. Each name must be a capability that the parent has, visible or hidden: a child never has more capabilities than its parent. An empty list gives the child none. With `-safe`, the commands of the capabilities of LIST are hidden as usual. Each child of the child has at most its capabilities. The network policy of the child is that of its parent. The message of a bad option lists only `-safe` and `--`.}
+            description {The child gets only the capabilities of LIST, such as `socket` and `file`, and no command of the others. Each name must be a capability that the parent has, visible or hidden: a child never has more capabilities than its parent. An empty list gives the child none. No capability gives `exit`: a child with no `-safe` has the `exit` of its parent, also with an empty list, and can end the program. With `-safe`, the commands of the capabilities of LIST are hidden as usual. Each child of the child has at most its capabilities. The network policy of the child is that of its parent. The message of a bad option lists only `-safe` and `--`.}
             example {interp create -capabilities {} bare; interp eval bare {info commands interp}} {}
             error {interp create -capabilities {bogus} x} {unknown capability "bogus"} {TCL VALUE CAPABILITY}
             error {interp create -capabilities {exec} x} {the parent has no capability "exec"} {TCL VALUE CAPABILITY}

@@ -122,6 +122,37 @@ test "interp create -capabilities keeps a subset of the capabilities of the pare
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
 
+/// The visible and the hidden commands of the child `c`.
+const names = "lsort [concat [c eval {concat [info commands ::*] [info commands ::tcl::*] [info commands ::ztcl::*]}] [interp hidden c]]";
+
+test "interp create -capabilities: a child gets no command of another capability (#2601)" {
+    const C = tcl.interp.Capability;
+    const own = @backingInt(C.interp);
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| for ([_][]const u8{ "", "-safe", "-safe -strict" }) |safe| {
+        var bare: tcl.Interp = undefined;
+        try bare.init(std.testing.allocator);
+        defer bare.deinit();
+        try bare.setTclVersion(ver);
+        try bare.allow(own);
+        const q = std.fmt.allocPrint;
+        const want = try ev(&bare, try q(bare.alloc(), "interp create {s} -capabilities {{}} c; {s}", .{ safe, names }));
+        for (std.enums.values(C)) |c| {
+            var it: tcl.Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            try it.setTclVersion(ver);
+            try it.allow(own | @backingInt(C.clock) | @backingInt(c));
+            const got = try ev(&it, try q(it.alloc(), "interp create {s} -capabilities {{}} c; {s}", .{ safe, names }));
+            errdefer std.debug.print("capability {s}, options {s}\n", .{ @tagName(c), safe });
+            try t.expectEqualStrings(want, got);
+            // A child of a child with no `clock` has none, and a list with
+            // `clock` gives it.
+            try expectCase(&it, "interp delete c; interp create -safe -capabilities interp a; interp eval a {interp create -safe g}; interp eval {a g} {info commands clock}", "");
+            try expectCase(&it, "interp create -safe -capabilities clock d; d eval {info commands clock}", "clock");
+        }
+    };
+}
+
 test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

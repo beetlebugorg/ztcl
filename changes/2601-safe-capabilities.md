@@ -1,0 +1,3 @@
+<!-- area: Security -->
+- **A child of `interp create -capabilities LIST` could load a C package that LIST did not allow** (#2601). It got the `load` of its parent, also with an empty list, and a C package has the full power of the user account. This concerns a build with `-Dcext`, a parent with the capability `cext`, and a child with `-capabilities` and no `-safe`, since 1.0.0-beta.26. The child now needs `cext` in LIST. Until you update, create such a child with `-safe`.
+- **A child of `interp create -safe -capabilities LIST` had `clock` with no `clock` in LIST** (#2601), so an empty list did not keep the time from a sandbox.

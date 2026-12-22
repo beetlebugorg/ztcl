@@ -193,7 +193,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
 
 const usage = "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?";
 
-fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var i: usize = 1;
     var global = false;
     // Options come only before the last word, as in Tcl_LoadObjCmd.

@@ -91,6 +91,16 @@ fn replacesLoad(cc: *const interp.Command, pc: *const interp.Command) bool {
     return cc.impl == .native and cc.impl.native == own and !(pc.impl == .native and pc.impl.native == own);
 }
 
+/// Whether a child with the list `caps` of `-capabilities` gets the `load`
+/// command `pc` of its parent. The loader of C packages needs `cext`, and
+/// each other `load` needs `cext` or `package`.
+fn listHasLoad(pc: *const interp.Command, caps: ?u64) bool {
+    const keep = caps orelse return true;
+    const c = @backingInt(interp.Capability.cext);
+    const own = if (comptime !interp.cext_mod.supported) false else pc.impl == .native and pc.impl.native == interp.cext_mod.cmdLoad;
+    return keep & (if (own) c else c | @backingInt(interp.Capability.package)) != 0;
+}
+
 /// A call from `from` into `to`. A call into an interpreter that is not
 /// below `from`, such as an alias into a parent, starts a new chain of
 /// limits, and its units do not count in `from`.
@@ -342,6 +352,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         // Tcl gives each child both. A parent with neither gives none.
         for ([_][]const u8{ "exit", "load" }) |n| {
             const pc = it.commands.get(n) orelse continue;
+            if (eql(n, "load") and !listHasLoad(pc, caps)) continue;
             if (child.commands.get(n)) |cc| if (!replacesLoad(cc, pc)) continue;
             const ca = child.alloc();
             const c = try ca.create(interp.Command);
@@ -359,7 +370,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         const reach = (it.capabilities | it.hidden_caps) & (caps orelse std.math.maxInt(u64));
         try child.allow(reach & event);
         const no = event | @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm);
-        try giveCaps(it, child, reach & ~@as(u64, no));
+        try giveCaps(it, child, reach & ~@as(u64, no), caps);
     }
     if (child.tclsh_init and !child.is_safe) try initScript(it, child);
     // A safe child reads the plain natives that it has in common with
@@ -391,6 +402,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         for ([_][]const u8{ "::tcl::mathfunc::max", "::tcl::mathfunc::min", "clock" }) |n| {
             const key = if (std.mem.startsWith(u8, n, "::")) n[2..] else n;
             if (t9 and !eql(key, "clock")) continue;
+            // `-capabilities` with no `clock` gives no alias either.
+            if (eql(key, "clock")) if (caps) |keep| if (keep & @backingInt(interp.Capability.clock) == 0) continue;
             if (!it.commands.contains(key)) continue;
             const own = child.commands.fetchRemove(key);
             if (t9 and !child.safe_strict) if (own) |kv| {
@@ -514,9 +527,11 @@ fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// `tcl:file:NAME`, `encoding dirs` is `tcl:encoding:dirs`, and `exit`
 /// and `load` of the parent are hidden commands of the child.
 ///
+/// `listed` is the list of `-capabilities`, for `load`.
+///
 /// A command that the child had stays as it was, and a global variable
 /// that a capability made goes (`env`, `auto_path`).
-fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
+fn giveCaps(parent: *Interp, child: *Interp, bits: u64, listed: ?u64) Error!void {
     const a = child.alloc();
     const strict = child.safe_strict;
     const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);
@@ -617,6 +632,7 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
         for ([_][]const u8{ "exit", "load" }) |n| {
             if (child.commands.contains(n)) continue;
             const pc = parent.commands.get(n) orelse continue;
+            if (eql(n, "load") and !listHasLoad(pc, listed)) continue;
             if (child.hidden.get(n)) |cc| if (!replacesLoad(cc, pc)) continue;
             const c = try a.create(interp.Command);
             c.* = .{ .name = n, .impl = pc.impl, .ctx = pc.ctx };
