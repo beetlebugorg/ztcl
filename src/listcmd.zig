@@ -412,7 +412,7 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const pat_v = argv[argv.len - 1];
     const pat = try it.str(pat_v);
     const typed = match == .exact or match == .sorted;
-    const want_i: i64 = if (typed and kind == .integer) try it.int(pat_v) else 0;
+    const want_i: i64 = if (typed and kind == .integer) try more.sortInt(it, pat_v) else 0;
     const want_f: f64 = if (typed and kind == .real) try it.real(pat_v) else 0;
     var first: usize = 0;
     if (start_v) |sv| {
@@ -452,7 +452,7 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const key = try searchKey(it, items, @as(usize, @intCast(g)) * stride + lead, path);
             // The order of the pattern against the item.
             var o: std.math.Order = switch (kind) {
-                .integer => std.math.order(want_i, try it.int(key)),
+                .integer => std.math.order(want_i, try more.sortInt(it, key)),
                 .real => std.math.order(want_f, try it.real(key)),
                 .dictionary => more.dictOrder(pat, try it.str(key)),
                 .ascii => if (nocase) std.ascii.orderIgnoreCase(pat, try it.str(key)) else std.mem.order(u8, pat, try it.str(key)),
@@ -487,7 +487,7 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .regexp => if (comptime features.on("regexp")) try regex.matches(it, pat, try it.str(key), nocase) else return features.fail(it, "regexp", "lsearch -regexp"),
             .exact, .sorted => blk: {
                 order = switch (kind) {
-                    .integer => std.math.order(try it.int(key), want_i),
+                    .integer => std.math.order(try more.sortInt(it, key), want_i),
                     .real => std.math.order(try it.real(key), want_f),
                     .dictionary => more.dictOrder(try it.str(key), pat),
                     .ascii => if (nocase) std.ascii.orderIgnoreCase(try it.str(key), pat) else std.mem.order(u8, try it.str(key), pat),
