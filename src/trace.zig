@@ -409,6 +409,11 @@ pub fn removeTarget(it: *Interp, name: []const u8, ops: u8, ctx: anytype, compti
 /// whole array, then those of the element, as in Tcl. An error of an
 /// unset trace does not stop the others.
 fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Error!?[]const u8 {
+    return fireOf(it, t, name, idx, op, false);
+}
+
+/// `fire`. With `elem_only`, the traces of the whole array do not run.
+fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, elem_only: bool) Error!?[]const u8 {
     it.dropElem();
     // The name of an element link applies to this event only. A script
     // that the trace runs starts with no such name.
@@ -417,6 +422,9 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
     // While the traces of the whole array run, an element access skips
     // the traces of the array, as in TclCallVarTraces (generic/tclTrace.c).
     var skip_whole = false;
+    // Tcl 8.6 does not know the array of an element link, so the link runs
+    // only the traces of the element.
+    const alone = elem_only or (shown != null and !it.tcl9());
     var link: ?*const Active = t.busy;
     while (link) |l| : (link = l.next) {
         if (l.idx == null) {
@@ -434,7 +442,7 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
     for ([_]bool{ false, true }) |elem_pass| for (snapshot) |tr| {
         if (tr.ops & op == 0) continue;
         if ((tr.elem != null) != elem_pass) continue;
-        if (skip_whole and tr.elem == null) continue;
+        if ((skip_whole or alone) and tr.elem == null and tr.flag == null and tr.probe == null) continue;
         if (tr.elem) |e| {
             const i = idx orelse continue;
             if (!eql(e, i)) continue;
@@ -535,13 +543,18 @@ pub noinline fn exists(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const 
         if (e.array.v != .traced or idx != null) return idx == null and cell.exists();
         it.traces.shown = name;
         defer it.traces.shown = null;
-        return exists(it, e.array, e.name, e.index);
+        // Through a link, only the traces of the element run, as in Tcl.
+        return existsIn(it, e.array, e.name, e.index, true);
     }
+    return existsIn(it, cell, name, idx, false);
+}
+
+fn existsIn(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, elem_only: bool) Error!bool {
     const t = cell.v.traced;
     // The read trace of `tcl_precision` makes the variable.
     if (t.precision and t.inner == .undef) _ = try read(it, cell, name, null);
     if (idx == null or t.inner == .arr) {
-        _ = try fire(it, t, name, idx, op_read);
+        _ = try fireOf(it, t, name, idx, op_read, elem_only);
         it.traces.info = null;
     }
     // The script can end the traced form of the cell, so the test reads the
