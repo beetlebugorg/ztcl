@@ -904,12 +904,15 @@ pub fn arrayOp(it: *Interp, cell: *Var, name: []const u8) Error!void {
 }
 
 /// Runs the `array` traces of an element with no value. Tcl runs none for
-/// an element that has one, and none of the whole array.
-pub fn arrayElemOp(it: *Interp, cell: *Var, name: []const u8, idx: []const u8) Error!void {
+/// an element that has one, and none for an element with no array trace of
+/// its own. With `elem_only`, the traces of the whole array do not run.
+pub fn arrayElemOp(it: *Interp, cell: *Var, name: []const u8, idx: []const u8, elem_only: bool) Error!void {
     const t = cell.v.traced;
     if (t.inner == .val or (t.inner == .arr and t.inner.arr.contains(idx))) return;
-    if (try fireOf(it, t, name, idx, op_array, true)) |msg| {
-        return traceFail(it, "array", "can't trace array", name, idx, msg);
+    if (!hasArrayTrace(t, idx)) return;
+    const shown = it.traces.shown;
+    if (try fireOf(it, t, name, idx, op_array, elem_only)) |msg| {
+        return traceFail(it, "array", "can't trace array", shown orelse name, if (shown == null) idx else null, msg);
     }
 }
 
