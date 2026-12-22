@@ -423,6 +423,34 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     return peek(it, cell, name, idx, shown);
 }
 
+/// `info exists` of a cell with traces, or of a link to an element of an
+/// array with traces. The read traces run first, as in Tcl: they can make
+/// or unset the variable. An error of a trace is dropped.
+pub noinline fn exists(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!bool {
+    if (cell.v == .elem) {
+        const e = cell.v.elem;
+        if (e.array.v != .traced or idx != null) return idx == null and cell.exists();
+        it.traces.shown = name;
+        defer it.traces.shown = null;
+        return exists(it, e.array, e.name, e.index);
+    }
+    const t = cell.v.traced;
+    // The read trace of `tcl_precision` makes the variable.
+    if (t.precision and t.inner == .undef) _ = try read(it, cell, name, null);
+    if (idx == null or t.inner == .arr) {
+        _ = try fire(it, t, name, idx, op_read);
+        it.traces.info = null;
+    }
+    // The script can end the traced form of the cell, so the test reads the
+    // cell again.
+    const i = idx orelse return cell.exists();
+    return switch (cell.v) {
+        .arr => |m| m.contains(i),
+        .traced => |now| now.inner == .arr and now.inner.arr.contains(i),
+        else => false,
+    };
+}
+
 /// The value after the traces, with no trace run.
 fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, shown: ?[]const u8) Error!Value {
     it.dropElem();
