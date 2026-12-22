@@ -745,7 +745,11 @@ fn reserveRest(it: *Interp, c: *Channel) Error!void {
     };
     _ = sys.seek(c.fd, cur, 0);
     if (end <= cur) return;
-    const rest: usize = @intCast(@min(end - cur, 1 << 30));
+    // The length can have no meaning: the end of a directory is near 2^63
+    // on ext4 and overlayfs. The buffer then grows with the bytes that
+    // come, as for a file above 1 GiB.
+    if (end - cur > 1 << 30) return;
+    const rest: usize = @intCast(end - cur);
     // The extra 16 KiB is the room of the read that finds the end.
     try c.rbuf.ensureUnusedCapacity(it.alloc(), rest + 16384);
 }
