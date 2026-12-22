@@ -2942,8 +2942,8 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         if (args.len < 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} name ?name ...?\"", .{try it.str(argv[0])});
         for (args) |v| {
             const name = try it.str(v);
-            const m = methods.get(name);
-            if (m == null or m.?.kind == .none) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name}), "method {s} does not exist", .{name});
+            // The entry of an `export` with no method goes too, as in Tcl.
+            if (!methods.contains(name)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name}), "method {s} does not exist", .{name});
             _ = methods.orderedRemove(name);
         }
         return Value.empty;
@@ -2952,14 +2952,11 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} oldName newName\"", .{try it.str(argv[0])});
         const from = try it.str(args[0]);
         const to = try it.str(args[1]);
-        const m = methods.get(from);
-        if (m == null or m.?.kind == .none) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{from}), "method {s} does not exist", .{from});
-        if (methods.get(to)) |x| {
-            if (x.kind != .none) return it.failCode("TCL OO RENAME_OVER", "method called {s} already exists", .{to});
-        }
+        const m = methods.get(from) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{from}), "method {s} does not exist", .{from});
+        if (methods.contains(to)) return it.failCode("TCL OO RENAME_OVER", "method called {s} already exists", .{to});
         _ = methods.orderedRemove(from);
-        m.?.name = try a.dupe(u8, to);
-        try methods.put(a, m.?.name, m.?);
+        m.name = try a.dupe(u8, to);
+        try methods.put(a, m.name, m);
         return Value.empty;
     }
     if (eql(s, "variable") or eql(s, "filter")) {
