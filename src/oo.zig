@@ -1138,7 +1138,11 @@ fn inherits(c: *const Object, top: *const Object) bool {
 }
 
 fn isA(o: *const Object, c: *const Object) bool {
-    if (inherits(o.class, c)) return true;
+    return inherits(o.class, c) or isMixed(o, c);
+}
+
+/// The class `c` is a mixin of the object itself, or an ancestor of one.
+fn isMixed(o: *const Object, c: *const Object) bool {
     for (o.rd().mixins.items) |m| if (inherits(m, c)) return true;
     return false;
 }
@@ -3484,8 +3488,8 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
         const x = o orelse return .{ .int = 0 };
         const c = lookup(it, try it.str(args[2])) orelse return .{ .int = 0 };
         if (c.cls == null) return .{ .int = 0 };
-        if (eql(cat, "mixin")) return .{ .int = @intFromBool(has(x.rd().mixins.items, c)) };
-        return .{ .int = @intFromBool(isA(x, c)) };
+        if (eql(cat, "mixin")) return .{ .int = @intFromBool(isMixed(x, c)) };
+        return .{ .int = @intFromBool(inherits(x.class, c)) };
     }
     if (eql(s, "call") and args.len != 2) return it.wrongArgs("info object call objName methodName");
     const o = try need(it, args[0]);
