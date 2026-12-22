@@ -139,6 +139,7 @@ The servers of the client are the `nameserver` lines of `/etc/resolv.conf` (the 
 - Some errors of core commands still have the error code `NONE`. Arithmetic errors, wrong argument counts, list syntax, and lookups have the codes of Tcl.
 - Unicode classes and case maps use a small model of the Unicode tables.
 - `Interp.compact` drops traces.
+- At level 8.6, `lappend v x` in a script that `eval`, `uplevel`, or a variable gives to a proc runs no read trace of `v`. tclsh 8.6 runs the trace there, and tclsh 9.1 does not.
 - A value from `eval` in Zig is valid until the next call into the interpreter. `Interp.hold` keeps it longer.
 
 ## Tcl 9
