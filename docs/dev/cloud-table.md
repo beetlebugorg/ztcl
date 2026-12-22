@@ -75,3 +75,31 @@ a newline as `%0A`, and `=` as `%3D`.
    `^[A-Za-z0-9_]+(\[\])?(\.[A-Za-z0-9_]+(\[\])?)*$` is not written: warn
    `cloud-models: skip the waiter NAME`.
 8. Documentation text of the model is never written.
+## The reader
+
+`src/cloud/table.zig` reads a table into Zig structures with `load`.
+The generic client uses them. The reader has nothing that only AWS has.
+
+1. A value of `-` is the empty string, except in the `in=` and `out=` of
+   an `op` record, where `-` is no shape.
+2. `%XX` (two hex digits, either case) is decoded in each value. A `%`
+   with no two hex digits after it is an error.
+3. A shape name in an `m`, `list`, `map`, or `op` record is resolved to
+   the index of its `shape` record after the whole text is read.
+4. The ops, shapes, pages, and waiters must be sorted by name in byte
+   order. The reader checks the order, and the lookups use binary
+   search.
+5. An `m` record belongs to the last `shape ... structure` record before
+   it.
+6. A table has at most 100,000 shapes, 10,000 operations, and 64 MiB of
+   text.
+
+An error gives `error.BadTable` with the line (counted from 1) and one
+of these texts: `not a table of version 1`, `no provider`, `no service`,
+`unknown record`, `unknown field`, `bad escape`, `unknown shape`,
+`duplicate name`, `not sorted`, `member outside a structure`,
+`bad number`, `not a structure`, and `too large`. An empty line, or a
+line with a field and no name, is `unknown record`.
+
+`src/cloud/val.zig` has the value tree that the protocols read and
+write, and `src/cloud/models.zig` the list of the tables in the build.
