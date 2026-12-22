@@ -3388,7 +3388,7 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
     if (eql(s, "call")) {
         var chain: std.ArrayList(Link) = .empty;
         var name = try it.str(args[1]);
-        try chainOf(it, o, name, &chain, false);
+        try chainOf(it, o, name, &chain, true);
         var real = false;
         for (chain.items) |l| {
             if (!l.filter) real = true;
@@ -3462,7 +3462,7 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
         try classFilters(a, o, &filters, 0);
         for (filters.items) |f| try classLinks(a, o, f, &chain, true, 0, 0, .all);
         const before = chain.items.len;
-        try classLinks(a, o, name, &chain, false, 0, 0, .all);
+        try classLinks(a, o, name, &chain, false, 0, 0, .{ .public = true });
         if (chain.items.len == before) {
             try classLinks(a, o, "unknown", &chain, false, 0, 0, .all);
             return callList(it, o, chain.items, "unknown", true);

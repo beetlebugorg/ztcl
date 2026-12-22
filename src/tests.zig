@@ -5274,6 +5274,13 @@ test "oo: an export in a mixin does not change the methods of the class (#2599)"
     });
 }
 
+test "oo: info class call and info object call give the chain of a public call (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method k {} {}; unexport k}; A create a; list [info class call A k] [info object call a k]", "{{unknown unknown ::oo::object {core method: \"unknown\"}}} {{unknown unknown ::oo::object {core method: \"unknown\"}}}", null },
+        .{ "oo::class create A {method k {} {}; unexport k}; oo::class create B {superclass A; method k {} {}}; list [info class call B k] [info object call [B new] k]", "{{method k ::B method} {method k ::A method}} {{method k ::B method} {method k ::A method}}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
