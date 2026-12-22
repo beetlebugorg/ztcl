@@ -159,3 +159,36 @@ test "http: a Host in -headers takes the place of the default" {
         \\lreplace $out 3 3
     , "{Host: foo.example} {Host: bar.example} {Host: a.example, b.example} 1");
 }
+
+test "http: a reset in a callback of the body ends the request" {
+    try run(
+        \\set h "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+        \\set stop {apply {{t args} {http::reset $t}}}
+        \\foreach {reply opts} [list \
+        \\    "${h}Content-Length: 100\r\n\r\nab" [list -progress $stop] \
+        \\    "${h}Transfer-Encoding: chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n" [list -progress $stop] \
+        \\    "${h}Content-Length: 100\r\n\r\nab" [list -progress {apply {{t args} {http::reset $t; error late}}}] \
+        \\    "${h}Content-Length: 100\r\n\r\nab" [list -progress $stop -handler {apply {{s t} {string length [read $s 10]}}}]] {
+        \\    set srv [serve $reply]
+        \\    lappend out [http::status [http::geturl $url {*}$opts]]
+        \\    set t [http::geturl $url {*}$opts -command {apply {{t} {set ::done [http::status $t]}}}]
+        \\    vwait ::done
+        \\    after 20 {set ::go 1}
+        \\    vwait ::go
+        \\    lappend out $::done [http::status $t] [http::error $t]
+        \\    close $srv
+        \\}
+        \\# A callback that frees the token.
+        \\set srv [serve "${h}Content-Length: 2\r\n\r\nab"]
+        \\set free {apply {{t args} {http::cleanup $t}}}
+        \\foreach opts [list [list -progress $free] [list -handler {apply {{s t} {http::cleanup $t; return 0}}}]] {
+        \\    set t [http::geturl $url {*}$opts]
+        \\    lappend out [array exists $t]
+        \\}
+        \\set t [http::geturl $url -command {apply {{t} {set ::done 1; http::cleanup $t; error late}}}]
+        \\vwait ::done
+        \\lappend out [array exists $t]
+        \\close $srv
+        \\set out
+    , "reset reset reset {} reset reset reset {} reset {bgerror late} {bgerror late} reset reset {} reset reset reset {} 0 0 0");
+}
