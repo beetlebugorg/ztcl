@@ -335,6 +335,10 @@ pub fn upvar(it: *Interp, frame: *interp.Frame, other: []const u8, local: []cons
     const spaced = Interp.qualified(base);
     const moved = spaced and !eql(saved, frame.space);
     if (moved) it.setNs(frame.space);
+    if (spaced and !it.parentNsExists(base) and try it.findVar(frame, base, false) == null) {
+        if (moved) it.setNs(saved);
+        return noParent(it, "access", other, base);
+    }
     const target = if (elem == null) it.linkTarget(frame, base) else it.findVar(frame, base, true);
     if (moved) it.setNs(saved);
     const cell = (try target).?;
@@ -349,6 +353,12 @@ pub fn upvar(it: *Interp, frame: *interp.Frame, other: []const u8, local: []cons
         else => return notArray(it, other, base),
     }
     try it.linkVar(local, try it.elemCell(cell, base, at));
+}
+
+/// The error of a variable `name` whose name `base` has a namespace that
+/// does not exist.
+pub fn noParent(it: *Interp, verb: []const u8, name: []const u8, base: []const u8) Error {
+    return it.failWord("TCL LOOKUP VARNAME", base, "can't {s} \"{s}\": parent namespace doesn't exist", .{ verb, name });
 }
 
 fn notArray(it: *Interp, name: []const u8, base: []const u8) Error {

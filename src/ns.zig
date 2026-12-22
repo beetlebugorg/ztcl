@@ -1048,6 +1048,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         while (i + 1 < args.len) : (i += 2) {
             const other = try it.str(args[i]);
             const full = if (space.len > 0) try std.fmt.allocPrint(a, "{s}::{s}", .{ space, other }) else other;
+            if (std.mem.indexOf(u8, other, "::") != null and !it.parentNsExists(try std.fmt.allocPrint(a, "::{s}", .{full}))) return cmds.noParent(it, "access", other, Interp.splitName(other)[0]);
             const target = try it.globalVar(full);
             try it.linkVar(try it.str(args[i + 1]), target);
         }
