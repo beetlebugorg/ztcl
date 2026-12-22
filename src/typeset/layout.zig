@@ -23,9 +23,13 @@
 //!
 //! A paragraph runs through up to four passes of the line breaker: no
 //! hyphens and tolerance 100, then hyphens and tolerance 200, then extra
-//! stretch, then any break. Each line uses margin kerning: a period, a
-//! comma, a hyphen, or a quote at the end of a line goes a part of its
-//! width into the margin, so the edge of the text looks straight.
+//! stretch, then any break. The breaker sees two kinds of
+//! microtypography, so the breaks take them into account. Margin
+//! kerning: a period, a comma, a hyphen, or a quote at the end of a line
+//! goes a part of its width into the margin, so the edge of the text
+//! looks straight. Font expansion: each word of the text font can get
+//! `expansion` (2% by default) wider or narrower with the spaces of its
+//! line, so the spaces vary less.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -75,6 +79,9 @@ pub const Style = struct {
     head_size: f32 = 7.5,
     tolerance: f32 = 200,
     hyphen_penalty: f32 = 50,
+    /// The most that the letters of a word get wider or narrower to fill
+    /// a line, as a share of their width (font expansion). 0 turns it off.
+    expansion: f32 = 0.02,
     first_folio: u32 = 1,
     text: Rgb = .{ 0.08, 0.08, 0.08 },
     gray: Rgb = .{ 0.42, 0.42, 0.42 },
@@ -463,6 +470,7 @@ pub const Ctx = struct {
                     inf.rise = rise;
                     // The frame of a key is part of its width.
                     if (inf.kbd) item.width += 2 * kbdPad(inf.size);
+                    if (!(sp.style.code or sp.style.kbd) and font != c.f.mono and font != c.f.mono_bold) c.microtype(item, inf.*);
                 };
                 if (pending_index.items.len > 0) {
                     infos.items[infos.items.len - 1].index = try pending_index.toOwnedSlice(c.a);
@@ -577,7 +585,7 @@ pub const Ctx = struct {
 
     fn addHyphen(c: *Ctx, items: *std.ArrayList(knuth.Item), infos: *std.ArrayList(BoxInfo), font: u32, size: f32, width: bool, penalty: f32) !void {
         const hw = if (width) c.widthOf(try c.shape(font, size, "-", false)) else 0;
-        try items.append(c.a, .{ .kind = .penalty, .width = hw, .penalty = penalty, .flagged = true });
+        try items.append(c.a, .{ .kind = .penalty, .width = hw, .penalty = penalty, .flagged = true, .protrude = hw * 0.5 });
         try infos.append(c.a, .{ .font = font, .size = size });
     }
 
@@ -1771,6 +1779,19 @@ pub const Ctx = struct {
         return b;
     }
 
+    /// Sets the font expansion and the margin kerning of the box of a
+    /// word of the text font.
+    fn microtype(c: *Ctx, item: *knuth.Item, inf: BoxInfo) void {
+        if (item.kind != .box or inf.glyphs.len == 0) return;
+        const e = std.math.clamp(c.st.expansion, 0, 0.1);
+        item.stretch = item.width * e;
+        item.shrink = item.width * e;
+        const last = lastCp(inf.text);
+        item.protrude = protrusion(last) * charWidth(c, inf, last);
+        const first = firstCp(inf.text);
+        if (first == '\u{201c}' or first == '\u{2018}') item.protrude_left = protrusion(first) * charWidth(c, inf, first);
+    }
+
     fn protrusion(cp: u21) f32 {
         return switch (cp) {
             '.', ',' => 0.6,
@@ -1807,18 +1828,14 @@ pub const Ctx = struct {
         var w: f32 = 0;
         var y_s: f32 = 0;
         var z_s: f32 = 0;
-        var last_box: ?u32 = null;
-        var first_box: ?u32 = null;
         var k = start;
         while (k < end) : (k += 1) {
             const it = p.items[k];
             switch (it.kind) {
                 .box => {
                     w += it.width;
-                    if (p.infos[k].glyphs.len > 0) {
-                        last_box = k;
-                        if (first_box == null) first_box = k;
-                    }
+                    y_s += it.stretch;
+                    z_s += it.shrink;
                 },
                 .glue => {
                     w += it.width;
@@ -1831,20 +1848,9 @@ pub const Ctx = struct {
         const brk = p.items[end];
         const hyphen = brk.kind == .penalty and brk.width > 0;
         if (hyphen) w += brk.width;
-        var pr: f32 = 0;
-        var pl: f32 = 0;
-        if (hyphen) {
-            pr = brk.width * 0.5;
-        } else if (last_box) |lb| {
-            const inf = p.infos[lb];
-            const cp = lastCp(inf.text);
-            if (inf.font != c.f.mono and inf.font != c.f.mono_bold) pr = protrusion(cp) * c.doc.font(inf.font).unitsPerEm() * 0 + protrusion(cp) * charWidth(c, inf, cp);
-        }
-        if (first_box) |fb| {
-            const inf = p.infos[fb];
-            const cp = firstCp(inf.text);
-            if (cp == '\u{201c}' or cp == '\u{2018}') pl = protrusion(cp) * charWidth(c, inf, cp);
-        }
+        // The same margin kerning as the breaker used.
+        const pr = knuth.protrudeRight(p.items, end);
+        const pl = knuth.protrudeLeft(p.items, start);
         const last_line = brk.kind == .penalty and brk.penalty <= -knuth.inf_penalty;
         const target = l.width + pr + pl;
         var r: f32 = 0;
@@ -1886,8 +1892,12 @@ pub const Ctx = struct {
                         try c.doc.line(c.cur_page, x1k, bot, x1k, bot + h, lw, c.st.rule);
                         gx += pad;
                     }
+                    // Font expansion: the box gets the share of the ratio
+                    // of its stretch or shrink, and its letters a scale.
+                    const dw = if (r >= 0) r * it.stretch else r * it.shrink;
                     if (inf.glyphs.len > 0) {
-                        try c.doc.glyphRun(c.cur_page, inf.font, inf.size, gx, y + inf.rise, inf.glyphs, inf.text, inf.color);
+                        const hscale = if (it.width > 0) 1 + dw / it.width else 1;
+                        try c.doc.glyphRunScaled(c.cur_page, inf.font, inf.size, gx, y + inf.rise, inf.glyphs, inf.text, inf.color, hscale);
                         for (inf.index) |term| try c.index.append(c.a, .{ .term = term, .page = c.cur_folio });
                     }
                     if (inf.link.len > 0) {
@@ -1897,7 +1907,7 @@ pub const Ctx = struct {
                             link_url = inf.link;
                         }
                     } else try c.flushLink(&link_from, link_url, x, y);
-                    x += it.width;
+                    x += it.width + dw;
                 },
                 .glue => {
                     x += it.width + (if (r >= 0) r * it.stretch else r * it.shrink);
