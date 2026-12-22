@@ -45,7 +45,7 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 | `file` | `file`, `glob`, `cd`, and `pwd`. | Off |
 | `embedded` | Reads of the zip mounts of a program of `ztcl build` (`//zipfs:/`). A path outside a mount is an error. | Off |
 | `event` | `after`, `vwait`, `update`, and `fileevent`. | Off |
-| `socket` | `socket`, inside the network policy of the embedder. A rule of `in:` of the policy only lets peers of its range connect to a server of the script: it allows no connection out and no DNS answer in its range ([the network policy](docs/language.md)). | Off. The policy is `loopback` when it is on. |
+| `socket` | `socket`, inside the network policy of the embedder. A rule of `in:` of the policy only lets peers of its range connect to a server of the script: it allows no connection out and no DNS answer in its range. A rule of `dns:` only lets `ztcl::dns resolve` ask for the addresses of its names: it allows no connection, and no address of an answer goes into the policy. The names of the lookups leave the machine, so `dns:*` lets a script send data out ([the network policy](docs/language.md)). | Off. The policy is `loopback` when it is on. |
 | `exec` | `exec`, `pid`, command pipelines, and `ztcl::pty`. Not sandboxed. | Off |
 | `random` | Entropy of the system for `random_get` of the WASI imports of `ztcl::wasm`. | Off |
 | `env` | The name of the host for `info hostname`, and `ztcl::win::folder` on Windows. | Off |
