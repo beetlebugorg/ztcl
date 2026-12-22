@@ -537,7 +537,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.spaces.global = global_ns;
     it.declared = declared;
     var dying: @TypeOf(it.spaces.dying) = .empty;
-    for (it.spaces.dying.items) |d| try dying.append(a, try a.dupe(u8, d));
+    for (it.spaces.dying.items) |d| try dying.append(a, .{ .name = try a.dupe(u8, d.name) });
     it.spaces.dying = dying;
     if (it.spaces.hidden.len > 0) it.spaces.hidden = try a.dupe(u8, it.spaces.hidden);
     it.script_name = "";

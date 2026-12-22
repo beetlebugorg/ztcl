@@ -5510,6 +5510,34 @@ test "package require TclOO needs no capability (#2599)" {
     });
 }
 
+test "a script in a deleted namespace makes nothing that stays (#2599)" {
+    try checkOo(&.{
+        .{ "namespace eval n {namespace delete ::n; proc new {} {}; set x 1}; list [namespace exists n] [info commands n::*] [info vars n::*]", "0 {} {}", null },
+        .{ "namespace eval n {proc p {} {namespace delete ::n; proc q {} {return Q}; list [q] [namespace exists ::n] [catch {::n::q} m] $m [namespace current]}}; list [n::p] [namespace exists n] [info commands n::*]", "{Q 0 1 {invalid command name \"::n::q\"} ::n} 0 {}", null },
+        .{ "namespace eval n {namespace delete ::n; namespace eval sub {proc q {} {return Q}}; set ::r [list [sub::q] [namespace exists sub] [namespace exists ::n::sub] [namespace children]]}; list $r [namespace exists n::sub] [info commands n::sub::*]", "{Q 1 0 ::n::sub} 0 {}", null },
+        .{ "namespace eval n {namespace delete ::n; oo::class create C; set ::r [info object isa object C]}; list $r [llength [lsearch -all [info class instances oo::class] *n::*]]", "1 0", null },
+        .{ "namespace eval n {namespace delete ::n; coroutine c eval {yield; yield}; set ::r [catch {c} m]}; list $r [info commands n::*]", "0 {}", null },
+        .{ "namespace eval n {namespace delete ::n; list [catch {proc ::n::b {} {}} m] $m [catch {set ::n::k 1} m] $m [namespace exists n]}", "1 {can't create procedure \"::n::b\": unknown namespace} 1 {can't set \"::n::k\": parent namespace doesn't exist} 0", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; k; list [info exists v] [info exists ::n::v]}}; proc k {} {namespace delete ::n; set ::r [info exists ::n::v]}; list [n::p] $r", "{1 0} 0", null },
+        .{ "namespace eval n {proc b {} {return old}; proc p {} {namespace delete ::n; namespace eval ::n {proc a {} {return new}; variable v 5}; list [::n::a] [catch {::n::b} m] $m [b]}}; list [n::p] [info commands n::*] [set n::v]", "{new 1 {invalid command name \"::n::b\"} old} ::n::a 5", null },
+        .{ "namespace eval n {proc p {} {namespace delete ::n; namespace eval ::n {proc q {} {return Q}}; namespace delete ::n; list [catch {::n::q} m] $m [p2]}; proc p2 {} {return P2}}; list [n::p] [namespace exists n] [info commands n::*]", "{1 {invalid command name \"::n::q\"} P2} 0 {}", null },
+        // Tcl 8.6.14 crashes here.
+        .{ "namespace eval n {proc p {} {}; proc q {} {}; namespace delete ::n; proc p {} {}; proc q {} {}; proc r {} {}}; list [namespace exists n] [info commands n::*]", "1 {::n::p ::n::q}", null },
+        .{ "oo::class create C {destructor {lappend ::r dC}}; oo::class create B {destructor {lappend ::r dB; C create d}; method m {} {my destroy; lappend ::r after [catch {my m} e] $e [info commands d]}}; set r {}; catch {[B new] m}; set r", "dB after 1 {invalid command name \"my\"} d dC", null },
+        .{ "oo::class create C {destructor {lappend ::r dC}}; oo::class create B {destructor {lappend ::r dB; C create d}; method m {} {B destroy; lappend ::r after [catch {my m} e] $e [info commands d]}}; set r {}; catch {[B new] m}; set r", "dB after 1 {invalid command name \"my\"} d dC", null },
+        .{ "oo::class create C {destructor {lappend ::r dC}}; oo::class create B {method m {} {C create d; my destroy; lappend ::r after [catch {my m} e] $e [info commands d]}}; set r {}; catch {[B new] m}; set r", "after 1 {invalid command name \"my\"} d dC", null },
+        .{ "oo::class create C {destructor {lappend ::r dC}}; oo::class create A {destructor {lappend ::r dA; C create d$::n}}; set n 0; oo::define A mixin A; oo::class create B {superclass A; method m {} {B destroy; lappend ::r after [catch {my m} e] $e [info commands d*]}}; set r {}; catch {[B new] m}; set r", "!may not mix a class into itself", null },
+        .{ "oo::class create C {destructor {lappend ::r dC}}; namespace eval n {C create d; proc p {} {namespace delete ::n; lappend ::r after [info commands d] [catch {d zz} e] $e}}; set r {}; n::p; set r", "after d 1 {unknown method \"zz\": must be destroy} dC", null },
+        .{ "oo::class create C {destructor {lappend ::r dC [info commands ::n::*]}}; namespace eval n {C create d; proc p {} {namespace delete ::n; lappend ::r after [info commands d] [catch {rename d {}} e] $e}}; set r {}; n::p; set r", "dC {} after d 0 {}", "dC {} after d 0 {}" },
+        .{ "oo::class create C {destructor {lappend ::r dC}; method m {} {namespace delete [namespace current]; lappend ::r after [catch {my x} e] $e [catch {self} e] $e [info commands ::c]}}; C create c; set r {}; c m; lappend r [info commands c]; set r", "dC after 1 {invalid command name \"my\"} 0 {} {} {}", "dC after 1 {invalid command name \"my\"} 0 {} {} {}" },
+        .{ "oo::class create C {destructor {lappend ::r dC}; method m {} {namespace delete [namespace current]; lappend ::r after [catch {my destroy} e] $e  [info commands ::c]}}; C create c; set r {}; c m; lappend r [info commands c]; set r", "dC after 1 {invalid command name \"my\"} {} {}", "dC after 1 {invalid command name \"my\"} {} {}" },
+        .{ "oo::class create C {variable v; destructor {lappend ::r dC [info exists v]}; method m {} {set v 1; namespace delete [namespace current]; lappend ::r after [info exists v] [catch {::c k} e] $e}; method k {} {return K$v}}; C create c; set r {}; c m; lappend r [info commands c]; set r", "dC 1 after 1 1 {invalid command name \"::c\"} {}", null },
+        .{ "oo::class create C {destructor {lappend ::r dC}}; namespace eval n {C create d; proc p {} {namespace delete ::n; lappend ::r after; d destroy; lappend ::r x}}; set r {}; n::p; set r", "after dC x", null },
+        .{ "oo::class create C {destructor {lappend ::r dC}}; namespace eval n {C create d; proc p {} {namespace delete ::n; namespace eval ::n {proc z {} {}}; lappend ::r after [catch {d zz} e] $e}}; set r {}; n::p; lappend r [info commands n::*]; set r", "after 1 {unknown method \"zz\": must be destroy} dC ::n::z", null },
+        .{ "oo::class create C {destructor {lappend ::r dC [info commands]; error E}}; namespace eval n {C create d; proc p {} {namespace delete ::n; lappend ::r after; return R}}; proc bgerror m {lappend ::r $m}; set r {}; set r1 [n::p]; update; list $r1 [lsearch -all -inline $r {[dEa]*}]", "R {after dC E}", null },
+    });
+}
+
 test "a deleted namespace stays for each frame that runs in it (#2599)" {
     try checkOo(&.{
         .{ "oo::class create A {constructor {} {variable v 1; proc [namespace current]::h {} {return h}}; method f args {next; variable v; list [incr v] [h]}; filter f; method m {} {rename [self] {}}}; set r [list [[A new] m] [[A new] destroy]]; lappend r [info commands ::oo::*::h] [info vars ::oo::*::v]", "{2 h} {2 h} {} {}", null },
