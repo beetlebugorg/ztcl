@@ -607,7 +607,7 @@ command info {
         description {
             Gives a fact about the object OBJECT. The subcommands are `call`, `class`, `definition`, `filters`, `forward`, `isa`, `methods`, `methodtype`, `mixins`, `namespace`, `variables`, and `vars`, as `info object` of Tcl 8.6. Tcl 9.1 adds `creationid OBJECT`, a number that no other object of the interpreter has, and `properties OBJECT ?-all? ?-readable|-writable?`, as `info class properties`. `methods OBJECT -scope SCOPE` and `variables OBJECT -private` work as for a class. For example, `class` gives the class of the object, `vars` gives the variables of its namespace, and `isa` tests a fact such as `isa object` or `isa typeof`.
 
-            `info object isa object NAME` and `info object isa typeof NAME CLASS` give 0 for a NAME with no object, and `class`, `methods`, and `vars` give an error for it.
+            `info object isa object NAME` and `info object isa typeof NAME CLASS` give 0 for a NAME with no object, and `class`, `methods`, and `vars` give an error for it. `isa typeof` reads the class of the object. `isa mixin` reads the mixins of the object itself.
         }
         returns {The fact, by the subcommand.}
         see {{info class} oo::class oo::define}
@@ -615,6 +615,7 @@ command info {
             type {object name}
             summary {The object.}
         }
+        difference {In Tcl 9.1, `info object mixins` of a class also gives an internal class with the methods of `classmethod`, such as `::oo::Obj12:: oo ::delegate`. ztcl gives the mixins of the script only.}
         example {
             oo::class create Pt {variable x; constructor {} {set x 0}}
             Pt create p1

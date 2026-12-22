@@ -16,7 +16,6 @@ command self {
     returns {The fact of the subcommand.}
     names oo::Helpers::self
     see {my next {info object} {info class}}
-    difference {After a `rename` of the command of an object, `self` and `self object` give the old name in ztcl. Tcl gives the new name.}
     difference {Outside a method, Tcl gives `invalid command name "self"`, since `self` is a command only in the code of a method.}
     difference {The `-errorcode` of an unknown subcommand is `TCL LOOKUP INDEX subcommand`, with no name at its end.}
     example {
