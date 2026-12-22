@@ -547,8 +547,13 @@ proc http::Connected {token} {
     set given {}
     foreach {k v} $state(-headers) {lappend given [string tolower $k]}
     set req "$state(method) $state(srvurl) HTTP/$state(-protocol)\r\n"
-    append req "Host: $state(hostport)\r\n"
-    if {$state(proxy) && $state(proxyauth) ne ""} {
+    # One Host header: the values of -headers, joined, or the default.
+    set hosts {}
+    foreach {k v} $state(-headers) {
+        if {[string tolower $k] eq "host" && $v ne ""} {lappend hosts $v}
+    }
+    append req "Host: [expr {[llength $hosts] ? [join $hosts ", "] : $state(hostport)}]\r\n"
+    if {$state(proxy) && $state(proxyauth) ne "" && "proxy-authorization" ni $given} {
         append req "Proxy-Authorization: [CleanValue $state(proxyauth)]\r\n"
     }
     if {"user-agent" ni $given} {append req "User-Agent: [CleanValue $http(-useragent)]\r\n"}
@@ -557,6 +562,7 @@ proc http::Connected {token} {
         set connline "Connection: [expr {$state(-keepalive) ? "keep-alive" : "close"}]\r\n"
     }
     foreach {k v} $state(-headers) {
+        if {[string tolower $k] eq "host"} continue
         if {[string tolower $k] eq "content-length"} {set state(querylength) $v}
         append req "$k: $v\r\n"
     }
