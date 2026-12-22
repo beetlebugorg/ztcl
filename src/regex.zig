@@ -870,6 +870,7 @@ const Parser = struct {
         var min: u32 = 0;
         var max: u32 = inf;
         var is_bound = false;
+        var is_count = false;
         if (p.bre()) {
             if (q == '*') {
                 p.pos += 1;
@@ -879,7 +880,8 @@ const Parser = struct {
                 // A bound with no first number starts at 0.
                 min = p.number() orelse 0;
                 max = min;
-                if (p.more() and p.peek() == ',') {
+                is_count = !(p.more() and p.peek() == ',');
+                if (!is_count) {
                     p.pos += 1;
                     max = p.number() orelse inf;
                 }
@@ -904,7 +906,8 @@ const Parser = struct {
             min = p.number().?;
             max = min;
             p.skip();
-            if (p.more() and p.peek() == ',') {
+            is_count = !(p.more() and p.peek() == ',');
+            if (!is_count) {
                 p.pos += 1;
                 p.skip();
                 max = p.number() orelse inf;
@@ -936,9 +939,9 @@ const Parser = struct {
             if (atom.kind == .group) if (atom.kind.group.cap) |k| if (k < 1024) p.closed.unset(k);
             return p.node(.{ .kind = .empty });
         }
-        // A fixed count keeps the preference of the atom.
-        const fixed = min == max;
-        const pref: Pref = if (fixed) atom.pref else if (greedy) .greedy else .lazy;
+        // `{m}` and `{m}?` keep the preference of the atom, and `{m,m}` has
+        // the one of its own (re_syntax.n).
+        const pref: Pref = if (is_count) atom.pref else if (greedy) .greedy else .lazy;
         var split: []const *Node = &.{};
         if (min >= 1 and max > 1 and atom.cap_lo < atom.cap_hi and !atom.ref) {
             const most = if (max == inf) inf else max - 1;
