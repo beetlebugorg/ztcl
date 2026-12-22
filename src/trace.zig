@@ -455,43 +455,52 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
         t.revived = mine.revived;
     }
     try cmds.chargeEntries(it, t.list.items.len - t.probes);
-    const snapshot = try it.alloc().dupe(VarTrace, t.list.items);
-    const changes = t.changes;
+    var snapshot = try it.alloc().dupe(VarTrace, t.list.items);
+    var changes = t.changes;
     var meter: cmds.Meter = .{};
-    for ([_]bool{ false, true }) |elem_pass| for (snapshot) |tr| {
-        if (tr.ops & op == 0) continue;
-        if ((tr.elem != null) != elem_pass) continue;
-        if ((skip_whole or alone) and tr.elem == null and tr.flag == null and tr.probe == null) continue;
-        if (tr.elem) |e| {
-            const i = idx orelse continue;
-            if (!eql(e, i)) continue;
+    for ([_]bool{ false, true }) |elem_pass| {
+        // A trace of the array can add a trace of the element. It runs for
+        // the same event, as in Tcl.
+        if (elem_pass and t.changes != changes) {
+            try cmds.chargeEntries(it, t.list.items.len - t.probes);
+            snapshot = try it.alloc().dupe(VarTrace, t.list.items);
+            changes = t.changes;
         }
-        // A trace can remove a later trace of the same variable. With no
-        // change of the list, each trace of the snapshot is still there.
-        if (tr.probe) |p| {
-            // A probe uses no compute units, so it skips the meter.
-            if (t.changes != changes and !stillProbe(t, p)) continue;
-            probe.fireVar(it, p, name, idx, op, if (op == op_unset) null else innerValue(t, idx));
-            continue;
+        for (snapshot) |tr| {
+            if (tr.ops & op == 0) continue;
+            if ((tr.elem != null) != elem_pass) continue;
+            if ((skip_whole or alone) and tr.elem == null and tr.flag == null and tr.probe == null) continue;
+            if (tr.elem) |e| {
+                const i = idx orelse continue;
+                if (!eql(e, i)) continue;
+            }
+            // A trace can remove a later trace of the same variable. With no
+            // change of the list, each trace of the snapshot is still there.
+            if (tr.probe) |p| {
+                // A probe uses no compute units, so it skips the meter.
+                if (t.changes != changes and !stillProbe(t, p)) continue;
+                probe.fireVar(it, p, name, idx, op, if (op == op_unset) null else innerValue(t, idx));
+                continue;
+            }
+            if (t.changes != changes) {
+                try meter.add(it, t.list.items.len *| cmds.entry_units);
+                if (!still(t, tr)) continue;
+            }
+            if (tr.flag) |f| {
+                f.set();
+                continue;
+            }
+            // A trace with an empty command runs no script, as in Tcl.
+            if (tr.target == null and (try it.str(tr.cmd)).len == 0) continue;
+            const word = if (tr.old != null) oldLetter(op) else opName(op);
+            const words = [_][]const u8{ shown orelse name, if (shown != null and !it.tcl9()) "" else idx orelse "", word };
+            const out = if (tr.target) |c| try runTarget(it, c, &words) else try runHook(it, tr.cmd, &words);
+            if (out) |msg| {
+                if (op != op_unset) return msg;
+                it.traces.info = null;
+            }
         }
-        if (t.changes != changes) {
-            try meter.add(it, t.list.items.len *| cmds.entry_units);
-            if (!still(t, tr)) continue;
-        }
-        if (tr.flag) |f| {
-            f.set();
-            continue;
-        }
-        // A trace with an empty command runs no script, as in Tcl.
-        if (tr.target == null and (try it.str(tr.cmd)).len == 0) continue;
-        const word = if (tr.old != null) oldLetter(op) else opName(op);
-        const words = [_][]const u8{ shown orelse name, if (shown != null and !it.tcl9()) "" else idx orelse "", word };
-        const out = if (tr.target) |c| try runTarget(it, c, &words) else try runHook(it, tr.cmd, &words);
-        if (out) |msg| {
-            if (op != op_unset) return msg;
-            it.traces.info = null;
-        }
-    };
+    }
     return null;
 }
 
