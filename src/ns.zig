@@ -1783,6 +1783,7 @@ fn runs(it: *Interp, d: []const u8, waits: ?*bool) bool {
     // While a coroutine runs, its record has the state of its resumer.
     var c = it.coro;
     while (c) |x| : (c = x.prev) if (within(x.saved.ns, d) or framesIn(x.saved.frame, x.saved.levels, d)) return true;
+    if (!@import("coro.zig").canHold(it, d)) return false;
     c = it.coro_live;
     while (c) |x| : (c = x.next_live) if (!x.running and (within(x.saved.ns, d) or framesIn(x.saved.frame, x.saved.levels, d))) {
         if (waits) |w| w.* = true;
@@ -1791,15 +1792,20 @@ fn runs(it: *Interp, d: []const u8, waits: ?*bool) bool {
     return false;
 }
 
+/// The frame of the code of a level.
+pub fn frameOf(lv: *interp.Level) ?*const interp.Frame {
+    return switch (lv.kind) {
+        .proc, .lambda, .method => @alignCast(@fieldParentPtr("lv", lv)),
+        .script, .words => lv.frame,
+    };
+}
+
 fn framesIn(top: *interp.Frame, levels: ?*interp.Level, d: []const u8) bool {
     var f: ?*interp.Frame = top;
     while (f) |x| : (f = x.parent) if (within(x.space, d)) return true;
     var l = levels;
     while (l) |lv| : (l = lv.next) {
-        const x: *const interp.Frame = switch (lv.kind) {
-            .proc, .lambda, .method => @alignCast(@fieldParentPtr("lv", lv)),
-            .script, .words => lv.frame orelse continue,
-        };
+        const x = frameOf(lv) orelse continue;
         if (within(x.space, d)) return true;
     }
     return false;

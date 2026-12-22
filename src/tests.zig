@@ -5569,6 +5569,22 @@ test "the namespaces of TclOO are there before the first object (#2599)" {
     });
 }
 
+test "the namespaces of the frames of a waiting coroutine are counted (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("namespace eval a::b {proc w {} {yield; g}; proc g {} {yield}}; proc g {} {while 1 yield}");
+    _ = try it.eval("coroutine x g; coroutine y a::b::w; coroutine z a::b::w");
+    // `a` and `a::b`; the global namespace has no count.
+    try std.testing.expectEqual(2, it.coro_spaces.count());
+    try std.testing.expect(@import("coro.zig").canHold(&it, "a"));
+    try std.testing.expect(!@import("coro.zig").canHold(&it, "b"));
+    // One coroutine waits in another proc, one ends, and one is deleted.
+    _ = try it.eval("y; z; x; z; rename y {}");
+    try std.testing.expectEqual(0, it.coro_spaces.count());
+    try std.testing.expect(!it.coro_uncounted);
+}
+
 test "a deleted namespace stays for each frame that runs in it (#2599)" {
     try checkOo(&.{
         .{ "oo::class create A {constructor {} {variable v 1; proc [namespace current]::h {} {return h}}; method f args {next; variable v; list [incr v] [h]}; filter f; method m {} {rename [self] {}}}; set r [list [[A new] m] [[A new] destroy]]; lappend r [info commands ::oo::*::h] [info vars ::oo::*::v]", "{2 h} {2 h} {} {}", null },
