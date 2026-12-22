@@ -568,7 +568,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // The first index selects the element of the group.
         if (idx.len > 0) {
             const n = try cmds.index(it, idx[0], stride);
-            if (n < 0 or n >= stride) return it.fail("when used with \"-stride\", the leading \"-index\" value must be within the group", .{});
+            if (n < 0 or n >= stride) return it.failCode("TCL OPERATION LSORT BADINDEX", "when used with \"-stride\", the leading \"-index\" value must be within the group", .{});
         }
     }
     const count = items.len / stride;

@@ -4192,6 +4192,31 @@ test "an index with a blank next to the sign of its offset is an error (#2599)" 
     }
 }
 
+test "the error codes of -index in lsort and lsearch (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach i {-1 end--1} {
+        \\    catch {lsort -index $i {{a b} {b a}}} m o; lappend r [dict get $o -errorcode]
+        \\    catch {lsearch -index $i {{a b} {b a}} a} m o; lappend r [dict get $o -errorcode] $m
+        \\}
+        \\catch {lsearch -stride 2 -index {-1 0} {a b c d} a} m o; lappend r [dict get $o -errorcode] $m
+        \\catch {lsearch -stride 2 -index {2 0} {a b c d} a} m o; lappend r [dict get $o -errorcode] $m
+        \\catch {lsort -stride 2 -index {-1 0} {a b c d}} m o; lappend r [dict get $o -errorcode] $m
+        \\catch {lsort -stride 2 -index {2 0} {a b c d}} m o; lappend r [dict get $o -errorcode] $m
+        \\join $r |
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "TCL VALUE INDEXOUTOFRANGE|TCL VALUE INDEXOUTOFRANGE|index \"-1\" cannot select an element from any list|TCL VALUE INDEXOUTOFRANGE|TCL VALUE INDEXOUTOFRANGE|index \"end--1\" cannot select an element from any list|TCL LOOKUP INDEX option -stride|bad option \"-stride\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, or -subindices|TCL LOOKUP INDEX option -stride|bad option \"-stride\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, or -subindices|TCL VALUE INDEXOUTOFRANGE|index \"-1\" cannot select an element from any list|TCL OPERATION LSORT BADINDEX|when used with \"-stride\", the leading \"-index\" value must be within the group",
+        "TCL VALUE INDEX OUTOFRANGE|TCL VALUE INDEX OUTOFRANGE|index \"-1\" out of range|TCL VALUE INDEX OUTOFRANGE|TCL VALUE INDEX OUTOFRANGE|index \"end--1\" out of range|TCL VALUE INDEX OUTOFRANGE|index \"-1\" out of range|TCL OPERATION LSEARCH BADINDEX|when used with \"-stride\", the leading \"-index\" value must be within the group|TCL VALUE INDEX OUTOFRANGE|index \"-1\" out of range|TCL OPERATION LSORT BADINDEX|when used with \"-stride\", the leading \"-index\" value must be within the group",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
