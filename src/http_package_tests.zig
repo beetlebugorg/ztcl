@@ -378,3 +378,40 @@ test "http: a chunk size that is not a hex number is an error" {
         \\set out
     , "error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 ok ab 0 ok ab 0 ok ab 0");
 }
+
+test "http: a socket with data left over does not serve the next request" {
+    try run(
+        \\proc accept {s a p} {
+        \\    incr ::conns
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got($s) [read $s]
+        \\    if {[eof $s]} {close $s; return}
+        \\    if {[string first \r\n\r\n $::got($s)] < 0} return
+        \\    set ::got($s) ""
+        \\    puts -nonewline $s "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok$::extra"
+        \\    flush $s
+        \\    if {$::early} {fileevent $s readable {}}
+        \\}
+        \\proc get {args} {
+        \\    set t [http::geturl $::url -keepalive 1 -timeout 3000 {*}$args]
+        \\    set r [list [http::status $t] [http::data $t]]
+        \\    http::cleanup $t
+        \\    return $r
+        \\}
+        \\# The first request of the second and the third round takes the
+        \\# socket of the round before, and the next one opens a new socket.
+        \\set srv [listen accept]
+        \\foreach {extra early query} [list "" 0 "" "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil" 0 "" "" 1 [string repeat x 20000000]] {
+        \\    set conns 0
+        \\    lappend out [get -query $query]
+        \\    set early 0
+        \\    set extra ""
+        \\    lappend out [get] $conns
+        \\}
+        \\close $srv
+        \\set out
+    , "{ok ok} {ok ok} 1 {ok ok} {ok ok} 1 {ok ok} {ok ok} 1");
+}
