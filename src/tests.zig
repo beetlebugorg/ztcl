@@ -5421,6 +5421,13 @@ test "oo: the constructor of a mixin of a superclass runs first (#2599)" {
     });
 }
 
+test "a return in an event script is a background error (#2599)" {
+    try checkOo(&.{
+        .{ "proc bgerror m {lappend ::r $m}; oo::class create A {destructor {return -level 2 X}}; A create a; set r {}; rename a {}; update; set r", "{command returned bad code: 2}", null },
+        .{ "proc bgerror m {lappend ::r $m}; foreach o {{-level 1 -code 0} {-level 0 -code 0} {-level 2 -code 3} {-level 0 -code 3} {-level 0 -code 7}} {::tcl::Bgerror M $o}; after 0 return; after 9 {set z 1}; vwait z; set r", "{command returned bad code: 2} {command returned bad code: 2} {invoked \"break\" outside of a loop} {command returned bad code: 7} {command returned bad code: 2}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
