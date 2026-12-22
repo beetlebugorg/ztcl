@@ -17,7 +17,7 @@ const Case = struct {
 
     fn parse(c: *Case, text: []const u8, limits: http1.Limits) http1.ParseError!http1.Result {
         @memcpy(c.buf[0..text.len], text);
-        return http1.parseRequest(c.buf[0..text.len], &c.fields, limits);
+        return http1.parseRequest(c.buf[0..text.len], &c.fields, limits, .{});
     }
 };
 
@@ -144,6 +144,7 @@ test "refuse a bare LF and a bare CR" {
     inline for (.{
         "5\nhello\r\n0\r\n\r\n", "5;a\nhello\r\n0\r\n\r\n",       "5;a\rb\r\nhello\r\n0\r\n\r\n",
         "5\r\nhello\n0\r\n\r\n", "5\r\nhello\r0\r\n\r\n",         "5\r\nhello\r\n0\n\r\n",
+        "5\r\nhelloXX0\r\n\r\n", "5\r\nhello\rX0\r\n\r\n",        "5\r\nhelloX\n0\r\n\r\n",
         "5\r\nhello\r\n0\r\n\n", "5\r\nhello\r\n0\r\nA: b\n\r\n",
     }) |body| try refuse(error.bad_request, chunked ++ body, .{});
 }
@@ -177,10 +178,10 @@ test "refuse a bad Host" {
 
 test "refuse a bad request line and another version" {
     inline for (.{
-        "GET http://x/ HTTP/1.1", "OPTIONS * HTTP/1.1", "CONNECT h:1 HTTP/1.1", "GET /  HTTP/1.1",
-        "GET / HTTP/1.1 ",        " GET / HTTP/1.1",    "GET\t/ HTTP/1.1",      "G(T / HTTP/1.1",
-        "GET / http/1.1",         "GET / HTTP/1.10",    "GET / HTTP/11",        "GET /",
-        "GET /a b HTTP/1.1",      "GET /#a HTTP/1.1",   "GET /\xff HTTP/1.1",   "GET /\x01 HTTP/1.1",
+        "GET http://x/ HTTP/1.1", "OPTIONS * HTTP/1.1", "CONNECT h:1 HTTP/1.1", "CONNECT /a HTTP/1.1", "GET /  HTTP/1.1",
+        "GET / HTTP/1.1 ",        " GET / HTTP/1.1",    "GET\t/ HTTP/1.1",      "G(T / HTTP/1.1",      "GET / http/1.1",
+        "GET / HTTP/1.10",        "GET / HTTP/11",      "GET /",                "GET /a b HTTP/1.1",   "GET /#a HTTP/1.1",
+        "GET /\xff HTTP/1.1",     "GET /\x01 HTTP/1.1",
     }) |line| try refuse(error.bad_request, line ++ "\r\nHost: h\r\n\r\n", .{});
     inline for (.{ "HTTP/2.0", "HTTP/0.9", "HTTP/1.2" }) |v| {
         try refuse(error.version, "GET / " ++ v ++ "\r\nHost: h\r\n\r\n", .{});
@@ -209,9 +210,11 @@ test "the limits of the request line, the header block, and the fields" {
     try refuse(error.uri_too_long, get, .{ .request_line = line.len - 1 });
     try refuse(error.header_too_large, get, .{ .header_block = get.len - line.len - 1 });
     try refuse(error.header_too_large, get, .{ .headers = 1 });
+    // No limit refuses an empty buffer: the bytes decide the error.
+    try t.expect(try c.parse("", .{ .request_line = 0 }) == .incomplete);
     var one: [1]http1.Field = undefined;
     var buf = get.*;
-    try t.expectError(error.header_too_large, http1.parseRequest(&buf, &one, .{}));
+    try t.expectError(error.header_too_large, http1.parseRequest(&buf, &one, .{}, .{}));
 }
 
 test "a body above its limit is refused before it arrives" {
@@ -229,7 +232,7 @@ test "refuse a chunk size that overflows and a bad size" {
     try refuse(error.too_large, chunked ++ "10000000000000005\r\nhello\r\n0\r\n\r\n", .{});
     // With a size that wraps, the second chunk would pass the limit.
     try refuse(error.too_large, chunked ++ "1\r\na\r\nffffffffffffffff\r\n", .{});
-    inline for (.{ "", "g", "0x5", "-1", "+5", " 5", "5 ", "5 5", "5,a", ";a" }) |size| {
+    inline for (.{ "", "g", "0x5", "-1", "+5", " 5", "5 ", "5 5", "5,a", ";a", "5;\x00", "5;a=\x7f" }) |size| {
         try refuse(error.bad_request, chunked ++ size ++ "\r\nhello\r\n0\r\n\r\n", .{});
     }
     try refuse(error.bad_request, chunked ++ "4\r\nhello\r\n0\r\n\r\n", .{});
@@ -244,6 +247,62 @@ test "the framing of a chunked body has a limit" {
     try refuse(error.too_large, chunked ++ repeat("0", 100), .{ .framing = 64 });
 }
 
+/// Checks that a request that arrives in pieces of `step` bytes costs
+/// work in proportion to its length.
+fn expectLinear(text: []const u8, step: usize) !void {
+    var c: Case = .{};
+    @memcpy(c.buf[0..text.len], text);
+    http1.bytes_read = 0;
+    var at: http1.Progress = .{};
+    var n: usize = 0;
+    while (true) {
+        n = @min(text.len, n + step);
+        switch (try http1.parseRequest(c.buf[0..n], &c.fields, .{}, at)) {
+            .request => break,
+            .incomplete => |i| at = i.progress,
+        }
+        try t.expect(n < text.len);
+    }
+    try t.expectEqual(text.len, n);
+    try t.expect(http1.bytes_read >= text.len / 2 and http1.bytes_read <= 10 * text.len);
+}
+
+test "the work is linear for a request in small pieces" {
+    inline for (.{ 1, 4, 6, 1000 }) |step| {
+        // Small chunks, trailers, a long extension, a chunk after it, a
+        // long target, many fields, and a body with a length.
+        try expectLinear(chunked ++ repeat("1\r\na\r\n", 5000) ++ "0\r\n\r\n", step);
+        try expectLinear(chunked ++ "0\r\n" ++ repeat("a:\r\n", 8000) ++ "\r\n", step);
+        try expectLinear(chunked ++ "7d0;" ++ repeat("a", 20000) ++ "\r\n" ++ repeat("b", 2000) ++ "\r\n0\r\n\r\n", step);
+        try expectLinear("GET /" ++ repeat("a", 8000) ++ " HTTP/1.1\r\nHost: h\r\n" ++ repeat("X: " ++ "12345678" ++ "\r\n", 90) ++ "\r\n", step);
+        try expectLinear("POST / HTTP/1.1\r\nHost: h\r\nX: " ++ repeat("a", 20000) ++ "\r\nContent-Length: 20000\r\n\r\n" ++ repeat("b", 20000), step);
+    }
+}
+
+test "a wrong progress gives an error" {
+    var c: Case = .{};
+    const text = chunked ++ "5\r\nhello\r\n0\r\n\r\n";
+    @memcpy(c.buf[0..text.len], text);
+    const max = std.math.maxInt(usize);
+    for ([_]http1.Progress{
+        .{ .pos = text.len + 1 },
+        .{ .pos = max, .seen = max },
+        .{ .pos = 1, .seen = text.len },
+        // The end of the text, as the end of a header block or a body.
+        .{ .stage = .fields, .pos = text.len - 2 },
+        .{ .stage = .length, .pos = chunked.len, .size = 3 },
+        .{ .stage = .trailers, .pos = chunked.len - 2 },
+        .{ .stage = .chunk_size, .pos = chunked.len, .total = max, .framing = 0 },
+        .{ .stage = .chunk_size, .pos = chunked.len, .framing = max },
+    }) |at| {
+        if (http1.parseRequest(c.buf[0..text.len], &c.fields, .{}, at)) |_| return error.NotRefused else |_| {}
+        try t.expectEqualStrings(text, c.buf[0..text.len]);
+    }
+    try t.expectError(error.bad_progress, http1.parseRequest(c.buf[0..text.len], &c.fields, .{}, .{ .stage = .length, .pos = chunked.len, .size = 3 }));
+    const wait = (try http1.parseRequest(c.buf[0..text.len], &c.fields, .{}, .{ .stage = .chunk_data, .pos = 9, .size = max })).incomplete;
+    try t.expect(wait.need > text.len);
+}
+
 test "Expect: 100-continue" {
     var c: Case = .{};
     const head = "POST / HTTP/1.1\r\nHost: h\r\nExpect: 100-Continue\r\n";
@@ -251,6 +310,10 @@ test "Expect: 100-continue" {
     const wait = (try c.parse(head ++ "Content-Length: 2\r\n\r\n", .{})).incomplete;
     try t.expect(wait.expect_continue);
     try t.expectEqual(2, wait.need);
+    // The flag stays set in the next call.
+    const next = head ++ "Content-Length: 2\r\n\r\na";
+    @memcpy(c.buf[0..next.len], next);
+    try t.expect((try http1.parseRequest(c.buf[0..next.len], &c.fields, .{}, wait.progress)).incomplete.expect_continue);
     try t.expect((try request(&c, head ++ "Content-Length: 2\r\n\r\nab")).expect_continue);
     try t.expect((try c.parse(head ++ "Transfer-Encoding: chunked\r\n\r\n", .{})).incomplete.expect_continue);
     // A request with no body and an HTTP/1.0 request do not wait.
@@ -263,6 +326,7 @@ test "the status of each error" {
     try t.expectEqual(413, http1.errorStatus(error.too_large));
     try t.expectEqual(414, http1.errorStatus(error.uri_too_long));
     try t.expectEqual(431, http1.errorStatus(error.header_too_large));
+    try t.expectEqual(500, http1.errorStatus(error.bad_progress));
     try t.expectEqual(505, http1.errorStatus(error.version));
 }
 
@@ -282,6 +346,7 @@ test "a response" {
     try expectResponse("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nDate: x\r\n\r\n", .{ .date = 0, .fields = &.{.{ .name = "Date", .value = "x" }} });
     try expectResponse("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\n", .{ .body = "hello", .head = true });
     try expectResponse("HTTP/1.1 204 No Content\r\n\r\n", .{ .status = 204, .body = "hello" });
+    try expectResponse("HTTP/1.1 205 Reset Content\r\ncontent-length: 0\r\n\r\n", .{ .status = 205, .body = "hello" });
     try expectResponse("HTTP/1.1 304 Not Modified\r\n\r\n", .{ .status = 304 });
     try expectResponse("HTTP/1.1 100 Continue\r\n\r\n", .{ .status = 100 });
 }

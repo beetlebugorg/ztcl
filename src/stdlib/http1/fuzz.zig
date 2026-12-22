@@ -5,10 +5,12 @@
 //! Each round makes a request from good and bad parts, changes some of
 //! its bytes in half of the rounds, and picks random limits. It parses
 //! the request in one piece, then from prefixes that grow by random
-//! steps. The first prefix with a result other than `incomplete` must
+//! steps, with the progress of the last call or, in half of the rounds,
+//! with none. The first prefix with a result other than `incomplete` must
 //! give the result of the one piece. A request that no change touched
 //! and that passes must have the body that the round put in it. The
-//! round also checks each limit, and writes a response with random
+//! round also checks each limit, gives the parser a random progress, which
+//! must never give another request, and writes a response with random
 //! fields. The parser has no allocator, so the limits of the buffers are
 //! its only memory. ReleaseSafe checks each bound and each integer.
 //!
@@ -121,7 +123,7 @@ pub fn round(r: Random, stats: *Stats) !void {
     var one_buf: [2048]u8 = undefined;
     @memcpy(one_buf[0..text.len], text);
     var one_fields: [100]http1.Field = undefined;
-    const one = http1.parseRequest(one_buf[0..text.len], &one_fields, limits);
+    const one = http1.parseRequest(one_buf[0..text.len], &one_fields, limits, .{});
     if (one) |x| switch (x) {
         .request => |q| {
             stats.requests += 1;
@@ -140,9 +142,11 @@ pub fn round(r: Random, stats: *Stats) !void {
     const step = 1 + r.uintLessThan(usize, 40);
     // The least length at which the result can come.
     var least: usize = 0;
+    var at: http1.Progress = .{};
+    const keep = r.boolean();
     while (true) {
         @memcpy(buf[0..n], text[0..n]);
-        if (http1.parseRequest(buf[0..n], &fields, limits)) |x| switch (x) {
+        if (http1.parseRequest(buf[0..n], &fields, limits, at)) |x| switch (x) {
             .request => |q| {
                 try expect(n >= least);
                 try sameRequest((try one).request, q);
@@ -151,6 +155,7 @@ pub fn round(r: Random, stats: *Stats) !void {
             .incomplete => |i| {
                 try expect(i.need >= 1 and n +| i.need <= limits.maxBytes());
                 try expect(std.mem.eql(u8, buf[0..n], text[0..n]));
+                if (keep) at = i.progress;
                 least = @max(least, n + i.need);
                 if (n == text.len) {
                     try expect((try one).incomplete.need == i.need);
@@ -165,12 +170,26 @@ pub fn round(r: Random, stats: *Stats) !void {
     }
 
     // A request ends at `len`, and at no byte before it.
+    // A progress of another request.
+    var wrong: http1.Progress = .{ .stage = r.enumValue(@FieldType(http1.Progress, "stage")), .expect = r.boolean() };
+    inline for (.{ "pos", "seen", "fields", "body", "size", "total", "framing" }) |name| {
+        @field(wrong, name) = switch (r.uintLessThan(u8, 8)) {
+            0 => r.int(usize),
+            1...4 => r.uintLessThan(usize, text.len + 2),
+            else => 0,
+        };
+    }
+    @memcpy(buf[0..text.len], text);
+    if (http1.parseRequest(buf[0..text.len], &fields, limits, wrong)) |x| {
+        if (x == .request) try sameRequest((try one).request, x.request);
+    } else |_| {}
+
     const res = one catch return response(r);
     if (res == .request) {
         const len = res.request.len;
         @memcpy(buf[0..len], text[0..len]);
-        try expect(try http1.parseRequest(buf[0 .. len - 1], &fields, limits) == .incomplete);
-        const q = (try http1.parseRequest(buf[0..len], &fields, limits)).request;
+        try expect(try http1.parseRequest(buf[0 .. len - 1], &fields, limits, .{}) == .incomplete);
+        const q = (try http1.parseRequest(buf[0..len], &fields, limits, .{})).request;
         try sameRequest(res.request, q);
         // A bad part that passes, such as an empty line in the fields,
         // ends the request before its body.
