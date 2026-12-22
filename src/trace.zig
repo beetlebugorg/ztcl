@@ -644,10 +644,12 @@ fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, shown: ?[]c
 }
 
 /// A read for `incr`, `lappend`, and the commands of `dict`: a variable
-/// with no value gives null, and so does a read trace that fails.
+/// with no value gives null, and so does a read trace that fails. The read
+/// of an element makes the array, as in Tcl.
 pub fn readForChange(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!?Value {
     it.dropElem();
     const t = cell.v.traced;
+    if (idx != null and t.inner == .undef) t.inner = .{ .arr = try interp.newArray(it.alloc()) };
     if (try fire(it, t, name, idx, op_read)) |_| {
         it.traces.info = null;
         return null;
@@ -914,6 +916,15 @@ pub fn arrayElemOp(it: *Interp, cell: *Var, name: []const u8, idx: []const u8, e
     if (try fireOf(it, t, name, idx, op_array, elem_only)) |msg| {
         return traceFail(it, "array", "can't trace array", shown orelse name, if (shown == null) idx else null, msg);
     }
+}
+
+/// Whether the cell is an array, with or with no traces.
+pub fn isArray(cell: *const Var) bool {
+    return switch (cell.v) {
+        .arr => true,
+        .traced => |t| t.inner == .arr,
+        else => false,
+    };
 }
 
 // ---- The command ----
