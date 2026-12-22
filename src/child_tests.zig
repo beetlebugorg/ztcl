@@ -665,3 +665,22 @@ test "a failed allocation of interp create keeps no child in the table (ztcl#259
         _ = try ev(&it, "interp delete $name; namespace delete [string repeat n 200000]");
     }
 }
+
+test "interp invokehidden of a command that deletes its own child" {
+    for ([_]bool{ false, true }) |own| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        it.child_own_heap = own;
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        // The testing allocator finds a write into the freed child.
+        try expectCase(&it,
+            \\interp create c
+            \\interp alias c die {} interp delete c
+            \\interp hide c die
+            \\set r [catch {interp invokehidden c die} m]
+            \\interp create d
+            \\list $r $m [interp exists c] [interp exists d]
+        , "0 {} 0 1");
+    }
+}
