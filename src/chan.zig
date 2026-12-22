@@ -177,7 +177,8 @@ pub const Channel = struct {
     /// The local address came from -myaddr: an address of the other
     /// family is not tried.
     later_my: bool = false,
-    /// The DNS lookup of `socket -async` (a `dnsjob.Job`) while it runs.
+    /// The DNS lookup of `socket -async`, or of `ztcl::dns resolve` in a
+    /// hidden channel, while it runs (a `dnsjob.Job`).
     /// `fd` is then the read end of the pipe of the job.
     dns_job: ?*anyopaque = null,
     /// The descriptor of the write side, when it differs from `fd`.
@@ -2110,6 +2111,11 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
         return ran;
     }
     if (c.dns_job != null) {
+        if (c.kind != .socket) {
+            // A lookup of `ztcl::dns resolve`, with its script.
+            if (comptime !@import("build_options").mod_dns) return false;
+            return can_read and try @import("dnscmd.zig").deliver(cur, it, c);
+        }
         if (can_read) @import("sock.zig").finishLookup(it, c);
         // The handlers wait for the end of the connect.
         return false;

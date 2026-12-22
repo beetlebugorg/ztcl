@@ -945,14 +945,15 @@ const ns_all = 0;
 /// and suffixes of each adapter, the NRPT rules of a VPN, LLMNR, and
 /// mDNS, in the order of the system. The call runs with an overlapped
 /// event, so a wait longer than `timeout_ms` cancels it. The caller
-/// checks the network policy before the call and on each address.
-pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
+/// checks the network policy before the call and on each address. `v6`
+/// asks for one family: true for IPv6, false for IPv4.
+pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, v6: ?bool, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
     startup();
     if (host.len == 0 or host.len > 253) return .no_name;
     var wide: [256]u16 = undefined;
     const n = std.unicode.utf8ToUtf16Le(&wide, host) catch return .no_name;
     wide[n] = 0;
-    const hints: AddrInfoEx = .{ .socktype = sock_stream };
+    const hints: AddrInfoEx = .{ .socktype = sock_stream, .family = if (v6) |x| (if (x) @intCast(af_inet6) else @intCast(af_inet)) else 0 };
     var result: ?*AddrInfoEx = null;
     const event = OverlappedPipe.CreateEventW(null, 1, 0, null) orelse return .no_server;
     defer _ = CloseHandle(event);

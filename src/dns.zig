@@ -126,6 +126,9 @@ pub const Config = struct {
     /// The address of the queries of a name below `local` (mDNS): the
     /// group of RFC 6762, or a test server of the embedder.
     mdns: sys.Addr = mdns_group,
+    /// `type_a` or `type_aaaa`: the lookup asks for these records alone
+    /// (`ztcl::dns resolve -type`). Null asks for both.
+    only: ?u16 = null,
 
     /// Search name `i`.
     pub fn searchName(c: *const Config, i: usize) []const u8 {
@@ -610,7 +613,7 @@ fn lookupAt(a: std.mem.Allocator, servers: []const sys.Addr, c: Config, start: u
                 if (left <= 0) return .timeout;
                 const wait: u32 = @intCast(@min(left, c.wait_ms));
                 const was = edns;
-                switch (try query(a, server, name, wait, out, ttl, &edns)) {
+                switch (try query(a, server, name, wait, c.only, out, ttl, &edns)) {
                     .found => return .found,
                     .no_name => return .no_name,
                     .timeout => {},
@@ -776,7 +779,7 @@ pub fn run(a: std.mem.Allocator, c: *const Config, p: *const Plan, timeout_ms: u
     for (p.names[0..p.n]) |cand| {
         const before = out.items.len;
         var ttl: u32 = std.math.maxInt(u32);
-        const r = if (isLocal(cand.slice())) try mdnsQuery(a, c.mdns, cand.slice(), end, out, &ttl) else try lookupAt(a, servers, c.*, start, cand.slice(), end, out, &ttl);
+        const r = if (isLocal(cand.slice())) try mdnsQuery(a, c.mdns, cand.slice(), end, c.only, out, &ttl) else try lookupAt(a, servers, c.*, start, cand.slice(), end, out, &ttl);
         switch (r) {
             .found => {
                 if (out.items.len > before) return .{ .result = .found, .name = cand, .ttl = ttl };
@@ -815,7 +818,7 @@ pub fn isLocal(name: []const u8) bool {
 /// guard. The query goes again after 1 s. With no answer in 2 s the
 /// name has no responder: `.no_name`. After the first answer the query
 /// waits 250 ms for the answer of the other type.
-fn mdnsQuery(a: std.mem.Allocator, group: sys.Addr, name: []const u8, end_in: i64, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Lookup {
+fn mdnsQuery(a: std.mem.Allocator, group: sys.Addr, name: []const u8, end_in: i64, only: ?u16, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Lookup {
     if (comptime !supported) return .no_server;
     const fd = switch (sys.udpOpen(.{ .v6 = group.v6 }, false)) {
         .fd => |x| x,
@@ -843,14 +846,16 @@ fn mdnsQuery(a: std.mem.Allocator, group: sys.Addr, name: []const u8, end_in: i6
     var sent: u8 = 0;
     var got: [2]std.ArrayList(sys.Addr) = .{ .empty, .empty };
     defer for (&got) |*g| g.deinit(a);
-    var done = [2]bool{ false, false };
+    // The type that nobody asked for is done from the start.
+    const skip = [2]bool{ only == type_aaaa, only == type_a };
+    var done = skip;
     var first: ?i64 = null;
     var buf: [9000]u8 = undefined;
     var early: u32 = 0;
     while (!(done[0] and done[1])) {
         const now = nowMs();
         if (sent == 0 or (sent == 1 and first == null and now - start >= 1000)) {
-            for (0..2) |j| if (sys.sendDgram(fd, qs[j][0..qlen[j]], group)) |_| return .no_server;
+            for (0..2) |j| if (!skip[j]) if (sys.sendDgram(fd, qs[j][0..qlen[j]], group)) |_| return .no_server;
             sent += 1;
         }
         var stop = end;
@@ -897,8 +902,9 @@ fn mdnsQuery(a: std.mem.Allocator, group: sys.Addr, name: []const u8, end_in: i6
     return .found;
 }
 
-/// One try at one server: an A and an AAAA query on one socket.
-fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32, out: *std.ArrayList(sys.Addr), ttl: *u32, edns: *bool) Error!Lookup {
+/// One try at one server: an A and an AAAA query on one socket, or the
+/// one of `only`.
+fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32, only: ?u16, out: *std.ArrayList(sys.Addr), ttl: *u32, edns: *bool) Error!Lookup {
     const fd = switch (sys.udpConnect(server)) {
         .fd => |x| x,
         .err => return .no_server,
@@ -909,7 +915,9 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
     if (ids[1] == ids[0]) ids[1] +%= 1;
     const kinds = [2]u16{ type_a, type_aaaa };
     var qbuf: [300]u8 = undefined;
-    for (ids, kinds) |id, k| {
+    const skip = [2]bool{ only == type_aaaa, only == type_a };
+    for (ids, kinds, skip) |id, k, no| {
+        if (no) continue;
         const q0 = try buildQuery(&qbuf, id, name, k);
         const q = if (edns.*) addOpt(&qbuf, q0.len) orelse q0 else q0;
         switch (sys.write(fd, q)) {
@@ -919,7 +927,7 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
     }
     var got: [2]std.ArrayList(sys.Addr) = .{ .empty, .empty };
     defer for (&got) |*g| g.deinit(a);
-    var done = [2]bool{ false, false };
+    var done = skip;
     var truncated = [2]bool{ false, false };
     var no_name = false;
     const end = nowMs() + wait_ms;
@@ -966,7 +974,7 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
             }
         }
     }
-    if (!(done[0] or done[1])) return .timeout;
+    if (done[0] == skip[0] and done[1] == skip[1]) return .timeout;
     // A truncated answer: the same question over TCP, in the same time.
     for (ids, kinds, 0..) |id, k, j| {
         if (!truncated[j]) continue;
