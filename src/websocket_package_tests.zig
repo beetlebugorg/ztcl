@@ -565,3 +565,37 @@ test "websocket: no message comes for a token after close" {
         \\set out
     , "close {1000 {}} text a text bye");
 }
+
+test "websocket: a frame that breaks the rules of RFC 6455 closes with 1002" {
+    try run(
+        \\proc wait {ms} {after $ms {set ::go 1}; vwait ::go}
+        \\proc got {tok type data} {lappend ::out $type $data}
+        \\# Sends FRAMES, a list of first bytes and payloads, with a mask of zeros.
+        \\proc client {frames} {
+        \\    set ch [socket 127.0.0.1 $::port]
+        \\    fconfigure $ch -translation binary -blocking 0
+        \\    puts -nonewline $ch "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        \\    flush $ch
+        \\    wait 50
+        \\    read $ch
+        \\    foreach {b data} $frames {
+        \\        set n [string length $data]
+        \\        if {$n < 126} {set head [binary format cc $b [expr {0x80 | $n}]]} else {set head [binary format ccS $b 0xfe $n]}
+        \\        puts -nonewline $ch $head[binary format I 0]$data
+        \\    }
+        \\    flush $ch
+        \\    wait 50
+        \\    close $ch
+        \\    wait 20
+        \\}
+        \\set srv [ztcl::websocket server 0 list -onmessage got]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\client [list 0x89 [string repeat p 126]]
+        \\client [list 0x09 p 0x80 q]
+        \\client [list 0xc1 x]
+        \\client [list 0x01 a 0x81 b]
+        \\client [list 0x01 a 0x8a pong 0x89 ping 0x80 b]
+        \\close $srv
+        \\set out
+    , "close {1002 {a control frame is a fragment or has more than 125 bytes}} close {1002 {a control frame is a fragment or has more than 125 bytes}} close {1002 {a frame has a reserved bit}} close {1002 {a new message starts before the end of a fragmented one}} text ab close {1006 {the connection ended with no close frame}}");
+}

@@ -329,6 +329,14 @@ proc ::ztcl::websocket::Frames {tok} {
             binary scan $buf @2Wu n
             set at 10
         }
+        if {$b1 & 0x70} {
+            Fail $tok 1002 "a frame has a reserved bit"
+            return $out
+        }
+        if {$opcode >= 8 && ($n > 125 || !$fin)} {
+            Fail $tok 1002 "a control frame is a fragment or has more than 125 bytes"
+            return $out
+        }
         if {$n > $s(maxframe)} {
             Fail $tok 1009 "a frame of $n bytes is larger than the limit of $s(maxframe)"
             return $out
@@ -373,6 +381,7 @@ proc ::ztcl::websocket::Readable {tok} {
                 if {$fin} {Message $tok $s(parttype) $s(part); set s(part) ""; set s(parttype) ""}
             }
             1 - 2 {
+                if {$s(parttype) ne ""} {Fail $tok 1002 "a new message starts before the end of a fragmented one"; return}
                 set type [expr {$opcode == 1 ? "text" : "binary"}]
                 if {[string length $payload] > $s(maxmessage)} {Fail $tok 1009 "a message is larger than the limit of $s(maxmessage)"; return}
                 if {$fin} {Message $tok $type $payload} else {set s(parttype) $type; set s(part) $payload}
@@ -393,8 +402,16 @@ proc ::ztcl::websocket::Readable {tok} {
                 Closed $tok $code $reason
                 return
             }
-            9 {catch {Write $tok [Frame 10 $payload [expr {$s(role) eq "client"}]]}}
-            10 {lappend s(pongs) $payload}
+            9 {
+                # A peer that sends pings and reads no pong gets no more
+                # of them, so the output cannot fill the memory.
+                catch {
+                    if {[chan pending output $s(sock)] < 65536} {
+                        Write $tok [Frame 10 $payload [expr {$s(role) eq "client"}]]
+                    }
+                }
+            }
+            10 {}
             default {Fail $tok 1002 "an unknown opcode $opcode"; return}
         }
     }
@@ -474,7 +491,7 @@ proc ::ztcl::websocket::New {sock role opts} {
     variable count
     set tok ::ztcl::websocket::ws[incr count]
     upvar #0 $tok s
-    array set s {buf {} part {} parttype {} queue {} pongs {} wake 0 state open code {} reason {}}
+    array set s {buf {} part {} parttype {} queue {} wake 0 state open code {} reason {}}
     set s(sock) $sock
     set s(role) $role
     set s(maxframe) [dict get $opts -maxframe]
