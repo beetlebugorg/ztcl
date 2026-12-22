@@ -375,6 +375,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
+    // An error below frees the child, so the table drops it first.
+    errdefer _ = it.children.remove(c.name);
     // A safe child of Tcl 8.6 runs `clock`, `min()`, and `max()` as
     // aliases to the commands of its parent (safe-2.3). A safe child of
     // Tcl 9 has only the alias `clock`, and keeps its own `clock` as a

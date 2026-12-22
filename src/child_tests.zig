@@ -642,3 +642,26 @@ test "a failed allocation of Interp.init leaks nothing (ztcl#2597)" {
     }
     try t.expect(n > 0);
 }
+
+test "a failed allocation of interp create keeps no child in the table (ztcl#2597)" {
+    var fa = std.testing.FailingAllocator.init(t.allocator, .{});
+    var it: tcl.Interp = undefined;
+    try it.init(fa.allocator());
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The long name makes the namespace of the command, which `create`
+    // makes after the child is in the table, an allocation of its own.
+    _ = try ev(&it, "set name [string repeat n 200000]::i");
+    for ([_][]const u8{ "interp create $name", "interp create -safe $name" }) |script| {
+        var n: usize = 0;
+        while (n < 5000) : (n += 1) {
+            fa.fail_index = fa.alloc_index + n;
+            const r = it.eval(script);
+            fa.fail_index = std.math.maxInt(usize);
+            if (r) |_| break else |_| {}
+            try t.expectEqual(@as(usize, 0), it.children.count());
+        }
+        try t.expect(n > 5 and n < 5000);
+        _ = try ev(&it, "interp delete $name; namespace delete [string repeat n 200000]");
+    }
+}
