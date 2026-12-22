@@ -232,7 +232,7 @@ command namespace {
         } 3
         example {namespace eval app {namespace origin add}} ::m::add
         example {namespace eval app {namespace import ::m::_priv; info commands _priv}} {} -note {_priv is not exported.}
-        error {namespace import nope::*} {unknown namespace in import pattern "nope::*"} {TCL LOOKUP NAMESPACE}
+        error {namespace import nope::*} {unknown namespace in import pattern "nope::*"} {TCL LOOKUP NAMESPACE nope::*}
         error {namespace eval app {proc mine {} {}}; namespace eval m {proc mine {} {}; namespace export mine}; namespace eval app {namespace import ::m::mine}} {can't import command "mine": already exists} {TCL IMPORT OVERWRITE}
         option -force {
             type flag
@@ -263,7 +263,7 @@ command namespace {
         } {}
         example {info commands ::m::add} ::m::add
         example {namespace forget} {}
-        error {namespace forget nope::x} {unknown namespace in namespace forget pattern "nope::x"} {TCL LOOKUP NAMESPACE}
+        error {namespace forget nope::x} {unknown namespace in namespace forget pattern "nope::x"} {TCL LOOKUP NAMESPACE nope::x}
     }
 
     subcommand ensemble {
