@@ -1708,6 +1708,11 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             const saved = it.ns;
             it.setNs(call.obj.ns);
             defer it.setNs(saved);
+            // The target is one more level, as in Tcl: a forward can
+            // reach itself with no proc call and no script between.
+            try it.checkNative();
+            it.lev += 1;
+            defer it.lev -= 1;
             return it.callWords(words) catch |e| {
                 if (e == error.TclError) try forwardWrongArgs(it, call, m.forward);
                 return e;
