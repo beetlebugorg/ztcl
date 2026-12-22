@@ -404,3 +404,9 @@ test "dict runs no read trace of an array that is not there (ztcl#2599)" {
         .{ start ++ "dict incr a(x) k; set r", "" },
     });
 }
+
+test "incr of an element with a read trace makes the array first (ztcl#2599)" {
+    try check(&.{
+        .{ "proc t args {lappend ::r [array exists ::a]}; trace add variable a read t; incr a(x); set r", "1" },
+    });
+}
