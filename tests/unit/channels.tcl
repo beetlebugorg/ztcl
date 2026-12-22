@@ -36,3 +36,22 @@ test {an error of finalize of a transform is the result of chan pop, and the err
     namespace delete ::popf
     set out
 } {0 boom 1 boom} -allow channels
+
+test {seek and tell with a place past the range of a wide integer} {
+    proc h {cmd ch args} {
+        switch $cmd {
+            initialize {return {initialize finalize watch read write seek}}
+            read {return abc}
+            write {string length [lindex $args 0]}
+            seek {return 9223372036854775807}
+        }
+    }
+    set c [chan create {read write} h]
+    puts -nonewline $c abc
+    set out [tell $c]
+    flush $c
+    read $c 1
+    lappend out [catch {seek $c -9223372036854775808 current} m] [string map [list $c C] $m]
+    close $c
+    set out
+} {9223372036854775807 1 {error during seek on "C": invalid argument}} -allow channels -ztcl {the sum in tclsh wraps}
