@@ -4309,6 +4309,28 @@ test "a count takes no hexadecimal integer past 64 bits (#2599)" {
     }
 }
 
+test "a decimal integer from 2^63 to 2^64-1 is its low 64 bits in Tcl 8.6 (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach v {9223372036854775808 18446744073709551615 -18446744073709551615 18446744073709551616} {
+        \\    foreach c {{binary encode hex [binary format w $v]} {lsort -integer [list 1 [list $v]]} {zlib compress a $v} {zlib decompress [zlib compress a] $v}} {
+        \\        if {[catch $c m o]} {lappend r [lindex [dict get $o -errorcode] 1]} else {lappend r $m}
+        \\    }
+        \\}
+        \\join $r ,
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "0000000000000080,9223372036854775808 1,IOVERFLOW,IOVERFLOW,ffffffffffffffff,18446744073709551615 1,IOVERFLOW,IOVERFLOW,0100000000000000,1 -18446744073709551615,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW",
+        "0000000000000080,IOVERFLOW,IOVERFLOW,IOVERFLOW,ffffffffffffffff,IOVERFLOW,VALUE,IOVERFLOW,0100000000000000,IOVERFLOW,IOVERFLOW,IOVERFLOW,0000000000000000,IOVERFLOW,IOVERFLOW,IOVERFLOW",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
