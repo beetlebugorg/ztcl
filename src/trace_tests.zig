@@ -265,3 +265,13 @@ test "a trace or a link of a variable in a missing namespace is an error (ztcl#2
         .{ "trace info variable no::v; trace remove variable no::v read x", "" },
     });
 }
+
+test "const of a variable with a value is an error (ztcl#2599)" {
+    const want = "1 {can't make constant \"y\": variable already exists} {TCL LOOKUP CONST} 1";
+    try checkAt(.v9_1, "set y 1; list [catch {const y 3} m o] $m [dict get $o -errorcode] $y", want);
+    try checkAt(.v9_1, "proc p y {list [catch {const y 3} m o] $m [dict get $o -errorcode] $y}; p 1", want);
+    try checkAt(.v9_1, "set y 1; proc p {} {global y; list [catch {const y 3} m o] $m [dict get $o -errorcode] $y}; p", want);
+    try checkAt(.v9_1, "set y 1; trace add variable y write {set ::r 1;#}; list [catch {const y 3} m o] $m [dict get $o -errorcode] $y", want);
+    try checkAt(.v9_1, "trace add variable y write {set ::r 1;#}; const y 3; const y 4; list $y $r", "3 1");
+    try checkAt(.v9_1, "proc p {} {for {set i 0} {$i < 2} {incr i} {const c 5}; return $c}; p", "5");
+}
