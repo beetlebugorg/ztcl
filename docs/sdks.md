@@ -41,7 +41,7 @@ An archive has the program, `ztcl-aot.wasm` (the compiler of `ztcl build --aot`)
 
 `ztcl build` makes one program file from your scripts. It copies a runtime and adds the scripts to the copy. The `ztcl` program is the runtime of its own platform, so a build for the computer that you work on needs nothing more. For another platform, `ztcl runtime install TARGET` downloads the runtime, checks it, and keeps it in the cache of your user. `ztcl build --target T` asks before it downloads a missing runtime, and downloads with no question with `--yes` or `ZTCL_RUNTIME_DOWNLOAD=1`.
 
-The release has `ztcl-runtime-VERSION-TARGET.gz` for each target and each SDK. `ztcl-runtimes-VERSION.json` lists them with their size and SHA-256, and `ztcl-runtimes-VERSION.json.sig` is its Ed25519 signature. `ztcl runtime` installs a file only when the signature checks with the key in the program, the list is for the same version as the program, and the SHA-256 is the one in the list. [Build a program](build.md) tells where `ztcl build` looks for a runtime.
+The release has `ztcl-runtime-VERSION-TARGET.gz` for each target and each SDK. `ztcl-runtime-VERSION-docs.gz` is the doc pack, the pages of [`ztcl doc`](#the-pages-of-ztcl-doc). `ztcl-runtimes-VERSION.json` lists them with their size and SHA-256, and `ztcl-runtimes-VERSION.json.sig` is its Ed25519 signature. `ztcl runtime` installs a file only when the signature checks with the key in the program, the list is for the same version as the program, and the SHA-256 is the one in the list. [Build a program](build.md) tells where `ztcl build` looks for a runtime.
 
 | Command | Description |
 |---|---|
@@ -63,6 +63,21 @@ The package [`@beetlebug/ztcl`](https://www.npmjs.com/package/@beetlebug/ztcl) h
 | `web/ztcl.mjs` | The JavaScript module that loads a WebAssembly file and runs scripts. |
 
 [WebAssembly](webassembly.md) has the API.
+
+## The pages of ztcl doc
+
+`ztcl doc NAME` prints the page of a command, a subcommand, or a module in the terminal: the description, the options, the examples, and the errors.
+
+```console
+$ ztcl doc lsort
+$ ztcl doc string range
+$ ztcl doc ztcl::json
+$ ztcl doc -all
+```
+
+The pages are not in the program. They are in the doc pack, one download of about 1.2 MB with the same signature and checks as a runtime. The first `ztcl doc` asks on the terminal before it downloads the pack. In a script it does not download: it prints the synopsis and the options, which are in the program, and stderr names the commands that get the pages. `--yes`, `ZTCL_RUNTIME_DOWNLOAD=1`, or `ztcl runtime install docs` downloads the pack with no question. `--offline` asks no question and makes no request.
+
+With the pack in the cache, `ztcl doc` needs no network. For a computer with no network, run `ztcl runtime install docs` on another computer with the same version of ztcl, and copy the folder of the file that it prints to the folder that `ztcl doc --offline` names. A package of a system can have the folder as `lib/ztcl/runtime/docs/` next to `bin/`.
 
 ## The Zig package
 

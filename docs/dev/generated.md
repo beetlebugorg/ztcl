@@ -24,6 +24,10 @@ The steps of the build add the generated files to each module of `src/` (`addGen
 | `docs/images/observe/` | `ztcl top --shots` |
 | The command tables of the module pages and of `docs/extensions.md` | `tools/refdoc.tcl tables zig-out/fm/tables.json`. The plugin of the site puts each table between its marker lines. |
 
+## Made by the release
+
+`tools/release/docs.tcl` writes the doc pack of `ztcl doc` from `docs/reference/` and `docs/modules/`: a text file for each command, subcommand, and module, and `index.txt` with the names. The release has it as `ztcl-runtime-VERSION-docs.gz`. The check `doc-pack` writes it too.
+
 ## Made by a tool on request
 
 `tools/cext/coverage.tcl` prints the coverage table of the stubs tables. The table was in `docs/dev/cext.md`.

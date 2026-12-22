@@ -35,7 +35,7 @@ pub const main =
     \\       ztcl firmware [FILE.hex] [-port DEVICE]       upload to a board, or save its flash with -read
     \\       ztcl bench [options] [FILE ...]               run benchmarks
     \\       ztcl top [--json] PID|ADDRESS                 the threads of a program with --observe
-    \\       ztcl doc NAME | -all                          the synopsis and the options of a command
+    \\       ztcl doc NAME | -all                          the page of a command or of a module
     \\       ztcl bug [--print]                            start a bug report
     \\A subcommand prints its own usage: ztcl SUBCOMMAND --help
     \\
