@@ -26,7 +26,7 @@ command ztcl::websocket {
 
         The socket does not block. A readable event reads the bytes and removes each whole frame from them. A ping gets its pong at once, a close frame gets its answer, and the parts of a fragmented message join. Each whole message goes to the queue of the connection, or to the script of `-onmessage`. `recv` and `close` wait in the event loop, so a client and a server in one interpreter work together. A client masks each frame that it sends, and a server does not, as the RFC says. A frame with the wrong mask closes the connection with the code 1002.
 
-        A message is `text` or `binary`. The package encodes text as UTF-8 on `send` and decodes it on `recv`. The limit of a frame (`-maxframe`, 16 MiB by default) and the limit of a message (`-maxmessage`, 64 MiB by default) close the connection with the code 1009.
+        A message is `text` or `binary`. The package encodes text as UTF-8 on `send` and decodes it on `recv`. A text message or a close reason that is not valid UTF-8 closes the connection with the code 1007. The limit of a frame (`-maxframe`, 16 MiB by default) and the limit of a message (`-maxmessage`, 64 MiB by default) close the connection with the code 1009.
 
         Load the package with `package require ztcl::websocket`. It needs the capabilities `package`, `socket`, `channels`, `event`, and `clock`, and the package of the same name `ztcl::crypto` for the SHA-1 of the handshake. Without the capabilities `socket` and `event`, `package require` gives an error with the code `ZTCL WEBSOCKET CAPABILITY`. The network policy of the embedder applies to each address: the default policy allows loopback addresses only. `wss://` URLs use `tls::socket` of the [tls](modules/tls/) package.
 
