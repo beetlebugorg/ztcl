@@ -695,18 +695,19 @@ test "add, change, list, and delete annotations, with their appearances" {
     try testing.expectEqualStrings("Box", l[0].model.contents);
     try testing.expectEqual(@as(f64, 2), l[0].model.width);
     try testing.expectEqual([3]f64{ 0, 0, 1 }, l[0].model.interior.?);
-    // The box of the highlight comes from its points.
-    try testing.expectEqual([4]f64{ 9.5, 87.5, 90.5, 100.5 }, l[1].model.rect);
+    // The box of the highlight comes from its points, wider by half the
+    // width of the border and 1.
+    try testing.expectEqual([4]f64{ 8.5, 86.5, 91.5, 101.5 }, l[1].model.rect);
     try testing.expectEqual(@as(f64, 0.5), l[1].model.opacity);
     try testing.expectEqualStrings("https://example.org", l[3].uri);
     // The appearance of the square: filled and stroked inside its box.
-    const ad = d.resolve(l[0].ref.?).dictOf().?;
+    const ad = d.resolve(.{ .ref = l[0].ref.? }).dictOf().?;
     const n = d.resolve(d.resolve(ad.get("AP").?).dict.get("N").?);
     try testing.expect(std.mem.indexOf(u8, n.stream.raw, "11 11 98 48 re") != null);
     try testing.expect(std.mem.indexOf(u8, n.stream.raw, "\nb\n") != null);
     // The text breaks into lines in the box, and its parentheses are
     // escaped.
-    const fd = d.resolve(l[2].ref.?).dictOf().?;
+    const fd = d.resolve(.{ .ref = l[2].ref.? }).dictOf().?;
     const fs = d.resolve(d.resolve(fd.get("AP").?).dict.get("N").?).stream.raw;
     try testing.expect(std.mem.count(u8, fs, "Tj") >= 2);
     try testing.expect(std.mem.indexOf(u8, fs, "\\(x\\)") != null);
@@ -715,7 +716,7 @@ test "add, change, list, and delete annotations, with their appearances" {
     l = try list(d, a, 0);
     try testing.expect(l[0].model.interior == null);
     try testing.expectEqualStrings("Box", l[0].model.contents);
-    const n2 = d.resolve(d.resolve(d.resolve(l[0].ref.?).dictOf().?.get("AP").?).dict.get("N").?);
+    const n2 = d.resolve(d.resolve(d.resolve(.{ .ref = l[0].ref.? }).dictOf().?.get("AP").?).dict.get("N").?);
     try testing.expect(std.mem.indexOf(u8, n2.stream.raw, "\ns\n") != null);
     try delete(d, 0, 1);
     l = try list(d, a, 0);

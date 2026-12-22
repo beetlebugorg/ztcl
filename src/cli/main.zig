@@ -287,29 +287,6 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
 // scripts in it.
 const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event,random,dde";
 
-/// The Tcl level of a program name: 9.1 for `tclsh` and `tclsh9.1`, 8.6
-/// for `tclsh8.6`, and null for each other name. The name can have a
-/// folder before it and `.exe` after it.
-fn tclshLevel(arg0: []const u8) ?[]const u8 {
-    var name = std.fs.path.basename(arg0);
-    if (std.ascii.endsWithIgnoreCase(name, ".exe")) name = name[0 .. name.len - 4];
-    if (std.mem.eql(u8, name, "tclsh") or std.mem.eql(u8, name, "tclsh9.1")) return "9.1";
-    if (std.mem.eql(u8, name, "tclsh8.6")) return "8.6";
-    return null;
-}
-
-test {
-    _ = @import("libpath.zig");
-}
-
-test tclshLevel {
-    try std.testing.expectEqualStrings("9.1", tclshLevel("tclsh").?);
-    try std.testing.expectEqualStrings("9.1", tclshLevel("/usr/local/bin/tclsh9.1").?);
-    try std.testing.expectEqualStrings("8.6", tclshLevel("C:\\bin\\tclsh8.6.EXE").?);
-    try std.testing.expect(tclshLevel("ztcl") == null);
-    try std.testing.expect(tclshLevel("tclsh8.5") == null);
-}
-
 var host_io: Io = undefined;
 const chan_ok = tcl.sys.supported;
 const exec_ok = tcl.proc.supported;
@@ -1702,7 +1679,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     // `ztcl --tcl LEVEL --allow CAPS --net any --tclsh FILE ARG...`: the
     // Tcl level of the name, and each capability of tclsh. With no file,
     // it is the shell on a terminal, and the commands of stdin otherwise.
-    const level: ?[]const u8 = if (setup == null and !code) tclshLevel(args[0]) else null;
+    const level: ?[]const u8 = if (setup == null and !code) tcl.cliwords.tclshLevel(args[0]) else null;
     if (level) |v| {
         const file = args.len > 1;
         const list = try arena.alloc([]const u8, args.len + 6 + @intFromBool(file));
@@ -1731,7 +1708,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         words[1] = "--allow";
         words[2] = codecmd.allowFor(args[2..]);
         words[3] = "--net";
-        words[4] = try codecmd.netPolicy(arena, init.environ_map.get("ZTCL_CODE_LLM"));
+        words[4] = try tcl.cliwords.netPolicy(arena, init.environ_map.get("ZTCL_CODE_LLM"));
         if (codecmd.allowFor(args[2..]).ptr == codecmd.allow_claude.ptr)
             words[4] = try std.fmt.allocPrint(arena, "{s},{s}", .{ words[4], codecmd.claude_hosts });
         words[5] = "--code";
@@ -2036,7 +2013,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             // As init.tcl of Tcl, the library folder and its parent are
             // in auto_path, after its earlier value, so `package require`
             // finds a package in a folder of them.
-            try @import("libpath.zig").addLibraryPath(&it, args[i]);
+            try tcl.libpath.addLibraryPath(&it, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--cwd") and i + 1 < args.len) {

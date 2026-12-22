@@ -278,7 +278,7 @@ test "benchcmd: the line, the JSON form, and the comparison" {
     const table = try compare(a, &old, &runs);
     var lines = std.mem.tokenizeScalar(u8, table, '\n');
     _ = lines.next();
-    try std.testing.expectEqualStrings("benchAdd                          100.0          120.0     +20.0% ±27.7%", lines.next().?);
+    try std.testing.expectEqualStrings("benchAdd                        100.0        120.0     +20.0% ±27.7%", lines.next().?);
     // A name of one set only has no line.
     try std.testing.expect(lines.next() == null);
     // One run on a side gives no interval.

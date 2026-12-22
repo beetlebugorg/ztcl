@@ -5,7 +5,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const tcl = @import("ztcl");
+const tcl = @import("../ztcl.zig");
 
 /// Adds the library folder of `--library` and its parent to `auto_path`,
 /// after the names that are there and once each, as init.tcl of Tcl does.

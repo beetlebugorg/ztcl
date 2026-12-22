@@ -151,6 +151,12 @@ The largest groups of tests that still fail in scope: `info frame`, step traces,
 | `tools/gc-fuzz.py -r <runner> -j` | The collector fuzzer with the JIT at threshold 0 in the stress run. |
 | `tools/bench/kostya.tcl --jit` | The outside programs with the JIT. |
 
+## A test that never runs
+
+Zig collects the tests of a file only when a test block of the test program reaches the file. A new file in `src/` needs a line `_ = @import("FILE.zig");` in the test block of `src/ztcl.zig`, or a test program of its own in `build.zig`. Without it, the file compiles, and its tests run nowhere.
+
+`zig build test-names` writes the names of the tests of each program of `zig build test` to `zig-out/test-names/`, and `tools/build/dead-tests.tcl` compares them with each `test "NAME"` of `src/`. The check `dead-tests` of `./dev check` runs both. `tools/build/dead-tests.tsv` has the files whose tests need another system or a build option, each with its reason.
+
 ## The size report
 
 `tools/bench/size-report.tcl` builds the `ztcl` program with `-Dbatteries=core`, with `full`, and with `full` and each module off. Each build uses `-Dstrip=true`. The size of a module is the full size minus the size without it. The row `table` is the rest: the module table and the small `package`. The script also builds `ztcl.wasm` with the modules and with `-Dbatteries=core`.

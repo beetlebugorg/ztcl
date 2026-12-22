@@ -20,6 +20,10 @@
 //! prints one line for each test and exits 1 when a test fails. The
 //! runner has no fuzz mode.
 //!
+//! With `--list=ROOT`, the runner runs no test: it prints `root ROOT`, the
+//! root file of the program, and then the name of each test, one on each
+//! line. `zig build test-names` uses it.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const builtin = @import("builtin");
@@ -45,6 +49,9 @@ var shard: []const u32 = &.{};
 /// names have TEXT.
 var filter: ?[]const u8 = null;
 
+/// The root file of `--list=ROOT`.
+var list_root: ?[]const u8 = null;
+
 pub fn main(init: std.process.Init.Minimal) void {
     const args = init.args.toSlice(fba.allocator()) catch |err| std.debug.panic("unable to parse command line args: {t}", .{err});
     var listen = false;
@@ -55,6 +62,8 @@ pub fn main(init: std.process.Init.Minimal) void {
             listen = true;
         } else if (std.mem.startsWith(u8, arg, "--seed=")) {
             testing.random_seed = std.fmt.parseUnsigned(u32, arg["--seed=".len..], 0) catch @panic("bad --seed");
+        } else if (std.mem.startsWith(u8, arg, "--list=")) {
+            list_root = arg["--list=".len..];
         } else if (std.mem.startsWith(u8, arg, "--filter=")) {
             filter = arg["--filter=".len..];
         } else if (std.mem.startsWith(u8, arg, "--shard=")) {
@@ -70,11 +79,30 @@ pub fn main(init: std.process.Init.Minimal) void {
         }
     }
     shard = split(std.heap.page_allocator, k, n) catch @panic("out of memory");
+    if (list_root) |root| {
+        printNames(root) catch @panic("cannot write the names of the tests");
+        return;
+    }
     if (listen) {
         mainServer(init) catch |err| std.debug.panic("internal test runner failure: {t}", .{err});
     } else {
         mainTerminal(init);
     }
+}
+
+/// Prints the name of each test. A name with a line end is on one line.
+fn printNames(root: []const u8) !void {
+    stdout_writer = .initStreaming(.stdout(), runner_io, &stdout_buffer);
+    const w = &stdout_writer.interface;
+    try w.print("root {s}\n", .{root});
+    for (builtin.test_functions) |t| {
+        for (t.name) |c| switch (c) {
+            '\n' => try w.writeAll("\\n"),
+            else => try w.writeByte(c),
+        };
+        try w.writeByte('\n');
+    }
+    try w.flush();
 }
 
 /// The tests that take more than 1 s in a Debug build on x86-64 Linux,

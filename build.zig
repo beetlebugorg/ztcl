@@ -245,7 +245,7 @@ pub fn build(b: *std.Build) void {
     // The unit tests use the test runner of tools/build/test_runner.zig, which runs
     // one shard of the tests for each `--shard=K/N`. The run of each
     // shard is its own step, so the shards run at the same time.
-    const tests = b.addTest(.{ .root_module = ztcl, .test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server } });
+    const tests = addTest(b, .{ .root_module = ztcl });
     // The build runner runs at most one step less than the count of
     // cores at a time, so a shard more waits for the end of another.
     const shards = b.option(u32, "test-shards", "The count of processes of the unit tests (default: the count of cores less 1, at most 8)") orelse
@@ -254,7 +254,7 @@ pub fn build(b: *std.Build) void {
     // folder, a path above it, and the memory limit.
     const sqlite_smoke = b.step("sqlite-smoke", "Run the tests of the SQLite build (needs -Dmod-sqlite=true)");
     if (sqlite_on) {
-        sqlite_smoke.dependOn(&b.addRunArtifact(b.addTest(.{ .name = "sqlite-smoke", .root_module = ztcl, .filters = &.{"sqlite"} })).step);
+        sqlite_smoke.dependOn(&b.addRunArtifact(addTest(b, .{ .name = "sqlite-smoke", .root_module = ztcl, .filters = &.{"sqlite"} })).step);
     } else {
         sqlite_smoke.dependOn(&b.addFail("the step sqlite-smoke needs -Dmod-sqlite=true").step);
     }
@@ -264,14 +264,14 @@ pub fn build(b: *std.Build) void {
     // test binary, so a change of the interpreter does not rebuild or run
     // them again. The unit tests of src/ztcl.zig leave them out.
     for ([_][]const u8{ "src/vm/pgp.zig", "src/image/verity.zig" }) |f| {
-        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path(f), .target = target, .optimize = optimize }) })).step);
+        test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{ .root_source_file = b.path(f), .target = target, .optimize = optimize }) })).step);
     }
     // The PDF reader and the deflate decoder are modules of their own
     // (`pdfModules`), so their tests have their own binaries.
     const pdf_mods = pdfModules(b, target, optimize);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .name = "pdf-test", .root_module = pdf_mods.pdf })).step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .name = "inflate-test", .root_module = pdf_mods.inflate })).step);
-    b.step("pdf-test", "Run the tests of the PDF reader").dependOn(&b.addRunArtifact(b.addTest(.{ .name = "pdf-test", .root_module = pdf_mods.pdf })).step);
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .name = "pdf-test", .root_module = pdf_mods.pdf })).step);
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .name = "inflate-test", .root_module = pdf_mods.inflate })).step);
+    b.step("pdf-test", "Run the tests of the PDF reader").dependOn(&b.addRunArtifact(addTest(b, .{ .name = "pdf-test", .root_module = pdf_mods.pdf })).step);
     // The unit tests as a program, for a run on another system, such as
     // an Android emulator through adb (docs/android.md).
     const test_bin = b.step("test-bin", "Install the unit tests of the interpreter as zig-out/bin/ztcl-unit, and the host of the Tcl unit tests as zig-out/bin/ztcl-tcl-tests");
@@ -293,14 +293,14 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&tcl_run.step);
     // The TLS record layer and key schedule against RFC 8448, RFC 5869,
     // and RFC 8439. `zig build test` runs them too.
-    const tls_run = b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{
+    const tls_run = b.addRunArtifact(addTest(b, .{ .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/vectors.zig"),
         .target = target,
         .optimize = optimize,
     })) }));
     b.step("tls-vectors", "Check the TLS record layer and key schedule with the RFC vectors").dependOn(&tls_run.step);
     test_step.dependOn(&tls_run.step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/crypto.zig"),
         .target = target,
         .optimize = optimize,
@@ -356,7 +356,7 @@ pub fn build(b: *std.Build) void {
     b.step("tls-interop", "Build the test client of tools/test/tls-interop.tcl").dependOn(&b.addInstallArtifact(interop, .{}).step);
     // The server side of RFC 8448 and the client of client.zig against
     // the server in memory. `zig build test` runs them too.
-    b.step("tls-server-test", "Run the tests of the TLS server").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{
+    b.step("tls-server-test", "Run the tests of the TLS server").dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/server_vectors.zig"),
         .target = target,
         .optimize = optimize,
@@ -371,11 +371,13 @@ pub fn build(b: *std.Build) void {
     b.step("tls-x509-test", "Run the x509-limbo cases of the chain checks: zig build tls-x509-test -- limbo.json").dependOn(&limbo.step);
     // Stage 1 of JSON alone, with its AVX2 form: with -Dcpu=baseline,
     // `next` takes the AVX2 form by CPUID on a CPU that has it.
-    b.step("json-index-test", "Run the tests of stage 1 of the JSON parser").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = jsonIndex(b, target, kernelTarget(b, target), optimize) })).step);
+    const json_index_test = b.addRunArtifact(addTest(b, .{ .root_module = jsonIndex(b, target, kernelTarget(b, target), optimize) }));
+    b.step("json-index-test", "Run the tests of stage 1 of the JSON parser").dependOn(&json_index_test.step);
+    test_step.dependOn(&json_index_test.step);
     const tls_test = b.step("tls-test", "Run the unit tests of the TLS code");
     test_step.dependOn(tls_test);
     inline for (.{ "src/tls/aead.zig", "src/tls/record.zig", "src/tls/der.zig", "src/tls/x509.zig", "src/tls/pem.zig", "src/tls/chain.zig", "src/tls/roots.zig", "src/tls/messages.zig", "src/tls/client_vectors.zig", "src/tls/server_vectors.zig" }) |f| {
-        tls_test.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{
+        tls_test.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = withCrypto(b, b.createModule(.{
             .root_source_file = b.path(f),
             .target = target,
             .optimize = optimize,
@@ -383,7 +385,7 @@ pub fn build(b: *std.Build) void {
     }
     // The vector loops of base64 and hex against scalar code, in
     // ReleaseFast so the LLVM backend builds the vectors.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/crypto/b64_simd.zig"),
         .target = target,
         .optimize = .ReleaseFast,
@@ -391,14 +393,14 @@ pub fn build(b: *std.Build) void {
     // HPACK of RFC 7541 (task 28) and the HTTP/2 connection (task 29):
     // the tests in `zig build test` (conn.zig has the HPACK tests too),
     // the HPACK fuzz run in ReleaseSafe, and the h2c test server.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/h2/conn.zig"),
         .target = target,
         .optimize = optimize,
     }) })).step);
     // HTTP/2 over TLS: src/tls/h2.zig with the module `h2`.
     const h2_mod = b.createModule(.{ .root_source_file = b.path("src/h2/conn.zig"), .target = target, .optimize = optimize });
-    const h2_tls_test = b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{
+    const h2_tls_test = b.addRunArtifact(addTest(b, .{ .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/h2.zig"),
         .target = target,
         .optimize = optimize,
@@ -480,7 +482,7 @@ pub fn build(b: *std.Build) void {
     // The I/O loop of task 10 on IOCP (Windows). `aio-test-exe` installs
     // the test program, for a cross build that runs on a Windows host.
     if (target.result.os.tag == .windows) {
-        const aio_win = b.addTest(.{ .root_module = b.createModule(.{
+        const aio_win = addTest(b, .{ .root_module = b.createModule(.{
             .root_source_file = b.path("src/aio/aio.zig"),
             .target = target,
             .optimize = optimize,
@@ -498,7 +500,7 @@ pub fn build(b: *std.Build) void {
     // The I/O loop of task 06 on io_uring and epoll (Linux) and of task
     // 09 on kqueue (macOS). The tests run on each backend.
     if (target.result.os.tag == .linux or target.result.os.tag.isDarwin()) {
-        const aio_tests = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        const aio_tests = b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
             .root_source_file = b.path("src/aio/aio.zig"),
             .target = target,
             .optimize = optimize,
@@ -514,9 +516,9 @@ pub fn build(b: *std.Build) void {
         b.step("aio-stress", "Run the stress test of aio: zig build aio-stress -- --conns N --seconds S").dependOn(&stress.step);
     }
     // The tests of C packages only, for a build with `-Dcext=true`.
-    const captree_tests = b.addTest(.{ .root_module = ztcl, .filters = &.{"captree:"} });
+    const captree_tests = addTest(b, .{ .root_module = ztcl, .filters = &.{"captree:"} });
     b.step("captree", "Run the property test of the capabilities of a tree of interpreters: zig build captree -Dcaptree-seeds=N").dependOn(&b.addRunArtifact(captree_tests).step);
-    const cext_tests = b.addTest(.{ .root_module = ztcl, .filters = &.{"cext:"} });
+    const cext_tests = addTest(b, .{ .root_module = ztcl, .filters = &.{ "cext:", "cext." } });
     b.step("test-cext-native", "Run the tests of the native loader of C packages").dependOn(&b.addRunArtifact(cext_tests).step);
 
     // libztcl (ztcl#246): a shared library with the C API of the Tcl of
@@ -593,8 +595,16 @@ pub fn build(b: *std.Build) void {
     // The kit has the headers and the files of Tcl 8.6 or 9.1. The kit
     // of 9.0 comes with its slot table (ztcl#1904).
     if (!std.mem.eql(u8, tcl_api, "9.0")) addKit(b, lib_step, target, tcl_api, api_level);
+    // The stub library of a C extension (src/tclstub.zig). It exports C
+    // symbols, so its test has a program of its own.
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .name = "tclstub-unit", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/tclstub.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    }) })).step);
     // The interactive shell of the `ztcl` program.
-    const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
+    const shell_tests = addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/shell_tests.zig"),
         .target = target,
         .optimize = optimize,
@@ -606,7 +616,7 @@ pub fn build(b: *std.Build) void {
     // It links into the package and is never part of ztcl.
     // arm64 Linux and x86-64 Windows have the va_list of src/cext/va.zig.
     const stubs_step = b.step("test-cext", "Run the tests of the stubs table of C packages");
-    const stubs_tests = b.addTest(.{ .root_module = addCextStubs(b, target, optimize) });
+    const stubs_tests = addTest(b, .{ .root_module = addCextStubs(b, target, optimize) });
     test_step.dependOn(&b.addRunArtifact(stubs_tests).step);
     stubs_step.dependOn(&b.addRunArtifact(stubs_tests).step);
     const stubs_lib = b.addLibrary(.{ .name = "ztclstubs", .linkage = .static, .root_module = addCextStubs(
@@ -647,7 +657,7 @@ pub fn build(b: *std.Build) void {
     // The bindings of WASI 0.3 (docs/dev/wasi-tasks/05-wit-bindings.md)
     // and the command table of the shell come from the build (generated
     // below, ztcl#2365). The tests of the generators run here.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("tools/wasm/witgen/witgen.zig"),
         .target = b.graph.host,
     }) })).step);
@@ -664,11 +674,11 @@ pub fn build(b: *std.Build) void {
     webidl_run.addArgs(&.{ "tools/wasm/webidl/idl", "web/webidl-table.mjs" });
     webidl_run.has_side_effects = true;
     b.step("webidl", "Write web/webidl-table.mjs from tools/wasm/webidl/idl/").dependOn(&webidl_run.step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("tools/wasm/webidl/webidl.zig"),
         .target = b.graph.host,
     }) })).step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+    test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("tools/wasm/wasm-pack.zig"),
         .target = b.graph.host,
     }) })).step);
@@ -889,7 +899,7 @@ pub fn build(b: *std.Build) void {
         const step = b.step("api-dump", "Write zig-out/api/ztcl-capi.tsv: each export of the C API with its C signature and core function");
         step.dependOn(&b.addInstallFileWithDir(out, .prefix, "api/ztcl-capi.tsv").step);
     }
-    const capi_run = b.addRunArtifact(b.addTest(.{ .root_module = capi_mod }));
+    const capi_run = b.addRunArtifact(addTest(b, .{ .root_module = capi_mod }));
     test_step.dependOn(&capi_run.step);
     b.step("test-capi", "Run the tests of the C API of ztcl (src/capi.zig)").dependOn(&capi_run.step);
     // The shards of the unit tests go after the other tests of the step,
@@ -1177,7 +1187,10 @@ pub fn build(b: *std.Build) void {
     // tests and the conformance tests of tests/html5lib/.
     const html = b.addModule("html", .{ .root_source_file = b.path("src/html/html.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "bytescan", .module = bytescanModule(b, target, optimize) }} });
     const html_test = b.step("html-test", "Run the tests of the HTML parser: its unit tests and html5lib-tests (tests/html5lib/)");
-    html_test.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = html })).step);
+    // `zig build test` runs the unit tests too (ztcl#2588).
+    const html_unit = b.addRunArtifact(addTest(b, .{ .name = "html-unit", .root_module = html }));
+    html_test.dependOn(&html_unit.step);
+    test_step.dependOn(&html_unit.step);
     const h5 = b.addRunArtifact(b.addExecutable(.{ .name = "html5lib", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/test/html5lib.zig"),
         .target = target,
@@ -1190,7 +1203,9 @@ pub fn build(b: *std.Build) void {
     // The tests of the vector scan of bytes (src/bytescan.zig), which the
     // tokenizer uses, and the fuzzer and the benchmark of the tokenizer.
     // The benchmark builds in ReleaseFast.
-    html_test.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("src/bytescan.zig"), .target = target, .optimize = optimize }) })).step);
+    const bytescan_unit = b.addRunArtifact(addTest(b, .{ .name = "bytescan-unit", .root_module = b.createModule(.{ .root_source_file = b.path("src/bytescan.zig"), .target = target, .optimize = optimize }) }));
+    html_test.dependOn(&bytescan_unit.step);
+    test_step.dependOn(&bytescan_unit.step);
     const html_fuzz = b.addRunArtifact(b.addExecutable(.{ .name = "html-fuzz", .root_module = b.createModule(.{ .root_source_file = b.path("tools/fuzz/html-fuzz.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "html", .module = html }} }) }));
     html_fuzz.addPassthruArgs();
     b.step("html-fuzz", "Run the fuzzer of the HTML tokenizer: zig build html-fuzz -- ?--seconds N? ?--count N? ?--seed N?").dependOn(&html_fuzz.step);
@@ -1321,6 +1336,7 @@ pub fn build(b: *std.Build) void {
     }
     // Last: each module of src/ in each step gets the shared modules.
     addShared(b);
+    addTestNames(b, test_step);
     addCompileStep(b);
 }
 
@@ -2071,6 +2087,42 @@ fn generatedFiles(b: *std.Build) Generated {
 fn addGenerated(m: *std.Build.Module, g: Generated) void {
     m.addAnonymousImport("reference.txt", .{ .root_source_file = g.reftable });
     m.addImport("wasi_p3", g.p3);
+}
+
+/// A test program with the runner of tools/build/test_runner.zig, which
+/// can print the names of its tests.
+fn addTest(b: *std.Build, options: std.Build.TestOptions) *std.Build.Step.Compile {
+    var o = options;
+    if (o.test_runner == null) o.test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server };
+    return b.addTest(o);
+}
+
+/// `zig build test-names`: the names of the tests of each test program of
+/// the step `test`, one file for each program in zig-out/test-names/. The
+/// check `dead-tests` compares them with the tests of src/ (ztcl#2588).
+fn addTestNames(b: *std.Build, test_step: *std.Build.Step) void {
+    const a = b.allocator;
+    const names = b.step("test-names", "Write the names of the tests of zig build test to zig-out/test-names/");
+    var seen: std.AutoHashMapUnmanaged(*std.Build.Step, void) = .empty;
+    var steps: std.ArrayList(*std.Build.Step) = .empty;
+    steps.append(a, test_step) catch @panic("OOM");
+    var n: usize = 0;
+    while (steps.pop()) |s| {
+        if ((seen.getOrPut(a, s) catch @panic("OOM")).found_existing) continue;
+        steps.appendSlice(a, s.dependencies.items) catch @panic("OOM");
+        const c = s.cast(std.Build.Step.Compile) orelse continue;
+        if (c.kind != .@"test") continue;
+        const root = switch (c.root_module.root_source_file orelse continue) {
+            .src_path => |sp| sp.sub_path,
+            else => continue,
+        };
+        const run = std.Build.Step.Run.create(b, b.fmt("test names of {s}", .{root}));
+        run.addArtifactArg(c);
+        run.addArg(b.fmt("--list={s}", .{root}));
+        const out = run.captureStdOut(.{});
+        names.dependOn(&b.addInstallFileWithDir(out, .prefix, b.fmt("test-names/{d}.txt", .{n})).step);
+        n += 1;
+    }
 }
 
 fn addShared(b: *std.Build) void {

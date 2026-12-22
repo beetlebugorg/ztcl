@@ -186,6 +186,17 @@ check unit core {
     zigTests [zig build test --summary all]
 }
 
+# Each test of src/ runs in a program of `zig build test`, or has a reason
+# in tools/build/dead-tests.tsv (ztcl#2588). The programs are those of the
+# check unit, so the build compiles nothing after it.
+check dead-tests core -uses unit {
+    set tool "[shellQuote [runner]] --allow file,channels,exec,env --tclsh"
+    sh -cases $tool tests/dev/dead-tests.tcl
+    file delete -force zig-out/test-names
+    zig build test-names
+    sh -cases $tool tools/build/dead-tests.tcl
+}
+
 # The cases of ztcl::template, in the `ztcl` program and in tclsh 8.6 when the
 # host has one: with render, compile, and build, and in a standalone
 # file of build with no ztcl::template.
