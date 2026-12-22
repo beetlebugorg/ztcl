@@ -672,7 +672,17 @@ proc http::Event {token} {
                                 set state(charset) [string trim $cs]
                             }
                         }
-                        content-length {set state(totalsize) [string trim $v]}
+                        content-length {
+                            # Two lengths, or one that is not a number,
+                            # leave the end of the body open.
+                            if {![regexp {^0*([0-9]{1,18})$} $v -> v] ||
+                                    ([info exists state(length)] && $state(length) != $v)} {
+                                set state(length) -1
+                            } else {
+                                set state(length) $v
+                            }
+                            set state(totalsize) $v
+                        }
                         content-encoding {set state(coding) [string tolower $v]}
                         transfer-encoding {set state(transfer) [string tolower $v]}
                         connection {
@@ -693,6 +703,7 @@ proc http::Event {token} {
                 # An interim reply: the real one follows.
                 set state(http) ""
                 set state(meta) {}
+                unset -nocomplain state(length)
                 array set state {totalsize 0 coding {} transfer {} type text/html connection keep-alive}
                 set state(charset) $::http::defaultCharset
                 continue
@@ -792,8 +803,10 @@ proc http::Body {token} {
     if {[string match *chunked* $state(transfer)]} {
         set state(state) chunked
         set state(chunk) -1
-    } elseif {[string is integer -strict $state(totalsize)] && $state(totalsize) >= 0 &&
-            [lsearch -nocase [dict keys $state(meta)] content-length] >= 0} {
+    } elseif {[info exists state(length)] && $state(length) < 0} {
+        Finish $token "bad Content-Length in the reply"
+        return
+    } elseif {[info exists state(length)]} {
         set state(state) length
         if {$state(totalsize) == 0} {
             Done $token
