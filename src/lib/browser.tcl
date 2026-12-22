@@ -58,6 +58,9 @@ namespace eval ::ztcl::browser {
     variable sig
     array set sig {}
     variable calltimeout 30000
+    # The parameters of Target.createBrowserContext. src/lib/mcpbrowse.tcl
+    # adds a proxy of its own for the context of the page.
+    variable context {{"disposeOnDetach":true}}
     variable subcommands {configure pool open close goto click type key expect eval text shot viewport console wait parallel test page suite report}
     namespace export {*}$subcommands
     namespace ensemble create -subcommands $subcommands
@@ -686,6 +689,7 @@ proc ::ztcl::browser::open {args} {
     variable inst
     variable page
     variable seq
+    variable context
     set url ""
     if {[llength $args] & 1} {
         set url [lindex $args 0]
@@ -699,7 +703,7 @@ proc ::ztcl::browser::open {args} {
     set tok [dict get $inst($id) tok]
     set ctx ""
     if {[catch {
-        set ctx [dict get [Call $tok Target.createBrowserContext {{"disposeOnDetach":true}}] browserContextId]
+        set ctx [dict get [Call $tok Target.createBrowserContext $context] browserContextId]
         set t [Call $tok Target.createTarget [ztcl::json object url [Str about:blank] browserContextId [Str $ctx]]]
         set s [Call $tok Target.attachToTarget [ztcl::json object targetId [Str [dict get $t targetId]] flatten true]]
         set target $tok/[dict get $s sessionId]

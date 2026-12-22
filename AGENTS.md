@@ -115,7 +115,7 @@ Tool calls:
 
 `ztcl code` has `exec`. Use it only on your own tree.
 
-`.mcp.json` gives an agent the tools of `ztcl debug --mcp` ([docs/debugging.md](docs/debugging.md)): `ztcl_run`, `ztcl_explain`, `ztcl_records`, `ztcl_eval`, and `ztcl_disasm`. It needs `ztcl` 1.0.0-beta.2 or later on the PATH, for example from the Homebrew tap.
+`.mcp.json` gives an agent the tools of `ztcl debug --mcp` ([docs/debugging.md](docs/debugging.md)): `ztcl_run`, `ztcl_explain`, `ztcl_records`, `ztcl_eval`, `ztcl_disasm`, and `ztcl_browse`. `ztcl_browse` needs more capabilities ([docs/debug/mcp.md](docs/debug/mcp.md)). The server needs `ztcl` 1.0.0-beta.2 or later on the PATH, for example from the Homebrew tap.
 
 Work:
 

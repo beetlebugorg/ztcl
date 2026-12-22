@@ -94,6 +94,7 @@ test "the MCP server answers initialize, tools/list, and tools/call" {
         \\{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ztcl_eval","arguments":{"code":"info procs f"}}}
         \\{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"ztcl_run","arguments":{"path":"none.tcl"}}}
         \\{"jsonrpc":"2.0","id":7,"method":"bogus"}
+        \\{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"ztcl_browse","arguments":{"url":"http://127.0.0.1/"}}}
         \\not json
         \\
     ;
@@ -108,9 +109,12 @@ test "the MCP server answers initialize, tools/list, and tools/call" {
     var n: usize = 0;
     while (lines.next()) |_| n += 1;
     // One answer for each request with an id, and one for the bad line.
-    try std.testing.expectEqual(@as(usize, 8), n);
+    try std.testing.expectEqual(@as(usize, 9), n);
     try has(text, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}}");
     try has(text, "\"name\":\"ztcl_explain\"");
+    try has(text, "\"name\":\"ztcl_browse\"");
+    // ztcl_browse has no browser and no socket without the capabilities.
+    try has(text, "\"id\":8,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ztcl_browse needs more capabilities: start the server with ztcl debug --mcp --allow interp,package,file,channels,socket,event,clock,exec\"}],\"isError\":true}");
     try has(text, "status: ok\\nprobes:\\n  p2 proc f: 2 hits");
     try has(text, "output:\\nhi1\\nhi2\\n");
     try has(text, "\\\"values\\\":{\\\"a\\\":\\\"2\\\"}");

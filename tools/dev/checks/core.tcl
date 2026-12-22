@@ -301,6 +301,14 @@ check browser core -needs chrome -limit 180 {
     }
 }
 
+# The tool ztcl_browse of `ztcl debug --mcp` on pages of the loopback
+# address: the text, the tree, the console, a screenshot, a click, a key,
+# the network policy, and a page that writes lines like those of the tool
+# (tests/mcp-browse.tcl).
+check mcp-browse core -needs chrome -limit 300 {
+    sh -cases CHROME=[shellQuote [chrome]] [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec,env --tclsh tests/mcp-browse.tcl [shellQuote [file normalize [runner]]]
+}
+
 # The test language of ztcl::browser (test, page, parallel, suite,
 # report) on a pool of three browsers: a pass, a fail with its
 # screenshot and console lines, the close of a page after an error,

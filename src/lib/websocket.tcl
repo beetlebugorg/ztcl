@@ -306,10 +306,13 @@ proc ::ztcl::websocket::Random {n} {
 
 # Takes the whole frames from the buffer of a connection, and returns
 # them as a list of {fin opcode payload}. A frame that is not whole yet
-# stays in the buffer.
+# stays in the buffer. need is then the size of the buffer that has the
+# whole frame, so that Readable reads a long frame with no work on each
+# part of it.
 proc ::ztcl::websocket::Frames {tok} {
     upvar #0 $tok s
     set out {}
+    set s(need) 0
     while 1 {
         set buf $s(buf)
         set have [string length $buf]
@@ -343,7 +346,10 @@ proc ::ztcl::websocket::Frames {tok} {
             set key [string range $buf $at [expr {$at + 3}]]
             incr at 4
         }
-        if {$have < $at + $n} break
+        if {$have < $at + $n} {
+            set s(need) [expr {$at + $n}]
+            break
+        }
         set payload [string range $buf $at [expr {$at + $n - 1}]]
         if {$masked} {set payload [Mask $key $payload]}
         set s(buf) [string range $buf [expr {$at + $n}] end]
@@ -362,7 +368,9 @@ proc ::ztcl::websocket::Readable {tok} {
         return
     }
     append s(buf) $data
-    foreach f [Frames $tok] {
+    set frames {}
+    if {[string length $s(buf)] >= $s(need)} {set frames [Frames $tok]}
+    foreach f $frames {
         if {$s(state) eq "closed"} return
         lassign $f fin opcode payload
         switch -- $opcode {
@@ -442,7 +450,7 @@ proc ::ztcl::websocket::New {sock role opts} {
     variable count
     set tok ::ztcl::websocket::ws[incr count]
     upvar #0 $tok s
-    array set s {buf {} part {} parttype {} queue {} pongs {} wake 0 state open code {} reason {}}
+    array set s {buf {} need 0 part {} parttype {} queue {} pongs {} wake 0 state open code {} reason {}}
     set s(sock) $sock
     set s(role) $role
     set s(maxframe) [dict get $opts -maxframe]
