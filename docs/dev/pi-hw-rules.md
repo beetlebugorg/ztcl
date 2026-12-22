@@ -30,6 +30,7 @@ Each rule of the hardware that the code of TclOS (`src/uk/pi/`) must keep, with 
 | Rule | Source | Code |
 |---|---|---|
 | The card and the Wi-Fi chip share the one Arasan EMMC host by the function of GPIO 48 to 53 (ALT3 for the card). Only one may use it at a time. | Peripherals, GPIO alternate functions; Board | `sdcard.attach`, `wifi.withCard` |
+| Set GPIO 48 to 53 to input before ALT3 when they come from ALT0. In QEMU raspi3b, the card goes to the SDHOST when the six pins are ALT0, and it goes back to the EMMC host only when the six pins are inputs. ALT3 alone leaves the EMMC host with no card, and CMD8 gets no answer. | QEMU 11.1.3 as a black box: writes to GPFSEL4 and GPFSEL5 through `-qtest`, with the trace `sdhci_set_inserted`; Peripherals, section 6.1 (all pins reset to input) | `sdcard.attach`; the check `tclos-sd` |
 | After a window of the card, the host needs its bus power, a bus of 4 bits, and its clock again before the Wi-Fi chip. | Board | `sdio.resumeHost` |
 
 ## CPU

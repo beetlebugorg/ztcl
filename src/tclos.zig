@@ -49,9 +49,37 @@ export fn tclos_main() callconv(.c) noreturn {
     pi.qemu_exit = build_options.tclos_qemu_exit;
     pi.init("tclos: ztcl " ++ build_options.version ++ " on " ++ @tagName(pi.board.board) ++ "\n");
     const code = run();
+    if (build_options.tclos_sd_test) sdTest();
     if (build_options.tclos_fb_test) fbTest();
     halt(code);
 }
+
+/// The test of `-Dtclos-sd-test=true` (ztcl#2573): attaches the SD card,
+/// reads one block, gives the host back to the Wi-Fi chip, and does this
+/// three times, as each `wifi.withCard` does. It prints the CRC-32 of the
+/// block for `tools/tclos/qemu-sd.tcl`. It writes nothing to the card.
+fn sdTest() noreturn {
+    var buf: [pi.sdcard.block_size]u8 = undefined;
+    for (1..4) |round| {
+        const ok = pi.sdcard.attach() and pi.sdcard.read(sd_test_block, &buf);
+        if (!ok) {
+            printf("tclos: sd round {d}: {s}\n", .{ round, pi.sdcard.lastError() });
+            halt(73);
+        }
+        pi.sdcard.detach();
+        if (!pi.sdio.resumeHost()) {
+            printf("tclos: sd round {d}: {s}\n", .{ round, pi.sdio.err });
+            halt(74);
+        }
+        printf("tclos: sd round {d}: block {d} crc32 {x:0>8}\n", .{ round, sd_test_block, std.hash.Crc32.hash(&buf) });
+        @memset(&buf, 0);
+    }
+    halt(0);
+}
+
+/// The block that `sdTest` reads: past the first MiB, so a wrong unit of
+/// the address gives another block.
+const sd_test_block = 2049;
 
 /// The test of `-Dtclos-fb-test=true`: draws eight vertical bars on a
 /// framebuffer of 800 by 480 pixels, prints a line on the UART, and
