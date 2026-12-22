@@ -616,7 +616,7 @@ command oo::define {
         } box
         example {info class methods Box} fetch
         error {oo::define Box renamemethod nope x} {method nope does not exist} {TCL LOOKUP METHOD nope}
-        error {oo::define Box renamemethod fetch fetch} {method called fetch already exists} {TCL OO RENAME_OVER}
+        error {oo::define Box renamemethod fetch fetch} {cannot rename method to itself} {TCL OO RENAME_TO_SELF}
         error {oo::define Box renamemethod fetch} {wrong # args: should be "oo::define Box renamemethod oldName newName"} {TCL WRONGARGS}
     }
 
