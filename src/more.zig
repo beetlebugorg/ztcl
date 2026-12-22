@@ -1782,14 +1782,6 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     // Tcl 9.1 reads `%llu` at any size, and a negative
                     // integer has no unsigned form of that size.
                     return it.fail("unsigned bignum scans are invalid", .{});
-                } else if (narrow) {
-                    // An integer that 32 bits hold, with or without a
-                    // sign, keeps its low 32 bits. A larger integer
-                    // becomes the largest or the smallest one.
-                    const fits = !over and n <= std.math.maxInt(u32);
-                    const low: u32 = @truncate(if (neg) 0 -% n else n);
-                    const x: i32 = if (fits) @bitCast(low) else if (neg) std.math.minInt(i32) else std.math.maxInt(i32);
-                    v = .{ .int = if (conv == 'u') @as(i64, @as(u32, @bitCast(x))) else @as(i64, x) };
                 } else if (big and (over or n > std.math.maxInt(i64))) {
                     // The text with its sign and base, as bigint reads it.
                     const pre: []const u8 = switch (base) {
@@ -1800,12 +1792,19 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     };
                     const text = try std.fmt.allocPrint(a, "{s}{s}{s}", .{ if (neg) "-" else "", pre, s[digits..si] });
                     v = (try bigint.canonical(it, text)) orelse return it.fail("integer value too large to represent", .{});
-                } else if (over) {
-                    // Above 64 bits: the largest or the smallest integer.
-                    v = .{ .int = if (neg) std.math.minInt(i64) else std.math.maxInt(i64) };
                 } else {
-                    const signed: i64 = @bitCast(n);
-                    const x = if (neg) 0 -% signed else signed;
+                    // Tcl 8.6 keeps the low 64 bits of an integer that 64
+                    // bits hold with no sign. Tcl 9.1 does so only for one
+                    // above 0 with no size. Another integer becomes the
+                    // largest or the smallest one.
+                    const holds = !over and (!nine or (narrow and !neg) or n <= @as(u64, std.math.maxInt(i64)) + @intFromBool(neg));
+                    var x: i64 = if (neg) std.math.minInt(i64) else std.math.maxInt(i64);
+                    if (holds) x = @bitCast(if (neg) 0 -% n else n);
+                    // The same for 32 bits: an integer up to 4294967295
+                    // keeps its low 32 bits.
+                    if (narrow) x = if (x >= std.math.minInt(i32) and x <= std.math.maxInt(u32))
+                        @as(i32, @truncate(x))
+                    else if (neg) std.math.minInt(i32) else std.math.maxInt(i32);
                     // `%u` gives a negative integer as the unsigned
                     // integer of the same 64 bits.
                     v = if (conv == 'u' and x < 0) .{ .str = try std.fmt.allocPrint(a, "{d}", .{@as(u64, @bitCast(x))}) } else .{ .int = x };
