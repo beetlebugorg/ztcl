@@ -22,7 +22,9 @@ command fconfigure {
         - `-ttystatus`: read only, a dict of the lines `CTS`, `DSR`, `RING`, and `DCD`.
         - `-queue`: read only, the counts of bytes in the input queue and the output queue of the system.
 
-        The examples of this page do not cover a serial port.
+        In Tcl 9.1, a terminal also has `-inputmode`, `-winsize`, and `-closemode`. A terminal is a serial port, the file of a terminal such as `/dev/tty`, or a standard channel of the process that is a terminal. A standard channel then has the options of a serial port too. On Windows, a console input has only `-inputmode`, a console output has only `-winsize`, and a serial port has only `-closemode`.
+
+        The examples of this page do not cover a serial port or a terminal.
 
         An option of a channel that reads and writes, such as `-translation` of a socket, can have two values: one for the read side and one for the write side. A query of such a channel gives the two values, and a query of a channel with one side gives one value.
 
@@ -30,7 +32,7 @@ command fconfigure {
     }
     returns {A dict of each option and its value, the value of one option, or an empty string when the call sets options.}
     see {open socket encoding {chan configure}}
-    release {Tcl 9.1 has the option `-profile`, and its error messages name it in the list of the options. A socket of Tcl 9.1 has `-keepalive` and `-nodelay`.}
+    release {Tcl 9.1 has the option `-profile`, and its error messages name it in the list of the options. A socket of Tcl 9.1 has `-keepalive` and `-nodelay`, and a terminal has `-inputmode`, `-winsize`, and `-closemode`. The option `-eofchar` of Tcl 9.1 takes no list of two characters.}
     argument CHAN {
         type channel
         summary {The channel.}
@@ -138,7 +140,7 @@ command fconfigure {
         type {character, or a list of two}
         default {}
         summary {Sets a character that ends the input of a read.}
-        description {A read stops at CHAR as at the end of the file, and `eof` is then 1. An empty value, the default, has no such character. A list of two sets the read side and the write side of a channel with two sides.}
+        description {A read stops at CHAR as at the end of the file, and `eof` is then 1. An empty value, the default, has no such character. In Tcl 8.6, a list of two sets the read side and the write side of a channel with two sides. In Tcl 9.1, the option is for the read side only: CHAR is one ASCII character, and the only list is one character and an empty element, such as `{Z {}}` (TIP 646).}
         example {
             set f [open z.txt w]; puts -nonewline $f "abc\x1adef"; close $f
             set f [open z.txt]
@@ -148,7 +150,9 @@ command fconfigure {
             set r
         } {abc 1}
         example {set f [open a.txt]; set r [fconfigure $f -eofchar]; close $f; set r} {}
-        noerrors {Each value of one character, or an empty value, is valid.}
+        example {set f [open a.txt]; fconfigure $f -eofchar {Z {}}; set r [fconfigure $f -eofchar]; close $f; set r} Z -tcl 9.1
+        error {set f [open a.txt]; catch {fconfigure $f -eofchar {a b}} m; close $f; error $m} {bad value for -eofchar: must be non-NUL ASCII character} NONE -tcl 9.1
+        error {set f [open a.txt]; catch {fconfigure $f -eofchar {a b c}} m; close $f; error $m} {bad value for -eofchar: should be a list of zero, one, or two elements} NONE -tcl 8.6
     }
     option -profile {
         value NAME
@@ -175,6 +179,42 @@ command fconfigure {
         example {set f [open a.txt w]; fconfigure $f -buffering none; puts -nonewline $f hello; set r [dict get [fconfigure $f -stat] size]; close $f; set r} 5
         example {set f [open a.txt]; set r [lsearch [fconfigure $f] -stat]; close $f; set r} -1 -note {The list of each option leaves it out.}
         error {set f [open a.txt]; catch {fconfigure $f -stat 1} m; close $f; error $m} {bad option "-stat": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation} NONE -note {It cannot be set.}
+    }
+    option -inputmode {
+        value MODE
+        type keyword
+        tcl 9.1
+        values {normal password raw reset}
+        summary {Sets how a terminal gives the keys of the user to the script.}
+        description {A query gives `normal`, `password`, or `raw`. `open` puts a terminal in `raw`, and a close with no set of `-inputmode` leaves it so. After a set, the close of the channel puts back the settings from before the channel opened the terminal or set its first option. When another channel set the mode of the same terminal later, the close of that channel does it. The end of the program, also with an error, puts the first settings of the terminal back. A program that a signal ends does not. MODE can be a start of a name in any case, as in tclsh, where `r` is `raw`. The option is in Tcl 9.1 only (TIP 160), for a terminal of Unix and for a console input of Windows.}
+        choice normal {The terminal echoes the keys, edits the line, and gives each line at its end.}
+        choice password {As `normal`, but the terminal shows no key except the newline.}
+        choice raw {The terminal gives each key at once, with no echo, no line editing, and no signal for a key such as Ctrl-C. On Unix, it also writes a newline of the output with no carriage return.}
+        choice reset {Puts back the first settings of the terminal: those from before the program opened it or set an option of it. In tclsh, `reset` on a terminal that `open` opened gives the raw mode of `open`.}
+        example {set f [open a.txt]; set r [lsearch [fconfigure $f] -inputmode]; close $f; set r} -1 -note {A file has no input mode.}
+        error {set f [open a.txt]; catch {fconfigure $f -inputmode raw} m; close $f; error $m} {bad option "-inputmode": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation} NONE -note {A file is no terminal.}
+    }
+    option -winsize {
+        type {list of two}
+        tcl 9.1
+        summary {Read only: the count of columns and the count of rows of a terminal.}
+        description {Gives a list of two integers: the columns and the rows. On Unix, the list of each option leaves it out, and only its name gives it. The option is in Tcl 9.1 only (TIP 160), for a terminal of Unix and for a console output of Windows.}
+        example {set f [open a.txt]; set r [catch {fconfigure $f -winsize}]; close $f; set r} 1 -note {A file has no window.}
+        error {set f [open a.txt]; catch {fconfigure $f -winsize} m; close $f; error $m} {bad option "-winsize": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat} NONE -note {A file is no terminal.}
+    }
+    option -closemode {
+        value MODE
+        type keyword
+        default default
+        tcl 9.1
+        values {default discard drain}
+        summary {Says what the close of a terminal does with the output that the system still holds.}
+        description {The close first writes the buffer of the channel to the system. MODE is for the output that then waits in the system. The option is in Tcl 9.1 only (TIP 160), for a terminal of Unix and for a serial port of Windows.}
+        choice default {The system does what it does by default.}
+        choice discard {The close throws the output away.}
+        choice drain {The close waits until the device has all the output, which can take a long time.}
+        example {set f [open a.txt]; set r [lsearch [fconfigure $f] -closemode]; close $f; set r} -1 -note {A file has no close mode.}
+        error {set f [open a.txt]; catch {fconfigure $f -closemode drain} m; close $f; error $m} {bad option "-closemode": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation} NONE -note {A file is no terminal.}
     }
     option -sockname {
         type {list of three}

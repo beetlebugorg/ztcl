@@ -222,7 +222,7 @@ fn freeLater(cd: ?*anyopaque) callconv(.c) void {
 fn free(it: *Interp) void {
     @import("notify.zig").removeInterp(it);
     _ = it.eval("foreach c {stdout stderr} {catch {flush $c}}") catch {};
-    for ([_][]const u8{ "stdin", "stdout", "stderr" }) |n| _ = it.chans.table.orderedRemove(n);
+    @import("../chan.zig").dropStdio(it);
     it.deinit();
     gpa.destroy(it);
 }

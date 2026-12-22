@@ -148,6 +148,8 @@ pub const Channel = struct {
     /// A file of `vfs.zig`: the read buffer has all of the data, and
     /// `fd` is -1.
     mem: bool = false,
+    /// The terminal options of Tcl 9.1 mode (`serial.zig`).
+    tty: serial.Tty = .{},
     /// The mount point of zipfs of a file the channel reads, or empty:
     /// `zipfs unmount` of it fails while the channel is open.
     zip_point: []const u8 = "",
@@ -1287,14 +1289,18 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         };
     };
     // A serial port goes into raw mode, as in Tcl.
+    var tty: serial.Tty = .{};
     if (comptime serial.supported) {
-        if (win_port == null and serial.isPort(fd)) serial.init(fd);
+        if (win_port == null and serial.isPort(fd)) serial.opened(fd, &tty, it.tcl9()) catch |e| {
+            sys.close(fd);
+            return e;
+        };
     }
     const c = try a.create(Channel);
     const name = try it.chans.fileName(a, fd);
     // A file writes the line end of the platform, as in Tcl: crlf on
     // Windows.
-    c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol };
+    c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol, .tty = tty };
     // A file in append mode starts at its end, so `tell` gives its size.
     if (m.append) _ = sys.seek(fd, 0, 2);
     // A new channel takes the system encoding, as in Tcl.
@@ -1350,6 +1356,7 @@ fn closeFds(it: *Interp, c: *Channel) void {
         @as(*@import("dnsjob.zig").Job, @ptrCast(@alignCast(j))).release();
         c.dns_job = null;
     }
+    serial.closing(c.fd, &c.tty);
     if (!c.read_closed or c.wfd < 0) sys.close(c.fd);
     if (c.wfd >= 0 and !c.write_closed) sys.close(c.wfd);
 }
@@ -1404,6 +1411,38 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     }
 }
 
+/// Gives each terminal of the process its first settings.
+pub const resetAll = serial.resetAll;
+
+/// Ends the terminal options of the channels of `it` and its children,
+/// and gives each terminal of the process its first settings, for a
+/// program that ends with its channels open.
+pub fn resetTerminals(it: *Interp) void {
+    endTerminals(it);
+    serial.resetAll();
+}
+
+fn endTerminals(it: *Interp) void {
+    for (it.chans.table.values()) |c| {
+        if (c.mem or (c.tty.id == 0 and c.tty.close == .default)) continue;
+        flushOut(it, c) catch {};
+        serial.endOutput(c.fd, &c.tty);
+    }
+    var kids = it.children.valueIterator();
+    while (kids.next()) |k| endTerminals(k.*.it);
+}
+
+/// Takes the standard channels out of `it` with their descriptors open,
+/// for an embedder that keeps them after the interp.
+pub fn dropStdio(it: *Interp) void {
+    for ([_][]const u8{ "stdin", "stdout", "stderr" }) |n| {
+        const c = it.chans.table.get(n) orelse continue;
+        _ = it.chans.table.orderedRemove(n);
+        // Another interp that holds the channel ends the options.
+        if (c.refs > 0) c.refs -= 1 else if (!c.mem) serial.closing(c.fd, &c.tty);
+    }
+}
+
 /// Closes all channels when the interpreter ends.
 pub fn closeAll(it: *Interp) void {
     for (it.chans.table.values()) |c| {
@@ -1419,7 +1458,11 @@ pub fn closeAll(it: *Interp) void {
         // child of Windows, stdout and stderr are one handle, so a close of
         // stdout here made that write raise STATUS_INVALID_HANDLE. A close
         // of `stdout` by a script still closes it.
-        if (!c.mem and c.filter == null and c.wfd < 0 and c.fd >= 0 and c.fd <= 2) continue;
+        if (!c.mem and c.filter == null and c.wfd < 0 and c.fd >= 0 and c.fd <= 2) {
+            // The terminal gets its input mode back, as at a close.
+            serial.closing(c.fd, &c.tty);
+            continue;
+        }
         closeFds(it, c);
         if (comptime proc_ok) {
             if (c.pids.len > 0) proc_mod.abandon(c);
@@ -2231,6 +2274,16 @@ fn zlibOptions(a: std.mem.Allocator, c: *Channel, out: *std.ArrayList(Value)) Er
     }
 }
 
+/// The descriptor of a channel that can be a terminal with the options of
+/// Tcl 9.1: an open file, or a standard channel of the process. Null in
+/// 8.6 mode, where only `serial.get` and `serial.set` serve a file.
+fn terminalFd(it: *Interp, c: *const Channel) ?i32 {
+    if (!it.tcl9() or c.mem or c.drv != null) return null;
+    if (c.kind == .file) return c.fd;
+    const std_fd = c.kind == .pipe and !c.pty and c.wfd < 0 and c.pids.len == 0 and c.fd >= 0 and c.fd <= 2;
+    return if (std_fd) c.fd else null;
+}
+
 fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The count of the words comes before the channel, as in Tcl.
     if (argv.len < 2 or (argv.len > 3 and argv.len % 2 != 0)) return it.wrongArgs("fconfigure channelId ?-option value ...?");
@@ -2268,7 +2321,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 return if (ch.readable) in else out;
             }
             if (x.tcl9() and eql(o, "-profile")) return .{ .str = @tagName(ch.profile orelse enc.defaultProfile(x)) };
-            if (ch.kind == .file and !ch.mem) {
+            if (ch.kind == .file and !ch.mem and !x.tcl9()) {
                 if (try serial.get(x, ch.fd, o)) |v| return v;
             }
             if (ch.kind != .file and ch.kind != .pipe) {
@@ -2291,7 +2344,9 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         if (c.kind == .socket or c.kind == .server) try @import("sock.zig").options(it, c, &out);
         if (c.kind == .udp) try @import("udp.zig").options(it, c, &out);
-        if (c.kind == .file and !c.mem) try serial.options(it, c.fd, &out);
+        if (terminalFd(it, c)) |fd| {
+            try serial.termOptions(it, fd, &c.tty, &out);
+        } else if (c.kind == .file and !c.mem) try serial.options(it, c.fd, &out);
         if (c.drv) |d| if (try d.vt.cgetall(d, it)) |all| {
             // The options of the handler come after -translation.
             const extra = try it.list(all);
@@ -2308,7 +2363,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         const n = out.items.len;
         const t = 2 * (base.len - 1);
-        if (n > t + 2) {
+        // tclsh 9.1 has the options of a terminal after -translation.
+        if (n > t + 2 and !it.tcl9()) {
             const tr = [2]Value{ out.items[t], out.items[t + 1] };
             std.mem.copyForwards(Value, out.items[t .. n - 2], out.items[t + 2 .. n]);
             out.items[n - 2] = tr[0];
@@ -2351,6 +2407,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const o = try full(it, opts[0], if (is_sock and it.tcl9()) &names else names[0..11]);
         if (try get(it, c, o)) |v| return v;
         if (c.drv) |d| if (try d.vt.cget(d, it, o)) |v| return v;
+        if (terminalFd(it, c)) |fd| if (try serial.termGet(it, fd, &c.tty, try it.str(opts[0]))) |v| return v;
         if (has_stat) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat", .{o});
         if (c.kind == .udp) return @import("udp.zig").badOption(it, o);
         if (is_sock and !it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -translation, -connecting, -peername, or -sockname", .{o});
@@ -2452,8 +2509,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // An option of `zlib push`.
         } else if (it.tcl9() and eql(o, "-profile")) {
             c.profile = try enc.parseProfile(it, v);
-        } else if (c.kind == .file and !c.mem and try serial.set(it, c.fd, o, v)) {
-            // An option of a serial port.
+        } else if (if (terminalFd(it, c)) |fd| try serial.termSet(it, fd, &c.tty, try it.str(opts[i]), v) else c.kind == .file and !c.mem and try serial.set(it, c.fd, o, v)) {
+            // An option of a terminal or a serial port.
         } else if (c.drv != null and try c.drv.?.vt.configure(c.drv.?, it, o, v)) {
             // An option of the driver.
         } else if (is_sock and it.tcl9() and sock_mod.flagOf(o) != null) {

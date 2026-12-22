@@ -6728,13 +6728,17 @@ test "the -eofchar of Tcl 9 is the end character of the input only" {
     defer it.deinit();
     try it.setTclVersion(.v9_1);
     try it.allow(@backingInt(tcl.interp.Capability.channels));
-    try std.testing.expectEqualStrings("{} O D", try it.str(try it.eval(
+    try std.testing.expectEqualStrings("{} O D {bad value for -eofchar: must be non-NUL ASCII character}", try it.str(try it.eval(
         \\lassign [chan pipe] r w
         \\set l [list [fconfigure $w -eofchar]]
         \\fconfigure $r -eofchar {O {}}
         \\lappend l [fconfigure $r -eofchar]
         \\fconfigure $r -eofchar D
         \\lappend l [fconfigure $r -eofchar]
+        \\foreach bad {{a b} {1 2 3} {{} a} ab} {
+        \\    if {[catch {fconfigure $r -eofchar $bad} m]} {set last $m} else {lappend l $bad}
+        \\}
+        \\lappend l $last
         \\close $r; close $w
         \\set l
     )));

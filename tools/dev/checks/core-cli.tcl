@@ -117,6 +117,46 @@ check script-argv core {
     want "two scripts with --scripts" [dict get [prog {*}$in $z --scripts a.tcl b.tcl] out] "{} 0 a.tcl 0\nb"
 }
 
+# The end of a program gives the terminal its first settings (ztcl#354).
+# `stty -g` on a pseudo-terminal prints them before and after each program.
+check terminal-reset core {
+    if {$::tcl_platform(platform) ne "unix"} {
+        case "a terminal" skip "no stty on this platform"
+        return
+    }
+    set z [file normalize [runner]]
+    set d [tmp tty]
+    dev::write $d/drive.tcl {
+        lassign $argv z script debug
+        set run [expr {$debug eq "debug" ? "debug --tcl 9.1 --allow file,channels,interp" : "--tcl 9.1 --allow file,channels,interp $debug"}]
+        set t [ztcl::pty spawn -- sh -c "stty -g >before; '$z' $run $script; stty -g >after"]
+        fconfigure $t -blocking 0
+        fileevent $t readable {read $t; if {[eof $t]} {set done 1}}
+        after 60000 {set done 0}
+        vwait done
+        catch {close $t}
+        set l {}
+        foreach n {before after} {set f [open $n]; lappend l [string trim [read $f]]; close $f}
+        puts "$done [expr {[lindex $l 0] ne {}}] [expr {[lindex $l 0] eq [lindex $l 1]}]"
+    }
+    foreach {what script words} {
+        "the end of a script" {fconfigure stdin -inputmode raw} {{}}
+        "exit" {fconfigure stdin -inputmode raw; exit 3} --tclsh
+        "a script error" {fconfigure stdin -inputmode raw; error x} {{} --tclsh}
+        "two channels of the terminal" {fconfigure stdin -inputmode raw; fconfigure stdout -inputmode raw} {{}}
+        "two channels and an error" {fconfigure stdin -inputmode raw; fconfigure stdout -inputmode password; error x} {{} --tclsh}
+        "stdin shared with a child" {set i [interp create]; interp share {} stdin $i; fconfigure stdin -inputmode raw; error x} {{} --tclsh}
+        "a channel of a child" {set i [interp create]; $i eval {fconfigure [open /dev/tty r+] -inputmode raw}; error x} {{} --tclsh}
+        "/dev/tty" {set f [open /dev/tty r+]; fconfigure $f -inputmode password; close $f} {{}}
+        "ztcl debug" {fconfigure stdin -inputmode raw} debug
+    } {
+        dev::write $d/t.tcl $script
+        foreach w $words {
+            want "the terminal after $what $w" [dict get [prog -dir $d $z --allow exec,channels,file,event drive.tcl $z t.tcl $w] out] "1 1 1"
+        }
+    }
+}
+
 # stdout and stderr of the `ztcl` program stay apart, with each capability.
 check stderr core {
     set z [file normalize [runner]]

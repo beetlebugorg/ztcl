@@ -28,6 +28,7 @@ const value = @import("value.zig");
 const thread = @import("thread.zig");
 const chan = @import("chan.zig");
 const sys = @import("sys.zig");
+const serial = @import("serial.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -62,7 +63,8 @@ fn finalize(g: *Group) void {
     g.chans = null;
 }
 
-fn closeFds(c: *const Channel) void {
+fn closeFds(c: *Channel) void {
+    serial.closing(c.fd, &c.tty);
     if (!c.read_closed or c.wfd < 0) sys.close(c.fd);
     if (c.wfd >= 0 and !c.write_closed) sys.close(c.wfd);
 }
@@ -330,6 +332,11 @@ pub fn shipOut(it: *Interp, a: Allocator, name: []const u8) Error!Ship {
     putStr(a, &l, c.buffering) catch return oom;
     putStr(a, &l, c.peer_host) catch return oom;
     putStr(a, &l, c.rbuf.items[c.rpos..]) catch return oom;
+    // The settings of a terminal go too: the last channel of it that
+    // closes puts them back, in the process that has it.
+    const tty = serial.pack(&c.tty);
+    errdefer serial.unpack(c.fd, &c.tty, tty.bytes());
+    putStr(a, &l, tty.bytes()) catch return oom;
     s.bytes = l.toOwnedSlice(a) catch return oom;
     _ = chan.release(it, name);
     c.rbuf.deinit(it.alloc());
@@ -377,6 +384,7 @@ fn shipInOr(g: *Group, bytes: []const u8, fds: []const i32) bool {
     const buffering = r.str() orelse return false;
     const peer_host = r.str() orelse return false;
     const rbuf = r.str() orelse return false;
+    const tty = r.str() orelse return false;
     if (r.i != bytes.len or name.len == 0) return false;
     if (input > @backingInt(chan.Translation.binary) or output > @backingInt(chan.Translation.binary)) return false;
     // Only a file or a socket crosses.
@@ -445,6 +453,7 @@ fn shipInOr(g: *Group, bytes: []const u8, fds: []const i32) bool {
         freeDetached(a, d);
         return false;
     };
+    serial.unpack(d.c.fd, &d.c.tty, tty);
     return true;
 }
 
