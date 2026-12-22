@@ -858,10 +858,10 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             var first: i64 = 0;
             var last: i64 = @as(i64, @intCast(n)) - 1;
             if (args.len >= 2) {
-                first = try index(it, args[1], n);
+                // One index before the start is the first character.
+                first = @max(try index(it, args[1], n), 0);
                 last = if (args.len == 3) try index(it, args[2], n) else first;
             }
-            if (first < 0) first = 0;
             if (last >= n) last = @as(i64, @intCast(n)) - 1;
             if (first > last) return args[0];
             // ASCII text has one byte for each character, and the case
