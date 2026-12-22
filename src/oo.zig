@@ -3100,10 +3100,12 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         if (op != 'a') list.* = .empty;
         for (rest) |v| {
             const name = try it.str(v);
+            // A filter that is two times in the list stays there, as in
+            // Tcl, and runs one time.
             var dup = false;
-            for (list.items) |x| {
+            if (is_var) for (list.items) |x| {
                 if (eql(x, name)) dup = true;
-            }
+            };
             if (!dup) try list.append(a, try a.dupe(u8, name));
         }
         if (is_var) {
@@ -3123,9 +3125,9 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         for (rest) |v| {
             const c = try needClass(it, v);
             if (has(found.items, c)) {
-                if (is_mixin and !it.tcl9()) continue;
-                if (is_mixin) return it.failCode("TCL OO REPETITIOUS", "class should only be a direct mixin once", .{});
-                return it.failCode("TCL OO REPETITIOUS", "class should only be a direct superclass once", .{});
+                // Tcl 8.6 keeps each word.
+                if (is_mixin and it.tcl9()) return it.failCode("TCL OO REPETITIOUS", "class should only be a direct mixin once", .{});
+                if (!is_mixin) return it.failCode("TCL OO REPETITIOUS", "class should only be a direct superclass once", .{});
             }
             if (!is_mixin and inherits(c, o)) return it.failCode("TCL OO CIRCULARITY", "attempt to form circular dependency graph", .{});
             // A class that has `o` as an ancestor, through a superclass or a
@@ -3141,7 +3143,6 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
                 list.* = .empty;
             }
             for (found.items) |c| {
-                if (has(list.items, c)) continue;
                 try list.append(a, c);
                 try linkMixin(a, st, c, o, def.on_object);
             }
