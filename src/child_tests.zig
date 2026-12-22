@@ -452,3 +452,49 @@ test "a transform gives Owner lost after the delete of its interp, and zlib push
         \\list $a [T {gets $f}] [T {gets $f}] [T {close $f}]
     ));
 }
+
+test "the maker of a server socket accepts after interp transfer (#2580)" {
+    if (comptime !tcl.interp.chan_supported) return;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    const root = "zig-out/server-maker";
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(t.io, root) catch {};
+    try cwd.createDirPath(t.io, root);
+    defer cwd.deleteTree(t.io, root) catch {};
+    try @import("fsroot.zig").setRoot(&it, root);
+    try it.allow(@backingInt(C.interp) | @backingInt(C.channels) | @backingInt(C.socket) | @backingInt(C.event));
+    const host = struct {
+        fn now(_: ?*anyopaque) i64 {
+            return std.Io.Clock.awake.now(t.io).toMicroseconds();
+        }
+        fn sleep(_: ?*anyopaque, us: i64) void {
+            t.io.sleep(.fromMicroseconds(us), .awake) catch {};
+        }
+    };
+    it.hosts.event = .{ .now = host.now, .sleep = host.sleep };
+    try t.expectEqualStrings("child child child 1", try ev(&it,
+        \\proc hit {} {
+        \\  set k [socket 127.0.0.1 $::port]; fconfigure $k -blocking 0
+        \\  fileevent $k readable {set ::ready 1}; set id [after 5000 {set ::ready 0}]
+        \\  vwait ::ready; after cancel $id; set r [gets $k]; close $k; return $r
+        \\}
+        \\proc mk {} {
+        \\  interp create c; c eval {set who child}
+        \\  set ::s [c eval {socket -server {apply {{s a p} {puts $s $::who; close $s}}} -myaddr 127.0.0.1 0}]
+        \\  set ::port [lindex [c eval "fconfigure $::s -sockname"] 2]
+        \\}
+        \\mk; interp transfer c $s {}; set out [hit]
+        \\interp transfer {} $s c; lappend out [hit]
+        \\interp share c $s {}; c eval "close $s"; lappend out [hit]
+        \\close $s; lappend out [catch {socket 127.0.0.1 $port}]
+        \\interp delete c; set out
+    ));
+    // The maker goes first, then the holder closes the socket.
+    try t.expectEqualStrings("0 1", try ev(&it,
+        \\mk; interp transfer c $s {}; interp delete c
+        \\list [catch {close $s}] [catch {socket 127.0.0.1 $port}]
+    ));
+}

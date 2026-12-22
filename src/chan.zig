@@ -152,6 +152,10 @@ pub const Channel = struct {
     zip_point: []const u8 = "",
     /// The command of a server socket. It gets each new connection.
     accept: []const u8 = "",
+    /// The interpreter that made the server socket: it accepts, whichever
+    /// interpreter holds the channel, as in Tcl (ztcl#2580). Null after
+    /// its delete.
+    maker: ?*Interp = null,
     /// A connect that continues in the background.
     connecting: bool = false,
     /// The error of a background connect, for `fconfigure -error`.
@@ -232,6 +236,8 @@ pub fn extServe(cur: *Interp, it: *Interp, name: []const u8) Error!bool {
 
 pub const State = struct {
     table: std.StringArrayHashMapUnmanaged(*Channel) = .empty,
+    /// The server sockets of this interpreter that only others hold.
+    servers: std.StringArrayHashMapUnmanaged(*Channel) = .empty,
     next: u32 = 3,
     next_sock: u32 = 0,
     /// The number of the next name `rcN` of `chan create`.
@@ -410,8 +416,7 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
     if (dst.chans.table.get(name) == c) {
         // The two interps hold it already: a move leaves one holder.
         if (move) {
-            event.unwatch(src, name);
-            _ = src.chans.table.orderedRemove(name);
+            try letGo(src, c);
             if (c.refs > 0) c.refs -= 1;
         }
         return;
@@ -419,9 +424,9 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
     // The key is the name of the channel, which lives as long as the channel.
     try dst.chans.table.put(dst.alloc(), c.name, c);
     if (b != 0) dst.chans.std_closed &= ~b;
+    if (c.maker == dst) _ = dst.chans.servers.orderedRemove(c.name);
     if (move) {
-        event.unwatch(src, name);
-        _ = src.chans.table.orderedRemove(name);
+        try letGo(src, c);
     } else c.refs += 1;
 }
 
@@ -1298,8 +1303,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     if (c.refs > 0) {
         // Another interp holds the channel: this interp lets it go.
         try flushOut(it, c);
-        event.unwatch(it, c.name);
-        _ = it.chans.table.orderedRemove(c.name);
+        try letGo(it, c);
         c.refs -= 1;
         return;
     }
@@ -1327,13 +1331,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     closeFds(it, c);
     event.unwatch(it, c.name);
     _ = it.chans.table.orderedRemove(c.name);
-    var next_sib = c.sibling;
-    while (next_sib) |sib| {
-        sys.close(sib.fd);
-        event.unwatch(it, sib.name);
-        _ = it.chans.table.orderedRemove(sib.name);
-        next_sib = sib.sibling;
-    }
+    endServer(c);
     if (c.draining) return;
     try r;
     if (c.late) |f| return sysError(it, f, "");
@@ -1344,12 +1342,43 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     }
 }
 
+/// `it` no longer holds `c`, which another interpreter holds. The maker
+/// of a server socket still accepts its connections.
+fn letGo(it: *Interp, c: *Channel) Error!void {
+    if (c.maker == it) try it.chans.servers.put(it.alloc(), c.name, c) else event.unwatch(it, c.name);
+    _ = it.chans.table.orderedRemove(c.name);
+}
+
+/// The end of a server socket: its maker waits for no connection any
+/// more, and the sockets of its other addresses close. They are in the
+/// table of the maker.
+fn endServer(c: *Channel) void {
+    const m = c.maker orelse return;
+    event.unwatch(m, c.name);
+    _ = m.chans.servers.orderedRemove(c.name);
+    var next = c.sibling;
+    while (next) |sib| : (next = sib.sibling) {
+        sys.close(sib.fd);
+        event.unwatch(m, sib.name);
+        _ = m.chans.table.orderedRemove(sib.name);
+    }
+    c.sibling = null;
+}
+
+/// The maker of the server socket `c` ends, and another interpreter
+/// holds `c`. The sockets of the other addresses end with the maker.
+fn makerGone(c: *Channel) void {
+    c.maker = null;
+    c.sibling = null;
+}
+
 /// Closes all channels when the interpreter ends.
 pub fn closeAll(it: *Interp) void {
     for (it.chans.table.values()) |c| {
         flushOut(it, c) catch {};
         if (c.refs > 0) {
             c.refs -= 1;
+            if (c.maker == it) makerGone(c);
             continue;
         }
         // The descriptors 0, 1, and 2 of `useStdio` belong to the process,
@@ -1360,11 +1389,14 @@ pub fn closeAll(it: *Interp) void {
         // of `stdout` by a script still closes it.
         if (!c.mem and c.filter == null and c.wfd < 0 and c.fd >= 0 and c.fd <= 2) continue;
         closeFds(it, c);
+        if (c.maker != it) endServer(c);
         if (comptime proc_ok) {
             if (c.pids.len > 0) proc_mod.abandon(c);
         }
     }
     it.chans.table = .empty;
+    for (it.chans.servers.values()) |c| makerGone(c);
+    it.chans.servers = .empty;
     ownerGone(it);
 }
 
@@ -1487,9 +1519,14 @@ pub fn channelNames(it: *Interp, pat: ?[]const u8) Error!Value {
     return value.wrapList(it.alloc(), out.items);
 }
 
+/// The channel `name` of `it`, or its server socket that only others hold.
+fn heldOrServer(it: *Interp, name: []const u8) ?*Channel {
+    return it.chans.table.get(name) orelse it.chans.servers.get(name);
+}
+
 /// What the event loop waits for on a channel, or null.
 pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: bool, write: bool, ready: bool } {
-    const c = it.chans.table.get(name) orelse return null;
+    const c = heldOrServer(it, name) orelse return null;
     // A channel of a C package or a reflected channel has no
     // descriptor: see `extReady`.
     if (c.drv != null) return null;
@@ -1518,7 +1555,7 @@ pub fn probeFds(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read
 
 /// Runs the handlers of a channel that is ready. `cur` runs the loop.
 pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_write: bool) Error!bool {
-    const c = it.chans.table.get(name) orelse return false;
+    const c = heldOrServer(it, name) orelse return false;
     var ran = false;
     if (c.kind == .server) {
         while (try @import("tape.zig").accept(it, c.fd)) |conn| {
@@ -1538,7 +1575,7 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
                 // A failed accept command closes the connection.
                 .failed => if (it.chans.table.get(n.name) == n) closeChan(it, n) catch {},
             }
-            if (it.chans.table.get(name) != c) break;
+            if (heldOrServer(it, name) != c) break;
         }
         return ran;
     }
