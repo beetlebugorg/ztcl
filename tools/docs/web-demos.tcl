@@ -189,6 +189,72 @@ check "midi: a note of the keyboard lights its key" $lit
 set errs [pageErrors]
 check "midi: no page errors" [expr {![llength $errs]}] [join $errs "; "]
 
+# ---- Serial: a fake printer that answers M115 ----
+
+# The port has streams of the browser, so the bridge reads and writes them
+# as it does with a real port. The reply comes in pieces that end in the
+# middle of a line. window.__silent leaves out the line ok.
+set fakeSerial {(() => {
+  class SerialPort extends EventTarget {
+    constructor() { super(); this.connected = true; this.readable = null; this.writable = null; }
+    getInfo() { return { usbVendorId: 0x1d50, usbProductId: 0x614e }; }
+    open(o) {
+      window.__opened = JSON.stringify(o);
+      let out;
+      this.readable = new ReadableStream({ start: (c) => { out = c; } });
+      let got = "";
+      this.writable = new WritableStream({ write: (bytes) => {
+        got += new TextDecoder().decode(bytes);
+        window.__got = got;
+        if (!got.endsWith("\n")) return;
+        const reply = ["FIRMWARE_NAME:Fa", "ke 1.0\r\nCap:EEPROM:1\r", ...(window.__silent ? ["\n"] : ["\no", "k\r\n"])];
+        for (const s of reply) out.enqueue(new TextEncoder().encode(s));
+      } });
+      return Promise.resolve();
+    }
+    close() {
+      if (this.readable.locked || this.writable.locked) return Promise.reject(new TypeError("a stream has a lock"));
+      this.readable = this.writable = null;
+      window.__closed = (window.__closed || 0) + 1;
+      return Promise.resolve();
+    }
+  }
+  class Serial extends EventTarget {
+    getPorts() { return Promise.resolve([]); }
+    requestPort(o) {
+      window.__asked = (window.__asked || 0) + 1;
+      if (window.__cancel) return Promise.reject(new DOMException("No port selected by the user.", "NotFoundError"));
+      return Promise.resolve(new SerialPort());
+    }
+  }
+  Object.defineProperty(Navigator.prototype, "serial", { configurable: true, get: () => (window.__serial ??= new Serial()) });
+})();}
+
+set say [open_page serial.html $fakeSerial]
+check "serial: the page is ready" [regexp {^Ready\.} $say] $say
+check "serial: no request before a click" [expr {[evalJS {window.__asked}] in {{} 0}}]
+evalJS {document.getElementById("baud").value = "250000"; document.getElementById("go").click()}
+waitJS {window.__closed === 1}
+set out [text out]
+check "serial: the lines of the reply" [expr {$out eq "> M115\nFIRMWARE_NAME:Fake 1.0\nCap:EEPROM:1\nok\n"}] [jstr $out]
+check "serial: the port gets the command" [expr {[evalJS {window.__got}] eq "M115\n"}] [jstr [evalJS {window.__got}]]
+set opt [evalJS {JSON.parse(window.__opened).baudRate}]
+check "serial: the baud rate of the page" [expr {$opt == 250000}] [evalJS {window.__opened}]
+# A printer that gives no ok: the script closes the port after 5 s.
+evalJS {window.__silent = true; document.getElementById("go").click()}
+waitJS {window.__closed === 2}
+set out [text out]
+check "serial: a reply with no ok" [expr {$out eq "> M115\nFIRMWARE_NAME:Fake 1.0\nCap:EEPROM:1\nno ok after 5 s\n"}] [jstr $out]
+evalJS {window.__cancel = true; document.getElementById("go").click()}
+waitJS {document.getElementById("out").textContent.includes("No port")}
+check "serial: a cancel of the chooser" [string match "*No port selected by the user.*" [text out]] [jstr [text out]]
+set errs [pageErrors]
+check "serial: no page errors" [expr {![llength $errs]}] [join $errs "; "]
+
+set say [open_page serial.html {Object.defineProperty(Navigator.prototype, "serial", { configurable: true, get: () => undefined });}]
+check "serial: the text for a browser without the API" [regexp {has no Web Serial} $say] $say
+check "serial: the button is off without the API" [is [evalJS {document.getElementById("go").disabled}]]
+
 # ---- Microphone: the fake device of Chromium ----
 
 set say [open_page mic.html {}]
