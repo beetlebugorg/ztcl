@@ -637,7 +637,10 @@ pub const Ctx = struct {
             return;
         }
         // The letters of the word, without the punctuation at each end.
-        const a, const b = hyph.coreSpan(word);
+        var a: usize = 0;
+        while (a < word.len and !std.ascii.isAlphabetic(word[a])) a += 1;
+        var b = word.len;
+        while (b > a and !std.ascii.isAlphabetic(word[b - 1])) b -= 1;
         const core = word[a..b];
         var marks: [64]bool = undefined;
         const n = if (core.len >= 5 and core.len <= 64) c.hy.hyphenate(core, &marks) else 0;

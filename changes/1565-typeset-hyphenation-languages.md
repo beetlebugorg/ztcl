@@ -1,2 +1,0 @@
-<!-- area: Modules -->
-- **Added:** `ztcl::typeset` hyphenates Danish, Dutch, French, German, Italian, Norwegian, Portuguese, and Spanish (#1565). `-lang` of `hyphenate`, `break`, and `justify` takes `da`, `de`, `es`, `fi`, `fr`, `it`, `nl`, `no`, and `pt` as well as `en-us`. A word may have the letters of U+00C0 to U+017F, such as `ä` and `ø`. The patterns come from the hyph-utf8 package, each with a license that is not copyleft.

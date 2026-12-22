@@ -92,7 +92,10 @@ pub fn breakText(a: std.mem.Allocator, text: []const u8, o: Options) !Result {
         }
         first = false;
         var marks: [64]bool = @splat(false);
-        const lo, const hi = hyph.coreSpan(w);
+        var lo: usize = 0;
+        while (lo < w.len and !std.ascii.isAlphabetic(w[lo])) lo += 1;
+        var hi = w.len;
+        while (hi > lo and !std.ascii.isAlphabetic(w[hi - 1])) hi -= 1;
         const core = w[lo..hi];
         const n = if (o.hyphenate and o.hy != null and core.len >= 5 and core.len <= 64) o.hy.?.hyphenate(core, &marks) else 0;
         var start: usize = 0;

@@ -79,8 +79,7 @@ const State = struct {
     /// old handle gives an error.
     docs: std.ArrayList(?Handle) = .empty,
     fonts: std.ArrayList(FontRec) = .empty,
-    /// The hyphenator of each language of `hyph.langs`, made at its first use.
-    hy: [hyph.langs.len]?hyph.Hyphenator = @splat(null),
+    hy: ?hyph.Hyphenator = null,
 };
 
 fn installPdf(it: *Interp) Error!void {
@@ -105,7 +104,7 @@ pub fn closeAll(it: *Interp) void {
     s.docs.deinit(gpa);
     for (s.fonts.items) |f| gpa.free(f.data);
     s.fonts.deinit(gpa);
-    for (&s.hy) |*o| if (o.*) |*h| h.deinit();
+    if (s.hy) |*h| h.deinit();
     gpa.destroy(s);
     it.typeset_state = null;
 }
@@ -118,11 +117,10 @@ fn state(it: *Interp) Error!*State {
     return s;
 }
 
-/// The hyphenator of `hyph.langs[lang]`; American English is 0.
-fn hyphenator(it: *Interp, lang: usize) Error!*hyph.Hyphenator {
+fn hyphenator(it: *Interp) Error!*hyph.Hyphenator {
     const s = try state(it);
-    if (s.hy[lang] == null) s.hy[lang] = try hyph.Hyphenator.initLang(it.heap.backing, lang);
-    return &s.hy[lang].?;
+    if (s.hy == null) s.hy = try hyph.Hyphenator.init(it.heap.backing, hyph.en_us_patterns, hyph.en_us_exceptions);
+    return &s.hy.?;
 }
 
 fn charge(it: *Interp, units: u64) Error!void {
@@ -1134,8 +1132,9 @@ fn badValue(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
 }
 
 fn cmdHyphenate(it: *Interp, argv: []const Value) Error!Value {
-    if (argv.len != 3 and !(argv.len == 5 and std.mem.eql(u8, try it.str(argv[3]), "-lang"))) return it.wrongArgs("ztcl::typeset hyphenate word ?-lang language?");
-    const h = try hyphenator(it, if (argv.len == 5) try checkLang(it, argv[4]) else 0);
+    if (argv.len != 3 and !(argv.len == 5 and std.mem.eql(u8, try it.str(argv[3]), "-lang"))) return it.wrongArgs("ztcl::typeset hyphenate word ?-lang en-us?");
+    if (argv.len == 5) try checkLang(it, argv[4]);
+    const h = try hyphenator(it);
     const w = try it.str(argv[2]);
     var marks: [64]bool = undefined;
     if (w.len > 64 or h.hyphenate(w, &marks) == 0) return .{ .str = w };
@@ -1230,15 +1229,15 @@ fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Err
         const al = try it.str(v);
         po.@"align" = std.meta.stringToEnum(para.Align, al) orelse return it.failWord("TCL LOOKUP INDEX alignment", al, "unknown alignment \"{s}\": must be justify, left, right, or center", .{al});
     }
-    po.hy = try hyphenator(it, if (o[8]) |v| try checkLang(it, v) else 0);
+    if (o[8]) |v| try checkLang(it, v);
+    po.hy = try hyphenator(it);
     po.max_steps = @intCast(@min(@as(u64, it.compute_limit) *| 64, std.math.maxInt(usize)));
     return po;
 }
 
-/// The index in `hyph.langs` of the language `v`.
-fn checkLang(it: *Interp, v: Value) Error!usize {
+fn checkLang(it: *Interp, v: Value) Error!void {
     const l = try it.str(v);
-    return hyph.findLang(l) orelse it.failCode("ZTCL TYPESET LANG", "no hyphenation patterns for \"{s}\": the languages are " ++ hyph.lang_names, .{l});
+    if (!std.ascii.eqlIgnoreCase(l, "en-us") and !std.ascii.eqlIgnoreCase(l, "en")) return it.failCode("ZTCL TYPESET LANG", "no hyphenation patterns for \"{s}\": the languages are en-us", .{l});
 }
 
 fn runBreak(it: *Interp, a: std.mem.Allocator, text: []const u8, po: para.Options) Error!para.Result {
@@ -1251,7 +1250,7 @@ fn runBreak(it: *Interp, a: std.mem.Allocator, text: []const u8, po: para.Option
 /// `ztcl::typeset break text -width w ?options?`: a list of lines, each
 /// a dict of text, ratio, width, hyphen, and words {x word ...}.
 fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
-    const usage = "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang language?";
+    const usage = "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang en-us?";
     if (argv.len < 5) return it.wrongArgs(usage);
     const po = try paraOptions(it, argv[3..], usage);
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
@@ -1613,7 +1612,7 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
     var msgs: std.ArrayList(u8) = .empty;
     defer msgs.deinit(gpa);
     const limit: usize = @intCast(@min(@as(u64, it.compute_limit) *| 64, std.math.maxInt(usize)));
-    const stats = layout.typeset(gpa, a, d, fonts, st, try hyphenator(it, 0), chapters.items, runner, &msgs, limit) catch |e| return docError(it, e);
+    const stats = layout.typeset(gpa, a, d, fonts, st, try hyphenator(it), chapters.items, runner, &msgs, limit) catch |e| return docError(it, e);
     try charge(it, stats.lines);
     var out: std.ArrayList(Value) = .empty;
     inline for (@typeInfo(layout.Stats).@"struct".field_names) |name| {
