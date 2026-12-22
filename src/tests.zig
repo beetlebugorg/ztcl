@@ -5081,6 +5081,38 @@ test "coroutine: the end removes the imports and the hidden name (#2599)" {
     }
 }
 
+test "oo: a forward that reaches itself is an error of the nesting (#2599)" {
+    const deep = "1 {too many nested evaluations (infinite loop?)}";
+    try check(&.{
+        .{ "oo::class create A {forward k my k}; A create a; list [catch {a k} m] $m", deep },
+        .{ "oo::class create A {forward p my q; forward q my p}; A create a; list [catch {a p} m] $m", deep },
+        .{ "oo::class create A {forward k a k}; A create a; list [catch {a k} m] $m", deep },
+        .{ "oo::class create A {forward unknown my}; A create a; list [catch {a foo} m] $m", deep },
+        .{ "oo::class create A {superclass oo::class; forward new B new}; A create B {}; list [catch {B new} m] $m", deep },
+        // The limit stops only the loop: a call after it works.
+        .{ "oo::class create A {forward k my k; forward l my m; method m {} {return ok}}; A create a; catch {a k}; a l", "ok" },
+    });
+    if (!tcl.coro.supported) return error.SkipZigTest;
+    try check(&.{
+        .{ "oo::class create A {forward k my k}; A create a; coroutine c apply {{} {yield; list [catch {a k} m] $m}}; c", deep },
+    });
+    // A coroutine that waits in a forward or in `eval` adds no level to
+    // the script that made it.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.max_depth = 12;
+    const r = try it.eval(
+        \\oo::class create A {forward y yield}; A create a
+        \\proc p {} {return ok}
+        \\for {set i 0} {$i < 8} {incr i} {coroutine c$i a y 1; coroutine d$i eval {yield 1; expr 1}}
+        \\set out [p]
+        \\for {set i 0} {$i < 8} {incr i} {c$i; d$i}
+        \\lappend out [p] [info commands {[cd][0-7]}]
+    );
+    try std.testing.expectEqualStrings("ok ok {}", try it.str(r));
+}
+
 test "coroutine: an ended coroutine gives back its stack (#2403)" {
     if (!tcl.coro.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

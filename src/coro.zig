@@ -75,6 +75,9 @@ pub const Coro = struct {
     saved: Saved,
     /// The depth of the frames of the coroutine.
     depth: u32 = 0,
+    /// The levels of `Interp.lev` of the coroutine: a suspended
+    /// coroutine adds no level to its resumer.
+    lev: u32 = 0,
     /// The depth of the resumer during a run: the frames of the
     /// coroutine count from it, and each resume can have its own.
     base: u32 = 0,
@@ -320,11 +323,15 @@ fn enter(it: *Interp, c: *Coro) void {
     const outer = it.depth;
     c.base = outer;
     it.depth += c.depth;
+    const outer_lev = it.lev;
+    it.lev += c.lev;
     exchange(it, &c.saved);
     swap(&c.caller_sp, c.sp);
     exchange(it, &c.saved);
     c.depth = it.depth - outer;
     it.depth = outer;
+    c.lev = it.lev - outer_lev;
+    it.lev = outer_lev;
     it.coro = c.prev;
     c.running = false;
 }
@@ -378,17 +385,6 @@ fn finish(it: *Interp, c: *Coro) ?*interp.Command {
     return gone;
 }
 
-/// Gives the outcome of a switch to the resumer.
-fn outcome(it: *Interp, c: *Coro) Error!Value {
-    if (c.done) {
-        // A coroutine that returns deletes its command, and the delete
-        // traces of the command run, as in Tcl (bug 0b809cd3fc).
-        const out = c.transfer;
-        const failure = c.failure;
-        const deleted = c.deleted;
-        const gone = finish(it, c);
-        if (gone) |cmd| if (cmd.traces != null) {
-            const saved = .{ it.result, it.err.active, it.err.info };
 /// Removes the other keys of the command of an ended coroutine: its
 /// imports, and the key that `interp hide` or `interp expose` gave it.
 fn dropKeys(it: *Interp, cmd: *interp.Command) Error!void {
@@ -411,6 +407,17 @@ fn dropKeys(it: *Interp, cmd: *interp.Command) Error!void {
     it.epoch += 1;
 }
 
+/// Gives the outcome of a switch to the resumer.
+fn outcome(it: *Interp, c: *Coro) Error!Value {
+    if (c.done) {
+        // A coroutine that returns deletes its command, and the delete
+        // traces of the command run, as in Tcl (bug 0b809cd3fc).
+        const out = c.transfer;
+        const failure = c.failure;
+        const deleted = c.deleted;
+        const gone = finish(it, c);
+        if (gone) |cmd| if (cmd.traces != null) {
+            const saved = .{ it.result, it.err.active, it.err.info };
             try @import("trace.zig").commandEvent(it, cmd, cmd.name, "", 2);
             it.result, it.err.active, it.err.info = saved;
         };
@@ -435,6 +442,8 @@ fn dropKeys(it: *Interp, cmd: *interp.Command) Error!void {
 pub fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const self = try it.selfCommand(argv) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const c: *Coro = @ptrCast(@alignCast(self.ctx.?));
+    // A delete trace can call a key that is not removed yet.
+    if (c.done) return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", try it.str(argv[0]) }, "invalid command name \"{s}\"", .{try it.str(argv[0])});
     if (c.running) return it.failCode("TCL COROUTINE BUSY", "coroutine \"{s}\" is already running", .{try it.str(argv[0])});
     if (c.many_args) {
         c.transfer = try value.newList(it.alloc(), argv[1..]);
@@ -442,8 +451,6 @@ pub fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (argv.len > 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} ?arg?\"", .{try it.str(argv[0])});
         c.transfer = if (argv.len == 2) argv[1] else Value.empty;
     }
-    // A delete trace can call a key that is not removed yet.
-    if (c.done) return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", try it.str(argv[0]) }, "invalid command name \"{s}\"", .{try it.str(argv[0])});
     c.site = cmd;
     enter(it, c);
     return outcome(it, c);
