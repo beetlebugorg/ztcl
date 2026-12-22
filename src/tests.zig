@@ -6182,6 +6182,12 @@ test "oo: a wrong count of arguments after next names next (#2599)" {
     });
 }
 
+test "oo: the error code of a lookup is a list (#2599)" {
+    try checkOo(&.{
+        .{ "set r {}; foreach s {{info object class {}} {info object class {a b}} {info class methods {}} {oo::define {} {}} {oo::objdefine {} {}} {[oo::object new] {}} {[oo::object new] {a b}} {oo::define oo::class deletemethod {a b}} {oo::define oo::class renamemethod {} x} {info class definition oo::class {}} {info object forward oo::class {a b}}} {catch $s m o; lappend r [dict get $o -errorcode]}; set r", "{TCL LOOKUP OBJECT {}} {TCL LOOKUP OBJECT {a b}} {TCL LOOKUP OBJECT {}} {TCL LOOKUP OBJECT {}} {TCL LOOKUP OBJECT {}} {TCL LOOKUP METHOD {}} {TCL LOOKUP METHOD {a b}} {TCL LOOKUP METHOD {a b}} {TCL LOOKUP METHOD {}} {TCL LOOKUP METHOD {}} {TCL LOOKUP METHOD {a b}}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
