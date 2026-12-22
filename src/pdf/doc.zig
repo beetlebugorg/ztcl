@@ -31,6 +31,9 @@ pub const max_object = 8_388_607;
 const max_sections = 4096;
 /// The depth of the page tree.
 const max_tree_depth = 64;
+/// The most `/Length` references that wait for each other. A valid file
+/// has 2: the length of an object stream that holds a length.
+const max_lengths = 8;
 /// The most pages.
 pub const max_pages = 1 << 20;
 
@@ -73,6 +76,8 @@ pub const Document = struct {
     entries: std.AutoHashMapUnmanaged(u32, Entry) = .empty,
     cache: std.AutoHashMapUnmanaged(u32, Object) = .empty,
     loading: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// How many `/Length` references `lengthOf` follows now.
+    lengths: u8 = 0,
     objstms: std.AutoHashMapUnmanaged(u32, ObjStm) = .empty,
     trailer: Dict = .{},
     repaired: bool = false,
@@ -365,6 +370,9 @@ pub const Document = struct {
 
     fn lengthOf(ctx: ?*anyopaque, ref: Ref) ?i64 {
         const d: *Document = @ptrCast(@alignCast(ctx.?));
+        if (d.lengths >= max_lengths) return null;
+        d.lengths += 1;
+        defer d.lengths -= 1;
         const o = d.load(ref) orelse return null;
         return o.integer();
     }
@@ -1001,4 +1009,23 @@ test "object 0 is no object, not even to the scan" {
 test "not a PDF" {
     try tst.expectError(error.NotPdf, Document.open(tst.allocator, "hello", .{}));
     try tst.expectError(error.Damaged, Document.open(tst.allocator, "%PDF-1.4\nno objects", .{}));
+}
+
+test "a chain of streams with the length in the next stream opens" {
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(tst.allocator);
+    try b.appendSlice(tst.allocator,
+        \\%PDF-1.4
+        \\1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+        \\2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj
+        \\3 0 obj << /Type /Page /Contents 10 0 R >> endobj
+        \\
+    );
+    for (10..60_000) |i| try b.print(tst.allocator, "{d} 0 obj << /Length {d} 0 R >> stream\nq\nendstream endobj\n", .{ i, i + 1 });
+    try b.appendSlice(tst.allocator, "trailer << /Root 1 0 R >>\n");
+    const d = try Document.open(tst.allocator, b.items, .{});
+    defer d.deinit();
+    const pages = try d.pageList();
+    try tst.expectEqual(@as(usize, 1), pages.len);
+    try tst.expectEqualStrings("q", d.resolve(pages[0].dict.get("Contents").?).stream.raw);
 }
