@@ -6217,6 +6217,12 @@ test "oo: the users of a mixin are in info class, and end with it (#2599)" {
     });
 }
 
+test "oo: a mixin of an object itself adds no destructor (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create M {destructor {lappend ::r M; next}}; oo::class create A {destructor {lappend ::r A}}; A create a; oo::objdefine a mixin M; a destroy; oo::define A mixin M; A create b; b destroy; set r", "A M A", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
