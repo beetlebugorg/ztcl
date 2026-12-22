@@ -148,29 +148,23 @@ pub fn cmdLlength(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 pub fn cmdLappend(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
-    // In a proc, Tcl compiles `lappend name value` with a literal name,
-    // and the compiled form reads the variable with no read trace. The
-    // inline form of ztcl goes to this command when the variable has a
-    // trace.
-    // Tcl 9.1 ignores an error of a read trace on an element (append-9.0).
-    if (it.tcl9() and argv.len >= 2 and std.mem.indexOfScalar(u8, try it.str(argv[1]), '(') != null) return lappendWith(it, argv, false, true);
-    if (site) |s| if (argv.len == 3 and s.words.len == 3 and s.words[1].kind == .lit and cmds.inProc(it)) return lappendWith(it, argv, true, false);
-    return lappendWith(it, argv, false, false);
+    // In a proc, Tcl compiles `lappend name value`, and the compiled form
+    // reads the variable with no read trace. The inline form of ztcl goes
+    // to this command when the variable has a trace.
+    if (site) |s| if (argv.len == 3 and s.words.len == 3 and cmds.literalWord(s, 0) and cmds.inProc(it)) return lappendWith(it, argv, true);
+    return lappendWith(it, argv, false);
 }
 
 /// `lappend` with no read trace on the variable: the compiled form in a
 /// proc, as Tcl reads the variable there. The write traces run.
 pub fn lappendQuiet(it: *Interp, argv: []const Value) Error!Value {
-    return lappendWith(it, argv, true, false);
+    return lappendWith(it, argv, true);
 }
 
-fn lappendWith(it: *Interp, argv: []const Value, comptime quiet: bool, ignore_trace_error: bool) Error!Value {
+fn lappendWith(it: *Interp, argv: []const Value, quiet: bool) Error!Value {
     if (argv.len < 2) return it.wrongArgs("lappend varName ?value ...?");
     const name = try it.str(argv[1]);
-    const old = if (quiet) try it.getVarQuiet(name) else it.getVarOpt(name) catch |e| {
-        if (!ignore_trace_error or e != error.TclError or it.uncatchable()) return e;
-        return finishIgnored(it, argv, name);
-    };
+    const old = if (quiet) try it.getVarQuiet(name) else try it.getVarOpt(name);
     if (argv.len == 2) {
         // With no values, as in Tcl: the value stays as it is, after a
         // check that it is a list. A missing variable is set to "".
@@ -192,16 +186,6 @@ fn lappendWith(it: *Interp, argv: []const Value, comptime quiet: bool, ignore_tr
     for (argv[2..]) |v| l = try l.append(it.alloc(), v);
     const out: Value = .{ .list = l };
     return it.setVarResult(name, out);
-}
-
-/// `lappend` on an element whose read trace failed: the element counts as
-/// missing.
-fn finishIgnored(it: *Interp, argv: []const Value, name: []const u8) Error!Value {
-    if (argv.len == 2) {
-        try it.setVar(name, Value.empty);
-        return Value.empty;
-    }
-    return it.setVarResult(name, try value.newList(it.alloc(), argv[2..]));
 }
 
 pub fn clampRange(first: i64, last: i64, len: usize) ?[2]usize {
