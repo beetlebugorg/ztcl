@@ -74,13 +74,12 @@ command scan {
     example {scan 99999999999 %d} 2147483647 -tcl 9.1 -note {With no size, Tcl 9.1 reads 32 bits and clamps the value.}
     example {scan 99999999999 %ld} 99999999999
     example {scan 99999999999999999999 %lld} 99999999999999999999
-    error {scan "12 34" {%2$d %d}} {cannot mix "%" and "%n$" conversion specifiers} NONE
-    error {scan 7 %d a b} {variable is not assigned by any conversion specifiers} NONE
-    error {scan 7 {%1$d %1$d}} {variable is assigned by multiple "%n$" conversion specifiers} NONE
-    error {scan abc %2c} {field width may not be specified in %c conversion} NONE
-    error {scan 7 %y} {bad scan conversion character "y"} NONE
-    error {scan abc {%[a-}} {unmatched [ in format string} NONE
-    error {scan 7 %d%} {format string ended in middle of field specifier} NONE
-    error {scan 7 %zd} {bad scan conversion character "z"} NONE -tcl 8.6
+    error {scan "12 34" {%2$d %d}} {cannot mix "%" and "%n$" conversion specifiers} {TCL FORMAT MIXEDSPECTYPES}
+    error {scan 7 %d a b} {variable is not assigned by any conversion specifiers} {TCL FORMAT UNASSIGNED}
+    error {scan 7 {%1$d %1$d}} {variable is assigned by multiple "%n$" conversion specifiers} {TCL FORMAT POLYASSIGNED}
+    error {scan abc %2c} {field width may not be specified in %c conversion} {TCL FORMAT BADWIDTH}
+    error {scan 7 %y} {bad scan conversion character "y"} {TCL FORMAT BADTYPE}
+    error {scan abc {%[a-}} {unmatched [ in format string} {TCL FORMAT BRACKET}
+    error {scan 7 %zd} {bad scan conversion character "z"} {TCL FORMAT BADTYPE} -tcl 8.6
     error {scan 7} {wrong # args: should be "scan string format ?varName ...?"} {TCL WRONGARGS}
 }

@@ -1564,6 +1564,11 @@ fn place(a: std.mem.Allocator, out: *std.ArrayList(Value), target: ?usize, v: Va
     out.items[k] = v;
 }
 
+const bad_conv = "bad scan conversion character \"{s}\"";
+const mixed = "cannot mix \"%\" and \"%n$\" conversion specifiers";
+const unassigned = "variable is not assigned by any conversion specifiers";
+const unsigned_big = "unsigned bignum scans are invalid";
+
 /// `scan string format ?varName ...?`. With no variables, the result
 /// is the list of the values.
 pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -1581,6 +1586,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var done: usize = 0;
     var under = false;
     var stopped = false;
+    var no_unsigned = false;
     var saw_xpg = false;
     var saw_seq = false;
     var used: std.ArrayList(usize) = .empty;
@@ -1622,20 +1628,19 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         while (fi < f.len and std.ascii.isDigit(f[fi])) : (fi += 1) width = width *| 10 +| (f[fi] - '0');
         var target: ?usize = null;
         if (fi < f.len and f[fi] == '$') {
-            if (suppress) return it.fail("bad scan conversion character \"$\"", .{});
-            if (saw_seq) return it.fail("cannot mix \"%\" and \"%n$\" conversion specifiers", .{});
+            if (suppress) return it.failCode("TCL FORMAT BADTYPE", bad_conv, .{"$"});
+            if (saw_seq) return it.failCode("TCL FORMAT MIXEDSPECTYPES", mixed, .{});
             saw_xpg = true;
             // With no variables, the index sets the length of the result.
-            if (width == 0 or width > (if (vars.len > 0) vars.len else @max(conversions, 1 << 16))) return it.fail("\"%n$\" argument index out of range", .{});
+            if (width == 0 or width > (if (vars.len > 0) vars.len else @max(conversions, 1 << 16))) return it.failCode("TCL FORMAT INDEXRANGE", "\"%n$\" argument index out of range", .{});
             target = width - 1;
             fi += 1;
             width = 0;
             width_at = fi;
             while (fi < f.len and std.ascii.isDigit(f[fi])) : (fi += 1) width = width *| 10 +| (f[fi] - '0');
-            for (used.items) |u| if (u == target.?) return it.fail("variable is assigned by multiple \"%n$\" conversion specifiers", .{});
             try used.append(a, target.?);
         } else if (!suppress) {
-            if (saw_xpg) return it.fail("cannot mix \"%\" and \"%n$\" conversion specifiers", .{});
+            if (saw_xpg) return it.failCode("TCL FORMAT MIXEDSPECTYPES", mixed, .{});
             saw_seq = true;
         }
         // `ll` makes an integer of any size. In Tcl 8.6, `h`, `l`, and
@@ -1654,24 +1659,28 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             else => 0,
         };
         if (longs > 0 or size == 'h' or size == 'L') fi += if (size == 'l') longs else 1;
+        if (!suppress and target == null and vars.len > 0 and wanted >= vars.len) {
+            return it.failCode("TCL FORMAT FIELDVARMISMATCH", "different numbers of variable names and field specifiers", .{});
+        }
         const big = longs >= 2;
         const narrow = nine and longs == 0;
-        if (fi >= f.len) return it.fail("format string ended in middle of field specifier", .{});
-        var conv = f[fi];
-        fi += 1;
+        // The end of the format is the conversion U+0000, as in Tcl.
+        const letter = if (fi < f.len) f[fi..][0..ucd.next(f, fi).len] else "\x00";
+        var conv = letter[0];
+        fi += letter.len;
         if (conv == 'E' or conv == 'G') conv = 'e';
         if (conv == 'X') conv = 'x';
-        if (conv == 'c' and has_width) return it.fail("field width may not be specified in %c conversion", .{});
-        if (conv == 'u' and big and !nine) return it.fail("unsigned bignum scans are invalid", .{});
+        if (conv == 'c' and has_width) return it.failCode("TCL FORMAT BADWIDTH", "field width may not be specified in %c conversion", .{});
+        if (conv == 'u' and big and !nine) return it.failCode("TCL FORMAT BADUNSIGNED", unsigned_big, .{});
         if ((longs > 0 or size == 'L') and std.mem.indexOfScalar(u8, "csn[", conv) != null) {
-            return it.fail("field size modifier may not be specified in %{c} conversion", .{conv});
+            return it.failCode("TCL FORMAT BADSIZE", "field size modifier may not be specified in %{c} conversion", .{conv});
         }
         // The set of `%[...]`.
         var set: CharSet = .{};
         if (conv == '[') {
-            fi = try set.read(a, f, fi) orelse return it.fail("unmatched [ in format string", .{});
+            fi = try set.read(a, f, fi) orelse return it.failCode("TCL FORMAT BRACKET", "unmatched [ in format string", .{});
         } else if (std.mem.indexOfScalar(u8, "dioxbucsefgn", conv) == null) {
-            return it.fail("bad scan conversion character \"{c}\"", .{conv});
+            return it.failCode("TCL FORMAT BADTYPE", bad_conv, .{letter});
         }
         if (!suppress) wanted += 1;
         if (stopped) continue;
@@ -1811,8 +1820,10 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 }
                 if (big and conv == 'u' and neg) {
                     // Tcl 9.1 reads `%llu` at any size, and a negative
-                    // integer has no unsigned form of that size.
-                    return it.fail("unsigned bignum scans are invalid", .{});
+                    // integer has no unsigned form of that size. An
+                    // error of the rest of the format comes first.
+                    if (n != 0 or over) no_unsigned = no_unsigned or !suppress;
+                    v = .{ .int = 0 };
                 } else if (big and (over or n > std.math.maxInt(i64))) {
                     // The text with its sign and base, as bigint reads it.
                     const pre: []const u8 = switch (base) {
@@ -1845,12 +1856,22 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         done += 1;
         if (!suppress) try place(a, &out, target, v);
     }
+    if (!saw_xpg and wanted < vars.len) return it.failCode("TCL FORMAT UNASSIGNED", unassigned, .{});
     if (saw_xpg) {
         const size = if (vars.len > 0) vars.len else blk: {
             var top: usize = 0;
             for (used.items) |u| top = @max(top, u + 1);
             break :blk top;
         };
+        // The errors of the positions, after the errors of the format.
+        const times = try a.alloc(u8, size);
+        @memset(times, 0);
+        for (used.items) |u| times[u] +|= 1;
+        for (times) |t| {
+            if (t > 1) return it.failCode("TCL FORMAT POLYASSIGNED", "variable is assigned by multiple \"%n$\" conversion specifiers", .{});
+            if (t == 0 and vars.len > 0) return it.failCode("TCL FORMAT UNASSIGNED", unassigned, .{});
+        }
+        if (no_unsigned) return it.failCode("TCL FORMAT BADUNSIGNED", unsigned_big, .{});
         while (out.items.len < size) try out.append(a, unset_mark);
         if (vars.len == 0) {
             for (out.items) |*v| if (isMark(v.*)) {
@@ -1859,7 +1880,6 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (under) return Value.empty;
             return value.wrapList(a, out.items);
         }
-        if (used.items.len < vars.len) return it.fail("variable is not assigned by any conversion specifiers", .{});
         var n: i64 = 0;
         var failed: ?Value = null;
         for (out.items, 0..) |v, i| {
@@ -1873,13 +1893,12 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         return .{ .int = if (under) -1 else n };
     }
+    if (no_unsigned) return it.failCode("TCL FORMAT BADUNSIGNED", unsigned_big, .{});
     if (vars.len == 0) {
         if (under) return Value.empty;
         while (out.items.len < wanted) try out.append(a, Value.empty);
         return value.wrapList(a, out.items);
     }
-    if (wanted > vars.len) return it.fail("different numbers of variable names and field specifiers", .{});
-    if (wanted < vars.len) return it.fail("variable is not assigned by any conversion specifiers", .{});
     var failed: ?Value = null;
     for (out.items, 0..) |v, i| try setEach(it, vars[i], v, &failed);
     if (failed) |m| {

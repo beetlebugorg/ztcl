@@ -397,3 +397,21 @@ test "scan reads one size, and only h for %c, %s, %n, and %[ (ztcl#2599)" {
         .{ "scan 12 %hc", "49", "49" },
     });
 }
+
+test "the errors of scan have the order and the codes of Tcl (ztcl#2599)" {
+    try check(0, &.{
+        .{ "catch {scan 7 %y} m o; dict get $o -errorcode", "TCL FORMAT BADTYPE", "TCL FORMAT BADTYPE" },
+        .{ "catch {scan 7 {%1$d %1$d}} m o; dict get $o -errorcode", "TCL FORMAT POLYASSIGNED", "TCL FORMAT POLYASSIGNED" },
+        .{ "catch {scan 7 {%1$d %1$y}} m; set m", "bad scan conversion character \"y\"", "bad scan conversion character \"y\"" },
+        .{ "catch {scan 7 {%d %3c} v} m o; list $m [dict get $o -errorcode]", "{different numbers of variable names and field specifiers} {TCL FORMAT FIELDVARMISMATCH}", "{different numbers of variable names and field specifiers} {TCL FORMAT FIELDVARMISMATCH}" },
+        .{ "catch {scan 7 %d v w} m o; dict get $o -errorcode", "TCL FORMAT UNASSIGNED", "TCL FORMAT UNASSIGNED" },
+        .{ "catch {scan 7 {%d %2$d}} m o; dict get $o -errorcode", "TCL FORMAT MIXEDSPECTYPES", "TCL FORMAT MIXEDSPECTYPES" },
+        .{ "catch {scan 7 {%0$d}} m o; dict get $o -errorcode", "TCL FORMAT INDEXRANGE", "TCL FORMAT INDEXRANGE" },
+        .{ "catch {scan 7 %3c} m o; dict get $o -errorcode", "TCL FORMAT BADWIDTH", "TCL FORMAT BADWIDTH" },
+        .{ "catch {scan 7 %ls} m o; dict get $o -errorcode", "TCL FORMAT BADSIZE", "TCL FORMAT BADSIZE" },
+        .{ "catch {scan 7 {%[a}} m o; dict get $o -errorcode", "TCL FORMAT BRACKET", "TCL FORMAT BRACKET" },
+        .{ "catch {scan -7 {%llu %y}} m o; dict get $o -errorcode", "TCL FORMAT BADUNSIGNED", "TCL FORMAT BADTYPE" },
+        .{ "catch {scan -7 %*llu} m; set m", "unsigned bignum scans are invalid", "" },
+        .{ "catch {scan 7 %l} m; string length $m", "33", "33" },
+    });
+}
