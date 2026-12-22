@@ -111,3 +111,20 @@ test "a trace with an empty command runs no script (ztcl#2599)" {
         .{ "set r {}; proc {} args {lappend ::r $args}; proc f {} {}; trace add command f {rename delete} {}; rename f g; rename g {}; set r", "" },
     });
 }
+
+test "each code of a variable trace but ok is an error of the read or the write (ztcl#2599)" {
+    const code = " m o] $m [dict get $o -errorcode]";
+    try check(&.{
+        .{ "set v 0; trace add variable v write {return -code break X;#}; list [catch {set v 1}" ++ code, "1 {can't set \"v\": X} {TCL WRITE VARNAME}" },
+        .{ "set v 0; trace add variable v write {return X;#}; list [catch {set v 1}" ++ code, "1 {can't set \"v\": X} {TCL WRITE VARNAME}" },
+        .{ "set v 0; trace add variable v read {continue;#}; proc p {} {global v; foreach x 1 {set v}}; list [catch {p}" ++ code, "1 {can't read \"v\": } {TCL READ VARNAME}" },
+        .{ "set v(1) 0; trace add variable v array {return -code 7 x;#}; list [catch {array size v}" ++ code, "1 {can't trace array \"v\": x} NONE" },
+        .{ "set v(1) 0; trace add variable v array {error x;#}; catch {array size v}; set errorInfo", "x\n    while executing\n\"error x\"\n    (array trace on \"v\")\n    invoked from within\n\"array size v\"" },
+        .{ "set v 1; trace add variable v write {break;#}; catch {set v 2}; set errorInfo", "\n    (write trace on \"v\")\n    invoked from within\n\"set v 2\"" },
+        // An unset trace that fails stops no unset and no other trace.
+        .{ "set r {}; set v 0; trace add variable v unset {lappend ::r}; trace add variable v unset {return -code 7 x;#}; list [catch {unset v} m] $m $r", "0 {} {v {} unset}" },
+        .{ "set v 1; trace add variable v write {error q w {A B};#}; try {set v 2} trap {TCL WRITE} m {set m}", "can't set \"v\": q" },
+        // The unset trace of a local keeps the code that the proc returns.
+        .{ "proc p {} {set v 1; trace add variable v unset {apply {args {return -code 9 no}}}; return -code break -level 2 yes}; proc q {} {p; return no}; list [catch q m] $m", "3 yes" },
+    });
+}
