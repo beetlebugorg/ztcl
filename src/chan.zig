@@ -106,6 +106,9 @@ pub const Channel = struct {
     append: bool = false,
     rbuf: std.ArrayList(u8) = .empty,
     rpos: usize = 0,
+    /// A script of the last fill read the channel too: the bytes at
+    /// `rpos` are other bytes than before the fill.
+    moved: bool = false,
     wbuf: std.ArrayList(u8) = .empty,
     at_eof: bool = false,
     /// `gets` in the mode auto ended a line at a CR that was the last
@@ -889,6 +892,7 @@ fn flushFull(it: *Interp, c: *Channel) Error!void {
     // A UDP channel sends its buffer as one datagram at the flush.
     if (len < bs or c.kind == .udp) return;
     const n = len - len % bs;
+    if (c.filter != null) return flushPart(it, c, n);
     const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
     c.wbuf.items.len = n;
     try flushOut(it, c);
@@ -896,6 +900,12 @@ fn flushFull(it: *Interp, c: *Channel) Error!void {
 }
 
 fn flushOut(it: *Interp, c: *Channel) Error!void {
+    return flushPart(it, c, c.wbuf.items.len);
+}
+
+/// Writes the first `part` bytes of the buffer through the filter of
+/// `c`. A channel with no filter writes the whole buffer.
+fn flushPart(it: *Interp, c: *Channel, part: usize) Error!void {
     if (c.wbuf.items.len == 0) return;
     settle(it, c);
     if (c.connecting) {
@@ -912,15 +922,24 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
         return @import("udp.zig").send(it, c, c.wbuf.items);
     }
     if (c.filter) |f| {
-        f.write(f, it, outFd(c), c.wbuf.items) catch |e| {
+        // A script of the filter can write to the channel. So the bytes
+        // of this write leave the channel, and the channel has only the
+        // bytes that come after them.
+        const a = it.alloc();
+        var out = c.wbuf;
+        c.wbuf = .empty;
+        try c.wbuf.appendSlice(a, out.items[part..]);
+        out.items.len = part;
+        f.write(f, it, outFd(c), out.items) catch |e| {
             c.wbuf.clearRetainingCapacity();
             return e;
         };
         // The bytes that a reflected channel could not take yet stay.
         const keep = if (c.drv) |d| d.vt.left(d) else 0;
-        const n = c.wbuf.items.len;
-        std.mem.copyForwards(u8, c.wbuf.items[0..keep], c.wbuf.items[n - keep ..]);
-        c.wbuf.items.len = keep;
+        std.mem.copyForwards(u8, out.items[0..keep], out.items[part - keep ..]);
+        out.items.len = keep;
+        try out.appendSlice(a, c.wbuf.items);
+        c.wbuf = out;
         return;
     }
     var at: usize = 0;
@@ -973,7 +992,8 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     try c.rbuf.ensureUnusedCapacity(it.alloc(), if (c.kind == .udp) @import("udp.zig").max_recv else 16384);
     const room = c.rbuf.unusedCapacitySlice();
     if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
-    const got: sys.IoResult = if (c.kind == .udp) try @import("udp.zig").read(it, c, room) else if (c.filter) |f| .{ .n = try f.read(f, it, c.fd, room) } else try @import("tape.zig").read(it, c.fd, room);
+    c.moved = false;
+    const got: sys.IoResult = if (c.kind == .udp) try @import("udp.zig").read(it, c, room) else if (c.filter) |f| .{ .n = try readFilter(it, c, f, room.len) } else try @import("tape.zig").read(it, c.fd, room);
     switch (got) {
         .n => |n| {
             meterIo(it, c, true, n);
@@ -1017,6 +1037,22 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
             return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
         },
     }
+}
+
+/// Reads at most `max` bytes through the filter `f` into the free part of
+/// the read buffer, and gives their count. A script of the filter can
+/// read the channel, which fills, moves, or replaces the buffer. So the
+/// bytes come in a block of this call, and go to the buffer after it.
+fn readFilter(it: *Interp, c: *Channel, f: *Filter, max: usize) Error!usize {
+    const a = it.alloc();
+    const buf = try a.alloc(u8, max);
+    defer a.free(buf);
+    const had = c.rbuf.items.len;
+    const n = try f.read(f, it, c.fd, buf);
+    c.moved = c.rpos != 0 or c.rbuf.items.len != had;
+    try c.rbuf.ensureUnusedCapacity(a, n);
+    @memcpy(c.rbuf.unusedCapacitySlice()[0..n], buf[0..n]);
+    return n;
 }
 
 /// Ends the input at the first `eof_in` character at or after `from`
@@ -2257,6 +2293,7 @@ fn readLine(it: *Interp, c: *Channel) Error!Line {
         }
         scan = k - c.rpos;
         if (!try fill(it, c)) break;
+        if (c.moved) scan = c.rpos;
         short = !c.blocking and c.rbuf.items.len < c.rbuf.capacity;
     }
     var line: []const u8 = undefined;
@@ -2588,10 +2625,14 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return it.failCode("TCL LOOKUP INDEX origin", "bad origin \"{s}\": must be start, current, or end", .{o});
         }
     }
+    if (c.mem and c.drv == null) return memSeek(it, c, off, whence);
+    // The sum is below the range only for a place before the start.
+    const to = std.math.add(i64, off, adjust) catch
+        return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
     if (c.drv) |d| {
         try flushOut(it, c);
         try xform_mod.clearAll(it, c);
-        _ = try d.vt.seek(d, it, off + adjust, whence) orelse
+        _ = try d.vt.seek(d, it, to, whence) orelse
             return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
         c.rbuf.clearRetainingCapacity();
         c.rpos = 0;
@@ -2600,12 +2641,11 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         c.eof_drop = 0;
         return Value.empty;
     }
-    if (c.mem) return memSeek(it, c, off, whence);
     // A pipe has no place to seek to.
     if (c.kind == .pipe) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
     try flushOut(it, c);
     try xform_mod.clearAll(it, c);
-    switch (sys.seek(c.fd, off + adjust, @intCast(whence))) {
+    switch (sys.seek(c.fd, to, @intCast(whence))) {
         .at => {},
         .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error during seek on \"{s}\": ", .{c.name})),
     }
@@ -2625,7 +2665,7 @@ fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
         1 => @intCast(c.rpos),
         else => len,
     };
-    const to = from + off;
+    const to = from +| off;
     if (to < 0) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
     c.rpos = @intCast(@min(to, len));
     c.at_eof = false;
@@ -2637,7 +2677,7 @@ fn cmdTell(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = try find(it, argv[1]);
     if (c.drv) |d| {
         const at = try d.vt.seek(d, it, 0, 1) orelse return .{ .int = -1 };
-        return .{ .int = at - @as(i64, @intCast(c.rbuf.items.len - c.rpos)) + @as(i64, @intCast(c.wbuf.items.len)) };
+        return .{ .int = at - @as(i64, @intCast(c.rbuf.items.len - c.rpos)) +| @as(i64, @intCast(c.wbuf.items.len)) };
     }
     if (c.mem) return .{ .int = @intCast(c.rpos) };
     const at: i64 = switch (sys.seek(c.fd, 0, 1)) {
@@ -3028,15 +3068,19 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
             const r = try decodeTable(it, from, e, chunk, from.hit_eof, std.math.maxInt(usize));
             // A binary output takes the UTF-8 bytes of the text as they are.
             // Tcl 9 checks the text against the profile of a binary output.
-            if (!it.tcl9() and try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
+            // The bytes leave the input before the write: a script of the
+            // output can read the input.
             from.rpos += r.used;
             total.* += r.used;
+            if (!it.tcl9() and try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
             // The first bytes of a character wait for the rest.
             if (r.used < chunk.len and !from.hit_eof and !try fillCopy(it, from, read_side)) break;
             continue;
         }
         // Binary input to binary output: the bytes, with no conversion.
         if (from.binary and from.input == .lf and try rawOut(it, to)) {
+            from.rpos += chunk.len;
+            total.* += chunk.len;
             try writeRaw(it, to, chunk, false);
         } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf and it.tcl9()) {
             // Tcl 9: each byte of a binary input is the character of its
@@ -3048,6 +3092,8 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
                 const n = std.unicode.utf8Encode(b, &buf) catch unreachable;
                 try text.appendSlice(it.alloc(), buf[0..n]);
             }
+            from.rpos += chunk.len;
+            total.* += chunk.len;
             try writeText(it, to, text.items);
         } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf) {
             // Binary input is UTF-8 text for an output with an encoding.
@@ -3072,9 +3118,9 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
                 if (!try fillCopy(it, from, read_side) and !from.hit_eof) break;
                 continue;
             }
-            try writeText(it, to, chunk[0..n]);
             from.rpos += n;
             total.* += n;
+            try writeText(it, to, chunk[0..n]);
             continue;
         } else if (limit != null and it.tcl9() and !from.binary) {
             // Tcl 9 counts the -size of a text input in characters
@@ -3086,13 +3132,17 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
                 if (!try fillCopy(it, from, read_side)) break;
                 continue;
             }
-            try writeText(it, to, try decode(it, from, full[0..r.end], false));
+            const text = try decode(it, from, full[0..r.end], false);
             from.rpos += r.end;
             total.* += r.chars;
+            try writeText(it, to, text);
             continue;
-        } else try writeText(it, to, try decode(it, from, chunk, false));
-        from.rpos += chunk.len;
-        total.* += chunk.len;
+        } else {
+            const text = try decode(it, from, chunk, false);
+            from.rpos += chunk.len;
+            total.* += chunk.len;
+            try writeText(it, to, text);
+        }
     }
     if (from.hit_eof and from.rpos >= from.rbuf.items.len) from.at_eof = true;
 }

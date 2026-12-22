@@ -25,6 +25,7 @@ const Cmd = interp.Cmd;
 const Error = interp.Error;
 const Var = interp.Var;
 const cmds = @import("cmds.zig");
+const coro = @import("coro.zig");
 const probe = @import("probe.zig");
 
 pub const op_read: u8 = 1;
@@ -643,6 +644,8 @@ pub fn frameGone(it: *Interp, f: *interp.Frame) void {
         const t = e.cell.v.traced;
         if (t.inner != .undef) {
             t.inner = .undef;
+            const c = coro.unwindPause(it);
+            defer coro.unwindOn(c);
             _ = fire(it, t, e.name, null, op_unset) catch {};
         }
         drop(it, e.cell);

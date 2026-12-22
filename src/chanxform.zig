@@ -254,7 +254,7 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     words[prefix.len] = .{ .str = "initialize" };
     words[prefix.len + 1] = .{ .str = name };
     words[prefix.len + 2] = try value.wrapList(it.alloc(), mode.items);
-    const got = try it.callWords(words);
+    const got = try refl.callInitialize(it, words);
 
     var methods: u16 = 0;
     const listed = it.list(got) catch |e| {

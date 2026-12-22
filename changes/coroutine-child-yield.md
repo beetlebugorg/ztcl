@@ -1,0 +1,1 @@
+- **`yield` through a child interpreter** A `yield` during a call into another interpreter, or in a method of a channel handler, gives `cannot yield: C stack busy`, as in tclsh. Before, it left the child in the middle of the call, and the program could stop.

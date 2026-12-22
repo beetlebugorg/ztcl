@@ -1,0 +1,1 @@
+- **`interp delete` in a background `fcopy`** (#2597) The `-command` script or a channel handler of a background `fcopy` can delete its interpreter. Before, the program used the freed memory. This is also true for a channel handler that the event loop runs.

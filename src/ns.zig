@@ -481,8 +481,10 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
     try builtinens.defining(it, name);
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .native = ensembleCall }, .ctx = e };
+    const prev = it.commands.get(name);
     try it.commands.put(a, name, c);
     it.epoch += 1;
+    if (prev) |old| if (old.on_delete) |f| f(it, old);
     return display(it, name);
 }
 

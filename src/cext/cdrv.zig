@@ -50,6 +50,8 @@ pub const CDrv = struct {
     /// The bytes at the end of the last write that the output proc did
     /// not take because it failed with `EAGAIN`.
     wleft: usize = 0,
+    /// Bytes of a write wait after an `EAGAIN`, as in `chanrefl.zig`.
+    waits: bool = false,
     closed: bool = false,
 };
 
@@ -117,8 +119,8 @@ fn fRead(f: *zchan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
 fn fWrite(f: *zchan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const d = of(f);
     const output = d.ch.type.output orelse return it.fail("channel \"{s}\" wasn't opened for writing", .{d.zc.name});
-    const had = d.wleft;
-    d.wleft = 0;
+    const had = d.waits;
+    d.waits = false;
     d.zc.calls += 1;
     defer d.zc.calls -= 1;
     var at: usize = 0;
@@ -129,6 +131,7 @@ fn fWrite(f: *zchan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         if (n < 0) {
             if (err == EAGAIN) {
                 d.wleft = rest.len;
+                d.waits = true;
                 try rewatch(d);
                 return;
             }
@@ -136,7 +139,9 @@ fn fWrite(f: *zchan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         }
         at += @intCast(n);
     }
-    if (had > 0) try rewatch(d);
+    // A write in the output proc can have set the count.
+    d.wleft = 0;
+    if (had) try rewatch(d);
 }
 
 fn fCloseWrite(f: *zchan.Filter, it: *Interp, _: i32) void {
@@ -189,7 +194,7 @@ pub fn notify(d: *CDrv, mask: c_int) void {
 pub fn rewatch(d: *CDrv) Error!void {
     const c = d.zc;
     var now: c_int = @as(c_int, c.wants()) << 1;
-    if (d.wleft > 0) now |= TCL_WRITABLE;
+    if (d.waits) now |= TCL_WRITABLE;
     if (now == d.watching) return;
     d.watching = now;
     const watch = d.ch.type.watch orelse return;

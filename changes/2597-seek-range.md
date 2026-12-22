@@ -1,0 +1,1 @@
+- **`seek` and `tell` at the end of the range** (#2597) `seek $f -9223372036854775808 current` on a channel with buffered input gives an error, and no longer stops the program.

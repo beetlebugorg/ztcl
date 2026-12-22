@@ -1041,7 +1041,6 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (new.len == 0) {
         try trace.commandEvent(it, kv.value, old, "", 2);
         if (kv.value.on_delete) |f| f(it, kv.value);
-        coro.commandGone(it, kv.value);
         if (comptime features.on("oo")) {
             // The command of an object stays while its destructor runs.
             const is_obj = @import("oo.zig").isObjectCommand(kv.value);

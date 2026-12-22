@@ -78,3 +78,87 @@ test "error: an error msg info in an after handler after a caught error at the g
         \\lindex [split $::errorInfo "\n"] 1
     )));
 }
+
+/// An interpreter with a child `k` that `die` in `k` deletes.
+fn dyingChild(it: *Interp) !void {
+    const C = interp.Capability;
+    try it.allow(@backingInt(C.event) | @backingInt(C.interp) | @backingInt(C.channels));
+    @import("testkit.zig").clock = 0;
+    @import("testkit.zig").fakeEvents(it);
+    _ = try it.eval("proc child {} {interp create k; interp alias k die {} interp delete k}; proc wait {} {after 50 {set ::done 1}; list [catch {vwait ::done} m] $m [interp exists k]}");
+}
+
+test "event: an event script that deletes its interpreter leaves the vwait of the parent" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try dyingChild(&it);
+    const tk = @import("testkit.zig");
+    try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {die; set x 1}}; wait"));
+    try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {interp create d; d alias die die; d eval die; set x 1}}; wait"));
+    if (@import("coro.zig").supported)
+        try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {coroutine c apply {{} {die; set x 1}}}}; wait"));
+}
+
+test "event: a background fcopy whose callback or channel handler deletes its interpreter" {
+    if (comptime !interp.chan_supported) return;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try dyingChild(&it);
+    const tk = @import("testkit.zig");
+    try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it,
+        \\child
+        \\k eval {
+        \\    lassign [chan pipe] r w; puts $w hello; close $w
+        \\    lassign [chan pipe] r2 w2
+        \\    fcopy $r $w2 -command {die ;#}
+        \\}
+        \\wait
+    ));
+    for ([_][]const u8{ "read", "write" }) |m| {
+        _ = try it.eval("child");
+        _ = try it.eval(try std.fmt.allocPrint(it.alloc(), "k eval {{set m {s}}}", .{m}));
+        try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it,
+            \\k eval {
+            \\    proc h {cmd ch args} {
+            \\        if {$cmd eq $::m} {die}
+            \\        switch $cmd {
+            \\            initialize {return {initialize finalize watch read write}}
+            \\            read {return abc}
+            \\            write {return [string length [lindex $args 0]]}
+            \\        }
+            \\    }
+            \\    fcopy [chan create read h] [chan create write h] -size 10 -command list
+            \\}
+            \\wait
+        ));
+    }
+}
+
+test "event: a transform that deletes its interpreter in a write of the event loop" {
+    if (comptime !interp.chan_supported) return;
+    if (@import("builtin").os.tag == .windows) return;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try dyingChild(&it);
+    try std.testing.expectEqualStrings("0 {} 0", try @import("testkit.zig").eval(&it,
+        \\child
+        \\k eval {
+        \\    proc h {cmd ch args} {
+        \\        if {$cmd eq "write"} {die}
+        \\        switch $cmd {
+        \\            initialize {return {initialize finalize write}}
+        \\            write {return [lindex $args 0]}
+        \\        }
+        \\    }
+        \\    lassign [chan pipe] r w
+        \\    chan push $w h
+        \\    fconfigure $w -blocking 0
+        \\    fileevent $w writable {fileevent $w writable {}}
+        \\    puts $w hello
+        \\}
+        \\wait
+    ));
+}

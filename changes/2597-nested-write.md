@@ -1,0 +1,1 @@
+- **A write in the handler of its own channel** (#2597) A `puts` or a `flush` in the `write` method of `chan create` or `chan push` on the same channel no longer stops the program, and the method gets each byte one time.

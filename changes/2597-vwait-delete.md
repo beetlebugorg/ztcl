@@ -1,0 +1,1 @@
+- **An event script that deletes its interpreter** (#2597) The `vwait` or `update` of another interpreter goes on. Before, it failed with `attempt to call eval in deleted interpreter`.

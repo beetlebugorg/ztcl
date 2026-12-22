@@ -1,0 +1,1 @@
+- **`thread::detach` and `thread::transfer` of a shared channel** (#2597) A channel that a second interpreter holds after `interp share` now gives the error `channel is shared`, as in tclsh. Before, the two owners closed the same descriptor.

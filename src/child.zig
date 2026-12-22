@@ -63,6 +63,8 @@ fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
 }
 
 const Saved = struct {
+    /// The coroutine that ran in the caller, held up to `leave`.
+    coro: ?*@import("coro.zig").Coro,
     depth: u32,
     nest: u32,
     lev: u32,
@@ -115,7 +117,10 @@ fn realMemLimit(to: *Interp) usize {
 
 fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     const real = from.compute_limit + from.lim_hold;
-    var s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real };
+    // The call must end before the coroutine of the caller can stop:
+    // `leave` gives `to` its state back in the order of the calls.
+    if (from.coro) |c| c.held += 1;
+    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real };
     to.lim_prev = if (open) null else from;
     // A call back into an interpreter that runs, such as an alias of a
     // child into its parent, starts a new chain: `info cmdcount` of
@@ -161,6 +166,7 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
 pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     if (to.meter != null) @import("meter.zig").sync(to);
     const real = to.compute_limit + to.lim_hold;
+    if (s.coro) |c| c.held -= 1;
     to.lim_prev = s.prev;
     if (s.open) from.cmd_base -|= s.mark -| real;
     to.depth = s.depth;
@@ -406,7 +412,9 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     const key = if (std.mem.indexOf(u8, name, "::") != null) try it.qualify(name) else name;
     cmd.* = .{ .name = key, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
     if (std.mem.lastIndexOf(u8, key, "::")) |ix| _ = try it.internNs(key[0..ix]);
+    const prev = it.commands.get(key);
     try it.commands.put(a, key, cmd);
+    if (prev) |old| if (old.on_delete) |f| f(it, old);
     it.epoch += 1;
     // A child with a heap of its own starts from its live bytes: the
     // garbage of its setup does not count toward its limit (ztcl#2569).
@@ -1055,6 +1063,9 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
     const prev = src.commands.get(name);
     try src.commands.put(a, name, cmd);
+    // The delete proc of the command that the alias replaces runs, as in
+    // `proc`.
+    if (prev) |old| if (old.on_delete) |f| f(src, old);
     // An alias over an import key: the key is no longer an import.
     _ = src.import_from.remove(name);
     // The imports of the command that the alias replaces go to the alias,

@@ -33,6 +33,7 @@ const value = @import("value.zig");
 const chan = @import("chan.zig");
 const more = @import("more.zig");
 const event = @import("event.zig");
+const coro = @import("coro.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -65,8 +66,12 @@ pub const Refl = struct {
     finalized: bool = false,
     /// The bytes at the end of the last write that `write` did not take
     /// because it failed with `EAGAIN`. They stay in the buffer of the
-    /// channel, and `watch` asks for write events until they go.
+    /// channel.
     wleft: usize = 0,
+    /// Bytes of a write wait after an `EAGAIN`: `watch` asks for write
+    /// events until they go. A write in the handler of another write can
+    /// set it for its own bytes.
+    waits: bool = false,
 
     pub fn has(r: *const Refl, m: Method) bool {
         return r.methods & bit(m) != 0;
@@ -86,11 +91,23 @@ pub const Refl = struct {
     }
 };
 
+/// Calls the method `initialize` with the words `words`. A `yield` in it
+/// is an error, as in each other method.
+pub fn callInitialize(it: *Interp, words: []const Value) Error!Value {
+    coro.hold(it, 1);
+    defer coro.hold(it, -1);
+    return it.callWords(words);
+}
+
 /// Calls a method of a handler of a reflected channel or transform. A
 /// code other than ok and error is an error with no level, as in Tcl.
 /// The handler runs in `owner`, and `it` gets the result or the error.
 pub fn callMethod(it: *Interp, owner: ?*Interp, prefix: []const Value, words: []const Value, method: []const u8) Error!Value {
     const in = owner orelse return it.fail("Owner lost", .{});
+    // The command of the channel is not at its end: `yield` is an error,
+    // as in Tcl.
+    coro.hold(it, 1);
+    defer coro.hold(it, -1);
     const code: u32 = if (@import("child.zig").callIn(it, in, prefix, words)) |v| return v else |e| switch (e) {
         error.TclBreak => 3,
         error.TclContinue => 4,
@@ -136,8 +153,8 @@ fn isEagain(it: *Interp) bool {
 
 fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const r = of(f);
-    const had = r.wleft;
-    r.wleft = 0;
+    const had = r.waits;
+    r.waits = false;
     var at: usize = 0;
     while (at < data.len) {
         const rest = data[at..];
@@ -152,6 +169,7 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
                 it.err.active = false;
                 it.result = Value.empty;
                 r.wleft = rest.len;
+                r.waits = true;
                 try rewatch(it, r);
                 return;
             }
@@ -159,12 +177,14 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         };
         const n = try it.int(got);
         // A negative count is a failed write: the bytes go.
-        if (n < 0) return;
+        if (n < 0) break;
         if (n == 0) return it.fail("write wrote nothing", .{});
         if (n > rest.len) return it.fail("write wrote more than requested", .{});
         at += @intCast(n);
     }
-    if (had > 0) try rewatch(it, r);
+    // A write in the handler can have set the count.
+    r.wleft = 0;
+    if (had) try rewatch(it, r);
 }
 
 const vtable: chan.Driver.VTable = .{
@@ -283,7 +303,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     words[prefix.len] = .{ .str = "initialize" };
     words[prefix.len + 1] = .{ .str = name };
     words[prefix.len + 2] = try value.wrapList(it.alloc(), mode.items);
-    const got = try it.callWords(words);
+    const got = try callInitialize(it, words);
 
     var methods: u16 = 0;
     const listed = it.list(got) catch |e| {
@@ -321,7 +341,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
 /// Calls `watch` when the events with a handler change.
 pub fn rewatch(it: *Interp, r: *Refl) Error!void {
     const c = r.c;
-    const now: u8 = c.wants() | @as(u8, @intFromBool(r.wleft > 0)) << 1;
+    const now: u8 = c.wants() | @as(u8, @intFromBool(r.waits)) << 1;
     if (now == r.watching or r.owner == null) return;
     r.watching = now;
     var evs: std.ArrayList(Value) = .empty;

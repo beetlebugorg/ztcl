@@ -1,0 +1,1 @@
+- **A `read` in the handler of its own channel** (#2597) A `read` or `gets` in the `read` method of `chan create` or `chan push` on the same channel no longer makes the outer read give bytes of freed memory. An output handler of `fcopy` can also read the input channel.

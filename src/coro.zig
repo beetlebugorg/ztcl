@@ -395,11 +395,14 @@ fn outcome(it: *Interp, c: *Coro) Error!Value {
         }
         return out;
     }
-    if (c.yield_words) |words| {
-        c.yield_words = null;
-        return it.callWords(words);
-    }
-    return c.transfer;
+    const words = c.yield_words;
+    c.yield_words = null;
+    const out = c.transfer;
+    // The command went away while the coroutine ran, and no command can
+    // resume it: it ends now, as in Tcl.
+    if (c.deleted) kill(it, c);
+    if (words) |w| return it.callWords(w);
+    return out;
 }
 
 pub fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
@@ -417,12 +420,19 @@ pub fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return outcome(it, c);
 }
 
-/// Ends a suspended coroutine whose command goes away.
-pub fn commandGone(it: *Interp, command: *interp.Command) void {
-    if (command.impl != .native or command.impl.native != &resumeCmd) return;
+/// The delete proc of the command of a coroutine: ends a suspended
+/// coroutine. A running one ends at its next `yield` (`outcome`).
+fn commandGone(it: *Interp, command: *interp.Command) void {
+    // The delete of an import leaves the command under its own name.
+    if (it.commands.get(command.name) == command) return;
     const c: *Coro = @ptrCast(@alignCast(command.ctx.?));
     c.deleted = true;
-    if (c.running or c.done) return;
+    if (!c.running and !c.done) kill(it, c);
+}
+
+/// Unwinds the frames of a suspended coroutine. The unset traces of its
+/// variables run.
+fn kill(it: *Interp, c: *Coro) void {
     const saved = it.result;
     c.killing = true;
     enter(it, c);
@@ -431,6 +441,23 @@ pub fn commandGone(it: *Interp, command: *interp.Command) void {
     it.err.info = .empty;
     it.result = saved;
     it.endEvaluation();
+}
+
+/// Stops the state of a kill for a trace script that runs while the frames
+/// of the coroutine unwind: `catch` works in the script, and `yield` is
+/// an error. Gives the coroutine for `unwindOn`, or null with no kill.
+pub fn unwindPause(it: *Interp) ?*Coro {
+    const c = it.coro orelse return null;
+    if (!c.killing) return null;
+    c.killing = false;
+    c.held += 1;
+    return c;
+}
+
+pub fn unwindOn(c: ?*Coro) void {
+    const x = c orelse return;
+    x.killing = true;
+    x.held -= 1;
 }
 
 /// True when a kill unwinds the current coroutine: `catch` cannot stop it.
@@ -452,7 +479,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     try @import("builtinens.zig").defining(it, name);
     if (it.commands.fetchRemove(name)) |old| {
         it.epoch += 1;
-        commandGone(it, old.value);
+        if (old.value.on_delete) |f| f(it, old.value);
     }
     const stack = it.coro_stacks.pop() orelse try a.alignedAlloc(u8, .@"16", stack_size);
     const c = try a.create(Coro);
@@ -510,7 +537,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // The command resolves in the namespace of `coroutine`.
     @constCast(c.words)[0] = try qualified(it, c.words[0]);
     const command = try a.create(interp.Command);
-    command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c };
+    command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c, .on_delete = commandGone };
     // A new key changes the epoch only when a cached lookup can change
     // (`Interp.addCommand`).
     try it.addCommand(name, command, false);
@@ -582,6 +609,7 @@ pub fn cmdCoroProbe(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = try suspended(it, argv[1]) orelse return it.fail("can only inject a probe command into a coroutine", .{});
     c.probe = try it.alloc().dupe(Value, argv[2..]);
     enter(it, c);
+    if (c.deleted) kill(it, c);
     if (c.probe_err) |e| {
         c.probe_err = null;
         it.result = c.probe_out;

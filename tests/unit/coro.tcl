@@ -33,3 +33,75 @@ test {coroutines and tail calls/18} {catch {tcl::unsupported::corotype set} m; s
 # with the error of the limit, with no fault.
 test {memory checks at the limit of the native stack/1} {interp recursionlimit {} 1000000; proc r {n} {set x [string repeat a 20000]; r [incr n]}; catch {r 0} m; set m} {too many nested evaluations (infinite loop?)} -allow interp -ztcl {tclsh overflows its C stack with this recursion limit}
 test {memory checks at the limit of the native stack/2} {interp recursionlimit {} 1000000; proc r {n} {set x [string repeat a 20000]; r [incr n]}; list [coroutine c apply {{} {yield [catch {r 0} m]; return $m}}] [c]} {1 {too many nested evaluations (infinite loop?)}} -needs coro -allow interp -ztcl {tclsh overflows its C stack with this recursion limit}
+
+# A call into another interpreter or a method of a channel handler is not at
+# its end, so a yield in it is an error.
+test {a yield through a child interpreter is an error} {
+    interp create k
+    interp alias k y {} yield
+    k eval {set gv global; proc p {} {set gv local; y; return $gv}}
+    proc g {} {k eval p}
+    set out [list [catch {coroutine a g} m] $m [k eval {set gv}]]
+    catch {coroutine b g}
+    catch a
+    catch b
+    lappend out [k eval {set gv}]
+} {1 {cannot yield: C stack busy} global global} -needs coro -allow interp
+test {a coroutine of a child interpreter yields in the call} {
+    interp create k
+    k eval {proc g {} {yield 1; yield 2; return 3}}
+    proc p {} {set r [k eval {coroutine c g}]; yield $r; lappend r [k eval c]; yield $r; lappend r [k eval c]}
+    list [coroutine a p] [a] [a]
+} {1 {1 2} {1 2 3}} -needs coro -allow interp
+test {a yield in a method of a channel handler is an error} {
+    proc h {cmd ch args} {
+        switch $cmd {
+            initialize {return {initialize finalize watch read}}
+            read {set ::r [catch yield m]; lappend ::r $m; return A}
+        }
+    }
+    set c [chan create read h]
+    set out [list [coroutine a read $c 1] $r]
+    close $c
+    set out
+} {A {1 {cannot yield: C stack busy}}} -needs coro -allow channels
+
+# Each delete of the command of a coroutine ends it, and the unset traces of
+# its variables run.
+set setup {
+    proc bye args {lappend ::log bye}
+    proc g {} {set x 1; trace add variable x unset bye; yield}
+    set log {}
+}
+test {the end of a coroutine by proc} {coroutine co g; proc co {} {}; set log} bye -needs coro -setup $setup
+test {the end of a coroutine by an alias} {coroutine co g; interp alias {} co {} list; set log} bye -needs coro -setup $setup -allow interp
+test {the end of a coroutine by an ensemble} {coroutine co g; namespace eval e {namespace ensemble create -command ::co}; set log} bye -needs coro -setup $setup
+test {the end of a coroutine by interp create} {coroutine co g; interp create co; set log} bye -needs coro -setup $setup -allow interp
+test {the end of a coroutine by namespace delete} {namespace eval q {coroutine co ::g}; namespace delete q; set log} bye -needs coro -setup $setup
+test {the delete of an import of a coroutine leaves the coroutine} {
+    namespace eval p {coroutine co ::g; namespace export co}
+    namespace eval q {namespace import ::p::co}
+    rename q::co {}
+    namespace eval q {namespace import ::p::co}
+    namespace delete q
+    set out [list $log]
+    p::co
+    lappend out $log
+} {{} bye} -needs coro -setup $setup
+test {a coroutine whose command goes while it runs ends at its yield} {
+    proc g2 {} {set x 1; trace add variable x unset bye; rename co {}; yield 5; lappend ::log no}
+    list [coroutine co g2] $log
+} {5 bye} -needs coro -setup $setup
+test {a coroutine whose command goes while it runs ends at its yieldto} {
+    proc g2 {} {set x 1; trace add variable x unset bye; proc co {} {return new}; yieldto list 5 6; lappend ::log no}
+    list [coroutine co g2] $log [co]
+} {{5 6} bye new} -needs coro -setup $setup
+test {catch works in an unset trace of a coroutine that ends} {
+    proc bye args {catch {error x} m; lappend ::log "caught $m"}
+    coroutine co g; rename co {}; set log
+} {{caught x}} -needs coro -setup $setup
+test {a yield in an unset trace of a coroutine that ends is an error} {
+    proc bye args {catch yield m; lappend ::log $m [coroutine z g4] [z]}
+    proc g4 {} {yield 1; return 2}
+    coroutine co g; rename co {}; set log
+} {{cannot yield: C stack busy} 1 2} -needs coro -setup $setup
