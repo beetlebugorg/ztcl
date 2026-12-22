@@ -76,7 +76,9 @@ const Args = struct {
         return bigint.digits(s.it, v, base, case);
     }
     pub fn number(s: Args, k: usize) Error!?Value {
-        return s.argv[k].asNumber();
+        const n = try expr.numberOf(s.it, s.argv[k]) orelse return null;
+        // An integer of more than 64 bits is decimal text here.
+        return n.asNumber();
     }
     /// Charges `n` bytes of padding before they are written.
     pub fn work(s: Args, n: usize) Error!void {

@@ -4047,6 +4047,22 @@ test "format: the order and the codes of the errors (#2599)" {
     }
 }
 
+test "format: a large hexadecimal integer in a float conversion (#2599)" {
+    const script =
+        \\list [format %f 0xFFFFFFFFFFFFFFFFFF] [format %.3e -0b[string repeat 1 70]] [format %g 0x1F] [format %.1f 99999999999999999999] [catch {format %f 0x} m] $m
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "4722366482869645213696.000000 -1.181e+21 31 100000000000000000000.0 1 {expected floating-point number but got \"0x\"}",
+        "4722366482869645213696.000000 -1.181e+21 31 100000000000000000000.0 1 {expected floating-point number but got \"0x\"}",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
