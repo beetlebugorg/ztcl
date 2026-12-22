@@ -195,9 +195,51 @@ fn oldLetter(op: u8) []const u8 {
     };
 }
 
-/// Runs `cmd word...` in the current frame. Keeps the result of the
-/// interpreter. Returns the error message of the script, or null.
-fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8 {
+/// The result, the return code, and the error of the interpreter. A trace
+/// can run while a command returns a code or an error, such as the unset
+/// trace of a local, and its script must not change them.
+const State = struct {
+    result: Value,
+    ret_code: interp.ReturnCode,
+    ret_level: u32,
+    ret_opts: []const Value,
+    ok_opts: []const Value,
+    err: @FieldType(Interp, "err"),
+
+    /// Saves the state, and gives the script a state with no error.
+    fn take(it: *Interp) State {
+        const s: State = .{ .result = it.result, .ret_code = it.ret_code, .ret_level = it.ret_level, .ret_opts = it.ret_opts, .ok_opts = it.ok_opts, .err = it.err };
+        it.result = Value.empty;
+        it.err.active = false;
+        it.err.info = .empty;
+        it.err.stack = .empty;
+        return s;
+    }
+
+    /// `back` for an error that no script can catch, such as the end of the
+    /// compute limit: the message and the code stay.
+    fn stop(s: *const State, it: *Interp, e: Error) Error {
+        const result = it.result;
+        const code = it.err.code;
+        s.back(it);
+        it.result = result;
+        it.err.code = code;
+        return e;
+    }
+
+    fn back(s: *const State, it: *Interp) void {
+        it.result = s.result;
+        it.ret_code = s.ret_code;
+        it.ret_level = s.ret_level;
+        it.ret_opts = s.ret_opts;
+        it.ok_opts = s.ok_opts;
+        it.err = s.err;
+    }
+};
+
+/// Runs the script `cmd word...` in the current frame, with no change of
+/// the state of the interpreter around it.
+fn runScript(it: *Interp, cmd: Value, words: []const []const u8) Error!void {
     const a = it.alloc();
     var text: std.ArrayList(u8) = .empty;
     var held: ?Value = null;
@@ -215,37 +257,32 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
             try value.appendElement(a, &text, w, true);
         }
     }
-    const saved = it.result;
-    const saved_code = it.err.code;
-    const saved_in = it.err.active;
-    const saved_info = it.err.info;
-    const saved_skip = it.err.skip_info;
-    const saved_logged = it.err.logged_len;
-    const saved_cmd = it.err.log_cmd;
-    it.err.active = false;
-    it.err.info = .empty;
-    defer {
-        it.err.active = saved_in;
-        it.err.info = saved_info;
-        it.err.skip_info = saved_skip;
-        it.err.logged_len = saved_logged;
-        it.err.log_cmd = saved_cmd;
-    }
     const script = if (held) |h| try it.listScript(h) else try it.compile(text.items);
-    _ = it.evalScript(script) catch |e| switch (e) {
-        error.OutOfMemory => return e,
-        error.TclError => {
-            const msg = try it.str(it.result);
-            if (it.uncatchable()) return e;
-            it.traces.info = try a.dupe(u8, it.err.info.items);
-            it.result = saved;
-            it.err.code = saved_code;
-            return msg;
-        },
-        else => {},
+    it.result = try it.evalScript(script);
+}
+
+/// The error trace of a trace script that ended with the code of `e`: its
+/// `errorInfo`, or its result when the code is not an error.
+fn scriptInfo(it: *Interp, e: Error) Error![]const u8 {
+    if (e == error.TclError and it.err.active and it.err.info.items.len > 0) return it.alloc().dupe(u8, it.err.info.items);
+    return it.str(it.result);
+}
+
+/// Runs the script `cmd word...` of a trace of a variable or of a rename.
+/// Keeps the state of the interpreter. Returns null for the code ok. Each
+/// other code, such as `break`, is an error of the trace, as in Tcl: the
+/// return value is the result of the script, and `Traces.info` has its
+/// error trace.
+fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8 {
+    const saved: State = .take(it);
+    runScript(it, cmd, words) catch |e| {
+        if (e == error.OutOfMemory or (e == error.TclError and it.uncatchable())) return saved.stop(it, e);
+        const msg = try it.str(it.result);
+        it.traces.info = try scriptInfo(it, e);
+        saved.back(it);
+        return msg;
     };
-    it.result = saved;
-    it.err.code = saved_code;
+    saved.back(it);
     return null;
 }
 
@@ -362,6 +399,7 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
         const out = if (tr.target) |c| try runTarget(it, c, &words) else try runHook(it, tr.cmd, &words);
         if (out) |msg| {
             if (op != op_unset) return msg;
+            it.traces.info = null;
         }
     };
     return null;
@@ -682,8 +720,9 @@ fn traceFail(it: *Interp, op: []const u8, what: []const u8, name: []const u8, id
     const full = try fullName(it, name, idx);
     const info = it.traces.info;
     it.traces.info = null;
-    const e = it.fail("{s} \"{s}\": {s}", .{ what, full, msg });
-    if (info) |text| if (text.len > 0 and !it.err.active) {
+    const code = if (op[0] == 'r') "TCL READ VARNAME" else if (op[0] == 'w') "TCL WRITE VARNAME" else "NONE";
+    const e = it.failCode(code, "{s} \"{s}\": {s}", .{ what, full, msg });
+    if (info) |text| if (!it.err.active) {
         const a = it.alloc();
         it.err.info = .empty;
         try it.err.info.appendSlice(a, text);
@@ -698,7 +737,7 @@ fn traceFail(it: *Interp, op: []const u8, what: []const u8, name: []const u8, id
 pub fn arrayOp(it: *Interp, cell: *Var, name: []const u8) Error!void {
     const t = cell.v.traced;
     if (try fire(it, t, name, null, op_array)) |msg| {
-        return it.fail("can't trace array \"{s}\": {s}", .{ name, msg });
+        return traceFail(it, "array", "can't trace array", name, null, msg);
     }
 }
 
@@ -1239,6 +1278,7 @@ pub fn commandEvent(it: *Interp, c: *interp.Command, old: []const u8, new: []con
         if (tr.target == null and (try it.str(tr.cmd)).len == 0) continue;
         const words = [_][]const u8{ old_full, new_full, if (bit == 1) "rename" else "delete" };
         _ = if (tr.target) |x| try runTarget(it, x, &words) else try runHook(it, tr.cmd, &words);
+        it.traces.info = null;
     }
 }
 
