@@ -415,7 +415,12 @@ pub fn Tcl_CreateMathFunc(ip: *Interp, name: [*:0]const u8, n: c_int, types: ?[*
     funcs.append(gpa, f) catch oom();
     const cmd = std.fmt.allocPrintSentinel(gpa, "tcl::mathfunc::{s}", .{nm}, 0) catch oom();
     defer gpa.free(cmd);
-    _ = host.createCommand(ip, cmd.ptr, &mathCmd, null, f, null);
+    if (host.createCommand(ip, cmd.ptr, &mathCmd, null, f, null) != null) return;
+    // A deleted interp takes no command.
+    _ = funcs.pop();
+    gpa.free(f.name);
+    gpa.free(f.types);
+    gpa.destroy(f);
 }
 
 pub fn Tcl_GetMathFuncInfo(ip: *Interp, name: [*:0]const u8, n: ?*c_int, types: ?*?[*]ValueType, proc: ?*?MathProc, cd: ?*?*anyopaque) callconv(.c) c_int {

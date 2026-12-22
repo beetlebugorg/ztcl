@@ -5,7 +5,8 @@
  * Tcl_CallWhenDeleted, and the interp counts as deleted then. Each case
  * writes its steps to a log and compares it with the log of Tcl 9.1.0.
  * The prototypes are our own, the same at 8.6, 9.0, and 9.1; TCL86
- * selects the 8.6 name of Tcl_GetChild. tools/libztcl/size9.sh builds
+ * selects the 8.6 name of Tcl_GetChild. ZTCL adds the cases that differ
+ * from Tcl on purpose. tools/libztcl/size9.sh builds
  * and runs it at each level. Each check prints one line; the exit status
  * is the count of failed checks. */
 #include <stdio.h>
@@ -35,6 +36,17 @@ extern Tcl_Interp *Tcl_GetSlave(Tcl_Interp *interp, const char *name);
 #define Tcl_GetChild Tcl_GetSlave
 #else
 extern Tcl_Interp *Tcl_GetChild(Tcl_Interp *interp, const char *name);
+#endif
+
+#ifdef ZTCL
+typedef struct Tcl_Channel_ *Tcl_Channel;
+extern Tcl_Channel Tcl_OpenTcpServer(Tcl_Interp *interp, int port, const char *host, void (*proc)(void *cd, Tcl_Channel c, char *addr, int port), void *cd);
+#ifdef TCL86
+/* Tcl 9 does not have it. */
+typedef struct { int type, i; double d; long long w; } Tcl_Value;
+extern void Tcl_CreateMathFunc(Tcl_Interp *interp, const char *name, int n, int *types, int (*proc)(void *cd, Tcl_Interp *interp, Tcl_Value *args, Tcl_Value *res), void *cd);
+#endif
+extern void Tcl_Finalize(void);
 #endif
 
 /* A command: its name, a command that its delete proc deletes, and a
@@ -142,6 +154,61 @@ static void check(const char *name, const char *want) {
 }
 
 #define DEAD "eval 1 attempt to call eval in deleted interpreter"
+
+#ifdef ZTCL
+static void accept1(void *cd, Tcl_Channel c, char *addr, int port) {
+    (void)cd; (void)c; (void)addr; (void)port;
+}
+
+#ifdef TCL86
+static int one1(void *cd, Tcl_Interp *in, Tcl_Value *args, Tcl_Value *res) {
+    (void)cd; (void)in; (void)args; (void)res;
+    return 1;
+}
+#endif
+
+/* Deletes its interp and takes away the last hold of it. */
+static int killRelease(void *cd, Tcl_Interp *in, int objc, Tcl_Obj *const objv[]) {
+    (void)cd; (void)objc; (void)objv;
+    Tcl_DeleteInterp(in);
+    Tcl_Release(in);
+    note("released");
+    return 0;
+}
+
+static void own(void) {
+    char buf[256], line[32] = "";
+    Tcl_Interp *in = make();
+    /* A server of Tcl needs no command, and one of ztcl does. */
+    Tcl_Preserve(in);
+    Tcl_DeleteInterp(in);
+    note(Tcl_OpenTcpServer(in, 0, "127.0.0.1", accept1, 0) ? "server" : "no server");
+#ifdef TCL86
+    Tcl_CreateMathFunc(in, "one1", 0, 0, one1, 0);
+#endif
+    Tcl_Release(in);
+    check("a server and a math function in a deleted interp", "no server; gone in 1");
+
+    /* Tcl ends the process here. ztcl keeps the interp to the end of the
+     * process, and its channels flush then. */
+    const char *file = "deleted-test.txt";
+    in = make();
+    Tcl_CreateObjCommand(in, "kill", killRelease, 0, 0);
+    Tcl_Preserve(in);
+    snprintf(buf, sizeof buf, "set f [open %s w]; puts -nonewline $f kept; kill; set x 1", file);
+    snprintf(buf, sizeof buf, "code %d", eval(in, buf));
+    note(buf);
+    Tcl_Finalize();
+    FILE *f = fopen(file, "r");
+    if (f) {
+        if (!fgets(line, sizeof line, f)) line[0] = 0;
+        fclose(f);
+        remove(file);
+    }
+    note(line);
+    check("a release in a script of the interp", "released; code 1; gone in 1; kept");
+}
+#endif
 
 int main(int argc, char **argv) {
     Tcl_Interp *in, *kid;
@@ -324,6 +391,9 @@ int main(int argc, char **argv) {
     note(code ? "no channel" : "channel");
     Tcl_DeleteInterp(in);
     check("a channel handler of a child calls an alias of the parent", "channel; del a 1; gone in 1");
+#ifdef ZTCL
+    own();
+#endif
 
     return failed;
 }

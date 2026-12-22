@@ -1974,13 +1974,21 @@ fn acceptCmd(cd: ?*anyopaque, ip: *Interp, objc: c_int, objv: [*]const *Obj) cal
     return OK;
 }
 
+fn freeServer(cd: ?*anyopaque) callconv(.c) void {
+    gpa.destroy(@as(*Server, @ptrCast(@alignCast(cd))));
+}
+
 pub fn Tcl_OpenTcpServer(ip: *Interp, port: c_int, h: ?[*:0]const u8, proc: AcceptProc, cd: ?*anyopaque) callconv(.c) ?*Channel {
     const sv = gpa.create(Server) catch oom();
     sv.* = .{ .proc = proc, .cd = cd };
     var nb: [48]u8 = undefined;
     const cmd = std.fmt.bufPrintSentinel(&nb, "::tcl::cext::accept{d}", .{servers}, 0) catch unreachable;
     servers += 1;
-    _ = host.createCommand(ip, cmd.ptr, &acceptCmd, null, sv, null);
+    // A deleted interp takes no command, so nothing could accept.
+    if (host.createCommand(ip, cmd.ptr, &acceptCmd, null, sv, &freeServer) == null) {
+        gpa.destroy(sv);
+        return null;
+    }
     var pb: [16]u8 = undefined;
     const ps = std.fmt.bufPrint(&pb, "{d}", .{port}) catch unreachable;
     if (h) |a| return opened(ip, .chan_socket, &.{ "-server", cmd, "-myaddr", std.mem.span(a), ps });

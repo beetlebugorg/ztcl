@@ -13,7 +13,8 @@
 # level it runs tests/libztcl/events.c, the event functions (ztcl#1969),
 # tests/libztcl/limits.c, the limits of an interp on itself
 # (ztcl#2568), and tests/libztcl/deleted.c, the delete procs of the
-# commands of an interp (ztcl#2602).
+# commands of an interp (ztcl#2602). The check `libztcl-c` runs this
+# script, and the check `deleted-tcl` runs deleted.c on the real Tcl.
 # Use: tools/libztcl/size9.sh [zig]
 # CC is the C compiler: cc by default, `zig cc` on Windows.
 # Exit status: 0 passed, 1 failed.
@@ -38,7 +39,8 @@ for level in 8.6 9.0 9.1; do
         # tommath86 uses the headers of Tcl 8.6.16 of the kit.
         hdr=""
         [ "$t" = tommath86 ] && hdr="-I$root/packaging/libztcl/include"
-        [ "$t$level" = deleted8.6 ] && hdr="-DTCL86"
+        [ "$t" = deleted ] && hdr="-DZTCL"
+        [ "$t$level" = deleted8.6 ] && hdr="-DZTCL -DTCL86"
         case "$(uname)" in
         MINGW* | MSYS* | CYGWIN*)
             # The DLL of 8.6 is tcl86t, the name of a Tcl with threads.
@@ -58,7 +60,7 @@ for level in 8.6 9.0 9.1; do
         # The status of the test, not of a pipe: the CR of Windows goes here.
         got="$(printf '%s\n' "${got:-}" | tr -d '\r')"
         if [ ! -s "$tmp/cc.log" ] && [ $status -eq 0 ]; then
-            echo "PASS: $level $t ($(printf '%s\n' "$got" | grep -c '^ok') checks)"
+            echo "ok: $level $t ($(printf '%s\n' "$got" | grep -c '^ok') checks)"
         else
             echo "FAIL: $level $t"
             cat "$tmp/cc.log"
@@ -68,23 +70,6 @@ for level in 8.6 9.0 9.1; do
         got=
         : >"$tmp/cc.log"
     done
-    # The same cases on a real Tcl of the level, so that their logs stay
-    # those of Tcl. TCL_REF is the folder of its library, else the linker
-    # finds the one of the system.
-    hdr=""
-    [ "$level" = 8.6 ] && hdr="-DTCL86"
-    if ${CC:-cc} -o "$tmp/deleted-ref" $hdr "$root/tests/libztcl/deleted.c" ${TCL_REF:+-L"$TCL_REF" -Wl,-rpath,"$TCL_REF"} "-ltcl$level" 2>/dev/null; then
-        if got="$("$tmp/deleted-ref" 2>&1)"; then
-            echo "PASS: $level deleted on the real Tcl"
-        else
-            echo "FAIL: $level deleted on the real Tcl"
-            printf '%s\n' "$got" | grep -v '^ok'
-            fail=1
-        fi
-        got=
-    else
-        echo "SKIP: $level deleted on the real Tcl (none here; TCL_REF is the folder of its library)"
-    fi
     [ "$level" = 8.6 ] && continue
     # A package built with the stub libraries and the headers of Tcl 9
     # (tests/libztcl/stubs9ext.c), loaded by tests/libztcl/stubhost9.c.
@@ -111,7 +96,7 @@ for level in 8.6 9.0 9.1; do
     status=$?
     got="$(printf '%s\n' "${got:-}" | tr -d '\r')"
     if [ ! -s "$tmp/cc.log" ] && [ $status -eq 0 ]; then
-        echo "PASS: $level stubs9 ($(printf '%s\n' "$got" | grep -c '^ok') checks)"
+        echo "ok: $level stubs9 ($(printf '%s\n' "$got" | grep -c '^ok') checks)"
     else
         echo "FAIL: $level stubs9"
         cat "$tmp/cc.log"

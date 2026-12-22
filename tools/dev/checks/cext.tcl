@@ -49,6 +49,21 @@ check libztcl cext -needs tclsh8.6 {
     }
 }
 
+# The C tests of libztcl at the levels 8.6, 9.0, and 9.1.
+check libztcl-c cext -needs cc {
+    sh -cases sh tools/libztcl/size9.sh
+}
+
+# The cases of the delete of an interp on the real Tcl 8.6 of the host, so
+# that the logs of tests/libztcl/deleted.c stay those of Tcl. The library
+# is the one beside tclsh8.6, else the one that the linker finds.
+check deleted-tcl cext -needs {cc tclsh8.6} {
+    set exe [file join [env DEV_RUN] deleted-tcl]
+    set lib [exec tclsh8.6 << {puts [file join [file dirname [file dirname [file normalize [info nameofexecutable]/.]]] lib]}]
+    sh cc -DTCL86 -o [shellQuote $exe] tests/libztcl/deleted.c -L[shellQuote $lib] -Wl,-rpath,[shellQuote $lib] -ltcl8.6
+    sh -cases [shellQuote $exe]
+}
+
 # bindgen writes include/ztcl.h and the Go and Rust bindings from the
 # model of the C API (src/api/ztcl.zig) with no error. The files are not
 # in git (ztcl#2365).

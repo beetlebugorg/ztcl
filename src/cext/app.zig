@@ -217,8 +217,14 @@ fn finalize() void {
 /// frees the interp.
 fn freeLater(cd: ?*anyopaque) callconv(.c) void {
     const sh: *Shadow = @ptrCast(@alignCast(cd.?));
-    // A release in a script of the interp cannot free it.
-    if (sh.it.nest != 0) return;
+    // A release in a script of the interp cannot free it, so the interp
+    // stays until the process ends, and its channels flush then.
+    if (sh.it.nest != 0) {
+        grab();
+        defer live_lock.unlock();
+        live.append(gpa, sh.it) catch {};
+        return;
+    }
     free(sh.it);
 }
 
