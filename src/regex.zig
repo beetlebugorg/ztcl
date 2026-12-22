@@ -91,7 +91,7 @@ pub const Info = struct {
 
 const Range = struct { lo: u21, hi: u21 };
 
-const Class = enum(u4) { alpha, upper, lower, digit, xdigit, alnum, print, blank, space, punct, graph, cntrl };
+const Class = enum(u4) { alpha, upper, lower, digit, xdigit, alnum, print, blank, space, punct, graph, cntrl, ascii };
 
 fn classHas(cl: Class, c: u21) bool {
     return switch (cl) {
@@ -107,6 +107,7 @@ fn classHas(cl: Class, c: u21) bool {
         .punct => ucd.isPunct(c),
         .graph => ucd.isGraph(c),
         .cntrl => ucd.isControl(c),
+        .ascii => c < 128,
     };
 }
 
