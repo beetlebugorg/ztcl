@@ -73,8 +73,18 @@ fn stateOf(c: *chan.Channel) *State {
 pub fn copyState(a: std.mem.Allocator, c: *chan.Channel) std.mem.Allocator.Error!*anyopaque {
     const n = try a.create(State);
     n.* = stateOf(c).*;
-    n.remote_host = try a.dupe(u8, n.remote_host);
+    n.remote_host = a.dupe(u8, n.remote_host) catch |e| {
+        a.destroy(n);
+        return e;
+    };
     return n;
+}
+
+/// Frees a state that `copyState` made in `a`.
+pub fn freeState(a: std.mem.Allocator, c: *chan.Channel) void {
+    const st = stateOf(c);
+    a.free(st.remote_host);
+    a.destroy(st);
 }
 
 /// Reads one datagram into `room` for `chan.fillMore`. A datagram whose
