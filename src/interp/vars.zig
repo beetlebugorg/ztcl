@@ -445,6 +445,8 @@ pub fn getVarOpt(it: *Interp, full: []const u8) Error!?Value {
 /// `set`, `append`, `lappend`, and `incr` all take this path.
 pub fn setVarResult(it: *Interp, full: []const u8, v: Value) Error!Value {
     it.traces.write_wiped = false;
+    // The count comes before the write: a trace can remove the last trace.
+    const traced = it.traces.vars != 0;
     try it.setVar(full, v);
     if (it.traces.write_wiped) {
         it.traces.write_wiped = false;
@@ -452,7 +454,9 @@ pub fn setVarResult(it: *Interp, full: []const u8, v: Value) Error!Value {
     }
     // A write trace can change the value: Tcl gives the value of the
     // variable after the traces (varPtr->value.objPtr).
-    if (it.traces.vars != 0) return it.getVarPlain(full);
+    // A trace can unset the variable, or make it an array: the result is
+    // then empty.
+    if (traced) return it.getVarPlain(full) catch |e| if (e == error.TclError) Value.empty else e;
     return v;
 }
 
