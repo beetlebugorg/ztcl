@@ -51,7 +51,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
   | The version | RFC 9112, 2.3 | Reads 1.0 and 1.1. Another version gives 505. |
   | The request line | RFC 9112, 3 | One space between the parts. The limit is above the 8,000 bytes that the RFC recommends. A longer line gives 414. |
   | The method | RFC 9112, 3.1; RFC 9110, 5.6.2 | A token. |
-  | The target | RFC 9112, 3.2.1 | The origin form only. Refuses the other three forms. |
+  | The target | RFC 9112, 3.2.1 to 3.2.4 | The origin form only. Refuses the other three forms, and the method CONNECT. |
   | Host | RFC 9112, 3.2; RFC 9110, 7.2 | One in HTTP/1.1, and at most one in HTTP/1.0. |
   | A space before the colon | RFC 9112, 5.1 | Refuses the request with 400. |
   | An obsolete line fold | RFC 9112, 5.2 | Refuses the request with 400. |
@@ -67,6 +67,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
   | `Expect: 100-continue` | RFC 9110, 10.1.1 | Sets a flag in HTTP/1.1 when a body follows. |
   | The date | RFC 9110, 5.6.7 and 6.6.1 | Writes IMF-fixdate when the host gives a time. |
   | A response with no body | RFC 9112, 6.3; RFC 9110, 8.6 | A status 1xx, 204, or 304 gets no body and no Content-Length. |
+  | The status 205 | RFC 9110, 15.3.6 | Writes a Content-Length of 0 and no body. |
   | Response splitting | RFC 9112, 11.1 | The writer refuses a field name that is not a token and a value with a control. |
 - h2spec, https://github.com/summerwind/h2spec. **License:** MIT. The HTTP/2 conformance gate, run as an outside program.
 - `hpack-test-case`, HTTP/2 Japan Community, https://github.com/http2jp/hpack-test-case. **License:** MIT. Test data: `zig build hpack-corpus -- DIR` reads its stories. The repository has no copy.

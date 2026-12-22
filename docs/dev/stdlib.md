@@ -767,7 +767,7 @@ The parts of a TLS stack that go wrong are the state machine, the parsers, the v
 
 ### The HTTP/1.1 parser and writer (#1393)
 
-`src/stdlib/http1/server.zig` is the server side of HTTP/1.1 on bytes, with no transport and no allocator. `parseRequest` reads one request from a buffer of the caller and keeps no state between two calls. For a request that is not complete it returns the count of bytes that it needs at least. `Limits.maxBytes` is the longest request within the limits, so a server never needs a larger buffer. `writeResponse` checks each field before it writes a byte. The top of the file has the rules, and [the references](../references/stdlib.md#http) have the section of the RFC for each rule.
+`src/stdlib/http1/server.zig` is the server side of HTTP/1.1 on bytes, with no transport and no allocator. `parseRequest` reads one request from a buffer of the caller and keeps no state between two calls. For a request that is not complete it returns the count of bytes that it needs at least, and a `Progress` that the caller gives back in the next call. With it, a client that sends a byte at a time costs work in proportion to its bytes. When a call with a progress reaches the end, the parser checks the request from the start one time more, so a wrong progress never gives a request. `Limits.maxBytes` is the longest request within the limits, so a server never needs a larger buffer. `writeResponse` checks each field before it writes a byte. The top of the file has the rules, and [the references](../references/stdlib.md#http) have the section of the RFC for each rule.
 
 | Limit of `Limits` | Default | Above it |
 |---|---|---|
