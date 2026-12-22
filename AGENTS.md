@@ -135,7 +135,7 @@ A new `ztcl::` command goes in with its page in `docs/modules/` and a row in `do
 ## Commits and lands
 
 - Follow the commit rules in WRITING.md.
-- End each commit message with the line `Agent: NAME`, the name of the agent that made the change. End each issue, pull request, and comment of an agent with `— NAME`. Never name an AI model or its maker, and add no co-author lines and no session links. The author of a commit is the owner.
+- End each commit message with the line `Agent: NAME (ROLE)`, such as `Agent: Drew (architect)`, for the agent that made the change. End each issue, pull request, and comment of an agent with `— NAME, ROLE`. Never name an AI model or its maker, and add no co-author lines and no session links. The author of a commit is the owner.
 - Start each issue with `./dev start N`. Continue parked work, never redo it. Park unfinished work as `park/<N>-<name>` with a note on the issue.
 - Open no pull request. Work on a branch in a worktree, with no merge commit.
 - Name the issue in each commit: `#N` for a part of the work, `Closes #N` for the last part.
