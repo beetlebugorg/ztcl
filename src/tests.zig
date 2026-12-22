@@ -5352,8 +5352,9 @@ test "coroutine: the end removes the imports and the hidden name (#2599)" {
         .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace import n::c; rename n::c n::d; n::d; " ++ gone, no_c },
         // A delete trace calls the import.
         .{ "namespace eval n {namespace export c; proc g {} {yield 1; return R}; coroutine c g}; namespace import n::c; trace add command n::c delete {apply {args {catch ::c ::m}}}; list [c] $m [catch c m] $m", "R {invalid command name \"::c\"} 1 {invalid command name \"c\"}" },
-        // A delete trace makes a new command and a new import.
-        .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace import n::c; trace add command n::c delete {apply {args {proc ::n::c {} {return new}; namespace eval ::k {namespace import ::n::c}}}}; c; list [catch c] [n::c] [k::c]", "1 new new" },
+        // A delete trace makes a new command, which takes the import, and
+        // a new import.
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace import n::c; trace add command n::c delete {apply {args {proc ::n::c {} {return new}; namespace eval ::k {namespace import ::n::c}}}}; c; list [catch c] [n::c] [k::c]", "0 new new" },
         // Another import keeps its command.
         .{ "namespace eval n {namespace export *; proc g {} {yield 1}; proc p {} {return p}; coroutine c g}; namespace import n::*; c; list [p] [catch c]", "p 1" },
     });

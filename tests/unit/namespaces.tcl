@@ -160,3 +160,30 @@ test {namespaces/import traces: namespace forget runs the delete trace of the im
 # A proc made in a namespace that its own script deleted makes the
 # namespace again, as Tcl 9.1 does (basic-15.3, Tcl bug 24d7f1a695).
 test {namespaces/revive a proc of a deleted running namespace makes it again} {namespace eval rv1 {proc p {} {}; namespace delete [namespace current]; proc p {} {}; proc q {} {}}; list [namespace exists rv1] [lsort [info procs ::rv1::*]]} {1 {::rv1::p ::rv1::q}} -tcl 9.1
+
+# The delete of a command that a new command replaces.
+test {the end of a child by a new command} {
+    set out {}
+    foreach s {{proc c {} {}} {interp alias {} c {} list} {namespace eval e {namespace ensemble create -command ::c}}} {
+        interp create c; eval $s; lappend out [interp children]; rename c {}
+    }
+    set out
+} {{} {} {}} -allow interp
+test {the delete of an import of a child leaves the child} {
+    interp create c
+    namespace export c
+    namespace eval q {namespace import ::c}; rename q::c {}; set out [interp children]
+    namespace eval q {namespace import ::c}; proc q::c {} {}; lappend out [interp children]
+    namespace eval q {namespace import -force ::c}; namespace delete q; lappend out [interp children]
+} {c c c} -allow interp
+test {a delete trace that deletes the interpreter of the new alias} {
+    interp create c
+    interp alias c die {} interp delete c
+    c eval {proc a {} {}; trace add command a delete {die ;#}}
+    list [interp alias c a {} list] [interp children]
+} {a {}} -allow interp
+test {a delete trace that deletes the target of the new alias} {
+    interp create c
+    proc a {} {}; trace add command a delete {interp delete c ;#}
+    list [catch {interp alias {} a c list} m] $m [info commands a]
+} {1 {cannot define or rename alias "a": interpreter deleted} {}} -allow interp -ztcl {tclsh makes an alias of the deleted interpreter}

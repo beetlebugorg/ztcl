@@ -781,3 +781,43 @@ test "calls back and forth between a parent and a child count each level once" {
         \\list [catch f m] [string match "*too many nested*" $m]
     , "1 1");
 }
+
+test "interp create that fails keeps the command of its name (#2599)" {
+    for ([_]bool{ false, true }) |own| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        it.child_own_heap = own;
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        try expectCase(&it,
+            \\interp create a
+            \\a eval {proc c {} {return old}; set log {}; proc gone args {lappend ::log gone}; trace add command c delete gone}
+            \\interp limit a memory -value 1000
+            \\set r [list [catch {interp create {a c}} m] $m]
+            \\interp limit a memory -value 100000000
+            \\lappend r [a eval {list [c] $log}]
+            \\interp create {a c}
+            \\lappend r [a eval {list [c eval {expr 1+1}] $log}]
+        , "1 {memory limit exceeded} {old {}} {2 gone}");
+    }
+}
+
+test "interp create whose name a delete trace takes or whose parent it deletes (#2599)" {
+    for ([_]bool{ false, true }) |own| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        it.child_own_heap = own;
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        // The child of the trace goes too, as in Tcl.
+        try expectCase(&it,
+            \\proc c {} {}; trace add command c delete {apply {args {interp create c; c eval {set x 5}}}}
+            \\list [catch {interp create c} m] $m [catch {c eval {set x}}] [interp children]
+        , "0 c 1 c");
+        try expectCase(&it,
+            \\interp create p; interp alias p die {} interp delete p
+            \\p eval {proc c {} {}; trace add command c delete {die ;#}}
+            \\list [catch {interp create {p c}} m] $m [interp exists p]
+        , "1 {could not find interpreter \"c\"} 0");
+    }
+}

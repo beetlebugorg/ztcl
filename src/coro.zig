@@ -29,6 +29,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const interp = @import("interp/interp.zig");
+const cmds = @import("cmds.zig");
 const value = @import("value.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
@@ -501,10 +502,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (space.len > 0) try it.reviveNs(space);
     // A new coroutine replaces a command of the same name.
     try @import("builtinens.zig").defining(it, name);
-    if (it.commands.fetchRemove(name)) |old| {
-        it.epoch += 1;
-        commandGone(it, old.value);
-    }
+    const prev = try cmds.replace(it, name);
     const stack = it.coro_stacks.pop() orelse try a.alignedAlloc(u8, .@"16", stack_size);
     const c = try a.create(Coro);
     c.* = .{
@@ -561,10 +559,11 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // The command resolves in the namespace of `coroutine`.
     @constCast(c.words)[0] = try qualified(it, c.words[0]);
     const command = try a.create(interp.Command);
-    command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c };
+    command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c, .on_delete = commandGone };
     // A new key changes the epoch only when a cached lookup can change
     // (`Interp.addCommand`).
     try it.addCommand(name, command, false);
+    try cmds.takeImports(it, name, prev, command);
     c.cmd = command;
     it.coro_count += 1;
     enter(it, c);

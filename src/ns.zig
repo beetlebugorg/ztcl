@@ -481,8 +481,10 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
     try builtinens.defining(it, name);
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .native = ensembleCall }, .ctx = e };
+    const prev = try cmds.replace(it, name);
     try it.commands.put(a, name, c);
     it.epoch += 1;
+    try cmds.takeImports(it, name, prev, c);
     return display(it, name);
 }
 
@@ -1200,7 +1202,7 @@ fn dropCommands(it: *Interp, space: []const u8, prefix: []const u8, hide: bool) 
         const c = it.commands.fetchRemove(k) orelse continue;
         try builtinens.replaced(it, c.value);
         // As in Tcl, the delete proc runs.
-        if (c.value.on_delete) |f| f(it, c.value);
+        cmds.endCommand(it, k, c.value);
         // The imports of the key in other namespaces go too.
         try dropImportsOf(it, k);
     }
@@ -1274,7 +1276,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
         trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
         const c = it.commands.fetchRemove(k) orelse continue;
         try builtinens.replaced(it, c.value);
-        if (c.value.on_delete) |f| f(it, c.value);
+        cmds.endCommand(it, k, c.value);
         try dropImportsOf(it, k);
     }
     // The variables, as `dropVars`. A trace can add or remove entries,
@@ -1414,6 +1416,11 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
             target = try it.ownCommand(target);
             target.imported = true;
             try builtinens.defining(it, name);
+            if (it.commands.contains(name)) {
+                // A script of the delete can delete the origin too.
+                _ = try cmds.replace(it, name);
+                if (it.commands.get(k) != target) continue;
+            }
             try it.commands.put(a, name, target);
             try it.import_from.put(a, name, k);
         }

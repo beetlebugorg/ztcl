@@ -269,7 +269,7 @@ pub fn resolve(it: *Interp, path: Value) Error!*Interp {
 
 /// `caps`, from `-capabilities`, keeps only those capabilities of the
 /// parent (ztcl#2532). Null keeps each one.
-fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?u64) Error!*Interp {
+fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?u64) Error!*Interp {
     const a = it.alloc();
     const raw = it.heap.backing;
     const child = raw.create(Interp) catch return error.OutOfMemory;
@@ -393,6 +393,31 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         try child.commands.share(child.alloc(), base);
         child.epoch +%= 1;
     }
+    return child;
+}
+
+const Claim = enum { ok, gone, exists };
+
+/// Puts the new child `child` of `it` under its name. The command that has
+/// the name goes first, with its delete traces, as in Tcl. A script of
+/// them can delete `it` or make a child of the same name: the new child
+/// ends then. `own` is true when `it` is the interpreter that runs the
+/// command: its record stays to the end of the command.
+fn claim(it: *Interp, name: []const u8, child: *Interp, caps: ?u64, own: bool) Error!Claim {
+    errdefer release(child);
+    // As Tcl_CreateObjCommand of Tcl 8.6 (tclBasic.c): a name with `::`,
+    // such as `a::i` or `[namespace current]::i`, is relative to the
+    // current namespace, and a plain name goes in the global namespace.
+    const key = if (std.mem.indexOf(u8, name, "::") != null) try it.qualify(name) else name;
+    _ = if (own) try cmds.replace(it, key) else try cmds.replaceGlobal(it, key);
+    const end: Claim = if (!own and @import("event.zig").deleted(it)) .gone else if (it.children.contains(name)) .exists else .ok;
+    if (end == .ok) try install(it, name, key, child, caps) else release(child);
+    return end;
+}
+
+/// Makes the record and the command of the child `child` of `it`.
+fn install(it: *Interp, name: []const u8, key: []const u8, child: *Interp, caps: ?u64) Error!void {
+    const a = it.alloc();
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
@@ -406,12 +431,12 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     if (child.is_safe) {
         const t9 = child.tcl9();
         for ([_][]const u8{ "::tcl::mathfunc::max", "::tcl::mathfunc::min", "clock" }) |n| {
-            const key = if (std.mem.startsWith(u8, n, "::")) n[2..] else n;
-            if (t9 and !eql(key, "clock")) continue;
+            const plain = if (std.mem.startsWith(u8, n, "::")) n[2..] else n;
+            if (t9 and !eql(plain, "clock")) continue;
             // `-capabilities` with no `clock` gives no alias either.
-            if (eql(key, "clock")) if (caps) |keep| if (keep & @backingInt(interp.Capability.clock) == 0) continue;
-            if (!it.commands.contains(key)) continue;
-            const own = child.commands.fetchRemove(key);
+            if (eql(plain, "clock")) if (caps) |keep| if (keep & @backingInt(interp.Capability.clock) == 0) continue;
+            if (!it.commands.contains(plain)) continue;
+            const own = child.commands.fetchRemove(plain);
             if (t9 and !child.safe_strict) if (own) |kv| {
                 try child.hidden.put(child.alloc(), "clock", kv.value);
                 for ([_][]const u8{ "add", "format", "scan" }) |sub| try addSub(child, kv.value, sub, "tcl:clock:");
@@ -425,23 +450,20 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         };
     }
     const cmd = try a.create(interp.Command);
-    // As Tcl_CreateObjCommand of Tcl 8.6 (tclBasic.c): a name with `::`,
-    // such as `a::i` or `[namespace current]::i`, is relative to the
-    // current namespace, and a plain name goes in the global namespace.
-    const key = if (std.mem.indexOf(u8, name, "::") != null) try it.qualify(name) else name;
     cmd.* = .{ .name = key, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
     if (std.mem.lastIndexOf(u8, key, "::")) |ix| _ = try it.internNs(key[0..ix]);
+    const prev = it.commands.get(key);
     try it.commands.put(a, key, cmd);
     it.epoch += 1;
+    try cmds.takeImports(it, key, prev, cmd);
     // A child with a heap of its own starts from its live bytes: the
     // garbage of its setup does not count toward its limit (ztcl#2569).
     // The pages of that garbage go back to the system: this heap has no
     // sibling that uses them.
-    if (own_heap) {
+    if (child.isRoot()) {
         child.collect();
         if (child.heap.pool) |*p| _ = p.trim(0);
     }
-    return child;
 }
 
 /// In tclsh, a new child sources `init.tcl` of the folder of
@@ -1070,35 +1092,29 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
         for (words, tmp) |v, *o| o.* = try carry(it, src, v);
         break :blk tmp;
     }) };
-    // An alias over the command of a child deletes the child, as in Tcl.
-    // When the target was in it, the alias has no target.
-    if (src.commands.get(name)) |old| if (old.impl == .native and old.impl.native == &childCmd) {
-        const gone: *Child = @ptrCast(@alignCast(old.ctx.?));
-        const lost = inTree(gone.it, target);
-        _ = src.commands.remove(name);
-        destroyOnly(src, gone.name);
-        src.epoch += 1;
-        if (lost) return it.failCode("TCL OPERATION INTERP ALIAS", "cannot define or rename alias \"{s}\": interpreter deleted", .{src_name});
-    };
     try @import("builtinens.zig").defining(src, name);
+    // The alias deletes the command that it replaces, as in Tcl. A script
+    // of the delete, or the end of the command of a child, can delete
+    // `src` or the target, which stays in memory until `reap`.
+    var prev: ?*interp.Command = null;
+    target.active += 1;
+    const kept = cmds.replaceIn(it, src, name, &prev);
+    const lost = @import("event.zig").deleted(target);
+    target.active -= 1;
+    reap(target);
+    if (lost) {
+        if (kept catch false) {
+            _ = src.commands.remove(name);
+            src.epoch += 1;
+        }
+        return it.failCode("TCL OPERATION INTERP ALIAS", "cannot define or rename alias \"{s}\": interpreter deleted", .{src_name});
+    }
+    if (!try kept) return .{ .str = src_name };
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
-    const prev = src.commands.get(name);
     try src.commands.put(a, name, cmd);
-    // An alias over an import key: the key is no longer an import.
-    _ = src.import_from.remove(name);
-    // The imports of the command that the alias replaces go to the alias,
-    // as in Tcl (Tcl_CreateObjCommand keeps the import references), and
-    // as `proc` does.
-    if (prev) |old| if (old.imported and std.mem.eql(u8, old.name, name)) {
-        cmd.imported = true;
-        try cmds.chargeEntries(src, src.commands.count());
-        var iter = src.commands.iterator();
-        while (iter.next()) |e| if (e.value_ptr.* == old) {
-            e.value_ptr.* = cmd;
-        };
-    };
     src.epoch += 1;
+    try cmds.takeImports(src, name, prev, cmd);
     return .{ .str = try it.alloc().dupe(u8, src_name) };
 }
 
@@ -1709,13 +1725,20 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         }
         keep = bits;
     }
-    const child = create(parent, name, safe, strict, ver, keep) catch |e| {
+    const child = create(parent, safe, strict, ver, keep) catch |e| {
         // The setup of the child runs under the memory limits above it.
         // The error goes to `it`, which can be another interpreter than
         // the parent over the limit.
         if (@import("interplimit.zig").memOver(parent)) return it.failCode("TCL LIMIT MEMORY", "memory limit exceeded", .{});
         return e;
     };
+    const own = parent == it;
+    const made = if (own) try claim(parent, name, child, keep, true) else try @import("event.zig").within(it, parent, claim, .{ parent, name, child, keep, false }) orelse .gone;
+    switch (made) {
+        .ok => {},
+        .gone => return it.fail("could not find interpreter \"{s}\"", .{name}),
+        .exists => return it.fail("interpreter named \"{s}\" already exists, cannot create", .{name}),
+    }
     if (meter_name) |mn| {
         const mt = @import("meter.zig");
         const m = try (try mt.registry(it)).obtain(mn);
