@@ -128,8 +128,17 @@ pub const Object = struct {
     /// them with `rd`, change them with `wr`.
     more: ?*ObjMore = null,
     var_stamp: u32 = 1,
+    /// The end of the object, in order: `in_dtor` from the start of its
+    /// destructor, `dead` when its namespace goes, and `gone` when its
+    /// command is gone, so the object has no name. None of them goes back
+    /// to false.
     dead: bool = false,
     in_dtor: bool = false,
+    gone: bool = false,
+    /// The destructor runs for a call of the method `destroy`, and the
+    /// rest of the end did not start. A second end of the object, from the
+    /// destructor, then does the rest at once (`destroyMode`).
+    early: bool = false,
     /// True while a filter of the object runs. A call from the filter
     /// to the object has no filters.
     filtering: bool = false,
@@ -358,7 +367,10 @@ fn sameName(a: []const u8, b: []const u8) bool {
     return a.len == b.len and (a.ptr == b.ptr or std.mem.eql(u8, a, b));
 }
 
+/// The name of an object with the leading `::`. An object whose command is
+/// gone has an empty name, as in Tcl.
 fn full(it: *Interp, o: *const Object) Error![]const u8 {
+    if (o.gone) return "";
     return std.mem.concat(it.alloc(), u8, &.{ "::", o.name });
 }
 
@@ -1179,7 +1191,15 @@ fn destroy(it: *Interp, st: *State, o: *Object, run_dtor: bool) Error!void {
 /// the method `destroy`, which gives that result and their error.
 fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bool) Error!Value {
     var given = Value.empty;
-    if (o.dead or o.in_dtor) return given;
+    if (o.dead) return given;
+    if (o.in_dtor and !o.early) {
+        // The command goes already: it leaves the table, and the object
+        // stays until its destructor is done, as in Tcl.
+        try removeCommand(it, o, objCmd);
+        it.epoch += 1;
+        return given;
+    }
+    const again = o.in_dtor;
     // The end of a class changes the chains of other objects. An object
     // that is no class is in no chain of another object: its methods
     // are in its own chains only, and a mixin is a class.
@@ -1194,7 +1214,8 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     var fail_result: Value = Value.empty;
     var fail_info: std.ArrayList(u8) = .empty;
     var fail_code: Value = Value.empty;
-    if (run_dtor) {
+    if (run_dtor and !again) {
+        o.early = explicit;
         var chain: std.ArrayList(Link) = .empty;
         try special(a, o, &chain, .dtor);
         if (chain.items.len > 0) {
@@ -1220,10 +1241,25 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             if (failure == null) it.result = saved;
         }
     }
-    o.dead = true;
+    // The destructor can end the object: nothing is left to do then.
+    if (!o.dead) try finish(it, st, o);
+    if (failure) |e| {
+        it.result = fail_result;
+        it.err.info = fail_info;
+        it.err.code = fail_code;
+        return e;
+    }
+    return given;
+}
+
+/// The end of an object after its destructors: the instances and the
+/// subclasses of a class, the namespace, and the command.
+fn finish(it: *Interp, st: *State, o: *Object) Error!void {
+    const a = it.alloc();
+    o.early = false;
     if (o.cls) |c| {
         while (c.instances.last()) |x| {
-            if (x == o or x.dead or x.in_dtor) {
+            if (x == o or !canEnd(x)) {
                 _ = c.instances.pop();
                 continue;
             }
@@ -1231,7 +1267,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
         }
         while (c.subs.items.len > 0) {
             const x = c.subs.items[c.subs.items.len - 1];
-            if (x.dead or x.in_dtor) {
+            if (!canEnd(x)) {
                 _ = c.subs.pop();
                 continue;
             }
@@ -1248,13 +1284,13 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             };
             if (x.cls) |xc| if (has(xc.mixins.items, o)) {
                 drop(&xc.mixins, o);
-                if (!x.dead and !x.in_dtor and x != st.object_class and x != st.class_class) {
+                if (canEnd(x) and x != st.object_class and x != st.class_class) {
                     try destroy(it, st, x, true);
                     k = 0;
                     continue;
                 }
             };
-            if (has(x.rd().mixins.items, o) and !x.dead and !x.in_dtor) {
+            if (has(x.rd().mixins.items, o) and canEnd(x)) {
                 drop(&x.more.?.mixins, o);
                 try destroy(it, st, x, true);
                 k = 0;
@@ -1263,6 +1299,9 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             k += 1;
         }
     }
+    // An object that is a member of the namespace and ends below finds no
+    // method here (`objCmd`), but one that ended above did.
+    o.dead = true;
     // The drops below and the restarts of the callers each scan the
     // list of all objects.
     try cmds.chargeEntries(it, st.all.count());
@@ -1287,14 +1326,14 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     // in Tcl: an object of the namespace that calls it in its destructor
     // finds no method (bug 7842f33a5c).
     try removeCommand(it, o, objCmd);
+    o.gone = true;
     it.epoch += 1;
-    if (failure) |e| {
-        it.result = fail_result;
-        it.err.info = fail_info;
-        it.err.code = fail_code;
-        return e;
-    }
-    return given;
+}
+
+/// The object can end now: its end did not start, or its destructor runs
+/// for its method `destroy`.
+fn canEnd(o: *const Object) bool {
+    return !o.dead and (!o.in_dtor or o.early);
 }
 
 /// Removes a command of an object that ended: the object (`objCmd`) or
@@ -1329,7 +1368,7 @@ pub fn namespaceGone(it: *Interp, space: []const u8, prefix: []const u8) Error!v
             continue;
         };
         const inside = eql(o.ns, space) or std.mem.startsWith(u8, o.ns, prefix) or std.mem.startsWith(u8, o.name, prefix);
-        if (inside and !o.dead and !o.in_dtor and o != st.object_class and o != st.class_class) {
+        if (inside and canEnd(o) and o != st.object_class and o != st.class_class) {
             try destroy(it, st, o, true);
             i = 0;
             continue;
@@ -1348,8 +1387,8 @@ pub fn commandRenamed(c: *interp.Command, key: []const u8) void {
 }
 
 /// True when `c` is the command of an object whose destructor runs or
-/// that ended: a delete of it does nothing, as a delete of a command
-/// that Tcl deletes already.
+/// that ended: a delete of it runs no delete trace, and `commandGone` does
+/// the rest, as a delete of a command that Tcl deletes already.
 pub fn ending(c: *interp.Command) bool {
     if (c.impl != .native or c.impl.native != objCmd) return false;
     const o: *Object = @ptrCast(@alignCast(c.ctx.?));
@@ -1835,7 +1874,7 @@ pub fn frameInfo(it: *Interp, data: *const anyopaque, out: *std.ArrayList(Value)
         .dtor => "<destructor>",
         .method => m.name,
     };
-    const of_class = if (m.owner.cls) |c| (c.methods.get(m.name) == m or c.ctor == m or c.dtor == m) else false;
+    const of_class = ofClass(m);
     try out.appendSlice(a, &.{ .{ .str = "method" }, .{ .str = name }, .{ .str = if (of_class) "class" else "object" }, try fullV(it, m.owner) });
 }
 
@@ -1853,7 +1892,7 @@ fn rewriteTrace(it: *Interp, call: *const Call, m: *const Method) Error!void {
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, text[0..at]);
     const owner = try full(it, m.owner);
-    const of_class = if (m.owner.cls) |c| (c.methods.get(m.name) == m or c.ctor == m or c.dtor == m) else false;
+    const of_class = ofClass(m);
     switch (call.kind) {
         .ctor => try out.print(a, "\n    (class \"{s}\" constructor line {s}", .{ owner, line }),
         .dtor => try out.print(a, "\n    (class \"{s}\" destructor line {s}", .{ owner, line }),
@@ -2086,8 +2125,8 @@ fn cmdSelf(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(w, "namespace")) return .{ .str = try std.fmt.allocPrint(a, "::{s}", .{c.obj.ns}) };
     if (eql(w, "method")) return .{ .str = if (c.kind == .ctor) "<constructor>" else if (c.kind == .dtor) "<destructor>" else m.name };
     if (eql(w, "class")) {
-        const of_class = if (m.owner.cls) |cl| (cl.methods.get(m.name) == m or cl.ctor == m or cl.dtor == m) else false;
-        if (!of_class) return it.failCode("TCL OO UNMATCHED_CONTEXT", "method not defined by a class", .{});
+        // In Tcl 9.1, a method keeps no class that ended.
+        if (!ofClass(m) or (m.owner.gone and it.tcl9())) return it.failCode("TCL OO UNMATCHED_CONTEXT", "method not defined by a class", .{});
         return fullV(it, m.owner);
     }
     if (eql(w, "next")) {
@@ -2121,7 +2160,7 @@ fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unkn
     var out: std.ArrayList(Value) = .empty;
     for (chain) |l| {
         const m = l.m;
-        const of_class = if (m.owner.cls) |cl| cl.methods.get(m.name) == m or cl.ctor == m or cl.dtor == m else false;
+        const of_class = ofClass(m) and !(m.owner.gone and it.tcl9());
         const kind: []const u8 = if (l.filter) "filter" else if (unknown) "unknown" else if (m.private) "private" else "method";
         _ = name;
         const where: Value = if (of_class) try fullV(it, m.owner) else .{ .str = "object" };
@@ -2565,8 +2604,9 @@ fn retitle(it: *Interp, comptime fmt: []const u8, args: anytype) void {
 
 /// The full name of an object for a line of a trace: at most 30
 /// characters and `...`, as ELLIPSIFY of Tcl (OBJNAME_LENGTH_IN_ERRORINFO_LIMIT).
-fn shortName(it: *Interp, o: *const Object) Error![]const u8 {
-    const name = try full(it, o);
+/// `start` is its name at the start of the script, for an object that ended.
+fn shortName(it: *Interp, o: *const Object, start: []const u8) Error![]const u8 {
+    const name = if (o.gone) try std.mem.concat(it.alloc(), u8, &.{ "::", start }) else try full(it, o);
     if (name.len <= 30) return name;
     return std.fmt.allocPrint(it.alloc(), "{s}...", .{name[0..30]});
 }
@@ -2637,9 +2677,10 @@ fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Va
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, script });
     // A script with a place in a file runs with that place, so a method
     // of it has the file and the line of its body (oo-22.7 of Tcl 9.1).
+    const start = o.name;
     const ran = if (site) |w| @import("ns.zig").evalIn(it, try @import("ns.zig").resolve(it, space), try it.scriptOf(w.argv, w.i, w.cmd), words) else it.callWords(words);
     return ran catch |e| {
-        if (e == error.TclError and it.err.active) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o) });
+        if (e == error.TclError and it.err.active) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o, start) });
         return e;
     };
 }
@@ -3089,8 +3130,9 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         defer _ = st.defs.pop();
         if (args.len == 1) {
             const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::oo::objdefine" }, args[0] });
+            const start = o.name;
             return it.callWords(words) catch |e| {
-                if (e == error.TclError and it.err.active) retitle(it, "in definition script for class object \"{s}\"", .{try shortName(it, o)});
+                if (e == error.TclError and it.err.active) retitle(it, "in definition script for class object \"{s}\"", .{try shortName(it, o, start)});
                 return e;
             };
         }
