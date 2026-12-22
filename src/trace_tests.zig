@@ -379,6 +379,14 @@ test "array runs the array traces of an element with no value (ztcl#2599)" {
     });
 }
 
+test "lappend with {*} in a proc runs the read traces as with the items (ztcl#2599)" {
+    const start = "set n 0; set w 1; trace add variable w read {incr ::n;#}; proc p {} {global w; set l {1 2}; ";
+    try check(&.{
+        .{ start ++ "lappend w {*}{1 2}; lappend w {*}$l; lappend w {*}[list 1]; lappend w {*}{}}; p; p; set n", "8" },
+        .{ start ++ "lappend w {*}{1}}; p; p; set n", "0" },
+    });
+}
+
 test "array set of a scalar in a proc names the variable (ztcl#2599)" {
     try check(&.{
         .{ "proc p {} {set v 1; set n v; list [catch {array set v {x 1}} m o] $m [dict get $o -errorcode] [catch {array set $n {x 1}} m] $m}; p", "1 {can't array set \"v\": variable isn't array} {TCL WRITE ARRAY} 1 {can't set \"v(x)\": variable isn't array}" },
