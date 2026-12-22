@@ -334,6 +334,7 @@ test "lappend of one value in a proc runs no read trace (ztcl#2599)" {
     try check(&.{
         .{ start ++ "lappend a(x) 1; lappend a($i) 1; lappend v 1}; p; set r", "{a x write} {a 5 write} {v {} write}" },
         .{ start ++ "lappend a(x) 1 2; lappend v 1 2}; p; set r", "{a x read} {a x write} {v {} read} {v {} write}" },
+        .{ "set r {}; proc log args {lappend ::r $args}; set v 1; trace add variable v read log; proc p {} {global v; catch {lappend v 1}}; p; p; p; set r", "" },
     });
 }
 
