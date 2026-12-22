@@ -5347,6 +5347,15 @@ test "oo: self, my, and next in a call of an object that ended (#2599)" {
     });
 }
 
+test "oo: self caller and self read the frame of the method (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method m {} {list [catch {self caller} m] $m}; method n {} {my m}; method ap {} {apply {o {$o m}} [self]}; method ne {} {namespace eval :: [list [self] m]}; forward f my m; method tc {} {tailcall my m}; method up {} {uplevel 1 [list [self] m]}; method g {} {my f}}; A create a; lmap x {m n ap ne f tc up g} {a $x}", "{1 {caller is not an object}} {0 {::A ::a n}} {1 {caller is not an object}} {1 {caller is not an object}} {1 {caller is not an object}} {1 {caller is not an object}} {1 {caller is not an object}} {0 {::A ::a g}}", null },
+        .{ "oo::class create A {method m {} {list [catch {self caller} m] $m}}; oo::class create B {superclass A; method m {} {next}; method k {} {my m}}; B create b; list [b m] [b k]", "{1 {caller is not an object}} {0 {::B ::b k}}", null },
+        .{ "oo::class create A {constructor {} {lappend ::r [catch {self caller} m] $m}; destructor {lappend ::r [catch {self caller} m] $m}; method k {} {[A create q] destroy}}; A create a; a k; set r", "1 {caller is not an object} 0 {::A ::a k} 0 {::A ::a k}", null },
+        .{ "proc p {} {self method}; oo::class create A {method m {} {uplevel #0 p}; method n {} {q}}; proc q {} {uplevel 1 {self method}}; A create a; list [a n] [catch {a m}]", "n 1", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
