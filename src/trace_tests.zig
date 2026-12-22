@@ -391,3 +391,14 @@ test "a trace of an element that unsets another element keeps the value (ztcl#25
         .{ start ++ "set a(y) 5; list [lappend a(x) 3] [array get a]", "{1 3} {x {1 3}}" },
     });
 }
+
+test "the unset traces of an array run for a missing element with a trace or a link (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; ";
+    try check(&.{
+        .{ start ++ "set a(z) 1; trace add variable a unset log; trace add variable a(y) read log; unset -nocomplain a(y); unset -nocomplain a(y); set r", "{a y unset}" },
+        .{ start ++ "trace add variable a unset log; trace add variable a(y) unset log; set a(z) 1; unset -nocomplain a(y); unset a; set r", "{a y unset} {a y unset} {a {} unset}" },
+        .{ start ++ "trace add variable a unset log; set a(z) 1; upvar 0 a(y) v; unset -nocomplain a(y); unset -nocomplain a(x); set r", "{a y unset}" },
+        .{ start ++ "trace add variable a unset log; proc u args {unset -nocomplain ::a(y)}; trace add variable a read u; set a(z) 1; catch {set a(y)}; set r", "{::a y unset}" },
+        .{ start ++ "proc w args {set ::a(x) 1}; trace add variable a unset w; trace add variable a write log; upvar 0 a(x) v; catch {unset a(x)}; set r", "{::a x write}" },
+    });
+}
