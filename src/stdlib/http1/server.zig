@@ -3,13 +3,18 @@
 //! `writeResponse` writes one response.
 //!
 //! `parseRequest` scans the buffer from left to right and stops at the
-//! first byte that breaks a rule or a limit. It keeps no state: when the
-//! request is not complete it returns `incomplete` with a count of
-//! bytes, and the caller calls it again with a longer buffer. So the
-//! result does not depend on how the bytes arrive. Each search for the
-//! end of a line stops at the limit of that line. The names and the
-//! values are slices of the buffer. A chunked body is checked to its
-//! end first, and then its data moves together in the buffer.
+//! first line or byte that breaks a rule or a limit. It keeps no state:
+//! when the request is not complete it returns `incomplete` with a count
+//! of bytes and a `Progress`, and the caller calls it again with a longer
+//! buffer and that progress. The next call does not read the earlier
+//! lines and chunks again, so the work stays linear for a client that
+//! sends a byte at a time, and the result does not depend on how the
+//! bytes arrive. When a call with a progress reaches the end, the parser
+//! checks the request from the start one time more, so a wrong progress
+//! never gives a request. Each search for the end of a line stops at the
+//! limit of that line. The names and the values are slices of the
+//! buffer. A chunked body is checked to its end first, and then its data
+//! moves together in the buffer.
 //!
 //! The rules, with the section of RFC 9112 (or RFC 9110) for each:
 //!
@@ -17,7 +22,8 @@
 //!     (2.2). One empty line before the request line is dropped (2.2).
 //!   - The method is a token (3.1). The target starts with "/" (3.2.1)
 //!     and has no white space, control, "#", or byte above 0x7e. One
-//!     space is between the parts (3).
+//!     space is between the parts (3). CONNECT is refused, because its
+//!     target is never a path (3.2.3).
 //!   - The version is HTTP/1.1 or HTTP/1.0. Another one is `version`
 //!     (2.3).
 //!   - A field name is a token, with no white space before the colon
@@ -45,6 +51,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const ascii = std.ascii;
 
 /// The limits of a request, in bytes. A caller can lower each one.
@@ -76,6 +83,8 @@ pub const ParseError = error{
     too_large,
     uri_too_long,
     header_too_large,
+    /// The `Progress` is not one of this buffer: a mistake of the caller.
+    bad_progress,
 };
 
 /// The status code of the response to a request with the error `e`. The
@@ -86,6 +95,7 @@ pub fn errorStatus(e: ParseError) u16 {
         error.too_large => 413,
         error.uri_too_long => 414,
         error.header_too_large => 431,
+        error.bad_progress => 500,
         error.version => 505,
     };
 }
@@ -119,30 +129,73 @@ pub const Result = union(enum) {
         /// The request needs at least this count of bytes more.
         need: usize,
         /// The header block is complete, and the client can wait for
-        /// `100 Continue` before it sends the body.
+        /// `100 Continue` before it sends the body. Each `incomplete`
+        /// of the body has the flag. The server sends the 100 only one
+        /// time for a request.
         expect_continue: bool,
+        /// The argument of the next call.
+        progress: Progress,
     },
 };
 
-/// Reads the request at the start of `buf`. The slices of the result
-/// point into `buf` and `fields`. Only a complete chunked request
-/// changes `buf`: its body moves over its framing, so parse it once.
-pub fn parseRequest(buf: []u8, fields: []Field, limits: Limits) ParseError!Result {
-    var p: Parser = .{ .buf = buf, .fields = fields, .limits = limits };
-    const r = p.request() catch |e| switch (e) {
-        error.incomplete => return .{ .incomplete = .{ .need = p.need, .expect_continue = p.expect } },
+/// The place where the next call continues. It has offsets and no
+/// slices, so the caller can move the buffer. The first call for a
+/// request has the default.
+pub const Progress = struct {
+    stage: enum { request_line, fields, length, chunk_size, chunk_data, trailers } = .request_line,
+    /// The start of the line or of the data that is not complete.
+    pos: usize = 0,
+    /// The bytes after `pos` that have no line end.
+    seen: usize = 0,
+    /// The start of the field lines.
+    fields: usize = 0,
+    /// The start of the body.
+    body: usize = 0,
+    /// The size of the body, or of the chunk at `pos`.
+    size: usize = 0,
+    /// The data and the framing of the chunks up to `pos`.
+    total: usize = 0,
+    framing: usize = 0,
+    expect: bool = false,
+};
+
+/// The count of bytes that the parser read, for the test of its work.
+pub var bytes_read: if (builtin.is_test) usize else void = if (builtin.is_test) 0 else {};
+
+fn countRead(n: usize) void {
+    if (builtin.is_test) bytes_read += n;
+}
+
+/// Reads the request at the start of `buf`. `from` is `.{}`, or the
+/// progress of the last call on the same bytes with fewer of them. The
+/// slices of the result point into `buf` and `fields`. Only a complete
+/// chunked request changes `buf`: its body moves over its framing, so
+/// parse it once.
+pub fn parseRequest(buf: []u8, fields: []Field, limits: Limits, from: Progress) ParseError!Result {
+    if (from.pos > buf.len or from.seen > buf.len - from.pos) return error.bad_progress;
+    var p: Parser = .{ .buf = buf, .fields = fields, .limits = limits, .at = from };
+    p.run() catch |e| switch (e) {
+        error.incomplete => return .{ .incomplete = .{ .need = p.need, .expect_continue = p.at.expect, .progress = p.at } },
         else => |x| return x,
     };
-    return .{ .request = r };
+    if (!std.meta.eql(from, Progress{})) {
+        const end = p.at.pos;
+        p.at = .{};
+        p.run() catch return error.bad_progress;
+        if (p.at.pos != end) return error.bad_progress;
+    }
+    return .{ .request = p.finish() };
 }
 
 const Parser = struct {
     buf: []u8,
     fields: []Field,
     limits: Limits,
-    pos: usize = 0,
+    at: Progress,
     need: usize = 0,
-    expect: bool = false,
+    /// The fields of the request, from `head`.
+    req: Request = undefined,
+    chunked: bool = false,
 
     const Error = ParseError || error{incomplete};
 
@@ -154,41 +207,102 @@ const Parser = struct {
     /// The next line with no CRLF. The line with its CRLF has at most
     /// `max` bytes, else the error is `long`.
     fn line(p: *Parser, max: usize, long: ParseError) Error![]const u8 {
-        const rest = p.buf[p.pos..];
-        const n = std.mem.indexOfScalar(u8, rest[0..@min(rest.len, max)], '\n') orelse
-            return if (rest.len >= max) long else p.more(1);
+        const rest = p.buf[p.at.pos..];
+        const window = rest[0..@min(rest.len, max)];
+        const old = @min(p.at.seen, window.len);
+        const n = std.mem.indexOfScalarPos(u8, window, old, '\n') orelse {
+            countRead(window.len - old);
+            if (rest.len >= max) return long;
+            p.at.seen = window.len;
+            return p.more(1);
+        };
+        countRead(2 * n - old + 1);
         if (n == 0 or std.mem.indexOfScalar(u8, rest[0..n], '\r') != n - 1) return error.bad_request;
-        p.pos += n + 1;
+        p.at.pos += n + 1;
+        p.at.seen = 0;
         return rest[0 .. n - 1];
     }
 
-    fn request(p: *Parser) Error!Request {
-        if (p.buf.len == 0) return p.more(1);
-        if (p.buf[0] == '\r') {
-            if (p.buf.len == 1) return p.more(1);
-            if (p.buf[1] == '\n') p.pos = 2;
-        }
+    /// Checks the request from `p.at` to its end, with no change of the
+    /// buffer. `p.at.pos` is then the end.
+    fn run(p: *Parser) Error!void {
+        const at = &p.at;
+        while (true) switch (at.stage) {
+            .request_line => {
+                if (p.buf.len == 0) return p.more(1);
+                if (at.pos == 0 and p.buf[0] == '\r') {
+                    if (p.buf.len == 1) return p.more(1);
+                    if (p.buf[1] == '\n') at.* = .{ .pos = 2 };
+                }
+                _ = try requestLine(try p.line(p.limits.request_line, error.uri_too_long));
+                at.fields = at.pos;
+                at.stage = .fields;
+            },
+            .fields => {
+                const text = try p.line(p.limits.header_block -| (at.pos -| at.fields), error.header_too_large);
+                if (text.len > 0) {
+                    _ = try field(text);
+                    continue;
+                }
+                const size = try p.head();
+                at.body = at.pos;
+                at.expect = p.req.expect_continue;
+                at.size = size;
+                at.stage = if (p.chunked) .chunk_size else .length;
+            },
+            .length => {
+                const have = p.buf.len - at.pos;
+                if (have < at.size) return p.more(at.size - have);
+                at.pos += at.size;
+                return;
+            },
+            .chunk_size => {
+                const start = at.pos;
+                const size = try chunkSize(try p.line(p.limits.framing -| at.framing, error.too_large));
+                at.framing += at.pos - start;
+                if (size == 0) {
+                    at.stage = .trailers;
+                    continue;
+                }
+                if (size > p.limits.body -| at.total or p.limits.framing - at.framing < 2) return error.too_large;
+                at.framing += 2;
+                at.size = @intCast(size);
+                at.total += at.size;
+                at.stage = .chunk_data;
+            },
+            .chunk_data => {
+                const rest = p.buf[at.pos..];
+                if (rest.len > at.size and rest[at.size] != '\r') return error.bad_request;
+                if (rest.len -| at.size < 2) return p.more(at.size - @min(rest.len, at.size) +| 2 - (rest.len -| at.size));
+                if (rest[at.size + 1] != '\n') return error.bad_request;
+                at.pos += at.size + 2;
+                at.stage = .chunk_size;
+            },
+            .trailers => {
+                const start = at.pos;
+                const text = try p.line(p.limits.framing -| at.framing, error.too_large);
+                at.framing += at.pos - start;
+                if (text.len == 0) return;
+                _ = try field(text);
+            },
+        };
+    }
 
-        var parts = std.mem.splitScalar(u8, try p.line(p.limits.request_line, error.uri_too_long), ' ');
-        const method = parts.first();
-        const target = parts.next() orelse return error.bad_request;
-        const version = parts.next() orelse return error.bad_request;
-        if (parts.next() != null or !isToken(method)) return error.bad_request;
-        if (target.len == 0 or target[0] != '/') return error.bad_request;
-        for (target) |c| if (!ascii.isPrint(c) or c == '#') return error.bad_request;
-        if (version.len != 8 or !std.mem.startsWith(u8, version, "HTTP/") or version[6] != '.' or
-            !ascii.isDigit(version[5]) or !ascii.isDigit(version[7])) return error.bad_request;
-        if (version[5] != '1' or version[7] > '1') return error.version;
-        const minor: u1 = @intCast(version[7] - '0');
+    /// Reads the complete head, which ends at `p.at.pos`, into `p.req`.
+    /// Gives the length of a body that is not chunked.
+    fn head(p: *Parser) ParseError!usize {
+        const start: usize = if (std.mem.startsWith(u8, p.buf, "\r\n")) 2 else 0;
+        countRead(p.at.pos);
+        var lines = std.mem.splitSequence(u8, p.buf[start..p.at.pos], "\r\n");
+        p.req = try requestLine(lines.first());
+        const minor = p.req.minor;
 
-        const start = p.pos;
         var count: usize = 0;
         var host = false;
         var expect = false;
         var chunked = false;
         var length: ?u64 = null;
-        while (true) {
-            const text = try p.line(p.limits.header_block - (p.pos - start), error.header_too_large);
+        while (lines.next()) |text| {
             if (text.len == 0) break;
             const f = try field(text);
             if (count >= @min(p.fields.len, p.limits.headers)) return error.header_too_large;
@@ -215,75 +329,65 @@ const Parser = struct {
                 }
             }
         }
+        if (lines.rest().len > 0) return error.bad_progress;
         if (minor == 1 and !host) return error.bad_request;
         if (chunked and length != null) return error.bad_request;
         const size = length orelse 0;
         if (size > p.limits.body) return error.too_large;
-        p.expect = expect and minor == 1 and (chunked or size > 0);
-
-        const body = if (chunked) try p.chunks() else try p.take(@intCast(size));
-        return .{
-            .method = method,
-            .target = target,
-            .minor = minor,
-            .fields = p.fields[0..count],
-            .body = body,
-            .expect_continue = p.expect,
-            .len = p.pos,
-        };
+        p.req.fields = p.fields[0..count];
+        p.req.expect_continue = expect and minor == 1 and (chunked or size > 0);
+        p.chunked = chunked;
+        return @intCast(size);
     }
 
-    fn take(p: *Parser, n: usize) Error![]const u8 {
-        const rest = p.buf[p.pos..];
-        if (rest.len < n) return p.more(n - rest.len);
-        p.pos += n;
-        return rest[0..n];
-    }
-
-    /// Reads a chunked body. The first pass checks each chunk and the
-    /// trailers. The second pass runs only on a complete body, and moves
-    /// the data of the chunks to the start of the body.
-    fn chunks(p: *Parser) Error![]const u8 {
-        const start = p.pos;
-        var framing = p.limits.framing;
-        var total: usize = 0;
-        while (true) {
-            const from = p.pos;
-            const size = try chunkSize(try p.line(framing, error.too_large));
-            framing -= p.pos - from;
-            if (size == 0) break;
-            if (size > p.limits.body - total or framing < 2) return error.too_large;
-            framing -= 2;
-            total += @intCast(size);
-            _ = try p.take(@intCast(size));
-            const rest = p.buf[p.pos..];
-            if (rest.len > 0 and rest[0] != '\r') return error.bad_request;
-            if (rest.len < 2) return p.more(2 - rest.len);
-            if (rest[1] != '\n') return error.bad_request;
-            p.pos += 2;
+    /// The request, after a `run` from its start. It moves the data of
+    /// the chunks to the start of the body.
+    fn finish(p: *Parser) Request {
+        var r = p.req;
+        r.len = p.at.pos;
+        if (!p.chunked) {
+            r.body = p.buf[p.at.body..p.at.pos];
+            return r;
         }
-        while (true) {
-            const from = p.pos;
-            const text = try p.line(framing, error.too_large);
-            framing -= p.pos - from;
-            if (text.len == 0) break;
-            _ = try field(text);
-        }
-        const end = p.pos;
-
-        p.pos = start;
-        var out = start;
-        while (out - start < total) {
-            const size: usize = @intCast(try chunkSize(try p.line(p.buf.len, error.too_large)));
-            const data = try p.take(size);
-            @memmove(p.buf[out..][0..size], data);
+        countRead(p.at.pos - p.at.body);
+        var from = p.at.body;
+        var out = p.at.body;
+        while (out - p.at.body < p.at.total) {
+            const end = std.mem.indexOfScalarPos(u8, p.buf, from, '\n').?;
+            const size: usize = @intCast(chunkSize(p.buf[from .. end - 1]) catch unreachable);
+            @memmove(p.buf[out..][0..size], p.buf[end + 1 ..][0..size]);
             out += size;
-            p.pos += 2;
+            from = end + 1 + size + 2;
         }
-        p.pos = end;
-        return p.buf[start..out];
+        r.body = p.buf[p.at.body..out];
+        return r;
     }
 };
+
+/// A request with the method, the target, and the version of `text`.
+fn requestLine(text: []const u8) error{ bad_request, version }!Request {
+    var parts = std.mem.splitScalar(u8, text, ' ');
+    const method = parts.first();
+    const target = parts.next() orelse return error.bad_request;
+    const version = parts.next() orelse return error.bad_request;
+    if (parts.next() != null or !isToken(method)) return error.bad_request;
+    // The target of CONNECT is a host and a port (RFC 9112, 3.2.3).
+    if (std.mem.eql(u8, method, "CONNECT")) return error.bad_request;
+    if (target.len == 0 or target[0] != '/') return error.bad_request;
+    for (target) |c| if (!ascii.isPrint(c) or c == '#') return error.bad_request;
+    if (version.len != 8 or !std.mem.startsWith(u8, version, "HTTP/") or version[6] != '.' or
+        !ascii.isDigit(version[5]) or !ascii.isDigit(version[7])) return error.bad_request;
+    if (version[5] != '1' or version[7] > '1') return error.version;
+    return .{
+        .method = method,
+        .target = target,
+        .minor = @intCast(version[7] - '0'),
+        .fields = &.{},
+        .body = "",
+        .expect_continue = false,
+        .len = 0,
+    };
+}
 
 /// The size of a size line of a chunk. The extensions have no control
 /// but the tab, and are dropped.
@@ -347,7 +451,8 @@ pub const WriteError = error{ bad_header, bad_status, WriteFailed };
 
 /// Writes a response. On `bad_header` and `bad_status` it wrote no byte.
 /// A status 1xx, 204, or 304 has no body (RFC 9112, 6.3), so the writer
-/// sends neither `body` nor a content-length for it.
+/// sends neither `body` nor a content-length for it. A status 205 has a
+/// content-length of 0 and no body (RFC 9110, 15.3.6).
 pub fn writeResponse(w: *std.Io.Writer, r: Response) WriteError!void {
     if (r.status < 100 or r.status > 599) return error.bad_status;
     var date = r.date;
@@ -360,11 +465,12 @@ pub fn writeResponse(w: *std.Io.Writer, r: Response) WriteError!void {
     const phrase = @as(std.http.Status, @fromBackingInt(@intCast(r.status))).phrase() orelse "";
     try w.print("HTTP/1.1 {d} {s}\r\n", .{ r.status, phrase });
     const has_body = r.status >= 200 and r.status != 204 and r.status != 304;
-    if (has_body) try w.print("content-length: {d}\r\n", .{r.body.len});
+    const body = if (r.status == 205) "" else r.body;
+    if (has_body) try w.print("content-length: {d}\r\n", .{body.len});
     if (date) |t| try writeDate(w, t);
     for (r.fields) |f| try w.print("{s}: {s}\r\n", .{ f.name, f.value });
     try w.writeAll("\r\n");
-    if (has_body and !r.head) try w.writeAll(r.body);
+    if (has_body and !r.head) try w.writeAll(body);
 }
 
 /// The field `date` in the form IMF-fixdate (RFC 9110, 5.6.7). The form
