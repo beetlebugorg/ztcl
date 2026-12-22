@@ -1460,8 +1460,22 @@ fn encode64(a: std.mem.Allocator, bytes: []const u8) Error![]const u8 {
 
 // ---- scan ----
 
-fn isWs(c: u8) bool {
-    return c == ' ' or (c >= 9 and c <= 13);
+/// The length in bytes of the character of `s` at `i` when it is white
+/// space, or 0. Tcl skips the white space of Unicode.
+fn wsLen(s: []const u8, i: usize) usize {
+    const d = ucd.next(s, i);
+    return if (ucd.isSpace(d.cp)) d.len else 0;
+}
+
+/// The place after the white space of `s` at `from`.
+fn skipWs(s: []const u8, from: usize) usize {
+    var i = from;
+    while (i < s.len) {
+        const n = wsLen(s, i);
+        if (n == 0) break;
+        i += n;
+    }
+    return i;
 }
 
 /// `scan string format ?varName ...?`. With no variables, the result
@@ -1502,16 +1516,19 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     while (fi < f.len) {
         const c = f[fi];
-        if (isWs(c)) {
-            if (!stopped) while (si < s.len and isWs(s[si])) : (si += 1) {};
-            fi += 1;
+        const ws = wsLen(f, fi);
+        if (ws > 0) {
+            if (!stopped) si = skipWs(s, si);
+            fi += ws;
             continue;
         }
         if (c != '%' or (fi + 1 < f.len and f[fi + 1] == '%')) {
             if (c == '%') fi += 1;
+            const lit = f[fi..][0..ucd.next(f, fi).len];
+            fi += lit.len;
             if (!stopped) {
-                if (si < s.len and s[si] == c) {
-                    si += 1;
+                if (std.mem.startsWith(u8, s[si..], lit)) {
+                    si += lit.len;
                 } else {
                     // The end of the input before any conversion is an
                     // underflow.
@@ -1519,7 +1536,6 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     stopped = true;
                 }
             }
-            fi += 1;
             continue;
         }
         fi += 1;
@@ -1607,7 +1623,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (!suppress) try place(a, &out, target, .{ .int = @intCast(cmds.charCount(s[0..si])) });
             continue;
         }
-        if (conv != 'c' and conv != '[') while (si < s.len and isWs(s[si])) : (si += 1) {};
+        if (conv != 'c' and conv != '[') si = skipWs(s, si);
         if (si >= s.len) {
             if (out.items.len == 0) under = true;
             stopped = true;
@@ -1618,20 +1634,18 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (width != 0) {
             limit = si;
             var k: usize = 0;
-            while (k < width and limit < s.len) : (k += 1) limit += std.unicode.utf8ByteSequenceLength(s[limit]) catch 1;
-            limit = @min(limit, s.len);
+            while (k < width and limit < s.len) : (k += 1) limit += ucd.next(s, limit).len;
         }
         var v: Value = undefined;
         switch (conv) {
             'c' => {
-                const n = std.unicode.utf8ByteSequenceLength(s[si]) catch 1;
-                const cp: u32 = if (si + n <= s.len) (std.unicode.wtf8Decode(s[si .. si + n]) catch s[si]) else s[si];
-                si += if (si + n <= s.len) n else 1;
-                v = .{ .int = cp };
+                const d = ucd.next(s, si);
+                si += d.len;
+                v = .{ .int = d.cp };
             },
             's' => {
                 const start = si;
-                while (si < limit and !isWs(s[si])) si += 1;
+                while (si < limit and wsLen(s, si) == 0) si += ucd.next(s, si).len;
                 v = .{ .str = s[start..si] };
             },
             '[' => {
