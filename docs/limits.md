@@ -9,7 +9,8 @@ The compute limit bounds the CPU work of a script. It counts compute units. At t
 One compute unit is about one Tcl command executed:
 
 - Each command call is one unit. A command that the compiler puts inline keeps one unit for the command that it replaces.
-- Each pass of a loop is one unit, and each guard is one unit.
+- Each pass of a loop is one unit, and each guard is one unit. Each run of the script of `time` and `timerate` is a pass.
+- Each run of a `fileevent` handler is one unit, plus the units of its commands.
 - Work on large data costs units in proportion to its size: one unit for each 4,096 bytes of data. A list element, a table entry, and a compare of a sort count as 64 bytes each.
 
 A compute unit is not one bytecode. The interpreter, the JIT, WebAssembly level 3, and the superinstructions give the same count, so a limit gives the same result for each way that the code runs. The count uses no clock, so a slow machine stops a script at the same point as a fast one. The JIT gives the same counts as the interpreter on the whole Tcl test suite.
