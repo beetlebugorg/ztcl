@@ -578,8 +578,14 @@ pub fn hold(it: *Interp, n: i2) void {
     if (n > 0) c.held += 1 else c.held -= 1;
 }
 
-fn suspendHere(it: *Interp, c: *Coro) Error!Value {
+/// Fails when a native frame holds the stack of the coroutine. The test
+/// comes before a change of the state of the yield, which the next yield
+/// reads.
+fn canSuspend(it: *Interp, c: *const Coro) Error!void {
     if (c.held > 0) return it.failCode("TCL COROUTINE CANT_YIELD", "cannot yield: C stack busy", .{});
+}
+
+fn suspendHere(it: *Interp, c: *Coro) Error!Value {
     while (true) {
         swap(&c.sp, c.caller_sp);
         if (c.killing) return it.fail("coroutine deleted", .{});
@@ -664,6 +670,7 @@ fn cmdCoroType(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdYield(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len > 2) return it.wrongArgs("yield ?returnValue?");
     const c = it.coro orelse return it.failCode("TCL COROUTINE ILLEGAL_YIELD", "yield can only be called in a coroutine", .{});
+    try canSuspend(it, c);
     c.transfer = if (argv.len == 2) argv[1] else Value.empty;
     c.many_args = false;
     c.suspended_by = "yield";
@@ -676,6 +683,7 @@ fn cmdYieldTo(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (it.spaces.gone.get(it.ns)) |at| {
         if (at > c.deletes_at_start) return it.fail("yieldto called in deleted namespace", .{});
     }
+    try canSuspend(it, c);
     const words = try it.alloc().dupe(Value, argv[1..]);
     words[0] = try qualified(it, words[0]);
     c.yield_words = words;

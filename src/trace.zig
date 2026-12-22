@@ -26,6 +26,7 @@ const Cmd = interp.Cmd;
 const Error = interp.Error;
 const Var = interp.Var;
 const cmds = @import("cmds.zig");
+const coro = @import("coro.zig");
 const probe = @import("probe.zig");
 
 pub const op_read: u8 = 1;
@@ -257,6 +258,10 @@ const State = struct {
 /// Runs the script `cmd word...` in the current frame, with no change of
 /// the state of the interpreter around it.
 fn runScript(it: *Interp, cmd: Value, words: []const []const u8) Error!void {
+    // The caller keeps state on this native stack, so a coroutine cannot
+    // yield in the script, as in Tcl.
+    coro.hold(it, 1);
+    defer coro.hold(it, -1);
     const a = it.alloc();
     var text: std.ArrayList(u8) = .empty;
     var held: ?Value = null;
@@ -353,6 +358,8 @@ fn codeOf(it: *Interp, e: Error) ?i64 {
 /// a script: it keeps the result of the interpreter, and gives the
 /// error message, or null.
 fn runTarget(it: *Interp, c: *interp.Command, words: []const []const u8) Error!?[]const u8 {
+    coro.hold(it, 1);
+    defer coro.hold(it, -1);
     const a = it.alloc();
     const argv = try a.alloc(Value, words.len + 1);
     argv[0] = .{ .str = c.name };
@@ -1820,6 +1827,8 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
         words.?[0] = .{ .str = h.cmd };
         h.busy = true;
         defer h.busy = false;
+        coro.hold(it, 1);
+        defer coro.hold(it, -1);
         // A proc of the hook gets the traced command as the command of its
         // call, for `info frame`.
         _ = try if (h.target != null) interp.callTarget(it, hook, &words.?) else switch (hook.impl) {
