@@ -158,6 +158,40 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
 
+test "a safe child that starts from the shared table has the commands of a first one (#2569)" {
+    // The shared table comes from the first safe child: here one with
+    // another release or fewer capabilities than the child of the check.
+    const firsts = [_][]const u8{ "", "-tcl 8.6", "-tcl 9.1 -strict", "-capabilities {}" };
+    const kinds = [_][]const u8{ "", "-tcl 8.6", "-tcl 9.1", "-strict", "-capabilities {}", "-capabilities {channels}" };
+    const look =
+        \\proc look i {list [lsort [interp eval $i {info commands ::*}]] [lsort [interp hidden $i]] [lsort [interp eval $i {info commands ::tcl::*::*}]] [lsort [interp aliases $i]]}
+    ;
+    const Cap = tcl.interp.Capability;
+    for (kinds) |kind| for ([_]bool{ false, true }) |own| {
+        var want: [32768]u8 = undefined;
+        var want_len: usize = 0;
+        for (firsts, 0..) |first, n| {
+            var it: tcl.Interp = undefined;
+            try it.init(t.allocator);
+            defer it.deinit();
+            it.child_own_heap = own;
+            try it.allow(@backingInt(Cap.interp) | @backingInt(Cap.channels) | @backingInt(Cap.package));
+            _ = try ev(&it, look);
+            var buf: [256]u8 = undefined;
+            if (n == 0) {
+                // The first safe child has a full table of its own.
+                const got = try ev(&it, try std.fmt.bufPrint(&buf, "look [interp create -safe {s} a]", .{kind}));
+                @memcpy(want[0..got.len], got);
+                want_len = got.len;
+            }
+            const got = try ev(&it, try std.fmt.bufPrint(&buf, "interp create -safe {s} f; look [interp create -safe {s} b]", .{ first, kind }));
+            try t.expectEqualStrings(want[0..want_len], got);
+            const b = it.children.get("b").?.it;
+            try t.expect(b.commands.base == it.safe_base.? and b.commands.seen.len == 0 and !b.commands.adopting);
+        }
+    };
+}
+
 test "safe children read their plain natives from one table of the parent (#2554)" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);

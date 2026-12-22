@@ -60,6 +60,18 @@ pub const Commands = struct {
     hid: u32 = 0,
     /// The allocator of `gone`, set by `share`.
     gone_alloc: ?Allocator = null,
+    /// The records of a shared table, one after the other: the place of a
+    /// record is its bit in `seen`.
+    records: []Command = &.{},
+    /// During the setup of a safe child that starts from `base`: a set
+    /// bit for each record of `base` that the child has. A command that
+    /// equals its record of `base` needs no record in the heap of the
+    /// child: 700 dead records left its pages half full (ztcl#2569).
+    /// A key of `map` has no bit, so the bit alone answers for a record.
+    /// `share` ends the setup, and `gone` takes the place of the bits.
+    seen: []u64 = &.{},
+    /// True while `register` can use a record of `base` (`adopt`).
+    adopting: bool = false,
 
     pub const empty: Commands = .{};
 
@@ -116,7 +128,56 @@ pub const Commands = struct {
         if (t.map.get(key)) |c| return c;
         const b = t.base orelse return null;
         if (t.gone.count() != 0 and t.gone.contains(key)) return null;
-        return b.map.get(key);
+        const c = b.map.get(key) orelse return null;
+        return if (t.has(c)) c else null;
+    }
+
+    fn bitOf(b: *const Commands, c: *const Command) usize {
+        return @divExact(@intFromPtr(c) - @intFromPtr(b.records.ptr), @sizeOf(Command));
+    }
+
+    /// False for a record of `base` that a child in its setup does not have.
+    fn has(t: *const Commands, c: *const Command) bool {
+        if (t.seen.len == 0) return true;
+        const i = bitOf(t.base.?, c);
+        return t.seen[i >> 6] >> @intCast(i & 63) & 1 != 0;
+    }
+
+    fn setSeen(t: *Commands, c: *const Command, on: bool) void {
+        const i = bitOf(t.base.?, c);
+        const m = @as(u64, 1) << @intCast(i & 63);
+        if (on) t.seen[i >> 6] |= m else t.seen[i >> 6] &= ~m;
+    }
+
+    /// Starts the setup of a safe child from the shared table `b`. The
+    /// child has none of its commands yet.
+    pub fn startFrom(t: *Commands, a: Allocator, b: *const Commands) Allocator.Error!void {
+        std.debug.assert(t.base == null and t.map.count() == 0);
+        if (b.records.len == 0) return;
+        t.seen = try a.alloc(u64, (b.records.len + 63) / 64);
+        @memset(t.seen, 0);
+        t.base = b;
+        t.gone_alloc = a;
+        t.hid = b.map.count();
+        t.adopting = true;
+    }
+
+    /// Gives the child the command `name` from the shared table, when the
+    /// record there is the same as a new one for `f`. False: the caller
+    /// makes a record.
+    pub fn adopt(t: *Commands, name: []const u8, f: I.NativeFn) bool {
+        if (!t.adopting) return false;
+        const bc = t.base.?.map.get(name) orelse return false;
+        if (t.map.contains(name) or !same(&.{ .name = name, .impl = .{ .native = f } }, bc)) return false;
+        if (t.has(bc)) return true;
+        t.setSeen(bc, true);
+        t.hid -= 1;
+        // `share` counts again.
+        t.counted = false;
+        t.per_ns_valid = false;
+        if (oddObjText(name)) t.obj_text = true;
+        if (objNsExtra(name)) t.obj_ns_cmds += 1;
+        return true;
     }
 
     /// The entry of `base` under `key` that `map` and `gone` do not hide.
@@ -125,6 +186,7 @@ pub const Commands = struct {
         if (t.gone.count() != 0 and t.gone.contains(key)) return null;
         if (t.map.contains(key)) return null;
         const e = b.map.getEntry(key) orelse return null;
+        if (!t.has(e.value_ptr.*)) return null;
         return .{ .key = e.key_ptr.*, .value = e.value_ptr.* };
     }
 
@@ -163,11 +225,17 @@ pub const Commands = struct {
     pub fn makeBase(t: *const Commands, a: Allocator) Allocator.Error!*Commands {
         const b = try a.create(Commands);
         b.* = .{};
+        var total: usize = 0;
+        var all = t.iterator();
+        while (all.next()) |e| total += @intFromBool(plain(e.value_ptr.*));
+        b.records = try a.alloc(Command, total);
+        var at: usize = 0;
         var iter = t.iterator();
         while (iter.next()) |e| {
             const c = e.value_ptr.*;
             if (!plain(c)) continue;
-            const n = try a.create(Command);
+            const n = &b.records[at];
+            at += 1;
             n.* = c.*;
             n.name = try a.dupe(u8, c.name);
             try b.put(a, try a.dupe(u8, e.key_ptr.*), n);
@@ -178,13 +246,16 @@ pub const Commands = struct {
     /// Reads the commands of `t` that equal those of `b` from `b`, and
     /// drops their own entries. The counts start again.
     pub fn share(t: *Commands, a: Allocator, b: *const Commands) Allocator.Error!void {
-        std.debug.assert(t.base == null);
+        std.debug.assert(t.base == null or (t.seen.len != 0 and t.base == b));
         // A key of `base` that the child does not have goes into `gone`,
         // so a child with fewer capabilities sees no more commands.
-        var bi = b.map.keyIterator();
-        while (bi.next()) |k| {
-            if (!t.map.contains(k.*)) try t.gone.put(a, k.*, {});
+        var bi = b.map.iterator();
+        while (bi.next()) |e| {
+            if (t.seen.len != 0 and t.has(e.value_ptr.*)) continue;
+            if (!t.map.contains(e.key_ptr.*)) try t.gone.put(a, e.key_ptr.*, {});
         }
+        t.seen = &.{};
+        t.adopting = false;
         var drop: std.ArrayList([]const u8) = .empty;
         defer drop.deinit(a);
         var iter = t.map.iterator();
@@ -243,7 +314,9 @@ pub const Commands = struct {
                     i.inner = b.map.iterator();
                     continue;
                 };
-                if (i.in_base and (i.t.map.contains(e.key_ptr.*) or (i.t.gone.count() != 0 and i.t.gone.contains(e.key_ptr.*)))) continue;
+                if (i.in_base and i.t.seen.len != 0) {
+                    if (!i.t.has(e.value_ptr.*)) continue;
+                } else if (i.in_base and (i.t.map.contains(e.key_ptr.*) or (i.t.gone.count() != 0 and i.t.gone.contains(e.key_ptr.*)))) continue;
                 i.cur = bare(e.key_ptr.*);
                 return .{ .key_ptr = &i.cur, .value_ptr = e.value_ptr };
             }
@@ -298,11 +371,14 @@ pub const Commands = struct {
         // the counts see no new key.
         var from_base: ?*Command = null;
         if (t.base) |b| if (!t.map.contains(key)) if (b.map.get(key)) |bc| {
-            if (t.gone.count() != 0 and t.gone.remove(key)) {
+            if (!t.has(bc)) {
+                // A child in its setup: a new key, still hidden.
+            } else if (t.gone.count() != 0 and t.gone.remove(key)) {
                 // Deleted before: a new key for the counts, still hidden.
             } else {
                 from_base = bc;
                 t.hid += 1;
+                if (t.seen.len != 0) t.setSeen(bc, false);
             }
         };
         const gop = try t.map.getOrPut(a, key);
@@ -419,7 +495,17 @@ pub const Commands = struct {
         // A key of `base` goes into `gone`. Its room comes first, so a
         // failed allocation leaves the table as it was.
         var base_key: ?[]const u8 = null;
-        if (t.base) |b| if (b.map.getKey(key)) |bk| if (!(t.gone.count() != 0 and t.gone.contains(key))) {
+        if (t.seen.len != 0) {
+            // A child in its setup: the bit goes, and `share` fills `gone`.
+            if (t.base.?.map.getEntry(key)) |e| if (t.has(e.value_ptr.*)) {
+                t.setSeen(e.value_ptr.*, false);
+                t.hid += 1;
+                t.counted = false;
+                t.per_ns_valid = false;
+                if (objNsExtra(e.key_ptr.*)) t.obj_ns_cmds -= 1;
+                return .{ .key = bare(e.key_ptr.*), .value = e.value_ptr.* };
+            };
+        } else if (t.base) |b| if (b.map.getKey(key)) |bk| if (!(t.gone.count() != 0 and t.gone.contains(key))) {
             t.gone.ensureUnusedCapacity(t.gone_alloc.?, 1) catch return null;
             base_key = bk;
         };

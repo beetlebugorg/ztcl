@@ -254,7 +254,9 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     const raw = it.heap.backing;
     const child = raw.create(Interp) catch return error.OutOfMemory;
     const own_heap = it.child_own_heap;
-    (if (own_heap) child.initChildOwn(it) else child.initChild(it)) catch {
+    // A safe child starts from the table that the safe children share.
+    const start_base: ?*const interp.Commands = if (safe or it.is_safe) it.safe_base else null;
+    (if (own_heap) child.initChildOwn(it, start_base) else child.initChild(it, start_base)) catch {
         raw.destroy(child);
         return error.OutOfMemory;
     };
@@ -354,6 +356,9 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         const event = @backingInt(interp.Capability.event);
         const reach = (it.capabilities | it.hidden_caps) & (caps orelse std.math.maxInt(u64));
         try child.allow(reach & event);
+        // The commands of a capability get its bit in `needs`: they must
+        // not be records of the shared table.
+        child.commands.adopting = false;
         const no = event | @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm);
         try giveCaps(it, child, reach & ~@as(u64, no));
     }

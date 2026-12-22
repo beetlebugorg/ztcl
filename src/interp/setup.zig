@@ -76,8 +76,9 @@ pub fn initBare(it: *Interp, gpa: Allocator) Allocator.Error!void {
     @import("../observehook.zig").added(it);
 }
 
-/// Makes a child interpreter that uses the heap of `parent`.
-pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
+/// Makes a child interpreter that uses the heap of `parent`. `base` is
+/// the shared table of the safe children, for one more of them.
+pub fn initChild(it: *Interp, parent: *Interp, base: ?*const Commands) Allocator.Error!void {
     const backing = parent.heap.backing;
     it.* = .{ .counter = .{ .child = backing }, .heap = parent.heap };
     // The family list makes the child a root of the collector. The
@@ -101,6 +102,7 @@ pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
     const prev = h.own;
     h.setOwner(own);
     defer h.setOwner(prev);
+    if (base) |b| try it.commands.startFrom(it.alloc(), b);
     try it.start();
     @import("../observehook.zig").added(it);
 }
@@ -109,7 +111,7 @@ pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
 /// collector of the parent never marks its pages, so its count depends
 /// only on its own scripts. Values cross between the two heaps as
 /// copies (`child.carry`).
-pub fn initChildOwn(it: *Interp, parent: *Interp) Allocator.Error!void {
+pub fn initChildOwn(it: *Interp, parent: *Interp, base: ?*const Commands) Allocator.Error!void {
     // The allocator under the counter of the heap root: the counter of
     // the child counts its own bytes once, and `Counting.up` gives them
     // to the parent.
@@ -137,6 +139,7 @@ pub fn initChildOwn(it: *Interp, parent: *Interp) Allocator.Error!void {
     h.setOwner(own);
     it.mem_own = own;
     it.setRoots();
+    if (base) |b| try it.commands.startFrom(it.alloc(), b);
     try it.start();
     @import("../observehook.zig").added(it);
 }
@@ -642,7 +645,12 @@ pub fn alloc(it: *Interp) Allocator {
 pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error!void {
     const name = std.mem.trimStart(u8, qualified, ":");
     // The native command of a built-in ensemble of Tcl.
-    if (builtinens.baseIndex(name)) |i| it.ens_base[i] = f;
+    if (builtinens.baseIndex(name)) |i| {
+        it.ens_base[i] = f;
+    } else if (it.commands.adopt(name, f)) {
+        it.epoch += 1;
+        return;
+    }
     const c = try it.alloc().create(Command);
     c.* = .{ .name = name, .impl = .{ .native = f } };
     if (builtinens.baseIndex(name)) |i| it.ens_cmd[i] = c;
