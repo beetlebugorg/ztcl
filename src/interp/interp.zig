@@ -687,6 +687,9 @@ pub const Spaces = struct {
     /// The namespaces that `namespace delete` ended while they ran: their
     /// variables go when the script leaves them (`ns.leftDying`).
     dying: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// True when a change of the namespace or the end of a frame can end a
+    /// namespace of `dying`. False when a coroutine that waits holds each.
+    leaving: bool = false,
     /// The namespace that `namespace delete` deletes while it runs, while
     /// the delete traces of its commands run, or empty. `namespace which`
     /// does not find its commands (trace-34.5).
@@ -956,6 +959,8 @@ pub const Interp = struct {
     /// The running coroutine, the count of live ones, and free stacks.
     coro: ?*coro.Coro = null,
     coro_count: u32 = 0,
+    /// The coroutines that did not end, linked by `next_live`.
+    coro_live: ?*coro.Coro = null,
     /// The count of `zlib stream` commands made in this interpreter: it names them.
     zlib_streams: u32 = 0,
     coro_stacks: std.ArrayList([]u8) = .empty,

@@ -46,7 +46,7 @@ const stack_size: usize = if (builtin.mode == .debug) 16 << 20 else 1 << 20;
 /// The count of stacks that the pool keeps for new coroutines.
 const pool_stacks = 4;
 
-const Saved = struct {
+pub const Saved = struct {
     frame: *interp.Frame,
     ns: []const u8,
     chunks: std.ArrayList([]Value) = .empty,
@@ -119,6 +119,8 @@ pub const Coro = struct {
     probe_out: Value = Value.empty,
     probe_err: ?Error = null,
     prev: ?*Coro = null,
+    /// The next one in `Interp.coro_live`.
+    next_live: ?*Coro = null,
     /// The command that made or resumed the coroutine last, for `info
     /// frame`.
     site: ?*const Cmd = null,
@@ -331,6 +333,7 @@ fn enter(it: *Interp, c: *Coro) void {
     const outer_lev = it.lev;
     it.lev += c.lev;
     exchange(it, &c.saved);
+    if (it.spaces.dying.items.len != 0) it.spaces.leaving = true;
     swap(&c.caller_sp, c.sp);
     exchange(it, &c.saved);
     c.depth = it.depth - outer;
@@ -339,6 +342,11 @@ fn enter(it: *Interp, c: *Coro) void {
     it.lev = outer_lev;
     it.coro = c.prev;
     c.running = false;
+    // The switch can end a namespace that the coroutine held.
+    if (it.spaces.dying.items.len != 0) {
+        it.spaces.leaving = true;
+        @import("ns.zig").leftDying(it, it.ns);
+    }
 }
 
 /// Ends a coroutine and removes its command.
@@ -351,6 +359,12 @@ fn finish(it: *Interp, c: *Coro) void {
         it.epoch += 1;
     }
     it.coro_count -= 1;
+    var at = &it.coro_live;
+    while (at.*) |x| : (at = &x.next_live) if (x == c) {
+        at.* = c.next_live;
+        c.next_live = null;
+        break;
+    };
     // The pool keeps a few stacks for the next coroutines. The mark scans
     // each block that it reaches, and the old words of a stack look like
     // pointers, so a stack goes into the pool cleared. A stack past the
@@ -473,6 +487,10 @@ pub fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return outcome(it, c);
 }
 
+pub fn isCoroutine(c: *const interp.Command) bool {
+    return c.impl == .native and c.impl.native == &resumeCmd;
+}
+
 /// The delete proc of the command of a coroutine: ends a suspended
 /// coroutine. A running one ends at its next `yield` (`outcome`).
 fn commandGone(it: *Interp, command: *interp.Command) void {
@@ -592,6 +610,8 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     try cmds.takeImports(it, name, prev, command);
     c.cmd = command;
     it.coro_count += 1;
+    c.next_live = it.coro_live;
+    it.coro_live = c;
     enter(it, c);
     return outcome(it, c);
 }
