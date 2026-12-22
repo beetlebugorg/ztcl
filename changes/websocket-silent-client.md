@@ -1,0 +1,2 @@
+- **A silent client of `ztcl::websocket server` does not hold the script.** The server waited for the request in a nested event loop, so a `vwait` of the script could not end for up to `-timeout`, 10 s by default. The handshake now runs from the events of its socket. The handshake of a server and of a client ends when a header line has more than 65,536 bytes, and a server ends it after more than 100 lines. Before, a line had no limit. A server closes such a socket with no answer, and `connect` gives the error `ZTCL WEBSOCKET HANDSHAKE`.
+<!-- area: Modules -->
