@@ -296,3 +296,24 @@ test "the delete traces of a command run while the command is there (ztcl#2599)"
         .{ "set r {}; proc c {} {}; trace add command c delete {error x;#}; rename c {}; info commands c", "" },
     });
 }
+
+test "the error codes of traces, nesting, imports, and ensembles (ztcl#2599)" {
+    const code = " m o; list $m [dict get $o -errorcode]";
+    try check(&.{
+        .{ "set v(1) 1; catch {set v 2}" ++ code, "{can't set \"v\": variable is array} {TCL WRITE VARNAME}" },
+        .{ "set v(1) 1; catch {variable v 2}" ++ code, "{can't set \"v\": variable is array} {TCL WRITE VARNAME}" },
+        .{ "set v(1) 1; trace add variable v write x; catch {set v 2}" ++ code, "{can't set \"v\": variable is array} {TCL WRITE VARNAME}" },
+        .{ "proc p {} p; catch p" ++ code, "{too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}" },
+        .{ "catch {namespace import {n o::a}}" ++ code, "{unknown namespace in import pattern \"n o::a\"} {TCL LOOKUP NAMESPACE {n o::a}}" },
+        .{ "catch {namespace import a}" ++ code, "{no namespace specified in import pattern \"a\"} {TCL IMPORT ORIGIN}" },
+        .{ "catch {namespace import {}}" ++ code, "{empty import pattern} {TCL IMPORT EMPTY}" },
+        .{ "proc x {} {}; namespace eval n {namespace export x; proc x {} {}}; catch {namespace import n::x}" ++ code, "{can't import command \"x\": already exists} {TCL IMPORT OVERWRITE}" },
+        .{ "namespace eval a {namespace export *; proc p {} {}}; namespace eval b {namespace export *; namespace import ::a::p}; catch {namespace eval a {namespace import -force ::b::p}}" ++ code, "{import pattern \"::b::p\" would create a loop containing command \"::a::p\"} {TCL IMPORT LOOP}" },
+        .{ "catch {namespace import ::a}" ++ code, "{import pattern \"::a\" tries to import from namespace \"\" into itself} {TCL IMPORT SELF}" },
+        .{ "catch {namespace forget no::a}" ++ code, "{unknown namespace in namespace forget pattern \"no::a\"} {TCL LOOKUP NAMESPACE no::a}" },
+        .{ "catch {namespace export a::b}" ++ code, "{invalid export pattern \"a::b\": pattern can't specify a namespace} {TCL EXPORT INVALID}" },
+        .{ "catch {namespace ensemble create -command e -map {a {}}}" ++ code, "{ensemble subcommand implementations must be non-empty lists} {TCL ENSEMBLE EMPTY_TARGET}" },
+        .{ "catch {namespace ensemble create -command e -map a}" ++ code, "{missing value to go with key} {TCL VALUE DICTIONARY}" },
+        .{ "catch {coroutine c lsort -command {apply {{a b} yield}} {1 2}}" ++ code, "{cannot yield: C stack busy} {TCL COROUTINE CANT_YIELD}" },
+    });
+}

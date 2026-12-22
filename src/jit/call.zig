@@ -66,7 +66,7 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
     // The part of `vm.runReady` before the entry.
     const slot = &ctx.stack[sp - i.b];
     it.checkNative() catch |e| return finish(ctx, slot, argv, saved_ns, e);
-    if (it.nest >= it.max_nest) return finish(ctx, slot, argv, saved_ns, it.fail("too many nested evaluations (infinite loop?)", .{}));
+    if (it.nest >= it.max_nest) return finish(ctx, slot, argv, saved_ns, it.levelFail());
     it.nest += 1;
     const mark = it.stackMark();
     const stack = (it.stackAllocPub(bc.max_stack) catch |e| {

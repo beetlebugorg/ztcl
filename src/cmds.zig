@@ -290,7 +290,7 @@ fn cmdVariable(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const target = try it.globalVar(name);
         if (i + 1 == argv.len and target.v == .undef) try it.declared.put(it.alloc(), name, {});
         if (i + 1 < argv.len) {
-            if (target.v == .arr) return it.fail("can't set \"{s}\": variable is array", .{name});
+            if (target.v == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{name});
             if (target.v == .traced) {
                 try @import("trace.zig").write(it, target, name, null, argv[i + 1]);
             } else target.v = .{ .val = argv[i + 1] };
@@ -1802,7 +1802,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     }
     // A substituted command can call `subst`, so each call is one level.
     try it.checkNative();
-    if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.nest >= it.max_nest) return it.levelFail();
     it.nest += 1;
     defer it.nest -= 1;
     const a = it.alloc();
