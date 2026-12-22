@@ -196,10 +196,11 @@ command binary {
             type string
             default {a newline}
             summary {Sets the text between two lines.}
-            description {CHAR goes between the lines of `-maxlen`, and for `uuencode` at the end of each line. An empty CHAR joins the lines.}
+            description {CHAR goes between the lines of `-maxlen`, and for `uuencode` at the end of each line. An empty CHAR joins the lines. For `uuencode`, only a tab, VT, FF, and CR can be in CHAR before its newline.}
             example {binary encode base64 -maxlen 4 -wrapchar | hello} aGVs|bG8=
             example {binary encode base64 -wrapchar "" -maxlen 4 hello} aGVsbG8=
-            example {binary encode uuencode -wrapchar | hello} {%:&5L;&\|}
+            example {binary encode uuencode -wrapchar "" hello} "%:&5L;&\\"
+            error {binary encode uuencode -wrapchar | hello} {invalid wrapchar; will defeat decoding} {TCL BINARY ENCODE WRAPCHAR}
             error {binary encode base64 -bogus 1 x} {bad option "-bogus": must be -maxlen or -wrapchar} NONE
         }
     }

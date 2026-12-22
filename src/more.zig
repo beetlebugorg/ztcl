@@ -1114,6 +1114,13 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         } else if (encode and eql(o, "-wrapchar") and i + 1 < argv.len - 1) {
             i += 1;
             wrap = try it.str(argv[i]);
+            // A decoder reads the text up to the newline as a part of
+            // the line, so only a tab, VT, FF, and CR can be there.
+            for (wrap) |c| switch (c) {
+                '\t', 0x0B, 0x0C, '\r' => {},
+                '\n' => break,
+                else => return it.failCode("TCL BINARY ENCODE WRAPCHAR", "invalid wrapchar; will defeat decoding", .{}),
+            };
         } else if (encode) {
             return it.fail("bad option \"{s}\": must be -maxlen or -wrapchar", .{o});
         } else return it.fail("bad option \"{s}\": must be -strict", .{o});
@@ -1142,7 +1149,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             try out.appendSlice(a, wrap);
             k += n;
         }
-        return if (isAscii(wrap)) asciiValue(it, out.items) else .{ .str = out.items };
+        return if (isAscii(wrap)) asciiValue(it, out.items) else bytesValue(it, out.items);
     }
     return bytesValue(it, if (strict) try uuStrict(it, src, data) else try uuLoose(it, src, data));
 }
