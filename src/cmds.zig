@@ -938,9 +938,11 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         break :own q;
     };
     try @import("builtinens.zig").defining(it, name);
-    const prev = it.commands.get(name);
+    var prev = it.commands.get(name);
     if (prev) |old| {
         try trace.commandEvent(it, old, name, "", 2);
+        // A trace can delete the command or put another one in its place.
+        prev = it.commands.get(name);
         // The delete trace can delete the namespace of the proc. The new
         // proc keeps it (Bug 0e4d88b650, Tcl_CreateObjCommand). A
         // template has the name already and is not written.
@@ -1056,7 +1058,7 @@ fn sameValue(a: Value, b: Value) bool {
 
 fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 3) return it.wrongArgs("rename oldName newName");
-    const old = it.commandKey(try it.str(argv[1])) orelse stripNs(try it.str(argv[1]));
+    var old = it.commandKey(try it.str(argv[1])) orelse stripNs(try it.str(argv[1]));
     const new_given = try it.str(argv[2]);
     const new = if (new_given.len == 0) new_given else try it.qualify(new_given);
     // An object that ends keeps its command until its destructor is done,
@@ -1067,12 +1069,25 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // target exists.
     if (new.len != 0 and it.commands.contains(old) and it.commands.contains(new))
         return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new_given});
+    if (new.len == 0) if (it.commands.get(old)) |c| {
+        const own = !it.import_from.contains(old);
+        // The delete traces run while the command is still there, as in
+        // Tcl (Tcl_DeleteCommandFromToken), so a trace can call it. A
+        // trace can also delete it, which runs no trace again, rename it,
+        // or put a new command in its place, which stays.
+        // The traces get the name of the command, which is the new name in
+        // a rename trace.
+        try trace.commandEvent(it, c, if (own) c.name else old, "", 2);
+        if (it.commands.get(old) != c) {
+            if (!own or it.commands.get(c.name) != c) return Value.empty;
+            old = c.name;
+        }
+    };
     const kv = it.commands.fetchRemove(old) orelse
         return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", try it.str(argv[1]) }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", try it.str(argv[1]) });
     it.epoch += 1;
     try @import("builtinens.zig").replaced(it, kv.value);
     if (new.len == 0) {
-        try trace.commandEvent(it, kv.value, old, "", 2);
         if (kv.value.on_delete) |f| f(it, kv.value);
         coro.commandGone(it, kv.value);
         if (comptime features.on("oo")) {
@@ -1111,6 +1126,10 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     const new_key = try it.alloc().dupe(u8, new);
     try it.commands.put(it.alloc(), new_key, kv.value);
+    // An import shares the command of its origin: a rename of the import
+    // changes neither the name nor the namespace of the origin.
+    const origin = eql(kv.value.name, old);
+    if (origin) kv.value.name = new_key;
     if (kv.value.traces != null) {
         // The rename traces run while the command has both names, as in
         // Tcl. A trace can delete or rename the command, and the rename
@@ -1127,10 +1146,6 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         it.epoch += 1;
     }
-    // An import shares the command of its origin: a rename of the import
-    // changes neither the name nor the namespace of the origin.
-    const origin = eql(kv.value.name, old);
-    if (origin) kv.value.name = new_key;
     if (comptime features.on("oo")) if (origin) @import("oo.zig").commandRenamed(kv.value, new_key);
     // A proc runs in the namespace of its new name, as in Tcl.
     if (origin and kv.value.impl == .proc) (try @import("proctmpl.zig").own(it, kv.value)).ns = try it.internNs(ns.qualifiers(new_key));
