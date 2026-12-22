@@ -406,7 +406,23 @@ pub fn build(b: *std.Build) void {
     })) }));
     test_step.dependOn(&h2_tls_test.step);
     b.step("h2-tls-test", "Run the tests of HTTP/2 over TLS").dependOn(&h2_tls_test.step);
+    // The HTTP/1.1 parser and writer (#1393): the tests, and the fuzz run
+    // in ReleaseSafe.
+    const http1_test = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/stdlib/http1/server.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) }));
+    test_step.dependOn(&http1_test.step);
+    b.step("http1-test", "Run the tests of the HTTP/1.1 parser and writer").dependOn(&http1_test.step);
     if (target.result.os.tag == .linux) {
+        const http1_fuzz = b.addRunArtifact(b.addExecutable(.{ .name = "http1-fuzz", .root_module = b.createModule(.{
+            .root_source_file = b.path("src/stdlib/http1/fuzz.zig"),
+            .target = target,
+            .optimize = .safe,
+        }) }));
+        http1_fuzz.addPassthruArgs();
+        b.step("http1-fuzz", "Fuzz HTTP/1.1: zig build http1-fuzz -- --seconds N").dependOn(&http1_fuzz.step);
         const hpack_fuzz = b.addRunArtifact(b.addExecutable(.{ .name = "hpack-fuzz", .root_module = b.createModule(.{
             .root_source_file = b.path("src/h2/hpack_fuzz.zig"),
             .target = target,

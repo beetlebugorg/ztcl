@@ -765,6 +765,20 @@ The parts of a TLS stack that go wrong are the state machine, the parsers, the v
 - The server pushes no streams.
 - The conformance gate is `h2spec` with all its tests passing for the server. The client runs against `nghttpd` or a Go server in the interop matrix.
 
+### The HTTP/1.1 parser and writer (#1393)
+
+`src/stdlib/http1/server.zig` is the server side of HTTP/1.1 on bytes, with no transport and no allocator. `parseRequest` reads one request from a buffer of the caller and keeps no state between two calls. For a request that is not complete it returns the count of bytes that it needs at least. `Limits.maxBytes` is the longest request within the limits, so a server never needs a larger buffer. `writeResponse` checks each field before it writes a byte. The top of the file has the rules, and [the references](../references/stdlib.md#http) have the section of the RFC for each rule.
+
+| Limit of `Limits` | Default | Above it |
+|---|---|---|
+| `request_line` | 8 KiB | 414 |
+| `header_block` | 32 KiB | 431 |
+| `headers` | 100 fields | 431 |
+| `body` | 1 MiB | 413 |
+| `framing` | 256 KiB of size lines, extensions, CRLFs, and trailers of a chunked body | 413 |
+
+`zig build http1-test` runs the tests, and `zig build test` has them too. They include 3,000 rounds of the fuzz run with a fixed seed. `zig build http1-fuzz -- --seconds N` runs more rounds in ReleaseSafe: each round parses a request in one piece and in random splits, and the results must be equal.
+
 ### HPACK (task 28)
 
 `src/h2/hpack.zig` has the integers, the strings, the Huffman code, the static table, the dynamic table, a decoder, and an encoder. `tools/gen/hpack-tables.tcl` makes `src/h2/hpack_tables.zig` from the text of RFC 7541: the static table of appendix A, the Huffman code of appendix B (it checks that the code is canonical), and the 12 examples of appendix C.3 to C.6 with the dynamic table after each block.

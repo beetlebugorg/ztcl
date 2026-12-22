@@ -35,6 +35,7 @@ src/aio/ stdlib
 src/libm/ stdlib
 src/crypto/ stdlib
 src/h2/ stdlib
+src/stdlib/http1/ stdlib
 src/tls/ stdlib
 src/inflate.zig stdlib
 src/zipread.zig stdlib
