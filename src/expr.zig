@@ -1320,8 +1320,9 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
         .abs => return switch (x) {
             // ExprAbsFunc of Tcl gives back the argument itself when it is
             // not negative, so `abs { 0x0}` keeps its text. The integer 0
-            // written as -0 gives 0.
-            .int => |i| if (i == std.math.minInt(i64)) bigint.negate(it, x) else if (i > 0 or (i == 0 and std.mem.indexOfScalar(u8, try it.str(vals[0]), '-') == null)) vals[0] else .{ .int = if (i < 0) -i else i },
+            // written as -0 gives 0. An `int` needs no text for the check:
+            // the text would cost memory that the compiled code does not use.
+            .int => |i| if (i == std.math.minInt(i64)) bigint.negate(it, x) else if (i > 0 or (i == 0 and (vals[0] == .int or std.mem.indexOfScalar(u8, try it.str(vals[0]), '-') == null))) vals[0] else .{ .int = if (i < 0) -i else i },
             .double => |dv| if (dv > 0 or (dv == 0 and !std.math.signbit(dv))) vals[0] else .{ .double = @abs(fx) },
             else => bigint.abs(it, x),
         },
@@ -1397,6 +1398,18 @@ test "minF, maxF, and clamp give a fixed result for zeros and NaN" {
     try std.testing.expectEqual(bits(2.0), bits(maxF(nan, 2.0)));
     try std.testing.expectEqual(bits(2.0), bits(maxF(2.0, nan)));
     try std.testing.expectEqual(bits(0.5), bits(clamp(nan, 0.5, 1.0)));
+}
+
+test "abs(0) allocates no memory (ztcl#2599)" {
+    // The text of the 0 used 17 bytes for each call.
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.gc.on = false;
+    _ = try it.eval("proc f {n} {for {set i 0} {$i < $n} {incr i} {set s [expr {abs($i & 1)}]}; set s}; f 10");
+    const before = it.memUsed();
+    _ = try it.eval("f 20000");
+    try std.testing.expect(it.memUsed() < before + 20_000);
 }
 
 test "rand() takes a seed from the system, and setSeed fixes it (#2116)" {
