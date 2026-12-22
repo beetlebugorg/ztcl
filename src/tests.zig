@@ -3799,6 +3799,54 @@ test "format: %e and %g round by the exact value of the double (#2599)" {
     }
 }
 
+test "format: a precision above 300 digits (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach {f x} {%.400f 1.0 %.1200f 5e-324 %.1200e 1.5 %#.1200g 2.5 %.1200g 0.1 %.5000f 1e300 %.2000000d 1 %.0f 1e300 %.1200s ab %1300.1200f| -1} {
+        \\    set s [format $f $x]
+        \\    lappend r [string length $s],[string length [string trimright $s 0]],[string range $s end-3 end]
+        \\}
+        \\lappend r [string range [format %.330f 5e-324] end-7 end]
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "402,2,0000 1202,1076,0000 1206,1204,e+00 1201,3,0000 57,57,5625 5302,302,0000 2000000,2000000,0001 301,300,0160 2,2,ab 1301,1301,000| 04940656",
+        "402,2,0000 1202,1076,0000 1206,1204,e+00 1201,3,0000 57,57,5625 5302,302,0000 2000000,2000000,0001 301,300,0160 2,2,ab 1301,1301,000| 04940656",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
+test "format: a large width or precision stops at the limits (#2599)" {
+    for ([_][]const u8{ "%.2000000000f", "%.2000000000d", "%.2000000000e", "%#.2000000000g", "%2000000000s" }) |f| {
+        var buf: [64]u8 = undefined;
+        // Above the most characters of a value.
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.gc.on = false;
+        it.mem_limit = 8 << 20;
+        try std.testing.expectError(error.TclError, it.eval(try std.fmt.bufPrint(&buf, "format {s} 1", .{f})));
+        try std.testing.expectEqualStrings("max size for a Tcl value exceeded", try it.str(it.result));
+        // One digit less stops at the memory limit, before the allocation.
+        const n = std.mem.indexOf(u8, f, "2000000000").?;
+        const script = try std.fmt.bufPrint(&buf, "format {s}200000000{s} 1", .{ f[0..n], f[n + 10 ..] });
+        try std.testing.expectError(error.TclError, it.eval(script));
+        try std.testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
+        try std.testing.expect(it.counter.mem_peak <= 2 * it.mem_limit);
+        // Each 4,096 bytes of padding use a compute unit.
+        it.compute_limit = 1000;
+        try std.testing.expectError(error.TclError, it.eval(script));
+        try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+        it.compute_limit = 1000;
+        _ = try it.eval("format {%.2000000s %.2000000g} a 1.5");
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
