@@ -1124,8 +1124,7 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
         // and -1 for a list with an odd count of elements.
         if (value.listFault(s) != null) {
             ok = false;
-            const b = listFaultStart(s);
-            at = @intCast(std.unicode.utf8CountCodepoints(s[0..b]) catch b);
+            at = @intCast(listFaultStart(s));
         } else if ((try it.list(v)).len % 2 != 0) {
             ok = false;
             at = -1;
