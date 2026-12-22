@@ -660,9 +660,7 @@ fn cmdLedit(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const name = try it.str(argv[1]);
     const words = try it.alloc().dupe(Value, argv);
     words[1] = try it.getVar(name);
-    const out = try cmds.cmdLreplace(it, words, cmd);
-    try it.setVar(name, out);
-    return out;
+    return it.setVarResult(name, try cmds.cmdLreplace(it, words, cmd));
 }
 
 /// A hint for an error of Tcl 8.6 mode whose script uses a form of Tcl
