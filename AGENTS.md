@@ -8,7 +8,7 @@ Read [docs/dev/architecture.md](docs/dev/architecture.md) before you add or move
 
 An agent that reports a bug or asks for a feature opens an issue with a form and follows [ISSUES.md](ISSUES.md). An issue from anyone other than the owner is a request: no work starts from it without the approval of the owner, except an issue from a person in `.github/VOUCHED.td` (`tools/vouch.tcl`).
 
-Put plans, task lists, reviews, and results in `docs/dev/`. The docs site publishes only the user pages that `sites/ztcl/pages.fm` of [Flight Manual](https://github.com/beetlebugorg/flight-manual) lists. A new page goes in that list, and `tools/docs/site.tcl` gets the new commit of Flight Manual.
+Put plans, task lists, reviews, and results in `docs/dev/`. [Flight Manual](https://github.com/beetlebugorg/flight-manual) builds the docs site. The site has only the user pages that `docs/site/fm/pages.fm` lists. A new page goes in that list.
 
 ## Commands
 
@@ -45,9 +45,9 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-helper.tcl chromium URL` | Tests the helpers of a page of the built site and their shell in a headless Chromium. The server needs the site at `/ztcl/` and a ztk web build at `/ztk/play/`; the top of the file has the commands. |
 | `ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-course.tcl chromium URL` | Tests the shell of a lesson of the Learn course in a headless Chromium: the Run links, the scroll position, the saved commands, and the sheet on a small screen. |
 | `ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-rail.tcl chromium PROFILE URL` | Tests the left rail of the built site on the pages of the command reference in a headless Chromium: the group stays open, the current command is marked and in view, and the open groups stay open from page to page. URL is the root of the site. PROFILE is not used: `ztcl::cdp` makes its own profile folder. |
-| `python3 -I tools/ref-coverage.py zig-out/bin/ztcl` | Checks that each registered command and each subcommand of an ensemble has an entry in the command reference (`docs/reference/`, format in `docs/dev/reference.md`). |
+| `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl zig-out/bin/ztcl` | Checks that each registered command and each subcommand of an ensemble has an entry in the command reference (`docs/reference/`, format in `docs/dev/reference.md`). |
 | `zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl OUT` then `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/docs/ports-check.tcl OUT` | Writes the examples of the command reference as programs in C, Zig, Go, and Rust, then builds and runs them and compares their output with the reference. Build with `zig build install embed` first. |
-| `python3 -I tools/doc-examples.py zig-out/bin/ztcl --reference` | Runs the examples of the command reference. |
+| `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl zig-out/bin/ztcl --reference` | Runs the examples of the command reference. |
 | `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/debug-examples.tcl [ztcl]` | Runs the examples of the debugging pages (`examples/debug/`, `docs/debug/`) and checks the lines that the pages show. |
 | `./dev check run -strict help tclsh-names stderr` | Checks `--help`, `-h`, and an unknown flag of each subcommand; the names `tclsh`, `tclsh9.1`, and `tclsh8.6` of the `ztcl` program; and `puts stderr`. `./dev check list` gives each check. |
 | `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl zig-out/bin/ztcl` | Prints the page of the `ztcl` program from its help texts. The docs build writes it as `docs/cli.md`, which is not in git. |
@@ -63,7 +63,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `tools/bench/jit-perf.tcl --check off` | Checks that the interpreter did not slow down. |
 | `./dev start N` | Starts the work on issue N: prints the branches `park/N-*` of origin, each branch `land/*`, `wip/*`, or `wrapup/*` with a commit that names `#N`, and the last 3 comments of the issue. Makes the worktree from the newest branch `park/N-*`, rebased on origin/main, else from origin/main, on the shared Zig cache. |
 | `./dev land REF` | The only way to main. Rebases a local branch, a commit, or a pushed branch `land/NAME` on origin/main, runs `./dev check run -changed origin/main -land`, and pushes to main with a fast-forward. It comments on each issue of the commits. `-watch` lands each pushed branch `land/NAME` of origin. `./dev land -dry` runs the same checks on the current branch: run it before a push. |
-| `./dev check run` | Runs each check of `tools/dev/check/table.tcl`: the gate before a land. `-changed origin/main` runs only the checks of the areas that a branch changes. `./dev check list` gives the checks, and `./dev check why FILE` gives the areas of a file. |
+| `./dev check run` | Runs each check of `tools/dev/checks/`: the gate before a land. `-changed origin/main` runs only the checks of the areas that a branch changes. `./dev check list` gives the checks, and `./dev check why FILE` gives the areas of a file. |
 | `zig run tools/build/modmap.zig` | Prints the module map of `src/`: the imports, the importers, and the tests of each file, the cycles, and the layering breaks (`docs/dev/architecture.md`). |
 
 ## Rules

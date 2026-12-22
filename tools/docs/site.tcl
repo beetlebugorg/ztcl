@@ -10,7 +10,8 @@
 # 2. writes the JSON files of the command reference and its tables
 #    (zig-out/fm/) with tools/refdoc.tcl, and the examples of the
 #    reference in C, Zig, Go, and Rust (zig-out/fm/ports/) with
-#    tools/docs/ports.tcl, for the plugin of the site;
+#    tools/docs/ports.tcl, for the plugin of the site, and the sizes of
+#    the WebAssembly files with tools/docs/sizes.tcl;
 # 3. writes the pages that tools make, which are not in git
 #    (ztcl#2365): docs/cli.md from the help texts of the `ztcl` program,
 #    docs/modules/wasm-device.md from the WIT files, and the screens of
@@ -112,6 +113,10 @@ foreach kind {pages legacy} {
 # The tables of the module pages and of docs/extensions.md.
 run $runner --allow interp,file,channels,exec --tclsh [file join $root tools refdoc.tcl] \
     tables [file join $root zig-out fm tables.json]
+
+# The sizes of the WebAssembly files, for the front page.
+run $runner --allow file,channels --tclsh [file join $root tools docs sizes.tcl] \
+    [file join $root zig-out lib] [file join $root zig-out fm sizes.json]
 
 # The pages that tools make: they are not in git.
 set f [open [file join $root docs cli.md] w]

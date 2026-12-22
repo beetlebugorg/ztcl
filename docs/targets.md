@@ -36,9 +36,10 @@ A binary for macOS has an ad hoc code signature from `ztcl build`. A binary for 
 | `wasm32` | `ztcl compile --wasm` compiles the procs of a script into a module. [WebAssembly](webassembly.md#compile-procs-to-webassembly) tells how. | A proc that a script makes from a computed string runs in the interpreter. Coroutines are not in the WebAssembly build. |
 | `x86_64-linux`, `aarch64-linux`, `aarch64-macos` | `ztcl build --aot` puts the tier 1 code of the procs in the code region of the runtime, so the program needs no executable memory at run time. [Compiled code](build.md#compiled-code) tells how. | The runtime is a build of `zig build -Daot-region` for the system and the CPU of the host that runs `ztcl build`. A proc that a script makes from a computed string runs in the interpreter. |
 | `x86_64-windows` | Planned | |
-| `avr` (ATmega2560), then Cortex-M and 32-bit RISC-V | Planned: `ztcl aot` for firmware (issue [#9](https://github.com/beetlebugorg/ztcl/issues/9)) | The ATmega2560 has 8 KB of RAM and no FPU, so the plan has small ints and soft floats. A board has no `exec`, files, or sockets unless the firmware gives them. |
+| AVR (ATmega2560, ATmega328P, and ATmega1284P) | `ztcl avr build` compiles a script to a HEX file for a board, and `ztcl firmware` uploads it. [`ztcl::avr`](modules/avr.md) tells how. | The script is in a subset of Tcl. The board runs the machine code with no interpreter, so it has no `eval`, `exec`, files, or sockets. |
+| Cortex-M and 32-bit RISC-V | Planned (issue [#9](https://github.com/beetlebugorg/ztcl/issues/9)) | |
 
-The output, the errors, and the count of compute units of compiled code are the same as in the interpreter.
+Except on AVR, the output, the errors, and the count of compute units of compiled code are the same as in the interpreter. `ztcl::avr` has its own rules for integers and errors.
 
 ## WebAssembly
 
@@ -79,4 +80,4 @@ A build needs the NDK in `ANDROID_NDK_HOME`. `ztcl build` has no Android target.
 
 ## Later targets
 
-- riscv64 (issue #8) and the AVR targets for microcontrollers (issue #9) are plans. They have no runtime yet.
+- riscv64 (issue #8), and Cortex-M and 32-bit RISC-V for microcontrollers (issue #9), are plans. They have no runtime yet.
