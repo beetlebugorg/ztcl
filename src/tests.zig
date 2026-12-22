@@ -3910,6 +3910,26 @@ test "format: the 0 of %#o is a digit of the precision in Tcl 8.6 (#2599)" {
     }
 }
 
+test "format: %p has the prefix 0x for the value 0 (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach f {%p %+p %10p %-10p| %010p %.5p %.0p %lp} {
+        \\    foreach v {0 255 -1} {lappend r [catch {format $f $v} m]:$m}
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\" 1:bad field specifier \"p\"",
+        "0:0x0 0:0xff 0:0xffffffffffffffff 0:0x0 0:0xff 0:0xffffffffffffffff 0:       0x0 0:      0xff 0:0xffffffffffffffff 0:0x0       | 0:0xff      | 0:0xffffffffffffffff| 0:0x00000000 0:0x000000ff 0:0xffffffffffffffff 0:0x00000 0:0x000ff 0:0xffffffffffffffff 0:0x0 0:0xff 0:0xffffffffffffffff 0:0x0 0:0xff 0:0xffffffffffffffff",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

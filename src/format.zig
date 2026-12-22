@@ -209,10 +209,13 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         var conv = f[i];
         i += 1;
         // Tcl 9 has %p: a pointer, as %#x with the size of a pointer.
-        if (conv == 'p' and nine) {
+        const pointer = conv == 'p' and nine;
+        if (pointer) {
             conv = 'x';
             sp.alt = true;
             sp.long = true;
+            sp.full = false;
+            short = false;
         }
         const narrow = nine and !sp.long;
         if (std.mem.indexOfScalar(u8, "diuxXobcsfeEgG", conv) == null) {
@@ -289,8 +292,9 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 if (signed or sp.full) sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
                 const zero = body[0] == '0';
                 // Tcl 9 gives 0d for decimal, 0o for octal, and 0x for
-                // %X, and no prefix for the value 0.
-                if (sp.alt and !(zero and (nine or conv == 'o'))) prefix = switch (conv) {
+                // %X, and no prefix for the value 0 of a conversion
+                // other than %p.
+                if (sp.alt and (pointer or !zero or !(nine or conv == 'o'))) prefix = switch (conv) {
                     'x' => "0x",
                     'X' => if (nine) "0x" else "0X",
                     'o' => if (nine) "0o" else "0",
