@@ -1233,6 +1233,10 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             const words = try a.dupe(Value, &.{ try fullV(it, o), .{ .str = "destroy" } });
             var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = words, .skip = 2, .name = "<destructor>", .kind = .dtor };
             const saved = it.result;
+            // The destructor of a call of `destroy` is one more level, as
+            // in Tcl.
+            it.lev += @intFromBool(explicit);
+            defer it.lev -= @intFromBool(explicit);
             given = run(it, st, &call) catch |e| none: {
                 if (e == error.OutOfMemory) return e;
                 if (e == error.TclError and it.uncatchable()) return e;
@@ -2455,6 +2459,10 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     call.frame = it.frame;
     call.eval_frame = !call.obj.dead;
     defer call.eval_frame = false;
+    // Tcl runs the script with no command between: the command
+    // `namespace eval` here is no level.
+    it.lev_base += 1;
+    defer it.lev_base -= 1;
     return it.callWords(words) catch |e| {
         // `my eval` keeps its word; a call by the object names it in full,
         // as in Tcl.
@@ -2636,6 +2644,9 @@ fn construct(it: *Interp, st: *State, class: *Object, name: ?[]const u8, space: 
     try special(a, o, &chain, .ctor);
     if (chain.items.len > 0) {
         var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = skip, .name = "<constructor>", .kind = .ctor };
+        // The constructor is one more level, as in Tcl.
+        it.lev += 1;
+        defer it.lev -= 1;
         _ = run(it, st, &call) catch |e| return failedStart(it, st, o, e);
     }
     if (o.dead) return it.failCode("TCL OO STILLBORN", "object deleted in constructor", .{});
