@@ -404,3 +404,10 @@ test "dict runs no read trace of an array that is not there (ztcl#2599)" {
         .{ start ++ "dict incr a(x) k; set r", "" },
     });
 }
+
+test "incr of an element with a read trace makes the array first (ztcl#2599)" {
+    try check(&.{
+        .{ "proc t args {lappend ::r [array exists ::a]}; trace add variable a read t; incr a(x); set r", "1" },
+        .{ "set r {}; set a 1; trace add variable a read {lappend r;#}; list [catch {incr a(x)} m] $m [catch {lappend a(x) 1} m] $m $r", "1 {can't read \"a(x)\": variable isn't array} 1 {can't set \"a(x)\": variable isn't array} {}" },
+    });
+}
