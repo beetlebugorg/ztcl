@@ -323,8 +323,9 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             zeros = sp.prec.? -| body.len;
             sp.zero = false;
         }
-        // Tcl 9 lets the flag 0 win over `-` for an integer.
-        if (nine and sp.zero and sp.left and kind == .int) sp.left = false;
+        // The flag 0 wins over `-` for an integer. A text with both has
+        // its zeros on the right, and a float has blanks.
+        if (sp.zero and sp.left and kind == .int) sp.left = false;
         if (zeros > max_size) return src.fail("max size for a Tcl value exceeded", .{});
         // The width counts characters.
         var len = sign.len + prefix.len + zeros + tail.len;
@@ -344,7 +345,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         out.appendNTimesAssumeCapacity('0', zeros);
         if (kind != .float) out.appendSliceAssumeCapacity(body);
         out.appendSliceAssumeCapacity(tail);
-        if (sp.left) out.appendNTimesAssumeCapacity(' ', pad);
+        if (sp.left) out.appendNTimesAssumeCapacity(if (sp.zero and kind == .text) '0' else ' ', pad);
     }
     return out.items;
 }

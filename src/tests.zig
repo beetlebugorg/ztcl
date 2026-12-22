@@ -3870,6 +3870,26 @@ test "format: the sign flags and the prefix with the size ll (#2599)" {
     }
 }
 
+test "format: the flag 0 with the flag - (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach f {%-05s %05s %0-8.3s %-05c %-05d %-05.3d %-#08x %-05lld %-+05d %-05.1f %-010e %-05g %-0*s} {
+        \\    lappend r [format $f| {*}[expr {$f eq {%-0*s} ? "-4 65" : "65"}]]
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "65000| 00065| 65000000| A0000| 00065| 065  | 0x000041| 00065| +0065| 65.0 | 6.500000e+01| 65   | 6500|",
+        "65000| 00065| 65000000| A0000| 00065| 065  | 0x000041| 00065| +0065| 65.0 | 6.500000e+01| 65   | 6500|",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
