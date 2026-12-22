@@ -701,3 +701,30 @@ test "interp create below a child over its memory limit is an error" {
         try expectCase(&it, "interp limit a memory -value 100000000; interp create {a c}; interp eval {a c} {expr 1+1}", "2");
     }
 }
+
+test "calls back and forth between a parent and a child count each level once" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try expectCase(&it,
+        \\interp create a
+        \\interp alias a f {} f
+        \\proc f n {if {$n == 0} {return done}; interp eval a [list f [expr {$n-1}]]}
+        \\list [f 8] [f 16] [f 40]
+    , "done done done");
+    // The same through a coroutine of the child, whose nesting starts
+    // at 0.
+    try expectCase(&it,
+        \\interp alias a g {} g
+        \\proc g n {if {$n == 0} {return done}; interp eval a [list coroutine c$n g [expr {$n-1}]]}
+        \\list [g 4] [g 10]
+    , "done done");
+    // With a high recursion limit, the nesting limits still stop it.
+    try expectCase(&it,
+        \\interp recursionlimit {} 2000000000
+        \\interp recursionlimit a 2000000000
+        \\proc f {} {interp eval a f}
+        \\list [catch f m] [string match "*too many nested*" $m]
+    , "1 1");
+}

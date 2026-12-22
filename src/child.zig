@@ -141,11 +141,15 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     }
     // The units of a child with a meter count from here.
     if (to.meter != null) to.meter_mark = to.compute_limit;
-    to.depth += from.depth;
-    to.nest += from.nest + 1;
+    // The counts of `from` already contain those of `to` when `to` runs
+    // further up in the chain of calls, so the greater one counts and
+    // not the sum: a sum doubles at each call back. `nest` goes above
+    // both, so no `clean_nest` of an outer frame equals it (gc.zig).
+    to.depth = @max(to.depth, from.depth);
+    to.nest = @max(to.nest, from.nest) + 1;
     // The levels of the recursion limit count from here: a child has
     // its own count, as in Tcl.
-    to.lev += from.lev;
+    to.lev = @max(to.lev, from.lev);
     to.lev_base = to.depth + to.lev;
     to.native_base = from.native_base;
     to.max_native = from.max_native;
@@ -1233,13 +1237,13 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
     }
     const s = enter(it, target);
     const r = callHidden(target, c, argv, global, space);
+    // `leave` frees the child when the command deleted it, so the
+    // capabilities go back before it.
+    target.capabilities = caps;
     const out = if (r) |v| carry(target, it, v) else |e| blk: {
         if (e == error.TclError) {
             // The hidden command is a command of the child, as Tcl gives
             // it in the trace (interp-20.50.1).
-    // `leave` frees the child when the command deleted it, so the
-    // capabilities go back before it.
-    target.capabilities = caps;
             if (value.newList(target.alloc(), argv)) |l| {
                 if (target.str(l)) |text| target.addErrorText(text) catch {} else |_| {}
             } else |_| {}
