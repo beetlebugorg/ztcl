@@ -5533,6 +5533,15 @@ test "oo: next reaches a method that the call defines again (#2599)" {
     });
 }
 
+test "oo: next passes the methods with a body after the end of the object (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method m {} {return A}}; oo::class create B {superclass A; method m args {return B}; method k args {return B}; method destroy {} {lappend ::r Bd; next}; method unknown args {lappend ::r Bu; next}}; oo::class create C {superclass B; method m {} {[self] destroy; next}; method destroy {} {rename [self] {}; list [catch {next} m] $m [catch {next 1} m] $m}; method unknown args {rename [self] {}; next}}; set r {}; list [catch {[C new] m} m] $m [[C new] destroy] [catch {[C new] zz} m] $m $r", "1 {no next method implementation} {0 {} 1 {wrong # args: should be \"next\"}} 1 {wrong # args: should be \"next method ?arg ...?\"} {}", null },
+        // Tcl crashes here, or makes an object of the class that ended.
+        .{ "oo::class create A {method variable args {[self] destroy; next {*}$args}; export variable}; catch {[A new] variable v} m; set m", "no next method implementation", null },
+        .{ "oo::class create M {superclass oo::class; method create args {[self] destroy; next {*}$args}}; M create K; list [catch {K create x} m] $m [info commands x]", "1 {no next method implementation} {}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
