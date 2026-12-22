@@ -124,3 +124,16 @@ test "chan reentry: the finalize method of a closed channel finds no channel (#2
         \\list $l [string map [list $c C] $m] $n
     );
 }
+
+test "chan reentry: a read handler that reads its channel leaves no unwritten bytes (#2597)" {
+    try both(0, "100000 0",
+        \\proc h {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize watch read}}
+        \\  read {if {[incr ::n] == 1} {for {set i 0} {$i < 6} {incr i} {read $ch 60000}}; string repeat z [lindex $args 0]}
+        \\}}
+        \\set c [chan create read h]
+        \\fconfigure $c -translation binary -buffersize 60000
+        \\set d [read $c 100000]; close $c
+        \\list [string length $d] [regexp -all {[^z]} $d]
+    );
+}
