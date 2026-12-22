@@ -156,3 +156,23 @@ test "chan reentry: a long read through zlib keeps no buffer of a fill (#2597)" 
     try t.expectEqualStrings("800000", try ev(&b.it, "string length [read $f]"));
     try t.expect(b.it.heap.stats.peak_bytes - before < 16 << 20);
 }
+
+test "chan reentry: a finalize method that opens channels at the end of an interpreter (#2597)" {
+    try both(@backingInt(Cap.interp), "0 60 0",
+        \\interp create k
+        \\proc count {} {incr ::made}
+        \\proc failed {} {incr ::bad}
+        \\set made 0; set bad 0
+        \\interp alias k count {} count; interp alias k failed {} failed
+        \\k eval {
+        \\  proc h {cmd ch args} {
+        \\    if {$cmd eq "finalize" && [incr ::n] < 4} {for {set i 0} {$i < 20} {incr i} {if {[catch {chan create read h}]} {failed} else {count}}}
+        \\    return {initialize finalize watch read}
+        \\  }
+        \\  for {set i 0} {$i < 4} {incr i} {chan create read h}
+        \\  set n 0
+        \\}
+        \\interp delete k
+        \\list $made $bad [llength [interp children]]
+    );
+}
