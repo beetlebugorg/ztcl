@@ -610,7 +610,7 @@ pub fn callTarget(it: *Interp, c: *Command, argv: []const Value) Error!Value {
 /// The command table: a hash map from the full name to the command. It
 /// also counts the keys in a namespace whose last part is an inlined
 /// name of the bytecode. With the count, the guard of the bytecode
-/// checks the table with a fixed number of lookups (`vm.recheck`).
+/// checks the table with a fixed number of lookups (`vm_guard.recheck`).
 /// The first check counts the keys one time. Each later change of the
 /// table then updates the count, so the start of an interpreter does
 /// not test each new key.
@@ -734,7 +734,7 @@ pub const Interp = struct {
     /// The last epoch where the current namespace, or its path, had a
     /// command with an inlined name. `setNs` clears it.
     ns_unsafe_epoch: u32 = 0,
-    /// The last results of `vm.shadowReached`, so a call between two
+    /// The last results of `vm_guard.shadowReached`, so a call between two
     /// namespaces does not look up each inlined name again.
     shadow_seen: [2]ShadowSeen = @splat(.{}),
     shadow_next: u1 = 0,

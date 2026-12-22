@@ -392,7 +392,7 @@ pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
 }
 
 /// Makes `space` the current namespace. The result of the guard of
-/// the inline forms (`vm.recheck`) depends on the namespace while a
+/// the inline forms (`vm_guard.recheck`) depends on the namespace while a
 /// namespace has a command with an inlined name, so a change of the
 /// namespace then clears that result.
 pub inline fn setNs(it: *Interp, space: []const u8) void {

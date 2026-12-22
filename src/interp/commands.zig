@@ -461,7 +461,7 @@ pub const Commands = struct {
     }
 };
 
-/// One result of `vm.shadowReached`: the namespace, the epoch of the
+/// One result of `vm_guard.shadowReached`: the namespace, the epoch of the
 /// check, and the result. A change of a command or of a namespace path
 /// changes the epoch.
 pub const ShadowSeen = struct {

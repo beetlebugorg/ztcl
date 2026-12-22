@@ -184,7 +184,7 @@ The file moves to `core/bytecode/` and splits:
 | New file | Lines today | Concern |
 |---|---|---|
 | `core/bytecode/code.zig` | 1 to 187 | `Op`, `Range`, and `Code`. |
-| `core/bytecode/guard.zig` | 188 to 243 | The guard of a compiled body. |
+| `core/bytecode/guard.zig` | 188 to 243 | The guard of a compiled body. Done in `src/vm_guard.zig`. |
 | `core/bytecode/compile.zig` | 244 to 1,413 | The compiler. |
 | `core/bytecode/exec.zig` | 1,414 to 1,735 | The executor. |
 | `core/bytecode/ops.zig` | 1,736 to the end | The instructions. |
