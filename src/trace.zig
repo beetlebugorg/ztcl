@@ -734,34 +734,7 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     it.dropElem();
     const t = cell.v.traced;
     if (t.precision) return true;
-    if (idx) |i| {
-        if (t.inner != .arr) return false;
-        if (!t.inner.arr.orderedRemove(i)) {
-            // A missing element with a trace still runs its unset traces,
-            // as in Tcl, where the trace keeps a place for the element.
-            try fireElemUnset(it, t, name, i, true);
-            return false;
-        }
-        if (t.env) |fam| @import("envshare.zig").removed(it, fam, i);
-        // The traces of the element go away before they run. The first
-        // pass can fail, and it changes no state. The second pass keeps the
-        // other traces in one pass.
-        try cmds.chargeEntries(it, t.list.items.len);
-        var gone: Traced = .{ .inner = .undef };
-        for (t.list.items) |tr| {
-            if (tr.elem == null or eql(tr.elem.?, i)) try gone.list.append(it.alloc(), tr);
-        }
-        var keep: usize = 0;
-        for (t.list.items) |tr| {
-            if (tr.elem != null and eql(tr.elem.?, i)) continue;
-            t.list.items[keep] = tr;
-            keep += 1;
-        }
-        if (keep != t.list.items.len) t.changes +%= 1;
-        t.list.shrinkRetainingCapacity(keep);
-        _ = try fire(it, &gone, name, i, op_unset);
-        return true;
-    }
+    if (idx) |i| return unsetElem(it, t, name, i, false);
     var link = t.busy;
     while (link) |l| : (link = l.next) l.wiped = true;
     const existed = t.inner != .undef;
@@ -802,6 +775,37 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     _ = try fire(it, &gone, name, null, op_unset);
     for (names.items) |e| try fireElemUnset(it, &gone, name, e, false);
     return existed;
+}
+
+/// Unsets element `i` of the array `t`. With `swap`, the last element takes
+/// its place, so the cost does not grow with the array.
+pub fn unsetElem(it: *Interp, t: *Traced, name: []const u8, i: []const u8, swap: bool) Error!bool {
+    if (t.inner != .arr) return false;
+    if (!if (swap) t.inner.arr.swapRemove(i) else t.inner.arr.orderedRemove(i)) {
+        // A missing element with a trace still runs its unset traces,
+        // as in Tcl, where the trace keeps a place for the element.
+        try fireElemUnset(it, t, name, i, true);
+        return false;
+    }
+    if (t.env) |fam| @import("envshare.zig").removed(it, fam, i);
+    // The traces of the element go away before they run. The first
+    // pass can fail, and it changes no state. The second pass keeps the
+    // other traces in one pass.
+    try cmds.chargeEntries(it, t.list.items.len);
+    var gone: Traced = .{ .inner = .undef };
+    for (t.list.items) |tr| {
+        if (tr.elem == null or eql(tr.elem.?, i)) try gone.list.append(it.alloc(), tr);
+    }
+    var keep: usize = 0;
+    for (t.list.items) |tr| {
+        if (tr.elem != null and eql(tr.elem.?, i)) continue;
+        t.list.items[keep] = tr;
+        keep += 1;
+    }
+    if (keep != t.list.items.len) t.changes +%= 1;
+    t.list.shrinkRetainingCapacity(keep);
+    _ = try fire(it, &gone, name, i, op_unset);
+    return true;
 }
 
 /// Whether Tcl keeps a place for element `i` of `t` with no trace of its
