@@ -2664,8 +2664,8 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (c.drv) |d| {
         try flushOut(it, c);
         try xform_mod.clearAll(it, c);
-        _ = try d.vt.seek(d, it, off + adjust, whence) orelse
-            return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
+        const to = std.math.add(i64, off, adjust) catch return badSeek(it, c);
+        _ = try d.vt.seek(d, it, to, whence) orelse return badSeek(it, c);
         c.rbuf.clearRetainingCapacity();
         c.rpos = 0;
         c.at_eof = false;
@@ -2675,10 +2675,11 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (c.mem) return memSeek(it, c, off, whence);
     // A pipe has no place to seek to.
-    if (c.kind == .pipe) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
+    if (c.kind == .pipe) return badSeek(it, c);
+    const to = std.math.add(i64, off, adjust) catch return badSeek(it, c);
     try flushOut(it, c);
     try xform_mod.clearAll(it, c);
-    switch (sys.seek(c.fd, off + adjust, @intCast(whence))) {
+    switch (sys.seek(c.fd, to, @intCast(whence))) {
         .at => {},
         .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error during seek on \"{s}\": ", .{c.name})),
     }
@@ -2690,6 +2691,10 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return Value.empty;
 }
 
+fn badSeek(it: *Interp, c: *Channel) Error {
+    return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
+}
+
 /// `seek` on a channel of `vfs.zig`: the position in the read buffer.
 fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
     const len: i64 = @intCast(c.rbuf.items.len);
@@ -2698,8 +2703,8 @@ fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
         1 => @intCast(c.rpos),
         else => len,
     };
-    const to = from + off;
-    if (to < 0) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
+    const to = from +| off;
+    if (to < 0) return badSeek(it, c);
     c.rpos = @intCast(@min(to, len));
     c.at_eof = false;
     return Value.empty;
@@ -2710,7 +2715,7 @@ fn cmdTell(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = try find(it, argv[1]);
     if (c.drv) |d| {
         const at = try d.vt.seek(d, it, 0, 1) orelse return .{ .int = -1 };
-        return .{ .int = at - @as(i64, @intCast(c.rbuf.items.len - c.rpos)) + @as(i64, @intCast(c.wbuf.items.len)) };
+        return .{ .int = at -| @as(i64, @intCast(c.rbuf.items.len - c.rpos)) +| @as(i64, @intCast(c.wbuf.items.len)) };
     }
     if (c.mem) return .{ .int = @intCast(c.rpos) };
     const at: i64 = switch (sys.seek(c.fd, 0, 1)) {
