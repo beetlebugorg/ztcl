@@ -1,0 +1,97 @@
+# What the programs may depend on and how large and slow to start they may
+# be (tools/bloat.tcl, #188). A new dependency needs the approval of the
+# owner (rule 7 of AGENTS.md). Each line is one row, a Tcl list.
+
+# The percent that a size or a count of instructions may grow over its row.
+margin 10
+
+# The packages of build.zig.zon: package NAME LICENSE SOURCE LICENSE-FILE
+# ?option?. SOURCE is the start of the URL, without the version. A package
+# with `option` must have `.lazy = true`: only a build option gets it.
+package ghostty MIT https://github.com/ghostty-org/ghostty/archive/refs/tags/vt- licenses/ghostty-MIT.txt
+package sqlite {public domain} https://sqlite.org/ licenses/sqlite.txt option
+
+# The C, C++, Objective-C, and assembly files in git: csource GLOB.
+csource src/jit/aotregion_elf.S
+# The test programs, the benchmarks, the examples, and the spike of a
+# Windows enclave: no part of a release.
+csource bench/*
+csource examples/*
+csource tests/*
+csource enclave/windows/*
+
+# The dynamic libraries. `lib load NAME`: a program loads it at its start.
+# `lib open NAME`: a program has the name and opens the library later, or
+# not at all. The DLLs of Windows are in ci/windows-imports.txt.
+#
+# Linux: the ztcl program of a release is static. The SDK of libztcl, and
+# a build with -Dcext=true, use glibc.
+lib load ld-linux-x86-64.so.2
+lib load ld-linux-aarch64.so.1
+lib load libc.so.6
+lib load libdl.so.2
+lib load libm.so.6
+lib load libpthread.so.0
+# Sound (ALSA), the GPU of ztcl::tensor (CUDA), and the name of the SDK
+# library itself.
+lib open libasound.so.2
+lib open libcuda.so.1
+lib open libtcl*.so
+# macOS: parts of the system. The ztcl program is linked with libSystem only.
+lib load libSystem.B.dylib
+lib open libobjc.A.dylib
+lib open AppKit.framework
+lib open AudioToolbox.framework
+lib open AVFoundation.framework
+lib open CoreAudio.framework
+lib open CoreFoundation.framework
+lib open CoreGraphics.framework
+lib open CoreServices.framework
+lib open Foundation.framework
+lib open IOKit.framework
+lib open Metal.framework
+lib open ScreenCaptureKit.framework
+lib open Security.framework
+lib open Virtualization.framework
+
+# The size of each file of a release, with no version in the name, in bytes
+# of v1.0.0-beta.26: size GLOB BYTES. `nosize GLOB`: no budget here.
+size libztcl-aarch64-macos.tar.gz 6471364
+size libztcl-x86_64-linux-gnu.tar.gz 21761381
+size libztcl-x86_64-macos.tar.gz 6885777
+size libztcl8.6-aarch64-macos.tar.gz 6465602
+size libztcl8.6-x86_64-linux-gnu.tar.gz 21727114
+size libztcl8.6-x86_64-macos.tar.gz 6876911
+size ztcl-aarch64-linux-musl.tar.gz 23333387
+size ztcl-aarch64-macos.tar.gz 8628271
+size ztcl-x86_64-linux-musl.tar.gz 25204233
+size ztcl-x86_64-macos.tar.gz 9142972
+size ztcl-x86_64-windows.zip 8790767
+size ztcl-runtime-aarch64-linux.gz 21708873
+size ztcl-runtime-aarch64-macos.gz 7074879
+size ztcl-runtime-sdk-aarch64-linux.gz 22975154
+size ztcl-runtime-sdk-aarch64-macos.gz 20838001
+size ztcl-runtime-sdk-x86_64-linux.gz 24357781
+size ztcl-runtime-sdk-x86_64-macos.gz 21763984
+size ztcl-runtime-sdk-x86_64-windows.gz 17108052
+size ztcl-runtime-speech-aarch64-linux.gz 718608
+size ztcl-runtime-speech-aarch64-macos.gz 194418
+size ztcl-runtime-speech-x86_64-linux.gz 790320
+size ztcl-runtime-speech-x86_64-macos.gz 237602
+size ztcl-runtime-speech-x86_64-windows.gz 981695
+size ztcl-runtime-x86_64-linux.gz 23550758
+size ztcl-runtime-x86_64-macos.gz 7574235
+size ztcl-runtime-x86_64-windows.gz 7215966
+size beetlebug-ztcl.tgz 8086392
+# tools/bench/size-report.tcl has the budget of ztcl.wasm.
+nosize ztcl-wasm.tar.gz
+nosize SHA256SUMS*
+nosize ztcl-runtimes.json*
+
+# The start: `run ARGS` is the run that the check counts, and `start KIND
+# CPU COUNT` is its count of user instructions. `release` is the program
+# of the release archive of v1.0.0-beta.26. `debug` is the program of `zig
+# build` with -Dcext=true or without it.
+run ci/start.tcl
+start release x86_64 598317
+start debug x86_64 430641882

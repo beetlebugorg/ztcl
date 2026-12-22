@@ -35,9 +35,10 @@ The tools of the ztcl repository: checks, benchmarks, generators, and test drive
 | `refdoc.tcl` | The entries of the command reference. ztk has the same copy. |
 | `doc-style.tcl` | The check of the form of command text on the pages. ztk has the same copy. |
 | `pe-imports.tcl` | The check of the DLLs that a Windows program loads at its start. ztk has the same copy. |
+| `bloat.tcl` | The check of the dependencies, the sizes, and the start of the programs against `ci/bloat.txt`. ztk has the same copy. |
 | `site-a11y.tcl` | The accessibility check of the built site in a headless Chromium. ztk has the same copy. |
 
-These four files stay at the top of `tools/`. ztk checks each copy against the file of ztcl at the same path (`tools/check-shared.sh` of ztk). Change them in both repositories.
+The files that ztk also has stay at the top of `tools/`. ztk checks each copy against the file of ztcl at the same path (`tools/check-shared.sh` of ztk). Change them in both repositories.
 
 ## How to run a tool
 

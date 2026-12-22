@@ -78,6 +78,15 @@ jobs:
         run: |
           npm pack --dry-run
           npm publish --dry-run --access public --tag latest
+      # The budget of the package (ci/bloat.txt). A run for a tag does not
+      # check it: the release exists then.
+      - name: Check the size of the package
+        if: inputs.tag == '' && github.ref_type != 'tag'
+        run: |
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          mkdir -p "$RUNNER_TEMP/pack"
+          (cd zig-out/npm && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          tclsh tools/bloat.tcl size "$RUNNER_TEMP/pack"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package
