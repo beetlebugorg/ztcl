@@ -196,3 +196,28 @@ test "trace add runs a command value with the trace words" {
     _ = try it.eval("trace add execution q enter $cb; q");
     try testing.expectEqualStrings("x;;write;c;::p;::q;rename;q;enter;", got[0..got_len]);
 }
+
+/// Calls the alias `del` of a child, which deletes the child.
+fn callDel(it: *tcl.Interp, _: []const tcl.Value, _: ?*interp.Cmd) interp.Error!tcl.Value {
+    return it.callWords(&.{.{ .str = "del" }});
+}
+
+test "a timer of a command value can delete its interpreter (ztcl#2597)" {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    const tk = @import("testkit.zig");
+    try it.allow(@backingInt(interp.Capability.event) | @backingInt(interp.Capability.interp));
+    it.hosts.event = .{ .now = tk.now, .sleep = tk.sleep };
+    _ = try it.eval("proc del c {incr ::n; interp delete $c}; set n 0");
+    for ([_][]const u8{ "after 0 $cb", "after idle [list $cb x]" }) |script| {
+        _ = try it.eval("interp create c; interp alias c del {} del c");
+        const x = it.children.get("c").?.it;
+        try x.setVar("cb", try x.commandValue("cb", callDel, null));
+        // The timer holds the value until its script ends.
+        _ = try x.eval(script);
+        _ = try it.eval("after 5 {set done 1}; vwait done");
+        try testing.expect(it.children.get("c") == null);
+    }
+    try testing.expectEqualStrings("2", try it.str(try it.eval("set n")));
+}

@@ -77,6 +77,18 @@ const tiny_model =
     \\set d
 ;
 
+/// Makes the folder DIR the root of `it`, with the files and channels.
+fn modelRoot(it: *tcl.Interp, dir: anytype) !void {
+    const linux = tcl.sys.os;
+    const rc = if (@import("builtin").os.tag == .macos)
+        linux.openat(dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+    else
+        linux.openat(dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+}
+
 test "speech: deinit frees a model and a stream with no close" {
     if (!on) return error.SkipZigTest;
     // The root of the interp is a temp folder of its own, so two runs
@@ -86,16 +98,102 @@ test "speech: deinit frees a model and a stream with no close" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    const linux = tcl.sys.os;
-    const rc = if (@import("builtin").os.tag == .macos)
-        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
-    else
-        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
-    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
-    it.fs.fd = @intCast(rc);
-    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+    try modelRoot(&it, tmp.dir);
     _ = try it.eval("package require ztcl::speech");
     try std.testing.expectEqualStrings("", try run(&it, tiny_model ++ "\nreturn"));
     try std.testing.expectEqualStrings("whisper", try run(&it, "set m [ztcl::speech load $d]; dict get [$m info] family"));
     try std.testing.expectEqualStrings("stream1", try run(&it, "$m stream"));
+}
+
+test "speech: a script of a stream can close the stream (ztcl#2597)" {
+    if (!on) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try modelRoot(&it, tmp.dir);
+    // The end of the text is a token of its own, so the model of zeros
+    // gives a text for each utterance.
+    _ = try it.eval("package require ztcl::speech");
+    _ = try run(&it, tiny_model);
+    _ = try run(&it,
+        \\set f [open $d/config.json]; set x [read $f]; close $f
+        \\set f [open $d/config.json w]; puts $f [string map {"eos_token_id\":0" "eos_token_id\":6"} $x]; close $f
+        \\set f [open $d/tokenizer.json w]; fconfigure $f -encoding utf-8
+        \\puts $f "{\"model\":{\"vocab\":{\"\u0120ab\":0,\"<|startoftranscript|>\":1,\"<|en|>\":2,\"<|translate|>\":3,\"<|transcribe|>\":4,\"<|notimestamps|>\":5,\"<|endoftext|>\":6}}}"
+        \\close $f
+    );
+    // `flush` runs the scripts, and the first one deletes the command.
+    try std.testing.expectEqualStrings("1 {}", try run(&it,
+        \\set m [ztcl::speech load $d]
+        \\set n 0
+        \\proc cb d {incr ::n; rename $::s {}}
+        \\set s [$m stream -end cb -final cb -partial cb -silence 200 -step 200]
+        \\set r {}
+        \\for {set i 0} {$i < 32000} {incr i} {lappend r [expr {0.5*sin($i*0.1)}]}
+        \\$s feed $r
+        \\$s feed [lrepeat 32000 0.0]
+        \\$s flush
+        \\list $n [info commands $s]
+    ));
+    // The event loop runs the scripts through the poller.
+    it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    try std.testing.expectEqualStrings("1 {}", try run(&it,
+        \\set n 0
+        \\set s [$m stream -end cb -final cb -partial cb -silence 200 -step 200]
+        \\$s feed $r
+        \\$s feed [lrepeat 32000 0.0]
+        \\after 60000 {set n late}
+        \\vwait n
+        \\list $n [info commands $s]
+    ));
+}
+
+fn realNow(_: ?*anyopaque) i64 {
+    return @divTrunc(@as(i64, @intCast(std.Io.Timestamp.now(std.testing.io, .awake).nanoseconds)), 1000);
+}
+
+fn realSleep(_: ?*anyopaque, us: i64) void {
+    std.testing.io.sleep(.fromMicroseconds(us), .awake) catch {};
+}
+
+/// Runs SCRIPT, whose last word makes a command, with the failure of
+/// allocation 0, 1, ... until it gives a result. `testing.allocator`
+/// finds each leak and each double free.
+fn sweep(script: []const u8, setup: []const u8) !void {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var fa = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var it: tcl.Interp = undefined;
+    try it.init(fa.allocator());
+    defer it.deinit();
+    try modelRoot(&it, tmp.dir);
+    _ = try it.eval("package require ztcl::speech");
+    _ = try run(&it, tiny_model);
+    // The name of the command goes in a namespace with a long name, so
+    // its full name is an allocation of the backing allocator.
+    _ = try it.eval("set ns [string repeat n 100000]; namespace eval $ns {}");
+    _ = try it.eval(setup);
+    var n: usize = 0;
+    while (n < 5000) : (n += 1) {
+        fa.fail_index = fa.alloc_index + n;
+        const r = it.eval(script);
+        fa.fail_index = std.math.maxInt(usize);
+        if (r) |_| break else |_| {}
+        // No poller of a stream that did not open stays.
+        try std.testing.expect(!tcl.device.active(&it));
+    }
+    try std.testing.expect(n > 5 and n < 5000);
+}
+
+test "speech: a failed allocation of stream frees the stream one time (ztcl#2597)" {
+    if (!on) return error.SkipZigTest;
+    try sweep("namespace eval $ns {$::m stream -language en -partial a -final b -end c}", "set m [ztcl::speech load $d]");
+}
+
+test "speech: a failed allocation of load frees the model (ztcl#2597)" {
+    if (!on) return error.SkipZigTest;
+    try sweep("namespace eval $ns {ztcl::speech::_load $::d}", "");
 }

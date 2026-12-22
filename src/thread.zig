@@ -325,6 +325,8 @@ pub const Worker = struct {
     /// after the end. Another thread reads it only under the group lock.
     it: ?*Interp = null,
     os: ?OsThread = null,
+    /// The next record of `Group.zombies`.
+    next_zombie: ?*Worker = null,
     is_main: bool = false,
     /// The isolation level of the thread, for the count of its level.
     level: Isolation = .interp,
@@ -471,8 +473,9 @@ pub const Group = struct {
     workers: std.ArrayList(*Worker) = .empty,
     /// Ended joinable threads that no join took yet.
     ended: std.ArrayList(*Worker) = .empty,
-    /// Ended threads that wait for their OS join.
-    zombies: std.ArrayList(*Worker) = .empty,
+    /// Ended threads that wait for their OS join, linked through
+    /// `Worker.next_zombie`: an end of a thread allocates no memory here.
+    zombies: ?*Worker = null,
     next_id: u64 = 1,
     limits: Limits,
     /// The threads that run, the main thread not counted.
@@ -641,7 +644,6 @@ pub fn endGroup(host: *Interp) void {
     g.finalizers.deinit(g.gpa);
     g.workers.deinit(g.gpa);
     g.ended.deinit(g.gpa);
-    g.zombies.deinit(g.gpa);
     drainQueue(g, w);
     w.queue.deinit(g.alloc());
     closeWake(w);
@@ -657,32 +659,33 @@ pub fn endGroup(host: *Interp) void {
     g.gpa.destroy(g);
 }
 
+/// Puts an ended thread in `zombies`. The caller holds the group lock.
+pub fn addZombie(g: *Group, w: *Worker) void {
+    w.next_zombie = g.zombies;
+    g.zombies = w;
+}
+
 /// Joins each ended thread and frees its record.
 fn reapAll(g: *Group) void {
+    reapZombies(g);
     g.lock.lock();
-    const zs = g.zombies.toOwnedSlice(g.gpa) catch &.{};
-    const es = g.ended.toOwnedSlice(g.gpa) catch &.{};
+    var es = g.ended;
+    g.ended = .empty;
     g.lock.unlock();
-    for (zs) |z| freeWorker(g, z);
-    for (es) |e| freeWorker(g, e);
-    g.gpa.free(zs);
-    g.gpa.free(es);
+    for (es.items) |e| freeWorker(g, e);
+    es.deinit(g.gpa);
 }
 
 /// Joins the threads that ended with no join. The caller holds no lock.
 pub fn reapZombies(g: *Group) void {
     g.lock.lock();
-    if (g.zombies.items.len == 0) {
-        g.lock.unlock();
-        return;
-    }
-    const zs = g.zombies.toOwnedSlice(g.gpa) catch {
-        g.lock.unlock();
-        return;
-    };
+    var next = g.zombies;
+    g.zombies = null;
     g.lock.unlock();
-    for (zs) |z| freeWorker(g, z);
-    g.gpa.free(zs);
+    while (next) |z| {
+        next = z.next_zombie;
+        freeWorker(g, z);
+    }
 }
 
 fn freeWorker(g: *Group, w: *Worker) void {
@@ -861,6 +864,12 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     reapZombies(g);
     const text = g.alloc().dupe(u8, script) catch return groupFull(it, error.GroupFull);
     var st = try startOf(it);
+    // The new OS thread closes the copy of the root folder. Until its
+    // spawn, each error return closes it here.
+    var own_fd = true;
+    defer if (comptime fd_root) {
+        if (own_fd and st.fs_fd >= 0) closeFd(st.fs_fd);
+    };
     if (o.caps) |c| st.caps &= c;
     const stack = std.math.clamp(o.stack orelse default_stack, min_stack, max_stack);
     st.max_native = nativeFor(stack);
@@ -914,9 +923,6 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
-        if (comptime fd_root) {
-            if (st.fs_fd >= 0) closeFd(st.fs_fd);
-        }
         return it.failCode("ZTCL ISOLATION LEVEL", "the level {s} is not available on this platform yet", .{@tagName(o.isolation)});
     }
     const iso = if (comptime iso_ok) (if (o.isolation != .interp) @import("isothread.zig").prepare(it, w, st, o.host_files, o.write, o.isolation == .vm, o.guest) catch |e| {
@@ -924,9 +930,6 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
-        if (comptime fd_root) {
-            if (st.fs_fd >= 0) closeFd(st.fs_fd);
-        }
         return e;
     } else null) else null;
     g.next_id += 1;
@@ -952,6 +955,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.gpa.destroy(w);
         return it.failCode("THREAD CREATE", "the system refused a new thread", .{});
     };
+    own_fd = false;
     while (w.state == .starting) g.ev.wait(&g.lock, slice_ns);
     const ok = w.state != .failed;
     // The thread or the bridge took the reservation.
@@ -1197,7 +1201,7 @@ pub fn failStart(w: *Worker, st: Start) void {
     if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += w.steps;
     // The creator frees nothing: the record goes to the zombies, and a
     // later reap joins the thread.
-    g.zombies.append(g.gpa, w) catch {};
+    addZombie(g, w);
     g.lock.unlock();
     g.ev.signal();
 }
@@ -1300,9 +1304,9 @@ fn retireLocked(w: *Worker, left: u64) void {
     if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += @min(left, w.steps);
     countRunning(g, w, false);
     if (w.joinable and !g.stopping) {
-        g.ended.append(g.gpa, w) catch g.zombies.append(g.gpa, w) catch {};
+        g.ended.append(g.gpa, w) catch addZombie(g, w);
     } else {
-        g.zombies.append(g.gpa, w) catch {};
+        addZombie(g, w);
     }
     g.lock.unlock();
     g.ev.signal();

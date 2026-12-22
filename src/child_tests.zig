@@ -628,3 +628,77 @@ test "the channels of a tree of interps have one count of names, and no share re
         \\list $l $r [catch {fconfigure sock0 -sockname}] [catch {fconfigure sock1}]
     ));
 }
+
+test "a failed allocation of interp create keeps no child in the table (ztcl#2597)" {
+    var fa = std.testing.FailingAllocator.init(t.allocator, .{});
+    var it: tcl.Interp = undefined;
+    try it.init(fa.allocator());
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The long name makes the namespace of the command, which `create`
+    // makes after the child is in the table, an allocation of its own.
+    _ = try ev(&it, "set name [string repeat n 200000]::i");
+    for ([_][]const u8{ "interp create $name", "interp create -safe $name" }) |script| {
+        var n: usize = 0;
+        while (n < 5000) : (n += 1) {
+            fa.fail_index = fa.alloc_index + n;
+            const r = it.eval(script);
+            fa.fail_index = std.math.maxInt(usize);
+            if (r) |_| break else |_| {}
+            try t.expectEqual(@as(usize, 0), it.children.count());
+        }
+        try t.expect(n > 5 and n < 5000);
+        _ = try ev(&it, "interp delete $name; namespace delete [string repeat n 200000]");
+    }
+}
+
+fn noCommand(_: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.interp.Error!tcl.Value {
+    return tcl.Value.empty;
+}
+
+test "a failed allocation of Commands.put changes nothing (ztcl#2597)" {
+    const Commands = @import("interp/commands.zig").Commands;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var c: tcl.interp.Command = .{ .name = "x", .impl = .{ .native = noCommand } };
+    // `base` has the key "b0" to "b39", as in a safe child.
+    var from: Commands = .{};
+    for (0..40) |i| try from.put(a, try std.fmt.allocPrint(a, "b{d}", .{i}), &c);
+    const base = try from.makeBase(a);
+    var own: Commands = .{};
+    for (0..40) |i| try own.put(a, try std.fmt.allocPrint(a, "b{d}", .{i}), &c);
+    try own.share(a, base);
+    try own.recount(a);
+    var d: tcl.interp.Command = .{ .name = "y", .impl = .{ .native = noCommand } };
+    for (0..80) |i| {
+        // A key of the base, then a key that is new.
+        const key = if (i < 40) try std.fmt.allocPrint(a, "b{d}", .{i}) else try std.fmt.allocPrint(a, "s{d}::n", .{i});
+        const was = own.get(key);
+        const count = own.count();
+        var n: usize = 0;
+        while (true) : (n += 1) {
+            var fa = t.FailingAllocator.init(a, .{ .fail_index = n });
+            if (own.put(fa.allocator(), key, &d)) |_| break else |_| {}
+            try t.expectEqual(was, own.get(key));
+            try t.expectEqual(count, own.count());
+        }
+        try t.expect(n > 0);
+        try t.expectEqual(&d, own.get(key).?);
+        try t.expectEqual(if (i < 40) count else count + 1, own.count());
+    }
+}
+
+test "a failed allocation of Interp.init leaks nothing (ztcl#2597)" {
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        var fa = t.FailingAllocator.init(t.allocator, .{ .fail_index = n });
+        var it: tcl.Interp = undefined;
+        if (it.init(fa.allocator())) |_| {
+            it.deinit();
+            break;
+        } else |_| {}
+        try t.expectEqual(fa.allocated_bytes, fa.freed_bytes);
+    }
+    try t.expect(n > 0);
+}

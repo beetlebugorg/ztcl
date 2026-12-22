@@ -261,6 +261,7 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     hp.* = h;
+    errdefer release(hp, gpa);
     var n: usize = 1;
     var name: []const u8 = undefined;
     while (true) : (n += 1) {
@@ -526,6 +527,11 @@ const StreamH = struct {
     end: []u8,
     language: ?[]u8,
     mode: []u8,
+    /// The calls of `deliver` that run now. A script of the stream can
+    /// delete the command: `gone` is then true, and the last `deliver`
+    /// frees the record.
+    busy: u32 = 0,
+    gone: bool = false,
 };
 
 const stream_usage = "MODEL stream ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-threads N? ?-step MS? ?-silence MS? ?-partial SCRIPT? ?-final SCRIPT? ?-end SCRIPT?";
@@ -581,20 +587,24 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
         if (!known) return fail(it, "ztcl::speech: unknown language \"{s}\": must be auto or one of the list of \"MODEL info\"", .{l});
     }
     const sh = try gpa.create(StreamH);
-    errdefer gpa.destroy(sh);
-    sh.* = .{ .stream = null, .model = h, .it = it, .partial = try gpa.dupe(u8, partial), .final = try gpa.dupe(u8, final), .end = try gpa.dupe(u8, end), .language = if (language) |l| try gpa.dupe(u8, l) else null, .mode = try gpa.dupe(u8, mode) };
-    cfg.opts.language = sh.language;
-    cfg.opts.mode = sh.mode;
-    sh.stream = stream_mod.Stream.open(std.heap.smp_allocator, h.model, cfg) catch {
-        freeStreamH(sh, gpa);
-        return error.OutOfMemory;
-    };
-    h.refs += 1;
-    device.addPoller(it, .{ .ctx = sh, .poll = pollStream, .close = closeStream }) catch |e| {
+    sh.* = .{ .stream = null, .model = h, .it = it, .partial = &.{}, .final = &.{}, .end = &.{}, .language = null, .mode = &.{} };
+    // The one release for each error below. Each step accepts a record
+    // that is made in part.
+    errdefer {
+        device.removePoller(it, sh);
         stopStream(sh, gpa);
         freeStreamH(sh, gpa);
-        return e;
-    };
+    }
+    sh.partial = try gpa.dupe(u8, partial);
+    sh.final = try gpa.dupe(u8, final);
+    sh.end = try gpa.dupe(u8, end);
+    if (language) |l| sh.language = try gpa.dupe(u8, l);
+    sh.mode = try gpa.dupe(u8, mode);
+    cfg.opts.language = sh.language;
+    cfg.opts.mode = sh.mode;
+    sh.stream = stream_mod.Stream.open(std.heap.smp_allocator, h.model, cfg) catch return error.OutOfMemory;
+    h.refs += 1;
+    try device.addPoller(it, .{ .ctx = sh, .poll = pollStream, .close = closeStream });
     var n: usize = 1;
     var name: []const u8 = undefined;
     while (true) : (n += 1) {
@@ -637,7 +647,7 @@ fn streamGone(it: *Interp, c: *interp.Command) void {
     const sh: *StreamH = @ptrCast(@alignCast(c.ctx orelse return));
     device.removePoller(it, sh);
     stopStream(sh, it.heap.backing);
-    freeStreamH(sh, it.heap.backing);
+    if (sh.busy > 0) sh.gone = true else freeStreamH(sh, it.heap.backing);
     c.ctx = null;
 }
 
@@ -653,6 +663,11 @@ fn streamError(it: *Interp, e: anyerror) Error {
 /// `cur` is null for `flush`, which runs the scripts at once.
 fn deliver(cur: ?*Interp, it: *Interp, sh: *StreamH) Error!bool {
     const s = sh.stream orelse return false;
+    sh.busy += 1;
+    defer {
+        sh.busy -= 1;
+        if (sh.gone and sh.busy == 0) freeStreamH(sh, it.heap.backing);
+    }
     try cmds.chargeWork(it, s.takeMadds() *| tv.work.madd);
     var list: std.ArrayList(stream_mod.Result) = .empty;
     const sa = std.heap.smp_allocator;

@@ -399,3 +399,90 @@ test "thread::create -caps gives the exact set: no clock in an empty list (ztcl#
     try testing.expectEqualStrings("{} {}", try it.str(try it.eval("set t [thread::create -caps {}]; thread::send $t {list [info commands clock] [info commands after]}")));
     try testing.expectEqualStrings("clock", try it.str(try it.eval("set t [thread::create]; thread::send $t {info commands clock}")));
 }
+
+test "tsv::lpop and lpush read an index with no call of a script (ztcl#2597)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    // A `lindex` of the script that empties the list in use.
+    const v = try it.eval(
+        \\proc ::lindex args {incr ::calls; tsv::set a k {}; return 3}
+        \\set calls 0
+        \\foreach x {1 2 3 4} {tsv::lpush a k $x end}
+        \\set r [tsv::lpop a k end-0]
+        \\tsv::lpush a k z 0+1
+        \\lappend r [tsv::get a k] $calls [catch {tsv::lpop a k x} m] $m
+    );
+    try testing.expectEqualStrings("4 {1 z 2 3} 0 1 {bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?}", try it.str(v));
+}
+
+test "tpool::cancel sets its variable with no lock held (ztcl#2597)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    // The trace posts to the same pool.
+    const v = try it.eval(
+        \\set p [tpool::create -minworkers 0 -maxworkers 1]
+        \\trace add variable v write {apply {args {set ::j [tpool::post $::p {expr 2}]}}}
+        \\set r [tpool::cancel $p {} v]
+        \\tpool::wait $p $j
+        \\list $r $v [tpool::get $p $j]
+    );
+    try testing.expectEqualStrings("{} {} 2", try it.str(v));
+}
+
+/// The lowest free descriptor of the process.
+fn freeFd() !i32 {
+    const linux = std.os.linux;
+    const rc = linux.fcntl(1, linux.F.DUPFD_CLOEXEC, 3);
+    if (linux.errno(rc) != .SUCCESS) return error.SkipZigTest;
+    _ = linux.close(@intCast(rc));
+    return @intCast(rc);
+}
+
+test "a thread::create that fails closes its copy of the root folder (ztcl#2597)" {
+    if (!thread.supported or @import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const linux = std.os.linux;
+    const rc = linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.thread));
+    const g = it.worker.?.group;
+    const fd = try freeFd();
+
+    // The count limit of the level.
+    const li = @backingInt(thread.Isolation.interp);
+    const running = g.level_running[li];
+    g.level_running[li] = std.math.maxInt(u32);
+    try testing.expectError(error.TclError, thread.create(&it, "", false, false));
+    g.level_running[li] = running;
+    try testing.expectEqual(fd, try freeFd());
+
+    // The end of the group.
+    g.stopping = true;
+    try testing.expectError(error.TclError, thread.create(&it, "", false, false));
+    g.stopping = false;
+    try testing.expectEqual(fd, try freeFd());
+
+    // The memory of the worker, of the list of workers, and of the start
+    // of the OS thread.
+    const gpa = g.gpa;
+    var n: usize = 0;
+    while (n < 3) : (n += 1) {
+        g.workers.shrinkAndFree(gpa, g.workers.items.len);
+        var fa = testing.FailingAllocator.init(gpa, .{ .fail_index = n });
+        g.gpa = fa.allocator();
+        const r = thread.create(&it, "", false, false);
+        g.gpa = gpa;
+        if (r) |_| break else |_| {}
+        try testing.expectEqual(fd, try freeFd());
+    }
+    try testing.expect(n >= 2);
+}

@@ -292,8 +292,16 @@ pub const Commands = struct {
     }
 
     /// Puts `c` under `key`. A new key is stored with its leading "::".
+    /// Each allocation is before the first change, so an error leaves the
+    /// table as it was.
     pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
         t.tidy();
+        const stored = if (t.map.contains(key)) key else blk: {
+            const k = try withColons(a, key);
+            try t.map.ensureUnusedCapacity(a, 1);
+            if (t.per_ns_valid) try t.per_ns.ensureUnusedCapacity(a, 1);
+            break :blk k;
+        };
         // A key of `base` that the child had: the new entry hides it, and
         // the counts see no new key.
         var from_base: ?*Command = null;
@@ -305,9 +313,9 @@ pub const Commands = struct {
                 t.hid += 1;
             }
         };
-        const gop = try t.map.getOrPut(a, key);
+        const gop = t.map.getOrPutAssumeCapacity(key);
         if (from_base) |bc| {
-            gop.key_ptr.* = try withColons(a, key);
+            gop.key_ptr.* = stored;
             if (t.counted) {
                 const was = shadowOf(key, bc);
                 const now = shadowOf(key, c);
@@ -318,12 +326,9 @@ pub const Commands = struct {
             return;
         }
         if (!gop.found_existing) {
-            gop.key_ptr.* = try withColons(a, key);
+            gop.key_ptr.* = stored;
             if (t.per_ns_valid) {
-                const n = t.per_ns.getOrPut(a, spaceOf(gop.key_ptr.*)) catch |e| {
-                    t.per_ns_valid = false;
-                    return e;
-                };
+                const n = t.per_ns.getOrPutAssumeCapacity(spaceOf(stored));
                 n.value_ptr.* = if (n.found_existing) n.value_ptr.* + 1 else 1;
             }
             if (oddObjText(key)) t.obj_text = true;
