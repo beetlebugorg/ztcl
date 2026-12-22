@@ -4022,6 +4022,31 @@ test "format: a %c, a width, and a precision outside 32 bits (#2599)" {
     }
 }
 
+test "format: the order and the codes of the errors (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach c {
+        \\{%} {%d} {%s%s a} {%1$s-%s a b} {%s-%1$s a b} {%3$s a b} {%0$s a} {%y 1} {%y} {%l 1} {%5} {%1$*d 5} {%1$.*d 5}
+        \\{%*y 5} {%*d x} {%.*d x} {%1$*d x} {%.*d 5} {{%2$s %1$} a b} {%1$s% a} {%5% 1} {{%1$s %%} a} {%éx 1} {%5.-3d 3} {%$d 1} {%1$*2$s 4 a} {%99999999999d}
+        \\{%99999999999999999999$s a} {%99999999999999999999s a} {%lld x} 
+        \\} {
+        \\    lappend r $c [catch {format {*}$c} m o] $m [expr {[dict exists $o -errorcode] ? [dict get $o -errorcode] : ""}]
+        \\}
+        \\lappend r [catch {format %llu x} m] [expr {$tcl_version < 9 ? $m eq "unsigned bignum format is invalid" : $m eq {expected integer but got "x"}}]
+        \\join $r "\n"
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "%\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%d\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%s%s a\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%1$s-%s a b\n1\ncannot mix \"%\" and \"%n$\" conversion specifiers\nTCL FORMAT MIXEDSPECTYPES\n%s-%1$s a b\n1\ncannot mix \"%\" and \"%n$\" conversion specifiers\nTCL FORMAT MIXEDSPECTYPES\n%3$s a b\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%0$s a\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%y 1\n1\nbad field specifier \"y\"\nTCL FORMAT BADTYPE\n%y\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%l 1\n1\nformat string ended in middle of field specifier\nTCL FORMAT INCOMPLETE\n%5\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%1$*d 5\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%1$.*d 5\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%*y 5\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%*d x\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%.*d x\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%1$*d x\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%.*d 5\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n{%2$s %1$} a b\n1\nformat string ended in middle of field specifier\nTCL FORMAT INCOMPLETE\n%1$s% a\n1\ncannot mix \"%\" and \"%n$\" conversion specifiers\nTCL FORMAT MIXEDSPECTYPES\n%5% 1\n1\nbad field specifier \"%\"\nTCL FORMAT BADTYPE\n{%1$s %%} a\n0\na %\n\n%éx 1\n1\nbad field specifier \"é\"\nTCL FORMAT BADTYPE\n%5.-3d 3\n1\nbad field specifier \"-\"\nTCL FORMAT BADTYPE\n%$d 1\n1\nbad field specifier \"$\"\nTCL FORMAT BADTYPE\n%1$*2$s 4 a\n1\nbad field specifier \"$\"\nTCL FORMAT BADTYPE\n%99999999999d\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%99999999999999999999$s a\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%99999999999999999999s a\n1\nmax size for a Tcl value exceeded\nTCL FORMAT OVERFLOW\n%lld x\n1\nexpected integer but got \"x\"\nTCL VALUE NUMBER\n1\n1",
+        "%\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%d\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%s%s a\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%1$s-%s a b\n1\ncannot mix \"%\" and \"%n$\" conversion specifiers\nTCL FORMAT MIXEDSPECTYPES\n%s-%1$s a b\n1\ncannot mix \"%\" and \"%n$\" conversion specifiers\nTCL FORMAT MIXEDSPECTYPES\n%3$s a b\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%0$s a\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%y 1\n1\nbad field specifier \"y\"\nTCL FORMAT BADTYPE\n%y\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%l 1\n1\nformat string ended in middle of field specifier\nTCL FORMAT INCOMPLETE\n%5\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%1$*d 5\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%1$.*d 5\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%*y 5\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%*d x\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%.*d x\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%1$*d x\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%.*d 5\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n{%2$s %1$} a b\n1\nformat string ended in middle of field specifier\nTCL FORMAT INCOMPLETE\n%1$s% a\n1\ncannot mix \"%\" and \"%n$\" conversion specifiers\nTCL FORMAT MIXEDSPECTYPES\n%5% 1\n1\nbad field specifier \"%\"\nTCL FORMAT BADTYPE\n{%1$s %%} a\n0\na %\n\n%éx 1\n1\nbad field specifier \"é\"\nTCL FORMAT BADTYPE\n%5.-3d 3\n1\nbad field specifier \"-\"\nTCL FORMAT BADTYPE\n%$d 1\n1\nbad field specifier \"$\"\nTCL FORMAT BADTYPE\n%1$*2$s 4 a\n1\nbad field specifier \"$\"\nTCL FORMAT BADTYPE\n%99999999999d\n1\nnot enough arguments for all format specifiers\nTCL FORMAT FIELDVARMISMATCH\n%99999999999999999999$s a\n1\n\"%n$\" argument index out of range\nTCL FORMAT INDEXRANGE\n%99999999999999999999s a\n1\nmax size for a Tcl value exceeded\nTCL FORMAT OVERFLOW\n%lld x\n1\nexpected integer but got \"x\"\nTCL VALUE NUMBER\n1\n1",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

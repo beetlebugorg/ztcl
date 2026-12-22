@@ -1,2 +1,2 @@
 <!-- area: Compatibility -->
-- **`format` gives the values and the errors of Tcl** (#2599): `%e` and `%g` round by the exact value of the double, so `format %.2e 1.125` is `1.12e+00`. A precision above 300 gives all its digits, up to 268,435,456, and uses compute units.
+- **`format` gives the values and the errors of Tcl** (#2599): `%e` and `%g` round by the exact value of the double, so `format %.2e 1.125` is `1.12e+00`. A precision above 300 gives all its digits, up to 268,435,456, and uses compute units. The flags of `%+llx` and `%-05s`, `%p` of 0, and the 0 of `%#o` are right, and Tcl 9.1 has `%a`, `%A`, and the sizes `I`, `I32`, and `I64`. A NaN, a second size as in `%hhd`, and a `%c` outside 32 bits are errors, and each error has its error code.

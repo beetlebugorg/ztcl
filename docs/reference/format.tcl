@@ -86,12 +86,12 @@ command format {
     error {format %d 1.5} {expected integer but got "1.5"} {TCL VALUE NUMBER}
     error {format %f abc} {expected floating-point number but got "abc"} {TCL VALUE NUMBER}
     error {format %f NaN} {floating point value is Not a Number} {TCL VALUE DOUBLE NAN}
-    error {format %s%s a} {not enough arguments for all format specifiers} NONE
-    error {format {%1$s-%s} a b} {cannot mix "%" and "%n$" conversion specifiers} NONE
-    error {format {%3$s} a b} {"%n$" argument index out of range} NONE
-    error {format %y 1} {bad field specifier "y"} NONE
-    error {format %l 1} {format string ended in middle of field specifier} NONE -note {A size with no conversion letter after it.}
-    error {format %jd 1} {bad field specifier "j"} NONE -tcl 8.6
+    error {format %s%s a} {not enough arguments for all format specifiers} {TCL FORMAT FIELDVARMISMATCH}
+    error {format {%1$s-%s} a b} {cannot mix "%" and "%n$" conversion specifiers} {TCL FORMAT MIXEDSPECTYPES}
+    error {format {%3$s} a b} {"%n$" argument index out of range} {TCL FORMAT INDEXRANGE}
+    error {format %y 1} {bad field specifier "y"} {TCL FORMAT BADTYPE}
+    error {format %l 1} {format string ended in middle of field specifier} {TCL FORMAT INCOMPLETE} -note {A size with no conversion letter after it.}
+    error {format %jd 1} {bad field specifier "j"} {TCL FORMAT BADTYPE} -tcl 8.6
     error {format %d 1_000} {expected integer but got "1_000"} {TCL VALUE NUMBER} -tcl 8.6
     error {format} {wrong # args: should be "format formatString ?arg ...?"} {TCL WRONGARGS}
 }

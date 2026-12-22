@@ -590,6 +590,8 @@ const ObjArgs = struct {
     a: std.mem.Allocator,
     msg: *[]const u8,
 
+    pub const Fail = error{ Format, OutOfMemory };
+
     pub fn str(s: ObjArgs, k: usize) error{ Format, OutOfMemory }![]const u8 {
         return obj.text(s.objv[k]);
     }
