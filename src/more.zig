@@ -1542,8 +1542,14 @@ fn skipWs(s: []const u8, from: usize) usize {
     return i;
 }
 
-/// `scan string format ?varName ...?`. With no variables, the result
-/// is the list of the values.
+/// The count of the first characters of `s` that are the first ones of
+/// `word`, in any case.
+fn foldedStart(s: []const u8, word: []const u8) usize {
+    var n: usize = 0;
+    while (n < @min(s.len, word.len) and std.ascii.toLower(s[n]) == word[n]) n += 1;
+    return n;
+}
+
 /// Marks a position of `%n$` that received no value.
 const unset_mark: Value = .{ .str = "\x00unset" };
 
@@ -1558,6 +1564,8 @@ fn place(a: std.mem.Allocator, out: *std.ArrayList(Value), target: ?usize, v: Va
     out.items[k] = v;
 }
 
+/// `scan string format ?varName ...?`. With no variables, the result
+/// is the list of the values.
 pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3) return it.wrongArgs("scan string format ?varName ...?");
     const a = it.alloc();
@@ -1568,6 +1576,9 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var si: usize = 0;
     var fi: usize = 0;
     var wanted: usize = 0;
+    // The conversions done, also with `*`. When the input ends before
+    // the first one, the result is an underflow.
+    var done: usize = 0;
     var under = false;
     var stopped = false;
     var saw_xpg = false;
@@ -1594,9 +1605,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 if (std.mem.startsWith(u8, s[si..], lit)) {
                     si += lit.len;
                 } else {
-                    // The end of the input before any conversion is an
-                    // underflow.
-                    if (si >= s.len and out.items.len == 0) under = true;
+                    if (si >= s.len and done == 0) under = true;
                     stopped = true;
                 }
             }
@@ -1662,12 +1671,13 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (!suppress) wanted += 1;
         if (stopped) continue;
         if (conv == 'n') {
+            done += 1;
             if (!suppress) try place(a, &out, target, .{ .int = @intCast(cmds.charCount(s[0..si])) });
             continue;
         }
         if (conv != 'c' and conv != '[') si = skipWs(s, si);
         if (si >= s.len) {
-            if (out.items.len == 0) under = true;
+            if (done == 0) under = true;
             stopped = true;
             continue;
         }
@@ -1678,6 +1688,10 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             var k: usize = 0;
             while (k < width and limit < s.len) : (k += 1) limit += ucd.next(s, limit).len;
         }
+        // A number that ends too early is an underflow when it has all
+        // the characters of its width, or with no width at the end of
+        // the input.
+        const cut = if (width != 0) si +| width else s.len;
         var v: Value = undefined;
         switch (conv) {
             'c' => {
@@ -1706,19 +1720,32 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             'f', 'e', 'g' => {
                 const start = si;
                 if (si < limit and (s[si] == '-' or s[si] == '+')) si += 1;
-                if (si + 3 <= limit and std.ascii.eqlIgnoreCase(s[si .. si + 3], "inf")) {
+                const inf = foldedStart(s[si..limit], "infinity");
+                if (inf >= 3) {
                     const neg = s[start] == '-';
-                    si += if (si + 8 <= limit and std.ascii.eqlIgnoreCase(s[si .. si + 8], "infinity")) 8 else 3;
+                    si += if (inf == 8) 8 else 3;
+                    done += 1;
                     if (!suppress) try place(a, &out, target, .{ .double = if (neg) -std.math.inf(f64) else std.math.inf(f64) });
                     continue;
                 }
-                const after_sign = si;
-                while (si < limit and std.ascii.isDigit(s[si])) si += 1;
-                if (si < limit and s[si] == '.') {
+                // Only `%*f` reads a NaN. The start of one is a number
+                // that ends too early.
+                const nan = foldedStart(s[si..limit], "nan");
+                if (nan == 3 and suppress) {
+                    si += value.scanNumber(s[si..limit], .{}).end;
+                    done += 1;
+                    continue;
+                }
+                const word = inf + if (nan < 3) nan else 0;
+                const from = si;
+                si += word;
+                while (word == 0 and si < limit and std.ascii.isDigit(s[si])) si += 1;
+                if (word == 0 and si < limit and s[si] == '.') {
                     si += 1;
                     while (si < limit and std.ascii.isDigit(s[si])) si += 1;
                 }
-                if (si < limit and (s[si] == 'e' or s[si] == 'E')) {
+                // An exponent has a digit before it.
+                if (si < limit and (s[si] == 'e' or s[si] == 'E') and std.mem.indexOfAny(u8, s[from..si], "0123456789") != null) {
                     var e = si + 1;
                     if (e < limit and (s[e] == '-' or s[e] == '+')) e += 1;
                     if (e < limit and std.ascii.isDigit(s[e])) {
@@ -1727,15 +1754,13 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     }
                 }
                 const d = std.fmt.parseFloat(f64, s[start..si]) catch {
-                    if (after_sign >= s.len and out.items.len == 0) under = true;
-                    si = start;
+                    if (si == cut and done == 0) under = true;
                     stopped = true;
                     continue;
                 };
                 v = .{ .double = d };
             },
             else => {
-                const start = si;
                 var neg = false;
                 if (si < limit and (s[si] == '-' or s[si] == '+')) {
                     neg = s[si] == '-';
@@ -1773,8 +1798,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     n = sum[0];
                 }
                 if (si == digits and !(conv == 'i' and base != 10)) {
-                    if (si >= s.len and out.items.len == 0) under = true;
-                    si = start;
+                    if (si == cut and done == 0) under = true;
                     stopped = true;
                     continue;
                 }
@@ -1811,6 +1835,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 }
             },
         }
+        done += 1;
         if (!suppress) try place(a, &out, target, v);
     }
     if (saw_xpg) {
