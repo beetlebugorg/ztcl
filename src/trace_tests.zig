@@ -73,3 +73,20 @@ test "a write trace that removes itself changes the result of the write (ztcl#25
         .{ "proc t args {trace remove variable ::v write t; unset ::v}; set v 0; trace add variable v write t; list [set v 2] [info exists v]", "{} 0" },
     });
 }
+
+test "lset and the dict commands give the value after the write traces (ztcl#2599)" {
+    const start = "set d {a 1}; trace add variable d write {set ::d {q r};#}; ";
+    try check(&.{
+        .{ start ++ "lset d 0 9", "q r" },
+        .{ start ++ "dict set d a 2", "q r" },
+        .{ start ++ "dict unset d a", "q r" },
+        .{ start ++ "dict incr d a", "q r" },
+        .{ start ++ "dict append d a 2", "q r" },
+        .{ start ++ "dict lappend d a 2", "q r" },
+        .{ start ++ "proc p {} {global d; dict set d a 2; dict set d a 3}; p", "q r" },
+        // The trace unsets the variable.
+        .{ "set d {a 1}; trace add variable d write {unset ::d;#}; list [dict set d a 2] [info exists d]", "{} 0" },
+        .{ "set d {a 1}; trace add variable d write {unset ::d;#}; list [lset d 0 2] [info exists d]", "{} 0" },
+    });
+    try checkAt(.v9_1, start ++ "ledit d 0 0 z", "q r");
+}
