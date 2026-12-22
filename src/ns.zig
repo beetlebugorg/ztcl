@@ -706,6 +706,8 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             it.setNs(saved_ns);
             if (key) |full| words.items[0] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{full}) };
             const inserted = words.items.len - rest.len;
+            const keep = trace.passKeep(it, argv, words.items);
+            defer it.traces.keep = keep;
             return it.callWords(words.items) catch |err| {
                 if (err == error.TclError) try rewriteWrongArgs(it, words.items[0..inserted], argv[0], params, chosen.?);
                 return err;
