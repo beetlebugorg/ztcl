@@ -223,6 +223,7 @@ A namespace is a prefix of names (`ns.zig`).
 - A second pass splits the known span over the tree to find the capture groups. Each part of a concatenation takes the longest or shortest length that leaves a match for the rest. A table of failed spans keeps this pass polynomial. A group with a minimum count of 1 or more splits as the passes before the last one, and the last pass, which gives the text of the group.
 - In the program, a back reference is a copy of its group with no assertion, so the program matches each text of the pattern, and more. The simulation gives each start and the ends to try, and the second pass checks each end. The compute limit bounds the search.
 - Each 32 compute units of a matcher use one step of the compute limit. A repeat count is at most 255, and a program has at most 40 000 instructions.
+- The compile of a pattern counts a step for each character of the pattern, each instruction, and each character that a range with `-nocase` reads. The first 1,024 steps are free. After them, 32 steps cost one compute unit, as in a search.
 - Positions count characters. A cache with 64 places keeps the compiled patterns.
 
 `regexp`, `regsub`, `switch -regexp` (with `-matchvar` and `-indexvar`), and `lsearch -regexp` use it.
