@@ -228,3 +228,17 @@ test "http: a reset in a callback of the body ends the request" {
         \\set out
     , "reset reset reset {} reset reset reset {} reset {bgerror late} {bgerror late} reset reset {} reset reset reset {} 0 0 0");
 }
+
+test "http: the headers of an interim reply do not apply to the real one" {
+    try run(
+        \\set real "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nab"
+        \\foreach h {"Content-Length: 1" "Content-Encoding: gzip" "Transfer-Encoding: chunked" "Content-Type: text/plain; charset=utf-16"} {
+        \\    set srv [serve "HTTP/1.1 103 Early Hints\r\n$h\r\n\r\n$real"]
+        \\    set t [http::geturl $url -command {set ::done}]
+        \\    vwait ::done
+        \\    lappend out [http::status $t] [http::ncode $t] [http::data $t]
+        \\    close $srv
+        \\}
+        \\set out
+    , "ok 200 ab ok 200 ab ok 200 ab ok 200 ab");
+}

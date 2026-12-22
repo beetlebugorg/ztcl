@@ -651,6 +651,8 @@ proc http::Event {token} {
                 # An interim reply: the real one follows.
                 set state(http) ""
                 set state(meta) {}
+                array set state {totalsize 0 coding {} transfer {} type text/html connection keep-alive}
+                set state(charset) $::http::defaultCharset
                 continue
             }
             Body $token
