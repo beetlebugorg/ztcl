@@ -2670,7 +2670,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (c.drv) |d| {
         try flushOut(it, c);
         try xform_mod.clearAll(it, c);
-        _ = try d.vt.seek(d, it, off + adjust, whence) orelse
+        _ = try d.vt.seek(d, it, off +| adjust, whence) orelse
             return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
         c.rbuf.clearRetainingCapacity();
         c.rpos = 0;
@@ -2684,7 +2684,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (c.kind == .pipe) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
     try flushOut(it, c);
     try xform_mod.clearAll(it, c);
-    switch (sys.seek(c.fd, off + adjust, @intCast(whence))) {
+    switch (sys.seek(c.fd, off +| adjust, @intCast(whence))) {
         .at => {},
         .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error during seek on \"{s}\": ", .{c.name})),
     }
@@ -2704,7 +2704,7 @@ fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
         1 => @intCast(c.rpos),
         else => len,
     };
-    const to = from + off;
+    const to = from +| off;
     if (to < 0) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
     c.rpos = @intCast(@min(to, len));
     c.at_eof = false;

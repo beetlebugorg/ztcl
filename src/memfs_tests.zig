@@ -75,6 +75,17 @@ test "memfs: write, read, append, seek, and the size" {
     try std.testing.expectEqualStrings("", try ev(&it, "set f [open /a.txt w]; close $f; set f [open /a.txt]; set d [read $f]; close $f; set d"));
 }
 
+test "seek to an offset below the smallest integer is an error (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try memfs.mount(&it, .{});
+    try it.allow(@backingInt(cap.file) | @backingInt(cap.channels));
+    // The read buffer has the second line, so the place of the script is
+    // before the place of the file.
+    try std.testing.expectEqualStrings("1 {POSIX EINVAL {invalid argument}}", try ev(&it, "set f [open /a.txt w+]; puts $f aa\\nbb; seek $f 0; gets $f; set r [catch {seek $f -9223372036854775808 current} m o]; close $f; list $r [dict get $o -errorcode]"));
+}
+
 test "memfs: folders, glob, rename, copy, and delete" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
