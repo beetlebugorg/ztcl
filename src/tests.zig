@@ -5475,6 +5475,14 @@ test "oo: a code of a constructor that destroyed its object (#2599)" {
     });
 }
 
+test "oo: a change of the class of an object with that class as a mixin (#2599)" {
+    // Tcl 9.1 crashes here.
+    try checkOo(&.{
+        .{ "oo::class create N; oo::class create M; M create m; oo::objdefine m mixin M; oo::objdefine m class N; set r [info class instances M]; M destroy; list $r [info commands m]", "::m {}", null },
+        .{ "oo::class create N; oo::class create M {superclass oo::class}; M create k; k create x; oo::define k destructor {k destroy}; list [catch {oo::objdefine k class N}] [info commands k] [info commands x] [info class instances N]", "0 {} {} {}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
