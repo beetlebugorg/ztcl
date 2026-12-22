@@ -2151,10 +2151,12 @@ fn cmdNext(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return nextAt(it, st, c, c.at + 1, argv[0..1], argv[1..]);
 }
 
-fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, head: []const Value, args: []const Value) Error!Value {
-    // An object that ended has no next method with a body, as in Tcl (bug
-    // 135804138e). A method of oo::object and a forward still run.
-    if (at >= c.chain.len or (c.obj.dead and c.chain[at].m.kind == .proc)) return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{kindWord(c)});
+fn nextAt(it: *Interp, st: *State, c: *Call, first: usize, head: []const Value, args: []const Value) Error!Value {
+    // For an object that ended, `next` passes the methods with a body, as in
+    // Tcl (bug 135804138e). A method of oo::object and a forward still run.
+    var at = first;
+    if (c.obj.dead) while (at < c.chain.len and c.chain[at].m.kind == .proc) : (at += 1) {};
+    if (at >= c.chain.len) return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{kindWord(c)});
     const a = it.alloc();
     const words = try a.alloc(Value, c.skip + args.len);
     @memcpy(words[0..c.skip], c.argv[0..c.skip]);
