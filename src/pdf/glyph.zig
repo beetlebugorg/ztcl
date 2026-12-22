@@ -22,7 +22,7 @@
 //!
 //! A TrueType glyph is simple (contours of points on and off the curve)
 //! or composite (other glyphs, each with a matrix), to 8 levels and 64
-//! components. The glyph space goes to the text space by 1/unitsPerEm.
+//! components, and to 1,024 components in all. The glyph space goes to the text space by 1/unitsPerEm.
 //! Each read checks its offset, so a bad font gives no outline and never
 //! a read outside its data.
 //!
@@ -46,6 +46,8 @@ const Error = pen_mod.Error;
 const max_points = 16384;
 const max_depth = 8;
 const max_components = 64;
+/// The most components of one glyph over all its levels.
+const max_parts = 1024;
 
 pub fn be16(d: []const u8, o: usize) error{BadFont}!u16 {
     if (o > d.len or d.len - o < 2) return error.BadFont;
@@ -134,7 +136,14 @@ pub const TrueType = struct {
         return t.glyf[a..b];
     }
 
-    fn draw(t: *const TrueType, p: *Pen, gid: u32, depth: u8) Error!void {
+    fn draw(t: *const TrueType, p: *Pen, gid: u32) Error!void {
+        var left: u32 = max_parts;
+        return t.drawPart(p, gid, 0, &left);
+    }
+
+    /// `left` is the count of components that the whole glyph can still
+    /// draw: 64 empty ones in each of 8 levels make 2^48 calls.
+    fn drawPart(t: *const TrueType, p: *Pen, gid: u32, depth: u8, left: *u32) Error!void {
         if (depth > max_depth) return error.BadFont;
         const g = t.glyphData(gid) orelse return;
         const nc = try be16s(g, 0);
@@ -145,7 +154,8 @@ pub const TrueType = struct {
         defer p.m = base;
         while (true) {
             count += 1;
-            if (count > max_components) return error.BadFont;
+            if (count > max_components or left.* == 0) return error.BadFont;
+            left.* -= 1;
             const flags = try be16(g, at);
             const sub = try be16(g, at + 2);
             at += 4;
@@ -182,7 +192,7 @@ pub const TrueType = struct {
                 at += 8;
             }
             p.m = mul(cm, base);
-            try t.draw(p, sub, depth + 1);
+            try t.drawPart(p, sub, depth + 1, left);
             if (flags & 0x20 == 0) break;
         }
     }
@@ -516,7 +526,7 @@ pub fn outline(p: *Program, a: std.mem.Allocator, k: Key, trm: M) []const Seg {
     const g = gid orelse return &.{};
     var pen: Pen = .{ .a = a, .m = mul(p.fm, trm) };
     const r = switch (p.kind) {
-        .tt => |*t| t.draw(&pen, g, 0),
+        .tt => |*t| t.draw(&pen, g),
         .cff => |*c| c.draw(&pen, g),
         .t1 => |*t| t.draw(&pen, g),
     };
@@ -643,4 +653,29 @@ test "TrueType: a simple glyph, a glyph off the curve, a composite, and the (3,0
     try std.testing.expectEqual(@as(usize, 0), outline(&p, a, k4, .{ 1, 0, 0, 1, 0, 0 }).len);
     // A bad table gives no program.
     try std.testing.expect(TrueType.init(data[0..40]) == null);
+}
+
+test "TrueType: a composite of composites with no end of parts gives no outline" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Glyphs 0 to 7 have 64 parts of the next glyph, and glyph 8 is empty.
+    var glyf: std.ArrayList(u8) = .empty;
+    var loca: std.ArrayList(u8) = .empty;
+    const be = struct {
+        fn put(l: *std.ArrayList(u8), al: std.mem.Allocator, v: u16) !void {
+            try l.appendSlice(al, &.{ @intCast(v >> 8), @truncate(v) });
+        }
+    }.put;
+    for (0..8) |i| {
+        try be(&loca, a, @intCast(glyf.items.len / 2));
+        for ([_]u16{ 0xFFFF, 0, 0, 0, 0 }) |v| try be(&glyf, a, v);
+        for (0..64) |k| for ([_]u16{ if (k < 63) 0x22 else 2, @intCast(i + 1), 0 }) |v| try be(&glyf, a, v);
+    }
+    for (0..2) |_| try be(&loca, a, @intCast(glyf.items.len / 2));
+    const f: TrueType = .{ .upem = 1000, .long_loca = false, .glyphs = 9, .loca = loca.items, .glyf = glyf.items };
+    var p: Pen = .{ .a = a, .m = .{ 1, 0, 0, 1, 0, 0 } };
+    try std.testing.expectError(error.BadFont, f.draw(&p, 0));
+    // One level of 64 parts is in the limit.
+    try f.draw(&p, 7);
 }

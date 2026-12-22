@@ -13,7 +13,8 @@
 //!
 //! Each input is first cut to `/Domain`, and each output to `/Range`. A
 //! function that is not valid gives null at its load, and a call that
-//! fails gives zeros. The depth of stitching is at most 8.
+//! fails gives zeros. The depth of stitching is at most 8, and one load
+//! makes at most 4,096 functions.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -47,6 +48,8 @@ pub const Func = struct {
     },
     /// The count of the outputs.
     outs: usize,
+    /// The levels of stitching below this function.
+    height: u8 = 0,
 
     pub fn ins(f: *const Func) usize {
         return f.domain.len / 2;
@@ -431,117 +434,143 @@ fn one(n: Name, st: *Stack) error{Bad}!void {
 
 // ---- Loading ----
 
+/// The most numbers of one array of a function. `/Encode` of a type 3
+/// function has the most: 2 for each of its 256 functions.
+const max_numbers = 4096;
+
 fn numbers(d: *Document, a: std.mem.Allocator, o: ?Object) ?[]const f64 {
     const v = d.resolve(o orelse return null);
-    if (v != .array) return null;
+    if (v != .array or v.array.len > max_numbers) return null;
     const out = a.alloc(f64, v.array.len) catch return null;
     for (v.array, out) |x, *y| y.* = d.resolve(x).number() orelse return null;
     return out;
 }
 
-/// The function of an object, or null when it is not valid.
-pub fn load(d: *Document, a: std.mem.Allocator, o: Object) ?*const Func {
-    return loadAt(d, a, o, 0);
-}
+/// The most functions of one load, over all levels of stitching.
+const max_funcs = 4096;
 
-fn loadAt(d: *Document, a: std.mem.Allocator, o0: Object, depth: u8) ?*const Func {
-    if (depth > max_depth) return null;
-    const o = d.resolve(o0);
-    const fd = o.dictOf() orelse return null;
-    const ty = d.resolve(fd.get("FunctionType") orelse return null).integer() orelse return null;
-    const domain = numbers(d, a, fd.get("Domain")) orelse return null;
-    if (domain.len < 2 or domain.len % 2 != 0 or domain.len / 2 > max_in) return null;
-    const range = numbers(d, a, fd.get("Range"));
-    if (range) |r| if (r.len % 2 != 0 or r.len / 2 > max_out) return null;
-    const f = a.create(Func) catch return null;
-    f.* = .{ .domain = domain, .range = range, .kind = undefined, .outs = if (range) |r| r.len / 2 else 0 };
-    switch (ty) {
-        0 => {
-            const r = range orelse return null;
-            if (o != .stream) return null;
-            const m = domain.len / 2;
-            const n = r.len / 2;
-            const sz = numbers(d, a, fd.get("Size")) orelse return null;
-            if (sz.len != m) return null;
-            const size = a.alloc(u32, m) catch return null;
-            var total: u64 = 1;
-            for (sz, size) |x, *y| {
-                if (!(x >= 1 and x < 1 << 24)) return null;
-                y.* = @intFromFloat(x);
-                total *|= y.*;
-            }
-            const bps_i = d.resolve(fd.get("BitsPerSample") orelse return null).integer() orelse return null;
-            const bps: u8 = switch (bps_i) {
-                1, 2, 4, 8, 12, 16, 24, 32 => @intCast(bps_i),
-                else => return null,
-            };
-            const data = d.streamDataIn(a, o.stream) catch return null;
-            if (total *| n *| bps > @as(u64, data.len) * 8) return null;
-            var encode = numbers(d, a, fd.get("Encode")) orelse blk: {
-                const e = a.alloc(f64, 2 * m) catch return null;
-                for (0..m) |i| {
-                    e[2 * i] = 0;
-                    e[2 * i + 1] = @floatFromInt(size[i] - 1);
-                }
-                break :blk e;
-            };
-            if (encode.len < 2 * m) return null;
-            encode = encode[0 .. 2 * m];
-            const decode = numbers(d, a, fd.get("Decode")) orelse r;
-            if (decode.len < 2 * n) return null;
-            f.kind = .{ .sampled = .{ .size = size, .bps = bps, .encode = encode, .decode = decode, .data = data } };
-        },
-        2 => {
-            const c0 = numbers(d, a, fd.get("C0")) orelse &[_]f64{0};
-            const c1 = numbers(d, a, fd.get("C1")) orelse &[_]f64{1};
-            if (c0.len != c1.len or c0.len > max_out) return null;
-            const n = d.resolve(fd.get("N") orelse return null).number() orelse return null;
-            f.kind = .{ .exp = .{ .c0 = c0, .c1 = c1, .n = n } };
-            f.outs = c0.len;
-        },
-        3 => {
-            const fs = d.resolve(fd.get("Functions") orelse return null);
-            if (fs != .array or fs.array.len == 0 or fs.array.len > 256) return null;
-            const fns = a.alloc(*const Func, fs.array.len) catch return null;
-            for (fs.array, fns) |x, *y| {
-                y.* = loadAt(d, a, x, depth + 1) orelse return null;
-                if (y.*.ins() != 1) return null;
-            }
-            const bounds = numbers(d, a, fd.get("Bounds")) orelse return null;
-            const encode = numbers(d, a, fd.get("Encode")) orelse return null;
-            if (bounds.len != fns.len - 1 or encode.len < 2 * fns.len) return null;
-            f.kind = .{ .stitch = .{ .fns = fns, .bounds = bounds, .encode = encode } };
-            if (range == null) f.outs = fns[0].outs;
-        },
-        4 => {
-            _ = range orelse return null;
-            if (o != .stream) return null;
-            const src = d.streamDataIn(a, o.stream) catch return null;
-            var i: usize = 0;
-            while (i < src.len and src[i] != '{') i += 1;
-            if (i == src.len) return null;
-            i += 1;
-            f.kind = .{ .ps = parsePs(a, src, &i, 0) catch return null };
-        },
-        else => return null,
+/// The load of a function or of an array of functions. A function of a
+/// reference loads once, so a file that names one function many times at
+/// each level costs no more than its size.
+const Loader = struct {
+    d: *Document,
+    a: std.mem.Allocator,
+    seen: std.AutoHashMapUnmanaged(u32, *const Func) = .empty,
+    left: u32 = max_funcs,
+
+    /// The function of an object, or null when it is not valid.
+    fn load(l: *Loader, o: Object, depth: u8) ?*const Func {
+        if (o != .ref) return l.loadNew(o, depth);
+        if (l.seen.get(o.ref.num)) |f| return if (depth + f.height <= max_depth) f else null;
+        const f = l.loadNew(o, depth) orelse return null;
+        l.seen.put(l.a, o.ref.num, f) catch return null;
+        return f;
     }
-    if (f.outs == 0 or f.outs > max_out) return null;
-    return f;
-}
+
+    fn loadNew(l: *Loader, o0: Object, depth: u8) ?*const Func {
+        if (depth > max_depth or l.left == 0) return null;
+        l.left -= 1;
+        const d = l.d;
+        const a = l.a;
+        const o = d.resolve(o0);
+        const fd = o.dictOf() orelse return null;
+        const ty = d.resolve(fd.get("FunctionType") orelse return null).integer() orelse return null;
+        const domain = numbers(d, a, fd.get("Domain")) orelse return null;
+        if (domain.len < 2 or domain.len % 2 != 0 or domain.len / 2 > max_in) return null;
+        const range = numbers(d, a, fd.get("Range"));
+        if (range) |r| if (r.len % 2 != 0 or r.len / 2 > max_out) return null;
+        const f = a.create(Func) catch return null;
+        f.* = .{ .domain = domain, .range = range, .kind = undefined, .outs = if (range) |r| r.len / 2 else 0 };
+        switch (ty) {
+            0 => {
+                const r = range orelse return null;
+                if (o != .stream) return null;
+                const m = domain.len / 2;
+                const n = r.len / 2;
+                const sz = numbers(d, a, fd.get("Size")) orelse return null;
+                if (sz.len != m) return null;
+                const size = a.alloc(u32, m) catch return null;
+                var total: u64 = 1;
+                for (sz, size) |x, *y| {
+                    if (!(x >= 1 and x < 1 << 24)) return null;
+                    y.* = @intFromFloat(x);
+                    total *|= y.*;
+                }
+                const bps_i = d.resolve(fd.get("BitsPerSample") orelse return null).integer() orelse return null;
+                const bps: u8 = switch (bps_i) {
+                    1, 2, 4, 8, 12, 16, 24, 32 => @intCast(bps_i),
+                    else => return null,
+                };
+                const data = d.streamDataIn(a, o.stream) catch return null;
+                if (total *| n *| bps > @as(u64, data.len) * 8) return null;
+                var encode = numbers(d, a, fd.get("Encode")) orelse blk: {
+                    const e = a.alloc(f64, 2 * m) catch return null;
+                    for (0..m) |i| {
+                        e[2 * i] = 0;
+                        e[2 * i + 1] = @floatFromInt(size[i] - 1);
+                    }
+                    break :blk e;
+                };
+                if (encode.len < 2 * m) return null;
+                encode = encode[0 .. 2 * m];
+                const decode = numbers(d, a, fd.get("Decode")) orelse r;
+                if (decode.len < 2 * n) return null;
+                f.kind = .{ .sampled = .{ .size = size, .bps = bps, .encode = encode, .decode = decode, .data = data } };
+            },
+            2 => {
+                const c0 = numbers(d, a, fd.get("C0")) orelse &[_]f64{0};
+                const c1 = numbers(d, a, fd.get("C1")) orelse &[_]f64{1};
+                if (c0.len != c1.len or c0.len > max_out) return null;
+                const n = d.resolve(fd.get("N") orelse return null).number() orelse return null;
+                f.kind = .{ .exp = .{ .c0 = c0, .c1 = c1, .n = n } };
+                f.outs = c0.len;
+            },
+            3 => {
+                const fs = d.resolve(fd.get("Functions") orelse return null);
+                if (fs != .array or fs.array.len == 0 or fs.array.len > 256) return null;
+                const fns = a.alloc(*const Func, fs.array.len) catch return null;
+                for (fs.array, fns) |x, *y| {
+                    y.* = l.load(x, depth + 1) orelse return null;
+                    f.height = @max(f.height, y.*.height + 1);
+                    if (y.*.ins() != 1) return null;
+                }
+                const bounds = numbers(d, a, fd.get("Bounds")) orelse return null;
+                const encode = numbers(d, a, fd.get("Encode")) orelse return null;
+                if (bounds.len != fns.len - 1 or encode.len < 2 * fns.len) return null;
+                f.kind = .{ .stitch = .{ .fns = fns, .bounds = bounds, .encode = encode } };
+                if (range == null) f.outs = fns[0].outs;
+            },
+            4 => {
+                _ = range orelse return null;
+                if (o != .stream) return null;
+                const src = d.streamDataIn(a, o.stream) catch return null;
+                var i: usize = 0;
+                while (i < src.len and src[i] != '{') i += 1;
+                if (i == src.len) return null;
+                i += 1;
+                f.kind = .{ .ps = parsePs(a, src, &i, 0) catch return null };
+            },
+            else => return null,
+        }
+        if (f.outs == 0 or f.outs > max_out) return null;
+        return f;
+    }
+};
 
 /// A function, or an array of functions of one output each (8.7.4.5).
 pub const Funcs = struct {
     fns: []const *const Func,
 
     pub fn load(d: *Document, a: std.mem.Allocator, o0: Object) ?Funcs {
+        var l: Loader = .{ .d = d, .a = a };
         const o = d.resolve(o0);
         if (o == .array) {
             if (o.array.len == 0 or o.array.len > max_out) return null;
             const fns = a.alloc(*const Func, o.array.len) catch return null;
-            for (o.array, fns) |x, *y| y.* = loadAt(d, a, x, 0) orelse return null;
+            for (o.array, fns) |x, *y| y.* = l.load(x, 0) orelse return null;
             return .{ .fns = fns };
         }
-        const f = loadAt(d, a, o, 0) orelse return null;
+        const f = l.load(o, 0) orelse return null;
         const one_fn = a.alloc(*const Func, 1) catch return null;
         one_fn[0] = f;
         return .{ .fns = one_fn };
@@ -590,4 +619,39 @@ test "the functions of types 0, 2, 3, and 4" {
     i = 0;
     const bad: Func = .{ .domain = &.{ 0, 1 }, .range = &.{ 0, 1 }, .outs = 1, .kind = .{ .ps = try parsePs(a, "pop pop }", &i, 0) } };
     try std.testing.expectEqual(@as(f64, 0), bad.eval(&.{1}, &out)[0]);
+}
+
+test "a stitching function that names one function many times loads it once" {
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(std.testing.allocator);
+    const a = std.testing.allocator;
+    try b.appendSlice(a, "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n");
+    // Objects 10 to 17 are stitching functions of 200 parts, each the
+    // next object, and objects 20 to 27 the same with the parts as direct
+    // dictionaries of one shared array.
+    const head = "<< /FunctionType 3 /Domain [0 1] /Bounds 2 0 R /Encode 3 0 R /Functions";
+    try b.appendSlice(a, "2 0 obj [");
+    for (0..199) |_| try b.appendSlice(a, "0.5 ");
+    try b.appendSlice(a, "] endobj\n3 0 obj [");
+    for (0..200) |_| try b.appendSlice(a, "0 1 ");
+    try b.appendSlice(a, "] endobj\n");
+    for (0..8) |i| {
+        try b.print(a, "{d} 0 obj {s} [", .{ 10 + i, head });
+        for (0..200) |_| try b.print(a, "{d} 0 R ", .{11 + i});
+        try b.print(a, "] >> endobj\n{d} 0 obj [", .{20 + i});
+        for (0..200) |_| {
+            if (i < 7) try b.print(a, "{s} {d} 0 R >> ", .{ head, 21 + i }) else try b.appendSlice(a, "18 0 R ");
+        }
+        try b.appendSlice(a, "] endobj\n");
+    }
+    try b.appendSlice(a, "18 0 obj << /FunctionType 2 /Domain [0 1] /N 1 >> endobj\ntrailer << /Root 1 0 R >>\n");
+    const d = try Document.open(a, b.items, .{});
+    defer d.deinit();
+    const f = Funcs.load(d, d.arena(), .{ .ref = .{ .num = 10, .gen = 0 } }) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u8, 8), f.fns[0].height);
+    var out: [max_out]f64 = undefined;
+    try std.testing.expectEqualSlices(f64, &.{1}, f.eval(&.{1}, &out));
+    // Direct dictionaries stop at the count of functions.
+    const x = d.resolve(.{ .ref = .{ .num = 20, .gen = 0 } });
+    try std.testing.expect(Funcs.load(d, d.arena(), x.array[0]) == null);
 }
