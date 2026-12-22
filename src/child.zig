@@ -967,6 +967,8 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
         @memcpy(words[al.words.len..], argv[1..]);
         // The target of an alias is a name of the global namespace, as
         // in Tcl, also when the alias runs in another namespace.
+        const keep = trace.passKeep(it, argv, words);
+        defer it.traces.keep = keep;
         return callTarget(it, words, false);
     }
     const t = al.target;

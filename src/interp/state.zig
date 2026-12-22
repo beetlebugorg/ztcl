@@ -326,6 +326,11 @@ pub const Traces = struct {
     /// A write trace unset the variable: the `set` that wrote gives the
     /// empty string (`trace.after`).
     write_wiped: bool = false,
+    /// The words of a call whose leave traces wait for its end, by
+    /// address, or 0. A tail call that a proc of this call scheduled goes
+    /// to `held`, and it runs after the leave traces.
+    keep: usize = 0,
+    held: ?Held = null,
     /// The rename and delete traces of each import, by its key: an
     /// import has the command of its target, but traces of its own, as
     /// the imported command of Tcl (`trace.commandEvent`).
@@ -336,6 +341,10 @@ pub const Traces = struct {
     /// The tape of a record or a replay (`tape.zig`), or null.
     tape: ?*@import("../tape.zig").Tape = null,
 };
+
+/// The tail call of `tail_words`, `tail_ns`, and `tail_name` for the time of
+/// the leave traces of the call that scheduled it.
+pub const Held = struct { words: []const Value, space: []const u8, name: Value };
 
 /// The caches of an interpreter (ztcl#1638).
 pub const Caches = struct {

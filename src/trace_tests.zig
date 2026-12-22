@@ -183,3 +183,27 @@ test "an enter trace that deletes or replaces the command (ztcl#2599)" {
         .{ "namespace eval n {proc p {} {return 1}}; set r {}; trace add execution n::p enter {namespace delete n;#}; trace add execution n::p leave {lappend r}; list [catch n::p m] $m $r", "1 {invalid command name \"n::p\"} {}" },
     });
 }
+
+test "a tail call runs after the leave traces of its proc (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; proc q {} {log q; return Q}; proc p {} {tailcall q}; ";
+    const oo = "oo::class create C {method k {} {my m}; method m {} {tailcall q}}; C create o; ";
+    try check(&.{
+        .{ start ++ "trace add execution p leave log; list [p] $r", "Q {{p 0 {} leave} q}" },
+        .{ start ++ "trace add execution p leave log; trace add execution q {enter leave} log; list [p] $r", "Q {{p 0 {} leave} {q enter} q {q 0 Q leave}}" },
+        // The step traces of p do not watch the body of q.
+        .{ start ++ "trace add execution p {enterstep leavestep} log; list [p] $r", "Q {{{tailcall q} enterstep} {{tailcall q} 2 {} leavestep} q}" },
+        .{ start ++ "interp alias {} al {} p; trace add execution al leave log; list [al] $r", "Q {{al 0 {} leave} q}" },
+        .{ start ++ "namespace eval e {namespace export p; proc p {} {tailcall ::q}; namespace ensemble create}; trace add execution e leave log; list [e p] $r", "Q {{{e p} 0 {} leave} q}" },
+        .{ start ++ oo ++ "trace add execution o leave log; list [o k] $r", "Q {q {{o k} 0 Q leave}}" },
+        .{ start ++ "trace add execution apply leave log; list [apply {{} {tailcall q}}] $r", "Q {{{apply {{} {tailcall q}}} 0 {} leave} q}" },
+        // A long chain of tail calls uses no stack, and an error of the
+        // trace drops the tail call.
+        .{ "proc p n {if {$n > 0} {tailcall p [incr n -1]}; return done}; set c 0; trace add execution p leave {incr ::c;#}; list [p 5000] $c", "done 5001" },
+        .{ start ++ "trace add execution p leave {error e;#}; list [catch p m] $m $r", "1 e {}" },
+        // The trace deletes the proc or the target.
+        .{ start ++ "trace add execution p leave {rename p {};#}; list [p] $r", "Q q" },
+        .{ start ++ "trace add execution p leave {rename q {};#}; list [catch p m] $m $r", "1 {invalid command name \"q\"} {}" },
+        // A trace around a yield.
+        .{ start ++ "proc p {} {yield 1; tailcall q}; proc g {} {p}; trace add execution p leave log; coroutine c g; trace add execution c leave log; list [c] $r", "Q {{p 0 {} leave} q}" },
+    });
+}

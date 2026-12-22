@@ -1463,6 +1463,7 @@ pub const Interp = struct {
     pub const leaveProcDirect = procs_part.leaveProcDirect;
     pub const callProc = procs_part.callProc;
     pub const runTail = procs_part.runTail;
+    pub const setTail = procs_part.setTail;
     pub const callMethod = procs_part.callMethod;
     pub const callLambda = procs_part.callLambda;
     pub const runProc = procs_part.runProc;
