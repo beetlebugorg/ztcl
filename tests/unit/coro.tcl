@@ -82,6 +82,22 @@ test {a yield in the method initialize of a channel handler is an error} {
     set r
 } {1 {cannot yield: C stack busy} 1 {cannot yield: C stack busy}} -needs coro -allow channels
 
+# The delete traces of the command run at the end of the coroutine, while the
+# command is still there.
+set setup {
+    proc tr args {lappend ::log $args [info commands co] [interp hidden]}
+    proc g {} {yield; return 5}
+    foreach h [interp hidden] {interp expose {} $h}
+    set log {}
+}
+test {the delete trace of a coroutine that ends} {
+    coroutine co g; trace add command co delete tr; list [co] $log [info commands co]
+} {5 {{::co {} delete} co {}} {}} -needs coro -allow interp -setup $setup
+test {the delete trace of a hidden coroutine that ends} {
+    coroutine co g; trace add command co delete tr; interp hide {} co
+    list [interp invokehidden {} co] $log [interp hidden]
+} {5 {{::co {} delete} {} co} {}} -needs coro -allow interp -setup $setup
+
 # Each delete of the command of a coroutine ends it, and the unset traces of
 # its variables run.
 set setup {
