@@ -461,3 +461,14 @@ test "binary encode uuencode checks its -wrapchar (ztcl#2599)" {
         .{ "string length [binary encode uuencode -wrapchar \\n\\u0141 abc]", "8", "8" },
     });
 }
+
+test "string toupper with one index before the start changes the first character (ztcl#2599)" {
+    try check(0, &.{
+        .{ "string toupper abc -1", "Abc", "Abc" },
+        .{ "string toupper abc end-10", "Abc", "Abc" },
+        .{ "string tolower ABC -1", "aBC", "aBC" },
+        .{ "string totitle \\u00e9bc -1", "\u{c9}bc", "\u{c9}bc" },
+        .{ "string toupper abc -3 -1", "abc", "abc" },
+        .{ "string toupper {} -1", "", "" },
+    });
+}
