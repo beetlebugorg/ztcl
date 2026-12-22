@@ -415,3 +415,15 @@ test "the errors of scan have the order and the codes of Tcl (ztcl#2599)" {
         .{ "catch {scan 7 %l} m; string length $m", "33", "33" },
     });
 }
+
+test "a backslash in a bracket of a glob pattern is a plain character (ztcl#2599)" {
+    try check(0, &.{
+        .{ "string match {[a\\]]} a", "0", "0" },
+        .{ "string match {[a\\]]} {a]}", "1", "1" },
+        .{ "string match {[a\\b]} \\\\", "1", "1" },
+        .{ "string match {[\\a-c]} \\\\", "1", "1" },
+        .{ "lsearch -glob {a b} {[a\\]]}", "-1", "-1" },
+        .{ "switch -glob -- a {{[a\\]]} {set r 1} default {set r 0}}", "0", "0" },
+        .{ "string match {\\[a]} {[a]}", "1", "1" },
+    });
+}
