@@ -252,3 +252,16 @@ test "upvar to a name of a namespace makes a variable of the namespace (ztcl#259
         .{ "set v 1; list [catch {upvar 0 v(1) z}" ++ code, "1 {can't access \"v(1)\": variable isn't array} {TCL LOOKUP VARNAME v}" },
     });
 }
+
+test "a trace or a link of a variable in a missing namespace is an error (ztcl#2599)" {
+    const code = " m o] $m [dict get $o -errorcode]";
+    const want = "parent namespace doesn't exist} {TCL LOOKUP VARNAME no::v}";
+    try check(&.{
+        .{ "list [catch {trace add variable no::v read x}" ++ code, "1 {can't trace \"no::v\": " ++ want },
+        .{ "list [catch {trace add variable no::v(1) read x}" ++ code, "1 {can't trace \"no::v(1)\": " ++ want },
+        .{ "list [catch {upvar #0 no::v y}" ++ code, "1 {can't access \"no::v\": " ++ want },
+        .{ "namespace eval n {}; list [catch {namespace upvar n no::v y}" ++ code, "1 {can't access \"no::v\": " ++ want },
+        .{ "namespace eval n::k {}; namespace upvar n k::v y; set y 1; trace add variable n::k::v read x; info vars n::k::*", "::n::k::v" },
+        .{ "trace info variable no::v; trace remove variable no::v read x", "" },
+    });
+}
