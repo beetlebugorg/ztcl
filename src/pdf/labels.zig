@@ -61,7 +61,7 @@ pub fn pageLabel(d: *Document, a: std.mem.Allocator, index: usize) !?[]u8 {
         try out.appendSlice(a, s);
     };
     const start = if (d.get(ld.dict, "St")) |st| st.integer() orelse 1 else 1;
-    const n: i64 = start + (@as(i64, @intCast(index)) - e.key);
+    const n: i64 = start +| (@as(i64, @intCast(index)) -| e.key);
     if (d.get(ld.dict, "S")) |s| if (s == .name and n > 0) {
         const v: u64 = @intCast(n);
         if (std.mem.eql(u8, s.name, "D")) {
