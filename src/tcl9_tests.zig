@@ -438,3 +438,16 @@ test "the first ] after a hit closes a bracket of a glob pattern (ztcl#2599)" {
         .{ "string match {[ab-} a", "1", "1" },
     });
 }
+
+test "binary encode and decode do not cut a character above U+00FF (ztcl#2599)" {
+    try check(0, &.{
+        .{ "catch {binary encode hex a\\u0100} m; set m", "6100", "expected code point values below 0xff but value at byte offset 1 was 0x100" },
+        .{ "catch {binary encode base64 \\u0100} m; set m", "AA==", "expected code point values below 0xff but value at byte offset 0 was 0x100" },
+        .{ "catch {binary decode hex \\u0141\\u0141} m; set m", "invalid hexadecimal digit \"\u{141}\" at position 0", "invalid hexadecimal digit \"\u{141}\" (U+000141) at position 0" },
+        .{ "catch {binary decode hex -strict ab\\u3000} m; set m", "invalid hexadecimal digit \"\u{3000}\" at position 2", "invalid hexadecimal digit \"\u{3000}\" (U+003000) at position 2" },
+        .{ "binary decode base64 \\u0141\\u0141YWJj", "abc", "abc" },
+        .{ "catch {binary decode base64 -strict YW\\u0141Jj} m; set m", "invalid base64 character \"\u{141}\" at position 2", "invalid base64 character \"\u{141}\" (U+000141) at position 2" },
+        .{ "binary decode uuencode #8\\u01416)C", "abc", "abc" },
+        .{ "catch {binary decode uuencode \\u0141} m; set m", "invalid uuencode character \"\u{141}\" at position 0", "invalid uuencode character \"\u{141}\" (U+000141) at position 0" },
+    });
+}
