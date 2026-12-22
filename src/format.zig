@@ -51,10 +51,14 @@ const Args = struct {
     pub fn gotText(s: Args, k: usize) Error![]const u8 {
         return s.it.gotText(s.argv[k]);
     }
-    /// A width, a precision, or the code of `%c`: Tcl 8.6 reads them
-    /// with `Tcl_GetIntFromObj`.
+    /// A width or a precision: an int of C in Tcl 8.6, and 64 bits in
+    /// Tcl 9.1.
     pub fn int(s: Args, k: usize) Error!i64 {
-        return s.it.int86(s.argv[k]);
+        return if (s.it.tcl9()) s.it.int86(s.argv[k]) else try s.it.cInt(s.argv[k]);
+    }
+    /// The code of `%c`.
+    pub fn char(s: Args, k: usize) Error!i64 {
+        return try s.it.cInt(s.argv[k]);
     }
     pub fn intArg(s: Args, k: usize) Error!Value {
         return expr.intArg(s.it, s.argv[k]);
@@ -86,11 +90,11 @@ const Args = struct {
 };
 
 /// The text of the format string `f` with `n` arguments from `src`. The
-/// source has the functions of `Args`: the text, the int, the integer
-/// value, and the number of argument `k`, the low 64 bits and the digits
-/// of an integer value, `narrow` for the sizes of Tcl 9.1, `work` for
-/// the compute units, and `fail` for an error message. The C packages
-/// of `src/cext` have their own source.
+/// source has the functions of `Args`: the text, the int, the code of a
+/// character, the integer value, and the number of argument `k`, the low
+/// 64 bits and the digits of an integer value, `narrow` for the sizes of
+/// Tcl 9.1, `work` for the compute units, and `failCode` for an error
+/// message. The C packages of `src/cext` have their own source.
 pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]const u8 {
     // The text of the format string and about 16 bytes for each argument:
     // one allocation for most results, in the place of a growth for each
@@ -265,7 +269,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 }
             },
             'c' => {
-                const cp = try src.int(arg_at);
+                const cp = try src.char(arg_at);
                 var b: [4]u8 = undefined;
                 // A surrogate half has the three-byte form, as in Tcl.
                 const c: u21 = if (cp < 0 or cp > 0x10ffff) 0xfffd else @intCast(cp);

@@ -3999,6 +3999,29 @@ test "format: a NaN is an error of a float conversion (#2599)" {
     }
 }
 
+test "format: a %c, a width, and a precision outside 32 bits (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach v {65 4294967361 4294967296 -4294967295 -2147483649 99999999999999999999 1114112} {
+        \\    lappend r [catch {format %c $v} m] [expr {[string length $m] == 1 ? [scan $m %c] : $m}]
+        \\}
+        \\foreach {f v} {%-*d 99999999999999999999 %*d x} {
+        \\    lappend r [catch {format $f $v 5} m] $m
+        \\}
+        \\join $r |
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "0|65|1|integer value too large to represent|1|integer value too large to represent|0|1|0|65533|1|integer value too large to represent|0|65533|1|integer value too large to represent|1|expected integer but got \"x\"",
+        "0|65|1|integer value too large to represent|1|integer value too large to represent|1|integer value too large to represent|1|integer value too large to represent|1|integer value too large to represent|0|65533|1|integer value too large to represent|1|expected integer but got \"x\"",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
