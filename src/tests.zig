@@ -5296,6 +5296,16 @@ test "oo: renamemethod keeps the export state (#2599)" {
     });
 }
 
+test "oo: a constructor that ends with a code other than ok is an error (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {constructor {} {return -code continue L}; destructor {lappend ::l d}}; list [catch {A create a} m o] $m [dict get $o -code] [dict get $o -errorcode] [dict get $o -errorinfo] [info commands a] $l", "1 L 1 NONE {L\n    while executing\n\"A create a\"} {} d", null },
+        .{ "oo::class create A {constructor c {return -code $c L}}; lmap c {break return 7} {list [catch {A create a $c} m] $m [info commands a]}", "{1 L {}} {1 L {}} {1 L {}}", null },
+        .{ "oo::class create A {constructor {} {return -level 2 L}}; proc p {} {A create a; return P}; list [catch p m] $m [info commands a]", "1 L {}", null },
+        .{ "oo::class create A {constructor {} {return -code break L}}; oo::class create B {superclass A; constructor {} {list [catch next m] $m}}; oo::class create C {superclass A; constructor {} {next}}; list [B create b] [catch {C create c} m] $m", "::b 1 {invoked \"break\" outside of a loop}", null },
+        .{ "oo::class create A {method <cloned> o {return -code continue L}; destructor {lappend ::l d}}; A create a; set l {}; list [catch {oo::copy a b} m] $m [info commands b] $l", "1 L {} d", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
