@@ -24,6 +24,8 @@ const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const value = @import("../value.zig");
 const format = @import("../format.zig");
+const bigint = @import("../bigint.zig");
+const tommath = @import("tommath.zig");
 const ucd = @import("../ucd.zig");
 const cmds = @import("../cmds.zig");
 const parse = @import("parse.zig");
@@ -588,66 +590,110 @@ pub fn Tcl_AppendUnicodeToObj(o: *Obj, u: [*]const UniChar, n: abi.Size) callcon
 const ObjArgs = struct {
     objv: []const *Obj,
     a: std.mem.Allocator,
-    msg: *[]const u8,
+    err: *Err,
 
+    const Err = struct { msg: []const u8 = "", code: []const []const u8 = &.{} };
     pub const Fail = error{ Format, OutOfMemory };
 
-    pub fn str(s: ObjArgs, k: usize) error{ Format, OutOfMemory }![]const u8 {
+    pub fn str(s: ObjArgs, k: usize) Fail![]const u8 {
         return obj.text(s.objv[k]);
     }
-    pub fn gotText(s: ObjArgs, k: usize) error{ Format, OutOfMemory }![]const u8 {
+    pub fn gotText(s: ObjArgs, k: usize) Fail![]const u8 {
         return std.fmt.allocPrint(s.a, "\"{s}\"", .{obj.text(s.objv[k])});
     }
-    pub fn int(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!i64 {
+    /// A width or a precision: an int of C in Tcl 8.6, and 64 bits in
+    /// Tcl 9.
+    pub fn int(s: ObjArgs, k: usize) Fail!i64 {
+        if (abi.version == .@"8.6") return s.char(k);
+        return s.wide(k) orelse s.notInt(k);
+    }
+    /// The code of `%c`.
+    pub fn char(s: ObjArgs, k: usize) Fail!i64 {
+        var c: c_int = 0;
+        if (obj.Tcl_GetIntFromObj(null, s.objv[k], &c) == OK) return c;
+        const t = obj.text(s.objv[k]);
+        if (s.wide(k) == null and !obj.isBignumText(t)) return if (abi.version == .@"8.6") s.failCode("TCL VALUE INTEGER", "expected integer but got \"{s}\"", .{t}) else s.notInt(k);
+        return s.failWords(&.{ "ARITH", "IOVERFLOW", too_large }, too_large, .{});
+    }
+    /// An integer of more than 64 bits is its decimal text.
+    pub fn intArg(s: ObjArgs, k: usize) Fail!Value {
+        const o = s.objv[k];
+        // `Tcl_GetWideIntFromObj` reads some of these integers as their
+        // low 64 bits, so the check of the text is first.
+        if (!obj.isInt(o) and obj.isBignumText(obj.text(o))) {
+            var b = tommath.parseInteger(obj.text(o)) orelse return s.notInt(k);
+            defer b.deinit();
+            return .{ .str = b.toString(s.a, 10, .lower) catch return error.OutOfMemory };
+        }
+        return .{ .int = s.wide(k) orelse return s.notInt(k) };
+    }
+    fn wide(s: ObjArgs, k: usize) ?i64 {
         var w: i64 = 0;
-        if (obj.Tcl_GetWideIntFromObj(null, s.objv[k], &w) != OK) return s.fail("expected integer but got \"{s}\"", .{obj.text(s.objv[k])});
-        return w;
+        return if (obj.Tcl_GetWideIntFromObj(null, s.objv[k], &w) == OK) w else null;
     }
-    pub fn char(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!i64 {
-        return s.int(k);
+    fn notInt(s: ObjArgs, k: usize) Fail {
+        return s.failCode("TCL VALUE NUMBER", "expected integer but got \"{s}\"", .{obj.text(s.objv[k])});
     }
-    pub fn intArg(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!Value {
-        return .{ .int = try s.int(k) };
+    pub fn low64(_: ObjArgs, v: Value) Fail!i64 {
+        if (v == .int) return v.int;
+        var b = tommath.parseInteger(v.str) orelse return error.OutOfMemory;
+        defer b.deinit();
+        b.truncate(&b, .signed, 64) catch return error.OutOfMemory;
+        return b.toInt(i64) catch unreachable;
     }
-    pub fn low64(_: ObjArgs, v: Value) error{ Format, OutOfMemory }!i64 {
-        return v.int;
+    pub fn nine(_: ObjArgs) bool {
+        return abi.version != .@"8.6";
     }
-    /// `Tcl_ObjPrintf` keeps the sizes of C in each version (TIP 697).
     pub fn narrow(_: ObjArgs) bool {
-        return false;
+        return abi.version == .@"9.1";
     }
-    /// Only an integer of more than 64 bits has text, and `int` gives none.
-    pub fn digits(_: ObjArgs, _: Value, _: u8, _: std.fmt.Case) error{ Format, OutOfMemory }![]const u8 {
-        unreachable;
+    pub fn digits(s: ObjArgs, v: Value, base: u8, case: std.fmt.Case) Fail![]const u8 {
+        var b = tommath.parseInteger(v.str) orelse return error.OutOfMemory;
+        defer b.deinit();
+        return bigint.inBase(s.a, &b, base, case);
     }
-    pub fn number(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!?Value {
+    pub fn number(s: ObjArgs, k: usize) Fail!?Value {
         var d: f64 = 0;
-        if (obj.Tcl_GetDoubleFromObj(null, s.objv[k], &d) != OK) return null;
-        return .{ .double = d };
+        if (obj.Tcl_GetDoubleFromObj(null, s.objv[k], &d) == OK) return .{ .double = d };
+        // An integer of more than 64 bits in a base other than 10, and NaN.
+        const t = obj.text(s.objv[k]);
+        if (value.parseDouble(t)) |x| return .{ .double = x };
+        if (!obj.isBignumText(t)) return null;
+        return .{ .double = std.fmt.parseFloat(f64, (try s.intArg(k)).str) catch return null };
     }
     /// The padding of a C package uses no compute units.
-    pub fn work(_: ObjArgs, _: usize) error{ Format, OutOfMemory }!void {}
-    pub fn fail(s: ObjArgs, comptime fmt: []const u8, args: anytype) error{ Format, OutOfMemory } {
-        s.msg.* = try std.fmt.allocPrint(s.a, fmt, args);
+    pub fn work(_: ObjArgs, _: usize) Fail!void {}
+    /// `code` is the words of the error code with a blank between them.
+    pub fn failCode(s: ObjArgs, comptime code: []const u8, comptime fmt: []const u8, args: anytype) Fail {
+        const words = comptime words: {
+            var list: []const []const u8 = &.{};
+            var it = std.mem.tokenizeScalar(u8, code, ' ');
+            while (it.next()) |w| list = list ++ .{w};
+            break :words list;
+        };
+        return s.failWords(words, fmt, args);
+    }
+    fn failWords(s: ObjArgs, code: []const []const u8, comptime fmt: []const u8, args: anytype) Fail {
+        s.err.* = .{ .msg = try std.fmt.allocPrint(s.a, fmt, args), .code = code };
         return error.Format;
     }
-
-    /// The C API keeps the message only.
-    pub fn failCode(s: ObjArgs, _: []const u8, comptime fmt: []const u8, args: anytype) error{ Format, OutOfMemory } {
-        return s.fail(fmt, args);
-    }
 };
+
+const too_large = "integer value too large to represent";
 
 pub fn Tcl_AppendFormatToObj(ip: ?*Interp, o: *Obj, fmt: [*:0]const u8, objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) c_int {
     if (o.refCount > 1) panicText("Tcl_AppendFormatToObj called with shared object");
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
-    var msg: []const u8 = "";
+    var err: ObjArgs.Err = .{};
     const n: usize = @intCast(@max(objc, 0));
-    const src: ObjArgs = .{ .objv = if (objv) |v| v[0..n] else &.{}, .a = arena.allocator(), .msg = &msg };
+    const src: ObjArgs = .{ .objv = if (objv) |v| v[0..n] else &.{}, .a = arena.allocator(), .err = &err };
     const out = format.render(src, arena.allocator(), std.mem.span(fmt), n) catch |e| {
         if (e == error.OutOfMemory) panicText("out of memory");
-        if (ip) |i| obj.setResultText(i, msg);
+        if (ip) |i| {
+            obj.setResultText(i, err.msg);
+            obj.setCodeWords(i, err.code);
+        }
         return ERROR;
     };
     obj.appendText(o, out);
@@ -666,9 +712,12 @@ pub fn Tcl_Format(ip: ?*Interp, fmt: [*:0]const u8, objc: abi.Size, objv: ?[*]co
 
 /// Reads the C arguments of the conversions of `fmt` from `ap` into
 /// objects, as `format` reads them: an int, a long, a long long, a
-/// double, or the text of a `char *`.
+/// pointer, a double, or the text of a `char *`. The sizes of Tcl 9 add
+/// the integers of C with other names, and `L` for an `mp_int *` or a
+/// long double.
 fn printfArgs(list: *std.ArrayList(*Obj), fmt_z: [*:0]const u8, ap: *obj.va.VaList) callconv(.c) void {
     const fmt = std.mem.span(fmt_z);
+    const nine = abi.version != .@"8.6";
     var i: usize = 0;
     while (i < fmt.len) {
         if (fmt[i] != '%') {
@@ -699,13 +748,28 @@ fn printfArgs(list: *std.ArrayList(*Obj), fmt_z: [*:0]const u8, ap: *obj.va.VaLi
                 i += 1;
             } else {
                 var p: usize = 0;
-                while (i < fmt.len and std.ascii.isDigit(fmt[i])) : (i += 1) p = p * 10 + (fmt[i] - '0');
+                while (i < fmt.len and std.ascii.isDigit(fmt[i])) : (i += 1) p = p *| 10 +| (fmt[i] - '0');
                 prec = p;
             }
         }
-        var longs: u8 = 0;
-        while (i < fmt.len and (fmt[i] == 'l' or fmt[i] == 'h')) : (i += 1) {
-            if (fmt[i] == 'l') longs += 1;
+        // A character that is no size and no conversion makes `format`
+        // fail. The next conversion still reads its argument, which the
+        // message shows.
+        var size: CSize = .int;
+        while (i < fmt.len) : (i += 1) {
+            switch (fmt[i]) {
+                'h' => {},
+                'l' => size = if (size == .int) .long else .long_long,
+                'j', 'q' => size = if (nine) .long_long else size,
+                'z', 't' => size = if (nine) .pointer else size,
+                'L' => size = if (nine) .big else size,
+                'I' => if (nine) {
+                    const rest = fmt[i + 1 ..];
+                    size = if (std.mem.startsWith(u8, rest, "64")) .long_long else if (std.mem.startsWith(u8, rest, "32")) .int else .pointer;
+                    if (size != .pointer) i += 2;
+                },
+                else => |c| if (std.mem.indexOfScalar(u8, if (nine) "scdiuoxXeEfgGpaA" else "scdiuoxXeEfgG", c) != null) break,
+            }
         }
         if (i >= fmt.len) return;
         const conv = fmt[i];
@@ -717,20 +781,79 @@ fn printfArgs(list: *std.ArrayList(*Obj), fmt_z: [*:0]const u8, ap: *obj.va.VaLi
                     continue;
                 };
                 // With a precision, the text has at most that many bytes
-                // and can end without a 0.
-                push(list, obj.Tcl_NewStringObj(p, @intCast(cLen(p, prec orelse std.math.maxInt(usize)))));
+                // and can end without a 0. A character that the
+                // precision cuts is not part of it.
+                push(list, obj.Tcl_NewStringObj(p, @intCast(if (prec) |n| wholeLen(p[0..cLen(p, n)]) else cLen(p, std.math.maxInt(usize)))));
             },
-            'c' => push(list, obj.Tcl_NewIntObj(obj.va.arg(ap, c_int))),
-            // An unsigned conversion reads a signed value of the same size.
-            'd', 'i', 'u', 'o', 'x', 'X', 'b' => push(list, switch (longs) {
-                0 => obj.Tcl_NewIntObj(obj.va.arg(ap, c_int)),
-                1 => obj.Tcl_NewWideIntObj(obj.va.arg(ap, c_long)),
-                else => obj.Tcl_NewWideIntObj(obj.va.arg(ap, c_longlong)),
-            }),
-            'e', 'E', 'f', 'g', 'G' => push(list, obj.Tcl_NewDoubleObj(obj.va.arg(ap, f64))),
-            else => {},
+            'c' => push(list, intArgObj(ap, if (size == .big) .long_long else size, false)),
+            'd', 'i' => push(list, intArgObj(ap, size, false)),
+            'u', 'o', 'x', 'X' => push(list, intArgObj(ap, size, true)),
+            'p' => push(list, obj.Tcl_NewWideIntObj(obj.va.arg(ap, isize))),
+            else => push(list, obj.Tcl_NewDoubleObj(doubleArg(ap, size == .big) orelse return)),
         }
     }
+}
+
+const CSize = enum(c_int) { int, long, long_long, pointer, big };
+
+/// The next argument as an integer object. An unsigned conversion keeps
+/// the bits of the C type and adds no sign bits above them. `format`
+/// prints a sign with `ll` only, so there the object has no sign.
+fn intArgObj(ap: *obj.va.VaList, size: CSize, unsigned: bool) callconv(.c) *Obj {
+    return switch (size) {
+        .int => obj.Tcl_NewIntObj(obj.va.arg(ap, c_int)),
+        .long => obj.Tcl_NewWideIntObj(if (unsigned) @bitCast(@as(u64, obj.va.arg(ap, c_ulong))) else obj.va.arg(ap, c_long)),
+        .long_long => wideObj(obj.va.arg(ap, c_longlong), unsigned),
+        .pointer => obj.Tcl_NewWideIntObj(if (unsigned) @bitCast(@as(u64, obj.va.arg(ap, usize))) else obj.va.arg(ap, isize)),
+        .big => bigObj(obj.va.arg(ap, *const tommath.MpInt)),
+    };
+}
+
+/// The length of `s` with no part of a character at its end.
+fn wholeLen(s: []const u8) usize {
+    var k = s.len;
+    while (k > 0 and s.len - k < 3 and s[k - 1] & 0xC0 == 0x80) k -= 1;
+    const tail = s.len - k;
+    const need = if (k == 0) 1 else std.unicode.utf8ByteSequenceLength(s[k - 1]) catch 1;
+    // The first byte of a character with fewer bytes than it needs, or a
+    // byte that no character has.
+    if (need > tail + 1) return k - 1;
+    return if (tail >= need) s.len - 1 else s.len;
+}
+
+/// An integer object of `w`, or of its bits with no sign.
+fn wideObj(w: i64, unsigned: bool) *Obj {
+    if (!unsigned or w >= 0) return obj.Tcl_NewWideIntObj(w);
+    var b: [24]u8 = undefined;
+    return bignumObj(std.fmt.bufPrint(&b, "{d}", .{@as(u64, @bitCast(w))}) catch unreachable);
+}
+
+/// An integer object of the value of `v`.
+fn bigObj(v: *const tommath.MpInt) *Obj {
+    var b = tommath.load(v) catch panicText("out of memory");
+    defer b.deinit();
+    if (b.toInt(i64)) |w| return obj.Tcl_NewWideIntObj(w) else |_| {}
+    const t = b.toString(gpa, 10, .lower) catch panicText("out of memory");
+    defer gpa.free(t);
+    return bignumObj(t);
+}
+
+fn bignumObj(t: []const u8) *Obj {
+    const o = obj.Tcl_NewObj();
+    obj.setBignumText(o, t);
+    return o;
+}
+
+/// The next argument as a double, or null for a long double of a target
+/// where this file cannot read it. The place of the
+/// next argument is not known then. x86-64 has it in the 16 aligned bytes of
+/// the stack, and Zig 0.17 cannot read it with `@cVaArg`.
+inline fn doubleArg(ap: *obj.va.VaList, long: bool) ?f64 {
+    if (!long or @bitSizeOf(c_longdouble) == 64) return obj.va.arg(ap, f64);
+    if (obj.va.VaList != std.builtin.VaListX86_64) return null;
+    const p: *align(16) c_longdouble = @ptrFromInt(std.mem.alignForward(usize, @intFromPtr(ap.overflow_arg_area), 16));
+    ap.overflow_arg_area = @ptrFromInt(@intFromPtr(p) + 16);
+    return @floatCast(p.*);
 }
 
 fn push(list: *std.ArrayList(*Obj), o: *Obj) void {
@@ -747,8 +870,8 @@ fn appendPrintf(o: *Obj, fmt: [*:0]const u8, ap: *obj.va.VaList) void {
     printfArgs(&list, fmt, ap);
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
-    var msg: []const u8 = "";
-    const src: ObjArgs = .{ .objv = list.items, .a = arena.allocator(), .msg = &msg };
+    var err: ObjArgs.Err = .{};
+    const src: ObjArgs = .{ .objv = list.items, .a = arena.allocator(), .err = &err };
     const out = format.render(src, arena.allocator(), std.mem.span(fmt), list.items.len) catch |e| {
         if (e == error.OutOfMemory) panicText("out of memory");
         // The message has the arguments as a list.

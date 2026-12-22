@@ -621,6 +621,83 @@ test "cext: Tcl_WrongNumArgs and an empty key of Tcl_GetIndexFromObj" {
     try std.testing.expectEqualStrings("ambiguous token \"\": must be a, b, or c", obj.text(obj.result(&ip)));
 }
 
+test "cext: Tcl_ObjPrintf and Tcl_Format read each size and conversion (#2599)" {
+    if (comptime !supported) return error.SkipZigTest;
+    const strings = @import("strings.zig");
+    const v86 = @import("abi.zig").version == .@"8.6";
+    // Each wanted text is the answer of a C package on Tcl 8.6.14 and 9.1.0.
+    const T = struct {
+        fn printf(want: []const u8, o: *obj.Obj) !void {
+            obj.incr(o);
+            defer obj.decr(o);
+            try std.testing.expectEqualStrings(want, obj.text(o));
+        }
+        fn format(want: []const u8, code: []const u8, fmt: [:0]const u8, args: []const []const u8) !void {
+            var ip: obj.Interp = .{};
+            defer obj.Tcl_ResetResult(&ip);
+            var objv: [3]*obj.Obj = undefined;
+            for (args, objv[0..args.len]) |a, *o| {
+                o.* = obj.Tcl_NewStringObj(a.ptr, @intCast(a.len));
+                obj.incr(o.*);
+            }
+            defer for (objv[0..args.len]) |o| obj.decr(o);
+            const r = strings.Tcl_Format(&ip, fmt.ptr, @intCast(args.len), &objv);
+            if (code.len == 0) return printf(want, r orelse return error.TestUnexpectedResult);
+            try std.testing.expectEqual(null, r);
+            try std.testing.expectEqualStrings(want, obj.text(obj.result(&ip)));
+            try std.testing.expectEqualStrings(code, obj.text(ip.err_code.?));
+        }
+    };
+    const i = struct {
+        fn int(n: c_int) c_int {
+            return n;
+        }
+    }.int;
+    const big: c_longlong = 4611686018427387904;
+    const p = strings.Tcl_ObjPrintf;
+    try T.printf("-7|123456789012|9     |ab|xy|0003.142|0xff|A|%", p("%d|%5ld|%-6lld|%s|%.*s|%08.3f|%#x|%c|%%", i(-7), @as(c_long, 123456789012), @as(c_longlong, 9), "ab", i(2), "xyz", @as(f64, 3.14159), i(255), i(65)));
+    try T.printf("Unable to format \"%hhd\" with supplied arguments: 1", p("%hhd", i(1)));
+    try T.printf("ffffffffffffffff|ffff", p("%llx|%hx", @as(c_longlong, -1), i(-1)));
+    try T.printf("A|B|ab", p("%lc|%llc|%s", @as(c_long, 65), @as(c_longlong, 66), "ab"));
+    try T.printf("Unable to format \"%llc\" with supplied arguments: 5000000000", p("%llc", @as(c_longlong, 5000000000)));
+    // A precision that cuts a character.
+    try T.printf("|a|\u{20ac}|a|a|", p("%.1s|%.2s|%.5s|%.2s|%.2s|%.5s", "\u{e9}x", "a\u{e9}x", "\u{20ac}\u{20ac}", "a\xe9zz", "a\xa9zz", "\xc3"));
+    if (v86) {
+        try T.printf("ffffffffffffffff", p("%x", i(-1)));
+        try T.printf("Unable to format \"%zd\" with supplied arguments: 5", p("%zd", @as(isize, 5)));
+        try T.printf("Unable to format \"%p|%d\" with supplied arguments: 5", p("%p|%d", @as(isize, 5)));
+    } else {
+        try T.printf("ffffffff", p("%x", i(-1)));
+        try T.printf("4611686018427387904|5|6|7|8|9|3", p("%zd|%td|%jd|%qd|%I64d|%I32d|%Id", @as(isize, big), @as(isize, 5), @as(c_longlong, 6), @as(c_longlong, 7), @as(c_longlong, 8), i(9), i(3)));
+        try T.printf("0x1234abc|    0x0|18446744073709551615", p("%p|%7p|%llu", @as(usize, 0x1234abc), @as(usize, 0), @as(c_longlong, -1)));
+        // A %s after each argument of another size shows a shift.
+        const tm = @import("tommath.zig");
+        var m: tm.MpInt = undefined;
+        const mo = obj.Tcl_NewStringObj("-99999999999999999999", -1);
+        obj.incr(mo);
+        defer obj.decr(mo);
+        try std.testing.expectEqual(@as(c_int, 0), tm.slots.Tcl_GetBignumFromObj(null, mo, &m));
+        defer tm.slots.TclBN_mp_clear(&m);
+        try T.printf("-99999999999999999999|ab", p("%Ld|%s", &m, "ab"));
+        const va = @import("va.zig");
+        if (va.VaList == std.builtin.VaListX86_64) {
+            // The registers of the integers and the stack.
+            try T.printf("1.500000|ab|2.500000|cd|e|f|3.5|g", p("%Lf|%s|%f|%s|%s|%s|%Lg|%s", @as(c_longdouble, 1.5), "ab", @as(f64, 2.5), "cd", "e", "f", @as(c_longdouble, 3.5), "g"));
+        }
+        try T.printf("0|ffffffff|ab", p("%Id|%Ix|%s", @as(isize, big), @as(isize, -1), "ab"));
+        try T.printf("0x1.8p+0|0x1.999999999999Ap-4", p("%a|%A", @as(f64, 1.5), @as(f64, 0.1)));
+    }
+    try T.format("not enough arguments for all format specifiers", "TCL FORMAT FIELDVARMISMATCH", "%s%s", &.{"a"});
+    try T.format("   ab|4611686018427387904", "", "%5s|%lld", &.{ "ab", "4611686018427387904" });
+    try T.format("99999999999999999999|-56bc75e2d630fffff", "", "%lld|%llx", &.{ "99999999999999999999", "-99999999999999999999" });
+    try T.format("7766279631452241919|1208925819614629174706176.000000", "", "%ld|%f", &.{ "99999999999999999999", "0xFFFFFFFFFFFFFFFFFFFF" });
+    try T.format(if (v86) "5000000000" else "705032704", "", "%d", &.{"5000000000"});
+    try T.format("integer value too large to represent", "ARITH IOVERFLOW {integer value too large to represent}", "%c", &.{"5000000000"});
+    try T.format("floating point value is Not a Number", "TCL VALUE DOUBLE NAN", "%f", &.{"NaN"});
+    try T.format("expected integer but got \"x\"", "TCL VALUE NUMBER", "%lld", &.{"x"});
+    if (!v86) try T.format("5|0x5|0x1.8p+0", "", "%zd|%p|%a", &.{ "5", "5", "1.5" });
+}
+
 test "cext: the conversions of Tcl 9 stop, replace, and wait as Tcl does" {
     if (@import("abi.zig").version == .@"8.6") return error.SkipZigTest;
     const c9 = @import("convert9.zig");

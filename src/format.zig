@@ -68,6 +68,10 @@ const Args = struct {
     pub fn low64(s: Args, v: Value) Error!i64 {
         return bigint.low64(s.it, v);
     }
+    /// True for the sizes, the conversions, and the prefixes of Tcl 9.
+    pub fn nine(s: Args) bool {
+        return s.it.tcl9();
+    }
     /// True when an integer conversion with no size keeps 32 bits.
     pub fn narrow(s: Args) bool {
         return s.it.tcl9();
@@ -94,8 +98,8 @@ const Args = struct {
 /// The text of the format string `f` with `n` arguments from `src`. The
 /// source has the functions of `Args`: the text, the int, the code of a
 /// character, the integer value, and the number of argument `k`, the low
-/// 64 bits and the digits of an integer value, `narrow` for the sizes of
-/// Tcl 9.1, `work` for the compute units, and `failCode` for an error
+/// 64 bits and the digits of an integer value, `nine` for the syntax of
+/// Tcl 9, `narrow` for the int of Tcl 9.1, `work` for the compute units, and `failCode` for an error
 /// message. The C packages of `src/cext` have their own source.
 pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]const u8 {
     // The text of the format string and about 16 bytes for each argument:
@@ -172,7 +176,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 i += 1;
             } else sp.prec = countAt(f, &i);
         }
-        const nine = src.narrow();
+        const nine = src.nine();
         // One size at most: a second one is a bad conversion.
         if (i < f.len) switch (f[i]) {
             'h' => {
@@ -215,7 +219,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             sp.full = false;
             short = false;
         }
-        const narrow = nine and !sp.long;
+        const narrow = src.narrow() and !sp.long;
         if (std.mem.indexOfScalar(u8, "diuxXobcsfeEgG", conv) == null and !(nine and conv | 0x20 == 'a')) {
             const len = std.unicode.utf8ByteSequenceLength(conv) catch 1;
             return src.failCode("TCL FORMAT BADTYPE", "bad field specifier \"{s}\"", .{f[i - 1 .. @min(i - 1 + len, f.len)]});
