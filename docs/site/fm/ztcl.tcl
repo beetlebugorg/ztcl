@@ -294,9 +294,9 @@ proc z::reference {known} {
 
 # The list of each command from A to Z above the groups of the index: each
 # name of an entry one time, with a row of links to the letters. A name
-# such as thread::send links to the page of the subcommand "thread send"
-# when the reference has one (REF2: the title and the path of each page),
-# else to the page of its entry.
+# such as thread::send links to the page with that title when the reference
+# has one (REF2: the title and the path of each page), else to the page of
+# its entry.
 proc z::azList {entries ref2} {
     set links [dict create]
     # The name of an entry links to its own page, so these names go first.
@@ -305,8 +305,7 @@ proc z::azList {entries ref2} {
         set name [dict get $e name]
         foreach n [names $e] {
             if {[dict exists $links $n]} { continue }
-            set sub "$name [namespace tail $n]"
-            dict set links $n [expr {[dict exists $ref2 $sub] ? [dict get $ref2 $sub] : "reference/[slug $name]/"}]
+            dict set links $n [expr {[dict exists $ref2 $n] ? [dict get $ref2 $n] : "reference/[slug $name]/"}]
         }
     }
     set jump ""
