@@ -55,19 +55,20 @@ lib open Security.framework
 lib open Virtualization.framework
 
 # The size of each file of a release, with no version in the name, in bytes
-# of v1.0.0-beta.26: size GLOB BYTES. `nosize GLOB`: no budget here.
+# of v1.0.0-beta.26: size GLOB BYTES. `nosize GLOB`: no budget here. The
+# Linux programs have the size of that release after tools/release/strip.tcl.
 size libztcl-aarch64-macos.tar.gz 6471364
 size libztcl-x86_64-linux-gnu.tar.gz 21761381
 size libztcl-x86_64-macos.tar.gz 6885777
 size libztcl8.6-aarch64-macos.tar.gz 6465602
 size libztcl8.6-x86_64-linux-gnu.tar.gz 21727114
 size libztcl8.6-x86_64-macos.tar.gz 6876911
-size ztcl-aarch64-linux-musl.tar.gz 23333387
+size ztcl-aarch64-linux-musl.tar.gz 8013133
 size ztcl-aarch64-macos.tar.gz 8628271
-size ztcl-x86_64-linux-musl.tar.gz 25204233
+size ztcl-x86_64-linux-musl.tar.gz 8721079
 size ztcl-x86_64-macos.tar.gz 9142972
 size ztcl-x86_64-windows.zip 8790767
-size ztcl-runtime-aarch64-linux.gz 21708873
+size ztcl-runtime-aarch64-linux.gz 6466359
 size ztcl-runtime-aarch64-macos.gz 7074879
 size ztcl-runtime-sdk-aarch64-linux.gz 22975154
 size ztcl-runtime-sdk-aarch64-macos.gz 20838001
@@ -79,12 +80,14 @@ size ztcl-runtime-speech-aarch64-macos.gz 194418
 size ztcl-runtime-speech-x86_64-linux.gz 790320
 size ztcl-runtime-speech-x86_64-macos.gz 237602
 size ztcl-runtime-speech-x86_64-windows.gz 981695
-size ztcl-runtime-x86_64-linux.gz 23550758
+size ztcl-runtime-x86_64-linux.gz 7160149
 size ztcl-runtime-x86_64-macos.gz 7574235
 size ztcl-runtime-x86_64-windows.gz 7215966
 size beetlebug-ztcl.tgz 8086392
 # tools/bench/size-report.tcl has the budget of ztcl.wasm.
 nosize ztcl-wasm.tar.gz
+# The debug files of the Linux programs: no user needs them to run ztcl.
+nosize *.symbols.tar.gz
 nosize SHA256SUMS*
 nosize ztcl-runtimes.json*
 

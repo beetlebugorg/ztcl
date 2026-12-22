@@ -27,3 +27,22 @@ The lesson [Debug a script](learn/91-debug-a-script.md) finds two bugs with a pr
 - `ztcl code` has tools with short output for an agent that works on a source tree: search, read, edit, and run ([module page](modules/code.md)).
 
 The examples of these pages are in `examples/debug/` of the repository. `tests/debug-examples.tcl` runs each one and checks the lines that the pages show.
+
+## A crash of ztcl
+
+A script must not crash the `ztcl` program. When the program finds a fault of its own, it prints `panic:`, a reason, and one line for each frame of its stack. The Linux programs of a release have no debug data, so each line has an address and no name:
+
+```text
+thread 4711 panic: reached unreachable code
+???:?:?: 0x158e62d in ??? (/usr/local/bin/ztcl)
+???:?:?: 0x158e19c in ??? (/usr/local/bin/ztcl)
+```
+
+Put these lines, as they are, and the line of `ztcl version` in the issue. The addresses are enough to find the lines of the source.
+
+To read them yourself, get the archive `ztcl-VERSION-TARGET.symbols.tar.gz` of the same release and the same target. It has the file `ztcl.debug`. Then do one of these:
+
+- Decode the lines of a report: `llvm-symbolizer --obj=ztcl.debug 0x158e62d 0x158e19c`, or `addr2line -fpe ztcl.debug 0x158e62d 0x158e19c`. Each address gives a function, a file, and a line.
+- Put `ztcl.debug` in the folder of the `ztcl` program and run the script again. The report then has the functions, the files, and the lines. `gdb` finds the file there too, also for a core dump of a segmentation fault, which prints no report.
+
+A program of `ztcl build` from a release runtime has the same addresses, so the same file decodes its report. The [files of a release](sdks.md#the-ztcl-program) lists the archives.

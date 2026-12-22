@@ -31,7 +31,7 @@ The coordinator of the project must run your script and see the fault. Give:
 | Script | The smallest script that shows the fault, which runs as it is, with no file of yours. |
 | Command | The exact command line, with its flags, such as `ztcl --tcl 9.1 --allow file bug.tcl`. |
 | Expected | The result that you expect, as text. |
-| Got | The result that you got, as text: the output, the error message, and `errorInfo`. |
+| Got | The result that you got, as text: the output, the error message, and `errorInfo`. For a crash, give each line from `panic:` on, with its addresses. |
 | How often | Each time, or how many runs of how many. |
 | tclsh or wish | For a claim that ztcl or ztk differs from Tcl or Tk: the result of the same script in tclsh or wish, and its `info patchlevel`. |
 | Capabilities | The flags of `--allow`, or the capabilities that an embedder turns on. |
