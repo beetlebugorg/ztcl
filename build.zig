@@ -1543,6 +1543,8 @@ const all_modules = [_]Mod{
     .{ .name = "json", .std = true },
     // CSV with a SIMD index (ztcl#1593).
     .{ .name = "csv", .std = true },
+    // URIs of RFC 3986 (ztcl#672).
+    .{ .name = "uri", .std = true },
     .{ .name = "vt", .std = true },
     .{ .name = "probe", .std = true },
     .{ .name = "disasm", .std = true },

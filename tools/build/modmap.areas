@@ -53,6 +53,9 @@ src/wasm_link.zig stdlib
 src/json/ stdcmd
 src/search/ stdlib
 src/search/cmd.zig stdcmd
+src/uri/uri.zig stdlib
+src/uri/cmd.zig stdcmd
+src/uri/cmd_tests.zig tests
 # The Markdown reader (i1198) folds the case of a label with the case
 # table of ucd.zig (core), so it is stdcmd, as json is.
 src/markdown/ stdcmd
