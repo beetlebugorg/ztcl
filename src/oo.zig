@@ -2063,8 +2063,11 @@ pub fn objCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
 fn noMethod(it: *Interp, st: *State, o: *Object, argv: []const Value) Error!Value {
     var chain: std.ArrayList(Link) = .empty;
     try chainOf(it, o, "unknown", &chain, false);
-    if (chain.items.len == 0 or chain.items[0].m.kind == .native) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(argv[0])});
-    var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = 1, .name = "unknown" };
+    // A filter does not see a call with no method.
+    var links: []const Link = chain.items;
+    while (links.len > 0 and links[0].filter) links = links[1..];
+    if (links.len == 0 or links[0].m.kind == .native) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(argv[0])});
+    var call: Call = .{ .obj = o, .chain = links, .at = 0, .argv = argv, .skip = 1, .name = "unknown" };
     return run(it, st, &call);
 }
 
