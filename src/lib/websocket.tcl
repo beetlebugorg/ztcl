@@ -422,11 +422,20 @@ proc ::ztcl::websocket::Message {tok type data} {
         return
     }
     if {$s(onmessage) ne ""} {
-        after 0 [list {*}$s(onmessage) $tok $type $data]
+        after 0 [list ::ztcl::websocket::Deliver $tok $s(onmessage) $type $data]
     } else {
         lappend s(queue) [list $type $data]
         set s(wake) 1
     }
+}
+
+# Gives a message to an -onmessage script from the event loop. The
+# script can close the token between the message and this event, and then
+# no message comes: s(ended) is set while close waits for the peer.
+proc ::ztcl::websocket::Deliver {tok script type data} {
+    upvar #0 $tok s
+    if {![info exists s(state)] || [info exists s(ended)]} return
+    uplevel #0 [list {*}$script $tok $type $data]
 }
 
 proc ::ztcl::websocket::Fail {tok code why} {
@@ -448,7 +457,7 @@ proc ::ztcl::websocket::Closed {tok code reason} {
     catch {fileevent $s(sock) readable {}}
     catch {::close $s(sock)}
     if {$s(onmessage) ne ""} {
-        after 0 [list {*}$s(onmessage) $tok close [list $code $reason]]
+        after 0 [list ::ztcl::websocket::Deliver $tok $s(onmessage) close [list $code $reason]]
     } else {
         lappend s(queue) [list close [list $code $reason]]
         set s(wake) 1
@@ -810,6 +819,7 @@ proc ::ztcl::websocket::close {tok {code 1000} {reason ""}} {
     if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
     set reason [encoding convertto utf-8 $reason]
     if {[string length $reason] > 123} {return -code error -errorcode {ZTCL WEBSOCKET REASON} "a close reason has 123 bytes at most"}
+    set s(ended) 1
     if {$s(state) eq "open"} {
         set s(state) closing
         catch {Write $tok [Frame 8 [binary format S $code]$reason [expr {$s(role) eq "client"}]]}
@@ -831,7 +841,7 @@ proc ::ztcl::websocket::onmessage {tok args} {
     if {[llength $args] > 1} {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::websocket onmessage token ?script?\""}
     if {![llength $args]} {return $s(onmessage)}
     set s(onmessage) [lindex $args 0]
-    foreach m $s(queue) {after 0 [list {*}$s(onmessage) $tok {*}$m]}
+    foreach m $s(queue) {after 0 [list ::ztcl::websocket::Deliver $tok $s(onmessage) {*}$m]}
     set s(queue) {}
     return
 }
