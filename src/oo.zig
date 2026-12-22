@@ -148,6 +148,8 @@ pub const Object = struct {
     /// rest of the end did not start. A second end of the object, from the
     /// destructor, then does the rest at once (`destroyMode`).
     early: bool = false,
+    /// A copy of an object whose destructor ran runs none, as in Tcl.
+    no_dtor: bool = false,
     /// True while a filter of the object runs. A call from the filter
     /// to the object has no filters.
     filtering: bool = false,
@@ -1242,7 +1244,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
         try runTraces(it, o, o.name);
         if (o.dead) return given;
     }
-    if (run_dtor and !again) {
+    if (run_dtor and !again and !o.no_dtor) {
         o.early = explicit;
         var chain: std.ArrayList(Link) = .empty;
         try special(a, o, &chain, .dtor);
@@ -1255,8 +1257,15 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             it.lev += @intFromBool(explicit);
             defer it.lev -= @intFromBool(explicit);
             given = run(it, st, &call) catch |e| none: {
-                if (e == error.OutOfMemory) return e;
-                if (e == error.TclError and it.uncatchable()) return e;
+                if (e == error.OutOfMemory or (e == error.TclError and it.uncatchable())) {
+                    // The object stays, and its next end runs the
+                    // destructor again.
+                    if (!o.dead) {
+                        o.in_dtor = false;
+                        o.early = false;
+                    }
+                    return e;
+                }
                 if (explicit) {
                     failure = e;
                     fail_result = it.result;
@@ -3351,6 +3360,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (it.spaces.names.contains(std.mem.trimStart(u8, try it.qualify(space.?), ":"))) return it.failCode("TCL OO NAMESPACE_EXISTS", "{s} refers to an existing namespace", .{space.?});
     }
     const o = try newObject(it, st, src.class, name, if (space) |sp| try it.qualify(sp) else null);
+    o.no_dtor = src.in_dtor or src.no_dtor;
     for (src.rd().methods.keys(), src.rd().methods.values()) |k, m| {
         const c = try a.create(Method);
         c.* = m.*;
