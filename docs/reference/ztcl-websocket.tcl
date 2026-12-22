@@ -307,6 +307,8 @@ command ztcl::websocket {
             Gives the first message of the queue. With an empty queue, it waits in the event loop until a message comes, or until the time ends. A timeout is an error with the code `ZTCL WEBSOCKET TIMEOUT`. The result is a list of two elements: `text` or `binary` and the data, or `close` and a list of the code and the reason. A connection that ends with no close frame gives the code 1006. After the `close` message, the connection is closed, and `state` gives the code.
 
             A connection that has an `-onmessage` script has no queue, and `recv` gives the error `ZTCL WEBSOCKET MODE`.
+
+            The queue of `recv` has a limit of about `-maxmessage` bytes, with 64 bytes more for each message. Over it, the connection reads no more from the socket until `recv` takes messages, so the peer waits and no message is lost. In that time, the connection answers no ping and does not see a close. The token and the socket of a peer that left stay until `recv` takes the messages, or until `close`. A server whose script needs no messages uses `-onmessage`.
         }
         returns {The list of the type and the data.}
         see {{ztcl::websocket onmessage} {ztcl::websocket state}}
