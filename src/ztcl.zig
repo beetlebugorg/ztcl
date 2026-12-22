@@ -302,6 +302,7 @@ test {
     _ = @import("screen/win.zig");
     _ = @import("screen/mac.zig");
     _ = @import("tls_package_tests.zig");
+    _ = @import("http_package_tests.zig");
     _ = @import("websocket_package_tests.zig");
     _ = @import("fsroot_ro_tests.zig");
     _ = @import("captree_tests.zig");
