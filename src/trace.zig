@@ -445,7 +445,7 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
         if (l.idx == null) {
             if (idx == null) return null;
             skip_whole = true;
-        } else if (idx != null and eql(l.idx.?, idx.?)) return null;
+        } else if (idx != null and !l.unset and eql(l.idx.?, idx.?)) return null;
     }
     var mine: Active = .{ .idx = idx, .next = t.busy };
     t.busy = &mine;
@@ -493,6 +493,19 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
         }
     };
     return null;
+}
+
+/// Whether the unset traces of element `i`, which has no value, run now.
+fn unsetting(t: *const Traced, i: []const u8) bool {
+    var link = t.busy;
+    while (link) |l| : (link = l.next) if (l.unset and l.meets(i)) return true;
+    return false;
+}
+
+/// Whether element `i` has an array trace of its own.
+fn hasArrayTrace(t: *const Traced, i: []const u8) bool {
+    for (t.list.items) |tr| if (tr.ops & op_array != 0) if (tr.elem) |e| if (eql(e, i)) return true;
+    return false;
 }
 
 fn stillProbe(t: *const Traced, p: *anyopaque) bool {
@@ -717,7 +730,7 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
         if (!t.inner.arr.orderedRemove(i)) {
             // A missing element with a trace still runs its unset traces,
             // as in Tcl, where the trace keeps a place for the element.
-            try fireElemUnset(it, t, name, i);
+            try fireElemUnset(it, t, name, i, true);
             return false;
         }
         if (t.env) |fam| @import("envshare.zig").removed(it, fam, i);
@@ -776,12 +789,25 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
         if (!dup) try names.append(it.alloc(), e);
     }
     _ = try fire(it, &gone, name, null, op_unset);
-    for (names.items) |e| try fireElemUnset(it, &gone, name, e);
+    for (names.items) |e| try fireElemUnset(it, &gone, name, e, false);
     return existed;
 }
 
-/// Runs and removes the unset traces of element `i` of `t`.
-fn fireElemUnset(it: *Interp, t: *Traced, name: []const u8, i: []const u8) Error!void {
+/// Whether Tcl keeps a place for element `i` of `t` with no trace of its
+/// own: a variable links to it, or an event of it runs.
+fn placed(it: *Interp, t: *const Traced, i: []const u8) bool {
+    var link = t.busy;
+    while (link) |l| : (link = l.next) if (l.meets(i)) return true;
+    for (it.elem_list.items) |e| {
+        if (!e.dead and e.array.v == .traced and e.array.v.traced == t and eql(e.index, i)) return true;
+    }
+    return false;
+}
+
+/// Runs and removes the unset traces of element `i` of `t`. With `whole`,
+/// the traces of the array run first, when the element has a trace or a
+/// place in Tcl.
+fn fireElemUnset(it: *Interp, t: *Traced, name: []const u8, i: []const u8, whole: bool) Error!void {
     var only: Traced = .{ .inner = .undef };
     var keep: usize = 0;
     for (t.list.items) |tr| {
@@ -792,9 +818,19 @@ fn fireElemUnset(it: *Interp, t: *Traced, name: []const u8, i: []const u8) Error
         t.list.items[keep] = tr;
         keep += 1;
     }
-    if (only.list.items.len == 0) return;
+    if (only.list.items.len == 0 and !(whole and placed(it, t, i))) return;
+    const again = unsetting(t, i);
+    var mine: Active = .{ .idx = i, .next = t.busy, .unset = true };
+    t.busy = &mine;
+    defer t.busy = mine.next;
+    if (whole) for (t.list.items[0..keep]) |tr| {
+        if (tr.elem == null) try only.list.append(it.alloc(), tr);
+    };
     t.list.shrinkRetainingCapacity(keep);
     t.changes +%= 1;
+    // A script that unsets the element again runs no trace. In Tcl it runs
+    // until the limit of nested calls.
+    if (again) return;
     _ = try fire(it, &only, name, i, op_unset);
 }
 
