@@ -255,3 +255,5 @@ test {regexp/2599 the class [:ascii:]} {list [regexp -inline {[[:ascii:]]+} abc\
 test {regexp/2599 the back references that Tcl refuses} {lmap re {{(a){0}b\1} {((a){0}b)\2} {(a)(?=\1)} {(a)(?!(b)\1)}} {catch {regexp $re b} m; regsub {.*: } $m {}}} [lrepeat 4 {invalid backreference number}]
 test {regexp/2599 a class starts no range} {lmap re {{[\d-z]} {[a-\d]} {[[:digit:]-z]} {[\d-\d]} {[\D]}} {catch {regexp -- $re -} m; regsub {.*: } $m {}}} {{invalid character range} {invalid character range} {invalid character range} {invalid character range} {invalid escape \ sequence}}
 test {regexp/2599 a - after a class at the end of a bracket} {list [regexp {[\d-]} -] [regexp {[[:digit:]-]} -]} {1 1}
+test {regexp/2599 a backslash before a letter that is not ASCII} {lmap re {\\\u00e9 \[\\\u00e9\] \\\u0663} {catch {regexp $re x} m; regsub {.*: } $m {}}} [lrepeat 3 {invalid escape \ sequence}]
+test {regexp/2599 a backslash before another character that is not ASCII} {list [regexp \\\u20ac \u20ac] [regexp (?e)\\\u00e9 \u00e9]} {1 1}
