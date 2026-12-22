@@ -625,3 +625,52 @@ test "websocket: close of a token that recv or close waits for" {
         \\set out
     , "1 {ZTCL WEBSOCKET TOKEN} 0 {} 0 2");
 }
+
+test "websocket: a full queue of recv stops the reader and loses no message" {
+    try run(
+        \\proc wait {ms} {after $ms {set ::go 1}; vwait ::go}
+        \\set srv [ztcl::websocket server 0 {set ::peer} -maxmessage 100000]
+        \\set url ws://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/
+        \\proc pair {} {
+        \\    set ::c [ztcl::websocket connect $::url -maxmessage 100000]
+        \\    if {![info exists ::peer]} {vwait ::peer}
+        \\    # 40 messages of 50,000 bytes: 20 times the limit.
+        \\    for {set i 0} {$i < 40} {incr i} {ztcl::websocket send $::c $i:[string repeat x 50000]}
+        \\    wait 300
+        \\    upvar #0 $::peer s
+        \\    return [list $s(paused) [expr {$s(queued) < 500000}]]
+        \\}
+        \\set out [pair]
+        \\set got {}
+        \\for {set i 0} {$i < 40} {incr i} {
+        \\    lassign [ztcl::websocket recv $peer] type data
+        \\    lappend got [lindex [split $data :] 0] [string length $data]
+        \\}
+        \\set want {}
+        \\for {set i 0} {$i < 40} {incr i} {lappend want $i [expr {50001 + [string length $i]}]}
+        \\lappend out [expr {$got eq $want}]
+        \\ztcl::websocket send $c last
+        \\lappend out [ztcl::websocket recv $peer]
+        \\ztcl::websocket close $c
+        \\lappend out [ztcl::websocket recv $peer]
+        \\ztcl::websocket close $peer
+        \\unset peer
+        \\# A script of onmessage takes the queue and starts the reader.
+        \\pair
+        \\set n 0
+        \\ztcl::websocket onmessage $peer {apply {{tok type data} {if {$type eq "text" && [incr ::n] == 40} {set ::done 1}}}}
+        \\vwait ::done
+        \\lappend out $n
+        \\ztcl::websocket close $c
+        \\ztcl::websocket close $peer
+        \\unset peer
+        \\# close of a full token gets the close frame of the peer.
+        \\pair
+        \\set t [clock milliseconds]
+        \\ztcl::websocket close $peer
+        \\lappend out [expr {[clock milliseconds] - $t < 900}] [ztcl::websocket recv $c]
+        \\ztcl::websocket close $c
+        \\close $srv
+        \\set out
+    , "1 1 1 {text last} {close {1000 {}}} 40 1 {close {1000 {}}}");
+}
