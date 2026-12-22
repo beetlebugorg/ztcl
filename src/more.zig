@@ -1098,7 +1098,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             strict = true;
         } else if (encode and eql(o, "-maxlen") and i + 1 < argv.len - 1) {
             i += 1;
-            maxlen = try it.int86(argv[i]);
+            maxlen = try it.cInt(argv[i]);
             if (maxlen < 5 or maxlen > 85) return it.failCode("TCL BINARY ENCODE LINE_LENGTH", "line length out of range", .{});
         } else if (encode and eql(o, "-wrapchar") and i + 1 < argv.len - 1) {
             i += 1;
