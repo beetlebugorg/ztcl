@@ -197,3 +197,75 @@ An answer with the status 2xx has these rules:
 `decodeError` reads the error of `ec2` (`Response`, `Errors`, `Error`) and of
 `query` (`ErrorResponse`, `Error`). Another body gives the code `Http` with
 the status, such as `Http503`.
+
+## The parts of a REST request
+
+`src/cloud/wire.zig` has the request and the answer on the wire.
+`Wire.path` is encoded, and `Wire.query` has raw names and values.
+`src/cloud/rest.zig` has the rules that `rest-json` and `rest-xml` use:
+
+1. The template is the URI of the operation. The items after its `?` go
+   first in the query. An item with no `=` has an empty value.
+2. `{NAME}` is the value of the member with `loc=uri` and that `in` name,
+   with the byte rule of the signer. A `/` is `%2F`. `{NAME+}` keeps each
+   `/`. An absent or empty value is `missing member`. A segment `.`
+   or `..` is `bad path segment`, except in `{NAME+}` of S3, because the key of
+   an object can have one.
+3. A member with `loc=querystring` adds `IN=VALUE`. A list adds one item for
+   each value, and a map adds `KEY=VALUE` for each pair. A timestamp has the
+   form `YYYY-MM-DDTHH:MM:SSZ`.
+4. A member with `loc=header` is the header `IN`. A list joins its items
+   with `,`. A string item with a `,` or a `"` is a quoted string of
+   RFC 9110. An empty list makes no header. A timestamp has the form
+   `Thu, 03 Dec 2026 12:00:00 GMT`.
+5. A member with `loc=headers` is a map. Each pair is the header `IN`
+   followed by the key.
+6. A value with a control character other than a tab is
+   `bad header value`. A name with a
+   byte that a header name cannot have is `bad header name`.
+7. The members of an answer come from the status (`loc=statusCode`), from
+   the first header with the `out` name in any case (`loc=header`), and from
+   each header whose name starts with the `out` name (`loc=headers`). The
+   key is the rest of the name in lower case.
+
+## The protocols json and rest-json
+
+`src/cloud/proto_json.zig` writes the JSON text and reads the answer with
+the scanner of `std.json`.
+
+A `json` request is `POST /` with the headers
+`content-type: application/x-amz-json-J` and `x-amz-target: TARGET.OP`.
+`J` is the `json` field of the service, or `1.0`. The body is the object of
+the members, with their `in` names, in the order of the table. An empty input
+gives `{}`.
+
+- A string escapes `"`, `\`, and each byte below 0x20 (`\u00XX`). The other
+  bytes stay as they are.
+- A timestamp is a number of Unix seconds with its fraction. With `ts` of
+  `iso8601` or `rfc822` it is a string.
+- A `double` or a `float` whose text is not a JSON number, such as `.5`,
+  is written again as one.
+
+A `rest-json` request has the method and the path of the operation. When
+the input structure has `payload=M`, a blob or a string is the raw body, and
+a structure is its JSON object. Else the body is the object of the members
+with no `loc`. With no such member in the input, the body is empty. A JSON
+body adds `content-type: application/json` when no header member gives the
+type.
+
+An answer has these rules:
+
+1. A member is the key with its `out` name. A `null` gives no member and no
+   item, and an unknown key is skipped. A number keeps the text of the
+   answer.
+2. A value of another JSON type than its shape gives `error.Response`. A
+   timestamp with a `ts` can be a string, and a `double` or a `float` can be
+   `NaN`, `Infinity`, or `-Infinity`.
+3. The limits are 16 MiB of text, 64 levels, and 1,000,000 keys and values.
+4. An empty body gives no body members in `rest-json`. In `json` it is an
+   error when the operation has an output.
+
+The code of an error is the header `x-amzn-ErrorType`, else the field
+`__type`, else `code`. The part from the first `:` goes away, and then the
+part up to the last `#`. The message is the field `message`, else `Message`.
+The request id is the header `x-amzn-RequestId`.
