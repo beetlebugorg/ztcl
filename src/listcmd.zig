@@ -91,8 +91,8 @@ pub fn checkSelect(it: *Interp, ixs: []const Value) Error!void {
         const b = try index(it, ix, 1 << 20);
         if ((a == b and a < 0) or (a != b and a >= 0)) {
             // Tcl 9.1 words it as out of range (TclLsearchObjCmd).
-            if (it.tcl9()) return it.fail("index \"{s}\" out of range", .{try it.str(ix)});
-            return it.fail("index \"{s}\" cannot select an element from any list", .{try it.str(ix)});
+            if (it.tcl9()) return it.failCode("TCL VALUE INDEX OUTOFRANGE", "index \"{s}\" out of range", .{try it.str(ix)});
+            return it.failCode("TCL VALUE INDEXOUTOFRANGE", "index \"{s}\" cannot select an element from any list", .{try it.str(ix)});
         }
     }
 }
@@ -404,8 +404,8 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var lead: usize = 0;
     if (stride > 1) if (path) |p| {
         const n = try index(it, p[0], stride);
-        if (n < 0) return it.fail("index \"{s}\" out of range", .{try it.str(p[0])});
-        if (n >= stride) return it.fail("when used with \"-stride\", the leading \"-index\" value must be within the group", .{});
+        if (n < 0) return it.failCode("TCL VALUE INDEX OUTOFRANGE", "index \"{s}\" out of range", .{try it.str(p[0])});
+        if (n >= stride) return it.failCode("TCL OPERATION LSEARCH BADINDEX", "when used with \"-stride\", the leading \"-index\" value must be within the group", .{});
         lead = @intCast(n);
         path = p[1..];
     };
