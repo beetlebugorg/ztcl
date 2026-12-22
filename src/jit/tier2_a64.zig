@@ -874,7 +874,8 @@ const Emitter = struct {
                 const f: expr.Func = @fromBackingInt(@intCast(i.x));
                 const k = d - 1;
                 const a = e.placeOperand(pc, k);
-                if (f == .sqrt) try e.settleBelow(pc, k) else try e.settleReg(pc, k, e.dplace(k));
+                // The exit of `sqrt` writes the argument from its place.
+                if (f == .sqrt) try e.settle(pc) else try e.settleReg(pc, k, e.dplace(k));
                 const ax = try e.inD(a, dx0);
                 if (f == .sqrt) {
                     // A negative value runs the helper, for its domain

@@ -4014,6 +4014,21 @@ test "tier 2: an integer past 2^53 compares with a double exactly, as in tclsh (
     try testing.expect(last_tier2 > 0);
 }
 
+test "tier 2: sqrt of a negative variable leaves the loop with its value (ztcl#2599)" {
+    if (!jit.built) return error.SkipZigTest;
+    // The exit wrote an old number as the argument, so the root of it was
+    // the result, with no error.
+    const script =
+        \\proc f {n} { set x 9.0; set s 0.0; set i 0; while {$i < $n} { set s [expr {$s + sqrt($x)}]; incr i; if {$i == $n - 1} {set x -4.0} }; return $s }
+        \\list [catch {f 200} m] $m
+    ;
+    const want = "result: 1 {can't use non-numeric floating-point value as operand of \"+\"}\n";
+    const got = try runModeOpts(script, .{ .threshold = 0, .tier2 = true, .tier2_count = 1 }, std.math.maxInt(u64), 0, 0);
+    defer got.deinit();
+    try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
+    try testing.expect(last_tier2 > 0);
+}
+
 const nested_script =
     \\proc m {n} { set s 0; for {set i 0} {$i < $n} {incr i} { for {set j 0} {$j < $n} {incr j} { incr s [expr {$i * $j + 1}] } }; return $s }
     \\m 12

@@ -963,8 +963,9 @@ const Emitter = struct {
                     if (f == .sqrt) {
                         // A negative value runs the helper, for its domain
                         // error. -0.0 is not below 0.0, and its root is
-                        // -0.0 as in the helper.
-                        try s.jcc(.b, try e.guardExit(pc, e.left[pc - e.p.head]));
+                        // -0.0 as in the helper. The argument can still be
+                        // in the register of its variable.
+                        try s.jcc(.b, try e.guardExitAliased(pc, e.left[pc - e.p.head]));
                         try s.sse(.sqrtsd, dest, ax);
                     } else {
                         // abs: 0.0 - x for x <= 0, so -0.0 gives 0.0 as
