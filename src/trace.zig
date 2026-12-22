@@ -604,13 +604,29 @@ fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, shown: ?[]c
     };
 }
 
-/// A read for `incr`, `append`, and `lappend`: an unset name gives null.
+/// A read for `incr`, `lappend`, and the commands of `dict`: a variable
+/// with no value gives null, and so does a read trace that fails.
+pub fn readForChange(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!?Value {
+    it.dropElem();
+    const t = cell.v.traced;
+    if (try fire(it, t, name, idx, op_read)) |_| {
+        it.traces.info = null;
+        return null;
+    }
+    return optional(cell, t, idx);
+}
+
+/// A read that gives null for a variable with no value.
 pub fn readOpt(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!?Value {
     it.dropElem();
     const t = cell.v.traced;
     if (try fire(it, t, name, idx, op_read)) |msg| {
         return traceFail(it, "read", "can't read", name, idx, msg);
     }
+    return optional(cell, t, idx);
+}
+
+fn optional(cell: *const Var, t: *const Traced, idx: ?[]const u8) ?Value {
     if (cell.v != .traced) return null;
     return switch (t.inner) {
         .val => |v| if (idx == null) v else null,

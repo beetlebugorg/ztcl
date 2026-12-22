@@ -425,18 +425,21 @@ pub fn getVarQuiet(it: *Interp, full: []const u8) Error!?Value {
     return it.getVarOpt(full);
 }
 
+/// The value of a variable for a command that changes it, such as `incr`,
+/// `lappend`, and `dict set`: null when it has none, and as in Tcl also
+/// when a read trace fails.
 pub fn getVarOpt(it: *Interp, full: []const u8) Error!?Value {
     it.dropElem();
     const name, const idx = splitName(full);
     const cell = try it.findVar(it.frame, name, false) orelse return null;
     if (idx == null and cell.v == .val) return cell.v.val;
-    if (cell.v == .traced) return trace.readOpt(it, cell, name, idx);
+    if (cell.v == .traced) return trace.readForChange(it, cell, name, idx);
     if (cell.v == .elem and idx == null) {
         const e = cell.v.elem;
         if (e.array.v == .traced) {
             it.traces.shown = name;
             defer it.traces.shown = null;
-            return trace.readOpt(it, e.array, e.name, e.index);
+            return trace.readForChange(it, e.array, e.name, e.index);
         }
         return it.elemValue(e);
     }
