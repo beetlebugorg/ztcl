@@ -62,7 +62,8 @@ pub fn globMatch(pat: []const u8, s: []const u8, nocase: bool) bool {
 }
 
 /// Matches one character with the pattern element at `p_in`. Returns
-/// the position after the element, or null.
+/// the position after the element, or null. In a bracket a backslash is
+/// a plain character, so a set cannot have a `]`.
 fn globOne(pat: []const u8, p_in: usize, c_in: u21, nocase: bool) ?usize {
     var p = p_in;
     const c = pat[p];
@@ -72,14 +73,12 @@ fn globOne(pat: []const u8, p_in: usize, c_in: u21, nocase: bool) ?usize {
         p += 1;
         var hit = false;
         while (p < pat.len and pat[p] != ']') {
-            if (pat[p] == '\\' and p + 1 < pat.len) p += 1;
             const first = ucd.next(pat, p);
             var lo = first.cp;
             var hi = lo;
             p += first.len;
             if (p + 1 < pat.len and pat[p] == '-') {
                 p += 1;
-                if (pat[p] == '\\' and p + 1 < pat.len) p += 1;
                 const second = ucd.next(pat, p);
                 hi = second.cp;
                 p += second.len;
