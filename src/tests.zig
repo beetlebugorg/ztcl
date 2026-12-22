@@ -5380,6 +5380,14 @@ test "oo: a mixin of an object itself adds no destructor (#2599)" {
     });
 }
 
+test "oo: filter and mixin -append keep a second entry (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {filter m n m}; oo::define A filter -append n; oo::class create O; oo::objdefine O filter k k; list [info class filters A] [info object filters O]", "{m n m n} {k k}", null },
+        .{ "oo::class create M; oo::class create A {mixin M}; oo::define A mixin -append M; A create a; oo::objdefine a {mixin M; mixin -append M}; list [info class mixins A] [info object mixins a] [info class instances M] [info class subclasses M]", "!class should only be a direct mixin once", "{::M ::M} {::M ::M} {::a ::a} {::A ::A}" },
+        .{ "oo::class create A {method m {} {return m}; method f args {list F [next]}; filter f f}; [A new] m", "F m", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
