@@ -5444,6 +5444,14 @@ test "oo: a filter of a mixin of a superclass runs first (#2599)" {
     });
 }
 
+test "oo: next to a method of oo::object after the end of the object (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A; oo::class create B {superclass A; method f args {list [catch {next} m] $m [catch {next} m] $m}; filter f}; B create b; b destroy", "0 {} 0 {}", null },
+        .{ "oo::class create A {forward m list 1; forward k list 2; method p {} {return p}}; oo::class create B {superclass A; method m {} {[self] destroy; next}; method p {} {[self] destroy; next}; export eval; method eval args {rename [self] {}; next list 1}}; B create b; set r [b m]; B create b; lappend r [catch {b p} m] $m; B create b; lappend r [b eval]", "1 1 {no next method implementation} 1", null },
+        .{ "oo::class create A {method eval args {[self] destroy; next {*}$args}}; set n [llength [namespace children ::oo]]; for {set i 0} {$i < 20} {incr i} {[A new] eval {set ::zz [namespace current]}}; list $::zz [expr {[llength [namespace children ::oo]] - $n < 5}]", ":: 1", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
