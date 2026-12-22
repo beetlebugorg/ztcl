@@ -430,7 +430,7 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
     // The programs of `exec` get the environment of the host, unless
     // the embedder gave them one (`--exec-env`).
     if (comptime @hasField(ProcHost, "env")) {
-        if (new & exec_bit != 0 and it.hosts.exec.env.len == 0) {
+        if (new & exec_bit != 0 and it.hosts.exec.env.len == 0 and !it.hosts.exec.env_given) {
             it.hosts.exec.env = it.hosts.env;
             it.exec_env_array = true;
         }

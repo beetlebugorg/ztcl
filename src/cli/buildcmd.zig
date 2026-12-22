@@ -240,6 +240,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             try scripts.append(a, main);
             for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);
             if (nat.allow.len == 0) nat.allow = try project.joinCapabilities(a, proj.allow);
+            if (proj.exec_env) |names| nat.exec_env = try std.mem.join(a, " ", names);
             if (nat.read_only.len == 0 and nat.write.len == 0 and (proj.read_only.len > 0 or proj.write.len > 0)) {
                 // A relative folder is below the folder of the project
                 // at the time of the build.
@@ -472,6 +473,8 @@ const Native = struct {
     limits: []const u8 = "",
     /// `--tensor-threads N` or the key `tensor-threads` of `limits`.
     tensor_threads: u32 = 0,
+    /// The key `exec_env` of a project (`Manifest.exec_env`).
+    exec_env: ?[]const u8 = null,
 };
 
 /// The count of `--tensor-threads` or of the key of a project: a number
@@ -494,7 +497,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads, .exec_env = nat.exec_env };
     try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});

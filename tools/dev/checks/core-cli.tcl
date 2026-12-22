@@ -166,6 +166,29 @@ check project core {
     dev::write $p/main.tcl {puts [file tail [info nameofexecutable]]}
     prog -dir $p $z build
     want "info nameofexecutable in the program of ztcl build" [dict get [prog -dir $p ./$exe] out] [file tail $exe]
+    # The key exec_env: a program of exec gets the variables of the list
+    # and no other, also in a child interp and in ztcl run (#1372). With
+    # no key it gets the array env.
+    if {$::tcl_platform(platform) ne "windows"} {
+        dev::write $p/main.tcl {
+            set env(ZT_YES) changed
+            set s {exec /bin/sh -c {echo "${ZT_YES-unset} ${ZT_NO-unset}"}}
+            interp create c
+            puts [list [eval $s] [c eval $s] $env(ZT_NO)]
+        }
+        set text [dev::read $p/ztcl.project]
+        set vars {ZT_YES yes ZT_NO no}
+        foreach {line value} {
+            "exec_env {PATH ZT_YES}" {{yes unset} {yes unset} no}
+            "exec_env {}" {{unset unset} {unset unset} no}
+            "" {{changed no} {changed no} no}
+        } {
+            dev::write $p/ztcl.project "[regsub -line {^allow .*$} $text {allow {exec interp}}]\n$line\n"
+            want "ztcl build with \"$line\"" [dict get [prog -dir $p $z build] code] 0
+            want "exec in a built program with \"$line\"" [dict get [prog -dir $p -env $vars ./$exe] out] $value
+            want "exec in ztcl run with \"$line\"" [dict get [prog -dir $p -env $vars $z run --allow exec,interp] out] $value
+        }
+    }
     prog -dir $d $z init --library lib1
     want "ztcl build of a library" [dict get [prog -dir $d/lib1 $z build] code] 2
     file mkdir $d/empty

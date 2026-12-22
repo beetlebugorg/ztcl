@@ -84,6 +84,10 @@ pub const Host = struct {
     timeout_ms: u32 = 0,
     /// The environment of each program: `NAME=value` strings.
     env: []const [:0]const u8 = &.{},
+    /// `env` is the whole environment also when it is empty. False: an
+    /// empty `env` gets the environment of the host when the interpreter
+    /// gets `exec`.
+    env_given: bool = false,
     /// A program path such as `./configure` runs from the current folder,
     /// as in tclsh. Only a runner with a tclsh name turns it on, and it
     /// counts only in host mode with no allowlist: a sandbox still

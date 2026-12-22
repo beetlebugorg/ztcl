@@ -41,6 +41,26 @@ The embedder sets `Interp.exec_host`. The `ztcl` program has a flag for each fie
 | `timeout_ms` | `--exec-timeout MS` | The longest run time of a pipeline. At the end of it, each process of the tree of the pipeline ends. 0 is no limit. |
 | `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the `ztcl` program gives the environment of the user (`Interp.host_env`). |
 
+### The environment in a built program
+
+A program of `ztcl build` takes no `ztcl` flags. The key `exec_env` of [`ztcl.project`](projects.md#the-project-file) lists the names of the variables that the programs of `exec` get:
+
+```
+allow     {exec channels}
+exec_env  {PATH HOME LANG}
+```
+
+The rule is the rule of `--exec-env`. The list gives the whole environment of each program of `exec`, `open "|cmd"`, and `ztcl::pty spawn`, also in a child interp:
+
+- The value of each name is the value of the user at the start of the program. A name that the user does not have is left out.
+- A variable outside the list does not reach a program. A write to the array `env` does not reach one either. `exec env NAME=value cmd` sets a variable for one program on Linux and macOS, and `ztcl::pty spawn` has `-env`.
+- `exec_env {}` gives a program no variable of the user. With no `PATH` in the list, the search of a bare name uses the default path of the system.
+- On Windows the names have no regard to case, and each program also gets `SYSTEMROOT`. `ztcl::pty spawn` gives `TERM` a value when the list has none.
+- `ztcl::open` is another capability, `launch`, and the list does not apply to it: on Linux it can run `xdg-open` with the environment of the user.
+- With no key `exec_env`, a program gets the array `env`, so it gets each variable of the user.
+
+`ztcl run` applies the same list. The `ztk` program does not read the key. The script itself still reads each variable of the user in the array `env`, and `exec` is not a sandbox: a script can still give a variable to a program, for example as an argument.
+
 The output that `exec` reads counts against the memory limit of the interpreter: at the limit, the pipeline ends. The programs themselves count against no limit of the interpreter.
 
 ## exec
