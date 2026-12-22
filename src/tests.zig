@@ -155,16 +155,27 @@ test "the hidden commands and the aliases of a safe interp of Tcl 8.6 and 9.1 (#
 
 test "EISDIR has the text of the Tcl level (#2570)" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    // The folder `d` of a temp folder of its own: the working folder of
+    // the process can be one that another test made, even a mount.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(std.testing.io, "d", .default_dir);
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
+    const linux = tcl.sys.os;
+    const rc = if (@import("builtin").os.tag == .macos)
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+    else
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
     try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
-    try tcl.fsroot.setRoot(&it, ".");
     // The end of a directory can be near 2^63, and `read` reserves no
     // buffer of that length: the limit makes such a buffer an error.
     it.mem_limit = 64 << 20;
     errdefer std.debug.print("the last result: {s}\n", .{it.str(it.result) catch "?"});
-    const probe = "set f [open . r]; set r [list [catch {read $f} m o] [lindex [dict get $o -errorcode] 2] [regsub {.*: } $m {}]]; close $f; set r";
+    const probe = "set f [open d r]; set r [list [catch {read $f} m o] [lindex [dict get $o -errorcode] 2] [regsub {.*: } $m {}]]; close $f; set r";
     try it.setTclVersion(.v8_6);
     try std.testing.expectEqualStrings("1 {illegal operation on a directory} {illegal operation on a directory}", try it.str(try it.eval(probe)));
     try it.setTclVersion(.v9_1);
