@@ -16,6 +16,7 @@ const Interp = interp.Interp;
 const Cmd = interp.Cmd;
 const Error = interp.Error;
 const nowMicros = clock.nowMicros;
+const step = @import("cmds.zig").step;
 
 fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
@@ -29,10 +30,15 @@ pub fn cmdTime(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const start = try nowMicros(it);
     var i: i64 = 0;
     // Tcl does not compile `time`: its script is an evaluation.
-    while (i < count) : (i += 1) _ = it.evalScript(script) catch |e| {
-        if (e == error.TclError) it.endEvaluation();
-        return e;
-    };
+    while (i < count) : (i += 1) {
+        // Each pass of a loop is one compute unit: an empty script has
+        // no command that uses one.
+        try step(it);
+        _ = it.evalScript(script) catch |e| {
+            if (e == error.TclError) it.endEvaluation();
+            return e;
+        };
+    }
     const total = (try nowMicros(it)) - start;
     const a = it.alloc();
     if (count <= 0) return .{ .str = "0 microseconds per iteration" };
@@ -79,6 +85,7 @@ pub fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     var count: i64 = 0;
     while (count < max_count) {
         count += 1;
+        try step(it);
         _ = it.evalScript(script) catch |e| switch (e) {
             error.TclBreak => break,
             error.TclContinue => {},
