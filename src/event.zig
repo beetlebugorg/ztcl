@@ -698,7 +698,13 @@ pub const Ran = enum { ok, failed, gone };
 
 /// Runs a script of a channel handler for `chan.zig`. `gone` means
 /// that the script deleted the interpreter: its memory is free.
+///
+/// Each handler uses one compute unit of the interpreter that runs the
+/// loop. A script with no command, such as a space, uses none itself, and
+/// a channel that stays ready runs it again and again.
 pub fn runHandler(cur: *Interp, x: *Interp, text: []const u8) Error!Ran {
+    if (cur.compute_limit == 0) try cur.limitOut();
+    cur.compute_limit -= 1;
     const c = (try runGlobal(cur, x, text)) orelse return .gone;
     if (c.code != 0) try background(x, c);
     return if (c.code == 0) .ok else .failed;
