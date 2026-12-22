@@ -243,3 +243,4 @@ test {regexp/2599 the ends of a match with a back reference} {lmap {re s} {{(a*)
 test {regexp/2599 the compute limit stops a pattern with back references} {regexp {^(a*)(a*)(a*)(a*)(a*)x\5\4\3\2\1y$} [string repeat a 200]x[string repeat a 201]y} -error {compute limit reached} -limit 100000 -notclsh {a compute limit}
 test {regexp -about/2599 a back reference that cannot match the empty text} {list [regexp -about {(a)\1}] [regexp -about {(a*)\1}]} {{1 {REG_UBACKREF REG_UNONPOSIX}} {1 {REG_UBACKREF REG_UNONPOSIX REG_UEMPTYMATCH}}}
 test {regexp/2599 a group with the count 0 is unset} {list [regexp -inline -indices {x(){0}y} xy] [regexp -inline -indices {x(a*){0,0}y} xy]} {{{0 1} {-1 -1}} {{0 1} {-1 -1}}}
+test {regexp -nocase/2599 [:upper:] and [:lower:] take each letter and digit} {list [regexp -nocase {[[:upper:]]} 1] [regexp -nocase {[^[:lower:]]} 5] [regexp {(?i)^[[:lower:]]+$} aB3] [regexp {[[:upper:]]} 1] [regexp -nocase {[[:upper:]]} _]} {1 0 1 0 0}
