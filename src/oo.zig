@@ -1246,10 +1246,22 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
                     fail_info = it.err.info;
                     fail_code = it.err.code;
                 } else
-                // An error of a destructor goes to the background handler.
-                if (e == error.TclError and it.capabilities & @backingInt(interp.Capability.event) != 0) {
-                    try it.finishError();
-                    @import("event.zig").background(it, .{ .code = 1, .res = it.result, .error_info = it.last_info, .error_code = it.err.code }) catch {};
+                // Each code of a destructor other than ok goes to the
+                // background handler.
+                if (it.capabilities & @backingInt(interp.Capability.event) != 0) {
+                    var c: cmds.Caught = .{ .res = it.result, .code = switch (e) {
+                        error.TclReturn => 2,
+                        error.TclBreak => 3,
+                        error.TclContinue => 4,
+                        error.TclCustom => it.customCode(),
+                        else => 1,
+                    } };
+                    if (c.code == 1) {
+                        try it.finishError();
+                        c.error_info = it.last_info;
+                        c.error_code = it.err.code;
+                    }
+                    @import("event.zig").background(it, c) catch {};
                 }
                 break :none Value.empty;
             };
