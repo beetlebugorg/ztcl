@@ -18,7 +18,7 @@
 
 The workflow builds `ztcl` for Linux (x86_64, aarch64), macOS (x86_64, aarch64), and Windows (x86_64), and the WebAssembly library. It publishes the archives and `SHA256SUMS`, then writes `Formula/ztcl.rb` in `beetlebugorg/homebrew-tap`.
 
-The jobs run at the same time: the tests, one job for each target of the `ztcl` program, one for each kit of libztcl, and one for the wasm library. A check of the Linux `ztcl` program reads its archive: a script, `ztcl compile --wasm`, `ztcl build --aot`, and `ztcl::vm image fetch`. The job Release needs each of them, so a failure in one stops the release. It also checks that it has the 12 archives: 5 of the `ztcl` program, 6 kits of libztcl (Tcl 9.1 and Tcl 8.6 for each of 3 targets), and the wasm library.
+The jobs run at the same time: the tests, one job for each target of the `ztcl` program, one for each kit of libztcl, and one for the wasm library. A check of the Linux `ztcl` program reads its archive: a script, `ztcl compile --wasm`, `ztcl build --aot`, and `ztcl::vm image fetch`. The job Release needs each of them, so a failure in one stops the release. It also checks that it has the 14 archives: 5 of the `ztcl` program, 2 with the debug files of the Linux programs, 6 kits of libztcl (Tcl 9.1 and Tcl 8.6 for each of 3 targets), and the wasm library.
 
 A dry run builds and checks each archive with no publish: no release, no tap, no bucket, and no manifests. Start it by hand with the tag of a release:
 
@@ -27,6 +27,10 @@ gh workflow run release.yml -f tag=v1.0.0-beta.6 -f dry_run=true
 ```
 
 The run keeps the archives and `SHA256SUMS` as the artifact `dist`.
+
+## The debug files
+
+`tools/release/strip.tcl` moves the debug data of each Linux program into `ztcl.debug`, about 70 MB, which goes in the archive `ztcl-VERSION-TARGET.symbols.tar.gz`. The program of the archive, the runtime of the target, and each program of `ztcl build` then have no debug data. The section `.gnu_debuglink` of the program has the name and the CRC of `ztcl.debug`, so gdb and the crash report of the program use the file when it is next to the program ([A crash of ztcl](../debugging.md#a-crash-of-ztcl)). `tests/release-strip.tcl PROGRAM DEBUG-FILE` checks the two files: the job "Check the Linux runner" runs it on x86-64. The programs of macOS and Windows have no debug data in their archives, and a release has no debug file for them.
 
 ## Secrets
 

@@ -4,6 +4,7 @@ name: release
 #
 # The files of a release (VERSION is the tag with no v):
 #   ztcl-VERSION-{x86_64,aarch64}-linux-musl.tar.gz
+#   ztcl-VERSION-{x86_64,aarch64}-linux-musl.symbols.tar.gz
 #   ztcl-VERSION-{x86_64,aarch64}-macos.tar.gz
 #   ztcl-VERSION-x86_64-windows.zip
 #   ztcl-VERSION-wasm.tar.gz
@@ -123,6 +124,16 @@ jobs:
               # Each dynamic library is in ci/bloat.txt (ztcl#188).
               command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
               tclsh tools/bloat.tcl libs "out/$T/bin/ztcl"
+              case "$T" in *linux*)
+                # The debug data goes in an archive of its own (ztcl#2585).
+                # The step of the runtime below copies the same program.
+                if ! command -v llvm-objcopy > /dev/null && ! ls /usr/bin/llvm-objcopy-* > /dev/null 2>&1; then
+                  sudo apt-get update -qq && sudo apt-get install -y -qq llvm > /dev/null
+                fi
+                mkdir -p "pkg/$name.symbols"
+                tclsh tools/release/strip.tcl "out/$T/bin/ztcl" "pkg/$name.symbols/ztcl.debug"
+                tar -C pkg -czf "dist/$name.symbols.tar.gz" "$name.symbols" ;;
+              esac
               cp "out/$T/bin/ztcl" "pkg/$name/"
               tar -C pkg -czf "dist/$name.tar.gz" "$name"
               ;;
@@ -259,6 +270,12 @@ jobs:
           echo 'puts "hello aot"' > hello.tcl
           "$z" build --aot -o hello-aot hello.tcl
           test "$(./hello-aot)" = "hello aot"
+          # The program has no debug data, and its crash report decodes
+          # with the debug file (ztcl#2585).
+          s="ztcl-${TAG#v}-x86_64-linux-musl.symbols"
+          tar -xzf "$GITHUB_WORKSPACE/dist/$s.tar.gz" -C "$RUNNER_TEMP"
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh "$GITHUB_WORKSPACE/tests/release-strip.tcl" "$z" "$s/ztcl.debug"
           printf 'puts [ztcl::vm image fetch -version 1]\nputs [ztcl::vm image verify ztcl-guest]\n' > fetch.tcl
           HOME=$(mktemp -d) "$z" --allow vm,socket,file,channels fetch.tcl
 
@@ -301,13 +318,14 @@ jobs:
       - name: Count the files
         run: |
           set -eu
-          # 5 runners, 6 SDKs of libztcl (Tcl 9.1 and Tcl 8.6 for each
-          # of 3 targets), and the wasm library; with the key, 5
+          # 5 runners, 2 debug files of the Linux runners, 6 SDKs of
+          # libztcl (Tcl 9.1 and Tcl 8.6 for each of 3 targets), and
+          # the wasm library; with the key, 5
           # runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), the manifest,
           # and its signature.
           n=$(ls dist | wc -l)
           ls dist
-          test "$n" -eq 12 || test "$n" -eq 29
+          test "$n" -eq 14 || test "$n" -eq 31
           # Each file is in its budget (ci/bloat.txt, ztcl#188).
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           tclsh tools/bloat.tcl size dist

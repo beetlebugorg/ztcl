@@ -12,11 +12,11 @@
 //! in `__LINKEDIT` and signs the file.
 //!
 //! An ELF runtime loses its DWARF sections (`.debug_*`) that are past
-//! each segment (`dropDebug`): a release runner of ztcl has 44 MB of
-//! them, so a program of `ztcl build` from the `ztcl` program itself was 62 MB
-//! (ztcl#1456). The loader never maps them, and the runtimes of `zig
-//! build runtimes` are stripped already. The other sections stay, with
-//! their headers, so the slot search below still works.
+//! each segment (`dropDebug`): a `ztcl` program that is built from source
+//! has about 70 MB of them (ztcl#1456). The loader never maps them. The
+//! programs of a release (tools/release/strip.tcl) and the runtimes of
+//! `zig build runtimes` have none. The other sections stay, with their
+//! headers, so the slot search below still works.
 //!
 //! The marker bytes are in the file once, in the slot. The code reads
 //! the marker from its own slot, so no other constant has the bytes.
