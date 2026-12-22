@@ -215,3 +215,15 @@ test "http 1.0: no part of a request adds a line to its head" {
         \\set out
     , "{Illegal characters in URL} {Illegal characters in URL} {Illegal characters in URL} {Illegal characters in a name of -headers} {Illegal characters in a name of -headers} {{GET /x HTTP/1.0} {Accept: */*X: y} {User-Agent: uX: y} {X: 1Y: 2}} {{GET /x HTTP/1.0} {Accept: */*X: y} {User-Agent: u??X: y} {X: 1??Y: 2}}");
 }
+
+test "http: -command runs after a refused connection, the first error" {
+    try run(
+        \\set srv [serve ""]
+        \\close $srv
+        \\set timer [after 2000 {set ::done "no callback"}]
+        \\set t [http::geturl $url -command {apply {{t} {set ::done [http::status $t]}}}]
+        \\vwait ::done
+        \\lappend out $::done [string match "connect failed*connection refused" [lindex [http::error $t] 0]] \
+        \\    [llength [http::error $t]]
+    , "error 1 3");
+}
