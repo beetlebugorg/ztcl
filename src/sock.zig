@@ -767,6 +767,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     sys.setBlocking(fd, false);
                     const c = if (first == null) try chan.adopt(it, "sock", fd, false, false) else try chan.adoptHidden(it, fd);
                     c.kind = .server;
+                    c.maker = it;
                     c.accept = if (first) |f| f.accept else try a.dupe(u8, command);
                     try event.watch(it, c.name);
                     if (first) |f| {
