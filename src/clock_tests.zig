@@ -285,3 +285,15 @@ test "clock: a time or a count past the range of the calendar is an error" {
         try t.expectEqualStrings("1 1", try ev(&it, "list [catch {clock add 0 1 day -timezone <a>5<b>4,J99999999999999999999,1}] [catch {clock add 0 1 day -timezone <a>5<b>4,M3.99999999999999999999.0,M11.1.0}]"));
     }
 }
+
+test "time and timerate use one compute unit for each run of an empty script" {
+    for ([_][]const u8{ "time {} 1000000", "timerate {} 50", "timerate {} 9223372036854775807 1000000" }) |s| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.clock));
+        it.compute_limit = 100;
+        try t.expectError(error.TclError, it.eval(s));
+        try t.expectEqualStrings("compute limit reached", try it.str(it.result));
+    }
+}
