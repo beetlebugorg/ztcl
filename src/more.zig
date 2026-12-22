@@ -1786,7 +1786,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     si += 2;
                     prefix = true;
                 }
-                if (prefix and (si >= limit or (std.fmt.charToDigit(s[si], base) catch null) == null)) si -= 1;
+                if (prefix and (si >= limit or (std.fmt.charToDigit(s[si], base) catch null) == null)) si -= 2;
                 const digits = si;
                 var n: u64 = 0;
                 var over = false;
@@ -1797,7 +1797,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     if (m[1] != 0 or sum[1] != 0) over = true;
                     n = sum[0];
                 }
-                if (si == digits and !(conv == 'i' and base != 10)) {
+                if (si == digits) {
                     if (si == cut and done == 0) under = true;
                     stopped = true;
                     continue;
