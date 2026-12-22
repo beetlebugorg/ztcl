@@ -104,16 +104,12 @@ pub fn bits64(it: *Interp, v: Value) Error!u64 {
     return @bitCast(try @import("../bigint.zig").wide86(it, v) orelse return it.failInt(v));
 }
 
-/// `int` for an argument that Tcl 8.6 reads with `Tcl_GetIntFromObj`,
-/// such as the count of `lrepeat`. In Tcl 8.6 a value that is no
-/// integer then gives `TCL VALUE INTEGER`, and an integer of more
-/// than 64 bits gives `ARITH IOVERFLOW`. Tcl 9.1 gives the codes of
-/// `int` there. The range is the one of a signed 64-bit integer, and
-/// 0xffffffffffffffff is outside it in both releases.
+/// `int` for an argument that Tcl 8.6 reads as a C `int`, such as the
+/// count of `lrepeat`: there it has the range and the error codes of
+/// `cInt`. Tcl 9.1 reads a signed 64-bit integer, and
+/// 0xffffffffffffffff is outside it.
 pub fn int86(it: *Interp, v: Value) Error!i64 {
-    if (v.asIntStrict()) |n| return n;
-    if (it.tcl != .v8_6 or (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))) return it.failInt(v);
-    return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
+    return if (it.tcl9()) it.int(v) else try it.cInt(v);
 }
 
 /// The integer of `v` as the C function `Tcl_GetIntFromObj` of the
