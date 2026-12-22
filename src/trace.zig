@@ -57,7 +57,22 @@ pub const VarTrace = struct {
     born: u32 = 0,
 };
 
-const Active = struct { idx: ?[]const u8, next: ?*const Active };
+const Active = struct {
+    idx: ?[]const u8,
+    next: ?*Active,
+    /// A trace of the event unset the variable of the event.
+    wiped: bool = false,
+    /// A trace of the event wrote it through a link to an element.
+    revived: bool = false,
+    /// The event is the unset of an element with no value.
+    unset: bool = false,
+
+    /// Whether the event is one of `idx`, or `idx` is the whole variable.
+    fn meets(l: *const Active, idx: ?[]const u8) bool {
+        const i = idx orelse return true;
+        return l.idx != null and eql(l.idx.?, i);
+    }
+};
 
 pub const Traced = struct {
     inner: union(enum) { undef, val: Value, arr: *interp.ArrayMap } = .undef,
@@ -70,13 +85,11 @@ pub const Traced = struct {
     /// variable, while one runs for it. A trace of another element runs,
     /// as in Tcl, where each element has its own flag (tclTrace.c,
     /// TclCallVarTraces).
-    busy: ?*const Active = null,
-    /// Goes up at each unset of the cell or of an element. A write checks
-    /// it after its traces (trace-16.14).
-    unsets: u32 = 0,
-    /// Goes up at each write through a link to an element. Such a write
-    /// brings back the variable that a trace unset.
-    revived: u32 = 0,
+    busy: ?*Active = null,
+    /// `wiped` and `revived` of the event that ended last. A write checks
+    /// them after its traces (trace-16.14).
+    wiped: bool = false,
+    revived: bool = false,
     /// The cell of `tcl_precision`. A write sets the print precision,
     /// and an unset keeps the value. It does not turn the inline forms
     /// off, because a store to a `.traced` cell uses the general path.
@@ -426,13 +439,15 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
     // that the trace runs starts with no such name.
     const shown = it.traces.shown;
     it.traces.shown = null;
+    t.wiped = false;
+    t.revived = false;
     // While the traces of the whole array run, an element access skips
     // the traces of the array, as in TclCallVarTraces (generic/tclTrace.c).
     var skip_whole = false;
     // Tcl 8.6 does not know the array of an element link, so the link runs
     // only the traces of the element.
     const alone = elem_only or (shown != null and !it.tcl9());
-    var link: ?*const Active = t.busy;
+    var link = t.busy;
     while (link) |l| : (link = l.next) {
         if (l.idx == null) {
             if (idx == null) return null;
@@ -441,7 +456,11 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
     }
     var mine: Active = .{ .idx = idx, .next = t.busy };
     t.busy = &mine;
-    defer t.busy = mine.next;
+    defer {
+        t.busy = mine.next;
+        t.wiped = mine.wiped;
+        t.revived = mine.revived;
+    }
     try cmds.chargeEntries(it, t.list.items.len - t.probes);
     const snapshot = try it.alloc().dupe(VarTrace, t.list.items);
     const changes = t.changes;
@@ -521,8 +540,6 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     }
     // An element of a variable that is not an array has no trace to run.
     if (idx != null and t.inner != .arr) return peek(it, cell, name, idx, shown);
-    const unsets = t.unsets;
-    const revived = t.revived;
     if (try fire(it, t, name, idx, op_read)) |msg| {
         return traceFail(it, "read", "can't read", name, idx, msg);
     }
@@ -530,7 +547,7 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     // the reader with the old element, which is gone (trace-16.7). This
     // follows TclPtrGetVarIdx (generic/tclVar.c), which checks the Var
     // after the read traces.
-    const gone = idx != null and t.unsets != unsets and t.revived == revived;
+    const gone = idx != null and t.wiped and !t.revived;
     const remade = gone and cell.v != .traced and blk: {
         const now = (it.findVar(it.frame, name, false) catch null) orelse break :blk false;
         break :blk now.v == .arr or now.v == .traced;
@@ -665,14 +682,18 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         t.inner = .{ .val = v };
         if (t.precision) try setPrecision(it, t, old, v);
     }
-    if (it.traces.shown != null) t.revived +%= 1;
-    const unsets = t.unsets;
-    const revived = t.revived;
+    const shown = it.traces.shown;
+    if (shown != null) {
+        var link = t.busy;
+        while (link) |l| : (link = l.next) if (l.meets(idx)) {
+            l.revived = true;
+        };
+    }
     if (try fire(it, t, name, idx, op_write)) |msg| {
         return traceFail(it, "write", "can't set", name, idx, msg);
     }
     const empty_now = cell.v == .undef or (cell.v == .traced and cell.v.traced.inner == .undef);
-    it.traces.write_wiped = t.unsets != unsets and (if (idx != null) t.revived == revived else empty_now);
+    it.traces.write_wiped = t.wiped and (if (idx != null) !t.revived else empty_now);
 }
 
 /// The value of a traced variable after a write, for the result of `set`.
@@ -693,7 +714,11 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     it.dropElem();
     const t = cell.v.traced;
     if (t.precision) return true;
-    t.unsets +%= 1;
+    // The unset of one element ends no event of another element.
+    var link = t.busy;
+    while (link) |l| : (link = l.next) if (l.meets(idx)) {
+        l.wiped = true;
+    };
     if (idx) |i| {
         if (t.inner != .arr) return false;
         if (!t.inner.arr.orderedRemove(i)) {
