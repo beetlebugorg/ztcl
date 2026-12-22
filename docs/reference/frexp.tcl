@@ -15,7 +15,7 @@ command frexp {
         The command is in Tcl 9.1 only.
     }
     returns {A list of a float and an integer: the fraction and the exponent.}
-    see {{tcl::mathfunc ldexp} {tcl::mathfunc logb} modf fpclassify}
+    see {tcl::mathfunc::ldexp tcl::mathfunc::logb modf fpclassify}
     argument NUMBER {
         type number
         summary {An integer of any size or a float.}

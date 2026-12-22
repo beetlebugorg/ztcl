@@ -55,7 +55,7 @@ command tcl::mathop {
             - `**` gives a power, and it groups from the right: `** 2 3 2` is 2 to the power of 9. With no argument it gives 1, and with one it gives that argument. An integer base with a negative integer exponent gives an integer, so `** 2 -1` is 0.
         }
         returns {A number: an integer when each argument is an integer, else a float, except `/` with one argument, which gives a float.}
-        see {{tcl::mathfunc pow} {tcl::mathfunc fmod} divmod incr}
+        see {tcl::mathfunc::pow tcl::mathfunc::fmod divmod incr}
         argument NUMBER {
             type number
             summary {An integer of any size or a float.}
@@ -146,7 +146,7 @@ command tcl::mathop {
             The operators `&&` and `||` have no command. The arguments of a command are substituted before the call, so a command cannot skip its second argument as `&&` does.
         }
         returns {1 or 0.}
-        see {{tcl::mathfunc bool} if {string is}}
+        see {tcl::mathfunc::bool if {string is}}
         argument BOOLEAN {
             type {boolean or number}
             summary {A number or a boolean word.}

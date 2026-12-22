@@ -15,7 +15,7 @@ command divmod {
         The command is in Tcl 9.1 only.
     }
     returns {A list of two integers: the quotient and the remainder.}
-    see {{tcl::mathop arithmetic} remquo {tcl::mathfunc fmod}}
+    see {{tcl::mathop arithmetic} remquo tcl::mathfunc::fmod}
     argument DIVIDEND {
         type integer
         summary {The integer to divide.}

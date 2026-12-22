@@ -94,7 +94,7 @@ command tcl::OptProc {
         summary {Keeps a description of arguments under a key, for tcl::OptKeyParse.}
         description {Keeps DESCRIPTION, in the form of `tcl::OptProc`, under KEY, and gives KEY. With no KEY, the key is the next free integer from 0. A second description with the same KEY replaces the first.}
         returns {The key.}
-        see {{tcl::OptProc OptKeyParse} {tcl::OptProc OptKeyDelete}}
+        see {tcl::OptKeyParse tcl::OptKeyDelete}
         argument DESCRIPTION {
             type list
             summary {The list of the flags and the parameters.}
@@ -114,7 +114,7 @@ command tcl::OptProc {
         summary {Parses a list of words with a kept description, and sets a variable for each item.}
         description {Parses ARGLIST with the description of KEY, and sets a variable for each item in the frame of the caller, as the body of a proc of `tcl::OptProc` sees them. A word that does not fit is an error with the table of the items.}
         returns {An empty string.}
-        see {{tcl::OptProc OptKeyRegister} {tcl::OptProc OptParse}}
+        see {tcl::OptKeyRegister tcl::OptParse}
         argument KEY {
             type string
             summary {A key of `tcl::OptKeyRegister`.}
@@ -137,7 +137,7 @@ command tcl::OptProc {
         summary {Parses a list of words with a description, and sets a variable for each item.}
         description {Parses ARGLIST with DESCRIPTION once, with no key to keep, and sets a variable for each item in the frame of the caller.}
         returns {An empty string.}
-        see {{tcl::OptProc OptKeyParse}}
+        see {tcl::OptKeyParse}
         argument DESCRIPTION {
             type list
             summary {The list of the flags and the parameters.}
@@ -160,7 +160,7 @@ command tcl::OptProc {
         summary {Removes a kept description.}
         description {Removes the description of KEY. A later parse with KEY is an error.}
         returns {An empty string.}
-        see {{tcl::OptProc OptKeyRegister}}
+        see {tcl::OptKeyRegister}
         argument KEY {
             type string
             summary {A key of `tcl::OptKeyRegister`.}
@@ -178,7 +178,7 @@ command tcl::OptProc {
         summary {Gives an error with a text and the table of the items of a description.}
         description {Gives an error whose message is PREFIX, a newline, and the table of the items of the description of KEY, as a bad call of a proc of `tcl::OptProc` gives it.}
         returns {No result: the command always gives an error.}
-        see {{tcl::OptProc OptKeyRegister}}
+        see {tcl::OptKeyRegister}
         argument PREFIX {
             type string
             summary {The first line of the message.}

@@ -37,7 +37,7 @@ command msgcat {
             With no translation, `mc` calls the unknown command of the namespace (`mcpackageconfig set unknowncmd`), or `mcunknown`, which gives SRC through `format` with the ARGs.
         }
         returns {The translation, or SRC when the catalog has none.}
-        see {{msgcat mcset} {msgcat mcunknown} format}
+        see {msgcat::mcset msgcat::mcunknown format}
         argument SRC {
             type string
             summary {The text to translate, also the key of the catalog.}
@@ -66,7 +66,7 @@ command msgcat {
             A LOCALE with the characters of a path, such as `../x`, is an error, since `mcload` makes a file name of it. An empty LOCALE is the root locale.
         }
         returns {The current locale.}
-        see {{msgcat mcpreferences} {msgcat mcpackagelocale}}
+        see {msgcat::mcpreferences msgcat::mcpackagelocale}
         argument LOCALE {
             type {locale name}
             optional
@@ -84,7 +84,7 @@ command msgcat {
         summary {Gives the current locale and its parents, in the order of a lookup.}
         description {Gives the list of locales that `mc` tries: the current locale, each parent that the removal of the last `_` part makes, and the root locale, the empty string.}
         returns {A list of locales that ends with the empty string.}
-        see {{msgcat mclocale} {msgcat mc}}
+        see {msgcat::mclocale msgcat::mc}
         example {msgcat::mcpreferences} {c {}}
         example {msgcat::mclocale fr_CA; msgcat::mcpreferences} {fr_ca fr {}}
         example {msgcat::mclocale en_US_posix; msgcat::mcpreferences} {en_us_posix en_us en {}}
@@ -97,7 +97,7 @@ command msgcat {
         summary {Adds a translation of one text for a locale.}
         description {Sets the translation of SRC for LOCALE in the catalog of the namespace of the caller. With no TRANSLATION, the translation is SRC. A second `mcset` of the same SRC and LOCALE replaces the first.}
         returns {The translation.}
-        see {{msgcat mcmset} {msgcat mcflset} {msgcat mc}}
+        see {msgcat::mcmset msgcat::mcflset msgcat::mc}
         argument LOCALE {
             type {locale name}
             summary {The locale of the translation.}
@@ -123,7 +123,7 @@ command msgcat {
         summary {Adds the translations of a list of texts for a locale.}
         description {Sets a translation for each pair of a text and its translation in PAIRS, as `mcset` does for one. An empty PAIRS adds no translation.}
         returns {The count of translations.}
-        see {{msgcat mcset} {msgcat mcflmset}}
+        see {msgcat::mcset msgcat::mcflmset}
         argument LOCALE {
             type {locale name}
             summary {The locale of the translations.}
@@ -148,7 +148,7 @@ command msgcat {
             Outside a file of `mcload`, the locale is the root locale, the empty string, so the translation is the one of each locale with no translation of its own.
         }
         returns {The translation.}
-        see {{msgcat mcload} {msgcat mcset}}
+        see {msgcat::mcload msgcat::mcset}
         argument SRC {
             type string
             summary {The text to translate.}
@@ -169,7 +169,7 @@ command msgcat {
         summary {Adds a list of translations for the locale of the file that mcload reads.}
         description {In a `.msg` file of `mcload`, sets a translation for each pair of a text and its translation in PAIRS, for the locale of the file. Outside such a file, the locale is the root locale.}
         returns {The count of translations.}
-        see {{msgcat mcload} {msgcat mcmset}}
+        see {msgcat::mcload msgcat::mcmset}
         argument PAIRS {
             type {list of texts and translations}
             summary {Each text followed by its translation.}
@@ -188,7 +188,7 @@ command msgcat {
             The command needs the capabilities `file` and `channels`: with no `file`, the call is the error `invalid command name "file"`. In the sandbox the folder is a path below the root folder of the interpreter.
         }
         returns {The count of files that it sourced.}
-        see {{msgcat mcflset} {msgcat mcpackageconfig} source}
+        see {msgcat::mcflset msgcat::mcpackageconfig source}
         flags {--allow file,channels}
         argument FOLDER {
             type {folder path}
@@ -211,7 +211,7 @@ command msgcat {
         summary {Tests whether a text has a translation.}
         description {Gives 1 when `mc` finds a translation of SRC, and 0 when it does not. It calls no unknown command. The options limit the search to the namespace of the caller or to the current locale.}
         returns {1 or 0.}
-        see {{msgcat mc}}
+        see {msgcat::mc}
         argument SRC {
             type string
             summary {The text to look up.}
@@ -242,7 +242,7 @@ command msgcat {
         summary {Gives the length of the longest translation of a list of texts.}
         description {Gives the largest `string length` of the result of `mc` for each SRC. A text with no translation counts with its own length. With no SRC, the result is 0. A script can use it to make a column of text as wide as its longest label.}
         returns {A non-negative integer.}
-        see {{msgcat mc} {string length}}
+        see {msgcat::mc {string length}}
         argument SRC {
             type string
             optional
@@ -264,7 +264,7 @@ command msgcat {
             A script can define its own `msgcat::mcunknown` with `proc`, for example to mark the texts that need a translation. A namespace can have its own command with `mcpackageconfig set unknowncmd`.
         }
         returns {The text that `mc` gives.}
-        see {{msgcat mc} {msgcat mcpackageconfig}}
+        see {msgcat::mc msgcat::mcpackageconfig}
         argument LOCALE {
             type {locale name}
             summary {The current locale.}
@@ -295,7 +295,7 @@ command msgcat {
             `loaded` gives the list. `clear` removes each loaded locale that is not in `mcpreferences` or in the preferences of a package, with its translations.
         }
         returns {The list of loaded locales for `loaded`, and an empty string for `clear`.}
-        see {{msgcat mcload} {msgcat mcpackagelocale}}
+        see {msgcat::mcload msgcat::mcpackagelocale}
         argument SUBCOMMAND {
             type word
             values {clear loaded}
@@ -327,7 +327,7 @@ command msgcat {
             - `clear` forgets the loaded locales that the namespace does not use.
         }
         returns {The locale for `set` and `get`, a list for `preferences` and `loaded`, 1 or 0 for `isset` and `present`, and an empty string for `unset` and `clear`.}
-        see {{msgcat mclocale} {msgcat mcpackageconfig}}
+        see {msgcat::mclocale msgcat::mcpackageconfig}
         argument SUBCOMMAND {
             type word
             values {clear get isset loaded present preferences set unset}
@@ -366,7 +366,7 @@ command msgcat {
             `get` gives the value, `isset` gives 1 when the option has a value, `unset` removes the value, and `set` sets it.
         }
         returns {The value for `get`, 1 or 0 for `isset`, the count of files that `mcload` read for `set mcfolder`, and 0 for `set` of each other option.}
-        see {{msgcat mcload} {msgcat mcunknown} {msgcat mcpackagelocale}}
+        see {msgcat::mcload msgcat::mcunknown msgcat::mcpackagelocale}
         argument SUBCOMMAND {
             type word
             values {get isset set unset}
@@ -403,7 +403,7 @@ command msgcat {
         summary {Removes the translations and the options of the namespace of the caller.}
         description {Removes each translation, the locale of `mcpackagelocale`, and each option of `mcpackageconfig` of the namespace of the caller. The translations of the other namespaces stay.}
         returns {An empty string.}
-        see {{msgcat mcpackageconfig} {msgcat mcpackagelocale}}
+        see {msgcat::mcpackageconfig msgcat::mcpackagelocale}
         example {namespace eval p3 { msgcat::mcset fr X Y; msgcat::mcforgetpackage; msgcat::mcexists -exactnamespace X }} 0
         example {msgcat::mcforgetpackage} {}
         error {msgcat::mcforgetpackage x} {wrong # args: should be "msgcat::mcforgetpackage"} {TCL WRONGARGS}
@@ -416,7 +416,7 @@ command msgcat {
         summary {Gives the translation of a text in the catalog of a namespace.}
         description {Does what `mc` does, but looks up SRC in the catalog of the namespace NS and its parents, in place of the namespace of the caller.}
         returns {The translation, or SRC when the catalog has none.}
-        see {{msgcat mc} {msgcat mcset}}
+        see {msgcat::mc msgcat::mcset}
         argument NS {
             type {namespace name}
             summary {The namespace of the catalog.}
@@ -443,7 +443,7 @@ command msgcat {
         summary {Gives the preferences of a locale, or the locale of the system.}
         description {`getpreferences` gives the list of locales that `mc` tries for LOCALE, as `mcpreferences` does for the current locale. `getsystemlocale` gives the locale of the environment: `LC_ALL`, `LC_MESSAGES`, or `LANG`, in that order.}
         returns {A list of locales, or a locale.}
-        see {{msgcat mcpreferences} {msgcat mclocale}}
+        see {msgcat::mcpreferences msgcat::mclocale}
         example {msgcat::mcutil getpreferences fr_CA} {fr_ca fr {}}
         error {msgcat::mcutil} {wrong # args: should be "msgcat::mcutil subcommand ?arg ...?"} {TCL WRONGARGS}
         error {msgcat::mcutil bogus} {unknown subcommand "bogus": must be getpreferences, or getsystemlocale} {TCL LOOKUP SUBCOMMAND bogus}
@@ -457,7 +457,7 @@ command msgcat {
         summary {Gives the namespace whose catalog the caller uses.}
         description {Gives the namespace of the caller, as the commands of msgcat find it. A package can call it to know its own catalog.}
         returns {A namespace name.}
-        see {{msgcat mcn} {msgcat mcpackagelocale}}
+        see {msgcat::mcn msgcat::mcpackagelocale}
         example {msgcat::mcpackagenamespaceget} ::
         example {namespace eval a { msgcat::mcpackagenamespaceget }} ::a
         error {msgcat::mcpackagenamespaceget x} {wrong # args: should be "msgcat::mcpackagenamespaceget"} {TCL WRONGARGS}

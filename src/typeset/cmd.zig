@@ -1207,8 +1207,11 @@ fn cmdFont(it: *Interp, argv: []const Value) Error!Value {
 
 const break_opts = [_][]const u8{ "-width", "-font", "-size", "-method", "-hyphenate", "-indent", "-tolerance", "-align", "-lang" };
 
-fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!para.Options {
-    const o = try options(it, argv, &break_opts, usage);
+/// The options of `svg`: those of `break`, then its own two.
+const svg_opts = break_opts ++ [_][]const u8{ "-leading", "-family" };
+
+/// The paragraph options from the values `o` of `break_opts`.
+fn paraOptions(it: *Interp, o: [break_opts.len]?Value) Error!para.Options {
     var po: para.Options = .{ .width = if (o[0]) |v| try num(it, v) else return badValue(it, "-width is needed", .{}) };
     if (po.width <= 0) return badValue(it, "-width must be more than 0", .{});
     if (o[1]) |v| po.font = try fontLookup(it, v);
@@ -1219,7 +1222,7 @@ fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Err
         const m = try it.str(v);
         po.method = std.meta.stringToEnum(para.Method, m) orelse return it.failWord("TCL LOOKUP INDEX method", m, "unknown method \"{s}\": must be total or greedy", .{m});
     }
-    if (o[4]) |v| po.hyphenate = (v.asInt() orelse 1) != 0;
+    if (o[4]) |v| po.hyphenate = try boolean(it, v);
     if (o[5]) |v| po.indent = try num(it, v);
     if (o[6]) |v| po.tolerance = try num(it, v);
     if (o[7]) |v| {
@@ -1249,7 +1252,7 @@ fn runBreak(it: *Interp, a: std.mem.Allocator, text: []const u8, po: para.Option
 fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang en-us?";
     if (argv.len < 5) return it.wrongArgs(usage);
-    const po = try paraOptions(it, argv[3..], usage);
+    const po = try paraOptions(it, try options(it, argv[3..], &break_opts, usage));
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
     defer arena.deinit();
     const r = try runBreak(it, arena.allocator(), try it.str(argv[2]), po);
@@ -1280,7 +1283,7 @@ fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
 fn cmdJustify(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset justify text -width columns ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-align justify|left|right|center?";
     if (argv.len < 5) return it.wrongArgs(usage);
-    var po = try paraOptions(it, argv[3..], usage);
+    var po = try paraOptions(it, try options(it, argv[3..], &break_opts, usage));
     if (po.font != null) return badValue(it, "justify works on a grid of characters: give no -font", .{});
     po.width = @floor(po.width);
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
@@ -1315,24 +1318,10 @@ fn cmdJustify(it: *Interp, argv: []const Value) Error!Value {
 fn cmdSvg(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset svg text -width w -font font ?-size points? ?-leading points? ?-family css-family? ?break options?";
     if (argv.len < 5) return it.wrongArgs(usage);
-    // Take -leading and -family out of the options of break.
-    var rest: std.ArrayList(Value) = .empty;
-    var leading: ?f32 = null;
-    var family: []const u8 = "";
-    var i: usize = 3;
-    while (i < argv.len) : (i += 2) {
-        if (i + 1 >= argv.len) return it.wrongArgs(usage);
-        const k = try it.str(argv[i]);
-        if (std.mem.eql(u8, k, "-leading")) {
-            leading = try num(it, argv[i + 1]);
-        } else if (std.mem.eql(u8, k, "-family")) {
-            family = try it.str(argv[i + 1]);
-        } else {
-            try rest.append(it.alloc(), argv[i]);
-            try rest.append(it.alloc(), argv[i + 1]);
-        }
-    }
-    const po = try paraOptions(it, rest.items, usage);
+    const o = try options(it, argv[3..], &svg_opts, usage);
+    const po = try paraOptions(it, o[0..break_opts.len].*);
+    const leading: ?f32 = if (o[break_opts.len]) |v| try num(it, v) else null;
+    var family: []const u8 = if (o[break_opts.len + 1]) |v| try it.str(v) else "";
     const f = po.font orelse return badValue(it, "svg needs -font", .{});
     if (family.len == 0) family = f.face.family();
     const lead = leading orelse po.size * 1.35;
@@ -1679,6 +1668,30 @@ test "ztcl::typeset: an unknown subcommand, option, and value have error codes (
     // The codes of before stay.
     try t.expectEqualStrings("can not find font \"font9\" | ZTCL TYPESET HANDLE", try outcome(&it, "ztcl::typeset font metrics font9 10"));
     try t.expectEqualStrings("-fonts needs at least the key serif | ZTCL TYPESET FONTS", try outcome(&it, "ztcl::typeset markdown $d x -fonts {}"));
+}
+
+test "ztcl::typeset: -hyphenate reads the booleans of Tcl (#981)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    _ = try it.eval("proc lines {v} {lmap l [ztcl::typeset break {the typesetting program} -width 10 -hyphenate $v] {dict get $l text}}");
+    try t.expectEqualStrings("1 1 1 1 1", try outcome(&it, "lmap v {no off false 0 0.0} {expr {[lines $v] eq {the {typesetting program}}}}"));
+    try t.expectEqualStrings("1 1 1 1 1", try outcome(&it, "lmap v {yes on true 1 2} {expr {[lines $v] eq [lines 1] && [lines $v] ne [lines 0]}}"));
+    try t.expectEqualStrings("expected boolean value but got \"maybe\" | TCL VALUE NUMBER", try outcome(&it, "lines maybe"));
+}
+
+test "ztcl::typeset: the error of svg names -leading and -family (#981)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try t.expectEqualStrings("unknown option \"-bogus\": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang, -leading, -family | TCL LOOKUP INDEX option -bogus", try outcome(&it, "ztcl::typeset svg x -width 50 -bogus 1"));
+}
+
+test "ztcl::typeset: markdown reports an unknown cross reference (#981)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try t.expectEqualStrings("{unknown cross reference \"#zzz\"}", try outcome(&it, "dict get [ztcl::typeset markdown $d {See [](#zzz).} -fonts [list serif $f]] messages"));
 }
 
 test "ztcl::typeset: font metrics and break -font give the digits of a 32-bit number (#762)" {

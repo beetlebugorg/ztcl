@@ -88,7 +88,7 @@ command http {
             Free the token with `http::cleanup`.
         }
         returns {The token of the request.}
-        see {{http cleanup} {http config} {http status} {http data} {http formatQuery}}
+        see {http::cleanup http::config http::status http::data http::formatQuery}
         argument URL {
             type URL
             summary {The URL of the request, such as `http://127.0.0.1:8080/path`.}
@@ -331,7 +331,7 @@ command http {
             With no argument, gives a list of each option and its value. With one OPTION, gives its value. With pairs of options and values, sets them and gives an empty string. A change goes to each later request.
         }
         returns {A list of options and values, the value of one option, or an empty string.}
-        see {{http geturl}}
+        see {http::geturl}
         example {lsort [dict keys [http::config]]} {-accept -cookiejar -pipeline -postfresh -proxyauth -proxyfilter -proxyhost -proxynot -proxyport -repost -threadlevel -urlencoding -useragent -zip} -tcl 9.1
         example {lsort [dict keys [http::config]]} {-accept -pipeline -postfresh -proxyfilter -proxyhost -proxyport -repost -urlencoding -useragent -zip} -tcl 8.6
         example {http::config -accept} */*
@@ -509,7 +509,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             Gives `KEY=VALUE` for each pair, joined with `&`, with each key and each value encoded as `http::quoteString` does: each character becomes the bytes of the `-urlencoding` of `http::config`, and each byte that is not a letter, a digit, or one of `-._~` becomes `%XX`. A space becomes `%20`. No argument gives an empty string.
         }
         returns {The query text.}
-        see {{http quoteString} {http geturl}}
+        see {http::quoteString http::geturl}
         argument KEY {
             type string
             optional
@@ -530,7 +530,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             Gives STRING with each character as the bytes of the `-urlencoding` of `http::config`, and each byte that is not a letter, a digit, or one of `-._~` as `%XX`. A `/` and a space are encoded too.
         }
         returns {The encoded string.}
-        see {{http formatQuery}}
+        see {http::formatQuery}
         argument STRING {
             type string
             summary {The text to encode.}
@@ -547,7 +547,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             Gives `ok` for a request that ended with a reply, `eof` when the server closed the socket with no reply, `error` for a failure, `timeout` for the end of `-timeout`, and `reset` or the reason of `http::reset`. A request with `-command` that has not ended gives an empty string. An unknown token gives `error`.
         }
         returns {The status of the request.}
-        see {{http ncode} {http error} {http wait}}
+        see {http::ncode http::error http::wait}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -563,7 +563,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the numeric code of the reply, such as 200 or 404.}
         description {Gives the three digits of the status line of the reply. A status line with no code of three digits gives the whole line.}
         returns {The code of the reply.}
-        see {{http code} {http status}}
+        see {http::code http::status}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -579,7 +579,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the status line of the reply.}
         description {Gives the first line of the reply, such as `HTTP/1.1 200 OK`. A request with no reply, such as one that ended with `-timeout`, gives an empty string.}
         returns {The status line.}
-        see {{http ncode}}
+        see {http::ncode}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -595,7 +595,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the body of the reply.}
         description {Gives the body of the reply, as text in the charset of the reply, or as bytes with `-binary 1`. A request with `-channel`, `-handler`, or `-validate 1` gives an empty string.}
         returns {The body of the reply.}
-        see {{http meta} {http size}}
+        see {http::meta http::size}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -611,7 +611,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the headers of the reply as a dictionary.}
         description {Gives a list of the name and the value of each header of the reply, in the order of the reply, with the names as the server wrote them. Read one header with `dict get`.}
         returns {A list of names and values.}
-        see {{http data} {http ncode}}
+        see {http::data http::ncode}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -630,7 +630,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the value of one header of the reply.}
         description {Gives the values of the header HEADER of the reply, in the order of the reply, joined with a comma and a space. The name has any case. A header that the reply does not have gives an empty string. The command is in Tcl 9.1 only.}
         returns {A string.}
-        see {{http meta} {http geturl}}
+        see {http::meta http::geturl}
         tcl 9.1
         argument TOKEN {
             type token
@@ -645,7 +645,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the headers of the reply.}
         description {With no HEADER, gives each header of the reply as a list of names and values. With HEADER, gives only the pairs of that header. Names of headers are in lower case. The command is in Tcl 9.1 only.}
         returns {A list of names and values.}
-        see {{http meta} {http geturl}}
+        see {http::meta http::geturl}
         tcl 9.1
         argument TOKEN {
             type token
@@ -661,7 +661,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the value of one header of the reply.}
         description {The same as `http::metaValue`.}
         returns {A string.}
-        see {{http meta} {http geturl}}
+        see {http::meta http::geturl}
         tcl 9.1
         argument TOKEN {
             type token
@@ -676,7 +676,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the headers that the request sent.}
         description {With no HEADER, gives each header of the request as a list of names and values, with the names in lower case. With HEADER, gives only the pairs of that header. The command is in Tcl 9.1 only.}
         returns {A list of names and values.}
-        see {{http meta} {http geturl}}
+        see {http::meta http::geturl}
         tcl 9.1
         argument TOKEN {
             type token
@@ -691,7 +691,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the value of one header of the request.}
         description {Gives the values of the header HEADER that the request sent, joined with a comma and a space. The name has any case. The command is in Tcl 9.1 only.}
         returns {A string.}
-        see {{http meta} {http geturl}}
+        see {http::meta http::geturl}
         tcl 9.1
         argument TOKEN {
             type token
@@ -706,7 +706,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the status line of the reply.}
         description {The same as `http::code`: the line with the version, the code, and the text, such as `HTTP/1.1 200 OK`. The command is in Tcl 9.1 only.}
         returns {A string.}
-        see {{http meta} {http geturl}}
+        see {http::meta http::geturl}
         tcl 9.1
         argument TOKEN {
             type token
@@ -721,7 +721,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the numeric code of the reply.}
         description {The same as `http::ncode`. The command is in Tcl 9.1 only.}
         returns {An integer.}
-        see {{http meta} {http geturl}}
+        see {http::meta http::geturl}
         tcl 9.1
         argument TOKEN {
             type token
@@ -736,7 +736,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the count of bytes of the body that came.}
         description {Gives the count of bytes of the body that the client read, also with `-channel`. During a request with `-command` it grows with each block.}
         returns {A non-negative integer.}
-        see {{http data}}
+        see {http::data}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -751,7 +751,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Gives the error of a failed request.}
         description {Gives the error of a request with the status `error`: a list of the message, the stack, and the code of the error. Each other request, and an unknown token, gives an empty string. A request with no `-command` gives its error to `geturl` in place of the token.}
         returns {The error, or an empty string.}
-        see {{http status}}
+        see {http::status}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -770,7 +770,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Waits for the end of a request and gives its status.}
         description {Runs the event loop until the request of TOKEN ends, and gives its status. A request that has ended gives its status at once. The command needs the capability `event`.}
         returns {The status of the request.}
-        see {{http status} vwait}
+        see {http::status vwait}
         argument TOKEN {
             type token
             summary {A token of `http::geturl` with `-command`.}
@@ -787,7 +787,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Stops a request that has not ended.}
         description {Stops the request of TOKEN, closes its socket, sets its status to WHY, and runs its `-command`. A request that has ended, and an unknown token, do not change.}
         returns {An empty string.}
-        see {{http cleanup} {http status}}
+        see {http::cleanup http::status}
         argument TOKEN {
             type token
             summary {A token of `http::geturl` with `-command`.}
@@ -816,7 +816,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Frees the state of a request.}
         description {Removes the array of TOKEN. A request that has not ended is reset first. An unknown token is no error. After it, the token is not valid.}
         returns {An empty string.}
-        see {{http geturl} {http reset}}
+        see {http::geturl http::reset}
         argument TOKEN {
             type token
             summary {A token of `http::geturl`.}
@@ -837,7 +837,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             Makes `geturl` accept URLs of PROTOCOL, in any case. PORT is the port of a URL with no port. COMMAND opens the channel: it runs with the words of `socket` (`?-myaddr ADDRESS? ?-async? HOST PORT`) and gives a channel. Each URL of `http` runs `::socket`, and each URL of `https` runs a command that opens a TLS channel of `ztcl::tls`. A second `register` of a protocol replaces the first.
         }
         returns {A list of PORT and COMMAND.}
-        see {{http unregister} socket}
+        see {http::unregister socket}
         argument PROTOCOL {
             type string
             summary {The protocol name of the URLs, such as `https`.}
@@ -863,7 +863,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Removes a protocol of URLs.}
         description {Removes PROTOCOL, in any case, so `geturl` gives an error for its URLs.}
         returns {The list of the port and the command of the protocol.}
-        see {{http register}}
+        see {http::register}
         argument PROTOCOL {
             type string
             summary {A protocol of `http::register`.}
@@ -881,7 +881,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         summary {Keeps or gives an error message for a socket.}
         description {With MESSAGE, keeps MESSAGE for SOCKET and gives it. With no MESSAGE, gives the message of SOCKET, or an empty string. The command of a protocol of `http::register` uses it to give the reason that it could not open a channel.}
         returns {The message of the socket, or an empty string.}
-        see {{http register}}
+        see {http::register}
         argument SOCKET {
             type {channel name}
             summary {The name of a socket.}
