@@ -1,0 +1,2 @@
+<!-- area: Compatibility -->
+- **Integers past 64 bits and indexes follow Tcl** (#2599): a command that reads an integer gives the error `integer value too large to represent` for one of more than 64 bits. `double()` of an integer past the largest double is `Inf`, and `lsort -real` reads a large hexadecimal integer. In Tcl 8.6, `lsearch -integer -sorted` and `after` read an integer below 2^64, and an index with a blank next to the sign of its offset, such as `{end- 1}`, is an error.
