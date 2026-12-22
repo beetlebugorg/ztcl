@@ -163,6 +163,7 @@ command tcl::mathfunc {
         }
         example {expr {ceil(1.2)}} 2.0
         example {expr {ceil(-1.2)}} -1.0
+        example {expr {ceil(9007199254740993)}} 9007199254740994.0
         example {expr {ceil(3)}} 3.0
         error {expr {ceil("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {ceil()}} {not enough arguments for math function "ceil"} {TCL WRONGARGS}

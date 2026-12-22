@@ -5068,6 +5068,24 @@ test "coroutine: ended coroutines keep neither a stack nor the locals of a call 
     try std.testing.expect(used[3] < used[0] + (6 << 20));
 }
 
+test "floor and ceil of an integer that a double cannot hold (#2586)" {
+    try check(&.{
+        .{ "expr {ceil(9007199254740993)}", "9007199254740994.0" },
+        .{ "expr {floor(9007199254740993)}", "9007199254740992.0" },
+        .{ "expr {floor(-9007199254740993)}", "-9007199254740994.0" },
+        .{ "expr {ceil(-9007199254740993)}", "-9007199254740992.0" },
+        .{ "expr {floor(9223372036854775807)}", "9.223372036854775e+18" },
+        .{ "expr {ceil(9223372036854775807)}", "9.223372036854776e+18" },
+        .{ "expr {floor(10**30)}", "9.999999999999999e+29" },
+        .{ "list [expr {floor(10**320)}] [expr {ceil(10**320)}]", "1.7976931348623157e+308 Inf" },
+        .{ "list [expr {floor(-(10**320))}] [expr {ceil(-(10**320))}]", "-Inf -1.7976931348623157e+308" },
+        // tclsh 8.6.14 gives 1.844674407370955e+19, which is below 2^64 - 3.
+        .{ "expr {ceil(2**64-3)}", "1.8446744073709552e+19" },
+        .{ "list [expr {floor(2**80)}] [expr {ceil(2**80)}]", "1.2089258196146292e+24 1.2089258196146292e+24" },
+        .{ "list [expr {floor(7)}] [expr {ceil(-7)}] [expr {floor(-2.5)}] [expr {ceil(Inf)}]", "7.0 -7.0 -3.0 Inf" },
+    });
+}
+
 test "regexp: a text with a wide character keeps the offsets of its characters (#2404)" {
     try check(&.{
         .{ "set t \"\\u00e9[string repeat abcdefghij 5000]x\"; list [regexp -indices {x$} $t m] $m [string length $t]", "1 {50001 50001} 50002" },
