@@ -801,12 +801,31 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     if (cell.?.v == .traced and trace.watchesUnset(cell.?.v.traced)) {
                         // A trace can change the array and each other name,
                         // so each unset finds its element anew.
-                        const names = try a.alloc([]const u8, gone.items.len);
-                        for (gone.items, names) |i, *n| n.* = try std.fmt.allocPrint(a, "{s}({s})", .{ name, m.keys()[i] });
-                        for (names) |n| {
-                            try cmds.chargeEntries(it, m.count());
-                            if (try it.getVarQuiet(n) != null) _ = try it.unsetVar(n);
+                        const all = try a.dupe([]const u8, m.keys());
+                        for (gone.items) |i| {
+                            const c = try it.findVar(it.frame, name, false) orelse break;
+                            it.dropElem();
+                            switch (c.v) {
+                                .traced => |t| if (t.inner == .arr and t.inner.arr.contains(all[i])) {
+                                    _ = try trace.unsetElem(it, t, name, all[i], true);
+                                },
+                                .arr => |now| _ = now.swapRemove(all[i]),
+                                else => break,
+                            }
                         }
+                        // The other elements get their order back.
+                        const c = try it.findVar(it.frame, name, false) orelse return Value.empty;
+                        const now = switch (c.v) {
+                            .traced => |t| if (t.inner == .arr) t.inner.arr else return Value.empty,
+                            .arr => |x| x,
+                            else => return Value.empty,
+                        };
+                        it.dropElem();
+                        var order: interp.ArrayMap = .empty;
+                        try order.ensureTotalCapacity(a, now.count());
+                        for (all) |k| if (now.get(k)) |v| order.putAssumeCapacity(k, v);
+                        for (now.keys(), now.values()) |k, v| _ = order.getOrPutValue(a, k, v) catch return error.OutOfMemory;
+                        now.* = order;
                         return Value.empty;
                     }
                     // The elements of `env` go from the other interps of
