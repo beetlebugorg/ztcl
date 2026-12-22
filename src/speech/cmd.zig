@@ -526,6 +526,11 @@ const StreamH = struct {
     end: []u8,
     language: ?[]u8,
     mode: []u8,
+    /// The calls of `deliver` that run now. A script of the stream can
+    /// delete the command: `gone` is then true, and the last `deliver`
+    /// frees the record.
+    busy: u32 = 0,
+    gone: bool = false,
 };
 
 const stream_usage = "MODEL stream ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-threads N? ?-step MS? ?-silence MS? ?-partial SCRIPT? ?-final SCRIPT? ?-end SCRIPT?";
@@ -637,7 +642,7 @@ fn streamGone(it: *Interp, c: *interp.Command) void {
     const sh: *StreamH = @ptrCast(@alignCast(c.ctx orelse return));
     device.removePoller(it, sh);
     stopStream(sh, it.heap.backing);
-    freeStreamH(sh, it.heap.backing);
+    if (sh.busy > 0) sh.gone = true else freeStreamH(sh, it.heap.backing);
     c.ctx = null;
 }
 
@@ -653,6 +658,11 @@ fn streamError(it: *Interp, e: anyerror) Error {
 /// `cur` is null for `flush`, which runs the scripts at once.
 fn deliver(cur: ?*Interp, it: *Interp, sh: *StreamH) Error!bool {
     const s = sh.stream orelse return false;
+    sh.busy += 1;
+    defer {
+        sh.busy -= 1;
+        if (sh.gone and sh.busy == 0) freeStreamH(sh, it.heap.backing);
+    }
     try cmds.chargeWork(it, s.takeMadds() *| tv.work.madd);
     var list: std.ArrayList(stream_mod.Result) = .empty;
     const sa = std.heap.smp_allocator;
