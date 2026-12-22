@@ -869,7 +869,8 @@ const Parser = struct {
             } else if (q == '\\' and p.at(1) == '{') {
                 p.pos += 2;
                 is_bound = true;
-                min = p.number() orelse return p.fail(Fault.badbr);
+                // A bound with no first number starts at 0.
+                min = p.number() orelse 0;
                 max = min;
                 if (p.more() and p.peek() == ',') {
                     p.pos += 1;
