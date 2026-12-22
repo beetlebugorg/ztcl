@@ -928,7 +928,11 @@ const Parser = struct {
             if (c == '*' or c == '+' or c == '?' or (c == '{' and p.boundStarts())) return p.fail(Fault.badrpt);
         }
         // The atom has no pass, so its groups have no part in the match.
-        if (max == 0) return p.node(.{ .kind = .empty });
+        if (max == 0) {
+            // No back reference can name such a group.
+            if (atom.kind == .group) if (atom.kind.group.cap) |k| if (k < 1024) p.closed.unset(k);
+            return p.node(.{ .kind = .empty });
+        }
         // A fixed count keeps the preference of the atom.
         const fixed = min == max;
         const pref: Pref = if (fixed) atom.pref else if (greedy) .greedy else .lazy;
@@ -1105,7 +1109,7 @@ const Parser = struct {
     }
 
     fn backref(p: *Parser, k: u32) Error!*Node {
-        if (k >= p.ncap or k >= 1024 or !p.closed.isSet(k)) return p.fail(Fault.subreg);
+        if (p.look_depth > 0 or k >= p.ncap or k >= 1024 or !p.closed.isSet(k)) return p.fail(Fault.subreg);
         p.has_backref = true;
         p.info |= Info.backref;
         return p.node(.{ .kind = .{ .backref = @intCast(k) }, .ref = true });
