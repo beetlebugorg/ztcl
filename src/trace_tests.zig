@@ -343,3 +343,11 @@ test "the step traces of a command end at its delete (ztcl#2599)" {
         .{ "set r {}; proc log args {lappend ::r $args}; proc c {} {rename c d; set b 2}; trace add execution c leavestep log; list [c] $r", "2 {{{rename c d} 0 {} leavestep} {{set b 2} 0 2 leavestep}}" },
     });
 }
+
+test "a link to an element makes its array (ztcl#2599)" {
+    try check(&.{
+        .{ "proc p {} {upvar 0 a(x) v; list [array exists a] [array size a] [catch {set a 3} m] $m [catch {set a(y)} m] $m [incr v] [array get a]}; p", "1 0 1 {can't set \"a\": variable is array} 1 {can't read \"a(y)\": no such element in array} 1 {x 1}" },
+        .{ "upvar 0 a(x) v; list [info exists a] [catch {array set a {1 2}}] [info exists v]", "1 0 0" },
+        .{ "trace add variable a read {}; upvar 0 a(x) v; list [info exists a] [array exists a] [set v 2] [array get a]", "1 1 2 {x 2}" },
+    });
+}
