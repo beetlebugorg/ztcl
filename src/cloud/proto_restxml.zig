@@ -19,6 +19,22 @@ const val = @import("val.zig");
 const wire = @import("wire.zig");
 const xml = @import("xml.zig");
 
+/// Appends the XML form of a text. A parser changes a carriage return to a
+/// line feed, so the line ends are references. See "XML-related object key
+/// constraints" at
+/// https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-keys.html
+pub fn appendText(a: Allocator, out: *std.ArrayList(u8), text: []const u8) error{OutOfMemory}!void {
+    for (text) |ch| switch (ch) {
+        '&' => try out.appendSlice(a, "&amp;"),
+        '<' => try out.appendSlice(a, "&lt;"),
+        '>' => try out.appendSlice(a, "&gt;"),
+        '"' => try out.appendSlice(a, "&quot;"),
+        '\r' => try out.appendSlice(a, "&#13;"),
+        '\n' => try out.appendSlice(a, "&#10;"),
+        else => try out.append(a, ch),
+    };
+}
+
 const Writer = struct {
     c: pq.Ctx,
     out: std.ArrayList(u8) = .empty,
@@ -27,26 +43,11 @@ const Writer = struct {
         try w.out.appendSlice(w.c.a, text);
     }
 
-    /// A parser changes a carriage return to a line feed, so the line ends
-    /// are references. See "XML-related object key constraints" at
-    /// https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-keys.html
-    fn escaped(w: *Writer, text: []const u8) error{OutOfMemory}!void {
-        for (text) |ch| switch (ch) {
-            '&' => try w.put("&amp;"),
-            '<' => try w.put("&lt;"),
-            '>' => try w.put("&gt;"),
-            '"' => try w.put("&quot;"),
-            '\r' => try w.put("&#13;"),
-            '\n' => try w.put("&#10;"),
-            else => try w.out.append(w.c.a, ch),
-        };
-    }
-
     fn attribute(w: *Writer, name: []const u8, text: []const u8) error{OutOfMemory}!void {
         try w.put(" ");
         try w.put(name);
         try w.put("=\"");
-        try w.escaped(text);
+        try appendText(w.c.a, &w.out, text);
         try w.put("\"");
     }
 
@@ -117,7 +118,7 @@ const Writer = struct {
                 // XML 1.0 has no form for these characters.
                 for (text) |ch| if (ch < ' ' and std.mem.indexOfScalar(u8, "\t\r\n", ch) == null) return c.fail("not an XML text");
                 try w.open(name);
-                try w.escaped(text);
+                try appendText(c.a, &w.out, text);
                 try w.close(name);
             },
         }
