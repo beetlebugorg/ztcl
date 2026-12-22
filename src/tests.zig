@@ -3930,6 +3930,26 @@ test "format: %p has the prefix 0x for the value 0 (#2599)" {
     }
 }
 
+test "format: more than one size is an error (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach f {%hhd %hld %lhd %llld %LLd %lLd %jjd %zld %llhd %ld %lld %hd %hs %lc %llf} {
+        \\    lappend r [catch {format $f 65} m] $m
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "1 bad field specifier \"h\" 1 bad field specifier \"l\" 1 bad field specifier \"h\" 1 bad field specifier \"l\" 1 bad field specifier \"L\" 1 bad field specifier \"L\" 1 bad field specifier \"j\" 1 bad field specifier \"z\" 1 bad field specifier \"h\" 0 65 0 65 0 65 0 65 0 A 0 65.000000",
+        "1 bad field specifier \"h\" 1 bad field specifier \"l\" 1 bad field specifier \"h\" 1 bad field specifier \"l\" 1 bad field specifier \"L\" 1 bad field specifier \"L\" 1 bad field specifier \"j\" 1 bad field specifier \"l\" 1 bad field specifier \"h\" 0 65 0 65 0 65 0 65 0 A 0 65.000000",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

@@ -185,25 +185,28 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             sp.prec = p;
         }
         const nine = src.narrow();
-        while (i < f.len) : (i += 1) switch (f[i]) {
+        // One size at most: a second one is a bad conversion.
+        if (i < f.len) switch (f[i]) {
+            'h' => {
+                short = true;
+                i += 1;
+            },
             'l' => {
-                if (sp.long) sp.full = true;
                 sp.long = true;
+                i += 1;
+                if (i < f.len and f[i] == 'l') {
+                    sp.full = true;
+                    i += 1;
+                }
             },
-            // Tcl 8.6 has no size L.
-            'L' => {
-                if (!nine) break;
-                sp.full = true;
+            // Tcl 8.6 has no other size. A pointer of ztcl has 64 bits in
+            // `tcl_platform`, so `z` and `t` are `l`.
+            'L', 'j', 'q', 'z', 't' => if (nine) {
                 sp.long = true;
+                sp.full = f[i] == 'L';
+                i += 1;
             },
-            'h' => short = true,
-            // A pointer of ztcl has 64 bits in `tcl_platform`, so `z`
-            // and `t` are `l`.
-            'j', 'q', 'z', 't' => {
-                if (!nine) break;
-                sp.long = true;
-            },
-            else => break,
+            else => {},
         };
         if (i >= f.len) return src.fail("format string ended in middle of field specifier", .{});
         var conv = f[i];
