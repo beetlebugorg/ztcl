@@ -193,7 +193,13 @@ pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // the read.
     if (std.mem.indexOf(u8, name, "::") != null and !it.parentNsExists(Interp.splitName(name)[0]))
         return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", Interp.splitName(name)[0] }, "can't read \"{s}\": parent namespace doesn't exist", .{name});
-    const cur: Value = (try it.getVarOpt(name)) orelse .{ .int = 0 };
+    const cur: Value = (try it.getVarOpt(name)) orelse blk: {
+        const base, const elem = Interp.splitName(name);
+        if (elem != null) if (try it.findVar(it.frame, base, false)) |c| {
+            if (c.exists() and !trace.isArray(c)) return it.getVar(name);
+        };
+        break :blk .{ .int = 0 };
+    };
     var fault: expr.IncrFault = .none;
     const out = expr.incrSum(it, cur, by, &fault) catch |e| {
         if (e == error.TclError and fault == .increment) it.startContext("\n    (reading increment)", .{});
