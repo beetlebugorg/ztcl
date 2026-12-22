@@ -1192,13 +1192,28 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
 
 /// Ends an object: the destructors, the instances and subclasses of a
 /// class, the namespace, and the command.
-fn destroy(it: *Interp, st: *State, o: *Object, run_dtor: bool) Error!void {
-    _ = try destroyMode(it, st, o, run_dtor, false);
+fn destroy(it: *Interp, st: *State, o: *Object, run_dtor: bool, traces: Traces) Error!void {
+    _ = try destroyMode(it, st, o, run_dtor, false, traces);
+}
+
+/// When the end of an object runs the delete traces of its command: Tcl
+/// deletes the command first at the end of a class, and the destructor
+/// first at a call of `destroy` and at the end of its namespace. `none` is
+/// for a caller that ran them.
+const Traces = enum { none, first, last };
+
+fn runTraces(it: *Interp, o: *Object, key: []const u8) Error!void {
+    if (it.traces.made == 0) return;
+    const c = it.commands.get(key) orelse return;
+    if (c.ctx != @as(?*anyopaque, o) or c.traces == null) return;
+    const s = @import("trace.zig").State.take(it);
+    defer s.back(it);
+    @import("trace.zig").commandEvent(it, c, key, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
 }
 
 /// `destroy` with the result of the destructors. `explicit` is a call of
 /// the method `destroy`, which gives that result and their error.
-fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bool) Error!Value {
+fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bool, traces: Traces) Error!Value {
     var given = Value.empty;
     if (o.dead) return given;
     if (o.in_dtor and !o.early) {
@@ -1223,6 +1238,10 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     var fail_result: Value = Value.empty;
     var fail_info: std.ArrayList(u8) = .empty;
     var fail_code: Value = Value.empty;
+    if (traces == .first and !again) {
+        try runTraces(it, o, o.name);
+        if (o.dead) return given;
+    }
     if (run_dtor and !again) {
         o.early = explicit;
         var chain: std.ArrayList(Link) = .empty;
@@ -1266,7 +1285,9 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             if (failure == null) it.result = saved;
         }
     }
-    // The destructor can end the object: nothing is left to do then.
+    // The destructor and a trace can end the object: nothing is left to do
+    // then.
+    if (!o.dead and traces == .last and !again) try runTraces(it, o, o.name);
     if (!o.dead) try finish(it, st, o);
     if (failure) |e| {
         it.result = fail_result;
@@ -1296,6 +1317,7 @@ fn finish(it: *Interp, st: *State, o: *Object) Error!void {
     try cmds.chargeEntries(it, st.all.count());
     if (o.class.cls) |cc| cc.instances.remove(o);
     st.all.remove(o);
+    if (it.traces.made != 0) try runTraces(it, o, try std.mem.concat(a, u8, &.{ o.ns, "::my" }));
     try removeCommand(it, o, myCmd);
     it.epoch += 1;
     unpinCells(it, o);
@@ -1328,7 +1350,7 @@ fn endUsers(it: *Interp, st: *State, o: *Object, stays: bool) Error!void {
     const c = o.cls.?;
     while (c.mixed_subs.items.len > 0) {
         const x = c.mixed_subs.items[c.mixed_subs.items.len - 1];
-        if (x != o and canEnd(x)) try destroy(it, st, x, true);
+        if (x != o and canEnd(x)) try destroy(it, st, x, true, .first);
         // An object whose destructor runs above keeps no class that ended.
         if (has(c.mixed_subs.items, x)) {
             unlinkMixin(o, x, false);
@@ -1337,7 +1359,7 @@ fn endUsers(it: *Interp, st: *State, o: *Object, stays: bool) Error!void {
     }
     while (c.subs.items.len > 0) {
         const x = c.subs.items[c.subs.items.len - 1];
-        if (canEnd(x)) try destroy(it, st, x, true);
+        if (canEnd(x)) try destroy(it, st, x, true, .first);
         drop(&c.subs, x);
     }
     while (true) {
@@ -1346,7 +1368,7 @@ fn endUsers(it: *Interp, st: *State, o: *Object, stays: bool) Error!void {
             const e = c.mixed.items[c.mixed.items.len - 1];
             if (last == null or e.before > last.?.id) {
                 const x = e.obj;
-                if (x != o and canEnd(x)) try destroy(it, st, x, true);
+                if (x != o and canEnd(x)) try destroy(it, st, x, true, .first);
                 // The end of the object took its entry out. An object that
                 // stays loses the mixin here.
                 if (x.more) |more| drop(&more.mixins, o);
@@ -1355,7 +1377,7 @@ fn endUsers(it: *Interp, st: *State, o: *Object, stays: bool) Error!void {
             }
         }
         const x = last orelse break;
-        if (x != o and canEnd(x)) try destroy(it, st, x, true);
+        if (x != o and canEnd(x)) try destroy(it, st, x, true, .first);
         c.instances.remove(x);
         // An object whose destructor runs above needs a class for its calls.
         if (stays and !x.dead) {
@@ -1427,7 +1449,7 @@ pub fn namespaceGone(it: *Interp, space: []const u8, prefix: []const u8) Error!v
         };
         const inside = eql(o.ns, space) or std.mem.startsWith(u8, o.ns, prefix) or std.mem.startsWith(u8, o.name, prefix);
         if (inside and canEnd(o) and o != st.object_class and o != st.class_class) {
-            try destroy(it, st, o, true);
+            try destroy(it, st, o, true, .last);
             i = 0;
             continue;
         }
@@ -1450,7 +1472,7 @@ pub fn commandRenamed(c: *interp.Command, key: []const u8) void {
 pub fn ending(c: *interp.Command) bool {
     if (c.impl != .native or c.impl.native != objCmd) return false;
     const o: *Object = @ptrCast(@alignCast(c.ctx.?));
-    return o.in_dtor or o.dead;
+    return o.dead or (o.in_dtor and !o.early);
 }
 
 pub fn isObjectCommand(c: *interp.Command) bool {
@@ -1461,7 +1483,7 @@ pub fn commandGone(it: *Interp, c: *interp.Command) void {
     if (c.impl != .native or c.impl.native != objCmd) return;
     const st: *State = @ptrCast(@alignCast(it.oo orelse return));
     const o: *Object = @ptrCast(@alignCast(c.ctx.?));
-    destroy(it, st, o, true) catch {};
+    destroy(it, st, o, true, .none) catch {};
 }
 
 // ---- The call chain ----
@@ -2460,7 +2482,7 @@ fn wrongCall(it: *Interp, call: *const Call, rest: []const u8) Error {
 
 fn mDestroy(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     if (args.len != 0) return wrongCall(it, call, "");
-    return destroyMode(it, st, call.obj, true, true);
+    return destroyMode(it, st, call.obj, true, true, .last);
 }
 
 fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
@@ -2650,7 +2672,7 @@ fn failedStart(it: *Interp, st: *State, o: *Object, e: Error) Error {
     const code = it.err.code;
     const info = it.err.info;
     const in_error = it.err.active;
-    destroy(it, st, o, true) catch {};
+    destroy(it, st, o, true, .last) catch {};
     it.result = res;
     it.err.code = code;
     it.err.info = info;
