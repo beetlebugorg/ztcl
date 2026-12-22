@@ -399,3 +399,20 @@ test "thread::create -caps gives the exact set: no clock in an empty list (ztcl#
     try testing.expectEqualStrings("{} {}", try it.str(try it.eval("set t [thread::create -caps {}]; thread::send $t {list [info commands clock] [info commands after]}")));
     try testing.expectEqualStrings("clock", try it.str(try it.eval("set t [thread::create]; thread::send $t {info commands clock}")));
 }
+
+test "tsv::lpop and lpush read an index with no call of a script (ztcl#2597)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    // A `lindex` of the script that empties the list in use.
+    const v = try it.eval(
+        \\proc ::lindex args {incr ::calls; tsv::set a k {}; return 3}
+        \\set calls 0
+        \\foreach x {1 2 3 4} {tsv::lpush a k $x end}
+        \\set r [tsv::lpop a k end-0]
+        \\tsv::lpush a k z 0+1
+        \\lappend r [tsv::get a k] $calls [catch {tsv::lpop a k x} m] $m
+    );
+    try testing.expectEqualStrings("4 {1 z 2 3} 0 1 {bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?}", try it.str(v));
+}
