@@ -19,7 +19,9 @@
 # size: each file of a release has a budget: the bytes of its row and the
 #   margin of the list. The names of the rows have no version: VERSION is
 #   the word of the file names that the check leaves out, such as
-#   1.0.0-beta.26, or main in a dry run of a branch.
+#   1.0.0-beta.26, or main in a dry run of a branch. A row `note` is a
+#   size with no budget: a file over it and the margin prints a line
+#   `note`, and the check passes.
 # start: the user instructions of one run of FILE with the arguments of
 #   the row `run` are at most the count of the row `start KIND` for its CPU,
 #   and the margin. The count depends on the program, and a busy machine
@@ -62,12 +64,12 @@ proc bloat::text {path} {
 proc bloat::load {} {
     variable root
     variable rows
-    array set rows {margin {} package {} csource {} lib {} size {} nosize {} run {} start {}}
+    array set rows {margin {} package {} csource {} lib {} size {} note {} nosize {} run {} start {}}
     foreach line [split [text [file join $root ci bloat.txt]] \n] {
         set line [string trim $line]
         if {$line eq "" || [string index $line 0] eq "#"} continue
         set rest [lassign $line kind]
-        set words [dict create margin 1 package {4 5} csource 1 lib 2 size 2 nosize 1 run 1 start 3]
+        set words [dict create margin 1 package {4 5} csource 1 lib 2 size 2 note 2 nosize 1 run 1 start 3]
         if {![dict exists $words $kind] || [llength $rest] ni [dict get $words $kind]} {
             error "ci/bloat.txt: bad row: $line"
         }
@@ -320,6 +322,17 @@ proc bloat::size {version path} {
         if {[string match [lindex $row 0] $name]} return
     }
     set have [file size $path]
+    foreach row $rows(note) {
+        lassign $row glob measured
+        if {![string match $glob $name]} continue
+        set of "$have bytes, $measured in the list, with no budget"
+        if {$have > [limit $measured]} {
+            puts "note $name: $of. It grew more than [lindex $rows(margin) 0 0] %. To follow the growth from here, put the new size in ci/bloat.txt: note $glob $have"
+        } else {
+            ok "$name: $of"
+        }
+        return
+    }
     foreach row $rows(size) {
         lassign $row glob measured
         if {![string match $glob $name]} continue

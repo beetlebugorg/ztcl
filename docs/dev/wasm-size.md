@@ -26,6 +26,23 @@ zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/bench/wasm-size.tcl zi
 
 `zstd -19` gives 406,258 bytes for `ztcl.wasm`. The libraries with threads were not built for this page.
 
+### The sizes of 2026-12-22
+
+Date: 2026-12-22. Commit: `b58d0484`. Machine: x86-64 Linux, 4 CPUs of an Intel Xeon at 2.30 GHz. Zig 0.17.0 (ReleaseSmall, wasm32-freestanding), gzip 1.12.
+
+| Library | Bytes | gzip -9 | Bytes at `cb80459` | gzip -9 at `cb80459` |
+|---|---:|---:|---:|---:|
+| `ztcl.wasm` | 4,317,376 | 1,492,162 | 1,475,011 | 504,650 |
+| `ztcl.wasm` with `-Dbatteries=core` | 2,418,022 | 886,314 | 852,460 | 306,493 |
+
+```sh
+zig build wasm --prefix zig-out/full
+zig build wasm -Dbatteries=core --prefix zig-out/core
+for d in full core; do wc -c < zig-out/$d/lib/ztcl.wasm; gzip -9 -n < zig-out/$d/lib/ztcl.wasm | wc -c; done
+```
+
+The owner decided on #1261 that the size stays in view, that no work makes the library smaller, and that no command goes. So there is no build for a page script. The row `note ztcl-wasm.tar.gz` of `ci/bloat.txt` has the size of the release archive: a release that is more than 10 % over it prints a line, and no check fails.
+
 ### Sections of `ztcl.wasm`
 
 | Section | Bytes |
@@ -282,7 +299,7 @@ The zone data and the encodings are not in the module today. `docs/dev/stdlib.md
 
 ## `ztcl-host.wasm` by part (#1261)
 
-The first step of #1261: the size of each part of `ztcl-host.wasm`, the library with the `dom` commands, before a small build for a page script. This section changes no code of the library.
+The first step of #1261: the size of each part of `ztcl-host.wasm`, the library with the `dom` commands, before the decision on a small build for a page script ([the sizes of 2026-12-22](#the-sizes-of-2026-12-22)). This section changes no code of the library.
 
 ### Method
 
@@ -376,4 +393,4 @@ Generic copies are a small part: the 8 largest are under 28 KB of code together.
 - A page script with the interpreter, `dom`, `event`, and `json` needs: the interpreter core, the core commands, the bytecode loop, `expr`, the files of the wasm build, the DOM part, the Zig std, and `json`. That is about 1,063 KB of code and 97 KB of data before any change in them, and the texts that they use, such as the library commands of Tcl (29,702).
 - The largest parts a page does not need: `ztcl::vt` (274,551 code and 157,505 data), the device groups (99,727 and 38,089), `markdown` (55,741 and 56,629), `tui` (58,307), TclOO (70,560), the meters, `crypto`, the point procs, and the texts of `code`, `agent`, the Tcl library packages, and the groups of `web::` (about 250 KB).
 - `clock` (39,365) and `regexp` (38,158) are small next to these.
-- The next step of #1261 measures the build of a page script with these parts left out.
+- The owner decided that no build leaves these parts out (#1261).

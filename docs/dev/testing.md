@@ -177,7 +177,7 @@ tclsh tools/bloat.tcl start debug|release PROGRAM
 
 - **`deps`:** each package has a row with its license, its source, and the file of the license text. Each C, C++, Objective-C, or assembly file in git matches a row.
 - **`libs`:** each library that a program loads at its start has a row `lib load`. Each library that a program names, to open it later, has a row `lib load` or `lib open`. `tools/pe-imports.tcl` checks the DLLs of a Windows program.
-- **`size`:** the budget of a file is the size of its row, which is the size in 1.0.0-beta.26, and the margin of 10 %. A file with no row fails. `ztcl.wasm` has its budget in `tools/bench/size-report.tcl`.
+- **`size`:** the budget of a file is the size of its row, which is the size in 1.0.0-beta.26, and the margin of 10 %. A file with no row fails. A row `note` has no budget: a file that is more than 10 % over it prints a line `note`, and the check passes. `ztcl-wasm.tar.gz` has such a row (#1261).
 - **`start`:** the count of user instructions of one run of `ci/start.tcl`, which `perf stat` gives, is at most the count of the row and 10 %. The load of the machine does not change the count. On a machine with no counter, such as most CI runners, the check prints `skip`. The row `debug` is for a Debug build with `-Dcext=true`, and the row `release` is for the program of a release archive.
 
 A failure names the row to add or to change. A change that raises a row gives the reason in its commit. A new package or library needs the approval of the owner first.

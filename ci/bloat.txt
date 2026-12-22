@@ -55,7 +55,8 @@ lib open Security.framework
 lib open Virtualization.framework
 
 # The size of each file of a release, with no version in the name, in bytes
-# of v1.0.0-beta.26: size GLOB BYTES. `nosize GLOB`: no budget here. The
+# of v1.0.0-beta.26: size GLOB BYTES. `note GLOB BYTES`: a growth over the
+# margin prints a line and does not fail. `nosize GLOB`: no size here. The
 # Linux programs and libraries have the size of that release after
 # tools/release/strip.tcl.
 size libztcl-aarch64-macos.tar.gz 6471364
@@ -85,8 +86,9 @@ size ztcl-runtime-x86_64-linux.gz 7160149
 size ztcl-runtime-x86_64-macos.gz 7574235
 size ztcl-runtime-x86_64-windows.gz 7215966
 size beetlebug-ztcl.tgz 8086392
-# tools/bench/size-report.tcl has the budget of ztcl.wasm.
-nosize ztcl-wasm.tar.gz
+# The WebAssembly library: its size is a measure (#1261,
+# docs/dev/wasm-size.md).
+note ztcl-wasm.tar.gz 1509284
 # The debug files of the Linux programs and libraries: no user needs them
 # to run ztcl.
 nosize *.symbols.tar.gz

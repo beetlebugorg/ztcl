@@ -60,6 +60,7 @@ lib open libgpu.so.1
 lib load libSystem.B.dylib
 lib open Metal.framework
 size prog-x86_64-linux.tar.gz 1000
+note web.tar.gz 1000
 nosize SHA256SUMS
 }
 
@@ -146,6 +147,13 @@ set code [catch {
     put dist/prog-1.0.0-beta.3-x86_64-linux.tar.gz ""
     put dist/new-1.0.0-beta.3.zip 12345
     want "size: a file with no budget" 1 "FAIL new.zip: 5 bytes, and ci/bloat.txt has no budget" size 1.0.0-beta.3 $tmp/dist
+
+    # A row `note` prints the growth and never fails.
+    file delete -force $tmp/dist
+    put dist/web-1.0.0-beta.3.tar.gz [string repeat x 1100]
+    want "size: a file of a note at the margin" 0 "ok   web.tar.gz: 1100 bytes, 1000 in the list" size 1.0.0-beta.3 $tmp/dist
+    put dist/web-1.0.0-beta.3.tar.gz [string repeat x 5000]
+    want "size: a file of a note that grew" 0 "note web.tar.gz: 5000 bytes, 1000 in the list, with no budget. It grew" size 1.0.0-beta.3 $tmp/dist
 
     # A dry run of a branch has its name in place of a version.
     file delete -force $tmp/dist
