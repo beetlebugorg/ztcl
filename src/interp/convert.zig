@@ -91,7 +91,10 @@ pub fn makeList(it: *Interp, text: []const u8, _: u64) Error!?[]const Value {
 }
 
 pub fn int(it: *Interp, v: Value) Error!i64 {
-    return v.asInt() orelse it.failInt(v);
+    const n = v.asInt() orelse return it.failInt(v);
+    // Only Tcl 8.6 reads 0xffffffffffffffff as -1.
+    if (n < 0 and v == .str and it.tcl9() and value.parseIntStrict(v.str) == null) return it.failInt(v);
+    return n;
 }
 
 /// `int` for an argument that Tcl 8.6 reads with `Tcl_GetIntFromObj`,
@@ -101,10 +104,7 @@ pub fn int(it: *Interp, v: Value) Error!i64 {
 /// `int` there. The range stays the one of `int`.
 pub fn int86(it: *Interp, v: Value) Error!i64 {
     if (v.asInt()) |n| return n;
-    const overflow = "integer value too large to represent";
-    if (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))
-        return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
-    if (it.tcl != .v8_6) return it.failInt(v);
+    if (it.tcl != .v8_6 or (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))) return it.failInt(v);
     return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
 }
 

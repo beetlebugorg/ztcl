@@ -4107,6 +4107,34 @@ test "a C int of Tcl 9.1 takes the last 2^31 integers below 2^64 (#2599)" {
     }
 }
 
+test "lsort, lsearch, and after with integers past 64 bits (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach v {9223372036854775808 0xffffffffffffffff 18446744073709551615 99999999999999999999} {
+        \\    foreach c {{lsort -integer [list 3 $v]} {lsearch -integer -sorted [list 1 3 $v] $v} {lsearch -integer -sorted [list 1 3 $v] 3} {lsearch -integer -sorted -bisect [list 1 3 $v] 5} {after cancel [after $v {}]}} {
+        \\        if {[catch $c m o]} {lappend r [lindex [dict get $o -errorcode] 1]} else {lappend r $m}
+        \\    }
+        \\}
+        \\catch {lsort -integer {1 99999999999999999999}} m
+        \\lappend r $m
+        \\catch {after 99999999999999999999 {}} m o
+        \\lappend r [dict get $o -errorcode]
+        \\join $r ,
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "9223372036854775808 3,-1,1,2,,0xffffffffffffffff 3,-1,1,2,,18446744073709551615 3,-1,1,2,,IOVERFLOW,IOVERFLOW,1,IOVERFLOW,LOOKUP,integer value too large to represent,TCL LOOKUP INDEX argument 99999999999999999999",
+        "IOVERFLOW,IOVERFLOW,1,IOVERFLOW,LOOKUP,IOVERFLOW,IOVERFLOW,1,IOVERFLOW,LOOKUP,IOVERFLOW,IOVERFLOW,1,IOVERFLOW,LOOKUP,IOVERFLOW,IOVERFLOW,1,IOVERFLOW,LOOKUP,integer value too large to represent,TCL LOOKUP INDEX argument 99999999999999999999",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.hosts.event = .{ .now = bgNow, .sleep = bgSleep };
+        try tcl.event.register(&it);
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
