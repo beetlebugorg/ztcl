@@ -5637,6 +5637,26 @@ test "oo: the delete traces of the command of an object (#2599)" {
     });
 }
 
+test "oo: a copy of an object in its destructor has no destructor (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {destructor {lappend ::r D[incr ::n]; if {$::n<6} {oo::copy [self] c}}}; set n 0; set r {}; A create b; b destroy; lappend r [llength [info class instances A]]; A destroy; set r", "D1 0", null },
+        .{ "oo::class create A {destructor {lappend ::r D[incr ::n]; if {$::n<6} {oo::copy [self]}}}; set n 0; set r {}; A create b; b destroy; lappend r [llength [info class instances A]]; A destroy; set r", "D1 1", null },
+        .{ "oo::class create A {destructor {lappend ::r D[incr ::n]; if {$::n<6} {oo::copy [self] c}}}; set n 0; set r {}; A create b; rename b {}; lappend r [llength [info class instances A]]; A destroy; set r", "D1 0", null },
+        .{ "oo::class create A {destructor {lappend ::r D[incr ::n]; if {$::n<6} {lappend ::r [oo::copy [self] ::c]}}}; set n 0; set r {}; A create b; rename b {}; lappend r [llength [info class instances A]]; c destroy; A destroy; set r", "D1 ::c 1", null },
+    });
+}
+
+test "oo: a destructor that a limit stops runs again (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set n 0; set r {}; oo::class create A {destructor {lappend ::r d; while {!$::n} {}}}; A create a");
+    it.compute_limit = 10_000;
+    try std.testing.expectError(error.TclError, it.eval("a destroy"));
+    it.compute_limit = 1_000_000;
+    try std.testing.expectEqualStrings("{d d} {}", try it.str(try it.eval("set n 1; a destroy; list $r [info commands a]")));
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
