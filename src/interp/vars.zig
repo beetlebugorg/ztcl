@@ -294,43 +294,40 @@ pub fn linkGlobalSlot(it: *Interp, f: *Frame, cell: *Var, name: []const u8, hint
     }
 }
 
-/// Makes `name` in the current frame a link to `target`.
+/// True when the variable `name` of the current frame is one of a
+/// namespace: a `namespace eval` has no variables of its own, and a name
+/// with `::` names a namespace in each frame.
+pub fn inNamespace(it: *Interp, name: []const u8) bool {
+    return it.frame.ns != null or it.frame == &it.global or std.mem.indexOf(u8, name, "::") != null;
+}
+
+/// Makes `name` in the current frame a link to `target`. A link that
+/// `upvar`, `namespace upvar`, or `global` makes in a `namespace eval`, or
+/// for a name with `::`, is a variable of the namespace, as in Tcl: it
+/// stays after the end of the frame.
 pub fn linkVar(it: *Interp, name: []const u8, target: *Var) Error!void {
     if (splitName(name)[1] != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "bad variable name \"{s}\": can't create a scalar variable that looks like an array element", .{name});
+    const space = it.inNamespace(name);
     // A variable that can outlive the frame of the link keeps it
     // counted while the interpreter lives.
-    if (target.v == .elem and (it.frame.ns != null or it.frame == &it.global or std.mem.indexOf(u8, name, "::") != null)) target.v.elem.owner = null;
-    if (!it.parentNsExists(name)) return it.fail("can't create \"{s}\": parent namespace doesn't exist", .{name});
-    // A `namespace eval` has no variables of its own: its names are
-    // the variables of the namespace. So a link that `upvar`,
-    // `namespace upvar`, or `global` makes there is a variable of the
-    // namespace, as in Tcl: the name with the namespace finds it, and
-    // it stays after the end of the `namespace eval`.
-    if (it.frame.ns != null) {
-        const cell = try it.globalEntry(try it.qualify(name));
-        if (cell == target) return;
-        if (cell.v == .link or cell.v == .undef) {
-            try it.relink(&it.global, cell, target);
-            return;
-        }
-        return it.fail("variable \"{s}\" already exists", .{name});
+    if (target.v == .elem and space) target.v.elem.owner = null;
+    if (!it.parentNsExists(name)) return it.failWord("TCL LOOKUP VARNAME", name, "can't create \"{s}\": parent namespace doesn't exist", .{name});
+    if (!space and it.lazy_links != 0) try it.flushLazyOf(it.frame);
+    const f = if (space) &it.global else it.frame;
+    const cell = if (space) try it.globalEntry(try it.qualify(name)) else if (f.find(it.alloc(), name)) |i| f.vars.items[i].cell else {
+        const cell = try it.newCell();
+        cell.v = .{ .link = target };
+        cell.next_free = null;
+        try it.noteLink(f, target);
+        return f.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = cell });
+    };
+    if (cell == target) return it.failCode("TCL UPVAR SELF", "can't upvar from variable to itself", .{});
+    switch (cell.v) {
+        .link, .undef => return it.relink(f, cell, target),
+        .traced => |t| if (!t.constant) return it.failCode("TCL UPVAR TRACED", "variable \"{s}\" has traces: can't use for upvar", .{name}),
+        else => {},
     }
-    if (it.lazy_links != 0) try it.flushLazyOf(it.frame);
-    if (it.frame.find(it.alloc(), name)) |i| {
-        const e = it.frame.vars.items[i];
-        if (e.cell == target) return if (it.tcl9()) it.failCode("TCL UPVAR SELF", "can't upvar from variable to itself", .{}) else it.fail("can't upvar from variable to itself", .{});
-        if (e.cell.v == .traced) return it.fail("variable \"{s}\" has traces: can't use for upvar", .{name});
-        if (e.cell.v == .link or e.cell.v == .undef) {
-            try it.relink(it.frame, e.cell, target);
-            return;
-        }
-        return it.fail("variable \"{s}\" already exists", .{name});
-    }
-    const cell = try it.newCell();
-    cell.v = .{ .link = target };
-    cell.next_free = null;
-    try it.noteLink(it.frame, target);
-    try it.frame.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = cell });
+    return it.failCode("TCL UPVAR EXISTS", "variable \"{s}\" already exists", .{name});
 }
 
 /// Splits "a(i)" into the array name and the index.
