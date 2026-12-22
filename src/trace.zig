@@ -581,7 +581,7 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
 pub noinline fn exists(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!bool {
     if (cell.v == .elem) {
         const e = cell.v.elem;
-        if (e.array.v != .traced or idx != null) return idx == null and cell.exists();
+        if (e.dead or e.array.v != .traced or idx != null) return idx == null and cell.exists();
         it.traces.shown = name;
         defer it.traces.shown = null;
         // Through a link, only the traces of the element run, as in Tcl.
