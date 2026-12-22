@@ -272,6 +272,16 @@ pub fn Tcl_SetReturnOptions(ip: *Interp, opts: *Obj) callconv(.c) c_int {
     return RETURN;
 }
 
+/// Moves the result of `src` to `dst`. With `TCL_ERROR`, it moves the
+/// return options as well: the error code, the error info, and the line.
+pub fn Tcl_TransferResult(src: *Interp, code: c_int, dst: ?*Interp) callconv(.c) void {
+    const to = dst orelse return;
+    if (to == src) return;
+    if (code == ERROR) _ = Tcl_SetReturnOptions(to, Tcl_GetReturnOptions(src, code));
+    obj.Tcl_SetObjResult(to, obj.result(src));
+    obj.Tcl_ResetResult(src);
+}
+
 pub fn Tcl_AllowExceptions(ip: *Interp) callconv(.c) void {
     ip.allow_exceptions = true;
 }
