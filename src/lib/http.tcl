@@ -288,12 +288,30 @@ proc http::ParseUrl {url strict} {
     if {$port ne "" && (![string is digit -strict $port] || $port > 65535)} {
         return -code error "Invalid port number: $port"
     }
+    # The host and the path go in the head of the request, where a space
+    # or an end of a line starts another field. -strict 0 allows other
+    # characters, such as letters outside ASCII.
+    CheckHead $host "URL host"
+    CheckHead $srvurl "URL path"
     if {$strict} {
         CheckPart $user {[-a-zA-Z0-9._~!$&'()*+,;=:%]} user
         CheckPart $srvurl {[-a-zA-Z0-9._~!$&'()*+,;=:@/?%]} path
     }
     if {![string match /* $srvurl]} {set srvurl /$srvurl}
     return [list $proto $host $port $srvurl $user]
+}
+
+# An error for a space or a control character in a word of the head of a
+# request.
+proc http::CheckHead {text what} {
+    if {[regexp {[\x00-\x20\x7f]} $text]} {
+        return -code error "Illegal characters in $what"
+    }
+}
+
+# A value of a header with no control character but the tab.
+proc http::CleanValue {text} {
+    return [regsub -all {[\x00-\x08\x0a-\x1f\x7f]} $text ""]
 }
 
 # An error for a character outside the class, or a % that does not
@@ -354,6 +372,20 @@ proc http::geturl {url args} {
         }
         dict set opts $flag $value
     }
+    foreach flag {-method -protocol} {
+        if {[dict exists $opts $flag]} {CheckHead [dict get $opts $flag] $flag}
+    }
+    # The names and the values of the headers. As in Tcl, a name loses the
+    # spaces at its ends, each other space is a hyphen, and a header with
+    # an empty name does not go out.
+    set headers {}
+    foreach {k v} [dict get $opts -headers] {
+        set k [string map {" " -} [string trim $k " "]]
+        CheckHead $k "a name of -headers"
+        if {$k ne ""} {lappend headers $k [CleanValue $v]}
+    }
+    dict set opts -headers $headers
+    dict set opts -type [CleanValue [dict get $opts -type]]
     if {[llength $args] % 2} {
         return -code error "Missing value for option [lindex $args end]"
     }
@@ -527,24 +559,23 @@ proc http::Connected {token} {
     # One Host header: the values of -headers, joined, or the default.
     set hosts {}
     foreach {k v} $state(-headers) {
-        if {[string tolower $k] eq "host" && $v ne ""} {lappend hosts [string map {\n "" \r ""} $v]}
+        if {[string tolower $k] eq "host" && $v ne ""} {lappend hosts $v}
     }
     append req "Host: [expr {[llength $hosts] ? [join $hosts ", "] : $state(hostport)}]\r\n"
     if {$state(proxy) && $http(-proxyauth) ne "" && "proxy-authorization" ni $given} {
-        append req "Proxy-Authorization: $http(-proxyauth)\r\n"
+        append req "Proxy-Authorization: [CleanValue $http(-proxyauth)]\r\n"
     }
-    if {"user-agent" ni $given} {append req "User-Agent: $http(-useragent)\r\n"}
+    if {"user-agent" ni $given} {append req "User-Agent: [CleanValue $http(-useragent)]\r\n"}
     set connline ""
     if {"connection" ni $given} {
         set connline "Connection: [expr {$state(-keepalive) ? "keep-alive" : "close"}]\r\n"
     }
     foreach {k v} $state(-headers) {
         if {[string tolower $k] eq "host"} continue
-        set v [string map {\n "" \r ""} $v]
         if {[string tolower $k] eq "content-length"} {set state(querylength) $v}
         append req "$k: $v\r\n"
     }
-    if {"accept" ni $given} {append req "Accept: $http(-accept)\r\n"}
+    if {"accept" ni $given} {append req "Accept: [CleanValue $http(-accept)]\r\n"}
     if {"accept-encoding" ni $given && ![info exists state(-handler)]} {
         if {$http(-zip) && [llength [info commands ::zlib]]} {
             append req "Accept-Encoding: gzip,deflate\r\n"

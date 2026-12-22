@@ -1,0 +1,2 @@
+- **`http::geturl` lets no option add a line to the request.** With a proxy, a line end in the host of a URL went into the request line, and `-method`, `-protocol`, `-type`, the names of `-headers`, and the path with `-strict 0` had the same fault. A control character or a space in the URL, `-method`, or `-protocol` is now an error, for each `-strict`. As in Tcl, a space inside a header name is sent as a hyphen.
+<!-- area: Modules -->
