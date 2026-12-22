@@ -10,6 +10,8 @@ name: release
 #   ztcl-VERSION-wasm.tar.gz
 #   libztcl-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
 #   libztcl8.6-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
+#   libztcl-VERSION-x86_64-linux-gnu.symbols.tar.gz
+#   libztcl8.6-VERSION-x86_64-linux-gnu.symbols.tar.gz
 #   ztcl-runtime-VERSION-TARGET.gz (each runtime, SDK, and speech SDK of src/cli/runtimes.zig)
 #   ztcl-runtimes-VERSION.json
 #   ztcl-runtimes-VERSION.json.sig
@@ -192,6 +194,18 @@ jobs:
             zig build libztcl -Dtcl-api=$api -Dtarget="$T" -Doptimize=ReleaseFast --prefix "pkg/$n"
             cp LICENSE "pkg/$n/"
             cp -r licenses "pkg/$n/"
+            case "$T" in *linux*)
+              # The debug data goes in an archive of its own (ztcl#2585).
+              command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+              if ! command -v llvm-objcopy > /dev/null && ! ls /usr/bin/llvm-objcopy-* > /dev/null 2>&1; then
+                sudo apt-get update -qq && sudo apt-get install -y -qq llvm > /dev/null
+              fi
+              lib="libtcl$api.so"
+              mkdir -p "pkg/$n.symbols" full
+              cp "pkg/$n/lib/$lib" "full/$lib"
+              tclsh tools/release/strip.tcl "pkg/$n/lib/$lib" "pkg/$n.symbols/$lib.debug"
+              tar -C pkg -czf "dist/$n.symbols.tar.gz" "$n.symbols" ;;
+            esac
             tar -C pkg -czf "dist/$n.tar.gz" "$n"
           done
       - name: Check the SDK
@@ -204,6 +218,11 @@ jobs:
           git checkout -q "$GITHUB_SHA" -- tools/libztcl tools/lib tests/libztcl
           tclsh tools/libztcl/kit.tcl "pkg/libztcl-${TAG#v}-x86_64-linux-gnu"
           tclsh tools/libztcl/kit.tcl "pkg/libztcl8.6-${TAG#v}-x86_64-linux-gnu"
+          # The stripped library has the same dynamic symbols (ztcl#2585).
+          for p in libztcl:9.1 libztcl8.6:8.6; do
+            n="${p%:*}-${TAG#v}-x86_64-linux-gnu"; lib="libtcl${p#*:}.so"
+            tclsh tests/release-strip-lib.tcl "pkg/$n" "full/$lib" "pkg/$n.symbols/$lib.debug"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-libztcl-${{ matrix.target }}
@@ -319,13 +338,14 @@ jobs:
         run: |
           set -eu
           # 5 runners, 2 debug files of the Linux runners, 6 SDKs of
-          # libztcl (Tcl 9.1 and Tcl 8.6 for each of 3 targets), and
-          # the wasm library; with the key, 5
+          # libztcl (Tcl 9.1 and Tcl 8.6 for each of 3 targets), the
+          # 2 debug files of the Linux SDKs, and the wasm library;
+          # with the key, 5
           # runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), the manifest,
           # and its signature.
           n=$(ls dist | wc -l)
           ls dist
-          test "$n" -eq 14 || test "$n" -eq 31
+          test "$n" -eq 16 || test "$n" -eq 33
           # Each file is in its budget (ci/bloat.txt, ztcl#188).
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           tclsh tools/bloat.tcl size dist

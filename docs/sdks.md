@@ -80,13 +80,15 @@ The embed SDK is the C API of `include/ztcl.h` in the static library `libztcl-em
 - Go: the package `github.com/beetlebugorg/ztcl/bindings/go/ztcl`, also in `go/` of the SDK.
 - Rust: the crate in `rust/` of the SDK. Its `build.rs` finds the library through `ZTCL_LIB_DIR`.
 
-`ztcl sdk path` gives the folder of the SDK. [C and iOS](embedding.md#c-and-ios) has the API and examples in each language. Each page of the command reference has its examples in C, Zig, Go, and Rust, made from this API (ztcl#2047).
+`libztcl-embed.a` for Linux has its debug data, so a debugger shows the lines of ztcl in your program: the file has about 119 MB on x86-64. `strip` removes the data from the program that links it. `ztcl sdk path` gives the folder of the SDK. [C and iOS](embedding.md#c-and-ios) has the API and examples in each language. Each page of the command reference has its examples in C, Zig, Go, and Rust, made from this API (ztcl#2047).
 
 ## The libztcl SDK
 
 libztcl is ztcl in the form of the library of Tcl: the library, its stub library, the headers, `tclConfig.sh`, and `tcl.pc`. A program or an extension written for the C API of Tcl links it with no change. Use it for an old C program. For a new program, use the embed SDK.
 
 The release has `libztcl-VERSION-TARGET.tar.gz`, the library of Tcl 9.1, and `libztcl8.6-VERSION-TARGET.tar.gz`, the library of Tcl 8.6 with the headers of Tcl 8.6.16, for Linux (x86-64, glibc) and macOS (arm64 and x86-64). [libztcl](libztcl.md) has the files of the SDK and the steps.
+
+The Linux library has no debug data. `libztcl-VERSION-TARGET.symbols.tar.gz`, or `libztcl8.6-VERSION-TARGET.symbols.tar.gz`, has it in the file `libtcl9.1.so.debug` or `libtcl8.6.so.debug`. Put that file next to the library, and `gdb` shows the functions and the lines of ztcl.
 
 ## The speech SDK
 
