@@ -5494,6 +5494,13 @@ test "oo: a destructor in a filter calls methods with filters (#2599)" {
     });
 }
 
+test "oo: a class that becomes an instance of its subclass (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A; oo::class create B {superclass A}; A create x; list [oo::objdefine A class B] [info commands {[ABx]}] [info object isa class A] [info object class A]", "{} A 0 ::oo::object", null },
+        .{ "oo::class create C; oo::class create K; K create i; oo::define K destructor {oo::objdefine C class oo::object}; oo::objdefine K class C; info object isa class K", "0", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },

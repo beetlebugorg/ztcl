@@ -3255,7 +3255,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     }
     // class
     if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} className\"", .{try it.str(argv[0])});
-    const c = try needClass(it, args[0]);
+    var c = try needClass(it, args[0]);
     if (o == st.object_class) return it.failCode("TCL OO MONKEY_BUSINESS", "may not modify the class of the root object class", .{});
     if (o == st.class_class) return it.failCode("TCL OO MONKEY_BUSINESS", "may not modify the class of the class of classes", .{});
     if (c == o) return it.failCode("TCL OO MONKEY_BUSINESS", "may not change classes into an instance of themselves", .{});
@@ -3265,8 +3265,10 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         // subclasses end.
         const old = o.cls.?;
         try endUsers(it, st, o, true);
-        // A destructor of a user can end the object or its new class.
-        if (o.dead or c.dead) return Value.empty;
+        // A destructor of a user can end the object. The new class can be
+        // a user of the old one that ended.
+        if (o.dead) return Value.empty;
+        if (c.dead or c.cls == null) c = st.object_class;
         for (old.supers.items) |x| if (x.cls) |xc| drop(&xc.subs, o);
         for (old.mixins.items) |x| unlinkMixin(x, o, false);
         o.cls = null;
