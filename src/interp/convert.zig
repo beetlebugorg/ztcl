@@ -106,9 +106,10 @@ pub fn bits64(it: *Interp, v: Value) Error!u64 {
 /// such as the count of `lrepeat`. In Tcl 8.6 a value that is no
 /// integer then gives `TCL VALUE INTEGER`, and an integer of more
 /// than 64 bits gives `ARITH IOVERFLOW`. Tcl 9.1 gives the codes of
-/// `int` there. The range stays the one of `int`.
+/// `int` there. The range is the one of a signed 64-bit integer, and
+/// 0xffffffffffffffff is outside it in both releases.
 pub fn int86(it: *Interp, v: Value) Error!i64 {
-    if (v.asInt()) |n| return n;
+    if (v.asIntStrict()) |n| return n;
     if (it.tcl != .v8_6 or (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))) return it.failInt(v);
     return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
 }

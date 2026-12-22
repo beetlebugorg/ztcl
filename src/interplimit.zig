@@ -534,7 +534,7 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
         if (eql(n, "-command")) {
             cb = try it.str(v);
         } else if (eql(n, "-granularity")) {
-            const g = try it.int86(v);
+            const g: i64 = try it.cInt(v);
             if (g < 1) return it.failCode("TCL OPERATION INTERP BADVALUE", "granularity must be at least 1", .{});
             gran = g;
         } else if (eql(n, "-value")) {

@@ -1386,7 +1386,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
     if (eql(sub, "recursionlimit")) {
         if (args.len > 1) return usage(it, who, sub, "?newlimit?");
         if (args.len == 1) {
-            var n = if (it.tcl9()) args[0].asInt() orelse blk: {
+            var n = if (it.tcl9()) args[0].asIntStrict() orelse blk: {
                 // Tcl 9.1 reads a size here: a big integer overflows.
                 if (args[0] != .double and @import("bigint.zig").isIntegerText(try it.str(args[0])))
                     return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
