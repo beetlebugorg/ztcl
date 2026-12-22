@@ -144,14 +144,18 @@ pub fn run(op_id: u32, args: []const Arg) i32 {
             return ok(0);
         },
         .close => {
-            const ip = cchan.anyInterp() orelse return fail(cchan.EINVAL);
-            obj.Tcl_ResetResult(ip);
+            // A channel that no interp registered closes after the interps
+            // of the package. Its close proc gets no interp, as in Tcl.
+            const ip = cchan.anyInterp();
+            if (ip) |i| obj.Tcl_ResetResult(i);
             const e = cchan.layerClosed(ch, ip);
             if (e == 0) return ok(0);
-            const msg = obj.text(obj.result(ip));
-            if (msg.len > 0) {
-                host.reply = textArg(msg);
-                return 1;
+            if (ip) |i| {
+                const msg = obj.text(obj.result(i));
+                if (msg.len > 0) {
+                    host.reply = textArg(msg);
+                    return 1;
+                }
             }
             return fail(e);
         },

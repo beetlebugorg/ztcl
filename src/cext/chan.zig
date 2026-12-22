@@ -507,7 +507,7 @@ fn freeLink(c: *Channel) void {
 /// During `closeAll` it calls the close proc of the layer. A close of
 /// the stack by a script closes the whole stack. Gives the errno of a
 /// failed close proc, or 0.
-pub fn layerClosed(c: *Channel, ip: *Interp) c_int {
+pub fn layerClosed(c: *Channel, ip: ?*Interp) c_int {
     const st = c.state;
     if (st.closing) return 0;
     freeLink(c);

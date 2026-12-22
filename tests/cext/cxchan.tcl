@@ -168,3 +168,7 @@ foreach size {40 300000} {
     puts "src $size: [cxchan read $i]"
     foreach c [list $m $i $o] {cxchan close $c}
 }
+# A channel that is open and not registered at the end of the interp
+# (ztcl#2445).
+set m [cxchan open]
+try cxchan loose $m

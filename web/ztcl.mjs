@@ -1267,9 +1267,11 @@ export class Interp {
     // The interp of each package goes first, so the delete procs of its
     // assoc data run.
     for (const pkg of this._pkgs ?? []) if (pkg.ip) pkg.x.ztcl_cext_interp_free(pkg.ip);
-    this._pkgs = [];
+    // The delete flushes and closes the open channels, which calls the
+    // procs of the packages, so the packages go after it.
     if (this.h) this.x.ztcl_delete(this.h);
     this.h = 0;
+    this._pkgs = [];
   }
 
   // The views of the memory of a side of the bridge (`side.x` is the

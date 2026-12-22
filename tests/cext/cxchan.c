@@ -221,7 +221,7 @@ static const char *const ops[] = {
     "open", "write", "wbytes", "read", "rbytes", "gets", "getsobj", "flush",
     "seek", "tell", "eof", "blocked", "cfg", "close", "info", "push", "pop",
     "raw", "std", "events", "ungets", "names", "closed", "file", "fd",
-    "error", "same", "notify", "tee", "src", NULL
+    "error", "same", "notify", "tee", "src", "loose", NULL
 };
 
 static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[]) {
@@ -446,6 +446,17 @@ static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const ob
         Tcl_Channel other = Tcl_GetChannel(interp, Tcl_GetString(objv[3]), NULL);
         if (other == NULL) return TCL_ERROR;
         if (opname[0] == 't') m->tee = other; else m->src = other;
+        return TCL_OK;
+    }
+    if (strcmp(opname, "loose") == 0) {
+        /* A channel that no interp registers, with data in its buffer.
+         * It is open when the interp goes. */
+        Mem *m = (Mem *)ckalloc(sizeof(Mem));
+        memset(m, 0, sizeof *m);
+        m->cap = 16;
+        m->data = ckalloc(m->cap);
+        m->chan = Tcl_CreateChannel(&memType, "loose", m, TCL_READABLE | TCL_WRITABLE);
+        Tcl_SetObjResult(interp, Tcl_NewIntObj(Tcl_WriteChars(m->chan, "data", -1)));
         return TCL_OK;
     }
     if (strcmp(opname, "events") == 0) {
