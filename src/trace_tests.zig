@@ -275,3 +275,24 @@ test "const of a variable with a value is an error (ztcl#2599)" {
     try checkAt(.v9_1, "trace add variable y write {set ::r 1;#}; const y 3; const y 4; list $y $r", "3 1");
     try checkAt(.v9_1, "proc p {} {for {set i 0} {$i < 2} {incr i} {const c 5}; return $c}; p", "5");
 }
+
+test "the delete traces of a command run while the command is there (ztcl#2599)" {
+    const start = "set r {}; proc c {} {return OLD}; proc t args {lappend ::r [catch {c} m] $m";
+    const add = "}; trace add command c delete t; ";
+    try check(&.{
+        .{ start ++ add ++ "rename c {}; list $r [info commands c]", "{0 OLD} {}" },
+        .{ start ++ add ++ "proc c {} {return NEW}; list $r [c]", "{0 OLD} NEW" },
+        .{ start ++ "; rename c {}; lappend ::r [info commands c]" ++ add ++ "rename c {}; list $r [info commands c]", "{0 OLD {}} {}" },
+        .{ start ++ "; proc c {} {return NEW}" ++ add ++ "rename c {}; list $r [c]", "{0 OLD} NEW" },
+        .{ start ++ "; rename c d; lappend ::r [d]" ++ add ++ "rename c {}; list $r [info commands {[cd]}]", "{0 OLD OLD} {}" },
+        .{ "set r {}; interp alias {} c {} set x 1; trace add command c delete {lappend r [c];#}; rename c {}; list $r $x [info commands c]", "1 1 {}" },
+        .{ "set r {}; interp create k; trace add command k delete {lappend r [k eval {set x 1}];#}; rename k {}; list $r [interp children]", "1 {}" },
+        .{ "set r {}; interp create k; trace add command k delete {interp delete k;#}; rename k {}; interp children", "" },
+        .{ "namespace eval n {proc c {} {}}; trace add command n::c delete {namespace delete n;#}; rename n::c {}; list [namespace exists n] [info commands n::*]", "0 {}" },
+        // In a rename trace, the command has its new name.
+        .{ "set r {}; proc c {} {}; trace add command c delete {lappend r}; trace add command c rename {rename c {};#}; rename c d; list $r [info commands {[cd]}]", "{::d {} delete} {}" },
+        // An imported command has traces of its own.
+        .{ "set r {}; namespace eval n {namespace export c; proc c {} {return N}}; namespace import n::c; trace add command c delete {lappend r [c];#}; rename c {}; list $r [n::c] [info commands c]", "N N {}" },
+        .{ "set r {}; proc c {} {}; trace add command c delete {error x;#}; rename c {}; info commands c", "" },
+    });
+}
