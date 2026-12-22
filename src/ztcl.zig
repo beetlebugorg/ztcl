@@ -88,7 +88,10 @@ pub const compact = @import("compact.zig");
 /// interpreter that is new for each request.
 pub const edge = struct {
     pub const handler = @import("edge/handler.zig");
+    /// The HTTP/1.1 server of `ztcl serve` (Linux and macOS).
+    pub const serve = @import("edge/serve.zig");
 };
+pub const servecmd = @import("cli/servecmd.zig");
 pub const heap = @import("heap.zig");
 pub const gc = @import("gc.zig");
 pub const coro = @import("coro.zig");
@@ -310,6 +313,9 @@ test {
     _ = @import("captree_tests.zig");
     _ = @import("edge/handler.zig");
     _ = @import("edge/handler_tests.zig");
+    _ = @import("edge/serve.zig");
+    _ = @import("edge/serve_tests.zig");
+    _ = @import("cli/servecmd.zig");
     _ = interp;
     _ = chan;
     _ = expr;

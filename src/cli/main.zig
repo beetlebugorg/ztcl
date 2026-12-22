@@ -1092,6 +1092,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "init", tcl.initcmd.usage },
         .{ "run", tcl.runcmd.usage },
         .{ "test", tcl.testcmd.usage },
+        .{ "serve", tcl.servecmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
         .{ "avr", @import("avr.zig").usage },
         .{ "c64", @import("c64.zig").usage },
@@ -1204,7 +1205,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (setup == null and (args.len == 2 or args.len == 3) and std.mem.eql(u8, args[1], "help") and
         if (Io.Dir.cwd().access(io, "help", .{})) |_| false else |_| true)
     {
-        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, nes, run, runtime, sdk, test, top, or version";
+        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, nes, run, runtime, sdk, serve, test, top, or version";
         if (args.len == 3) {
             var found = false;
             var it = std.mem.splitSequence(u8, known, ", ");
@@ -1368,6 +1369,17 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         err_w.interface.flush() catch {};
         if (status != 0) std.process.exit(status);
         return;
+    }
+    // `ztcl serve` answers HTTP requests with a script (`servecmd.zig`).
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "serve")) {
+        var err_buf: [1024]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        const words = try arena.alloc([]const u8, args.len - 2);
+        for (args[2..], words) |w, *d| d.* = w;
+        const env = envPairs(arena, init.environ_map) catch &.{};
+        const status = try tcl.servecmd.run(io, std.heap.smp_allocator, arena, words, env, &err_w.interface);
+        err_w.interface.flush() catch {};
+        std.process.exit(status);
     }
     // `ztcl bug` opens a new issue with the settings of `ztcl env`.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bug")) {

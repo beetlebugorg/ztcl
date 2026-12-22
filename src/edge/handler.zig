@@ -84,7 +84,7 @@ pub const Request = struct {
     body: []const u8 = "",
 };
 
-pub const Reason = enum { ok, script_error, compute, memory, bad_response, body_too_large };
+pub const Reason = enum { ok, script_error, compute, memory, time, bad_response, body_too_large };
 
 pub const Response = struct {
     status: u16,
@@ -124,6 +124,11 @@ pub const Worker = struct {
     /// `interp recursionlimit` of a script changes the one of `it`, which
     /// a reset keeps.
     max_depth: ?u64 = null,
+    /// `cancel` reaches a script only while `running`: a reset and the
+    /// setup of the limits run with no cancel. `lock` guards both flags.
+    lock: std.atomic.Mutex = .unlocked,
+    running: bool = false,
+    canceled: bool = false,
 
     /// Makes the interpreter. `script` is copied. The script does not run
     /// here, so an error in it is an error of each request.
@@ -155,11 +160,45 @@ pub const Worker = struct {
             return .{ .status = 413, .body = "body too large", .reason = .body_too_large };
         }
         try w.fresh();
+        w.setRunning(true);
         const out = w.serve(req, arena);
+        w.setRunning(false);
         const units = w.limits.compute - w.it.compute_limit;
         var r = out catch |e| try w.failed(e, arena);
         r.units = units;
         return r;
+    }
+
+    /// Runs the script as `run` does, and looks for its proc `handle`.
+    /// Gives null, or the text of the fault, for a check at the start of a
+    /// server.
+    pub fn load(w: *Worker, arena: Allocator) error{OutOfMemory}!?[]const u8 {
+        try w.fresh();
+        w.setRunning(true);
+        const out = w.it.evalFile(w.script);
+        w.setRunning(false);
+        _ = out catch |e| return try arena.dupe(u8, (try w.cause(e, arena))[1]);
+        if (!w.it.commands.contains("handle")) return "the script has no proc handle";
+        return null;
+    }
+
+    /// Stops the script of the running request, from any thread. The
+    /// response then has the reason `time`. No `catch` stops the end of
+    /// the script. A script inside one long native call ends after that
+    /// call. With no running script, the call does nothing.
+    pub fn cancel(w: *Worker) void {
+        while (!w.lock.tryLock()) std.atomic.spinLoopHint();
+        defer w.lock.unlock();
+        if (!w.running) return;
+        w.canceled = true;
+        w.it.cancelEval(true, "the request took too much time") catch {};
+    }
+
+    fn setRunning(w: *Worker, on: bool) void {
+        while (!w.lock.tryLock()) std.atomic.spinLoopHint();
+        defer w.lock.unlock();
+        w.running = on;
+        if (on) w.canceled = false;
     }
 
     /// A new interpreter with the limits of the request.
@@ -252,6 +291,12 @@ pub const Worker = struct {
 
     /// The response of a failure. Its cause goes to the log.
     fn failed(w: *Worker, e: Fault, arena: Allocator) error{OutOfMemory}!Response {
+        const reason, const text = try w.cause(e, arena);
+        w.fail(reason, text, arena);
+        return .{ .status = 500, .body = "internal error", .reason = reason };
+    }
+
+    fn cause(w: *Worker, e: Fault, arena: Allocator) error{OutOfMemory}!struct { Reason, []const u8 } {
         const it = &w.it;
         const reason: Reason = switch (e) {
             error.BadResponse => .bad_response,
@@ -259,15 +304,13 @@ pub const Worker = struct {
             // The counter refused a request above the cap, or the host has
             // no more memory.
             error.OutOfMemory => if (it.counter.refused) .memory else return error.OutOfMemory,
-            else => if (it.limit_failed) .compute else if (it.result == .str and it.result.str.ptr == interp.mem_message.ptr) .memory else .script_error,
+            else => if (it.limit_failed) .compute else if (it.result == .str and it.result.str.ptr == interp.mem_message.ptr) .memory else if (w.canceled) .time else .script_error,
         };
-        const text = switch (reason) {
+        return .{ reason, switch (reason) {
             .memory => interp.mem_message,
             .bad_response => it.result.str,
             else => try w.trace(arena),
-        };
-        w.fail(reason, text, arena);
-        return .{ .status = 500, .body = "internal error", .reason = reason };
+        } };
     }
 
     /// The message of the last error and `errorInfo`, which starts with

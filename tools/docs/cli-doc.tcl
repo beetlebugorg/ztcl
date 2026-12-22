@@ -43,6 +43,7 @@ set subs {
     top     {Show the interpreters and the threads of a program that runs with `--observe`. See [Observe a running program](observe.md).}
     doc     {Print the synopsis, the subcommands, and the options of a command.}
     env     {Print the settings of the host and of the build.}
+    serve   {Answer HTTP requests with the proc `handle` of a script. See [Serve HTTP](serve.md).}
     bug     {Start a bug report with the output of `ztcl env`.}
     version {Print the version, the Tcl release, the target, and the build mode.}
 }
