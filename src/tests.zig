@@ -4413,6 +4413,32 @@ test "open keeps the set-user-ID and sticky bits only in host mode (#2599)" {
     }
 }
 
+test "a count of Tcl 8.6 is a C int (#2599)" {
+    const script =
+        \\set r {}
+        \\interp create k
+        \\foreach v {4294967296 2147483648 4294967295 -4294967295 -4294967296} {
+        \\    foreach c {{string repeat {} $v} {lindex [time {} $v] 1} {string compare -length $v a b} {lsort -stride $v {a b}} {interp limit k command -value $v} {zlib decompress [zlib compress a] $v}} {
+        \\        # A count of 2^31 or more runs for a long time in Tcl 9.1.
+        \\        if {[info tclversion] eq "9.1" && $v > 0 && [regexp {(time|repeat)} $c]} continue
+        \\        if {[catch $c m o]} {lappend r [lindex [dict get $o -errorcode] 1]} else {lappend r [string range $m 0 20]}
+        \\    }
+        \\}
+        \\join $r ,
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,,microseconds,-1,OPERATION,OPERATION,VALUE,,microseconds,-1,OPERATION,OPERATION,VALUE,,microseconds,-1,OPERATION,,VALUE,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW",
+        "-1,OPERATION,,VALUE,-1,OPERATION,,VALUE,-1,OPERATION,,VALUE,,microseconds,-1,OPERATION,OPERATION,VALUE,,microseconds,-1,OPERATION,OPERATION,VALUE",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

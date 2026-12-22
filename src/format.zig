@@ -56,7 +56,7 @@ const Args = struct {
     /// A width or a precision: an int of C in Tcl 8.6, and 64 bits in
     /// Tcl 9.1.
     pub fn int(s: Args, k: usize) Error!i64 {
-        return if (s.it.tcl9()) s.it.int86(s.argv[k]) else try s.it.cInt(s.argv[k]);
+        return s.it.int86(s.argv[k]);
     }
     /// The code of `%c`.
     pub fn char(s: Args, k: usize) Error!i64 {
