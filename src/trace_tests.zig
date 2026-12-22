@@ -150,3 +150,36 @@ test "a trace runs while another trace of its command or variable runs (ztcl#259
         .{ start ++ "proc t args {log $args; rename q z}; trace add command p rename t; rename p q; list $r [info commands {[pqz]}]", "{{{::p ::q rename}}} z" },
     });
 }
+
+test "an execution trace gives its return code to the caller of the command (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; proc p x {log body $x; return $x}; ";
+    const loop = "foreach x {1 2} {log $x; p $x; log no}; set r";
+    try check(&.{
+        // The command, or the rest of the loop, does not run.
+        .{ start ++ "trace add execution p enter {continue;#}; " ++ loop, "1 2" },
+        .{ start ++ "trace add execution p enter {break;#}; " ++ loop, "1" },
+        .{ start ++ "trace add execution p leave {continue;#}; " ++ loop, "1 {body 1} 2 {body 2}" },
+        .{ start ++ "trace add execution p enter {return -code 9 X;#}; list [catch {p a} m o] $m [dict get $o -code] $r", "2 X 9 {}" },
+        .{ start ++ "trace add execution p leave {apply {args {return -code 9 X}}}; list [catch {p a} m] $m $r", "9 X {{body a}}" },
+        // An error of the script keeps its code and its error trace.
+        .{ start ++ "trace add execution p enter {error a b {C D};#}; list [catch {p a} m] $m $::errorCode $::errorInfo", "1 a {C D} {b\n    (enter trace on \"p a\")}" },
+        .{ start ++ "trace add execution p leave {error a b {C D};#}; list [catch {p a} m] $m $::errorCode $::errorInfo", "1 a {C D} {b\n    (leave trace on \"p a\")}" },
+        .{ "proc f {} {set z 1; return ok}; trace add execution f leavestep {error a b {C D};#}; list [catch f m] $m $::errorCode $::errorInfo", "1 a {C D} {b\n    (leave trace on \"set z 1\")\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"}" },
+        // The error and the return options of the command stay after a trace.
+        .{ "proc f {} {error no no {N O}}; trace add execution f leave {catch {error q};#}; list [catch f m] $m $::errorCode $::errorInfo", "1 no {N O} {no\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"}" },
+        .{ "proc f {} {return -opt x ok}; trace add execution f leave {catch {return -opt y q};#}; list [catch f m o] $m [dict get $o -opt] [dict get $o -code]", "0 ok x 0" },
+        // The second leave trace gets the result of the script of the first.
+        .{ start ++ "trace add execution p leave {return -level 0 T;#}; trace add execution p leave log; list [p a] $r", "a {{body a} {{p a} 0 T leave}}" },
+    });
+}
+
+test "an enter trace that deletes or replaces the command (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; proc p x {log body; return $x}; trace add execution p leave log; ";
+    try check(&.{
+        .{ start ++ "trace add execution p enter {rename p {};#}; list [catch {p a} m] $m $::errorCode $r", "1 {invalid command name \"p\"} {TCL LOOKUP COMMAND p} {}" },
+        .{ start ++ "proc t args {proc p x {log new; return 7}; trace add execution p {enter leave} log}; trace add execution p enter t; list [p a] $r", "7 {new {{p a} 0 7 leave}}" },
+        .{ start ++ "proc p x {rename p q; return $x}; trace add execution p leave log; p a; set r", "{{p a} 0 a leave}" },
+        .{ start ++ "proc p x {rename p {}; return $x}; trace add execution p leave log; p a; set r", "" },
+        .{ "namespace eval n {proc p {} {return 1}}; set r {}; trace add execution n::p enter {namespace delete n;#}; trace add execution n::p leave {lappend r}; list [catch n::p m] $m $r", "1 {invalid command name \"n::p\"} {}" },
+    });
+}
