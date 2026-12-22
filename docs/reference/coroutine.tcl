@@ -11,7 +11,7 @@ command coroutine {
 
         Each call of NAME goes on from the `yield` where the coroutine waits. The argument of the call is the result of that `yield`, or an empty string with no argument. The call runs the coroutine to its next `yield`, and the value of that `yield` is the result of the call.
 
-        When COMMAND returns, the coroutine ends: its result is the result of the last call, and the command NAME is gone. When COMMAND ends at once with no `yield`, `coroutine` gives its result and NAME is not made. An error in the coroutine is an error of the call, and ends the coroutine. `rename NAME {}` ends a waiting coroutine.
+        When COMMAND returns, the coroutine ends: its result is the result of the last call, and the command NAME is gone. When COMMAND ends at once with no `yield`, `coroutine` gives its result and NAME is not made. An error in the coroutine is an error of the call, and ends the coroutine. The delete of the command NAME, such as `rename NAME {}`, ends a waiting coroutine.
 
         COMMAND is often a proc or `apply` with a lambda. In the coroutine, `info coroutine` gives the full name of NAME. A NAME that is the name of a command replaces it.
     }

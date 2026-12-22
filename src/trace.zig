@@ -873,7 +873,10 @@ fn drop(it: *Interp, cell: *Var) void {
 /// `f` is not the current frame, so a trace script adds no local to it.
 pub fn frameGone(it: *Interp, f: *interp.Frame) void {
     for (f.vars.items) |e| {
-        if (e.cell.v == .traced) _ = unset(it, e.cell, e.name, null) catch {};
+        if (e.cell.v != .traced) continue;
+        const c = coro.unwindPause(it);
+        defer coro.unwindOn(c);
+        _ = unset(it, e.cell, e.name, null) catch {};
     }
 }
 
