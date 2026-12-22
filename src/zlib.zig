@@ -67,15 +67,13 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len < 1 or (args.len - 1) % 2 != 0) return it.wrongArgs("zlib gzip data ?-level level? ?-header header?");
         var level: u4 = 6;
         var head: GzipHead = .{};
+        var head_value: ?Value = null;
         var i: usize = 1;
-        while (i < args.len) : (i += 2) {
-            const opt = try it.str(args[i]);
-            if (std.mem.eql(u8, opt, "-level")) {
-                level = try levelOf(it, args[i + 1]);
-            } else if (std.mem.eql(u8, opt, "-header")) {
-                try parseHeader(it, args[i + 1], &head);
-            } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -header or -level", .{opt});
-        }
+        while (i < args.len) : (i += 2) switch (try pickWord(it, &.{ "-header", "-level" }, "option", try it.str(args[i]))) {
+            0 => head_value = args[i + 1],
+            else => level = try levelOf(it, args[i + 1]),
+        };
+        if (head_value) |v| try parseHeader(it, v, &head);
         const data = try bytesOf(it, args[0]);
         return out(it, try pack(it, data, level, .gzip, head));
     }
@@ -88,14 +86,16 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return out(it, zlibDecode(it, data, size, null) catch |e| return oneShotErr(it, e));
     }
     if (std.mem.eql(u8, sub, "gunzip")) {
-        if (args.len != 1 and args.len != 3) return it.wrongArgs("zlib gunzip data ?-headerVar varName?");
+        // Tcl 8.6 takes one option, and Tcl 9.1 takes each one.
+        if (args.len % 2 != 1 or (args.len > 3 and !it.tcl9())) return it.wrongArgs("zlib gunzip data ?-headerVar varName?");
         var head_var: ?[]const u8 = null;
-        if (args.len == 3) {
-            const opt = try it.str(args[1]);
-            // Tcl accepts each prefix of the option, such as -header.
-            if (opt.len < 2 or !std.mem.startsWith(u8, "-headerVar", opt)) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -headerVar", .{opt});
-            head_var = try it.str(args[2]);
-        }
+        var i: usize = 1;
+        while (i < args.len) : (i += 2) switch (try pickWord(it, &.{ "-buffersize", "-headerVar" }, "option", try it.str(args[i]))) {
+            // The size is a hint for the first buffer. The output is the
+            // same with each size, so it is checked and not used.
+            0 => _ = try sizeOf(it, args[i + 1]),
+            else => head_var = try it.str(args[i + 1]),
+        };
         const data = try padded(it, try bytesOf(it, args[0]));
         cut = false;
         const g = gunzip(it, data, null) catch |e| return oneShotErr(it, e);
@@ -104,6 +104,39 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (std.mem.eql(u8, sub, "stream")) return newStream(it, args);
     return pushCmd(it, args);
+}
+
+/// The index of the name of `names` that `word` is or starts. An error
+/// says `what`, such as "option". An empty word is no prefix.
+fn pickWord(it: *Interp, names: []const []const u8, what: []const u8, word: []const u8) Error!usize {
+    var hits: usize = 0;
+    var found: usize = 0;
+    for (names, 0..) |n, i| {
+        if (std.mem.eql(u8, n, word)) return i;
+        if (!std.mem.startsWith(u8, n, word)) continue;
+        hits += 1;
+        found = i;
+    }
+    if (hits == 1 and word.len > 0) return found;
+    const a = it.alloc();
+    var text: std.ArrayList(u8) = .empty;
+    for (names, 0..) |n, i| {
+        if (i > 0) try text.appendSlice(a, if (i + 1 < names.len) ", " else if (names.len == 2) " or " else ", or ");
+        try text.appendSlice(a, n);
+    }
+    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", what, word }, "{s} {s} \"{s}\": {s}{s}", .{
+        if (hits > 1) "ambiguous" else "bad",
+        what,
+        word,
+        if (names.len == 0) "no valid options" else "must be ",
+        text.items,
+    });
+}
+
+const mode_names = [_][]const u8{ "compress", "decompress", "deflate", "gunzip", "gzip", "inflate" };
+
+fn modeOf(it: *Interp, v: Value) Error!Mode {
+    return @fromBackingInt(@intCast(try pickWord(it, &mode_names, "mode", try it.str(v))));
 }
 
 /// True when the last error of `zlib inflate`, `zlib decompress`, or
@@ -229,7 +262,7 @@ fn levelOf(it: *Interp, v: Value) Error!u4 {
 
 fn sizeOf(it: *Interp, v: Value) Error!usize {
     const n = try it.int86(v);
-    if (n < 16 or n > 65536) return it.fail("buffer size must be 16 to 65536", .{});
+    if (n < 16 or n > 65536) return it.failCode("TCL VALUE BUFFERSIZE", "buffer size must be 16 to 65536", .{});
     return @intCast(n);
 }
 
@@ -247,7 +280,7 @@ pub fn crc32(start: u32, data: []const u8) u32 {
 /// below 256 bytes and has no character above 0xFF (tclZlib.c, GenerateHeader).
 fn parseHeader(it: *Interp, v: Value, head: *GzipHead) Error!void {
     const items = try it.list(v);
-    if (items.len % 2 != 0) return it.fail("missing value to go with key", .{});
+    if (items.len % 2 != 0) return it.failCode("TCL VALUE DICTIONARY", "missing value to go with key", .{});
     var k: usize = 0;
     while (k < items.len) : (k += 2) {
         const key = try it.str(items[k]);
@@ -271,7 +304,7 @@ fn parseHeader(it: *Interp, v: Value, head: *GzipHead) Error!void {
             const t = try it.str(items[k + 1]);
             if (std.mem.eql(u8, t, "text")) {
                 head.text = true;
-            } else if (!std.mem.eql(u8, t, "binary")) return it.fail("bad type \"{s}\": must be binary or text", .{t});
+            } else if (!std.mem.eql(u8, t, "binary")) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "type", t }, "bad type \"{s}\": must be binary or text", .{t});
         } else if (std.mem.eql(u8, key, "crc")) {
             head.hcrc = try @import("expr.zig").truthy(it, items[k + 1]);
         }
@@ -816,25 +849,28 @@ pub const Stream = struct {
 };
 
 fn newStream(it: *Interp, args: []const Value) Error!Value {
-    if (args.len < 1) return it.wrongArgs("zlib stream mode ?options?");
-    const m = try it.str(args[0]);
-    const mode = std.meta.stringToEnum(Mode, m) orelse
-        return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "mode", m }, "bad mode \"{s}\": must be compress, decompress, deflate, gunzip, gzip, or inflate", .{m});
-    if ((args.len - 1) % 2 != 0) return it.fail("value missing for option \"{s}\"", .{try it.str(args[args.len - 1])});
+    if (args.len % 2 != 1) return it.wrongArgs("zlib stream mode ?-option value...?");
+    const mode = try modeOf(it, args[0]);
+    const names: []const []const u8 = switch (mode) {
+        .compress, .deflate => &.{ "-dictionary", "-level" },
+        .gzip => &.{ "-header", "-level" },
+        .decompress, .inflate => &.{"-dictionary"},
+        .gunzip => &.{},
+    };
     const a = it.alloc();
     const s = try a.create(Stream);
     s.* = .{ .mode = mode, .sum = Stream.initSum(mode) };
+    var head_value: ?Value = null;
     var i: usize = 1;
     while (i < args.len) : (i += 2) {
-        const opt = try it.str(args[i]);
-        if (std.mem.eql(u8, opt, "-level") and s.compressing()) {
+        const opt = names[try pickWord(it, names, "option", try it.str(args[i]))];
+        if (opt[1] == 'l') {
             s.level = try levelOf(it, args[i + 1]);
-        } else if (std.mem.eql(u8, opt, "-header") and mode == .gzip) {
-            try parseHeader(it, args[i + 1], &s.head);
-        } else if (std.mem.eql(u8, opt, "-dictionary")) {
-            s.dict = try a.dupe(u8, try bytesOf(it, args[i + 1]));
-        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, or -level", .{opt});
+        } else if (opt[1] == 'h') {
+            head_value = args[i + 1];
+        } else s.dict = try a.dupe(u8, try bytesOf(it, args[i + 1]));
     }
+    if (head_value) |v| try parseHeader(it, v, &s.head);
     // Tcl: tclZlib.c, Tcl_ZlibStreamInit: the name is ::tcl::zlib::streamcmd_N.
     var name: []const u8 = undefined;
     while (true) {
@@ -868,10 +904,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const self = it.findCommand(self_name) orelse return it.fail("invalid command name \"{s}\"", .{self_name});
     const s: *Stream = @ptrCast(@alignCast(self.ctx.?));
     if (argv.len < 2) return it.wrongArgs("option data ?...?");
-    const name = try it.str(argv[1]);
-    const sub = for (stream_subs) |x| {
-        if (std.mem.eql(u8, x, name)) break x;
-    } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", name }, "bad option \"{s}\": must be add, checksum, close, eof, finalize, flush, fullflush, get, header, put, or reset", .{name});
+    const sub = stream_subs[try pickWord(it, &stream_subs, "option", try it.str(argv[1]))];
     const args = argv[2..];
     const is = struct {
         fn f(a: []const u8, b: []const u8) bool {
@@ -921,23 +954,17 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (is(sub, "get")) {
         if (args.len > 1) return it.wrongArgs("get ?count?");
         try pump(it, s);
-        const avail = s.output.items.len - s.opos;
-        var n = avail;
+        var most: usize = std.math.maxInt(usize);
         if (args.len == 1) {
             const c = try it.int86(args[0]);
             if (c < 0) return it.fail("count must be at least 0", .{});
-            n = @min(avail, @as(usize, @intCast(c)));
+            most = std.math.cast(usize, c) orelse most;
         }
-        const r = try value.newBytes(it.alloc(), try it.alloc().dupe(u8, s.output.items[s.opos .. s.opos + n]));
-        s.opos += n;
-        if (s.opos == s.output.items.len) {
-            s.output.clearRetainingCapacity();
-            s.opos = 0;
-        }
-        return r;
+        return getOut(it, s, most);
     }
     var flush: Flush = .none;
     var payload: []const u8 = "";
+    var most: usize = std.math.maxInt(usize);
     if (is(sub, "finalize")) {
         if (args.len != 0) return it.wrongArgs("finalize");
         flush = .finalize;
@@ -945,26 +972,53 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len != 0) return it.wrongArgs("flush");
         flush = if (sub.len == 5) .sync else .full;
     } else {
-        // add and put: ?-flush|-fullflush|-finalize? ?-dictionary d? data
-        if (args.len == 0) return it.wrongArgs("put ?-flush|-fullflush|-finalize? ?-dictionary dict? data");
+        // add and put: ?-flush|-fullflush|-finalize? ?-dictionary d? ?data?,
+        // and -buffer of add. The last word is the data in each form.
+        const names: []const []const u8 = if (sub[0] == 'a')
+            &.{ "-buffer", "-dictionary", "-finalize", "-flush", "-fullflush" }
+        else
+            &.{ "-dictionary", "-finalize", "-flush", "-fullflush" };
+        var dict: ?[]const u8 = null;
         var i: usize = 0;
-        while (i + 1 < args.len) {
-            const o = try it.str(args[i]);
-            if (is(o, "-flush") or is(o, "-fullflush")) {
-                flush = if (o.len == 6) .sync else .full;
+        while (i + 1 < args.len) : (i += 1) {
+            const o = names[try pickWord(it, names, "option", try it.str(args[i]))];
+            if (is(o, "-buffer")) {
+                if (i + 2 >= args.len) return it.failCode("TCL ZIP NOVAL", "\"-buffer\" option must be followed by integer decompression buffersize", .{});
                 i += 1;
-            } else if (is(o, "-finalize")) {
-                flush = .finalize;
-                i += 1;
+                const n = try it.cInt(args[i]);
+                if (n < 1 or n > 65536) return it.failCode("TCL VALUE BUFFERSIZE", "buffer size must be 1 to 65536", .{});
+                most = @intCast(n);
             } else if (is(o, "-dictionary")) {
-                s.dict = try it.alloc().dupe(u8, try bytesOf(it, args[i + 1]));
-                i += 2;
-            } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "bad option \"{s}\": must be -dictionary, -finalize, -flush, or -fullflush", .{o});
+                if (i + 2 >= args.len) return it.failCode("TCL ZIP NOVAL", "\"-dictionary\" option must be followed by compression dictionary bytes", .{});
+                i += 1;
+                dict = try bytesOf(it, args[i]);
+            } else {
+                if (flush != .none) return it.failCode("TCL ZIP EXCLUSIVE", "\"-flush\", \"-fullflush\" and \"-finalize\" options are mutually exclusive", .{});
+                flush = if (is(o, "-flush")) .sync else if (is(o, "-fullflush")) .full else .finalize;
+            }
         }
-        payload = try bytesOf(it, args[args.len - 1]);
+        if (args.len > 0) payload = try bytesOf(it, args[args.len - 1]);
+        if (dict) |d| s.dict = try it.alloc().dupe(u8, d);
     }
+    // `add` with no data is an error after the end, and `put` is not.
+    if (sub[0] == 'a' and s.compressing() and s.done) return it.failCode("TCL ZLIB STREAM", "stream error", .{});
     try feed(it, s, flush, payload);
-    return Value.empty;
+    if (sub[0] != 'a') return Value.empty;
+    // add is put and then get.
+    try pump(it, s);
+    return getOut(it, s, most);
+}
+
+/// The next bytes of the output of `s`, at most `most` of them.
+fn getOut(it: *Interp, s: *Stream, most: usize) Error!Value {
+    const n = @min(s.output.items.len - s.opos, most);
+    const r = try value.newBytes(it.alloc(), try it.alloc().dupe(u8, s.output.items[s.opos..][0..n]));
+    s.opos += n;
+    if (s.opos == s.output.items.len) {
+        s.output.clearRetainingCapacity();
+        s.opos = 0;
+    }
+    return r;
 }
 
 /// Gives `payload` to the stream, and ends a block or the data as `flush` says.
@@ -975,7 +1029,11 @@ pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!vo
     defer dict_now = before;
     const a = it.alloc();
     if (s.compressing()) {
-        if (s.done) return it.fail("stream is finalized", .{});
+        if (s.done) {
+            // No data after the end is fine, as in Tcl.
+            if (payload.len == 0) return;
+            return it.failCode("TCL ZLIB STREAM", "stream error", .{});
+        }
         // As in Tcl, a put of no data does nothing unless it ends the
         // stream, so `flush` alone gives no bytes.
         if (payload.len == 0 and flush != .finalize and !s.push) return;
@@ -1023,7 +1081,11 @@ pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!vo
     }
     // A decompress stream. Put only queues the data, as in Tcl (tclZlib.c,
     // Tcl_ZlibStreamPut). `pump` decodes it, at get or at a read.
-    if (s.done) return it.fail("already past compressed stream end", .{});
+    // The stream ends for Tcl when the script has all its output.
+    if (s.done) {
+        if (s.opos < s.output.items.len) return;
+        return it.failCode("TCL ZIP CLOSED", "already past compressed stream end", .{});
+    }
     try s.input.appendSlice(a, payload);
 }
 
@@ -1153,10 +1215,16 @@ fn take(it: *Interp, s: *Stream) Error![]const u8 {
 /// `zlib push mode channel ?-dictionary d? ?-header h? ?-level n? ?-limit n?`.
 fn pushCmd(it: *Interp, args: []const Value) Error!Value {
     if (args.len < 2) return it.wrongArgs("zlib push mode channel ?options...?");
-    const m = try it.str(args[0]);
-    const mode = std.meta.stringToEnum(Mode, m) orelse
-        return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "mode", m }, "bad mode \"{s}\": must be compress, decompress, deflate, gunzip, gzip, or inflate", .{m});
-    if ((args.len - 2) % 2 != 0) return it.fail("value missing for option \"{s}\"", .{try it.str(args[args.len - 1])});
+    const mode = try modeOf(it, args[0]);
+    if (comptime !@import("sys.zig").channels) return it.fail("zlib push is not available", .{});
+    const c = try @import("chan.zig").findChannel(it, args[1]);
+    // Only a mode that decompresses has the read limit.
+    const reads = switch (mode) {
+        .decompress, .inflate, .gunzip => true,
+        .compress, .deflate, .gzip => false,
+    };
+    if (reads and !c.readable) return it.failCode("TCL ZIP UNREADABLE", "decompression may only be applied to readable channels", .{});
+    if (!reads and !c.writable) return it.failCode("TCL ZIP UNWRITABLE", "compression may only be applied to writable channels", .{});
     const wm: Mode, const rm: Mode = switch (mode) {
         .compress, .decompress => .{ .compress, .decompress },
         .deflate, .inflate => .{ .deflate, .inflate },
@@ -1165,23 +1233,30 @@ fn pushCmd(it: *Interp, args: []const Value) Error!Value {
     const a = it.alloc();
     const z = try a.create(Push);
     z.* = .{ .wr = .{ .mode = wm, .sum = Stream.initSum(wm), .push = true }, .rd = .{ .mode = rm, .sum = Stream.initSum(rm) } };
+    var head_value: ?Value = null;
     var i: usize = 2;
     while (i < args.len) : (i += 2) {
-        const opt = try it.str(args[i]);
+        const names = [_][]const u8{ "-dictionary", "-header", "-level", "-limit" };
+        const opt = names[try pickWord(it, names[0..if (reads) 4 else 3], "option", try it.str(args[i]))];
+        if (i + 1 >= args.len) return it.failCode("TCL ZIP NOVAL", "value missing for {s} option", .{opt});
         if (std.mem.eql(u8, opt, "-level")) {
             z.wr.level = try levelOf(it, args[i + 1]);
-        } else if (std.mem.eql(u8, opt, "-header") and (mode == .gzip or mode == .gunzip)) {
-            try parseHeader(it, args[i + 1], &z.wr.head);
+        } else if (std.mem.eql(u8, opt, "-header")) {
+            if ((try it.list(args[i + 1])).len % 2 != 0) return it.failCode("TCL VALUE DICTIONARY", "missing value to go with key", .{});
+            head_value = args[i + 1];
         } else if (std.mem.eql(u8, opt, "-dictionary")) {
+            if (mode == .gzip or mode == .gunzip) return it.failCode("TCL ZIP BADOPT", "a compression dictionary may not be set in the gzip format", .{});
             z.dict = try a.dupe(u8, try bytesOf(it, args[i + 1]));
-        } else if (std.mem.eql(u8, opt, "-limit")) {
+        } else {
             // Tcl: tclZlib.c, ZlibTransformInput: `-limit` sizes the read buffer. The
             // channel here reads whole chunks, so the value is checked and kept unused.
-            _ = try it.int86(args[i + 1]);
-        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, -level, or -limit", .{opt});
+            const n = try it.cInt(args[i + 1]);
+            if (n < 1 or n > 65536) return it.failCode("TCL VALUE BUFFERSIZE", "read ahead limit must be 1 to 65536", .{});
+        }
     }
-    if (comptime !@import("sys.zig").channels) return it.fail("zlib push is not available", .{});
-    return @import("chanxform.zig").pushNative(it, args[1], z);
+    // Only gzip writes a header, so another mode reads no key of it.
+    if (mode == .gzip) if (head_value) |v| try parseHeader(it, v, &z.wr.head);
+    return @import("chanxform.zig").pushNative(it, c, z);
 }
 
 test "zlib: stream put of a decompress stream" {
@@ -1212,6 +1287,74 @@ test "zlib: stream put of a decompress stream" {
     );
     defer std.testing.allocator.free(got);
     try std.testing.expectEqualStrings("1 hello 1 0 1 {data error} 0 1 0 hello 1 {already past compressed stream end}", got);
+}
+
+test "zlib: the options of gunzip and gzip (#2599)" {
+    const script =
+        \\set r {}
+        \\proc t s {if {[catch {uplevel #0 $s} m o]} {set m [lrange [dict get $o -errorcode] 0 2]}; lappend ::r $m}
+        \\set z [zlib gzip hello -he {filename f}]
+        \\foreach n {16 65536 15 65537 -1 4294967312 x} {t {zlib gunzip $z -buffersize $n}}
+        \\t {zlib gunzip $z -b 100}
+        \\t {zlib gunzip $z -h h; dict get $h filename}
+        \\t {zlib gunzip $z - 100}
+        \\t {zlib gunzip $z -headerVar h -buffersize 20}
+        \\t {zlib gunzip bad -buffersize 5}
+        \\t {zlib gunzip bad -buffersize 50}
+        \\t {zlib gunzip [zlib gzip a -l 0]}
+        \\t {zlib gzip a -header x}
+        \\t {zlib gzip a -header {type x}}
+        \\t {zlib gzip a -header x -level 10}
+        \\t {zlib decompress [zlib compress a] 5}
+        \\foreach s {{zlib gunzip $z -x 1} {zlib gzip a - 1}} {catch $s m; lappend r $m}
+        \\join $r ,
+    ;
+    for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "hello,hello,TCL VALUE BUFFERSIZE,TCL VALUE BUFFERSIZE,TCL VALUE BUFFERSIZE,ARITH IOVERFLOW {integer value too large to represent},TCL VALUE INTEGER,hello,f,TCL LOOKUP INDEX,TCL WRONGARGS,TCL VALUE BUFFERSIZE,TCL ZLIB DATA,a,TCL VALUE DICTIONARY,TCL LOOKUP INDEX,TCL VALUE COMPRESSIONLEVEL,TCL VALUE BUFFERSIZE,bad option \"-x\": must be -buffersize or -headerVar,ambiguous option \"-\": must be -header or -level",
+        "hello,hello,TCL VALUE BUFFERSIZE,TCL VALUE BUFFERSIZE,TCL VALUE BUFFERSIZE,TCL VALUE BUFFERSIZE,TCL VALUE NUMBER,hello,f,TCL LOOKUP INDEX,hello,TCL VALUE BUFFERSIZE,TCL ZLIB DATA,a,TCL VALUE DICTIONARY,TCL LOOKUP INDEX,TCL VALUE COMPRESSIONLEVEL,TCL VALUE BUFFERSIZE,bad option \"-x\": must be -buffersize or -headerVar,ambiguous option \"-\": must be -header or -level",
+    }) |v, want| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
+test "zlib: the options of a stream (#2599)" {
+    const script =
+        \\set r {}
+        \\proc t s {if {[catch {uplevel #0 $s} m o]} {set m [lrange [dict get $o -errorcode] 0 2]}; lappend ::r $m}
+        \\foreach m {comp deflate gz decompress inflate gunzip} {
+        \\    foreach o {-dictionary -level -header -d -x {}} {
+        \\        if {[catch {zlib stream $m $o [expr {$o eq "-level" ? 5 : {}}]} s]} {lappend r $s} else {lappend r ok; $s close}
+        \\    }
+        \\}
+        \\foreach w {{} x d {compress -level} {gzip -header {type x}}} {t "zlib stream $w"}
+        \\set z [zlib compress hello]
+        \\set s [zlib stream decompress]
+        \\t {$s add -buffer 1 $z}
+        \\t {$s add -buf 2 {}}
+        \\t {$s add}
+        \\t {$s add}
+        \\t {$s put a}
+        \\$s close
+        \\set s [zlib stream compress]
+        \\t {zlib decompress [$s add -fin hello]}
+        \\foreach w {{put -buffer 5 {}} {add -buffer 0 {}} {add -buffer 5} {put -flush -dictionary q} {put -flush -finalize {}} {add -f a} {put -x a} {put {}} {put -finalize {}} {put f} add f} {t "\$s $w"}
+        \\$s close
+        \\join $r ,
+    ;
+    for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,bad option \"-dictionary\": must be -header or -level,ok,ok,bad option \"-d\": must be -header or -level,bad option \"-x\": must be -header or -level,ambiguous option \"\": must be -header or -level,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,bad option \"-dictionary\": no valid options,bad option \"-level\": no valid options,bad option \"-header\": no valid options,bad option \"-d\": no valid options,bad option \"-x\": no valid options,bad option \"\": no valid options,TCL WRONGARGS,TCL LOOKUP INDEX,TCL LOOKUP INDEX,TCL WRONGARGS,TCL LOOKUP INDEX,h,el,lo,TCL ZIP CLOSED,TCL ZIP CLOSED,hello,TCL LOOKUP INDEX,TCL VALUE BUFFERSIZE,TCL ZIP NOVAL,TCL ZIP NOVAL,TCL ZIP EXCLUSIVE,TCL LOOKUP INDEX,TCL LOOKUP INDEX,,,TCL ZLIB STREAM,TCL ZLIB STREAM,TCL LOOKUP INDEX",
+        "ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,bad option \"-dictionary\": must be -header or -level,ok,ok,bad option \"-d\": must be -header or -level,bad option \"-x\": must be -header or -level,ambiguous option \"\": must be -header or -level,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,bad option \"-dictionary\": no valid options,bad option \"-level\": no valid options,bad option \"-header\": no valid options,bad option \"-d\": no valid options,bad option \"-x\": no valid options,bad option \"\": no valid options,TCL WRONGARGS,TCL LOOKUP INDEX,TCL LOOKUP INDEX,TCL WRONGARGS,TCL LOOKUP INDEX,h,el,lo,TCL ZIP CLOSED,TCL ZIP CLOSED,hello,TCL LOOKUP INDEX,TCL VALUE BUFFERSIZE,TCL ZIP NOVAL,TCL ZIP NOVAL,TCL ZIP EXCLUSIVE,TCL LOOKUP INDEX,TCL LOOKUP INDEX,,,TCL ZLIB STREAM,TCL ZLIB STREAM,TCL LOOKUP INDEX",
+    }) |v, want| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
 }
 
 test "zlib: a compute limit error of a stream put goes up" {
