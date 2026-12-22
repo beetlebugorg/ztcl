@@ -342,3 +342,12 @@ test "scan reads a prefix with no digit as the digit 0 (ztcl#2599)" {
         .{ "scan 0x1 %2x%s", "0 x1", "0 x1" },
     });
 }
+
+test "scan %f reads -0 as an integer (ztcl#2599)" {
+    try check(0, &.{
+        .{ "scan -0 %f", "0.0", "0.0" },
+        .{ "scan -00 %f", "0.0", "0.0" },
+        .{ "scan -0. %f", "-0.0", "-0.0" },
+        .{ "scan -0e5 %f", "-0.0", "-0.0" },
+    });
+}
