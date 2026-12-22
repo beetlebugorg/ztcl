@@ -1081,7 +1081,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // Tcl (Tcl_DeleteCommandFromToken), so a trace can call it. A
         // trace can also delete it, which runs no trace again, rename it,
         // or put a new command in its place, which stays.
-        // The traces get the name of the command, which is the new name in
+        // The traces get the name of the command: the new name in
         // a rename trace.
         try trace.commandEvent(it, c, if (own) c.name else old, "", 2);
         if (it.commands.get(old) != c) {
