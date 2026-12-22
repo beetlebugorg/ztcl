@@ -355,6 +355,7 @@ test {
     _ = @import("zlib.zig");
     _ = @import("vfs_tests.zig");
     _ = @import("tcl9_tests.zig");
+    _ = @import("trace_tests.zig");
     _ = @import("fileattr.zig");
     _ = @import("tcl9.zig");
     _ = @import("ucd.zig");
