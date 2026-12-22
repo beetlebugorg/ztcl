@@ -427,3 +427,10 @@ test "a delete trace finds only the older traces of its command (ztcl#2599)" {
         .{ start ++ "trace add command c delete {log A [llength [trace info command c]] [trace info execution c];#}; trace add execution c leave log; trace add command c delete {log B [llength [trace info command c]] [trace info execution c];#}; rename c {}; set r", "{B 2 {{leave log}}} {A 1 {}}" },
     });
 }
+
+test "a link to an element of a deleted array has no value for info exists (ztcl#2599)" {
+    try check(&.{
+        .{ "set a(x) 1; upvar 0 a(x) v; unset a; set a(x) z; list [info exists v] [catch {set v}]", "0 1" },
+        .{ "upvar 0 a(x) v; unset a; trace add variable a(x) read {error e;#}; set a(x) z; info exists v", "0" },
+    });
+}
