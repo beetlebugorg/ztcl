@@ -1571,9 +1571,9 @@ fn specialClass(a: std.mem.Allocator, c: *Object, out: *std.ArrayList(Link), kin
     for (cls.supers.items) |s| try specialClass(a, s, out, kind, depth + 1);
 }
 
-/// The chain of the constructors or of the destructors of an object.
+/// The chain of the constructors or of the destructors of an object. A
+/// mixin of the object itself adds none, as in Tcl.
 fn special(a: std.mem.Allocator, o: *Object, out: *std.ArrayList(Link), kind: @FieldType(Call, "kind")) Error!void {
-    for (o.rd().mixins.items) |m| try specialClass(a, m, out, kind, 0);
     try specialClass(a, o.class, out, kind, 0);
 }
 
