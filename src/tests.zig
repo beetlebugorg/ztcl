@@ -6351,6 +6351,12 @@ test "oo: a class that becomes an instance of its subclass (#2599)" {
     });
 }
 
+test "package require TclOO needs no capability (#2599)" {
+    try checkOo(&.{
+        .{ "list [package require TclOO] [package present TclOO 1] [package provide TclOO] [expr {{TclOO} in [package names]}]", "1.3.1 1.3.1 1.3.1 1", "1.1.0 1.1.0 1.1.0 1" },
+    });
+}
+
 test "a deleted namespace stays for each frame that runs in it (#2599)" {
     try checkOo(&.{
         .{ "oo::class create A {constructor {} {variable v 1; proc [namespace current]::h {} {return h}}; method f args {next; variable v; list [incr v] [h]}; filter f; method m {} {rename [self] {}}}; set r [list [[A new] m] [[A new] destroy]]; lappend r [info commands ::oo::*::h] [info vars ::oo::*::v]", "{2 h} {2 h} {} {}", null },
