@@ -13,7 +13,9 @@ LIFE=900
 LEFT=$((EXP - $(date +%s)))
 [ "$LEFT" -gt "$LIFE" ] && LEFT=$LIFE
 [ "$LEFT" -lt 1 ] && LEFT=1
-systemd-run --unit=ztcl-ttl --on-active="${LEFT}s" --timer-property=AccuracySec=1s /usr/bin/systemctl poweroff --force --force >/dev/null 2>&1 || (sleep "$LEFT"; /usr/sbin/poweroff -f) >/dev/null 2>&1 &
+# A shutdown stops each unit with the default dependencies, and it can wait
+# for a unit that does not end. The timer and its service stay.
+systemd-run --unit=ztcl-ttl --on-active="${LEFT}s" --timer-property=AccuracySec=1s --timer-property=DefaultDependencies=no --property=DefaultDependencies=no /usr/bin/systemctl poweroff --force --force >/dev/null 2>&1 || (sleep "$LEFT"; /usr/sbin/poweroff -f) >/dev/null 2>&1 &
 
 --ztcl-0123456789abcdef
 Content-Type: text/x-shellscript; charset="us-ascii"
@@ -23,7 +25,9 @@ Content-Type: text/x-shellscript; charset="us-ascii"
 Z=/var/lib/ztcl
 # The task can leave a line with no end on the console.
 ev() { printf '\nztcl-event %s\n' "$*" >/dev/console; }
-fail() { ev error "$1"; /usr/bin/systemctl poweroff; exit 1; }
+# With --force two times, no unit can hold the host.
+off() { /usr/bin/systemctl poweroff --force --force || /usr/sbin/poweroff -f; exit "$1"; }
+fail() { ev error "$1"; off 1; }
 mkdir -p "$Z/meta" /work /out
 useradd -m -s /bin/sh ztcl >/dev/null 2>&1
 (
@@ -60,22 +64,43 @@ LEFT=$((LEFT - KEEP))
 [ "$LEFT" -lt 1 ] && LEFT=1
 RUN='runuser -u ztcl --'
 ev state task
-# The scope has each process of the task. A process that stays after the
-# shell of the task holds the pipe, so the scope ends with the shell. The
-# second kill is for a process that left the scope.
-{
-  systemd-run --scope --quiet --unit=ztcl-task $RUN timeout -k 5 "$LEFT" sh -c 'cd /work && OUT=/out exec sh /var/lib/ztcl/task.sh' </dev/null 2>&1
-  echo $? > "$Z/meta/exit"
-  /usr/bin/systemctl kill --signal=KILL ztcl-task.scope >/dev/null 2>&1
-  [ -n "$RUN" ] && $RUN sh -c 'kill -KILL -1' >/dev/null 2>&1
-} | tee "$Z/meta/log" | sed -u 's/^/ztcl| /' >/dev/console
-CODE=$(cat "$Z/meta/exit")
+# The scope has each process of the task, so they end with its shell. The
+# second kill is for a process that left the scope. The output goes to a
+# file, so no process of the task can hold this script with an open pipe.
+LOG="$Z/meta/log"
+: > "$LOG"
+systemd-run --scope --quiet --unit=ztcl-task timeout -k 5 "$LEFT" $RUN sh -c 'cd /work && OUT=/out exec sh /var/lib/ztcl/task.sh' </dev/null >>"$LOG" 2>&1 &
+TASK=$!
+tail -n +1 -s 0.2 --pid="$TASK" -f "$LOG" 2>/dev/null | sed -u 's/^/ztcl| /' >/dev/console &
+SHOW=$!
+wait "$TASK"
+CODE=$?
+/usr/bin/systemctl kill --signal=KILL ztcl-task.scope >/dev/null 2>&1
+[ -n "$RUN" ] && $RUN sh -c 'kill -KILL -1' >/dev/null 2>&1
+# A slow console does not hold the result.
+(sleep 10; kill "$SHOW") >/dev/null 2>&1 &
+wait "$SHOW"
 ev exit "$CODE"
 OUT_URL='https://b1.s3.us-east-1.amazonaws.com/runs/o.tar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=ab'
 if [ -n "$OUT_URL" ]; then
-  tar --format=pax -c -f "$Z/out.tar" -C / out -C "$Z" meta || fail output
-  curl -s -f -m 600 -X PUT -T "$Z/out.tar" "$OUT_URL" || fail output
+  # The disk can be full. The input goes away first. When there is no space
+  # for /out, the result has only the code and the end of the log, from
+  # memory.
+  rm -rf /work "$Z/in.tar" "$Z/task.sh" >/dev/null 2>&1
+  RESULT="$Z/out.tar"
+  if ! { echo "$CODE" > "$Z/meta/exit" && tar --format=pax -c -f "$RESULT" -C / out -C "$Z" meta; } 2>/dev/null; then
+    rm -f "$RESULT"
+    M=/run/ztcl
+    RESULT="$M/out.tar"
+    mkdir -p "$M/meta"
+    echo "$CODE" > "$M/meta/exit"
+    echo 'no space for /out' > "$M/meta/partial"
+    tail -c 1048576 "$LOG" > "$M/meta/log"
+    tar --format=pax -c -f "$RESULT" -C "$M" meta || fail output
+    ev state partial
+  fi
+  curl -s -f -m 600 -X PUT -T "$RESULT" "$OUT_URL" || fail output
 fi
 ev state done
-/usr/bin/systemctl poweroff
+off 0
 --ztcl-0123456789abcdef--

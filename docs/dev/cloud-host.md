@@ -8,7 +8,7 @@ command. The template is `src/cloud/aws_boot.txt`. The host is Amazon Linux
 ## The host
 
 - A boot hook sets a systemd timer that powers the host off at its end of
-  life. When `systemd-run` fails, a `sleep` does it. The host then
+  life. A shutdown that waits for a unit does not stop the timer. When `systemd-run` fails, a `sleep` does it. The host then
   terminates when the launch sets
   `InstanceInitiatedShutdownBehavior=terminate`.
 - The script makes the user `ztcl` and starts a watch of the Spot notice. The
@@ -17,20 +17,27 @@ command. The template is `src/cloud/aws_boot.txt`. The host is Amazon Linux
   user data.
 - It runs the task as `ztcl`, or as root, in `/work` with `OUT=/out`. The
   task is in a systemd scope. When the shell of the task ends, the script
-  ends each process that the task started, so no such process holds the
-  host.
+  ends each process of the scope. A process that root moves out of the
+  scope ends with the host. The output of the task goes to a
+  file, so a process that stays cannot hold the script.
 - The task has a time limit: the rest of the life of the host less 120
   seconds, or less a quarter of the rest when that is below 480 seconds. At
   the limit the task gets a TERM, and a KILL 5 seconds later. The exit code
   is then 124 or 137, and the script sends the result as for each task.
 - Each line of the output of the task goes to the console with the prefix
-  `ztcl| `. The events go to the console as `ztcl-event KIND ARGS`,
+  `ztcl| `, until 10 seconds after the end of the task. The log has all of
+  them. The events go to the console as `ztcl-event KIND ARGS`,
   each on a line of its own after an empty line or the end of a line:
-  `state input`, `state task`, `exit CODE`, `state done`, `error input`,
+  `state input`, `state task`, `exit CODE`, `state partial`, `state done`, `error input`,
   `error output`, and `spot-notice JSON`.
 - With an output URL, it puts `/out` and `meta/` in a pax archive and sends
   it. `meta/` has the exit code (`exit`) and the output (`log`).
-- Then it powers off.
+- With no space for the archive, the script sends `meta/` alone, from memory:
+  `exit`, the last 1 MiB of `log`, and `partial`. It then writes the event
+  `state partial`. The script removes `/work` and the input before it makes
+  the archive.
+- Then it powers off with `systemctl poweroff --force --force`, which waits
+  for no unit.
 
 ## The rules of the text
 

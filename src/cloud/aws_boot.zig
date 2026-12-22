@@ -335,16 +335,18 @@ test "sh reads the two scripts, and runs a task with other bytes" {
 /// makes a session in place of a scope, and `systemctl kill` ends it. The
 /// metadata service gives a Spot notice at once.
 const stubs = [_][2][]const u8{
-    .{ "systemctl", "case $1 in poweroff) echo OFF >>console;; kill) pkill -KILL -s \"$(cat scope)\";; esac" },
+    .{ "systemctl", "case $* in 'poweroff --force --force') echo OFF >>console;; kill*) pkill -KILL -s \"$(cat scope)\";; esac" },
     .{ "systemd-run", "while [ \"${1#--}\" != \"$1\" ]; do shift; done\nexec setsid -w sh -c 'echo $$ >scope; exec \"$@\"' sh \"$@\"" },
     .{ "runuser", "shift 3; [ \"$3\" = 'kill -KILL -1' ] || exec \"$@\"" },
-    .{ "curl", "case \"$*\" in *api/token) echo t;; *instance-action) echo '{}';; *) echo UPLOAD >>console;; esac" },
+    .{ "tar", "[ -e full ] && [ ! -e run/ztcl ] && exit 2; exec /usr/bin/env PATH=/usr/bin:/bin tar \"$@\"" },
+    .{ "curl", "case \"$*\" in *api/token) echo t;; *instance-action) echo '{}';; *) while [ \"$1\" != -T ]; do shift; done; cp \"$2\" up.tar; echo UPLOAD >>console;; esac" },
     .{ "useradd", ":" },
     .{ "chown", ":" },
 };
 
-/// Runs the script of a host in a folder in place of `/`. Gives the console.
-fn simulate(a: Allocator, task: []const u8, life: i64) ![]u8 {
+/// Runs the script of a host in a folder in place of `/`. Checks the files of
+/// the result, and gives the console.
+fn simulate(a: Allocator, task: []const u8, life: i64, files: []const u8) ![]u8 {
     const now = std.Io.Clock.real.now(testing.io).toSeconds();
     const text = try userData(a, .{ .hex = base.hex, .now = now, .expires = now + life, .task = task, .out_url = base.out_url });
     var tmp = testing.tmpDir(.{});
@@ -353,9 +355,8 @@ fn simulate(a: Allocator, task: []const u8, life: i64) ![]u8 {
     const root = buf[0..try tmp.dir.realPath(testing.io, &buf)];
     var script = text[std.mem.lastIndexOf(u8, text, "#!/bin/sh\n").?..std.mem.lastIndexOf(u8, text, "\n--ztcl-").?];
     for ([_][2][]const u8{
-        .{ ">/dev/console", ">>@/console" }, .{ "/usr/bin/systemctl", "systemctl" }, .{ "/var/lib/ztcl", "@/z" },
-        .{ "/work", "@/work" },              .{ "OUT=/out", "OUT=@/out" },           .{ " /out", " @/out" },
-        .{ "-C / out", "-C @ out" },         .{ "@", root },
+        .{ ">/dev/console", ">>@/console" }, .{ "/usr/bin/systemctl", "@/systemctl" }, .{ "/usr/sbin/poweroff", "false" }, .{ "/run/ztcl", "@/run/ztcl" }, .{ "/var/lib/ztcl", "@/z" },
+        .{ " /work", " @/work" },            .{ "OUT=/out", "OUT=@/out" },             .{ " /out", " @/out" },             .{ "-C / out", "-C @ out" },    .{ "@", root },
     }) |r| script = try std.mem.replaceOwned(u8, a, script, r[0], r[1]);
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.sh", .data = script });
     for (stubs) |s| {
@@ -367,6 +368,8 @@ fn simulate(a: Allocator, task: []const u8, life: i64) ![]u8 {
         .cwd = .{ .path = root },
     });
     try testing.expect(r.term.success());
+    const list = try std.process.run(a, testing.io, .{ .argv = &.{ "/bin/sh", "-c", "tar -tf up.tar | LC_ALL=C sort" }, .cwd = .{ .path = root } });
+    try testing.expectEqualStrings(files, list.stdout);
     return tmp.dir.readFileAlloc(testing.io, "console", a, .limited(1 << 20));
 }
 
@@ -375,24 +378,28 @@ test "the script of a host sends the result of each task" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const Case = struct { []const u8, i64, []const u8, []const u8 };
+    const Case = struct { []const u8, i64, []const u8, []const u8, bool };
     for ([_]Case{
-        .{ "echo hi; echo r > $OUT/x", 900, "0", "hi" },
-        .{ "exit 7", 900, "7", "" },
+        .{ "echo hi", 900, "0", "hi", false },
+        .{ "exit 7", 900, "7", "", false },
         // A child that stays does not hold the host.
-        .{ "echo start; (trap '' TERM HUP; sleep 60) & echo end", 900, "0", "end" },
+        .{ "echo start; (trap '' TERM HUP; sleep 60) & echo end", 900, "0", "end", false },
         // A line with no end does not hide the event after it.
-        .{ "printf partial", 900, "0", "partial" },
+        .{ "printf partial", 900, "0", "partial", false },
         // The task that does not end has a result too.
-        .{ "echo start; sleep 60", 2, "124", "start" },
+        .{ "echo start; sleep 60", 2, "124", "start", false },
+        // A child in a session of its own keeps the output open.
+        .{ "echo start; setsid sleep 20 & echo end", 900, "0", "end", false },
+        // With no space for the output, the code and the log arrive.
+        .{ "echo r > $OUT/r; touch ../full; echo full; exit 3", 900, "3", "full", true },
     }) |c| {
         const start = std.Io.Clock.awake.now(testing.io);
-        const got = try simulate(a, c[0], c[1]);
+        const got = try simulate(a, c[0], c[1], if (c[4]) "meta/\nmeta/exit\nmeta/log\nmeta/partial\n" else "meta/\nmeta/exit\nmeta/log\nout/\n");
         try testing.expect(start.durationTo(std.Io.Clock.awake.now(testing.io)).toSeconds() < 30);
         errdefer std.debug.print("task: {s}\nconsole: {s}\n", .{ c[0], got });
         for ([_][]const u8{ "ztcl-event state input", "ztcl-event spot-notice {}", "ztcl-event state task" }) |line| try expectLine(got, line);
         if (c[3].len > 0) try expectLine(got, try std.mem.concat(a, u8, &.{ "ztcl| ", c[3] }));
-        const tail = try std.mem.concat(a, u8, &.{ "\nztcl-event exit ", c[2], "\nUPLOAD\n\nztcl-event state done\nOFF\n" });
+        const tail = try std.mem.concat(a, u8, &.{ "\nztcl-event exit ", c[2], if (c[4]) "\n\nztcl-event state partial" else "", "\nUPLOAD\n\nztcl-event state done\nOFF\n" });
         try testing.expect(std.mem.endsWith(u8, got, tail));
     }
 }
