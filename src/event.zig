@@ -793,7 +793,7 @@ fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
 /// Tcl 8.6 reads an integer from 2^63 to 2^64-1, as its low 64 bits.
 fn msOf(it: *Interp, v: Value) Error!?i64 {
     if (!it.tcl9()) return @import("bigint.zig").wide86(it, v);
-    return if (v == .str) value.parseIntStrict(v.str) else v.asInt();
+    return v.asIntStrict();
 }
 
 fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
