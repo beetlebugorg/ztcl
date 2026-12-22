@@ -51,5 +51,5 @@ command variable {
         set cfg::arr(k)
     } v
     example {variable} {} -note {With no NAME it does nothing.}
-    error {proc pv2 {} {set l 1; variable l}; pv2} {variable "l" already exists} NONE
+    error {proc pv2 {} {set l 1; variable l}; pv2} {variable "l" already exists} {TCL UPVAR EXISTS}
 }

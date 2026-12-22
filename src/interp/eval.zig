@@ -279,7 +279,7 @@ pub inline fn checkNative(it: *Interp) Error!void {
     const here = @frameAddress();
     if (it.nest == 0 and it.gc.scope == 0) it.native_base = here;
     if (it.native_base -| here > it.max_native) {
-        return it.fail("too many nested evaluations (infinite loop?)", .{});
+        return it.levelFail();
     }
 }
 
@@ -345,7 +345,7 @@ pub fn evalScriptAs(it: *Interp, s: *Script, drop: bool) Error!Value {
     s.runs = 1;
     // Each script in a script is one level: `eval`, a loop body, a
     // command substitution. The limit keeps the native stack safe.
-    if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.nest >= it.max_nest) return it.levelFail();
     it.nest += 1;
     defer it.nest -= 1;
     var res: Value = Value.empty;

@@ -637,7 +637,7 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         gop.value_ptr.* = v;
         if (t.env) |fam| try @import("envshare.zig").wrote(it, fam, i, v);
     } else {
-        if (t.inner == .arr) return it.fail("can't set \"{s}\": variable is array", .{name});
+        if (t.inner == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{name});
         const old = t.inner;
         t.inner = .{ .val = v };
         if (t.precision) try setPrecision(it, t, old, v);
