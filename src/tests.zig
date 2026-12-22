@@ -4135,6 +4135,27 @@ test "lsort, lsearch, and after with integers past 64 bits (#2599)" {
     }
 }
 
+test "double() of an integer outside the range of a double is an infinity (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach e {10**400 -(10**400) 2**1024-2**970 2**1024-2**970-1 2**53+1} {
+        \\    set v [expr $e]
+        \\    lappend r [expr {double($v)}] [tcl::mathfunc::double $v]
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "Inf Inf -Inf -Inf Inf Inf 1.7976931348623157e+308 1.7976931348623157e+308 9007199254740992.0 9007199254740992.0",
+        "Inf Inf -Inf -Inf Inf Inf 1.7976931348623157e+308 1.7976931348623157e+308 9007199254740992.0 9007199254740992.0",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

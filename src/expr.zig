@@ -1346,10 +1346,7 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
         },
         .srand => unreachable,
         .rand => try nextRand(it),
-        .double => blk: {
-            if (x == .str and std.math.isInf(fx)) return it.fail("floating-point value too large to represent", .{});
-            break :blk fx;
-        },
+        .double => fx,
         .acos => std.math.acos(fx),
         .asin => std.math.asin(fx),
         .atan => std.math.atan(fx),
