@@ -1341,6 +1341,7 @@ pub const Interp = struct {
     pub const makeList = convert_part.makeList;
     pub const int = convert_part.int;
     pub const int86 = convert_part.int86;
+    pub const bits64 = convert_part.bits64;
     pub const cInt = convert_part.cInt;
     pub const real = convert_part.real;
     // scripts.zig
