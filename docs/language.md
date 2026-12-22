@@ -103,12 +103,14 @@ The local zone follows tclsh:
 | Policy | What it allows |
 |---|---|
 | `loopback` | 127.0.0.0/8 and ::1. This is the default. |
-| `allow=LIST` | The rules of the list. A rule is a host name, an address, or an address range such as `10.0.0.0/8` or `[2001:db8::]/32`, with an optional `:port` or `:port-port`. An address rule that starts with `in:`, such as `in:192.168.0.0/16:8087`, only takes connections to a server of the script: see below. |
+| `allow=LIST` | The rules of the list. A rule is a host name, an address, or an address range such as `10.0.0.0/8` or `[2001:db8::]/32`, with an optional `:port` or `:port-port`. An address rule that starts with `in:`, such as `in:192.168.0.0/16:8087`, only takes connections to a server of the script, and a rule `dns:NAME` only allows a lookup of the name: see below. |
 | `any` | Each address. |
 
 The command has the options of Tcl: `-server`, `-myaddr`, `-myport`, `-async`, and `fconfigure` with `-sockname`, `-peername`, and `-error`. The policy check runs on each address that a name gives, on the address of the connection after the connect, and on each peer that a server accepts. A server closes a peer that fails the check.
 
 A rule of `in:` lets the devices of a range connect to a server of the script, and allows nothing else: a server may listen on an address of the range and its port, and may take a peer of the range. The script cannot connect to an address of the range, and a DNS answer in the range is refused as before, so the rule does not turn off the guard against DNS rebinding. `allow=api.example.com,in:192.168.0.0/16:8087` serves a page on port 8087 to the phones of a home network, and the HTTP client of the script reaches only `api.example.com`. A rule of `in:` names an address or a range, not a host. It allows less than the same rule without the prefix.
+
+A rule of `dns:` lets [`ztcl::dns resolve`](modules/dns.md) ask for the addresses of a name. It allows no connection, no server, no datagram, and no lookup of `socket`. The forms are `dns:NAME`, `dns:*.SUFFIX` for each name below SUFFIX, and `dns:*` for each name. A rule of `dns:` has no port and names no address. Case and a dot at the end of a name do not count. An address that a lookup gives does not go into the policy, so the script connects to it only when another rule allows that. A script can send data out in the names of its lookups, so `dns:*` and `dns:*.SUFFIX` give a script with secrets a way out: name each host where you can. A host with the name `dns` and a port, such as `dns:53`, stays a host rule.
 
 With no `-myaddr`, a server with the `loopback` policy listens on both loopback addresses. A child interpreter has the policy of its parent.
 

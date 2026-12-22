@@ -871,6 +871,8 @@ fn natRules(it: *Interp, v: Value) Error![]nat_engine.policy.Rule {
     }
     const pol = (try @import("sock.zig").parsePolicy(it.alloc(), text.items)) orelse return it.fail("bad rule list \"{s}\"", .{text.items[6..]});
     const rules = pol.allow;
+    // A rule of `dns:` has no host and no address for the NAT.
+    for (rules) |r| if (r.lookup != null) return it.fail("bad rule list \"{s}\"", .{text.items[6..]});
     const out = try it.alloc().alloc(nat_engine.policy.Rule, rules.len);
     for (rules, out) |r, *o| {
         o.* = .{ .host = r.host, .port_lo = r.port_lo, .port_hi = r.port_hi };
@@ -4443,3 +4445,18 @@ const win = if (on_whp) struct {
         it.vm_state = null;
     }
 } else struct {};
+
+test "a rule of dns: is no rule of the NAT of a guest (ztcl#2598)" {
+    if (comptime !sys.supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // It names no host and no address, so it must not become a rule for
+    // each address.
+    try std.testing.expectError(error.TclError, natRules(&it, .{ .str = "a.test dns:b.test" }));
+    try std.testing.expectEqual(@as(usize, 1), (try natRules(&it, .{ .str = "a.test" })).len);
+    // The policy of the interpreter gives a guest no lookup by such a rule.
+    it.hosts.net = (try @import("sock.zig").parsePolicy(it.alloc(), "allow=dns:*,a.test")).?;
+    try std.testing.expect(!natDnsPolicy(&it, "b.test") and natDnsPolicy(&it, "a.test"));
+    try std.testing.expect(!natPolicy(&it, .tcp, .{ 192, 0, 2, 1 }, 80, "b.test"));
+}
