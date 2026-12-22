@@ -77,8 +77,8 @@ pub const Driver = struct {
     again: bool = false,
 
     pub const VTable = struct {
-        /// True when the event loop must call `serve` at once.
-        ready: *const fn (d: *Driver) bool,
+        /// True when the event loop must call `serve` for `it` at once.
+        ready: *const fn (d: *Driver, it: *Interp) bool,
         serve: *const fn (d: *Driver, cur: *Interp, it: *Interp) Error!bool,
         /// Tells the driver which events have handlers now.
         rewatch: *const fn (d: *Driver, it: *Interp) Error!void,
@@ -138,9 +138,10 @@ pub const Channel = struct {
     /// True after a read that found no whole line or no data on a
     /// channel that does not block.
     blocked: bool = false,
-    /// The scripts of `fileevent`.
-    on_read: ?[]const u8 = null,
-    on_write: ?[]const u8 = null,
+    /// The scripts of `fileevent`, one record for each interpreter that
+    /// has one, as in Tcl: the loop runs a script only in the
+    /// interpreter that set it.
+    handlers: ?*Handler = null,
     kind: enum { file, socket, server, pipe, udp } = .file,
     /// The state of a UDP channel (`udp.State`), for the kind `.udp`.
     udp: ?*anyopaque = null,
@@ -213,6 +214,59 @@ pub const Channel = struct {
     /// The top transform of `chan push` (`chanxform.zig`), or null.
     /// The top transform is also `filter`.
     xform: ?*xform_mod.Xform = null,
+
+    /// The scripts of `it`, or none.
+    pub fn on(c: *const Channel, it: *const Interp) Handler {
+        var h = c.handlers;
+        while (h) |x| : (h = x.next) if (x.it == it) return x.*;
+        return .{ .it = it };
+    }
+
+    /// True when an interpreter has a script for the event.
+    pub fn wants(c: *const Channel, ev: enum { read, write }) bool {
+        var h = c.handlers;
+        while (h) |x| : (h = x.next) if ((if (ev == .read) x.read else x.write) != null) return true;
+        return false;
+    }
+
+    /// Sets or drops a script of `it`. `text` is in memory of the heap.
+    fn setHandler(c: *Channel, it: *Interp, readable: bool, text: ?[]const u8) Error!void {
+        var h = c.handlers;
+        while (h) |x| : (h = x.next) if (x.it == it) break;
+        if (h == null) {
+            if (text == null) return;
+            h = try it.alloc().create(Handler);
+            h.?.* = .{ .it = it, .next = c.handlers };
+            c.handlers = h;
+        }
+        if (readable) h.?.read = text else h.?.write = text;
+        if (h.?.read == null and h.?.write == null) c.dropHandler(it);
+    }
+
+    /// `it` no longer holds the channel, or has no script.
+    fn dropHandler(c: *Channel, it: *const Interp) void {
+        var at = &c.handlers;
+        while (at.*) |x| {
+            if (x.it == it) at.* = x.next else at = &x.next;
+        }
+    }
+
+    /// Drops each script for one event, at the close of that side.
+    pub fn dropSide(c: *Channel, readable: bool) void {
+        var at = &c.handlers;
+        while (at.*) |x| {
+            if (readable) x.read = null else x.write = null;
+            if (x.read == null and x.write == null) at.* = x.next else at = &x.next;
+        }
+    }
+};
+
+/// The scripts of `fileevent` of one interpreter on a channel.
+pub const Handler = struct {
+    it: *const Interp,
+    read: ?[]const u8 = null,
+    write: ?[]const u8 = null,
+    next: ?*Handler = null,
 };
 
 /// True when the channel `name` with no descriptor has an event to
@@ -220,7 +274,7 @@ pub const Channel = struct {
 pub fn extReady(it: *Interp, name: []const u8) bool {
     const c = it.chans.table.get(name) orelse return false;
     const d = c.drv orelse return false;
-    return d.vt.ready(d);
+    return d.vt.ready(d, it);
 }
 
 /// Serves the events of the channel `name` with no descriptor.
@@ -411,6 +465,7 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
         // The two interps hold it already: a move leaves one holder.
         if (move) {
             event.unwatch(src, name);
+            c.dropHandler(src);
             _ = src.chans.table.orderedRemove(name);
             if (c.refs > 0) c.refs -= 1;
         }
@@ -421,6 +476,7 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
     if (b != 0) dst.chans.std_closed &= ~b;
     if (move) {
         event.unwatch(src, name);
+        c.dropHandler(src);
         _ = src.chans.table.orderedRemove(name);
     } else c.refs += 1;
 }
@@ -1304,6 +1360,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         try flushOut(it, c);
         event.unwatch(it, c.name);
         _ = it.chans.table.orderedRemove(c.name);
+        c.dropHandler(it);
         c.refs -= 1;
         return;
     }
@@ -1322,8 +1379,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         c.name = try std.fmt.allocPrint(it.alloc(), "\x00drain{d}", .{it.chans.next});
         it.chans.next += 1;
         c.draining = true;
-        c.on_read = null;
-        c.on_write = null;
+        c.handlers = null;
         try it.chans.table.put(it.alloc(), c.name, c);
         try event.watch(it, c.name);
         return;
@@ -1353,6 +1409,7 @@ pub fn closeAll(it: *Interp) void {
     for (it.chans.table.values()) |c| {
         flushOut(it, c) catch {};
         if (c.refs > 0) {
+            c.dropHandler(it);
             c.refs -= 1;
             continue;
         }
@@ -1500,9 +1557,10 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     if (c.kind == .server) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
     // A lookup of `socket -async`: the pipe of its end.
     if (c.dns_job != null) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
-    const r = c.on_read != null;
+    const h = c.on(it);
+    const r = h.read != null;
     const pending = c.wbuf.items.len > 0 and !c.blocking;
-    const w = c.on_write != null or c.connecting or pending;
+    const w = h.write != null or c.connecting or pending;
     if (!r and !w) return null;
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
@@ -1575,27 +1633,27 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             closeChan(it, c) catch {};
             return true;
         }
-        if (c.wbuf.items.len == 0 and c.on_read == null and c.on_write == null) event.unwatch(it, c.name);
+        if (c.wbuf.items.len == 0 and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
-    if (can_read) if (c.on_read) |script| {
+    if (can_read) if (c.on(it).read) |script| {
         ran = true;
         switch (try event.runHandler(cur, it, script)) {
             .ok => {},
             .gone => return true,
             .failed => if (it.chans.table.get(name) == c) {
-                c.on_read = null;
+                try c.setHandler(it, true, null);
             },
         }
         if (it.chans.table.get(name) != c) return ran;
     };
-    if (can_write) if (c.on_write) |script| {
+    if (can_write) if (c.on(it).write) |script| {
         ran = true;
         switch (try event.runHandler(cur, it, script)) {
             .ok => {},
             .gone => return true,
             .failed => if (it.chans.table.get(name) == c) {
-                c.on_write = null;
+                try c.setHandler(it, false, null);
             },
         }
     };
@@ -1615,14 +1673,13 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = try find(it, argv[1]);
     if (readable and !c.readable) return it.fail("channel is not readable", .{});
     if (!readable and !c.writable) return it.fail("channel is not writable", .{});
-    const slot = if (readable) &c.on_read else &c.on_write;
-    if (argv.len == 3) return .{ .str = slot.* orelse "" };
+    if (argv.len == 3) return .{ .str = (if (readable) c.on(it).read else c.on(it).write) orelse "" };
     const script = try it.str(argv[3]);
     if (script.len == 0) {
-        slot.* = null;
-        if (c.on_read == null and c.on_write == null and !c.connecting) event.unwatch(it, c.name);
+        try c.setHandler(it, readable, null);
+        if (c.on(it).read == null and c.on(it).write == null and !c.connecting) event.unwatch(it, c.name);
     } else {
-        slot.* = try it.alloc().dupe(u8, script);
+        try c.setHandler(it, readable, try it.alloc().dupe(u8, script));
         try event.watch(it, c.name);
     }
     if (c.drv) |d| try d.vt.rewatch(d, it);
@@ -1653,14 +1710,14 @@ fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (rd) {
                 c.readable = false;
                 c.read_closed = true;
-                c.on_read = null;
+                c.dropSide(true);
                 if (c.kind == .socket) sys.shutdown(c.fd, 0) else if (c.wfd >= 0) sys.close(c.fd);
             } else {
                 try flushOut(it, c);
                 if (c.filter) |f| f.closeWrite(f, it, outFd(c));
                 c.writable = false;
                 c.write_closed = true;
-                c.on_write = null;
+                c.dropSide(false);
                 if (c.kind == .socket) sys.shutdown(c.fd, 1) else if (c.wfd >= 0) sys.close(c.wfd);
             }
             return Value.empty;

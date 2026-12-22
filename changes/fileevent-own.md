@@ -1,0 +1,2 @@
+- **An interpreter no longer runs the `fileevent` script of another interpreter.** A channel had one script for each event, which all interpreters that held it shared. A child, also a safe child, could set a script on a channel that its parent shared with it, and the event loop of the parent ran that script in the parent, with the commands of the parent. Each interpreter now has its own scripts on a channel, as in Tcl.
+<!-- area: Core -->

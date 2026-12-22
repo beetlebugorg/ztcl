@@ -189,8 +189,8 @@ fn ofDriver(d: ?*chan.Driver) ?*Refl {
     return if (x.vt == &vtable) ofD(x) else null;
 }
 
-fn dReady(d: *chan.Driver) bool {
-    return ready(ofD(d));
+fn dReady(d: *chan.Driver, it: *Interp) bool {
+    return ready(it, ofD(d));
 }
 
 fn dServe(d: *chan.Driver, cur: *Interp, it: *Interp) Error!bool {
@@ -244,12 +244,12 @@ fn fDeinit(f: *chan.Filter, it: *Interp) void {
     if (r.finalized) return;
     // The handlers go first, one by one, and each change of the events
     // calls `watch`, as in Tcl.
-    if (r.c.on_read != null) {
-        r.c.on_read = null;
+    if (r.c.wants(.read)) {
+        r.c.dropSide(true);
         rewatch(it, r) catch {};
     }
-    if (r.c.on_write != null) {
-        r.c.on_write = null;
+    if (r.c.wants(.write)) {
+        r.c.dropSide(false);
         rewatch(it, r) catch {};
     }
     r.finalized = true;
@@ -322,7 +322,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
 /// Calls `watch` when the events with a handler change.
 pub fn rewatch(it: *Interp, r: *Refl) Error!void {
     const c = r.c;
-    const now: u8 = @as(u8, @intFromBool(c.on_read != null)) | @as(u8, @intFromBool(c.on_write != null or r.wleft > 0)) << 1;
+    const now: u8 = @as(u8, @intFromBool(c.wants(.read))) | @as(u8, @intFromBool(c.wants(.write) or r.wleft > 0)) << 1;
     if (now == r.watching or r.owner == null) return;
     r.watching = now;
     var evs: std.ArrayList(Value) = .empty;
@@ -365,20 +365,24 @@ pub fn postevent(it: *Interp, argv: []const Value) Error!Value {
     return Value.empty;
 }
 
-/// True when a posted event has a handler to run.
-pub fn ready(r: *const Refl) bool {
+/// True when a posted event has a handler of `it` to run.
+pub fn ready(it: *const Interp, r: *const Refl) bool {
     const c = r.c;
-    const buffered = c.on_read != null and c.rpos < c.rbuf.items.len and !c.blocked;
-    return (r.posted & 1 != 0 and c.on_read != null) or (r.posted & 2 != 0 and c.on_write != null) or buffered;
+    const h = c.on(it);
+    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
+    return (r.posted & 1 != 0 and h.read != null) or (r.posted & 2 != 0 and h.write != null) or buffered;
 }
 
 /// Runs the handlers of the posted events.
 pub fn serve(cur: *Interp, it: *Interp, r: *Refl) Error!bool {
     const c = r.c;
-    const buffered = c.on_read != null and c.rpos < c.rbuf.items.len and !c.blocked;
+    const h = c.on(it);
+    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
     const rd = r.posted & 1 != 0 or buffered;
     const wr = r.posted & 2 != 0;
-    r.posted = 0;
+    // An event with no script of `it` waits for the interpreter that has one.
+    if (h.read != null or !c.wants(.read)) r.posted &= ~@as(u8, 1);
+    if (h.write != null or !c.wants(.write)) r.posted &= ~@as(u8, 2);
     return chan.serve(cur, it, c.name, rd, wr);
 }
 

@@ -189,28 +189,32 @@ pub fn notify(d: *CDrv, mask: c_int) void {
 pub fn rewatch(d: *CDrv) Error!void {
     const c = d.zc;
     var now: c_int = 0;
-    if (c.on_read != null) now |= TCL_READABLE;
-    if (c.on_write != null or d.wleft > 0) now |= TCL_WRITABLE;
+    if (c.wants(.read)) now |= TCL_READABLE;
+    if (c.wants(.write) or d.wleft > 0) now |= TCL_WRITABLE;
     if (now == d.watching) return;
     d.watching = now;
     const watch = d.ch.type.watch orelse return;
     watch(d.ch.data, now);
 }
 
-fn dReady(x: *zchan.Driver) bool {
+fn dReady(x: *zchan.Driver, it: *Interp) bool {
     const d = ofD(x);
     const c = d.zc;
-    const buffered = c.on_read != null and c.rpos < c.rbuf.items.len and !c.blocked;
-    return (d.posted & TCL_READABLE != 0 and c.on_read != null) or (d.posted & TCL_WRITABLE != 0 and c.on_write != null) or buffered;
+    const h = c.on(it);
+    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
+    return (d.posted & TCL_READABLE != 0 and h.read != null) or (d.posted & TCL_WRITABLE != 0 and h.write != null) or buffered;
 }
 
 fn dServe(x: *zchan.Driver, cur: *Interp, it: *Interp) Error!bool {
     const d = ofD(x);
     const c = d.zc;
-    const buffered = c.on_read != null and c.rpos < c.rbuf.items.len and !c.blocked;
+    const h = c.on(it);
+    const buffered = h.read != null and c.rpos < c.rbuf.items.len and !c.blocked;
     const rd = d.posted & TCL_READABLE != 0 or buffered;
     const wr = d.posted & TCL_WRITABLE != 0;
-    d.posted = 0;
+    // An event with no script of `it` waits for the interp that has one.
+    if (h.read != null or !c.wants(.read)) d.posted &= ~TCL_READABLE;
+    if (h.write != null or !c.wants(.write)) d.posted &= ~TCL_WRITABLE;
     return zchan.serve(cur, it, c.name, rd, wr);
 }
 

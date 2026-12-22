@@ -452,3 +452,42 @@ test "a transform gives Owner lost after the delete of its interp, and zlib push
         \\list $a [T {gets $f}] [T {gets $f}] [T {close $f}]
     ));
 }
+
+test "each interp that holds a channel has its own fileevent scripts" {
+    if (comptime !tcl.interp.chan_supported) return;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    const root = "zig-out/fileevent-own";
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(t.io, root) catch {};
+    try cwd.createDirPath(t.io, root);
+    defer cwd.deleteTree(t.io, root) catch {};
+    try @import("fsroot.zig").setRoot(&it, root);
+    try it.allow(@backingInt(C.interp) | @backingInt(C.channels) | @backingInt(C.socket) | @backingInt(C.event));
+    const host = struct {
+        fn now(_: ?*anyopaque) i64 {
+            return std.Io.Clock.awake.now(t.io).toMicroseconds();
+        }
+        fn sleep(_: ?*anyopaque, us: i64) void {
+            t.io.sleep(.fromMicroseconds(us), .awake) catch {};
+        }
+    };
+    it.hosts.event = .{ .now = host.now, .sleep = host.sleep };
+    try t.expectEqualStrings("{} no hi {} no hi", try ev(&it,
+        \\set srv [socket -server {apply {{s args} {set ::acc $s}}} -myaddr 127.0.0.1 0]
+        \\set out {}
+        \\foreach gone {0 1} {
+        \\  set k [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]; vwait acc
+        \\  set ran no; interp create -safe c; interp share {} $k c
+        \\  c eval [list fileevent $k writable {set ::ran yes}]
+        \\  if {$gone} {interp delete c}
+        \\  lappend out [fileevent $k writable]
+        \\  fileevent $k readable {gets $k got}; puts $acc hi; flush $acc; vwait got
+        \\  lappend out $ran $got; close $k; close $acc
+        \\  if {!$gone} {interp delete c}
+        \\}
+        \\close $srv; set out
+    ));
+}

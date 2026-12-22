@@ -131,8 +131,7 @@ fn detachChannel(it: *Interp, name: []const u8) Error!void {
     d.c.rpos = 0;
     d.c.wbuf = .empty;
     // The scripts are in the heap of this thread.
-    d.c.on_read = null;
-    d.c.on_write = null;
+    d.c.handlers = null;
     d.c.buffering = a.dupe(u8, c.buffering) catch &.{};
     d.c.peer_host = a.dupe(u8, c.peer_host) catch &.{};
     t.lock.lock();
