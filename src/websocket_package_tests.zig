@@ -493,3 +493,37 @@ test "websocket: text or a close reason with bad UTF-8 closes with 1007" {
         \\set out
     , "text ok close {1007 {a text message is not valid UTF-8}} 1007 1 closed close {1007 {the close reason is not valid UTF-8}} 1007 1 closed close {1000 hé} 1000 1 closed");
 }
+
+test "websocket: a silent client does not hold the event loop" {
+    try run(
+        \\set srv [ztcl::websocket server 0 list -timeout 600]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set mute [socket 127.0.0.1 $port]
+        \\set t0 [clock milliseconds]
+        \\after 100 {set ::go 1}
+        \\vwait ::go
+        \\set held [expr {[clock milliseconds] - $t0 > 500}]
+        \\# The server still serves other clients, and drops the silent one.
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/]
+        \\ztcl::websocket close $c
+        \\after 1000 {set ::go 2}
+        \\vwait ::go
+        \\fconfigure $mute -blocking 0
+        \\read $mute
+        \\set out [list $held [eof $mute]]
+        \\close $mute
+        \\close $srv
+        \\# A line with no end does not fill the memory until the timeout.
+        \\set srv [ztcl::websocket server 0 list -timeout 5000]
+        \\set mute [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]
+        \\fconfigure $mute -blocking 0
+        \\puts -nonewline $mute [string repeat x 200000]
+        \\catch {flush $mute}
+        \\after 500 {set ::go 3}
+        \\vwait ::go
+        \\lappend out [expr {[catch {read $mute}] || [eof $mute]}]
+        \\catch {close $mute}
+        \\close $srv
+        \\set out
+    , "0 1 1");
+}
