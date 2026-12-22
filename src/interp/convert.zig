@@ -116,12 +116,18 @@ pub fn int86(it: *Interp, v: Value) Error!i64 {
 /// the codes of `int`: `TCL VALUE NUMBER` for text, and `TCL VALUE
 /// INTEGER` for a double. A value outside the 32 bits gives `ARITH
 /// IOVERFLOW`: 8.6 takes -0xFFFFFFFF to 0xFFFFFFFF, 9.1 takes
-/// INT_MIN to 0xFFFFFFFF, and both wrap a value above INT_MAX.
+/// INT_MIN to 0xFFFFFFFF and 2^64-2^31 to 2^64-1, and both wrap a
+/// value above INT_MAX.
 pub fn cInt(it: *Interp, v: Value) Error!i32 {
     const overflow = "integer value too large to represent";
     const n = v.asInt() orelse {
-        // An integer of more than 64 bits.
-        if (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))
+        // An integer of more than 64 bits. Tcl 9.1 reads one below 2^64 as
+        // its low 64 bits, so 2^64-1 is -1.
+        const bigint = @import("../bigint.zig");
+        if (it.tcl9()) if (try bigint.wide86(it, v)) |w| {
+            if (w < 0 and w >= std.math.minInt(i32)) return @intCast(w);
+        };
+        if (v != .double and bigint.isIntegerText(try it.str(v)))
             return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
         if (it.tcl == .v8_6) return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
         return it.failInt(v);
