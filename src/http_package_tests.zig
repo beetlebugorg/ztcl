@@ -627,3 +627,44 @@ test "http: cleanup in -command keeps the persistent socket" {
         \\lappend out $closed
     , "okok okok okok okok 1 okok okok okok okok 0 okok okok okok okok 4 ok ok ok ok 4 1");
 }
+
+test "http: the limits of the headers of a reply" {
+    try run(
+        \\# Sends HEAD and then PART again and again, up to 4 MB.
+        \\proc accept {head part s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    puts -nonewline $s $head
+        \\    after 0 [list more $s $part 0]
+        \\}
+        \\proc more {s part sent} {
+        \\    if {$sent > 4000000 || [catch {puts -nonewline $s $part; flush $s}]} {catch {close $s}; return}
+        \\    after 1 [list more $s $part [expr {$sent + [string length $part]}]]
+        \\}
+        \\proc get {head part} {
+        \\    set srv [listen [list accept $head $part]]
+        \\    set t [http::geturl $::url -timeout 20000 -command {set ::done}]
+        \\    vwait ::done
+        \\    lappend ::out [http::status $t] [lindex [http::error $t] 0]
+        \\    http::cleanup $t
+        \\    close $srv
+        \\}
+        \\set h "HTTP/1.1 200 OK\r\n"
+        \\set c "${h}Transfer-Encoding: chunked\r\n\r\n"
+        \\get "" [string repeat x 50000]
+        \\get "${h}X: " [string repeat x 50000]
+        \\get $h [string repeat "X: [string repeat y 996]\r\n" 50]
+        \\get "" [string repeat "HTTP/1.1 103 Early Hints\r\nLink: [string repeat y 966]\r\n\r\n" 50]
+        \\get "" [string repeat "\r\n" 25000]
+        \\get "${c}2;" [string repeat x 50000]
+        \\get "${c}0\r\n" [string repeat "X: [string repeat y 996]\r\n" 50]
+        \\# Below the limits.
+        \\foreach n {65500 70000} {
+        \\    set srv [serve "${h}X: [string repeat y $n]\r\nContent-Length: 0\r\n\r\n"]
+        \\    set t [http::geturl $url -command {set ::done}]
+        \\    vwait ::done
+        \\    lappend out [http::status $t]
+        \\    close $srv
+        \\}
+        \\set r [list [lsort -unique [lrange $out 0 13]] {*}[lrange $out 14 end]]
+    , "{error {header too large}} ok error");
+}
