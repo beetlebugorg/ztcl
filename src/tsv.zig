@@ -28,6 +28,7 @@ const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const thread = @import("thread.zig");
 const cmds = @import("cmds.zig");
+const listcmd = @import("listcmd.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -439,25 +440,15 @@ fn opLlength(it: *Interp, x: Args) Error!Value {
     return .{ .int = @intCast((try listOf(it, s)).len) };
 }
 
-/// The position of a list index: an integer, `end`, `end-N`, or `M+N`,
-/// read by the core `lindex` command on a list of positions.
-fn indexOf(it: *Interp, v: Value, len: usize) Error!i64 {
-    if (v.asInt()) |i| return i;
-    if (eql(try it.str(v), "end")) return @as(i64, @intCast(len)) - 1;
-    const nums = try it.alloc().alloc(Value, len);
-    for (nums, 0..) |*n, k| n.* = .{ .int = @intCast(k) };
-    const r = try it.callWords(&.{ .{ .str = "::lindex" }, try value.wrapList(it.alloc(), nums), v });
-    return r.asInt() orelse -1;
-}
-
 fn opLpop(it: *Interp, x: Args) Error!Value {
     if (x.rest.len > 1) return wrongArgs(it, x);
     const h = try need(it, x.arr);
     defer h.release();
     if (!h.arr.elems.contains(x.key)) return noKey(it, x.arr, x.key);
+    // No script runs while `l` is in use: a script can change the array.
     const l = try listSlot(it, h, x.key);
     const n = l.items.len;
-    const at: i64 = if (x.rest.len == 1) try indexOf(it, x.rest[0], n) else 0;
+    const at: i64 = if (x.rest.len == 1) try listcmd.index(it, x.rest[0], n) else 0;
     if (at < 0 or at >= n) return Value.empty;
     var s = l.orderedRemove(@intCast(at));
     defer s.deinit(h.alloc());
@@ -468,9 +459,10 @@ fn opLpush(it: *Interp, x: Args) Error!Value {
     if (x.rest.len < 1 or x.rest.len > 2) return wrongArgs(it, x);
     const h = (try acquire(it, x.arr, true)).?;
     defer h.release();
+    // No script runs while `l` is in use: a script can change the array.
     const l = try listSlot(it, h, x.key);
     const n = l.items.len;
-    var at: i64 = if (x.rest.len == 2) try indexOf(it, x.rest[1], n) else 0;
+    var at: i64 = if (x.rest.len == 2) try listcmd.index(it, x.rest[1], n) else 0;
     // `end` puts the value after the last element.
     if (x.rest.len == 2 and eql(try it.str(x.rest[1]), "end")) at = @intCast(n);
     const pos: usize = @intCast(std.math.clamp(at, 0, @as(i64, @intCast(n))));
