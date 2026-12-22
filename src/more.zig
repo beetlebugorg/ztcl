@@ -591,8 +591,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         k.* = .{ .pos = g, .v = kv };
         switch (ctx.mode) {
             .ascii, .nocase, .dictionary => k.s = try it.str(kv),
-            // Tcl 8.6 reads an integer up to 2^64 - 1 as its low 64 bits.
-            .integer => k.i = if (it.tcl == .v8_6) (try bigint.wide86(it, kv)) orelse try wideFail86(it, kv) else try it.int(kv),
+            .integer => k.i = try sortInt(it, kv),
             .real => {
                 const n = kv.asNumber() orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try it.gotText(kv)});
                 k.f = switch (n) {
@@ -944,13 +943,10 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
     return bytesValue(it, out.items);
 }
 
-/// The error of Tcl 8.6 for a key of `lsort -integer` that `wide86`
-/// does not read: an overflow for an integer of more than 64 bits.
-fn wideFail86(it: *Interp, v: Value) Error!i64 {
-    if (v != .double and bigint.isIntegerText(try it.str(v))) {
-        const msg = "integer value too large to represent";
-        return it.failCode("ARITH IOVERFLOW {" ++ msg ++ "}", msg, .{});
-    }
+/// An integer of `lsort -integer` or `lsearch -integer`. Tcl 8.6 reads
+/// one up to 2^64 - 1 as its low 64 bits.
+pub fn sortInt(it: *Interp, v: Value) Error!i64 {
+    if (it.tcl == .v8_6) return try bigint.wide86(it, v) orelse it.failInt(v);
     return it.int(v);
 }
 

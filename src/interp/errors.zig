@@ -79,6 +79,9 @@ pub fn failWord(it: *Interp, head: []const u8, word: []const u8, comptime fmt: [
 /// `TCL VALUE INTEGER` for a value that holds a double, and `TCL
 /// VALUE NUMBER` for text, also the text of a double.
 pub fn failInt(it: *Interp, v: Value) Error {
+    const overflow = "integer value too large to represent";
+    if (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))
+        return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
     const code = if (v == .double) "TCL VALUE INTEGER" else "TCL VALUE NUMBER";
     return it.failCode(code, "expected integer but got {s}", .{try it.gotText(v)});
 }
