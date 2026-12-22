@@ -1,0 +1,10 @@
+# The files of src/ whose tests can be in no program of `zig build test`
+# (tools/build/dead-tests.tcl): a glob of the files, a tab, and the reason.
+src/cext/*	only with -Dcext=true: the check cext runs zig build test-cext-native
+src/sqlite/*	only with -Dmod-sqlite=true: the check sqlite-fresh runs zig build sqlite-smoke
+src/isolate_mac.zig	macOS
+src/sys_darwin_dns.zig	macOS
+src/localsock_windows.zig	Windows
+src/sys_windows.zig	Windows
+src/vm/nat/os_windows.zig	Windows
+src/whp.zig	Windows

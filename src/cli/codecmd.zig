@@ -44,28 +44,6 @@ pub fn allowFor(words: []const []const u8) []const u8 {
     return allow;
 }
 
-/// The value of `--net`: the loopback addresses, and the host and the
-/// port of the URL of the model server when the URL is http.
-pub fn netPolicy(a: std.mem.Allocator, url: ?[]const u8) ![]const u8 {
-    const loop = "allow=127.0.0.0/8,::1";
-    const u = url orelse return loop;
-    if (!std.mem.startsWith(u8, u, "http://")) return loop;
-    const rest = u["http://".len..];
-    const end = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
-    const hostport = rest[0..end];
-    if (hostport.len == 0 or std.mem.indexOfAny(u8, hostport, ", ") != null) return loop;
-    const port = if (std.mem.indexOfScalar(u8, hostport, ':') == null) ":80" else "";
-    return std.fmt.allocPrint(a, "{s},{s}{s}", .{ loop, hostport, port });
-}
-
-test netPolicy {
-    const a = std.testing.allocator;
-    try std.testing.expectEqualStrings("allow=127.0.0.0/8,::1", try netPolicy(a, null));
-    const s = try netPolicy(a, "http://192.168.1.5:8080/v1/chat/completions");
-    defer a.free(s);
-    try std.testing.expectEqualStrings("allow=127.0.0.0/8,::1,192.168.1.5:8080", s);
-}
-
 /// Runs WORDS and gives the exit code.
 pub fn run(it: *tcl.Interp, out: *Io.Writer, in: *Io.Reader, words: []const []const u8) !u8 {
     const a = it.alloc();

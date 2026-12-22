@@ -16,6 +16,17 @@ The last lines of a run:
 tcl-tests: 1529 pass, 0 fail, 0 skip, 14 files
 ```
 
+`--list=ROOT` prints the names of the tests and runs none.
+
+## dead-tests.tcl and dead-tests.tsv
+
+The check for a test of `src/` that `zig build test` never runs, and the files with a reason, such as a test for Windows. [Testing](../../docs/dev/testing.md#a-test-that-never-runs) has the rule.
+
+```sh
+zig build test-names
+tclsh tools/build/dead-tests.tcl
+```
+
 ## tcl_tests.zig
 
 The program of the Tcl unit tests. It calls the test host of `src/testhost.zig`, which runs the files of `tests/unit/`. `zig build test` runs it and prints the line `tcl-tests:` above.

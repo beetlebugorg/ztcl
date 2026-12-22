@@ -180,6 +180,8 @@ pub const benchcmd = @import("cli/benchcmd.zig");
 pub const topcmd = @import("cli/topcmd.zig");
 pub const topui = @import("cli/topui.zig");
 pub const usage = @import("cli/usage.zig");
+pub const cliwords = @import("cli/cliwords.zig");
+pub const libpath = @import("cli/libpath.zig");
 pub const scriptallow = @import("cli/scriptallow.zig");
 /// The question for the consent of the user before a run, for `ztk run`.
 pub const consent = @import("cli/consent.zig");
@@ -429,6 +431,12 @@ test {
     _ = project;
     _ = initcmd;
     _ = runcmd;
+    _ = usage;
+    _ = cliwords;
+    _ = libpath;
+    _ = benchcmd;
+    _ = bugcmd;
+    _ = @import("tensor/ptx_attn.zig");
     _ = extensions;
     _ = testcmd;
     _ = topcmd;

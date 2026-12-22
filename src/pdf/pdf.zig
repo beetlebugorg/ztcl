@@ -58,4 +58,5 @@ test {
     _ = edit;
     _ = labels;
     _ = @import("fuzz.zig");
+    _ = annot;
 }

@@ -244,7 +244,7 @@ pub const Indexer = struct {
     fn finish(ix: *Indexer) void {
         if (ix.fault != .none) return;
         // A sequence that wants bytes after the end of the input.
-        if (ix.hex_carry != 0) {
+        if (ix.hex_carry != 0 or (ix.prev_escape != 0 and ix.prev_in_string != 0)) {
             ix.fault = .escape;
             ix.fault_at = ix.input.len;
         } else if (ix.carry & 0x3F != 0) {
@@ -474,8 +474,7 @@ pub const Scalar = struct {
             s.escape = c == '\\' and !escaped;
             if (s.in_string) {
                 if (c < 0x20) {
-                    s.fault = .control;
-                    s.fault_at = s.pos;
+                    s.blockFault(.control);
                     return n;
                 }
                 var bad = false;
@@ -488,8 +487,7 @@ pub const Scalar = struct {
                     if (c == 'u') s.hex_need = 4;
                 }
                 if (bad) {
-                    s.fault = .escape;
-                    s.fault_at = s.pos;
+                    s.blockFault(.escape);
                     return n;
                 }
                 if (c == '"' and !escaped) s.in_string = false;
@@ -522,7 +520,13 @@ pub const Scalar = struct {
             // The order of `Indexer.finish`: an escape that needs a byte
             // after the end (after a backslash, or a hex digit of `\u`)
             // comes first, as in the vector form.
-            if (s.in_string and (s.escape or s.hex_need > 0)) {
+            const rest = s.input.len % 64;
+            if (rest != 0 and s.utf8.need != 0) {
+                // The vector form checks a part of a block with spaces
+                // after it, so the cut sequence is a fault of the block.
+                s.fault = .utf8;
+                s.fault_at = s.input.len - rest;
+            } else if (s.in_string and (s.escape or s.hex_need > 0)) {
                 s.fault = .escape;
                 s.fault_at = s.input.len;
             } else if (s.utf8.need != 0) {
@@ -535,23 +539,57 @@ pub const Scalar = struct {
         }
         return n;
     }
+
+    /// Sets the fault `first` at the place of the scan, or the fault that
+    /// the vector form gives for the same block. That form checks a whole
+    /// block of 64 bytes at a time: first its UTF-8, then the control
+    /// bytes in strings, then the escapes.
+    fn blockFault(s: *Scalar, first: Fault) void {
+        s.fault = first;
+        s.fault_at = s.pos;
+        const start = s.pos & ~@as(usize, 63);
+        const end = @min(start + 64, s.input.len);
+        var u = s.utf8;
+        u.run(s.input[s.pos + 1 .. end]);
+        if (u.bad or (end - start < 64 and u.need != 0)) {
+            s.fault = .utf8;
+            s.fault_at = start;
+            return;
+        }
+        if (first != .escape) return;
+        // A quote in place of a hex digit ends the string.
+        var in_string = s.input[s.pos] != '"';
+        var escape = s.escape;
+        for (s.input[s.pos + 1 .. end], s.pos + 1..) |c, i| {
+            const escaped = escape;
+            escape = c == '\\' and !escaped;
+            if (in_string and c < 0x20) {
+                s.fault = .control;
+                s.fault_at = i;
+                return;
+            }
+            if (c == '"' and !escaped) in_string = !in_string;
+        }
+    }
 };
 
-fn indexAll(input: []const u8, comptime form: enum { next, native, scalar }, out: *std.ArrayList(u32)) !Fault {
+const Found = struct { fault: Fault, at: usize };
+
+fn indexAll(input: []const u8, comptime form: enum { next, native, scalar }, out: *std.ArrayList(u32)) !Found {
     const a = std.testing.allocator;
     const buf = try a.alloc(u32, buf_len);
     defer a.free(buf);
     if (form == .scalar) {
         var s = Scalar.init(input);
         while (!s.done() and s.fault == .none) try out.appendSlice(a, buf[0..s.next(buf)]);
-        return s.fault;
+        return .{ .fault = s.fault, .at = s.fault_at };
     }
     var ix = Indexer.init(input);
     while (!ix.done() and ix.fault == .none) {
         const n = if (form == .next) ix.next(buf) else ix.nextWith(buf, native);
         try out.appendSlice(a, buf[0..n]);
     }
-    return ix.fault;
+    return .{ .fault = ix.fault, .at = ix.fault_at };
 }
 
 test "the form of next, the form of this build, and Scalar agree" {
@@ -560,11 +598,12 @@ test "the form of next, the form of this build, and Scalar agree" {
     const r = prng.random();
     const alphabet = "{}[]:,\" \\\n\tabc0123-.eEtrufnl\xc3\xa9\x80";
     var text: [3000]u8 = undefined;
-    for (0..300) |round| {
-        const len = r.uintLessThan(usize, text.len);
+    for (0..3000) |round| {
+        // Each length up to 200 bytes in turn, then long texts.
+        const len = if (round < 2700) round / 2 % 200 else r.uintLessThan(usize, text.len);
         for (text[0..len]) |*c| c.* = alphabet[r.uintLessThan(usize, alphabet.len)];
         // Half the rounds: a valid document of strings and numbers.
-        if (round % 2 == 0) {
+        if (round % 2 == 0 and len > 2) {
             var w: usize = 0;
             text[0] = '[';
             w = 1;
@@ -588,13 +627,13 @@ test "the form of next, the form of this build, and Scalar agree" {
         const fz = try indexAll(text[0..len], .scalar, &z);
         try std.testing.expectEqual(fy, fx);
         try std.testing.expectEqualSlices(u32, y.items, x.items);
-        // The fault of each form is the same, so the message of an error
+        // The fault of each form and its place are the same, so the message of an error
         // is the same in a build with no vector form (ztcl#1306).
         try std.testing.expectEqual(fy, fz);
-        if (fy == .none) try std.testing.expectEqualSlices(u32, z.items, y.items);
+        if (fy.fault == .none) try std.testing.expectEqualSlices(u32, z.items, y.items);
     }
     // An escape that the end of the input cuts.
-    for ([_][]const u8{ "\"\\", "\"\\u", "\"\\u12", "[\"a\\", "\"\\\\", "\"\\u12\"", "1\\" }) |t| {
+    for ([_][]const u8{ "\"\\", "\"\\u", "\"\\u12", "[\"a\\", "\"\\\\", "\"\\u12\"", "1\\", "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\", "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xc3", "\"\\q\xff\"", "\"\\q\n\"", "\"\\q\" \n", "\"\\u1\"\n\"" }) |t| {
         var y: std.ArrayList(u32) = .empty;
         defer y.deinit(a);
         var z: std.ArrayList(u32) = .empty;
