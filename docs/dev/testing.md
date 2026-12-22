@@ -164,6 +164,26 @@ CAP tools/bench/size-report.tcl --check    # fails above the budget
 
 The workflow `size.yml` runs the report on x86-64 Linux, arm64 macOS, and x86-64 Windows and puts the table in the summary of the job. The gate of the full size applies to x86-64 Linux only.
 
+## Dependencies, sizes, and the start
+
+`tools/bloat.tcl` checks the programs against the list `ci/bloat.txt`. It builds nothing.
+
+```sh
+tclsh tools/bloat.tcl deps                     # build.zig.zon and the C files in git
+tclsh tools/bloat.tcl libs PROGRAM...          # the dynamic libraries of a program of Linux or macOS
+tclsh tools/bloat.tcl size FILE|FOLDER...      # the files of a release
+tclsh tools/bloat.tcl start debug|release PROGRAM
+```
+
+- **`deps`:** each package has a row with its license, its source, and the file of the license text. Each C, C++, Objective-C, or assembly file in git matches a row.
+- **`libs`:** each library that a program loads at its start has a row `lib load`. Each library that a program names, to open it later, has a row `lib load` or `lib open`. `tools/pe-imports.tcl` checks the DLLs of a Windows program.
+- **`size`:** the budget of a file is the size of its row, which is the size in 1.0.0-beta.26, and the margin of 10 %. A file with no row fails. `ztcl.wasm` has its budget in `tools/bench/size-report.tcl`.
+- **`start`:** the count of user instructions of one run of `ci/start.tcl`, which `perf stat` gives, is at most the count of the row and 10 %. The load of the machine does not change the count. On a machine with no counter, such as most CI runners, the check prints `skip`. The row `debug` is for a Debug build with `-Dcext=true`, and the row `release` is for the program of a release archive.
+
+A failure names the row to add or to change. A change that raises a row gives the reason in its commit. A new package or library needs the approval of the owner first.
+
+The check `bloat` of `./dev check` runs `deps`, `libs`, and `start debug`, and `tests/bloat.tcl`, which shows that each part fails on a wrong input. The release workflow runs `libs` and `size`, also in a dry run.
+
 ## The outside numbers
 
 `tools/bench/bench-stdlib.tcl` compares ztcl with other runtimes on the benchmarks of [the plan](stdlib.md#performance-targets): JSON, HTTP, TLS, and SQLite. `bench/stdlib/` has the programs of each runtime and `fetch.sh`, which fetches the data files and the C parsers and checks a SHA-256 of each file. The repository has no copy of them.

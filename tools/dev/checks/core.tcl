@@ -67,6 +67,20 @@ check file-size core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tools/build/file-size.tcl
 }
 
+# The packages, the C sources, the dynamic libraries, and the start of the
+# Debug `ztcl` program against ci/bloat.txt, and the test of that tool
+# (tools/bloat.tcl, ztcl#188).
+check bloat core -needs git {
+    set z [shellQuote [runner]]
+    set tool "$z --allow file,channels,exec,env --tclsh"
+    sh -cases $tool tests/bloat.tcl
+    sh -cases $tool tools/bloat.tcl deps
+    if {$::tcl_platform(platform) eq "unix"} {
+        sh -cases $tool tools/bloat.tcl libs $z
+        sh -cases $tool tools/bloat.tcl start debug $z
+    }
+}
+
 # The review marks of the ledger: the lines "Reviewer:" and "Review:" of
 # a land (ztcl#2522).
 check ledger-reviews core {

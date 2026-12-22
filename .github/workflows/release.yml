@@ -120,6 +120,9 @@ jobs:
               (cd pkg && zip -qr "../dist/$name.zip" "$name")
               ;;
             *)
+              # Each dynamic library is in ci/bloat.txt (ztcl#188).
+              command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+              tclsh tools/bloat.tcl libs "out/$T/bin/ztcl"
               cp "out/$T/bin/ztcl" "pkg/$name/"
               tar -C pkg -czf "dist/$name.tar.gz" "$name"
               ;;
@@ -305,6 +308,9 @@ jobs:
           n=$(ls dist | wc -l)
           ls dist
           test "$n" -eq 12 || test "$n" -eq 29
+          # Each file is in its budget (ci/bloat.txt, ztcl#188).
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh tools/bloat.tcl size dist
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
       # A run by hand from a branch never publishes, so a test of this
       # file on a branch cannot change a release.
