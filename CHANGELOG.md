@@ -2,6 +2,75 @@
 
 ## Unreleased
 
+## v1.0.0-beta.27 (2026-12-22)
+
+Security fixes: a script of an event runs in the interpreter that set it, an alias with a trace goes when its target interpreter goes, and a value of `ztcl.project` cannot add a capability. More of the Tcl C API in libztcl, with its reference; VM guest disks with a GPT; less memory for small child interpreters
+
+### Core
+
+- **A small child interpreter takes pages of 1 KB for blocks of at most 1 KB.** Children share 4 KB blocks of memory cut into four pages, and each page counts for its own child. A child with the Tk library script goes from 293 KB to 188 KB, and an empty safe child that ran a short loop from 100 KB to 52 KB.
+- **A child can have a heap of its own.** `ztcl_set_child_heap(h, 1)` (Zig: `Interp.child_own_heap`) gives each later child of `interp create` a heap of its own. Its count of `interp limit memory` then depends only on its own scripts: the garbage of the parent no longer moves the step at which it stops. The parent and its limits still count the bytes of the child. `interp share` and `interp transfer` of a channel between two heaps fail for now.
+- **A child with a heap of its own stops at the same step with the JIT and without it.** Its limit of `interp limit memory` counted other memory too, such as the machine code of the JIT and the tables of the compiler, so the JIT could change the step at which the child stopped. The limit now counts the pages of the heap, as it does for a child on the heap of its parent.
+- **A `read` of a directory no longer asks for gigabytes of memory.** Some file systems give a directory a length near 2^63, and `read` reserved a buffer for it. With a memory limit, the script got an error of the memory in place of `is a directory`. A length above 1 GiB now reserves nothing, and the buffer grows with the bytes that come (#2570).
+- **A channel whose handler is gone fails with "Owner lost".** A script crashed the host when it used a channel of `chan create`, or a channel with a transform of `chan push`, after the interpreter that made it was deleted. Each command that calls the handler now gives the error of Tcl. A transform of `zlib push` works on. An error of a handler that runs in another interpreter now goes to the interpreter that uses the channel.
+- **A steadier test of ended coroutines** (#2582): the memory limit of the test leaves room for several strings that old words of the native stack still name, so it no longer fails now and then.
+- **An interpreter no longer runs the `fileevent` script of another interpreter.** A channel had one script for each event, which all interpreters that held it shared. A child, also a safe child, could set a script on a channel that its parent shared with it, and the event loop of the parent ran that script in the parent, with the commands of the parent. Each interpreter now has its own scripts on a channel, as in Tcl.
+- **A Debug `ztcl` in a small VM guest:** when the thread with the large native stack cannot start, `ztcl` runs on its main thread with the normal native limit, and no longer exits at start.
+- **An alias with an execution trace goes when its target interpreter is deleted.** The alias stayed, and the next call of it read freed memory and could crash the host. It is now an invalid command name, as in Tcl. `interp aliases` also lists an alias with a trace.
+
+### Compatibility
+
+- **`Tcl_AllowExceptions` in libztcl**: the next top-level eval gives a break, a continue, or a return as its code, as in Tcl; libztcl gave an error (#2407).
+- **Async handlers and `Tcl_InterpActive` in libztcl**: a marked handler of `Tcl_AsyncCreate` runs after an eval of C, as in Tcl, and `Tcl_InterpActive` gives 1 inside a command of a top-level script (#2407).
+- **A second `Tcl_CreateChild` of libztcl works**: the collector could free the name of a child while its setup ran, so the call gave NULL (#2407).
+- **libztcl has `Tcl_DoWhenIdle` and `Tcl_CancelIdleCall`**: `Tcl_DoOneEvent` with `TCL_IDLE_EVENTS` runs the idle handlers (#2407).
+- **libztcl keeps an interpreter that `Tcl_Preserve` holds** until the last `Tcl_Release` after `Tcl_DeleteInterp`, and `Tcl_InterpDeleted` gives 1 in that time, as in Tcl. It freed the interpreter at once (#2407).
+- **libztcl appends with `TCL_APPEND_VALUE` and `TCL_LIST_ELEMENT`** in `Tcl_SetVar`, `Tcl_SetVar2`, `Tcl_SetVar2Ex`, and `Tcl_ObjSetVar2`, as Tcl does. It set the variable to the new value (#2407).
+- **`Tcl_SetSystemEncoding` in libztcl** sets `encoding system` of the interpreter too, as in Tcl (#2407).
+- **libztcl runs more programs of the Tcl 9 headers**: it has `Tcl_CreateChild`, `Tcl_GetChild`, and `Tcl_GetParent`; `Tcl_FindHashEntry` works; and `Tcl_InitStubs` checks the version (#2407).
+- **Command tokens and traces in libztcl**: `Tcl_CreateObjTrace` and `Tcl_CreateTrace` with a level of 0 trace each level, as in Tcl, and `Tcl_GetCommandInfoFromToken` gives an `objProc` for a command of the core (#2407).
+- At the level 9.1, an error of a directory (EISDIR) says "is a
+  directory", in the message and in the error code, as Tcl 9.1 does.
+  Tcl 8.6 still says "illegal operation on a directory" (#2570).
+- **`file executable` on Windows** (#2575): it gives 1 for a file with the extension `.exe`, `.com`, `.cmd`, or `.bat`, and `file stat` and `glob -types x` agree with it, as in Tcl.
+- **`auto_execok` on Windows** (#2576): the path has `/` at the level 8.6 and `\` at the level 9.1, as in Tcl.
+- **A `TCL_ARGV_GENFUNC` handler of a C package counts the words it used in the API of Tcl 8.6.** With the API of 8.6, `Tcl_ParseArgsObjv` now takes the return of the handler as the count of the words used, as tclsh 8.6 does. The API of Tcl 9 keeps the count of the words left.
+
+### JIT
+
+- **A stack walk through WebAssembly code on Windows** (#2577): the code of a wasm module has its own unwind info, so a debugger or a Debug build that walks the stack there no longer faults.
+
+### Modules
+
+- **The end of an utterance in a speech stream:** `MODEL stream -end SCRIPT` runs SCRIPT once for each utterance, after its silence, with the text of the whole utterance, and gives no final text before it. An app that talks back starts its answer there (#2566).
+- **Byte arrays on the 6502 boards:** `ztcl::board::array NAME SIZE byte` makes an array of 1 byte for each element on the C64, the C128, and the NES, from 0 to 255, so a game can keep the cells of a map or a value for each column of the screen in the 2 KB of NES RAM (#2572).
+- **A guest of `ztcl::vm` on macOS finds its root disk at each boot.** ztcl probed the virtio devices of a guest in parallel, so the names `/dev/vda` and `/dev/vdb` could swap, and about one boot in six of `vm-image-v2` stopped with "verity: Hash device is too small". The devices of an image that names its disks `/dev/vdX` now probe in order.
+- **The disks of the guest image are GPT disks, named by PARTUUID.** The build of the image (`tools/vm-guest/image.tcl`, `tools-disk.tcl`) puts the squashfs and its dm-verity tree of each disk in one GPT partition with a PARTUUID from its root hash, and the command line names the partition by it, so the guest boots with its disks in any order. The manifest gives the offset of the partition in `partition_offset`. ztcl gives the parallel probe of the virtio devices on macOS only to such an image. `tools/vm-guest/test-disk-order.tcl` boots a release in QEMU with the disks in both orders, in the workflow `VM guest`. The next image is `vm-image-v3`; `vm-image-v1` and `vm-image-v2` stay fetchable.
+- **The packages of the guest image (#2574):** BusyBox 1.37.0-r35 in place of r32, which Alpine no longer serves, so the image builds again.
+
+### Docs
+
+- **The Tcl C API reference** (`docs/capi/`): the functions of interpreters, results, values, commands, errors, variables, lists, dicts, channels, the event loop, dynamic strings, hash tables, packages, namespaces, child interpreters, threads, evaluation, expressions, encodings, characters, numbers, formats, the handlers and data of an interpreter, and command tokens and traces, each with an example that runs on Tcl and on libztcl (#2407).
+- **The docs build:** when the npm package of the release in `ZTCL_VERSION` is not published yet, the playground takes the latest package on npm, with a warning, and the docs build no longer stops.
+- The download page and the docs build name 1.0.0-beta.26.
+- The docs build takes ztcl 1.0.0-beta.25 until the npm package of 1.0.0-beta.26 is published.
+
+### Tools
+
+- **`ztcl build --tensor-threads N` and the project key `limits {tensor-threads N}`** set the count of threads of `ztcl::tensor` in a built program, which has 1 by default (#1858).
+- `ztcl top` shows the proc of a busy thread in a loop with no call, and
+  of an interp that allocates before its next limit check. A request of
+  the observe service was lost there (#2578).
+- **The plan of a release:** one section says how the owner signs a release on their own machine and what each publish step checks.
+- **The docs site:** the pages of the Tcl C API build again: the site shows the marked C examples as they are.
+- **The lander commits each change as the owner**: `./dev land` rewrites each commit of a branch in its rebase, also a branch that is already on main, so no commit reaches main with the committer of another machine.
+- The lander refuses a commit whose author or committer is not the `identity` of its settings.
+- The lander refuses a change that adds a link to an absolute path or out of the tree, such as a link of a cache folder.
+- **A value of `ztcl.project` cannot have a line end or a NUL.** Before, a line end in `read_only` or `write` added a line to the manifest of the program, and that line could turn on a capability with no question of `ztcl run`. The writer of the manifest checks for it too. A line end between the elements of a list stays valid.
+- **The VM guest workflow:** the step that boots the disks in both orders updates the package index before it installs QEMU, so an old index no longer stops the run.
+- **The VM image test:** the test of a changed root disk changes the first byte of the partition, not the protective MBR of the GPT disk of vm-image-v3.
+- **Trusted people:** `.github/VOUCHED.td` lists the people whom the owner trusts, in the format of vouch. Work on an issue from a vouched person starts with no approval of the owner. `tools/vouch.tcl` reads and writes the list.
+
 ## v1.0.0-beta.26 (2026-12-21)
 
 The proposals of WebAssembly 3.0 in the wasm engine of `ztcl::wasm`, with the spec tests and SIMD in the JIT; `ztcl::csv`; NES cartridges from `ztcl::c64`; smaller child interpreters and one copy of the compiled code for the interps of a process; `clock` and the event loop on by default in the `ztcl` program; `interp limit PATH memory` and `interp create -capabilities`
