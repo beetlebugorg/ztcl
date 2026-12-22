@@ -1445,13 +1445,13 @@ pub fn commandGone(it: *Interp, c: *interp.Command) void {
 
 // ---- The call chain ----
 
+/// Adds a method to a chain. One that the chain has already goes to the
+/// end of it.
 fn addLink(a: std.mem.Allocator, out: *std.ArrayList(Link), m: *Method, filter: bool) Error!void {
-    if (!filter) {
-        for (out.items, 0..) |l, i| {
-            if (l.m == m and !l.filter) {
-                _ = out.orderedRemove(i);
-                break;
-            }
+    for (out.items, 0..) |l, i| {
+        if (l.m == m and l.filter == filter) {
+            _ = out.orderedRemove(i);
+            break;
         }
     }
     try out.append(a, .{ .m = m, .filter = filter });
@@ -1495,6 +1495,13 @@ fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.Arra
     for (cls.supers.items) |s| try classLinks(a, s, name, out, filter, depth + 1, part, rest);
 }
 
+/// The links of a class for its instances: the mixins of the class and of
+/// its ancestors first.
+fn instanceLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, view: View) Error!void {
+    try classLinks(a, c, name, out, filter, 0, 1, view);
+    try classLinks(a, c, name, out, filter, 0, 2, view);
+}
+
 /// The delegates of a class object and of its ancestors, as implicit
 /// mixins of the class object (TIP 478: classmethod).
 fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32, view: View) Error!void {
@@ -1527,12 +1534,21 @@ fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Li
     try classLinks(a, o.class, name, out, filter, 0, 2, view);
 }
 
-fn classFilters(a: std.mem.Allocator, c: *Object, out: *std.ArrayList([]const u8), depth: u32) Error!void {
+/// The names of the filters of a class, each name one time. `seen` has
+/// the names of the classes before it.
+fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u8), out: *std.ArrayList([]const u8), depth: u32) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
-    for (cls.mixins.items) |m| try classFilters(a, m, out, depth + 1);
-    for (cls.filters.items) |f| try out.append(a, f);
-    for (cls.supers.items) |s| try classFilters(a, s, out, depth + 1);
+    for (cls.mixins.items) |m| try classFilters(a, m, seen, out, depth + 1);
+    for (cls.filters.items) |f| {
+        for (seen.items) |s| {
+            if (eql(s, f)) break;
+        } else {
+            try seen.append(a, f);
+            try out.append(a, f);
+        }
+    }
+    for (cls.supers.items) |s| try classFilters(a, s, seen, out, depth + 1);
 }
 
 /// The chain of a method call: the filters, then the methods. With
@@ -1541,21 +1557,15 @@ fn classFilters(a: std.mem.Allocator, c: *Object, out: *std.ArrayList([]const u8
 fn chainOf(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), public: bool) Error!void {
     const a = it.alloc();
     var filters: std.ArrayList([]const u8) = .empty;
-    if (!o.filtering) for (o.rd().mixins.items) |m| try classFilters(a, m, &filters, 0);
     if (!o.filtering) {
-        for (o.rd().filters.items) |f| try filters.append(a, f);
-        try classFilters(a, o.class, &filters, 0);
+        // A name in the list of the object does not stop the same name of
+        // a class: that one moves its methods to the end.
+        var seen: std.ArrayList([]const u8) = .empty;
+        for (o.rd().mixins.items) |m| try classFilters(a, m, &seen, &filters, 0);
+        try filters.appendSlice(a, o.rd().filters.items);
+        try classFilters(a, o.class, &seen, &filters, 0);
     }
-    var seen: std.ArrayList([]const u8) = .empty;
-    for (filters.items) |f| {
-        var dup = false;
-        for (seen.items) |s| {
-            if (eql(s, f)) dup = true;
-        }
-        if (dup) continue;
-        try seen.append(a, f);
-        try methodLinks(it, o, f, out, true, .all);
-    }
+    for (filters.items) |f| try methodLinks(it, o, f, out, true, .all);
     try methodLinks(it, o, name, out, false, if (public) .{ .public = true } else .all);
 }
 
@@ -3586,12 +3596,13 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
         var chain: std.ArrayList(Link) = .empty;
         const name = try it.str(args[1]);
         var filters: std.ArrayList([]const u8) = .empty;
-        try classFilters(a, o, &filters, 0);
-        for (filters.items) |f| try classLinks(a, o, f, &chain, true, 0, 0, .all);
+        var seen: std.ArrayList([]const u8) = .empty;
+        try classFilters(a, o, &seen, &filters, 0);
+        for (filters.items) |f| try instanceLinks(a, o, f, &chain, true, .all);
         const before = chain.items.len;
-        try classLinks(a, o, name, &chain, false, 0, 0, .{ .public = true });
+        try instanceLinks(a, o, name, &chain, false, .{ .public = true });
         if (chain.items.len == before) {
-            try classLinks(a, o, "unknown", &chain, false, 0, 0, .all);
+            try instanceLinks(a, o, "unknown", &chain, false, .all);
             return callList(it, o, chain.items, "unknown", true);
         }
         return callList(it, o, chain.items, name, false);
