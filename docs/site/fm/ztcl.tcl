@@ -20,7 +20,8 @@
 # - html: the Run links, the first link of a command in a lesson, the
 #   placeholders of a heading, the charts with a dark form, the shell of
 #   the course, the icon of the PDF, and the index of the reference;
-# - nav: the commands of the reference in the menu;
+# - nav: the commands of the reference in the menu, and the buttons that
+#   show them by group or from A to Z;
 # - files: also pdf-pages.txt, the pages of the book ztcl.pdf;
 # - head: the scripts of a page;
 # - files: the redirects of old page paths;
@@ -32,6 +33,8 @@
 
 package require ztcl::json
 package require ztcl::markdown
+# nameorder: the order of each list of commands.
+eval [fm::read tools/docs/name-order.tcl]
 
 namespace eval z {
     variable site https://beetlebug.org/ztcl/
@@ -248,6 +251,11 @@ proc z::reference {known} {
             append sections "<section class=\"ref-area\"><h2 id=\"$area\">[esc $label]</h2><ul class=\"ref-list\">$rows</ul></section>"
         }
     }
+    # The place of each command from A to Z, for the rail of the menu.
+    set place [dict create]
+    foreach at [nameorder [concat {*}[lmap e $entries { list [dict get $e name] reference/[slug [dict get $e name]]/ }]]] {
+        dict set place $at [dict size $place]
+    }
     # The commands of the rail of the menu, and the links to the previous
     # and the next page of the reference in its order: each command, then
     # its subcommands.
@@ -255,7 +263,8 @@ proc z::reference {known} {
     foreach p $out {
         set at [dict get $p page]
         if {[regexp {^reference/[^/]+/$} $at]} {
-            lappend refTops [dict get $p title] $at [expr {[dict exists $refArea $at] ? [dict get $refArea $at] : ""}]
+            lappend refTops [dict get $p title] $at [expr {[dict exists $refArea $at] ? [dict get $refArea $at] : ""}] \
+                [expr {[dict exists $place $at] ? [dict get $place $at] : [dict size $place]}]
         }
     }
     set n [llength $out]
@@ -279,8 +288,43 @@ proc z::reference {known} {
     # The field of the index is a field of the search panel with the
     # filter command: (web/panel.tcl, addLocal): the same engine, and it
     # hides the rows of the list that are not results.
-    set refIndex "<form class=\"search fm-search fm-local\" role=\"search\" action=\"../search/\" method=\"get\"><label class=\"visually-hidden\" for=\"ref-q\">Find a command</label><input id=\"ref-q\" type=\"search\" name=\"q\" placeholder=\"Find a command: lsort, dict, socket\" autocomplete=\"off\" spellcheck=\"false\" data-fm-pills=\"command:\" data-fm-filter=\".ref-list li\" data-fm-group=\".ref-area\" data-fm-none=\".ref-none\"></form><p class=\"ref-none\" hidden>No command matches.</p>$sections"
+    set refIndex "<form class=\"search fm-search fm-local\" role=\"search\" action=\"../search/\" method=\"get\"><label class=\"visually-hidden\" for=\"ref-q\">Find a command</label><input id=\"ref-q\" type=\"search\" name=\"q\" placeholder=\"Find a command: lsort, dict, socket\" autocomplete=\"off\" spellcheck=\"false\" data-fm-pills=\"command:\" data-fm-filter=\".ref-list li\" data-fm-group=\".ref-area\" data-fm-none=\".ref-none\"></form><p class=\"ref-none\" hidden>No command matches.</p>[azList $entries $ref2]$sections"
     return $out
+}
+
+# The list of each command from A to Z above the groups of the index: each
+# name of an entry one time, with a row of links to the letters. A name
+# such as thread::send links to the page of the subcommand "thread send"
+# when the reference has one (REF2: the title and the path of each page),
+# else to the page of its entry.
+proc z::azList {entries ref2} {
+    set links [dict create]
+    # The name of an entry links to its own page, so these names go first.
+    foreach e $entries { dict set links [dict get $e name] reference/[slug [dict get $e name]]/ }
+    foreach e $entries {
+        set name [dict get $e name]
+        foreach n [names $e] {
+            if {[dict exists $links $n]} { continue }
+            set sub "$name [namespace tail $n]"
+            dict set links $n [expr {[dict exists $ref2 $sub] ? [dict get $ref2 $sub] : "reference/[slug $name]/"}]
+        }
+    }
+    set jump ""
+    set out ""
+    set last ""
+    foreach n [nameorder [concat {*}[lmap n [dict keys $links] { list $n $n }]]] {
+        set letter [string toupper [string index $n 0]]
+        if {$letter ne $last} {
+            if {$last ne ""} { append out "</ul>" }
+            set id az-[string tolower $letter]
+            append jump "<a href=\"#$id\">[esc $letter]</a>"
+            append out "<h3 id=\"$id\">[esc $letter]</h3><ul class=\"ref-names\">"
+            set last $letter
+        }
+        append out "<li><a href=\"[rel reference/ [dict get $links $n]]\"><code>[string map {:: ::<wbr>} [esc $n]]</code></a></li>"
+    }
+    if {$last ne ""} { append out "</ul>" }
+    return "<section class=\"ref-az\"><h2 id=\"a-to-z\">A to Z</h2><nav class=\"ref-letters\" aria-label=\"Letters\">$jump<a href=\"#by-group\">By group</a></nav>$out</section><span id=\"by-group\"></span>"
 }
 
 # The href of a link of a page of the reference (build-docs.py ref_link).
@@ -810,7 +854,7 @@ proc z::nestRows {rows ns} {
         }
         set group [lrange $rows $i [expr {$j - 1}]]
         set open 0
-        foreach r $group { if {[lindex $r 2] ne ""} { set open 1 } }
+        foreach r $group { if {[string match *aria-current* [lindex $r 2]]} { set open 1 } }
         set inner [z::nestRows $group $child]
         # The namespace ztcl is the top of most commands: no group.
         if {$child eq "ztcl"} {
@@ -851,6 +895,11 @@ proc z::nsTail {name ns} {
 # The rail of the reference: each command after the entry "Commands" of
 # the group Reference. The command of the page is the current entry, and
 # the command of a page of a subcommand is marked too (ztcl#1287).
+#
+# Two buttons show the commands by group or from A to Z (ztcl#1383).
+# data-az is the place of a command from A to Z: the script of
+# style/page.html makes that list from the links of the groups, so a page
+# has each link one time. The buttons are hidden with no script.
 proc z::nav {page nav} {
     variable refTops
     set p [dict get $page page]
@@ -858,13 +907,13 @@ proc z::nav {page nav} {
     # index of the reference. The group of the command of the page is
     # open; the other groups are closed.
     set groups {}
-    foreach {title top area} $refTops {
+    foreach {title top area place} $refTops {
         set mark [expr {$top eq $p ? { aria-current="page"} : [string match $top* $p] ? { aria-current="true"} : ""}]
         if {![llength $groups] || [lindex $groups end-2] ne $area} { lappend groups $area 0 "" }
         if {$mark ne ""} { lset groups end-1 1 }
-        lset groups end "[lindex $groups end]<li><a class=\"cmd\" href=\"[rel $p $top]\"$mark>[esc $title]</a></li>\n"
+        lset groups end "[lindex $groups end]<li><a class=\"cmd\" href=\"[rel $p $top]\" data-az=\"$place\"$mark>[esc $title]</a></li>\n"
     }
-    set rail ""
+    set rail "<li class=\"cmd-by\" role=\"group\" aria-label=\"Order of the commands\" hidden><button type=\"button\" data-by=\"group\" aria-pressed=\"true\">By group</button><button type=\"button\" data-by=\"az\" aria-pressed=\"false\">A to Z</button></li>\n"
     foreach {area open items} $groups {
         set items [z::nestNs $items]
         if {$area eq ""} { append rail $items; continue }
