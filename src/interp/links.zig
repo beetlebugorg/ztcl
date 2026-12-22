@@ -269,16 +269,20 @@ pub fn elemLinksGone(it: *Interp, f: *Frame) void {
         it.epoch += 1;
         const at = std.mem.indexOfScalar(*ElemLink, it.elem_list.items, link) orelse continue;
         _ = it.elem_list.swapRemove(at);
-        if (link.array.v == .undef) {
-            const m = newArray(it.alloc()) catch continue;
-            link.array.v = .{ .arr = m };
-        }
     }
 }
 
 /// Makes a cell that links to an element of an array.
 pub fn elemCell(it: *Interp, array: *Var, name: []const u8, index: []const u8) Allocator.Error!*Var {
     it.dropElem();
+    // A link to an element makes the array, as in Tcl.
+    switch (array.v) {
+        .undef => array.v = .{ .arr = try newArray(it.alloc()) },
+        .traced => |t| if (t.inner == .undef) {
+            t.inner = .{ .arr = try newArray(it.alloc()) };
+        },
+        else => {},
+    }
     const e = try it.alloc().create(ElemLink);
     e.* = .{ .array = array, .name = try it.alloc().dupe(u8, name), .index = try it.alloc().dupe(u8, index), .owner = if (it.frame == &it.global or it.frame.ns != null) null else it.frame };
     // An element link is never taken out of the count.
