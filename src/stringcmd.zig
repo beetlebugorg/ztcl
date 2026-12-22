@@ -91,7 +91,12 @@ fn globOne(pat: []const u8, p_in: usize, c_in: u21, nocase: bool) ?usize {
                 lo = ucd.toLower(lo);
                 hi = ucd.toLower(hi);
             }
-            if (ch >= @min(lo, hi) and ch <= @max(lo, hi)) hit = true;
+            if (ch >= @min(lo, hi) and ch <= @max(lo, hi)) {
+                // The first `]` after the hit closes the bracket, also
+                // one that is the end of a range.
+                hit = true;
+                while (p < pat.len and pat[p] != ']') p += 1;
+            }
         }
         if (p < pat.len) p += 1;
         return if (hit) p else null;

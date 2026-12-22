@@ -396,3 +396,12 @@ test "a backslash in a bracket of a glob pattern is a plain character (ztcl#2599
         .{ "string match {\\[a]} {[a]}", "1", "1" },
     });
 }
+
+test "the first ] after a hit closes a bracket of a glob pattern (ztcl#2599)" {
+    try check(0, &.{
+        .{ "string match {[ab-]]} a", "0", "0" },
+        .{ "string match {[ab-]]} {a]}", "1", "1" },
+        .{ "string match {[b-]]} a", "1", "1" },
+        .{ "string match {[ab-} a", "1", "1" },
+    });
+}
