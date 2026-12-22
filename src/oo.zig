@@ -2019,10 +2019,7 @@ fn cmdNext(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, head: []const Value, args: []const Value) Error!Value {
     // An object that ended has no next method, as in Tcl (bug 135804138e).
-    if (at >= c.chain.len or (c.obj.dead and c.kind == .method)) {
-        if (c.kind != .method) return Value.empty;
-        return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{"method"});
-    }
+    if (at >= c.chain.len or c.obj.dead) return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{kindWord(c)});
     const a = it.alloc();
     const words = try a.alloc(Value, c.skip + args.len);
     @memcpy(words[0..c.skip], c.argv[0..c.skip]);
@@ -2054,9 +2051,9 @@ fn cmdNextto(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     i = 0;
     while (i <= c.at and i < c.chain.len) : (i += 1) {
-        if (c.chain[i].m.owner == cls and !c.chain[i].filter) return it.failCode("TCL OO CLASS_NOT_REACHABLE", "method implementation by \"{s}\" not reachable from here", .{try it.str(argv[1])});
+        if (c.chain[i].m.owner == cls and !c.chain[i].filter) return it.failCode("TCL OO CLASS_NOT_REACHABLE", "{s} implementation by \"{s}\" not reachable from here", .{ kindWord(c), try it.str(argv[1]) });
     }
-    return it.failCode("TCL OO CLASS_NOT_THERE", "method has no non-filter implementation by \"{s}\"", .{try it.str(argv[1])});
+    return it.failCode("TCL OO CLASS_NOT_THERE", "{s} has no non-filter implementation by \"{s}\"", .{ kindWord(c), try it.str(argv[1]) });
 }
 
 fn cmdSelf(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -2453,6 +2450,15 @@ fn nsVars(it: *Interp, space: []const u8) Error![]const Value {
         try out.append(a, .{ .str = t });
     }
     return out.items;
+}
+
+/// The word for the kind of the call in an error.
+fn kindWord(c: *const Call) []const u8 {
+    return switch (c.kind) {
+        .ctor => "constructor",
+        .dtor => "destructor",
+        .method => "method",
+    };
 }
 
 /// The end of a constructor or of `<cloned>` with a code other than ok,

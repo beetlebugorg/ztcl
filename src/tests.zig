@@ -5306,6 +5306,16 @@ test "oo: a constructor that ends with a code other than ok is an error (#2599)"
     });
 }
 
+test "oo: next with no next constructor or destructor is an error (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {constructor {} {next}}; list [catch {A create a} m o] $m [dict get $o -errorcode] [info commands a]", "1 {no next constructor implementation} {TCL OO NOTHING_NEXT} {}", null },
+        .{ "oo::class create A {destructor {next}}; A create a; list [catch {a destroy} m o] $m [dict get $o -errorcode] [info commands a]", "1 {no next destructor implementation} {TCL OO NOTHING_NEXT} {}", null },
+        .{ "oo::class create A {superclass oo::class; constructor s {next $s; lappend ::r [self next]}}; A create B {method k {} {return K}}; list [[B new] k] $r", "K {{::oo::class <constructor>}}", null },
+        .{ "oo::class create A {constructor {} {nextto oo::object}}; list [catch {A new} m o] $m [dict get $o -errorcode]", "1 {constructor has no non-filter implementation by \"oo::object\"} {TCL OO CLASS_NOT_THERE}", null },
+        .{ "oo::class create A {constructor {} {lappend ::r 1}; destructor {lappend ::r d1}}; oo::class create B {superclass A; constructor {} {next; nextto B}; destructor {next; nextto B}}; list [catch {B new} m] $m $r", "1 {constructor implementation by \"B\" not reachable from here} {1 d1}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
