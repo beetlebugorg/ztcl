@@ -497,3 +497,11 @@ test "string is -failindex reads the number forms of Tcl 9.1 (ztcl#2599)" {
         .{ "string is double 1._5", "0", "0" },
     });
 }
+
+test "the digits of NaN(HEX) have no _ (ztcl#2599)" {
+    try check(0, &.{
+        .{ "string is double NaN(1_2)", "0", "0" },
+        .{ "string is double NaN(12)", "1", "1" },
+        .{ "catch {expr {double(\"NaN(1_2)\")}}", "1", "1" },
+    });
+}
