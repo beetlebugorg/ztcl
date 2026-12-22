@@ -63,6 +63,17 @@ test "regexp: the captures after a starred group take linear time (ztcl#2343)" {
     try std.testing.expectEqualStrings("1 {0 4026} {-1 -1} 8 {{0 25} {11 17} {22 25}} {aaab a aa b}", try it.str(v));
 }
 
+test "regexp: a back reference takes no cubic time (ztcl#2599)" {
+    // With no match, each start costs a constant count of units here.
+    const small = try unitsOf("regexp {(\\w+)\\s+\\1} [string repeat {abc def } 200]");
+    const large = try unitsOf("regexp {(\\w+)\\s+\\1} [string repeat {abc def } 800]");
+    try std.testing.expect(large <= 5 * small);
+    // A long text between the group and its back reference.
+    const near = try unitsOf("regexp {<(\\w+)>.*</\\1>} \"<a>[string repeat <b>x</c> 100]</a>\"");
+    const far = try unitsOf("regexp {<(\\w+)>.*</\\1>} \"<a>[string repeat <b>x</c> 400]</a>\"");
+    try std.testing.expect(far <= 5 * near);
+}
+
 test "regexp: canMatch gives the first start that more text could finish" {
     // reg-32 of Tcl 9.1: on "asd asd" each of these can only match after
     // the end, and \Z before more pattern never can.

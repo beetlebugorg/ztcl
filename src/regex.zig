@@ -14,9 +14,13 @@
 //! of the span gives the ends where it matches, and a simulation of the
 //! program of the rest, reversed, from the end of the span gives the
 //! starts where the rest matches. The split is the last (or the first)
-//! position in both, so it takes two passes over the span. A pattern with a
-//! back reference has no simulation and searches with the second pass
-//! alone. The compute limit bounds each pass.
+//! position in both, so it takes two passes over the span. The compute
+//! limit bounds each pass.
+//!
+//! In the program, a back reference is a copy of its group with no
+//! assertion. So the program matches each text that the pattern matches,
+//! and others. The simulation gives the starts and the ends, and the
+//! second pass checks each one (`Matcher.otherEnd`).
 //!
 //! Before the first match, a program with no assert and no lookahead
 //! runs as a lazy DFA over the thread lists of the simulation. Each
@@ -192,14 +196,16 @@ const Node = struct {
 };
 
 /// Sets `min_len` and `max_len` of a node and of the nodes under it.
-fn measure(n: *Node) void {
+/// Puts the node of each group in `groups`, which is empty for a
+/// pattern with no back reference.
+fn measure(n: *Node, groups: []?*Node) void {
     switch (n.kind) {
         .empty, .assert => {
             n.min_len = 0;
             n.max_len = 0;
         },
         .look => |l| {
-            measure(l.sub);
+            measure(l.sub, groups);
             n.min_len = 0;
             n.max_len = 0;
         },
@@ -207,12 +213,16 @@ fn measure(n: *Node) void {
             n.min_len = 1;
             n.max_len = 1;
         },
-        .backref => {
-            n.min_len = 0;
-            n.max_len = inf;
+        .backref => |k| {
+            const g = groups[k].?;
+            n.min_len = g.min_len;
+            n.max_len = g.max_len;
         },
         .group => |g| {
-            measure(g.sub);
+            if (groups.len != 0) if (g.cap) |k| {
+                groups[k] = n;
+            };
+            measure(g.sub, groups);
             n.min_len = g.sub.min_len;
             n.max_len = g.sub.max_len;
         },
@@ -220,7 +230,7 @@ fn measure(n: *Node) void {
             var lo: u32 = 0;
             var hi: u32 = 0;
             for (items) |x| {
-                measure(x);
+                measure(x, groups);
                 lo +|= x.min_len;
                 hi = if (hi == inf or x.max_len == inf) inf else hi +| x.max_len;
             }
@@ -231,7 +241,7 @@ fn measure(n: *Node) void {
             var lo: u32 = inf;
             var hi: u32 = 0;
             for (items) |x| {
-                measure(x);
+                measure(x, groups);
                 lo = @min(lo, x.min_len);
                 hi = @max(hi, x.max_len);
             }
@@ -239,7 +249,7 @@ fn measure(n: *Node) void {
             n.max_len = hi;
         },
         .repeat => |r| {
-            measure(r.sub);
+            measure(r.sub, groups);
             n.min_len = r.sub.min_len *| r.min;
             n.max_len = timesMax(r.sub.max_len, r.max);
             if (r.split.len != 0) {
@@ -300,10 +310,9 @@ pub const Regex = struct {
     /// (`Matcher.splitEnd`): null for a part with a lookahead or a back
     /// reference.
     parts: std.AutoHashMapUnmanaged(PartKey, ?*Part) = .empty,
-    /// The whole program as a part, for the DFA of `Matcher.oneStart`.
+    /// The whole program as a part, for the DFA of `Matcher.oneStart`,
+    /// and for the ends of `Matcher.otherEnd`.
     whole: ?*Part = null,
-    /// True when the program has a lookahead, so it has no `whole`.
-    whole_none: bool = false,
     /// Text that each match has, as UTF-8, or empty: a search with no
     /// such text after its start fails with no run of the engine
     /// (`needOf`, #2489).
@@ -372,6 +381,9 @@ const Part = struct {
     prog: []const Inst,
     /// One bit for each `Assert` of the program.
     asserts: u16,
+    /// True when the program has a lookahead, so it has no DFA. Only
+    /// the whole program can have one.
+    look: bool = false,
     dfa: ?*PartDfa = null,
 };
 
@@ -1340,9 +1352,18 @@ const Parser = struct {
 
 // ---- The program ----
 
+/// The size of a program from which a back reference has no copy of its
+/// group.
+const max_copy = 2000;
+const any_char: Set = .{ .negate = true };
+
 const Emitter = struct {
     p: *Parser,
     prog: std.ArrayList(Inst) = .empty,
+    /// The node of each group, for a copy at a back reference.
+    groups: []const ?*Node,
+    /// True in a copy of a group.
+    copy: bool = false,
 
     fn add(e: *Emitter, i: Inst) Error!u32 {
         if (e.prog.items.len >= max_prog) return e.p.fail(Fault.toobig);
@@ -1356,11 +1377,26 @@ const Emitter = struct {
 
     fn emit(e: *Emitter, n: *Node) Error!void {
         switch (n.kind) {
-            .empty, .backref => {},
+            .empty => {},
             .char => |c| _ = try e.add(.{ .char = c }),
             .set => |s| _ = try e.add(.{ .set = s }),
-            .assert => |a| _ = try e.add(.{ .assert = a }),
-            .look => |l| {
+            // The text of a group has to match again, not its place.
+            .assert => |a| if (!e.copy) {
+                _ = try e.add(.{ .assert = a });
+            },
+            .backref => |k| if (e.here() < max_copy) {
+                const copy = e.copy;
+                e.copy = true;
+                try e.emit(e.groups[k].?);
+                e.copy = copy;
+            } else {
+                // Any text: a copy of a copy can double in size.
+                const sp = try e.add(.{ .split = .{ .first = 0, .second = 0 } });
+                _ = try e.add(.{ .set = &any_char });
+                _ = try e.add(.{ .jmp = sp });
+                e.prog.items[sp].split = .{ .first = sp + 1, .second = e.here() };
+            },
+            .look => |l| if (!e.copy) {
                 const at = try e.add(.{ .look = .{ .negate = l.negate, .start = 0 } });
                 const over = try e.add(.{ .jmp = 0 });
                 e.prog.items[at].look.start = e.here();
@@ -1437,7 +1473,8 @@ fn anyRef(items: []const *Node) bool {
 
 fn canBeEmpty(n: *const Node) bool {
     return switch (n.kind) {
-        .empty, .assert, .look, .backref => true,
+        .empty, .assert, .look => true,
+        .backref => n.min_len == 0,
         .char, .set => false,
         .group => |g| canBeEmpty(g.sub),
         .cat => |items| for (items) |x| {
@@ -1557,8 +1594,9 @@ fn compileNew(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
         root = try p.parseAlt(false);
         if (p.more()) return p.fail(Fault.paren);
     }
-    measure(root);
-    var e: Emitter = .{ .p = &p };
+    const groups = try it.alloc().alloc(?*Node, if (p.has_backref) p.ncap else 0);
+    measure(root, groups);
+    var e: Emitter = .{ .p = &p, .groups = groups };
     try e.emit(root);
     _ = try e.add(.match);
     var info = p.info;
@@ -1638,6 +1676,8 @@ pub const Matcher = struct {
     p_gen: u32 = 0,
     p_ends: std.ArrayList(bool) = .empty,
     p_starts: std.ArrayList(bool) = .empty,
+    /// The ends of a match of `otherEnd`.
+    r_ends: std.ArrayList(bool) = .empty,
     /// The count of the quiet nodes that `dissect` is in. Above 0, it
     /// sets no group.
     quiet: u32 = 0,
@@ -2237,24 +2277,11 @@ pub const Matcher = struct {
                 if (lo != hi) return false;
                 return (try m.lookRun(l.start, lo)) != l.negate;
             },
-            .backref => |k| {
-                const a = m.spans[2 * @as(usize, k)] orelse return false;
-                const b = m.spans[2 * @as(usize, k) + 1] orelse return false;
-                if (hi - lo != b - a) return false;
-                for (0..b - a) |x| {
-                    var p = m.ch(a + x);
-                    var q = m.ch(lo + x);
-                    if (m.re.opts.nocase) {
-                        p = ucd.toLower(p);
-                        q = ucd.toLower(q);
-                    }
-                    if (p != q) return false;
-                }
-                return true;
-            },
+            .backref => |k| return m.sameText(k, lo, hi),
             else => {},
         }
-        const memo = !m.re.has_backref;
+        // The text of a back reference depends on the groups before it.
+        const memo = !n.ref;
         const key = @as(u64, n.id) << 44 | @as(u64, lo) << 22 | hi;
         if (memo and hi < 1 << 22 and m.memoHas(n.id, lo, hi, key)) return false;
         const ok = switch (n.kind) {
@@ -2279,6 +2306,24 @@ pub const Matcher = struct {
             if (memo and hi < 1 << 22) try m.memoAdd(n.id, lo, hi, key);
         }
         return ok;
+    }
+
+    /// True when the span has the text of the group `k`.
+    noinline fn sameText(m: *Matcher, k: u32, lo: usize, hi: usize) Error!bool {
+        const a = m.spans[2 * @as(usize, k)] orelse return false;
+        const b = m.spans[2 * @as(usize, k) + 1] orelse return false;
+        if (hi - lo != b - a) return false;
+        for (0..b - a) |x| {
+            var p = m.ch(a + x);
+            var q = m.ch(lo + x);
+            if (m.re.opts.nocase) {
+                p = ucd.toLower(p);
+                q = ucd.toLower(q);
+            }
+            if (p != q) return false;
+            try m.tick();
+        }
+        return true;
     }
 
     fn memoBit(m: *const Matcher, id: u32, lo: usize, hi: usize) usize {
@@ -2345,6 +2390,11 @@ pub const Matcher = struct {
         if (rest_max != inf and hi >= rest_max and hi - rest_max > first) first = hi - rest_max;
         var last = hi - rest_min;
         if (h.max_len != inf) last = @min(last, lo + h.max_len);
+        if (m.re.has_backref) {
+            const r = m.refEnds(items, hi - lo) orelse return false;
+            first = @max(first, lo + r[0]);
+            last = @min(last, lo + r[1]);
+        }
         if (first > last) return false;
         const lazy = h.pref == .lazy;
         // With many ends to try, the ends where the first part can stop
@@ -2389,6 +2439,33 @@ pub const Matcher = struct {
         return false;
     }
 
+    /// The least and the most characters of `items[0]` in a text of `all`
+    /// characters. A back reference to a group that is set has the length
+    /// of the group, and one to `items[0]` has the length to find.
+    noinline fn refEnds(m: *const Matcher, items: []const *Node, all: usize) ?[2]usize {
+        const h = items[0];
+        var min: usize = 0;
+        var max: usize = 0;
+        // The count of the parts with the text of `items[0]`.
+        var same: usize = 1;
+        for (items[1..]) |x| {
+            var len: [2]usize = .{ x.min_len, x.max_len };
+            if (x.kind == .backref) {
+                const k = x.kind.backref;
+                if (h.kind == .group and h.kind.group.cap == k) {
+                    same += 1;
+                    continue;
+                }
+                if (m.spans[2 * @as(usize, k)]) |a| len = @splat(m.spans[2 * @as(usize, k) + 1].? - a);
+            }
+            min +|= len[0];
+            max = if (len[1] == inf or max == inf) inf else max +| len[1];
+        }
+        if (all < min) return null;
+        const least = if (max == inf) 0 else (all -| max + same - 1) / same;
+        return .{ least, (all - min) / same };
+    }
+
     /// The least count of ends of a part where `catFrom` finds the
     /// split with `splitEnd`.
     const split_min = 8;
@@ -2405,8 +2482,8 @@ pub const Matcher = struct {
         const w = hi - lo + 1;
         try m.p_ends.resize(a, w);
         try m.p_starts.resize(a, w);
-        try m.reach(head, lo, hi, false, m.p_ends.items);
-        try m.reach(rest, lo, hi, true, m.p_starts.items);
+        _ = try m.reach(head, lo, hi, false, m.p_ends.items);
+        _ = try m.reach(rest, lo, hi, true, m.p_starts.items);
         var e: usize = if (lazy) first else last;
         while (true) {
             if (m.p_ends.items[e - lo] and m.p_starts.items[e - lo]) return @as(?usize, e);
@@ -2440,8 +2517,9 @@ pub const Matcher = struct {
     /// Sets `out[e - lo]` for each position `e` of `lo..hi` where the
     /// program matches the text from `lo` to `e`, or with a reversed
     /// program, from `e` to `hi`. A Thompson simulation: its time is the
-    /// program size times the span.
-    fn reach(m: *Matcher, part: *Part, lo: usize, hi: usize, rev: bool, out: []bool) Error!void {
+    /// program size times the span. Gives the position where the pass
+    /// ended: before the end of the span, no thread was left.
+    fn reach(m: *Matcher, part: *Part, lo: usize, hi: usize, rev: bool, out: []bool) Error!usize {
         @memset(out, false);
         const prog = part.prog;
         try m.partScratch(prog.len);
@@ -2451,8 +2529,8 @@ pub const Matcher = struct {
         var ncur: usize = 0;
         // The DFA gives the threads of a position to the simulation when
         // it has no state or no mask for them.
-        if (part_dfa) {
-            if (try m.reachDfa(part, lo, hi, rev, out, &pos, &ncur)) return;
+        if (part_dfa and !part.look) {
+            if (try m.reachDfa(part, lo, hi, rev, out, &pos, &ncur)) return pos;
         } else {
             m.partGen();
             if (try m.closure(prog, 0, pos, cur, &ncur)) out[pos - lo] = true;
@@ -2480,6 +2558,7 @@ pub const Matcher = struct {
             ncur = nn;
             pos = np;
         }
+        return pos;
     }
 
     /// The mask of the asserts `bits` at `pos`: the bits of the asserts
@@ -2607,6 +2686,7 @@ pub const Matcher = struct {
             }
         }
         try m.ticks(pending);
+        pos_out.* = pos;
         return true;
     }
 
@@ -2686,14 +2766,18 @@ pub const Matcher = struct {
     /// The part of the whole program for the DFA of a simulation with
     /// one start, or null when the program has a lookahead.
     fn wholePart(m: *Matcher) Error!?*Part {
+        const p = try m.allPart();
+        return if (p.look) null else p;
+    }
+
+    /// The part of the whole program, made on its first use.
+    fn allPart(m: *Matcher) Error!*Part {
         if (m.re.whole) |p| return p;
-        if (m.re.whole_none) return null;
-        for (m.re.prog) |i| if (i == .look) {
-            m.re.whole_none = true;
-            return null;
-        };
         const p = try m.it.alloc().create(Part);
         p.* = .{ .prog = m.re.prog, .asserts = assertBits(m.re.prog) };
+        for (m.re.prog) |i| if (i == .look) {
+            p.look = true;
+        };
         m.re.whole = p;
         return p;
     }
@@ -2802,7 +2886,7 @@ pub const Matcher = struct {
                     try m.work.append(a, sp.first);
                 },
                 .assert => |x| if (m.assertOk(x, pos)) try m.work.append(a, pc + 1),
-                .look => unreachable,
+                .look => |l| if (dry) unreachable else if ((try m.lookRun(l.start, pos)) != l.negate) try m.work.append(a, pc + 1),
                 .match => matched = true,
                 else => {
                     list[count.*] = pc;
@@ -2820,10 +2904,23 @@ pub const Matcher = struct {
             if (count < min or (max != inf and count > max)) return false;
             return (try m.runEnd(sub, lo)) >= hi;
         }
+        if (sub.kind == .backref) return m.repeatRef(sub, min, max, lo, hi);
         if (lo == hi) return try m.dissect(sub, lo, lo) or min == 0;
         if (max == 0) return false;
         if (try m.passes(sub, min, max, greedy, lo, hi, false)) return true;
         return min > 1 and sub.min_len == 0 and try m.passes(sub, min, max, greedy, lo, hi, true);
+    }
+
+    /// The repeat of a back reference: each pass has the same length.
+    noinline fn repeatRef(m: *Matcher, sub: *const Node, min: u32, max: u32, lo: usize, hi: usize) Error!bool {
+        const k = 2 * @as(usize, sub.kind.backref);
+        const len = if (m.spans[k]) |a| m.spans[k + 1].? - a else 0;
+        if (len == 0) return lo == hi and (min == 0 or m.spans[k] != null);
+        const count = (hi - lo) / len;
+        if (count * len != hi - lo or count < min or (max != inf and count > max)) return false;
+        var at = lo;
+        while (at < hi) : (at += len) if (!try m.sameText(sub.kind.backref, at, at + len)) return false;
+        return true;
     }
 
     /// Splits the text of a repeat in its passes. A pass with no text
@@ -2887,6 +2984,40 @@ pub const Matcher = struct {
         }
     }
 
+    /// The match of a pattern with a back reference from the start of the
+    /// span `b`, when `dissect` fails for `b`. The program has a copy of
+    /// the group in the place of each back reference, so it matches each
+    /// text that the pattern matches, and others. One more pass gives its
+    /// ends from that start. `dissect` tries each one, the longest (or
+    /// the shortest) first.
+    noinline fn otherEnd(m: *Matcher, b: [2]usize) Error!?[2]usize {
+        const lo = b[0];
+        const part = try m.allPart();
+        // For the shortest match, the span with the ends grows.
+        var e = b[1];
+        var hi = if (m.re.shortest) @min(m.n, e + 32) else e;
+        while (true) {
+            try m.r_ends.resize(m.it.alloc(), hi - lo + 1);
+            const stop = try m.reach(part, lo, hi, false, m.r_ends.items);
+            if (!m.re.shortest) {
+                while (e > lo) {
+                    e -= 1;
+                    if (m.r_ends.items[e - lo] and try m.dissect(m.re.root, lo, e)) return .{ lo, e };
+                }
+                return null;
+            }
+            while (e < stop) {
+                e += 1;
+                if (!m.r_ends.items[e - lo]) continue;
+                // The bit table has room for `b` alone.
+                try m.memoBits(.{ lo, e });
+                if (try m.dissect(m.re.root, lo, e)) return .{ lo, e };
+            }
+            if (stop < hi or hi == m.n) return null;
+            hi = @min(m.n, lo + 2 * (hi - lo));
+        }
+    }
+
     /// Finds the first match that starts at byte offset `from` or later.
     pub fn search(m: *Matcher, from_byte: usize) Error!bool {
         const from = m.charAt(from_byte);
@@ -2901,33 +3032,20 @@ pub const Matcher = struct {
         m.clearMemo();
         var span: ?[2]usize = null;
         if (m.re.need.len != 0 and bytescan.indexOf(m.s, @min(from_byte, m.s.len), m.re.need) == null) return false;
-        if (!m.re.has_backref) {
-            span = try m.simulate(from);
-            if (span) |b| {
-                if (m.re.ncap > 1 and m.want > 1) {
-                    try m.memoBits(b);
-                    if (!try m.dissect(m.re.root, b[0], b[1])) @memset(m.spans, null);
+        // With this one call, `simulate` is inline.
+        var at = from;
+        while (try m.simulate(at)) |b| {
+            if (m.re.has_backref or (m.re.ncap > 1 and m.want > 1)) {
+                try m.memoBits(b);
+                if (!try m.dissect(m.re.root, b[0], b[1]) and m.re.has_backref) {
+                    span = try m.otherEnd(b);
+                    if (span != null or m.re.anchored or b[0] == m.n) break;
+                    at = b[0] + 1;
+                    continue;
                 }
             }
-        } else {
-            const last = if (m.re.anchored) from + 1 else m.n + 1;
-            outer: for (from..last) |lo| {
-                var e: usize = if (m.re.shortest) lo else m.n;
-                while (true) {
-                    @memset(m.spans, null);
-                    if (try m.dissect(m.re.root, lo, e)) {
-                        span = .{ lo, e };
-                        break :outer;
-                    }
-                    if (m.re.shortest) {
-                        if (e == m.n) break;
-                        e += 1;
-                    } else {
-                        if (e == lo) break;
-                        e -= 1;
-                    }
-                }
-            }
+            span = b;
+            break;
         }
         const b = span orelse return false;
         m.spans[0] = b[0];
