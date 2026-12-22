@@ -893,15 +893,22 @@ proc http::Done {token} {
     Finish $token
 }
 
+# The stack and the code of the last error. The global variables do not
+# exist before the first error of the interpreter.
+proc http::LastError {} {
+    global errorInfo errorCode
+    return [list [expr {[info exists errorInfo] ? $errorInfo : ""}] \
+        [expr {[info exists errorCode] ? $errorCode : "NONE"}]]
+}
+
 # Ends the request: keeps or closes the socket, sets the status, and
 # calls -command. With an error, the status is error.
 proc http::Finish {token {errormsg ""}} {
     variable $token
     upvar 0 $token state
-    global errorInfo errorCode
     if {![array exists state]} return
     if {$errormsg ne ""} {
-        set state(error) [list $errormsg $errorInfo $errorCode]
+        set state(error) [list $errormsg {*}[LastError]]
         set state(status) error
     }
     catch {after cancel $state(after)}
@@ -928,7 +935,7 @@ proc http::Finish {token {errormsg ""}} {
         set state(done) 1
         if {[catch {uplevel #0 [concat $state(-command) [list $token]]} err]} {
             if {$errormsg eq ""} {
-                set state(error) [list $err $errorInfo $errorCode]
+                set state(error) [list $err {*}[LastError]]
                 set state(status) error
             }
         }

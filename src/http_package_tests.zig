@@ -92,3 +92,15 @@ test "http: a persistent socket serves one protocol" {
         \\set out
     , "ok 0 ok 0 ok 1 ok 1 ok 1 ok 1 ok 1 ok 1 ok 1");
 }
+
+test "http: -command runs after a refused connection, the first error" {
+    try run(
+        \\set srv [serve ""]
+        \\close $srv
+        \\set timer [after 2000 {set ::done "no callback"}]
+        \\set t [http::geturl $url -command {apply {{t} {set ::done [http::status $t]}}}]
+        \\vwait ::done
+        \\lappend out $::done [string match "connect failed*connection refused" [lindex [http::error $t] 0]] \
+        \\    [llength [http::error $t]]
+    , "error 1 3");
+}
