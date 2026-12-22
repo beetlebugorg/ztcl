@@ -111,6 +111,10 @@ test {the end of a coroutine by an ensemble} {coroutine co g; namespace eval e {
 test {the end of a coroutine by interp create} {coroutine co g; interp create co; set log} bye -needs coro -setup $setup -allow interp
 test {the end of a coroutine by namespace delete} {namespace eval q {coroutine co ::g}; namespace delete q; set log} bye -needs coro -setup $setup
 test {the end of a coroutine by an import} {coroutine co g; namespace eval q {proc co {} {}; namespace export co}; namespace import -force q::co; set log} bye -needs coro -setup $setup
+test {the command is there while the coroutine ends} {
+    proc bye args {catch co m; lappend ::log [info commands co] $m}
+    coroutine co g; proc co {} {return new}; lappend log [co]
+} {co {coroutine "co" is already running} new} -needs coro -setup $setup
 test {the delete of an import of a coroutine leaves the coroutine} {
     namespace eval p {coroutine co ::g; namespace export co}
     namespace eval q {namespace import ::p::co}
@@ -121,3 +125,20 @@ test {the delete of an import of a coroutine leaves the coroutine} {
     p::co
     lappend out $log
 } {{} bye} -needs coro -setup $setup
+test {a coroutine whose command goes while it runs ends at its yield} {
+    proc g2 {} {set x 1; trace add variable x unset bye; rename co {}; yield 5; lappend ::log no}
+    list [coroutine co g2] $log
+} {5 bye} -needs coro -setup $setup
+test {a coroutine whose command goes while it runs ends at its yieldto} {
+    proc g2 {} {set x 1; trace add variable x unset bye; proc co {} {return new}; yieldto list 5 6; lappend ::log no}
+    list [coroutine co g2] $log [co]
+} {{5 6} bye new} -needs coro -setup $setup
+test {catch works in an unset trace of a coroutine that ends} {
+    proc bye args {catch {error x} m; lappend ::log "caught $m"}
+    coroutine co g; rename co {}; set log
+} {{caught x}} -needs coro -setup $setup
+test {a yield in an unset trace of a coroutine that ends is an error} {
+    proc bye args {catch yield m; lappend ::log $m [coroutine z g4] [z]}
+    proc g4 {} {yield 1; return 2}
+    coroutine co g; rename co {}; set log
+} {{cannot yield: C stack busy} 1 2} -needs coro -setup $setup
