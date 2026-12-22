@@ -523,7 +523,7 @@ const Emitter = struct {
     }
 
     fn copy(e: *Emitter, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
-        try tier1.copyValue(e.s, &e.l, dst, dst_off, src, src_off);
+        try tier1.copyValue(e.s, &e.l, dst, dst_off, src, src_off, .xmm4, .xmm5);
     }
 
     fn entry(e: *Emitter) Error!void {

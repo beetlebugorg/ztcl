@@ -46,6 +46,7 @@ const Helper = helpers.Helper;
 pub const Error = Allocator.Error || error{ Range, UnboundLabel, Layout };
 
 const Reg = x64.Reg;
+const Xmm = x64.Xmm;
 const Cond = x64.Cond;
 
 /// A piece of code after the last instruction, out of the hot path.
@@ -85,14 +86,47 @@ fn ctxField(comptime name: []const u8) Mem {
 // layout or the ABI and no state of an emitter.
 
 /// Copies a Value from `src + src_off` to `dst + dst_off`, with `rcx`
-/// as the one scratch register.
-pub fn copyValue(s: *Asm, l: *const layout.Layout, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
+/// as the one scratch register, and `x0` and `x1` as scratch for the
+/// wide store of `wideCopy`.
+pub fn copyValue(s: *Asm, l: *const layout.Layout, dst: Reg, dst_off: i64, src: Reg, src_off: i64, x0: Xmm, x1: Xmm) Error!void {
+    if (wideCopy(l)) {
+        try s.movRM(.rcx, try x64.at(src, src_off));
+        try s.movqXR(x0, .rcx);
+        try s.movRM(.rcx, try x64.at(src, src_off + 8));
+        try s.movqXR(x1, .rcx);
+        try s.punpcklqdq(x0, x1);
+        try s.movupsMX(try x64.at(dst, dst_off), x0);
+        try s.movRM(.rcx, try x64.at(src, src_off + 16));
+        try s.movMR(try x64.at(dst, dst_off + 16), .rcx);
+        return;
+    }
     try s.movRM(.rcx, try x64.at(src, src_off));
     try s.movMR(try x64.at(dst, dst_off), .rcx);
     try s.movRM(.rcx, try x64.at(src, src_off + 8));
     try s.movMR(try x64.at(dst, dst_off + 8), .rcx);
     try s.movzxRM8(.rcx, try x64.at(src, src_off + l.value_tag));
     try s.movMR8(try x64.at(dst, dst_off + l.value_tag), .rcx);
+}
+
+/// True when a Value is 24 bytes with its tag in the last 8. A copy then
+/// loads 8 bytes at a time and stores the first 16 bytes with one store
+/// and the last 8 with one store. The Zig code of the helpers reads a
+/// Value with a 16-byte load, and the CPU forwards a store to a load
+/// only when the store covers the whole load: a load over two 8-byte
+/// stores waits until the stores reach the cache, about 15 cycles on
+/// each read (ztcl#2528). An 8-byte load forwards from either form.
+fn wideCopy(l: *const layout.Layout) bool {
+    return l.value_size == 24 and l.value_tag >= 16;
+}
+
+/// Stores the words `a`, `b`, and `c` at `dst + off` as one 16-byte store
+/// and one 8-byte store. It uses `xmm0` and `xmm1`.
+fn storeWide(s: *Asm, dst: Reg, off: i64, a: Reg, b: Reg, c: Reg) Error!void {
+    try s.movqXR(.xmm0, a);
+    try s.movqXR(.xmm1, b);
+    try s.punpcklqdq(.xmm0, .xmm1);
+    try s.movupsMX(try x64.at(dst, off), .xmm0);
+    try s.movMR(try x64.at(dst, off + 16), c);
 }
 
 /// `dst = src * value_size`. `dst` and `src` differ.
@@ -605,14 +639,20 @@ pub const Emitter = struct {
         const s = e.s;
         try s.movRM(.rcx, try x64.at(src, src_off));
         try s.movRM(.rdx, try x64.at(src, src_off + 8));
-        try s.movzxRM8(.r10, try x64.at(src, src_off + e.l.value_tag));
-        try s.movMR(try x64.at(dst, dst_off), .rcx);
-        try s.movMR(try x64.at(dst, dst_off + 8), .rdx);
-        try s.movMR8(try x64.at(dst, dst_off + e.l.value_tag), .r10);
+        if (!wideCopy(&e.l)) {
+            try s.movzxRM8(.r10, try x64.at(src, src_off + e.l.value_tag));
+            try s.movMR(try x64.at(dst, dst_off), .rcx);
+            try s.movMR(try x64.at(dst, dst_off + 8), .rdx);
+            try s.movMR8(try x64.at(dst, dst_off + e.l.value_tag), .r10);
+            return;
+        }
+        try s.movRM(.r10, try x64.at(src, src_off + 16));
+        try storeWide(s, dst, dst_off, .rcx, .rdx, .r10);
+        try s.movzxRR8(.r10, .r10);
     }
 
     fn copyRcx(e: *Emitter, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
-        try copyValue(e.s, &e.l, dst, dst_off, src, src_off);
+        try copyValue(e.s, &e.l, dst, dst_off, src, src_off, .xmm0, .xmm1);
     }
 
     fn scale(e: *Emitter, dst: Reg, src: Reg) Error!void {

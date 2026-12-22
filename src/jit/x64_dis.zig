@@ -133,10 +133,12 @@ fn guess(code: []const u8, p: *Parts) ?Row {
                 0x2E => .{ .f = .ucomisd, .a = p.reg, .b = p.rm, .bytes = "" },
                 0x6E => .{ .f = .movq_xr, .a = p.reg, .b = p.rm, .bytes = "" },
                 0x7E => .{ .f = .movq_rx, .a = p.rm, .b = p.reg, .bytes = "" },
+                0x6C => .{ .f = .punpcklqdq, .a = p.reg, .b = p.rm, .bytes = "" },
                 else => null,
             },
             else => switch (o) {
                 0xAF => if (mem(p)) .{ .f = .imul_rm64, .a = p.reg, .b = p.rm, .d = p.disp, .bytes = "" } else .{ .f = .imul_rr64, .a = p.reg, .b = p.rm, .bytes = "" },
+                0x11 => if (mem(p)) .{ .f = .movups_mx, .a = p.rm, .b = p.reg, .d = p.disp, .bytes = "" } else null,
                 0xB6 => if (mem(p)) .{ .f = .movzx_rm8, .a = p.reg, .b = p.rm, .d = p.disp, .bytes = "" } else .{ .f = .movzx_rr8, .a = p.reg, .b = p.rm, .bytes = "" },
                 0x90...0x9F => .{ .f = .setcc, .a = p.rm, .k = o - 0x90, .bytes = "" },
                 else => null,
@@ -320,6 +322,8 @@ pub fn text(a: Allocator, ins: Ins, code: []const u8, at: usize) ![]const u8 {
         .cvtsi2sd => std.fmt.allocPrint(a, "cvtsi2sd xmm{d}, {s}", .{ ra, r64(rb) }),
         .movq_xr => std.fmt.allocPrint(a, "movq xmm{d}, {s}", .{ ra, r64(rb) }),
         .movq_rx => std.fmt.allocPrint(a, "movq {s}, xmm{d}", .{ r64(ra), rb }),
+        .punpcklqdq => std.fmt.allocPrint(a, "punpcklqdq xmm{d}, xmm{d}", .{ ra, rb }),
+        .movups_mx => std.fmt.allocPrint(a, "movups {s}, xmm{d}", .{ try memText(a, "", ra, row.d), rb }),
     };
 }
 

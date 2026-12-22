@@ -769,6 +769,22 @@ test "checkError reads only eax after a helper call" {
     try testing.expect(mem.runConst(s.bytes(), 42));
 }
 
+test "a copy of a Value stores its first 16 bytes with one store (#2528)" {
+    if (!jit.built or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    const t1 = @import("tier1_x64.zig");
+    const l = @import("layout.zig").probe() orelse return error.SkipZigTest;
+    if (l.value_size != 24) return error.SkipZigTest;
+    // The helpers read a Value with a 16-byte load, which the CPU
+    // forwards only from one store that covers it.
+    var s = x64.Asm.init(testing.allocator);
+    defer s.deinit();
+    try t1.copyValue(&s, &l, .rdi, 48, .rsi, 0, .xmm0, .xmm1);
+    var want = x64.Asm.init(testing.allocator);
+    defer want.deinit();
+    try want.movupsMX(.{ .base = .rdi, .disp = 48 }, .xmm0);
+    try testing.expect(std.mem.indexOf(u8, s.bytes(), want.bytes()) != null);
+}
+
 // ---- The AArch64 assembler ----
 
 const a64 = @import("a64.zig");

@@ -644,6 +644,17 @@ pub const Asm = struct {
         try s.reserve();
         try s.op(0x66, true, &.{ 0x0F, 0x7E }, num(src), rmR(dst), .none);
     }
+    /// `punpcklqdq dst, src`: the low word of `src` into the high word
+    /// of `dst`.
+    pub fn punpcklqdq(s: *Asm, dst: Xmm, src: Xmm) Allocator.Error!void {
+        try s.reserve();
+        try s.op(0x66, false, &.{ 0x0F, 0x6C }, num(dst), rmX(src), .none);
+    }
+    /// `movups [dst], src`: one store of 16 bytes.
+    pub fn movupsMX(s: *Asm, dst: Mem, src: Xmm) Allocator.Error!void {
+        try s.reserve();
+        try s.op(null, false, &.{ 0x0F, 0x11 }, num(src), rmM(dst), .none);
+    }
 };
 
 // ---- The forms of the golden table ----
@@ -724,6 +735,8 @@ pub const Form = enum {
     cvtsi2sd,
     movq_xr,
     movq_rx,
+    punpcklqdq,
+    movups_mx,
 };
 
 pub const Row = struct {
@@ -807,5 +820,7 @@ pub fn encodeRow(s: *Asm, row: Row) Allocator.Error!void {
         .cvtsi2sd => try s.cvtsi2sd(xa, rb),
         .movq_xr => try s.movqXR(xa, rb),
         .movq_rx => try s.movqRX(ra, xb),
+        .punpcklqdq => try s.punpcklqdq(xa, xb),
+        .movups_mx => try s.movupsMX(ma, xb),
     }
 }

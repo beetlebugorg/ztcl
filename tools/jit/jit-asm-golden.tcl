@@ -99,10 +99,10 @@ proc mem {b d} {
 # The kinds of each form: r a register, d a displacement, i an imm32, j an
 # imm8, a an ALU, c a condition, s an SSE operation.
 set kindsOf {
-    mov_rr64 rr mov_rr32 rr movzx_rr8 rr test_rr32 rr imul_rr64 rr movapd rr ucomisd rr cvtsi2sd rr movq_xr rr movq_rx rr
+    mov_rr64 rr mov_rr32 rr movzx_rr8 rr test_rr32 rr imul_rr64 rr movapd rr ucomisd rr cvtsi2sd rr movq_xr rr movq_rx rr punpcklqdq rr
     alu_rr64 rra sse rrs
     mov_rm64 rrd mov_rm32 rrd movzx_rm8 rrd movsxd_rm rrd lea rrd imul_rm64 rrd movsd_xm rrd alu_rm64 rrda alu_rm32 rrda
-    mov_mr64 rrd mov_mr32 rrd mov_mr8 rrd movsd_mx rrd
+    mov_mr64 rrd mov_mr32 rrd mov_mr8 rrd movsd_mx rrd movups_mx rrd
     mov_mi64 rdi mov_mi32 rdi alu_mi64 rdia alu_mi32 rdia mov_mi8 rdj cmp_mi8 rdj test_mi8 rdj
     inc_m64 rd dec_m64 rd jmp_m rd call_m rd
     mov_ri32 ri and_ri32 ri alu_ri64 ria alu_ri32 ria imul_rri64 rri
@@ -128,6 +128,7 @@ proc text {f a b d i k} {
         cvtsi2sd {return "cvtsi2sd $AX, $B64"}
         movq_xr {return "movq $AX, $B64"}
         movq_rx {return "movq $A64, $BX"}
+        punpcklqdq {return "punpcklqdq $AX, $BX"}
         alu_rr64 {return "[lindex $alus $k 0] $A64, $B64"}
         sse {return "[lindex $sses $k 0] $AX, $BX"}
         mov_rm64 {return "mov $A64, qword ptr [mem $b $d]"}
@@ -143,6 +144,7 @@ proc text {f a b d i k} {
         mov_mr32 {return "mov dword ptr [mem $a $d], $B32"}
         mov_mr8 {return "mov byte ptr [mem $a $d], $B8"}
         movsd_mx {return "movsd qword ptr [mem $a $d], $BX"}
+        movups_mx {return "movups xmmword ptr [mem $a $d], $BX"}
         mov_mi64 {return "mov qword ptr [mem $a $d], $i"}
         mov_mi32 {return "mov dword ptr [mem $a $d], $i"}
         alu_mi64 {return "[lindex $alus $k 0] qword ptr [mem $a $d], $i"}
@@ -288,7 +290,7 @@ set imm8s {0 1 -1 127 -128}
 for {set a 0} {$a < 32} {incr a} {
     # Each register in the first place, then each in the second place.
     if {$a < 16} {set a_ $a; set b_ 1} else {set a_ 2; set b_ [expr {$a - 16}]}
-    foreach f {mov_rr64 mov_rr32 movzx_rr8 test_rr32 imul_rr64 movapd ucomisd cvtsi2sd movq_xr movq_rx} {
+    foreach f {mov_rr64 mov_rr32 movzx_rr8 test_rr32 imul_rr64 movapd ucomisd cvtsi2sd movq_xr movq_rx punpcklqdq} {
         addForm $f $a_ $b_ 0 0 0
     }
     for {set k 0} {$k < [llength $alus]} {incr k} {addForm alu_rr64 $a_ $b_ 0 0 $k}
@@ -306,7 +308,7 @@ foreach t $regmem {
         addForm alu_rm32 $a $b $d 0 $k
     }
     # The store forms: memory first.
-    foreach f {mov_mr64 mov_mr32 mov_mr8 movsd_mx} {addForm $f $a $b $d 0 0}
+    foreach f {mov_mr64 mov_mr32 mov_mr8 movsd_mx movups_mx} {addForm $f $a $b $d 0 0}
 }
 proc memimm {vals} {
     set res {}
