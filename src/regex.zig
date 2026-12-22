@@ -117,7 +117,6 @@ const Set = struct {
     word: bool = false,
     negate: bool = false,
     no_nl: bool = false,
-    nocase: bool = false,
 
     fn rawHas(s: *const Set, c: u21) bool {
         if (c < 256) return s.bits[c >> 6] & (@as(u64, 1) << @intCast(c & 63)) != 0;
@@ -134,15 +133,27 @@ const Set = struct {
 
     fn has(s: *const Set, c: u21) bool {
         if (s.no_nl and c == '\n') return false;
-        var hit = s.rawHas(c);
-        if (!hit and s.nocase) hit = s.rawHas(ucd.toLower(c)) or s.rawHas(ucd.toUpper(c));
-        return hit != s.negate;
+        return s.rawHas(c) != s.negate;
     }
 
     fn addRange(s: *Set, a: std.mem.Allocator, lo: u21, hi: u21) !void {
         var c = lo;
         while (c <= hi and c < 256) : (c += 1) s.bits[c >> 6] |= @as(u64, 1) << @intCast(c & 63);
-        if (hi >= 256) try s.ranges.append(a, .{ .lo = @max(lo, 256), .hi = hi });
+        if (hi < 256) return;
+        const n = s.ranges.items.len;
+        if (n > 0 and lo == s.ranges.items[n - 1].hi + 1) {
+            s.ranges.items[n - 1].hi = hi;
+        } else try s.ranges.append(a, .{ .lo = @max(lo, 256), .hi = hi });
+    }
+
+    /// Adds the other case forms of the characters of the range. As in
+    /// Tcl, the forms are those of the character of the pattern: `k` does
+    /// not match the Kelvin sign U+212A, and U+212A matches `k`.
+    fn addForms(s: *Set, a: std.mem.Allocator, lo: u21, hi: u21) !void {
+        var c = lo;
+        while (ucd.nextCased(c, hi)) |k| : (c = k + 1) {
+            for (ucd.caseForms(k)) |f| if (f < lo or f > hi) try s.addRange(a, f, f);
+        }
     }
 
     fn addClass(s: *Set, cl: Class) void {
@@ -760,13 +771,12 @@ const Parser = struct {
     }
 
     fn charNode(p: *Parser, c: u21) Error!*Node {
-        if (p.opts.nocase and (ucd.toLower(c) != c or ucd.toUpper(c) != c)) {
+        if (p.opts.nocase and ucd.nextCased(c, c) != null) {
             const a = p.it.alloc();
             const s = try a.create(Set);
             s.* = .{};
             try s.addRange(a, c, c);
-            try s.addRange(a, ucd.toLower(c), ucd.toLower(c));
-            try s.addRange(a, ucd.toUpper(c), ucd.toUpper(c));
+            try s.addForms(a, c, c);
             return p.node(.{ .kind = .{ .set = s } });
         }
         return p.node(.{ .kind = .{ .char = c } });
@@ -1284,7 +1294,7 @@ const Parser = struct {
             return p.assertNode(if (start) .word_start else .word_end);
         }
         const s = try a.create(Set);
-        s.* = .{ .nocase = p.opts.nocase };
+        s.* = .{};
         if (p.more() and p.peek() == '^') {
             s.negate = true;
             s.no_nl = p.opts.linestop;
@@ -1344,6 +1354,7 @@ const Parser = struct {
             }
             if (lo != hi) p.info |= Info.unport;
             try s.addRange(a, lo, hi);
+            if (p.opts.nocase) try s.addForms(a, lo, hi);
         }
         return p.node(.{ .kind = .{ .set = s } });
     }
