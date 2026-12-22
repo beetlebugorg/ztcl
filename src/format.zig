@@ -156,6 +156,8 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             if (w < 0) sp.left = true;
             sp.width = @intCast(@min(@abs(w), 1 << 40));
             i += 1;
+            // Tcl reads digits after the `*` and does not use them.
+            while (i < f.len and std.ascii.isDigit(f[i])) i += 1;
         } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
             sp.width = @min(sp.width * 10 + (f[i] - '0'), 1 << 40);
         }
