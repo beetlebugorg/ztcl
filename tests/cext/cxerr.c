@@ -82,13 +82,6 @@ static int Cxerr(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const obj
         Tcl_SetObjResult(interp, objv[3]);
         return Tcl_SetReturnOptions(interp, objv[2]);
     }
-    if (strcmp(op, "transfer") == 0 && objc == 3) {
-        Tcl_Interp *src = Tcl_CreateInterp();
-        int code = Tcl_EvalObjEx(src, objv[2], 0);
-        Tcl_TransferResult(src, code, interp);
-        Tcl_DeleteInterp(src);
-        return code;
-    }
     if (strcmp(op, "posix") == 0) {
         const char *msg;
         Tcl_SetErrno(ENOENT);

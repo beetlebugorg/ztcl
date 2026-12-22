@@ -26,8 +26,6 @@ proc r {} {cxerr setopts {-code ok -level 1} rval; puts notreached}
 puts [r]
 show {cxerr setopts {-code bad} m}
 show {cxerr setopts {-level -1} m}
-puts [list [catch {cxerr transfer {error moved {} {T MOVED}}} m o] $m [dict get $o -errorcode]]
-puts [cxerr transfer {set v ok}]
 show {cxerr posix}
 show {cxerr parseexpr {1 +}}
 show {cxerr parseexpr {0b12}}

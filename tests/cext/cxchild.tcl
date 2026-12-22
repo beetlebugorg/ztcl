@@ -80,3 +80,7 @@ try {cxinterp limits lim}
 puts [cxinterp log]
 interp delete lim
 puts [cxinterp log]
+
+puts transfer
+puts [list [catch {cxinterp transfer {error moved {} {T MOVED}}} m o] $m [dict get $o -errorcode]]
+puts [cxinterp transfer {set v ok}]

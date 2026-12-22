@@ -168,6 +168,14 @@ static int InterpCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const
     if (!strcmp(op, "proc")) {
         return Tcl_ProcObjCmd(NULL, interp, objc - 1, objv + 1);
     }
+    /* Only cxchild.tcl calls it: the WebAssembly path has no Tcl_CreateInterp. */
+    if (!strcmp(op, "transfer") && objc == 3) {
+        Tcl_Interp *src = Tcl_CreateInterp();
+        int code = Tcl_EvalObjEx(src, objv[2], 0);
+        Tcl_TransferResult(src, code, interp);
+        Tcl_DeleteInterp(src);
+        return code;
+    }
     if (!strcmp(op, "child") && objc == 4) {
         Tcl_Interp *c = Tcl_CreateSlave(interp, Tcl_GetString(objv[2]), atoi(Tcl_GetString(objv[3])));
         if (!c) return Ok(interp, TCL_ERROR);
