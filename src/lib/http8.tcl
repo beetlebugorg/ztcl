@@ -961,6 +961,11 @@ proc http::KeepOpen {token} {
     if {![string match HTTP/1.1* $state(http)]} {return 0}
     if {"close" in $state(connection)} {return 0}
     if {$state(state) eq "eof"} {return 0}
+    # The server answered before the end of the body of a POST: the rest
+    # of that body cannot go out now.
+    if {[info exists state(posterror)] || $state(queryoffset) < $state(querylength)} {return 0}
+    # Bytes after the reply belong to no request.
+    if {[catch {chan pending input $state(sock)} n] || $n > 0} {return 0}
     return 1
 }
 
