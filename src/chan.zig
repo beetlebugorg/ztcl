@@ -1730,7 +1730,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = c.name };
     };
     var perm: u32 = 0o666;
-    if (argv.len == 4) perm = @intCast((try it.int86(argv[3])) & 0o777);
+    if (argv.len == 4) perm = @intCast((try it.cInt(argv[3])) & 0o777);
     // A Windows serial port, `COM3`, is a device of the system, so it
     // needs host mode.
     const win_port = if (comptime builtin.os.tag == .windows) serial.winPortPath(path) else null;
