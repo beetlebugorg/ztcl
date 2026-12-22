@@ -5972,6 +5972,8 @@ fn checkOo(cases: []const OoCase) !void {
         try it.init(std.testing.allocator);
         defer it.deinit();
         try it.setTclVersion(v);
+        try it.allow(@backingInt(tcl.interp.Capability.event));
+        @import("testkit.zig").fakeEvents(&it);
         it.compute_limit = 10_000_000;
         const got = if (it.eval(c[0])) |r| try it.str(r) else |e| switch (e) {
             error.TclError => try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)}),
@@ -6131,6 +6133,12 @@ test "oo: info object isa typeof and isa mixin (#2599)" {
     try checkOo(&.{
         .{ "oo::class create A; oo::class create M {superclass A}; oo::class create B; B create a; oo::objdefine a mixin M; list [info object isa typeof a A] [info object isa mixin a A] [info object isa typeof a M] [info object isa mixin a M] [info object isa typeof a B] [info object isa mixin a oo::object] [info object class a M]", "0 1 0 1 1 1 1", null },
         .{ "oo::class create A; oo::class create M {mixin A}; oo::class create B {mixin M}; oo::class create C {superclass B}; C create a; list [info object isa typeof a A] [info object isa mixin a A] [info object isa mixin a B]", "1 0 0", null },
+    });
+}
+
+test "oo: a code of a destructor goes to the background handler (#2599)" {
+    try checkOo(&.{
+        .{ "proc bgerror m {lappend ::r $m}; oo::class create A {destructor {return -code break R}}; A create a; oo::class create B {destructor {return -code 5 R}}; B create b; oo::class create C {destructor {continue}}; C create c; set r {}; rename a {}; rename b {}; namespace delete [info object namespace c]; update; set r", "{invoked \"break\" outside of a loop} {command returned bad code: 5} {invoked \"continue\" outside of a loop}", null },
     });
 }
 
