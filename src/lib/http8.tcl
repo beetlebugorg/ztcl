@@ -648,12 +648,13 @@ proc http::Event {token} {
     if {[info exists state(-handler)]} {
         fileevent $sock readable {}
         if {[catch {uplevel #0 [concat $state(-handler) [list $sock $token]]} n]} {
-            Finish $token $n
+            if {[Active $token]} {Finish $token $n}
             return
         }
         if {![info exists state(sock)]} return
         if {[string is integer -strict $n]} {incr state(currentsize) $n}
-        Progress $token
+        if {[Active $token]} {Progress $token}
+        if {![Active $token]} return
         if {$state(totalsize) > 0 && $state(currentsize) >= $state(totalsize)} {
             Done $token
         } elseif {[eof $sock]} {
@@ -667,26 +668,43 @@ proc http::Event {token} {
         if {$state(state) eq "chunked"} {
             Chunks $token
         } else {
-            set n $state(-blocksize)
-            if {$state(state) eq "length"} {
-                set n [expr {min($n, $state(totalsize) - $state(currentsize))}]
-            }
-            set block [read $sock $n]
-            if {$block ne ""} {
-                incr state(currentsize) [string length $block]
-                Store $token $block
-                Progress $token
-            }
-            if {$state(state) eq "length" && $state(currentsize) >= $state(totalsize)} {
-                Done $token
-            } elseif {[eof $sock]} {
-                # With a Content-Length, the end of the data comes too soon.
-                set state(connection) close
-                Done $token [expr {$state(state) eq "length" ? "eof" : "ok"}]
-            }
+            Block $token
         }
-    } err]} {
+    } err] && [Active $token]} {
         Finish $token $err
+    }
+}
+
+# 1 when the request has not ended. A callback of the script can reset
+# the request or free its token.
+proc http::Active {token} {
+    variable $token
+    upvar 0 $token state
+    return [expr {[info exists state(status)] && $state(status) eq ""}]
+}
+
+# Reads one block of a body with no chunks.
+proc http::Block {token} {
+    variable $token
+    upvar 0 $token state
+    set sock $state(sock)
+    set n $state(-blocksize)
+    if {$state(state) eq "length"} {
+        set n [expr {min($n, $state(totalsize) - $state(currentsize))}]
+    }
+    set block [read $sock $n]
+    if {$block ne ""} {
+        incr state(currentsize) [string length $block]
+        Store $token $block
+        Progress $token
+        if {![Active $token]} return
+    }
+    if {$state(state) eq "length" && $state(currentsize) >= $state(totalsize)} {
+        Done $token
+    } elseif {[eof $sock]} {
+        # With a Content-Length, the end of the data comes too soon.
+        set state(connection) close
+        Done $token [expr {$state(state) eq "length" ? "eof" : "ok"}]
     }
 }
 
@@ -768,6 +786,7 @@ proc http::Chunks {token} {
             set state(totalsize) $state(currentsize)
             Store $token $block
             Progress $token
+            if {![Active $token]} return
             if {$state(chunk) == 0} {set state(chunk) -1}
         }
     }

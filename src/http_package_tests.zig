@@ -153,3 +153,25 @@ test "http: a Host in -headers takes the place of the default" {
         \\lreplace $out 2 2
     , "{Host: foo.example} {hOST: bar.example} 1");
 }
+
+test "http: a reset in a callback of the body ends the request" {
+    try run(
+        \\set h "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+        \\set stop {apply {{t args} {http::reset $t}}}
+        \\foreach {reply opts} [list \
+        \\    "${h}Content-Length: 100\r\n\r\nab" [list -progress $stop] \
+        \\    "${h}Transfer-Encoding: chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n" [list -progress $stop] \
+        \\    "${h}Content-Length: 100\r\n\r\nab" [list -progress {apply {{t args} {http::reset $t; error late}}}] \
+        \\    "${h}Content-Length: 100\r\n\r\nab" [list -progress $stop -handler {apply {{s t} {string length [read $s 10]}}}]] {
+        \\    set srv [serve $reply]
+        \\    lappend out [http::status [http::geturl $url {*}$opts]]
+        \\    set t [http::geturl $url {*}$opts -command {apply {{t} {set ::done [http::status $t]}}}]
+        \\    vwait ::done
+        \\    after 20 {set ::go 1}
+        \\    vwait ::go
+        \\    lappend out $::done [http::status $t] [http::error $t]
+        \\    close $srv
+        \\}
+        \\set out
+    , "reset reset reset {} reset reset reset {} reset reset reset {} reset reset reset {}");
+}
