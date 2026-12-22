@@ -672,3 +672,29 @@ test "http: the limits of the headers of a reply" {
         \\set r [list [lsort -unique [lrange $out 0 13]] {*}[lrange $out 14 end]]
     , "{error {header too large}} ok error");
 }
+
+test "http: a letter outside ASCII in the path of a URL" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got [read $s]
+        \\    if {[eof $s]} {close $s; return}
+        \\    if {[string first \r\n\r\n $::got] < 0} return
+        \\    puts -nonewline $s "HTTP/1.1 204 No Content\r\n\r\n"
+        \\    close $s
+        \\}
+        \\set srv [listen accept]
+        \\foreach {text strict} [list \u00e9 1 \u6f22 1 \u0663 1 \u00a1 1 \u00b2 1 \u2028 1 \u00a1 0 \u6f22 0] {
+        \\    set got ""
+        \\    if {[catch {http::geturl $url$text?q=$text -timeout 2000 -strict $strict} t]} {lappend out $t; continue}
+        \\    regexp { (.*?) } $got -> path
+        \\    binary scan $path H* hex
+        \\    lappend out $hex
+        \\}
+        \\close $srv
+        \\set out
+    , "2fe93f713de9 2f3f3f713d3f 2f3f3f713d3f {Illegal characters in URL path} {Illegal characters in URL path} {Illegal characters in URL path} 2fa13f713da1 2f3f3f713d3f");
+}

@@ -317,11 +317,11 @@ proc http::CleanValue {text} {
     return [regsub -all {[\x00-\x08\x0a-\x1f\x7f]} $text ""]
 }
 
-# An error for a character outside the class, or a % that does not
-# start a hex pair.
+# An error for a character that is not in the class and not a letter or a
+# digit of Unicode, or for a % that does not start a hex pair.
 proc http::CheckPart {text class what} {
     foreach c [split $text ""] {
-        if {![string match $class $c]} {
+        if {![string match $class $c] && ![string is wordchar $c]} {
             return -code error "Illegal characters in URL $what"
         }
     }
@@ -617,7 +617,7 @@ proc http::Connected {token {given ""}} {
         }
     }
     if {[catch {
-        puts -nonewline $sock [encoding convertto iso8859-1 $req]
+        puts -nonewline $sock [encoding convertto -profile replace iso8859-1 $req]
         flush $sock
     } err]} {
         Finish $token $err

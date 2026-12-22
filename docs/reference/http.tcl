@@ -290,7 +290,7 @@ command http {
             type boolean
             default 1
             summary {With a true value, rejects a URL with characters that a URL cannot have.}
-            description {With `-strict 1`, a URL with a character such as a space in its path is an error. With `-strict 0` the URL goes as it is.}
+            description {With `-strict 1`, a URL with a character such as a space in its path is an error. As in Tcl, a letter or a digit outside ASCII is allowed, and it goes out as one byte of ISO 8859-1, or as `?` when it has no such byte: `http::quoteString` gives the UTF-8 form. With `-strict 0` each character but a space and a control character is allowed.}
             example {http::data [http::geturl $url/a -strict 0]} {GET /a}
             error {http::geturl $url -strict x} {Bad value for -strict (x), must be boolean} NONE
         }
