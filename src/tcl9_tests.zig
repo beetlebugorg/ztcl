@@ -441,3 +441,10 @@ test "string toupper with one index before the start changes the first character
         .{ "string toupper {} -1", "", "" },
     });
 }
+
+test "string is dict -failindex counts each character one time (ztcl#2599)" {
+    try check(0, &.{
+        .{ "catch {string is dict -failindex i \"\\u00e9 b {a}b\"; set i} m; set m", "bad class \"dict\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit", "4" },
+        .{ "catch {string is dict -failindex i \"\\u65e5  \\{\"; set i} m; set m", "bad class \"dict\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit", "3" },
+    });
+}
