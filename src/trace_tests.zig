@@ -351,3 +351,19 @@ test "a link to an element makes its array (ztcl#2599)" {
         .{ "trace add variable a read {}; upvar 0 a(x) v; list [info exists a] [array exists a] [set v 2] [array get a]", "1 1 2 {x 2}" },
     });
 }
+
+test "array runs the array traces of an element with no value (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; trace add variable a(x) array log; trace add variable b array log; ";
+    try check(&.{
+        .{ start ++ "array exists a(x); array names a(y); array size b(x); set a(x) 1; array exists a(x); set r", "{a x array}" },
+        .{ "trace add variable a(x) array {error e;#}; list [catch {array get a(x)} m] $m", "1 {can't trace array \"a(x)\": e}" },
+        .{ "trace add variable a(x) array {unset a;#}; list [catch {array set a(x) {1 2}} m] $m", "1 {can't set \"a(x)\": variable isn't array}" },
+    });
+}
+
+test "array set of a scalar in a proc names the variable (ztcl#2599)" {
+    try check(&.{
+        .{ "proc p {} {set v 1; set n v; list [catch {array set v {x 1}} m o] $m [dict get $o -errorcode] [catch {array set $n {x 1}} m] $m}; p", "1 {can't array set \"v\": variable isn't array} {TCL WRITE ARRAY} 1 {can't set \"v(x)\": variable isn't array}" },
+        .{ "list [catch {array set b(x) {1 2}}] [array exists b]", "1 1" },
+    });
+}
