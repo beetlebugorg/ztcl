@@ -579,7 +579,7 @@ pub fn hold(it: *Interp, n: i2) void {
 }
 
 fn suspendHere(it: *Interp, c: *Coro) Error!Value {
-    if (c.held > 0) return it.fail("cannot yield: C stack busy", .{});
+    if (c.held > 0) return it.failCode("TCL COROUTINE CANT_YIELD", "cannot yield: C stack busy", .{});
     while (true) {
         swap(&c.sp, c.caller_sp);
         if (c.killing) return it.fail("coroutine deleted", .{});
