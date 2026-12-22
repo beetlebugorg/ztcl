@@ -104,3 +104,8 @@ Some regular expressions also give another result (#2599). ztcl keeps its result
 - A back reference matches the text of its group and does not repeat an assertion of the group. `regexp {(^a)\1} aa` gives 1, and Tcl gives 0.
 - A back reference to a group with the empty text can match many times. `regexp {()(\1){2}} {}` gives 1, and Tcl gives 0.
 - A group of an alternative that did not match is unset. `regexp -inline -indices {(\w)\1|[a].} ab` gives `{-1 -1}` for the group, and Tcl gives `{0 0}`.
+
+Some numbers also differ (#2599):
+
+- The text of a double is the shortest one that reads back as the same double. For 516 powers of two, Tcl 8.6 and 9.1 give other digits, and 263 of those texts are nearer to another double. `expr {2.0**64}` gives `1.8446744073709552e+19`, and Tcl gives `1.844674407370955e+19`.
+- `expr {9223372036854775807 < 9223372036854775808.0}` gives 1, and Tcl gives 0.
