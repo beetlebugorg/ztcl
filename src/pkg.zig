@@ -359,6 +359,12 @@ fn provideTcl(it: *Interp) Error!void {
         // Tcl 9.1 names it `tcl::zlib`.
         if (it.tcl9()) (try entry(it, "tcl::zlib")).version = try it.alloc().dupe(u8, "2.0.1");
     }
+    // The capability `package` provides TclOO at its start (`provideOO`).
+    if (comptime @import("features.zig").on("oo")) if (it.capabilities & @backingInt(interp.Capability.package) == 0) {
+        const ver = if (it.tcl9()) "1.3.1" else "1.1.0";
+        (try entry(it, "TclOO")).version = ver;
+        if (it.tcl9()) (try entry(it, "tcl::oo")).version = ver else _ = it.pkg.table.orderedRemove("tcl::oo");
+    };
 }
 
 /// Sets the version of the package `Tcl` again after a change of
