@@ -66,7 +66,7 @@ pub inline fn enterCompiled(it: *Interp) Error!void {
 
 pub noinline fn compileFail(it: *Interp) Error {
     @branchHint(.cold);
-    return it.fail("too many nested compilations (infinite loop?)", .{});
+    return it.failCode("TCL LIMIT STACK", "too many nested compilations (infinite loop?)", .{});
 }
 
 /// The error of a call above the recursion limit. Tcl checks the
@@ -74,7 +74,7 @@ pub noinline fn compileFail(it: *Interp) Error {
 /// went down below the level stops the next such command.
 pub noinline fn levelFail(it: *Interp) Error {
     @branchHint(.cold);
-    return it.fail("too many nested evaluations (infinite loop?)", .{});
+    return it.failCode("TCL LIMIT STACK", "too many nested evaluations (infinite loop?)", .{});
 }
 
 /// A frame from the free list, with its own entries kept.

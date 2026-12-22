@@ -220,7 +220,7 @@ pub fn evalWordsOf(it: *Interp, items: []const Value, found: ?*Command) Error!Va
     const clean = gc.precise and it.gc.token;
     if (gc.precise) it.gc.token = false;
     try it.checkNative();
-    if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.nest >= it.max_nest) return it.levelFail();
     it.nest += 1;
     defer it.nest -= 1;
     const outer_clean = it.gc.clean_nest;

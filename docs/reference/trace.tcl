@@ -120,7 +120,7 @@ command trace {
         error {trace add command nosuchcmd delete x} {unknown command "nosuchcmd"} {TCL LOOKUP COMMAND nosuchcmd}
         error {trace add command set bogus x} {bad operation "bogus": must be delete or rename} {TCL LOOKUP INDEX operation}
         error {trace add execution set bogus x} {bad operation "bogus": must be enter, leave, enterstep, or leavestep} {TCL LOOKUP INDEX operation}
-        error {trace add variable rd read {apply {{n e op} {error denied}}}; set rd 1; set rd} {can't read "rd": denied} NONE
+        error {trace add variable rd read {apply {{n e op} {error denied}}}; set rd 1; set rd} {can't read "rd": denied} {TCL READ VARNAME}
     }
 
     subcommand remove {
