@@ -219,7 +219,7 @@ command zlib {
         description {
             Makes a command that compresses or decompresses data in parts. MODE is as for `zlib push`. The object has the subcommands `put`, `get`, `flush`, `finalize`, `reset`, `close`, and `checksum`.
 
-            The option `-dictionary`, also of `put`, gives a preset dictionary. A compress stream names it in the zlib header, with its Adler-32; ztcl does not copy from it in the data. A decompress stream needs the same dictionary for such data, or fails with `need dictionary` and the error code `TCL ZLIB NEED_DICT ID`.
+            The option `-dictionary`, also of `put`, gives a preset dictionary. A compress stream names it in the zlib header, with its Adler-32; ztcl does not copy from it in the data. A decompress stream needs the same dictionary for such data, or fails with `need dictionary` and the error code `TCL ZLIB NEED_DICT ID`. A dictionary given in the middle of a raw `inflate` has no effect on it; in Tcl it replaces the data before that place, and the output can be wrong.
         }
         returns {The name of the stream command.}
         see {{zlib compress} {zlib decompress} {zlib push}}
