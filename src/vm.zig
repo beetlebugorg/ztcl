@@ -1762,7 +1762,7 @@ const Compiler = struct {
         const start = c.here();
         const s = try c.slot(name);
         try c.compileWord(&cmd.words[2]);
-        _ = try c.emit(.{ .op = .lappend_items, .a = s });
+        _ = try c.emit(.{ .op = .lappend_items, .a = s, .b = @intFromBool(cmd.words[2].kind == .lit) });
         if (arm_drop) _ = try c.emit(.{ .op = .pop });
         try c.closeGuard(cmd, base, g, start);
         if (arm_drop) try c.armDropped();
@@ -3680,10 +3680,10 @@ const max_lappend = 16;
 pub inline fn opLappendItems(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const n: u32 = @max(i.x, 1);
     const vals: []const Value = if (i.x == 0) try it.list(stack[sp - 1]) else stack[sp - n .. sp];
-    // With more than one value, tclsh reads the variable with its read
-    // traces, as the general command does. With `{*}` it reads none, as
-    // `lappend` with one value.
-    const general = i.x != 0 and it.traces.vars != 0;
+    // tclsh reads the variable with its read traces, as the general command
+    // does. It reads it with none for `{*}` and a literal of one item, as
+    // for `lappend` with one value (`b`).
+    const general = it.traces.vars != 0 and (i.x != 0 or i.b == 0 or vals.len != 1);
     if (!general) if (appendDropped(f, code, i)) if (targetCell(named, it, f, code, i.a)) |cell| {
         if (cell.v == .owned and cell.v.owned == .list) {
             const stamp = cell.v.owned.list.obj.own_stamp;
