@@ -90,3 +90,16 @@ test "lset and the dict commands give the value after the write traces (ztcl#259
     });
     try checkAt(.v9_1, start ++ "ledit d 0 0 z", "q r");
 }
+
+test "the end of a proc runs the unset traces of elements and of variables with no value (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; ";
+    try check(&.{
+        .{ start ++ "proc p {} {set a(1) x; trace add variable a(1) unset log; return}; p; set r", "{a 1 unset}" },
+        .{ start ++ "proc p {} {trace add variable v unset log; return}; p; set r", "{v {} unset}" },
+        // The traces of the array run before those of the element.
+        .{ start ++ "proc p {} {set a(1) x; trace add variable a unset {log w}; trace add variable a(1) unset log; return}; p; set r", "{w a {} unset} {a 1 unset}" },
+        // A trace that fails, and one that deletes the proc, stop no other.
+        .{ start ++ "proc p x {trace add variable x unset {error e;#}; trace add variable x unset log; set y(1) 1; trace add variable y(1) unset {rename p {};#}; return 5}; list [p 1] $r [info commands p]", "5 {{x {} unset}} {}" },
+        .{ start ++ "proc p {} {trace add variable v {read write} log; return 1}; list [p] [p] $r", "1 1 {}" },
+    });
+}
