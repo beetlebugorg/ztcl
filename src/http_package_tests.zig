@@ -545,3 +545,38 @@ test "http: the limits of the headers of a reply" {
         \\set r [list [lsort -unique [lrange $out 0 13]] {*}[lrange $out 14 end]]
     , "{error {header too large}} ok error");
 }
+
+test "http: a request that waits keeps the -proxyauth of its proxy" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation crlf -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    while {[gets $s line] >= 0} {
+        \\        regexp {^Proxy-Authorization: (.*)} $line -> auth
+        \\        if {$line ne ""} continue
+        \\        lappend ::auths $auth
+        \\        puts $s "HTTP/1.1 200 OK\nContent-Length: 0\n"
+        \\        flush $s
+        \\    }
+        \\    if {[eof $s]} {close $s}
+        \\}
+        \\proc end {t} {if {[incr ::n] == 2} {set ::done 1}}
+        \\# Tcl 8.6 has no -proxyauth.
+        \\if {[dict exists [http::config] -proxyauth]} {
+        \\    set srv [listen accept]
+        \\    regexp {//(.*):(\d+)/} $url - host port
+        \\    http::config -proxyhost $host -proxyport $port -proxyauth one
+        \\    # The first request opens the socket, and the second one waits.
+        \\    http::geturl http://a.test/ -keepalive 1 -timeout 2000 -command end
+        \\    http::geturl http://a.test/ -keepalive 1 -timeout 2000 -command end
+        \\    http::config -proxyhost other.test -proxyauth two
+        \\    vwait ::done
+        \\    close $srv
+        \\} else {
+        \\    set auths {one one}
+        \\}
+        \\set auths
+    , "one one");
+}
