@@ -534,10 +534,12 @@ proc http::Connected {token} {
     variable http
     variable $token
     upvar 0 $token state
-    if {![array exists state] || $state(status) ne ""} {
-        # A request of the queue that ended before its turn.
+    if {![array exists state]} {
+        Gone $token
         return
     }
+    # A request of the queue that ended before its turn.
+    if {$state(status) ne ""} return
     set sock $state(sock)
     fileevent $sock writable {}
     if {[catch {fconfigure $sock -error} err] == 0 && $err ne ""} {
@@ -1054,14 +1056,17 @@ proc http::IdleEvent {key sock} {
 
 # Takes the next request from the queue of a persistent socket and marks
 # the socket as busy with it, so that a request that starts before the
-# next one runs goes in the queue. Gives "" for an empty queue.
+# next one runs goes in the queue. Gives "" for an empty queue. It skips
+# a request whose array the script unset.
 proc http::NextRequest {key} {
     variable socketBusy
     variable socketQueue
     set next ""
-    if {[info exists socketQueue($key)]} {
+    while {[info exists socketQueue($key)] && [llength $socketQueue($key)]} {
         set next [lindex $socketQueue($key) 0]
         set socketQueue($key) [lrange $socketQueue($key) 1 end]
+        if {[array exists $next]} break
+        set next ""
     }
     set socketBusy($key) $next
     return $next
@@ -1078,6 +1083,17 @@ proc http::PassTurn {token} {
     if {![info exists socketBusy($key)] || $socketBusy($key) ne $token} return
     set next [NextRequest $key]
     if {$next ne ""} {after idle [list http::OpenQueued $next]}
+}
+
+# The script unset the array of a request that had the turn of a
+# persistent socket, with no reset: the turn goes to the next request.
+proc http::Gone {token} {
+    variable socketBusy
+    foreach key [array names socketBusy] {
+        if {$socketBusy($key) ne $token} continue
+        set next [NextRequest $key]
+        if {$next ne ""} {after idle [list http::OpenQueued $next]}
+    }
 }
 
 # Closes the socket of a request. The next request in the queue of a
@@ -1098,7 +1114,11 @@ proc http::CloseSocket {token} {
 proc http::OpenQueued {token} {
     variable $token
     upvar 0 $token state
-    if {![array exists state] || $state(status) ne ""} return
+    if {![array exists state]} {
+        Gone $token
+        return
+    }
+    if {$state(status) ne ""} return
     if {[catch {OpenSocket $token} err]} {
         Finish $token $err
     }
