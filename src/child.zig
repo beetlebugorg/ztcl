@@ -1414,19 +1414,12 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
     if (eql(sub, "recursionlimit")) {
         if (args.len > 1) return usage(it, who, sub, "?newlimit?");
         if (args.len == 1) {
-            var n = if (it.tcl9()) args[0].asIntStrict() orelse blk: {
+            const n = if (it.tcl9()) args[0].asIntStrict() orelse blk: {
                 // Tcl 9.1 reads a size here: a big integer overflows.
                 if (args[0] != .double and @import("bigint.zig").isIntegerText(try it.str(args[0])))
                     return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
                 break :blk try it.int86(args[0]);
             } else try it.int86(args[0]);
-            // Tcl 8.6 takes an int of 32 bits, and wraps a value up to
-            // 4294967295: 2147483648 is negative there. Tcl 9.1 takes a
-            // 64-bit size.
-            if (!it.tcl9()) {
-                if (n > std.math.maxInt(u32) or n < -@as(i64, std.math.maxInt(u32))) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
-                n = @as(i32, @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n))))));
-            }
             if (n <= 0) return it.failCode("TCL OPERATION INTERP BADLIMIT", "recursion limit must be > 0", .{});
             // The limit of the native stack stays: a deeper script fails
             // with the same error before it can crash the host. Tcl has
