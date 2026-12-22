@@ -58,7 +58,7 @@ FAIL help: expect text "Contents": no match in 5000 ms
 
 - `page URL ?-size WxH? BODY` opens a page from the pool, runs BODY, and closes the page at the end, also after an error. In BODY, `goto`, `click`, `type`, `key`, `expect`, `eval`, `text`, `shot`, `viewport`, and `console` have no page argument. They go to the page of the block.
 - `test NAME ?-timeout MS? BODY` runs BODY and catches its error. It prints `ok NAME (N ms)` or `FAIL NAME: MESSAGE`. The record of a failed test has a screenshot of its page and the console lines of the page. With `-timeout`, each wait of the test ends at the time limit at the latest, and a test over the limit fails.
-- `parallel {test ...; test ...}` runs the tests at the same time on the pool. The lines and the results are in the order of the script.
+- `parallel ?-max N? {test ...; test ...}` runs the tests at the same time on the pool, at most N at one time. The lines and the results are in the order of the script.
 - `suite ?-json FILE? BODY` clears the results, runs BODY, and calls `report`.
 - `report ?-json FILE? ?-exit BOOLEAN?` prints `N pass, M fail`. With `-json`, it writes the results to FILE for CI. In a script file, it calls `exit` with the code 1 when a test failed, and 0 when no test failed. The trace on `exit` stops the pool.
 
@@ -96,7 +96,7 @@ ztcl::browser shot PAGE FILE ?TARGET? ?-timeout MS?
 ztcl::browser viewport PAGE WIDTH HEIGHT ?SCALE?
 ztcl::browser console PAGE ?PATTERN?
 ztcl::browser wait MS
-ztcl::browser parallel SCRIPT ?SCRIPT ...?
+ztcl::browser parallel ?-max N? SCRIPT ?SCRIPT ...?
 ztcl::browser test NAME ?-timeout MS? BODY
 ztcl::browser page URL ?-size WIDTHxHEIGHT? BODY
 ztcl::browser suite ?-json FILE? ?-exit BOOLEAN? BODY
@@ -181,6 +181,19 @@ Each run of white space counts as one space. The text of a field is its placehol
 
 A pattern is a glob pattern by default and matches any part of the value. With `-regexp`, it is a regular expression. `expect console` starts after the message of its last match, as Expect does with its buffer. An uncaught exception of the page is a console message with the type `exception`.
 
+A violation of the Content-Security-Policy is a console message with the type `csp`. Its text has the directive, what the browser blocked, and the place in the source. A policy that only reports has the word `reported` in place of `blocked`:
+
+```
+script-src-elem blocked inline at http://127.0.0.1:8080/:12
+img-src reported http://127.0.0.1:8080/logo.png
+```
+
+This check fails when a page violates its policy:
+
+```tcl
+if {[llength [set bad [lsearch -all -inline -index 0 [ztcl::browser console $p] csp]]]} {error $bad}
+```
+
 A failed wait is an error with the code `ZTCL BROWSER TIMEOUT SHOT`, where SHOT is the path of a screenshot of the page. The message has the URL, the start of the visible text near the target, and the path:
 
 ```
@@ -207,6 +220,8 @@ puts [ztcl::browser parallel {check /a} {check /b} {check /c}]
 
 Each script runs as the body of a procedure, so its variables are its own.
 
+At most `-poolmax` scripts run at one time, and `-max N` gives a smaller count. The other scripts wait in a queue, and the next one starts when a script ends. So a list of 80 pages needs no groups. Each open page has its own browser process, and the script holds the messages of each open page, so a smaller `-max` uses less memory.
+
 ## Errors
 
 | Error code | Cause |
@@ -224,4 +239,4 @@ Each script runs as the body of a procedure, so its variables are its own.
 
 ## Tests
 
-The examples of the reference run against a fake browser, so that they need no Chrome. `tests/browser-smoke.tcl` serves its own pages on the loopback address and runs the package with a pool of three real browsers: the page commands, a failed `expect`, reuse and isolation over six opens, the replacement of a killed browser, three pages at the same time, and the stop of an idle extra browser. The check `browser` of `./dev check` runs it when a Chrome or Chromium is on the PATH, and skips it otherwise. `tests/browser-dsl.tcl` tests the test blocks in the same way: a pass, a fail with its screenshot and console lines, the close of a page after an error, `parallel` in the order of the script, the time limit of a test, the JSON file, and the exit code of `suite`. The check `browser-dsl` runs it.
+The examples of the reference run against a fake browser, so that they need no Chrome. `tests/browser-smoke.tcl` serves its own pages on the loopback address and runs the package with a pool of three real browsers: the page commands, a failed `expect`, reuse and isolation over six opens, the replacement of a killed browser, three pages at the same time, and the stop of an idle extra browser. The check `browser` of `./dev check` runs it when a Chrome or Chromium is on the PATH, and skips it otherwise. `tests/browser-dsl.tcl` tests the test blocks in the same way: a pass, a fail with its screenshot and console lines, the close of a page after an error, `parallel` in the order of the script, its queue and `-max`, the messages of a Content-Security-Policy, the time limit of a test, the JSON file, and the exit code of `suite`. The check `browser-dsl` runs it.

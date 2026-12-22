@@ -19,6 +19,11 @@ set pages(/) {<!doctype html><title>Home</title>
 <input id=user placeholder="User">}
 set pages(/next) {<!doctype html><title>Next page</title><p>Second</p>}
 set pages(/slow) {<!doctype html><title>Slow</title><p>Slow</p>}
+set pages(/csp) {<!doctype html><title>Policy</title><p>Policy</p>
+<script>console.log('inline')</script>
+<script nonce=a>try{eval('1')}catch(e){}
+fetch('http://127.0.0.1:9/x').catch(function(){})</script>}
+set headers(/csp) "Content-Security-Policy: connect-src 'self'; script-src 'nonce-a'\nContent-Security-Policy-Report-Only: script-src-elem 'none'\n"
 set pages(/slower) {<!doctype html><title>Slower</title><p>Slower</p>}
 
 proc serve {chan addr port} {
@@ -45,7 +50,8 @@ proc answer {chan path} {
         set body "no page"
         set status "404 Not Found"
     }
-    puts $chan "HTTP/1.1 $status\nContent-Type: text/html; charset=utf-8\nContent-Length: [string length $body]\nConnection: close\n"
+    set more [expr {[info exists ::headers($path)] ? $::headers($path) : ""}]
+    puts $chan "HTTP/1.1 $status\n${more}Content-Type: text/html; charset=utf-8\nContent-Length: [string length $body]\nConnection: close\n"
     fconfigure $chan -translation binary
     puts -nonewline $chan $body
     close $chan
@@ -126,6 +132,20 @@ try {
     # The old form of parallel still gives the results of its scripts.
     check parallel-old [expr {[browser parallel {expr 1} {expr 2}] eq {1 2}}]
 
+    # A violation of the Content-Security-Policy is a console message.
+    set csp {}
+    browser page $base/csp {
+        expect console "connect-src blocked http://127.0.0.1:9/x at *"
+        set csp [lmap m [console] {expr {[lindex $m 0] eq "csp" ? [string map [list $base ""] [lindex $m 1]] : [continue]}}]
+    }
+    check csp [expr {[lsort $csp] eq [lsort {
+        {script-src-elem blocked inline at /csp:2}
+        {script-src-elem reported inline at /csp:2}
+        {script-src-elem reported inline at /csp:3}
+        {script-src blocked eval at /csp:3}
+        {connect-src blocked http://127.0.0.1:9/x at /csp:4}
+    }]}] $csp
+
     # report: the counts and the JSON file.
     set json [file join $dir report.json]
     set c [browser report -json $json -exit 0]
@@ -155,6 +175,40 @@ try {
     }]
     after cancel $watch
     check pool-grow [expr {$r eq {1 1 1 1 1 1 1 1}}] $r
+
+    # A queue: one browser for 3 tests of 800 ms. The third test waits
+    # longer than -starttimeout, and it does not fail, because parallel
+    # starts it when the browser is free.
+    browser pool stop
+    browser configure -poolsize 1 -poolmax 1
+    browser pool start
+    browser configure -starttimeout 1000
+    set r [browser parallel {
+        test q1 {page $base/ {wait 800}}
+        test q2 {page $base/ {wait 800}}
+        test q3 {page $base/ {wait 800}}
+    }]
+    browser configure -starttimeout 20000
+    check queue [expr {$r eq {1 1 1}}] $r
+
+    # -max is the count of the scripts that run at one time, and the
+    # scripts start in order.
+    set now 0
+    set peak 0
+    set order {}
+    proc step {i} {
+        lappend ::order $i
+        set ::peak [expr {max([incr ::now], $::peak)}]
+        browser wait 20
+        incr ::now -1
+        return $i
+    }
+    browser configure -poolmax 8
+    set r [browser parallel -max 3 {*}[lmap i {0 1 2 3 4 5 6} {list step $i}]]
+    check max [expr {$r eq {0 1 2 3 4 5 6} && $order eq $r && $peak == 3}] "$r $order $peak"
+    set peak 0
+    browser parallel -max 99 {*}[lmap i {0 1 2 3 4 5 6 7 8 9} {list step $i}]
+    check max-pool [expr {$peak == 8}] $peak
 } finally {
     browser pool stop
 }
