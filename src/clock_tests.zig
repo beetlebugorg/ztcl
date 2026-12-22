@@ -55,6 +55,21 @@ const Tick = struct {
     }
 };
 
+test "timerate takes a time from 2^63 to 2^64-1 as a negative one in Tcl 8.6 (#2599)" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 1", "1 IOVERFLOW" }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.clock));
+        it.hosts.clock = .{ .now = Tick.now };
+        try it.setTclVersion(v);
+        try t.expectEqualStrings(want, try ev(&it,
+            \\set c [catch {timerate {} 18446744073709551615} m o]
+            \\list $c [expr {$c ? [lindex [dict get $o -errorcode] 1] : [lindex $m 2]}]
+        ));
+    }
+}
+
 test "timerate -calibrate keeps the overhead for the next timerate" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);

@@ -222,13 +222,13 @@ fn charge(it: *Interp, n: usize) Error!void {
 }
 
 fn levelOf(it: *Interp, v: Value) Error!u4 {
-    const n = try it.int(v);
-    if (n < 0 or n > 9) return it.fail("level must be 0 to 9", .{});
+    const n = try it.cInt(v);
+    if (n < 0 or n > 9) return it.failCode("TCL VALUE COMPRESSIONLEVEL", "level must be 0 to 9", .{});
     return @intCast(n);
 }
 
 fn sizeOf(it: *Interp, v: Value) Error!usize {
-    const n = try it.int(v);
+    const n = try it.int86(v);
     if (n < 16 or n > 65536) return it.fail("buffer size must be 16 to 65536", .{});
     return @intCast(n);
 }
@@ -924,7 +924,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const avail = s.output.items.len - s.opos;
         var n = avail;
         if (args.len == 1) {
-            const c = try it.int(args[0]);
+            const c = try it.int86(args[0]);
             if (c < 0) return it.fail("count must be at least 0", .{});
             n = @min(avail, @as(usize, @intCast(c)));
         }
@@ -1177,7 +1177,7 @@ fn pushCmd(it: *Interp, args: []const Value) Error!Value {
         } else if (std.mem.eql(u8, opt, "-limit")) {
             // Tcl: tclZlib.c, ZlibTransformInput: `-limit` sizes the read buffer. The
             // channel here reads whole chunks, so the value is checked and kept unused.
-            _ = try it.int(args[i + 1]);
+            _ = try it.int86(args[i + 1]);
         } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, -level, or -limit", .{opt});
     }
     if (comptime !@import("sys.zig").channels) return it.fail("zlib push is not available", .{});
