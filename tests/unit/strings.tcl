@@ -258,3 +258,4 @@ test {regexp/2599 a - after a class at the end of a bracket} {list [regexp {[\d-
 test {regexp/2599 a backslash before a letter that is not ASCII} {lmap re {\\\u00e9 \[\\\u00e9\] \\\u0663} {catch {regexp $re x} m; regsub {.*: } $m {}}} [lrepeat 3 {invalid escape \ sequence}]
 test {regexp/2599 a backslash before another character that is not ASCII} {list [regexp \\\u20ac \u20ac] [regexp (?e)\\\u00e9 \u00e9]} {1 1}
 test {regexp/2599 the options need their whole name} {list [catch {regexp -indice A a} m] [string range $m 0 9] [catch {regsub -al A a x} m] [string range $m 0 9] [catch {regsub -noc A a x} m] [string range $m 0 9] [regexp -noc A a]} {1 {bad option} 1 {bad option} 1 {bad option} 1}
+test {regexp/2599 the classes [:blank:] and [:print:] outside ASCII} {list [regexp {[[:blank:]]} \u00a0\u2003\u3000] [regexp {^[[:blank:]]+$} "\t "] [regexp {^[[:print:]]+$} \u200b\u0085\u00a0] [regexp {[[:print:]]} \t\n]} {0 1 1 0}
