@@ -998,7 +998,8 @@ fn parseDoubleRaw(text: []const u8) ?f64 {
         // The payload keeps 51 bits. The quiet bit is always set.
         const hex = std.mem.trim(u8, t[4 .. t.len - 1], " \t");
         if (hex.len == 0 or hex.len > 13) return null;
-        if (hex[0] == '+' or hex[0] == '-') return null;
+        // `parseUnsigned` permits a sign and `_`.
+        if (std.mem.indexOfAny(u8, hex, "+-_") != null) return null;
         const payload = std.fmt.parseUnsigned(u64, hex, 16) catch return null;
         const sign: u64 = if (neg) @as(u64, 1) << 63 else 0;
         const bits: u64 = 0x7ff8000000000000 | (payload & 0x0007ffffffffffff) | sign;
