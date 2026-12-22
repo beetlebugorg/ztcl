@@ -525,3 +525,18 @@ test "http: bytes that come after a reply do not answer the next request" {
         \\set out
     , "ok ok 2 ok ok 3 ok ok 1 ok ok 2");
 }
+
+test "http: a reply with a bad Content-Length or with two of them" {
+    try run(
+        \\foreach lengths {2 002 {2 2} {2 3} {3 2} +2 0x2 -1 "2 2," {{}} {{2, 3}} 99999999999999999999 010} {
+        \\    set h "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+        \\    foreach l $lengths {append h "Content-Length: $l\r\n"}
+        \\    set srv [serve "$h\r\n0123456789"]
+        \\    set t [http::geturl $url -command {set ::done}]
+        \\    vwait ::done
+        \\    if {[http::status $t] eq "ok"} {lappend out [http::data $t]} else {lappend out [lindex [http::error $t] 0]}
+        \\    close $srv
+        \\}
+        \\lsearch -all -inline -not -exact $out "bad Content-Length in the reply"
+    , "01 01 01 0123456789");
+}
