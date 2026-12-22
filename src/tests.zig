@@ -5625,6 +5625,16 @@ test "oo: a destructor that a limit stops runs again (#2599)" {
     try std.testing.expectEqualStrings("{d d} {}", try it.str(try it.eval("set n 1; a destroy; list $r [info commands a]")));
 }
 
+test "oo: info level gives the words of next and of a destructor (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {destructor {lappend ::r [info level 0] [self object] [self method] [self call]}}; set r {}; A create b; b destroy; A create b; rename b {}; A create b; A destroy; set r", "{} ::b <destructor> {{{method <destructor> ::A method}} 0} {} ::b <destructor> {{{method <destructor> ::A method}} 0} {} ::b <destructor> {{{method <destructor> ::A method}} 0}", null },
+        .{ "oo::class create A {destructor {lappend ::r [info level 0]}}; oo::class create B {superclass A; destructor {lappend ::r [info level 0]; next}}; set r {}; B create b; B destroy; set r", "{} next", null },
+        .{ "oo::class create A {constructor args {lappend ::r [info level 0]}}; oo::class create B {superclass A; constructor args {lappend ::r [info level 0]; next 1 2}}; set r {}; B create b 3; B new 4; B createWithNamespace k kk 5; set r", "!unknown method \"createWithNamespace\": must be create, destroy or new", null },
+        .{ "oo::class create A {method m args {info level 0}}; oo::class create B {superclass A; method m args {list [nextto A 5 6]}}; [B new] m", "{nextto A 5 6}", null },
+        .{ "oo::class create A {method m {a b} {info level 0}}; oo::class create B {superclass A; method m {a b} {next 1}}; list [catch {[B new] m 1 2} m] $m [catch {[B new] m} m] [string range $m 0 20]", "1 {wrong # args: should be \"next a b\"} 1 {wrong # args: should }", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
