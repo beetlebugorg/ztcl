@@ -99,4 +99,5 @@ nosize ztcl-runtimes.json*
 # build` with -Dcext=true or without it.
 run ci/start.tcl
 start release x86_64 598317
+start release aarch64 590857
 start debug x86_64 430641882
