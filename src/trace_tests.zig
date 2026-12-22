@@ -128,3 +128,25 @@ test "each code of a variable trace but ok is an error of the read or the write 
         .{ "proc p {} {set v 1; trace add variable v unset {apply {args {return -code 9 no}}}; return -code break -level 2 yes}; proc q {} {p; return no}; list [catch q m] $m", "3 yes" },
     });
 }
+
+test "a trace runs while another trace of its command or variable runs (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; proc p x {return $x}; ";
+    try check(&.{
+        // The other enter trace runs for the call in the first one.
+        .{ start ++ "proc t args {if {[incr ::n] < 3} {p b}}; trace add execution p enter log; trace add execution p enter t; p a; set r", "{{p b} enter} {{p a} enter}" },
+        // Two traces with the same words are two traces.
+        .{ start ++ "trace add execution p leave {log 1}; trace add execution p leave {log 1}; p a; llength $r", "2" },
+        // A trace removes one that waits, and adds one with the same words.
+        .{ start ++ "proc t args {trace remove execution p enter log; trace add execution p enter log}; trace add execution p enter log; trace add execution p enter t; p a; set r", "" },
+        .{ start ++ "set v 1; proc t args {trace remove variable ::v write log; trace add variable ::v write log}; trace add variable v write log; trace add variable v write t; set v 2; set r", "" },
+        // A trace that deletes the command stops the traces after it.
+        .{ start ++ "proc t args {rename p {}}; trace add execution p leave log; trace add execution p leave t; p a; set r", "{{p a} 0 a leave}" },
+        .{ start ++ "proc t args {rename p {}}; trace add execution p leave t; trace add execution p leave log; p a; set r", "" },
+        // The same for a rename trace: a removed one does not run.
+        .{ start ++ "proc t args {trace remove command q rename log}; trace add command p rename log; trace add command p rename t; rename p q; set r", "" },
+        // A delete in a rename trace runs the delete traces.
+        .{ start ++ "proc t args {rename q {}}; trace add command p delete log; trace add command p rename t; rename p q; list $r [info commands {[pq]}]", "{{::q {} delete}} {}" },
+        // A rename in a rename trace runs no trace.
+        .{ start ++ "proc t args {log $args; rename q z}; trace add command p rename t; rename p q; list $r [info commands {[pqz]}]", "{{{::p ::q rename}}} z" },
+    });
+}

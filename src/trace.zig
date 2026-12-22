@@ -51,6 +51,8 @@ pub const VarTrace = struct {
     /// package has one. `trace info` does not list it, as Tcl does not
     /// list a trace of C.
     target: ?*interp.Command = null,
+    /// `Traced.changes` at the insert: it names the trace in its list.
+    born: u32 = 0,
 };
 
 const Active = struct { idx: ?[]const u8, next: ?*const Active };
@@ -160,15 +162,27 @@ pub fn currentPrecision(it: *Interp) u8 {
 
 /// A command or an execution trace. `target` is a command value
 /// (`interp.callTarget`) of a C package, which runs in place of `cmd`.
-const ExecTrace = struct { ops: u8, cmd: Value, target: ?*interp.Command = null };
+/// A run of the traces of a list keeps the addresses of its traces, and
+/// a script of a trace can remove each of them.
+const ExecTrace = struct {
+    ops: u8,
+    cmd: Value,
+    target: ?*interp.Command = null,
+    /// The script runs now, or the hook of a step trace does. A trace
+    /// does not run inside itself, but another trace of the command does.
+    busy: bool = false,
+    /// The trace is no longer on the command.
+    gone: bool = false,
+};
 pub const CmdTraces = struct {
     /// Rename (1) and delete (2) traces, newest first.
-    cmds: std.ArrayList(ExecTrace) = .empty,
+    cmds: std.ArrayList(*ExecTrace) = .empty,
     /// Enter (1), leave (2), enterstep (4), and leavestep (8) traces.
-    execs: std.ArrayList(ExecTrace) = .empty,
+    execs: std.ArrayList(*ExecTrace) = .empty,
     /// The function of the command under the wrapper.
     orig: ?@FieldType(interp.Command, "impl") = null,
-    busy: bool = false,
+    /// The events of `cmds` that run now, with the bits of `ops`.
+    busy: u8 = 0,
     /// The count of probes on the command (`probe.zig`).
     probes: u32 = 0,
 };
@@ -421,7 +435,7 @@ fn innerValue(t: *const Traced, idx: ?[]const u8) ?Value {
 
 fn still(t: *const Traced, tr: VarTrace) bool {
     for (t.list.items) |x| {
-        if (x.ops == tr.ops and std.meta.eql(x.cmd, tr.cmd) and x.target == tr.target and (x.old == null) == (tr.old == null)) return true;
+        if (x.born == tr.born) return true;
     }
     return false;
 }
@@ -923,7 +937,7 @@ pub fn addProbeVar(it: *Interp, name: []const u8, ops: u8, p: *anyopaque) Error!
     const cell = target.cell;
     const t = if (cell.v == .traced) cell.v.traced else try tracedNew(it, cell, false);
     const copy: ?[]const u8 = if (target.idx) |i| try it.alloc().dupe(u8, i) else null;
-    try t.list.insert(it.alloc(), 0, .{ .ops = ops | op_unset, .cmd = Value.empty, .elem = copy, .probe = p });
+    try t.list.insert(it.alloc(), 0, .{ .ops = ops | op_unset, .cmd = Value.empty, .elem = copy, .probe = p, .born = t.changes });
     t.probes += 1;
     t.changes +%= 1;
 }
@@ -990,7 +1004,7 @@ fn varAdd(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: ?[]const u8) 
     const copy: ?[]const u8 = if (target.idx) |i| try it.alloc().dupe(u8, i) else null;
     // The insert moves each trace of the list.
     try cmds.chargeEntries(it, t.list.items.len);
-    try t.list.insert(it.alloc(), 0, .{ .ops = ops, .cmd = cmd, .elem = copy, .old = old });
+    try t.list.insert(it.alloc(), 0, .{ .ops = ops, .cmd = cmd, .elem = copy, .old = old, .born = t.changes });
     t.changes +%= 1;
 }
 
@@ -1034,7 +1048,7 @@ pub fn addFlag(it: *Interp, name: []const u8, flag: *Flag) Error!void {
     // which sets the flag.
     const t = if (target.cell.v == .traced) target.cell.v.traced else try tracedNew(it, target.cell, false);
     const copy: ?[]const u8 = if (target.idx) |i| try it.alloc().dupe(u8, i) else null;
-    try t.list.insert(it.alloc(), 0, .{ .ops = op_write | op_unset, .cmd = Value.empty, .elem = copy, .flag = flag });
+    try t.list.insert(it.alloc(), 0, .{ .ops = op_write | op_unset, .cmd = Value.empty, .elem = copy, .flag = flag, .born = t.changes });
     t.changes +%= 1;
 }
 
@@ -1161,17 +1175,16 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
     const t = self.traces.?;
     const under: interp.Command = .{ .name = self.name, .impl = t.orig.?, .ctx = self.ctx };
     var inner = under;
-    if (t.busy) return it.call(&inner, argv, c);
     const a = it.alloc();
     const text = try value.listToString(a, argv);
     try cmds.chargeEntries(it, t.execs.items.len);
-    const snapshot = try a.dupe(ExecTrace, t.execs.items);
-    t.busy = true;
+    const snapshot = try a.dupe(*ExecTrace, t.execs.items);
     for (snapshot) |tr| {
-        if (tr.ops & 1 == 0 or !try stillExec(it, t, tr)) continue;
+        if (tr.ops & 1 == 0 or tr.busy or tr.gone or !onCommand(it, self)) continue;
         it.next_site = c;
+        tr.busy = true;
+        defer tr.busy = false;
         if (try runQuiet(it, tr.cmd, &.{ text, "enter" })) |msg| {
-            t.busy = false;
             // The error trace is the one of the trace script and the line
             // `(enter trace on "foo")`, as in Tcl (tclTrace.c:
             // TraceExecutionProc).
@@ -1190,7 +1203,6 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
             return err;
         }
     }
-    t.busy = false;
     // An enter trace can delete the command.
     // An enter trace can also put a new command in its place, which
     // then runs, as in Tcl.
@@ -1202,11 +1214,10 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);
     // The step traces watch each command inside the call.
     var steps: std.ArrayList(*ExecHook) = .empty;
-    const nested = stepping(it, t);
     for (snapshot) |tr| {
-        if (nested or tr.ops & 12 == 0 or !try stillExec(it, t, tr)) continue;
+        if (tr.ops & 12 == 0 or tr.busy or tr.gone or stepping(it, tr)) continue;
         const h = try a.create(ExecHook);
-        h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr, .owner = t };
+        h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr };
         try it.traces.hooks.append(a, h);
         it.traces.strict += 1;
         try steps.append(a, h);
@@ -1240,41 +1251,47 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
     if (t.probes != 0) probe.fireCommand(it, self, argv, .{ .code = code, .result = it.result });
     const res_text = try it.str(it.result);
     const code_text = try std.fmt.allocPrint(a, "{d}", .{code});
-    t.busy = true;
     // The leave traces run oldest first, and not after a delete of the
-    // command.
-    const gone = it.findCommand(lname) != self;
-    // A trace that the call added runs too.
-    const leave = try a.dupe(ExecTrace, t.execs.items);
+    // command. A trace that the call added runs too.
+    const leave = try a.dupe(*ExecTrace, t.execs.items);
     var li = leave.len;
-    while (li > 0 and !gone) {
+    while (li > 0) {
         li -= 1;
         const tr = leave[li];
-        if (tr.ops & 2 == 0 or !try stillExec(it, t, tr)) continue;
+        if (tr.ops & 2 == 0 or tr.busy or tr.gone or !onCommand(it, self)) continue;
         it.next_site = c;
+        tr.busy = true;
+        defer tr.busy = false;
         if (try runQuiet(it, tr.cmd, &.{ text, code_text, res_text, "leave" })) |msg| {
-            t.busy = false;
             return it.fail("{s}", .{msg});
         }
     }
-    t.busy = false;
     if (failure) |e| return e;
     return out;
 }
 
-/// Runs the rename or delete traces of a command.
+/// Whether `c` is still a command: a trace or the call can delete it, and
+/// its traces go with it. After a rename, `c` has its new name.
+fn onCommand(it: *Interp, c: *const interp.Command) bool {
+    return it.commands.get(c.name) == c;
+}
+
+/// Runs the rename or delete traces of a command. While they run, a
+/// rename of the command runs no trace, but a delete does, once, as in
+/// Tcl.
 pub fn commandEvent(it: *Interp, c: *interp.Command, old: []const u8, new: []const u8, bit: u8) Error!void {
     const t = (try cmdTracesOf(it, c, std.mem.trimStart(u8, old, ":"), new, bit)) orelse return;
-    if (t.busy) return;
-    t.busy = true;
-    defer t.busy = false;
+    if (t.busy & bit != 0 or (bit == 1 and t.busy != 0)) return;
+    const saved_busy = t.busy;
+    t.busy |= bit;
+    defer t.busy = saved_busy;
     const a = it.alloc();
     const old_full = try std.fmt.allocPrint(a, "::{s}", .{std.mem.trimStart(u8, old, ":")});
     const new_full = if (new.len == 0) "" else try std.fmt.allocPrint(a, "::{s}", .{std.mem.trimStart(u8, new, ":")});
     try cmds.chargeEntries(it, t.cmds.items.len);
-    const snapshot = try a.dupe(ExecTrace, t.cmds.items);
+    const snapshot = try a.dupe(*ExecTrace, t.cmds.items);
     for (snapshot) |tr| {
-        if (tr.ops & bit == 0) continue;
+        if (tr.ops & bit == 0 or tr.gone) continue;
         if (tr.target == null and (try it.str(tr.cmd)).len == 0) continue;
         const words = [_][]const u8{ old_full, new_full, if (bit == 1) "rename" else "delete" };
         _ = if (tr.target) |x| try runTarget(it, x, &words) else try runHook(it, tr.cmd, &words);
@@ -1392,7 +1409,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // An insert or a remove moves each trace of the list.
     try cmds.chargeEntries(it, list.items.len);
     if (op == .add) {
-        try list.insert(a, 0, .{ .ops = ops, .cmd = argv[5] });
+        try list.insert(a, 0, try newTrace(it, .{ .ops = ops, .cmd = argv[5] }));
         if (k == .execution and t.orig == null) {
             // A command of the map of a built-in ensemble, such as
             // `::tcl::string::equal`: the ensemble becomes one of a
@@ -1407,7 +1424,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const text = try it.str(argv[5]);
         for (list.items, 0..) |tr, i| {
             if (tr.ops == ops and tr.target == null and eql(try it.str(tr.cmd), text)) {
-                if (k == .execution and ops & 12 != 0) try stopSteps(it, t, text);
+                tr.gone = true;
                 _ = list.orderedRemove(i);
                 break;
             }
@@ -1444,32 +1461,20 @@ pub const ExecHook = struct {
     dead: bool = false,
     /// The trace of an `enterstep` (4) or `leavestep` (8) trace, for the
     /// time of a call of its command. `cmd` is then not used.
-    step: ?ExecTrace = null,
-    /// The traces of the command of a step trace.
-    owner: ?*CmdTraces = null,
+    step: ?*ExecTrace = null,
 };
 
-/// Whether trace `tr` is still on the command: a trace can remove a
-/// trace, and a removed trace does not run.
-fn stillExec(it: *Interp, t: *const CmdTraces, tr: ExecTrace) Error!bool {
-    const text = try it.str(tr.cmd);
-    for (t.execs.items) |x| if (x.ops == tr.ops and eql(try it.str(x.cmd), text)) return true;
-    return false;
+fn newTrace(it: *Interp, tr: ExecTrace) Error!*ExecTrace {
+    const p = try it.alloc().create(ExecTrace);
+    p.* = tr;
+    return p;
 }
 
-/// Whether a step trace of `t` watches a call now: a recursive call
-/// adds no second one.
-fn stepping(it: *Interp, t: *const CmdTraces) bool {
-    for (it.traces.hooks.items) |h| if (h.owner == t and !h.dead) return true;
+/// Whether the step trace `tr` watches a call now: a recursive call
+/// adds no second hook.
+fn stepping(it: *Interp, tr: *const ExecTrace) bool {
+    for (it.traces.hooks.items) |h| if (h.step == tr and !h.dead) return true;
     return false;
-}
-
-/// Stops the step traces of `t` that run `cmd` for the rest of the call.
-fn stopSteps(it: *Interp, t: *const CmdTraces, cmd: []const u8) Error!void {
-    for (it.traces.hooks.items) |h| {
-        if (h.owner != t or h.dead) continue;
-        if (eql(try it.str(h.step.?.cmd), cmd)) h.dead = true;
-    }
 }
 
 /// Adds a hook that runs command `cmd`. A strict hook also runs for
@@ -1515,7 +1520,7 @@ pub fn addCommandTarget(it: *Interp, name: []const u8, ops: u8, target: *interp.
     const c = try it.ownCommand(try needCommand(it, name));
     const t = try traceData(it, c);
     try cmds.chargeEntries(it, t.cmds.items.len);
-    try t.cmds.insert(it.alloc(), 0, .{ .ops = ops, .cmd = Value.empty, .target = target });
+    try t.cmds.insert(it.alloc(), 0, try newTrace(it, .{ .ops = ops, .cmd = Value.empty, .target = target }));
 }
 
 /// Removes the trace of `addCommandTarget` with the operations `ops` and
@@ -1526,6 +1531,7 @@ pub fn removeCommandTarget(it: *Interp, name: []const u8, ops: u8, ctx: anytype,
     for (t.cmds.items, 0..) |tr, i| {
         const x = tr.target orelse continue;
         if (tr.ops != ops or !match(ctx, x)) continue;
+        tr.gone = true;
         _ = t.cmds.orderedRemove(i);
         return;
     }
@@ -1580,7 +1586,7 @@ pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c:
 }
 
 fn hasLeaveStep(it: *Interp) bool {
-    for (it.traces.hooks.items) |h| if (h.step) |st| if (st.ops & 8 != 0 and !h.dead and !h.busy) return true;
+    for (it.traces.hooks.items) |h| if (h.step) |st| if (st.ops & 8 != 0 and !h.dead and !st.busy and !st.gone) return true;
     return false;
 }
 
@@ -1611,9 +1617,9 @@ fn runLeaveSteps(it: *Interp, argv: []const Value, code: i64) Error!void {
         i -= 1;
         const h = snapshot[i];
         const st = h.step orelse continue;
-        if (h.dead or h.busy or st.ops & 8 == 0) continue;
-        h.busy = true;
-        defer h.busy = false;
+        if (h.dead or st.busy or st.gone or st.ops & 8 == 0) continue;
+        st.busy = true;
+        defer st.busy = false;
         if (try runQuiet(it, st.cmd, &.{ text, code_text, res_text, "leavestep" })) |msg| return it.fail("{s}", .{msg});
     }
     it.result = res;
@@ -1645,9 +1651,9 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
     for (snapshot) |h| {
         if (h.dead or h.busy or level > h.level) continue;
         if (h.step) |st| {
-            if (st.ops & 4 == 0) continue;
-            h.busy = true;
-            defer h.busy = false;
+            if (st.ops & 4 == 0 or st.busy or st.gone) continue;
+            st.busy = true;
+            defer st.busy = false;
             if (try runQuiet(it, st.cmd, &.{ try stepText(it, argv), "enterstep" })) |msg| return it.fail("{s}", .{msg});
             continue;
         }
