@@ -1,2 +1,2 @@
-<!-- area: Core -->
-- **A read-only folder on macOS keeps the attributes of its files** (#2599). `file attributes` with `-readonly`, `-creator`, `-type`, `-hidden`, or `-rsrclength` changed a file of a `--read-only` folder, and `-rsrclength 0` deleted its resource fork. Each one now gives `permission denied`.
+<!-- area: Security -->
+- **A read-only folder on macOS keeps the attributes of its files** (#2599). `file attributes` with `-readonly`, `-creator`, `-type`, `-hidden`, or `-rsrclength` changed a file of a `--read-only` folder, and `-rsrclength 0` deleted its resource fork. Each one now gives `permission denied`. The releases 1.0.0-beta.18 to 1.0.0-beta.27 have the fault. With such a release on macOS, give an untrusted script a copy of the folder.
