@@ -398,7 +398,7 @@ pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
 pub inline fn setNs(it: *Interp, space: []const u8) void {
     if ((it.commands.shadows != 0 or !it.commands.counted) and (space.ptr != it.ns.ptr or space.len != it.ns.len)) it.nsMoved();
     it.ns = space;
-    if (it.spaces.dying.items.len != 0) @import("../ns.zig").leftDying(it, space);
+    if (it.spaces.leaving) @import("../ns.zig").leftDying(it, space);
 }
 
 /// Clears the result of the guard for the namespace. The next guard
