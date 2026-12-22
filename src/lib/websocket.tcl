@@ -527,6 +527,11 @@ proc ::ztcl::websocket::Head {sock timeout what} {
         lappend lines $line
         if {[llength $lines] > 100} {return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "$what: too many header lines"}
     }
+    return [Lines $lines]
+}
+
+# The first line of a handshake and the dict of its headers.
+proc ::ztcl::websocket::Lines {lines} {
     set heads [dict create]
     foreach l [lrange $lines 1 end] {
         set i [string first : $l]
@@ -605,9 +610,49 @@ proc ::ztcl::websocket::server {port command args} {
     return [socket -server [list ::ztcl::websocket::Incoming $command $o] -myaddr [dict get $o -host] $port]
 }
 
+# The handshake of a new connection runs from the readable events of its
+# socket, with a timer for -timeout. It must not wait in a nested event
+# loop: a vwait of the script below that loop could not return until this
+# client sends its request. heads(SOCK) has the id of the timer and the
+# lines so far.
 proc ::ztcl::websocket::Incoming {command o sock addr port} {
+    variable heads
+    fconfigure $sock -blocking 0 -translation crlf
+    set heads($sock) [list [after [dict get $o -timeout] [list ::ztcl::websocket::Drop $sock]]]
+    fileevent $sock readable [list ::ztcl::websocket::HeadLine $command $o $sock]
+}
+
+# Ends a handshake with no answer.
+proc ::ztcl::websocket::Drop {sock} {
+    variable heads
+    after cancel [lindex $heads($sock) 0]
+    unset heads($sock)
+    catch {::close $sock}
+}
+
+# The readable event of a handshake: takes the lines up to the empty line.
+proc ::ztcl::websocket::HeadLine {command o sock} {
+    variable heads
+    while 1 {
+        if {[catch {gets $sock line} n] || ($n < 0 && [eof $sock]) || [llength $heads($sock)] > 101} {
+            Drop $sock
+            return
+        }
+        if {$n < 0} return
+        if {$line eq ""} break
+        lappend heads($sock) $line
+    }
+    set lines [lrange $heads($sock) 1 end]
+    after cancel [lindex $heads($sock) 0]
+    unset heads($sock)
+    fileevent $sock readable {}
+    Serve $command $o $sock $lines
+}
+
+# Answers the request of a client, and gives the new token to COMMAND.
+proc ::ztcl::websocket::Serve {command o sock lines} {
     if {[catch {
-        lassign [Head $sock [dict get $o -timeout] "the handshake from $addr"] request heads
+        lassign [Lines $lines] request heads
         if {![regexp {^GET \S+ HTTP/1\.1$} $request] || ![dict exists $heads sec-websocket-key]
                 || [string tolower [dict get $heads upgrade]] ne "websocket"} {
             fconfigure $sock -blocking 1
