@@ -3950,6 +3950,35 @@ test "format: more than one size is an error (#2599)" {
     }
 }
 
+test "format: %a, %A, and the sizes I, I32, and I64 of Tcl 9.1 (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach {f x} {
+        \\    %a 1.0 %a -0.0 %a 0.1 %a 7 %a 5e-324 %a 1e-310 %a 1.7976931348623157e308 %A 0.1 %a Inf
+        \\    %.0a 1.5 %.0a 2.75 %.1a 1.96875 %.1a 1.15625 %.1a 1.09375 %.3a 1e-310 %.20a 0.1 %#.0a 1 %#a 0
+        \\    %+a 1.5 {% a} 1.5 %020a -2.75 %-12a| 1.5 %12.2a| 1.5 %la 65
+        \\    %Id 5000000000 %I32d 5000000000 %I64d 5000000000 %I64x -1 %Ix -1 %I32p 5000000000
+        \\    %I33d 1 %I32ld 1 %hId 1 %I 1
+        \\} {
+        \\    catch {format $f $x} m
+        \\    lappend r $m
+        \\}
+        \\catch {format %.2000a 1.5} m
+        \\lappend r [string length $m] [string range $m end-5 end]
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"A\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"a\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" bad field specifier \"I\" 23 er \"a\"",
+        "0x1p+0 -0x0p+0 0x1.999999999999ap-4 0x1.cp+2 0x0.0000000000001p-1022 0x0.012688b70e62bp-1022 0x1.fffffffffffffp+1023 0x1.999999999999Ap-4 inf 0x2p+0 0x1p+1 0x2.0p+0 0x1.2p+0 0x1.2p+0 0x0.012p-1022 0x1.999999999999a0000000p-4 0x1.p+0 0x0.p+0 +0x1.8p+0  0x1.8p+0 -0x000000000001.6p+1 0x1.8p+0    |    0x1.80p+0| 0x1.04p+6 705032704 705032704 5000000000 ffffffffffffffff ffffffff 0x12a05f200 bad field specifier \"3\" bad field specifier \"l\" bad field specifier \"I\" format string ended in middle of field specifier 2007 000p+0",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
