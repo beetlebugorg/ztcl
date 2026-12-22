@@ -140,12 +140,25 @@ set code [catch {
 
     put dist/prog-1.0.0-beta.3-x86_64-linux.tar.gz [string repeat x 1100]
     put dist/SHA256SUMS ""
-    want "size: a file at the end of its budget" 0 "ok   prog-x86_64-linux.tar.gz: 1100 bytes, budget 1100" size $tmp/dist
+    want "size: a file at the end of its budget" 0 "ok   prog-x86_64-linux.tar.gz: 1100 bytes, budget 1100" size 1.0.0-beta.3 $tmp/dist
     put dist/prog-1.0.0-beta.3-x86_64-linux.tar.gz [string repeat x 1101]
-    want "size: a file over its budget" 1 "FAIL prog-x86_64-linux.tar.gz: 1101 bytes, budget 1100" size $tmp/dist
+    want "size: a file over its budget" 1 "FAIL prog-x86_64-linux.tar.gz: 1101 bytes, budget 1100" size 1.0.0-beta.3 $tmp/dist
     put dist/prog-1.0.0-beta.3-x86_64-linux.tar.gz ""
-    put dist/new-1.0.0.zip 12345
-    want "size: a file with no budget" 1 "FAIL new.zip: 5 bytes, and ci/bloat.txt has no budget" size $tmp/dist
+    put dist/new-1.0.0-beta.3.zip 12345
+    want "size: a file with no budget" 1 "FAIL new.zip: 5 bytes, and ci/bloat.txt has no budget" size 1.0.0-beta.3 $tmp/dist
+
+    # A dry run of a branch has its name in place of a version.
+    file delete -force $tmp/dist
+    foreach tag {main check28-strip 1.0.0 x86_64} {
+        put dist/prog-$tag-x86_64-linux.tar.gz [string repeat x 1100]
+        want "size: a file with the tag $tag" 0 "ok   prog-x86_64-linux.tar.gz: 1100 bytes, budget 1100" size $tag $tmp/dist
+        put dist/prog-$tag-x86_64-linux.tar.gz [string repeat x 1101]
+        want "size: a file with the tag $tag over its budget" 1 "FAIL prog-x86_64-linux.tar.gz: 1101 bytes" size $tag $tmp/dist
+        file delete $tmp/dist/prog-$tag-x86_64-linux.tar.gz
+    }
+    put dist/prog-main-x86_64-linux.tar.gz ""
+    want "size: another tag than the one of the file" 1 "FAIL prog-main-x86_64-linux.tar.gz: 0 bytes, and ci/bloat.txt has no budget" size other $tmp/dist
+    want "size: no version" 2 "usage: " size $tmp/dist
 
     if {[auto_execok perf] eq "" || [auto_execok true] eq "" || [catch {exec perf stat -x, -e instructions:u -- true 2>@1} out] || ![regexp -line {^[0-9]+,} $out]} {
         puts "skip start: no counter of instructions on this machine"

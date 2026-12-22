@@ -171,7 +171,7 @@ The workflow `size.yml` runs the report on x86-64 Linux, arm64 macOS, and x86-64
 ```sh
 tclsh tools/bloat.tcl deps                     # build.zig.zon and the C files in git
 tclsh tools/bloat.tcl libs PROGRAM...          # the dynamic libraries of a program of Linux or macOS
-tclsh tools/bloat.tcl size FILE|FOLDER...      # the files of a release
+tclsh tools/bloat.tcl size VERSION FILE...     # the files of a release, or of a dry run with VERSION main
 tclsh tools/bloat.tcl start debug|release PROGRAM
 ```
 

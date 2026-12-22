@@ -86,7 +86,7 @@ jobs:
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           mkdir -p "$RUNNER_TEMP/pack"
           (cd zig-out/npm && npm pack --pack-destination "$RUNNER_TEMP/pack")
-          tclsh tools/bloat.tcl size "$RUNNER_TEMP/pack"
+          tclsh tools/bloat.tcl size "$(node -p 'require("./zig-out/npm/package.json").version')" "$RUNNER_TEMP/pack"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package
