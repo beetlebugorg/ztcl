@@ -46,7 +46,9 @@ pub const main =
     \\  --root-paths RULES    the path rules of the root on Windows: windows or posix (default: windows)
     \\  --read-only A,B       give file and channels the host folders A,B for reading only
     \\  --write A,B           give file and channels the host folders A,B for reading and writing, beside --read-only
-    \\  --net POLICY          the network policy of socket (default: loopback)
+    \\  --net POLICY          the network policy of socket: loopback (default), any, or allow=RULE,RULE
+    \\                        a RULE: HOST, *.SUFFIX, ADDRESS, or ADDRESS/BITS, each with :PORT or not;
+    \\                        in:ADDRESS (only peers of a server); dns:NAME (only a lookup of ztcl::dns)
     \\  --compute N           the compute limit, in compute units
     \\  --mem BYTES           the memory limit
     \\  --tensor-threads N    the most threads of one ztcl::tensor kernel (default: the CPUs, at most 8)

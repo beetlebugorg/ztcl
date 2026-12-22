@@ -66,7 +66,7 @@ A command that reaches the host, such as `open` or `socket`, exists only after t
 | Compression and zip | `zlib.zig` | `zlib.zig`, `inflate.zig`, `deflate.zig`, `zipread.zig`, `zipwrite.zig` |
 | Channels and encodings | `chan.zig` | `chan.zig`, `chanrefl.zig`, `chanxform.zig`, `serial.zig`, `enc.zig`, `encuni.zig`, `encdata.zig` |
 | Files | `fsroot.zig` | `fsroot*.zig`, `filecmd.zig`, `fileattr.zig`, `macattr.zig`, `filesync.zig`, `memfs.zig`, `vfs.zig`, `watch*.zig`, `appdata.zig` |
-| Sockets and names | `sock.zig` | `sock.zig`, `udp.zig`, `dns.zig`, `dnsjob.zig`, `localsock*.zig` |
+| Sockets and names | `sock.zig` | `sock.zig`, `udp.zig`, `dns.zig`, `dnscmd.zig`, `dnsjob.zig`, `localsock*.zig` |
 | Processes and terminals | `proc.zig` | `proc.zig`, `proc_common.zig`, `proc_windows.zig`, `pty*.zig` |
 | Events and time | `event.zig` | `event.zig`, `clock.zig`, `clockfree.zig`, `hostclock.zig`, `timecmd.zig`, `msgcat.tcl`, `tzdata.zig`, `winzone.zig` |
 | System calls | `sys.zig` | `sys.zig`, `sys_*.zig`, `procio.zig`, `hostplatform.zig`, `envshare.zig`, `winthread.zig` |

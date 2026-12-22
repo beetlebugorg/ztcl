@@ -29,10 +29,11 @@ const records = [_]Rec{
     .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 192, 168, 0, 9 } },
     .{ .name = "v6loop.example.test", .kind = dns.type_aaaa, .a6 = @as([15]u8, @splat(0)) ++ [_]u8{1} },
     .{ .name = "tc.example.test", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 20 } },
+    .{ .name = "slowv6.example.test", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 40 } },
     .{ .name = "noedns.example.test", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 30 } },
 };
 
-const Server = struct {
+pub const Server = struct {
     fd: sys.Fd,
     addr: sys.Addr,
     /// The TCP socket on the same port, for a truncated answer.
@@ -46,7 +47,7 @@ const Server = struct {
     /// Each answer is SERVFAIL.
     servfail: bool = false,
 
-    fn start(s: *Server) !void {
+    pub fn start(s: *Server) !void {
         var lo = sys.parseAddr("127.0.0.1").?;
         s.fd = switch (sys.udpBind(lo)) {
             .fd => |x| x,
@@ -64,7 +65,7 @@ const Server = struct {
         s.thread = try std.Thread.spawn(.{}, loop, .{s});
     }
 
-    fn end(s: *Server) void {
+    pub fn end(s: *Server) void {
         s.stop.store(true, .release);
         if (s.thread) |th| th.join();
         sys.close(s.fd);
@@ -124,6 +125,8 @@ const Server = struct {
             const qtype = std.mem.readInt(u16, msg[qend..][0..2], .big);
             const q = name.slice();
             if (std.mem.eql(u8, q, "slow.example.test")) continue;
+            // Only the A query gets an answer.
+            if (std.mem.eql(u8, q, "slowv6.example.test") and qtype == dns.type_aaaa) continue;
             if (std.mem.eql(u8, q, "wrongid.example.test")) {
                 // First a reply with another id, then the real one.
                 var bad = reply(&out, msg[0 .. qend + 4], q, qtype, 0);
@@ -240,7 +243,7 @@ const Server = struct {
     }
 };
 
-fn testInterp(it: *tcl.Interp, s: *const Server, policy: []const u8) !void {
+pub fn testInterp(it: *tcl.Interp, s: *const Server, policy: []const u8) !void {
     try it.init(t.allocator);
     try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
     it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), policy)).?;
@@ -563,11 +566,11 @@ test "dns: a name below local goes to mDNS with no search name, and the policy h
     it.deinit();
 }
 
-fn evNow(_: ?*anyopaque) i64 {
+pub fn evNow(_: ?*anyopaque) i64 {
     return tcl.proc.nowMs() * 1000;
 }
 
-fn evSleep(_: ?*anyopaque, micros: i64) void {
+pub fn evSleep(_: ?*anyopaque, micros: i64) void {
     tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
 }
 
@@ -705,7 +708,7 @@ test "dns: the resolver of Windows gives the addresses of localhost" {
     var out: std.ArrayList(sys.Addr) = .empty;
     defer out.deinit(t.allocator);
     // GetAddrInfoExW answers localhost on this machine, with no query.
-    try t.expectEqual(sys.win.SystemLookup.found, try sys.win.systemLookup(t.allocator, "localhost", 5000, &out));
+    try t.expectEqual(sys.win.SystemLookup.found, try sys.win.systemLookup(t.allocator, "localhost", 5000, null, &out));
     try t.expect(out.items.len > 0);
     for (out.items) |addr| try t.expect(tcl.sock.isLocal(addr));
 }
