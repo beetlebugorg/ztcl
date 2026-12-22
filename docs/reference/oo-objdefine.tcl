@@ -361,7 +361,7 @@ command oo::objdefine {
             b fetch
         } got
         error {oo::objdefine b renamemethod nope x} {method nope does not exist} {TCL LOOKUP METHOD nope}
-        error {oo::objdefine b renamemethod fetch fetch} {method called fetch already exists} {TCL OO RENAME_OVER}
+        error {oo::objdefine b renamemethod fetch fetch} {cannot rename method to itself} {TCL OO RENAME_TO_SELF}
     }
 
     subcommand class {
