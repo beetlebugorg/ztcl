@@ -300,8 +300,7 @@ fn takeBuffered(it: *Interp, c: *Channel, x: *Xform) Error!void {
 }
 
 /// `zlib push`: a transform with the state `z` in place of a handler.
-pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
-    const c = try chan.findChannel(it, chan_word);
+pub fn pushNative(it: *Interp, c: *Channel, z: *zlib.Push) Error!Value {
     const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{chan.State.number(it, .next_rt)});
     it.chans.handles = true;
     var methods: u16 = bit(.initialize) | bit(.finalize);
