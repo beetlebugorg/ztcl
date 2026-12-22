@@ -22,6 +22,9 @@ package require ztcl::tls
 
 namespace eval ::tls {
     variable defaults {}
+    # The command that opens the TCP socket. The package http sets it for
+    # a request through a proxy (http::register).
+    variable socketCmd ::socket
     namespace export socket import handshake status connection \
         ciphers protocols version init unimport
 }
@@ -101,6 +104,11 @@ proc ::tls::socket {args} {
         return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "tls::socket ?options? host port"}
     }
     set opts [Map tls::socket [lrange $args 0 end-2]]
+    variable socketCmd
+    if {$socketCmd ne "::socket"} {
+        if {"-servername" ni $opts} {lappend opts -servername [lindex $args end-1]}
+        return [ztcl::tls import [{*}$socketCmd {*}[lrange $args end-1 end]] {*}$opts]
+    }
     return [ztcl::tls socket {*}$opts {*}[lrange $args end-1 end]]
 }
 

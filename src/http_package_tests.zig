@@ -698,3 +698,99 @@ test "http: a letter outside ASCII in the path of a URL" {
         \\set out
     , "2fe93f713de9 2f3f3f713d3f 2f3f3f713d3f {Illegal characters in URL path} {Illegal characters in URL path} {Illegal characters in URL path} 2fa13f713da1 2f3f3f713d3f");
 }
+
+test "http: a protocol with a tunnel goes through a proxy with CONNECT" {
+    try run(
+        \\# A proxy that answers CONNECT with a reply of the test, and is the
+        \\# server behind the tunnel too.
+        \\proc accept {s a p} {
+        \\    incr ::conns
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got($s) [read $s]
+        \\    if {[eof $s]} {close $s; return}
+        \\    if {[string first \r\n\r\n $::got($s)] < 0} return
+        \\    foreach l [split [string map {\r\n \n} $::got($s)] \n] {
+        \\        if {[regexp {^(CONNECT|GET|Host|X|.*Authorization)} $l]} {lappend ::seen $l}
+        \\    }
+        \\    set connect [string match CONNECT* $::got($s)]
+        \\    set ::got($s) ""
+        \\    if {$connect && $::reply eq ""} {close $s; return}
+        \\    puts -nonewline $s [expr {$connect ? $::reply : "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok"}]
+        \\    flush $s
+        \\}
+        \\proc secure {args} {lappend ::seen [lrange $args end-1 end]; return [{*}$::sockcmd {*}$args]}
+        \\proc get {url args} {
+        \\    set ::seen {}
+        \\    if {[catch {set t [http::geturl $url -timeout 2000 {*}$args]; http::data $t} data]} {set t ""}
+        \\    lappend ::out $data
+        \\    if {$t ne ""} {lappend ::out $::seen}
+        \\}
+        \\set sockcmd ::socket
+        \\# Tcl 8.6 has no http::register with a tunnel.
+        \\set http::urlTypes(secure) {443 secure ::sockcmd 0 1}
+        \\set srv [listen accept]
+        \\http::config -proxyhost 127.0.0.1 -proxyport [lindex [fconfigure $srv -sockname] 2]
+        \\set reply "HTTP/1.1 200 Connection established\r\n\r\n"
+        \\set conns 0
+        \\# The second request has the tunnel of the first one, and another
+        \\# server has a tunnel of its own.
+        \\get secure://a.test/x -keepalive 1 -headers {Proxy-Authorization p X 1}
+        \\get secure://a.test/y -keepalive 1
+        \\get {secure://[::1]:81/z} -keepalive 1
+        \\get http://a.test/
+        \\lappend out $conns $sockcmd
+        \\foreach reply [list "HTTP/1.1 407 No\r\nContent-Length: 4\r\n\r\nevil" "junk\r\n\r\n" "" \
+        \\    "HTTP/1.1 200 OK\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil" "HTTP/1.1 200 OK\r\nX: [string repeat x 70000]"] {
+        \\    get secure://a.test/
+        \\}
+        \\# The answer is in the token, and its body is not.
+        \\set reply "HTTP/1.1 407 No\r\nProxy-Authenticate: Basic\r\n\r\nevil"
+        \\set t [http::geturl secure://a.test/ -command {set ::done}]
+        \\vwait ::done
+        \\lappend out [http::status $t] [http::ncode $t] [http::meta $t] [http::data $t]
+        \\# An error of the command of the protocol closes the tunnel.
+        \\set reply "HTTP/1.1 200 OK\r\n\r\n"
+        \\proc secure {args} {error "no handshake"}
+        \\get secure://a.test/
+        \\lappend out $sockcmd [array size http::sockOwner]
+        \\close $srv
+        \\join $out \n
+    ,
+        \\ok
+        \\{CONNECT a.test:443 HTTP/1.1} {Host: a.test:443} {Proxy-Authorization: p} {a.test 443} {GET /x HTTP/1.1} {Host: a.test} {X: 1}
+        \\ok
+        \\{GET /y HTTP/1.1} {Host: a.test}
+        \\ok
+        \\{CONNECT [::1]:81 HTTP/1.1} {Host: [::1]:81} {::1 81} {GET /z HTTP/1.1} {Host: [::1]:81}
+        \\ok
+        \\{GET http://a.test/ HTTP/1.1} {Host: a.test}
+        \\3
+        \\::socket
+        \\the proxy refused the connection to a.test:443: HTTP/1.1 407 No
+        \\bad answer of the proxy for a.test:443: junk
+        \\the proxy closed the connection before its answer for a.test:443
+        \\the proxy closed the connection or sent data after its answer for a.test:443
+        \\header too large
+        \\error
+        \\407
+        \\proxy-authenticate Basic
+        \\
+        \\no handshake
+        \\::socket
+        \\0
+    );
+}
+
+test "http: register of Tcl 9.1 with a tunnel" {
+    try run(
+        \\if {[package present http] eq "2.9.8"} {set r "::sc 0 1 | 1 1 | {} 0 0"} else {
+        \\    set a [lrange [http::register p 1 c ::sc 0 1] 2 end]
+        \\    set b [list [catch {http::register p 1 c {} 0 1}] [catch {http::register p 1 c v 0 maybe}]]
+        \\    http::register p 1 c
+        \\    set r "$a | $b | [lrange [http::unregister p] 2 end]"
+        \\}
+    , "::sc 0 1 | 1 1 | {} 0 0");
+}

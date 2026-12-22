@@ -234,15 +234,25 @@ test "package tls: the options that ztcl::tls cannot keep" {
 /// client closes. The answer goes out in TCP pieces of 512 bytes, so the
 /// client gets partial records. With `twice`, two replies go out in two
 /// records and one TCP piece, and the server waits until the client closes.
+/// With `tunnel`, the server is a proxy first: it answers `CONNECT` in plain
+/// text, then runs TLS on the same connection. `seen` gets the two heads.
 const Https = struct {
     listener: std.Io.net.Server,
     modes: []const Mode,
+    seen_buf: [4096]u8 = undefined,
+    seen: usize = 0,
 
-    const Mode = enum { answer, stall, twice, short };
+    const Mode = enum { answer, stall, twice, short, tunnel };
     const body_len = 40_000;
 
     fn body(i: usize) u8 {
         return 'a' + @as(u8, @intCast(i % 26));
+    }
+
+    fn see(h: *Https, text: []const u8) void {
+        const n = @min(text.len, h.seen_buf.len - h.seen);
+        @memcpy(h.seen_buf[h.seen..][0..n], text[0..n]);
+        h.seen += n;
     }
 
     fn run(h: *Https) void {
@@ -270,6 +280,15 @@ const Https = struct {
         var ent: server.Entropy = undefined;
         io.random(std.mem.asBytes(&ent));
         s.init(.{ .chain = &chain, .key = key }, ent);
+        if (mode == .tunnel) {
+            while (true) {
+                const line = try r.takeDelimiterInclusive('\n');
+                h.see(line);
+                if (std.mem.eql(u8, line, "\r\n")) break;
+            }
+            try w.writeAll("HTTP/1.1 200 Connection established\r\n\r\n");
+            try w.flush();
+        }
         var req: std.ArrayList(u8) = .empty;
         while (true) {
             const rec = try client.readRecord(r);
@@ -281,11 +300,12 @@ const Https = struct {
             try w.flush();
             if (std.mem.indexOf(u8, req.items, "\r\n\r\n") != null) break;
         }
+        if (mode == .tunnel) h.see(req.items);
         if (mode == .stall) {
             // Until the client closes: its -timeout ends the request.
             while (true) _ = try client.readRecord(r);
         }
-        if (mode == .twice or mode == .short) {
+        if (mode == .twice or mode == .short or mode == .tunnel) {
             const reply = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ";
             try s.write(w, reply ++ "2\r\n\r\nok");
             if (mode == .twice) try s.write(w, reply ++ "4\r\n\r\nevil");
@@ -389,6 +409,64 @@ test "package tls: http does not give a late record of one https reply to the ne
         \\while {$conns < 2} {close [socket 127.0.0.1 $port]; incr conns}
         \\set out
     ));
+}
+
+test "package tls: https through a proxy runs TLS inside a CONNECT tunnel" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    // The https of the start in both modes, and tls::socket in Tcl 9.1.
+    for ([_]struct { tcl.interp.TclVersion, []const u8 }{
+        .{ .v9_1, "" },
+        .{ .v8_6, "" },
+        .{ .v9_1, "package require tls; http::register https 443 ::tls::socket ::tls::socketCmd 0 1" },
+    }) |case| {
+        const modes = [_]Https.Mode{.tunnel};
+        var h: Https = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .modes = &modes };
+        defer h.listener.deinit(io);
+        var it: tcl.Interp = undefined;
+        try setup(&it);
+        defer it.deinit();
+        try it.setTclVersion(case[0]);
+        try it.allow(@backingInt(Cap.event));
+        it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+        var port_buf: [8]u8 = undefined;
+        try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{h.listener.socket.address.getPort()}) });
+        {
+            const th = try std.Thread.spawn(.{}, Https.run, .{&h});
+            defer th.join();
+            // The test certificate is self-signed: the chain check is off.
+            const script = try std.mem.concat(std.testing.allocator, u8, &.{
+                \\package require http
+                \\package require ztcl::tls
+                \\
+                ,
+                case[1],
+                \\
+                \\rename ::ztcl::tls ::realtls
+                \\proc ::ztcl::tls {args} {
+                \\    lappend ::calls [lindex $args 0] [lrange $args 2 end]
+                \\    realtls {*}$args -verify 0
+                \\}
+                \\http::config -proxyhost 127.0.0.1 -proxyport $port -useragent u -accept a
+                \\if {[catch {http::geturl https://localhost.test/x -timeout 5000 -headers {Proxy-Authorization p Accept-Encoding e}} t]} {
+                \\    lappend calls $t
+                \\} else {
+                \\    lappend calls [http::data $t]
+                \\}
+                \\# The server waits for a connection when there was none.
+                \\catch {close [socket 127.0.0.1 $port]}
+                \\set calls
+            });
+            defer std.testing.allocator.free(script);
+            try std.testing.expectEqualStrings("import {-servername localhost.test} ok", try eval(&it, script));
+        }
+        // The proxy gets its credentials, and the server does not.
+        const heads = "CONNECT localhost.test:443 HTTP/1.1\r\nHost: localhost.test:443\r\nUser-Agent: u\r\nProxy-Authorization: p\r\n\r\n" ++
+            "GET /x HTTP/1.1\r\nHost: localhost.test\r\nUser-Agent: u\r\n";
+        const seen = h.seen_buf[0..h.seen];
+        try std.testing.expectEqualStrings(heads, seen[0..@min(heads.len, seen.len)]);
+        try std.testing.expect(std.mem.indexOf(u8, seen[heads.len..], "Proxy") == null);
+    }
 }
 
 /// The clock of the host: the test talks to a real server, so the
