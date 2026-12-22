@@ -383,3 +383,11 @@ test "array set of a scalar in a proc names the variable (ztcl#2599)" {
         .{ "list [catch {array set b(x) {1 2}}] [array exists b]", "1 1" },
     });
 }
+
+test "a trace of an element that unsets another element keeps the value (ztcl#2599)" {
+    const start = "set a(y) 5; set a(x) 1; trace add variable a(x) {read write} {unset -nocomplain a(y);#}; ";
+    try check(&.{
+        .{ start ++ "list [set a(x)] [set a(x) 2]", "1 2" },
+        .{ start ++ "set a(y) 5; list [lappend a(x) 3] [array get a]", "{1 3} {x {1 3}}" },
+    });
+}
