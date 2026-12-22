@@ -393,8 +393,10 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (eql(s, "-index")) {
             if (oi + 1 >= last) return it.fail("\"-index\" option must be followed by list index", .{});
             oi += 1;
-            path = try it.list(argv[oi]);
-            try checkSelect(it, path.?);
+            const p = try it.list(argv[oi]);
+            try checkSelect(it, p);
+            // An empty list of indexes is no -index, as in Tcl.
+            path = if (p.len > 0) p else null;
         } else if (it.tcl9() and eql(s, "-stride")) {
             if (oi + 1 >= last) return it.fail("\"-stride\" option must be followed by stride length", .{});
             oi += 1;
