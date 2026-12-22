@@ -903,9 +903,22 @@ pub fn Tcl_DontCallWhenDeleted(ip: *Interp, proc: InterpDeleteProc, cd: ?*anyopa
     }
 }
 
-/// Runs the procs of `Tcl_CallWhenDeleted` of `ip` and frees the state of
-/// this file for `ip`. The free of the interp calls it first.
+/// Runs the delete proc of each command of `ip`, hidden or not, one time.
+/// A delete proc can delete and make commands, so the loop reads the list
+/// again for each one.
+pub fn dropCommands(ip: *Interp) void {
+    var i: usize = 0;
+    while (i < host.commands.items.len) : (i += 1) {
+        const c = host.commands.items[i];
+        if (c.interp == ip) host.forget(c);
+    }
+}
+
+/// Runs the delete procs of the commands that `ip` still has, then the
+/// procs of `Tcl_CallWhenDeleted`, and frees the state of this file for
+/// `ip`. The free of the interp calls it first.
 pub fn dropInterp(ip: *Interp) void {
+    dropCommands(ip);
     var i: usize = 0;
     while (i < when_deleted.items.len) {
         const w = when_deleted.items[i];

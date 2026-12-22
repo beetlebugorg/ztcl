@@ -80,6 +80,9 @@ pub fn cmdC(it: *Interp, argv: []const Value, call: ?*interp_mod.Cmd) Error!Valu
 
 fn runC(it: *Interp, argv: []const Value, self: *interp_mod.Command) Error!Value {
     const id: u32 = @intCast(@intFromPtr(self.ctx.?) - 1);
+    // The delete proc of the command ran, so its client data can be gone.
+    // The end of an interp can still run a script with its name.
+    if (!host.commands.items[id].live) return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     // A native package shares the memory of ztcl, also when a package of
     // the wasm engine runs this command (`zside.copy_only`).
     const saved_copy = zside.copy_only;
@@ -93,6 +96,7 @@ fn runC(it: *Interp, argv: []const Value, self: *interp_mod.Command) Error!Value
 }
 
 fn cmdCreate(handle: u32, id: u32, name: [*]const u8, len: usize) callconv(.c) i32 {
+    if (interpOf(handle).doomed) return 2;
     const c = zside.command(interpOf(handle), name[0..len], cmdC, @ptrFromInt(@as(usize, id) + 1)) catch return 1;
     c.on_delete = &cmdGone;
     host.follow_rename = &followRename;

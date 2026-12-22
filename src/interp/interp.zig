@@ -1073,6 +1073,9 @@ pub const Interp = struct {
     active: u32 = 0,
     /// Deleted while it ran. The last call out of it frees it.
     doomed: bool = false,
+    /// True from the start of `deinit`: nothing frees the interpreter
+    /// again, such as the end of a call that an alias makes into it.
+    ending: bool = false,
     /// The flag `-frame` of `interp debug`, which only goes on, as in
     /// Tcl. ztcl keeps the frames of `info frame` with it off too.
     debug_frame: bool = false,
@@ -1187,6 +1190,9 @@ pub const Interp = struct {
 
     /// The longest message of a cancel, in bytes.
     pub const cancel_max = 512;
+
+    /// The error of each eval in a deleted interpreter, as in Tcl.
+    pub const deleted_text = "attempt to call eval in deleted interpreter";
 
     /// The bits of `cancel_flags`.
     pub const cancel_bits = struct {

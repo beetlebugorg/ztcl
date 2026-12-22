@@ -518,7 +518,7 @@ test "a dispatch runs the script and the callbacks of the non-recursive engine" 
     defer bridge.host = saved;
     const ip = ztcl_cext_interp(1);
     defer ztcl_cext_interp_free(ip);
-    const c = Tcl_NRCreateCommand(ip, "count", null, Count.cmd, null, null);
+    const c = Tcl_NRCreateCommand(ip, "count", null, Count.cmd, null, null).?;
     const id: u32 = @intCast(std.mem.indexOfScalar(*Command, bridge.commands.items, c).?);
     const argv = ztcl_cext_args(2);
     argv[0] = .{ .kind = 0, .len = 5, .bits = @intFromPtr("count".ptr) };

@@ -808,6 +808,8 @@ fn reap(x: *Interp) void {
         if (c.doomed) top = c;
     }
     if (top) |t| {
+        // The embedder frees a root, and `deinit` has no second start.
+        if (t.parent == null or t.ending) return;
         if (!busy(t)) release(t);
     }
 }
@@ -818,7 +820,7 @@ fn reap(x: *Interp) void {
 /// parent is (tclInterp.c, Tcl_DeleteInterp, DeleteInterpProc).
 fn doom(x: *Interp) void {
     x.doomed = true;
-    if (x.active != 0) x.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+    if (x.active != 0) x.cancelEval(true, Interp.deleted_text) catch {};
 }
 
 /// Removes a child and frees it, or frees it later when it is running.
@@ -1020,6 +1022,8 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
         return callTarget(it, words, false);
     }
     const t = al.target;
+    // Each eval in a deleted interpreter fails, as in Tcl.
+    if (t.doomed) return it.failCode("TCL IDELETE {" ++ Interp.deleted_text ++ "}", Interp.deleted_text, .{});
     const words = try t.alloc().alloc(Value, al.words.len + argv.len - 1);
     if (t.heap == it.heap) @memcpy(words[0..al.words.len], al.words) else {
         for (al.words, words[0..al.words.len]) |v, *o| o.* = try carry(it, t, v);

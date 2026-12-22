@@ -174,10 +174,13 @@ fn builtinStr(cd: ?*anyopaque, ip: *Interp, argc: c_int, argv: [*]?[*:0]const u8
     return builtinObj(cd, ip, argc, objv.ptr);
 }
 
-pub fn Tcl_CreateCommand(ip: *Interp, name: [*:0]const u8, proc: CmdProc, cd: ?*anyopaque, delete: ?DeleteProc) callconv(.c) *Command {
+pub fn Tcl_CreateCommand(ip: *Interp, name: [*:0]const u8, proc: CmdProc, cd: ?*anyopaque, delete: ?DeleteProc) callconv(.c) ?*Command {
     const sc = gpa.create(StrCmd) catch panicText("out of memory");
     sc.* = .{ .proc = proc, .cd = cd, .delete = delete, .delete_data = cd };
-    return host.createCommand(ip, name, &objToStr, null, sc, &strDelete);
+    return host.createCommand(ip, name, &objToStr, null, sc, &strDelete) orelse {
+        gpa.destroy(sc);
+        return null;
+    };
 }
 
 /// The copies of the commands of ztcl, by the command, so a second call
@@ -322,7 +325,7 @@ pub fn Tcl_SetCommandInfo(ip: *Interp, name: [*:0]const u8, info: *const CmdInfo
     switch (find(ip, name) orelse return 0) {
         .c => |c| setInfo(c, info),
         // A command of ztcl becomes a command of C with the same name.
-        .ztcl => setInfo(host.createCommand(ip, name, null, null, null, null), info),
+        .ztcl => setInfo(host.createCommand(ip, name, null, null, null, null) orelse return 0, info),
     }
     return 1;
 }

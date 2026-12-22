@@ -573,10 +573,12 @@ pub fn fs_ok(it: *const Interp) bool {
 }
 
 pub fn deinit(it: *Interp) void {
+    it.ending = true;
     if (it.on_deinit) |f| {
         it.on_deinit = null;
         f(it);
     }
+    if (comptime cext_mod.supported) cext_mod.dropCommands(it);
     if (it.env_family) |f| @import("../envshare.zig").leave(it, f);
     @import("../observehook.zig").removed(it);
     @import("../observehook.zig").freeAside(it);

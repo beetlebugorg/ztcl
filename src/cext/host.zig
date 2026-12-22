@@ -224,6 +224,7 @@ pub const Op = enum(u32) {
 
 /// The imports to ztcl. The tests set fakes.
 pub const Host = struct {
+    /// Gives 0, 2 when the interp is deleted, and 1 for another error.
     cmd_create: *const fn (handle: u32, id: u32, name: [*]const u8, len: usize) callconv(.c) i32,
     cmd_delete: *const fn (handle: u32, name: [*]const u8, len: usize) callconv(.c) i32,
     /// Runs a script. Gives the code of Tcl, and the result in the reply.
@@ -436,14 +437,23 @@ pub threadlocal var commands: std.ArrayList(*Command) = .empty;
 /// another module, as in wasm, keeps the name of the creation.
 pub var follow_rename: ?*const fn (ip: *Interp, c: *Command) void = null;
 
-pub fn createCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, nre: ?ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) *Command {
+pub fn createCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, nre: ?ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) ?*Command {
     const c = gpa.create(Command) catch panicText("out of memory");
     const n = std.mem.span(name);
     c.* = .{ .proc = proc, .nre = nre, .cd = cd, .delete = delete, .delete_data = cd, .interp = ip, .name = gpa.dupeSentinel(u8, n, 0) catch panicText("out of memory") };
     const id: u32 = @intCast(commands.items.len);
     commands.append(gpa, c) catch panicText("out of memory");
-    if (host.cmd_create(ip.handle, id, n.ptr, n.len) != 0) panicText("Tcl_CreateObjCommand: ztcl gave an error");
-    return c;
+    switch (host.cmd_create(ip.handle, id, n.ptr, n.len)) {
+        0 => return c,
+        // A deleted interp takes no command, as in Tcl.
+        2 => {
+            _ = commands.pop();
+            gpa.free(@as([:0]u8, @ptrCast(c.name)));
+            gpa.destroy(c);
+            return null;
+        },
+        else => panicText("Tcl_CreateObjCommand: ztcl gave an error"),
+    }
 }
 
 /// A C command with no name in ztcl: the target of a trace, which ztcl
@@ -456,17 +466,22 @@ pub fn anonCommand(ip: *Interp, proc: ObjCmdProc, cd: ?*anyopaque) u32 {
     return id;
 }
 
-pub fn Tcl_CreateObjCommand(ip: *Interp, name: [*:0]const u8, proc: ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) callconv(.c) *Command {
+pub fn Tcl_CreateObjCommand(ip: *Interp, name: [*:0]const u8, proc: ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) callconv(.c) ?*Command {
     return createCommand(ip, name, proc, null, cd, delete);
 }
 
-pub fn Tcl_NRCreateCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, nre: ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) callconv(.c) *Command {
+pub fn Tcl_NRCreateCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, nre: ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) callconv(.c) ?*Command {
     return createCommand(ip, name, proc, nre, cd, delete);
 }
 
-/// Runs the delete proc of a command once.
+/// True at the end of the process: `forget` runs no delete proc.
+pub threadlocal var no_delete = false;
+
+/// Runs the delete proc of a command once. No script can call the command
+/// from then on, as the delete proc can free the client data.
 pub fn forget(c: *Command) void {
     if (!c.live) return;
+    if (no_delete) return;
     c.live = false;
     if (c.delete) |d| d(c.delete_data);
 }

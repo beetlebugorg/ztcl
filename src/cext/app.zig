@@ -208,6 +208,7 @@ fn finalize() void {
     grab();
     const all = live.toOwnedSlice(gpa) catch &.{};
     live_lock.unlock();
+    cext.keepCommands();
     for (all) |it| free(it);
 }
 
@@ -216,6 +217,8 @@ fn finalize() void {
 /// frees the interp.
 fn freeLater(cd: ?*anyopaque) callconv(.c) void {
     const sh: *Shadow = @ptrCast(@alignCast(cd.?));
+    // A release in a script of the interp cannot free it.
+    if (sh.it.nest != 0) return;
     free(sh.it);
 }
 
@@ -262,11 +265,12 @@ pub const slots = struct {
         const it = sh.it;
         if (it.doomed) return;
         // An interp that runs a script, or the interp of `Tcl_MainEx`,
-        // stays until the process ends: each later script in it fails,
-        // as in Tcl.
-        if (it.nest != 0 or it == main_interp) {
+        // stays: each later script in it fails, as in Tcl. The last
+        // Tcl_Release frees it. An interp that nothing holds stays until
+        // the process ends, where Tcl ends the process with a panic.
+        if (it == main_interp or (it.nest != 0 and !mem.preserved(sh))) {
             it.doomed = true;
-            it.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+            it.cancelEval(true, Interp.deleted_text) catch {};
             return;
         }
         grab();
@@ -281,7 +285,7 @@ pub const slots = struct {
         // last Tcl_Release, as in Tcl.
         if (mem.preserved(sh)) {
             it.doomed = true;
-            it.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+            it.cancelEval(true, Interp.deleted_text) catch {};
             mem.slots.Tcl_EventuallyFree(sh, @intFromPtr(&freeLater));
             return;
         }

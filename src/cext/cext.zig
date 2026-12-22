@@ -90,6 +90,20 @@ pub fn shadowOf(it: *Interp) Error!*Shadow {
 /// frees its interp of a child that goes.
 pub var drop_hook: ?*const fn (*Interp) void = null;
 
+/// The start of the delete of `it`: the interp counts as deleted, and the
+/// delete procs of its commands run, before its children go, the order of
+/// Tcl 9.1.0 (tests/libztcl/deleted.c). `Interp.deinit` calls it.
+pub fn dropCommands(it: *Interp) void {
+    const sh: *Shadow = @ptrCast(@alignCast(it.cext orelse return));
+    it.doomed = true;
+    @import("interps.zig").dropCommands(&sh.core);
+}
+
+/// The end of the process runs no delete proc of a command, as in Tcl.
+pub fn keepCommands() void {
+    host.no_delete = true;
+}
+
 /// Frees the shadow of `it`. `Interp.deinit` calls it.
 pub fn drop(it: *Interp) void {
     const sh: *Shadow = @ptrCast(@alignCast(it.cext orelse return));
