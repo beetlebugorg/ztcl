@@ -89,6 +89,28 @@ pub fn of(it: *const Interp, c: *const interp.Command) ?*const Ens {
     return null;
 }
 
+/// The words that a call of the built-in ensemble `c` stands for in Tcl:
+/// `::tcl::string::length abc` for `string length abc`. Null when `c` is
+/// no such ensemble or has no such subcommand.
+pub fn mapped(it: *Interp, c: *const interp.Command, argv: []const Value) Error!?[]const Value {
+    if (argv.len < 2) return null;
+    const e = of(it, c) orelse return null;
+    const sub = try it.str(argv[1]);
+    var hit: ?[]const u8 = null;
+    for (e.map) |m| {
+        if (std.mem.eql(u8, m[0], sub)) {
+            hit = m[1];
+            break;
+        }
+        if (!e.prefixes or sub.len == 0 or !std.mem.startsWith(u8, m[0], sub)) continue;
+        if (hit != null) return null;
+        hit = m[1];
+    }
+    const words = try it.alloc().dupe(Value, argv[1..]);
+    words[0] = .{ .str = try std.mem.concat(it.alloc(), u8, &.{ "::", hit orelse return null }) };
+    return words;
+}
+
 const known = std.StaticStringMap(void).initComptime(blk: {
     var kvs: [table.names.len]struct { []const u8 } = undefined;
     for (table.names, 0..) |n, i| kvs[i] = .{n};
