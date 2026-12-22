@@ -394,3 +394,11 @@ test "a trace of an array can add a trace of the element for the same event (ztc
         .{ start ++ "proc add args {trace remove variable ::a(x) write {log 2}}; trace add variable a(x) write {log 2}; trace add variable a write add; set a(x) 1; set r", "" },
     });
 }
+
+test "dict runs no read trace of an array that is not there (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; trace add variable a read log; ";
+    try check(&.{
+        .{ start ++ "dict set a(x) k 1; dict set a(y) k 1; set r", "{a y read}" },
+        .{ start ++ "dict incr a(x) k; set r", "" },
+    });
+}
