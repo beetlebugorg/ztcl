@@ -625,10 +625,17 @@ proc http::Write {token} {
         if {[info exists state(-querychannel)]} {
             set left [expr {$state(querylength) - $state(queryoffset)}]
             set block [read $state(-querychannel) [expr {min($n, $left)}]]
-            if {$block eq ""} {set state(querylength) $state(queryoffset)}
         } else {
+            set left [expr {min($n, $state(querylength) - $state(queryoffset))}]
             set block [string range $state(-query) $state(queryoffset) \
-                [expr {$state(queryoffset) + $n - 1}]]
+                [expr {$state(queryoffset) + $left - 1}]]
+        }
+        if {$block eq "" && $left > 0} {
+            # The body ends before the Content-Length of the request. The
+            # server waits for the rest, so the socket serves no other
+            # request.
+            set state(querylength) $state(queryoffset)
+            set state(shortquery) 1
         }
         puts -nonewline $sock $block
         flush $sock
@@ -1019,7 +1026,7 @@ proc http::KeepOpen {token} {
     if {$state(state) eq "eof"} {return 0}
     # The server answered before the end of the body of a POST: the rest
     # of that body cannot go out now.
-    if {[info exists state(posterror)] || $state(queryoffset) < $state(querylength)} {return 0}
+    if {[info exists state(posterror)] || [info exists state(shortquery)] || $state(queryoffset) < $state(querylength)} {return 0}
     # Bytes after the reply belong to no request.
     if {[catch {chan pending input $state(sock)} n] || $n > 0} {return 0}
     return 1

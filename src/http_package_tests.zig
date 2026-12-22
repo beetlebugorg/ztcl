@@ -415,3 +415,59 @@ test "http: a socket with data left over does not serve the next request" {
         \\set out
     , "{ok ok} {ok ok} 1 {ok ok} {ok ok} 1 {ok ok} {ok ok} 1");
 }
+
+test "http: a body with another length than the Content-Length" {
+    try run(
+        \\proc accept {s a p} {
+        \\    incr ::conns
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\# Answers at the end of the headers, and keeps all the bytes.
+        \\proc request {s} {
+        \\    set data [read $s]
+        \\    append ::all $data
+        \\    append ::got($s) $data
+        \\    if {[eof $s]} {close $s; return}
+        \\    if {[string first \r\n\r\n $::got($s)] < 0} return
+        \\    set ::got($s) ""
+        \\    after 50 [list reply $s]
+        \\}
+        \\proc reply {s} {puts -nonewline $s "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"; flush $s}
+        \\proc get {args} {
+        \\    set t [http::geturl $::url -keepalive 1 -timeout 3000 {*}$args]
+        \\    lappend ::out [http::status $t]
+        \\    http::cleanup $t
+        \\}
+        \\# A channel of 10 bytes: tell and seek are not needed with a length.
+        \\proc body {} {
+        \\    lassign [chan pipe] r w
+        \\    puts -nonewline $w 0123456789; close $w
+        \\    return $r
+        \\}
+        \\set conns 0
+        \\set all {}
+        \\set srv [listen accept]
+        \\get -querychannel [body] -headers {Content-Length 100}
+        \\get
+        \\lappend out $conns
+        \\get -query 0123456789 -headers {Content-Length 100}
+        \\get
+        \\lappend out $conns
+        \\# The body stops at the length: its rest is not the next request.
+        \\get -query 0123456789 -headers {Content-Length 4}
+        \\get
+        \\lappend out $conns
+        \\close $srv
+        \\# An empty body is complete.
+        \\set srv [listen accept]
+        \\set conns 0
+        \\set empty [body]; read $empty
+        \\get -querychannel $empty -headers {Content-Length 0}
+        \\get
+        \\lappend out $conns
+        \\close $srv
+        \\regexp {Content-Length: 4\r\n.*?\r\n\r\n(.*?)GET / } $all -> sent
+        \\lappend out $sent
+    , "ok ok 2 ok ok 3 ok ok 3 ok ok 1 0123");
+}
