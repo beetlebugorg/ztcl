@@ -269,3 +269,40 @@ The code of an error is the header `x-amzn-ErrorType`, else the field
 `__type`, else `code`. The part from the first `:` goes away, and then the
 part up to the last `#`. The message is the field `message`, else `Message`.
 The request id is the header `x-amzn-RequestId`.
+
+## The protocol rest-xml and the S3 address
+
+`src/cloud/proto_restxml.zig` uses the REST rules above for the path, the
+query, and the headers.
+
+1. When the input structure has `payload=M`, a blob or a string is the raw
+   body, and a structure is an XML element with the `in` name of the member.
+   Else, when the operation has a `root`, the body is an element of that name
+   with the members with no `loc`. Else there is no body.
+2. Each member is an element with its `in` name, in the order of the table.
+   The root element has `xmlns` when the service has one. A member with
+   `attr` is an attribute.
+3. A list is one element with one element for each item, with the `m=` name
+   or `member`. A flat list is one element with the `in` name for each item.
+   A map has `entry` elements with `key` and `value`, or the `k=` and `v=`
+   names. For a flat map, the entries have the `in` name.
+4. A text escapes `&`, `<`, `>`, `"`, the CR (`&#13;`), and the LF (`&#10;`).
+   An XML parser changes a CR to an LF, so S3 asks for the reference.
+   A text with another control character is `not an XML text`.
+5. An XML body adds `content-type: application/xml`. For a service with the
+   `signname` `s3` it adds `content-md5` too. A header member with one of
+   these names has priority.
+
+An answer has its members in the headers, in the raw payload, or in the
+children of the root element. The items of a flat list have the `out` name
+of the member. An XML body whose root is `Error` gives `error.Response`,
+because S3 can send an error with the status 200. An error with no body has
+the code `NotFound` (404), `Forbidden` (403), `PermanentRedirect` (301), or
+`Http` with the status.
+
+`s3Address` gives the host. A bucket of 3 to 63 bytes of `a`-`z`, `0`-`9`, and
+`-`, with a letter or a digit at each end, goes in the host:
+`BUCKET.s3.REGION.amazonaws.com`. A region has only `a`-`z`, `0`-`9`, and `-`.
+`sigv4.validRegion` checks it for the signer and for each address, because
+other characters can name another host. The path loses its first segment. Another
+bucket stays in the path, and the host is `s3.REGION.amazonaws.com`.

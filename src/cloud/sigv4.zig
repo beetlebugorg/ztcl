@@ -90,9 +90,21 @@ fn validScopePart(s: []const u8) bool {
     return true;
 }
 
+/// True for a region such as `us-east-1`. A region goes in the name of a
+/// host, so each function that makes an address of a service must check it
+/// with this function: `@evil.example#` in a URL is another host.
+pub fn validRegion(region: []const u8) bool {
+    if (region.len == 0 or region.len > 63) return false;
+    for (region) |c| switch (c) {
+        'a'...'z', '0'...'9', '-' => {},
+        else => return false,
+    };
+    return region[0] != '-' and region[region.len - 1] != '-';
+}
+
 fn validScope(scope: Scope) Error!void {
     if (!validDate(scope.date_time)) return error.BadDate;
-    if (!validScopePart(scope.region) or !validScopePart(scope.service)) return error.BadScope;
+    if (!validRegion(scope.region) or !validScopePart(scope.service)) return error.BadScope;
 }
 
 fn validPayloadHash(hash: []const u8) bool {
@@ -931,6 +943,17 @@ test "9: error.BadScope" {
         try std.testing.expectError(error.BadScope, sign(a, errorRequest(), scope, creds_a));
         try std.testing.expectError(error.BadScope, stringToSign(a, scope, "canonical"));
     }
+}
+
+test "9: a region that is no part of a host name" {
+    for ([_][]const u8{
+        "", "@evil.example#", "x\r\nX-Evil: 1", "evil.example/", "us.east", "US-EAST-1", "us_east", "a:1", "a%2e", "-a", "a-", "\u{e9}",
+    }) |region| {
+        try std.testing.expect(!validRegion(region));
+        const scope: Scope = .{ .date_time = "20261203T120000Z", .region = region, .service = "s3" };
+        try std.testing.expectError(error.BadScope, stringToSign(std.testing.allocator, scope, "x"));
+    }
+    for ([_][]const u8{ "us-east-1", "ap-southeast-7", "us-gov-west-1" }) |region| try std.testing.expect(validRegion(region));
 }
 
 test "9: error.BadHash" {
