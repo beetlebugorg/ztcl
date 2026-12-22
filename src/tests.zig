@@ -6260,6 +6260,18 @@ test "a deleted namespace stays for each frame that runs in it (#2599)" {
     });
 }
 
+test "oo: next reaches a method that the call defines again (#2599)" {
+    try checkOo(&.{
+        .{ "proc who {} {return W}; oo::class create A {method m {} {return A1}}; oo::class create B {superclass A; method m {} {set r [next]; oo::define A method m {} {return A2}; lappend r [next]; oo::define A forward m who; lappend r [next]; oo::define A method m {} {return A3}; lappend r [next]; oo::define A deletemethod m; lappend r [catch {next} x] $x}}; [B new] m", "A1 A2 W A3 0 A3", null },
+        .{ "oo::class create A {method m {} {return A1}}; oo::class create B {superclass A; method m {} {oo::define A deletemethod m; oo::define A method m {} {return A2}; next}}; [B new] m", "A1", null },
+        .{ "proc who {} {return W}; oo::class create A {forward m who}; oo::class create B {superclass A; method m {} {oo::define A forward m list 2; set r [next]; oo::define A unexport m; lappend r [next]; oo::define A method m {} {return A2}; lappend r [next]}}; [B new] m", "2 2 A2", null },
+        .{ "proc who {} {return W}; oo::class create A {method m {} {return A1}}; oo::class create B {superclass A; method m {} {oo::objdefine [self] method m {} {return O}; oo::define A method m {} {return A2}; next}}; [B new] m", "A2", null },
+        .{ "oo::class create A {method m {} {set x 1; oo::define A forward m list W; lappend r [self method] $x [catch {error E} e] $e; lappend r [my m]}; method n {} {oo::define A method n {} {error N}; error M}; method k {} {oo::define A method k {} {return K2}; A destroy; return K1}}; A create a; list [a m] [catch {a n} e] $e [catch {a n} e] $e [a k]", "{m 1 1 E W} 1 M 1 N K1", null },
+        .{ "oo::class create A {method m {} {return A1}}; oo::class create B {superclass A; method m {} {set r [next]; oo::define A private method m {} {return P}; lappend r [catch {next} x] $x}}; list [[B new] m]", "{A1 0 P}", "!invalid command name \"private\"" },
+        .{ "oo::class create A {method m {} {return A1}}; oo::class create B {superclass A; method m {} {set r [next]; oo::define A private forward m list Q; lappend r [catch {next} x] $x; oo::define A method m {} {return A3}; lappend r [catch {next} x] $x}}; list [[B new] m] [catch {[A new] m} m] $m", "{A1 0 Q 0 A3} 0 A3", "!invalid command name \"private\"" },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
