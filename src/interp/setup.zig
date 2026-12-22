@@ -715,7 +715,7 @@ pub fn addCommand(it: *Interp, key: []const u8, c: *Command, fresh_ns: bool) All
     const name = Commands.bare(key);
     if (std.mem.indexOf(u8, name, "::") == null) {
         // A path can name the global namespace before another one.
-        if (it.spaces.path_count != 0) it.epoch += 1;
+        if (it.spaces.global_paths != 0) it.epoch += 1;
         return;
     }
     if (Commands.objPart(name)) |obj| {

@@ -467,12 +467,20 @@ pub fn nsPath(it: *Interp, name: []const u8) ?[]const []const u8 {
     return rec.searchPath();
 }
 
+/// 1 for a path that names the global namespace, or 0.
+fn hasGlobal(path: []const []const u8) u32 {
+    for (path) |p| if (p.len == 0) return 1;
+    return 0;
+}
+
 /// Sets the `namespace path` of `rec`.
 pub fn setNsPath(it: *Interp, rec: *ns_mod.Namespace, path: ?[]const []const u8) void {
     const old = rec.searchPath();
     if (old == null and path == null) return;
     if (old == null) it.spaces.path_count += 1;
     if (path == null) it.spaces.path_count -= 1;
+    if (old) |l| it.spaces.global_paths -= hasGlobal(l);
+    if (path) |l| it.spaces.global_paths += hasGlobal(l);
     rec.path = path;
 }
 
