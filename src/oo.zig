@@ -310,7 +310,11 @@ const ChainEntry = struct {
 
 const LinkCell = struct { name: []const u8, cell: *interp.Var };
 
-const Link = struct { m: *Method, filter: bool = false };
+/// A method in a chain. For a filter, `by` is the object or the class with
+/// the name of the method in its list of filters.
+const Link = struct { m: *Method, by: ?*Object = null };
+
+const Filter = struct { name: []const u8, by: *Object };
 
 const Call = struct {
     obj: *Object,
@@ -1462,15 +1466,16 @@ pub fn commandGone(it: *Interp, c: *interp.Command) void {
 // ---- The call chain ----
 
 /// Adds a method to a chain. One that the chain has already goes to the
-/// end of it.
-fn addLink(a: std.mem.Allocator, out: *std.ArrayList(Link), m: *Method, filter: bool) Error!void {
+/// end of it, and a filter keeps its first `by` there.
+fn addLink(a: std.mem.Allocator, out: *std.ArrayList(Link), m: *Method, by: ?*Object) Error!void {
+    var link: Link = .{ .m = m, .by = by };
     for (out.items, 0..) |l, i| {
-        if (l.m == m and l.filter == filter) {
-            _ = out.orderedRemove(i);
+        if (l.m == m and (l.by != null) == (by != null)) {
+            link = out.orderedRemove(i);
             break;
         }
     }
-    try out.append(a, .{ .m = m, .filter = filter });
+    try out.append(a, link);
 }
 
 /// The part of the methods that one step of a walk can see. The first
@@ -1499,35 +1504,35 @@ fn isExported(m: *const Method) bool {
 /// Adds the methods of a class and its ancestors. `part` 0 adds the
 /// mixins and the classes, 1 only the mixins of the classes, and 2
 /// only the classes.
-fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32, part: u8, view: View) Error!void {
+fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, depth: u32, part: u8, view: View) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
-    if (part != 2) for (cls.mixins.items) |m| try classLinks(a, m, name, out, filter, depth + 1, 0, view);
+    if (part != 2) for (cls.mixins.items) |m| try classLinks(a, m, name, out, by, depth + 1, 0, view);
     var rest = view;
     if (cls.methods.get(name)) |m| {
         rest = view.past(m) orelse return;
-        if (part != 1 and m.kind != .none and !m.private) try addLink(a, out, m, filter);
+        if (part != 1 and m.kind != .none and !m.private) try addLink(a, out, m, by);
     }
-    for (cls.supers.items) |s| try classLinks(a, s, name, out, filter, depth + 1, part, rest);
+    for (cls.supers.items) |s| try classLinks(a, s, name, out, by, depth + 1, part, rest);
 }
 
 /// The links of a class for its instances: the mixins of the class and of
 /// its ancestors first.
-fn instanceLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, view: View) Error!void {
-    try classLinks(a, c, name, out, filter, 0, 1, view);
-    try classLinks(a, c, name, out, filter, 0, 2, view);
+fn instanceLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, view: View) Error!void {
+    try classLinks(a, c, name, out, by, 0, 1, view);
+    try classLinks(a, c, name, out, by, 0, 2, view);
 }
 
 /// The delegates of a class object and of its ancestors, as implicit
 /// mixins of the class object (TIP 478: classmethod).
-fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32, view: View) Error!void {
+fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, depth: u32, view: View) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
-    if (cls.delegate) |d| try classLinks(a, d, name, out, filter, 0, 0, view);
-    for (cls.supers.items) |s| try delegateLinks(a, s, name, out, filter, depth + 1, view);
+    if (cls.delegate) |d| try classLinks(a, d, name, out, by, 0, 0, view);
+    for (cls.supers.items) |s| try delegateLinks(a, s, name, out, by, depth + 1, view);
 }
 
-fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, given: View) Error!void {
+fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, given: View) Error!void {
     const a = it.alloc();
     const own = o.rd().methods.get(name);
     var view = given;
@@ -1540,19 +1545,19 @@ fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Li
             hidden = true;
         }
     }
-    for (o.rd().mixins.items) |m| try classLinks(a, m, name, out, filter, 0, 0, view);
-    if (o.cls != null) try delegateLinks(a, o, name, out, filter, 0, view);
+    for (o.rd().mixins.items) |m| try classLinks(a, m, name, out, by, 0, 0, view);
+    if (o.cls != null) try delegateLinks(a, o, name, out, by, 0, view);
     if (hidden) return;
-    try classLinks(a, o.class, name, out, filter, 0, 1, view);
+    try classLinks(a, o.class, name, out, by, 0, 1, view);
     if (own) |m| {
-        if (m.kind != .none and !m.private) try addLink(a, out, m, filter);
+        if (m.kind != .none and !m.private) try addLink(a, out, m, by);
     }
-    try classLinks(a, o.class, name, out, filter, 0, 2, view);
+    try classLinks(a, o.class, name, out, by, 0, 2, view);
 }
 
 /// The names of the filters of a class, each name one time. `seen` has
 /// the names of the classes before it.
-fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u8), out: *std.ArrayList([]const u8), depth: u32) Error!void {
+fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u8), out: *std.ArrayList(Filter), depth: u32) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
     for (cls.mixins.items) |m| try classFilters(a, m, seen, out, depth + 1);
@@ -1561,7 +1566,7 @@ fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u
             if (eql(s, f)) break;
         } else {
             try seen.append(a, f);
-            try out.append(a, f);
+            try out.append(a, .{ .name = f, .by = c });
         }
     }
     for (cls.supers.items) |s| try classFilters(a, s, seen, out, depth + 1);
@@ -1572,17 +1577,17 @@ fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u
 /// can see.
 fn chainOf(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), public: bool) Error!void {
     const a = it.alloc();
-    var filters: std.ArrayList([]const u8) = .empty;
+    var filters: std.ArrayList(Filter) = .empty;
     if (!o.filtering) {
         // A name in the list of the object does not stop the same name of
         // a class: that one moves its methods to the end.
         var seen: std.ArrayList([]const u8) = .empty;
         for (o.rd().mixins.items) |m| try classFilters(a, m, &seen, &filters, 0);
-        try filters.appendSlice(a, o.rd().filters.items);
+        for (o.rd().filters.items) |f| try filters.append(a, .{ .name = f, .by = o });
         try classFilters(a, o.class, &seen, &filters, 0);
     }
-    for (filters.items) |f| try methodLinks(it, o, f, out, true, .all);
-    try methodLinks(it, o, name, out, false, if (public) .{ .public = true } else .all);
+    for (filters.items) |f| try methodLinks(it, o, f.name, out, f.by, .all);
+    try methodLinks(it, o, name, out, null, if (public) .{ .public = true } else .all);
 }
 
 fn specialOf(c: *Class, kind: @FieldType(Call, "kind")) ?*Method {
@@ -1593,7 +1598,7 @@ fn specialClass(a: std.mem.Allocator, c: *Object, out: *std.ArrayList(Link), kin
     const cls = c.cls orelse return;
     if (depth > 64) return;
     if (part != 2) for (cls.mixins.items) |m| try specialClass(a, m, out, kind, depth + 1, 0);
-    if (part != 1) if (specialOf(cls, kind)) |m| try addLink(a, out, m, false);
+    if (part != 1) if (specialOf(cls, kind)) |m| try addLink(a, out, m, null);
     for (cls.supers.items) |s| try specialClass(a, s, out, kind, depth + 1, part);
 }
 
@@ -1827,9 +1832,9 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
     try it.oo_calls.append(a, call);
     defer _ = it.oo_calls.pop();
     const was_filtering = call.obj.filtering;
-    if (call.chain[call.at].filter) {
+    if (call.chain[call.at].by != null) {
         call.obj.filtering = true;
-    } else if (call.at > 0 and call.chain[call.at - 1].filter) {
+    } else if (call.at > 0 and call.chain[call.at - 1].by != null) {
         // The method after the last filter runs with filters again.
         call.obj.filtering = false;
     }
@@ -1975,7 +1980,7 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
         var chain: std.ArrayList(Link) = .empty;
         try chainOf(it, o, name, &chain, public_only);
         var at: usize = 0;
-        while (at < chain.items.len and chain.items[at].filter) at += 1;
+        while (at < chain.items.len and chain.items[at].by != null) at += 1;
         try chain.insert(a, at, .{ .m = pm });
         var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = skip, .name = name };
         return run(it, st, &call);
@@ -1995,7 +2000,7 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
     try chainOf(it, o, name, &chain, public_only);
     var real = false;
     for (chain.items) |l| {
-        if (!l.filter) real = true;
+        if (l.by == null) real = true;
     }
     if (real and !o.filtering) {
         const e = if (shared) blk: {
@@ -2082,7 +2087,7 @@ fn noMethod(it: *Interp, st: *State, o: *Object, argv: []const Value) Error!Valu
     try chainOf(it, o, "unknown", &chain, false);
     // A filter does not see a call with no method.
     var links: []const Link = chain.items;
-    while (links.len > 0 and links[0].filter) links = links[1..];
+    while (links.len > 0 and links[0].by != null) links = links[1..];
     if (links.len == 0 or links[0].m.kind == .native) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(argv[0])});
     var call: Call = .{ .obj = o, .chain = links, .at = 0, .argv = argv, .skip = 1, .name = "unknown" };
     return run(it, st, &call);
@@ -2164,11 +2169,11 @@ fn cmdNextto(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const cls = try needClass(it, argv[1]);
     var i = c.at + 1;
     while (i < c.chain.len) : (i += 1) {
-        if (c.chain[i].m.owner == cls and !c.chain[i].filter) return nextAt(it, st, c, i, argv[0..2], argv[2..]);
+        if (c.chain[i].m.owner == cls and c.chain[i].by == null) return nextAt(it, st, c, i, argv[0..2], argv[2..]);
     }
     i = 0;
     while (i <= c.at and i < c.chain.len) : (i += 1) {
-        if (c.chain[i].m.owner == cls and !c.chain[i].filter) return it.failCode("TCL OO CLASS_NOT_REACHABLE", "{s} implementation by \"{s}\" not reachable from here", .{ kindWord(c), try it.str(argv[1]) });
+        if (c.chain[i].m.owner == cls and c.chain[i].by == null) return it.failCode("TCL OO CLASS_NOT_REACHABLE", "{s} implementation by \"{s}\" not reachable from here", .{ kindWord(c), try it.str(argv[1]) });
     }
     return it.failCode("TCL OO CLASS_NOT_THERE", "{s} has no non-filter implementation by \"{s}\"", .{ kindWord(c), try it.str(argv[1]) });
 }
@@ -2208,14 +2213,14 @@ fn cmdSelf(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return value.newList(a, &.{ try fullV(it, n.owner), .{ .str = if (c.kind == .ctor) "<constructor>" else if (c.kind == .dtor) "<destructor>" else n.name } });
     }
     if (eql(w, "filter")) {
-        if (!c.chain[c.at].filter) return it.failCode("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context", .{});
-        const of_class = if (m.owner.cls) |cl| cl.methods.get(m.name) == m else false;
-        return value.newList(a, &.{ try fullV(it, m.owner), .{ .str = if (of_class) "class" else "object" }, .{ .str = m.name } });
+        if (c.chain[c.at].by == null) return it.failCode("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context", .{});
+        const by = c.chain[c.at].by.?;
+        return value.newList(a, &.{ try fullV(it, by), .{ .str = if (by == c.obj) "object" else "class" }, .{ .str = m.name } });
     }
     if (eql(w, "target")) {
-        if (!c.chain[c.at].filter) return it.failCode("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context", .{});
+        if (c.chain[c.at].by == null) return it.failCode("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context", .{});
         var i = c.at;
-        while (i < c.chain.len and c.chain[i].filter) i += 1;
+        while (i < c.chain.len and c.chain[i].by != null) i += 1;
         if (i >= c.chain.len) return Value.empty;
         return value.newList(a, &.{ try fullV(it, c.chain[i].m.owner), .{ .str = c.chain[i].m.name } });
     }
@@ -2236,7 +2241,7 @@ fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unkn
     for (chain) |l| {
         const m = l.m;
         const of_class = ofClass(m) and !(m.owner.gone and it.tcl9());
-        const kind: []const u8 = if (l.filter) "filter" else if (unknown) "unknown" else if (m.private) "private" else "method";
+        const kind: []const u8 = if (l.by != null) "filter" else if (unknown) "unknown" else if (m.private) "private" else "method";
         _ = name;
         const where: Value = if (of_class) try fullV(it, m.owner) else .{ .str = "object" };
         const impl: []const u8 = switch (m.kind) {
@@ -3534,7 +3539,7 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
         try chainOf(it, o, name, &chain, true);
         var real = false;
         for (chain.items) |l| {
-            if (!l.filter) real = true;
+            if (l.by == null) real = true;
         }
         if (!real) {
             chain = .empty;
@@ -3614,14 +3619,14 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
         if (args.len != 2) return it.wrongArgs("info class call className methodName");
         var chain: std.ArrayList(Link) = .empty;
         const name = try it.str(args[1]);
-        var filters: std.ArrayList([]const u8) = .empty;
+        var filters: std.ArrayList(Filter) = .empty;
         var seen: std.ArrayList([]const u8) = .empty;
         try classFilters(a, o, &seen, &filters, 0);
-        for (filters.items) |f| try instanceLinks(a, o, f, &chain, true, .all);
+        for (filters.items) |f| try instanceLinks(a, o, f.name, &chain, f.by, .all);
         const before = chain.items.len;
-        try instanceLinks(a, o, name, &chain, false, .{ .public = true });
+        try instanceLinks(a, o, name, &chain, null, .{ .public = true });
         if (chain.items.len == before) {
-            try instanceLinks(a, o, "unknown", &chain, false, .all);
+            try instanceLinks(a, o, "unknown", &chain, null, .all);
             return callList(it, o, chain.items, "unknown", true);
         }
         return callList(it, o, chain.items, name, false);

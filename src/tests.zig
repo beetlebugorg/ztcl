@@ -5425,6 +5425,12 @@ test "a return in an event script is a background error (#2599)" {
     });
 }
 
+test "oo: self filter gives the class or the object with the filter (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method f args {self filter}}; oo::class create B {superclass A; filter f}; oo::class create C {superclass B; filter f}; C create c; set r [list [[B new] x] [c x]]; oo::objdefine c filter f; lappend r [c x]; oo::objdefine c {filter; method f args {self filter}}; lappend r [c x]; oo::objdefine c {filter f}; lappend r [c x]", "{::B class f} {::C class f} {::c object f} {::c object f} {::c object f}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
