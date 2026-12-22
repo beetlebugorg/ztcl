@@ -143,6 +143,8 @@ It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it
 
 ## Sizes and start times
 
+The numbers of this section and of the first example are from 2026-11-27. A build of today is larger: hello world with 1.0.0-beta.26 is 6,564,721 bytes.
+
 The native sizes are of x86-64 Linux, with the runtime of `zig build app-runtime` (ReleaseSmall, stripped). The full runtime is the same build with no `-Ddrop`: 3,086,624 bytes. With each feature dropped, the runtime is 1,101,480 bytes. The start time is the mean of 300 runs of `perf stat -r 300`, on a computer with other work on it.
 
 | Program | Full | Stripped | Start, full | Start, stripped | Features kept |

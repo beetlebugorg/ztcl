@@ -23,7 +23,7 @@ A `ztcl` program with the name `tclsh`, `tclsh9.1`, or `tclsh8.6` acts as tclsh,
 
 ## Build a program for each platform
 
-`ztcl build` writes one native binary from a Tcl program. The binary has the scripts and the files of the program in it, and it runs with no install of ztcl. One host builds the binary of each target, with no Zig toolchain: `x86_64-linux`, `aarch64-linux`, `x86_64-macos`, `aarch64-macos`, `x86_64-windows`, and `aarch64-windows`. The same input and target give the same bytes on each build. A hello world with `--strip` is 1.24 MB.
+`ztcl build` writes one native binary from a Tcl program. The binary has the scripts and the files of the program in it, and it runs with no install of ztcl. One host builds the binary of each target, with no Zig toolchain: `x86_64-linux`, `aarch64-linux`, `x86_64-macos`, `aarch64-macos`, `x86_64-windows`, and `aarch64-windows`. The same input and target give the same bytes on each build. A hello world with `--strip` is 6.56 MB on x86-64 Linux, with 1.0.0-beta.26.
 
 ```console
 $ ztcl build --target aarch64-macos -o hello-mac main.tcl
