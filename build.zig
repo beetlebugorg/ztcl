@@ -574,9 +574,8 @@ pub fn build(b: *std.Build) void {
         tm.root_module.linkLibrary(libztcl);
         lib_step.dependOn(&b.addInstallArtifact(tm, .{}).step);
     }
-    // The kit has the headers and the files of Tcl 8.6 or 9.1. The kit
-    // of 9.0 comes with its slot table (ztcl#1904).
-    if (!std.mem.eql(u8, tcl_api, "9.0")) addKit(b, lib_step, target, tcl_api, api_level);
+    // The kit has the headers and the files of Tcl 8.6, 9.0, or 9.1.
+    addKit(b, lib_step, target, tcl_api, api_level);
     // The interactive shell of the `ztcl` program.
     const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/shell_tests.zig"),
@@ -1688,7 +1687,7 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
     const inc_sub = b.fmt("tcl{s}", .{api});
     for ([_][]const u8{ inc_sub, "" }) |sub| {
         step.dependOn(&b.addInstallDirectory(.{
-            .source_dir = b.path(if (nine) "packaging/libztcl/include9.1" else "packaging/libztcl/include"),
+            .source_dir = b.path(if (nine) b.fmt("packaging/libztcl/include{s}", .{api}) else "packaging/libztcl/include"),
             .install_dir = .header,
             .install_subdir = sub,
         }).step);

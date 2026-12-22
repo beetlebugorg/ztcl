@@ -14,7 +14,7 @@ cc app.c $(pkg-config --cflags --libs tcl) -Wl,-rpath,"$HOME/ztcl/lib"
 
 The release archives `libztcl-VERSION-TARGET.tar.gz` have the same files.
 
-The default build is the library of Tcl 9.1: `libtcl9.1.so`, `libtcl9.1.dylib`, or `tcl91.dll`, the stub library `libtclstub.a` (`tclstub.lib` on Windows), the headers of Tcl 9.1 in `include/tcl9.1/` and `include/`, and a `tclConfig.sh` of 9.1. `-Dtcl-api=8.6` builds the kit of Tcl 8.6 of the table below, and the release ships both. `-Dtcl-api=9.0` builds the library of 9.0 with no kit. The C API of Tcl 9 is not complete yet (ztcl#1904). Extract an archive and use its folder as the prefix.
+The default build is the library of Tcl 9.1: `libtcl9.1.so`, `libtcl9.1.dylib`, or `tcl91.dll`, the stub library `libtclstub.a` (`tclstub.lib` on Windows), the headers of Tcl 9.1 in `include/tcl9.1/` and `include/`, and a `tclConfig.sh` of 9.1. `-Dtcl-api=8.6` builds the kit of Tcl 8.6 of the table below, and the release ships both. `-Dtcl-api=9.0` builds the library and the kit of 9.0: `libtcl9.0.so`, `libtclstub.a`, the headers of Tcl 9.0.4 in `include/tcl9.0/` and `include/`, and a `tclConfig.sh` of 9.0. The C API of Tcl 9 is not complete yet (ztcl#1904). Extract an archive and use its folder as the prefix.
 
 ## The SDK
 

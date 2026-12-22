@@ -169,7 +169,15 @@ The headers `generic/tcl.h`, `generic/tclDecls.h`, `generic/tclPlatDecls.h`, `ge
 
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), and the SDK installs them in `share/doc/libztcl/tcl-license.txt`.
 
-**How ztcl uses it:** `packaging/libztcl/include/` has the five files with no change, at the request of the maintainer, so that C programs and extensions compile against libztcl (issue #246, [docs/libztcl.md](../libztcl.md)). `zig build libztcl` installs them in `include/tcl8.6`. They and the headers of 9.1 below are the copies of Tcl files in the repository. No ztcl code includes them. The stub library `src/tclstub.zig` is new code: it follows the manual page `Tcl_InitStubs.3` and the layouts of these headers, and it has no code of `generic/tclStubLib.c`. `lib/tclConfig.sh` and the `.pc` files of the SDK have the variable names of the files that Tcl installs, with new values.
+**How ztcl uses it:** `packaging/libztcl/include/` has the five files with no change, at the request of the maintainer, so that C programs and extensions compile against libztcl (issue #246, [docs/libztcl.md](../libztcl.md)). `zig build libztcl` installs them in `include/tcl8.6`. They and the headers of 9.0 and 9.1 below are the copies of Tcl files in the repository. No ztcl code includes them. The stub library `src/tclstub.zig` is new code: it follows the manual page `Tcl_InitStubs.3` and the layouts of these headers, and it has no code of `generic/tclStubLib.c`. `lib/tclConfig.sh` and the `.pc` files of the SDK have the variable names of the files that Tcl installs, with new values.
+
+### The headers of Tcl 9.0 in the SDK of libztcl
+
+The same five headers of the Tcl source, tag `core-9-0-4`.
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
+
+**How ztcl uses it:** `packaging/libztcl/include9.0/` has the five files with no change, for the kit of `zig build libztcl -Dtcl-api=9.0` (issue #1366). The build installs them in `include/tcl9.0` and `include`. No ztcl code includes them.
 
 ### The headers of Tcl 9.1 in the SDK of libztcl
 
