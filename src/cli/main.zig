@@ -1042,6 +1042,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
         };
         tcl.thread.setLimits(&it, lim);
     }
+    if (m.tensor_threads > 0) it.tensor_threads = m.tensor_threads;
     if (!m.jit) it.disableJit();
     // ZTCL_JIT_STATS gives the line of `--jit-stats` at exit, for
     // tools/jit/aot-build.tcl. A script cannot read the counts.

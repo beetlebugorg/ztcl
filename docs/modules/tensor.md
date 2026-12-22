@@ -186,7 +186,7 @@ for {set step 0} {$step < 100} {incr step} {
 
 ## Threads
 
-`matmul`, `tmatmul`, `linear`, and the element ops of one shape split their work between at most `--tensor-threads` threads. The `ztcl` program and ztk use the count of CPUs by default, at most 8. For an embedder, the field `tensor_threads` of the interpreter is 1 by default. `matmul` and `tmatmul` split the output rows, `linear` the output columns, and an element op the elements, in fixed parts. Each output element is computed on one thread in the order of the kernel, so the bits and the compute units do not depend on the count of threads. A small op stays on one thread.
+`matmul`, `tmatmul`, `linear`, and the element ops of one shape split their work between at most `--tensor-threads` threads. The `ztcl` program and ztk use the count of CPUs by default, at most 8. For an embedder, the field `tensor_threads` of the interpreter is 1 by default, and so is the count of a program of `ztcl build`; `ztcl build --tensor-threads N` or the key `tensor-threads` of `limits` in the project sets it. `matmul` and `tmatmul` split the output rows, `linear` the output columns, and an element op the elements, in fixed parts. Each output element is computed on one thread in the order of the kernel, so the bits and the compute units do not depend on the count of threads. A small op stays on one thread.
 
 ## The GPU
 

@@ -262,6 +262,10 @@ pub const Manifest = struct {
     /// `loopback`: the key `net` of a project in the payload of
     /// `ztcl run`.
     net: []const u8 = "",
+    /// The most threads of one `ztcl::tensor` kernel, as
+    /// `--tensor-threads`, or 0 for the default of the library, 1
+    /// (ztcl#1858).
+    tensor_threads: u32 = 0,
 
     pub fn write(m: Manifest, a: Allocator) Allocator.Error![]u8 {
         var out: std.ArrayList(u8) = .empty;
@@ -274,6 +278,7 @@ pub const Manifest = struct {
         if (m.tcl != TclVersion.host_default) try out.print(a, "tcl {s}\n", .{m.tcl.version()});
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
+        if (m.tensor_threads > 0) try out.print(a, "tensor_threads {d}\n", .{m.tensor_threads});
         return out.items;
     }
 
@@ -295,6 +300,7 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "tcl")) m.tcl = TclVersion.parse(val) orelse m.tcl;
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
+            if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
         }
         m.scripts = scripts.items;
         return m;
@@ -465,6 +471,12 @@ test "buildnative: the manifest" {
     const lim_text = try lim.write(arena.allocator());
     try std.testing.expectEqualStrings("script main.tcl\nlimits --threads 64 --threads-process 4\n", lim_text);
     try std.testing.expectEqualStrings("--threads 64 --threads-process 4", (try Manifest.parse(arena.allocator(), lim_text)).limits);
+    // The threads of ztcl::tensor are a line of their own (ztcl#1858).
+    const tt: Manifest = .{ .scripts = &.{"main.tcl"}, .tensor_threads = 6 };
+    const tt_text = try tt.write(arena.allocator());
+    try std.testing.expectEqualStrings("script main.tcl\ntensor_threads 6\n", tt_text);
+    try std.testing.expectEqual(@as(u32, 6), (try Manifest.parse(arena.allocator(), tt_text)).tensor_threads);
+    try std.testing.expectEqual(@as(u32, 0), dflt.tensor_threads);
 }
 
 test "buildnative: the version line and the manifest of a program for ztcl version" {

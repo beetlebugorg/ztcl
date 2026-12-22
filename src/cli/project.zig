@@ -121,6 +121,10 @@ pub const Result = union(enum) {
 /// writes it into the program (ztcl#1915).
 pub const thread_limits = [_][]const u8{ "threads", "threads-process", "thread-compute", "thread-mem", "threads-compute", "threads-mem" };
 
+/// The key of `limits` with the most threads of one `ztcl::tensor`
+/// kernel, as the flag `--tensor-threads` (ztcl#1858).
+pub const tensor_threads_key = "tensor-threads";
+
 pub fn isThreadLimit(key: []const u8) bool {
     for (thread_limits) |k| if (std.mem.eql(u8, k, key)) return true;
     return false;
@@ -417,8 +421,8 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             },
             .limits => {
                 p.limits = try r.dict(key, v);
-                for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !isThreadLimit(l.key))
-                    return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, or threads-mem", .{l.key});
+                for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !isThreadLimit(l.key) and !std.mem.eql(u8, l.key, tensor_threads_key))
+                    return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, or tensor-threads", .{l.key});
             },
             .tests => p.tests = v,
             .icon => p.icon = v,
@@ -596,7 +600,9 @@ test "project: the errors of the reader, with their lines" {
     const tl = (try read(tl_arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\nlimits {thread-mem 1073741824 threads 8}")).ok;
     try testing.expect(isThreadLimit(tl.limits[0].key) and isThreadLimit(tl.limits[1].key));
     try testing.expect(!isThreadLimit("mem"));
-    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nlimits {cpu 1}", 5, "unknown key \"cpu\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, or threads-mem");
+    const tt = (try read(tl_arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\nlimits {tensor-threads 4}")).ok;
+    try testing.expectEqualStrings(tensor_threads_key, tt.limits[0].key);
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nlimits {cpu 1}", 5, "unknown key \"cpu\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, or tensor-threads");
     try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {console 1}}", 5, "the key console is not for the target ios");
     try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {tv {}}", 5, "bad platform \"tv\" of targets: must be android, ios, linux, macos, web, or windows");
     try expectErr("format 1\nkind tool\nname a", 1, "a project of the kind tool has no key main");

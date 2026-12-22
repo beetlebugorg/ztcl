@@ -79,7 +79,7 @@ The key `limits` of an app or a tool can set the limits of its threads. `ztcl bu
 limits {thread-mem 1073741824 threads 8}
 ```
 
-The keys are `threads`, `threads-process`, `thread-compute`, `thread-mem`, `threads-compute`, and `threads-mem`, with the meaning of the `ztcl` flags of the same names ([Threads](threads.md)). A limit flag of the command line of `ztcl build` wins over the project. The keys `compute` and `mem` of `limits` are still errors of `ztcl build`.
+The keys are `threads`, `threads-process`, `thread-compute`, `thread-mem`, `threads-compute`, and `threads-mem`, with the meaning of the `ztcl` flags of the same names ([Threads](threads.md)), and `tensor-threads`, the count of threads of `ztcl::tensor` ([tensor](modules/tensor.md#threads)). A program has 1 tensor thread without it. A limit flag of the command line of `ztcl build` wins over the project. The keys `compute` and `mem` of `limits` are still errors of `ztcl build`.
 
 ## Commands in Rust and Go
 

@@ -52,7 +52,7 @@ const wb = tcl.wasmbundle;
 const runcmd = tcl.runcmd;
 
 pub const usage =
-    \\usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?
+    \\usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...? ?--tensor-threads N?
     \\                  [--tcl 8.6] [--compress] [--yes] [--embed PATH]... -o OUT script.tcl...
     \\       ztcl build [--target T] [--aot] [-json] in the folder of a project: build/NAME from ztcl.project
     \\                  with its commands in Rust (-json: the findings as lines of JSON)
@@ -114,6 +114,12 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                 return 1;
             };
             nat.limits = if (nat.limits.len == 0) try std.fmt.allocPrint(a, "{s} {s}", .{ arg, args[i] }) else try std.fmt.allocPrint(a, "{s} {s} {s}", .{ nat.limits, arg, args[i] });
+        } else if (std.mem.eql(u8, arg, "--tensor-threads") and has_value) {
+            i += 1;
+            nat.tensor_threads = tensorThreads(args[i]) orelse {
+                try out.print("ztcl build: --tensor-threads needs a number of 1 or more: \"{s}\"\n", .{args[i]});
+                return 1;
+            };
         } else if (std.mem.eql(u8, arg, "--root") and has_value) {
             i += 1;
             nat.root = args[i];
@@ -194,6 +200,15 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             // line comes after them, so it wins.
             var from_project: std.ArrayList(u8) = .empty;
             for (proj.limits) |l| {
+                if (std.mem.eql(u8, l.key, project.tensor_threads_key)) {
+                    const n = tensorThreads(l.value) orelse {
+                        try out.print("ztcl build: tensor-threads of limits in ztcl.project needs a number of 1 or more: \"{s}\"\n", .{l.value});
+                        return 2;
+                    };
+                    // A flag of the command line wins.
+                    if (nat.tensor_threads == 0) nat.tensor_threads = n;
+                    continue;
+                }
                 if (!project.isThreadLimit(l.key)) {
                     try out.print("ztcl build: ztcl build does not yet apply the key {s} of limits: only the limits of the threads\n", .{l.key});
                     return 2;
@@ -455,7 +470,16 @@ const Native = struct {
     tcl: tcl.interp.TclVersion = tcl.interp.TclVersion.host_default,
     /// The limit flags of threads of the program, with their values.
     limits: []const u8 = "",
+    /// `--tensor-threads N` or the key `tensor-threads` of `limits`.
+    tensor_threads: u32 = 0,
 };
+
+/// The count of `--tensor-threads` or of the key of a project: a number
+/// of 1 or more, or null.
+fn tensorThreads(text: []const u8) ?u32 {
+    const n = std.fmt.parseInt(u32, text, 10) catch return null;
+    return if (n >= 1) n else null;
+}
 
 /// The zip archive of the entries and the manifest. Gives null after a
 /// message.
@@ -470,7 +494,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads };
     try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});
