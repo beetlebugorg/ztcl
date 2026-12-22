@@ -207,3 +207,18 @@ test "a tail call runs after the leave traces of its proc (ztcl#2599)" {
         .{ start ++ "proc p {} {yield 1; tailcall q}; proc g {} {p}; trace add execution p leave log; coroutine c g; trace add execution c leave log; list [c] $r", "Q {{p 0 {} leave} q}" },
     });
 }
+
+test "step traces see the target of an alias and the command of a built-in ensemble (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; ";
+    const add = "trace add execution p {enterstep leavestep} log; list [p] $r";
+    try check(&.{
+        .{ start ++ "interp alias {} al {} set z 1; proc p {} {al}; " ++ add, "1 {{al enterstep} {{set z 1} enterstep} {{set z 1} 0 1 leavestep} {al 0 1 leavestep}}" },
+        .{ start ++ "proc p {} {string length abc}; " ++ add, "3 {{{string length abc} enterstep} {{::tcl::string::length abc} enterstep} {{::tcl::string::length abc} 0 3 leavestep} {{string length abc} 0 3 leavestep}}" },
+        .{ start ++ "proc p {} {info lev 0}; " ++ add, "p {{{info lev 0} enterstep} {{::tcl::info::level 0} enterstep} {{::tcl::info::level 0} 0 p leavestep} {{info lev 0} 0 p leavestep}}" },
+        .{ start ++ "proc p {} {catch {string foo}}; trace add execution p enterstep log; p; set r", "{{catch {string foo}} enterstep} {{string foo} enterstep}" },
+        // A step trace deletes the command that it watches, or the proc.
+        .{ start ++ "proc q {} {return Q}; proc p {} {catch q m; return $m}; trace add execution p enterstep {apply {{c args} {if {$c eq {q}} {rename q {}}}}}; p", "invalid command name \"q\"" },
+        .{ start ++ "proc p {} {set a 1; set b 2}; trace add execution p enterstep {catch {rename p {}};#}; list [p] [info commands p]", "2 {}" },
+        .{ start ++ "proc p {} {set a 1; set b 2}; proc t args {log $args; trace remove execution p enterstep t}; trace add execution p enterstep t; list [p] $r", "2 {{{{set a 1} enterstep}}}" },
+    });
+}
