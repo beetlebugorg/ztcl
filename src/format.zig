@@ -320,7 +320,9 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         }
         if (kind == .int and sp.prec != null) {
             // The precision of an integer is the least count of digits.
+            // The 0 of %#o in Tcl 8.6 is one of them.
             zeros = sp.prec.? -| body.len;
+            if (zeros > 0 and std.mem.eql(u8, prefix, "0")) prefix = "";
             sp.zero = false;
         }
         // The flag 0 wins over `-` for an integer. A text with both has
