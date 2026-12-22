@@ -151,11 +151,13 @@ pub fn main(init: std.process.Init) !void {
         // A host with little memory, such as the guest of 256 MB of an
         // isolated thread, cannot reserve the stack:
         // the program then runs on the main thread with its usual limit.
+        // The thread reads `on_big_stack`, so the value is there before
+        // the thread starts.
+        on_big_stack = true;
         if (std.Thread.spawn(.{ .stack_size = 256 << 20 }, runOnThread, .{ init, &result })) |t| {
-            on_big_stack = true;
             t.join();
             return result;
-        } else |_| {}
+        } else |_| on_big_stack = false;
     }
     return runWith(init, null);
 }
