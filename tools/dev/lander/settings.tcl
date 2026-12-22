@@ -14,6 +14,9 @@
 #   repos   name -> checkout: the repositories that the lander serves
 #           (default: this tree as "ztcl")
 #   ignore  a list of {REPO BRANCH}: branches that never land
+#   identity
+#           "NAME <EMAIL>": the author and the committer of each commit that
+#           lands (default "": no check)
 #
 # A missing key takes its default. dev::lander::setting NAME gives a value.
 
@@ -34,7 +37,7 @@ proc dev::lander::loadSettings {} {
     variable settingsTime
     set work [file join [dev::path] .dev lander]
     set s [dict create work $work events "" next "the next release" \
-        repos [dict create ztcl [dev::path]] ignore {}]
+        repos [dict create ztcl [dev::path]] ignore {} identity ""]
     set f [settingsFile]
     set settingsTime ""
     if {$f ne "" && [file exists $f]} {

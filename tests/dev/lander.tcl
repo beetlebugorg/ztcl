@@ -77,7 +77,7 @@ proc branch {name msg files {link ""}} {
 }
 
 set settings [file join $tmp settings.tcl]
-wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\n"
+wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\nidentity {Test <test@example.org>}\n"
 set env(DEV_LANDER) $settings
 
 proc dev {args} {
@@ -112,6 +112,23 @@ branch land/imp2 "Import two" [list src/tests.zig "test \"a\" {}\ntest \"two\" {
 lassign [dev lander check t origin/main origin/land/notest] rc out
 check "check: exit code of a range with no test" $rc 1
 check "check: the reason" [string match "*no test*" $out] 1
+
+# 0. A commit with another committer or another author does not land.
+set env(GIT_COMMITTER_NAME) Robot
+branch hold/committer "Add g" [list changes/g.md "G.\n"]
+unset env(GIT_COMMITTER_NAME)
+set env(GIT_AUTHOR_NAME) Robot
+branch hold/author "Add h" [list changes/h.md "H.\n"]
+unset env(GIT_AUTHOR_NAME)
+branch hold/clean "Add j" [list changes/j.md "J.\n"]
+foreach {b rc0 why} {
+    committer 1 "*the committer of * is Robot <test@example.org>, not Test*"
+    author 1 "*the author of * is Robot <test@example.org>, not Test*"
+    clean 0 *
+} {
+    lassign [dev lander check t origin/main origin/hold/$b] rc out
+    check "identity: $b" [list $rc [string match $why $out]] [list $rc0 1]
+}
 
 lassign [dev lander once t] rc out
 check "pass 1: exit code" $rc 0

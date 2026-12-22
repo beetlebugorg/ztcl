@@ -79,6 +79,21 @@ dev::lander::rule symlink * {
     return ""
 }
 
+dev::lander::rule identity * {
+    # The author and the committer of each commit are the identity of the
+    # settings. A session with its own committer in the environment put two
+    # commits under another name on main on 2026-12-21.
+    set want [setting identity]
+    if {$want eq ""} { return "" }
+    foreach l [split [git $c log "--format=%h%x09%an <%ae>%x09%cn <%ce>" [range $c]] \n] {
+        lassign [split $l \t] sha author committer
+        if {$sha eq ""} continue
+        if {$author ne $want} { return "the author of $sha is $author, not $want" }
+        if {$committer ne $want} { return "the committer of $sha is $committer, not $want" }
+    }
+    return ""
+}
+
 dev::lander::rule cache * {
     foreach f [files $c AM] {
         if {[regexp {(^|/)(\.zig-cache|zig-cache|zig-out|\.zig-global-cache)(/|$)} $f]} { return "adds a cache or zig-out" }

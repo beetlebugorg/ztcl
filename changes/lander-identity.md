@@ -1,0 +1,1 @@
+- The lander refuses a commit whose author or committer is not the `identity` of its settings.
