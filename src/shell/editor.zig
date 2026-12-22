@@ -29,7 +29,7 @@
 
 const std = @import("std");
 const text = @import("text.zig");
-const keys = @import("keys.zig");
+const keys = @import("../keys/decoder.zig");
 const History = @import("history.zig").History;
 
 const Allocator = std.mem.Allocator;
@@ -1210,7 +1210,7 @@ fn typeKeys(e: *Editor, s: []const u8) !void {
     var d = keys.Decoder.init(std.testing.allocator);
     defer d.deinit();
     try d.feed(s);
-    while (try d.next(true)) |k| _ = try e.handle(k);
+    while (d.next(true)) |k| _ = try e.handle(k);
 }
 
 fn expectState(e: *const Editor, want: []const u8) !void {
@@ -1274,7 +1274,7 @@ test "editor: multi-line input and the line keys" {
     var d = keys.Decoder.init(std.testing.allocator);
     defer d.deinit();
     try d.feed("\r");
-    try std.testing.expectEqual(Action.accept, try e.handle((try d.next(true)).?));
+    try std.testing.expectEqual(Action.accept, try e.handle((d.next(true)).?));
 }
 
 test "editor: Alt-Enter adds an indented line to a complete command" {

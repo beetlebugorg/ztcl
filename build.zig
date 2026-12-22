@@ -1504,6 +1504,8 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     // ztcl::typeset and ztcl::pdf are in the shell build only, for the
     // live examples of the site.
     if (!shell) mods_on[moduleIndex("typeset")] = false;
+    // ztcl::keys is only where a terminal is: the shell build.
+    if (!shell) mods_on[moduleIndex("keys")] = false;
     // The browser has no TCP sockets, so no wasm build has `ztcl::tls`.
     mods_on[moduleIndex("tls")] = false;
     addModuleOptions(b, wasm_options, mods_on);
@@ -1562,6 +1564,8 @@ const all_modules = [_]Mod{
     // Speech to text (docs/modules/speech.md): native code only.
     .{ .name = "speech", .std = true, .needs = &.{"tensor"} },
     .{ .name = "template", .std = true },
+    // The key decoder of the shell for scripts (src/keys/, ztcl#1378).
+    .{ .name = "keys", .std = true },
     // Full-text search in one byte string (ztcl#2366).
     .{ .name = "search", .std = true },
     // The `udp` package of tcludp on `ztcl::socket udp` (ztcl#1298).
