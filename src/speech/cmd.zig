@@ -276,6 +276,17 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return .{ .str = name };
 }
 
+/// Frees each model and stream that a command still holds.
+/// `Interp.deinit` and `Interp.reset` call it, before `device.closeAll`:
+/// they run no delete callback of a command. The streams go first, then
+/// the models that they hold.
+pub fn closeAll(it: *Interp) void {
+    inline for (.{ streamGone, gone }) |f| {
+        var ci = it.commands.iterator();
+        while (ci.next()) |e| if (e.value_ptr.*.on_delete) |od| if (od == &f) f(it, e.value_ptr.*);
+    }
+}
+
 fn gone(it: *Interp, c: *interp.Command) void {
     const h: *Handle = @ptrCast(@alignCast(c.ctx orelse return));
     release(h, it.heap.backing);

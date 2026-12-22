@@ -46,6 +46,8 @@ pub const Handle = struct {
     err_ctx: ?*anyopaque = null,
     /// The text of `ztcl_error_info`, with a zero byte after it.
     info: std.ArrayList(u8) = .empty,
+    /// The `HostCmd` of each command of `ztcl_register`.
+    host_cmds: std.DoublyLinkedList = .{},
 };
 
 /// The callback of `ztcl_register`: the words of one call of the
@@ -53,8 +55,9 @@ pub const Handle = struct {
 /// error, with the text of `ztcl_set_result`.
 pub const CommandFn = *const fn (ctx: ?*anyopaque, h: *Handle, argc: usize, argv: [*]const [*:0]const u8, lens: [*]const usize) callconv(.c) c_int;
 
-/// The data of a command of `ztcl_register`, freed with the command.
-const HostCmd = struct { h: *Handle, f: CommandFn, ctx: ?*anyopaque };
+/// The data of a command of `ztcl_register`, freed with the command, or
+/// after the end of the interpreter. A list of the handle has each one.
+const HostCmd = struct { h: *Handle, f: CommandFn, ctx: ?*anyopaque, node: std.DoublyLinkedList.Node = .{} };
 
 fn write(ctx: ?*anyopaque, bytes: []const u8) void {
     const h: *Handle = @ptrCast(@alignCast(ctx.?));
@@ -109,9 +112,13 @@ pub const core = struct {
     }
 
     pub fn delete(h: *Handle) void {
+        // The end of the interpreter runs scripts, such as the `finalize`
+        // of a channel, and they can call a command of the host. It runs
+        // no delete callback: free the commands that are left after it.
+        h.it.deinit();
+        while (h.host_cmds.popFirst()) |n| gpa.destroy(@as(*HostCmd, @fieldParentPtr("node", n)));
         h.result.deinit(gpa);
         h.info.deinit(gpa);
-        h.it.deinit();
         freeEnv(h.env);
         gpa.destroy(h);
     }
@@ -248,6 +255,8 @@ pub const core = struct {
         const hc = try gpa.create(HostCmd);
         errdefer gpa.destroy(hc);
         hc.* = .{ .h = h, .f = cmd.f orelse return error.OutOfMemory, .ctx = cmd.ctx };
+        h.host_cmds.append(&hc.node);
+        errdefer h.host_cmds.remove(&hc.node);
         const a = h.it.alloc();
         const owned = try a.dupe(u8, std.mem.trimStart(u8, name, ":"));
         const c = try a.create(ztcl.interp.Command);
@@ -320,8 +329,10 @@ fn freeEnv(env: [][:0]u8) void {
 }
 
 fn hostGone(_: *ztcl.Interp, c: *ztcl.interp.Command) void {
-    const hc: *HostCmd = @ptrCast(@alignCast(c.ctx.?));
+    const hc: *HostCmd = @ptrCast(@alignCast(c.ctx orelse return));
+    hc.h.host_cmds.remove(&hc.node);
     gpa.destroy(hc);
+    c.ctx = null;
 }
 
 /// A call of a command of `ztcl_register`: the words go to the callback
@@ -337,9 +348,11 @@ fn hostCall(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) zt
         ptrs[i] = t.ptr;
         lens[i] = t.len;
     }
-    hc.h.result.clearRetainingCapacity();
-    const rc = hc.f(hc.ctx, hc.h, argv.len, ptrs.ptr, lens.ptr);
-    const text = if (hc.h.result.items.len == 0) "" else hc.h.result.items[0 .. hc.h.result.items.len - 1];
+    // The callback can delete or replace its own command, which frees `hc`.
+    const h = hc.h;
+    h.result.clearRetainingCapacity();
+    const rc = hc.f(hc.ctx, h, argv.len, ptrs.ptr, lens.ptr);
+    const text = if (h.result.items.len == 0) "" else h.result.items[0 .. h.result.items.len - 1];
     const owned = try a.dupe(u8, text);
     if (rc != 0) return it.fail("{s}", .{owned});
     return .{ .str = owned };
@@ -755,6 +768,33 @@ test "capi: the exports of cApi give the codes of the model" {
     try std.testing.expectEqualStrings("no word", std.mem.span(ztcl_result(h, null)));
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(ztcl_error_info(h, &n)), "no word") != null);
     try std.testing.expectEqualStrings(ztcl.version, std.mem.span(ztcl_version()));
+}
+
+fn dropCmd(ctx: ?*anyopaque, h: *Handle, _: usize, _: [*]const [*:0]const u8, _: [*]const usize) callconv(.c) c_int {
+    const n: *usize = @ptrCast(@alignCast(ctx.?));
+    n.* += 1;
+    _ = evalText(h, "rename drop {}");
+    ztcl_set_result(h, "gone", 4);
+    return 0;
+}
+
+test "capi: a host command can delete itself, and runs in the end of the interp (ztcl#2583)" {
+    var n: usize = 0;
+    {
+        const h = ztcl_new().?;
+        defer ztcl_delete(h);
+        try std.testing.expectEqual(@as(c_int, 0), ztcl_register(h, "drop", 4, dropCmd, &n));
+        try std.testing.expectEqual(@as(c_int, 0), evalText(h, "drop"));
+        try std.testing.expectEqualStrings("gone", std.mem.span(ztcl_result(h, null)));
+        try std.testing.expectEqual(@as(usize, 1), n);
+        if (comptime !ztcl.interp.chan_supported) return;
+        // The end of the interp runs `finalize`, which calls the command.
+        try h.it.allow(@backingInt(ztcl.interp.Capability.channels));
+        try std.testing.expectEqual(@as(c_int, 0), ztcl_register(h, "drop", 4, dropCmd, &n));
+        try std.testing.expectEqual(@as(c_int, 0), evalText(h, "proc H {cmd args} {if {$cmd eq {finalize}} drop; return {initialize finalize watch read}}; chan create read H"));
+        try std.testing.expectEqual(@as(usize, 1), n);
+    }
+    try std.testing.expectEqual(@as(usize, 2), n);
 }
 
 test "capi: dump gives one line for each export" {
