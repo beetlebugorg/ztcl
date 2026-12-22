@@ -102,7 +102,7 @@ command oo::define {
         description {
             Sets the destructor of CLASS. BODY runs in the object when the object is destroyed: by its method `destroy`, by a rename of its command to the empty string, or by the deletion of its namespace. Call `next` in BODY to run the destructor of the superclass.
 
-            When BODY gives an error, `destroy` gives that error, and the object is removed all the same. A new `destructor` replaces the old one, and an empty BODY removes the destructor.
+            `destroy` gives the result of BODY. When BODY gives an error, `destroy` gives that error, and the object is removed all the same. A new `destructor` replaces the old one, and an empty BODY removes the destructor.
         }
         returns {An empty string.}
         see {{oo::define constructor} {oo::class create}}
