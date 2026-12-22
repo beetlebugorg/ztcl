@@ -1285,7 +1285,7 @@ fn finish(it: *Interp, st: *State, o: *Object) Error!void {
     const a = it.alloc();
     o.early = false;
     if (o.cls) |c| {
-        try endUsers(it, st, o);
+        try endUsers(it, st, o, false);
         for (c.supers.items) |s| if (s.cls) |sc| drop(&sc.subs, o);
         for (c.mixins.items) |m| unlinkMixin(m, o, false);
     }
@@ -1324,8 +1324,9 @@ fn finish(it: *Interp, st: *State, o: *Object) Error!void {
 /// Ends the objects that need the class `o`, in the order of Tcl and each
 /// list from its end: the classes that mix it in, its subclasses, and its
 /// instances with the objects that mix it in. A destructor can change each
-/// list, so each turn reads its last entry again.
-fn endUsers(it: *Interp, st: *State, o: *Object) Error!void {
+/// list, so each turn reads its last entry again. With
+/// `stays`, `o` stays as an object that is no class.
+fn endUsers(it: *Interp, st: *State, o: *Object, stays: bool) Error!void {
     const c = o.cls.?;
     while (c.mixed_subs.items.len > 0) {
         const x = c.mixed_subs.items[c.mixed_subs.items.len - 1];
@@ -1348,16 +1349,22 @@ fn endUsers(it: *Interp, st: *State, o: *Object) Error!void {
             if (last == null or e.before > last.?.id) {
                 const x = e.obj;
                 if (x != o and canEnd(x)) try destroy(it, st, x, true);
-                if (x.more) |more| if (has(more.mixins.items, o)) {
-                    drop(&more.mixins, o);
-                    unlinkMixin(o, x, true);
-                };
+                // The end of the object took its entry out. An object that
+                // stays loses the mixin here.
+                if (x.more) |more| drop(&more.mixins, o);
+                unlinkMixin(o, x, true);
                 continue;
             }
         }
         const x = last orelse break;
         if (x != o and canEnd(x)) try destroy(it, st, x, true);
         c.instances.remove(x);
+        // An object whose destructor runs above needs a class for its calls.
+        if (stays and !x.dead) {
+            x.class = st.object_class;
+            try st.object_class.cls.?.instances.append(it.alloc(), x);
+            st.epoch += 1;
+        }
     }
 }
 
@@ -3258,7 +3265,9 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         // The object stops being a class: its instances and its
         // subclasses end.
         const old = o.cls.?;
-        try endUsers(it, st, o);
+        try endUsers(it, st, o, true);
+        // A destructor of a user can end the object or its new class.
+        if (o.dead or c.dead) return Value.empty;
         for (old.supers.items) |x| if (x.cls) |xc| drop(&xc.subs, o);
         for (old.mixins.items) |x| unlinkMixin(x, o, false);
         o.cls = null;
@@ -3268,9 +3277,14 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         try o.cls.?.supers.append(a, st.object_class);
         try st.object_class.cls.?.subs.append(a, o);
     }
-    o.class.cls.?.instances.remove(o);
+    const was = o.class;
+    was.cls.?.instances.remove(o);
     o.class = c;
     try c.cls.?.instances.append(a, o);
+    // An instance has no entry as a user of the mixin (`linkMixin`).
+    if (was != c) for (o.rd().mixins.items) |m| if (m == c) unlinkMixin(c, o, true);
+    // The old class can be a mixin too: `linkMixin` made no entry for it.
+    if (was != c) for (o.rd().mixins.items) |m| if (m == was) try linkMixin(a, st, m, o, true);
     return Value.empty;
 }
 
