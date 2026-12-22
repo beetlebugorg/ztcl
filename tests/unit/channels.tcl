@@ -37,6 +37,41 @@ test {an error of finalize of a transform is the result of chan pop, and the err
     set out
 } {0 boom 1 boom} -allow channels
 
+# An fcopy with no -command keeps its channels busy, as one with -command.
+test {a handler of fcopy cannot use the channels of the copy} {
+    proc in {cmd ch args} {
+        switch $cmd {
+            initialize {return {initialize finalize watch read}}
+            read {
+                switch [incr ::d] {
+                    1 {
+                        foreach s {{read $::i 1} {puts $::o x} {flush $::o} {seek $::o 0} {fcopy $::i $::o} {tell $::i} {fconfigure $::o -buffersize 9} {fconfigure $::o -buffersize}} {
+                            catch $s m
+                            lappend ::log [string map [list $::i I $::o O {file busy} {device or resource busy}] $m]
+                        }
+                        return abc
+                    }
+                    default {return {}}
+                }
+            }
+        }
+    }
+    proc out {cmd ch args} {
+        switch $cmd {
+            initialize {return {initialize finalize watch write}}
+            write {string length [lindex $args 0]}
+        }
+    }
+    set i [chan create read in]
+    set o [chan create write out]
+    fconfigure $i -translation binary
+    fconfigure $o -translation binary
+    set out [list [fcopy $i $o] [catch {puts $o x; flush $o}] {*}$log]
+    close $i
+    close $o
+    set out
+} {3 0 {error reading "I": device or resource busy} {error writing "O": device or resource busy} {error flushing "O": device or resource busy} {error during seek on "O": device or resource busy} {channel "I" is busy} -1 {unable to set channel options: background copy in progress} 4096} -allow channels
+
 test {seek and tell with a place past the range of a wide integer} {
     proc h {cmd ch args} {
         switch $cmd {

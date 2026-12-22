@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **The channels of `fcopy` are busy** (#2597): while `fcopy` runs, with or without `-command`, a read, a write, a `flush`, a `seek`, or a change of an option of its channels gives an error, such as `error reading "file3": device or resource busy`, and `tell` gives -1, as in Tcl. Before, a channel handler that read the input of an `fcopy` with no `-command` stopped the program.

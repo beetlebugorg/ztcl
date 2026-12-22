@@ -115,9 +115,8 @@ pub const Channel = struct {
     /// end, as in Tcl.
     auto_cr: bool = false,
     hit_eof: bool = false,
-    /// The background `fcopy` (with `-command`) that reads from the
-    /// channel, and the one that writes to it. Each direction is busy on
-    /// its own, as in Tcl.
+    /// The `fcopy` that reads from the channel, and the one that writes
+    /// to it. Each direction is busy on its own, as in Tcl.
     copy_in: ?*const Fcopy = null,
     copy_out: ?*const Fcopy = null,
     input: Translation = .auto,
@@ -477,14 +476,27 @@ fn endLink(it: *Interp, c: *Channel) void {
     }
 }
 
-/// True when a background `fcopy` reads (`in`) or writes the channel.
+/// True when an `fcopy` reads (`in`) or writes the channel.
 fn copying(c: *const Channel, in: bool) bool {
     const l = c.link orelse return if (in) c.copy_in != null else c.copy_out != null;
     for (l.list.items) |h| if (if (in) h.c.copy_in != null else h.c.copy_out != null) return true;
     return false;
 }
 
-/// A background `fcopy` no longer uses the record `c`.
+/// The error of a command that reads (`in`) or writes (`out`) a channel
+/// that an `fcopy` uses, as in Tcl.
+inline fn notCopying(it: *Interp, c: *const Channel, in: bool, out: bool, what: []const u8) Error!void {
+    if (c.link == null and c.copy_in == null and c.copy_out == null) return;
+    if ((in and copying(c, true)) or (out and copying(c, false))) return busyError(it, c, what);
+}
+
+noinline fn busyError(it: *Interp, c: *const Channel, what: []const u8) Error {
+    @branchHint(.cold);
+    const f: sys.Fail = .{ .name = "EBUSY", .text = if (it.tcl9()) "device or resource busy" else "file busy" };
+    return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error {s} \"{s}\": ", .{ what, c.name }));
+}
+
+/// An `fcopy` no longer uses the record `c`.
 fn copyEnd(c: *Channel, in: bool) void {
     if (in) c.copy_in = null else c.copy_out = null;
     if (!c.idle or c.maker != null or c.copy_in != null or c.copy_out != null) return;
@@ -1478,6 +1490,7 @@ pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!b
     if (v != .bytes) return putsTo(it, name, try it.str(v), newline);
     const c = it.chans.table.get(name) orelse return false;
     try sync(it, c);
+    try notCopying(it, c, false, c.writable, "writing");
     try writeData(it, c, v, newline);
     return true;
 }
@@ -1486,6 +1499,7 @@ pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!b
 pub fn putsTo(it: *Interp, name: []const u8, text: []const u8, newline: bool) Error!bool {
     const c = it.chans.table.get(name) orelse return false;
     try sync(it, c);
+    try notCopying(it, c, false, c.writable, "writing");
     try writeText(it, c, text);
     if (newline) try writeText(it, c, "\n");
     return true;
@@ -2255,6 +2269,7 @@ fn cmdFlush(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     const c = try find(it, argv[1]);
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{name});
+    try notCopying(it, c, false, true, "flushing");
     flushOut(it, c) catch |e| {
         // The error of `flush` names the flush, as in Tcl.
         if (e == error.TclError) {
@@ -2301,6 +2316,7 @@ fn dropAutoLf(c: *Channel, unit: usize) void {
 
 fn readLine(it: *Interp, c: *Channel) Error!Line {
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
+    try notCopying(it, c, true, false, "reading");
     try flushOut(it, c);
     c.blocked = false;
     clearEof(c);
@@ -2461,6 +2477,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (args.len < 1 or args.len > 2) return it.wrongArgs("read channelId ?numChars?\" or \"read ?-nonewline? channelId");
     const c = try find(it, args[0]);
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
+    try notCopying(it, c, true, false, "reading");
     try flushOut(it, c);
     c.blocked = false;
     clearEof(c);
@@ -2578,6 +2595,7 @@ pub fn readBytes(it: *Interp, v: Value, dst: []u8) Error!usize {
     if (!c.binary or c.enc != null or c.input != .lf or c.eof_in != 0) {
         return it.fail("channel \"{s}\" needs -translation binary", .{c.name});
     }
+    try notCopying(it, c, true, false, "reading");
     try flushOut(it, c);
     c.blocked = false;
     clearEof(c);
@@ -2667,6 +2685,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return it.failCode("TCL LOOKUP INDEX origin", "bad origin \"{s}\": must be start, current, or end", .{o});
         }
     }
+    try notCopying(it, c, true, true, "during seek on");
     if (c.drv) |d| {
         try flushOut(it, c);
         try xform_mod.clearAll(it, c);
@@ -2719,6 +2738,7 @@ fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
 fn cmdTell(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("tell channelId");
     const c = try find(it, argv[1]);
+    if (copying(c, true) or copying(c, false)) return .{ .int = -1 };
     if (c.drv) |d| {
         const at = try d.vt.seek(d, it, 0, 1) orelse return .{ .int = -1 };
         return .{ .int = at -| @as(i64, @intCast(c.rbuf.items.len - c.rpos)) +| @as(i64, @intCast(c.wbuf.items.len)) };
@@ -2888,6 +2908,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return it.fail("bad option \"{s}\": should be one of {s}", .{ o, known });
     }
     if (opts.len % 2 != 0) return it.wrongArgs("fconfigure channelId ?-option value ...?");
+    if (copying(c, true) or copying(c, false)) return it.fail("unable to set channel options: background copy in progress", .{});
     var i: usize = 0;
     while (i < opts.len) : (i += 2) {
         if (c.kind == .udp and try @import("udp.zig").set(it, c, try it.str(opts[i]), opts[i + 1])) continue;
@@ -3216,7 +3237,7 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
     if (from.hit_eof and from.rpos >= from.rbuf.items.len) from.at_eof = true;
 }
 
-/// The record of an `fcopy` that runs.
+/// An `fcopy`: the record of a background one lives to its end.
 const Fcopy = struct {
     from: *Channel,
     to: *Channel,
