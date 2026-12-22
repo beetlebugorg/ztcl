@@ -1227,14 +1227,19 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
     // The command has the capabilities that it needs while it runs.
     const caps = target.capabilities;
     target.capabilities |= c.needs;
-    defer target.capabilities = caps;
-    if (target == it) return callHidden(target, c, argv, global, space);
+    if (target == it) {
+        defer target.capabilities = caps;
+        return callHidden(target, c, argv, global, space);
+    }
     const s = enter(it, target);
     const r = callHidden(target, c, argv, global, space);
     const out = if (r) |v| carry(target, it, v) else |e| blk: {
         if (e == error.TclError) {
             // The hidden command is a command of the child, as Tcl gives
             // it in the trace (interp-20.50.1).
+    // `leave` frees the child when the command deleted it, so the
+    // capabilities go back before it.
+    target.capabilities = caps;
             if (value.newList(target.alloc(), argv)) |l| {
                 if (target.str(l)) |text| target.addErrorText(text) catch {} else |_| {}
             } else |_| {}
