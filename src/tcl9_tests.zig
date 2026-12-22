@@ -270,3 +270,14 @@ test "a long series of lseq makes no list for llength, lindex, lrange, and lreve
         try std.testing.expect(it.counter.used - before < 1 << 20);
     }
 }
+
+test "scan skips the white space of Unicode (ztcl#2599)" {
+    try check(0, &.{
+        .{ "scan \\u00a05 %d", "5", "5" },
+        .{ "scan \\u30005 %d", "5", "5" },
+        .{ "scan a\\u3000b {%s %s}", "a b", "a b" },
+        .{ "scan 1\\u20032 1\\u00a0%d", "2", "2" },
+        .{ "scan \\u3000 %d v", "-1", "-1" },
+        .{ "scan \\u00e95 \\u00e9%d", "5", "5" },
+    });
+}

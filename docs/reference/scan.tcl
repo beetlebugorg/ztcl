@@ -9,7 +9,7 @@ command scan {
     description {
         Reads STRING from the start, as the template FORMAT says, and gives the values that it read. FORMAT has the conversion specifiers of `format`, such as `%d` and `%s`, with text between them:
 
-        - A white space character of FORMAT matches any count of white space in STRING, also none.
+        - A white space character of FORMAT matches any count of white space in STRING, also none. White space is each character of the class `space` of `string is`.
         - Another character of FORMAT must be the next character of STRING. When it is not, the scan stops.
         - A conversion specifier skips the white space of STRING before it, except `%c` and `%[...]`, and then reads one value.
 
