@@ -192,7 +192,7 @@ const Node = struct {
         /// `split`, when not empty, has two parts that match the same
         /// text as the repeat: `sub` one time less, and `sub`. The second
         /// one is the last pass, which gives the groups.
-        repeat: struct { sub: *Node, min: u32, max: u32, greedy: bool, split: []const *Node = &.{} },
+        repeat: struct { sub: *Node, min: u32, max: u32, split: []const *Node = &.{} },
         backref: u16,
     },
     id: u32 = 0,
@@ -945,10 +945,10 @@ const Parser = struct {
         var split: []const *Node = &.{};
         if (min >= 1 and max > 1 and atom.cap_lo < atom.cap_hi and !atom.ref) {
             const most = if (max == inf) inf else max - 1;
-            const before = try p.node(.{ .kind = .{ .repeat = .{ .sub = atom, .min = min - 1, .max = most, .greedy = greedy } }, .pref = pref, .quiet = true });
+            const before = try p.node(.{ .kind = .{ .repeat = .{ .sub = atom, .min = min - 1, .max = most } }, .pref = pref, .quiet = true });
             split = try p.it.alloc().dupe(*Node, &.{ before, atom });
         }
-        const n = try p.node(.{ .kind = .{ .repeat = .{ .sub = atom, .min = min, .max = max, .greedy = greedy, .split = split } }, .pref = pref, .ref = atom.ref });
+        const n = try p.node(.{ .kind = .{ .repeat = .{ .sub = atom, .min = min, .max = max, .split = split } }, .pref = pref, .ref = atom.ref });
         n.cap_lo = atom.cap_lo;
         n.cap_hi = atom.cap_hi;
         return n;
@@ -2322,7 +2322,7 @@ pub const Matcher = struct {
                 for (items) |x| if (try m.dissect(x, lo, hi)) break :blk true;
                 break :blk false;
             },
-            .repeat => |r| if (r.split.len != 0) try m.catFrom(r.split, lo, hi) else try m.repeat(n, r.sub, r.min, r.max, r.greedy, lo, hi),
+            .repeat => |r| if (r.split.len != 0) try m.catFrom(r.split, lo, hi) else try m.repeat(n, r.sub, r.min, r.max, lo, hi),
             else => unreachable,
         };
         if (!ok) {
@@ -2921,7 +2921,7 @@ pub const Matcher = struct {
         return matched;
     }
 
-    fn repeat(m: *Matcher, n: *const Node, sub: *const Node, min: u32, max: u32, greedy: bool, lo: usize, hi: usize) Error!bool {
+    fn repeat(m: *Matcher, n: *const Node, sub: *const Node, min: u32, max: u32, lo: usize, hi: usize) Error!bool {
         _ = n;
         if (single(sub)) {
             const count = hi - lo;
@@ -2930,8 +2930,8 @@ pub const Matcher = struct {
         }
         if (sub.kind == .backref) return m.repeatRef(sub, min, max, lo, hi);
         if (lo == hi) return try m.dissect(sub, lo, lo) or min == 0;
-        if (try m.passes(sub, min, max, greedy, lo, hi, false)) return true;
-        return min > 1 and sub.min_len == 0 and try m.passes(sub, min, max, greedy, lo, hi, true);
+        if (try m.passes(sub, min, max, lo, hi, false)) return true;
+        return min > 1 and sub.min_len == 0 and try m.passes(sub, min, max, lo, hi, true);
     }
 
     /// The repeat of a back reference: each pass has the same length.
@@ -2946,10 +2946,13 @@ pub const Matcher = struct {
         return true;
     }
 
-    /// Splits the text of a repeat in its passes. A pass with no text
+    /// Splits the text of a repeat in its passes. Each pass takes the
+    /// longest or the shortest text, as its body prefers: the quantifier
+    /// has a preference only for the whole repeat. A pass with no text
     /// counts only when the minimum needs it: before the text, so that the
     /// last pass has text, or with `tail` after it.
-    fn passes(m: *Matcher, sub: *const Node, min: u32, max: u32, greedy: bool, lo: usize, hi: usize, tail: bool) Error!bool {
+    fn passes(m: *Matcher, sub: *const Node, min: u32, max: u32, lo: usize, hi: usize, tail: bool) Error!bool {
+        const greedy = sub.pref != .lazy;
         // Each frame is one pass of the body from `pos`.
         const base = m.frames.items.len;
         defer m.frames.shrinkRetainingCapacity(base);
