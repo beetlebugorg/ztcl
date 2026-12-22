@@ -591,7 +591,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         k.* = .{ .pos = g, .v = kv };
         switch (ctx.mode) {
             .ascii, .nocase, .dictionary => k.s = try it.str(kv),
-            .integer => k.i = try sortInt(it, kv),
+            .integer => k.i = try it.int(kv),
             .real => {
                 k.f = try it.real(kv);
                 if (std.math.isNan(k.f)) return it.failCode("TCL VALUE DOUBLE NAN", "floating point value is Not a Number", .{});
@@ -936,13 +936,6 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
         try putAt(a, &out, &cur, tmp.items);
     }
     return bytesValue(it, out.items);
-}
-
-/// An integer of `lsort -integer` or `lsearch -integer`. Tcl 8.6 reads
-/// one up to 2^64 - 1 as its low 64 bits.
-pub fn sortInt(it: *Interp, v: Value) Error!i64 {
-    if (it.tcl == .v8_6) return try bigint.wide86(it, v) orelse it.failInt(v);
-    return it.int(v);
 }
 
 /// The integer of a field of `binary format`, as in Tcl: Tcl 8.6 takes

@@ -91,8 +91,10 @@ pub fn makeList(it: *Interp, text: []const u8, _: u64) Error!?[]const Value {
 }
 
 pub fn int(it: *Interp, v: Value) Error!i64 {
-    // Only Tcl 8.6 reads 0xffffffffffffffff as -1.
-    return (if (it.tcl9()) v.asIntStrict() else v.asInt()) orelse it.failInt(v);
+    // Only Tcl 8.6 reads an integer from 2^63 to 2^64-1, as its low 64
+    // bits: 0xffffffffffffffff is -1.
+    const n = if (it.tcl9()) v.asIntStrict() else v.asInt() orelse try @import("../bigint.zig").wide86(it, v);
+    return n orelse it.failInt(v);
 }
 
 /// The 64 bits of an integer from -(2^64-1) to 2^64-1, for an argument
