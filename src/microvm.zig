@@ -873,6 +873,8 @@ fn natRules(it: *Interp, v: Value) Error![]nat_engine.policy.Rule {
     const rules = pol.allow;
     const out = try it.alloc().alloc(nat_engine.policy.Rule, rules.len);
     for (rules, out) |r, *o| {
+        // The NAT has only connections out, and a rule of `in:` allows none.
+        if (r.in_only) return it.fail("a rule of in: is no rule for a guest: \"{s}\"", .{text.items[6..]});
         o.* = .{ .host = r.host, .port_lo = r.port_lo, .port_hi = r.port_hi };
         if (r.net) |a| {
             if (a.v6) return it.fail("the NAT has no IPv6: \"{s}\"", .{text.items[6..]});
@@ -881,6 +883,19 @@ fn natRules(it: *Interp, v: Value) Error![]nat_engine.policy.Rule {
         }
     }
     return out;
+}
+
+test "a rule of in: is no rule of the NAT of a guest (ztcl#2542)" {
+    if (comptime !sys.supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectError(error.TclError, natRules(&it, .{ .str = "a.test in:192.0.2.0/24:80" }));
+    const rules = try natRules(&it, .{ .str = "a.test 192.0.2.0/24:80" });
+    try std.testing.expectEqual(@as(usize, 2), rules.len);
+    // Nor does the policy of the interpreter let a guest connect by it.
+    it.hosts.net = (try @import("sock.zig").parsePolicy(it.alloc(), "allow=in:192.0.2.0/24:80")).?;
+    try std.testing.expect(!natPolicy(&it, .tcp, .{ 192, 0, 2, 1 }, 80, ""));
 }
 
 /// The names that the DNS relay of the NAT can look up: each name
