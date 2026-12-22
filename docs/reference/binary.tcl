@@ -160,7 +160,7 @@ command binary {
             - `hex`: two small hexadecimal digits for each byte.
             - `uuencode`: lines of the form of uuencode, each with a length character first. The result ends with a newline.
 
-            `-maxlen` and `-wrapchar` set the lines of `base64` and `uuencode`. `hex` has no options. A character of DATA at U+0100 or above stands for the low 8 bits of its code, so encode text with `encoding convertto` first.
+            `-maxlen` and `-wrapchar` set the lines of `base64` and `uuencode`. `hex` has no options. A character of DATA at U+0100 or above is an error in Tcl 9.1, and stands for the low 8 bits of its code in Tcl 8.6, so encode text with `encoding convertto` first.
         }
         returns {The text.}
         see {{binary decode} {encoding convertto}}
