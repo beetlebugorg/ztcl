@@ -4,8 +4,7 @@
 provider and writes the table of that service in the format
 `ztcl-cloud-table 1`. For AWS the models are `service-2.json`,
 `paginators-1.json`, and `waiters-2.json` in the botocore format. The tool
-is a build tool: it uses only the standard library of Python and runs
-offline on the files that the caller gives.
+is a build tool. It runs offline on the files that the caller gives.
 
 ```
 zig-out/bin/ztcl --allow file,channels --tclsh tools/gen/cloud-models.tcl FOLDER SERVICE > OUT.tbl
@@ -32,7 +31,9 @@ a newline as `%0A`, and `=` as `%3D`.
    `P` is `metadata.protocol`. `V` is `apiVersion`. `E` is
    `endpointPrefix`. `S` is `signingName`, or `E` when it is absent. `T` is
    `targetPrefix`, `J` is `jsonVersion`, and `X` is `xmlNamespace`; each is
-   `-` when it is absent.
+   `-` when it is absent. A model with no `metadata.xmlNamespace`, such as
+   that of S3, can have the namespace on the inputs and the members. `X` is
+   that namespace when all of them have the same one.
 4. One `op NAME METHOD URI in=SHAPE out=SHAPE wrap=W ?root=R?` for each
    operation, sorted by name (byte order). `in` and `out` are the input and
    output shapes, or `-`. `W` is `output.resultWrapper`, or `-`. `root=R`
@@ -58,7 +59,7 @@ a newline as `%0A`, and `=` as `%3D`.
        when the member has `flattened`. `attr` when the member has
        `xmlAttribute`.
    - `shape NAME list MEMBERSHAPE ?m=W? ?flat?`. `m` is the `locationName`
-     of the member.
+     of the member. `flat` when the list or its member has `flattened`.
    - `shape NAME map KEYSHAPE VALUESHAPE ?k=W? ?v=W? ?flat?`.
    - `shape NAME TYPE ?ts=F?` for each other type (`string`, `integer`,
      `long`, `boolean`, `double`, `float`, `timestamp`, `blob`). `ts` is
@@ -296,7 +297,9 @@ query, and the headers.
 An answer has its members in the headers, in the raw payload, or in the
 children of the root element. The items of a flat list have the `out` name
 of the member. An XML body whose root is `Error` gives `error.Response`,
-because S3 can send an error with the status 200. An error with no body has
+because S3 can send an error with the status 200. A root element with text
+and no children is the member with its name, as in the answer of
+`GetBucketLocation`. An error with no body has
 the code `NotFound` (404), `Forbidden` (403), `PermanentRedirect` (301), or
 `Http` with the status.
 
@@ -306,3 +309,29 @@ the code `NotFound` (404), `Forbidden` (403), `PermanentRedirect` (301), or
 `sigv4.validRegion` checks it for the signer and for each address, because
 other characters can name another host. The path loses its first segment. Another
 bucket stays in the path, and the host is `s3.REGION.amazonaws.com`.
+
+## The tables of the build
+
+`src/cloud/models/aws/` has the tables of `ec2`, `s3`, and `sts`, and
+`src/cloud/models.zig` lists them. `tools/gen/cloud-models/SOURCES` names each
+model file with its address at one release of botocore and its SHA-256. To
+make the tables again:
+
+```
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-cloud-models.tcl DIR
+zig-out/bin/ztcl --allow file,channels --tclsh tools/gen/cloud-models.tcl DIR/ec2 ec2 > src/cloud/models/aws/ec2.tbl
+```
+
+The first command is the only step that uses the network. No build and no
+test runs it. `tests/cloud-models.tcl DIR` checks that the tool makes the
+same tables from the files of DIR. Do not edit a table by hand.
+
+| Table | Operations | Bytes | Bytes with deflate |
+|---|---|---|---|
+| `ec2` | 869 | 884,233 | 117,317 |
+| `s3` | 119 | 159,718 | 16,818 |
+| `sts` | 15 | 12,031 | 2,046 |
+
+A program that embeds the three tables grows by their size, about 1.06 MB.
+The tables are not compressed, because that is below 1.5 MB. No program
+embeds them until a command uses `models.zig`.

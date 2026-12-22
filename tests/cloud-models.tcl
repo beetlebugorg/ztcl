@@ -7,7 +7,10 @@
 # escapes of a value, and that a folder with only service-2.json gives no
 # page and no wait record.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/cloud-models.tcl
+#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/cloud-models.tcl [DIR]
+#
+# DIR is the folder of tools/fetch/fetch-cloud-models.tcl. With it, the test
+# also makes the tables of src/cloud/models/aws/ again and compares the bytes.
 #
 # The environment variable ZTCL sets the `ztcl` program of the tool.
 #
@@ -117,6 +120,42 @@ if {[regexp -line {^(page|wait) } $tbl]} {
     puts $tbl
 } else {
     ok "a folder with only service-2.json gives no page and no wait record"
+}
+
+# The forms of the model of S3: the flag of a flat list is on the list, and
+# the namespace is on a member. A namespace with a prefix is no candidate.
+file mkdir $tmp/s3
+set ns {"xmlNamespace":{"uri":"http://x/"}}
+set model {{
+ "metadata":{"endpointPrefix":"s3","protocol":"rest-xml"},
+ "operations":{"Op":{"http":{"method":"PUT","requestUri":"/"},"input":{"shape":"X"}}},
+ "shapes":{
+  "X":{"type":"structure","members":{"L":{"shape":"L",@NS@},"P":{"shape":"L","xmlNamespace":{"prefix":"xsi","uri":"http://y/"}},"N":{"shape":"N",@NS2@}}},
+  "L":{"type":"list","member":{"shape":"S"},"flattened":true},
+  "N":{"type":"list","member":{"shape":"S"}},
+  "S":{"type":"string"}
+ }
+}}
+foreach {ns2 want} [list $ns http://x/ {"xmlNamespace":{"uri":"http://z/"}} -] {
+    put $tmp/s3/service-2.json [string map [list @NS@ $ns @NS2@ $ns2] $model]
+    set lines [split [dict get [tool $tmp/s3 s3] out] \n]
+    if {[lindex $lines 2 end] eq "xmlns=$want" && "shape L list S flat" in $lines && "shape N list S" in $lines} {
+        ok "a flat list, and xmlns=$want"
+    } else {
+        bad "a flat list, and xmlns=$want"
+        puts [join $lines \n]
+    }
+}
+
+if {[llength $argv] == 1} {
+    foreach service {ec2 s3 sts} {
+        set r [tool [file join [lindex $argv 0] $service] $service]
+        if {[dict get $r code] == 0 && [dict get $r out] eq [run::readBinary $root/src/cloud/models/aws/$service.tbl]} {
+            ok "the table of $service"
+        } else {
+            bad "the table of $service"
+        }
+    }
 }
 
 file delete -force $tmp

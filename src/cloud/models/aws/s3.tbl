@@ -1,0 +1,2624 @@
+ztcl-cloud-table 1
+provider aws
+service s3 protocol=rest-xml version=2006-03-01 prefix=s3 sign=v4 signname=s3 target=- json=- xmlns=http://s3.amazonaws.com/doc/2006-03-01/
+op AbortMultipartUpload DELETE /{Bucket}/{Key+} in=AbortMultipartUploadRequest out=AbortMultipartUploadOutput wrap=-
+op CompleteMultipartUpload POST /{Bucket}/{Key+} in=CompleteMultipartUploadRequest out=CompleteMultipartUploadOutput wrap=-
+op CopyObject PUT /{Bucket}/{Key+} in=CopyObjectRequest out=CopyObjectOutput wrap=-
+op CreateBucket PUT /{Bucket} in=CreateBucketRequest out=CreateBucketOutput wrap=-
+op CreateBucketMetadataConfiguration POST /{Bucket}?metadataConfiguration in=CreateBucketMetadataConfigurationRequest out=- wrap=-
+op CreateBucketMetadataTableConfiguration POST /{Bucket}?metadataTable in=CreateBucketMetadataTableConfigurationRequest out=- wrap=-
+op CreateMultipartUpload POST /{Bucket}/{Key+}?uploads in=CreateMultipartUploadRequest out=CreateMultipartUploadOutput wrap=-
+op CreateSession GET /{Bucket}?session in=CreateSessionRequest out=CreateSessionOutput wrap=-
+op DeleteBucket DELETE /{Bucket} in=DeleteBucketRequest out=- wrap=-
+op DeleteBucketAnalyticsConfiguration DELETE /{Bucket}?analytics in=DeleteBucketAnalyticsConfigurationRequest out=- wrap=-
+op DeleteBucketCors DELETE /{Bucket}?cors in=DeleteBucketCorsRequest out=- wrap=-
+op DeleteBucketEncryption DELETE /{Bucket}?encryption in=DeleteBucketEncryptionRequest out=- wrap=-
+op DeleteBucketIntelligentTieringConfiguration DELETE /{Bucket}?intelligent-tiering in=DeleteBucketIntelligentTieringConfigurationRequest out=- wrap=-
+op DeleteBucketInventoryConfiguration DELETE /{Bucket}?inventory in=DeleteBucketInventoryConfigurationRequest out=- wrap=-
+op DeleteBucketLifecycle DELETE /{Bucket}?lifecycle in=DeleteBucketLifecycleRequest out=- wrap=-
+op DeleteBucketMetadataConfiguration DELETE /{Bucket}?metadataConfiguration in=DeleteBucketMetadataConfigurationRequest out=- wrap=-
+op DeleteBucketMetadataTableConfiguration DELETE /{Bucket}?metadataTable in=DeleteBucketMetadataTableConfigurationRequest out=- wrap=-
+op DeleteBucketMetricsConfiguration DELETE /{Bucket}?metrics in=DeleteBucketMetricsConfigurationRequest out=- wrap=-
+op DeleteBucketOwnershipControls DELETE /{Bucket}?ownershipControls in=DeleteBucketOwnershipControlsRequest out=- wrap=-
+op DeleteBucketPolicy DELETE /{Bucket}?policy in=DeleteBucketPolicyRequest out=- wrap=-
+op DeleteBucketReplication DELETE /{Bucket}?replication in=DeleteBucketReplicationRequest out=- wrap=-
+op DeleteBucketTagging DELETE /{Bucket}?tagging in=DeleteBucketTaggingRequest out=- wrap=-
+op DeleteBucketWebsite DELETE /{Bucket}?website in=DeleteBucketWebsiteRequest out=- wrap=-
+op DeleteObject DELETE /{Bucket}/{Key+} in=DeleteObjectRequest out=DeleteObjectOutput wrap=-
+op DeleteObjectAnnotation DELETE /{Bucket}/{Key+}?annotation in=DeleteObjectAnnotationRequest out=DeleteObjectAnnotationOutput wrap=-
+op DeleteObjectTagging DELETE /{Bucket}/{Key+}?tagging in=DeleteObjectTaggingRequest out=DeleteObjectTaggingOutput wrap=-
+op DeleteObjects POST /{Bucket}?delete in=DeleteObjectsRequest out=DeleteObjectsOutput wrap=-
+op DeletePublicAccessBlock DELETE /{Bucket}?publicAccessBlock in=DeletePublicAccessBlockRequest out=- wrap=-
+op GetBucketAbac GET /{Bucket}?abac in=GetBucketAbacRequest out=GetBucketAbacOutput wrap=-
+op GetBucketAccelerateConfiguration GET /{Bucket}?accelerate in=GetBucketAccelerateConfigurationRequest out=GetBucketAccelerateConfigurationOutput wrap=-
+op GetBucketAcl GET /{Bucket}?acl in=GetBucketAclRequest out=GetBucketAclOutput wrap=-
+op GetBucketAnalyticsConfiguration GET /{Bucket}?analytics in=GetBucketAnalyticsConfigurationRequest out=GetBucketAnalyticsConfigurationOutput wrap=-
+op GetBucketCors GET /{Bucket}?cors in=GetBucketCorsRequest out=GetBucketCorsOutput wrap=-
+op GetBucketDefaultStorageClass GET /{Bucket}?default-storage-class in=GetBucketDefaultStorageClassRequest out=GetBucketDefaultStorageClassOutput wrap=-
+op GetBucketEncryption GET /{Bucket}?encryption in=GetBucketEncryptionRequest out=GetBucketEncryptionOutput wrap=-
+op GetBucketIntelligentTieringConfiguration GET /{Bucket}?intelligent-tiering in=GetBucketIntelligentTieringConfigurationRequest out=GetBucketIntelligentTieringConfigurationOutput wrap=-
+op GetBucketInventoryConfiguration GET /{Bucket}?inventory in=GetBucketInventoryConfigurationRequest out=GetBucketInventoryConfigurationOutput wrap=-
+op GetBucketLifecycle GET /{Bucket}?lifecycle in=GetBucketLifecycleRequest out=GetBucketLifecycleOutput wrap=-
+op GetBucketLifecycleConfiguration GET /{Bucket}?lifecycle in=GetBucketLifecycleConfigurationRequest out=GetBucketLifecycleConfigurationOutput wrap=-
+op GetBucketLocation GET /{Bucket}?location in=GetBucketLocationRequest out=GetBucketLocationOutput wrap=-
+op GetBucketLogging GET /{Bucket}?logging in=GetBucketLoggingRequest out=GetBucketLoggingOutput wrap=-
+op GetBucketMetadataConfiguration GET /{Bucket}?metadataConfiguration in=GetBucketMetadataConfigurationRequest out=GetBucketMetadataConfigurationOutput wrap=-
+op GetBucketMetadataTableConfiguration GET /{Bucket}?metadataTable in=GetBucketMetadataTableConfigurationRequest out=GetBucketMetadataTableConfigurationOutput wrap=-
+op GetBucketMetricsConfiguration GET /{Bucket}?metrics in=GetBucketMetricsConfigurationRequest out=GetBucketMetricsConfigurationOutput wrap=-
+op GetBucketNotification GET /{Bucket}?notification in=GetBucketNotificationConfigurationRequest out=NotificationConfigurationDeprecated wrap=-
+op GetBucketNotificationConfiguration GET /{Bucket}?notification in=GetBucketNotificationConfigurationRequest out=NotificationConfiguration wrap=-
+op GetBucketOwnershipControls GET /{Bucket}?ownershipControls in=GetBucketOwnershipControlsRequest out=GetBucketOwnershipControlsOutput wrap=-
+op GetBucketPolicy GET /{Bucket}?policy in=GetBucketPolicyRequest out=GetBucketPolicyOutput wrap=-
+op GetBucketPolicyStatus GET /{Bucket}?policyStatus in=GetBucketPolicyStatusRequest out=GetBucketPolicyStatusOutput wrap=-
+op GetBucketReplication GET /{Bucket}?replication in=GetBucketReplicationRequest out=GetBucketReplicationOutput wrap=-
+op GetBucketRequestPayment GET /{Bucket}?requestPayment in=GetBucketRequestPaymentRequest out=GetBucketRequestPaymentOutput wrap=-
+op GetBucketTagging GET /{Bucket}?tagging in=GetBucketTaggingRequest out=GetBucketTaggingOutput wrap=-
+op GetBucketVersioning GET /{Bucket}?versioning in=GetBucketVersioningRequest out=GetBucketVersioningOutput wrap=-
+op GetBucketWebsite GET /{Bucket}?website in=GetBucketWebsiteRequest out=GetBucketWebsiteOutput wrap=-
+op GetObject GET /{Bucket}/{Key+} in=GetObjectRequest out=GetObjectOutput wrap=-
+op GetObjectAcl GET /{Bucket}/{Key+}?acl in=GetObjectAclRequest out=GetObjectAclOutput wrap=-
+op GetObjectAnnotation GET /{Bucket}/{Key+}?annotation in=GetObjectAnnotationRequest out=GetObjectAnnotationOutput wrap=-
+op GetObjectAttributes GET /{Bucket}/{Key+}?attributes in=GetObjectAttributesRequest out=GetObjectAttributesOutput wrap=-
+op GetObjectLegalHold GET /{Bucket}/{Key+}?legal-hold in=GetObjectLegalHoldRequest out=GetObjectLegalHoldOutput wrap=-
+op GetObjectLockConfiguration GET /{Bucket}?object-lock in=GetObjectLockConfigurationRequest out=GetObjectLockConfigurationOutput wrap=-
+op GetObjectRetention GET /{Bucket}/{Key+}?retention in=GetObjectRetentionRequest out=GetObjectRetentionOutput wrap=-
+op GetObjectTagging GET /{Bucket}/{Key+}?tagging in=GetObjectTaggingRequest out=GetObjectTaggingOutput wrap=-
+op GetObjectTorrent GET /{Bucket}/{Key+}?torrent in=GetObjectTorrentRequest out=GetObjectTorrentOutput wrap=-
+op GetPart GET /{Bucket}/{Key+}?part in=GetPartRequest out=GetPartOutput wrap=-
+op GetPublicAccessBlock GET /{Bucket}?publicAccessBlock in=GetPublicAccessBlockRequest out=GetPublicAccessBlockOutput wrap=-
+op HeadBucket HEAD /{Bucket} in=HeadBucketRequest out=HeadBucketOutput wrap=-
+op HeadObject HEAD /{Bucket}/{Key+} in=HeadObjectRequest out=HeadObjectOutput wrap=-
+op ListBucketAnalyticsConfigurations GET /{Bucket}?analytics in=ListBucketAnalyticsConfigurationsRequest out=ListBucketAnalyticsConfigurationsOutput wrap=-
+op ListBucketIntelligentTieringConfigurations GET /{Bucket}?intelligent-tiering in=ListBucketIntelligentTieringConfigurationsRequest out=ListBucketIntelligentTieringConfigurationsOutput wrap=-
+op ListBucketInventoryConfigurations GET /{Bucket}?inventory in=ListBucketInventoryConfigurationsRequest out=ListBucketInventoryConfigurationsOutput wrap=-
+op ListBucketMetricsConfigurations GET /{Bucket}?metrics in=ListBucketMetricsConfigurationsRequest out=ListBucketMetricsConfigurationsOutput wrap=-
+op ListBuckets GET / in=ListBucketsRequest out=ListBucketsOutput wrap=-
+op ListDirectoryBuckets GET / in=ListDirectoryBucketsRequest out=ListDirectoryBucketsOutput wrap=-
+op ListMultipartUploads GET /{Bucket}?uploads in=ListMultipartUploadsRequest out=ListMultipartUploadsOutput wrap=-
+op ListObjectAnnotations GET /{Bucket}/{Key+}?annotation in=ListObjectAnnotationsRequest out=ListObjectAnnotationsOutput wrap=-
+op ListObjectVersions GET /{Bucket}?versions in=ListObjectVersionsRequest out=ListObjectVersionsOutput wrap=-
+op ListObjects GET /{Bucket} in=ListObjectsRequest out=ListObjectsOutput wrap=-
+op ListObjectsV2 GET /{Bucket}?list-type%3D2 in=ListObjectsV2Request out=ListObjectsV2Output wrap=-
+op ListParts GET /{Bucket}/{Key+} in=ListPartsRequest out=ListPartsOutput wrap=-
+op PutBucketAbac PUT /{Bucket}?abac in=PutBucketAbacRequest out=- wrap=-
+op PutBucketAccelerateConfiguration PUT /{Bucket}?accelerate in=PutBucketAccelerateConfigurationRequest out=- wrap=-
+op PutBucketAcl PUT /{Bucket}?acl in=PutBucketAclRequest out=- wrap=-
+op PutBucketAnalyticsConfiguration PUT /{Bucket}?analytics in=PutBucketAnalyticsConfigurationRequest out=- wrap=-
+op PutBucketCors PUT /{Bucket}?cors in=PutBucketCorsRequest out=- wrap=-
+op PutBucketDefaultStorageClass PUT /{Bucket}?default-storage-class in=PutBucketDefaultStorageClassRequest out=- wrap=-
+op PutBucketEncryption PUT /{Bucket}?encryption in=PutBucketEncryptionRequest out=- wrap=-
+op PutBucketIntelligentTieringConfiguration PUT /{Bucket}?intelligent-tiering in=PutBucketIntelligentTieringConfigurationRequest out=- wrap=-
+op PutBucketInventoryConfiguration PUT /{Bucket}?inventory in=PutBucketInventoryConfigurationRequest out=- wrap=-
+op PutBucketLifecycle PUT /{Bucket}?lifecycle in=PutBucketLifecycleRequest out=- wrap=-
+op PutBucketLifecycleConfiguration PUT /{Bucket}?lifecycle in=PutBucketLifecycleConfigurationRequest out=PutBucketLifecycleConfigurationOutput wrap=-
+op PutBucketLogging PUT /{Bucket}?logging in=PutBucketLoggingRequest out=- wrap=-
+op PutBucketMetricsConfiguration PUT /{Bucket}?metrics in=PutBucketMetricsConfigurationRequest out=- wrap=-
+op PutBucketNotification PUT /{Bucket}?notification in=PutBucketNotificationRequest out=- wrap=-
+op PutBucketNotificationConfiguration PUT /{Bucket}?notification in=PutBucketNotificationConfigurationRequest out=- wrap=-
+op PutBucketOwnershipControls PUT /{Bucket}?ownershipControls in=PutBucketOwnershipControlsRequest out=- wrap=-
+op PutBucketPolicy PUT /{Bucket}?policy in=PutBucketPolicyRequest out=- wrap=-
+op PutBucketReplication PUT /{Bucket}?replication in=PutBucketReplicationRequest out=- wrap=-
+op PutBucketRequestPayment PUT /{Bucket}?requestPayment in=PutBucketRequestPaymentRequest out=- wrap=-
+op PutBucketTagging PUT /{Bucket}?tagging in=PutBucketTaggingRequest out=- wrap=-
+op PutBucketVersioning PUT /{Bucket}?versioning in=PutBucketVersioningRequest out=- wrap=-
+op PutBucketWebsite PUT /{Bucket}?website in=PutBucketWebsiteRequest out=- wrap=-
+op PutObject PUT /{Bucket}/{Key+} in=PutObjectRequest out=PutObjectOutput wrap=-
+op PutObjectAcl PUT /{Bucket}/{Key+}?acl in=PutObjectAclRequest out=PutObjectAclOutput wrap=-
+op PutObjectAnnotation PUT /{Bucket}/{Key+}?annotation in=PutObjectAnnotationRequest out=PutObjectAnnotationOutput wrap=-
+op PutObjectLegalHold PUT /{Bucket}/{Key+}?legal-hold in=PutObjectLegalHoldRequest out=PutObjectLegalHoldOutput wrap=-
+op PutObjectLockConfiguration PUT /{Bucket}?object-lock in=PutObjectLockConfigurationRequest out=PutObjectLockConfigurationOutput wrap=-
+op PutObjectRetention PUT /{Bucket}/{Key+}?retention in=PutObjectRetentionRequest out=PutObjectRetentionOutput wrap=-
+op PutObjectTagging PUT /{Bucket}/{Key+}?tagging in=PutObjectTaggingRequest out=PutObjectTaggingOutput wrap=-
+op PutPublicAccessBlock PUT /{Bucket}?publicAccessBlock in=PutPublicAccessBlockRequest out=- wrap=-
+op RenameObject PUT /{Bucket}/{Key+}?renameObject in=RenameObjectRequest out=RenameObjectOutput wrap=-
+op RestoreObject POST /{Bucket}/{Key+}?restore in=RestoreObjectRequest out=RestoreObjectOutput wrap=-
+op SelectObjectContent POST /{Bucket}/{Key+}?select&select-type%3D2 in=SelectObjectContentRequest out=SelectObjectContentOutput wrap=- root=SelectObjectContentRequest
+op UpdateBucketMetadataAnnotationTableConfiguration PUT /{Bucket}?metadataAnnotationTable in=UpdateBucketMetadataAnnotationTableConfigurationRequest out=- wrap=-
+op UpdateBucketMetadataInventoryTableConfiguration PUT /{Bucket}?metadataInventoryTable in=UpdateBucketMetadataInventoryTableConfigurationRequest out=- wrap=-
+op UpdateBucketMetadataJournalTableConfiguration PUT /{Bucket}?metadataJournalTable in=UpdateBucketMetadataJournalTableConfigurationRequest out=- wrap=-
+op UpdateObjectEncryption PUT /{Bucket}/{Key+}?encryption in=UpdateObjectEncryptionRequest out=UpdateObjectEncryptionResponse wrap=-
+op UploadPart PUT /{Bucket}/{Key+} in=UploadPartRequest out=UploadPartOutput wrap=-
+op UploadPartCopy PUT /{Bucket}/{Key+} in=UploadPartCopyRequest out=UploadPartCopyOutput wrap=-
+op WriteGetObjectResponse POST /WriteGetObjectResponse in=WriteGetObjectResponseRequest out=- wrap=-
+shape AbacStatus structure
+m Status BucketAbacStatus
+shape AbortDate timestamp
+shape AbortIncompleteMultipartUpload structure
+m DaysAfterInitiation DaysAfterInitiation
+shape AbortMultipartUploadOutput structure
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+shape AbortMultipartUploadRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m UploadId MultipartUploadId in=uploadId out=uploadId loc=querystring req
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m IfMatchInitiatedTime IfMatchInitiatedTime in=x-amz-if-match-initiated-time out=x-amz-if-match-initiated-time loc=header
+shape AbortRuleId string
+shape AccelerateConfiguration structure
+m Status BucketAccelerateStatus
+shape AcceptRanges string
+shape AccessControlPolicy structure
+m Grants Grants in=AccessControlList out=AccessControlList
+m Owner Owner
+shape AccessControlTranslation structure
+m Owner OwnerOverride req
+shape AccessKeyIdValue string
+shape AccessPointAlias boolean
+shape AccessPointArn string
+shape AccountId string
+shape AllowQuotedRecordDelimiter boolean
+shape AllowedHeader string
+shape AllowedHeaders list AllowedHeader flat
+shape AllowedMethod string
+shape AllowedMethods list AllowedMethod flat
+shape AllowedOrigin string
+shape AllowedOrigins list AllowedOrigin flat
+shape AnalyticsAndOperator structure
+m Prefix Prefix
+m Tags TagSet in=Tag out=Tag flat
+shape AnalyticsConfiguration structure
+m Id AnalyticsId req
+m Filter AnalyticsFilter
+m StorageClassAnalysis StorageClassAnalysis req
+shape AnalyticsConfigurationList list AnalyticsConfiguration flat
+shape AnalyticsExportDestination structure
+m S3BucketDestination AnalyticsS3BucketDestination req
+shape AnalyticsFilter structure
+m Prefix Prefix
+m Tag Tag
+m And AnalyticsAndOperator
+shape AnalyticsId string
+shape AnalyticsS3BucketDestination structure
+m Format AnalyticsS3ExportFileFormat req
+m BucketAccountId AccountId
+m Bucket BucketName req
+m Prefix Prefix
+shape AnalyticsS3ExportFileFormat string
+shape AnnotationConfigurationState string
+shape AnnotationCount integer
+shape AnnotationDirective string
+shape AnnotationEntry structure
+m AnnotationName AnnotationName req
+m LastModified LastModified req
+m ETag ETag
+m ChecksumAlgorithm ChecksumAlgorithmList
+m Size Size req
+m ReplicationStatus ReplicationStatus
+shape AnnotationList list AnnotationEntry m=AnnotationEntry
+shape AnnotationName string
+shape AnnotationPayload blob
+shape AnnotationPrefix string
+shape AnnotationTableConfiguration structure
+m ConfigurationState AnnotationConfigurationState req
+m EncryptionConfiguration MetadataTableEncryptionConfiguration
+m Role Role
+shape AnnotationTableConfigurationResult structure
+m ConfigurationState AnnotationConfigurationState req
+m TableStatus MetadataTableStatus
+m Error ErrorDetails
+m TableName S3TablesName
+m TableArn S3TablesArn
+m Role Role
+shape AnnotationTableConfigurationUpdates structure
+m ConfigurationState AnnotationConfigurationState req
+m EncryptionConfiguration MetadataTableEncryptionConfiguration
+m Role Role
+shape ArchiveStatus string
+shape BlockedEncryptionTypes structure
+m EncryptionType EncryptionTypeList
+shape Body blob
+shape Bucket structure
+m Name BucketName
+m CreationDate CreationDate
+m BucketRegion BucketRegion
+m BucketArn S3RegionalOrS3ExpressBucketArnString
+shape BucketAbacStatus string
+shape BucketAccelerateStatus string
+shape BucketCannedACL string
+shape BucketDefaultStorageClass string
+shape BucketInfo structure
+m DataRedundancy DataRedundancy
+m Type BucketType
+shape BucketKeyEnabled boolean
+shape BucketLifecycleConfiguration structure
+m Rules LifecycleRules in=Rule out=Rule req
+shape BucketLocationConstraint string
+shape BucketLocationName string
+shape BucketLoggingStatus structure
+m LoggingEnabled LoggingEnabled
+shape BucketLogsPermission string
+shape BucketName string
+shape BucketNamespace string
+shape BucketRegion string
+shape BucketType string
+shape BucketVersioningStatus string
+shape Buckets list Bucket m=Bucket
+shape BypassGovernanceRetention boolean
+shape BytesProcessed long
+shape BytesReturned long
+shape BytesScanned long
+shape CORSConfiguration structure
+m CORSRules CORSRules in=CORSRule out=CORSRule req
+shape CORSRule structure
+m ID ID
+m AllowedHeaders AllowedHeaders in=AllowedHeader out=AllowedHeader
+m AllowedMethods AllowedMethods in=AllowedMethod out=AllowedMethod req
+m AllowedOrigins AllowedOrigins in=AllowedOrigin out=AllowedOrigin req
+m ExposeHeaders ExposeHeaders in=ExposeHeader out=ExposeHeader
+m MaxAgeSeconds MaxAgeSeconds
+shape CORSRules list CORSRule flat
+shape CSVInput structure
+m FileHeaderInfo FileHeaderInfo
+m Comments Comments
+m QuoteEscapeCharacter QuoteEscapeCharacter
+m RecordDelimiter RecordDelimiter
+m FieldDelimiter FieldDelimiter
+m QuoteCharacter QuoteCharacter
+m AllowQuotedRecordDelimiter AllowQuotedRecordDelimiter
+shape CSVOutput structure
+m QuoteFields QuoteFields
+m QuoteEscapeCharacter QuoteEscapeCharacter
+m RecordDelimiter RecordDelimiter
+m FieldDelimiter FieldDelimiter
+m QuoteCharacter QuoteCharacter
+shape CacheControl string
+shape Checksum structure
+m ChecksumCRC32 ChecksumCRC32
+m ChecksumCRC32C ChecksumCRC32C
+m ChecksumCRC64NVME ChecksumCRC64NVME
+m ChecksumSHA1 ChecksumSHA1
+m ChecksumSHA256 ChecksumSHA256
+m ChecksumSHA512 ChecksumSHA512
+m ChecksumMD5 ChecksumMD5
+m ChecksumXXHASH64 ChecksumXXHASH64
+m ChecksumXXHASH3 ChecksumXXHASH3
+m ChecksumXXHASH128 ChecksumXXHASH128
+m ChecksumType ChecksumType
+shape ChecksumAlgorithm string
+shape ChecksumAlgorithmList list ChecksumAlgorithm flat
+shape ChecksumCRC32 string
+shape ChecksumCRC32C string
+shape ChecksumCRC64NVME string
+shape ChecksumMD5 string
+shape ChecksumMode string
+shape ChecksumSHA1 string
+shape ChecksumSHA256 string
+shape ChecksumSHA512 string
+shape ChecksumType string
+shape ChecksumXXHASH128 string
+shape ChecksumXXHASH3 string
+shape ChecksumXXHASH64 string
+shape ClientToken string
+shape CloudFunction string
+shape CloudFunctionConfiguration structure
+m Id NotificationId
+m Event Event
+m Events EventList in=Event out=Event
+m CloudFunction CloudFunction
+m InvocationRole CloudFunctionInvocationRole
+shape CloudFunctionInvocationRole string
+shape Code string
+shape Comments string
+shape CommonPrefix structure
+m Prefix Prefix
+shape CommonPrefixList list CommonPrefix flat
+shape CompleteMultipartUploadOutput structure
+m Location Location
+m Bucket BucketName
+m Key ObjectKey
+m Expiration Expiration in=x-amz-expiration out=x-amz-expiration loc=header
+m ETag ETag
+m ChecksumCRC32 ChecksumCRC32
+m ChecksumCRC32C ChecksumCRC32C
+m ChecksumCRC64NVME ChecksumCRC64NVME
+m ChecksumSHA1 ChecksumSHA1
+m ChecksumSHA256 ChecksumSHA256
+m ChecksumSHA512 ChecksumSHA512
+m ChecksumMD5 ChecksumMD5
+m ChecksumXXHASH64 ChecksumXXHASH64
+m ChecksumXXHASH3 ChecksumXXHASH3
+m ChecksumXXHASH128 ChecksumXXHASH128
+m ChecksumType ChecksumType
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape CompleteMultipartUploadRequest structure payload=MultipartUpload
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m MultipartUpload CompletedMultipartUpload in=CompleteMultipartUpload out=CompleteMultipartUpload
+m UploadId MultipartUploadId in=uploadId out=uploadId loc=querystring req
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+m MpuObjectSize MpuObjectSize in=x-amz-mp-object-size out=x-amz-mp-object-size loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m IfMatch IfMatch in=If-Match out=If-Match loc=header
+m IfNoneMatch IfNoneMatch in=If-None-Match out=If-None-Match loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+shape CompletedMultipartUpload structure
+m Parts CompletedPartList in=Part out=Part
+shape CompletedPart structure
+m ETag ETag
+m ChecksumCRC32 ChecksumCRC32
+m ChecksumCRC32C ChecksumCRC32C
+m ChecksumCRC64NVME ChecksumCRC64NVME
+m ChecksumSHA1 ChecksumSHA1
+m ChecksumSHA256 ChecksumSHA256
+m ChecksumSHA512 ChecksumSHA512
+m ChecksumMD5 ChecksumMD5
+m ChecksumXXHASH64 ChecksumXXHASH64
+m ChecksumXXHASH3 ChecksumXXHASH3
+m ChecksumXXHASH128 ChecksumXXHASH128
+m PartNumber PartNumber
+shape CompletedPartList list CompletedPart flat
+shape CompressionType string
+shape Condition structure
+m HttpErrorCodeReturnedEquals HttpErrorCodeReturnedEquals
+m KeyPrefixEquals KeyPrefixEquals
+shape ConfirmRemoveSelfBucketAccess boolean
+shape ContentDisposition string
+shape ContentEncoding string
+shape ContentLanguage string
+shape ContentLength long
+shape ContentMD5 string
+shape ContentRange string
+shape ContentType string
+shape ContinuationEvent structure
+shape CopyObjectOutput structure payload=CopyObjectResult
+m CopyObjectResult CopyObjectResult
+m Expiration Expiration in=x-amz-expiration out=x-amz-expiration loc=header
+m CopySourceVersionId CopySourceVersionId in=x-amz-copy-source-version-id out=x-amz-copy-source-version-id loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape CopyObjectRequest structure
+m ACL ObjectCannedACL in=x-amz-acl out=x-amz-acl loc=header
+m Bucket BucketName loc=uri req
+m CacheControl CacheControl in=Cache-Control out=Cache-Control loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-checksum-algorithm out=x-amz-checksum-algorithm loc=header
+m ContentDisposition ContentDisposition in=Content-Disposition out=Content-Disposition loc=header
+m ContentEncoding ContentEncoding in=Content-Encoding out=Content-Encoding loc=header
+m ContentLanguage ContentLanguage in=Content-Language out=Content-Language loc=header
+m ContentType ContentType in=Content-Type out=Content-Type loc=header
+m CopySource CopySource in=x-amz-copy-source out=x-amz-copy-source loc=header req
+m CopySourceIfMatch CopySourceIfMatch in=x-amz-copy-source-if-match out=x-amz-copy-source-if-match loc=header
+m CopySourceIfModifiedSince CopySourceIfModifiedSince in=x-amz-copy-source-if-modified-since out=x-amz-copy-source-if-modified-since loc=header
+m CopySourceIfNoneMatch CopySourceIfNoneMatch in=x-amz-copy-source-if-none-match out=x-amz-copy-source-if-none-match loc=header
+m CopySourceIfUnmodifiedSince CopySourceIfUnmodifiedSince in=x-amz-copy-source-if-unmodified-since out=x-amz-copy-source-if-unmodified-since loc=header
+m Expires Expires loc=header
+m GrantFullControl GrantFullControl in=x-amz-grant-full-control out=x-amz-grant-full-control loc=header
+m GrantRead GrantRead in=x-amz-grant-read out=x-amz-grant-read loc=header
+m GrantReadACP GrantReadACP in=x-amz-grant-read-acp out=x-amz-grant-read-acp loc=header
+m GrantWriteACP GrantWriteACP in=x-amz-grant-write-acp out=x-amz-grant-write-acp loc=header
+m IfMatch IfMatch in=If-Match out=If-Match loc=header
+m IfNoneMatch IfNoneMatch in=If-None-Match out=If-None-Match loc=header
+m Key ObjectKey loc=uri req
+m Metadata Metadata in=x-amz-meta- out=x-amz-meta- loc=headers
+m MetadataDirective MetadataDirective in=x-amz-metadata-directive out=x-amz-metadata-directive loc=header
+m TaggingDirective TaggingDirective in=x-amz-tagging-directive out=x-amz-tagging-directive loc=header
+m AnnotationDirective AnnotationDirective in=x-amz-object-annotation-directive out=x-amz-object-annotation-directive loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m StorageClass StorageClass in=x-amz-storage-class out=x-amz-storage-class loc=header
+m WebsiteRedirectLocation WebsiteRedirectLocation in=x-amz-website-redirect-location out=x-amz-website-redirect-location loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m CopySourceSSECustomerAlgorithm CopySourceSSECustomerAlgorithm in=x-amz-copy-source-server-side-encryption-customer-algorithm out=x-amz-copy-source-server-side-encryption-customer-algorithm loc=header
+m CopySourceSSECustomerKey CopySourceSSECustomerKey in=x-amz-copy-source-server-side-encryption-customer-key out=x-amz-copy-source-server-side-encryption-customer-key loc=header
+m CopySourceSSECustomerKeyMD5 CopySourceSSECustomerKeyMD5 in=x-amz-copy-source-server-side-encryption-customer-key-MD5 out=x-amz-copy-source-server-side-encryption-customer-key-MD5 loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m Tagging TaggingHeader in=x-amz-tagging out=x-amz-tagging loc=header
+m ObjectLockMode ObjectLockMode in=x-amz-object-lock-mode out=x-amz-object-lock-mode loc=header
+m ObjectLockRetainUntilDate ObjectLockRetainUntilDate in=x-amz-object-lock-retain-until-date out=x-amz-object-lock-retain-until-date loc=header
+m ObjectLockLegalHoldStatus ObjectLockLegalHoldStatus in=x-amz-object-lock-legal-hold out=x-amz-object-lock-legal-hold loc=header
+m ObjectLockEventHold ObjectLockEventHold in=x-amz-object-lock-event-hold out=x-amz-object-lock-event-hold loc=header
+m ObjectLockEventHoldDurationDays ObjectLockEventHoldDurationDays in=x-amz-object-lock-event-hold-duration-days out=x-amz-object-lock-event-hold-duration-days loc=header
+m ObjectLockEventHoldDurationYears ObjectLockEventHoldDurationYears in=x-amz-object-lock-event-hold-duration-years out=x-amz-object-lock-event-hold-duration-years loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ExpectedSourceBucketOwner AccountId in=x-amz-source-expected-bucket-owner out=x-amz-source-expected-bucket-owner loc=header
+shape CopyObjectResult structure
+m ETag ETag
+m LastModified LastModified
+m ChecksumType ChecksumType
+m ChecksumCRC32 ChecksumCRC32
+m ChecksumCRC32C ChecksumCRC32C
+m ChecksumCRC64NVME ChecksumCRC64NVME
+m ChecksumSHA1 ChecksumSHA1
+m ChecksumSHA256 ChecksumSHA256
+m ChecksumSHA512 ChecksumSHA512
+m ChecksumMD5 ChecksumMD5
+m ChecksumXXHASH64 ChecksumXXHASH64
+m ChecksumXXHASH3 ChecksumXXHASH3
+m ChecksumXXHASH128 ChecksumXXHASH128
+shape CopyPartResult structure
+m ETag ETag
+m LastModified LastModified
+m ChecksumCRC32 ChecksumCRC32
+m ChecksumCRC32C ChecksumCRC32C
+m ChecksumCRC64NVME ChecksumCRC64NVME
+m ChecksumSHA1 ChecksumSHA1
+m ChecksumSHA256 ChecksumSHA256
+m ChecksumSHA512 ChecksumSHA512
+m ChecksumMD5 ChecksumMD5
+m ChecksumXXHASH64 ChecksumXXHASH64
+m ChecksumXXHASH3 ChecksumXXHASH3
+m ChecksumXXHASH128 ChecksumXXHASH128
+shape CopySource string
+shape CopySourceIfMatch string
+shape CopySourceIfModifiedSince timestamp
+shape CopySourceIfNoneMatch string
+shape CopySourceIfUnmodifiedSince timestamp
+shape CopySourceRange string
+shape CopySourceSSECustomerAlgorithm string
+shape CopySourceSSECustomerKey string
+shape CopySourceSSECustomerKeyMD5 string
+shape CopySourceVersionId string
+shape CreateBucketConfiguration structure
+m LocationConstraint BucketLocationConstraint
+m Location LocationInfo
+m Bucket BucketInfo
+m Tags TagSet
+shape CreateBucketMetadataConfigurationRequest structure payload=MetadataConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m MetadataConfiguration MetadataConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape CreateBucketMetadataTableConfigurationRequest structure payload=MetadataTableConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m MetadataTableConfiguration MetadataTableConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape CreateBucketOutput structure
+m Location Location loc=header
+m BucketArn S3RegionalOrS3ExpressBucketArnString in=x-amz-bucket-arn out=x-amz-bucket-arn loc=header
+shape CreateBucketRequest structure payload=CreateBucketConfiguration
+m ACL BucketCannedACL in=x-amz-acl out=x-amz-acl loc=header
+m Bucket BucketName loc=uri req
+m CreateBucketConfiguration CreateBucketConfiguration
+m GrantFullControl GrantFullControl in=x-amz-grant-full-control out=x-amz-grant-full-control loc=header
+m GrantRead GrantRead in=x-amz-grant-read out=x-amz-grant-read loc=header
+m GrantReadACP GrantReadACP in=x-amz-grant-read-acp out=x-amz-grant-read-acp loc=header
+m GrantWrite GrantWrite in=x-amz-grant-write out=x-amz-grant-write loc=header
+m GrantWriteACP GrantWriteACP in=x-amz-grant-write-acp out=x-amz-grant-write-acp loc=header
+m ObjectLockEnabledForBucket ObjectLockEnabledForBucket in=x-amz-bucket-object-lock-enabled out=x-amz-bucket-object-lock-enabled loc=header
+m ObjectOwnership ObjectOwnership in=x-amz-object-ownership out=x-amz-object-ownership loc=header
+m BucketNamespace BucketNamespace in=x-amz-bucket-namespace out=x-amz-bucket-namespace loc=header
+shape CreateMultipartUploadOutput structure
+m AbortDate AbortDate in=x-amz-abort-date out=x-amz-abort-date loc=header
+m AbortRuleId AbortRuleId in=x-amz-abort-rule-id out=x-amz-abort-rule-id loc=header
+m Bucket BucketName
+m Key ObjectKey
+m UploadId MultipartUploadId
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-checksum-algorithm out=x-amz-checksum-algorithm loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+shape CreateMultipartUploadRequest structure
+m ACL ObjectCannedACL in=x-amz-acl out=x-amz-acl loc=header
+m Bucket BucketName loc=uri req
+m CacheControl CacheControl in=Cache-Control out=Cache-Control loc=header
+m ContentDisposition ContentDisposition in=Content-Disposition out=Content-Disposition loc=header
+m ContentEncoding ContentEncoding in=Content-Encoding out=Content-Encoding loc=header
+m ContentLanguage ContentLanguage in=Content-Language out=Content-Language loc=header
+m ContentType ContentType in=Content-Type out=Content-Type loc=header
+m Expires Expires loc=header
+m GrantFullControl GrantFullControl in=x-amz-grant-full-control out=x-amz-grant-full-control loc=header
+m GrantRead GrantRead in=x-amz-grant-read out=x-amz-grant-read loc=header
+m GrantReadACP GrantReadACP in=x-amz-grant-read-acp out=x-amz-grant-read-acp loc=header
+m GrantWriteACP GrantWriteACP in=x-amz-grant-write-acp out=x-amz-grant-write-acp loc=header
+m Key ObjectKey loc=uri req
+m Metadata Metadata in=x-amz-meta- out=x-amz-meta- loc=headers
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m StorageClass StorageClass in=x-amz-storage-class out=x-amz-storage-class loc=header
+m WebsiteRedirectLocation WebsiteRedirectLocation in=x-amz-website-redirect-location out=x-amz-website-redirect-location loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m Tagging TaggingHeader in=x-amz-tagging out=x-amz-tagging loc=header
+m ObjectLockMode ObjectLockMode in=x-amz-object-lock-mode out=x-amz-object-lock-mode loc=header
+m ObjectLockRetainUntilDate ObjectLockRetainUntilDate in=x-amz-object-lock-retain-until-date out=x-amz-object-lock-retain-until-date loc=header
+m ObjectLockLegalHoldStatus ObjectLockLegalHoldStatus in=x-amz-object-lock-legal-hold out=x-amz-object-lock-legal-hold loc=header
+m ObjectLockEventHold ObjectLockEventHold in=x-amz-object-lock-event-hold out=x-amz-object-lock-event-hold loc=header
+m ObjectLockEventHoldDurationDays ObjectLockEventHoldDurationDays in=x-amz-object-lock-event-hold-duration-days out=x-amz-object-lock-event-hold-duration-days loc=header
+m ObjectLockEventHoldDurationYears ObjectLockEventHoldDurationYears in=x-amz-object-lock-event-hold-duration-years out=x-amz-object-lock-event-hold-duration-years loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-checksum-algorithm out=x-amz-checksum-algorithm loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+shape CreateSessionOutput structure
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m Credentials SessionCredentials req
+shape CreateSessionRequest structure
+m SessionMode SessionMode in=x-amz-create-session-mode out=x-amz-create-session-mode loc=header
+m Bucket BucketName loc=uri req
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+shape CreationDate timestamp
+shape DataRedundancy string
+shape Date timestamp ts=iso8601
+shape Days integer
+shape DaysAfterInitiation integer
+shape DefaultRetention structure
+m Mode ObjectLockRetentionMode
+m Days Days
+m Years Years
+m DefaultEventHold EventHoldDuration
+shape DefaultStorageClassConfiguration structure
+m DefaultStorageClass BucketDefaultStorageClass req
+shape Delete structure
+m Objects ObjectIdentifierList in=Object out=Object req
+m Quiet Quiet
+shape DeleteBucketAnalyticsConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id AnalyticsId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketCorsRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketEncryptionRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketIntelligentTieringConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id IntelligentTieringId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketInventoryConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id InventoryId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketLifecycleRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketMetadataConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketMetadataTableConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketMetricsConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id MetricsId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketOwnershipControlsRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketPolicyRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketReplicationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketTaggingRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteBucketWebsiteRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteMarker boolean
+shape DeleteMarkerEntry structure
+m Owner Owner
+m Key ObjectKey
+m VersionId ObjectVersionId
+m IsLatest IsLatest
+m LastModified LastModified
+shape DeleteMarkerReplication structure
+m Status DeleteMarkerReplicationStatus
+shape DeleteMarkerReplicationStatus string
+shape DeleteMarkerVersionId string
+shape DeleteMarkers list DeleteMarkerEntry flat
+shape DeleteObjectAnnotationOutput structure
+m ObjectVersionId ObjectVersionId in=x-amz-object-version-id out=x-amz-object-version-id loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape DeleteObjectAnnotationRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m AnnotationName AnnotationName in=annotationName out=annotationName loc=querystring req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ObjectIfMatch ObjectIfMatch in=x-amz-object-if-match out=x-amz-object-if-match loc=header
+shape DeleteObjectOutput structure
+m DeleteMarker DeleteMarker in=x-amz-delete-marker out=x-amz-delete-marker loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape DeleteObjectRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m MFA MFA in=x-amz-mfa out=x-amz-mfa loc=header
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m BypassGovernanceRetention BypassGovernanceRetention in=x-amz-bypass-governance-retention out=x-amz-bypass-governance-retention loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m IfMatch IfMatch in=If-Match out=If-Match loc=header
+m IfMatchLastModifiedTime IfMatchLastModifiedTime in=x-amz-if-match-last-modified-time out=x-amz-if-match-last-modified-time loc=header
+m IfMatchSize IfMatchSize in=x-amz-if-match-size out=x-amz-if-match-size loc=header
+shape DeleteObjectTaggingOutput structure
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+shape DeleteObjectTaggingRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeleteObjectsOutput structure
+m Deleted DeletedObjects
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m Errors Errors in=Error out=Error
+shape DeleteObjectsRequest structure payload=Delete
+m Bucket BucketName loc=uri req
+m Delete Delete req
+m MFA MFA in=x-amz-mfa out=x-amz-mfa loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m BypassGovernanceRetention BypassGovernanceRetention in=x-amz-bypass-governance-retention out=x-amz-bypass-governance-retention loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+shape DeletePublicAccessBlockRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape DeletedObject structure
+m Key ObjectKey
+m VersionId ObjectVersionId
+m DeleteMarker DeleteMarker
+m DeleteMarkerVersionId DeleteMarkerVersionId
+shape DeletedObjects list DeletedObject flat
+shape Delimiter string
+shape Description string
+shape Destination structure
+m Bucket BucketName req
+m Account AccountId
+m StorageClass StorageClass
+m AccessControlTranslation AccessControlTranslation
+m EncryptionConfiguration EncryptionConfiguration
+m ReplicationTime ReplicationTime
+m Metrics Metrics
+shape DestinationResult structure
+m TableBucketType S3TablesBucketType
+m TableBucketArn S3TablesBucketArn
+m TableNamespace S3TablesNamespace
+shape DirectoryBucketToken string
+shape DisplayName string
+shape ETag string
+shape EmailAddress string
+shape EnableRequestProgress boolean
+shape EncodingType string
+shape Encryption structure
+m EncryptionType ServerSideEncryption req
+m KMSKeyId SSEKMSKeyId
+m KMSContext KMSContext
+shape EncryptionConfiguration structure
+m ReplicaKmsKeyID ReplicaKmsKeyID
+m UseSourceMultiRegionKey UseSourceMultiRegionKey
+shape EncryptionType string
+shape EncryptionTypeList list EncryptionType m=EncryptionType flat
+shape End long
+shape EndEvent structure
+shape Error structure
+m Key ObjectKey
+m VersionId ObjectVersionId
+m Code Code
+m Message Message
+shape ErrorCode string
+shape ErrorDetails structure
+m ErrorCode ErrorCode
+m ErrorMessage ErrorMessage
+shape ErrorDocument structure
+m Key ObjectKey req
+shape ErrorMessage string
+shape Errors list Error flat
+shape Event string
+shape EventBridgeConfiguration structure
+shape EventHoldDuration structure
+m Days Days
+m Years Years
+shape EventList list Event flat
+shape ExistingObjectReplication structure
+m Status ExistingObjectReplicationStatus req
+shape ExistingObjectReplicationStatus string
+shape Expiration string
+shape ExpirationState string
+shape ExpirationStatus string
+shape ExpiredObjectDeleteMarker boolean
+shape Expires string
+shape ExposeHeader string
+shape ExposeHeaders list ExposeHeader flat
+shape Expression string
+shape ExpressionType string
+shape FetchOwner boolean
+shape FieldDelimiter string
+shape FileHeaderInfo string
+shape FilterRule structure
+m Name FilterRuleName
+m Value FilterRuleValue
+shape FilterRuleList list FilterRule flat
+shape FilterRuleName string
+shape FilterRuleValue string
+shape GetBucketAbacOutput structure payload=AbacStatus
+m AbacStatus AbacStatus
+shape GetBucketAbacRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketAccelerateConfigurationOutput structure
+m Status BucketAccelerateStatus
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape GetBucketAccelerateConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+shape GetBucketAclOutput structure
+m Owner Owner
+m Grants Grants in=AccessControlList out=AccessControlList
+shape GetBucketAclRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketAnalyticsConfigurationOutput structure payload=AnalyticsConfiguration
+m AnalyticsConfiguration AnalyticsConfiguration
+shape GetBucketAnalyticsConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id AnalyticsId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketCorsOutput structure
+m CORSRules CORSRules in=CORSRule out=CORSRule
+shape GetBucketCorsRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketDefaultStorageClassOutput structure payload=DefaultStorageClassConfiguration
+m DefaultStorageClassConfiguration DefaultStorageClassConfiguration
+shape GetBucketDefaultStorageClassRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketEncryptionOutput structure payload=ServerSideEncryptionConfiguration
+m ServerSideEncryptionConfiguration ServerSideEncryptionConfiguration
+shape GetBucketEncryptionRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketIntelligentTieringConfigurationOutput structure payload=IntelligentTieringConfiguration
+m IntelligentTieringConfiguration IntelligentTieringConfiguration
+shape GetBucketIntelligentTieringConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id IntelligentTieringId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketInventoryConfigurationOutput structure payload=InventoryConfiguration
+m InventoryConfiguration InventoryConfiguration
+shape GetBucketInventoryConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id InventoryId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketLifecycleConfigurationOutput structure
+m Rules LifecycleRules in=Rule out=Rule
+m TransitionDefaultMinimumObjectSize TransitionDefaultMinimumObjectSize in=x-amz-transition-default-minimum-object-size out=x-amz-transition-default-minimum-object-size loc=header
+shape GetBucketLifecycleConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketLifecycleOutput structure
+m Rules Rules in=Rule out=Rule
+shape GetBucketLifecycleRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketLocationOutput structure
+m LocationConstraint BucketLocationConstraint
+shape GetBucketLocationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketLoggingOutput structure
+m LoggingEnabled LoggingEnabled
+shape GetBucketLoggingRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketMetadataConfigurationOutput structure payload=GetBucketMetadataConfigurationResult
+m GetBucketMetadataConfigurationResult GetBucketMetadataConfigurationResult
+shape GetBucketMetadataConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketMetadataConfigurationResult structure
+m MetadataConfigurationResult MetadataConfigurationResult req
+shape GetBucketMetadataTableConfigurationOutput structure payload=GetBucketMetadataTableConfigurationResult
+m GetBucketMetadataTableConfigurationResult GetBucketMetadataTableConfigurationResult
+shape GetBucketMetadataTableConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketMetadataTableConfigurationResult structure
+m MetadataTableConfigurationResult MetadataTableConfigurationResult req
+m Status MetadataTableStatus req
+m Error ErrorDetails
+shape GetBucketMetricsConfigurationOutput structure payload=MetricsConfiguration
+m MetricsConfiguration MetricsConfiguration
+shape GetBucketMetricsConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m Id MetricsId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketNotificationConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketOwnershipControlsOutput structure payload=OwnershipControls
+m OwnershipControls OwnershipControls
+shape GetBucketOwnershipControlsRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketPolicyOutput structure payload=Policy
+m Policy Policy
+shape GetBucketPolicyRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketPolicyStatusOutput structure payload=PolicyStatus
+m PolicyStatus PolicyStatus
+shape GetBucketPolicyStatusRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketReplicationOutput structure payload=ReplicationConfiguration
+m ReplicationConfiguration ReplicationConfiguration
+shape GetBucketReplicationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketRequestPaymentOutput structure
+m Payer Payer
+shape GetBucketRequestPaymentRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketTaggingOutput structure
+m TagSet TagSet req
+shape GetBucketTaggingRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketVersioningOutput structure
+m Status BucketVersioningStatus
+m MFADelete MFADeleteStatus in=MfaDelete out=MfaDelete
+shape GetBucketVersioningRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetBucketWebsiteOutput structure
+m RedirectAllRequestsTo RedirectAllRequestsTo
+m IndexDocument IndexDocument
+m ErrorDocument ErrorDocument
+m RoutingRules RoutingRules
+shape GetBucketWebsiteRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetObjectAclOutput structure
+m Owner Owner
+m Grants Grants in=AccessControlList out=AccessControlList
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape GetObjectAclRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetObjectAnnotationOutput structure payload=AnnotationPayload
+m AnnotationPayload AnnotationPayload
+m ObjectVersionId ObjectVersionId in=x-amz-object-version-id out=x-amz-object-version-id loc=header
+m LastModified LastModified in=Last-Modified out=Last-Modified loc=header
+m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
+m ETag ETag loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m ReplicationStatus ReplicationStatus in=x-amz-replication-status out=x-amz-replication-status loc=header
+shape GetObjectAnnotationRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m AnnotationName AnnotationName in=annotationName out=annotationName loc=querystring req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ChecksumMode ChecksumMode in=x-amz-checksum-mode out=x-amz-checksum-mode loc=header
+shape GetObjectAttributesOutput structure
+m DeleteMarker DeleteMarker in=x-amz-delete-marker out=x-amz-delete-marker loc=header
+m LastModified LastModified in=Last-Modified out=Last-Modified loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m ETag ETag
+m Checksum Checksum
+m ObjectParts GetObjectAttributesParts
+m StorageClass StorageClass
+m ObjectSize ObjectSize
+shape GetObjectAttributesParts structure
+m TotalPartsCount PartsCount in=PartsCount out=PartsCount
+m PartNumberMarker PartNumberMarker
+m NextPartNumberMarker NextPartNumberMarker
+m MaxParts MaxParts
+m IsTruncated IsTruncated
+m Parts PartsList in=Part out=Part
+shape GetObjectAttributesRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m MaxParts MaxParts in=x-amz-max-parts out=x-amz-max-parts loc=header
+m PartNumberMarker PartNumberMarker in=x-amz-part-number-marker out=x-amz-part-number-marker loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ObjectAttributes ObjectAttributesList in=x-amz-object-attributes out=x-amz-object-attributes loc=header req
+shape GetObjectLegalHoldOutput structure payload=LegalHold
+m LegalHold ObjectLockLegalHold
+shape GetObjectLegalHoldRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetObjectLockConfigurationOutput structure payload=ObjectLockConfiguration
+m ObjectLockConfiguration ObjectLockConfiguration
+shape GetObjectLockConfigurationRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetObjectOutput structure payload=Body
+m Body Body
+m DeleteMarker DeleteMarker in=x-amz-delete-marker out=x-amz-delete-marker loc=header
+m AcceptRanges AcceptRanges in=accept-ranges out=accept-ranges loc=header
+m Expiration Expiration in=x-amz-expiration out=x-amz-expiration loc=header
+m Restore Restore in=x-amz-restore out=x-amz-restore loc=header
+m LastModified LastModified in=Last-Modified out=Last-Modified loc=header
+m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
+m ETag ETag loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+m MissingMeta MissingMeta in=x-amz-missing-meta out=x-amz-missing-meta loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m CacheControl CacheControl in=Cache-Control out=Cache-Control loc=header
+m ContentDisposition ContentDisposition in=Content-Disposition out=Content-Disposition loc=header
+m ContentEncoding ContentEncoding in=Content-Encoding out=Content-Encoding loc=header
+m ContentLanguage ContentLanguage in=Content-Language out=Content-Language loc=header
+m ContentRange ContentRange in=Content-Range out=Content-Range loc=header
+m ContentType ContentType in=Content-Type out=Content-Type loc=header
+m Expires Expires loc=header
+m WebsiteRedirectLocation WebsiteRedirectLocation in=x-amz-website-redirect-location out=x-amz-website-redirect-location loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m Metadata Metadata in=x-amz-meta- out=x-amz-meta- loc=headers
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m StorageClass StorageClass in=x-amz-storage-class out=x-amz-storage-class loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m ReplicationStatus ReplicationStatus in=x-amz-replication-status out=x-amz-replication-status loc=header
+m PartsCount PartsCount in=x-amz-mp-parts-count out=x-amz-mp-parts-count loc=header
+m TagCount TagCount in=x-amz-tagging-count out=x-amz-tagging-count loc=header
+m ObjectLockMode ObjectLockMode in=x-amz-object-lock-mode out=x-amz-object-lock-mode loc=header
+m ObjectLockRetainUntilDate ObjectLockRetainUntilDate in=x-amz-object-lock-retain-until-date out=x-amz-object-lock-retain-until-date loc=header
+m ObjectLockLegalHoldStatus ObjectLockLegalHoldStatus in=x-amz-object-lock-legal-hold out=x-amz-object-lock-legal-hold loc=header
+m ObjectLockEventHold ObjectLockEventHold in=x-amz-object-lock-event-hold out=x-amz-object-lock-event-hold loc=header
+m ObjectLockEventHoldDurationDays ObjectLockEventHoldDurationDays in=x-amz-object-lock-event-hold-duration-days out=x-amz-object-lock-event-hold-duration-days loc=header
+m ObjectLockEventHoldDurationYears ObjectLockEventHoldDurationYears in=x-amz-object-lock-event-hold-duration-years out=x-amz-object-lock-event-hold-duration-years loc=header
+shape GetObjectRequest structure
+m Bucket BucketName loc=uri req
+m IfMatch IfMatch in=If-Match out=If-Match loc=header
+m IfModifiedSince IfModifiedSince in=If-Modified-Since out=If-Modified-Since loc=header
+m IfNoneMatch IfNoneMatch in=If-None-Match out=If-None-Match loc=header
+m IfUnmodifiedSince IfUnmodifiedSince in=If-Unmodified-Since out=If-Unmodified-Since loc=header
+m Key ObjectKey loc=uri req
+m Range Range loc=header
+m ResponseCacheControl ResponseCacheControl in=response-cache-control out=response-cache-control loc=querystring
+m ResponseContentDisposition ResponseContentDisposition in=response-content-disposition out=response-content-disposition loc=querystring
+m ResponseContentEncoding ResponseContentEncoding in=response-content-encoding out=response-content-encoding loc=querystring
+m ResponseContentLanguage ResponseContentLanguage in=response-content-language out=response-content-language loc=querystring
+m ResponseContentType ResponseContentType in=response-content-type out=response-content-type loc=querystring
+m ResponseExpires ResponseExpires in=response-expires out=response-expires loc=querystring
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m PartNumber PartNumber in=partNumber out=partNumber loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ChecksumMode ChecksumMode in=x-amz-checksum-mode out=x-amz-checksum-mode loc=header
+shape GetObjectResponseStatusCode integer
+shape GetObjectRetentionOutput structure payload=Retention
+m Retention ObjectLockRetention
+shape GetObjectRetentionRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetObjectTaggingOutput structure
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m TagSet TagSet req
+shape GetObjectTaggingRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+shape GetObjectTorrentOutput structure payload=Body
+m Body Body
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape GetObjectTorrentRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GetPartOutput structure payload=Body
+m Body Body
+m AcceptRanges AcceptRanges in=accept-ranges out=accept-ranges loc=header
+m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
+m ETag ETag loc=header
+m MultipartUploadStatus MultipartUploadStatus in=x-amz-multipart-upload-status out=x-amz-multipart-upload-status loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m ContentRange ContentRange in=Content-Range out=Content-Range loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m StorageClass StorageClass in=x-amz-storage-class out=x-amz-storage-class loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape GetPartRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m Range Range loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m UploadId MultipartUploadId in=uploadId out=uploadId loc=querystring req
+m PartNumber PartNumber in=partNumber out=partNumber loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ChecksumMode ChecksumMode in=x-amz-checksum-mode out=x-amz-checksum-mode loc=header
+shape GetPublicAccessBlockOutput structure payload=PublicAccessBlockConfiguration
+m PublicAccessBlockConfiguration PublicAccessBlockConfiguration
+shape GetPublicAccessBlockRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape GlacierJobParameters structure
+m Tier Tier req
+shape Grant structure
+m Grantee Grantee
+m Permission Permission
+shape GrantFullControl string
+shape GrantRead string
+shape GrantReadACP string
+shape GrantWrite string
+shape GrantWriteACP string
+shape Grantee structure
+m DisplayName DisplayName
+m EmailAddress EmailAddress
+m ID ID
+m Type Type in=xsi:type out=xsi:type req attr
+m URI URI
+shape Grants list Grant m=Grant
+shape HeadBucketOutput structure
+m BucketArn S3RegionalOrS3ExpressBucketArnString in=x-amz-bucket-arn out=x-amz-bucket-arn loc=header
+m BucketLocationType LocationType in=x-amz-bucket-location-type out=x-amz-bucket-location-type loc=header
+m BucketLocationName BucketLocationName in=x-amz-bucket-location-name out=x-amz-bucket-location-name loc=header
+m BucketRegion Region in=x-amz-bucket-region out=x-amz-bucket-region loc=header
+m AccessPointAlias AccessPointAlias in=x-amz-access-point-alias out=x-amz-access-point-alias loc=header
+shape HeadBucketRequest structure
+m Bucket BucketName loc=uri req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape HeadObjectOutput structure
+m DeleteMarker DeleteMarker in=x-amz-delete-marker out=x-amz-delete-marker loc=header
+m AcceptRanges AcceptRanges in=accept-ranges out=accept-ranges loc=header
+m Expiration Expiration in=x-amz-expiration out=x-amz-expiration loc=header
+m Restore Restore in=x-amz-restore out=x-amz-restore loc=header
+m ArchiveStatus ArchiveStatus in=x-amz-archive-status out=x-amz-archive-status loc=header
+m LastModified LastModified in=Last-Modified out=Last-Modified loc=header
+m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+m ETag ETag loc=header
+m MissingMeta MissingMeta in=x-amz-missing-meta out=x-amz-missing-meta loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m CacheControl CacheControl in=Cache-Control out=Cache-Control loc=header
+m ContentDisposition ContentDisposition in=Content-Disposition out=Content-Disposition loc=header
+m ContentEncoding ContentEncoding in=Content-Encoding out=Content-Encoding loc=header
+m ContentLanguage ContentLanguage in=Content-Language out=Content-Language loc=header
+m ContentType ContentType in=Content-Type out=Content-Type loc=header
+m ContentRange ContentRange in=Content-Range out=Content-Range loc=header
+m Expires Expires loc=header
+m WebsiteRedirectLocation WebsiteRedirectLocation in=x-amz-website-redirect-location out=x-amz-website-redirect-location loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m Metadata Metadata in=x-amz-meta- out=x-amz-meta- loc=headers
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m StorageClass StorageClass in=x-amz-storage-class out=x-amz-storage-class loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m ReplicationStatus ReplicationStatus in=x-amz-replication-status out=x-amz-replication-status loc=header
+m PartsCount PartsCount in=x-amz-mp-parts-count out=x-amz-mp-parts-count loc=header
+m TagCount TagCount in=x-amz-tagging-count out=x-amz-tagging-count loc=header
+m ObjectLockMode ObjectLockMode in=x-amz-object-lock-mode out=x-amz-object-lock-mode loc=header
+m ObjectLockRetainUntilDate ObjectLockRetainUntilDate in=x-amz-object-lock-retain-until-date out=x-amz-object-lock-retain-until-date loc=header
+m ObjectLockLegalHoldStatus ObjectLockLegalHoldStatus in=x-amz-object-lock-legal-hold out=x-amz-object-lock-legal-hold loc=header
+m ObjectLockEventHold ObjectLockEventHold in=x-amz-object-lock-event-hold out=x-amz-object-lock-event-hold loc=header
+m ObjectLockEventHoldDurationDays ObjectLockEventHoldDurationDays in=x-amz-object-lock-event-hold-duration-days out=x-amz-object-lock-event-hold-duration-days loc=header
+m ObjectLockEventHoldDurationYears ObjectLockEventHoldDurationYears in=x-amz-object-lock-event-hold-duration-years out=x-amz-object-lock-event-hold-duration-years loc=header
+shape HeadObjectRequest structure
+m Bucket BucketName loc=uri req
+m IfMatch IfMatch in=If-Match out=If-Match loc=header
+m IfModifiedSince IfModifiedSince in=If-Modified-Since out=If-Modified-Since loc=header
+m IfNoneMatch IfNoneMatch in=If-None-Match out=If-None-Match loc=header
+m IfUnmodifiedSince IfUnmodifiedSince in=If-Unmodified-Since out=If-Unmodified-Since loc=header
+m Key ObjectKey loc=uri req
+m Range Range loc=header
+m ResponseCacheControl ResponseCacheControl in=response-cache-control out=response-cache-control loc=querystring
+m ResponseContentDisposition ResponseContentDisposition in=response-content-disposition out=response-content-disposition loc=querystring
+m ResponseContentEncoding ResponseContentEncoding in=response-content-encoding out=response-content-encoding loc=querystring
+m ResponseContentLanguage ResponseContentLanguage in=response-content-language out=response-content-language loc=querystring
+m ResponseContentType ResponseContentType in=response-content-type out=response-content-type loc=querystring
+m ResponseExpires ResponseExpires in=response-expires out=response-expires loc=querystring
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m PartNumber PartNumber in=partNumber out=partNumber loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ChecksumMode ChecksumMode in=x-amz-checksum-mode out=x-amz-checksum-mode loc=header
+shape HostName string
+shape HttpErrorCodeReturnedEquals string
+shape HttpRedirectCode string
+shape ID string
+shape IfMatch string
+shape IfMatchInitiatedTime timestamp ts=rfc822
+shape IfMatchLastModifiedTime timestamp ts=rfc822
+shape IfMatchSize long
+shape IfModifiedSince timestamp
+shape IfNoneMatch string
+shape IfUnmodifiedSince timestamp
+shape IndexDocument structure
+m Suffix Suffix req
+shape Initiated timestamp
+shape Initiator structure
+m ID ID
+m DisplayName DisplayName
+shape InputSerialization structure
+m CSV CSVInput
+m CompressionType CompressionType
+m JSON JSONInput
+m Parquet ParquetInput
+shape IntelligentTieringAccessTier string
+shape IntelligentTieringAndOperator structure
+m Prefix Prefix
+m Tags TagSet in=Tag out=Tag flat
+shape IntelligentTieringConfiguration structure
+m Id IntelligentTieringId req
+m Filter IntelligentTieringFilter
+m Status IntelligentTieringStatus req
+m Tierings TieringList in=Tiering out=Tiering req
+shape IntelligentTieringConfigurationList list IntelligentTieringConfiguration flat
+shape IntelligentTieringDays integer
+shape IntelligentTieringFilter structure
+m Prefix Prefix
+m Tag Tag
+m And IntelligentTieringAndOperator
+shape IntelligentTieringId string
+shape IntelligentTieringStatus string
+shape InventoryConfiguration structure
+m Destination InventoryDestination req
+m IsEnabled IsEnabled req
+m Filter InventoryFilter
+m Id InventoryId req
+m IncludedObjectVersions InventoryIncludedObjectVersions req
+m OptionalFields InventoryOptionalFields
+m Schedule InventorySchedule req
+shape InventoryConfigurationList list InventoryConfiguration flat
+shape InventoryConfigurationState string
+shape InventoryDestination structure
+m S3BucketDestination InventoryS3BucketDestination req
+shape InventoryEncryption structure
+m SSES3 SSES3 in=SSE-S3 out=SSE-S3
+m SSEKMS SSEKMS in=SSE-KMS out=SSE-KMS
+shape InventoryFilter structure
+m Prefix Prefix req
+shape InventoryFormat string
+shape InventoryFrequency string
+shape InventoryId string
+shape InventoryIncludedObjectVersions string
+shape InventoryOptionalField string
+shape InventoryOptionalFields list InventoryOptionalField m=Field
+shape InventoryS3BucketDestination structure
+m AccountId AccountId
+m Bucket BucketName req
+m Format InventoryFormat req
+m Prefix Prefix
+m Encryption InventoryEncryption
+shape InventorySchedule structure
+m Frequency InventoryFrequency req
+shape InventoryTableConfiguration structure
+m ConfigurationState InventoryConfigurationState req
+m EncryptionConfiguration MetadataTableEncryptionConfiguration
+shape InventoryTableConfigurationResult structure
+m ConfigurationState InventoryConfigurationState req
+m TableStatus MetadataTableStatus
+m Error ErrorDetails
+m TableName S3TablesName
+m TableArn S3TablesArn
+shape InventoryTableConfigurationUpdates structure
+m ConfigurationState InventoryConfigurationState req
+m EncryptionConfiguration MetadataTableEncryptionConfiguration
+shape IsEnabled boolean
+shape IsLatest boolean
+shape IsPublic boolean
+shape IsRestoreInProgress boolean
+shape IsTruncated boolean
+shape JSONInput structure
+m Type JSONType
+shape JSONOutput structure
+m RecordDelimiter RecordDelimiter
+shape JSONType string
+shape JournalTableConfiguration structure
+m RecordExpiration RecordExpiration req
+m EncryptionConfiguration MetadataTableEncryptionConfiguration
+shape JournalTableConfigurationResult structure
+m TableStatus MetadataTableStatus req
+m Error ErrorDetails
+m TableName S3TablesName req
+m TableArn S3TablesArn
+m RecordExpiration RecordExpiration req
+shape JournalTableConfigurationUpdates structure
+m RecordExpiration RecordExpiration req
+shape KMSContext string
+shape KeyCount integer
+shape KeyMarker string
+shape KeyPrefixEquals string
+shape KmsKeyArn string
+shape LambdaFunctionArn string
+shape LambdaFunctionConfiguration structure
+m Id NotificationId
+m LambdaFunctionArn LambdaFunctionArn in=CloudFunction out=CloudFunction req
+m Events EventList in=Event out=Event req
+m Filter NotificationConfigurationFilter
+shape LambdaFunctionConfigurationList list LambdaFunctionConfiguration flat
+shape LastModified timestamp
+shape LastModifiedTime timestamp ts=rfc822
+shape LifecycleConfiguration structure
+m Rules Rules in=Rule out=Rule req
+shape LifecycleExpiration structure
+m Date Date
+m Days Days
+m ExpiredObjectDeleteMarker ExpiredObjectDeleteMarker
+shape LifecycleRule structure
+m Expiration LifecycleExpiration
+m ID ID
+m Prefix Prefix
+m Filter LifecycleRuleFilter
+m Status ExpirationStatus req
+m Transitions TransitionList in=Transition out=Transition
+m NoncurrentVersionTransitions NoncurrentVersionTransitionList in=NoncurrentVersionTransition out=NoncurrentVersionTransition
+m NoncurrentVersionExpiration NoncurrentVersionExpiration
+m AbortIncompleteMultipartUpload AbortIncompleteMultipartUpload
+shape LifecycleRuleAndOperator structure
+m Prefix Prefix
+m Tags TagSet in=Tag out=Tag flat
+m ObjectSizeGreaterThan ObjectSizeGreaterThanBytes
+m ObjectSizeLessThan ObjectSizeLessThanBytes
+shape LifecycleRuleFilter structure
+m Prefix Prefix
+m Tag Tag
+m ObjectSizeGreaterThan ObjectSizeGreaterThanBytes
+m ObjectSizeLessThan ObjectSizeLessThanBytes
+m And LifecycleRuleAndOperator
+shape LifecycleRules list LifecycleRule flat
+shape ListBucketAnalyticsConfigurationsOutput structure
+m IsTruncated IsTruncated
+m ContinuationToken Token
+m NextContinuationToken NextToken
+m AnalyticsConfigurationList AnalyticsConfigurationList in=AnalyticsConfiguration out=AnalyticsConfiguration
+shape ListBucketAnalyticsConfigurationsRequest structure
+m Bucket BucketName loc=uri req
+m ContinuationToken Token in=continuation-token out=continuation-token loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape ListBucketIntelligentTieringConfigurationsOutput structure
+m IsTruncated IsTruncated
+m ContinuationToken Token
+m NextContinuationToken NextToken
+m IntelligentTieringConfigurationList IntelligentTieringConfigurationList in=IntelligentTieringConfiguration out=IntelligentTieringConfiguration
+shape ListBucketIntelligentTieringConfigurationsRequest structure
+m Bucket BucketName loc=uri req
+m ContinuationToken Token in=continuation-token out=continuation-token loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape ListBucketInventoryConfigurationsOutput structure
+m ContinuationToken Token
+m InventoryConfigurationList InventoryConfigurationList in=InventoryConfiguration out=InventoryConfiguration
+m IsTruncated IsTruncated
+m NextContinuationToken NextToken
+shape ListBucketInventoryConfigurationsRequest structure
+m Bucket BucketName loc=uri req
+m ContinuationToken Token in=continuation-token out=continuation-token loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape ListBucketMetricsConfigurationsOutput structure
+m IsTruncated IsTruncated
+m ContinuationToken Token
+m NextContinuationToken NextToken
+m MetricsConfigurationList MetricsConfigurationList in=MetricsConfiguration out=MetricsConfiguration
+shape ListBucketMetricsConfigurationsRequest structure
+m Bucket BucketName loc=uri req
+m ContinuationToken Token in=continuation-token out=continuation-token loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape ListBucketsOutput structure
+m Buckets Buckets
+m Owner Owner
+m ContinuationToken NextToken
+m Prefix Prefix
+shape ListBucketsRequest structure
+m MaxBuckets MaxBuckets in=max-buckets out=max-buckets loc=querystring
+m ContinuationToken Token in=continuation-token out=continuation-token loc=querystring
+m Prefix Prefix in=prefix out=prefix loc=querystring
+m BucketRegion BucketRegion in=bucket-region out=bucket-region loc=querystring
+shape ListDirectoryBucketsOutput structure
+m Buckets Buckets
+m ContinuationToken DirectoryBucketToken
+shape ListDirectoryBucketsRequest structure
+m ContinuationToken DirectoryBucketToken in=continuation-token out=continuation-token loc=querystring
+m MaxDirectoryBuckets MaxDirectoryBuckets in=max-directory-buckets out=max-directory-buckets loc=querystring
+shape ListMultipartUploadsOutput structure
+m Bucket BucketName
+m KeyMarker KeyMarker
+m UploadIdMarker UploadIdMarker
+m NextKeyMarker NextKeyMarker
+m Prefix Prefix
+m Delimiter Delimiter
+m NextUploadIdMarker NextUploadIdMarker
+m MaxUploads MaxUploads
+m IsTruncated IsTruncated
+m Uploads MultipartUploadList in=Upload out=Upload
+m CommonPrefixes CommonPrefixList
+m EncodingType EncodingType
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape ListMultipartUploadsRequest structure
+m Bucket BucketName loc=uri req
+m Delimiter Delimiter in=delimiter out=delimiter loc=querystring
+m EncodingType EncodingType in=encoding-type out=encoding-type loc=querystring
+m KeyMarker KeyMarker in=key-marker out=key-marker loc=querystring
+m MaxUploads MaxUploads in=max-uploads out=max-uploads loc=querystring
+m Prefix Prefix in=prefix out=prefix loc=querystring
+m UploadIdMarker UploadIdMarker in=upload-id-marker out=upload-id-marker loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+shape ListObjectAnnotationsOutput structure
+m Annotations AnnotationList
+m Bucket BucketName
+m Key ObjectKey
+m ObjectVersionId ObjectVersionId in=x-amz-object-version-id out=x-amz-object-version-id loc=header
+m AnnotationPrefix AnnotationPrefix
+m MaxAnnotationResults MaxAnnotationResults
+m AnnotationCount AnnotationCount
+m ContinuationToken Token
+m NextContinuationToken NextToken
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape ListObjectAnnotationsRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m MaxAnnotationResults MaxAnnotationResults in=max-annotation-results out=max-annotation-results loc=querystring
+m AnnotationPrefix AnnotationPrefix in=annotation-prefix out=annotation-prefix loc=querystring
+m ContinuationToken Token in=continuation-token out=continuation-token loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape ListObjectVersionsOutput structure
+m IsTruncated IsTruncated
+m KeyMarker KeyMarker
+m VersionIdMarker VersionIdMarker
+m NextKeyMarker NextKeyMarker
+m NextVersionIdMarker NextVersionIdMarker
+m Versions ObjectVersionList in=Version out=Version
+m DeleteMarkers DeleteMarkers in=DeleteMarker out=DeleteMarker
+m Name BucketName
+m Prefix Prefix
+m Delimiter Delimiter
+m MaxKeys MaxKeys
+m CommonPrefixes CommonPrefixList
+m EncodingType EncodingType
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape ListObjectVersionsRequest structure
+m Bucket BucketName loc=uri req
+m Delimiter Delimiter in=delimiter out=delimiter loc=querystring
+m EncodingType EncodingType in=encoding-type out=encoding-type loc=querystring
+m KeyMarker KeyMarker in=key-marker out=key-marker loc=querystring
+m MaxKeys MaxKeys in=max-keys out=max-keys loc=querystring
+m Prefix Prefix in=prefix out=prefix loc=querystring
+m VersionIdMarker VersionIdMarker in=version-id-marker out=version-id-marker loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m OptionalObjectAttributes OptionalObjectAttributesList in=x-amz-optional-object-attributes out=x-amz-optional-object-attributes loc=header
+shape ListObjectsOutput structure
+m IsTruncated IsTruncated
+m Marker Marker
+m NextMarker NextMarker
+m Contents ObjectList
+m Name BucketName
+m Prefix Prefix
+m Delimiter Delimiter
+m MaxKeys MaxKeys
+m CommonPrefixes CommonPrefixList
+m EncodingType EncodingType
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape ListObjectsRequest structure
+m Bucket BucketName loc=uri req
+m Delimiter Delimiter in=delimiter out=delimiter loc=querystring
+m EncodingType EncodingType in=encoding-type out=encoding-type loc=querystring
+m Marker Marker in=marker out=marker loc=querystring
+m MaxKeys MaxKeys in=max-keys out=max-keys loc=querystring
+m Prefix Prefix in=prefix out=prefix loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m OptionalObjectAttributes OptionalObjectAttributesList in=x-amz-optional-object-attributes out=x-amz-optional-object-attributes loc=header
+shape ListObjectsV2Output structure
+m IsTruncated IsTruncated
+m Contents ObjectList
+m Name BucketName
+m Prefix Prefix
+m Delimiter Delimiter
+m MaxKeys MaxKeys
+m CommonPrefixes CommonPrefixList
+m EncodingType EncodingType
+m KeyCount KeyCount
+m ContinuationToken Token
+m NextContinuationToken NextToken
+m StartAfter StartAfter
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape ListObjectsV2Request structure
+m Bucket BucketName loc=uri req
+m Delimiter Delimiter in=delimiter out=delimiter loc=querystring
+m EncodingType EncodingType in=encoding-type out=encoding-type loc=querystring
+m MaxKeys MaxKeys in=max-keys out=max-keys loc=querystring
+m Prefix Prefix in=prefix out=prefix loc=querystring
+m ContinuationToken Token in=continuation-token out=continuation-token loc=querystring
+m FetchOwner FetchOwner in=fetch-owner out=fetch-owner loc=querystring
+m StartAfter StartAfter in=start-after out=start-after loc=querystring
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m OptionalObjectAttributes OptionalObjectAttributesList in=x-amz-optional-object-attributes out=x-amz-optional-object-attributes loc=header
+shape ListPartsOutput structure
+m AbortDate AbortDate in=x-amz-abort-date out=x-amz-abort-date loc=header
+m AbortRuleId AbortRuleId in=x-amz-abort-rule-id out=x-amz-abort-rule-id loc=header
+m Bucket BucketName
+m Key ObjectKey
+m UploadId MultipartUploadId
+m PartNumberMarker PartNumberMarker
+m NextPartNumberMarker NextPartNumberMarker
+m MaxParts MaxParts
+m IsTruncated IsTruncated
+m Parts Parts in=Part out=Part
+m Initiator Initiator
+m Owner Owner
+m StorageClass StorageClass
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m ChecksumAlgorithm ChecksumAlgorithm
+m ChecksumType ChecksumType
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+shape ListPartsRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m MaxParts MaxParts in=max-parts out=max-parts loc=querystring
+m PartNumberMarker PartNumberMarker in=part-number-marker out=part-number-marker loc=querystring
+m UploadId MultipartUploadId in=uploadId out=uploadId loc=querystring req
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+shape Location string
+shape LocationInfo structure
+m Type LocationType
+m Name LocationNameAsString
+shape LocationNameAsString string
+shape LocationPrefix string
+shape LocationType string
+shape LoggingEnabled structure
+m TargetBucket TargetBucket req
+m TargetGrants TargetGrants
+m TargetPrefix TargetPrefix req
+m TargetObjectKeyFormat TargetObjectKeyFormat
+shape MFA string
+shape MFADelete string
+shape MFADeleteStatus string
+shape Marker string
+shape MaxAgeSeconds integer
+shape MaxAnnotationResults integer
+shape MaxBuckets integer
+shape MaxDirectoryBuckets integer
+shape MaxKeys integer
+shape MaxParts integer
+shape MaxUploads integer
+shape Message string
+shape Metadata map MetadataKey MetadataValue
+shape MetadataConfiguration structure
+m JournalTableConfiguration JournalTableConfiguration req
+m InventoryTableConfiguration InventoryTableConfiguration
+m AnnotationTableConfiguration AnnotationTableConfiguration
+shape MetadataConfigurationResult structure
+m DestinationResult DestinationResult req
+m JournalTableConfigurationResult JournalTableConfigurationResult
+m InventoryTableConfigurationResult InventoryTableConfigurationResult
+m AnnotationTableConfigurationResult AnnotationTableConfigurationResult
+shape MetadataDirective string
+shape MetadataEntry structure
+m Name MetadataKey
+m Value MetadataValue
+shape MetadataKey string
+shape MetadataTableConfiguration structure
+m S3TablesDestination S3TablesDestination req
+shape MetadataTableConfigurationResult structure
+m S3TablesDestinationResult S3TablesDestinationResult req
+shape MetadataTableEncryptionConfiguration structure
+m SseAlgorithm TableSseAlgorithm req
+m KmsKeyArn KmsKeyArn
+shape MetadataTableStatus string
+shape MetadataValue string
+shape Metrics structure
+m Status MetricsStatus req
+m EventThreshold ReplicationTimeValue
+shape MetricsAndOperator structure
+m Prefix Prefix
+m Tags TagSet in=Tag out=Tag flat
+m AccessPointArn AccessPointArn
+shape MetricsConfiguration structure
+m Id MetricsId req
+m Filter MetricsFilter
+shape MetricsConfigurationList list MetricsConfiguration flat
+shape MetricsFilter structure
+m Prefix Prefix
+m Tag Tag
+m AccessPointArn AccessPointArn
+m And MetricsAndOperator
+shape MetricsId string
+shape MetricsStatus string
+shape Minutes integer
+shape MissingMeta integer
+shape MpuObjectSize long
+shape MultipartUpload structure
+m UploadId MultipartUploadId
+m Key ObjectKey
+m Initiated Initiated
+m StorageClass StorageClass
+m Owner Owner
+m Initiator Initiator
+m ChecksumAlgorithm ChecksumAlgorithm
+m ChecksumType ChecksumType
+m VersionId ObjectVersionId
+shape MultipartUploadId string
+shape MultipartUploadList list MultipartUpload flat
+shape MultipartUploadStatus string
+shape NextKeyMarker string
+shape NextMarker string
+shape NextPartNumberMarker integer
+shape NextToken string
+shape NextUploadIdMarker string
+shape NextVersionIdMarker string
+shape NonEmptyKmsKeyArnString string
+shape NoncurrentVersionExpiration structure
+m NoncurrentDays Days
+m NewerNoncurrentVersions VersionCount
+shape NoncurrentVersionTransition structure
+m NoncurrentDays Days
+m StorageClass TransitionStorageClass
+m NewerNoncurrentVersions VersionCount
+shape NoncurrentVersionTransitionList list NoncurrentVersionTransition flat
+shape NotificationConfiguration structure
+m TopicConfigurations TopicConfigurationList in=TopicConfiguration out=TopicConfiguration
+m QueueConfigurations QueueConfigurationList in=QueueConfiguration out=QueueConfiguration
+m LambdaFunctionConfigurations LambdaFunctionConfigurationList in=CloudFunctionConfiguration out=CloudFunctionConfiguration
+m EventBridgeConfiguration EventBridgeConfiguration
+shape NotificationConfigurationDeprecated structure
+m TopicConfiguration TopicConfigurationDeprecated
+m QueueConfiguration QueueConfigurationDeprecated
+m CloudFunctionConfiguration CloudFunctionConfiguration
+shape NotificationConfigurationFilter structure
+m Key S3KeyFilter in=S3Key out=S3Key
+shape NotificationId string
+shape Object structure
+m Key ObjectKey
+m LastModified LastModified
+m ETag ETag
+m ChecksumAlgorithm ChecksumAlgorithmList
+m ChecksumType ChecksumType
+m Size Size
+m StorageClass ObjectStorageClass
+m Owner Owner
+m RestoreStatus RestoreStatus
+shape ObjectAttributes string
+shape ObjectAttributesList list ObjectAttributes
+shape ObjectCannedACL string
+shape ObjectEncryption structure
+m SSEKMS SSEKMSEncryption in=SSE-KMS out=SSE-KMS
+shape ObjectIdentifier structure
+m Key ObjectKey req
+m VersionId ObjectVersionId
+m ETag ETag
+m LastModifiedTime LastModifiedTime
+m Size Size
+shape ObjectIdentifierList list ObjectIdentifier flat
+shape ObjectIfMatch string
+shape ObjectKey string
+shape ObjectList list Object flat
+shape ObjectLockConfiguration structure
+m ObjectLockEnabled ObjectLockEnabled
+m Rule ObjectLockRule
+shape ObjectLockEnabled string
+shape ObjectLockEnabledForBucket boolean
+shape ObjectLockEventHold string
+shape ObjectLockEventHoldDurationDays integer
+shape ObjectLockEventHoldDurationYears integer
+shape ObjectLockLegalHold structure
+m Status ObjectLockLegalHoldStatus
+shape ObjectLockLegalHoldStatus string
+shape ObjectLockMode string
+shape ObjectLockRetainUntilDate timestamp ts=iso8601
+shape ObjectLockRetention structure
+m Mode ObjectLockRetentionMode
+m RetainUntilDate Date
+m EventHold ObjectLockEventHold
+m EventHoldDuration EventHoldDuration
+shape ObjectLockRetentionMode string
+shape ObjectLockRule structure
+m DefaultRetention DefaultRetention
+shape ObjectLockToken string
+shape ObjectOwnership string
+shape ObjectPart structure
+m PartNumber PartNumber
+m Size Size
+m ChecksumCRC32 ChecksumCRC32
+m ChecksumCRC32C ChecksumCRC32C
+m ChecksumCRC64NVME ChecksumCRC64NVME
+m ChecksumSHA1 ChecksumSHA1
+m ChecksumSHA256 ChecksumSHA256
+m ChecksumSHA512 ChecksumSHA512
+m ChecksumMD5 ChecksumMD5
+m ChecksumXXHASH64 ChecksumXXHASH64
+m ChecksumXXHASH3 ChecksumXXHASH3
+m ChecksumXXHASH128 ChecksumXXHASH128
+shape ObjectSize long
+shape ObjectSizeGreaterThanBytes long
+shape ObjectSizeLessThanBytes long
+shape ObjectStorageClass string
+shape ObjectVersion structure
+m ETag ETag
+m ChecksumAlgorithm ChecksumAlgorithmList
+m ChecksumType ChecksumType
+m Size Size
+m StorageClass ObjectVersionStorageClass
+m Key ObjectKey
+m VersionId ObjectVersionId
+m IsLatest IsLatest
+m LastModified LastModified
+m Owner Owner
+m RestoreStatus RestoreStatus
+shape ObjectVersionId string
+shape ObjectVersionList list ObjectVersion flat
+shape ObjectVersionStorageClass string
+shape OptionalObjectAttributes string
+shape OptionalObjectAttributesList list OptionalObjectAttributes
+shape OutputLocation structure
+m S3 S3Location
+shape OutputSerialization structure
+m CSV CSVOutput
+m JSON JSONOutput
+shape Owner structure
+m DisplayName DisplayName
+m ID ID
+shape OwnerOverride string
+shape OwnershipControls structure
+m Rules OwnershipControlsRules in=Rule out=Rule req
+shape OwnershipControlsRule structure
+m ObjectOwnership ObjectOwnership req
+shape OwnershipControlsRules list OwnershipControlsRule flat
+shape ParquetInput structure
+shape Part structure
+m PartNumber PartNumber
+m LastModified LastModified
+m ETag ETag
+m Size Size
+m ChecksumCRC32 ChecksumCRC32
+m ChecksumCRC32C ChecksumCRC32C
+m ChecksumCRC64NVME ChecksumCRC64NVME
+m ChecksumSHA1 ChecksumSHA1
+m ChecksumSHA256 ChecksumSHA256
+m ChecksumSHA512 ChecksumSHA512
+m ChecksumMD5 ChecksumMD5
+m ChecksumXXHASH64 ChecksumXXHASH64
+m ChecksumXXHASH3 ChecksumXXHASH3
+m ChecksumXXHASH128 ChecksumXXHASH128
+shape PartNumber integer
+shape PartNumberMarker integer
+shape PartitionDateSource string
+shape PartitionedPrefix structure
+m PartitionDateSource PartitionDateSource
+shape Parts list Part flat
+shape PartsCount integer
+shape PartsList list ObjectPart flat
+shape Payer string
+shape Permission string
+shape Policy string
+shape PolicyStatus structure
+m IsPublic IsPublic
+shape Prefix string
+shape Priority integer
+shape Progress structure
+m BytesScanned BytesScanned
+m BytesProcessed BytesProcessed
+m BytesReturned BytesReturned
+shape ProgressEvent structure
+m Details Progress
+shape Protocol string
+shape PublicAccessBlockConfiguration structure
+m BlockPublicAcls Setting
+m IgnorePublicAcls Setting
+m BlockPublicPolicy Setting
+m RestrictPublicBuckets Setting
+shape PutBucketAbacRequest structure payload=AbacStatus
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m AbacStatus AbacStatus req
+shape PutBucketAccelerateConfigurationRequest structure payload=AccelerateConfiguration
+m Bucket BucketName loc=uri req
+m AccelerateConfiguration AccelerateConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+shape PutBucketAclRequest structure payload=AccessControlPolicy
+m ACL BucketCannedACL in=x-amz-acl out=x-amz-acl loc=header
+m AccessControlPolicy AccessControlPolicy
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m GrantFullControl GrantFullControl in=x-amz-grant-full-control out=x-amz-grant-full-control loc=header
+m GrantRead GrantRead in=x-amz-grant-read out=x-amz-grant-read loc=header
+m GrantReadACP GrantReadACP in=x-amz-grant-read-acp out=x-amz-grant-read-acp loc=header
+m GrantWrite GrantWrite in=x-amz-grant-write out=x-amz-grant-write loc=header
+m GrantWriteACP GrantWriteACP in=x-amz-grant-write-acp out=x-amz-grant-write-acp loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketAnalyticsConfigurationRequest structure payload=AnalyticsConfiguration
+m Bucket BucketName loc=uri req
+m Id AnalyticsId in=id out=id loc=querystring req
+m AnalyticsConfiguration AnalyticsConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketCorsRequest structure payload=CORSConfiguration
+m Bucket BucketName loc=uri req
+m CORSConfiguration CORSConfiguration req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketDefaultStorageClassRequest structure payload=DefaultStorageClassConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m DefaultStorageClassConfiguration DefaultStorageClassConfiguration req
+shape PutBucketEncryptionRequest structure payload=ServerSideEncryptionConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ServerSideEncryptionConfiguration ServerSideEncryptionConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketIntelligentTieringConfigurationRequest structure payload=IntelligentTieringConfiguration
+m Bucket BucketName loc=uri req
+m Id IntelligentTieringId in=id out=id loc=querystring req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m IntelligentTieringConfiguration IntelligentTieringConfiguration req
+shape PutBucketInventoryConfigurationRequest structure payload=InventoryConfiguration
+m Bucket BucketName loc=uri req
+m Id InventoryId in=id out=id loc=querystring req
+m InventoryConfiguration InventoryConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketLifecycleConfigurationOutput structure
+m TransitionDefaultMinimumObjectSize TransitionDefaultMinimumObjectSize in=x-amz-transition-default-minimum-object-size out=x-amz-transition-default-minimum-object-size loc=header
+shape PutBucketLifecycleConfigurationRequest structure payload=LifecycleConfiguration
+m Bucket BucketName loc=uri req
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m LifecycleConfiguration BucketLifecycleConfiguration
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m TransitionDefaultMinimumObjectSize TransitionDefaultMinimumObjectSize in=x-amz-transition-default-minimum-object-size out=x-amz-transition-default-minimum-object-size loc=header
+shape PutBucketLifecycleRequest structure payload=LifecycleConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m LifecycleConfiguration LifecycleConfiguration
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketLoggingRequest structure payload=BucketLoggingStatus
+m Bucket BucketName loc=uri req
+m BucketLoggingStatus BucketLoggingStatus req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketMetricsConfigurationRequest structure payload=MetricsConfiguration
+m Bucket BucketName loc=uri req
+m Id MetricsId in=id out=id loc=querystring req
+m MetricsConfiguration MetricsConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketNotificationConfigurationRequest structure payload=NotificationConfiguration
+m Bucket BucketName loc=uri req
+m NotificationConfiguration NotificationConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m SkipDestinationValidation SkipValidation in=x-amz-skip-destination-validation out=x-amz-skip-destination-validation loc=header
+shape PutBucketNotificationRequest structure payload=NotificationConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m NotificationConfiguration NotificationConfigurationDeprecated req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketOwnershipControlsRequest structure payload=OwnershipControls
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m OwnershipControls OwnershipControls req
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+shape PutBucketPolicyRequest structure payload=Policy
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ConfirmRemoveSelfBucketAccess ConfirmRemoveSelfBucketAccess in=x-amz-confirm-remove-self-bucket-access out=x-amz-confirm-remove-self-bucket-access loc=header
+m Policy Policy req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketReplicationRequest structure payload=ReplicationConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ReplicationConfiguration ReplicationConfiguration req
+m Token ObjectLockToken in=x-amz-bucket-object-lock-token out=x-amz-bucket-object-lock-token loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketRequestPaymentRequest structure payload=RequestPaymentConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m RequestPaymentConfiguration RequestPaymentConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketTaggingRequest structure payload=Tagging
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m Tagging Tagging req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketVersioningRequest structure payload=VersioningConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m MFA MFA in=x-amz-mfa out=x-amz-mfa loc=header
+m VersioningConfiguration VersioningConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutBucketWebsiteRequest structure payload=WebsiteConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m WebsiteConfiguration WebsiteConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutObjectAclOutput structure
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape PutObjectAclRequest structure payload=AccessControlPolicy
+m ACL ObjectCannedACL in=x-amz-acl out=x-amz-acl loc=header
+m AccessControlPolicy AccessControlPolicy
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m GrantFullControl GrantFullControl in=x-amz-grant-full-control out=x-amz-grant-full-control loc=header
+m GrantRead GrantRead in=x-amz-grant-read out=x-amz-grant-read loc=header
+m GrantReadACP GrantReadACP in=x-amz-grant-read-acp out=x-amz-grant-read-acp loc=header
+m GrantWrite GrantWrite in=x-amz-grant-write out=x-amz-grant-write loc=header
+m GrantWriteACP GrantWriteACP in=x-amz-grant-write-acp out=x-amz-grant-write-acp loc=header
+m Key ObjectKey loc=uri req
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutObjectAnnotationOutput structure
+m Key ObjectKey
+m AnnotationName AnnotationName
+m ObjectVersionId ObjectVersionId in=x-amz-object-version-id out=x-amz-object-version-id loc=header
+m ETag ETag loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape PutObjectAnnotationRequest structure payload=AnnotationPayload
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m AnnotationName AnnotationName in=annotationName out=annotationName loc=querystring req
+m AnnotationPayload AnnotationPayload req
+m ObjectIfMatch ObjectIfMatch in=x-amz-object-if-match out=x-amz-object-if-match loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutObjectLegalHoldOutput structure
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape PutObjectLegalHoldRequest structure payload=LegalHold
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m LegalHold ObjectLockLegalHold
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutObjectLockConfigurationOutput structure
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape PutObjectLockConfigurationRequest structure payload=ObjectLockConfiguration
+m Bucket BucketName loc=uri req
+m ObjectLockConfiguration ObjectLockConfiguration
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m Token ObjectLockToken in=x-amz-bucket-object-lock-token out=x-amz-bucket-object-lock-token loc=header
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutObjectOutput structure
+m Expiration Expiration in=x-amz-expiration out=x-amz-expiration loc=header
+m ETag ETag loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m ChecksumType ChecksumType in=x-amz-checksum-type out=x-amz-checksum-type loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m Size Size in=x-amz-object-size out=x-amz-object-size loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape PutObjectRequest structure payload=Body
+m ACL ObjectCannedACL in=x-amz-acl out=x-amz-acl loc=header
+m Body Body
+m Bucket BucketName loc=uri req
+m CacheControl CacheControl in=Cache-Control out=Cache-Control loc=header
+m ContentDisposition ContentDisposition in=Content-Disposition out=Content-Disposition loc=header
+m ContentEncoding ContentEncoding in=Content-Encoding out=Content-Encoding loc=header
+m ContentLanguage ContentLanguage in=Content-Language out=Content-Language loc=header
+m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ContentType ContentType in=Content-Type out=Content-Type loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m Expires Expires loc=header
+m IfMatch IfMatch in=If-Match out=If-Match loc=header
+m IfNoneMatch IfNoneMatch in=If-None-Match out=If-None-Match loc=header
+m GrantFullControl GrantFullControl in=x-amz-grant-full-control out=x-amz-grant-full-control loc=header
+m GrantRead GrantRead in=x-amz-grant-read out=x-amz-grant-read loc=header
+m GrantReadACP GrantReadACP in=x-amz-grant-read-acp out=x-amz-grant-read-acp loc=header
+m GrantWriteACP GrantWriteACP in=x-amz-grant-write-acp out=x-amz-grant-write-acp loc=header
+m Key ObjectKey loc=uri req
+m WriteOffsetBytes WriteOffsetBytes in=x-amz-write-offset-bytes out=x-amz-write-offset-bytes loc=header
+m Metadata Metadata in=x-amz-meta- out=x-amz-meta- loc=headers
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m StorageClass StorageClass in=x-amz-storage-class out=x-amz-storage-class loc=header
+m WebsiteRedirectLocation WebsiteRedirectLocation in=x-amz-website-redirect-location out=x-amz-website-redirect-location loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSEKMSEncryptionContext SSEKMSEncryptionContext in=x-amz-server-side-encryption-context out=x-amz-server-side-encryption-context loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m Tagging TaggingHeader in=x-amz-tagging out=x-amz-tagging loc=header
+m ObjectLockMode ObjectLockMode in=x-amz-object-lock-mode out=x-amz-object-lock-mode loc=header
+m ObjectLockRetainUntilDate ObjectLockRetainUntilDate in=x-amz-object-lock-retain-until-date out=x-amz-object-lock-retain-until-date loc=header
+m ObjectLockLegalHoldStatus ObjectLockLegalHoldStatus in=x-amz-object-lock-legal-hold out=x-amz-object-lock-legal-hold loc=header
+m ObjectLockEventHold ObjectLockEventHold in=x-amz-object-lock-event-hold out=x-amz-object-lock-event-hold loc=header
+m ObjectLockEventHoldDurationDays ObjectLockEventHoldDurationDays in=x-amz-object-lock-event-hold-duration-days out=x-amz-object-lock-event-hold-duration-days loc=header
+m ObjectLockEventHoldDurationYears ObjectLockEventHoldDurationYears in=x-amz-object-lock-event-hold-duration-years out=x-amz-object-lock-event-hold-duration-years loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutObjectRetentionOutput structure
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape PutObjectRetentionRequest structure payload=Retention
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m Retention ObjectLockRetention
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m BypassGovernanceRetention BypassGovernanceRetention in=x-amz-bypass-governance-retention out=x-amz-bypass-governance-retention loc=header
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape PutObjectTaggingOutput structure
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+shape PutObjectTaggingRequest structure payload=Tagging
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m Tagging Tagging req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+shape PutPublicAccessBlockRequest structure payload=PublicAccessBlockConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m PublicAccessBlockConfiguration PublicAccessBlockConfiguration req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape QueueArn string
+shape QueueConfiguration structure
+m Id NotificationId
+m QueueArn QueueArn in=Queue out=Queue req
+m Events EventList in=Event out=Event req
+m Filter NotificationConfigurationFilter
+shape QueueConfigurationDeprecated structure
+m Id NotificationId
+m Event Event
+m Events EventList in=Event out=Event
+m Queue QueueArn
+shape QueueConfigurationList list QueueConfiguration flat
+shape Quiet boolean
+shape QuoteCharacter string
+shape QuoteEscapeCharacter string
+shape QuoteFields string
+shape Range string
+shape RecordDelimiter string
+shape RecordExpiration structure
+m Expiration ExpirationState req
+m Days RecordExpirationDays
+shape RecordExpirationDays integer
+shape RecordsEvent structure
+m Payload Body
+shape Redirect structure
+m HostName HostName
+m HttpRedirectCode HttpRedirectCode
+m Protocol Protocol
+m ReplaceKeyPrefixWith ReplaceKeyPrefixWith
+m ReplaceKeyWith ReplaceKeyWith
+shape RedirectAllRequestsTo structure
+m HostName HostName req
+m Protocol Protocol
+shape Region string
+shape RenameObjectOutput structure
+shape RenameObjectRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m RenameSource RenameSource in=x-amz-rename-source out=x-amz-rename-source loc=header req
+m DestinationIfMatch IfMatch in=If-Match out=If-Match loc=header
+m DestinationIfNoneMatch IfNoneMatch in=If-None-Match out=If-None-Match loc=header
+m DestinationIfModifiedSince IfModifiedSince in=If-Modified-Since out=If-Modified-Since loc=header
+m DestinationIfUnmodifiedSince IfUnmodifiedSince in=If-Unmodified-Since out=If-Unmodified-Since loc=header
+m SourceIfMatch RenameSourceIfMatch in=x-amz-rename-source-if-match out=x-amz-rename-source-if-match loc=header
+m SourceIfNoneMatch RenameSourceIfNoneMatch in=x-amz-rename-source-if-none-match out=x-amz-rename-source-if-none-match loc=header
+m SourceIfModifiedSince RenameSourceIfModifiedSince in=x-amz-rename-source-if-modified-since out=x-amz-rename-source-if-modified-since loc=header
+m SourceIfUnmodifiedSince RenameSourceIfUnmodifiedSince in=x-amz-rename-source-if-unmodified-since out=x-amz-rename-source-if-unmodified-since loc=header
+m ClientToken ClientToken in=x-amz-client-token out=x-amz-client-token loc=header
+shape RenameSource string
+shape RenameSourceIfMatch string
+shape RenameSourceIfModifiedSince timestamp ts=rfc822
+shape RenameSourceIfNoneMatch string
+shape RenameSourceIfUnmodifiedSince timestamp ts=rfc822
+shape ReplaceKeyPrefixWith string
+shape ReplaceKeyWith string
+shape ReplicaKmsKeyID string
+shape ReplicaModifications structure
+m Status ReplicaModificationsStatus req
+shape ReplicaModificationsStatus string
+shape ReplicationConfiguration structure
+m Role Role req
+m Rules ReplicationRules in=Rule out=Rule req
+shape ReplicationPrefixList list Prefix m=Prefix
+shape ReplicationRule structure
+m ID ID
+m Priority Priority
+m Prefix Prefix
+m Filter ReplicationRuleFilter
+m Status ReplicationRuleStatus req
+m SourceSelectionCriteria SourceSelectionCriteria
+m ExistingObjectReplication ExistingObjectReplication
+m Destination Destination req
+m DeleteMarkerReplication DeleteMarkerReplication
+shape ReplicationRuleAndOperator structure
+m Prefix Prefix
+m Tags TagSet in=Tag out=Tag flat
+m Not ReplicationRuleNotOperator
+shape ReplicationRuleFilter structure
+m Prefix Prefix
+m Tag Tag
+m And ReplicationRuleAndOperator
+m Not ReplicationRuleNotOperator
+shape ReplicationRuleNotOperator structure
+m Prefix Prefix
+m Tag Tag
+m Or ReplicationRuleOrOperator
+shape ReplicationRuleOrOperator structure
+m Prefixes ReplicationPrefixList in=Prefix out=Prefix flat
+m Tags TagSet in=Tag out=Tag flat
+shape ReplicationRuleStatus string
+shape ReplicationRules list ReplicationRule flat
+shape ReplicationStatus string
+shape ReplicationTime structure
+m Status ReplicationTimeStatus req
+m Time ReplicationTimeValue req
+shape ReplicationTimeStatus string
+shape ReplicationTimeValue structure
+m Minutes Minutes
+shape RequestCharged string
+shape RequestPayer string
+shape RequestPaymentConfiguration structure
+m Payer Payer req
+shape RequestProgress structure
+m Enabled EnableRequestProgress
+shape RequestRoute string
+shape RequestToken string
+shape ResponseCacheControl string
+shape ResponseContentDisposition string
+shape ResponseContentEncoding string
+shape ResponseContentLanguage string
+shape ResponseContentType string
+shape ResponseExpires timestamp ts=rfc822
+shape Restore string
+shape RestoreExpiryDate timestamp
+shape RestoreObjectOutput structure
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m RestoreOutputPath RestoreOutputPath in=x-amz-restore-output-path out=x-amz-restore-output-path loc=header
+shape RestoreObjectRequest structure payload=RestoreRequest
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m RestoreRequest RestoreRequest
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape RestoreOutputPath string
+shape RestoreRequest structure
+m Days Days
+m GlacierJobParameters GlacierJobParameters
+m Type RestoreRequestType
+m Tier Tier
+m Description Description
+m SelectParameters SelectParameters
+m OutputLocation OutputLocation
+shape RestoreRequestType string
+shape RestoreStatus structure
+m IsRestoreInProgress IsRestoreInProgress
+m RestoreExpiryDate RestoreExpiryDate
+shape Role string
+shape RoutingRule structure
+m Condition Condition
+m Redirect Redirect req
+shape RoutingRules list RoutingRule m=RoutingRule
+shape Rule structure
+m Expiration LifecycleExpiration
+m ID ID
+m Prefix Prefix req
+m Status ExpirationStatus req
+m Transition Transition
+m NoncurrentVersionTransition NoncurrentVersionTransition
+m NoncurrentVersionExpiration NoncurrentVersionExpiration
+m AbortIncompleteMultipartUpload AbortIncompleteMultipartUpload
+shape Rules list Rule flat
+shape S3KeyFilter structure
+m FilterRules FilterRuleList in=FilterRule out=FilterRule
+shape S3Location structure
+m BucketName BucketName req
+m Prefix LocationPrefix req
+m Encryption Encryption
+m CannedACL ObjectCannedACL
+m AccessControlList Grants
+m Tagging Tagging
+m UserMetadata UserMetadata
+m StorageClass StorageClass
+shape S3RegionalOrS3ExpressBucketArnString string
+shape S3TablesArn string
+shape S3TablesBucketArn string
+shape S3TablesBucketType string
+shape S3TablesDestination structure
+m TableBucketArn S3TablesBucketArn req
+m TableName S3TablesName req
+shape S3TablesDestinationResult structure
+m TableBucketArn S3TablesBucketArn req
+m TableName S3TablesName req
+m TableArn S3TablesArn req
+m TableNamespace S3TablesNamespace req
+shape S3TablesName string
+shape S3TablesNamespace string
+shape SSECustomerAlgorithm string
+shape SSECustomerKey string
+shape SSECustomerKeyMD5 string
+shape SSEKMS structure
+m KeyId SSEKMSKeyId req
+shape SSEKMSEncryption structure
+m KMSKeyArn NonEmptyKmsKeyArnString req
+m BucketKeyEnabled BucketKeyEnabled
+shape SSEKMSEncryptionContext string
+shape SSEKMSKeyId string
+shape SSES3 structure
+shape ScanRange structure
+m Start Start
+m End End
+shape SelectObjectContentEventStream structure
+m Records RecordsEvent
+m Stats StatsEvent
+m Progress ProgressEvent
+m Cont ContinuationEvent
+m End EndEvent
+shape SelectObjectContentOutput structure payload=Payload
+m Payload SelectObjectContentEventStream
+shape SelectObjectContentRequest structure
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m Expression Expression req
+m ExpressionType ExpressionType req
+m RequestProgress RequestProgress
+m InputSerialization InputSerialization req
+m OutputSerialization OutputSerialization req
+m ScanRange ScanRange
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape SelectParameters structure
+m InputSerialization InputSerialization req
+m ExpressionType ExpressionType req
+m Expression Expression req
+m OutputSerialization OutputSerialization req
+shape ServerSideEncryption string
+shape ServerSideEncryptionByDefault structure
+m SSEAlgorithm ServerSideEncryption req
+m KMSMasterKeyID SSEKMSKeyId
+shape ServerSideEncryptionConfiguration structure
+m Rules ServerSideEncryptionRules in=Rule out=Rule req
+shape ServerSideEncryptionRule structure
+m ApplyServerSideEncryptionByDefault ServerSideEncryptionByDefault
+m BucketKeyEnabled BucketKeyEnabled
+m BlockedEncryptionTypes BlockedEncryptionTypes
+shape ServerSideEncryptionRules list ServerSideEncryptionRule flat
+shape SessionCredentialValue string
+shape SessionCredentials structure
+m AccessKeyId AccessKeyIdValue req
+m SecretAccessKey SessionCredentialValue req
+m SessionToken SessionCredentialValue req
+m Expiration SessionExpiration req
+shape SessionExpiration timestamp
+shape SessionMode string
+shape Setting boolean
+shape SimplePrefix structure
+shape Size long
+shape SkipValidation boolean
+shape SourceSelectionCriteria structure
+m SseKmsEncryptedObjects SseKmsEncryptedObjects
+m ReplicaModifications ReplicaModifications
+shape SseKmsEncryptedObjects structure
+m Status SseKmsEncryptedObjectsStatus req
+shape SseKmsEncryptedObjectsStatus string
+shape Start long
+shape StartAfter string
+shape Stats structure
+m BytesScanned BytesScanned
+m BytesProcessed BytesProcessed
+m BytesReturned BytesReturned
+shape StatsEvent structure
+m Details Stats
+shape StorageClass string
+shape StorageClassAnalysis structure
+m DataExport StorageClassAnalysisDataExport
+shape StorageClassAnalysisDataExport structure
+m OutputSchemaVersion StorageClassAnalysisSchemaVersion req
+m Destination AnalyticsExportDestination req
+shape StorageClassAnalysisSchemaVersion string
+shape Suffix string
+shape TableSseAlgorithm string
+shape Tag structure
+m Key ObjectKey req
+m Value Value req
+shape TagCount integer
+shape TagSet list Tag m=Tag
+shape Tagging structure
+m TagSet TagSet req
+shape TaggingDirective string
+shape TaggingHeader string
+shape TargetBucket string
+shape TargetGrant structure
+m Grantee Grantee
+m Permission BucketLogsPermission
+shape TargetGrants list TargetGrant m=Grant
+shape TargetObjectKeyFormat structure
+m SimplePrefix SimplePrefix
+m PartitionedPrefix PartitionedPrefix
+shape TargetPrefix string
+shape Tier string
+shape Tiering structure
+m Days IntelligentTieringDays req
+m AccessTier IntelligentTieringAccessTier req
+shape TieringList list Tiering flat
+shape Token string
+shape TopicArn string
+shape TopicConfiguration structure
+m Id NotificationId
+m TopicArn TopicArn in=Topic out=Topic req
+m Events EventList in=Event out=Event req
+m Filter NotificationConfigurationFilter
+shape TopicConfigurationDeprecated structure
+m Id NotificationId
+m Events EventList in=Event out=Event
+m Event Event
+m Topic TopicArn
+shape TopicConfigurationList list TopicConfiguration flat
+shape Transition structure
+m Date Date
+m Days Days
+m StorageClass TransitionStorageClass
+shape TransitionDefaultMinimumObjectSize string
+shape TransitionList list Transition flat
+shape TransitionStorageClass string
+shape Type string
+shape URI string
+shape UpdateBucketMetadataAnnotationTableConfigurationRequest structure payload=AnnotationTableConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m AnnotationTableConfiguration AnnotationTableConfigurationUpdates req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape UpdateBucketMetadataInventoryTableConfigurationRequest structure payload=InventoryTableConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m InventoryTableConfiguration InventoryTableConfigurationUpdates req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape UpdateBucketMetadataJournalTableConfigurationRequest structure payload=JournalTableConfiguration
+m Bucket BucketName loc=uri req
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m JournalTableConfiguration JournalTableConfigurationUpdates req
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape UpdateObjectEncryptionRequest structure payload=ObjectEncryption
+m Bucket BucketName loc=uri req
+m Key ObjectKey loc=uri req
+m VersionId ObjectVersionId in=versionId out=versionId loc=querystring
+m ObjectEncryption ObjectEncryption req
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+shape UpdateObjectEncryptionResponse structure
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+shape UploadIdMarker string
+shape UploadPartCopyOutput structure payload=CopyPartResult
+m CopySourceVersionId CopySourceVersionId in=x-amz-copy-source-version-id out=x-amz-copy-source-version-id loc=header
+m CopyPartResult CopyPartResult
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+shape UploadPartCopyRequest structure
+m Bucket BucketName loc=uri req
+m CopySource CopySource in=x-amz-copy-source out=x-amz-copy-source loc=header req
+m CopySourceIfMatch CopySourceIfMatch in=x-amz-copy-source-if-match out=x-amz-copy-source-if-match loc=header
+m CopySourceIfModifiedSince CopySourceIfModifiedSince in=x-amz-copy-source-if-modified-since out=x-amz-copy-source-if-modified-since loc=header
+m CopySourceIfNoneMatch CopySourceIfNoneMatch in=x-amz-copy-source-if-none-match out=x-amz-copy-source-if-none-match loc=header
+m CopySourceIfUnmodifiedSince CopySourceIfUnmodifiedSince in=x-amz-copy-source-if-unmodified-since out=x-amz-copy-source-if-unmodified-since loc=header
+m CopySourceRange CopySourceRange in=x-amz-copy-source-range out=x-amz-copy-source-range loc=header
+m Key ObjectKey loc=uri req
+m PartNumber PartNumber in=partNumber out=partNumber loc=querystring req
+m UploadId MultipartUploadId in=uploadId out=uploadId loc=querystring req
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m CopySourceSSECustomerAlgorithm CopySourceSSECustomerAlgorithm in=x-amz-copy-source-server-side-encryption-customer-algorithm out=x-amz-copy-source-server-side-encryption-customer-algorithm loc=header
+m CopySourceSSECustomerKey CopySourceSSECustomerKey in=x-amz-copy-source-server-side-encryption-customer-key out=x-amz-copy-source-server-side-encryption-customer-key loc=header
+m CopySourceSSECustomerKeyMD5 CopySourceSSECustomerKeyMD5 in=x-amz-copy-source-server-side-encryption-customer-key-MD5 out=x-amz-copy-source-server-side-encryption-customer-key-MD5 loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+m ExpectedSourceBucketOwner AccountId in=x-amz-source-expected-bucket-owner out=x-amz-source-expected-bucket-owner loc=header
+shape UploadPartOutput structure
+m ServerSideEncryption ServerSideEncryption in=x-amz-server-side-encryption out=x-amz-server-side-encryption loc=header
+m ETag ETag loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-server-side-encryption-aws-kms-key-id out=x-amz-server-side-encryption-aws-kms-key-id loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-server-side-encryption-bucket-key-enabled out=x-amz-server-side-encryption-bucket-key-enabled loc=header
+m RequestCharged RequestCharged in=x-amz-request-charged out=x-amz-request-charged loc=header
+m VersionId ObjectVersionId in=x-amz-version-id out=x-amz-version-id loc=header
+shape UploadPartRequest structure payload=Body
+m Body Body
+m Bucket BucketName loc=uri req
+m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
+m ContentMD5 ContentMD5 in=Content-MD5 out=Content-MD5 loc=header
+m ChecksumAlgorithm ChecksumAlgorithm in=x-amz-sdk-checksum-algorithm out=x-amz-sdk-checksum-algorithm loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-checksum-crc32 out=x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-checksum-crc32c out=x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-checksum-crc64nvme out=x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-checksum-sha1 out=x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-checksum-sha256 out=x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-checksum-sha512 out=x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-checksum-md5 out=x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-checksum-xxhash64 out=x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-checksum-xxhash3 out=x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-checksum-xxhash128 out=x-amz-checksum-xxhash128 loc=header
+m Key ObjectKey loc=uri req
+m PartNumber PartNumber in=partNumber out=partNumber loc=querystring req
+m UploadId MultipartUploadId in=uploadId out=uploadId loc=querystring req
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-server-side-encryption-customer-algorithm out=x-amz-server-side-encryption-customer-algorithm loc=header
+m SSECustomerKey SSECustomerKey in=x-amz-server-side-encryption-customer-key out=x-amz-server-side-encryption-customer-key loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-server-side-encryption-customer-key-MD5 out=x-amz-server-side-encryption-customer-key-MD5 loc=header
+m RequestPayer RequestPayer in=x-amz-request-payer out=x-amz-request-payer loc=header
+m ExpectedBucketOwner AccountId in=x-amz-expected-bucket-owner out=x-amz-expected-bucket-owner loc=header
+shape UseSourceMultiRegionKey structure
+m Status UseSourceMultiRegionKeyStatus req
+shape UseSourceMultiRegionKeyStatus string
+shape UserMetadata list MetadataEntry m=MetadataEntry
+shape Value string
+shape VersionCount integer
+shape VersionIdMarker string
+shape VersioningConfiguration structure
+m MFADelete MFADelete in=MfaDelete out=MfaDelete
+m Status BucketVersioningStatus
+shape WebsiteConfiguration structure
+m ErrorDocument ErrorDocument
+m IndexDocument IndexDocument
+m RedirectAllRequestsTo RedirectAllRequestsTo
+m RoutingRules RoutingRules
+shape WebsiteRedirectLocation string
+shape WriteGetObjectResponseRequest structure payload=Body
+m RequestRoute RequestRoute in=x-amz-request-route out=x-amz-request-route loc=header req
+m RequestToken RequestToken in=x-amz-request-token out=x-amz-request-token loc=header req
+m Body Body
+m StatusCode GetObjectResponseStatusCode in=x-amz-fwd-status out=x-amz-fwd-status loc=header
+m ErrorCode ErrorCode in=x-amz-fwd-error-code out=x-amz-fwd-error-code loc=header
+m ErrorMessage ErrorMessage in=x-amz-fwd-error-message out=x-amz-fwd-error-message loc=header
+m AcceptRanges AcceptRanges in=x-amz-fwd-header-accept-ranges out=x-amz-fwd-header-accept-ranges loc=header
+m CacheControl CacheControl in=x-amz-fwd-header-Cache-Control out=x-amz-fwd-header-Cache-Control loc=header
+m ContentDisposition ContentDisposition in=x-amz-fwd-header-Content-Disposition out=x-amz-fwd-header-Content-Disposition loc=header
+m ContentEncoding ContentEncoding in=x-amz-fwd-header-Content-Encoding out=x-amz-fwd-header-Content-Encoding loc=header
+m ContentLanguage ContentLanguage in=x-amz-fwd-header-Content-Language out=x-amz-fwd-header-Content-Language loc=header
+m ContentLength ContentLength in=Content-Length out=Content-Length loc=header
+m ContentRange ContentRange in=x-amz-fwd-header-Content-Range out=x-amz-fwd-header-Content-Range loc=header
+m ContentType ContentType in=x-amz-fwd-header-Content-Type out=x-amz-fwd-header-Content-Type loc=header
+m ChecksumCRC32 ChecksumCRC32 in=x-amz-fwd-header-x-amz-checksum-crc32 out=x-amz-fwd-header-x-amz-checksum-crc32 loc=header
+m ChecksumCRC32C ChecksumCRC32C in=x-amz-fwd-header-x-amz-checksum-crc32c out=x-amz-fwd-header-x-amz-checksum-crc32c loc=header
+m ChecksumCRC64NVME ChecksumCRC64NVME in=x-amz-fwd-header-x-amz-checksum-crc64nvme out=x-amz-fwd-header-x-amz-checksum-crc64nvme loc=header
+m ChecksumSHA1 ChecksumSHA1 in=x-amz-fwd-header-x-amz-checksum-sha1 out=x-amz-fwd-header-x-amz-checksum-sha1 loc=header
+m ChecksumSHA256 ChecksumSHA256 in=x-amz-fwd-header-x-amz-checksum-sha256 out=x-amz-fwd-header-x-amz-checksum-sha256 loc=header
+m ChecksumSHA512 ChecksumSHA512 in=x-amz-fwd-header-x-amz-checksum-sha512 out=x-amz-fwd-header-x-amz-checksum-sha512 loc=header
+m ChecksumMD5 ChecksumMD5 in=x-amz-fwd-header-x-amz-checksum-md5 out=x-amz-fwd-header-x-amz-checksum-md5 loc=header
+m ChecksumXXHASH64 ChecksumXXHASH64 in=x-amz-fwd-header-x-amz-checksum-xxhash64 out=x-amz-fwd-header-x-amz-checksum-xxhash64 loc=header
+m ChecksumXXHASH3 ChecksumXXHASH3 in=x-amz-fwd-header-x-amz-checksum-xxhash3 out=x-amz-fwd-header-x-amz-checksum-xxhash3 loc=header
+m ChecksumXXHASH128 ChecksumXXHASH128 in=x-amz-fwd-header-x-amz-checksum-xxhash128 out=x-amz-fwd-header-x-amz-checksum-xxhash128 loc=header
+m DeleteMarker DeleteMarker in=x-amz-fwd-header-x-amz-delete-marker out=x-amz-fwd-header-x-amz-delete-marker loc=header
+m ETag ETag in=x-amz-fwd-header-ETag out=x-amz-fwd-header-ETag loc=header
+m Expires Expires in=x-amz-fwd-header-Expires out=x-amz-fwd-header-Expires loc=header
+m Expiration Expiration in=x-amz-fwd-header-x-amz-expiration out=x-amz-fwd-header-x-amz-expiration loc=header
+m LastModified LastModified in=x-amz-fwd-header-Last-Modified out=x-amz-fwd-header-Last-Modified loc=header
+m MissingMeta MissingMeta in=x-amz-fwd-header-x-amz-missing-meta out=x-amz-fwd-header-x-amz-missing-meta loc=header
+m Metadata Metadata in=x-amz-meta- out=x-amz-meta- loc=headers
+m ObjectLockMode ObjectLockMode in=x-amz-fwd-header-x-amz-object-lock-mode out=x-amz-fwd-header-x-amz-object-lock-mode loc=header
+m ObjectLockLegalHoldStatus ObjectLockLegalHoldStatus in=x-amz-fwd-header-x-amz-object-lock-legal-hold out=x-amz-fwd-header-x-amz-object-lock-legal-hold loc=header
+m ObjectLockRetainUntilDate ObjectLockRetainUntilDate in=x-amz-fwd-header-x-amz-object-lock-retain-until-date out=x-amz-fwd-header-x-amz-object-lock-retain-until-date loc=header
+m PartsCount PartsCount in=x-amz-fwd-header-x-amz-mp-parts-count out=x-amz-fwd-header-x-amz-mp-parts-count loc=header
+m ReplicationStatus ReplicationStatus in=x-amz-fwd-header-x-amz-replication-status out=x-amz-fwd-header-x-amz-replication-status loc=header
+m RequestCharged RequestCharged in=x-amz-fwd-header-x-amz-request-charged out=x-amz-fwd-header-x-amz-request-charged loc=header
+m Restore Restore in=x-amz-fwd-header-x-amz-restore out=x-amz-fwd-header-x-amz-restore loc=header
+m ServerSideEncryption ServerSideEncryption in=x-amz-fwd-header-x-amz-server-side-encryption out=x-amz-fwd-header-x-amz-server-side-encryption loc=header
+m SSECustomerAlgorithm SSECustomerAlgorithm in=x-amz-fwd-header-x-amz-server-side-encryption-customer-algorithm out=x-amz-fwd-header-x-amz-server-side-encryption-customer-algorithm loc=header
+m SSEKMSKeyId SSEKMSKeyId in=x-amz-fwd-header-x-amz-server-side-encryption-aws-kms-key-id out=x-amz-fwd-header-x-amz-server-side-encryption-aws-kms-key-id loc=header
+m SSECustomerKeyMD5 SSECustomerKeyMD5 in=x-amz-fwd-header-x-amz-server-side-encryption-customer-key-MD5 out=x-amz-fwd-header-x-amz-server-side-encryption-customer-key-MD5 loc=header
+m StorageClass StorageClass in=x-amz-fwd-header-x-amz-storage-class out=x-amz-fwd-header-x-amz-storage-class loc=header
+m TagCount TagCount in=x-amz-fwd-header-x-amz-tagging-count out=x-amz-fwd-header-x-amz-tagging-count loc=header
+m VersionId ObjectVersionId in=x-amz-fwd-header-x-amz-version-id out=x-amz-fwd-header-x-amz-version-id loc=header
+m BucketKeyEnabled BucketKeyEnabled in=x-amz-fwd-header-x-amz-server-side-encryption-bucket-key-enabled out=x-amz-fwd-header-x-amz-server-side-encryption-bucket-key-enabled loc=header
+shape WriteOffsetBytes long
+shape Years integer
+page ListBuckets in=ContinuationToken out=ContinuationToken limit=MaxBuckets result=Buckets
+page ListDirectoryBuckets in=ContinuationToken out=ContinuationToken limit=MaxDirectoryBuckets result=Buckets
+page ListObjectAnnotations in=ContinuationToken out=NextContinuationToken limit=MaxAnnotationResults result=Annotations
+page ListParts in=PartNumberMarker out=NextPartNumberMarker limit=MaxParts result=Parts
+wait BucketExists op=HeadBucket delay=5 max=20
+a success status - 200
+a success status - 301
+a success status - 403
+a retry status - 404
+wait BucketNotExists op=HeadBucket delay=5 max=20
+a success status - 404
+wait ObjectExists op=HeadObject delay=5 max=20
+a success status - 200
+a retry status - 404
+wait ObjectNotExists op=HeadObject delay=5 max=20
+a success status - 404

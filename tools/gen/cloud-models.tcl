@@ -172,7 +172,8 @@ proc shape_records {name shape protocol} {
         set member [jmember $shape member]
         set line "shape [esc $name] list [esc [jstr $member shape -]]"
         if {[jhas $member locationName]} {append line " m=[esc [jstr $member locationName]]"}
-        if {[truthy [jmember $member flattened]]} {append line " flat"}
+        # botocore puts `flattened` on the list, and the fixture on its member.
+        if {[truthy [jmember $shape flattened]] || [truthy [jmember $member flattened]]} {append line " flat"}
         return [list $line]
     }
     if {$kind eq "map"} {
@@ -232,8 +233,27 @@ set shapes [jmember $model shapes]
 set endpoint [jstr $metadata endpointPrefix -]
 set signname [expr {[jhas $metadata signingName] ? [jstr $metadata signingName] : $endpoint}]
 
+# The XML namespace of the service. The model of S3 has it only on the
+# elements at the root of a body: the input of an operation, or a member.
+# A namespace with a prefix is that of an attribute.
+proc xmlns {metadata operations shapes} {
+    if {[jhas $metadata xmlNamespace]} {return [jstr $metadata xmlNamespace]}
+    set places {}
+    foreach name [jkeys $operations] {lappend places [jmember [jmember $operations $name] input]}
+    foreach name [jkeys $shapes] {
+        set members [jmember [jmember $shapes $name] members]
+        foreach m [jkeys $members] {lappend places [jmember $members $m]}
+    }
+    set found {}
+    foreach place $places {
+        set ns [jmember $place xmlNamespace]
+        if {[jhas $ns uri] && ![jhas $ns prefix]} {dict set found [jstr $ns uri] 1}
+    }
+    return [expr {[dict size $found] == 1 ? [lindex $found 0] : "-"}]
+}
+
 set lines [list "ztcl-cloud-table 1" "provider aws" \
-    "service [esc $service] protocol=[esc $protocol] version=[esc [jstr $metadata apiVersion -]] prefix=[esc $endpoint] sign=v4 signname=[esc $signname] target=[esc [jstr $metadata targetPrefix -]] json=[esc [jstr $metadata jsonVersion -]] xmlns=[esc [jstr $metadata xmlNamespace -]]"]
+    "service [esc $service] protocol=[esc $protocol] version=[esc [jstr $metadata apiVersion -]] prefix=[esc $endpoint] sign=v4 signname=[esc $signname] target=[esc [jstr $metadata targetPrefix -]] json=[esc [jstr $metadata jsonVersion -]] xmlns=[esc [xmlns $metadata $operations $shapes]]"]
 
 set opnames [lsort -ascii [jkeys $operations]]
 foreach name $opnames {

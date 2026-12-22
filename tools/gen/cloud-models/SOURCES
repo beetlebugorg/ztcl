@@ -1,0 +1,10 @@
+# The model files of the tables in src/cloud/models/: SERVICE FILE URL SHA256.
+# botocore 1.45.6, Apache-2.0. tools/fetch/fetch-cloud-models.tcl reads this list.
+ec2 service-2.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/ec2/2016-11-15/service-2.json 3536d6d0e153b99baad8cf8e575c114fdc76f4bd8bb5c782a1a2f5630e771b99
+ec2 paginators-1.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/ec2/2016-11-15/paginators-1.json e368be5294a4d4d44b95b982b1a6f95d5dbb64c28dc785e5cb9d36b9b809ce1c
+ec2 waiters-2.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/ec2/2016-11-15/waiters-2.json 76e34a0b8a58765f8a8340a9e8acf9975c64aa4e616510203052971372405e31
+s3 service-2.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/s3/2006-03-01/service-2.json 958daa02a59b136585ca9f94def779891067ccfc966e2af4e75de1d44059c8f6
+s3 paginators-1.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/s3/2006-03-01/paginators-1.json da6508078ead5a6c9d5f9edddcb436e5994584486096c5a26fe1f02c29c4b0c8
+s3 waiters-2.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/s3/2006-03-01/waiters-2.json 9b44492319c95bbbba7a62e3635db4d6b99f78ac60cf57fb54353ba8a24e2387
+sts service-2.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/sts/2011-06-15/service-2.json aa893ec606020695cc11d9e049dd01387daf4e79626d213f81f4dd7f5e8202b9
+sts paginators-1.json https://raw.githubusercontent.com/boto/botocore/1.45.6/botocore/data/sts/2011-06-15/paginators-1.json 84843b01b2c1b18e1f3d234b54c834752e399ba72364a1538dba7764b878ce3f

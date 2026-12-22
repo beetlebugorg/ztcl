@@ -235,7 +235,7 @@ pub fn scalarOf(a: Allocator, s: *const table.Shape, text: []const u8) ReadError
 }
 
 /// A time of the years 1 to 9999.
-const Time = struct {
+pub const Time = struct {
     /// Unix seconds, rounded down.
     secs: i64,
     nanos: u32 = 0,
@@ -245,7 +245,7 @@ const Time = struct {
 
     /// `YYYY-MM-DDTHH:MM:SS`, an optional fraction, and `Z`, or a decimal
     /// count of Unix seconds with an optional sign and fraction.
-    fn parse(text: []const u8) ?Time {
+    pub fn parse(text: []const u8) ?Time {
         var time = if (std.mem.endsWith(u8, text, "Z")) iso(text[0 .. text.len - 1]) else unix(text);
         if (time) |*t| if (t.secs < first or t.secs > last) return null;
         return time;
@@ -320,7 +320,7 @@ const Time = struct {
         return std.fmt.parseInt(u16, digits, 10) catch unreachable;
     }
 
-    fn write(time: Time, a: Allocator, form: TimeForm) error{OutOfMemory}![]const u8 {
+    pub fn write(time: Time, a: Allocator, form: TimeForm) error{OutOfMemory}![]const u8 {
         if (form == .unix) return time.writeUnix(a);
         // The calendar has a cycle of 400 years, and std.time.epoch starts
         // at 1970.

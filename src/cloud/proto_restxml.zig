@@ -212,12 +212,24 @@ pub fn decode(a: Allocator, t: *const table.Table, op: *const table.Op, ans: wir
         if (std.mem.eql(u8, root.name, "Error")) return error.Response;
         if (payload) |m| {
             try out.append(a, .{ .key = m.name, .val = try pq.valueOf(a, t, t.shape(m.shape), root, .rest) });
+        } else if (rootMember(s, root)) |m| {
+            try out.append(a, .{ .key = m.name, .val = try pq.valueOf(a, t, t.shape(m.shape), root, .rest) });
         } else {
             try pq.members(a, t, s, root, .rest, &out);
         }
     }
     rest.sort(s, out.items);
     return .{ .map = out.items };
+}
+
+/// The member that is the root element itself. The answer of
+/// GetBucketLocation has the region as the text of its root. See the sample
+/// response at
+/// https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketLocation.html
+fn rootMember(s: *const table.Shape, root: xml.Node) ?*const table.Member {
+    if (root.children.len > 0 or root.text.len == 0) return null;
+    for (s.members) |*m| if (m.loc == .body and std.mem.eql(u8, m.out, root.name)) return m;
+    return null;
 }
 
 /// The error of an answer with a status of 300 and up.

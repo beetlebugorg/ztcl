@@ -21,6 +21,7 @@ test {
     _ = @import("cloud/table.zig");
     _ = @import("cloud/val.zig");
     _ = @import("cloud/models.zig");
+    _ = @import("cloud/models_tests.zig");
     _ = @import("cloud/proto_query.zig");
     _ = @import("cloud/wire.zig");
     _ = @import("cloud/rest.zig");

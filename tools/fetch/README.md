@@ -48,6 +48,18 @@ zig build tls-x509-test -- "$(zig-out/bin/ztcl --allow file,channels,exec --tcls
 
 Not run here: the check `tls-x509` of `./dev check` runs it. It prints the path of the file.
 
+## fetch-cloud-models.tcl
+
+Downloads the AWS model files of `tools/gen/cloud-models/SOURCES` (botocore, Apache-2.0) into `zig-out/cloud-models` and prints the folder. It has one folder for each service.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-cloud-models.tcl [DIR]
+```
+
+```text
+/home/user/ztcl/zig-out/cloud-models
+```
+
 ## tzdata-update.tcl
 
 Makes the zone data of the build (`src/tzdata/zones.bin` and `src/tzdata/VERSION`) from a signed release of tzdata. It fetches tzcode and tzdata from IANA, checks each signature with the key of the tz project, builds `zic`, and packs the zones with `zig build tzpack`.
