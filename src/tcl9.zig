@@ -318,7 +318,9 @@ fn cmdConst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .traced => |t| {
                 if (t.inner == .arr) return it.failCode("TCL LOOKUP CONST", "can't make constant \"{s}\": variable is array", .{full});
                 if (t.constant and t.inner == .val) return Value.empty;
+                if (t.inner == .val) return it.failCode("TCL LOOKUP CONST", "can't make constant \"{s}\": variable already exists", .{full});
             },
+            .val, .owned => return it.failCode("TCL LOOKUP CONST", "can't make constant \"{s}\": variable already exists", .{full}),
             else => {},
         }
     } else if (std.mem.indexOf(u8, name, "::") != null and !it.parentNsExists(name)) {
