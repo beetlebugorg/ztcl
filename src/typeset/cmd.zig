@@ -1801,6 +1801,25 @@ test "ztcl::typeset: book takes the keys of the look of a manual: colors, flags,
     try t.expectEqualStrings("table_grid is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {table_grid 2}"));
 }
 
+test "ztcl::typeset: the box of an aside has the same space above and below" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // The baselines of the paragraphs before and after the aside, and the
+    // box between them. The ascent is 0.72 and the descent 0.25 of 10
+    // points. The last line keeps its place on the grid of 13.5 points.
+    try t.expectEqualStrings("4.9 4.9 5.0", try outcome(&it,
+        \\set u [ztcl::pdf create -compress 0]
+        \\ztcl::typeset markdown $u "Before.\n\n> One.\n\nAfter." -fonts [list serif [ztcl::pdf font $u $bytes]] -style {page_h 600}
+        \\set b [ztcl::pdf bytes $u]
+        \\set ys [lmap {- y} [regexp -all -inline {Tf\n[\d.]+ ([\d.]+) Td} $b] {set y}]
+        \\regexp {([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re} $b - x y w h
+        \\set ys [lsort -real -decreasing $ys]
+        \\lassign $ys before in after
+        \\format "%.1f %.1f %.1f" [expr {$before - 2.5 - $y - $h}] [expr {$y - $after - 7.2}] [expr {($before - $after) / 13.5}]
+    ));
+}
+
 test "ztcl::typeset: book sets front matter, parts, and chapters on right-hand pages (#1591)" {
     var it: Interp = undefined;
     try testInterp(&it);

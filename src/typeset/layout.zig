@@ -927,7 +927,6 @@ pub const Ctx = struct {
                     }
                     c.stats.lines += @intCast(lines.items.len);
                     const nl: f32 = @floatFromInt(lines.items.len);
-                    // The lines sit on the grid inside the unit.
                     try c.addUnit(.{ .kind = .aside, .block = b, .chapter = chapter, .lines = try lines.toOwnedSlice(c.a), .height = nl * c.L() }, 0, .{ .chapter = chapter });
                     const last = &c.items.items[c.items.items.len - 1];
                     last.k = @as(u32, @intFromFloat(nl)) + 1;
@@ -2098,7 +2097,11 @@ pub const Ctx = struct {
             .aside => {
                 const b = u.block;
                 const n: f32 = @floatFromInt(u.lines.len);
-                const first_base = c.gridY(@floatFromInt(used + 1)) + (if (at_top) L_ else 0);
+                // The unit has one line more than its text. At the top of
+                // a page the line is the space below the box. After other
+                // text, half of it goes above the box and half below, so
+                // the text sits between the lines of the grid.
+                const first_base = c.gridY(@floatFromInt(used)) - (if (at_top) 0 else 0.5 * L_);
                 const last_base = first_base - (n - 1) * L_;
                 const pad = 0.42 * L_;
                 const box_top = first_base + c.bodyAsc() + pad;
