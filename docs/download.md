@@ -72,5 +72,5 @@ A release has about 30 files. You need none of these to run ztcl:
 |---|---|
 | `libztcl-…` and `libztcl8.6-…` | The library, for a program in C, Go, or Rust, or for a Tcl C extension ([Programs and SDKs](sdks.md)). |
 | `ztcl-runtime-…` and `ztcl-runtimes-….json` | The runtimes for `ztcl build`, which downloads them for you. The `speech` runtimes add speech to text. |
-| `ztcl-…-linux-musl.symbols.tar.gz` | The debug data of the Linux programs, to read a crash report ([A crash of ztcl](debugging.md#a-crash-of-ztcl)). |
+| `….symbols.tar.gz` | The debug data of the Linux programs and libraries, to read a crash report ([A crash of ztcl](debugging.md#a-crash-of-ztcl)). |
 | `SHA256SUMS` | The SHA-256 of each file. Check a download with `sha256sum -c SHA256SUMS --ignore-missing` (on macOS, `shasum -a 256 -c SHA256SUMS --ignore-missing`). |

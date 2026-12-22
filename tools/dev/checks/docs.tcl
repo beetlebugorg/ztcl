@@ -73,7 +73,8 @@ check sdks-doc docs {
     if {![llength $names]} { fail "no list of the files of a release in release.yml" }
     set missing {}
     foreach n $names {
-        if {[string match libztcl-* $n]} { set n libztcl-VERSION-TARGET.tar.gz }
+        if {[string match libztcl*.symbols.tar.gz $n]} { set n libztcl-VERSION-TARGET.symbols.tar.gz }
+        if {[string match libztcl-* $n] && ![string match *.symbols.tar.gz $n]} { set n libztcl-VERSION-TARGET.tar.gz }
         if {[string match libztcl8.6-* $n]} { set n libztcl8.6-VERSION-TARGET.tar.gz }
         if {[string match ztcl-runtime-* $n]} { set n ztcl-runtime-VERSION-TARGET.gz }
         if {[string first $n $page] < 0} { lappend missing $n }
