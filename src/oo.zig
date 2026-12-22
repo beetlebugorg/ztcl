@@ -1161,14 +1161,12 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     it.making_obj_ns = false;
     if (name_in == null) key = try ns;
     o.* = .{ .name = key, .ns = try ns, .class = class, .id = id };
-    // In Tcl 9.1 the namespace of an object finds the helpers (`callback`,
-    // `link`, ...) through its namespace path.
-    if (it.tcl9()) {
-        const path = try a.alloc([]const u8, 1);
-        path[0] = try it.internNs("oo::Helpers");
-        try it.spaces.index.pathSet(it, path);
-        it.setNsPath(it.nsRecord(o.ns).?, path);
-    }
+    // The namespace of an object finds the helpers (`callback`, `link`, ...
+    // of Tcl 9.1, and the procs of a script) through its namespace path.
+    const path = try a.alloc([]const u8, 1);
+    path[0] = try it.internNs("oo::Helpers");
+    try it.spaces.index.pathSet(it, path);
+    it.setNsPath(it.nsRecord(o.ns).?, path);
     // A new class can change the chains of the cache. A new object that
     // is no class is in no chain of another object, and its own cache
     // is empty.
@@ -3714,6 +3712,14 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("oo::copy", cmdCopy);
     for (slot_names) |n| try it.register(n[2..], rootCmd);
     try applyVersion(it);
+}
+
+/// Makes the state for a script that names a namespace of TclOO, such as
+/// `::oo::define`, before the first use of an object command: the start of
+/// an interpreter makes none of them.
+pub fn wake(it: *Interp, space: []const u8) Error!void {
+    if (it.oo != null or !std.mem.startsWith(u8, space, "oo::") or it.commands.get("oo::class") == null) return;
+    _ = try state(it);
 }
 
 /// Adds the stubs of the classes of the prelude for Tcl 9.1, or removes

@@ -5538,6 +5538,17 @@ test "a script in a deleted namespace makes nothing that stays (#2599)" {
     });
 }
 
+test "the namespaces of TclOO are there before the first object (#2599)" {
+    try checkOo(&.{
+        .{ "list [namespace exists ::oo::define] [namespace exists ::oo::objdefine] [namespace exists ::oo::Helpers]", "1 1 1", null },
+        .{ "proc ::oo::define::tagged {n} {uplevel 1 [list method $n {} {return [self method]}]}; oo::class create A {tagged q}; [A new] q", "q", null },
+        .{ "proc ::oo::objdefine::tag {n} {uplevel 1 [list method tag {} [list return $n]]}; oo::object create o; oo::objdefine o {tag 5}; o tag", "5", null },
+        .{ "proc ::oo::Helpers::cb {m args} {list [uplevel 1 {namespace which my}] $m {*}$args}; oo::class create A {method k {} {cb z 1}}; list [string match {*my z 1} [[A new] k]] [catch {cb} m] $m", "1 1 {invalid command name \"cb\"}", null },
+        .{ "namespace eval ::oo::Helpers {proc hi {} {return hi}}; oo::class create A {method k {} {hi}}; [A new] k", "hi", null },
+        .{ "llength [lsearch -all -inline [info commands ::oo::define::*] *::method]", "1", null },
+    });
+}
+
 test "a deleted namespace stays for each frame that runs in it (#2599)" {
     try checkOo(&.{
         .{ "oo::class create A {constructor {} {variable v 1; proc [namespace current]::h {} {return h}}; method f args {next; variable v; list [incr v] [h]}; filter f; method m {} {rename [self] {}}}; set r [list [[A new] m] [[A new] destroy]]; lappend r [info commands ::oo::*::h] [info vars ::oo::*::v]", "{2 h} {2 h} {} {}", null },
