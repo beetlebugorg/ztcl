@@ -577,6 +577,7 @@ pub fn deinit(it: *Interp) void {
         it.on_deinit = null;
         f(it);
     }
+    if (comptime cext_mod.supported) cext_mod.dropCommands(it);
     if (it.env_family) |f| @import("../envshare.zig").leave(it, f);
     @import("../observehook.zig").removed(it);
     @import("../observehook.zig").freeAside(it);

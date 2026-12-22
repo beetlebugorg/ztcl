@@ -208,6 +208,7 @@ fn finalize() void {
     grab();
     const all = live.toOwnedSlice(gpa) catch &.{};
     live_lock.unlock();
+    cext.keepCommands();
     for (all) |it| free(it);
 }
 
@@ -266,7 +267,7 @@ pub const slots = struct {
         // as in Tcl.
         if (it.nest != 0 or it == main_interp) {
             it.doomed = true;
-            it.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+            it.cancelEval(true, Interp.deleted_text) catch {};
             return;
         }
         grab();
@@ -281,7 +282,7 @@ pub const slots = struct {
         // last Tcl_Release, as in Tcl.
         if (mem.preserved(sh)) {
             it.doomed = true;
-            it.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+            it.cancelEval(true, Interp.deleted_text) catch {};
             mem.slots.Tcl_EventuallyFree(sh, @intFromPtr(&freeLater));
             return;
         }

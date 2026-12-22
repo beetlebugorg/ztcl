@@ -774,7 +774,7 @@ fn reap(x: *Interp) void {
 /// parent is (tclInterp.c, Tcl_DeleteInterp, DeleteInterpProc).
 fn doom(x: *Interp) void {
     x.doomed = true;
-    if (x.active != 0) x.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+    if (x.active != 0) x.cancelEval(true, Interp.deleted_text) catch {};
 }
 
 /// Removes a child and frees it, or frees it later when it is running.

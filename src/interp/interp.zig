@@ -1186,6 +1186,9 @@ pub const Interp = struct {
     /// The longest message of a cancel, in bytes.
     pub const cancel_max = 512;
 
+    /// The error of each eval in a deleted interpreter, as in Tcl.
+    pub const deleted_text = "attempt to call eval in deleted interpreter";
+
     /// The bits of `cancel_flags`.
     pub const cancel_bits = struct {
         pub const cancel: u32 = 1;

@@ -11,8 +11,9 @@
 # 8.6 it runs tests/libztcl/tommath86.c, the bignum functions of a
 # _tkinter of 8.6 (ztcl#1968), with the headers of the kit. At each
 # level it runs tests/libztcl/events.c, the event functions (ztcl#1969),
-# and tests/libztcl/limits.c, the limits of an interp on itself
-# (ztcl#2568).
+# tests/libztcl/limits.c, the limits of an interp on itself
+# (ztcl#2568), and tests/libztcl/deleted.c, the delete procs of the
+# commands of an interp (ztcl#2602).
 # Use: tools/libztcl/size9.sh [zig]
 # CC is the C compiler: cc by default, `zig cc` on Windows.
 # Exit status: 0 passed, 1 failed.
@@ -31,12 +32,13 @@ for level in 8.6 9.0 9.1; do
         continue
     fi
     # At 8.6, the bignum functions that a _tkinter of 8.6 imports.
-    tests="size9 new9 tommath9 events limits"
-    [ "$level" = 8.6 ] && tests="tommath86 events limits"
+    tests="size9 new9 tommath9 events limits deleted"
+    [ "$level" = 8.6 ] && tests="tommath86 events limits deleted"
     for t in $tests; do
         # tommath86 uses the headers of Tcl 8.6.16 of the kit.
         hdr=""
         [ "$t" = tommath86 ] && hdr="-I$root/packaging/libztcl/include"
+        [ "$t$level" = deleted8.6 ] && hdr="-DTCL86"
         case "$(uname)" in
         MINGW* | MSYS* | CYGWIN*)
             # The DLL of 8.6 is tcl86t, the name of a Tcl with threads.

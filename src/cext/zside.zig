@@ -287,6 +287,12 @@ pub fn command(it: *Interp, qualified: []const u8, f: interp_mod.NativeFn, ctx: 
     return c;
 }
 
+/// Each eval in a deleted interp fails. A cancel ends one eval only, so
+/// each eval sets it again.
+fn refuseDeleted(it: *Interp) void {
+    if (it.doomed) it.cancelEval(true, Interp.deleted_text) catch {};
+}
+
 /// Runs a script in the current frame, or at the global level with
 /// TCL_EVAL_GLOBAL. The compiled script of the same text comes from the
 /// text cache of the interp.
@@ -315,6 +321,7 @@ pub fn eval(it: *Interp, text: []const u8, flags: c_int, out: *Arg) i32 {
     }.f;
     if (flags & ALLOW_EXCEPTIONS != 0 and it.heap.scopes == 0) it.allow_exceptions = true;
     defer it.allow_exceptions = false;
+    refuseDeleted(it);
     if (run(it, text, flags & TCL_EVAL_GLOBAL != 0)) |v| {
         put(it, v, out);
         return 0;
@@ -348,6 +355,7 @@ pub fn evalWords(it: *Interp, text: []const u8, words: *const Arg, flags: c_int,
             return i.evalScript(s);
         }
     }.f;
+    refuseDeleted(it);
     if (run(it, text, words.*, flags & TCL_EVAL_GLOBAL != 0)) |v| {
         put(it, v, out);
         return 0;
@@ -356,6 +364,12 @@ pub fn evalWords(it: *Interp, text: []const u8, words: *const Arg, flags: c_int,
 
 /// Deletes command `name`.
 pub fn delete(it: *Interp, name: []const u8, out: *Arg) i32 {
+    // A delete proc can delete another command of its deleted interp: the
+    // `rename` is no eval of the script.
+    if (it.doomed) {
+        var msg: [Interp.cancel_max]u8 = undefined;
+        _ = it.takeCancel(&msg);
+    }
     var buf: std.ArrayList(u8) = .empty;
     buf.appendSlice(it.alloc(), "rename ") catch |e| return codeOf(it, e, out);
     value.appendElement(it.alloc(), &buf, name, false) catch |e| return codeOf(it, e, out);
