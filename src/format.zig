@@ -14,6 +14,7 @@ const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const expr = @import("expr.zig");
 const bigint = @import("bigint.zig");
+const stringcmd = @import("stringcmd.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -70,6 +71,10 @@ const Args = struct {
     pub fn number(s: Args, k: usize) Error!?Value {
         return s.argv[k].asNumber();
     }
+    /// Charges `n` bytes of padding before they are written.
+    pub fn work(s: Args, n: usize) Error!void {
+        return stringcmd.chargeWork(s.it, n);
+    }
     pub fn fail(s: Args, comptime fmt: []const u8, args: anytype) Error {
         return s.it.fail(fmt, args);
     }
@@ -82,8 +87,8 @@ const Args = struct {
 /// The text of the format string `f` with `n` arguments from `src`. The
 /// source has the functions of `Args`: the text, the int, the integer
 /// value, and the number of argument `k`, the low 64 bits and the digits
-/// of an integer value, `narrow` for the sizes of Tcl 9.1, and `fail`
-/// for an error message. The C packages
+/// of an integer value, `narrow` for the sizes of Tcl 9.1, `work` for
+/// the compute units, and `fail` for an error message. The C packages
 /// of `src/cext` have their own source.
 pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]const u8 {
     // The text of the format string and about 16 bytes for each argument:
@@ -157,7 +162,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
             sp.width = @min(sp.width * 10 + (f[i] - '0'), 1 << 40);
         }
-        if (sp.width > 1 << 28) return src.fail("max size for a Tcl value exceeded", .{});
+        if (sp.width > max_size) return src.fail("max size for a Tcl value exceeded", .{});
         if (i < f.len and f[i] == '.') {
             i += 1;
             var p: usize = 0;
@@ -172,10 +177,10 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                     w = try src.int(next);
                     next += 1;
                 }
-                p = @intCast(std.math.clamp(w, 0, 1 << 20));
+                p = @intCast(std.math.clamp(w, 0, 1 << 40));
                 i += 1;
             } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
-                p = @min(p * 10 + (f[i] - '0'), 1 << 20);
+                p = @min(p * 10 + (f[i] - '0'), 1 << 40);
             }
             sp.prec = p;
         }
@@ -223,7 +228,15 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         }
         var sign: []const u8 = "";
         var body: []const u8 = "";
-        var numeric = true;
+        // The zeros of the precision before the body, or in a float after
+        // its digits, and the exponent that follows them.
+        var zeros: usize = 0;
+        var tail: []const u8 = "";
+        const kind: enum { text, int, float } = switch (conv) {
+            's', 'c' => .text,
+            'd', 'i', 'u', 'x', 'X', 'o', 'b' => .int,
+            else => .float,
+        };
         sw: switch (conv) {
             's' => {
                 body = try src.str(arg_at);
@@ -236,7 +249,6 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                     }
                     body = body[0..@min(end, body.len)];
                 }
-                numeric = false;
             },
             'c' => {
                 const cp = try src.int(arg_at);
@@ -245,7 +257,6 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 const c: u21 = if (cp < 0 or cp > 0x10ffff) 0xfffd else @intCast(cp);
                 const nb = std.unicode.wtf8Encode(c, &b) catch unreachable;
                 body = try a.dupe(u8, b[0..nb]);
-                numeric = false;
             },
             'd', 'i' => {
                 const iv = try src.intArg(arg_at);
@@ -325,43 +336,55 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 const neg = std.math.signbit(x) and !std.math.isNan(x);
                 sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
                 x = @abs(x);
-                body = if (conv == 'f' and !sp.alt) fastFixed(&digit_buf, x, sp.prec orelse 6) orelse try formatFloat(a, x, conv, sp.prec, sp.alt) else try formatFloat(a, x, conv, sp.prec, sp.alt);
+                const prec = sp.prec orelse 6;
+                const kept = @min(prec, max_prec);
+                body = (if (conv == 'f' and !sp.alt) fastFixed(&digit_buf, x, prec) else null) orelse try formatFloat(a, x, conv, kept, sp.alt);
+                // The digits after `kept` are zeros, which %g drops.
+                if (prec > kept and std.math.isFinite(x) and (sp.alt or conv | 0x20 != 'g')) {
+                    zeros = prec - kept;
+                    const e = std.mem.indexOfAny(u8, body, "eE") orelse body.len;
+                    tail = body[e..];
+                    body = body[0..e];
+                }
                 if (std.math.isNan(x) or std.math.isInf(x)) sp.zero = false;
             },
         }
-        if (numeric and sp.prec != null and std.mem.indexOfScalar(u8, "diuxXob", conv) != null) {
+        if (kind == .int and sp.prec != null) {
             // The precision of an integer is the least count of digits.
-            if (body.len < sp.prec.?) {
-                const z = try a.alloc(u8, sp.prec.? - body.len);
-                @memset(z, '0');
-                body = try std.mem.concat(a, u8, &.{ z, body });
-            }
+            zeros = sp.prec.? -| body.len;
             sp.zero = false;
         }
         // Tcl 9 lets the flag 0 win over `-` for an integer.
-        if (nine and sp.zero and sp.left and std.mem.indexOfScalar(u8, "diuxXob", conv) != null) sp.left = false;
+        if (nine and sp.zero and sp.left and kind == .int) sp.left = false;
+        if (zeros > max_size) return src.fail("max size for a Tcl value exceeded", .{});
         // The width counts characters.
-        var len = sign.len;
+        var len = sign.len + zeros + tail.len;
         for (body) |ch| {
             if (ch & 0xC0 != 0x80) len += 1;
         }
-        const pad = if (sp.width > len) sp.width - len else 0;
-        if (sp.left) {
-            try out.appendSlice(a, sign);
-            try out.appendSlice(a, body);
-            try out.appendNTimes(a, ' ', pad);
-        } else if (sp.zero) {
-            try out.appendSlice(a, sign);
-            try out.appendNTimes(a, '0', pad);
-            try out.appendSlice(a, body);
-        } else {
-            try out.appendNTimes(a, ' ', pad);
-            try out.appendSlice(a, sign);
-            try out.appendSlice(a, body);
-        }
+        const pad = sp.width -| len;
+        // The digits of a float come before its zeros, and the digits of
+        // an integer after them.
+        try src.work(pad + zeros);
+        try out.ensureUnusedCapacity(a, pad + sign.len + zeros + body.len + tail.len);
+        if (!sp.left and !sp.zero) out.appendNTimesAssumeCapacity(' ', pad);
+        out.appendSliceAssumeCapacity(sign);
+        if (!sp.left and sp.zero) out.appendNTimesAssumeCapacity('0', pad);
+        if (kind == .float) out.appendSliceAssumeCapacity(body);
+        out.appendNTimesAssumeCapacity('0', zeros);
+        if (kind != .float) out.appendSliceAssumeCapacity(body);
+        out.appendSliceAssumeCapacity(tail);
+        if (sp.left) out.appendNTimesAssumeCapacity(' ', pad);
     }
     return out.items;
 }
+
+/// The most characters of a width, and the most zeros of a precision.
+const max_size = 1 << 28;
+
+/// No digit after this count of decimals or of significant digits is
+/// other than 0: the last bit of a double is 2^-1074.
+const max_prec = 1100;
 
 const pow10 = [_]f64{ 1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15 };
 const pow10_int = [_]u64{ 1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15 };
@@ -452,11 +475,11 @@ fn rounded(buf: *[max_digits]u8, x: f64, n: usize, point: bool) Decimal {
 }
 
 /// Formats a double that is not negative as %f, %e, or %g does.
-pub fn formatFloat(a: std.mem.Allocator, x: f64, conv: u8, prec_in: ?usize, alt: bool) std.mem.Allocator.Error![]const u8 {
+pub fn formatFloat(a: std.mem.Allocator, x: f64, conv: u8, prec_in: usize, alt: bool) std.mem.Allocator.Error![]const u8 {
     const upper = conv == 'E' or conv == 'G';
     if (std.math.isNan(x)) return if (upper) "NAN" else "nan";
     if (std.math.isInf(x)) return if (upper) "INF" else "inf";
-    var prec: usize = @min(prec_in orelse 6, 300);
+    var prec = prec_in;
     var buf: [max_digits]u8 = undefined;
     switch (conv) {
         'f' => return fixed(a, rounded(&buf, x, prec, true), prec, alt),

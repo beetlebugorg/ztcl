@@ -623,6 +623,8 @@ const ObjArgs = struct {
         if (obj.Tcl_GetDoubleFromObj(null, s.objv[k], &d) != OK) return null;
         return .{ .double = d };
     }
+    /// The padding of a C package uses no compute units.
+    pub fn work(_: ObjArgs, _: usize) error{ Format, OutOfMemory }!void {}
     pub fn fail(s: ObjArgs, comptime fmt: []const u8, args: anytype) error{ Format, OutOfMemory } {
         s.msg.* = try std.fmt.allocPrint(s.a, fmt, args);
         return error.Format;
