@@ -365,3 +365,13 @@ test "scan gives an underflow where the text of a number ends (ztcl#2599)" {
         .{ "scan nan %f", "{}", "{}" },
     });
 }
+
+test "scan reads a prefix with no digit as the digit 0 (ztcl#2599)" {
+    try check(0, &.{
+        .{ "scan 0x %x", "0", "0" },
+        .{ "scan 0xg %x%s", "0 xg", "0 xg" },
+        .{ "scan -0xg %i%s", "0 xg", "0 xg" },
+        .{ "scan 0b2 %b%s", "0 b2", "0 b2" },
+        .{ "scan 0x1 %2x%s", "0 x1", "0 x1" },
+    });
+}
