@@ -266,6 +266,12 @@ pub const Manifest = struct {
     /// `--tensor-threads`, or 0 for the default of the library, 1
     /// (ztcl#1858).
     tensor_threads: u32 = 0,
+    /// The time limit of a pipeline in milliseconds, or 0 for no limit:
+    /// the key `exec-timeout` of a project (ztcl#1370).
+    exec_timeout: u32 = 0,
+    /// The environment of the programs of `exec`, one line `exec_env
+    /// NAME=VALUE` for each variable: the key `exec-env` of a project.
+    exec_env: []const [:0]const u8 = &.{},
 
     pub fn write(m: Manifest, a: Allocator) Allocator.Error![]u8 {
         var out: std.ArrayList(u8) = .empty;
@@ -279,6 +285,8 @@ pub const Manifest = struct {
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
         if (m.tensor_threads > 0) try out.print(a, "tensor_threads {d}\n", .{m.tensor_threads});
+        if (m.exec_timeout > 0) try out.print(a, "exec_timeout {d}\n", .{m.exec_timeout});
+        for (m.exec_env) |v| try out.print(a, "exec_env {s}\n", .{v});
         return out.items;
     }
 
@@ -286,6 +294,7 @@ pub const Manifest = struct {
     pub fn parse(a: Allocator, text: []const u8) Allocator.Error!Manifest {
         var m: Manifest = .{};
         var scripts: std.ArrayList([]const u8) = .empty;
+        var exec_env: std.ArrayList([:0]const u8) = .empty;
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |line| {
             const sp = std.mem.indexOfScalar(u8, line, ' ') orelse continue;
@@ -301,7 +310,10 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
             if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
+            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = std.fmt.parseInt(u32, val, 10) catch 0;
+            if (std.mem.eql(u8, key, "exec_env")) try exec_env.append(a, try a.dupeSentinel(u8, val, 0));
         }
+        m.exec_env = exec_env.items;
         m.scripts = scripts.items;
         return m;
     }
@@ -327,7 +339,8 @@ pub const DescribeError = error{ NotProgram, BadPayload } || Allocator.Error;
 
 /// The text of `ztcl version -m` for the bytes of a program of `ztcl
 /// build`: the Tcl release, the capabilities, the JIT, the root folder,
-/// and the scripts of its manifest, one on each line. `a` is an arena.
+/// the network policy, the settings of `exec`, and the scripts of its
+/// manifest, one on each line. `a` is an arena.
 pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     const at = findSlot(bin) catch return error.NotProgram;
     const off = std.mem.readInt(u64, bin[at + 16 ..][0..8], .little);
@@ -349,6 +362,9 @@ pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     if (m.root) |r| try out.print(a, "root {s}\n", .{r});
     if (m.read_only.len > 0) try out.print(a, "read_only {s}\n", .{m.read_only});
     if (m.writable.len > 0) try out.print(a, "write {s}\n", .{m.writable});
+    if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
+    if (m.exec_timeout > 0) try out.print(a, "exec_timeout {d}\n", .{m.exec_timeout});
+    for (m.exec_env) |v| try out.print(a, "exec_env {s}\n", .{v});
     for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
     return out.items;
 }
@@ -477,6 +493,16 @@ test "buildnative: the manifest" {
     try std.testing.expectEqualStrings("script main.tcl\ntensor_threads 6\n", tt_text);
     try std.testing.expectEqual(@as(u32, 6), (try Manifest.parse(arena.allocator(), tt_text)).tensor_threads);
     try std.testing.expectEqual(@as(u32, 0), dflt.tensor_threads);
+    // The settings of exec: a line for each variable (ztcl#1370).
+    const ex: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_timeout = 500, .exec_env = &.{ "PATH=/bin", "A=b c" } };
+    const ex_text = try ex.write(arena.allocator());
+    try std.testing.expectEqualStrings("script main.tcl\nexec_timeout 500\nexec_env PATH=/bin\nexec_env A=b c\n", ex_text);
+    const ex_back = try Manifest.parse(arena.allocator(), ex_text);
+    try std.testing.expectEqual(@as(u32, 500), ex_back.exec_timeout);
+    try std.testing.expectEqual(@as(usize, 2), ex_back.exec_env.len);
+    try std.testing.expectEqualStrings("A=b c", ex_back.exec_env[1]);
+    try std.testing.expectEqual(@as(u32, 0), dflt.exec_timeout);
+    try std.testing.expectEqual(@as(usize, 0), dflt.exec_env.len);
 }
 
 test "buildnative: the version line and the manifest of a program for ztcl version" {
@@ -495,7 +521,7 @@ test "buildnative: the version line and the manifest of a program for ztcl versi
     try std.testing.expect(std.mem.indexOfScalar(u8, line, '\n') == null);
 
     // A program: a file with the slot, and a zip with the manifest.
-    const manifest: Manifest = .{ .scripts = &.{ "main.tcl", "lib/util.tcl" }, .allow = "file,channels", .jit = false, .tcl = .v8_6 };
+    const manifest: Manifest = .{ .scripts = &.{ "main.tcl", "lib/util.tcl" }, .allow = "file,channels", .jit = false, .tcl = .v8_6, .net = "any", .exec_timeout = 500, .exec_env = &.{"PATH=/bin"} };
     const payload = try @import("../zipwrite.zig").write(a, &.{
         .{ .name = "main.tcl", .data = "puts hi\n" },
         .{ .name = manifest_name, .data = try manifest.write(a) },
@@ -507,7 +533,7 @@ test "buildnative: the version line and the manifest of a program for ztcl versi
     try std.testing.expectError(error.NotProgram, describeProgram(a, &bin));
     try std.testing.expectError(error.NotProgram, describeProgram(a, "a script"));
     const program = try bundle(a, &bin, payload, "t", &.{});
-    try std.testing.expectEqualStrings("tcl 8.6\nallow file,channels\njit off\nscript main.tcl\nscript lib/util.tcl\n", try describeProgram(a, program));
+    try std.testing.expectEqualStrings("tcl 8.6\nallow file,channels\njit off\nnet any\nexec_timeout 500\nexec_env PATH=/bin\nscript main.tcl\nscript lib/util.tcl\n", try describeProgram(a, program));
     // A payload that is not a zip.
     const bad = try bundle(a, &bin, "PAYLOAD", "t", &.{});
     try std.testing.expectError(error.BadPayload, describeProgram(a, bad));

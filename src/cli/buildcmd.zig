@@ -27,8 +27,10 @@
 //! builds the project of `ztcl.project` (runcmd.zig reads it): `main` is
 //! the script, each path of `files` and `data` is an `--embed`, `allow`
 //! and `tcl` are the defaults of `--allow` and `--tcl`, and the program
-//! is `build/NAME` (`build/NAME.exe` for Windows). So the program has the
-//! files that `ztcl run` gives the same script.
+//! is `build/NAME` (`build/NAME.exe` for Windows). The keys `net`,
+//! `limits`, `exec-timeout`, and `exec-env` go into the manifest of the
+//! program. So the program has the files and the settings that `ztcl run`
+//! gives the same script.
 //!
 //! `--aot` adds the tier 1 machine code of the procs of the scripts, and
 //! of the embedded files with the extension .tcl, to the code region of
@@ -116,7 +118,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             nat.limits = if (nat.limits.len == 0) try std.fmt.allocPrint(a, "{s} {s}", .{ arg, args[i] }) else try std.fmt.allocPrint(a, "{s} {s} {s}", .{ nat.limits, arg, args[i] });
         } else if (std.mem.eql(u8, arg, "--tensor-threads") and has_value) {
             i += 1;
-            nat.tensor_threads = tensorThreads(args[i]) orelse {
+            nat.tensor_threads = runcmd.tensorThreads(args[i]) orelse {
                 try out.print("ztcl build: --tensor-threads needs a number of 1 or more: \"{s}\"\n", .{args[i]});
                 return 1;
             };
@@ -191,39 +193,26 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                 try out.writeAll("ztcl build: ztcl.project has no key main\n");
                 return 2;
             };
-            if (proj.requires.len > 0 or proj.net != null) {
-                try out.writeAll("ztcl build: ztcl build does not yet apply the keys requires and net\n");
+            if (proj.requires.len > 0) {
+                try out.writeAll("ztcl build: ztcl build does not yet apply the key requires\n");
                 return 2;
             }
-            // The limits of the threads go into the program, as the
-            // limit flags of the command line do. A flag of the command
-            // line comes after them, so it wins.
-            var from_project: std.ArrayList(u8) = .empty;
-            for (proj.limits) |l| {
-                if (std.mem.eql(u8, l.key, project.tensor_threads_key)) {
-                    const n = tensorThreads(l.value) orelse {
-                        try out.print("ztcl build: tensor-threads of limits in ztcl.project needs a number of 1 or more: \"{s}\"\n", .{l.value});
-                        return 2;
-                    };
-                    // A flag of the command line wins.
-                    if (nat.tensor_threads == 0) nat.tensor_threads = n;
-                    continue;
-                }
-                if (!project.isThreadLimit(l.key)) {
-                    try out.print("ztcl build: ztcl build does not yet apply the key {s} of limits: only the limits of the threads\n", .{l.key});
+            // The network policy, the limits of the threads, and the
+            // settings of exec go into the program (ztcl#1370). A limit
+            // flag of the command line comes after the limits of the
+            // project, so it wins.
+            const set = switch (try runcmd.settingsOf(a, "ztcl build", proj)) {
+                .ok => |v| v,
+                .err => |m| {
+                    try out.print("ztcl build: {s}\n", .{m});
                     return 2;
-                }
-                if (from_project.items.len > 0) try from_project.append(a, ' ');
-                try from_project.print(a, "--{s} {s}", .{ l.key, l.value });
-            }
-            if (from_project.items.len > 0) {
-                var check: tcl.limitflags.Limits = .{};
-                tcl.limitflags.parseText(&check, from_project.items) catch {
-                    try out.print("ztcl build: a bad value in limits of ztcl.project: \"{s}\"\n", .{from_project.items});
-                    return 2;
-                };
-                nat.limits = if (nat.limits.len == 0) from_project.items else try std.fmt.allocPrint(a, "{s} {s}", .{ from_project.items, nat.limits });
-            }
+                },
+            };
+            nat.net = set.net;
+            nat.exec_timeout = set.exec_timeout;
+            nat.exec_env = set.exec_env;
+            if (nat.tensor_threads == 0) nat.tensor_threads = set.tensor_threads;
+            if (set.limits.len > 0) nat.limits = if (nat.limits.len == 0) set.limits else try std.fmt.allocPrint(a, "{s} {s}", .{ set.limits, nat.limits });
             // The commands in Rust and Go of the project (ztcl#2379):
             // their modules and the script that loads them come first.
             const exts = try tcl.extensions.plan(io, a, cwd0, proj);
@@ -472,14 +461,11 @@ const Native = struct {
     limits: []const u8 = "",
     /// `--tensor-threads N` or the key `tensor-threads` of `limits`.
     tensor_threads: u32 = 0,
+    /// The keys `net`, `exec-timeout`, and `exec-env` of a project.
+    net: []const u8 = "",
+    exec_timeout: u32 = 0,
+    exec_env: []const [:0]const u8 = &.{},
 };
-
-/// The count of `--tensor-threads` or of the key of a project: a number
-/// of 1 or more, or null.
-fn tensorThreads(text: []const u8) ?u32 {
-    const n = std.fmt.parseInt(u32, text, 10) catch return null;
-    return if (n >= 1) n else null;
-}
 
 /// The zip archive of the entries and the manifest. Gives null after a
 /// message.
@@ -494,7 +480,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads, .net = nat.net, .exec_timeout = nat.exec_timeout, .exec_env = nat.exec_env };
     try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});
