@@ -3979,6 +3979,26 @@ test "format: %a, %A, and the sizes I, I32, and I64 of Tcl 9.1 (#2599)" {
     }
 }
 
+test "format: a NaN is an error of a float conversion (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach {f x} {%f NaN %e -NaN %010.3G nan %g NaN(123) %s NaN %f Inf %05G -inf} {
+        \\    lappend r [catch {format $f $x} m o] $m [expr {[dict exists $o -errorcode] ? [dict get $o -errorcode] : ""}]
+        \\}
+        \\join $r |
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|0|NaN||0|inf||0| -INF|",
+        "1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|1|floating point value is Not a Number|TCL VALUE DOUBLE NAN|0|NaN||0|inf||0| -INF|",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
