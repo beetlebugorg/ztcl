@@ -834,8 +834,8 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                         const hi = m.caps[2 * g + 1];
                         const have = lo != null and hi != null;
                         try texts.append(it.alloc(), if (have) .{ .str = subject[lo.?..hi.?] } else Value.empty);
-                        const span = [2]Value{ .{ .int = if (have) @intCast(lo.?) else -1 }, .{ .int = if (have) @as(i64, @intCast(hi.?)) - 1 else -1 } };
-                        try spans.append(it.alloc(), try value.newList(it.alloc(), &span));
+                        // The indexes count characters, and `caps` counts bytes.
+                        if (index_var != null) try spans.append(it.alloc(), try regex.capValue(it, &m, g, true));
                     }
                     // The index variable is set first, as in Tcl (switch-13.5).
                     if (index_var) |iv| try it.setVar(try it.str(iv), try value.wrapList(it.alloc(), spans.items));
