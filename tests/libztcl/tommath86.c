@@ -5,7 +5,7 @@
  * packaging/libztcl/include: mp_init, mp_clear, mp_read_radix,
  * mp_unsigned_bin_size, and mp_to_unsigned_bin_n, which the headers turn
  * into the TclBN_ names, and Tcl_NewBignumObj and Tcl_GetBignumFromObj.
- * tools/libztcl/size9.sh builds and runs it at 8.6. Each check prints
+ * tools/libztcl/size9.tcl builds and runs it at 8.6. Each check prints
  * one line; the exit status is the count of failed checks. */
 #include <stdio.h>
 #include <string.h>

@@ -3,7 +3,7 @@
  * The Tcl functions that Python's _tkinter imports (the import table of
  * the spec on beetlebugorg/ztk#880), each called once with the variable
  * types of _tkinter.c, built against the real headers of a Tcl release
- * (ztcl#1365). tools/libztcl/api.sh builds it at a level, compares the
+ * (ztcl#1365). tools/libztcl/api.tcl builds it at a level, compares the
  * Tcl names that the object imports with the table, and runs it on
  * libztcl and, at 8.6, on the libtcl of the host. Each check prints one
  * line; tests/libztcl/tkapi.want has the output. It calls no Tk

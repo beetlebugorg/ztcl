@@ -5,9 +5,9 @@
 # a headless browser. Load it with `source`. It needs the capabilities
 # file, channels, socket, and event.
 #
-#   set base [serve::start ROOT ?-virtual {PATH TEXT ...}?]
+#   set base [serve::start ROOT ?-virtual {PATH TEXT ...}? ?-port N?]
 #
-# gives the base URL (with no end slash). A path maps to a file below
+# gives the base URL (with no end slash). The port is a free one, or N. A path maps to a file below
 # ROOT. A path that ends with / gives its index.html. A virtual path
 # gives its TEXT as a page. A request that gets no file adds "404 PATH"
 # to `serve::failed`. Each answer closes its connection. The server runs
@@ -25,11 +25,15 @@ proc serve::start {dir args} {
     variable root
     variable virtual
     set root [file normalize $dir]
+    set port 0
     foreach {o v} $args {
-        if {$o ne "-virtual"} {error "serve::start: unknown option $o"}
-        set virtual $v
+        switch -- $o {
+            -virtual {set virtual $v}
+            -port {set port $v}
+            default {error "serve::start: unknown option $o"}
+        }
     }
-    set srv [socket -server ::serve::accept -myaddr 127.0.0.1 0]
+    set srv [socket -server ::serve::accept -myaddr 127.0.0.1 $port]
     return http://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]
 }
 

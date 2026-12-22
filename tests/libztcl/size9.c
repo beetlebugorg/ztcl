@@ -3,7 +3,7 @@
  * The Tcl_Size slots of a Tcl 9 level of libztcl (ztcl#1361), with our
  * own prototypes and no Tcl header: at 9 a length or a count is a
  * ptrdiff_t. Each Size output starts with all bits 1, so a slot that
- * writes only 32 bits shows as a wrong value. tools/libztcl/size9.sh
+ * writes only 32 bits shows as a wrong value. tools/libztcl/size9.tcl
  * builds it against the 9.0 and 9.1 libraries and runs it. Each check
  * prints one line; the exit status is the count of failed checks. */
 #include <stdio.h>

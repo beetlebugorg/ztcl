@@ -81,7 +81,7 @@ proc run::read {path} {
 
 # The last N lines of a text.
 proc run::tail {text n} {
-    set lines [split $text \n]
+    set lines [::split $text \n]
     join [lrange $lines end-[expr {$n - 1}] end] \n
 }
 

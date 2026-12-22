@@ -4,7 +4,7 @@
  * _tkinter calls them: timers, events of another thread, a wait with
  * TCL_DONT_WAIT, the `after` of an interp, and on Unix a file handler.
  * The prototypes are our own, the same at 8.6, 9.0, and 9.1.
- * tools/libztcl/size9.sh builds and runs it at each level. Each check
+ * tools/libztcl/size9.tcl builds and runs it at each level. Each check
  * prints one line; the exit status is the count of failed checks. */
 #include <stdio.h>
 #include <string.h>
