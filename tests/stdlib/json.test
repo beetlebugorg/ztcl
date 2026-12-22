@@ -61,6 +61,11 @@ test encode-5 {ztcl::json encode -schema object {a 1 b 2.5 c true d hello e 007}
 test encode-6 {ztcl::json encode -typed [ztcl::json parse -typed {{"a":[1,"x",true,null,{}]}}]} {0 {{"a":[1,"x",true,null,{}]}}}
 test encode-7 {ztcl::json encode -schema number abc} {1 {expected a number but got "abc"}}
 test encode-8 {ztcl::json encode -schema {list int} {1 2 3}} {0 {[1,2,3]}}
+test encode-schema-depth {
+    set s string
+    for {set i 0} {$i < 200000} {incr i} {set s [list optional $s]}
+    list [catch {ztcl::json encode -schema $s hi} m o] $m [dict get $o -errorcode] [ztcl::json encode -schema {optional {optional int}} 7]
+} {0 {1 {json nesting is deeper than 512} {ZT JSON DEPTH} 7}}
 test encode-9 {ztcl::json encode -schema raw {{"x":1}}} {0 {{"x":1}}}
 test encode-10 {ztcl::json encode -auto {a 1}} {0 {{"a":1}}}
 
