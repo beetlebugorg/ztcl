@@ -361,6 +361,15 @@ test "the step traces of a command end at its delete (ztcl#2599)" {
     });
 }
 
+test "no leavestep trace runs for a command that its call deletes (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r [lindex $args 0]}; proc c {} {d; return}; trace add execution c leavestep log; ";
+    try check(&.{
+        .{ start ++ "proc d {} {rename d {}; list 5}; c; set r", "{rename d {}} {list 5} return" },
+        .{ start ++ "proc d {} {rename d {}; proc d {} {}}; c; set r", "{rename d {}} {proc d {} {}} return" },
+        .{ start ++ "proc d {} {rename d e; list 5}; c; set r", "{rename d e} {list 5} d return" },
+    });
+}
+
 test "a link to an element makes its array (ztcl#2599)" {
     try check(&.{
         .{ "proc p {} {upvar 0 a(x) v; list [array exists a] [array size a] [catch {set a 3} m] $m [catch {set a(y)} m] $m [incr v] [array get a]}; p", "1 0 1 {can't set \"a\": variable is array} 1 {can't read \"a(y)\": no such element in array} 1 {x 1}" },

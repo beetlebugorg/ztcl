@@ -1833,6 +1833,7 @@ fn stepRun(it: *Interp, command: *interp.Command, argv: []const Value, run: Run)
     var code: i64 = 0;
     var failure: ?Error = null;
     var out: Value = Value.empty;
+    const there = onCommand(it, command);
     const hold: HeldTail = .begin(it, argv);
     const r = if (sub) |words| stepSub(it, words, run) else callPlain(it, run.command, run.lname, run.argv, run.c);
     const tail = hold.end(it);
@@ -1843,7 +1844,8 @@ fn stepRun(it: *Interp, command: *interp.Command, argv: []const Value, run: Run)
         failure = e;
         code = codeOf(it, e) orelse return e;
     }
-    try runLeaveSteps(it, argv, code);
+    // The end of a command that its call deleted is no step, as in Tcl.
+    if (!there or onCommand(it, command)) try runLeaveSteps(it, argv, code);
     if (failure) |e| return e;
     if (tail) |x| return HeldTail.run(it, x, argv, run.c);
     return out;
