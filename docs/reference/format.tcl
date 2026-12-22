@@ -85,6 +85,7 @@ command format {
     error {format %d abc} {expected integer but got "abc"} {TCL VALUE NUMBER}
     error {format %d 1.5} {expected integer but got "1.5"} {TCL VALUE NUMBER}
     error {format %f abc} {expected floating-point number but got "abc"} {TCL VALUE NUMBER}
+    error {format %f NaN} {floating point value is Not a Number} {TCL VALUE DOUBLE NAN}
     error {format %s%s a} {not enough arguments for all format specifiers} NONE
     error {format {%1$s-%s} a b} {cannot mix "%" and "%n$" conversion specifiers} NONE
     error {format {%3$s} a b} {"%n$" argument index out of range} NONE

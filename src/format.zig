@@ -316,8 +316,8 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 const nv = try src.number(arg_at) orelse
                     return src.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try src.gotText(arg_at)});
                 var x: f64 = if (nv == .int) @floatFromInt(nv.int) else nv.double;
-                const neg = std.math.signbit(x) and !std.math.isNan(x);
-                sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
+                if (std.math.isNan(x)) return src.failCode("TCL VALUE DOUBLE NAN", "floating point value is Not a Number", .{});
+                sign = if (std.math.signbit(x)) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
                 x = @abs(x);
                 const prec = sp.prec orelse 6;
                 const kept = @min(prec, max_prec);
@@ -332,7 +332,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                     tail = body[e..];
                     body = body[0..e];
                 }
-                if (std.math.isNan(x) or std.math.isInf(x)) sp.zero = false;
+                if (std.math.isInf(x)) sp.zero = false;
             },
         }
         if (kind == .int and sp.prec != null) {
@@ -464,10 +464,9 @@ fn rounded(buf: *[max_digits]u8, x: f64, n: usize, point: bool) Decimal {
     return all.cut(all.keep(n, point));
 }
 
-/// Formats a double that is not negative as %f, %e, or %g does.
+/// Formats a double that is not negative and no NaN as %f, %e, or %g does.
 pub fn formatFloat(a: std.mem.Allocator, x: f64, conv: u8, prec_in: usize, alt: bool) std.mem.Allocator.Error![]const u8 {
     const upper = conv < 'a';
-    if (std.math.isNan(x)) return if (upper) "NAN" else "nan";
     if (std.math.isInf(x)) return if (upper) "INF" else "inf";
     var prec = prec_in;
     var buf: [max_digits]u8 = undefined;
