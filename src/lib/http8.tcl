@@ -429,17 +429,15 @@ proc http::geturl {url args} {
     }
 
     set key $state(key)
-    if {$state(-keepalive) && [info exists socketMap($key)]} {
-        if {$socketBusy($key) ne ""} {
-            # The socket is busy: the request waits for it.
-            lappend socketQueue($key) $token
-        } else {
-            set state(sock) $socketMap($key)
-            set state(reusing) 1
-            set socketBusy($key) $token
-            fileevent $state(sock) readable {}
-            Connected $token
-        }
+    if {$state(-keepalive) && [info exists socketBusy($key)] && $socketBusy($key) ne ""} {
+        # A request uses the socket, or opens it soon: this one waits.
+        lappend socketQueue($key) $token
+    } elseif {$state(-keepalive) && [info exists socketMap($key)]} {
+        set state(sock) $socketMap($key)
+        set state(reusing) 1
+        set socketBusy($key) $token
+        fileevent $state(sock) readable {}
+        Connected $token
     } elseif {[catch {OpenSocket $token} err opts]} {
         catch {after cancel $state(after)}
         unset state
@@ -491,12 +489,8 @@ proc http::Connected {token} {
     variable http
     variable $token
     upvar 0 $token state
-    variable socketBusy
     if {![array exists state] || $state(status) ne ""} {
         # A request of the queue that ended before its turn.
-        foreach key [array names socketBusy] {
-            if {$socketBusy($key) eq $token} {set socketBusy($key) ""}
-        }
         return
     }
     set sock $state(sock)
@@ -908,6 +902,7 @@ proc http::Finish {token {errormsg ""}} {
             set i [lsearch -exact $socketQueue($state(key)) $token]
             if {$i >= 0} {set socketQueue($state(key)) [lreplace $socketQueue($state(key)) $i $i]}
         }
+        PassTurn $token
     }
     if {$state(status) eq ""} {set state(status) ok}
     if {[info exists state(-command)] && ![info exists state(done)]} {
@@ -937,21 +932,15 @@ proc http::KeepOpen {token} {
 proc http::KeepSocket {token} {
     variable $token
     upvar 0 $token state
-    variable socketMap
-    variable socketBusy
-    variable socketQueue
     set TEST_EOF 0
     set key $state(key)
     set sock $state(sock)
-    set socketBusy($key) ""
-    if {[info exists socketQueue($key)] && [llength $socketQueue($key)]} {
-        set next [lindex $socketQueue($key) 0]
-        set socketQueue($key) [lrange $socketQueue($key) 1 end]
+    set next [NextRequest $key]
+    if {$next ne ""} {
         variable $next
         upvar 0 $next nstate
         set nstate(sock) $sock
         set nstate(reusing) 1
-        set socketBusy($key) $next
         after idle [list http::Connected $next]
         return
     }
@@ -973,26 +962,47 @@ proc http::IdleEvent {key sock} {
     }
 }
 
+# Takes the next request from the queue of a persistent socket and marks
+# the socket as busy with it, so that a request that starts before the
+# next one runs goes in the queue. Gives "" for an empty queue.
+proc http::NextRequest {key} {
+    variable socketBusy
+    variable socketQueue
+    set next ""
+    if {[info exists socketQueue($key)]} {
+        set next [lindex $socketQueue($key) 0]
+        set socketQueue($key) [lrange $socketQueue($key) 1 end]
+    }
+    set socketBusy($key) $next
+    return $next
+}
+
+# After the end of a request that had the turn of its persistent socket,
+# with that socket closed or not open yet: the next request of the queue
+# opens a new one.
+proc http::PassTurn {token} {
+    variable $token
+    upvar 0 $token state
+    variable socketBusy
+    set key $state(key)
+    if {![info exists socketBusy($key)] || $socketBusy($key) ne $token} return
+    set next [NextRequest $key]
+    if {$next ne ""} {after idle [list http::OpenQueued $next]}
+}
+
 # Closes the socket of a request. The next request in the queue of a
 # persistent socket opens a new one.
 proc http::CloseSocket {token} {
     variable $token
     upvar 0 $token state
     variable socketMap
-    variable socketBusy
-    variable socketQueue
     set sock $state(sock)
     catch {close $sock}
     set key $state(key)
     if {[info exists socketMap($key)] && $socketMap($key) eq $sock} {
         unset socketMap($key)
-        set socketBusy($key) ""
-        if {[info exists socketQueue($key)] && [llength $socketQueue($key)]} {
-            set next [lindex $socketQueue($key) 0]
-            set socketQueue($key) [lrange $socketQueue($key) 1 end]
-            after idle [list http::OpenQueued $next]
-        }
     }
+    PassTurn $token
 }
 
 proc http::OpenQueued {token} {

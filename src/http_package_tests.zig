@@ -104,3 +104,42 @@ test "http: -command runs after a refused connection, the first error" {
         \\    [llength [http::error $t]]
     , "error 1 3");
 }
+
+test "http: a persistent socket goes to one request at a time" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation crlf -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    while {[gets $s line] >= 0} {
+        \\        if {$line eq ""} {after 20 [list reply $s]; return}
+        \\    }
+        \\    if {[eof $s]} {close $s}
+        \\}
+        \\proc reply {s} {
+        \\    catch {puts -nonewline $s "HTTP/1.1 200 OK\nContent-Length: 2\nConnection: close\n\nok"}
+        \\    catch {close $s}
+        \\}
+        \\proc go {name} {
+        \\    http::geturl $::url -keepalive 1 -timeout 1000 -command [list end $name]
+        \\}
+        \\# The reply to A starts C while B waits for the turn. The reply to D
+        \\# ends E, which has the turn, and F waits behind it.
+        \\proc end {name t} {
+        \\    lappend ::out $name [http::status $t]
+        \\    if {$name eq "A"} {go C}
+        \\    if {$name eq "D"} {http::reset $::e}
+        \\    if {[llength $::out] == $::want} {set ::done 1}
+        \\}
+        \\set srv [listen accept]
+        \\set want 6
+        \\go A; go B
+        \\vwait ::done
+        \\set want 12
+        \\go D; set e [go E]; go F
+        \\vwait ::done
+        \\close $srv
+        \\set out
+    , "A ok B ok C ok D ok E reset F ok");
+}
