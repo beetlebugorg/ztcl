@@ -272,8 +272,8 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     }
     const prefix = try it.alloc().dupe(Value, try it.list(argv[3]));
     const text = try it.str(argv[3]);
-    const name = try std.fmt.allocPrint(it.alloc(), "rc{d}", .{it.chans.next_rc});
-    it.chans.next_rc += 1;
+    const name = try std.fmt.allocPrint(it.alloc(), "rc{d}", .{chan.State.number(it, .next_rc)});
+    it.chans.handles = true;
 
     var mode: std.ArrayList(Value) = .empty;
     if (readable) try mode.append(it.alloc(), .{ .str = "read" });

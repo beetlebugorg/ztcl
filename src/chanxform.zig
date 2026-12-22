@@ -243,8 +243,8 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     const c = try chan.findChannel(it, argv[2]);
     const prefix = try it.alloc().dupe(Value, try it.list(argv[3]));
     const text = try it.str(argv[3]);
-    const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{it.chans.next_rt});
-    it.chans.next_rt += 1;
+    const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{chan.State.number(it, .next_rt)});
+    it.chans.handles = true;
 
     var mode: std.ArrayList(Value) = .empty;
     if (c.readable) try mode.append(it.alloc(), .{ .str = "read" });
@@ -301,8 +301,8 @@ fn takeBuffered(it: *Interp, c: *Channel, x: *Xform) Error!void {
 /// `zlib push`: a transform with the state `z` in place of a handler.
 pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
     const c = try chan.findChannel(it, chan_word);
-    const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{it.chans.next_rt});
-    it.chans.next_rt += 1;
+    const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{chan.State.number(it, .next_rt)});
+    it.chans.handles = true;
     var methods: u16 = bit(.initialize) | bit(.finalize);
     if (c.readable) methods |= bit(.read) | bit(.drain);
     if (c.writable) methods |= bit(.write) | bit(.flush);

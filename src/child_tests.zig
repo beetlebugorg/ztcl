@@ -604,3 +604,27 @@ test "a script of a safe child with its own heap stops at the same step whatever
         if (first) |f| try std.testing.expectEqual(f, n) else first = n;
     }
 }
+
+test "the channels of a tree of interps have one count of names, and no share replaces a channel (#2581)" {
+    if (comptime !tcl.interp.chan_supported) return;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = "zig-out/chan-names";
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(t.io, root) catch {};
+    try cwd.createDirPath(t.io, root);
+    defer cwd.deleteTree(t.io, root) catch {};
+    try @import("fsroot.zig").setRoot(&it, root);
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.channels) | @backingInt(C.socket) | @backingInt(C.event));
+    try t.expectEqualStrings("{sock0 sock1 sock2 sock3} {rc0 rc1} 0 1", try ev(&it,
+        \\interp create c; c eval {interp create d}
+        \\set mk {socket -server x -myaddr 127.0.0.1 0}
+        \\set l [list [eval $mk] [c eval $mk] [c eval [list d eval $mk]] [ztcl::socket udp -myaddr 127.0.0.1]]
+        \\set H {proc H {cmd args} {if {$cmd eq "initialize"} {return {initialize finalize watch read}}}; chan create read H}
+        \\set r [list [eval $H] [c eval $H]]
+        \\interp transfer c sock1 {}; close sock1
+        \\list $l $r [catch {fconfigure sock0 -sockname}] [catch {fconfigure sock1}]
+    ));
+}

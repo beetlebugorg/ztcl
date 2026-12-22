@@ -597,6 +597,8 @@ pub const State = struct {
     next_rc: u32 = 0,
     /// The number of the next handle `rtN` of `chan push`.
     next_rt: u32 = 0,
+    /// True after a `chan create` or a `chan push` of this interpreter.
+    handles: bool = false,
     /// The words of the handlers of this interpreter for channels that
     /// other heaps hold, by the name `rcN` or `rtN`. They live here.
     handlers: std.StringArrayHashMapUnmanaged([]const Value) = .empty,
@@ -619,12 +621,13 @@ pub const State = struct {
 
     /// The name of a new channel. As in Tcl_CreateChannel (tclIO.c), a new
     /// channel takes the first empty slot of stdin, stdout, and stderr.
-    fn newName(s: *State, a: std.mem.Allocator, prefix: []const u8) std.mem.Allocator.Error![]const u8 {
+    fn newName(it: *Interp, a: std.mem.Allocator, prefix: []const u8) std.mem.Allocator.Error![]const u8 {
+        const s = &it.chans;
         if (s.freeStd()) |n| return n;
         // A name of a file after its descriptor (`fileName`) can hold a
         // number of the count: the count goes on past it.
         while (true) {
-            const n = try std.fmt.allocPrint(a, "{s}{d}", .{ prefix, s.number(eql(prefix, "sock")) });
+            const n = try std.fmt.allocPrint(a, "{s}{d}", .{ prefix, if (eql(prefix, "sock")) number(it, .next_sock) else number(it, .next) });
             if (s.table.get(n) == null) return n;
         }
     }
@@ -647,7 +650,8 @@ pub const State = struct {
     /// process while it is open, in each thread too, and the name of a
     /// closed file comes back with its descriptor (ioCmd.test 12.4).
     /// Windows, a file in memory, and a name in use take the count.
-    fn fileName(s: *State, a: std.mem.Allocator, fd: i32) std.mem.Allocator.Error![]const u8 {
+    fn fileName(it: *Interp, a: std.mem.Allocator, fd: i32) std.mem.Allocator.Error![]const u8 {
+        const s = &it.chans;
         if (s.freeStd()) |n| return n;
         if (comptime builtin.os.tag == .linux or builtin.os.tag == .macos) {
             if (fd > 2 and !@import("memfs.zig").isMem(fd)) {
@@ -655,13 +659,20 @@ pub const State = struct {
                 if (s.table.get(n) == null) return n;
             }
         }
-        return s.newName(a, "file");
+        return newName(it, a, "file");
     }
 
-    /// The number of the next name with `prefix`.
-    fn number(s: *State, sock: bool) u32 {
-        if (s.shared) |c| return (if (sock) &c.next_sock else &c.next).fetchAdd(1, .monotonic);
-        const n = if (sock) &s.next_sock else &s.next;
+    /// The number of the next name of the kind `of`. The interpreters of
+    /// one tree have one count, at its root, so a channel keeps its name
+    /// in each interpreter that it goes to, as in Tcl (ztcl#2581).
+    pub fn number(it: *Interp, comptime of: enum { next, next_sock, next_rc, next_rt }) u32 {
+        var root = it;
+        while (root.parent) |p| root = p;
+        const s = &root.chans;
+        if (of == .next or of == .next_sock) {
+            if (s.shared) |c| return @field(c, @tagName(of)).fetchAdd(1, .monotonic);
+        }
+        const n = &@field(s, @tagName(of));
         defer n.* += 1;
         return n.*;
     }
@@ -768,6 +779,8 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
     };
     if (src == dst) return;
+    if (dst.chans.table.get(name)) |d| if (d != c and (c.link == null or d.link != c.link))
+        return it.failCode("TCL OPERATION INTERP CHANNEL", "the interpreter has another channel named \"{s}\"", .{name});
     if (src.heap != dst.heap) {
         try passAcross(it, src, dst, c, move);
         if (b != 0) dst.chans.std_closed &= ~b;
@@ -1570,7 +1583,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (zip) |h| if (!m.write) {
         const data = try vfs.read(it, h, "couldn't open", path);
         const c = try a.create(Channel);
-        const name = try it.chans.newName(a, "file");
+        const name = try State.newName(it, a, "file");
         c.* = .{ .name = name, .fd = -1, .readable = true, .writable = false, .mem = true, .hit_eof = true };
         if (h.m) |mp| c.zip_point = mp.point;
         if (m.binary) setBinary(c);
@@ -1608,7 +1621,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         };
     }
     const c = try a.create(Channel);
-    const name = try it.chans.fileName(a, fd);
+    const name = try State.fileName(it, a, fd);
     // A file writes the line end of the platform, as in Tcl: crlf on
     // Windows.
     c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol, .tty = tty };
@@ -1706,8 +1719,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         // no script can give, and the event loop ends the write.
         event.unwatch(it, c.name);
         _ = it.chans.table.orderedRemove(c.name);
-        c.name = try std.fmt.allocPrint(it.alloc(), "\x00drain{d}", .{it.chans.next});
-        it.chans.next += 1;
+        c.name = try std.fmt.allocPrint(it.alloc(), "\x00drain{d}", .{State.number(it, .next)});
         c.draining = true;
         c.copy_in = null;
         c.copy_out = null;
@@ -1848,7 +1860,7 @@ pub fn closeAll(it: *Interp) void {
 /// handler (ztcl#2579). `gone` has no children any more, and an
 /// interpreter with no handler has nothing to look for.
 fn ownerGone(gone: *Interp) void {
-    if (gone.chans.next_rc == 0 and gone.chans.next_rt == 0) return;
+    if (!gone.chans.handles) return;
     var root = gone;
     while (root.parent) |p| root = p;
     if (root != gone) ownerGoneIn(root, gone);
@@ -1867,7 +1879,7 @@ fn ownerGoneIn(it: *Interp, gone: *Interp) void {
 pub fn adopt(it: *Interp, prefix: []const u8, fd: i32, readable: bool, writable: bool) Error!*Channel {
     const a = it.alloc();
     const c = try a.create(Channel);
-    const name = try it.chans.newName(a, prefix);
+    const name = try State.newName(it, a, prefix);
     c.* = .{ .name = name, .fd = fd, .readable = readable, .writable = writable };
     try it.chans.table.put(a, name, c);
     return c;
@@ -1902,8 +1914,7 @@ pub fn useStdio(it: *Interp) Error!void {
 pub fn adoptHidden(it: *Interp, fd: i32) Error!*Channel {
     const a = it.alloc();
     const c = try a.create(Channel);
-    const name = try std.fmt.allocPrint(a, "\x00sib{d}", .{it.chans.next});
-    it.chans.next += 1;
+    const name = try std.fmt.allocPrint(a, "\x00sib{d}", .{State.number(it, .next)});
     c.* = .{ .name = name, .fd = fd, .readable = false, .writable = false };
     try it.chans.table.put(a, name, c);
     return c;
