@@ -1172,11 +1172,14 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
 /// Ends an object: the destructors, the instances and subclasses of a
 /// class, the namespace, and the command.
 fn destroy(it: *Interp, st: *State, o: *Object, run_dtor: bool) Error!void {
-    return destroyMode(it, st, o, run_dtor, false);
+    _ = try destroyMode(it, st, o, run_dtor, false);
 }
 
-fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bool) Error!void {
-    if (o.dead or o.in_dtor) return;
+/// `destroy` with the result of the destructors. `explicit` is a call of
+/// the method `destroy`, which gives that result and their error.
+fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bool) Error!Value {
+    var given = Value.empty;
+    if (o.dead or o.in_dtor) return given;
     // The end of a class changes the chains of other objects. An object
     // that is no class is in no chain of another object: its methods
     // are in its own chains only, and a mixin is a class.
@@ -1198,7 +1201,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             const words = try a.dupe(Value, &.{ try fullV(it, o), .{ .str = "destroy" } });
             var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = words, .skip = 2, .name = "<destructor>", .kind = .dtor };
             const saved = it.result;
-            _ = run(it, st, &call) catch |e| {
+            given = run(it, st, &call) catch |e| none: {
                 if (e == error.OutOfMemory) return e;
                 if (e == error.TclError and it.uncatchable()) return e;
                 if (explicit) {
@@ -1212,6 +1215,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
                     try it.finishError();
                     @import("event.zig").background(it, .{ .code = 1, .res = it.result, .error_info = it.last_info, .error_code = it.err.code }) catch {};
                 }
+                break :none Value.empty;
             };
             if (failure == null) it.result = saved;
         }
@@ -1290,6 +1294,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
         it.err.code = fail_code;
         return e;
     }
+    return given;
 }
 
 /// Removes a command of an object that ended: the object (`objCmd`) or
@@ -2306,8 +2311,7 @@ fn unpinCells(it: *Interp, o: *Object) void {
 
 fn mDestroy(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     if (args.len != 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} destroy\"", .{try it.str(call.argv[0])});
-    try destroyMode(it, st, call.obj, true, true);
-    return Value.empty;
+    return destroyMode(it, st, call.obj, true, true);
 }
 
 fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
