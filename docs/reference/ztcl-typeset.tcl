@@ -67,7 +67,7 @@ whole paragraph.
         example {ztcl::typeset break "aaa bbb ccc ddd" -width 7} {{text {aaa bbb} ratio 0.0 width 7.0 hyphen 0 words {0.0 aaa 4.0 bbb}} {text {ccc ddd} ratio 0.0 width 7.0 hyphen 0 words {0.0 ccc 4.0 ddd}}}
         example {lmap l [ztcl::typeset break "the typesetting program" -width 10] {dict get $l text}} {{the type-} setting program}
         example {ztcl::typeset break "" -width 7} {{text {} ratio 0.0 width 0.0 hyphen 0 words {}}}
-        error {ztcl::typeset break "aaa bbb"} {wrong # args: should be "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang en-us?"} {TCL WRONGARGS}
+        error {ztcl::typeset break "aaa bbb"} {wrong # args: should be "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang language?"} {TCL WRONGARGS}
         error {ztcl::typeset break "aaa bbb" -width 7 -bogus 1} {unknown option "-bogus": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang} {TCL LOOKUP INDEX option -bogus}
         option -width {
             value W
@@ -153,9 +153,10 @@ whole paragraph.
             type string
             default en-us
             summary {The language of the hyphenation patterns.}
-            description {`en-us` is the one language of this version.}
+            description {The languages are `da` (Danish), `de` (German, the spelling of 1996), `en-us` (American English, also `en`), `es` (Spanish), `fr` (French), `it` (Italian), `nl` (Dutch), `no` (Norwegian, also `nb` and `nn`), and `pt` (Portuguese). The case of the tag does not matter.}
             example {llength [ztcl::typeset break "aaa" -width 7 -lang en-us]} 1
-            error {ztcl::typeset break "aaa" -width 7 -lang fr} {no hyphenation patterns for "fr": the languages are en-us} {ZTCL TYPESET LANG}
+            example {llength [ztcl::typeset break "aaa" -width 7 -lang de]} 1
+            error {ztcl::typeset break "aaa" -width 7 -lang xx} {no hyphenation patterns for "xx": the languages are da, de, en-us, es, fr, it, nl, no, or pt} {ZTCL TYPESET LANG}
         }
     }
 
@@ -259,7 +260,7 @@ bbb
         synopsis {ztcl::typeset hyphenate WORD ?-lang LANG?}
         summary {Gives a word with a hyphen at each place where it can break.}
         description {
-            Puts a hyphen at each place where the patterns of Liang allow a break. A word with fewer than 5 letters, and a word with a character that is not an ASCII letter, get no hyphen. Two letters stay before the first hyphen, and three after the last. The case of the letters stays.
+            Puts a hyphen at each place where the patterns of Liang for the language allow a break. `-lang` names the language, as for `break`; the default is `en-us`. A letter is an ASCII letter or a letter of U+00C0 to U+017F, such as `ä` or `ø`. A word too short for these limits, a word of more than 64 bytes, and a word with a character that is not a letter get no hyphen. Two letters stay before the first hyphen, and two after the last (three for `en-us` and `pt`). The case of the letters stays.
 
             WORD is one word: a string with a space gets no hyphen.
         }
@@ -273,6 +274,7 @@ bbb
         example {ztcl::typeset hyphenate hyphenation} hy-phen-ation
         example {ztcl::typeset hyphenate Typesetting} Type-set-ting
         example {ztcl::typeset hyphenate cat} cat
+        example {ztcl::typeset hyphenate Silbentrennung -lang de} Sil-ben-tren-nung
         example {ztcl::typeset hyphenate café-noir} café-noir
         error {ztcl::typeset hyphenate} {wrong # args: should be "ztcl::typeset hyphenate word ?-lang en-us?"} {TCL WRONGARGS}
         error {ztcl::typeset hyphenate typesetting -bogus x} {wrong # args: should be "ztcl::typeset hyphenate word ?-lang en-us?"} {TCL WRONGARGS}
