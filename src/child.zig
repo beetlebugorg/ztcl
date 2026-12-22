@@ -414,8 +414,10 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     const key = if (std.mem.indexOf(u8, name, "::") != null) try it.qualify(name) else name;
     cmd.* = .{ .name = key, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
     if (std.mem.lastIndexOf(u8, key, "::")) |ix| _ = try it.internNs(key[0..ix]);
+    const prev = it.commands.get(key);
     try it.commands.put(a, key, cmd);
     it.epoch += 1;
+    try cmds.takeImports(it, key, prev, cmd);
     // A child with a heap of its own starts from its live bytes: the
     // garbage of its setup does not count toward its limit (ztcl#2569).
     // The pages of that garbage go back to the system: this heap has no
@@ -1050,35 +1052,29 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
         for (words, tmp) |v, *o| o.* = try carry(it, src, v);
         break :blk tmp;
     }) };
-    // An alias over the command of a child deletes the child, as in Tcl.
-    // When the target was in it, the alias has no target.
-    if (src.commands.get(name)) |old| if (old.impl == .native and old.impl.native == &childCmd) {
-        const gone: *Child = @ptrCast(@alignCast(old.ctx.?));
-        const lost = inTree(gone.it, target);
-        _ = src.commands.remove(name);
-        destroyOnly(src, gone.name);
-        src.epoch += 1;
-        if (lost) return it.failCode("TCL OPERATION INTERP ALIAS", "cannot define or rename alias \"{s}\": interpreter deleted", .{src_name});
-    };
     try @import("builtinens.zig").defining(src, name);
+    // The alias deletes the command that it replaces, as in Tcl. A script
+    // of the delete, or the end of the command of a child, can delete
+    // `src` or the target, which stays in memory until `reap`.
+    var prev: ?*interp.Command = null;
+    target.active += 1;
+    const kept = cmds.replaceIn(it, src, name, &prev);
+    const lost = @import("event.zig").deleted(target);
+    target.active -= 1;
+    reap(target);
+    if (lost) {
+        if (kept catch false) {
+            _ = src.commands.remove(name);
+            src.epoch += 1;
+        }
+        return it.failCode("TCL OPERATION INTERP ALIAS", "cannot define or rename alias \"{s}\": interpreter deleted", .{src_name});
+    }
+    if (!try kept) return .{ .str = src_name };
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
-    const prev = src.commands.get(name);
     try src.commands.put(a, name, cmd);
-    // An alias over an import key: the key is no longer an import.
-    _ = src.import_from.remove(name);
-    // The imports of the command that the alias replaces go to the alias,
-    // as in Tcl (Tcl_CreateObjCommand keeps the import references), and
-    // as `proc` does.
-    if (prev) |old| if (old.imported and std.mem.eql(u8, old.name, name)) {
-        cmd.imported = true;
-        try cmds.chargeEntries(src, src.commands.count());
-        var iter = src.commands.iterator();
-        while (iter.next()) |e| if (e.value_ptr.* == old) {
-            e.value_ptr.* = cmd;
-        };
-    };
     src.epoch += 1;
+    try cmds.takeImports(src, name, prev, cmd);
     return .{ .str = try it.alloc().dupe(u8, src_name) };
 }
 
@@ -1684,6 +1680,10 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         }
         keep = bits;
     }
+    const key = if (std.mem.indexOf(u8, name, "::") != null) try parent.qualify(name) else name;
+    var old: ?*interp.Command = null;
+    if (!try cmds.replaceIn(it, parent, key, &old)) return it.fail("could not find interpreter \"{s}\"", .{name});
+    if (parent.children.contains(name)) return it.fail("interpreter named \"{s}\" already exists, cannot create", .{name});
     const child = try create(parent, name, safe, strict, ver, keep);
     if (meter_name) |mn| {
         const mt = @import("meter.zig");

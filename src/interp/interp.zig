@@ -585,6 +585,8 @@ pub const Command = struct {
     /// True once `namespace import` gave the command a second key. A
     /// `proc` of the same name then moves those keys to the new command.
     imported: bool = false,
+    /// True once the delete of the command started (`cmds.endCommand`).
+    dying: bool = false,
     /// Runs when a script deletes the command: the delete proc of a
     /// command of a C package.
     on_delete: ?*const fn (it: *Interp, c: *Command) void = null,

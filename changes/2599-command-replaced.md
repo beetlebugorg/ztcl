@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **A new command deletes the command that it replaces** (#2599): `proc`, `interp alias`, `interp create`, `coroutine`, `namespace ensemble create`, and `namespace import -force` run the delete traces of the old command and then its delete: an object ends with its destructor, a waiting coroutine ends, and a child interpreter is deleted. The old command is still there while they run, and its imports go to the new command, as in Tcl. `namespace delete` ends a coroutine too, and the delete of an import leaves the coroutine or the child of the command.
