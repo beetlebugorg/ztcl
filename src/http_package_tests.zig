@@ -334,3 +334,61 @@ test "http: a body with another length than the Content-Length" {
         \\lappend out $sent
     , "ok ok 2 ok ok 3 ok ok 3 0123");
 }
+
+test "http: bytes that come after a reply do not answer the next request" {
+    try run(
+        \\proc accept {s a p} {
+        \\    incr ::conns
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got($s) [read $s]
+        \\    if {[eof $s]} {close $s; return}
+        \\    if {[string first \r\n\r\n $::got($s)] < 0} return
+        \\    set ::got($s) ""
+        \\    puts -nonewline $s "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok"
+        \\    flush $s
+        \\    if {$::late ne ""} {
+        \\        # The bytes arrive before the event loop runs again.
+        \\        set ::sock $s
+        \\    }
+        \\}
+        \\proc late {} {
+        \\    if {$::late eq "close"} {close $::sock} else {
+        \\        puts -nonewline $::sock "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil"
+        \\        flush $::sock
+        \\    }
+        \\    set ::late ""
+        \\    after 50
+        \\}
+        \\proc get {} {
+        \\    set t [http::geturl $::url -keepalive 1 -timeout 3000]
+        \\    lappend ::out [http::data $t]
+        \\    http::cleanup $t
+        \\}
+        \\proc end {t} {
+        \\    lappend ::out [http::data $t]
+        \\    if {$::late ne ""} late
+        \\    if {[incr ::n] == 2} {set ::done 1}
+        \\}
+        \\set srv [listen accept]
+        \\foreach mode {bytes close} {
+        \\    set conns 0
+        \\    set late $mode
+        \\    get
+        \\    late
+        \\    get
+        \\    lappend out $conns
+        \\    # The second request waits in the queue.
+        \\    set late $mode
+        \\    set n 0
+        \\    http::geturl $url -keepalive 1 -timeout 3000 -command end
+        \\    http::geturl $url -keepalive 1 -timeout 3000 -command end
+        \\    vwait ::done
+        \\    lappend out $conns
+        \\}
+        \\close $srv
+        \\set out
+    , "ok ok 2 ok ok 3 ok ok 1 ok ok 2");
+}
