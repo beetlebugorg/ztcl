@@ -21,6 +21,7 @@ test {
     _ = @import("cloud/table.zig");
     _ = @import("cloud/val.zig");
     _ = @import("cloud/models.zig");
+    _ = @import("cloud/proto_query.zig");
     if (@import("build_options").mod_wasmrt and @import("fsroot.zig").supported) _ = @import("wasmrt/tests.zig");
     _ = @import("text/tests.zig");
     _ = @import("uk/pi/pl011.zig");

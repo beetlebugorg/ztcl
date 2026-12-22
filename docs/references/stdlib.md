@@ -86,6 +86,10 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 
 **How ztcl uses it:** `tools/gen/cloud-models.tcl` reads the model files that a caller gives and writes the table `ztcl-cloud-table 1` (`docs/dev/cloud-table.md`). The repository has only the small fixture in `tools/gen/cloud-models/fixture/`; ztcl copies no code of botocore.
 
+- The API references of Amazon EC2, IAM, Systems Manager, and Amazon S3, https://docs.aws.amazon.com, and the AWS protocol pages of Smithy, https://smithy.io/2.0/aws/protocols/.
+
+**How ztcl uses them:** the tests of `src/cloud/proto_*.zig` have sample requests and answers of these pages, each with its address.
+
 ## Time
 
 - The IANA time zone database, https://www.iana.org/time-zones. `tzdata.zi` and the TZif format of RFC 8536. **License:** public domain.

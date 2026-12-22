@@ -102,7 +102,9 @@ fn validPayloadHash(hash: []const u8) bool {
     return true;
 }
 
-fn appendEncoded(out: *std.ArrayList(u8), a: Allocator, s: []const u8, keep_slash: bool) Error!void {
+/// Appends `s` with each byte that RFC 3986 does not call unreserved as
+/// `%XX`. `keep_slash` keeps each `/`.
+pub fn appendEncoded(out: *std.ArrayList(u8), a: Allocator, s: []const u8, keep_slash: bool) error{OutOfMemory}!void {
     for (s) |c| {
         if (isUnreserved(c) or (keep_slash and c == '/')) {
             try out.append(a, c);

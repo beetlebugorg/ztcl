@@ -118,3 +118,82 @@ each value into the arena, so the table does not point into the text.
   `member outside a structure`, `bad number`, `not a structure`,
   `unknown member`, `unknown operation`, `unknown time form`, `bad method`,
   `bad URI`, and `too large`.
+
+## The parameters of a call
+
+Each protocol reads a value tree (`src/cloud/val.zig`). A structure and a
+map are a `.map`, a list is a `.list`, and each other shape is a `.str`.
+The scalars have these rules:
+
+- `string`: UTF-8 text. A value in the path of a REST request can have other
+  bytes.
+- `integer` and `long`: an optional `-` and 1 to 19 digits that fit in 64
+  bits. The request has the number with no zeros at its start.
+- `boolean`: `1`, `0`, `true`, `false`, `yes`, `no`, `on`, or `off` in any
+  case. The request has `true` or `false`.
+- `double` and `float`: a finite number that `std.fmt.parseFloat` reads.
+  The request has the text as given.
+- `timestamp`: `YYYY-MM-DDTHH:MM:SSZ`, the same with a fraction of 1 to 9
+  digits before the `Z`, or a decimal count of Unix seconds. The years are 1
+  to 9999. Each protocol has a default form for the request, and the `ts`
+  of the shape selects another form.
+- `blob`: the bytes. The request has standard base64 with padding.
+
+A fault gives `error.Param`. `diag.path` names the value, such as
+`Filters.1.Name`, and `diag.what` is one of these texts: `unknown member`,
+`missing member`, `wrong kind`, `not an integer`, `not a boolean`,
+`not a number`, `not a timestamp`, `not UTF-8`, `repeated key`, and `too deep`
+(more than 64 levels).
+
+A scalar of an answer keeps its text, but the text must have the form of
+its shape in each protocol: an integer, `true`, `false`, `1`, or `0`, a finite
+JSON number, `NaN`, `Infinity`, or `-Infinity`, and a time in one of the three
+forms. Another text, an element with children in place of a scalar, and a
+repeated key of a map give `error.Response`.
+
+## The protocols ec2 and query
+
+`src/cloud/proto_query.zig` makes the form body of a request and reads the
+XML answer. The two protocols differ in the names of the items of a list
+and in the element that has the members of an answer.
+
+The body has `Action=OP`, `Version=V`, and then the members of the input in
+the order of the table, each one only when the input has it:
+
+1. The name of a member is its `in` name. A member of a nested structure
+   adds `.IN` to the name of the structure.
+2. `ec2`: item N of a list is `PREFIX.N`, with N from 1. An empty list
+   writes no pair. The `flat` flag and the `m=` name have no use.
+3. `query`: item N of a list is `PREFIX.M.N`. `M` is the `m=` name of the
+   list, or `member`. For a flat list, item N is `P.N`. `P` is the prefix,
+   and its last part is the `in` name of the member when that name differs
+   from the member name, else the `m=` name of the list, else the member
+   name. An empty list writes `PREFIX=` with an empty value.
+4. Entry N of a map is `PREFIX.entry.N.K` and `PREFIX.entry.N.V`, or
+   `PREFIX.N.K` and `PREFIX.N.V` when it is flat. `K` is the `k=` name or
+   `key`. `V` is the `v=` name or `value`. The entries have the order of
+   the input.
+5. Each name and each value has the byte rule of the signer: each byte
+   other than `A`-`Z`, `a`-`z`, `0`-`9`, `-`, `_`, `.`, and `~` is `%XX`.
+   A space is `%20`.
+
+An answer with the status 2xx has these rules:
+
+1. The root element is `OPResponse`. Another root, XML that does not parse,
+   and bad base64 give `error.Response`.
+2. `ec2`: the members are children of the root. `query`: they are children
+   of the element with the `wrap` name of the operation. An answer without
+   that element gives an empty map.
+3. A member is the first child with the `out` name of the member. A member
+   with no element is absent from the result.
+4. `ec2`: each child of the element of a list is an item. `query`: the same
+   for a list that is not flat. The items of a flat list are the children of
+   the parent with the name of rule 3 of the request.
+5. Each `entry` child of a map gives a pair. For a flat map, each child of
+   the parent with the `out` name gives a pair.
+6. A scalar is the text of its element. A blob is decoded. The members have
+   the order of the table.
+
+`decodeError` reads the error of `ec2` (`Response`, `Errors`, `Error`) and of
+`query` (`ErrorResponse`, `Error`). Another body gives the code `Http` with
+the status, such as `Http503`.
