@@ -516,3 +516,26 @@ test "websocket: a silent client does not hold the event loop" {
         \\set out
     , "0 1");
 }
+
+test "websocket: no message comes for a token after close" {
+    try run(
+        \\proc bgerror {m} {lappend ::out "bgerror $m"}
+        \\proc wait {ms} {after $ms {set ::go 1}; vwait ::go}
+        \\proc client {tok type data} {if {$type eq "close"} {ztcl::websocket close $tok}}
+        \\proc server {tok type data} {
+        \\    lappend ::out $type $data
+        \\    if {$data eq "bye" || $type eq "close"} {ztcl::websocket close $tok}
+        \\}
+        \\set srv [ztcl::websocket server 0 list -onmessage server]
+        \\set url ws://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/
+        \\set out {}
+        \\set c [ztcl::websocket connect $url -onmessage client]
+        \\ztcl::websocket close $c
+        \\wait 50
+        \\set c [ztcl::websocket connect $url -onmessage client]
+        \\foreach m {a bye more more} {ztcl::websocket send $c $m}
+        \\wait 1200
+        \\close $srv
+        \\set out
+    , "close {1000 {}} text a text bye");
+}
