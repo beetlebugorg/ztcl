@@ -214,9 +214,9 @@ fn measure(n: *Node, groups: []?*Node) void {
             n.max_len = 1;
         },
         .backref => |k| {
-            const g = groups[k].?;
-            n.min_len = g.min_len;
-            n.max_len = g.max_len;
+            // With no group, it matches no text.
+            n.min_len = if (groups[k]) |g| g.min_len else 1;
+            n.max_len = if (groups[k]) |g| g.max_len else 1;
         },
         .group => |g| {
             if (groups.len != 0) if (g.cap) |k| {
@@ -918,6 +918,8 @@ const Parser = struct {
             const c = p.peek();
             if (c == '*' or c == '+' or c == '?' or (c == '{' and p.boundStarts())) return p.fail(Fault.badrpt);
         }
+        // The atom has no pass, so its groups have no part in the match.
+        if (max == 0) return p.node(.{ .kind = .empty });
         // A fixed count keeps the preference of the atom.
         const fixed = min == max;
         const pref: Pref = if (fixed) atom.pref else if (greedy) .greedy else .lazy;
@@ -1356,6 +1358,7 @@ const Parser = struct {
 /// group.
 const max_copy = 2000;
 const any_char: Set = .{ .negate = true };
+const no_char: Set = .{};
 
 const Emitter = struct {
     p: *Parser,
@@ -1384,7 +1387,9 @@ const Emitter = struct {
             .assert => |a| if (!e.copy) {
                 _ = try e.add(.{ .assert = a });
             },
-            .backref => |k| if (e.here() < max_copy) {
+            .backref => |k| if (e.groups[k] == null) {
+                _ = try e.add(.{ .set = &no_char });
+            } else if (e.here() < max_copy) {
                 const copy = e.copy;
                 e.copy = true;
                 try e.emit(e.groups[k].?);
@@ -1594,7 +1599,9 @@ fn compileNew(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
         root = try p.parseAlt(false);
         if (p.more()) return p.fail(Fault.paren);
     }
+    // A group of an atom with the count {0} is not in the tree.
     const groups = try it.alloc().alloc(?*Node, if (p.has_backref) p.ncap else 0);
+    @memset(groups, null);
     measure(root, groups);
     var e: Emitter = .{ .p = &p, .groups = groups };
     try e.emit(root);
@@ -2906,7 +2913,6 @@ pub const Matcher = struct {
         }
         if (sub.kind == .backref) return m.repeatRef(sub, min, max, lo, hi);
         if (lo == hi) return try m.dissect(sub, lo, lo) or min == 0;
-        if (max == 0) return false;
         if (try m.passes(sub, min, max, greedy, lo, hi, false)) return true;
         return min > 1 and sub.min_len == 0 and try m.passes(sub, min, max, greedy, lo, hi, true);
     }
