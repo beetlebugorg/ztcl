@@ -355,6 +355,8 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
             f.set();
             continue;
         }
+        // A trace with an empty command runs no script, as in Tcl.
+        if (tr.target == null and (try it.str(tr.cmd)).len == 0) continue;
         const word = if (tr.old != null) oldLetter(op) else opName(op);
         const words = [_][]const u8{ shown orelse name, if (shown != null and !it.tcl9()) "" else idx orelse "", word };
         const out = if (tr.target) |c| try runTarget(it, c, &words) else try runHook(it, tr.cmd, &words);
@@ -1234,6 +1236,7 @@ pub fn commandEvent(it: *Interp, c: *interp.Command, old: []const u8, new: []con
     const snapshot = try a.dupe(ExecTrace, t.cmds.items);
     for (snapshot) |tr| {
         if (tr.ops & bit == 0) continue;
+        if (tr.target == null and (try it.str(tr.cmd)).len == 0) continue;
         const words = [_][]const u8{ old_full, new_full, if (bit == 1) "rename" else "delete" };
         _ = if (tr.target) |x| try runTarget(it, x, &words) else try runHook(it, tr.cmd, &words);
     }
