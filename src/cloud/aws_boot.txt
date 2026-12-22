@@ -1,0 +1,80 @@
+Content-Type: multipart/mixed; boundary="ztcl-@HEX@"
+MIME-Version: 1.0
+
+--ztcl-@HEX@
+Content-Type: text/cloud-boothook; charset="us-ascii"
+
+#cloud-boothook
+#!/bin/sh
+# ztcl: the end of the life of this host. This part runs at each boot.
+# A wrong clock cannot make the life longer than LIFE.
+EXP=@EXP@
+LIFE=@LIFE@
+LEFT=$((EXP - $(date +%s)))
+[ "$LEFT" -gt "$LIFE" ] && LEFT=$LIFE
+[ "$LEFT" -lt 1 ] && LEFT=1
+systemd-run --unit=ztcl-ttl --on-active="${LEFT}s" --timer-property=AccuracySec=1s /usr/bin/systemctl poweroff --force --force >/dev/null 2>&1 || (sleep "$LEFT"; /usr/sbin/poweroff -f) >/dev/null 2>&1 &
+
+--ztcl-@HEX@
+Content-Type: text/x-shellscript; charset="us-ascii"
+
+#!/bin/sh
+# ztcl: the one task of this host.
+Z=/var/lib/ztcl
+# The task can leave a line with no end on the console.
+ev() { printf '\nztcl-event %s\n' "$*" >/dev/console; }
+fail() { ev error "$1"; /usr/bin/systemctl poweroff; exit 1; }
+mkdir -p "$Z/meta" /work /out
+useradd -m -s /bin/sh ztcl >/dev/null 2>&1
+(
+  while :; do
+    T=$(curl -s -m 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' http://169.254.169.254/latest/api/token)
+    A=$(curl -s -f -m 2 -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/meta-data/spot/instance-action) && { ev spot-notice "$A"; break; }
+    sleep 5
+  done
+) &
+ev state input
+IN_URL='@IN_URL@'
+if [ -n "$IN_URL" ]; then
+  curl -s -f -m 600 -o "$Z/in.tar" "$IN_URL" || fail input
+fi
+base64 -d > "$Z/in-inline.tar" <<'ZTCL_IN_@HEX@' || fail input
+@INLINE@
+ZTCL_IN_@HEX@
+[ -s "$Z/in-inline.tar" ] && mv "$Z/in-inline.tar" "$Z/in.tar"
+if [ -s "$Z/in.tar" ]; then
+  tar -x -f "$Z/in.tar" -C /work --no-same-owner --no-same-permissions || fail input
+fi
+chown -R ztcl /work /out
+cat > "$Z/task.sh" <<'ZTCL_TASK_@HEX@'
+@TASK@
+ZTCL_TASK_@HEX@
+# The task ends before the host does, with time left to send the result.
+LIFE=@LIFE@
+LEFT=$((@EXP@ - $(date +%s)))
+[ "$LEFT" -gt "$LIFE" ] && LEFT=$LIFE
+KEEP=120
+[ "$LEFT" -lt 480 ] && KEEP=$((LEFT / 4))
+LEFT=$((LEFT - KEEP))
+[ "$LEFT" -lt 1 ] && LEFT=1
+RUN='@RUN@'
+ev state task
+# The scope has each process of the task. A process that stays after the
+# shell of the task holds the pipe, so the scope ends with the shell. The
+# second kill is for a process that left the scope.
+{
+  systemd-run --scope --quiet --unit=ztcl-task $RUN timeout -k 5 "$LEFT" sh -c 'cd /work && OUT=/out exec sh /var/lib/ztcl/task.sh' </dev/null 2>&1
+  echo $? > "$Z/meta/exit"
+  /usr/bin/systemctl kill --signal=KILL ztcl-task.scope >/dev/null 2>&1
+  [ -n "$RUN" ] && $RUN sh -c 'kill -KILL -1' >/dev/null 2>&1
+} | tee "$Z/meta/log" | sed -u 's/^/ztcl| /' >/dev/console
+CODE=$(cat "$Z/meta/exit")
+ev exit "$CODE"
+OUT_URL='@OUT_URL@'
+if [ -n "$OUT_URL" ]; then
+  tar --format=pax -c -f "$Z/out.tar" -C / out -C "$Z" meta || fail output
+  curl -s -f -m 600 -X PUT -T "$Z/out.tar" "$OUT_URL" || fail output
+fi
+ev state done
+/usr/bin/systemctl poweroff
+--ztcl-@HEX@--
