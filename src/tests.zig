@@ -5400,6 +5400,13 @@ test "oo: a filter does not run for a call with no method (#2599)" {
     });
 }
 
+test "oo: info object isa typeof and isa mixin (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A; oo::class create M {superclass A}; oo::class create B; B create a; oo::objdefine a mixin M; list [info object isa typeof a A] [info object isa mixin a A] [info object isa typeof a M] [info object isa mixin a M] [info object isa typeof a B] [info object isa mixin a oo::object] [info object class a M]", "0 1 0 1 1 1 1", null },
+        .{ "oo::class create A; oo::class create M {mixin A}; oo::class create B {mixin M}; oo::class create C {superclass B}; C create a; list [info object isa typeof a A] [info object isa mixin a A] [info object isa mixin a B]", "1 0 0", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
