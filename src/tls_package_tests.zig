@@ -232,12 +232,13 @@ test "package tls: the options that ztcl::tls cannot keep" {
 /// connections in order. Each one reads a request, then by its mode
 /// answers with `body`, or stalls: it sends nothing and waits until the
 /// client closes. The answer goes out in TCP pieces of 512 bytes, so the
-/// client gets partial records.
+/// client gets partial records. With `twice`, two replies go out in two
+/// records and one TCP piece, and the server waits until the client closes.
 const Https = struct {
     listener: std.Io.net.Server,
     modes: []const Mode,
 
-    const Mode = enum { answer, stall };
+    const Mode = enum { answer, stall, twice, short };
     const body_len = 40_000;
 
     fn body(i: usize) u8 {
@@ -282,6 +283,13 @@ const Https = struct {
         }
         if (mode == .stall) {
             // Until the client closes: its -timeout ends the request.
+            while (true) _ = try client.readRecord(r);
+        }
+        if (mode == .twice or mode == .short) {
+            const reply = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ";
+            try s.write(w, reply ++ "2\r\n\r\nok");
+            if (mode == .twice) try s.write(w, reply ++ "4\r\n\r\nevil");
+            try w.flush();
             while (true) _ = try client.readRecord(r);
         }
         const text = try a.alloc(u8, body_len);
@@ -343,6 +351,44 @@ test "package tls: http::geturl of https on a non-blocking TLS channel, with -ti
         \\set out
     ;
     try std.testing.expectEqualStrings("ok 200 1 ok 200 1 ok 40000 timeout ok 1", try eval(&it, script));
+}
+
+test "package tls: http does not give a late record of one https reply to the next request" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    const modes = [_]Https.Mode{ .twice, .short };
+    var h: Https = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .modes = &modes };
+    defer h.listener.deinit(io);
+    const th = try std.Thread.spawn(.{}, Https.run, .{&h});
+    defer th.join();
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.event));
+    it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+    var port_buf: [8]u8 = undefined;
+    try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{h.listener.socket.address.getPort()}) });
+    // The bytes of the second record stay in the TLS layer, where
+    // `chan pending input` does not count them.
+    try std.testing.expectEqualStrings("ok ok 2", try eval(&it,
+        \\package require http
+        \\package require ztcl::tls
+        \\http::register https 443 [list apply {{args} {
+        \\    incr ::conns
+        \\    ztcl::tls socket -verify 0 {*}[lrange $args end-1 end]
+        \\}}]
+        \\set out {}
+        \\foreach i {1 2} {
+        \\    set t [http::geturl https://127.0.0.1:$port/ -keepalive 1 -timeout 5000]
+        \\    lappend out [http::data $t]
+        \\    http::cleanup $t
+        \\}
+        \\lappend out $conns
+        \\# The server waits for the end of each connection.
+        \\foreach {key s} [array get http::socketMap] {close $s}
+        \\while {$conns < 2} {close [socket 127.0.0.1 $port]; incr conns}
+        \\set out
+    ));
 }
 
 /// The clock of the host: the test talks to a real server, so the
