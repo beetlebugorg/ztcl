@@ -684,3 +684,20 @@ test "interp invokehidden of a command that deletes its own child" {
         , "0 {} 0 1");
     }
 }
+
+test "interp create below a child over its memory limit is an error" {
+    for ([_]bool{ false, true }) |own| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        it.child_own_heap = own;
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        try expectCase(&it,
+            \\interp create a
+            \\interp limit a memory -value 1000
+            \\list [catch {interp create {a c}} m o] $m [dict get $o -errorcode] [interp children a]
+        , "1 {memory limit exceeded} {TCL LIMIT MEMORY} {}");
+        // With room again, the same command makes the child.
+        try expectCase(&it, "interp limit a memory -value 100000000; interp create {a c}; interp eval {a c} {expr 1+1}", "2");
+    }
+}

@@ -1681,7 +1681,13 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         }
         keep = bits;
     }
-    const child = try create(parent, name, safe, strict, ver, keep);
+    const child = create(parent, name, safe, strict, ver, keep) catch |e| {
+        // The setup of the child runs under the memory limits above it.
+        // The error goes to `it`, which can be another interpreter than
+        // the parent over the limit.
+        if (@import("interplimit.zig").memOver(parent)) return it.failCode("TCL LIMIT MEMORY", "memory limit exceeded", .{});
+        return e;
+    };
     if (meter_name) |mn| {
         const mt = @import("meter.zig");
         const m = try (try mt.registry(it)).obtain(mn);
