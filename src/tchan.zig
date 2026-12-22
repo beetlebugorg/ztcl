@@ -127,7 +127,7 @@ fn check(it: *Interp, name: []const u8) Error!*Channel {
     if (c.kind == .server) return it.fail("cannot move server socket \"{s}\"", .{name});
     if (c.pids.len > 0) return it.fail("cannot move command pipeline \"{s}\"", .{name});
     if (c.filter != null) return it.fail("cannot move TLS channel \"{s}\"", .{name});
-    if (c.kind == .pipe or c.link != null) return it.fail("channel is shared", .{});
+    if (c.kind == .pipe or c.link != null or c.refs > 0) return it.fail("channel is shared", .{});
     if (c.draining) return notFound(it, name);
     if (c.copy_in != null or c.copy_out != null) return it.fail("channel \"{s}\" is busy", .{name});
     try chan.flushChannel(it, c);
