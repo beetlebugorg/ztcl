@@ -5438,6 +5438,12 @@ test "oo: self filter gives the class or the object with the filter (#2599)" {
     });
 }
 
+test "oo: a filter of a mixin of a superclass runs first (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create D {method x args {next}; filter x}; oo::class create B {mixin D; method k args {next}}; oo::class create C {superclass B; filter k}; list [info class call C m] [info object call [C new] m]", "{{filter x ::D method} {filter k ::B method} {unknown unknown ::oo::object {core method: \"unknown\"}}} {{filter x ::D method} {filter k ::B method} {unknown unknown ::oo::object {core method: \"unknown\"}}}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
