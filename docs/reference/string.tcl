@@ -740,7 +740,7 @@ command string {
             choice entier {A valid integer of any size.}
             choice false {A boolean that is false.}
             choice graph {Each character prints with ink: no space and no control character.}
-            choice integer {A valid integer that fits in 64 bits, with optional white space around it.}
+            choice integer {A valid integer, in Tcl 8.6 one that fits in 32 bits, with optional white space around it.}
             choice list {A valid list.}
             choice lower {Each character is a lowercase letter.}
             choice print {Each character prints: a graph character or a space, and no control character.}
