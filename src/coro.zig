@@ -511,8 +511,8 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const given = try it.str(argv[1]);
     const name = try it.qualify(given);
     const space = @import("ns.zig").qualifiers(name);
-    if (space.len > 0 and !it.spaces.names.contains(space) and !@import("ns.zig").isDying(it, space)) return it.failCode("TCL LOOKUP NAMESPACE", "can't create procedure \"{s}\": unknown namespace", .{given});
-    if (space.len > 0) try it.reviveNs(space);
+    if (!try @import("ns.zig").known(it, given, space)) return it.failCode("TCL LOOKUP NAMESPACE", "can't create procedure \"{s}\": unknown namespace", .{given});
+    try it.reviveNs(space, name);
     // A new coroutine replaces a command of the same name.
     try @import("builtinens.zig").defining(it, name);
     if (it.commands.fetchRemove(name)) |old| {

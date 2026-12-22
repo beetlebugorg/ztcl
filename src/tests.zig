@@ -5510,6 +5510,22 @@ test "package require TclOO needs no capability (#2599)" {
     });
 }
 
+test "a script in a deleted namespace makes nothing that stays (#2599)" {
+    try checkOo(&.{
+        .{ "namespace eval n {namespace delete ::n; proc new {} {}; set x 1}; list [namespace exists n] [info commands n::*] [info vars n::*]", "0 {} {}", null },
+        .{ "namespace eval n {proc p {} {namespace delete ::n; proc q {} {return Q}; list [q] [namespace exists ::n] [catch {::n::q} m] $m [namespace current]}}; list [n::p] [namespace exists n] [info commands n::*]", "{Q 0 1 {invalid command name \"::n::q\"} ::n} 0 {}", null },
+        .{ "namespace eval n {namespace delete ::n; namespace eval sub {proc q {} {return Q}}; set ::r [list [sub::q] [namespace exists sub] [namespace exists ::n::sub] [namespace children]]}; list $r [namespace exists n::sub] [info commands n::sub::*]", "{Q 1 0 ::n::sub} 0 {}", null },
+        .{ "namespace eval n {namespace delete ::n; oo::class create C; set ::r [info object isa object C]}; list $r [llength [lsearch -all [info class instances oo::class] *n::*]]", "1 0", null },
+        .{ "namespace eval n {namespace delete ::n; coroutine c eval {yield; yield}; set ::r [catch {c} m]}; list $r [info commands n::*]", "0 {}", null },
+        .{ "namespace eval n {namespace delete ::n; list [catch {proc ::n::b {} {}} m] $m [catch {set ::n::k 1} m] $m [namespace exists n]}", "1 {can't create procedure \"::n::b\": unknown namespace} 1 {can't set \"::n::k\": parent namespace doesn't exist} 0", null },
+        .{ "namespace eval n {variable v 1; proc p {} {variable v; k; list [info exists v] [info exists ::n::v]}}; proc k {} {namespace delete ::n; set ::r [info exists ::n::v]}; list [n::p] $r", "{1 0} 0", null },
+        .{ "namespace eval n {proc b {} {return old}; proc p {} {namespace delete ::n; namespace eval ::n {proc a {} {return new}; variable v 5}; list [::n::a] [catch {::n::b} m] $m [b]}}; list [n::p] [info commands n::*] [set n::v]", "{new 1 {invalid command name \"::n::b\"} old} ::n::a 5", null },
+        .{ "namespace eval n {proc p {} {namespace delete ::n; namespace eval ::n {proc q {} {return Q}}; namespace delete ::n; list [catch {::n::q} m] $m [p2]}; proc p2 {} {return P2}}; list [n::p] [namespace exists n] [info commands n::*]", "{1 {invalid command name \"::n::q\"} P2} 0 {}", null },
+        // Tcl 8.6.14 crashes here.
+        .{ "namespace eval n {proc p {} {}; proc q {} {}; namespace delete ::n; proc p {} {}; proc q {} {}; proc r {} {}}; list [namespace exists n] [info commands n::*]", "1 {::n::p ::n::q}", null },
+    });
+}
+
 test "a deleted namespace stays for each frame that runs in it (#2599)" {
     try checkOo(&.{
         .{ "oo::class create A {constructor {} {variable v 1; proc [namespace current]::h {} {return h}}; method f args {next; variable v; list [incr v] [h]}; filter f; method m {} {rename [self] {}}}; set r [list [[A new] m] [[A new] destroy]]; lappend r [info commands ::oo::*::h] [info vars ::oo::*::v]", "{2 h} {2 h} {} {}", null },

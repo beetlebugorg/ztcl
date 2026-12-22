@@ -262,7 +262,7 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const name = try it.str(v);
         const base = Interp.splitName(name)[0];
         const space = stripNs(ns.qualifiers(base));
-        if (space.len > 0 and !it.spaces.names.contains(space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
+        if (!try ns.known(it, "::", space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
         // A qualified name is relative to the global namespace, and not
         // to the namespace of the proc (Tcl_GlobalObjCmd of tclVar.c).
         // A name with one leading colon is the plain name: "::" + ":v"
@@ -934,8 +934,8 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const given = try it.str(argv[1]);
     const name = try it.qualify(given);
     const space = ns.qualifiers(name);
-    if (space.len > 0 and !it.spaces.names.contains(space) and !ns.isDying(it, space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
-    if (space.len > 0) try it.reviveNs(space);
+    if (!try ns.known(it, given, space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
+    try it.reviveNs(space, name);
     const tmpl = try @import("proctmpl.zig").find(it, argv[2], argv[3], cmd, space);
     const p = tmpl orelse own: {
         const q = try makeProc(it, argv[2], argv[3]);
@@ -961,6 +961,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A new key changes the epoch only when a cached lookup can change
     // (`Interp.addCommand`). A replaced proc changes it below.
     try it.addCommand(name, c, false);
+    if (it.spaces.dying.items.len != 0) try ns.madeInOld(it, name, c);
     if (tmpl) |tp| try @import("proctmpl.zig").used(it, c, tp);
     // The command that the proc replaces is deleted, as in Tcl: its
     // delete proc runs, and the command of a child deletes the child.
@@ -1039,7 +1040,7 @@ fn lambdaProc(it: *Interp, lam: Value) Error!*interp.Proc {
     if (ns_word) |w| {
         const raw = try it.str(w);
         const space = std.mem.trim(u8, raw, ":");
-        if (space.len > 0 and !it.spaces.names.contains(space)) {
+        if (!try ns.known(it, "::", space)) {
             // Tcl names the namespace of a lambda from the global one.
             const given = if (std.mem.startsWith(u8, raw, "::")) raw else try std.fmt.allocPrint(it.alloc(), "::{s}", .{raw});
             return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP NAMESPACE {s}", .{given}), "namespace \"{s}\" not found", .{given});
@@ -2392,14 +2393,14 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const qualified = if (pattern) |p| std.mem.indexOf(u8, p, "::") != null else false;
         const space = if (qualified) std.mem.trim(u8, ns.qualifiers(pattern.?), ":") else it.ns;
         const pat: ?[]const u8 = if (qualified) ns.tail(pattern.?) else pattern;
-        // A qualified pattern does not find a namespace that a script
-        // deleted while it ran, as in Tcl.
-        if (qualified and space.len > 0 and ns.isDying(it, space)) return Value.empty;
         try chargeEntries(it, it.commands.count());
         var iter = it.commands.iterator();
         while (iter.next()) |e| {
             if (only_procs and e.value_ptr.*.impl != .proc) continue;
             const key = e.key_ptr.*;
+            // A qualified pattern does not find a command of a namespace
+            // that a script deleted while it ran, as in Tcl.
+            if (qualified and it.spaces.dying.items.len != 0 and it.inDying(key)) continue;
             const local = eql(ns.qualifiers(key), space);
             const global = !qualified and std.mem.indexOf(u8, key, "::") == null;
             if (!local and !global) continue;
