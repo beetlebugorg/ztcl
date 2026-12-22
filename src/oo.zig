@@ -1859,9 +1859,11 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
         },
         .forward => {
             it.gc.direct = 0;
-            const words = try a.alloc(Value, m.forward.len + args.len);
-            @memcpy(words[0..m.forward.len], m.forward);
-            @memcpy(words[m.forward.len..], args);
+            // The target can define the method again (`putMethod`).
+            const prefix = m.forward;
+            const words = try a.alloc(Value, prefix.len + args.len);
+            @memcpy(words[0..prefix.len], prefix);
+            @memcpy(words[prefix.len..], args);
             // The target of a forward resolves in the namespace of the object.
             const saved = it.ns;
             it.setNs(call.obj.ns);
@@ -1872,7 +1874,7 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             it.lev += 1;
             defer it.lev -= 1;
             return it.callWords(words) catch |e| {
-                if (e == error.TclError) try forwardWrongArgs(it, call, m.forward);
+                if (e == error.TclError) try forwardWrongArgs(it, call, prefix);
                 return e;
             };
         },
@@ -3009,6 +3011,18 @@ fn slotOp(word: []const u8) ?u8 {
     return null;
 }
 
+/// Puts a new definition of a method in the table. It replaces the old one
+/// in its record, as in Tcl: a call that runs now has the record in its
+/// chain, so its `next` reaches the new definition. The body that runs keeps
+/// its own proc.
+fn putMethod(a: std.mem.Allocator, methods: *Methods, m: *Method) Error!void {
+    if (methods.get(m.name)) |old| if (old.private == m.private) {
+        old.* = m.*;
+        return;
+    };
+    try methods.put(a, m.name, m);
+}
+
 fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) Error!Value {
     // A definition can run scripts before and after its change.
     st.epoch += 1;
@@ -3065,7 +3079,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
             st.has_private = true;
             o.has_private = true;
         }
-        try methods.put(a, m.name, m);
+        try putMethod(a, methods, m);
         return Value.empty;
     }
     if (eql(s, "forward")) {
@@ -3077,7 +3091,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
             st.has_private = true;
             o.has_private = true;
         }
-        try methods.put(a, m.name, m);
+        try putMethod(a, methods, m);
         return Value.empty;
     }
     if (eql(s, "constructor") or eql(s, "destructor")) {
