@@ -458,6 +458,8 @@ proc http::geturl {url args} {
     # The socket of one protocol must not serve another one: https on the
     # port of an http socket would go out in the clear.
     set state(key) [list $target:$tport $defcmd]
+    # A request can wait, and config can name another proxy before it goes.
+    set state(proxyauth) $http(-proxyauth)
     set state(target) [list $target $tport]
     set state(defcmd) $defcmd
 
@@ -552,8 +554,8 @@ proc http::Connected {token} {
     foreach {k v} $state(-headers) {lappend given [string tolower $k]}
     set req "$state(method) $state(srvurl) HTTP/$state(-protocol)\r\n"
     append req "Host: $state(hostport)\r\n"
-    if {$state(proxy) && $http(-proxyauth) ne ""} {
-        append req "Proxy-Authorization: [CleanValue $http(-proxyauth)]\r\n"
+    if {$state(proxy) && $state(proxyauth) ne ""} {
+        append req "Proxy-Authorization: [CleanValue $state(proxyauth)]\r\n"
     }
     if {"user-agent" ni $given} {append req "User-Agent: [CleanValue $http(-useragent)]\r\n"}
     set connline ""
