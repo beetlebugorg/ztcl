@@ -759,15 +759,18 @@ pub const ScanOptions = struct {
     /// Integers only (`TCL_PARSE_INTEGER_ONLY`): the scan stops at a
     /// point, an exponent, and a word such as Inf.
     int_only: bool = false,
+    /// The forms of Tcl 9.1: a leading 0 is a decimal digit, `0d` is the
+    /// prefix of a decimal integer, and `_` can stand between two digits.
+    nine: bool = false,
 };
 
 /// The number scan of `TclParseNumber` (generic/tclStrToD.c of Tcl
-/// 8.6.16) for the forms of Tcl 8.6. `end` is the end of the longest
+/// 8.6.16) for the forms of Tcl 8.6, or of Tcl 9.1 with `nine`. `end` is the end of the longest
 /// number at the start of `s`, or the stop of the scan when no number is
 /// there. The parse of `Tcl_ParseExpr`, the diagnostics of `expr`, and
 /// the index of `string is -failindex` use it.
 pub fn scanNumber(s: []const u8, o: ScanOptions) Num {
-    const State = enum { initial, zero, zero_x, hex, zero_b, binary, zero_o, octal, bad_octal, decimal, leading_point, fraction, exp_start, exp_sign, exponent, i, in, inf, infi, infin, infini, infinit, infinity, n, na, nan, nan_paren, nan_hex, nan_finish };
+    const State = enum { initial, zero, zero_x, hex, zero_b, binary, zero_o, octal, bad_octal, zero_d, prefix_decimal, decimal, leading_point, fraction, exp_start, exp_sign, exponent, i, in, inf, infi, infin, infini, infinit, infinity, n, na, nan, nan_paren, nan_hex, nan_finish };
     var state: State = .initial;
     var accept: State = .initial;
     var accept_at: usize = 0;
@@ -779,7 +782,25 @@ pub fn scanNumber(s: []const u8, o: ScanOptions) Num {
         if (p < s.len and (s[p] == '+' or s[p] == '-')) p += 1;
     }
     scan: while (true) : (p += 1) {
-        const c: u8 = if (p < s.len) s[p] else 0;
+        var c: u8 = if (p < s.len) s[p] else 0;
+        if (c == '_' and o.nine) {
+            // A run of `_` between two digits has no meaning. Any other
+            // `_` ends the number.
+            var q = p + 1;
+            while (q < s.len and s[q] == '_') q += 1;
+            const base: u8 = switch (state) {
+                .zero, .decimal, .prefix_decimal, .exponent => 10,
+                .fraction => if (s[p - 1] == '.') 0 else 10,
+                .hex => 16,
+                .octal => 8,
+                .binary => 2,
+                else => 0,
+            };
+            if (q < s.len and base > 0) if (std.fmt.charToDigit(s[q], base)) |_| {
+                p = q;
+                c = s[q];
+            } else |_| {};
+        }
         state: switch (state) {
             .initial => switch (c) {
                 '0' => state = .zero,
@@ -805,7 +826,13 @@ pub fn scanNumber(s: []const u8, o: ScanOptions) Num {
                         explicit_octal = true;
                         state = .zero_o;
                     },
-                    else => continue :state .octal,
+                    'd', 'D' => if (o.nine) {
+                        state = .zero_d;
+                    } else continue :state .octal,
+                    else => if (o.nine) {
+                        state = .decimal;
+                        continue :state .decimal;
+                    } else continue :state .octal,
                 }
             },
             .octal, .zero_o => {
@@ -840,6 +867,13 @@ pub fn scanNumber(s: []const u8, o: ScanOptions) Num {
                     accept_at = p;
                 }
                 if (c == '0' or c == '1') state = .binary else break :scan;
+            },
+            .prefix_decimal, .zero_d => {
+                if (state == .prefix_decimal) {
+                    accept = .decimal;
+                    accept_at = p;
+                }
+                if (std.ascii.isDigit(c)) state = .prefix_decimal else break :scan;
             },
             .decimal => {
                 accept = .decimal;
