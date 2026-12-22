@@ -834,8 +834,6 @@ const Parser = struct {
             try items.append(p.it.alloc(), a);
         }
         if (items.items.len == 0) {
-            if (!p.bre() and p.more() and p.peek() == '|' and p.opts.syntax == .ere) return p.fail(Fault.badpat);
-            if (p.opts.syntax == .ere and (!p.more() or p.peek() == ')')) return p.fail(Fault.badpat);
             p.info |= Info.unspec;
             return p.node(.{ .kind = .empty });
         }
