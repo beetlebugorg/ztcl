@@ -60,6 +60,14 @@ proc http_reset {token {why reset}} {
     ::http1::Close $token
 }
 
+# A value of a header with no control character but the tab. The socket is
+# binary and Tcl 8.6 writes the low byte of each character there, so
+# U+010D U+010A would end the line: a character above 255 becomes "?".
+proc ::http1::Clean {text} {
+    regsub -all {[\x00-\x08\x0a-\x1f\x7f]} $text "" text
+    return [regsub -all {[^\x00-\xff]} $text ?]
+}
+
 proc http_get {url args} {
     global http
     set options {-blocksize -channel -command -headers -progress -query -timeout -validate}
@@ -75,6 +83,17 @@ proc http_get {url args} {
     }
     if {![regexp -nocase {^(?:http://)?([^/:]+)(?::([0-9]+))?(/.*)?$} $url -> host port path]} {
         return -code error "Unsupported URL: $url"
+    }
+    # A space or an end of a line in the URL or in the name of a header
+    # starts another field of the request. So can a character above 255,
+    # by its low byte (see Clean).
+    if {[regexp {[\x00-\x20\x7f]|[^\x00-\xff]} $host$path]} {
+        return -code error "Illegal characters in URL"
+    }
+    foreach {k v} [dict get $opts -headers] {
+        if {[regexp {[\x00-\x1f\x7f]|[^\x00-\xff]} $k]} {
+            return -code error "Illegal characters in a name of -headers"
+        }
     }
     if {$port eq ""} {set port 80}
     if {$path eq ""} {set path /}
@@ -109,11 +128,11 @@ proc http_get {url args} {
     }
     fconfigure $sock -translation binary -buffering full
     set req "$method $path HTTP/1.0\r\n"
-    append req "Accept: $http(-accept)\r\n"
+    append req "Accept: [::http1::Clean $http(-accept)]\r\n"
     append req "Host: $host:$port\r\n"
-    append req "User-Agent: $http(-useragent)\r\n"
+    append req "User-Agent: [::http1::Clean $http(-useragent)]\r\n"
     foreach {k v} $state(-headers) {
-        append req "$k: [string map {\n "" \r ""} $v]\r\n"
+        append req "$k: [::http1::Clean $v]\r\n"
     }
     if {$method eq "POST"} {
         append req "Content-Type: application/x-www-form-urlencoded\r\n"

@@ -177,3 +177,41 @@ test "http: a request that waits keeps the -proxyauth of its proxy" {
         \\set auths
     , "one one");
 }
+
+test "http 1.0: no part of a request adds a line to its head" {
+    try run(
+        \\package forget http
+        \\package require -exact http 1.0
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got [read $s]
+        \\    if {[eof $s]} {close $s; return}
+        \\    if {[string first \r\n\r\n $::got] < 0} return
+        \\    puts -nonewline $s "HTTP/1.0 200 OK\r\n\r\n"
+        \\    close $s
+        \\}
+        \\# Gives the error, or the lines of the request but Host.
+        \\proc try1 {args} {
+        \\    set ::got ""
+        \\    if {[catch {http_get {*}$args} t]} {lappend ::out $t; return}
+        \\    http_wait $t
+        \\    set lines [split [string trimright [string map {\r\n \n} $::got] \n] \n]
+        \\    lappend ::out [lsearch -all -inline -not $lines Host:*]
+        \\}
+        \\set srv [listen accept]
+        \\http_config -accept "*/*\r\nX: y" -useragent "u\r\nX: y"
+        \\try1 "${url}x\r\nX: y"
+        \\try1 "${url}x y"
+        \\try1 "${url}x\u010d\u010aX:\u01201"
+        \\try1 $url -headers [list "X\r\nY" 1]
+        \\try1 $url -headers [list "X:\u01201\u010d\u010aY" 1]
+        \\try1 ${url}x -headers [list X "1\r\nY: 2"]
+        \\http_config -useragent "u\u010d\u010aX: y"
+        \\try1 ${url}x -headers [list X "1\u010d\u010aY: 2"]
+        \\close $srv
+        \\set out
+    , "{Illegal characters in URL} {Illegal characters in URL} {Illegal characters in URL} {Illegal characters in a name of -headers} {Illegal characters in a name of -headers} {{GET /x HTTP/1.0} {Accept: */*X: y} {User-Agent: uX: y} {X: 1Y: 2}} {{GET /x HTTP/1.0} {Accept: */*X: y} {User-Agent: u??X: y} {X: 1??Y: 2}}");
+}
