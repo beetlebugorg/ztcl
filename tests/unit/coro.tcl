@@ -53,3 +53,31 @@ test {a coroutine of a child interpreter yields in the call} {
     proc p {} {set r [k eval {coroutine c g}]; yield $r; lappend r [k eval c]; yield $r; lappend r [k eval c]}
     list [coroutine a p] [a] [a]
 } {1 {1 2} {1 2 3}} -needs coro -allow interp
+test {a yield in a method of a channel handler is an error} {
+    proc h {cmd ch args} {
+        switch $cmd {
+            initialize {return {initialize finalize watch read}}
+            read {set ::r [catch yield m]; lappend ::r $m; return A}
+        }
+    }
+    set c [chan create read h]
+    set out [list [coroutine a read $c 1] $r]
+    close $c
+    set out
+} {A {1 {cannot yield: C stack busy}}} -needs coro -allow channels
+test {a yield in the method initialize of a channel handler is an error} {
+    proc h {cmd ch args} {
+        if {$cmd eq "initialize"} {lappend ::r [catch yield m] $m; return $::ms}
+    }
+    proc g {} {
+        set ::ms {initialize finalize watch read}
+        close [chan create read h]
+        set ::ms {initialize finalize read}
+        lassign [chan pipe] r w
+        chan push $r h
+        close $r
+        close $w
+    }
+    coroutine a g
+    set r
+} {1 {cannot yield: C stack busy} 1 {cannot yield: C stack busy}} -needs coro -allow channels
