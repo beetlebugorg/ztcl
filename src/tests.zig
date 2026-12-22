@@ -6949,6 +6949,39 @@ test "Tcl 9 refuses a wide character in iso8859-1 with -profile strict" {
     )));
 }
 
+test "read with a count ends at a character that the input cuts (#2599)" {
+    if (comptime !tcl.interp.chan_supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try it.allow(@backingInt(tcl.interp.Capability.channels));
+        const r = try it.eval(
+            \\set out {}
+            \\foreach {enc one two} {
+            \\    unicode "a\0b" "\0c\0"
+            \\    unicode "a\0\x3d\xd8" "\x00\xdeb\0"
+            \\    shiftjis "a\x82" "\xa0b"
+            \\    iso2022-jp "a\x1b\x24" "B\x24\x22\x1b(B"
+            \\} {
+            \\    lassign [chan pipe] r w
+            \\    fconfigure $r -blocking 0 -encoding $enc
+            \\    fconfigure $w -translation binary -buffering none
+            \\    puts -nonewline $w $one
+            \\    set x [read $r 5]
+            \\    lappend x [fblocked $r]
+            \\    puts -nonewline $w $two
+            \\    scan [read $r 5] %c c
+            \\    lappend out $x [format %x $c]
+            \\    close $r; close $w
+            \\}
+            \\set out
+        );
+        try std.testing.expectEqualStrings("{a 1} 62 {a 1} 1f600 {a 1} 3042 {a 1} 3042", try it.str(r));
+    }
+}
+
 test "Tcl 9 reads a byte with no character in a table encoding as a strict error" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
