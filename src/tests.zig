@@ -3890,6 +3890,26 @@ test "format: the flag 0 with the flag - (#2599)" {
     }
 }
 
+test "format: the 0 of %#o is a digit of the precision in Tcl 8.6 (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach f {%#.5o %#.3o %#.2o %#.0o %#5o %#05o %#.5llo %#ho} {
+        \\    foreach v {31 0 -8} {lappend r [format $f $v]}
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "00037 00000 01777777777777777777770 037 000 01777777777777777777770 037 00 01777777777777777777770 037 0 01777777777777777777770   037     0 01777777777777777777770 00037 00000 01777777777777777777770 00037 00000 -00010 037 0 0177770",
+        "0o00037 00000 0o37777777770 0o037 000 0o37777777770 0o37 00 0o37777777770 0o37 0 0o37777777770  0o37     0 0o37777777770 0o037 00000 0o37777777770 0o00037 00000 -0o00010 0o37 0 0o177770",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
