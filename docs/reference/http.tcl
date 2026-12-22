@@ -369,7 +369,9 @@ command http {
             value HOST
             type {host name or address}
             summary {Sends each request through a proxy at HOST.}
-            description {With a HOST, each request goes to the proxy at HOST and `-proxyport`, with the full URL in its request line. An empty HOST (the default) sends each request to its own host.}
+            description {With a HOST, each request goes to the proxy at HOST and `-proxyport`, with the full URL in its request line. An empty HOST (the default) sends each request to its own host.
+
+An `https` request through a proxy is not private from the proxy: the TLS channel ends at the proxy, and the proxy reads the request and the reply. There is no `CONNECT` tunnel, so the proxy must accept TLS.}
             example {
                 http::config -proxyhost 127.0.0.1 -proxyport [lindex [fconfigure $srv -sockname] 2]
                 http::data [http::geturl http://example.invalid/milk]
