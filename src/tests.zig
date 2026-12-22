@@ -5680,6 +5680,15 @@ test "oo: each endless recursion gives the code TCL LIMIT STACK (#2599)" {
     });
 }
 
+test "oo: the type of the methods of oo::object (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method f args {lappend ::r [self call]; next {*}$args}; filter f}; set r {}; oo::copy [A new]; set r", "{{{filter f ::A method} {method <cloned> ::oo::object {core method: \"<cloned>\"}}} 0}", "{{{filter f ::A method} {method <cloned> ::oo::object method}} 0}" },
+        .{ "oo::class create A {method <cloned> s {lappend ::r [self call]; next $s}}; set r {}; oo::copy [A new]; set r", "{{{method <cloned> ::A method} {method <cloned> ::oo::object {core method: \"<cloned>\"}}} 0}", "{{{method <cloned> ::A method} {method <cloned> ::oo::object method}} 0}" },
+        .{ "oo::class create A {method k {} {info object call [self] <cloned>}; method f args {self call}; filter f; export <cloned>}; list [info object call [A new] <cloned>] [[A new] <cloned> x]", "{{filter f ::A method} {method <cloned> ::oo::object {core method: \"<cloned>\"}}} {{{filter f ::A method} {method <cloned> ::oo::object {core method: \"<cloned>\"}}} 0}", "{{filter f ::A method} {method <cloned> ::oo::object method}} {{{filter f ::A method} {method <cloned> ::oo::object method}} 0}" },
+        .{ "set r {}; foreach m {<cloned> destroy eval unknown variable varname} {lappend r [info class methodtype oo::object $m]}; foreach m {create new createWithNamespace} {lappend r [catch {info class methodtype oo::class $m} e] $e}; set r", "{core method: \"<cloned>\"} {core method: \"destroy\"} {core method: \"eval\"} {core method: \"unknown\"} {core method: \"variable\"} {core method: \"varname\"} 0 {core method: \"create\"} 0 {core method: \"new\"} 0 {core method: \"createWithNamespace\"}", "method {core method: \"destroy\"} {core method: \"eval\"} {core method: \"unknown\"} {core method: \"variable\"} {core method: \"varname\"} 0 {core method: \"create\"} 0 {core method: \"new\"} 0 {core method: \"createWithNamespace\"}" },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
