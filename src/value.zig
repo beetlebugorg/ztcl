@@ -86,6 +86,18 @@ pub const Value = union(enum) {
         };
     }
 
+    /// As `asInt`, but null for an integer that does not fit in a signed
+    /// 64-bit integer in all bases. `asInt` gives -1 for
+    /// 0xffffffffffffffff.
+    pub fn asIntStrict(v: Value) ?i64 {
+        return switch (v) {
+            .str => |s| parseIntStrict(s),
+            .bytes => |b| parseIntStrict(b.data),
+            .list => |l| if (l.len == 1) l.items()[0].asIntStrict() else null,
+            .int, .double, .tensor, .series => v.asInt(),
+        };
+    }
+
     /// The number value (an int or a double), or null.
     pub fn asNumber(v: Value) ?Value {
         switch (v) {

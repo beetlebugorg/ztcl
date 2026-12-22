@@ -4217,6 +4217,30 @@ test "the error codes of -index in lsort and lsearch (#2599)" {
     }
 }
 
+test "a hexadecimal integer below -2^63 or in a list is past 64 bits (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach v {-0xffffffffffffffff -0x8000000000000001 -0x8000000000000000 0x7fffffffffffffff 0x8000000000000000} {
+        \\    foreach c {{lsort -integer [list 1 $v]} {lsort -integer [list 1 [list $v]]} {after cancel [after [list $v] {}]}} {
+        \\        if {[catch $c m o]} {lappend r [lindex [dict get $o -errorcode] 1]} else {lappend r $m}
+        \\    }
+        \\}
+        \\join $r ,
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "1 -0xffffffffffffffff,1 -0xffffffffffffffff,,1 -0x8000000000000001,1 -0x8000000000000001,,-0x8000000000000000 1,-0x8000000000000000 1,,1 0x7fffffffffffffff,1 0x7fffffffffffffff,,0x8000000000000000 1,0x8000000000000000 1,",
+        "IOVERFLOW,IOVERFLOW,LOOKUP,IOVERFLOW,IOVERFLOW,LOOKUP,-0x8000000000000000 1,-0x8000000000000000 1,,1 0x7fffffffffffffff,1 0x7fffffffffffffff,TIME,IOVERFLOW,IOVERFLOW,LOOKUP",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.hosts.event = .{ .now = bgNow, .sleep = bgSleep };
+        try tcl.event.register(&it);
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
