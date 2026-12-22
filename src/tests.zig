@@ -160,6 +160,10 @@ test "EISDIR has the text of the Tcl level (#2570)" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
     try tcl.fsroot.setRoot(&it, ".");
+    // The end of a directory can be near 2^63, and `read` reserves no
+    // buffer of that length: the limit makes such a buffer an error.
+    it.mem_limit = 64 << 20;
+    errdefer std.debug.print("the last result: {s}\n", .{it.str(it.result) catch "?"});
     const probe = "set f [open . r]; set r [list [catch {read $f} m o] [lindex [dict get $o -errorcode] 2] [regsub {.*: } $m {}]]; close $f; set r";
     try it.setTclVersion(.v8_6);
     try std.testing.expectEqualStrings("1 {illegal operation on a directory} {illegal operation on a directory}", try it.str(try it.eval(probe)));
