@@ -404,6 +404,10 @@ fn macSet(it: *Interp, name: []const u8, k: usize, v: Value) Error!void {
             if (try it.int(v) != 0) return it.failCode("TCL OPERATION SETRSRCLENGTH NOT_SUPPORTED", "setting nonzero rsrclength not supported", .{});
         },
     }
+    // The calls below change a file through a descriptor that is open for
+    // reading only, which a read-only folder allows.
+    if (!fsroot.canChange(it, try fsroot.need(it, name)))
+        return fsroot.posixError(it, .ACCES, try std.fmt.allocPrint(it.alloc(), "could not set attributes of \"{s}\": ", .{name}));
     const fd = try macOpen(it, name);
     defer sys.close(fd);
     const e = switch (k) {
