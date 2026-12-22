@@ -2622,6 +2622,8 @@ fn failedStart(it: *Interp, st: *State, o: *Object, e: Error) Error {
         it.err.code = .{ .str = "NONE" };
         it.err.active = false;
         it.err.info = .empty;
+        // An object that ended in its constructor gives its own error.
+        if (o.dead) return it.failCode("TCL OO STILLBORN", "object deleted in constructor", .{});
     }
     const res = it.result;
     const code = it.err.code;
