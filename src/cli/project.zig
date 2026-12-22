@@ -12,6 +12,11 @@
 //! once. A list value is a Tcl list, and a dict value is a list of an
 //! even count of elements, with no comments inside it.
 //!
+//! A line end can stand between the elements of a list or a dict. A
+//! single value with a line end or a NUL is an error: the manifest of a
+//! program has one line for each setting, and a value with a line end
+//! adds a line to it, such as `allow exec`.
+//!
 //! `read` gives the project, or the line and the message of the first
 //! error. The memory of the result comes from the allocator of the call,
 //! an arena of the caller.
@@ -21,6 +26,7 @@
 const std = @import("std");
 const interp = @import("../interp/interp.zig");
 const value = @import("../value.zig");
+const buildnative = @import("buildnative.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -173,7 +179,21 @@ const Reader = struct {
         return error.Bad;
     }
 
+    /// One value with no line end and no NUL (`Manifest.write` has the
+    /// same rule).
+    fn line1(r: *Reader, key: []const u8, text: []const u8) Fail!void {
+        if (buildnative.badValue(text)) return r.fail("the value of {s} has a line end or a NUL", .{key});
+    }
+
+    /// The elements of a list, each one a single value.
     fn list(r: *Reader, key: []const u8, text: []const u8) Fail![]const []const u8 {
+        const out = try r.rawList(key, text);
+        for (out) |w| try r.line1(key, w);
+        return out;
+    }
+
+    /// The elements of a list with lists or dicts in it.
+    fn rawList(r: *Reader, key: []const u8, text: []const u8) Fail![]const []const u8 {
         const items = value.parseList(r.a, text) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             error.BadList => return r.fail("the value of {s} is not a list", .{key}),
@@ -183,22 +203,41 @@ const Reader = struct {
         return out;
     }
 
+    /// A dict of single values.
     fn dict(r: *Reader, key: []const u8, text: []const u8) Fail![]const Pair {
-        const items = try r.list(key, text);
+        const out = try r.rawDict(key, text);
+        for (out) |p| try r.line1(p.key, p.value);
+        return out;
+    }
+
+    /// A dict with a list or a dict as a value. Its keys are single values.
+    fn rawDict(r: *Reader, key: []const u8, text: []const u8) Fail![]const Pair {
+        const items = try r.rawList(key, text);
         if (items.len % 2 != 0) return r.fail("the value of {s} is not a dict: it has an odd count of elements", .{key});
         const out = try r.a.alloc(Pair, items.len / 2);
         for (out, 0..) |*p, i| {
             p.* = .{ .key = items[2 * i], .value = items[2 * i + 1] };
+            try r.line1(key, p.key);
             for (out[0..i]) |q| if (std.mem.eql(u8, q.key, p.key)) return r.fail("the value of {s} has the key {s} two times", .{ key, p.key });
         }
         return out;
     }
 
-    /// A list of dicts, such as the document types of `documents`.
+    /// A list of dicts, such as the document types of `documents`. The
+    /// value `names` of an extension is a list, which can have line ends
+    /// between its elements.
     fn dicts(r: *Reader, key: []const u8, text: []const u8) Fail![]const []const Pair {
-        const items = try r.list(key, text);
+        const items = try r.rawList(key, text);
         const out = try r.a.alloc([]const Pair, items.len);
-        for (items, out) |d, *o| o.* = try r.dict(key, d);
+        for (items, out) |d, *o| {
+            const pairs = try r.rawDict(key, d);
+            for (pairs) |p| {
+                if (std.mem.eql(u8, key, "extensions") and std.mem.eql(u8, p.key, "names")) {
+                    _ = try r.list(p.key, p.value);
+                } else try r.line1(p.key, p.value);
+            }
+            o.* = pairs;
+        }
         return out;
     }
 
@@ -212,7 +251,7 @@ const Reader = struct {
         const platform = std.meta.stringToEnum(Platform, platform_name) orelse
             return r.fail("bad platform \"{s}\" of targets: must be android, ios, linux, macos, web, or windows", .{platform_name});
         var t: Target = .{ .platform = platform };
-        for (try r.dict(platform_name, text)) |p| {
+        for (try r.rawDict(platform_name, text)) |p| {
             const k = std.meta.stringToEnum(TargetKey, p.key) orelse
                 return r.fail("unknown key \"{s}\" of the target {s}", .{ p.key, platform_name });
             if (std.mem.indexOfScalar(Platform, platformsOf(k), platform) == null)
@@ -229,7 +268,10 @@ const Reader = struct {
                 .permissions => t.permissions = try r.dict(p.key, p.value),
                 .@"version-code" => t.version_code = std.fmt.parseInt(u32, p.value, 10) catch
                     return r.fail("the value of version-code is not a count: \"{s}\"", .{p.value}),
-                .@"display-name" => t.display_name = p.value,
+                .@"display-name" => {
+                    try r.line1(p.key, p.value);
+                    t.display_name = p.value;
+                },
                 .@"menu-bar-only" => t.menu_bar_only = try r.flag(p.key, p.value),
                 .console => t.console = try r.flag(p.key, p.value),
                 .arch => {
@@ -394,6 +436,11 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
         r.line = e.value.line;
         if (std.mem.indexOfScalar(Kind, kindsOf(k), kind) == null) return r.fail("the key {s} is not for a project of the kind {s}", .{ key, @tagName(kind) });
         switch (k) {
+            // A list or a dict: the reader of each one checks its elements.
+            .provides, .files, .data, .allow, .read_only, .write, .limits, .documents, .extensions, .targets, .requires, .replace, .license, .@"made-by" => {},
+            .format, .kind, .name, .path, .id, .version, .tcl, .main, .board, .net, .tests, .icon => try r.line1(key, v),
+        }
+        switch (k) {
             .format, .kind => {},
             .name => {
                 if (!validName(v)) return r.fail("bad name \"{s}\": a name has only a-z, 0-9, - and _, and starts with a letter", .{v});
@@ -450,7 +497,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
                 p.extensions = list;
             },
             .targets => {
-                const pairs = try r.dict(key, v);
+                const pairs = try r.rawDict(key, v);
                 const out = try r.a.alloc(Target, pairs.len);
                 for (pairs, out) |pair, *o| o.* = try r.target(pair.key, pair.value);
                 p.targets = out;
@@ -654,6 +701,68 @@ test "project: read_only and write are lists of folders, relative to the project
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nwrite {{}}", 5, "bad folder \"\" in write: must be a path with no comma");
     try expectErr("format 1\nkind library\nread_only /proc", 3, "the key read_only is not for a project of the kind library");
     try expectErr("format 1\nkind library\nwrite /tmp", 3, "the key write is not for a project of the kind library");
+}
+
+test "project: a line end or a NUL in a value of each key is an error" {
+    const Case = struct { kind: []const u8, key: []const u8, before: []const u8 = "", after: []const u8 = "", shown: ?[]const u8 = null };
+    const cases = [_]Case{
+        .{ .kind = "tool", .key = "name" },
+        .{ .kind = "tool", .key = "version" },
+        .{ .kind = "tool", .key = "tcl" },
+        .{ .kind = "tool", .key = "main" },
+        .{ .kind = "tool", .key = "path" },
+        .{ .kind = "tool", .key = "net" },
+        .{ .kind = "tool", .key = "tests" },
+        .{ .kind = "firmware", .key = "board" },
+        .{ .kind = "app", .key = "id" },
+        .{ .kind = "app", .key = "icon" },
+        .{ .kind = "tool", .key = "files", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "data", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "allow", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "read_only", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "write", .before = "{", .after = "}" },
+        .{ .kind = "library", .key = "provides", .before = "{", .after = "}" },
+        .{ .kind = "library", .key = "license", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "made-by", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "limits", .before = "thread-mem {", .after = "}", .shown = "thread-mem" },
+        .{ .kind = "tool", .key = "limits", .before = "{", .after = "} 1" },
+        .{ .kind = "tool", .key = "requires", .before = "a/b {", .after = "}", .shown = "a/b" },
+        .{ .kind = "tool", .key = "replace", .before = "a/b {", .after = "}", .shown = "a/b" },
+        .{ .kind = "app", .key = "documents", .before = "{name {", .after = "}}", .shown = "name" },
+        .{ .kind = "tool", .key = "extensions", .before = "{path {", .after = "}}", .shown = "path" },
+        .{ .kind = "tool", .key = "extensions", .before = "{path x names {{", .after = "}}}", .shown = "names" },
+        .{ .kind = "app", .key = "targets", .before = "ios {files {{", .after = "}}}", .shown = "files" },
+        .{ .kind = "app", .key = "targets", .before = "ios {allow {{", .after = "}}}", .shown = "allow" },
+        .{ .kind = "app", .key = "targets", .before = "ios {display-name {", .after = "}}", .shown = "display-name" },
+        .{ .kind = "app", .key = "targets", .before = "ios {usage {camera {", .after = "}}}", .shown = "camera" },
+        .{ .kind = "app", .key = "targets", .before = "ios {schemes {{", .after = "}}}", .shown = "schemes" },
+        .{ .kind = "app", .key = "targets", .before = "web {documents {{name {", .after = "}}}}", .shown = "name" },
+        .{ .kind = "app", .key = "targets", .before = "android {permissions {x {", .after = "}}}", .shown = "x" },
+    };
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for (cases) |c| for ([_][]const u8{ "/usr\nallow exec", "/usr\rallow exec", "/usr\x00" }) |bad| {
+        const text = try std.fmt.allocPrint(a, "format 1\nkind {s}\n{s} {{{s}{s}{s}}}\n", .{ c.kind, c.key, c.before, bad, c.after });
+        const want = try std.fmt.allocPrint(a, "the value of {s} has a line end or a NUL", .{c.shown orelse c.key});
+        expectErr(text, 3, want) catch |e| {
+            std.debug.print("the case of {s}: {s}\n", .{ c.key, text });
+            return e;
+        };
+    };
+    // Each key of format 1 but format and kind has a case.
+    for (std.enums.values(Key)) |k| {
+        if (k == .format or k == .kind) continue;
+        const found = for (cases) |c| {
+            if (std.mem.eql(u8, c.key, @tagName(k))) break true;
+        } else false;
+        if (!found) std.debug.print("no case for the key {s}\n", .{@tagName(k)});
+        try testing.expect(found);
+    }
+    // A line end between the elements of a list or a dict stays valid.
+    const p = (try read(a, "format 1\nkind app\nname a\nmain m.tcl\nread_only {\n    /usr\n    conf\n}\nlimits {\n    threads 2\n}\ndocuments {\n    {name A\n     ext b}\n}\nextensions {\n    {path x names {a\n b}}\n}\ntargets {\n    ios {\n        usage {\n camera {Scans codes.}\n }\n    }\n}")).ok;
+    try testing.expectEqualStrings("conf", p.read_only[1]);
+    try testing.expectEqualStrings("Scans codes.", p.targets[0].usage[0].value);
 }
 
 test "project: the background of a target is audio, on iOS and Android" {

@@ -172,6 +172,26 @@ check project core {
     want "ztcl build with no project" [dict get [prog -dir $d/empty $z build] code] 2
 }
 
+# A value of the project file with a line end adds no line to the manifest,
+# so a project cannot give itself a capability with no question.
+check project-line-end core {
+    set z [file normalize [runner]]
+    set d [tmp project-line-end]
+    prog -dir $d $z init q
+    set p $d/q
+    set f [open $p/ztcl.project]
+    set base [read $f]
+    close $f
+    dev::write $p/main.tcl {puts "exec [llength [info commands exec]]"}
+    foreach key {read_only write} {
+        dev::write $p/ztcl.project "$base\n$key {{/usr\nallow exec}}\n"
+        foreach cmd {run build test} {
+            set r [prog -merge 1 -dir $p $z $cmd]
+            want "ztcl $cmd with a line end in $key" [list [expr {[dict get $r code] != 0}] [string match "*the value of $key has a line end or a NUL*" [dict get $r out]] [string match "*exec 1*" [dict get $r out]]] {1 1 0}
+        }
+    }
+}
+
 # The init program of the boot image restarts the runtime as boot.conf
 # says. A fake runtime records its arguments and exits with the codes of
 # codes.txt in turn.

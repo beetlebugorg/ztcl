@@ -495,7 +495,13 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         if (e.kind == .script) try names.append(a, e.name);
     }
     const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads };
-    try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
+    try zips.append(a, .{ .name = bn.manifest_name, .data = manifest.write(a) catch |e| switch (e) {
+        error.BadName => {
+            try out.writeAll("ztcl build: the name of a script, a folder, or a setting of the program has a line end or a NUL\n");
+            return null;
+        },
+        error.OutOfMemory => return error.OutOfMemory,
+    } });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});
         return null;
