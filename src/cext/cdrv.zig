@@ -47,16 +47,12 @@ pub const CDrv = struct {
     ch: *cchan.Channel,
     /// The events of the last call of the watch proc.
     watching: c_int = 0,
-    /// The bytes at the end of the last write that the output proc did
-    /// not take because it failed with `EAGAIN`.
-    wleft: usize = 0,
     closed: bool = false,
 };
 
 const vtable: zchan.Driver.VTable = .{
     .copy = dCopy,
     .rewatch = dRewatch,
-    .left = dLeft,
     .seek = dSeek,
     .blocking = dBlocking,
     .cget = dCget,
@@ -117,26 +113,26 @@ fn fRead(f: *zchan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
 fn fWrite(f: *zchan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const d = of(f);
     const output = d.ch.type.output orelse return it.fail("channel \"{s}\" wasn't opened for writing", .{d.zc.name});
-    const had = d.wleft;
-    d.wleft = 0;
     d.zc.calls += 1;
     defer d.zc.calls -= 1;
-    var at: usize = 0;
-    while (at < data.len) {
-        const rest = data[at..];
+    var w: zchan.Direct = .init(d.zc, data);
+    while (w.rest()) |rest| {
         var err: c_int = 0;
         const n = output(d.ch.data, rest.ptr, @intCast(@min(rest.len, std.math.maxInt(c_int))), &err);
         if (n < 0) {
             if (err == EAGAIN) {
-                d.wleft = rest.len;
+                w.wait(&d.drv);
                 try rewatch(d);
                 return;
             }
             return errnoFail(it, err, "error writing", d.zc.name);
         }
-        at += @intCast(n);
+        w.took(@intCast(n));
+        if (d.drv.waits) {
+            d.drv.waits = false;
+            try rewatch(d);
+        }
     }
-    if (had > 0) try rewatch(d);
 }
 
 fn fCloseWrite(f: *zchan.Filter, it: *Interp, _: i32) void {
@@ -189,7 +185,7 @@ pub fn notify(d: *CDrv, mask: c_int) void {
 pub fn rewatch(d: *CDrv) Error!void {
     const c = d.zc;
     var now: c_int = @as(c_int, c.wants()) << 1;
-    if (d.wleft > 0) now |= TCL_WRITABLE;
+    if (d.drv.waits) now |= TCL_WRITABLE;
     if (now == d.watching) return;
     d.watching = now;
     const watch = d.ch.type.watch orelse return;
@@ -205,11 +201,6 @@ fn dCopy(x: *zchan.Driver, it: *Interp, c: *zchan.Channel) Error!zchan.Layer {
 
 fn dRewatch(x: *zchan.Driver, _: *Interp) Error!void {
     return rewatch(ofD(x));
-}
-
-fn dLeft(x: *const zchan.Driver) usize {
-    const d: *const CDrv = @alignCast(@fieldParentPtr("drv", x));
-    return d.wleft;
 }
 
 fn dSeek(x: *zchan.Driver, it: *Interp, off: i64, whence: usize) Error!?i64 {

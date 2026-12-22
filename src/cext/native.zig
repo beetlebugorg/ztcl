@@ -312,7 +312,7 @@ fn hookNotify(c: *cchan.Channel, mask: c_int) void {
     // The handlers of the scripts run now, as in Tcl. Those of an
     // interpreter with another heap run in the event loop.
     cdrv.notify(d, mask);
-    if (zc.link == null or zc.on(it).posted != 0) _ = zchan.extServe(it, it, zc.name) catch {};
+    if (zc.link == null or d.drv.room or zc.on(it).posted != 0) _ = zchan.extServe(it, it, zc.name) catch {};
 }
 
 fn hookAdopt(handle: u32, fd: c_int, mask: c_int, sock: bool) ?[]const u8 {
