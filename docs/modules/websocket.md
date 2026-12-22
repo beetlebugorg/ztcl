@@ -107,7 +107,7 @@ The limit of a frame is `-maxframe` (16 MiB), and the limit of a message with it
 lassign [ztcl::websocket state $c] state code reason
 ```
 
-`close` sends a close frame, waits up to 1 second for the answer, and frees the token. Close each token, also after a `close` message.
+`close` sends a close frame, waits up to 1 second for the answer, and frees the token. The script of `-onmessage` gets no more messages of that token. Close each token, also after a `close` message.
 
 ## In the browser
 
