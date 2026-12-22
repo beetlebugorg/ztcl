@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const interp = @import("interp/interp.zig");
+const state = @import("interp/state.zig");
 const value = @import("value.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
@@ -1209,6 +1210,45 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     return execCallNamed(it, try it.str(argv[0]), argv, c);
 }
 
+/// Holds a tail call that a proc of the call with the words `argv`
+/// schedules until the leave traces of the call are done, as in Tcl: they
+/// get the code 0 and an empty result (TclNRTailcallEval).
+const HeldTail = struct {
+    keep: usize,
+
+    fn begin(it: *Interp, argv: []const Value) HeldTail {
+        defer it.traces.keep = @intFromPtr(argv.ptr);
+        return .{ .keep = it.traces.keep };
+    }
+
+    /// Ends the hold after the call. Gives the tail call, or null.
+    fn end(h: HeldTail, it: *Interp) ?state.Held {
+        it.traces.keep = h.keep;
+        defer it.traces.held = null;
+        return it.traces.held;
+    }
+
+    /// Runs the tail call after the leave traces. When a trace around this
+    /// call holds the tail calls of the same words, it runs after its traces.
+    fn run(it: *Interp, tail: state.Held, argv: []const Value, c: ?*Cmd) Error!Value {
+        if (it.traces.keep == @intFromPtr(argv.ptr)) {
+            it.traces.held = tail;
+            return Value.empty;
+        }
+        it.setTail(tail);
+        return it.runTail(c);
+    }
+};
+
+/// The hold of a call with the words `from` also holds the tail calls of the
+/// call with the words `to`, which a command such as an alias makes of
+/// them. The caller sets the result as `Traces.keep` after that call.
+pub fn passKeep(it: *Interp, from: []const Value, to: []const Value) usize {
+    const keep = it.traces.keep;
+    if (keep == @intFromPtr(from.ptr)) it.traces.keep = @intFromPtr(to.ptr);
+    return keep;
+}
+
 /// Whether `c` has the wrapper of an execution trace.
 fn wrapped(c: *const interp.Command) bool {
     return c.impl == .native and c.impl.native == &execCall;
@@ -1230,6 +1270,14 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
 /// The call of `self`, a command with the wrapper. With `enter` false, the
 /// enter traces do not run.
 fn execRun(it: *Interp, self: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd, enter: bool) Error!Value {
+    var tail: ?state.Held = null;
+    const out = try execTraced(it, self, lname, argv, c, enter, &tail);
+    // The step traces of the call are off now.
+    if (tail) |x| return HeldTail.run(it, x, argv, c);
+    return out;
+}
+
+fn execTraced(it: *Interp, self: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd, enter: bool, held: *?state.Held) Error!Value {
     const t = self.traces.?;
     const under: interp.Command = .{ .name = self.name, .impl = t.orig.?, .ctx = self.ctx };
     var inner = under;
@@ -1247,7 +1295,7 @@ fn execRun(it: *Interp, self: *interp.Command, lname: []const u8, argv: []const 
     // trace, as in Tcl.
     const now = it.findCommand(lname) orelse &it.missing;
     if (now != self) {
-        if (wrapped(now)) return execRun(it, now, lname, argv, c, false);
+        if (wrapped(now)) return execTraced(it, now, lname, argv, c, false, held);
         return it.call(now, argv, c);
     }
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);
@@ -1273,7 +1321,10 @@ fn execRun(it: *Interp, self: *interp.Command, lname: []const u8, argv: []const 
     var code: i64 = 0;
     var failure: ?Error = null;
     var out: Value = Value.empty;
-    if (it.call(&inner, argv, c)) |v| {
+    const hold: HeldTail = .begin(it, argv);
+    const r = it.call(&inner, argv, c);
+    held.* = hold.end(it);
+    if (r) |v| {
         out = v;
         it.result = v;
     } else |e| {
@@ -1596,7 +1647,10 @@ pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c:
     var code: i64 = 0;
     var failure: ?Error = null;
     var out: Value = Value.empty;
-    if (it.call(command, argv, c)) |v| {
+    const hold: HeldTail = .begin(it, argv);
+    const r = it.call(command, argv, c);
+    const tail = hold.end(it);
+    if (r) |v| {
         out = v;
         it.result = v;
     } else |e| {
@@ -1605,6 +1659,7 @@ pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c:
     }
     try runLeaveSteps(it, argv, code);
     if (failure) |e| return e;
+    if (tail) |x| return HeldTail.run(it, x, argv, c);
     return out;
 }
 
