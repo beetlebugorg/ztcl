@@ -2194,6 +2194,8 @@ pub const Matcher = struct {
     }
 
     /// True when the node matches exactly the span, and sets its groups.
+    /// The groups of the node are unset before the call, and a node that
+    /// does not match leaves them unset.
     fn dissect(m: *Matcher, n: *const Node, lo: usize, hi: usize) Error!bool {
         try m.tick();
         switch (n.kind) {
@@ -2235,16 +2237,16 @@ pub const Matcher = struct {
             },
             .cat => |items| try m.catFrom(items, lo, hi),
             .alt => |items| blk: {
-                for (items) |x| {
-                    m.clearCaps(x);
-                    if (try m.dissect(x, lo, hi)) break :blk true;
-                }
+                for (items) |x| if (try m.dissect(x, lo, hi)) break :blk true;
                 break :blk false;
             },
             .repeat => |r| try m.repeat(n, r.sub, r.min, r.max, r.greedy, lo, hi),
             else => unreachable,
         };
-        if (!ok and memo and hi < 1 << 22) try m.memoAdd(n.id, lo, hi, key);
+        if (!ok) {
+            m.clearCaps(n);
+            if (memo and hi < 1 << 22) try m.memoAdd(n.id, lo, hi, key);
+        }
         return ok;
     }
 
@@ -2777,7 +2779,7 @@ pub const Matcher = struct {
         }
         if (lo == hi) {
             if (min == 0) {
-                if (!try m.dissect(sub, lo, lo)) m.clearCaps(sub);
+                _ = try m.dissect(sub, lo, lo);
                 return true;
             }
             return m.dissect(sub, lo, lo);
@@ -2809,10 +2811,13 @@ pub const Matcher = struct {
                 }
                 f.next = e + 1;
             }
+            // Only the last pass gives the groups.
+            m.clearCaps(sub);
             if (!try m.dissect(sub, pos, e)) continue;
             if (e == hi) {
                 if (count >= min) return true;
                 // The other passes of the minimum match the empty text.
+                m.clearCaps(sub);
                 if (try m.dissect(sub, hi, hi)) return true;
                 continue;
             }
