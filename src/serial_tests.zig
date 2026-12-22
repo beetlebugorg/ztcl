@@ -263,7 +263,7 @@ test "-winsize and -closemode of Tcl 9.1 on a PTY" {
     defer it.deinit();
 
     var ws: std.posix.winsize = .{ .row = 30, .col = 101, .xpixel = 0, .ypixel = 0 };
-    try std.testing.expect(std.posix.errno(std.posix.system.ioctl(m, std.posix.T.IOCSWINSZ, @intFromPtr(&ws))) == .SUCCESS);
+    try std.testing.expect(std.posix.errno(std.posix.system.ioctl(m, if (on_mac) 0x80087467 else std.posix.T.IOCSWINSZ, @intFromPtr(&ws))) == .SUCCESS);
     try std.testing.expectEqualStrings("101 30", try ev(&it, "fconfigure $f -winsize"));
 
     const generic = "should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, ";
