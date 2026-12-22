@@ -342,11 +342,12 @@ proc refdoc::releases {} {
 # The full name of the subcommand SUB of the command ID. A family of a
 # namespace has commands of their own, such as thread::create of the
 # entry thread, and the synopsis shows that name. Each other subcommand
-# is a word after its command, such as "string length".
+# is a word after its command, such as "string length", also when it has
+# the last name of the command, such as "ztcl::html html".
 proc refdoc::fullname {id sub} {
     set name [get $sub name]
     set first [lindex [split [string trim [lindex [get $sub synopsis] 0]]] 0]
-    if {[string first :: $first] >= 0 && [namespace tail $first] eq $name} { return $first }
+    if {[string first :: $first] >= 0 && $first ne [get $id name] && [namespace tail $first] eq $name} { return $first }
     return "[get $id name] $name"
 }
 
@@ -1490,15 +1491,16 @@ proc refdoc::selftest {} {
     }
     file delete $path
     # The full name of a subcommand is the name that its synopsis shows.
-    writefile $path {command fam {
+    writefile $path {command a::fam {
         subcommand make { synopsis {fam::make ?NAME?} }
-        subcommand word { synopsis {fam word NAME} }
+        subcommand word { synopsis {a::fam word NAME} }
+        subcommand fam { synopsis {a::fam fam NAME} }
         subcommand plus { synopsis {fam::+ ?NUMBER ...?} }
     }}
     set id [loadfile $path]
     file delete $path
     set names [lmap s [get $id subs] { fullname $id $s }]
-    if {$names eq {fam::make {fam word} {fam plus}}} {
+    if {$names eq {fam::make {a::fam word} {a::fam fam} {a::fam plus}}} {
         puts "ok the full names of subcommands"
     } else {
         puts "FAIL the full names of subcommands: $names"
