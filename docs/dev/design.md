@@ -252,7 +252,7 @@ A coroutine has its own native stack, word stack, and frame chain. An exported a
 
 ## Capabilities
 
-`Interp.allow` turns on optional commands. The default interpreter has none. A build with modules has a small `package` command by default (`names`, `present`, `provide`, `require`, and `versions`). It loads a built-in module from memory and reads no file. A module that needs a capability gives an error without it, and a child interpreter installs each module itself. A child interpreter allocates through the counter of its parent, so the parent limit counts it. A call into a child passes the compute limit, the nesting counts, and the native stack base. A child that is deleted while it runs is freed when the last call leaves it. `compact` gives `InterpBusy` for an interpreter with capabilities.
+`Interp.allow` turns on optional commands. The default interpreter has none. A build with modules has a small `package` command by default (`names`, `present`, `provide`, `require`, `vcompare`, `versions`, and `vsatisfies`). It loads a built-in module from memory and reads no file. A module that needs a capability gives an error without it, and a child interpreter installs each module itself. A child interpreter allocates through the counter of its parent, so the parent limit counts it. A call into a child passes the compute limit, the nesting counts, and the native stack base. A child that is deleted while it runs is freed when the last call leaves it. `compact` gives `InterpBusy` for an interpreter with capabilities.
 
 ### The event loop
 

@@ -6,8 +6,10 @@
 //!
 //! The full command needs the capability `package`. A build with
 //! modules also has a small `package` by default: `names`, `present`,
-//! `provide`, `require`, and `versions`. It sees the built-in modules and
-//! the names that a script provides, and it runs no `ifneeded` script.
+//! `provide`, `require`, `versions`, `vcompare`, and `vsatisfies`. It sees
+//! the built-in modules and the names that a script provides, and it runs
+//! no `ifneeded` script. `vcompare` and `vsatisfies` only compute a result
+//! from their arguments.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -560,11 +562,12 @@ pub fn cmdLibraryScript(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value 
 }
 
 /// The small `package`: the subcommands of the full command that see
-/// only the built-in modules and the provided names.
+/// only the built-in modules and the provided names, and the two that
+/// compare version numbers.
 fn cmdPackageSmall(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("package option ?arg ...?");
     const word = try it.str(argv[1]);
-    const names = [_][]const u8{ "names", "present", "provide", "require", "versions" };
+    const names = [_][]const u8{ "names", "present", "provide", "require", "vcompare", "versions", "vsatisfies" };
     var sub: ?[]const u8 = null;
     var hits: usize = 0;
     for (names) |n| {
@@ -578,7 +581,7 @@ fn cmdPackageSmall(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
-    if (hits != 1) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be names, present, provide, require, or versions", .{word});
+    if (hits != 1) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be names, present, provide, require, vcompare, versions, or vsatisfies", .{word});
     const words = try it.alloc().dupe(Value, argv);
     words[1] = .{ .str = sub.? };
     return cmdPackage(it, words, cmd);
