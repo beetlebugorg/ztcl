@@ -146,3 +146,24 @@ test "event: a limit callback that deletes the interp of a handler with no comma
         ));
     }
 }
+
+/// An interpreter with a child `k` that `die` in `k` deletes.
+fn dyingChild(it: *Interp) !void {
+    const C = interp.Capability;
+    try it.allow(@backingInt(C.event) | @backingInt(C.interp));
+    @import("testkit.zig").clock = 0;
+    @import("testkit.zig").fakeEvents(it);
+    _ = try it.eval("proc child {} {interp create k; interp alias k die {} interp delete k}; proc wait {} {after 50 {set ::done 1}; list [catch {vwait ::done} m] $m [interp exists k]}");
+}
+
+test "event: an event script that deletes its interpreter leaves the vwait of the parent" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try dyingChild(&it);
+    const tk = @import("testkit.zig");
+    try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {die; set x 1}}; wait"));
+    try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {interp create d; d alias die die; d eval die; set x 1}}; wait"));
+    if (@import("coro.zig").supported)
+        try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {coroutine c apply {{} {die; set x 1}}}}; wait"));
+}

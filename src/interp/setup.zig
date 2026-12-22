@@ -612,6 +612,10 @@ pub fn deinit(it: *Interp) void {
         if (it.fs.fd >= 0) @import("../sys.zig").close(it.fs.fd);
         for (it.fs.ro) |m| @import("../sys.zig").close(m.fd);
     } else if (@import("../memfs.zig").isMem(it.fs.fd)) @import("../memfs.zig").close(it.fs.fd);
+    // The last script of a deleted child, or a handler that runs in a
+    // close above, can add an event after the delete. The loop is the
+    // one of the root, so it must forget the child before its memory goes.
+    if (it.parent != null) @import("../event.zig").forget(it);
     it.freeCaches();
     it.dropFixedCaches();
     it.proc_templates.deinit(it.heap.backing);

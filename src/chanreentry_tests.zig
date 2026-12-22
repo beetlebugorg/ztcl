@@ -259,3 +259,76 @@ test "fcopy: a script of the output reads the input during the copy (#2597)" {
         \\list [fcopy $in $c] [expr {$got eq $text}] {*}$r
     );
 }
+
+const loops = @backingInt(Cap.event) | @backingInt(Cap.interp);
+
+const dying = "interp create k; interp alias k die {} interp delete k; k eval {";
+const waits = "}; after 20 {set done 1}; list [catch {vwait done} m] $m [interp exists k]";
+
+test "chan reentry: a background fcopy whose callback deletes its interpreter (#2597)" {
+    try both(loops, "0 {} 0", dying ++
+        \\
+        \\  lassign [chan pipe] r w; puts $w hello; close $w
+        \\  lassign [chan pipe] r2 w2
+        \\  fcopy $r $w2 -command {die ;#}
+        \\
+    ++ waits);
+}
+
+test "chan reentry: a background fcopy whose channel handler deletes its interpreter (#2597)" {
+    inline for ([_][]const u8{ "read", "write" }) |m| try both(loops, "0 {} 0", dying ++ "set m " ++ m ++
+        \\
+        \\  proc h {cmd ch args} {
+        \\    if {$cmd eq $::m} {die}
+        \\    switch $cmd {
+        \\      initialize {return {initialize finalize watch read write}}
+        \\      read {return abc}
+        \\      write {return [string length [lindex $args 0]]}
+        \\    }
+        \\  }
+        \\  fcopy [chan create read h] [chan create write h] -size 10 -command list
+        \\
+    ++ waits);
+}
+
+test "chan reentry: an event that a script adds after the delete of its interpreter (#2597)" {
+    const pipes = "lassign [chan pipe] r w; puts $w hello; flush $w; lassign [chan pipe] r2 w2; ";
+    inline for ([_][]const u8{
+        "after 10 [die]",
+        "after idle [die]",
+        "fileevent $r readable \"set x [die]\"",
+        "fcopy $r $w2 -command \"list [die]\"",
+    }) |last| try both(loops, "0 {} 0", "interp create k; interp alias k die {} interp delete k; catch {k eval {" ++ pipes ++ last ++ "}}; after 20 {set done 1}; list [catch {vwait done} m] $m [interp exists k]");
+    // The handler of the copy ends well, and the step then adds the next.
+    try both(loops, "0 {} 0",
+        \\interp create k; interp alias k die {} interp delete k
+        \\k eval {
+        \\  proc h {cmd ch args} {switch $cmd {
+        \\    initialize {return {initialize finalize watch read write}}
+        \\    read {return abc}
+        \\    write {return [string length [lindex $args 0]][die]}
+        \\  }}
+        \\  fcopy [chan create read h] [chan create write h] -command list
+        \\}
+        \\after 20 {set done 1}; list [catch {vwait done} m] $m [interp exists k]
+    );
+}
+
+test "chan reentry: a transform that deletes its interpreter in a write of the event loop (#2597)" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    try both(loops, "0 {} 0", dying ++
+        \\
+        \\  proc h {cmd ch args} {
+        \\    if {$cmd eq "write"} {die}
+        \\    switch $cmd {
+        \\      initialize {return {initialize finalize write}}
+        \\      write {return [lindex $args 0]}
+        \\    }
+        \\  }
+        \\  lassign [chan pipe] r w
+        \\  chan push $w h
+        \\  fconfigure $w -blocking 0
+        \\  fileevent $w writable {puts $w hello; fileevent $w writable {}; flush $w}
+        \\
+    ++ waits);
+}
