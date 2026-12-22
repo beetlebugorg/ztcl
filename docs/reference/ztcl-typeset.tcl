@@ -479,12 +479,12 @@ bbb
     }
 
     subcommand book {
-        synopsis {ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT?}
+        synopsis {ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT? ?-pdfa LEVEL?}
         summary {Lays out a list of Markdown chapters into new pages of a PDF document.}
         description {
             The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images? ?kind?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fifth element, `kind`, is `chapter` (the default) or `part`. A part is one page with "PART" and its number in roman numerals, and its text is the title of the part. The chapters after it are inside the part in the contents and in the bookmarks. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, and `g`. A figure with no file is a message. Each chapter starts on a new page, and the cross references work across the chapters. A link to the file of another chapter, such as `[text](two.md)`, or to a heading of it, `two.md#slug` or `#id`, goes to its place in the book with "(page N)" after its text. A link to nothing in the book is a message. A link outside the book shows its URL after its text when the text is not the URL. A heading never ends a page: it stays with the first lines after it. An unknown cross reference goes in `messages`.
 
-            The options are the ones of `markdown`, and `-front`. `-front` is a dict with the keys `title`, `subtitle`, `author`, `publisher`, `edition`, and `notice`. With it, the book starts with 4 pages: the half title, a blank page, the title page, and the copyright page with the lines of `notice` at its foot. The style key `recto 1` starts each part and each chapter on a right-hand page (an odd folio), with a blank page before it when necessary. The book of ztcl (`book/build.tcl`) is made with this command.
+            The options are the ones of `markdown`, `-front`, and `-pdfa`. `-front` is a dict with the keys `title`, `subtitle`, `author`, `publisher`, `edition`, and `notice`. With it, the book starts with 4 pages: the half title, a blank page, the title page, and the copyright page with the lines of `notice` at its foot. The style key `recto 1` starts each part and each chapter on a right-hand page (an odd folio), with a blank page before it when necessary. The book of ztcl (`book/build.tcl`) is made with this command.
         }
         returns {A dict of counts and messages, as for `markdown`.}
         see {{ztcl::typeset markdown} ztcl::pdf}
@@ -505,7 +505,7 @@ bbb
         example {dict get [ztcl::typeset book $doc {{p 0 Start {} part} {a 1 "# A\n\nText."}} -fonts $fonts -style {recto 1}] pages} 3
         error {ztcl::typeset book $doc {{intro x "Hi"}} -fonts $fonts} {expected integer but got "x"} {TCL VALUE NUMBER}
         error {ztcl::typeset book $doc {{a 1 "# A"}} -fonts {}} {-fonts needs at least the key serif} {ZTCL TYPESET FONTS}
-        error {ztcl::typeset book $doc} {wrong # args: should be "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?"} {TCL WRONGARGS}
+        error {ztcl::typeset book $doc} {wrong # args: should be "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict? ?-pdfa level?"} {TCL WRONGARGS}
         option -style {
             type {dict}
             summary {Changes the size of the page, the margins, and the sizes of the text.}
@@ -517,6 +517,15 @@ bbb
         option -front {
             type {dict}
             summary {Sets the front matter: the keys `title`, `subtitle`, `author`, `publisher`, `edition`, and `notice`.}
+        }
+        option -pdfa {
+            value LEVEL
+            type string
+            summary {Makes the document a PDF/A file, as the option of `ztcl::pdf bytes` does.}
+            description {
+                LEVEL is `2b`. Each later `ztcl::pdf bytes` of the document writes PDF/A-2b.
+            }
+            error {ztcl::typeset book $doc {} -fonts $fonts -pdfa 3} {unknown PDF/A level "3": the level is 2b} {TCL LOOKUP INDEX level 3}
         }
     }
 }

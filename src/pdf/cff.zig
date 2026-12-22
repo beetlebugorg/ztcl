@@ -206,6 +206,10 @@ pub const Private = struct {
     /// The bytes of the DICT.
     dict: []const u8 = &.{},
     subrs: Index = .{},
+    /// The width of a glyph whose charstring has none, and the number
+    /// that the width of a charstring adds to.
+    default_width: f64 = 0,
+    nominal_width: f64 = 0,
 };
 
 fn private(data: []const u8, size: usize, off: usize) error{BadFont}!Private {
@@ -213,7 +217,12 @@ fn private(data: []const u8, size: usize, off: usize) error{BadFont}!Private {
     var d: Dict = .{ .data = data[off..][0..size] };
     var p: Private = .{ .dict = d.data };
     while (try d.next()) |op| {
-        if (op == 19) p.subrs = try Index.at(data, off + try d.int(0));
+        switch (op) {
+            19 => p.subrs = try Index.at(data, off + try d.int(0)),
+            20 => p.default_width = if (d.n > 0) d.args[0] else 0,
+            21 => p.nominal_width = if (d.n > 0) d.args[0] else 0,
+            else => {},
+        }
     }
     return p;
 }

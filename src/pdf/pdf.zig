@@ -25,6 +25,8 @@ pub const pen = @import("pen.zig");
 pub const cff = @import("cff.zig");
 pub const cff_subset = @import("cff_subset.zig");
 const type1 = @import("type1.zig");
+pub const pdfa = @import("pdfa.zig");
+const icc = @import("icc.zig");
 pub const labels = @import("labels.zig");
 pub const write = @import("write.zig");
 pub const edit = @import("edit.zig");
@@ -53,6 +55,8 @@ test {
     _ = cff;
     _ = cff_subset;
     _ = type1;
+    _ = pdfa;
+    _ = icc;
     _ = @import("function.zig");
     _ = @import("shading.zig");
     _ = @import("optional.zig");

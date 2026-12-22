@@ -21,6 +21,7 @@ const cff_subset = @import("pdf").cff_subset;
 
 const be16 = ttf.be16;
 pub const max_ops = cff_subset.max_ops;
+pub const Broken = cff_subset.Broken;
 
 const keep_tables = [_]*const [4]u8{ "cvt ", "fpgm", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "prep" };
 
@@ -56,10 +57,31 @@ fn closure(face: *const ttf.Face, used: []bool) void {
 
 /// The font program with only the glyphs of `used_in` (glyph 0 is always
 /// in). `name` is the name in a CFF program, and `ops` the operators that
-/// its charstrings can run, less those that ran after the call. The caller
-/// frees the result.
-pub fn subset(gpa: std.mem.Allocator, face: *const ttf.Face, name: []const u8, used_in: []const bool, ops: *usize) cff_subset.Error![]u8 {
-    if (face.isCff()) return cff_subset.subset(gpa, face.cff, name, used_in, ops);
+/// its charstrings can run, less those that ran after the call. `broken`
+/// gets the first glyph of the set that a check for PDF/A finds. The
+/// caller frees the result.
+pub fn subset(gpa: std.mem.Allocator, face: *const ttf.Face, name: []const u8, used_in: []const bool, ops: *usize, broken: ?*?Broken) cff_subset.Error![]u8 {
+    if (broken) |b| b.* = null;
+    if (face.isCff()) {
+        const b = broken orelse return cff_subset.subset(gpa, face.cff, name, used_in, ops, null);
+        const advances = try gpa.alloc(u16, used_in.len);
+        defer gpa.free(advances);
+        for (advances, 0..) |*x, g| x.* = face.advance(@intCast(g));
+        var check: cff_subset.Check = .{ .advances = advances };
+        defer b.* = check.broken;
+        return cff_subset.subset(gpa, face.cff, name, used_in, ops, &check);
+    }
+    // The widths of a TrueType font are those of `hmtx` only.
+    if (broken) |b| for (used_in, 0..) |u, g| if (u) {
+        const o = face.outline(gpa, @intCast(g)) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadFont => {
+                b.* = .{ .gid = @intCast(g), .width = null };
+                break;
+            },
+        };
+        o.deinit(gpa);
+    };
     const data = face.data;
     const used = try gpa.alloc(bool, face.glyph_count);
     defer gpa.free(used);
@@ -232,12 +254,12 @@ test "subset: a CFF subset has the outlines of the set, with the glyph number as
         const face = try ttf.Face.init(data);
         const used = [_]bool{ false, false, true, false, true, false, true, false, false };
         var ops: usize = 1000;
-        const prog = try subset(a, &face, "ABCDEF+T", &used, &ops);
+        const prog = try subset(a, &face, "ABCDEF+T", &used, &ops, null);
         // The operators that ran count, and a limit of fewer is an error.
         const ran = 1000 - ops;
         try testing.expect(ran > 50 and ran < 200);
         ops = ran;
-        try testing.expectError(error.TooMuchWork, subset(a, &face, "T", &used, &ops));
+        try testing.expectError(error.TooMuchWork, subset(a, &face, "T", &used, &ops, null));
         const f = cff.Font.init(a, prog).?;
         try testing.expect(f.cid);
         try testing.expectEqual(@as(u32, 7), f.charstrings.count);
@@ -258,8 +280,40 @@ test "subset: a CFF subset has the outlines of the set, with the glyph number as
         try testing.expect(prog.len < face.cff.len);
         // A subset of the subset is the same program.
         ops = 1000;
-        try testing.expectEqualSlices(u8, prog, try cff_subset.subset(a, prog, "ABCDEF+T", used[0..7], &ops));
+        try testing.expectEqualSlices(u8, prog, try cff_subset.subset(a, prog, "ABCDEF+T", used[0..7], &ops, null));
     }
+}
+
+test "subset: the check for PDF/A finds a damaged glyph and a width that is not the advance (#1560)" {
+    const gpa = testing.allocator;
+    const data = try gpa.dupe(u8, test_fonts[0]);
+    defer gpa.free(data);
+    const face = try ttf.Face.init(data);
+    const used = [_]bool{ false, false, true, false, true, true, true, true, true };
+    const find = struct {
+        fn f(fc: *const ttf.Face, u: []const bool) !?Broken {
+            var ops: usize = 1000;
+            var b: ?Broken = null;
+            testing.allocator.free(try subset(testing.allocator, fc, "T", u, &ops, &b));
+            return b;
+        }
+    }.f;
+    try testing.expectEqual(@as(?Broken, null), try find(&face, &used));
+    // One unit is in the tolerance, and two are not.
+    const metrics = @constCast(face.hmtx);
+    metrics[4 * 5 + 1] += 1;
+    try testing.expectEqual(@as(?Broken, null), try find(&face, &used));
+    metrics[4 * 5 + 1] += 1;
+    try testing.expectEqual(@as(?Broken, .{ .gid = 5, .width = 300 }), try find(&face, &used));
+    // The f calls a subroutine that the font does not have. The glyph
+    // counts only when the text shows it.
+    const font = @import("pdf").cff.Font;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const cs = @constCast(try font.init(arena.allocator(), face.cff).?.charstrings.get(5));
+    cs[cs.len - 3] = 246;
+    try testing.expectEqual(@as(?Broken, .{ .gid = 5, .width = null }), try find(&face, &used));
+    try testing.expectEqual(@as(?Broken, null), try find(&face, used[0..5]));
 }
 
 test "a changed byte of a font with CFF outlines gives an error or a subset, and no crash (#1561)" {
@@ -302,7 +356,8 @@ test "a changed byte of a font with CFF outlines gives an error or a subset, and
             var used: [16]bool = undefined;
             for (&used) |*u| u.* = r.boolean();
             var ops: usize = max_ops;
-            const prog = subset(gpa, &face, "T", used[0..@min(face.glyph_count, 16)], &ops) catch continue;
+            var broken: ?Broken = null;
+            const prog = subset(gpa, &face, "T", used[0..@min(face.glyph_count, 16)], &ops, &broken) catch continue;
             gpa.free(prog);
             good += 1;
         }

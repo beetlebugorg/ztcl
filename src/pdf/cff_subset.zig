@@ -41,6 +41,17 @@ pub const Error = error{ OutOfMemory, BadFont, TooMuchWork };
 /// 65,535 glyphs of the largest font have 2,048 each.
 pub const max_ops = 1 << 27;
 
+/// A check of the glyphs of the set that the text shows, for PDF/A.
+pub const Check = struct {
+    /// The advance of each glyph in `hmtx`.
+    advances: []const u16,
+    broken: ?Broken = null,
+};
+
+/// The first glyph that is damaged, or whose width in the font program is
+/// more than 1 unit from its advance.
+pub const Broken = struct { gid: u16, width: ?f64 };
+
 /// A font that is damaged gives `BadFont` for one glyph, and `TooLarge`
 /// for the whole subset.
 const Inner = error{ OutOfMemory, BadFont, TooLarge, TooMuchWork };
@@ -203,14 +214,14 @@ fn charstring(a: Allocator, pen: *const Pen, width: ?f64, left: *usize) Inner![]
 /// for a font named `name`. `ops` is the operators that the charstrings
 /// can run, and the call subtracts those that ran. With none left the
 /// result is `error.TooMuchWork`. The caller frees the result.
-pub fn subset(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, ops: *usize) Error![]u8 {
-    return write(gpa, data, name, used_in, ops) catch |e| switch (e) {
+pub fn subset(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, ops: *usize, check: ?*Check) Error![]u8 {
+    return write(gpa, data, name, used_in, ops, check) catch |e| switch (e) {
         error.TooLarge => error.BadFont,
         else => |x| x,
     };
 }
 
-fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, ops: *usize) Inner![]u8 {
+fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, ops: *usize, check: ?*Check) Inner![]u8 {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
@@ -236,7 +247,12 @@ fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bo
     for (glyphs, 0..) |*g, i| {
         g.* = &.{14};
         if (i > 0 and !used_in[i]) continue;
-        const gid: u32 = @intCast(i);
+        const gid: u16 = @intCast(i);
+        // A glyph is damaged until its charstring is in the output.
+        var fault: ?Broken = .{ .gid = gid, .width = null };
+        defer if (check) |c| if (used_in.len > i and used_in[i] and c.broken == null) {
+            c.broken = fault;
+        };
         const fd = f.groupOf(gid);
         if (fd >= privates.len) continue;
         if (locals[fd].len == 0) {
@@ -257,6 +273,12 @@ fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bo
             error.BadFont => continue,
             else => |x| return x,
         } else try f.charstrings.get(i);
+        fault = null;
+        if (check) |c| {
+            const width = if (t.width) |w| privates[fd].nominal_width + w else privates[fd].default_width;
+            const advance: f64 = @floatFromInt(if (i < c.advances.len) c.advances[i] else 0);
+            if (!(@abs(width - advance) <= 1)) fault = .{ .gid = gid, .width = width };
+        }
     }
 
     var o: Out = .{ .a = gpa, .limit = limit };
