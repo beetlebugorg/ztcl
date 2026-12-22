@@ -1425,6 +1425,7 @@ pub const process_ops = struct {
 /// Kills each tree when the interpreter ends, except a pipeline of `&`
 /// with `keep_background`, which keeps running.
 pub fn abandonAll(it: *Interp) void {
+    @import("guestend.zig").abandonOwned(it);
     for (it.execs.procs.items) |*r| process_ops.release(r);
     it.execs.procs = .empty;
     for (it.execs.groups.items) |*g| {

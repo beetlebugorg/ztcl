@@ -157,6 +157,7 @@ src/enc.zig os
 src/filecmd.zig os
 src/filesync.zig os
 src/fsroot*.zig os
+src/guestend.zig os
 src/proc.zig os
 src/proc_windows.zig os
 src/pty.zig os

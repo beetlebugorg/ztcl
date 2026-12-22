@@ -322,6 +322,11 @@ fn spawnVm(it: *Interp, create: []const Value, words: []const Value, env: []cons
     return .{ .str = c.name };
 }
 
+/// A limit stop ended the program in the guest: its status is SIGKILL.
+pub fn jobGone(c: *chan.Channel) void {
+    if (c.pty_status == null) c.pty_status = jobStatus(-9);
+}
+
 /// The wait status of the exit code of a job: the code, or minus the
 /// number of a signal.
 fn jobStatus(code: i32) u32 {
