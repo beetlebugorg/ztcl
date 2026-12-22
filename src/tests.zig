@@ -6390,6 +6390,19 @@ test "oo: info level gives the words of next and of a destructor (#2599)" {
     });
 }
 
+test "oo: each endless recursion gives the code TCL LIMIT STACK (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {constructor {} {A new}}; list [catch {A new} m o] $m [dict get $o -errorcode]", "1 {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}", null },
+        .{ "oo::class create A {method m {} {[self] m}}; list [catch {[A new] m} m o] $m [dict get $o -errorcode]", "1 {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}", null },
+        .{ "oo::class create A {forward m my m}; list [catch {[A new] m} m o] $m [dict get $o -errorcode]", "1 {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}", null },
+        .{ "oo::class create A {method unknown args {my zz}}; list [catch {[A new] q} m o] $m [dict get $o -errorcode]", "1 {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}", null },
+        .{ "oo::class create A {method m {} {}; method f args {my m}; filter f}; list [catch {[A new] m} m o] $m [dict get $o -errorcode]", "!key \"-errorcode\" not known in dictionary", null },
+        .{ "oo::class create A {method m {} {my eval {my m}}}; list [catch {[A new] m} m o] $m [dict get $o -errorcode]", "1 {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}", null },
+        .{ "oo::class create A {method <cloned> s {oo::copy $s}}; list [catch {oo::copy [A new]} m o] $m [dict get $o -errorcode]", "1 {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}", null },
+        .{ "oo::class create A {destructor {[A new] destroy}}; list [catch {[A new] destroy} m o] $m [dict get $o -errorcode]", "1 {too many nested evaluations (infinite loop?)} {TCL LIMIT STACK}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
