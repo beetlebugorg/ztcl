@@ -405,7 +405,7 @@ proc http::geturl {url args} {
     array set state {
         binary 0 body {} charset {} coding {} connection keep-alive
         currentsize 0 http {} meta {} requestHeaders {} queryoffset 0 querylength 0
-        reusing 0 sock {} state connecting status {} totalsize 0
+        headersize 0 reusing 0 sock {} state connecting status {} totalsize 0
         transfer {} type text/html
     }
     set state(url) $url
@@ -679,6 +679,7 @@ proc http::Event {token {given ""}} {
                 Finish $token $n
                 return
             }
+            if {[Large $token $n]} return
             if {$n < 0} {
                 if {[eof $sock]} {
                     if {$state(http) eq "" && $state(reusing) && [Retry $token]} return
@@ -782,6 +783,23 @@ proc http::Event {token {given ""}} {
     }
 }
 
+# Ends the request with an error when a line of the reply has more than
+# 65,536 bytes, or all lines of the headers of the reply, with the ones
+# of 1xx replies and of a trailer, have more than 1 MiB. N is the result
+# of gets.
+proc http::Large {token n} {
+    variable $token
+    upvar 0 $token state
+    if {$n < 0} {
+        set n [chan pending input $state(sock)]
+    } else {
+        incr state(headersize) [expr {$n + 1}]
+    }
+    if {$n <= 65536 && $state(headersize) <= 1048576} {return 0}
+    Finish $token "header too large"
+    return 1
+}
+
 # 1 when the request has not ended. A callback of the script can reset
 # the request or free its token.
 proc http::Active {token} {
@@ -867,7 +885,14 @@ proc http::Chunks {token} {
     set sock $state(sock)
     while {1} {
         if {$state(chunk) == -1} {
-            if {[gets $sock line] < 0} break
+            set n [gets $sock line]
+            if {$n < 0} {
+                if {[chan pending input $sock] > 65536} {
+                    Finish $token "header too large"
+                    return
+                }
+                break
+            }
             set line [string trim $line]
             if {$line eq ""} continue
             if {![regexp {^([0-9a-fA-F]{1,15})[ \t]*(?:;.*)?$} $line -> hex] || ![scan $hex %llx size]} {
@@ -881,7 +906,9 @@ proc http::Chunks {token} {
             set state(chunk) $size
         } elseif {$state(chunk) == -2} {
             # The trailer ends at an empty line.
-            if {[gets $sock line] < 0} break
+            set n [gets $sock line]
+            if {[Large $token $n]} return
+            if {$n < 0} break
             if {[string trim $line] eq ""} {
                 Done $token
                 return

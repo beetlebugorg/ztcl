@@ -85,6 +85,10 @@ command http {
 
             URL is `http://HOST:PORT/PATH?QUERY` or `https://...`, with the default ports 80 and 443. A URL with no protocol is an `http` URL. A protocol of `http::register` has its own command for the socket. The headers of the reply go in `http::meta`, and the body in `http::data`, as text in the charset of the reply, or as bytes with `-binary 1` or a type that is not text.
 
+            A control character or a space in URL, `-method`, or `-protocol` is an error, also with `-strict 0`. Control characters in the value of a header do not go out.
+
+            A header line of the reply has at most 65,536 bytes, and all headers of one request have at most 1 MiB, with those of 1xx replies. Over a limit, the request ends with the error `header too large`.
+
             Free the token with `http::cleanup`.
         }
         returns {The token of the request.}
