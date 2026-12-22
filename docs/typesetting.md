@@ -112,7 +112,7 @@ The patterns are those of American English from the hyph-utf8 package, with a pe
 
 ## Words with a font
 
-With `-font` and `-size`, the widths come from a TrueType font, with its kerning and ligatures. Load the bytes of the font file first. In this page the example reads the fonts of the site:
+With `-font` and `-size`, the widths come from a TrueType or OpenType font, with its kerning and ligatures. Load the bytes of the font file first. In this page the example reads the fonts of the site:
 
 <!-- run -->
 ```tcl

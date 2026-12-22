@@ -1,6 +1,6 @@
 //! The commands `ztcl::pdf` and `ztcl::typeset`.
 //!
-//! `ztcl::pdf` makes a PDF document: pages, text in embedded TrueType
+//! `ztcl::pdf` makes a PDF document: pages, text in embedded
 //! fonts, rectangles, lines, images, links, named targets, the outline,
 //! and the document information (`pdf.zig`). A handle `pdfN` is the
 //! index N in the state of the interpreter. `ztcl::typeset` breaks
@@ -127,6 +127,18 @@ fn charge(it: *Interp, units: u64) Error!void {
     try it.spendUnits(units);
 }
 
+/// Gives the next write of `d` the operators of the units that are left,
+/// 64 for each unit, and returns their count for `chargeOps`.
+fn giveOps(it: *Interp, d: *pdf.Doc) usize {
+    d.ops = @intCast(@min(@as(u64, it.compute_limit) *| 64, std.math.maxInt(usize)));
+    return d.ops;
+}
+
+/// Charges the operators of the charstrings that a write of `d` ran.
+fn chargeOps(it: *Interp, d: *pdf.Doc, given: usize) Error!void {
+    try charge(it, (given - d.ops + 63) / 64);
+}
+
 fn lookupHandle(it: *Interp, v: Value) Error!struct { h: Handle, index: usize } {
     const name = try it.str(v);
     const s = try state(it);
@@ -157,13 +169,19 @@ fn lookupRead(it: *Interp, v: Value) Error!*reader.Document {
     const r = switch (found.h) {
         .read => |r| r,
         .write => |d| blk: {
+            const given = giveOps(it, d);
             const doc = d.toDocument() catch |e| return docError(it, e);
             const r: Read = .{ .doc = doc, .layer = d };
             (try state(it)).docs.items[found.index] = .{ .read = r };
+            try chargeOps(it, d, given);
             break :blk r;
         },
     };
-    if (r.layer) |l| l.flushInto(r.doc) catch |e| return docError(it, e);
+    if (r.layer) |l| {
+        const given = giveOps(it, l);
+        l.flushInto(r.doc) catch |e| return docError(it, e);
+        try chargeOps(it, l, given);
+    }
     return r.doc;
 }
 
@@ -291,9 +309,9 @@ fn pathOps(it: *Interp, v: Value) Error![]u8 {
 fn docError(it: *Interp, e: anyerror) Error {
     return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
-        error.BadFont => it.failCode("ZTCL PDF FONT", "the font is not a valid TrueType font", .{}),
+        error.BadFont => it.failCode("ZTCL PDF FONT", "the font is not a valid TrueType or OpenType font", .{}),
         // A font: `image` gives the message of an image before this.
-        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the font has a form that ztcl::pdf does not read (CFF outlines or a font collection)", .{}),
+        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the font has a form that ztcl::pdf does not read (CFF2 outlines or a font collection)", .{}),
         error.BadAxis => it.failCode("ZTCL PDF AXIS", "an axis of -axes is not an axis of the font", .{}),
         error.BadImage => it.failCode("ZTCL PDF IMAGE", "the image is not a valid PNG or JPEG file", .{}),
         error.BadDest => it.failCode("ZTCL PDF DEST", "a link names a target that the document does not have", .{}),
@@ -726,8 +744,10 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
             } else try rest.appendSlice(it.alloc(), argv[i .. i + 2]);
         }
         const enc = try encryptOptions(it, rest.items);
+        const given = giveOps(it, d);
         const b = d.writeOpts(enc, object_streams) catch |e| return docError(it, e);
         defer gpa.free(b);
+        try chargeOps(it, d, given);
         try charge(it, b.len / 4096);
         return more.bytesValue(it, try it.alloc().dupe(u8, b));
     }
@@ -803,6 +823,32 @@ test "ztcl::pdf: font takes a variable font and the values of its axes (#2131)" 
     try std.testing.expectEqualStrings("an axis of -axes is not an axis of the font | ZTCL PDF AXIS", try pdfOutcome(&it, "ztcl::pdf font $d $bytes -axes {wght 700}"));
     try std.testing.expectEqualStrings("the axes are a list of tags and values, such as {wght 700} | ZTCL PDF AXIS", try pdfOutcome(&it, "ztcl::pdf font $d $vf -axes wght"));
     try std.testing.expectEqualStrings("an axis tag has 1 to 4 characters: \"weight\" | ZTCL PDF AXIS", try pdfOutcome(&it, "ztcl::pdf font $d $vf -axes {weight 700}"));
+}
+
+test "ztcl::pdf: font takes a font with CFF outlines (#1561)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    // Only the first font has pair kerning and a ligature: A and a are 80
+    // units closer, and f and i are one glyph.
+    for ([_][]const u8{ "cff-test", "cff-cid-test" }, [_][]const u8{ "10.2 5.6", "11.0 5.8" }) |name, widths| {
+        try it.setVar("name", .{ .str = name });
+        _ = try it.eval(
+            \\set fh [open src/typeset/data/$name.otf rb]; set otf [read $fh]; close $fh
+            \\set c [ztcl::pdf create]
+            \\ztcl::pdf page $c
+            \\set cf [ztcl::pdf font $c $otf]
+            \\ztcl::pdf text $c 0 $cf 10 72 700 "Aa fi \u00c1"
+            \\set r [ztcl::pdf open [ztcl::pdf bytes $c]]
+            \\set path {Root Pages Kids 0 Resources Font F0}
+        );
+        try std.testing.expectEqualStrings("Aa fi \u{c1}", try pdfOutcome(&it, "ztcl::pdf extract $r 1"));
+        try std.testing.expectEqualStrings("Type0 CIDFontType0 CIDFontType0C", try pdfOutcome(&it, "list [ztcl::pdf get $r [list {*}$path Subtype] -plain 1] [ztcl::pdf get $r [list {*}$path DescendantFonts 0 Subtype] -plain 1] [ztcl::pdf get $r [list {*}$path DescendantFonts 0 FontDescriptor FontFile3 Subtype] -plain 1]"));
+        try std.testing.expectEqualStrings(widths, try pdfOutcome(&it, "list [format %.1f [ztcl::pdf measure $c $cf 10 Aa]] [format %.1f [ztcl::pdf measure $c $cf 10 fi]]"));
+        // The reader draws the glyph of the embedded program.
+        try std.testing.expectEqualStrings("M 72 700 L 75 707 L 78 700 Z M 74 701 L 75 704 L 76 701 Z", try pdfOutcome(&it, "dict get [lindex [dict get [ztcl::pdf display $r 1] items] 0] path"));
+        try std.testing.expectEqualStrings("Ztcl CFF Test 9", try pdfOutcome(&it, "package require ztcl::typeset; set m [ztcl::typeset font metrics [ztcl::typeset font load $otf] 10]; string cat [dict get $m family] { } [dict get $m glyphs]"));
+    }
 }
 
 test "ztcl::pdf: a document of create takes the form of a file at a command of open (#2022)" {
@@ -1091,7 +1137,7 @@ test "ztcl::pdf: text gives the width of measure, and a 16-bit PNG has the messa
     // A PNG of 1 by 1 with 16 bits for each sample: the signature, IHDR,
     // and IEND.
     try std.testing.expectEqualStrings("the image has a form that ztcl::pdf does not read (an interlaced PNG, or a PNG with a bit depth other than 8) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf image $d [binary format H* 89504e470d0a1a0a0000000d494844520000000100000001100000000000000000000000000049454e44ae426082]"));
-    try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF outlines or a font collection) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 4f54544f000000000000000000000000]"));
+    try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF2 outlines or a font collection) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 747463660000000000000000]"));
 }
 
 const ts_usage = "ztcl::typeset hyphenate|break|justify|svg|pages|font|book|markdown ?arg ...?";

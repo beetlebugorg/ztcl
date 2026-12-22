@@ -1,4 +1,4 @@
-//! The TrueType font parser. It reads these tables:
+//! The parser of TrueType and OpenType fonts. It reads these tables:
 //! head, hhea, maxp, hmtx, name, cmap (formats 4 and 12), loca, glyf
 //! (simple and composite glyphs), and the pair adjustment lookups of the
 //! `kern` feature in GPOS (formats 1 and 2, also inside extension
@@ -6,8 +6,10 @@
 //! its offset against the length of the data, so a bad or cut font
 //! gives `error.BadFont` and never a read outside the data. The limits
 //! are 16 384 points for one glyph, 64 kerning subtables, and 8 levels
-//! of composite glyphs. A font with CFF outlines or variation tables
-//! gives `error.Unsupported`.
+//! of composite glyphs. The outlines of a font with a `CFF ` table come
+//! from the CFF parser of the PDF reader (src/pdf/cff.zig), which has
+//! limits of its own. A font with CFF2 outlines, a font with variation
+//! tables, and a font collection give `error.Unsupported`.
 //! The source is the OpenType specification (see docs/references/typeset.md).
 //! The file is the parser of ztk (src/text/ttf.zig at e8a3363), so ztk can
 //! use this copy from ztcl. `table` is public for the PDF writer.
@@ -15,6 +17,8 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const reader = @import("pdf");
+const cff = reader.cff;
 
 pub const Point = struct { x: f32, y: f32, on_curve: bool };
 
@@ -22,6 +26,10 @@ pub const Outline = struct {
     points: []const Point,
     /// The index of the last point of each contour.
     contour_ends: []const u16,
+    /// The points off the curve are the controls of cubic curves, two for
+    /// each curve, as in a font with CFF outlines. In a TrueType font each
+    /// one is the control of a quadratic curve.
+    cubic: bool = false,
 
     pub fn deinit(o: Outline, gpa: std.mem.Allocator) void {
         gpa.free(o.points);
@@ -279,6 +287,8 @@ pub const Face = struct {
     hmtx: []const u8,
     loca: []const u8,
     glyf: []const u8,
+    /// The `CFF ` table, or empty for a font with TrueType outlines.
+    cff: []const u8 = &.{},
     cmap: []const u8,
     cmap_format: u16,
     gpos: []const u8,
@@ -318,19 +328,21 @@ pub const Face = struct {
     fn open(data: []const u8, variable: bool) error{ BadFont, Unsupported }!Face {
         if (data.len < 12) return error.BadFont;
         const version = try be32(data, 0);
-        if (version == 0x4f54544f or version == 0x74746366) return error.Unsupported; // OTTO, ttcf
-        if (version != 0x00010000 and version != 0x74727565) return error.BadFont;
+        if (version == 0x74746366) return error.Unsupported; // ttcf
+        // 1.0, true, and OTTO
+        if (version != 0x00010000 and version != 0x74727565 and version != 0x4f54544f) return error.BadFont;
         if (!variable and (try table(data, "fvar")) != null) return error.Unsupported;
         const head = (try table(data, "head")) orelse return error.BadFont;
         const hhea = (try table(data, "hhea")) orelse return error.BadFont;
         const maxp = (try table(data, "maxp")) orelse return error.BadFont;
         const hmtx = (try table(data, "hmtx")) orelse return error.BadFont;
         const cmap = (try table(data, "cmap")) orelse return error.BadFont;
-        const loca = (try table(data, "loca")) orelse return error.BadFont;
-        const glyf = (try table(data, "glyf")) orelse {
-            if ((try table(data, "CFF ")) != null) return error.Unsupported;
-            return error.BadFont;
-        };
+        const outlines: struct { loca: []const u8 = &.{}, glyf: []const u8 = &.{}, cff: []const u8 = &.{} } = if (try table(data, "glyf")) |glyf|
+            .{ .loca = (try table(data, "loca")) orelse return error.BadFont, .glyf = glyf }
+        else if (try table(data, "CFF ")) |t|
+            .{ .cff = t }
+        else
+            return if ((try table(data, "CFF2")) != null) error.Unsupported else error.BadFont;
         var f: Face = .{
             .data = data,
             .units_per_em = try be16(head, 18),
@@ -341,8 +353,9 @@ pub const Face = struct {
             .num_hmetrics = try be16(hhea, 34),
             .loca_long = (try be16s(head, 50)) != 0,
             .hmtx = hmtx,
-            .loca = loca,
-            .glyf = glyf,
+            .loca = outlines.loca,
+            .glyf = outlines.glyf,
+            .cff = outlines.cff,
             .cmap = &.{},
             .cmap_format = 0,
             .gpos = &.{},
@@ -352,8 +365,12 @@ pub const Face = struct {
         // have, and each user of a face reads it: a font has it.
         if (f.glyph_count == 0) return error.BadFont;
         if (f.num_hmetrics == 0 or @as(usize, f.num_hmetrics) * 4 > hmtx.len) return error.BadFont;
-        const loca_entries = @as(usize, f.glyph_count) + 1;
-        if (loca_entries * (if (f.loca_long) @as(usize, 4) else 2) > loca.len) return error.BadFont;
+        if (f.isCff()) {
+            if ((try cff.Font.glyphCount(f.cff)) < f.glyph_count) return error.BadFont;
+        } else {
+            const loca_entries = @as(usize, f.glyph_count) + 1;
+            if (loca_entries * (if (f.loca_long) @as(usize, 4) else 2) > f.loca.len) return error.BadFont;
+        }
         try f.chooseCmap(cmap);
         if (try table(data, "GPOS")) |g| {
             f.gpos = g;
@@ -366,6 +383,11 @@ pub const Face = struct {
             f.family_len = 0;
         };
         return f;
+    }
+
+    /// The outlines are those of a CFF font program.
+    pub fn isCff(f: *const Face) bool {
+        return f.cff.len > 0;
     }
 
     fn chooseCmap(f: *Face, cmap: []const u8) Err!void {
@@ -645,8 +667,41 @@ pub const Face = struct {
         return f.glyf[a..b];
     }
 
+    /// The outline of a glyph of a CFF font. Each call parses the tables
+    /// of the font program.
+    fn cffOutline(f: *const Face, gpa: std.mem.Allocator, glyph: u16) GlyphError!Outline {
+        if (glyph >= f.glyph_count) return error.BadFont;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const font = cff.Font.init(arena.allocator(), f.cff) orelse return error.BadFont;
+        var pen: reader.pen.Pen = .{ .a = arena.allocator(), .m = .{ 1, 0, 0, 1, 0, 0 } };
+        try font.draw(&pen, glyph);
+        try pen.close();
+        var pts: std.ArrayListUnmanaged(Point) = .empty;
+        errdefer pts.deinit(gpa);
+        var ends: std.ArrayListUnmanaged(u16) = .empty;
+        errdefer ends.deinit(gpa);
+        for (pen.out.items) |seg| {
+            const v: []const f64 = switch (seg) {
+                .move, .line => |*p| p,
+                .curve => |*p| p,
+                .close => {
+                    try ends.append(gpa, @intCast(pts.items.len - 1));
+                    continue;
+                },
+            };
+            if (pts.items.len + 3 > max_points) return error.BadFont;
+            var i: usize = 0;
+            while (i < v.len) : (i += 2) try pts.append(gpa, .{ .x = @floatCast(v[i]), .y = @floatCast(v[i + 1]), .on_curve = i + 2 == v.len });
+        }
+        const p = try pts.toOwnedSlice(gpa);
+        errdefer gpa.free(p);
+        return .{ .points = p, .contour_ends = try ends.toOwnedSlice(gpa), .cubic = true };
+    }
+
     /// The outline of a glyph, with composite glyphs resolved.
-    pub fn outline(f: *const Face, gpa: std.mem.Allocator, glyph: u16) !Outline {
+    pub fn outline(f: *const Face, gpa: std.mem.Allocator, glyph: u16) GlyphError!Outline {
+        if (f.isCff()) return f.cffOutline(gpa, glyph);
         var pts: std.ArrayListUnmanaged(Point) = .empty;
         errdefer pts.deinit(gpa);
         var ends: std.ArrayListUnmanaged(u16) = .empty;

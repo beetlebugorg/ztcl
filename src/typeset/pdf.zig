@@ -9,9 +9,10 @@
 //! writes it in full: the numbers, Flate for each stream of more than 64
 //! bytes, the encryption, the cross-reference table, and the trailer.
 //!
-//! A font is a TrueType font as a Type 0 font with the encoding
-//! Identity-H: the codes of the text are glyph numbers ("Composite
-//! fonts"). The writer embeds a subset of each font (`subset.zig`), the
+//! A font is a TrueType or OpenType font as a Type 0 font with the
+//! encoding Identity-H: the codes of the text are glyph numbers
+//! ("Composite fonts"). TrueType outlines go in as `FontFile2` of a
+//! CIDFontType2, and CFF outlines as `FontFile3` of a CIDFontType0. The writer embeds a subset of each font (`subset.zig`), the
 //! widths of the glyphs in use, and a ToUnicode map, so a reader
 //! can copy and search the text. The subset tag is six letters from a
 //! hash of the glyphs in use.
@@ -34,7 +35,7 @@ const crypt = rd.crypt;
 
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadAxis, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup };
+pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadAxis, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup, TooMuchWork };
 
 pub const Rgb = [3]f32;
 
@@ -167,6 +168,10 @@ pub const Doc = struct {
     info: [4]?[]u8 = .{ null, null, null, null },
     /// Compress the streams. Off gives readable files for the tests.
     compress: bool = true,
+    /// The operators of the CFF charstrings that the next writes can run:
+    /// each write subtracts those of its subsets, and gives
+    /// `error.TooMuchWork` with none left.
+    ops: usize = std.math.maxInt(usize),
     /// The prefix of the names of fonts and images in the content. A
     /// layer on a file of `open` has a new one after each flush, such as
     /// `Ztcl1R`, so that its names are not the names of the page, and a
@@ -246,7 +251,8 @@ pub const Doc = struct {
         for (d.info) |v| if (v) |x| gpa.free(x);
     }
 
-    /// Adds a font from the bytes of a TrueType file. The doc keeps a copy.
+    /// Adds a font from the bytes of a TrueType or OpenType file. The doc
+    /// keeps a copy.
     /// A variable font gives its default instance.
     pub fn addFont(d: *Doc, bytes: []const u8) Error!u32 {
         if (vary.isVariable(bytes)) return d.addFontInstance(bytes, &.{});
@@ -256,7 +262,14 @@ pub const Doc = struct {
         const data = try gpa.dupe(u8, bytes);
         errdefer gpa.free(data);
         const ft = try Font.init(data);
+        if (ft.face.isCff()) {
+            // `init` of the face reads only the header of the CFF program.
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            if (rd.cff.Font.init(arena.allocator(), ft.face.cff) == null) return error.BadFont;
+        }
         const used = try gpa.alloc(bool, ft.face.glyph_count);
+        errdefer gpa.free(used);
         @memset(used, false);
         rec.* = .{ .data = data, .font = ft, .used = used };
         try d.fonts.append(gpa, rec);
@@ -1087,7 +1100,6 @@ pub const Doc = struct {
     }
 
     fn writeFont(d: *Doc, w: *Writer, f: *FontRec, num: u32) Error!void {
-        _ = d;
         const gpa = w.a;
         const ft = &f.font;
         const upem = ft.unitsPerEm();
@@ -1132,11 +1144,12 @@ pub const Doc = struct {
         try csi.put("Supplement", .{ .int = 0 });
         var cid: DictB = .{ .a = w.a };
         try cid.put("Type", pname("Font"));
-        try cid.put("Subtype", pname("CIDFontType2"));
+        const has_cff = ft.face.isCff();
+        try cid.put("Subtype", pname(if (has_cff) "CIDFontType0" else "CIDFontType2"));
         try cid.put("BaseFont", pname(base_font));
         try cid.put("CIDSystemInfo", csi.obj());
         try cid.put("FontDescriptor", ref(num + 2));
-        try cid.put("CIDToGIDMap", pname("Identity"));
+        if (!has_cff) try cid.put("CIDToGIDMap", pname("Identity"));
         try cid.put("DW", .{ .int = 0 });
         try cid.put("W", .{ .array = widths.items });
         try w.set(num + 1, cid.obj());
@@ -1161,7 +1174,7 @@ pub const Doc = struct {
         try fd.put("CapHeight", s.v(ft.cap_height, scale));
         try fd.put("XHeight", s.v(ft.x_height, scale));
         try fd.put("StemV", .{ .int = 80 });
-        try fd.put("FontFile2", ref(num + 4));
+        try fd.put(if (has_cff) "FontFile3" else "FontFile2", ref(num + 4));
         try w.set(num + 2, fd.obj());
         // ToUnicode.
         var cmap: std.ArrayList(u8) = .empty;
@@ -1202,11 +1215,15 @@ pub const Doc = struct {
         try cmap.appendSlice(w.a, "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
         try w.stream(num + 3, .{}, cmap.items);
         // The font program.
-        const prog = subset.subset(w.a, &ft.face, f.used) catch |e| switch (e) {
-            error.OutOfMemory => return error.OutOfMemory,
-        };
+        // One font has a limit of its own, as a program with no compute
+        // limit can write a damaged font too.
+        const most: usize = @min(d.ops, subset.max_ops);
+        var left = most;
+        const result = subset.subset(w.a, &ft.face, base_font, f.used, &left);
+        d.ops -= most - left;
+        const prog = result catch |e| return if (e == error.TooMuchWork and d.ops > 0) error.BadFont else e;
         var ff: DictB = .{ .a = w.a };
-        try ff.put("Length1", .{ .int = @intCast(prog.len) });
+        if (has_cff) try ff.put("Subtype", pname("CIDFontType0C")) else try ff.put("Length1", .{ .int = @intCast(prog.len) });
         try w.stream(num + 4, ff.done(), prog);
     }
 };

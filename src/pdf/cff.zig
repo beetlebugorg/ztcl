@@ -31,6 +31,11 @@ const Error = pen_mod.Error;
 const max_subr_depth = 10;
 const max_ops = 1 << 16;
 const max_stack = 48;
+/// `FDSelect` has one byte for a glyph, so a font has at most 256 font
+/// DICTs.
+const max_fds = 256;
+/// The most bytes of a private DICT. A real one has less than 200.
+const max_private = 1 << 14;
 
 /// The standard strings of CFF (TN 5176, appendix A), SID 0 to 390.
 pub const std_strings: [391][]const u8 = blk: {
@@ -82,6 +87,9 @@ pub const Index = struct {
         if (p + x.off_size > x.data.len) return error.BadFont;
         var v: usize = 0;
         for (x.data[p..][0..x.off_size]) |b| v = v << 8 | b;
+        // The sum of an offset of 4 bytes and `base` does not fit in the
+        // usize of a target of 32 bits.
+        if (v > x.data.len) return error.BadFont;
         return v;
     }
 
@@ -96,14 +104,18 @@ pub const Index = struct {
 
 /// The operators of a DICT and their operands. An escaped operator is
 /// 1200 plus its second byte.
-const Dict = struct {
+pub const Dict = struct {
     data: []const u8,
     pos: usize = 0,
+    /// The offset of the operands of the last operator, for a copy of the
+    /// entry.
+    start: usize = 0,
     args: [max_stack]f64 = undefined,
     n: usize = 0,
 
-    fn next(d: *Dict) error{BadFont}!?u16 {
+    pub fn next(d: *Dict) error{BadFont}!?u16 {
         d.n = 0;
+        d.start = d.pos;
         while (d.pos < d.data.len) {
             const b = d.data[d.pos];
             d.pos += 1;
@@ -190,12 +202,16 @@ const Dict = struct {
     }
 };
 
-const Private = struct { subrs: Index = .{} };
+pub const Private = struct {
+    /// The bytes of the DICT.
+    dict: []const u8 = &.{},
+    subrs: Index = .{},
+};
 
 fn private(data: []const u8, size: usize, off: usize) error{BadFont}!Private {
-    if (off > data.len or size > data.len - off) return error.BadFont;
+    if (size > max_private or off > data.len or size > data.len - off) return error.BadFont;
     var d: Dict = .{ .data = data[off..][0..size] };
-    var p: Private = .{};
+    var p: Private = .{ .dict = d.data };
     while (try d.next()) |op| {
         if (op == 19) p.subrs = try Index.at(data, off + try d.int(0));
     }
@@ -207,18 +223,37 @@ pub const Font = struct {
     charstrings: Index,
     gsubrs: Index,
     strings: Index,
-    subrs: Index = .{},
+    /// The bytes of the top DICT.
+    top: []const u8 = &.{},
+    private: Private = .{},
     /// The SID, or the CID, of each glyph.
     sids: []const u16,
     cid: bool = false,
     /// The private DICT of each font DICT, and the group of each glyph.
-    fd_subrs: []const Index = &.{},
+    fd_private: []const Private = &.{},
+    /// The font DICTs of a font with CIDs.
+    fds: Index = .{},
     fd_of: []const u8 = &.{},
     cid_map: std.AutoHashMapUnmanaged(u16, u16) = .empty,
     /// The glyph of each code of the encoding of the program, 0 for none,
     /// or null for the standard encoding.
     codes: ?*[256]u16 = null,
+    /// The glyphs of the standard encoding, for a font of glyph names.
+    standard: ?*Standard = null,
     fm: M = .{ 0.001, 0, 0, 0.001, 0, 0 },
+
+    /// The count of the glyphs of a font program: a check of its header
+    /// and its top DICT that allocates no memory.
+    pub fn glyphCount(data: []const u8) error{BadFont}!u32 {
+        if (data.len < 4) return error.BadFont;
+        const names = try Index.at(data, data[2]);
+        var top: Dict = .{ .data = try (try Index.at(data, names.end)).get(0) };
+        var count: u32 = 0;
+        while (try top.next()) |op| {
+            if (op == 17) count = (try Index.at(data, try top.int(0))).count;
+        }
+        return count;
+    }
 
     pub fn init(a: std.mem.Allocator, data: []const u8) ?Font {
         return initIn(a, data) catch null;
@@ -237,13 +272,16 @@ pub const Font = struct {
         var priv: ?[2]usize = null;
         var fdarray: ?usize = null;
         var fdselect: ?usize = null;
-        var f: Font = .{ .data = data, .charstrings = .{}, .gsubrs = gsubrs, .strings = strings, .sids = &.{} };
+        var f: Font = .{ .data = data, .charstrings = .{}, .gsubrs = gsubrs, .strings = strings, .top = top.data, .sids = &.{} };
         while (try top.next()) |op| {
             switch (op) {
                 15 => charset = try top.int(0),
                 16 => encoding = try top.int(0),
                 17 => cs_off = try top.int(0),
                 18 => priv = .{ try top.int(0), try top.int(1) },
+                // The type of the charstrings. Type 1 is obsolete, and no
+                // font of OpenType or PDF has it.
+                1206 => if (top.n != 1 or top.args[0] != 2) return error.BadFont,
                 1207 => if (top.n == 6) {
                     for (0..6) |i| f.fm[i] = top.args[i];
                 },
@@ -255,7 +293,7 @@ pub const Font = struct {
         }
         f.charstrings = try Index.at(data, cs_off orelse return error.BadFont);
         const n = f.charstrings.count;
-        if (priv) |p| f.subrs = (try private(data, p[0], p[1])).subrs;
+        if (priv) |p| f.private = try private(data, p[0], p[1]);
         // The charset.
         const sids = try a.alloc(u16, n);
         for (sids, 0..) |*s, i| s.* = if (charset <= 2) @intCast(@min(i, 0xFFFF)) else 0;
@@ -286,21 +324,27 @@ pub const Font = struct {
             }
         }
         f.sids = sids;
+        if (!f.cid) {
+            f.standard = try a.create(Standard);
+            f.standard.?.* = .{};
+        }
         if (f.cid) {
             for (sids, 0..) |s, g| {
                 const r = try f.cid_map.getOrPut(a, s);
                 if (!r.found_existing) r.value_ptr.* = @intCast(g);
             }
             const fds = try Index.at(data, fdarray orelse return error.BadFont);
-            const subrs = try a.alloc(Index, fds.count);
-            for (subrs, 0..) |*s, i| {
+            if (fds.count > max_fds) return error.BadFont;
+            const privates = try a.alloc(Private, fds.count);
+            for (privates, 0..) |*s, i| {
                 s.* = .{};
                 var fd: Dict = .{ .data = try fds.get(i) };
                 while (try fd.next()) |op| {
-                    if (op == 18) s.* = (try private(data, try fd.int(0), try fd.int(1))).subrs;
+                    if (op == 18) s.* = try private(data, try fd.int(0), try fd.int(1));
                 }
             }
-            f.fd_subrs = subrs;
+            f.fds = fds;
+            f.fd_private = privates;
             const fo = try a.alloc(u8, n);
             @memset(fo, 0);
             if (fdselect) |pos| {
@@ -312,13 +356,16 @@ pub const Font = struct {
                     },
                     3 => {
                         const nr = try be16(data, pos + 1);
+                        // The ranges are in order, so each glyph is set
+                        // at most once.
+                        var g: usize = 0;
                         for (0..nr) |r| {
                             const at = pos + 3 + 3 * r;
                             const first = try be16(data, at);
                             if (at + 2 >= data.len) return error.BadFont;
                             const fd = data[at + 2];
                             const next = try be16(data, at + 3);
-                            var g: usize = first;
+                            g = @max(g, first);
                             while (g < next and g < n) : (g += 1) fo[g] = fd;
                         }
                     },
@@ -400,25 +447,87 @@ pub const Font = struct {
         return f.stdGid(code);
     }
 
-    /// The glyph of a code of the standard encoding, by its name.
+    /// The glyph of a code of the standard encoding, by its name. The
+    /// first call makes the table of all codes: one walk over the names of
+    /// the glyphs, as each accented glyph of a font can ask for two codes.
     fn stdGid(f: *const Font, code: u8) ?u32 {
-        const u = fontdata.standard[code];
-        if (u == 0) return null;
-        var it = std.mem.indexOfScalarPos(u32, &fontdata.agl_codes, 0, u);
-        while (it) |i| : (it = std.mem.indexOfScalarPos(u32, &fontdata.agl_codes, i + 1, u)) {
-            if (f.gidOfName(fontdata.agl_names[fontdata.agl_offsets[i]..fontdata.agl_offsets[i + 1]])) |g| return g;
-        }
-        return null;
+        const s = f.standard orelse return null;
+        if (!s.ready) s.fill(f);
+        return if (s.gids[code] == 0) null else s.gids[code];
     }
 
     pub fn draw(f: *const Font, p: *Pen, gid: u32) Error!void {
-        var r: Run = .{ .f = f, .p = p, .subrs = f.subrs };
-        if (f.cid and gid < f.fd_of.len) {
-            const fd = f.fd_of[gid];
-            if (fd < f.fd_subrs.len) r.subrs = f.fd_subrs[fd];
+        _ = try f.trace(p, gid, null);
+    }
+
+    /// The group of a glyph: its font DICT, or 0 for a font with no CIDs.
+    pub fn groupOf(f: *const Font, gid: u32) u8 {
+        return if (f.cid and gid < f.fd_of.len) f.fd_of[gid] else 0;
+    }
+
+    /// Draws a glyph, and puts the subroutines that it calls in `marks`.
+    pub fn trace(f: *const Font, p: *Pen, gid: u32, marks: ?*Marks) Error!Traced {
+        var r: Run = .{ .f = f, .p = p, .subrs = f.private.subrs, .marks = marks };
+        if (f.cid) {
+            const fd = f.groupOf(gid);
+            r.subrs = if (fd < f.fd_private.len) f.fd_private[fd].subrs else .{};
         }
         try r.glyph(gid, 0, 0);
+        return .{ .width = r.width_arg, .accented = r.accented };
     }
+};
+
+/// The glyph of each code of the standard encoding, 0 for none.
+const Standard = struct {
+    ready: bool = false,
+    gids: [256]u16 = @splat(0),
+
+    /// A glyph name that has the Unicode of a code. A code can have more
+    /// than one name, and the first one in the order of the list that the
+    /// font has gives the glyph.
+    const Name = struct { text: []const u8, code: u8, gid: u16 = 0 };
+
+    fn fill(s: *Standard, f: *const Font) void {
+        s.ready = true;
+        var buf: [512]Name = undefined;
+        var n: usize = 0;
+        for (fontdata.standard, 0..) |u, code| {
+            if (u == 0) continue;
+            var it = std.mem.indexOfScalarPos(u32, &fontdata.agl_codes, 0, u);
+            while (it) |i| : (it = std.mem.indexOfScalarPos(u32, &fontdata.agl_codes, i + 1, u)) {
+                if (n == buf.len) break;
+                buf[n] = .{ .text = fontdata.agl_names[fontdata.agl_offsets[i]..fontdata.agl_offsets[i + 1]], .code = @intCast(code) };
+                n += 1;
+            }
+        }
+        const names = buf[0..n];
+        for (f.sids, 0..) |sid, g| {
+            if (g == 0) continue;
+            const text = f.string(sid);
+            for (names) |*x| if (x.gid == 0 and std.mem.eql(u8, x.text, text)) {
+                x.gid = @intCast(g);
+            };
+        }
+        for (names) |x| if (s.gids[x.code] == 0) {
+            s.gids[x.code] = x.gid;
+        };
+    }
+};
+
+/// The subroutines that the glyphs of one group call, by number.
+pub const Marks = struct {
+    global: []bool,
+    local: []bool,
+    /// The operators that are left for all the glyphs of a trace.
+    ops: usize,
+};
+
+pub const Traced = struct {
+    /// The number of the width at the start of the charstring, as the
+    /// difference to `nominalWidthX`, or null for `defaultWidthX`.
+    width: ?f64,
+    /// The glyph is an accented glyph of `endchar` with four numbers.
+    accented: bool,
 };
 
 fn bias(n: u32) i32 {
@@ -435,6 +544,11 @@ const Run = struct {
     stems: usize = 0,
     /// The width is past: the first operator that clears the stack ran.
     width: bool = false,
+    width_arg: ?f64 = null,
+    accented: bool = false,
+    /// The glyph is the base or the accent of an accented glyph.
+    part: bool = false,
+    marks: ?*Marks = null,
     ops: u32 = 0,
     /// The offset of an accent of seac.
     dx: f64 = 0,
@@ -466,6 +580,7 @@ const Run = struct {
         if (r.width) return;
         r.width = true;
         if (extra and r.n > 0) {
+            r.width_arg = r.s[0];
             std.mem.copyForwards(f64, r.s[0 .. r.n - 1], r.s[1..r.n]);
             r.n -= 1;
         }
@@ -485,6 +600,10 @@ const Run = struct {
         while (i < cs.len and !r.done) {
             r.ops += 1;
             if (r.ops > max_ops) return error.BadFont;
+            if (r.marks) |m| {
+                if (m.ops == 0) return error.BadFont;
+                m.ops -= 1;
+            }
             const b = cs[i];
             i += 1;
             switch (b) {
@@ -612,7 +731,9 @@ const Run = struct {
                     const subrs = if (b == 10) r.subrs else r.f.gsubrs;
                     const idx = @as(f64, @floatFromInt(bias(subrs.count))) + r.s[r.n];
                     if (!(idx >= 0 and idx < @as(f64, @floatFromInt(subrs.count)))) return error.BadFont;
-                    const sub = subrs.get(@intFromFloat(idx)) catch return error.BadFont;
+                    const at: usize = @intFromFloat(idx);
+                    const sub = subrs.get(at) catch return error.BadFont;
+                    if (r.marks) |m| (if (b == 10) m.local else m.global)[at] = true;
                     try r.exec(sub, depth + 1);
                 },
                 11 => return,
@@ -709,6 +830,10 @@ const Run = struct {
     /// `endchar` with adx ady bchar achar: the base glyph, then the accent
     /// moved by (adx, ady).
     fn seac(r: *Run) Error!void {
+        // A part of an accented glyph is a plain glyph. A glyph that has
+        // itself as a part gives no loop.
+        if (r.part) return error.BadFont;
+        r.accented = true;
         const s = r.s[r.n - 4 .. r.n];
         const adx = s[0];
         const ady = s[1];
@@ -717,7 +842,7 @@ const Run = struct {
         const accent = r.f.stdGid(@intFromFloat(s[3])) orelse return;
         const x0 = r.dx;
         const y0 = r.dy;
-        var sub: Run = .{ .f = r.f, .p = r.p, .subrs = r.subrs, .ops = r.ops };
+        var sub: Run = .{ .f = r.f, .p = r.p, .subrs = r.subrs, .part = true, .marks = r.marks, .ops = r.ops };
         try sub.glyph(base, x0, y0);
         try r.p.close();
         sub.ops = 0;
@@ -824,4 +949,23 @@ test "CFF: the standard strings, the charset, a subroutine, the width, and a cur
     try std.testing.expect(segs[4] == .close);
     // A cut font gives no font.
     try std.testing.expect(Font.init(a, data[0..20]) == null);
+}
+
+test "CFF: an offset past the data gives an error on each target" {
+    // One item, offsets of 4 bytes, and the last one is the largest.
+    const index = [_]u8{ 0, 1, 4, 0, 0, 0, 1, 0xff, 0xff, 0xff, 0xff, 0, 0 };
+    try std.testing.expectError(error.BadFont, Index.at(&index, 0));
+}
+
+test "CFF: an accented glyph that is its own part gives an error" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const data = try testCff(a);
+    // The A becomes `0 0 65 65 endchar`: an accented glyph of two A.
+    const at = std.mem.indexOf(u8, data, &.{ 248, 236, 139, 139, 21 }).?;
+    @memcpy(data[at..][0..5], &[_]u8{ 139, 139, 204, 204, 14 });
+    const f = Font.init(a, data) orelse return error.TestUnexpectedResult;
+    var p: Pen = .{ .a = a, .m = .{ 1, 0, 0, 1, 0, 0 } };
+    try std.testing.expectError(error.BadFont, f.draw(&p, 1));
 }

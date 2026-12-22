@@ -13,6 +13,8 @@ command ztcl::pdf {
         set serif [slurp ../../../book/fonts/SourceSerif4-Regular.ttf]
         # A variable font of four glyphs, with the axis wght from 100 to 900.
         set vary [slurp ../../../src/typeset/data/vary-test.ttf]
+        # A font of nine glyphs with CFF outlines.
+        set otf [slurp ../../../src/typeset/data/cff-test.otf]
         set png [slurp ../../../docs/images/pdf/labels.png]
         set doc [ztcl::pdf create]
         set font [ztcl::pdf font $doc $serif]
@@ -30,7 +32,7 @@ command ztcl::pdf {
         set rd [ztcl::pdf open $file]
     }
     synopsis {ztcl::pdf SUBCOMMAND ?ARG ...?}
-    summary {Makes a PDF document with pages, text in embedded TrueType fonts, paths, clips, transforms, gradients, transparency, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.}
+    summary {Makes a PDF document with pages, text in embedded TrueType and OpenType fonts, paths, clips, transforms, gradients, transparency, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.}
     description {
         Makes PDF 1.7 files in memory. A script makes a document with `create`, adds fonts, pages, and images, draws on the pages, and gets the bytes of the file with `bytes`. Load the module with `package require ztcl::pdf`.
 
@@ -89,9 +91,9 @@ command ztcl::pdf {
 
     subcommand font {
         synopsis {ztcl::pdf font DOC BYTES ?-axes LIST?}
-        summary {Adds a TrueType font to a document and gives its number.}
+        summary {Adds a TrueType or OpenType font to a document and gives its number.}
         description {
-            Reads a TrueType font from the bytes of its file and adds it to the document. The first font has the number 0. A font with CFF outlines or a font collection gives the error `ZTCL PDF UNSUPPORTED`.
+            Reads a TrueType or OpenType font from the bytes of its file and adds it to the document. The first font has the number 0. The outlines are those of TrueType (a `.ttf` file) or of CFF, the PostScript outlines (an `.otf` file). A font with CFF2 outlines or a font collection gives the error `ZTCL PDF UNSUPPORTED`.
 
             A variable font, such as Inter, gives one instance of its design space: by default the default instance of the font, and with `-axes` the instance at the values of its axes. The document embeds the instance as a font with no variations, with the outlines and the advances of that point.
 
@@ -105,7 +107,7 @@ command ztcl::pdf {
         }
         argument BYTES {
             type {byte string}
-            summary {The bytes of a .ttf file.}
+            summary {The bytes of a .ttf or .otf file.}
         }
         option -axes {
             value LIST
@@ -120,7 +122,8 @@ command ztcl::pdf {
             error {ztcl::pdf font $doc $vary -axes wght} {the axes are a list of tags and values, such as {wght 700}} {ZTCL PDF AXIS}
         }
         example {ztcl::pdf font $doc $serif} 1 -note {The setup added the font 0.}
-        error {ztcl::pdf font $doc abc} {the font is not a valid TrueType font} {ZTCL PDF FONT}
+        example {set cff [ztcl::pdf font $doc $otf]; ztcl::pdf measure $doc $cff 10 A} 6.0 -note {A font with CFF outlines. Its A has an advance of 600 units of 1,000.}
+        error {ztcl::pdf font $doc abc} {the font is not a valid TrueType or OpenType font} {ZTCL PDF FONT}
         error {ztcl::pdf font nodoc $serif} {can not find document "nodoc"} {ZTCL PDF HANDLE}
         error {ztcl::pdf font $doc} {wrong # args: should be "ztcl::pdf font doc bytes ?-axes list?"} {TCL WRONGARGS}
     }

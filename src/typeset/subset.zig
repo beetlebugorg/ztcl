@@ -1,4 +1,4 @@
-//! The subset of a TrueType font for a PDF: the glyphs of a page set,
+//! The subset of a font for a PDF: the glyphs of a page set,
 //! with their glyph numbers kept, so the PDF uses the identity map from
 //! CID to glyph. The glyphs that the document does not use are empty.
 //!
@@ -9,13 +9,18 @@
 //! The glyph count ends after the last glyph in use. The loca table
 //! has the long form, and each table has its checksum.
 //!
+//! A font with CFF outlines gives its CFF program with no tables around it
+//! (src/pdf/cff_subset.zig).
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
 const ttf = @import("ttf.zig");
+const cff_subset = @import("pdf").cff_subset;
 
 const be16 = ttf.be16;
+pub const max_ops = cff_subset.max_ops;
 
 const keep_tables = [_]*const [4]u8{ "cvt ", "fpgm", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "prep" };
 
@@ -50,8 +55,11 @@ fn closure(face: *const ttf.Face, used: []bool) void {
 }
 
 /// The font program with only the glyphs of `used_in` (glyph 0 is always
-/// in). The caller frees the result.
-pub fn subset(gpa: std.mem.Allocator, face: *const ttf.Face, used_in: []const bool) ![]u8 {
+/// in). `name` is the name in a CFF program, and `ops` the operators that
+/// its charstrings can run, less those that ran after the call. The caller
+/// frees the result.
+pub fn subset(gpa: std.mem.Allocator, face: *const ttf.Face, name: []const u8, used_in: []const bool, ops: *usize) cff_subset.Error![]u8 {
+    if (face.isCff()) return cff_subset.subset(gpa, face.cff, name, used_in, ops);
     const data = face.data;
     const used = try gpa.alloc(bool, face.glyph_count);
     defer gpa.free(used);
@@ -168,4 +176,136 @@ fn appendBe32(gpa: std.mem.Allocator, l: *std.ArrayList(u8), v: u32) !void {
     var b: [4]u8 = undefined;
     std.mem.writeInt(u32, &b, v, .big);
     try l.appendSlice(gpa, &b);
+}
+
+// ---- tests ----
+
+const testing = std.testing;
+
+/// Two fonts of the same glyphs with CFF outlines, made for these tests
+/// with the FontBuilder of fontTools: .notdef, space, A, acute, Aacute, f,
+/// i, f_i, and a. They have local and global subroutines. The first has
+/// `liga`, `kern`, and glyph names, and its Aacute is an `endchar` with
+/// four numbers. The second has CIDs that are not the glyph numbers, and
+/// two groups with their own subroutines: its Aacute is the A of the
+/// second group.
+const test_fonts = [_][]const u8{ @embedFile("data/cff-test.otf"), @embedFile("data/cff-cid-test.otf") };
+
+fn expectOutline(want: ttf.Outline, got: ttf.Outline) !void {
+    try testing.expectEqual(want.cubic, got.cubic);
+    try testing.expectEqualSlices(u16, want.contour_ends, got.contour_ends);
+    try testing.expectEqualSlices(ttf.Point, want.points, got.points);
+}
+
+test "ttf: the outlines, the advances, and the glyphs of a font with CFF outlines (#1561)" {
+    const gpa = testing.allocator;
+    const P = ttf.Point;
+    for (test_fonts, [_]f32{ 700, 500 }) |data, top| {
+        const face = try ttf.Face.init(data);
+        try testing.expect(face.isCff());
+        const accented = face.glyphIndex(0xc1);
+        try testing.expectEqual(@as(u16, 4), accented);
+        try testing.expectEqual(@as(u16, 600), face.advance(accented));
+        const o = try face.outline(gpa, accented);
+        defer o.deinit(gpa);
+        const triangles = [_]P{
+            .{ .x = 0, .y = 0, .on_curve = true },     .{ .x = 300, .y = top, .on_curve = true }, .{ .x = 600, .y = 0, .on_curve = true },
+            .{ .x = 200, .y = 100, .on_curve = true }, .{ .x = 300, .y = 400, .on_curve = true }, .{ .x = 400, .y = 100, .on_curve = true },
+        };
+        const accent = [_]P{ .{ .x = 250, .y = 800, .on_curve = true }, .{ .x = 300, .y = 900, .on_curve = false }, .{ .x = 340, .y = 880, .on_curve = false }, .{ .x = 270, .y = 800, .on_curve = true } };
+        const named = top == 700;
+        try expectOutline(.{ .points = if (named) &(triangles ++ accent) else &triangles, .contour_ends = if (named) &.{ 2, 5, 9 } else &.{ 2, 5 }, .cubic = true }, o);
+        const empty = try face.outline(gpa, face.glyphIndex(' '));
+        defer empty.deinit(gpa);
+        try testing.expectEqual(@as(usize, 0), empty.points.len);
+        try testing.expectError(error.BadFont, face.outline(gpa, 9));
+    }
+}
+
+test "subset: a CFF subset has the outlines of the set, with the glyph number as the CID (#1561)" {
+    const gpa = testing.allocator;
+    const cff = @import("pdf").cff;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for (test_fonts) |data| {
+        const face = try ttf.Face.init(data);
+        const used = [_]bool{ false, false, true, false, true, false, true, false, false };
+        var ops: usize = 1000;
+        const prog = try subset(a, &face, "ABCDEF+T", &used, &ops);
+        // The operators that ran count, and a limit of fewer is an error.
+        const ran = 1000 - ops;
+        try testing.expect(ran > 50 and ran < 200);
+        ops = ran;
+        try testing.expectError(error.TooMuchWork, subset(a, &face, "T", &used, &ops));
+        const f = cff.Font.init(a, prog).?;
+        try testing.expect(f.cid);
+        try testing.expectEqual(@as(u32, 7), f.charstrings.count);
+        for (0..7) |g| {
+            try testing.expectEqual(@as(?u32, @intCast(g)), f.gidOfCid(@intCast(g)));
+            var small = face;
+            small.cff = prog;
+            small.glyph_count = 7;
+            const got = try small.outline(a, @intCast(g));
+            const want = try face.outline(a, @intCast(g));
+            if (g == 0 or used[g]) try expectOutline(want, got) else try testing.expectEqual(@as(usize, 0), got.points.len);
+        }
+        // The second local subroutine of `f` and `i` has no caller in the
+        // set, and the third has one.
+        try testing.expectEqualSlices(u8, &.{11}, try f.fd_private[0].subrs.get(1));
+        try testing.expectEqualSlices(u8, &.{11}, try f.gsubrs.get(1));
+        try testing.expect((try f.gsubrs.get(0)).len > 1);
+        try testing.expect(prog.len < face.cff.len);
+        // A subset of the subset is the same program.
+        ops = 1000;
+        try testing.expectEqualSlices(u8, prog, try cff_subset.subset(a, prog, "ABCDEF+T", used[0..7], &ops));
+    }
+}
+
+test "a changed byte of a font with CFF outlines gives an error or a subset, and no crash (#1561)" {
+    const gpa = testing.allocator;
+    var prng = std.Random.DefaultPrng.init(1561);
+    const r = prng.random();
+    for (test_fonts) |data| {
+        const buf = try gpa.dupe(u8, data);
+        defer gpa.free(buf);
+        const table = (try ttf.Face.table(data, "CFF ")).?;
+        const cff_at = @intFromPtr(table.ptr) - @intFromPtr(data.ptr);
+        var good: usize = 0;
+        for (0..6000) |round| {
+            @memcpy(buf, data);
+            for (0..r.intRangeAtMost(usize, 1, 4)) |_| {
+                // Nine of ten changes are in the CFF table.
+                const at = if (r.uintLessThan(u8, 10) > 0) cff_at + r.uintLessThan(usize, table.len) else r.uintLessThan(usize, buf.len);
+                // The counts and the offsets at the ends of their ranges
+                // find a sum that overflows, and a copied run gives an
+                // operator in a new place.
+                const words = [_]u32{ 0, 1, 0xffffffff, 0x7fffffff, 0x80000000, 0x3fffffff };
+                const word = words[r.uintLessThan(usize, words.len)];
+                switch (r.uintLessThan(u8, 5)) {
+                    0 => buf[at] = r.int(u8),
+                    1 => buf[at] = "\x00\x01\x04\x0a\x0c\x0e\x13\x1c\x1d\x1e\x20\xff"[r.uintLessThan(usize, 12)],
+                    2 => if (at + 2 <= buf.len) std.mem.writeInt(u16, buf[at..][0..2], @truncate(word), .big),
+                    3 => if (at + 4 <= buf.len) std.mem.writeInt(u32, buf[at..][0..4], word, .big),
+                    else => {
+                        const from = cff_at + r.uintLessThan(usize, table.len);
+                        const n = @min(r.uintLessThan(usize, 24), buf.len - at, data.len - from);
+                        @memcpy(buf[at..][0..n], data[from..][0..n]);
+                    },
+                }
+            }
+            const face = ttf.Face.init(if (round % 8 == 0) buf[0..r.uintLessThan(usize, buf.len)] else buf) catch continue;
+            for (0..@min(face.glyph_count, 16)) |g| {
+                const o = face.outline(gpa, @intCast(g)) catch continue;
+                o.deinit(gpa);
+            }
+            var used: [16]bool = undefined;
+            for (&used) |*u| u.* = r.boolean();
+            var ops: usize = max_ops;
+            const prog = subset(gpa, &face, "T", used[0..@min(face.glyph_count, 16)], &ops) catch continue;
+            gpa.free(prog);
+            good += 1;
+        }
+        try testing.expect(good > 1000);
+    }
 }

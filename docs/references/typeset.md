@@ -32,6 +32,10 @@ The OpenType specification (Microsoft and Adobe), for the tables `cmap`, `head`,
 
 The subset of a font (`src/typeset/subset.zig`) keeps the glyph numbers and empties the glyphs that the document does not use, as ISO 32000-2 permits for a font of a CIDFontType2 with the identity map.
 
+A font with CFF outlines follows *The Compact Font Format Specification* (Adobe Technical Note 5176) and *The Type 2 Charstring Format* (Adobe Technical Note 5177). `src/pdf/cff.zig` is the parser of the PDF reader, and `src/pdf/cff_subset.zig` writes the subset as a font program with CIDs (section 18 of TN 5176), with the glyph number as the CID, for a font of a CIDFontType0 and a `FontFile3` of the type `CIDFontType0C`.
+
+`src/typeset/data/cff-test.otf` and `cff-cid-test.otf` are fonts of nine glyphs of our own, made for the tests with the FontBuilder of fontTools.
+
 ## Variable fonts
 
 The OpenType specification, the chapter "OpenType font variations overview" and the tables `fvar`, `avar`, and `gvar`: the normalized coordinates, the scalar of a tuple, the packed point numbers and deltas, the inferred deltas of the points that a tuple does not list, and the phantom points. `src/typeset/vary.zig` makes a static instance with these rules. The instancer of fontTools (`fontTools.varLib.instancer`, MIT license) was the reference for a check of the output on two variable fonts, and for the values of the tests; no code comes from it. Like it, ztcl rounds the normalized coordinates to F2Dot14 after the map of avar and not before.

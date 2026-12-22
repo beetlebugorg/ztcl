@@ -17,7 +17,7 @@ command ztcl::typeset {
         set fonts [dict create serif [ztcl::pdf font $doc $serif]]
     }
     synopsis {ztcl::typeset SUBCOMMAND ?ARG ...?}
-    summary {Breaks paragraphs into lines, hyphenates words, measures TrueType fonts, places lines on pages, and lays out Markdown into a PDF document.}
+    summary {Breaks paragraphs into lines, hyphenates words, measures TrueType and OpenType fonts, places lines on pages, and lays out Markdown into a PDF document.}
     description {
         Breaks text into lines and pages. The line breaker is the total-fit algorithm of Knuth and Plass, and the hyphenation is the algorithm of Liang with the American English patterns. Load the module with `package require ztcl::typeset`.
 
@@ -338,18 +338,18 @@ bbb
 
     subcommand {font load} {
         synopsis {ztcl::typeset font load BYTES}
-        summary {Loads a TrueType font from the bytes of its file and gives its handle.}
+        summary {Loads a TrueType or OpenType font from the bytes of its file and gives its handle.}
         description {
-            Reads a TrueType font for `break`, `svg`, `font metrics`, and `font measure`. A font with CFF outlines, a font collection, or a variable font gives the error `ZTCL PDF UNSUPPORTED`. The font is not a font of a PDF document: `markdown` and `book` take fonts of `ztcl::pdf font`.
+            Reads a TrueType or OpenType font for `break`, `svg`, `font metrics`, and `font measure`. A font with CFF2 outlines, a font collection, or a variable font gives the error `ZTCL PDF UNSUPPORTED`. The font is not a font of a PDF document: `markdown` and `book` take fonts of `ztcl::pdf font`.
         }
         returns {The handle of the font, such as `font1`.}
         see {{ztcl::typeset font metrics} {ztcl::pdf font}}
         argument BYTES {
             type {byte string}
-            summary {The bytes of a .ttf file.}
+            summary {The bytes of a .ttf or .otf file.}
         }
         example {ztcl::typeset font load $serif} font1 -note {The setup loaded font0.}
-        error {ztcl::typeset font load abc} {the font is not a valid TrueType font} {ZTCL PDF FONT}
+        error {ztcl::typeset font load abc} {the font is not a valid TrueType or OpenType font} {ZTCL PDF FONT}
         error {ztcl::typeset font load} {wrong # args: should be "ztcl::typeset font load bytes | metrics font size | measure font size string"} {TCL WRONGARGS}
     }
 
