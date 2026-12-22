@@ -593,12 +593,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .ascii, .nocase, .dictionary => k.s = try it.str(kv),
             .integer => k.i = try sortInt(it, kv),
             .real => {
-                const n = kv.asNumber() orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try it.gotText(kv)});
-                k.f = switch (n) {
-                    .int => |i| @floatFromInt(i),
-                    .double => |d| d,
-                    else => unreachable,
-                };
+                k.f = try it.real(kv);
                 if (std.math.isNan(k.f)) return it.failCode("TCL VALUE DOUBLE NAN", "floating point value is Not a Number", .{});
             },
             .command => {},

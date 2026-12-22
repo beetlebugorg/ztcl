@@ -4156,6 +4156,22 @@ test "double() of an integer outside the range of a double is an infinity (#2599
     }
 }
 
+test "lsort -real and lsearch -real read an integer of each size and base (#2599)" {
+    const script =
+        \\list [lsort -real {0x1fffffffffffff80000000 0xfffffffffffffbff 1.0 1e30 -0x1fffffffffffff80000000}] [lsearch -real {1 0xfffffffffffffc00} 0xfffffffffffffc00] [lsearch -real -sorted {1 5.0 0x1fffffffffffff80000000} 0x1fffffffffffff80000000]
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "{-0x1fffffffffffff80000000 1.0 0xfffffffffffffbff 0x1fffffffffffff80000000 1e30} 1 2",
+        "{-0x1fffffffffffff80000000 1.0 0xfffffffffffffbff 0x1fffffffffffff80000000 1e30} 1 2",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
