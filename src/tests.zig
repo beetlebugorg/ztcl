@@ -6295,6 +6295,13 @@ test "oo: next to a method of oo::object after the end of the object (#2599)" {
     });
 }
 
+test "oo: a wrong count of arguments after next names next (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method q {} {}; forward m my; method f args {next}; filter f}; A create a; list [catch {a m} m] $m [catch {a m q 1} m] $m", "1 {wrong # args: should be \"next method ?arg ...?\"} 1 {wrong # args: should be \"next method ?arg ...?\"}", null },
+        .{ "oo::class create B {forward m my; forward k lindex}; oo::class create A {superclass B; method q {} {}; method m args {next {*}$args}; method k args {nextto B}; method destroy args {next 1}; method varname args {next}; method eval args {next}; export varname eval; self method create args {next}; method <cloned> args {next}}; oo::define A self {unexport q}; A new; set a [A new]; set r {}; foreach s {{$a m} {$a m q 1} {$a m destroy 1} {$a k} {$a destroy} {$a varname} {$a eval} {A create} {oo::copy $a b}} {catch $s m; lappend r $m}; set r", "{wrong # args: should be \"next method ?arg ...?\"} {wrong # args: should be \"next q\"} {wrong # args: should be \"next\"} {wrong # args: should be \"nextto B list ?index ...?\"} {wrong # args: should be \"next\"} {wrong # args: should be \"next varName\"} {wrong # args: should be \"next arg ?arg ...?\"} {wrong # args: should be \"next objectName ?arg ...?\"} {wrong # args: should be \"next originObject\"}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
