@@ -671,6 +671,8 @@ pub const Spaces = struct {
     global: ns_mod.Namespace = .{ .name = "", .parent = null },
     /// The count of the records with a `namespace path`.
     path_count: u32 = 0,
+    /// The count of these paths that name the global namespace.
+    global_paths: u32 = 0,
     /// The members of each namespace, for the fast path of `namespace
     /// delete` (`ns.NsIndex`).
     index: ns_mod.NsIndex = .{},
