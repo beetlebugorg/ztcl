@@ -2341,8 +2341,8 @@ pub const Matcher = struct {
             var p = m.ch(a + x);
             var q = m.ch(lo + x);
             if (m.re.opts.nocase) {
-                p = ucd.toLower(p);
-                q = ucd.toLower(q);
+                p = ucd.longLower(p);
+                q = ucd.longLower(q);
             }
             if (p != q) return false;
             try m.tick();
