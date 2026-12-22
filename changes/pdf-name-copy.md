@@ -1,0 +1,1 @@
+- **`ztcl::pdf` values stay valid after `ztcl::pdf delete`**: the names, the keys, and the typed strings of `get`, `info`, and `status`, and the text of `metadata`, pointed into the memory of the document. A script that used such a value after the delete got other text or a crash. Each value is a copy now.
