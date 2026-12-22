@@ -1104,7 +1104,9 @@ jobs:
       - name: Check the import table of _tkinter
         run: |
           ulimit -v 6000000
-          for level in 8.6 9.0 9.1; do tools/libztcl/api.sh "$level" || exit 1; done
+          for level in 8.6 9.0 9.1; do
+            zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/api.tcl "$level" || exit 1
+          done
       # include/ztcl.h and the Go and Rust bindings from the model of the
       # C API (src/api/ztcl.zig, tools/bindgen/). They are not in git.
       - name: Write the files of bindgen

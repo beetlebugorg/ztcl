@@ -5,7 +5,7 @@
  * USE_TCL_STUBS (ztcl#1363). Its init function calls Tcl_InitStubs for
  * "9.0" and Tcl_TomMath_InitStubs, and its command `bigsq N` gives the
  * square of N through the bignum functions of the table of tcl::tommath.
- * tools/libztcl/size9.sh builds it and runs tests/libztcl/stubhost9.c,
+ * tools/libztcl/size9.tcl builds it and runs tests/libztcl/stubhost9.c,
  * which loads it. */
 #include <tcl.h>
 #include <tclTomMath.h>

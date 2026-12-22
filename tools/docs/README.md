@@ -158,6 +158,14 @@ ztcl --allow file,channels --tclsh tools/docs/site-pdf.tcl ROOT LIST OUT
 
 Not run here: `site.tcl` runs it in each build of the site.
 
+## serve-dir.tcl
+
+Serves a folder on 127.0.0.1 until the process ends. The deploy uses it for the check of the top bar in Chromium and Firefox. Port 0 gives a free port, and the first line of the output is the URL.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,socket,event --tclsh tools/docs/serve-dir.tcl site 8765
+```
+
 ## The browser tests
 
 Each test drives a headless Chromium through `ztcl::cdp` or `ztcl::browser`, and prints `ok` or `FAIL` for each check. The exit code is 1 when a check fails. Not run here: each test needs a built site or a wasm build, and a server.

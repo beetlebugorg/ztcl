@@ -3,7 +3,7 @@
  * The bignum functions of a 9 level of libztcl (ztcl#1363), with the
  * names of libtommath, as a _tkinter built with TCL_WITH_EXTERNAL_TOMMATH
  * calls them, and our own prototypes with the mp_int of tclTomMath.h.
- * tools/libztcl/size9.sh builds it against the 9.0 and 9.1 libraries and
+ * tools/libztcl/size9.tcl builds it against the 9.0 and 9.1 libraries and
  * runs it. Each check prints one line; the exit status is the count of
  * failed checks. */
 #include <stdio.h>

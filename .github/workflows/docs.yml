@@ -120,7 +120,7 @@ jobs:
           node-version: 24
       - name: Check the top bar
         run: |
-          (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          "$ZTCL" --allow file,channels,socket,event --tclsh tools/docs/serve-dir.tcl site 8765 >/dev/null &
           for i in $(seq 50); do curl -sf http://127.0.0.1:8765/ >/dev/null && break; sleep 0.2; done
           mkdir -p "$RUNNER_TEMP/header-chrome" "$RUNNER_TEMP/header-firefox"
           node tests/web/site-header.mjs chromium google-chrome "$RUNNER_TEMP/header-chrome" http://127.0.0.1:8765/reference/

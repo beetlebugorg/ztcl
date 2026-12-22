@@ -6,7 +6,7 @@
  * the limit and can raise it, and Tcl_LimitTypeReset takes the limit
  * away. Over the limit, an eval fails with no message, as in Tcl.
  * The prototypes are our own, the same at 8.6, 9.0, and 9.1.
- * tools/libztcl/size9.sh builds and runs it at each level. Each check
+ * tools/libztcl/size9.tcl builds and runs it at each level. Each check
  * prints one line; the exit status is the count of failed checks. */
 #include <stdio.h>
 #include <string.h>
