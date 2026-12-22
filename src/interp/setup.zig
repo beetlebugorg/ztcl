@@ -166,7 +166,17 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     // The arena frees the memory of the mounts.
     @import("../vfs.zig").drop(it);
     it.vfs = .{};
-    const fs_keep = it.fs;
+    // The heap has the paths of the root and of the current folder, so
+    // the state of the files goes through an arena of its own. After an
+    // error, the state has no paths and no read-only folders.
+    var fs_arena: std.heap.ArenaAllocator = .init(it.heap.backing);
+    defer fs_arena.deinit();
+    const fs_copy = try fsCopy(fs_arena.allocator(), it.fs);
+    var fs_keep = it.fs;
+    fs_keep.cwd = "";
+    fs_keep.path = "";
+    fs_keep.final = &.{};
+    fs_keep.ro = &.{};
     defer it.fs = fs_keep;
     const caps = it.capabilities;
     defer it.capabilities = caps;
@@ -229,6 +239,23 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     it.is_safe = keep.is_safe;
     try it.start();
     try it.allow(caps);
+    fs_keep = try fsCopy(it.alloc(), fs_copy);
+}
+
+/// A copy of the state of the files with its paths in `a`. The
+/// descriptors are the same.
+fn fsCopy(a: Allocator, fs: @import("../fsroot.zig").State) Allocator.Error!@import("../fsroot.zig").State {
+    var out = fs;
+    out.cwd = try a.dupe(u8, fs.cwd);
+    out.path = try a.dupe(u8, fs.path);
+    out.final = try a.dupe(u16, fs.final);
+    const ro = try a.dupe(@import("../fsroot.zig").Mount, fs.ro);
+    for (ro) |*m| {
+        m.name = try a.dupe(u8, m.name);
+        m.path = try a.dupe(u8, m.path);
+    }
+    out.ro = ro;
+    return out;
 }
 
 pub fn start(it: *Interp) Allocator.Error!void {

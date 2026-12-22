@@ -76,6 +76,22 @@ test "a run with probes, the budget, and a bad probe" {
     try std.testing.expectError(error.TclError, debug.run(&it, "set x 1", .{ .probes = &.{"-bogus"} }));
 }
 
+test "a reset keeps the current folder" {
+    if (comptime !tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try tcl.fsroot.setHost(&it);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.interp));
+    const before = try std.testing.allocator.dupe(u8, it.fs.cwd);
+    defer std.testing.allocator.free(before);
+    try it.reset();
+    // New values take the memory of the old heap.
+    _ = try it.eval("set l {}; for {set i 0} {$i < 2000} {incr i} {lappend l [string repeat x $i]}; interp create c");
+    try std.testing.expectEqualStrings(before, it.fs.cwd);
+    try std.testing.expectEqualStrings(before, try it.str(try it.eval("c eval pwd")));
+}
+
 fn noRead(_: ?*anyopaque, _: []const u8, _: std.mem.Allocator) anyerror![]u8 {
     return error.FileNotFound;
 }
