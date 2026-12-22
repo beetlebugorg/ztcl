@@ -39,8 +39,8 @@ has  the  same  width, because
 the  line breaker looks at the
 whole paragraph.
 }
-    error {ztcl::typeset hyph typesetting} {unknown subcommand "hyph": must be book, break, font, hyphenate, justify, markdown, pages, or svg} {TCL LOOKUP SUBCOMMAND hyph} -note {A subcommand has no short form.}
-    error {ztcl::typeset} {wrong # args: should be "ztcl::typeset hyphenate|break|justify|svg|pages|font|book|markdown ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::typeset hyph typesetting} {unknown subcommand "hyph": must be book, break, epub, font, html, hyphenate, justify, markdown, pages, or svg} {TCL LOOKUP SUBCOMMAND hyph} -note {A subcommand has no short form.}
+    error {ztcl::typeset} {wrong # args: should be "ztcl::typeset hyphenate|break|justify|svg|pages|font|book|markdown|epub|html ?arg ...?"} {TCL WRONGARGS}
 
     subcommand break {
         synopsis {ztcl::typeset break TEXT -width W ?OPTION VALUE ...?}
@@ -412,6 +412,58 @@ bbb
         error {ztcl::typeset font measure $font 10} {wrong # args: should be "ztcl::typeset font measure font size string"} {TCL WRONGARGS}
     }
 
+    subcommand epub {
+        synopsis {ztcl::typeset epub CHAPTERS ?-front FRONT?}
+        summary {Writes a list of Markdown chapters as the bytes of an EPUB 3 archive.}
+        description {
+            Reads CHAPTERS, a list in the form of `book`: each chapter is a list of a name, a number, the Markdown text, and an optional dict of the path of each figure and the bytes of its file. Each block becomes an element of XHTML: a heading with its id, a paragraph, a code block in `pre`, a list, an aside with the class of its kind, a figure with its caption, and a table. A cross reference `[](#id)` is a link to the target, with the text of the target.
+
+            The archive has the entry `mimetype` first and stored, `META-INF/container.xml`, the package file `OEBPS/content.opf`, the navigation document `OEBPS/nav.xhtml` with each chapter and each heading of level 2 that has an id, one file `OEBPS/text/chN.xhtml` for each chapter, a style sheet, and the figures in `OEBPS/images/`. A cross reference to another chapter names its file. The same chapters give the same bytes.
+        }
+        returns {The bytes of the archive.}
+        see {{ztcl::typeset book} {ztcl::typeset html}}
+        argument CHAPTERS {
+            type list
+            summary {A list of chapters: {name number text ?images? ?kind?}.}
+        }
+        example {string range [ztcl::typeset epub {{One 1 "# One\n\nText."}}] 30 37} mimetype
+        error {ztcl::typeset epub} {wrong # args: should be "ztcl::typeset epub chapters ?-front dict?"} {TCL WRONGARGS}
+        error {ztcl::typeset epub {} -front {x 1}} {unknown front key "x"} {TCL LOOKUP INDEX {front key} x}
+        option -front {
+            value FRONT
+            type dict
+            summary {The metadata: title, author, and lang.}
+            description {
+                A dict with the keys `title`, `author`, `lang` (a language tag, `en` by default), and `modified` (the date of `dcterms:modified`). The other keys of the front matter of `book` are allowed and have no use here.
+            }
+        }
+    }
+    subcommand html {
+        synopsis {ztcl::typeset html CHAPTERS ?-front FRONT?}
+        summary {Writes a list of Markdown chapters as one XHTML document.}
+        description {
+            Reads CHAPTERS, a list in the form of `book`: each chapter is a list of a name, a number, the Markdown text, and an optional dict of the path of each figure and the bytes of its file. Each block becomes an element of XHTML: a heading with its id, a paragraph, a code block in `pre`, a list, an aside with the class of its kind, a figure with its caption, and a table. A cross reference `[](#id)` is a link to the target, with the text of the target.
+
+            The document has each chapter in a `section` and a style sheet in its head. A figure keeps its path.
+        }
+        returns {The XHTML text.}
+        see {{ztcl::typeset book} {ztcl::typeset epub}}
+        argument CHAPTERS {
+            type list
+            summary {A list of chapters: {name number text ?images? ?kind?}.}
+        }
+        example {regexp {<h1>One</h1>} [ztcl::typeset html {{One 1 "# One\n\nText."}}]} 1
+        error {ztcl::typeset html} {wrong # args: should be "ztcl::typeset html chapters ?-front dict?"} {TCL WRONGARGS}
+        error {ztcl::typeset html {} -front {x 1}} {unknown front key "x"} {TCL LOOKUP INDEX {front key} x}
+        option -front {
+            value FRONT
+            type dict
+            summary {The metadata: title, author, and lang.}
+            description {
+                A dict with the keys `title`, `author`, `lang` (a language tag, `en` by default), and `modified` (the date of `dcterms:modified`). The other keys of the front matter of `book` are allowed and have no use here.
+            }
+        }
+    }
     subcommand markdown {
         synopsis {ztcl::typeset markdown DOC TEXT -fonts FONTS ?-style STYLE? ?-run PREFIX?}
         summary {Lays out Markdown text into new pages of a PDF document and gives a dict of counts.}

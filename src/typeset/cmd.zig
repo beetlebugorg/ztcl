@@ -19,6 +19,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const epubw = @import("epub.zig");
 const interp = @import("../interp/interp.zig");
 const mods = @import("../modules.zig");
 const value = @import("../value.zig");
@@ -1096,7 +1097,7 @@ test "ztcl::pdf: text gives the width of measure, and a 16-bit PNG has the messa
     try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF outlines or a font collection) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 4f54544f000000000000000000000000]"));
 }
 
-const ts_usage = "ztcl::typeset hyphenate|break|justify|svg|pages|font|book|markdown ?arg ...?";
+const ts_usage = "ztcl::typeset hyphenate|break|justify|svg|pages|font|book|markdown|epub|html ?arg ...?";
 
 fn typesetCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(ts_usage);
@@ -1108,6 +1109,8 @@ fn typesetCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (std.mem.eql(u8, sub, "pages")) return cmdPages(it, argv);
     if (std.mem.eql(u8, sub, "font")) return cmdFont(it, argv);
     if (std.mem.eql(u8, sub, "book")) return cmdBook(it, argv, "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?");
+    if (std.mem.eql(u8, sub, "epub")) return cmdEpub(it, argv, true);
+    if (std.mem.eql(u8, sub, "html")) return cmdEpub(it, argv, false);
     if (std.mem.eql(u8, sub, "markdown")) {
         // One unnumbered chapter: `markdown doc text ?options?`.
         const usage = "ztcl::typeset markdown doc text -fonts dict ?-style dict? ?-run prefix?";
@@ -1121,7 +1124,7 @@ fn typesetCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         @memcpy(words[4..], argv[4..]);
         return cmdBook(it, words, usage);
     }
-    return it.failWord("TCL LOOKUP SUBCOMMAND", sub, "unknown subcommand \"{s}\": must be book, break, font, hyphenate, justify, markdown, pages, or svg", .{sub});
+    return it.failWord("TCL LOOKUP SUBCOMMAND", sub, "unknown subcommand \"{s}\": must be book, break, epub, font, html, hyphenate, justify, markdown, pages, or svg", .{sub});
 }
 
 /// The error of a value or an option of `ztcl::typeset` that is outside
@@ -1625,6 +1628,63 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
     return value.wrapList(it.alloc(), out.items);
 }
 
+/// `epub chapters ?-front dict?` gives the bytes of an EPUB 3 archive,
+/// and `html chapters ?-front dict?` one XHTML document. The chapters
+/// have the form of `book`; the front keys title and author and the key
+/// lang fill the metadata.
+fn cmdEpub(it: *Interp, argv: []const Value, comptime is_epub: bool) Error!Value {
+    const usage = if (is_epub) "ztcl::typeset epub chapters ?-front dict?" else "ztcl::typeset html chapters ?-front dict?";
+    if (argv.len < 3) return it.wrongArgs(usage);
+    const o = try options(it, argv[3..], &.{"-front"}, usage);
+    var m: epubw.Meta = .{};
+    if (o[0]) |fv| {
+        const fi = try it.list(fv);
+        if (fi.len % 2 != 0) return badValue(it, "the -front value is not a dict", .{});
+        var k: usize = 0;
+        while (k < fi.len) : (k += 2) {
+            const key = try it.str(fi[k]);
+            const v = try it.str(fi[k + 1]);
+            if (std.mem.eql(u8, key, "title")) m.title = v else if (std.mem.eql(u8, key, "author")) m.author = v else if (std.mem.eql(u8, key, "lang")) m.lang = v else if (std.mem.eql(u8, key, "modified")) m.modified = v else {
+                // The other keys of book (subtitle, publisher, ...) are allowed.
+                const known = [_][]const u8{ "subtitle", "publisher", "edition", "notice" };
+                for (known) |n| {
+                    if (std.mem.eql(u8, key, n)) break;
+                } else return it.failWord("TCL LOOKUP INDEX {front key}", key, "unknown front key \"{s}\"", .{key});
+            }
+        }
+    }
+    const gpa = it.heap.backing;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const citems = try it.list(argv[2]);
+    const chapters = try a.alloc(epubw.Chapter, citems.len);
+    for (citems, chapters) |cv, *ch| {
+        const c = try it.list(cv);
+        if (c.len < 3 or c.len > 5) return badValue(it, "a chapter is a list of {{name number text ?images? ?kind?}}", .{});
+        const text = try it.str(c[2]);
+        try charge(it, text.len / 256 + 1);
+        var images: std.ArrayList(epubw.Image) = .empty;
+        if (c.len >= 4) {
+            const kv = try it.list(c[3]);
+            if (kv.len % 2 != 0) return badValue(it, "the images of a chapter are a dict of a path and the bytes of its file", .{});
+            var k: usize = 0;
+            while (k < kv.len) : (k += 2) {
+                const bytes = try bytesArg(it, kv[k + 1]);
+                try charge(it, bytes.len / 1024);
+                try images.append(a, .{ .path = try a.dupe(u8, try it.str(kv[k])), .bytes = try a.dupe(u8, bytes) });
+            }
+        }
+        ch.* = .{ .name = try a.dupe(u8, try it.str(c[0])), .source = try a.dupe(u8, text), .images = images.items };
+    }
+    if (is_epub) {
+        const z = epubw.epub(a, chapters, m) catch |e| return docError(it, e);
+        return more.bytesValue(it, try it.alloc().dupe(u8, z));
+    }
+    const h = epubw.html(a, chapters, m) catch |e| return docError(it, e);
+    return .{ .str = try it.alloc().dupe(u8, h) };
+}
+
 const t = std.testing;
 
 /// The result of `script`, or the message and the `-errorcode` of its
@@ -1667,7 +1727,7 @@ test "ztcl::typeset: an unknown subcommand, option, and value have error codes (
     var it: Interp = undefined;
     try testInterp(&it);
     defer it.deinit();
-    const sub = "unknown subcommand \"{s}\": must be book, break, font, hyphenate, justify, markdown, pages, or svg | TCL LOOKUP SUBCOMMAND {s}";
+    const sub = "unknown subcommand \"{s}\": must be book, break, epub, font, html, hyphenate, justify, markdown, pages, or svg | TCL LOOKUP SUBCOMMAND {s}";
     try t.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try outcome(&it, "ztcl::typeset bogus"));
     try t.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "h", "h" }), try outcome(&it, "ztcl::typeset h x"));
     try t.expectEqualStrings("unknown option \"-bogus\": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang | TCL LOOKUP INDEX option -bogus", try outcome(&it, "ztcl::typeset justify x -width 5 -bogus 1"));
@@ -1922,4 +1982,19 @@ test "ztcl::pdf: readDocument gives the document of a handle to a host in Zig (z
     try std.testing.expectEqual(@as(usize, 5), glyphs);
     try std.testing.expectEqualStrings("can not find document \"pdf9\" | ZTCL PDF HANDLE", try pdfOutcome(&it, "ztcl::pdf pages pdf9"));
     try std.testing.expectError(error.TclError, readDocument(&it, .{ .str = "pdf9" }));
+}
+
+test "ztcl::typeset: epub and html write a book (#1563)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try t.expectEqualStrings("PK 1", try outcome(&it,
+        \\set z [ztcl::typeset epub {{One 1 "# One\n\nText."}} -front {title T lang de}]
+        \\list [string range $z 0 1] [expr {[string first "<dc:language>de" $z] > 0}]
+    ));
+    try t.expectEqualStrings("1", try outcome(&it,
+        \\set h [ztcl::typeset html {{One 1 "# One\n\nA & b."}}]
+        \\expr {[string first "<p>A &amp; b.</p>" $h] > 0}
+    ));
+    try t.expectEqualStrings("unknown front key \"x\" | TCL LOOKUP INDEX {front key} x", try outcome(&it, "ztcl::typeset html {} -front {x 1}"));
 }
