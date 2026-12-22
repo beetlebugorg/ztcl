@@ -1342,7 +1342,7 @@ fn execTraced(it: *Interp, self: *interp.Command, lname: []const u8, argv: []con
     if (enter) for (snapshot) |tr| {
         if (tr.ops & 12 == 0 or tr.busy or tr.gone or stepping(it, tr)) continue;
         const h = try a.create(ExecHook);
-        h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr };
+        h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr, .of = self };
         try it.traces.hooks.append(a, h);
         it.traces.strict += 1;
         try steps.append(a, h);
@@ -1581,6 +1581,14 @@ pub const ExecHook = struct {
     /// The trace of an `enterstep` (4) or `leavestep` (8) trace, for the
     /// time of a call of its command. `cmd` is then not used.
     step: ?*ExecTrace = null,
+    /// The command of a step trace. Its delete ends the trace.
+    of: ?*const interp.Command = null,
+
+    /// Whether the step trace of the hook can run now.
+    fn steps(h: *const ExecHook, it: *Interp) bool {
+        const st = h.step orelse return false;
+        return !h.dead and !st.busy and !st.gone and onCommand(it, h.of.?);
+    }
 };
 
 fn newTrace(it: *Interp, tr: ExecTrace) Error!*ExecTrace {
@@ -1701,7 +1709,7 @@ const Run = struct { command: *interp.Command, lname: []const u8, argv: []const 
 /// the step traces see that command too.
 fn stepRun(it: *Interp, command: *interp.Command, argv: []const Value, run: Run) Error!Value {
     const steps = for (it.traces.hooks.items) |h| {
-        if (h.step != null and !h.dead) break true;
+        if (h.steps(it)) break true;
     } else false;
     if (!steps) return callPlain(it, run.command, run.lname, run.argv, run.c);
     const sub = try @import("builtinens.zig").mapped(it, command, argv);
@@ -1749,7 +1757,7 @@ fn runLeaveSteps(it: *Interp, argv: []const Value, code: i64) Error!void {
         i -= 1;
         const h = snapshot[i];
         const st = h.step orelse continue;
-        if (h.dead or st.busy or st.gone or st.ops & 8 == 0) continue;
+        if (st.ops & 8 == 0 or !h.steps(it)) continue;
         shown = try it.str(try execScript(it, st, .leave, text, &.{ text, code_text, shown, "leavestep" }));
     }
 }
@@ -1782,7 +1790,7 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
     for (snapshot) |h| {
         if (h.dead or h.busy or level > h.level) continue;
         if (h.step) |st| {
-            if (st.ops & 4 == 0 or st.busy or st.gone) continue;
+            if (st.ops & 4 == 0 or !h.steps(it)) continue;
             const text = try stepText(it, argv);
             _ = try execScript(it, st, .enter, text, &.{ text, "enterstep" });
             continue;
