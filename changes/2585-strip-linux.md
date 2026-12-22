@@ -1,0 +1,2 @@
+<!-- area: Platforms -->
+- **The Linux downloads are a third of their size** (#2585): the `ztcl` program of the Linux archives and the Linux runtimes have no debug data. The archive for x86-64 is 8.7 MB in place of 25.2 MB, and for arm64 8.0 MB in place of 23.3 MB. The debug data is in `ztcl-VERSION-TARGET.symbols.tar.gz` of the release, and the page Debugging tells how to read a crash report with it.

@@ -33,6 +33,7 @@ The program runs a script, opens the shell, and has the tools of ztcl: `ztcl bui
 | `ztcl-VERSION-x86_64-linux-musl.tar.gz`, `ztcl-VERSION-aarch64-linux-musl.tar.gz` | Linux, with no dependency on the C library of the system |
 | `ztcl-VERSION-x86_64-macos.tar.gz`, `ztcl-VERSION-aarch64-macos.tar.gz` | macOS |
 | `ztcl-VERSION-x86_64-windows.zip` | Windows |
+| `ztcl-VERSION-x86_64-linux-musl.symbols.tar.gz`, `ztcl-VERSION-aarch64-linux-musl.symbols.tar.gz` | The debug data of the Linux programs, to read a crash report ([A crash of ztcl](debugging.md#a-crash-of-ztcl)). You do not need it to run ztcl. |
 
 An archive has the program, `ztcl-aot.wasm` (the compiler of `ztcl build --aot`), the licenses, and a README. Homebrew and the Arch Linux package install the same program. With the name `tclsh`, the program acts as tclsh ([Install](install.md#run-as-tclsh)).
 
