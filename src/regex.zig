@@ -170,11 +170,18 @@ const Node = struct {
         group: struct { cap: ?u16, sub: *Node },
         cat: []const *Node,
         alt: []const *Node,
-        repeat: struct { sub: *Node, min: u32, max: u32, greedy: bool },
+        /// `split`, when not empty, has two parts that match the same
+        /// text as the repeat: `sub` one time less, and `sub`. The second
+        /// one is the last pass, which gives the groups.
+        repeat: struct { sub: *Node, min: u32, max: u32, greedy: bool, split: []const *Node = &.{} },
         backref: u16,
     },
     id: u32 = 0,
     pref: Pref = .none,
+    /// The node sets no group: the first part of `split`.
+    quiet: bool = false,
+    /// True when the node has a back reference in it.
+    ref: bool = false,
     /// The capture groups inside the node: first and one past the last.
     cap_lo: u16 = 0,
     cap_hi: u16 = 0,
@@ -233,9 +240,19 @@ fn measure(n: *Node) void {
         .repeat => |r| {
             measure(r.sub);
             n.min_len = r.sub.min_len *| r.min;
-            n.max_len = if (r.max == inf) (if (r.sub.max_len == 0) 0 else inf) else if (r.sub.max_len == inf) inf else r.sub.max_len *| r.max;
+            n.max_len = timesMax(r.sub.max_len, r.max);
+            if (r.split.len != 0) {
+                r.split[0].min_len = r.sub.min_len *| (r.min - 1);
+                r.split[0].max_len = timesMax(r.sub.max_len, if (r.max == inf) inf else r.max - 1);
+            }
         },
     }
+}
+
+/// The most characters of `count` passes of at most `len` characters.
+fn timesMax(len: u32, count: u32) u32 {
+    if (len == 0 or count == 0) return 0;
+    return if (len == inf or count == inf) inf else len *| count;
 }
 
 const Inst = union(enum) {
@@ -766,7 +783,7 @@ const Parser = struct {
             } else break;
         }
         if (alts.items.len == 1) return alts.items[0];
-        const n = try p.node(.{ .kind = .{ .alt = alts.items }, .pref = .greedy });
+        const n = try p.node(.{ .kind = .{ .alt = alts.items }, .pref = .greedy, .ref = anyRef(alts.items) });
         n.cap_lo = first_cap;
         n.cap_hi = p.ncap;
         return n;
@@ -800,7 +817,7 @@ const Parser = struct {
             return p.node(.{ .kind = .empty });
         }
         if (items.items.len == 1) return items.items[0];
-        const n = try p.node(.{ .kind = .{ .cat = items.items }, .pref = pref });
+        const n = try p.node(.{ .kind = .{ .cat = items.items }, .pref = pref, .ref = anyRef(items.items) });
         n.cap_lo = first_cap;
         n.cap_hi = p.ncap;
         return n;
@@ -891,7 +908,13 @@ const Parser = struct {
         // A fixed count keeps the preference of the atom.
         const fixed = min == max;
         const pref: Pref = if (fixed) atom.pref else if (greedy) .greedy else .lazy;
-        const n = try p.node(.{ .kind = .{ .repeat = .{ .sub = atom, .min = min, .max = max, .greedy = greedy } }, .pref = pref });
+        var split: []const *Node = &.{};
+        if (min >= 1 and max > 1 and atom.cap_lo < atom.cap_hi and !atom.ref) {
+            const most = if (max == inf) inf else max - 1;
+            const before = try p.node(.{ .kind = .{ .repeat = .{ .sub = atom, .min = min - 1, .max = most, .greedy = greedy } }, .pref = pref, .quiet = true });
+            split = try p.it.alloc().dupe(*Node, &.{ before, atom });
+        }
+        const n = try p.node(.{ .kind = .{ .repeat = .{ .sub = atom, .min = min, .max = max, .greedy = greedy, .split = split } }, .pref = pref, .ref = atom.ref });
         n.cap_lo = atom.cap_lo;
         n.cap_hi = atom.cap_hi;
         return n;
@@ -940,7 +963,7 @@ const Parser = struct {
         if (cap) |k| {
             if (k < 1024) p.closed.set(k);
         }
-        const n = try p.node(.{ .kind = .{ .group = .{ .cap = cap, .sub = sub } }, .pref = sub.pref });
+        const n = try p.node(.{ .kind = .{ .group = .{ .cap = cap, .sub = sub } }, .pref = sub.pref, .ref = sub.ref });
         n.cap_lo = if (cap) |k| k else first;
         n.cap_hi = p.ncap;
         return n;
@@ -1061,7 +1084,7 @@ const Parser = struct {
         if (k >= p.ncap or k >= 1024 or !p.closed.isSet(k)) return p.fail(Fault.subreg);
         p.has_backref = true;
         p.info |= Info.backref;
-        return p.node(.{ .kind = .{ .backref = @intCast(k) } });
+        return p.node(.{ .kind = .{ .backref = @intCast(k) }, .ref = true });
     }
 
     /// lexdigits of Tcl: at most MAXN digits, and no digit more once the
@@ -1516,6 +1539,11 @@ fn impossible(n: *const Node, opts: Options) bool {
     return false;
 }
 
+fn anyRef(items: []const *Node) bool {
+    for (items) |x| if (x.ref) return true;
+    return false;
+}
+
 fn canBeEmpty(n: *const Node) bool {
     return switch (n.kind) {
         .empty, .assert, .look, .backref => true,
@@ -1719,6 +1747,9 @@ pub const Matcher = struct {
     p_gen: u32 = 0,
     p_ends: std.ArrayList(bool) = .empty,
     p_starts: std.ArrayList(bool) = .empty,
+    /// The count of the quiet nodes that `dissect` is in. Above 0, it
+    /// sets no group.
+    quiet: u32 = 0,
     steps: u32 = 0,
     run_node: u32 = inf,
     run_lo: usize = 0,
@@ -2338,10 +2369,10 @@ pub const Matcher = struct {
         const ok = switch (n.kind) {
             .group => |g| blk: {
                 if (!try m.dissect(g.sub, lo, hi)) break :blk false;
-                if (g.cap) |k| {
+                if (m.quiet == 0) if (g.cap) |k| {
                     m.spans[2 * @as(usize, k)] = lo;
                     m.spans[2 * @as(usize, k) + 1] = hi;
-                }
+                };
                 break :blk true;
             },
             .cat => |items| try m.catFrom(items, lo, hi),
@@ -2349,7 +2380,7 @@ pub const Matcher = struct {
                 for (items) |x| if (try m.dissect(x, lo, hi)) break :blk true;
                 break :blk false;
             },
-            .repeat => |r| try m.repeat(n, r.sub, r.min, r.max, r.greedy, lo, hi),
+            .repeat => |r| if (r.split.len != 0) try m.catFrom(r.split, lo, hi) else try m.repeat(n, r.sub, r.min, r.max, r.greedy, lo, hi),
             else => unreachable,
         };
         if (!ok) {
@@ -2433,18 +2464,12 @@ pub const Matcher = struct {
         if (last - first >= split_min) {
             if (try m.splitEnd(items, lo, hi, first, last, lazy)) |found| {
                 const e = found orelse return false;
-                if (try m.dissect(h, lo, e)) {
-                    if (try m.catFrom(items[1..], e, hi)) return true;
-                }
-                m.clearCaps(h);
+                if (try m.splitAt(items, lo, e, hi, true)) return true;
             }
         }
         var e: usize = if (lazy) first else last;
         while (true) {
-            if (try m.dissect(h, lo, e)) {
-                if (try m.catFrom(items[1..], e, hi)) return true;
-            }
-            m.clearCaps(h);
+            if (try m.splitAt(items, lo, e, hi, false)) return true;
             if (lazy) {
                 if (e == last) return false;
                 e += 1;
@@ -2453,6 +2478,23 @@ pub const Matcher = struct {
                 e -= 1;
             }
         }
+    }
+
+    /// True when `items[0]` matches from `lo` to `e` and the others
+    /// match from `e` to `hi`. With `known`, both are sure to match, and
+    /// only the groups are open.
+    fn splitAt(m: *Matcher, items: []const *Node, lo: usize, e: usize, hi: usize, known: bool) Error!bool {
+        const h = items[0];
+        const quiet = @intFromBool(h.quiet);
+        if (!known or !h.quiet) {
+            m.quiet += quiet;
+            const ok = try m.dissect(h, lo, e);
+            m.quiet -= quiet;
+            if (!ok) return false;
+        }
+        if (try m.catFrom(items[1..], e, hi)) return true;
+        m.clearCaps(h);
+        return false;
     }
 
     /// The least count of ends of a part where `catFrom` finds the
@@ -2886,52 +2928,55 @@ pub const Matcher = struct {
             if (count < min or (max != inf and count > max)) return false;
             return (try m.runEnd(sub, lo)) >= hi;
         }
-        if (lo == hi) {
-            if (min == 0) {
-                _ = try m.dissect(sub, lo, lo);
-                return true;
-            }
-            return m.dissect(sub, lo, lo);
-        }
+        if (lo == hi) return try m.dissect(sub, lo, lo) or min == 0;
         if (max == 0) return false;
+        if (try m.passes(sub, min, max, greedy, lo, hi, false)) return true;
+        return min > 1 and sub.min_len == 0 and try m.passes(sub, min, max, greedy, lo, hi, true);
+    }
+
+    /// Splits the text of a repeat in its passes. A pass with no text
+    /// counts only when the minimum needs it: before the text, so that the
+    /// last pass has text, or with `tail` after it.
+    fn passes(m: *Matcher, sub: *const Node, min: u32, max: u32, greedy: bool, lo: usize, hi: usize, tail: bool) Error!bool {
         // Each frame is one pass of the body from `pos`.
         const base = m.frames.items.len;
         defer m.frames.shrinkRetainingCapacity(base);
         const a = m.it.alloc();
-        // A pass takes at least one character and at most `longest`.
+        // A pass takes at most `longest` characters.
         const longest: usize = if (sub.max_len == inf) m.n else sub.max_len;
-        try m.frames.append(a, .{ .pos = lo, .next = if (greedy) @min(hi, lo +| longest) else lo + 1 });
+        try m.frames.append(a, .{ .pos = lo, .next = if (greedy) @min(hi, lo +| longest) else lo });
         while (m.frames.items.len > base) {
             try m.tick();
             const f = &m.frames.items[m.frames.items.len - 1];
             const count = m.frames.items.len - base;
             const pos = f.pos;
             const e = f.next;
+            const least = if (!tail and count < min and min - count >= hi - pos) pos else pos + 1;
             if (greedy) {
-                if (e <= pos) {
+                if (e < least or e == std.math.maxInt(usize)) {
                     m.frames.items.len -= 1;
                     continue;
                 }
-                f.next = e - 1;
+                f.next = e -% 1;
             } else {
                 if (e > hi or e - pos > longest) {
                     m.frames.items.len -= 1;
                     continue;
                 }
                 f.next = e + 1;
+                if (e < least) continue;
             }
             // Only the last pass gives the groups.
             m.clearCaps(sub);
             if (!try m.dissect(sub, pos, e)) continue;
             if (e == hi) {
                 if (count >= min) return true;
-                // The other passes of the minimum match the empty text.
                 m.clearCaps(sub);
-                if (try m.dissect(sub, hi, hi)) return true;
+                if (tail and try m.dissect(sub, hi, hi)) return true;
                 continue;
             }
             if (max != inf and count >= max) continue;
-            try m.frames.append(a, .{ .pos = e, .next = if (greedy) @min(hi, e +| longest) else e + 1 });
+            try m.frames.append(a, .{ .pos = e, .next = if (greedy) @min(hi, e +| longest) else e });
         }
         return false;
     }
@@ -2960,6 +3005,7 @@ pub const Matcher = struct {
         @memset(m.spans, null);
         @memset(m.caps, null);
         m.run_node = inf;
+        m.quiet = 0;
         m.clearMemo();
         var span: ?[2]usize = null;
         if (m.re.need.len != 0 and bytescan.indexOf(m.s, @min(from_byte, m.s.len), m.re.need) == null) return false;
