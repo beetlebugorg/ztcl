@@ -141,11 +141,15 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     }
     // The units of a child with a meter count from here.
     if (to.meter != null) to.meter_mark = to.compute_limit;
-    to.depth += from.depth;
-    to.nest += from.nest + 1;
+    // The counts of `from` already contain those of `to` when `to` runs
+    // further up in the chain of calls, so the greater one counts and
+    // not the sum: a sum doubles at each call back. `nest` goes above
+    // both, so no `clean_nest` of an outer frame equals it (gc.zig).
+    to.depth = @max(to.depth, from.depth);
+    to.nest = @max(to.nest, from.nest) + 1;
     // The levels of the recursion limit count from here: a child has
     // its own count, as in Tcl.
-    to.lev += from.lev;
+    to.lev = @max(to.lev, from.lev);
     to.lev_base = to.depth + to.lev;
     to.native_base = from.native_base;
     to.max_native = from.max_native;
