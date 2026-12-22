@@ -3041,6 +3041,16 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try event.later(it, 0, fcopyStep, task);
         return Value.empty;
     }
+    // Both channels are busy for another `fcopy` of a script that runs
+    // during the copy: a handler of `chan create` or `chan push`.
+    const task = try it.alloc().create(Fcopy);
+    task.* = .{ .from = from, .to = to, .limit = limit, .command = Value.empty };
+    from.copy_in = task;
+    to.copy_out = task;
+    defer {
+        if (from.copy_in == task) copyEnd(from, true);
+        if (to.copy_out == task) copyEnd(to, false);
+    }
     // A copy with no -command blocks until it ends (fcopy.n): a
     // nonblocking input blocks for the copy, so a short read is no end.
     const unblock = !from.blocking and from.drv == null;
@@ -3090,7 +3100,10 @@ fn copyFail(it: *Interp, e: Error, c: *Channel, what: []const u8) Error {
 }
 
 /// Copies input to output until the end of the input, `limit` bytes,
-/// or no data without a block.
+/// or no data without a block. The bytes count as read before the write:
+/// a write to a file drops its read buffer, so for one channel as input
+/// and output, or for an output whose script reads the input, the write
+/// changes the place in the read buffer.
 fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *usize, read_side: *bool) Error!void {
     while (limit == null or total.* < limit.?) {
         if (from.rpos >= from.rbuf.items.len) {
@@ -3102,13 +3115,28 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
             if (!try fillCopy(it, from, read_side)) break;
         }
         var chunk = from.rbuf.items[from.rpos..];
+        // The write empties the read buffer of a channel that is also the
+        // output, and the script of a layer can close the input: the copy
+        // keeps bytes of its own, as `fillMore` does.
+        const tmp = it.heap.eagerAllocator();
+        const pins = it.gc.pins.items.len;
+        const own: ?[]u8 = if (from == to or to.drv != null or to.xform != null) try tmp.dupe(u8, chunk) else null;
+        defer if (own) |b| {
+            it.gc.pins.items.len = pins;
+            tmp.free(b);
+        };
+        if (own) |b| {
+            if (comptime @import("gc.zig").precise) try it.pin(@intFromPtr(b.ptr));
+            chunk = b;
+        }
+        const all = chunk;
         if (limit) |n| chunk = chunk[0..@min(chunk.len, n - total.*)];
         if (from.enc) |e| {
             const r = try decodeTable(it, from, e, chunk, from.hit_eof, std.math.maxInt(usize));
             // A binary output takes the UTF-8 bytes of the text as they are.
             // Tcl 9 checks the text against the profile of a binary output.
-            if (!it.tcl9() and try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
             from.rpos += r.used;
+            if (!it.tcl9() and try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
             total.* += r.used;
             // The first bytes of a character wait for the rest.
             if (r.used < chunk.len and !from.hit_eof and !try fillCopy(it, from, read_side)) break;
@@ -3116,7 +3144,9 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
         }
         // Binary input to binary output: the bytes, with no conversion.
         if (from.binary and from.input == .lf and try rawOut(it, to)) {
+            from.rpos += chunk.len;
             try writeRaw(it, to, chunk, false);
+            total.* += chunk.len;
         } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf and it.tcl9()) {
             // Tcl 9: each byte of a binary input is the character of its
             // code, 0 to 255, for an output with an encoding, so the profile
@@ -3127,7 +3157,9 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
                 const n = std.unicode.utf8Encode(b, &buf) catch unreachable;
                 try text.appendSlice(it.alloc(), buf[0..n]);
             }
+            from.rpos += chunk.len;
             try writeText(it, to, text.items);
+            total.* += chunk.len;
         } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf) {
             // Binary input is UTF-8 text for an output with an encoding.
             // The bytes of an unfinished character wait for the rest.
@@ -3151,32 +3183,35 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
                 if (!try fillCopy(it, from, read_side) and !from.hit_eof) break;
                 continue;
             }
-            try writeText(it, to, chunk[0..n]);
             from.rpos += n;
+            try writeText(it, to, chunk[0..n]);
             total.* += n;
             continue;
         } else if (limit != null and it.tcl9() and !from.binary) {
             // Tcl 9 counts the -size of a text input in characters
             // (io-52.24): a character that the buffer cuts waits for the
             // rest.
-            const full = from.rbuf.items[from.rpos..];
-            const r = charSpan(from, full, limit.? - total.*, from.hit_eof);
+            const r = charSpan(from, all, limit.? - total.*, from.hit_eof);
             if (r.end == 0) {
                 if (!try fillCopy(it, from, read_side)) break;
                 continue;
             }
-            try writeText(it, to, try decode(it, from, full[0..r.end], false));
+            const text = try decode(it, from, all[0..r.end], false);
             from.rpos += r.end;
+            try writeText(it, to, text);
             total.* += r.chars;
             continue;
-        } else try writeText(it, to, try decode(it, from, chunk, false));
-        from.rpos += chunk.len;
-        total.* += chunk.len;
+        } else {
+            const text = try decode(it, from, chunk, false);
+            from.rpos += chunk.len;
+            try writeText(it, to, text);
+            total.* += chunk.len;
+        }
     }
     if (from.hit_eof and from.rpos >= from.rbuf.items.len) from.at_eof = true;
 }
 
-/// A background `fcopy`.
+/// The record of an `fcopy` that runs.
 const Fcopy = struct {
     from: *Channel,
     to: *Channel,

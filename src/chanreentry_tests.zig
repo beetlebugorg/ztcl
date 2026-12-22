@@ -217,3 +217,45 @@ test "chan reentry: bytes that wait after a nested write go out one time (#2597)
         \\set got
     );
 }
+
+test "fcopy: one channel is the input and the output (#2597)" {
+    // Each write drops the bytes that the channel read ahead, so the place
+    // in the read buffer went past its end.
+    try both(0, "{100 200 200 6789} {10 20 100 6789} {5000 10000 20000 6789} {5000 10000 20000 6789} {5000 10000 20000 6789}",
+        \\proc t {n args} {
+        \\    set f [open a.txt w+]; fconfigure $f {*}[lindex $args 0]
+        \\    puts -nonewline $f [string repeat 0123456789 [expr {$n / 10}]]; flush $f; seek $f 0
+        \\    set r [fcopy $f $f {*}[lrange $args 1 end]]; set p [tell $f]; close $f
+        \\    set f [open a.txt]; set s [read $f]; close $f
+        \\    lappend ::out [list $r $p [string length $s] [string range $s end-3 end]]
+        \\}
+        \\t 100 {}
+        \\t 100 {} -size 10
+        \\t 20000 {} -size 5000
+        \\t 20000 {-translation binary} -size 5000
+        \\t 20000 {-encoding cp1252} -size 5000
+        \\set out
+    );
+}
+
+test "fcopy: a script of the output reads the input during the copy (#2597)" {
+    // The copy has its own bytes, so a read moves none of them, and another
+    // copy of a channel that a copy uses is an error, as in Tcl.
+    try both(0, "20000 1 1 1",
+        \\proc h {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize watch write}}
+        \\  write {
+        \\    if {[incr ::n] == 1} {
+        \\      catch {read $::in 3}
+        \\      lappend ::r [catch {fcopy $::in $ch} m] [string match {channel * is busy} $m]
+        \\    }
+        \\    append ::got [lindex $args 0]
+        \\    return [string length [lindex $args 0]]
+        \\  }
+        \\}}
+        \\set text [string repeat abcd 5000]
+        \\set f [open a.txt w]; puts -nonewline $f $text; close $f
+        \\set in [open a.txt]; set c [chan create write h]; fconfigure $c -translation binary
+        \\list [fcopy $in $c] [expr {$got eq $text}] {*}$r
+    );
+}

@@ -1,0 +1,2 @@
+<!-- area: Security -->
+- **`fcopy` of a file onto itself could write past a buffer** (#2597). `fcopy $f $f` moved the place in the read buffer past its end, and a script could crash the program with one line. The copy now gives the count and the file of Tcl. A handler of `chan create` or `chan push` that starts an `fcopy` of a channel that a copy uses gets the error of Tcl. With an older release, do not give `fcopy` one channel as the input and the output.
