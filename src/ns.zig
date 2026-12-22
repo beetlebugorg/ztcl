@@ -1146,7 +1146,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // count of Tcl: its commands stay, so the script in it can still
         // call them, until the script leaves it (`leftDying`). The
         // commands of a namespace that does not run go now.
-        const active = space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix));
+        const active = space.len > 0 and (within(it.ns, space) or runs(it, space, null));
         if (!active) try dropCommands(it, space, prefix, false);
         // A path of another namespace drops a namespace that is gone
         // after its commands go, so a delete trace still finds them by
@@ -1160,10 +1160,10 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // A namespace that runs now, as the namespace of `namespace
         // eval`, keeps its variables until the script leaves it, as
         // the activation count of Tcl (`setNs`).
-        if (active)
-            try it.spaces.dying.append(it.alloc(), try it.alloc().dupe(u8, space))
-        else
-            dropVars(it, space);
+        if (active) {
+            try it.spaces.dying.append(it.alloc(), try it.alloc().dupe(u8, space));
+            it.spaces.leaving = true;
+        } else dropVars(it, space);
         it.epoch += 1;
     }
     return Value.empty;
@@ -1216,7 +1216,7 @@ fn dropCommands(it: *Interp, space: []const u8, prefix: []const u8, hide: bool) 
 fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     if (space.len == 0 or !eql(space, it.object_ns_ending)) return false;
     // A namespace that runs now keeps its variables (`ns_dying`).
-    if (eql(it.ns, space) or (std.mem.startsWith(u8, it.ns, space) and std.mem.startsWith(u8, it.ns[space.len..], "::"))) return false;
+    if (within(it.ns, space) or runs(it, space, null)) return false;
     const x = &it.spaces.index;
     if (!x.valid) try x.build(it);
     if (!it.commands.per_ns_valid) try it.commands.recount(it.alloc());
@@ -1646,12 +1646,36 @@ fn within(space: []const u8, d: []const u8) bool {
     return eql(space, d) or (std.mem.startsWith(u8, space, d) and std.mem.startsWith(u8, space[d.len..], "::"));
 }
 
-/// True when a frame of the stack runs in the namespace `d` or a child
-/// of it, as a proc of `d` that calls a proc of another namespace: the
-/// namespace still runs, as the activation count of Tcl.
-fn onStack(it: *Interp, d: []const u8) bool {
-    var f: ?*interp.Frame = it.frame;
+/// True when a frame runs in the namespace `d` or a child of it, as a proc
+/// of `d` that calls a proc of another namespace: the namespace still runs,
+/// as the activation count of Tcl. The levels of `info frame` have each
+/// frame, also one that `uplevel`, `next`, or an event script hides. Each
+/// coroutine has its own levels. A coroutine that waits sets `waits`, so the
+/// namespace that it alone holds costs no more checks until a switch.
+fn runs(it: *Interp, d: []const u8, waits: ?*bool) bool {
+    if (framesIn(it.frame, it.levels, d)) return true;
+    // While a coroutine runs, its record has the state of its resumer.
+    var c = it.coro;
+    while (c) |x| : (c = x.prev) if (within(x.saved.ns, d) or framesIn(x.saved.frame, x.saved.levels, d)) return true;
+    c = it.coro_live;
+    while (c) |x| : (c = x.next_live) if (!x.running and (within(x.saved.ns, d) or framesIn(x.saved.frame, x.saved.levels, d))) {
+        if (waits) |w| w.* = true;
+        return true;
+    };
+    return false;
+}
+
+fn framesIn(top: *interp.Frame, levels: ?*interp.Level, d: []const u8) bool {
+    var f: ?*interp.Frame = top;
     while (f) |x| : (f = x.parent) if (within(x.space, d)) return true;
+    var l = levels;
+    while (l) |lv| : (l = lv.next) {
+        const x: *const interp.Frame = switch (lv.kind) {
+            .proc, .lambda, .method => @alignCast(@fieldParentPtr("lv", lv)),
+            .script, .words => lv.frame orelse continue,
+        };
+        if (within(x.space, d)) return true;
+    }
     return false;
 }
 
@@ -1659,9 +1683,14 @@ fn onStack(it: *Interp, d: []const u8) bool {
 /// once the current namespace `now` is outside them.
 pub fn leftDying(it: *Interp, now: []const u8) void {
     var k: usize = 0;
+    // The entries that only a coroutine that waits holds.
+    var parked: usize = 0;
+    defer it.spaces.leaving = parked < it.spaces.dying.items.len;
     while (k < it.spaces.dying.items.len) {
         const d = it.spaces.dying.items[k];
-        if (within(now, d) or onStack(it, d)) {
+        var waits = false;
+        if (within(now, d) or runs(it, d, &waits)) {
+            parked += @intFromBool(waits);
             k += 1;
             continue;
         }
