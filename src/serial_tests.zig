@@ -130,3 +130,182 @@ test "the M115 script of tests/web/web-api.mjs against a PTY" {
     _ = try ev(&it, "close $f");
     try std.testing.expect(r == .n and std.mem.eql(u8, got[0..r.n], "M115\n"));
 }
+
+/// An interp in Tcl 9.1 mode with a channel `$f` on the PTY of `path`.
+fn openNine(it: *tcl.Interp, path: []const u8) !void {
+    try it.init(std.testing.allocator);
+    errdefer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try tcl.fsroot.setHost(it);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    var buf: [256]u8 = undefined;
+    _ = try ev(it, try std.fmt.bufPrint(&buf, "set f [open {{{s}}} r+]", .{path}));
+}
+
+/// Reads `want` from the master side of a PTY.
+fn expectMaster(m: i32, want: []const u8) !void {
+    var got: [64]u8 = undefined;
+    const r = tcl.sys.read(m, &got);
+    try std.testing.expect(r == .n);
+    try std.testing.expectEqualStrings(want, got[0..r.n]);
+}
+
+test "-inputmode of Tcl 9.1 on a PTY" {
+    if (!on_linux and !on_mac) return error.SkipZigTest;
+    var name: [128]u8 = undefined;
+    const m = try openMaster(&name);
+    defer tcl.sys.close(m);
+    const path = std.mem.sliceTo(&name, 0);
+    var it: tcl.Interp = undefined;
+    try openNine(&it, path);
+    defer it.deinit();
+
+    // `open` gives raw mode, as for a serial port.
+    try std.testing.expectEqualStrings("raw", try ev(&it, "fconfigure $f -inputmode"));
+
+    // Normal mode: the terminal echoes the line and edits it. DEL
+    // removes the x.
+    try std.testing.expectEqualStrings("normal", try ev(&it, "fconfigure $f -inputmode normal; fconfigure $f -inputmode"));
+    try std.testing.expect(tcl.sys.write(m, "abx\x7f\n") == .n);
+    try std.testing.expectEqualStrings("ab", try ev(&it, "gets $f"));
+    try expectMaster(m, "abx\x08 \x08\r\n");
+    // A password: the master gets only the newline.
+    try std.testing.expectEqualStrings("password", try ev(&it, "fconfigure $f -inputm password; fconfigure $f -inputm"));
+    try std.testing.expect(tcl.sys.write(m, "secx\x7fret\n") == .n);
+    try std.testing.expectEqualStrings("secret", try ev(&it, "gets $f"));
+    try expectMaster(m, "\r\n");
+    // Raw: no wait for a line, no signal of Ctrl-C, and no echo.
+    _ = try ev(&it, "fconfigure $f -inputmode raw -translation lf");
+    try std.testing.expect(tcl.sys.write(m, "\x03\r") == .n);
+    try std.testing.expectEqualStrings("3 13", try ev(&it, "scan [read $f 2] %c%c"));
+    _ = try ev(&it, "puts $f z; flush $f");
+    try expectMaster(m, "z\n");
+
+    try std.testing.expectEqualStrings("bad mode \"loud\" for -inputmode: must be normal, password, raw, or reset", try ev(&it, "catch {fconfigure $f -inputmode loud} m; set m"));
+
+    // A second channel sees normal mode. The close of the channel that
+    // changed it puts raw mode back.
+    var buf: [256]u8 = undefined;
+    _ = try ev(&it, try std.fmt.bufPrint(&buf, "proc more {{}} {{open {{{s}}} r+}}; set g [more]; fconfigure $g -inputmode normal", .{path}));
+    try std.testing.expectEqualStrings("normal", try ev(&it, "fconfigure $f -inputmode"));
+    try std.testing.expectEqualStrings("raw", try ev(&it, "close $g; fconfigure $f -inputmode"));
+    // The values can be short, in any case, as in tclsh 9.1.
+    try std.testing.expectEqualStrings("password raw", try ev(&it, "fconfigure $f -inputmode P; set l [fconfigure $f -inputmode]; fconfigure $f -inputmode r; lappend l [fconfigure $f -inputmode]"));
+    // `reset` gives the mode from before `open`, and so does the end of an
+    // interpreter.
+    try std.testing.expectEqualStrings("normal", try ev(&it, "fconfigure $f -inputmode reset; fconfigure $f -inputmode"));
+    {
+        var other: tcl.Interp = undefined;
+        try openNine(&other, path);
+        defer other.deinit();
+        _ = try ev(&other, "fconfigure $f -inputmode raw");
+        try std.testing.expectEqualStrings("raw", try ev(&it, "fconfigure $f -inputmode"));
+    }
+    try std.testing.expectEqualStrings("normal", try ev(&it, "set r [fconfigure $f -inputmode]; close $f; set r"));
+}
+
+/// The input mode of the terminal of the master side `m`.
+fn canonical(m: i32) !bool {
+    return (try @import("shell/term.zig").getAttr(m)).lflag.ICANON;
+}
+
+test "the channels of one terminal share its first settings" {
+    if (!on_linux and !on_mac) return error.SkipZigTest;
+    var name: [128]u8 = undefined;
+    const m = try openMaster(&name);
+    defer tcl.sys.close(m);
+    var it: tcl.Interp = undefined;
+    try openNine(&it, std.mem.sliceTo(&name, 0));
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.interp));
+    var buf: [256]u8 = undefined;
+    _ = try ev(&it, try std.fmt.bufPrint(&buf, "proc more {{}} {{open {{{s}}} r+}}", .{std.mem.sliceTo(&name, 0)}));
+
+    // Each order of the closes ends with the settings from before the
+    // first open. The mode stays while a later channel uses it.
+    for ([_][]const u8{ "close $f; close $g", "close $g; close $f" }) |closes| {
+        _ = try ev(&it, "fconfigure $f -inputmode reset; close $f; set f [more]; set g [more]");
+        _ = try ev(&it, "fconfigure $f -inputmode raw; fconfigure $g -inputmode password");
+        _ = try ev(&it, closes[0..8]);
+        try std.testing.expectEqual(closes[7] == 'f', try canonical(m));
+        _ = try ev(&it, closes[10..]);
+        try std.testing.expect(try canonical(m));
+        _ = try ev(&it, "set f [more]");
+    }
+    // The close of a channel gives back the raw mode of the open of
+    // another channel that is still open.
+    try std.testing.expectEqualStrings("raw", try ev(&it, "set g [more]; fconfigure $g -inputmode normal; close $g; fconfigure $f -inputmode"));
+    // `reset` on one channel gives the settings from before the other.
+    try std.testing.expectEqualStrings("normal", try ev(&it, "set g [more]; fconfigure $f -inputmode password; fconfigure $g -mode 9600,n,8,1; fconfigure $g -inputmode reset; fconfigure $f -inputmode"));
+    // The end of a program with its channels open: a channel that a child
+    // holds too, and a channel of a child.
+    _ = try ev(&it, "set i [interp create]; interp share {} $f $i; fconfigure $f -inputmode raw");
+    try std.testing.expect(!try canonical(m));
+    tcl.chan.resetTerminals(&it);
+    try std.testing.expect(try canonical(m));
+    _ = try ev(&it, "interp transfer {} $g $i; $i eval [list fconfigure $g -inputmode raw]");
+    try std.testing.expect(!try canonical(m));
+    tcl.chan.resetTerminals(&it);
+    try std.testing.expect(try canonical(m));
+    // A close after that changes nothing.
+    _ = try ev(&it, "interp delete $i; close $f; set f [open /dev/null]");
+    try std.testing.expect(try canonical(m));
+}
+
+test "-winsize and -closemode of Tcl 9.1 on a PTY" {
+    if (!on_linux and !on_mac) return error.SkipZigTest;
+    var name: [128]u8 = undefined;
+    const m = try openMaster(&name);
+    defer tcl.sys.close(m);
+    const path = std.mem.sliceTo(&name, 0);
+    var it: tcl.Interp = undefined;
+    try openNine(&it, path);
+    defer it.deinit();
+
+    var ws: std.posix.winsize = .{ .row = 30, .col = 101, .xpixel = 0, .ypixel = 0 };
+    try std.testing.expect(std.posix.errno(std.posix.system.ioctl(m, std.posix.T.IOCSWINSZ, @intFromPtr(&ws))) == .SUCCESS);
+    try std.testing.expectEqualStrings("101 30", try ev(&it, "fconfigure $f -winsize"));
+
+    const generic = "should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, ";
+    try std.testing.expectEqualStrings("bad option \"-winsize\": " ++ generic ++ "-closemode, -inputmode, -mode, -handshake, -ttycontrol, or -xchar", try ev(&it, "catch {fconfigure $f -winsize {10 30}} m; set m"));
+    try std.testing.expectEqualStrings("bad option \"-bogus\": " ++ generic ++ "-closemode, -inputmode, -mode, -queue, -ttystatus, -winsize, or -xchar", try ev(&it, "catch {fconfigure $f -bogus} m; set m"));
+    // The list has the options that a script can set.
+    try std.testing.expectEqualStrings("-blocking -buffering -buffersize -closemode -encoding -eofchar -inputmode -mode -profile -translation -xchar", try ev(&it, "lsort [dict keys [fconfigure $f]]"));
+    try std.testing.expectEqualStrings("0 0", try ev(&it, "fconfigure $f -queue"));
+
+    try std.testing.expectEqualStrings("default drain discard", try ev(&it,
+        \\set l [fconfigure $f -closemode]
+        \\foreach x {drain discard} {fconfigure $f -closemode $x; lappend l [fconfigure $f -closemode]}
+        \\set l
+    ));
+    try std.testing.expectEqualStrings("bad mode \"later\" for -closemode: must be default, discard, or drain", try ev(&it, "catch {fconfigure $f -closemode later} m; set m"));
+    // A PTY gives its output to the master at once, so the bytes are
+    // there after a close with each mode.
+    _ = try ev(&it, "fconfigure $f -closemode drain; puts $f bye; flush $f");
+    try expectMaster(m, "bye\n");
+    _ = try ev(&it, "close $f");
+}
+
+test "8.6 mode and a file have no terminal options" {
+    if (!on_linux and !on_mac) return error.SkipZigTest;
+    var name: [128]u8 = undefined;
+    const m = try openMaster(&name);
+    defer tcl.sys.close(m);
+    const path = std.mem.sliceTo(&name, 0);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try tcl.fsroot.setHost(&it);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    var buf: [256]u8 = undefined;
+    _ = try ev(&it, try std.fmt.bufPrint(&buf, "set f [open {{{s}}} r+]", .{path}));
+    try std.testing.expectEqualStrings("1 1 1", try ev(&it, "lmap o {-inputmode -winsize -closemode} {catch {fconfigure $f $o}}"));
+    try std.testing.expectEqualStrings("1 1", try ev(&it, "lmap {o v} {-inputmode raw -closemode drain} {catch {fconfigure $f $o $v}}"));
+    try std.testing.expectEqualStrings("-1", try ev(&it, "set r [lsearch [fconfigure $f] -inputmode]; close $f; set r"));
+
+    var nine: tcl.Interp = undefined;
+    try openNine(&nine, "/dev/null");
+    defer nine.deinit();
+    try std.testing.expectEqualStrings("bad option \"-inputmode\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation", try ev(&nine, "catch {fconfigure $f -inputmode raw} m; set m"));
+    try std.testing.expectEqualStrings("1 -1", try ev(&nine, "set r [list [catch {fconfigure $f -winsize}] [lsearch [fconfigure $f] -closemode]]; close $f; set r"));
+}

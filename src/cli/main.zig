@@ -417,7 +417,11 @@ fn runDebug(it: *tcl.Interp, out: *Io.Writer, a: std.mem.Allocator, text: []cons
         };
     }
     if (opts.replay_path != null or opts.record_path != null) opts.tape = &tp;
-    var rep = tcl.debug.run(it, text, opts) catch |e| {
+    const ran = tcl.debug.run(it, text, opts);
+    // The exit after this runs no deinit, and the report needs the first
+    // settings of the terminal.
+    if (comptime chan_ok) tcl.chan.resetTerminals(it);
+    var rep = ran catch |e| {
         if (e == error.TclError) {
             try out.print("ztcl debug: {s}\n", .{it.str(it.result) catch ""});
             out.flush() catch {};
@@ -1743,6 +1747,8 @@ fn nativeRead(path: []const u8, a: std.mem.Allocator) anyerror![]u8 {
 }
 
 fn nativeExit(code: u8) noreturn {
+    // An exit with no deinit of the interpreter leaves no terminal raw.
+    if (comptime chan_ok) tcl.chan.resetAll();
     std.process.exit(code);
 }
 
@@ -2307,6 +2313,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         for (0..@max(repeat, 1)) |_| {
             const start = h.nanos();
             _ = it.evalFile(text) catch |e| {
+                // The exit below runs no deinit, which gives the terminal
+                // its input mode back in the other cases.
+                if (comptime chan_ok) tcl.chan.resetTerminals(&it);
                 const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
                 try out.print("{s}:{d}: {s}\n", .{ arg, fileLine(&it, e), msg });
                 // A command of a capability that is off: the flag that

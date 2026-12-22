@@ -14,6 +14,15 @@
 //!   -queue                        the bytes in the input and the output
 //!                                 queue of the system
 //!
+//! Tcl 9.1 mode has the options of a terminal too (TIP 160): `-inputmode`
+//! (normal, password, raw, or reset), `-winsize`, and `-closemode`
+//! (default, discard, or drain). A list of the process (`marks`) has one
+//! record for each channel that opened a terminal or set an option of it,
+//! with the settings from before. The close of the last channel that set
+//! `-inputmode` puts the first settings of the terminal back. On Windows, a console input has
+//! `-inputmode`, a console output has `-winsize`, and a port has
+//! `-closemode`. No test ran the Windows part.
+//!
 //! A channel is a serial port when the system takes it as a terminal:
 //! `tcgetattr` (`TCGETS2` on Linux, `TIOCGETA` on macOS) or
 //! `GetCommState` works on it. `open` puts a new serial port in raw mode,
@@ -72,6 +81,9 @@ const posix = struct {
         const IOCCBRK = 0;
         const FIONREAD = 0;
         const IOCOUTQ = 0;
+        const CSBRK = 0;
+        const CFLSH = 0;
+        const IOCGWINSZ = 0;
     };
 
     /// `struct termios2` of Linux on x86-64 and arm64, and `struct
@@ -116,8 +128,24 @@ const posix = struct {
     const BOTHER = 0o010000;
     const IXON = if (on_mac) 0x200 else 0o2000;
     const IXOFF = if (on_mac) 0x400 else 0o10000;
+    const TIOCGDEV = 0x80045432;
     const INPCK = 0x10;
     const IGNBRK = 1;
+    const BRKINT = 2;
+    const PARMRK = 8;
+    const ISTRIP = 0x20;
+    const INLCR = 0x40;
+    const IGNCR = 0x80;
+    const ICRNL = 0x100;
+    const OPOST = 1;
+    const ONLCR = if (on_mac) 2 else 4;
+    const ISIG = if (on_mac) 0x80 else 1;
+    const ICANON = if (on_mac) 0x100 else 2;
+    const ECHO = 8;
+    const ECHOE = if (on_mac) 2 else 0x10;
+    const ECHOK = if (on_mac) 4 else 0x20;
+    const ECHONL = if (on_mac) 0x10 else 0x40;
+    const IEXTEN = if (on_mac) 0x400 else 0x8000;
     const VSTART = if (on_mac) 12 else 8;
     const VSTOP = if (on_mac) 13 else 9;
     const VMIN = if (on_mac) 16 else 6;
@@ -142,6 +170,10 @@ const posix = struct {
         const outq: u32 = 0x40047473; // TIOCOUTQ
         const inq: u32 = 0x4004667f; // FIONREAD
         const speed: u32 = 0x80085402; // IOSSIOSPEED
+        const drain: u32 = 0x2000745e; // TIOCDRAIN
+        const flush: u32 = 0x80047410; // TIOCFLUSH
+        const winsize: u32 = 0x40087468; // TIOCGWINSZ
+        const session: u32 = 0x40047463; // TIOCGSID
     };
 
     /// One ioctl. Gives 0, or the error number.
@@ -247,6 +279,43 @@ const posix = struct {
         t.cc[VTIME] = 0;
         _ = setAttr(fd, &t);
     }
+
+    fn inputMode(t: Termios) InputMode {
+        if (t.lflag & ICANON == 0) return .raw;
+        return if (t.lflag & ECHO != 0) .normal else .password;
+    }
+
+    /// Changes the flags for `-inputmode`. The baud, the parity, and the
+    /// sizes in `cflag` stay: they belong to `-mode`.
+    fn setInputMode(t: *Termios, m: InputMode) void {
+        const F = @TypeOf(t.lflag);
+        if (m == .raw) {
+            t.iflag &= ~@as(F, IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
+            t.oflag &= ~@as(F, OPOST);
+            t.lflag &= ~@as(F, ECHO | ECHONL | ICANON | ISIG | IEXTEN);
+            t.cc[VMIN] = 1;
+            t.cc[VTIME] = 0;
+            return;
+        }
+        t.iflag &= ~@as(F, IGNBRK | PARMRK | ISTRIP | INLCR | IGNCR);
+        t.iflag |= BRKINT | ICRNL | IXON;
+        t.oflag |= OPOST | ONLCR;
+        t.lflag |= ICANON | ISIG | IEXTEN | ECHOE | ECHOK;
+        // A password shows only the newline that ends it.
+        t.lflag &= ~@as(F, ECHO | ECHONL);
+        t.lflag |= if (m == .normal) ECHO else ECHONL;
+    }
+
+    /// Waits until the terminal has the output, or throws it away.
+    fn endOutput(fd: i32, wait: bool) void {
+        if (!wait) {
+            var which: c_int = 2; // FWRITE of macOS
+            _ = ioctl(fd, L.CFLSH, mac_req.flush, if (on_mac) @intFromPtr(&which) else 1); // TCOFLUSH
+            return;
+        }
+        // A TCSBRK with an argument that is not 0 is `tcdrain`.
+        while (ioctl(fd, L.CSBRK, mac_req.drain, if (on_mac) 0 else 1) == 4) {} // EINTR
+    }
 };
 
 // ---- Windows ----
@@ -329,6 +398,31 @@ const win = struct {
         const max = std.math.maxInt(DWORD);
         const t: COMMTIMEOUTS = if (blocking) .{ .read_interval = max, .read_mult = max, .read_const = max - 1, .write_mult = 0, .write_const = 0 } else .{ .read_interval = max, .read_mult = 0, .read_const = 0, .write_mult = 0, .write_const = 0 };
         _ = SetCommTimeouts(handle(fd), &t);
+    }
+
+    /// CONSOLE_SCREEN_BUFFER_INFO: the window is left, top, right, bottom.
+    const ConsoleInfo = extern struct { size: [2]i16, cursor: [2]i16, attributes: u16, window: [4]i16, max: [2]i16 };
+    const ENABLE_PROCESSED_INPUT: DWORD = 1;
+    const ENABLE_LINE_INPUT: DWORD = 2;
+    const ENABLE_ECHO_INPUT: DWORD = 4;
+
+    extern "kernel32" fn GetConsoleMode(h: HANDLE, mode: *DWORD) callconv(.winapi) BOOL;
+    extern "kernel32" fn SetConsoleMode(h: HANDLE, mode: DWORD) callconv(.winapi) BOOL;
+    extern "kernel32" fn GetConsoleScreenBufferInfo(h: HANDLE, info: *ConsoleInfo) callconv(.winapi) BOOL;
+    extern "kernel32" fn FlushFileBuffers(h: HANDLE) callconv(.winapi) BOOL;
+    extern "kernel32" fn PurgeComm(h: HANDLE, what: DWORD) callconv(.winapi) BOOL;
+
+    fn screen(fd: i32) ?ConsoleInfo {
+        var info: ConsoleInfo = undefined;
+        if (GetConsoleScreenBufferInfo(handle(fd), &info) == 0) return null;
+        return info;
+    }
+
+    /// The mode of a console input, or null for another handle.
+    fn inputState(fd: i32) ?DWORD {
+        var m: DWORD = 0;
+        if (GetConsoleMode(handle(fd), &m) == 0 or screen(fd) != null) return null;
+        return m;
     }
 
     fn mode(d: DCB) Mode {
@@ -627,6 +721,347 @@ pub fn options(it: *Interp, fd: i32, out: *std.ArrayList(Value)) Error!void {
     if (!isPort(fd)) return;
     for ([_][]const u8{ "-mode", "-xchar" }) |o| {
         const v = (try get(it, fd, o)) orelse continue;
+        try out.append(it.alloc(), .{ .str = o });
+        try out.append(it.alloc(), v);
+    }
+}
+
+// ---- The options of a terminal in Tcl 9.1 mode (TIP 160) ----
+
+const InputMode = enum { normal, password, raw, reset };
+const CloseMode = enum { default, discard, drain };
+
+/// The settings of a terminal: `termios`, or the mode of a console input.
+const State = if (on_win) u32 else if (supported) posix.Termios else void;
+
+/// The state of the terminal options of a channel. It has no pointer, so
+/// a channel that moves to another thread keeps it.
+pub const Tty = struct {
+    /// The number of the record of the channel in `marks`, or 0.
+    id: u32 = 0,
+    close: CloseMode = .default,
+};
+
+/// One channel that opened a terminal or set an option of it. A record
+/// leaves the list before its descriptor closes, so `fd` is always open.
+const Mark = struct {
+    id: u32,
+    fd: i32,
+    /// The terminal: two channels of one terminal have the same number.
+    dev: u64,
+    /// The settings before the open or the first option of the channel.
+    before: State,
+    /// True after `-inputmode`: the close puts the settings back.
+    changed: bool = false,
+};
+
+/// The records of all channels of the process, oldest first.
+var marks: std.ArrayList(Mark) = .empty;
+var marks_lock: ztcl.thread.Lock = .{};
+var next_mark: u32 = 1;
+
+fn stateOf(fd: i32) ?State {
+    if (comptime on_win) return win.inputState(fd);
+    return posix.getAttr(fd);
+}
+
+/// Sets the settings. Gives 0, or the error number.
+fn setState(fd: i32, t: State) u32 {
+    if (comptime on_win) return if (win.SetConsoleMode(win.handle(fd), t) == 0) win.GetLastError() else 0;
+    return posix.setAttr(fd, &t);
+}
+
+/// The number of the terminal of `fd`. `/dev/tty` and the device that it
+/// stands for have one number.
+fn device(fd: i32) u64 {
+    // A process of Windows has one console.
+    if (comptime on_win) return 1;
+    if (on_mac) {
+        // The session tells the controlling terminal from the others.
+        var sid: c_int = 0;
+        if (posix.ioctl(fd, 0, posix.mac_req.session, @intFromPtr(&sid)) == 0) return (1 << 63) | @as(u64, @intCast(sid));
+        var st: std.c.Stat = undefined;
+        return if (std.c.fstat(fd, &st) == 0) @as(u32, @bitCast(st.rdev)) else 0;
+    }
+    var dev: c_uint = 0;
+    if (posix.ioctl(fd, posix.TIOCGDEV, 0, @intFromPtr(&dev)) == 0) return dev;
+    // A system that denies the ioctl: each descriptor counts alone.
+    return (1 << 62) | @as(u64, @intCast(fd));
+}
+
+fn markAt(id: u32) ?usize {
+    if (id == 0) return null;
+    for (marks.items, 0..) |m, k| if (m.id == id) return k;
+    return null;
+}
+
+/// The first settings of the terminal `dev`.
+fn firstState(dev: u64) ?State {
+    for (marks.items) |m| if (m.dev == dev) return m.before;
+    return null;
+}
+
+/// Adds a record of the channel of `tty`, when it has none.
+fn mark(fd: i32, tty: *Tty, before: State) error{OutOfMemory}!void {
+    marks_lock.lock();
+    defer marks_lock.unlock();
+    if (markAt(tty.id) != null) return;
+    try marks.append(std.heap.page_allocator, .{ .id = next_mark, .fd = fd, .dev = device(fd), .before = before });
+    tty.id = next_mark;
+    next_mark += 1;
+}
+
+/// Takes the record `at` out. The records above it, up to the next one
+/// with `-inputmode`, get its settings. Gives true when a record above has
+/// `-inputmode`: that channel still uses the terminal.
+fn unmark(at: usize) bool {
+    const me = marks.orderedRemove(at);
+    for (marks.items[at..]) |*m| {
+        if (m.dev != me.dev) continue;
+        m.before = me.before;
+        if (m.changed) return true;
+    }
+    return false;
+}
+
+/// Puts a terminal that `open` opened in raw mode, and keeps the settings
+/// from before for Tcl 9.1 mode (`keep`).
+pub fn opened(fd: i32, tty: *Tty, keep: bool) error{OutOfMemory}!void {
+    if (comptime !supported) return;
+    if (comptime !on_win) if (keep) if (posix.getAttr(fd)) |t| try mark(fd, tty, t);
+    init(fd);
+}
+
+/// Puts back the first settings of each terminal that `-inputmode`
+/// changed, for a program that ends with channels open.
+pub fn resetAll() void {
+    if (comptime !supported) return;
+    marks_lock.lock();
+    defer marks_lock.unlock();
+    for (marks.items, 0..) |m, k| {
+        if (!m.changed) continue;
+        const again = for (marks.items[0..k]) |e| {
+            if (e.changed and e.dev == m.dev) break true;
+        } else false;
+        if (!again) _ = setState(m.fd, firstState(m.dev).?);
+    }
+    marks.clearRetainingCapacity();
+}
+
+/// The state of a channel that moves to another process, as bytes. The
+/// channel leaves the list of this process.
+pub const Packed = struct {
+    buf: [@sizeOf(State) + 2]u8 = undefined,
+    len: usize = 0,
+
+    pub fn bytes(p: *const Packed) []const u8 {
+        return p.buf[0..p.len];
+    }
+};
+
+pub fn pack(tty: *Tty) Packed {
+    var p: Packed = .{};
+    if (comptime !supported) return p;
+    p.buf[0] = @backingInt(tty.close);
+    p.len = 1;
+    marks_lock.lock();
+    defer marks_lock.unlock();
+    const at = markAt(tty.id) orelse return p;
+    p.buf[1] = @intFromBool(marks.items[at].changed);
+    @memcpy(p.buf[2..], std.mem.asBytes(&marks.items[at].before));
+    p.len = p.buf.len;
+    _ = unmark(at);
+    tty.id = 0;
+    return p;
+}
+
+/// Takes the state of a channel that came from another process. A bad
+/// text gives the state of a new channel.
+pub fn unpack(fd: i32, tty: *Tty, b: []const u8) void {
+    if (comptime !supported) return;
+    if (b.len == 0) return;
+    if (b[0] <= @backingInt(CloseMode.drain)) tty.close = @fromBackingInt(@intCast(b[0]));
+    if (b.len != @sizeOf(State) + 2) return;
+    mark(fd, tty, std.mem.bytesToValue(State, b[2..])) catch return;
+    marks_lock.lock();
+    defer marks_lock.unlock();
+    if (markAt(tty.id)) |k| marks.items[k].changed = b[1] == 1;
+}
+
+/// The value of `e` that `s` starts, in any case of the letters. The first
+/// one counts, as in tclsh 9.1, where `r` is `raw`.
+fn modeOf(comptime E: type, s: []const u8) ?E {
+    for (std.enums.values(E)) |e| if (std.ascii.startsWithIgnoreCase(@tagName(e), s)) return e;
+    return null;
+}
+
+const unix_get = [_][]const u8{ "-closemode", "-inputmode", "-mode", "-queue", "-ttystatus", "-winsize", "-xchar" };
+const unix_set = [_][]const u8{ "-closemode", "-inputmode", "-mode", "-handshake", "-ttycontrol", "-xchar" };
+const win_get = [_][]const u8{ "-closemode", "-mode", "-queue", "-ttystatus", "-xchar" };
+const win_set = [_][]const u8{ "-closemode", "-mode", "-handshake", "-ttycontrol", "-xchar" };
+
+/// The options that the terminal `fd` has for a query or for a set.
+/// Null when `fd` is no terminal.
+fn termNames(fd: i32, setting: bool) ?[]const []const u8 {
+    if (comptime !supported) return null;
+    if (comptime on_win) {
+        if (win.inputState(fd) != null) return &.{"-inputmode"};
+        if (win.screen(fd) != null) return if (setting) &.{} else &.{"-winsize"};
+        if (!isPort(fd)) return null;
+        return if (setting) &win_set else &win_get;
+    }
+    if (!isPort(fd)) return null;
+    return if (setting) &unix_set else &unix_get;
+}
+
+/// The full name of the option that `o` is the unique start of, or `o`.
+fn fullName(o: []const u8, list: []const []const u8) []const u8 {
+    var hit: ?[]const u8 = null;
+    if (o.len < 2) return o;
+    for (list) |n| {
+        if (!std.mem.startsWith(u8, n, o)) continue;
+        if (n.len == o.len) return n;
+        if (hit != null) return o;
+        hit = n;
+    }
+    return hit orelse o;
+}
+
+fn has(list: []const []const u8, o: []const u8) bool {
+    for (list) |n| if (std.mem.eql(u8, n, o)) return true;
+    return false;
+}
+
+fn badTermOption(it: *Interp, o: []const u8, list: []const []const u8) Error {
+    const generic = [_][]const u8{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-profile", "-translation" };
+    var text: std.ArrayList(u8) = .empty;
+    for (0..generic.len + list.len) |k| {
+        if (k > 0) try text.appendSlice(it.alloc(), if (k == generic.len + list.len - 1) ", or " else ", ");
+        try text.appendSlice(it.alloc(), if (k < generic.len) generic[k] else list[k - generic.len]);
+    }
+    return it.fail("bad option \"{s}\": should be one of {s}", .{ o, text.items });
+}
+
+/// The value of the option `word`, or a unique start of its name, of the
+/// terminal `fd` in Tcl 9.1 mode. Null when `fd` is no terminal.
+pub fn termGet(it: *Interp, fd: i32, tty: *const Tty, word: []const u8) Error!?Value {
+    if (comptime !supported) return null;
+    const list = termNames(fd, false) orelse return null;
+    const o = fullName(word, list);
+    if (!has(list, o)) return badTermOption(it, word, list);
+    if (std.mem.eql(u8, o, "-closemode")) return .{ .str = @tagName(tty.close) };
+    if (std.mem.eql(u8, o, "-inputmode")) {
+        if (comptime on_win) {
+            const m = win.inputState(fd) orelse return null;
+            if (m & win.ENABLE_LINE_INPUT == 0) return .{ .str = "raw" };
+            return .{ .str = if (m & win.ENABLE_ECHO_INPUT != 0) "normal" else "password" };
+        }
+        const t = posix.getAttr(fd) orelse return null;
+        return .{ .str = @tagName(posix.inputMode(t)) };
+    }
+    if (std.mem.eql(u8, o, "-winsize")) {
+        var cols: i64 = 0;
+        var rows: i64 = 0;
+        if (comptime on_win) {
+            const info = win.screen(fd) orelse return null;
+            cols = @as(i64, info.window[2]) - info.window[0] + 1;
+            rows = @as(i64, info.window[3]) - info.window[1] + 1;
+        } else {
+            var ws: std.posix.winsize = undefined;
+            const e = posix.ioctl(fd, posix.L.IOCGWINSZ, posix.mac_req.winsize, @intFromPtr(&ws));
+            if (e != 0) return errorOf(it, "can't read the terminal size: ", e);
+            cols = ws.col;
+            rows = ws.row;
+        }
+        return try ztcl.value.newList(it.alloc(), &.{ .{ .int = cols }, .{ .int = rows } });
+    }
+    return get(it, fd, o);
+}
+
+/// Sets the option `word` of the terminal `fd` in Tcl 9.1 mode. Gives
+/// false when `fd` is no terminal.
+pub fn termSet(it: *Interp, fd: i32, tty: *Tty, word: []const u8, v: Value) Error!bool {
+    if (comptime !supported) return false;
+    const list = termNames(fd, true) orelse return false;
+    const o = fullName(word, list);
+    if (!has(list, o)) return badTermOption(it, word, list);
+    if (std.mem.eql(u8, o, "-closemode")) {
+        const s = try it.str(v);
+        tty.close = modeOf(CloseMode, s) orelse
+            return it.fail("bad mode \"{s}\" for -closemode: must be default, discard, or drain", .{s});
+        return true;
+    }
+    const now = stateOf(fd);
+    if (std.mem.eql(u8, o, "-inputmode")) {
+        const s = try it.str(v);
+        const m = modeOf(InputMode, s) orelse
+            return it.fail("bad mode \"{s}\" for -inputmode: must be normal, password, raw, or reset", .{s});
+        var t = now orelse return false;
+        if (m == .reset) {
+            marks_lock.lock();
+            defer marks_lock.unlock();
+            t = firstState(device(fd)) orelse return true;
+            if (markAt(tty.id)) |k| _ = unmark(k);
+            tty.id = 0;
+        } else {
+            try mark(fd, tty, t);
+            if (comptime on_win) {
+                const line = win.ENABLE_LINE_INPUT | win.ENABLE_PROCESSED_INPUT;
+                t &= ~(line | win.ENABLE_ECHO_INPUT);
+                if (m != .raw) t |= line;
+                if (m == .normal) t |= win.ENABLE_ECHO_INPUT;
+            } else posix.setInputMode(&t, m);
+            marks_lock.lock();
+            defer marks_lock.unlock();
+            if (markAt(tty.id)) |k| marks.items[k].changed = true;
+        }
+        const e = setState(fd, t);
+        if (e == 0) return true;
+        if (comptime on_win) return it.fail("can't set the input mode: Windows error {d}", .{e});
+        return errorOf(it, "can't set the input mode: ", @intCast(e));
+    }
+    if (now) |t| try mark(fd, tty, t);
+    return set(it, fd, o, v);
+}
+
+/// Ends the terminal options of a channel before the close of `fd`: the
+/// output that waits in the system goes out or away as `-closemode` says,
+/// then the settings from before `-inputmode` come back, when no other
+/// channel of the terminal has changed them later.
+pub fn closing(fd: i32, tty: *Tty) void {
+    if (comptime !supported) return;
+    endOutput(fd, tty);
+    marks_lock.lock();
+    defer marks_lock.unlock();
+    const at = markAt(tty.id) orelse return;
+    tty.id = 0;
+    // The settings from before this channel, which can be the raw mode of
+    // the open of another channel that is still open. `unmark` gives them
+    // to the next channel when an older one closes first.
+    const me = marks.items[at];
+    if (!unmark(at) and me.changed) _ = setState(fd, me.before);
+}
+
+/// Does what `-closemode` says, one time.
+pub fn endOutput(fd: i32, tty: *Tty) void {
+    if (comptime !supported) return;
+    if (tty.close == .default) return;
+    if (comptime on_win) {
+        // PURGE_TXABORT and PURGE_TXCLEAR.
+        if (tty.close == .drain) _ = win.FlushFileBuffers(win.handle(fd)) else _ = win.PurgeComm(win.handle(fd), 1 | 4);
+    } else posix.endOutput(fd, tty.close == .drain);
+    tty.close = .default;
+}
+
+/// Appends the options of a terminal and their values in Tcl 9.1 mode.
+/// The options that a script can only read are absent, except `-winsize`
+/// of a Windows console (winConsole.test of Tcl 9.1).
+pub fn termOptions(it: *Interp, fd: i32, tty: *const Tty, out: *std.ArrayList(Value)) Error!void {
+    if (comptime !supported) return;
+    const list = termNames(fd, false) orelse return;
+    for (list) |o| {
+        if (has(&.{ "-queue", "-ttystatus" }, o) or (!on_win and std.mem.eql(u8, o, "-winsize"))) continue;
+        const v = (try termGet(it, fd, tty, o)) orelse continue;
         try out.append(it.alloc(), .{ .str = o });
         try out.append(it.alloc(), v);
     }

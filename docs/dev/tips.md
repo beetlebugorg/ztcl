@@ -87,7 +87,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [649](https://core.tcl-lang.org/tips/doc/trunk/tip/649.md) | Expose additional list functionality in the C API | 9.1 | Final | n/a: C API |  |
 | [648](https://core.tcl-lang.org/tips/doc/trunk/tip/648.md) | New functions Tcl_NewWideUIntObj()/Tcl_SetWideUIntObj() | 8.7 | Final | n/a: C API |  |
 | [647](https://core.tcl-lang.org/tips/doc/trunk/tip/647.md) | Change Tk_ConfigureWidgets signature, abandon TK_CONFIG_OBJS | 9.0 | Final | n/a: Tk |  |
-| [646](https://core.tcl-lang.org/tips/doc/trunk/tip/646.md) | Change -eofchar handling | 8.7 | Final | partial: -eofchar takes a list | #354 |
+| [646](https://core.tcl-lang.org/tips/doc/trunk/tip/646.md) | Change -eofchar handling | 8.7 | Final | 9.1 | #354 |
 | [645](https://core.tcl-lang.org/tips/doc/trunk/tip/645.md) | ttk color palette support | 8.7 | Final | n/a: Tk |  |
 | [644](https://core.tcl-lang.org/tips/doc/trunk/tip/644.md) | Make Tcl_ObjType extensible | 9.0 | Final | n/a: C API |  |
 | [643](https://core.tcl-lang.org/tips/doc/trunk/tip/643.md) | Provide a public API to retrieve nul terminator length for an encoding | 8.7 | Final | n/a: C API |  |
@@ -211,7 +211,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [474](https://core.tcl-lang.org/tips/doc/trunk/tip/474.md) | Treat the mouse wheel events in a uniform way | 8.7 | Final | n/a: Tk |  |
 | [472](https://core.tcl-lang.org/tips/doc/trunk/tip/472.md) | Add Support for 0d Radix Prefix to Integer Literals | 8.7 | Final | 9.1 | #341 |
 | [470](https://core.tcl-lang.org/tips/doc/trunk/tip/470.md) | Reliable Access to OO Definition Context Object | 8.7 | Final | 8.6 and 9.1 |  |
-| [468](https://core.tcl-lang.org/tips/doc/trunk/tip/468.md) | Support Passing TCP listen Backlog Size Option to TCP Socket Creation | 8.7 | Final | neither | #354 |
+| [468](https://core.tcl-lang.org/tips/doc/trunk/tip/468.md) | Support Passing TCP listen Backlog Size Option to TCP Socket Creation | 8.7 | Final | 9.1 | #354 |
 | [465](https://core.tcl-lang.org/tips/doc/trunk/tip/465.md) | Change Rule 8 of the Dodekalogue to Cut Some Corner Cases | 9.0 | Final | not checked |  |
 | [463](https://core.tcl-lang.org/tips/doc/trunk/tip/463.md) | Command-Driven Substitutions for regsub | 8.7 | Final | 9.1 |  |
 | [462](https://core.tcl-lang.org/tips/doc/trunk/tip/462.md) | Add New [::tcl::process] Ensemble for Subprocess Management | 8.7 | Final | neither | #345 |
@@ -250,7 +250,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [166](https://core.tcl-lang.org/tips/doc/trunk/tip/166.md) | Reading and Writing the Photo Image Alpha Channel | 8.7 | Final | n/a: Tk |  |
 | [164](https://core.tcl-lang.org/tips/doc/trunk/tip/164.md) | Add Rotate Subcommand to the Canvas Widget | 8.7 | Final | n/a: Tk |  |
 | [161](https://core.tcl-lang.org/tips/doc/trunk/tip/161.md) | Change Default for Menu's -tearoff Option to False | 8.7 | Final | n/a: Tk |  |
-| [160](https://core.tcl-lang.org/tips/doc/trunk/tip/160.md) | Improvements to Terminal and Serial Channel Handling | 8.7 | Final | neither | #354 |
+| [160](https://core.tcl-lang.org/tips/doc/trunk/tip/160.md) | Improvements to Terminal and Serial Channel Handling | 8.7 | Final | 9.1: no test ran the options on a Windows console | #354 |
 | [114](https://core.tcl-lang.org/tips/doc/trunk/tip/114.md) | Eliminate Octal Parsing of Leading Zero Integer Strings | 9.0 | Final | 9.1 |  |
 
 ## Issues

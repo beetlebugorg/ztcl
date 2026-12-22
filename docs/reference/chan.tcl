@@ -685,7 +685,12 @@ command chan {
                 chan close $f
                 set r
             } {}
-            noerrors {ztcl keeps each value it gets.}
+            error {
+                set f [open a.txt]
+                catch {chan configure $f -eofchar {a b}} m
+                chan close $f
+                error $m
+            } {bad value for -eofchar: must be non-NUL ASCII character} NONE -tcl 9.1
         }
         option -translation {
             value MODE
