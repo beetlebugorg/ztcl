@@ -61,7 +61,7 @@ The counts are pass / fail / skip for the test file of the command.
 | `throw` | no own test file |  |
 | `tcl::mathop`, `tcl::mathfunc` | see `mathop` in Compatibility | Each operator and math function is a command. |
 | `tcl::prefix` | see `string` | |
-| `trace` | see `trace` in Compatibility | Variable, command, and execution traces. Step traces do not run. |
+| `trace` | see `trace` in Compatibility | Variable, command, and execution traces. |
 | `case` | see `case` in Compatibility | |
 | `oo::class`, `oo::object`, `oo::define`, `oo::objdefine`, `oo::copy` | 214 / 74 / 17 (`oo.test`), 50 / 7 / 5 (`ooNext2.test`) | TclOO: methods, constructors, destructors, `my`, `self`, `next`, `nextto`, mixins, filters, forwards, `info object`, and `info class`. No slot objects (`oo::Slot`). |
 | `try` | no own test file |  |
