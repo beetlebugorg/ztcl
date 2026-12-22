@@ -1345,6 +1345,7 @@ pub const Interp = struct {
     pub const int86 = convert_part.int86;
     pub const bits64 = convert_part.bits64;
     pub const cInt = convert_part.cInt;
+    pub const modeValue = convert_part.modeValue;
     pub const real = convert_part.real;
     // scripts.zig
     pub const textKey = scripts_part.textKey;

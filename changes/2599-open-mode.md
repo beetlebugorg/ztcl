@@ -1,0 +1,2 @@
+<!-- area: Compatibility -->
+- **Fixed: `open FILE w 0600` made a file with the wrong permissions in Tcl 9.1** (#2599): a mode with a leading 0 is octal, as in Tcl, and no longer the decimal 600. In host mode, `open` also sets the bits above 0777. `file attributes -permissions` reads the integers of the release, such as `06_00`, and the letters `s` and `t`, such as `rwsr-xr-t`, and `u=` clears the set-user-ID bit.

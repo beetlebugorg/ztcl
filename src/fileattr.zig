@@ -473,8 +473,7 @@ fn set(it: *Interp, name: []const u8, k: usize, v: []const u8) Error!void {
             if (errnoOf(rc)) |e| return fsroot.posixError(it, e, what);
         },
         else => {
-            const base: u32 = if (v.len > 0 and std.ascii.isDigit(v[0])) 0 else (try info(it, name)).mode & 0o7777;
-            const mode = permissions(v, base) orelse return it.failCode("TCL VALUE PERMISSION", "unknown permission string format \"{s}\"", .{v});
+            const mode = try modeInt(it, v) orelse permissions(v, (try info(it, name)).mode & 0o7777) orelse return it.failCode("TCL VALUE PERMISSION", "unknown permission string format \"{s}\"", .{v});
             const what = try std.fmt.allocPrint(a, "could not set permissions for file \"{s}\": ", .{name});
             const p = try parent(it, name, what);
             defer sys.close(p.fd);
@@ -483,63 +482,47 @@ fn set(it: *Interp, name: []const u8, k: usize, v: []const u8) Error!void {
     }
 }
 
-/// The mode of a permission string of Tcl: an octal number, nine
-/// characters such as `rwxr-x---`, or symbolic changes such as
-/// `u+x,go-w` to the mode `old`. Null for another form.
-/// An integer of Tcl with a sign and a prefix 0x, 0o, 0b, or 0d, or a
-/// plain decimal, as its low 64 bits. Null for another text.
-fn modeInt(s: []const u8) ?u64 {
-    var t = std.mem.trim(u8, s, " \t\n");
-    var neg = false;
-    if (t.len > 0 and (t[0] == '-' or t[0] == '+')) {
-        neg = t[0] == '-';
-        t = t[1..];
-    }
-    var base: u8 = 10;
-    if (t.len > 2 and t[0] == '0') {
-        base = switch (std.ascii.toLower(t[1])) {
-            'x' => 16,
-            'o' => 8,
-            'b' => 2,
-            'd' => 10,
-            else => return null,
-        };
-        t = t[2..];
-    }
-    if (t.len == 0) return null;
-    var n: u64 = 0;
-    for (t) |c| {
-        const d = std.fmt.charToDigit(c, base) catch return null;
-        n = n *% base +% d;
-    }
-    return if (neg) 0 -% n else n;
+/// The mode of an integer in the forms of the release, as its low 12
+/// bits, or null for another text. Tcl 8.6 reads the low 64 bits of an
+/// integer up to 2^64-1.
+fn modeInt(it: *Interp, s: []const u8) Error!?u32 {
+    const v = try it.modeValue(.{ .str = s });
+    const n = (if (it.tcl9()) v.asIntStrict() else try @import("bigint.zig").wide86(it, v)) orelse return null;
+    return @intCast(n & 0o7777);
 }
 
+/// The mode of nine characters such as `rwxr-x---`. An `s` or a `t` in
+/// place of an `x` also sets the bit of set-user-ID, of set-group-ID, or
+/// the sticky bit, and `S` or `T` sets only that bit.
+fn letters(s: []const u8) ?u32 {
+    if (s.len != 9) return null;
+    var mode: u32 = 0;
+    for (s, 0..) |c, k| {
+        const bit = @as(u32, 1) << @intCast(8 - k);
+        const special = @as(u32, 0o4000) >> @intCast(k / 3);
+        const low: u8 = if (k == 8) 't' else 's';
+        if (c == "rwxrwxrwx"[k]) {
+            mode |= bit;
+        } else if (k % 3 == 2 and c == low) {
+            mode |= bit | special;
+        } else if (k % 3 == 2 and c == std.ascii.toUpper(low)) {
+            mode |= special;
+        } else if (c != '-') return null;
+    }
+    return mode;
+}
+
+/// The mode of a permission string of Tcl that is no integer: nine
+/// characters such as `rwxr-x---`, or symbolic changes such as
+/// `u+x,go-w` to the mode `old`. Null for another form.
 pub fn permissions(s: []const u8, old: u32) ?u32 {
-    // A leading 0 is octal, as in Tcl 8.6: 0755.
-    if (s.len > 0 and s[0] == '0' and std.mem.indexOfNone(u8, s, "01234567") == null) {
-        return std.fmt.parseInt(u32, s, 8) catch null;
-    }
-    // Another integer is the mode itself, in its low 12 bits, as in Tcl:
-    // 493, 0o755, 0x1ed, and 0b111101101 are 0755, and -1 is 07777.
-    if (modeInt(s)) |n| return @intCast(n & 0o7777);
-    if (s.len == 9 and std.mem.indexOfNone(u8, s, "rwx-") == null) {
-        var mode: u32 = 0;
-        for (s, 0..) |c, k| {
-            const want = "rwxrwxrwx"[k];
-            if (c == want) {
-                mode |= @as(u32, 1) << @intCast(8 - k);
-            } else if (c != '-') return null;
-        }
-        return mode;
-    }
+    if (letters(s)) |mode| return mode;
     var mode = old;
-    var parts = std.mem.splitScalar(u8, s, ',');
-    while (parts.next()) |part| {
-        var i: usize = 0;
+    var i: usize = 0;
+    while (i < s.len) {
         var who: u32 = 0;
-        while (i < part.len and std.mem.indexOfScalar(u8, "ugoa", part[i]) != null) : (i += 1) {
-            who |= switch (part[i]) {
+        while (i < s.len and std.mem.indexOfScalar(u8, "ugoa", s[i]) != null) : (i += 1) {
+            who |= switch (s[i]) {
                 'u' => 0o4700,
                 'g' => 0o2070,
                 'o' => 0o1007,
@@ -547,12 +530,12 @@ pub fn permissions(s: []const u8, old: u32) ?u32 {
             };
         }
         if (who == 0) who = 0o7777;
-        if (i >= part.len or std.mem.indexOfScalar(u8, "+-=", part[i]) == null) return null;
-        const op = part[i];
+        if (i >= s.len or std.mem.indexOfScalar(u8, "+-=", s[i]) == null) return null;
+        const op = s[i];
         i += 1;
         var bits: u32 = 0;
-        while (i < part.len) : (i += 1) {
-            bits |= switch (part[i]) {
+        while (i < s.len and s[i] != ',') : (i += 1) {
+            bits |= switch (s[i]) {
                 'r' => 0o444,
                 'w' => 0o222,
                 'x' => 0o111,
@@ -565,8 +548,10 @@ pub fn permissions(s: []const u8, old: u32) ?u32 {
         switch (op) {
             '+' => mode |= bits,
             '-' => mode &= ~bits,
-            else => mode = (mode & ~(who & 0o0777)) | bits,
+            else => mode = (mode & ~who) | bits,
         }
+        // The comma. One at the end is fine, as in Tcl.
+        i += 1;
     }
     return mode;
 }
@@ -809,20 +794,14 @@ fn getWin(it: *Interp, k: usize, name: []const u8, p: fsroot.Parent, b: win.Basi
     return .{ .str = name };
 }
 
-test "permissions reads the three forms of Tcl" {
+test "permissions reads the letters and the changes of Tcl" {
     const t = std.testing;
-    try t.expectEqual(@as(?u32, 0o600), permissions("0600", 0o644));
     try t.expectEqual(@as(?u32, 0o640), permissions("rw-r-----", 0o644));
     try t.expectEqual(@as(?u32, 0o744), permissions("u+x", 0o644));
     try t.expectEqual(@as(?u32, 0o600), permissions("go-r", 0o644));
     try t.expectEqual(@as(?u32, 0o755), permissions("a+x", 0o644));
     try t.expectEqual(@as(?u32, 0o455), permissions("u-w,go=rx", 0o644));
     try t.expectEqual(@as(?u32, null), permissions("zz", 0o644));
-    try t.expectEqual(@as(?u32, 0o1363), permissions("755", 0o644));
-    try t.expectEqual(@as(?u32, 0o755), permissions("0o755", 0o644));
-    try t.expectEqual(@as(?u32, 0o755), permissions("0x1ed", 0o644));
-    try t.expectEqual(@as(?u32, 0o7777), permissions("-1", 0o644));
-    try t.expectEqual(@as(?u32, 0), permissions("0o40000", 0o644));
     try t.expectEqual(@as(?u32, null), permissions("1e3", 0o644));
     try t.expectEqual(@as(?u32, null), permissions("u*x", 0o644));
 }
