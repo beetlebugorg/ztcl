@@ -317,3 +317,22 @@ test "the error codes of traces, nesting, imports, and ensembles (ztcl#2599)" {
         .{ "catch {coroutine c lsort -command {apply {{a b} yield}} {1 2}}" ++ code, "{cannot yield: C stack busy} {TCL COROUTINE CANT_YIELD}" },
     });
 }
+
+test "a read trace that fails gives incr, lappend, and dict no value (ztcl#2599)" {
+    const start = "set v {k 1}; set a(x) 1; trace add variable v read {error e;#}; trace add variable a read {error e;#}; proc q s {catch $s m; return $m}; ";
+    try check(&.{
+        .{ start ++ "list [q {incr ::v}] [q {incr ::a(x) 4}]", "1 4" },
+        .{ start ++ "list [q {dict set ::v k 4}] [q {dict incr ::v z}] [q {dict append ::v z 6}] [q {dict lappend ::v z 6}] [q {dict unset ::v k}]", "{k 4} {z 1} {z 6} {z 6} {}" },
+        .{ start ++ "list [lappend v 6 7] [lappend a(x) 6 7] [lappend v]", "{6 7} {6 7} {}" },
+        .{ start ++ "proc p {} {global v; incr v; incr v}; p", "1" },
+        .{ start ++ "list [q {lset ::v 0 1}] [q {set ::a(x)}]", "{can't read \"::v\": e} {can't read \"::a(x)\": e}" },
+    });
+}
+
+test "lappend of one value in a proc runs no read trace (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; proc p {} {global a v; trace add variable a {read write} log; trace add variable v {read write} log; set i 5; ";
+    try check(&.{
+        .{ start ++ "lappend a(x) 1; lappend a($i) 1; lappend v 1}; p; set r", "{a x write} {a 5 write} {v {} write}" },
+        .{ start ++ "lappend a(x) 1 2; lappend v 1 2}; p; set r", "{a x read} {a x write} {v {} read} {v {} write}" },
+    });
+}
