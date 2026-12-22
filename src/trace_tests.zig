@@ -60,3 +60,16 @@ test "info exists runs the read traces of the variable (ztcl#2599)" {
         .{ "set r {}; set a(x) 1; trace add variable a array {lappend ::r}; list [info exists a] $r", "1 {}" },
     });
 }
+
+test "a write trace that removes itself changes the result of the write (ztcl#2599)" {
+    const start = "proc t args {trace remove variable ::v write t; set ::v T}; set v 0; trace add variable v write t; proc p {} {global v; ";
+    try check(&.{
+        .{ start ++ "set v 2}; p", "T" },
+        .{ start ++ "}; set v 2", "T" },
+        .{ start ++ "incr v}; p", "T" },
+        .{ start ++ "append v 2 3}; p", "T3" },
+        .{ start ++ "lappend v 2}; p", "T" },
+        // The trace unsets the variable too.
+        .{ "proc t args {trace remove variable ::v write t; unset ::v}; set v 0; trace add variable v write t; list [set v 2] [info exists v]", "{} 0" },
+    });
+}
