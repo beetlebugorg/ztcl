@@ -1229,6 +1229,12 @@ pub fn exposeCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8)
     // capability, a subset of the capabilities of its parent.
     target.capabilities |= kv.value.needs;
     @import("builtinens.zig").noteHidden(target, kv.value, false);
+    // The command has the new name for its traces, as in Tcl. An import
+    // keeps the name of its origin.
+    if (!eql(kv.value.name, as) and target.commands.get(kv.value.name) != kv.value) {
+        kv.value.name = target.commands.getKey(as).?;
+        if (comptime @import("features.zig").on("oo")) @import("oo.zig").commandRenamed(kv.value, kv.value.name);
+    }
     target.epoch += 1;
     return Value.empty;
 }
