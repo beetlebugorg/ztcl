@@ -71,7 +71,6 @@ fn globOne(pat: []const u8, p_in: usize, c_in: u21, nocase: bool) ?usize {
     if (c == '?') return p + 1 + (ucd.next(pat, p).len - 1);
     if (c == '[') {
         p += 1;
-        var hit = false;
         while (p < pat.len and pat[p] != ']') {
             const first = ucd.next(pat, p);
             var lo = first.cp;
@@ -94,12 +93,11 @@ fn globOne(pat: []const u8, p_in: usize, c_in: u21, nocase: bool) ?usize {
             if (ch >= @min(lo, hi) and ch <= @max(lo, hi)) {
                 // The first `]` after the hit closes the bracket, also
                 // one that is the end of a range.
-                hit = true;
                 while (p < pat.len and pat[p] != ']') p += 1;
+                return @min(p + 1, pat.len);
             }
         }
-        if (p < pat.len) p += 1;
-        return if (hit) p else null;
+        return null;
     }
     if (c == '\\') {
         // A backslash at the end of the pattern matches no character.
