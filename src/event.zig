@@ -231,12 +231,17 @@ pub fn unwatch(it: *Interp, name: []const u8) void {
 /// that runs the loop. Gives null when the script deleted `x`: the
 /// memory of `x` is free then, and the result is gone with it.
 pub fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught {
-    return runGlobalOf(cur, x, text, null);
+    return runGlobalOf(cur, x, text, null, false);
 }
 
 /// `held` is a value of `Interp.hold` that has the script. Its hold ends
 /// here, before `leave` can free `x`.
-fn runGlobalOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!?cmds.Caught {
+///
+/// With `unit`, the run uses one compute unit of its own. The callback of
+/// a limit can delete `x` there, or close the channel that has `text`. So
+/// the unit comes after `enter`, which keeps `x`, and after the script has
+/// its own copy of the text.
+fn runGlobalOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value, unit: bool) Error!?cmds.Caught {
     const frame = x.frame;
     const ns = x.ns;
     x.frame = &x.global;
@@ -247,10 +252,13 @@ fn runGlobalOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!?
             x.setNs(ns);
         }
         defer if (held) |v| x.release(v);
-        return try cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
+        const script = if (held) |v| x.heldScript(v) else x.scriptOfText(text);
+        if (unit) try cmds.step(x);
+        return try cmds.runCaught(x, script);
     }
     const s = child.enter(cur, x);
-    const r = cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
+    const script = if (held) |v| x.heldScript(v) else x.scriptOfText(text);
+    const r = if (if (unit) cmds.step(x) else {}) |_| cmds.runCaught(x, script) else |e| e;
     if (held) |v| x.release(v);
     x.frame = frame;
     x.setNs(ns);
@@ -295,7 +303,7 @@ fn runTimer(cur: *Interp, t: *Timer) Error!void {
 }
 
 fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!void {
-    var c = (try runGlobalOf(cur, x, text, held)) orelse return;
+    var c = (try runGlobalOf(cur, x, text, held, false)) orelse return;
     if (c.code == 1) c.error_info = .{ .str = try std.fmt.allocPrint(x.alloc(), "{s}\n    (\"after\" script)", .{try x.str(c.error_info)}) };
     if (c.code != 0) try background(x, c);
 }
@@ -698,8 +706,11 @@ pub const Ran = enum { ok, failed, gone };
 
 /// Runs a script of a channel handler for `chan.zig`. `gone` means
 /// that the script deleted the interpreter: its memory is free.
+///
+/// Each run uses one compute unit, as a command of `x` does. A script with no command, such as a space, uses none itself, and
+/// a channel that stays ready runs it again and again.
 pub fn runHandler(cur: *Interp, x: *Interp, text: []const u8) Error!Ran {
-    const c = (try runGlobal(cur, x, text)) orelse return .gone;
+    const c = (try runGlobalOf(cur, x, text, null, true)) orelse return .gone;
     if (c.code != 0) try background(x, c);
     return if (c.code == 0) .ok else .failed;
 }

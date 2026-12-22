@@ -78,3 +78,68 @@ test "error: an error msg info in an after handler after a caught error at the g
         \\lindex [split $::errorInfo "\n"] 1
     )));
 }
+
+test "event: a handler with no command uses compute units" {
+    if (!@import("fileattr.zig").supported) return error.SkipZigTest;
+    const tk = @import("testkit.zig");
+    const cap = interp.Capability;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.channels) | @backingInt(cap.file));
+    try @import("fsroot.zig").setHost(&it);
+    // Each read of this clock moves it, so the timer ends the wait of a
+    // loop that uses no units.
+    const Tick = struct {
+        var us: i64 = 0;
+        fn now(_: ?*anyopaque) i64 {
+            us += 100;
+            return us;
+        }
+        fn sleep(_: ?*anyopaque, n: i64) void {
+            us += n;
+        }
+    };
+    it.hosts.event = .{ .now = Tick.now, .sleep = Tick.sleep };
+    _ = try tk.eval(&it, try tk.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-emptyhandler-test]; file mkdir $d; set f [open $d/f w+]; puts $f x; flush $f; seek $f 0"));
+    defer tk.removeOwn("ztcl-emptyhandler-test");
+    for ([_][]const u8{ "readable", "writable" }) |mode| {
+        it.compute_limit = 1000;
+        try it.setVar("mode", .{ .str = mode });
+        try std.testing.expectError(error.TclError, it.eval("fileevent $f $mode { }; after 2000 {set done 1}; vwait done"));
+        try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+        it.compute_limit = std.math.maxInt(u64);
+        _ = try tk.eval(&it, "fileevent $f $mode {}; foreach i [after info] {after cancel $i}");
+    }
+}
+
+test "event: a limit callback that deletes the interp of a handler with no command" {
+    if (!@import("fileattr.zig").supported) return error.SkipZigTest;
+    const tk = @import("testkit.zig");
+    const cap = interp.Capability;
+    for ([_]bool{ false, true }) |own| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.child_own_heap = own;
+        try it.allow(@backingInt(cap.event) | @backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.interp));
+        try @import("fsroot.zig").setHost(&it);
+        _ = try tk.eval(&it, try tk.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-handlerlimit-test]; file mkdir $d; set f [open $d/f w+]; puts $f x; flush $f; seek $f 0"));
+        defer tk.removeOwn("ztcl-handlerlimit-test");
+        // The handlers of B use the units of A, which runs the loop.
+        try std.testing.expectEqualStrings("0 done 0 1", try tk.eval(&it,
+            \\interp create A
+            \\interp create {A B}
+            \\interp transfer {} $f {A B}
+            \\proc stop {} {
+            \\    interp delete {A B}
+            \\    interp limit A commands -value {} -command {}
+            \\    interp eval A {after 0 {set r done}}
+            \\    incr ::stops
+            \\}
+            \\interp eval {A B} [list fileevent $f readable { }]
+            \\interp limit A commands -value [expr {[interp eval A {info cmdcount}] + 200}] -command stop
+            \\list [catch {interp eval A {vwait r; set r}} m] $m [interp exists {A B}] $stops
+        ));
+    }
+}
