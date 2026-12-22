@@ -5494,6 +5494,13 @@ test "oo: a change of the class of an object with that class as a mixin (#2599)"
     });
 }
 
+test "oo: a destructor in a filter calls methods with filters (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method f {} {lappend ::r f}; destructor {lappend ::r D; a f}; method m args {lappend ::r [self target]; if {[lindex [self target] 1] eq \"g\"} {my destroy; return}; next}; method g {} {}; filter m}; A create a; a g; set r", "{::A g} D {::A f} f", null },
+        .{ "oo::class create A {method h {} {lappend ::r h}; constructor {} {lappend ::r C; my h}; method m args {lappend ::r F; if {[llength $::r]<4} {A create b}; next}; method g {} {}; filter m}; oo::class create B {superclass A; constructor {} {}}; B create a; a g; set r", "C F C F h h F", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
