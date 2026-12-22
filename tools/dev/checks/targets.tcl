@@ -44,6 +44,11 @@ check edge targets {
     sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/edge.tcl [shellQuote [file normalize [runner]]]
 }
 
+# Each edge runtime fits its row of tools/bench/size-budget.tsv (ztcl#1391).
+check edge-size targets {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl --edge --check
+}
+
 # docs/targets.md has a row for each runtime target of build.zig, and the
 # row says tier 1 when the target has a JIT backend in src/jit.zig.
 check targets targets {

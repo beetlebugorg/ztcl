@@ -162,6 +162,8 @@ CAP tools/bench/size-report.tcl --check    # fails above the budget
 
 `--check` compares the numbers with `tools/bench/size-budget.tsv`, the rows of the size table of [the plan](stdlib.md#the-size-budget). It fails when the full `ztcl` program of x86-64 Linux is above 6,600,000 bytes, when a module is more than 10 % above its row, when `ztcl.wasm` with modules is above 1,600,000 bytes, or when the wasm build with no module is above 1 000 000 bytes. A PR that makes a module larger changes its row and gives the reason. `--plant BYTES` adds data to the test module `hello`, and the size workflow uses it to show that the check fails.
 
+`--edge` builds the three edge runtimes and compares each one with its row `edge-TARGET` of `tools/bench/size-budget.tsv`. The row is a ceiling: `--edge --check` fails when a runtime is 1 byte larger. A change that makes a runtime larger on purpose changes the row in the same commit, with the reason in the note. The check `edge-size` of `./dev check`, the hourly gate, and the workflow `size.yml` run it.
+
 The workflow `size.yml` runs the report on x86-64 Linux, arm64 macOS, and x86-64 Windows and puts the table in the summary of the job. The gate of the full size applies to x86-64 Linux only.
 
 ## The outside numbers
