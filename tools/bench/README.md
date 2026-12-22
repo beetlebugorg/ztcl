@@ -165,6 +165,27 @@ zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.
 
 Not run here: it makes one release build for each module.
 
+## why-numbers.tcl
+
+Makes the tables of the sizes, the start times, and the memory of the pages of `docs/why/`: `onefile-size`, `edge-start`, `browser-size`, and `embed-interp`. `--write` puts them in the pages, and `--check` compares the sizes of the pages with new builds. `why-launch.zig` starts each measured run. [docs/why/numbers.md](../../docs/why/numbers.md) tells how to run it.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec,clock,env --tclsh tools/bench/why-numbers.tcl [--ztcl PATH] [--wasm FILE] [--runs N] [--write] [--check] TABLE ...
+```
+
+The output of `--wasm FILE browser-size` with the file of the npm package:
+
+```text
+## browser-size
+
+| File | Version | Bytes |
+|---|---|---:|
+| `ztcl.wasm` | ztcl 1.0.0-beta.26 | 4,311,374 |
+| `ztcl.wasm` with `gzip -9` | ztcl 1.0.0-beta.26 | 1,494,559 |
+
+Measured on 2026-12-21.
+```
+
 ## wasm-size.tcl
 
 Reports where the bytes of a WebAssembly module are: the sections, the exports, the largest functions, the code bytes of each group of functions, and the data segments.
