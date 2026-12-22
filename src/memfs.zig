@@ -270,6 +270,7 @@ pub fn mount(it: *Interp, hooks: Hooks) !*Fs {
     if (it.fs.fd >= 0) sys.close(it.fs.fd);
     it.fs.host = false;
     it.fs.cwd = "";
+    it.fs.start = null;
     it.fs.path = "";
     it.fs.fd = root_fd;
     return fs;

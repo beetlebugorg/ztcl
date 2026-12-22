@@ -102,6 +102,9 @@ pub const State = struct {
     fd: i32 = -1,
     /// The current folder, relative to the root, with no leading `/`.
     cwd: []const u8 = "",
+    /// The current folder before the first `cd` of a script, or null
+    /// before one. `Interp.reset` goes back to it.
+    start: ?[]const u8 = null,
     /// The host path of the root. `exec` uses it to find a program
     /// that a script names with a path.
     path: []const u8 = "",
@@ -310,6 +313,7 @@ fn fresh(m: *Mount) void {
 pub fn setHost(it: *Interp) !void {
     if (comptime on_wasi or !supported) return error.BadRoot;
     it.fs.cwd = try processCwd(it.alloc());
+    it.fs.start = null;
     it.fs.host = true;
 }
 
@@ -712,6 +716,7 @@ pub fn setFolders(it: *Interp, ro: []const []const u8, rw: []const []const u8) !
     it.fs.fd = -1;
     it.fs.host = false;
     it.fs.cwd = "";
+    it.fs.start = null;
     it.fs.path = "";
     it.fs.ro = list.items;
     // The current folder of the process, when a folder of the list holds
@@ -807,6 +812,7 @@ pub fn setRoot(it: *Interp, path: []const u8) !void {
     // A root ends host mode, and the current folder is the root.
     it.fs.host = false;
     it.fs.cwd = "";
+    it.fs.start = null;
     // On Windows the paths of a root follow the rules of Windows, as in
     // tclsh. An embedder can turn them off after this call.
     it.fs.win_paths = on_win;

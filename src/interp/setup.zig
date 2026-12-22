@@ -166,6 +166,15 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     // The arena frees the memory of the mounts.
     @import("../vfs.zig").drop(it);
     it.vfs = .{};
+    // These tables are outside the heap, as in `deinit`.
+    @import("../interplimit.zig").free(it);
+    it.hosts.dns_cache.deinit(it.heap.backing);
+    it.hosts.dns_cache = .{};
+    if (it.template) |t| t.deinit(it.heap.backing);
+    it.template = null;
+    if (comptime @import("build_options").mod_tensor) {
+        if (it.isRoot()) @import("../tensor/gpu.zig").deinit(it);
+    }
     // The heap has the paths of the root and of the current folder, so
     // the state of the files goes through an arena of its own. After an
     // error, the state has no paths and no read-only folders.
@@ -174,6 +183,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     const fs_copy = try fsCopy(fs_arena.allocator(), it.fs);
     var fs_keep = it.fs;
     fs_keep.cwd = "";
+    fs_keep.start = null;
     fs_keep.path = "";
     fs_keep.final = &.{};
     fs_keep.ro = &.{};
@@ -205,6 +215,10 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     it.max_depth = keep.max_depth;
     it.max_nest = keep.max_nest;
     it.max_native = keep.max_native;
+    it.wait_limit = keep.wait_limit;
+    it.tensor_threads = keep.tensor_threads;
+    it.gpu_memory_limit = keep.gpu_memory_limit;
+    it.child_own_heap = keep.child_own_heap;
     it.output = keep.output;
     it.user = keep.user;
     it.noise_seed = keep.noise_seed;
@@ -243,10 +257,12 @@ pub fn reset(it: *Interp) Allocator.Error!void {
 }
 
 /// A copy of the state of the files with its paths in `a`. The
-/// descriptors are the same.
+/// descriptors are the same. The current folder is the folder before the
+/// first `cd` of a script, so no `cd` reaches past a reset (ztcl#1392).
 fn fsCopy(a: Allocator, fs: @import("../fsroot.zig").State) Allocator.Error!@import("../fsroot.zig").State {
     var out = fs;
-    out.cwd = try a.dupe(u8, fs.cwd);
+    out.cwd = try a.dupe(u8, fs.start orelse fs.cwd);
+    out.start = null;
     out.path = try a.dupe(u8, fs.path);
     out.final = try a.dupe(u16, fs.final);
     const ro = try a.dupe(@import("../fsroot.zig").Mount, fs.ro);
