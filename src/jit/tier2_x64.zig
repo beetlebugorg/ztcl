@@ -877,7 +877,8 @@ const Emitter = struct {
     /// For a compare of an integer with a double: false for a literal
     /// integer past 2^53, which `cvtsi2sd` rounds, and a guard that exits
     /// for such a value in a register, so the interpreter compares it
-    /// exactly (ztcl#2475).
+    /// exactly (ztcl#2475). With a false, the loop stays in tier 1: the
+    /// integer form of the compare has no register for the double.
     fn exactInt(e: *Emitter, pc: u32, o: Operand) Error!bool {
         const s = e.s;
         switch (o.loc) {
@@ -891,7 +892,7 @@ const Emitter = struct {
                 try s.aluRR(.add, .rcx, r);
                 try s.movRI64(.rax, 1 << 54);
                 try s.aluRR(.cmp, .rcx, .rax);
-                try s.jcc(.a, try e.guardExit(pc, e.left[pc - e.p.head]));
+                try s.jcc(.a, try e.guardExitAliased(pc, e.left[pc - e.p.head]));
             },
         }
         return true;
@@ -994,8 +995,8 @@ const Emitter = struct {
                 if (!isDouble(a) and !isDouble(b)) return false;
                 const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
                 if (op == .lt or op == .le or op == .gt or op == .ge or op == .eq or op == .ne) {
-                    if (a.loc == .lit and !try e.exactInt(pc, a)) return false;
-                    if (b.loc == .lit and !try e.exactInt(pc, b)) return false;
+                    if (a.loc == .lit and !try e.exactInt(pc, a)) return error.Layout;
+                    if (b.loc == .lit and !try e.exactInt(pc, b)) return error.Layout;
                     try e.settleBelow(pc, k);
                     _ = try e.exactInt(pc, a);
                     _ = try e.exactInt(pc, b);
@@ -1020,7 +1021,7 @@ const Emitter = struct {
                 const a = e.slotOperand(i.a);
                 const b = if (i.op == .jf_vv) e.slotOperand(i.b) else Operand{ .loc = .{ .lit = i.b }, .finite = true };
                 if (!isDouble(a) and !isDouble(b)) return false;
-                if (b.loc == .lit and !try e.exactInt(pc, b)) return false;
+                if (b.loc == .lit and !try e.exactInt(pc, b)) return error.Layout;
                 try e.settle(pc);
                 _ = try e.exactInt(pc, a);
                 _ = try e.exactInt(pc, b);

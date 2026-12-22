@@ -4029,6 +4029,21 @@ test "tier 2: sqrt of a negative variable leaves the loop with its value (ztcl#2
     try testing.expect(last_tier2 > 0);
 }
 
+test "tier 2: a double compares with a literal integer past 2^53 (ztcl#2599)" {
+    if (!jit.built) return error.SkipZigTest;
+    // The compiler took the integer form of the compare, which has no
+    // register for a double, and that stopped the host.
+    const script =
+        \\proc f {x n} { set c 0; for {set i 0} {$i < $n} {incr i} { if {$x < 9007199254740993} {incr c}; if {$x*2.0 >= -9007199254740993} {incr c 10}; set r [expr {9007199254740993 > $x}]; incr c $r; set r [expr {$x == 9007199254740993}]; incr c $r }; return $c }
+        \\list [f 1.5 200] [f 9007199254740992.0 200] [f 9007199254740994.0 200] [f -1e300 200]
+    ;
+    // The results come from tclsh 8.6.14 and 9.1.0.
+    const want = "result: 2400 2400 2000 400\n";
+    const got = try runModeOpts(script, .{ .threshold = 0, .tier2 = true, .tier2_count = 1 }, std.math.maxInt(u64), 0, 0);
+    defer got.deinit();
+    try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
+}
+
 const nested_script =
     \\proc m {n} { set s 0; for {set i 0} {$i < $n} {incr i} { for {set j 0} {$j < $n} {incr j} { incr s [expr {$i * $j + 1}] } }; return $s }
     \\m 12
