@@ -64,6 +64,9 @@ const Cold = union(enum) {
     /// The counter of a loop head reached zero: `tier_up` gives the
     /// address of the tier 2 code of the loop, or zero.
     tier_up: struct { at: Label, pc: u32, back: Label },
+    /// An operand of the arithmetic `binary` at `pc` is no integer: the
+    /// operator on doubles, or `slow` (`Emitter.dblBinary`).
+    dbl: struct { at: Label, pc: u32, slow: Label },
 };
 
 /// The status values of a function.
@@ -306,6 +309,7 @@ pub const Emitter = struct {
             .to_bool => try e.toBool(pc),
             .bin_vv, .bin_vi => try e.binSlots(pc),
             .binary => try e.binary(pc),
+            .mathfunc => if (i.a == 1 and i.x == @backingInt(expr.Func.sqrt)) try e.sqrt(pc) else try e.plain(.mathfunc, pc),
             .jf_vv, .jf_vi => try e.jfSlots(pc),
             .incr, .incr_drop, .incr_value => try e.incr(pc),
             .str_eq_jump => try e.strEqJump(pc),
@@ -598,6 +602,32 @@ pub const Emitter = struct {
         try e.s.movMI8(try e.stackAt(k, e.l.value_tag), @intCast(e.l.tag_int));
     }
 
+    /// Loads the double, or the integer as a double, of stack place `k`
+    /// into `dst` with `rax`. Another kind goes to `slow_l`.
+    fn stackDouble(e: *Emitter, k: i64, dst: x64.Xmm, slow_l: Label) Error!void {
+        const s = e.s;
+        const int = try s.newLabel();
+        const have = try s.newLabel();
+        try s.cmpMI8(try e.stackAt(k, e.l.value_tag), @intCast(e.l.tag_int));
+        try s.jcc(.e, int);
+        try e.stackTag(k, e.l.tag_double, slow_l);
+        try s.movsdXM(dst, try e.stackAt(k, e.l.value_payload));
+        try s.jmp(have);
+        s.bind(int);
+        try s.movRM(.rax, try e.stackAt(k, e.l.value_payload));
+        // The write of the whole register ends its dependency on the old
+        // value: `cvtsi2sd` writes only the low half.
+        try s.movqXR(dst, .rax);
+        try s.cvtsi2sd(dst, .rax);
+        s.bind(have);
+    }
+
+    /// Writes the double in `src` to stack place `k`.
+    fn putDouble(e: *Emitter, k: i64, src: x64.Xmm) Error!void {
+        try e.s.movsdMX(try e.stackAt(k, e.l.value_payload), src);
+        try e.s.movMI8(try e.stackAt(k, e.l.value_tag), @intCast(e.l.tag_double));
+    }
+
     /// Copies a Value: the two payload words and the tag byte. It uses
     /// `rcx`, `rdx`, and `r10`, and leaves the first word in `rcx`, the
     /// second in `rdx`, and the tag, zero-extended, in `r10`.
@@ -849,10 +879,56 @@ pub const Emitter = struct {
         if (!helpers.fastOp(op)) return e.plain(.binary, pc);
         const d: i64 = e.info.depth[pc];
         const slow_l = try e.slow(pc);
-        try e.stackInt(d - 2, .rax, slow_l);
-        try e.stackInt(d - 1, .rcx, slow_l);
+        const other = if (sseOp(op) == null) slow_l else blk: {
+            const at = try e.s.newLabel();
+            try e.addCold(.{ .dbl = .{ .at = at, .pc = pc, .slow = slow_l } });
+            break :blk at;
+        };
+        try e.stackInt(d - 2, .rax, other);
+        try e.stackInt(d - 1, .rcx, other);
         try e.arith(op, slow_l, false);
         try e.s.movMR(try e.stackAt(d - 2, e.l.value_payload), .rax);
+    }
+
+    /// The SSE2 instruction of an operator on doubles, or null.
+    fn sseOp(op: expr.BinOp) ?Asm.Sse {
+        return switch (op) {
+            .add => .addsd,
+            .sub => .subsd,
+            .mul => .mulsd,
+            .div => .divsd,
+            else => null,
+        };
+    }
+
+    /// `binary` with `+`, `-`, `*`, or `/` when an operand is a double:
+    /// the same result as `vm.dblFast`. The helper gets another kind of
+    /// value and a NaN operand or result, with the stack unchanged.
+    fn dblBinary(e: *Emitter, pc: u32, slow_l: Label) Error!void {
+        const d: i64 = e.info.depth[pc];
+        try e.stackDouble(d - 2, .xmm0, slow_l);
+        try e.stackDouble(d - 1, .xmm1, slow_l);
+        try e.s.sse(sseOp(@fromBackingInt(@intCast(e.code.ins[pc].x))).?, .xmm0, .xmm1);
+        try e.s.ucomisd(.xmm0, .xmm0);
+        try e.s.jcc(.p, slow_l);
+        try e.putDouble(d - 2, .xmm0);
+        try e.s.jmp(e.labels[pc + 1]);
+    }
+
+    /// `sqrt` of an integer or a double: the same result as
+    /// `expr.applyFunc`. The helper gets another kind of value, a NaN,
+    /// and a value below 0. The root of -0.0 is -0.0.
+    fn sqrt(e: *Emitter, pc: u32) Error!void {
+        const d: i64 = e.info.depth[pc];
+        const slow_l = try e.slow(pc);
+        try e.stackDouble(d - 1, .xmm0, slow_l);
+        try e.s.movRI32(.rax, 0);
+        try e.s.movqXR(.xmm1, .rax);
+        // An unordered compare sets CF too, so a NaN goes to the helper.
+        try e.s.ucomisd(.xmm0, .xmm1);
+        try e.s.jcc(.b, slow_l);
+        try e.s.sse(.sqrtsd, .xmm0, .xmm0);
+        try e.putDouble(d - 1, .xmm0);
     }
 
     fn jfSlots(e: *Emitter, pc: u32) Error!void {
@@ -1139,6 +1215,10 @@ pub const Emitter = struct {
                     try s.aluRI(.cmp, .rax, 0);
                     try s.jcc(.e, c.back);
                     try s.jmpR(.rax);
+                },
+                .dbl => |c| {
+                    s.bind(c.at);
+                    try e.dblBinary(c.pc, c.slow);
                 },
                 .recheck => |c| {
                     s.bind(c.at);
