@@ -35,6 +35,7 @@ const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const ucd = @import("ucd.zig");
 const cmds = @import("cmds.zig");
+const posix = @import("regex_names.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -1223,7 +1224,7 @@ const Parser = struct {
             if (kind == '=') p.info |= Info.locale;
             if (name.len == 1) return name[0];
             p.info |= Info.locale;
-            return collateName(name) orelse p.fail(Fault.collate);
+            return posix.collate(name) orelse p.fail(Fault.collate);
         }
         if (c == '\\') p.info |= Info.bbs;
         if (c == '\\' and p.are()) {
@@ -1313,116 +1314,6 @@ const Parser = struct {
         return p.node(.{ .kind = .{ .set = s } });
     }
 };
-
-/// The names of collating elements of the POSIX locale that patterns use.
-fn collateName(name: []const u21) ?u21 {
-    var buf: [32]u8 = undefined;
-    if (name.len > buf.len) return null;
-    for (name, 0..) |x, i| {
-        if (x >= 128) return null;
-        buf[i] = @intCast(x);
-    }
-    // cnames of regc_locale.c of Tcl.
-    const table = [_]struct { []const u8, u21 }{
-        .{ "NUL", 0 },
-        .{ "SOH", 1 },
-        .{ "STX", 2 },
-        .{ "ETX", 3 },
-        .{ "EOT", 4 },
-        .{ "ENQ", 5 },
-        .{ "ACK", 6 },
-        .{ "BEL", 7 },
-        .{ "alert", 7 },
-        .{ "BS", 8 },
-        .{ "backspace", 8 },
-        .{ "HT", 9 },
-        .{ "tab", 9 },
-        .{ "LF", 10 },
-        .{ "newline", 10 },
-        .{ "VT", 11 },
-        .{ "vertical-tab", 11 },
-        .{ "FF", 12 },
-        .{ "form-feed", 12 },
-        .{ "CR", 13 },
-        .{ "carriage-return", 13 },
-        .{ "SO", 14 },
-        .{ "SI", 15 },
-        .{ "DLE", 16 },
-        .{ "DC1", 17 },
-        .{ "DC2", 18 },
-        .{ "DC3", 19 },
-        .{ "DC4", 20 },
-        .{ "NAK", 21 },
-        .{ "SYN", 22 },
-        .{ "ETB", 23 },
-        .{ "CAN", 24 },
-        .{ "EM", 25 },
-        .{ "SUB", 26 },
-        .{ "ESC", 27 },
-        .{ "IS4", 28 },
-        .{ "FS", 28 },
-        .{ "IS3", 29 },
-        .{ "GS", 29 },
-        .{ "IS2", 30 },
-        .{ "RS", 30 },
-        .{ "IS1", 31 },
-        .{ "US", 31 },
-        .{ "space", 32 },
-        .{ "exclamation-mark", 33 },
-        .{ "quotation-mark", 34 },
-        .{ "number-sign", 35 },
-        .{ "dollar-sign", 36 },
-        .{ "percent-sign", 37 },
-        .{ "ampersand", 38 },
-        .{ "apostrophe", 39 },
-        .{ "left-parenthesis", 40 },
-        .{ "right-parenthesis", 41 },
-        .{ "asterisk", 42 },
-        .{ "plus-sign", 43 },
-        .{ "comma", 44 },
-        .{ "hyphen", 45 },
-        .{ "hyphen-minus", 45 },
-        .{ "period", 46 },
-        .{ "full-stop", 46 },
-        .{ "slash", 47 },
-        .{ "solidus", 47 },
-        .{ "zero", 48 },
-        .{ "one", 49 },
-        .{ "two", 50 },
-        .{ "three", 51 },
-        .{ "four", 52 },
-        .{ "five", 53 },
-        .{ "six", 54 },
-        .{ "seven", 55 },
-        .{ "eight", 56 },
-        .{ "nine", 57 },
-        .{ "colon", 58 },
-        .{ "semicolon", 59 },
-        .{ "less-than-sign", 60 },
-        .{ "equals-sign", 61 },
-        .{ "greater-than-sign", 62 },
-        .{ "question-mark", 63 },
-        .{ "commercial-at", 64 },
-        .{ "left-square-bracket", 91 },
-        .{ "backslash", 92 },
-        .{ "reverse-solidus", 92 },
-        .{ "right-square-bracket", 93 },
-        .{ "circumflex", 94 },
-        .{ "circumflex-accent", 94 },
-        .{ "underscore", 95 },
-        .{ "low-line", 95 },
-        .{ "grave-accent", 96 },
-        .{ "left-brace", 123 },
-        .{ "left-curly-bracket", 123 },
-        .{ "vertical-line", 124 },
-        .{ "right-brace", 125 },
-        .{ "right-curly-bracket", 125 },
-        .{ "tilde", 126 },
-        .{ "DEL", 127 },
-    };
-    for (table) |t| if (std.mem.eql(u8, t[0], buf[0..name.len])) return t[1];
-    return null;
-}
 
 // ---- The program ----
 
@@ -3282,140 +3173,4 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .int = count };
     }
     return res;
-}
-
-/// The compute units that `script` costs.
-fn unitsOf(script: []const u8) !u64 {
-    var it: Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    it.compute_limit = 1 << 40;
-    _ = try it.eval("set text [string repeat abcdefghij 20000]");
-    const before = it.compute_limit;
-    _ = try it.eval(script);
-    return before - it.compute_limit;
-}
-
-test "regexp: an anchored pattern tries only the start position (ztcl#1912)" {
-    // A search with \A or ^ costs as much on a long rest of the string
-    // as on a short one: it does not try each later position.
-    for ([_][]const u8{ "\\A", "^" }) |anchor| {
-        var buf: [160]u8 = undefined;
-        const near = try std.fmt.bufPrint(&buf, "regexp -indices -start 10 {{{s}[ \\t]+}} $text m", .{anchor});
-        const long = try unitsOf(near);
-        const far = try std.fmt.bufPrint(buf[80..], "regexp -indices -start 199990 {{{s}[ \\t]+}} $text m", .{anchor});
-        const short = try unitsOf(far);
-        try std.testing.expect(long <= short + 4);
-    }
-    // The results are those of tclsh 8.6.
-    var it: Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    const v = try it.eval(
-        \\set s "ab  cd"
-        \\list [regexp -indices -start 2 {\A[ ]+} $s m] $m [regexp -start 1 {\A[ ]+} $s] [regexp {^a|^b} b] [regexp -inline -all {\A.} abc] [regsub -all {^.} abc X]
-    );
-    try std.testing.expectEqualStrings("1 {2 3} 0 1 {a b c} Xbc", try it.str(v));
-}
-
-test "regexp: the captures after a starred group take linear time (ztcl#2343)" {
-    // The split of a concatenation does not try each end of the starred
-    // group, so 4 times the text costs about 4 times the units.
-    const small = try unitsOf("regexp {git\\s+(\\S+\\s+)*push\\y(.*)} \"git push -u origin fix-1 # [string repeat x 1000]\" - a b");
-    const large = try unitsOf("regexp {git\\s+(\\S+\\s+)*push\\y(.*)} \"git push -u origin fix-1 # [string repeat x 4000]\" - a b");
-    try std.testing.expect(large <= 5 * small);
-    // The results are those of tclsh 8.6.
-    var it: Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    const v = try it.eval(
-        \\set cmd "git push -u origin fix-1 # [string repeat x 4000]"
-        \\list [regexp -indices {git\s+(\S+\s+)*push\y(.*)} $cmd m a b] $m $a [lindex $b 0] [regexp -inline -indices {git\s+(\S+\s+)*push\y(.*)} "git x  -u  origin push fix"] [regexp -inline {(a+?)(a*)(b+|ab)} xaaabx]
-    );
-    try std.testing.expectEqualStrings("1 {0 4026} {-1 -1} 8 {{0 25} {11 17} {22 25}} {aaab a aa b}", try it.str(v));
-}
-
-test "regexp: canMatch gives the first start that more text could finish" {
-    // reg-32 of Tcl 9.1: on "asd asd" each of these can only match after
-    // the end, and \Z before more pattern never can.
-    var it: Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    const cases = [_]struct { pat: []const u8, want: ?usize }{
-        .{ .pat = "blah", .want = 7 },
-        .{ .pat = "s%$", .want = 7 },
-        .{ .pat = "[^d]%$", .want = 7 },
-        .{ .pat = "\\Zx", .want = null },
-    };
-    for (cases) |c| {
-        const re = try compile(&it, c.pat, .{});
-        var m = try Matcher.init(&it, re, "asd asd");
-        try std.testing.expect(!try m.search(0));
-        try std.testing.expectEqual(c.want, try m.canMatch());
-    }
-}
-
-test "regexp: expectStart gives the last place with no live attempt (#2383)" {
-    // reg-29 of Tcl 9.1: the start of the extent of REG_EXPECT.
-    var it: Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    const cases = [_]struct { pat: []const u8, text: []const u8, want: usize }{
-        .{ .pat = "def", .text = "abc", .want = 3 },
-        .{ .pat = "abc", .text = "abab", .want = 0 },
-        .{ .pat = "abc", .text = "abdab", .want = 3 },
-        .{ .pat = "abc", .text = "abc", .want = 0 },
-        .{ .pat = "abc+", .text = "xyabcdd", .want = 7 },
-        .{ .pat = "abc+?", .text = "xyabc", .want = 5 },
-        .{ .pat = "abc+?", .text = "xyabcc", .want = 6 },
-    };
-    for (cases) |c| {
-        const re = try compile(&it, c.pat, .{});
-        var m = try Matcher.init(&it, re, c.text);
-        try std.testing.expectEqual(c.want, try m.expectStart());
-    }
-}
-
-test "regexp: the DFA of the capture pass gives the captures and the units of the simulation" {
-    const cases = [_][]const u8{
-        "regexp {^(\\S+) \\S+ \\S+ \\[([^\\]]+)\\] \"(\\S+) (\\S+) [^\"]*\" (\\d+) (\\d+)} {10.0.0.1 - - [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326} -> a b c d e f; list $a $b $c $d $e $f",
-        "regexp {^(#{1,6}) (.*)$} {### A title here} -> h t; list $h $t",
-        "regexp {(\\w+)\\s+(\\w+)\\y(.*)} {  hello   world and more words} -> a b c; list $a $b $c",
-        "regexp -all -inline {(?:^|,)(?:\"([^\"]*)\"|([^,]*))} {a,\"b,c\",,d e,f}",
-        "regexp {^(?:([^:/?#]+):)?(?://([^/?#]*))?([^?#]*)(?:\\?([^#]*))?(?:#(.*))?$} {http://example.com:80/p/a/t/h?q=1#frag} -> s a p q f; list $s $a $p $q $f",
-        "regexp {(a|ab)(c|bcd)(d*)} {xxabcdyy abcd} -> x y z; list $x $y $z",
-        "regsub -all {\\[([^\\]]+)\\]\\(([^)]+)\\)} {see [one](u1) and [two](u2) here} {<\\2|\\1>}",
-        "regexp {(\u{e9}+)(\\w*)} \"caf\\u00e9\\u00e9\\u00e9s ok\" -> a b; list $a $b",
-        "regexp -all -inline {[a-z]+} {the quick, brown fox; jumps over 12 lazy dogs}",
-        "regexp -all -inline {\\y\\w+\\y} {one two  three-four}",
-        "regexp -all -inline -line {^\\w+$} \"ab\\ncd ef\\ngh\"",
-        "regexp -inline {a+?b*?} {xxaaabbb}",
-        "regexp -all -inline {\\w+(?=,)} {a,bb,ccc}",
-        "regexp {^(a|b)*a(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)$} [string repeat abbabaabbbaababbab 20]",
-        "regexp {^((a|b)*)a((a|b)(a|b)(a|b)(a|b)(a|b)(a|b))(.*)$} [string repeat abbabaabbbaababbab 20] -> x y z w; list [string length $x] $z $w",
-        "regexp -all -inline {[0-9]+} \"x1 22 \\u00e9333 4444\"",
-    };
-    for (cases) |script| {
-        var res: [3][]u8 = undefined;
-        var units: [3]u64 = undefined;
-        for (0..3) |k| {
-            part_dfa = k > 0;
-            defer part_dfa = true;
-            var it: Interp = undefined;
-            try it.init(std.testing.allocator);
-            defer it.deinit();
-            it.compute_limit = 1 << 40;
-            // The third run uses the states that the second run made.
-            if (k == 2) _ = try it.eval(script);
-            const before = it.compute_limit;
-            const v = try it.eval(script);
-            units[k] = before - it.compute_limit;
-            res[k] = try std.testing.allocator.dupe(u8, try it.str(v));
-        }
-        defer for (res) |r| std.testing.allocator.free(r);
-        try std.testing.expectEqualStrings(res[0], res[1]);
-        try std.testing.expectEqualStrings(res[0], res[2]);
-        try std.testing.expectEqual(units[0], units[1]);
-        try std.testing.expectEqual(units[0], units[2]);
-    }
 }

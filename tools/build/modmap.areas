@@ -136,6 +136,7 @@ src/listsort.zig cmds
 src/extra.zig cmds
 src/format.zig cmds
 src/regex.zig cmds
+src/regex_names.zig cmds
 src/math9.zig cmds
 src/oo.zig cmds
 src/pkg.zig cmds
