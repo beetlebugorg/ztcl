@@ -928,6 +928,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (name.len == 0 and it.ns.len > 0) return it.failCode("TCL OPERATION NAMESPACE CREATEGLOBAL", "can't create namespace \"\": only global namespace can have empty name", .{});
         const space = try resolve(it, name);
         if (it.spaces.dying.items.len != 0 and !fromInside(it, name, space)) try startOver(it, space);
+        _ = try known(it, name, space);
         if (args.len == 2) return evalIn(it, space, try it.scriptOf(argv, 3, cmd), argv);
         var text: std.ArrayList(u8) = .empty;
         for (args[1..], 0..) |v, i| {
@@ -983,6 +984,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (args.len > 2) return it.wrongArgs("namespace children ?name? ?pattern?");
         const space = if (args.len >= 1) try resolve(it, try it.str(args[0])) else it.ns;
         if (args.len >= 1 and !try known(it, try it.str(args[0]), space)) return notFound(it, try it.str(args[0]));
+        if (comptime @import("features.zig").on("oo")) if (eql(space, "oo")) try @import("oo.zig").wake(it, "oo::");
         var out: std.ArrayList(Value) = .empty;
         try cmds.chargeEntries(it, it.spaces.names.count());
         for (it.spaces.names.keys()) |k| {
@@ -1687,6 +1689,9 @@ pub fn known(it: *Interp, text: []const u8, space: []const u8) Error!bool {
         if (fromInside(it, text, space)) return eql(space, it.ns) or it.spaces.names.contains(space);
         if (hides(it, space, null)) return false;
     }
+    if (it.spaces.names.contains(space)) return true;
+    if (comptime !@import("features.zig").on("oo")) return false;
+    try @import("oo.zig").wake(it, space);
     return it.spaces.names.contains(space);
 }
 
