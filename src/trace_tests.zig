@@ -386,3 +386,11 @@ test "the unset traces of an array run for a missing element with a trace or a l
         .{ start ++ "proc w args {set ::a(x) 1}; trace add variable a unset w; trace add variable a write log; upvar 0 a(x) v; catch {unset a(x)}; set r", "{::a x write}" },
     });
 }
+
+test "a trace of an array can add a trace of the element for the same event (ztcl#2599)" {
+    const start = "set r {}; proc log args {lappend ::r $args}; ";
+    try check(&.{
+        .{ start ++ "proc add args {trace add variable ::a(x) write log}; trace add variable a write add; set a(x) 1; set r", "{a x write}" },
+        .{ start ++ "proc add args {trace remove variable ::a(x) write {log 2}}; trace add variable a(x) write {log 2}; trace add variable a write add; set a(x) 1; set r", "" },
+    });
+}
