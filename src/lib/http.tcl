@@ -434,6 +434,9 @@ proc http::geturl {url args} {
     }
 
     set key $state(key)
+    if {[info exists socketBusy($key)] && $socketBusy($key) ne "" && ![array exists $socketBusy($key)]} {
+        Gone $socketBusy($key)
+    }
     if {$state(-keepalive) && [info exists socketBusy($key)] && $socketBusy($key) ne ""} {
         # A request uses the socket, or opens it soon: this one waits.
         lappend socketQueue($key) $token
@@ -580,16 +583,20 @@ proc http::Connected {token} {
         Finish $token $err
         return
     }
-    fileevent $sock readable [list http::Event $token]
+    fileevent $sock readable [list http::Event $token $sock]
     if {$post} {
-        fileevent $sock writable [list http::Write $token]
+        fileevent $sock writable [list http::Write $token $sock]
     }
 }
 
 # Writes one block of the body of a POST.
-proc http::Write {token} {
+proc http::Write {token {given ""}} {
     variable $token
     upvar 0 $token state
+    if {![array exists state]} {
+        Gone $token $given
+        return
+    }
     set sock $state(sock)
     set n $state(-queryblocksize)
     if {[catch {
@@ -627,9 +634,13 @@ proc http::Write {token} {
 }
 
 # Reads the reply: the status line, the headers, and the body.
-proc http::Event {token} {
+proc http::Event {token {given ""}} {
     variable $token
     upvar 0 $token state
+    if {![array exists state]} {
+        Gone $token $given
+        return
+    }
     set sock $state(sock)
     if {$state(state) eq "header"} {
         while {1} {
@@ -708,16 +719,20 @@ proc http::Event {token} {
             if {[Active $token]} {Finish $token $n}
             return
         }
-        if {![info exists state(sock)]} return
+        if {![info exists state(sock)]} {
+            Gone $token $sock
+            return
+        }
         if {[string is integer -strict $n]} {incr state(currentsize) $n}
         if {[Active $token]} {Progress $token}
+        if {![array exists state]} {Gone $token $sock}
         if {![Active $token]} return
         if {$state(totalsize) > 0 && $state(currentsize) >= $state(totalsize)} {
             Done $token
         } elseif {[eof $sock]} {
             Done $token [expr {$state(totalsize) > 0 ? "eof" : "ok"}]
         } elseif {$state(status) eq ""} {
-            fileevent $sock readable [list http::Event $token]
+            fileevent $sock readable [list http::Event $token $sock]
         }
         return
     }
@@ -727,7 +742,9 @@ proc http::Event {token} {
         } else {
             Block $token
         }
+        if {![array exists state]} {Gone $token $sock}
     } err opts]} {
+        if {![array exists state]} {Gone $token $sock}
         # An error of a callback after its reset is a background error.
         if {![Active $token]} {return -options $opts $err}
         Finish $token $err
@@ -1091,10 +1108,17 @@ proc http::PassTurn {token} {
 
 # The script unset the array of a request that had the turn of a
 # persistent socket, with no reset: the turn goes to the next request.
-proc http::Gone {token} {
+# The socket closes, because the reply to the lost request can still come.
+proc http::Gone {token {sock ""}} {
     variable socketBusy
+    variable socketMap
+    if {$sock ne ""} {catch {close $sock}}
     foreach key [array names socketBusy] {
         if {$socketBusy($key) ne $token} continue
+        if {[info exists socketMap($key)]} {
+            catch {close $socketMap($key)}
+            unset socketMap($key)
+        }
         set next [NextRequest $key]
         if {$next ne ""} {after idle [list http::OpenQueued $next]}
     }
