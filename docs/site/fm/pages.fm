@@ -120,6 +120,7 @@ docs/modules/mac.md modules/mac/ ztcl::mac
 docs/modules/linux.md modules/linux/ ztcl::linux
 docs/modules/screen.md modules/screen/ ztcl::screen
 docs/modules/socket.md modules/socket/ ztcl::socket
+docs/modules/dns.md modules/dns/ ztcl::dns
 group Modules/Devices
 docs/modules/avr.md modules/avr/ ztcl::avr
 docs/modules/c64.md modules/c64/ ztcl::c64
