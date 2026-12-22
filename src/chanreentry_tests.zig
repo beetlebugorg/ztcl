@@ -97,3 +97,30 @@ test "chan reentry: thread::transfer of a channel in a background fcopy is an er
         \\list $r [string map [list $f F] $m] [expr {$f in [file channels]}]
     );
 }
+
+test "chan reentry: a handler that closes its channel in the last flush closes it one time (#2597)" {
+    // The close of the outer command must not close the new file, whose
+    // descriptor has the number of the closed one.
+    try both(0, "1 {} hi {data for x2}",
+        \\proc h {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize write}}
+        \\  write {if {[incr ::n] == 1} {set ::r [catch {close $::c}]; set ::v [open v.txt w]}; return [lindex $args 0]}
+        \\}}
+        \\set c [open x2.txt w]; chan push $c h
+        \\puts -nonewline $c "data for x2"; close $c
+        \\set out [list $r [puts -nonewline $v hi]]; close $v
+        \\foreach n {v.txt x2.txt} {set f [open $n]; lappend out [read $f]; close $f}
+        \\set out
+    );
+}
+
+test "chan reentry: the finalize method of a closed channel finds no channel (#2597)" {
+    try both(0, "0 {can not find channel named \"C\"} 1",
+        \\proc h {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize watch write}}
+        \\  finalize {incr ::n; catch {close $ch} ::m; set ::l [expr {$ch in [chan names]}]}
+        \\}}
+        \\set c [chan create write h]; close $c
+        \\list $l [string map [list $c C] $m] $n
+    );
+}
