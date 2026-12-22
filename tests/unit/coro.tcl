@@ -81,3 +81,27 @@ test {a yield in the method initialize of a channel handler is an error} {
     coroutine a g
     set r
 } {1 {cannot yield: C stack busy} 1 {cannot yield: C stack busy}} -needs coro -allow channels
+
+# Each delete of the command of a coroutine ends it, and the unset traces of
+# its variables run.
+set setup {
+    proc bye args {lappend ::log bye}
+    proc g {} {set x 1; trace add variable x unset bye; yield}
+    set log {}
+}
+test {the end of a coroutine by proc} {coroutine co g; proc co {} {}; set log} bye -needs coro -setup $setup
+test {the end of a coroutine by an alias} {coroutine co g; interp alias {} co {} list; set log} bye -needs coro -setup $setup -allow interp
+test {the end of a coroutine by an ensemble} {coroutine co g; namespace eval e {namespace ensemble create -command ::co}; set log} bye -needs coro -setup $setup
+test {the end of a coroutine by interp create} {coroutine co g; interp create co; set log} bye -needs coro -setup $setup -allow interp
+test {the end of a coroutine by namespace delete} {namespace eval q {coroutine co ::g}; namespace delete q; set log} bye -needs coro -setup $setup
+test {the end of a coroutine by an import} {coroutine co g; namespace eval q {proc co {} {}; namespace export co}; namespace import -force q::co; set log} bye -needs coro -setup $setup
+test {the delete of an import of a coroutine leaves the coroutine} {
+    namespace eval p {coroutine co ::g; namespace export co}
+    namespace eval q {namespace import ::p::co}
+    rename q::co {}
+    namespace eval q {namespace import ::p::co}
+    namespace delete q
+    set out [list $log]
+    p::co
+    lappend out $log
+} {{} bye} -needs coro -setup $setup

@@ -114,6 +114,14 @@ test {a private method stays private after the flag of its owner, also in a copy
 # a recursive call keeps the frame of its caller, the declared
 # variables link with the parameters, and `info frame` and the error
 # trace name the method (ztcl#2469).
+# A command that a new command replaces is deleted, as with rename.
+set setup {oo::class create A {destructor {lappend ::log d [info commands ::a]}}; A create a; trace add command a delete {lappend ::log t;#}; set log {}}
+test {the end of an object by proc} {proc a {} {}; list [info class instances A] $log} {{} {t d ::a}} -setup $setup
+test {the end of an object by an alias} {interp alias {} a {} list; list [info class instances A] $log} {{} {t d ::a}} -setup $setup -allow interp
+test {the end of an object by an ensemble} {namespace eval e {namespace ensemble create -command ::a}; list [info class instances A] $log} {{} {t d ::a}} -setup $setup
+test {the end of an object by interp create} {interp create a; list [info class instances A] $log} {{} {t d ::a}} -setup $setup -allow interp
+test {the end of an object by an import} {namespace eval q {proc a {} {}; namespace export a}; namespace import -force q::a; list [info class instances A] $log} {{} {t d ::a}} -setup $setup
+test {the end of an object by coroutine} {coroutine a yield; list [info class instances A] $log} {{} {t d ::a}} -setup $setup -needs coro
 test {the fast path of a method call (ztcl#2469)/1} {oo::class create Fm2469 {method m {a} {if {[info exists t]} {return seen}; set t $a; return $t}}; set o [Fm2469 new]; set r [list [$o m 1] [$o m 2] [$o m 3]]; Fm2469 destroy; set r} {1 2 3}
 test {the fast path of a method call (ztcl#2469)/2} {oo::class create Fr2469 {method f {n} {if {$n <= 1} {return 1}; set k [my f [expr {$n - 1}]]; return [expr {$n * $k}]}}; set r [[Fr2469 new] f 10]; Fr2469 destroy; set r} 3628800
 test {the fast path of a method call (ztcl#2469)/3} {oo::class create Fv2469 {variable sum; constructor {} {set sum 0}; method add {x y} {incr sum [expr {$x + $y}]; return $sum}}; set o [Fv2469 new]; set r [list [$o add 1 2] [$o add 3 4] [$o add 5 6]]; Fv2469 destroy; set r} {3 10 21}

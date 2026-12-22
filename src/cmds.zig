@@ -928,6 +928,65 @@ pub fn makeProc(it: *Interp, params_v: Value, body: Value) Error!*interp.Proc {
     return p;
 }
 
+/// The end of the command `c` with the key `key`: its delete proc runs
+/// one time, while the command is still there, as in Tcl. The delete of an
+/// import leaves the command under its own name.
+pub fn endCommand(it: *Interp, key: []const u8, c: *interp.Command) void {
+    if (c.dying or (!eql(c.name, key) and it.commands.get(c.name) == c)) return;
+    c.dying = true;
+    if (c.on_delete) |f| f(it, c);
+    if (comptime features.on("oo")) @import("oo.zig").commandGone(it, c);
+}
+
+/// Deletes the command with the key `name`, which a new command replaces,
+/// as Tcl_CreateObjCommand does: the delete traces and the delete proc
+/// run. Gives the last command that had the key, for `takeImports`.
+pub fn replace(it: *Interp, name: []const u8) Error!?*interp.Command {
+    const old = it.commands.get(name) orelse return null;
+    try trace.commandEvent(it, old, name, "", 2);
+    // A trace can delete the command or put another one in its place.
+    const last = it.commands.get(name) orelse return null;
+    endCommand(it, name, last);
+    return last;
+}
+
+/// `replace` with the scripts of the delete in the global namespace.
+pub fn replaceGlobal(it: *Interp, name: []const u8) Error!?*interp.Command {
+    const frame = it.frame;
+    const space = it.ns;
+    it.frame = &it.global;
+    it.setNs("");
+    defer {
+        it.frame = frame;
+        it.setNs(space);
+    }
+    return replace(it, name);
+}
+
+/// `replace` in the interpreter `x`, for a command of `it`. False when a
+/// script deleted `x`: its memory is free then.
+pub fn replaceIn(it: *Interp, x: *Interp, name: []const u8, last: *?*interp.Command) Error!bool {
+    if (!x.commands.contains(name)) return true;
+    last.* = (if (it == x) try replace(x, name) else try @import("event.zig").within(it, x, replaceGlobal, .{ x, name }) orelse return false);
+    return true;
+}
+
+/// The new command `c` with the key `name` takes the imports of the
+/// command `prev` that it replaces, as in Tcl: the key of each import gets
+/// the new command. `name` itself is no import any more.
+pub fn takeImports(it: *Interp, name: []const u8, prev: ?*interp.Command, c: *interp.Command) Error!void {
+    _ = it.import_from.remove(name);
+    const old = prev orelse return;
+    it.epoch += 1;
+    if (!old.imported or !eql(old.name, name)) return;
+    c.imported = true;
+    try chargeEntries(it, it.commands.count());
+    var iter = it.commands.iterator();
+    while (iter.next()) |e| if (e.value_ptr.* == old) {
+        e.value_ptr.* = c;
+    };
+}
+
 fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("proc name args body");
     const a = it.alloc();
@@ -945,11 +1004,9 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         break :own q;
     };
     try @import("builtinens.zig").defining(it, name);
-    var prev = it.commands.get(name);
-    if (prev) |old| {
-        try trace.commandEvent(it, old, name, "", 2);
-        // A trace can delete the command or put another one in its place.
-        prev = it.commands.get(name);
+    var prev: ?*interp.Command = null;
+    if (it.commands.contains(name)) {
+        prev = try replace(it, name);
         // The delete trace can delete the namespace of the proc. The new
         // proc keeps it (Bug 0e4d88b650, Tcl_CreateObjCommand). A
         // template has the name already and is not written.
@@ -962,22 +1019,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // (`Interp.addCommand`). A replaced proc changes it below.
     try it.addCommand(name, c, false);
     if (tmpl) |tp| try @import("proctmpl.zig").used(it, c, tp);
-    // The command that the proc replaces is deleted, as in Tcl: its
-    // delete proc runs, and the command of a child deletes the child.
-    if (prev) |old| if (old.on_delete) |f| f(it, old);
-    // A proc over an import key: the key is no longer an import.
-    _ = it.import_from.remove(name);
-    // The imports of a command that the proc replaces go to the proc, as
-    // in Tcl: the key of each import gets the new command.
-    if (prev) |old| if (old.imported and eql(old.name, name)) {
-        c.imported = true;
-        try chargeEntries(it, it.commands.count());
-        var iter = it.commands.iterator();
-        while (iter.next()) |e| if (e.value_ptr.* == old) {
-            e.value_ptr.* = c;
-        };
-    };
-    if (prev != null) it.epoch += 1;
+    try takeImports(it, name, prev, c);
     if (@import("probe.zig").enabled and it.traces.probes != null) @import("probe.zig").procDefined(it, name, p);
     return Value.empty;
 }
@@ -1089,21 +1131,18 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (!own or it.commands.get(c.name) != c) return Value.empty;
             old = c.name;
         }
+        endCommand(it, old, c);
+        // The end of an object removes its command. A script of the end can
+        // put a new command in its place, which stays.
+        if (it.commands.get(old)) |now| {
+            if (now != c) return Value.empty;
+        } else try it.commands.put(it.alloc(), old, c);
     };
     const kv = it.commands.fetchRemove(old) orelse
         return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", try it.str(argv[1]) }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", try it.str(argv[1]) });
     it.epoch += 1;
     try @import("builtinens.zig").replaced(it, kv.value);
     if (new.len == 0) {
-        if (kv.value.on_delete) |f| f(it, kv.value);
-        coro.commandGone(it, kv.value);
-        if (comptime features.on("oo")) {
-            // The command of an object stays while its destructor runs.
-            const is_obj = @import("oo.zig").isObjectCommand(kv.value);
-            if (is_obj) try it.commands.put(it.alloc(), kv.key, kv.value);
-            @import("oo.zig").commandGone(it, kv.value);
-            if (is_obj and it.commands.get(kv.key) == kv.value) _ = it.commands.remove(kv.key);
-        }
         // The imports of a deleted command go away.
         if (eql(kv.value.name, old)) {
             var gone: std.ArrayList([]const u8) = .empty;

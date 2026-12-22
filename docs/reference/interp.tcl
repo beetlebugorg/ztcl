@@ -166,7 +166,7 @@ command interp {
         synopsis {interp alias SRCPATH SRCCMD TARGETPATH TARGETCMD ?ARG ...?}
         summary {Makes, reads, or removes a command of one interpreter that runs a command of another.}
         description {
-            With a target, makes the command SRCCMD in the interpreter of SRCPATH. A call of SRCCMD runs TARGETCMD in the interpreter of TARGETPATH, with the ARG words first and the words of the call after them, and gives its result. TARGETCMD runs at the global level of its interpreter, so a child can run a command of the parent that the child does not have. An alias replaces a command of the same name.
+            With a target, makes the command SRCCMD in the interpreter of SRCPATH. A call of SRCCMD runs TARGETCMD in the interpreter of TARGETPATH, with the ARG words first and the words of the call after them, and gives its result. TARGETCMD runs at the global level of its interpreter, so a child can run a command of the parent that the child does not have. An alias deletes a command of the same name and takes its place.
 
             With only SRCPATH and SRCCMD, gives the target words of the alias: TARGETCMD and the ARG words. A name that is no alias gives an empty string. With an empty word in place of the target, removes the alias.
 
