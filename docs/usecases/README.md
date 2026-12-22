@@ -4,6 +4,8 @@ ztcl is a Tcl interpreter that runs scripts with limits. A script gets only the 
 
 Some pages show parts of ztcl that you can use today. Other pages show a prototype: a small program that shows what is possible, with its source in [`examples/usecases`](../../examples/usecases). Each page says which parts are a prototype.
 
+[Why ztcl](../why/README.md) gives the reasons to choose ztcl, with the proof of each one.
+
 | Page | What you can build |
 |---|---|
 | [Run untrusted code](untrusted-code.md) | A program that runs plugins that it does not trust, each in an isolated thread with its own limits. |
