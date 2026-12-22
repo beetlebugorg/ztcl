@@ -6,7 +6,7 @@
 #
 #   tclsh tools/bloat.tcl ?-root DIR? deps
 #   tclsh tools/bloat.tcl ?-root DIR? libs FILE...
-#   tclsh tools/bloat.tcl ?-root DIR? size FILE|FOLDER...
+#   tclsh tools/bloat.tcl ?-root DIR? size VERSION FILE|FOLDER...
 #   tclsh tools/bloat.tcl ?-root DIR? start KIND FILE
 #
 # deps: each package of build.zig.zon has a row with its license and its
@@ -17,7 +17,9 @@
 #   its data, to open it later, has a row `lib load` or `lib open`.
 #   tools/pe-imports.tcl checks a program of Windows.
 # size: each file of a release has a budget: the bytes of its row and the
-#   margin of the list.
+#   margin of the list. The names of the rows have no version: VERSION is
+#   the word of the file names that the check leaves out, such as
+#   1.0.0-beta.26, or main in a dry run of a branch.
 # start: the user instructions of one run of FILE with the arguments of
 #   the row `run` are at most the count of the row `start KIND` for its CPU,
 #   and the margin. The count depends on the program, and a busy machine
@@ -299,14 +301,21 @@ proc bloat::libs {path} {
 
 # ---- size ----------------------------------------------------------------
 
-proc bloat::size {path} {
+proc bloat::size {version path} {
     variable rows
     if {[file isdirectory $path]} {
-        foreach f [lsort [glob -nocomplain -types f -directory $path *]] {size $f}
+        foreach f [lsort [glob -nocomplain -types f -directory $path *]] {size $version $f}
         return
     }
-    # The name with no version.
-    regsub -- {-[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9]+)?)?(?=[-.])} [file tail $path] {} name
+    # The name with no version: -VERSION before a - or a dot.
+    set name [file tail $path]
+    foreach end {- .} {
+        set i [string first -$version$end $name]
+        if {$i >= 0} {
+            set name [string replace $name $i [expr {$i + [string length $version]}]]
+            break
+        }
+    }
     foreach row $rows(nosize) {
         if {[string match [lindex $row 0] $name]} return
     }
@@ -406,15 +415,16 @@ proc bloat::main {argv} {
     }
     set args [lassign $argv cmd]
     set n [llength $args]
-    if {!(($cmd eq "deps" && $n == 0) || ($cmd in {libs size} && $n > 0) || ($cmd eq "start" && $n == 2))} {
-        puts stderr "usage: tools/bloat.tcl ?-root DIR? deps | libs FILE... | size FILE|FOLDER... | start KIND FILE"
+    if {!(($cmd eq "deps" && $n == 0) || ($cmd eq "libs" && $n > 0) || ($cmd eq "size" && $n > 1) || ($cmd eq "start" && $n == 2))} {
+        puts stderr "usage: tools/bloat.tcl ?-root DIR? deps | libs FILE... | size VERSION FILE|FOLDER... | start KIND FILE"
         return 2
     }
     if {[catch {
         load
         switch -- $cmd {
             deps {deps}
-            libs - size {foreach f $args {$cmd $f}}
+            libs {foreach f $args {libs $f}}
+            size {foreach f [lrange $args 1 end] {size [lindex $args 0] $f}}
             start {start {*}$args}
         }
     } message]} {FAIL $message}

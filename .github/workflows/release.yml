@@ -348,7 +348,7 @@ jobs:
           test "$n" -eq 16 || test "$n" -eq 33
           # Each file is in its budget (ci/bloat.txt, ztcl#188).
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-          tclsh tools/bloat.tcl size dist
+          tclsh tools/bloat.tcl size "${TAG#v}" dist
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
       # A run by hand from a branch never publishes, so a test of this
       # file on a branch cannot change a release.
