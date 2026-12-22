@@ -11,6 +11,9 @@ pub const features_table = @import("src/features_table.zig");
 /// version of the macOS library.
 const ApiLevel = struct { dll: []const u8, compat: []const u8, current: []const u8 };
 
+/// The levels of `zig build libztcl-all`.
+const api_levels = [_][]const u8{ "8.6", "9.0", "9.1" };
+
 fn apiLevel(text: []const u8) ?ApiLevel {
     if (std.mem.eql(u8, text, "8.6")) return .{ .dll = "tcl86t", .compat = "8.6.0", .current = "8.6.16" };
     if (std.mem.eql(u8, text, "9.0")) return .{ .dll = "tcl90", .compat = "9.0.0", .current = "9.0.4" };
@@ -128,12 +131,11 @@ pub fn build(b: *std.Build) void {
     // of `load`, and the release of `Tcl_CreateInterp` (src/cext/api.zig,
     // ztcl#1359, ztcl#1904).
     const tcl_api = b.option([]const u8, "tcl-api", "The Tcl C API level of libztcl and of load: 9.1 (the default), 9.0, or 8.6") orelse "9.1";
-    const api_level = apiLevel(tcl_api) orelse {
+    if (apiLevel(tcl_api) == null) {
         std.debug.print("-Dtcl-api must be 8.6, 9.0, or 9.1\n", .{});
         std.process.exit(1);
-    };
+    }
     gc_options.addOption([]const u8, "tcl_api", tcl_api);
-    lib_options.addOption([]const u8, "tcl_api", tcl_api);
     const jit_backend = (t.cpu.arch == .x86_64 and (t.os.tag == .linux or t.os.tag == .windows)) or (t.cpu.arch == .aarch64 and (t.os.tag == .linux or t.os.tag == .macos or t.os.tag == .freestanding));
     // `-Ddrop=a,b` leaves out the features of src/features_table.zig:
     // groups of commands, capabilities, modules, and the JIT. It is the
@@ -220,6 +222,10 @@ pub fn build(b: *std.Build) void {
     const tsan_plant = b.option(bool, "tsan-plant", "Plant a race for the ThreadSanitizer check") orelse false;
     gc_options.addOption(bool, "tsan_plant", tsan_plant);
     lib_options.addOption(bool, "tsan_plant", tsan_plant);
+    // The level is the last option of libztcl: `zig build libztcl-all`
+    // puts each level after the same text.
+    const lib_base = b.dupe(lib_options.contents.items);
+    lib_options.addOption([]const u8, "tcl_api", tcl_api);
     // `-Dgpu=true` links the C library, so the GPU backend of
     // `ztcl::tensor` can load libcuda.so.1 with dlopen
     // (docs/dev/tensor-gpu.md). The default runner stays static and has
@@ -508,29 +514,18 @@ pub fn build(b: *std.Build) void {
     // libtcl8.6.so (also the SONAME), libtcl8.6.dylib, or tcl86t.dll (the
     // name of a Tcl 8.6 with threads on Windows); for 9.0, libtcl9.0.so,
     // libtcl9.0.dylib, or tcl90.dll. docs/dev/libztcl.md has the steps.
-    const lib_mod = b.createModule(.{
-        .root_source_file = b.path("src/libztcl.zig"),
-        .target = target,
-        .optimize = runner_optimize,
-        .link_libc = true,
-        .pic = true,
-    });
-    lib_mod.addOptions("build_options", lib_options);
-    addVt(b, lib_mod, target, runner_optimize);
-    if (aot_region) addAotRegion(b, lib_mod, target);
-    const libztcl = b.addLibrary(.{
-        .name = if (t.os.tag == .windows) api_level.dll else b.fmt("tcl{s}", .{tcl_api}),
-        .linkage = .dynamic,
-        .root_module = lib_mod,
-    });
-    const dylib = b.fmt("libtcl{s}.dylib", .{tcl_api});
-    if (t.os.tag == .macos) {
-        libztcl.install_name = b.fmt("@rpath/{s}", .{dylib});
-        libztcl.headerpad_size = 0x1000;
-    }
-    if (t.abi.isAndroid()) {
-        androidPages(libztcl);
-        androidLibc(b, libztcl);
+    const kit_prefix = b.option([]const u8, "kit-prefix", "The prefix of libztcl that lib/tclConfig.sh names when TCL_BIN_DIR is not set (default /usr/local)") orelse "/usr/local";
+    const lib_build: LibztclBuild = .{ .target = target, .optimize = runner_optimize, .aot_region = aot_region, .kit_prefix = kit_prefix };
+    const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for the libtcl of -Dtcl-api");
+    addLibztcl(b, lib_step, lib_build, tcl_api, lib_options, "");
+    // Each level in one call (ztcl#1904), each in a folder of its own: the
+    // headers, tclConfig.sh, and tcl.pc have the same names at each level.
+    const lib_all_step = b.step("libztcl-all", "Build libztcl of each Tcl C API level: tcl8.6/, tcl9.0/, and tcl9.1/ in the prefix");
+    for (api_levels) |api| {
+        const opts = b.addOptions();
+        opts.contents.appendSlice(b.allocator, lib_base) catch @panic("OOM");
+        opts.addOption([]const u8, "tcl_api", api);
+        addLibztcl(b, lib_all_step, lib_build, api, opts, b.fmt("tcl{s}", .{api}));
     }
     // libztcl-speech: the C ABI of the speech core (src/speech/capi.zig,
     // bindings/c/ztcl/speech.h) for the C, Go, and Rust bindings.
@@ -551,32 +546,6 @@ pub fn build(b: *std.Build) void {
         const sp_step = b.step("libspeech", "Build libztcl-speech, the C ABI of ztcl::speech (bindings/c/ztcl/speech.h)");
         sp_step.dependOn(&b.addInstallArtifact(sp, .{}).step);
     }
-    const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for the libtcl of -Dtcl-api");
-    if (t.os.tag == .macos) {
-        // The linker of Zig writes no compatibility version, so the signer
-        // of src/cli/macho.zig writes both versions of the level into
-        // LC_ID_DYLIB and signs the library again.
-        const run = b.addRunArtifact(machoSigner(b));
-        run.addArgs(&.{ "--dylib-versions", api_level.compat, api_level.current });
-        run.addArtifactArg(libztcl);
-        const signed = run.addOutputFileArg(dylib);
-        run.addArg(dylib[0 .. dylib.len - ".dylib".len]);
-        lib_step.dependOn(&b.addInstallLibFile(signed, dylib).step);
-    } else lib_step.dependOn(&b.addInstallArtifact(libztcl, .{}).step);
-    // libtommath.dll of the 9 levels on Windows (ztcl#1363): the bignum
-    // functions with the names of libtommath, as jumps to the Tcl DLL.
-    if (t.os.tag == .windows and api_level.compat[0] == '9') {
-        const tm = b.addLibrary(.{ .name = "libtommath", .linkage = .dynamic, .root_module = b.createModule(.{
-            .root_source_file = b.path("src/libtommath.zig"),
-            .target = target,
-            .optimize = runner_optimize,
-        }) });
-        tm.root_module.linkLibrary(libztcl);
-        lib_step.dependOn(&b.addInstallArtifact(tm, .{}).step);
-    }
-    // The kit has the headers and the files of Tcl 8.6 or 9.1. The kit
-    // of 9.0 comes with its slot table (ztcl#1904).
-    if (!std.mem.eql(u8, tcl_api, "9.0")) addKit(b, lib_step, target, tcl_api, api_level);
     // The interactive shell of the `ztcl` program.
     const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/shell_tests.zig"),
@@ -1659,13 +1628,100 @@ fn androidLibc(b: *std.Build, c: *std.Build.Step.Compile) void {
     c.setLibCFile(b.addWriteFiles().add("android-libc.txt", text));
 }
 
+/// The build of libztcl that each level shares.
+const LibztclBuild = struct {
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    aot_region: bool,
+    /// `-Dkit-prefix`.
+    kit_prefix: []const u8,
+};
+
+/// The folder `dir` of an install in the folder `sub` of the prefix, or
+/// the folder of the prefix itself when `sub` is empty.
+fn subDir(b: *std.Build, sub: []const u8, dir: std.Build.InstallDir) std.Build.InstallDir {
+    if (sub.len == 0) return dir;
+    return .{ .custom = switch (dir) {
+        .prefix => sub,
+        .lib => b.pathJoin(&.{ sub, "lib" }),
+        .bin => b.pathJoin(&.{ sub, "bin" }),
+        .header => b.pathJoin(&.{ sub, "include" }),
+        .custom => |c| b.pathJoin(&.{ sub, c }),
+    } };
+}
+
+/// Installs a library in the folder `sub` of the prefix: a DLL in bin,
+/// and each other library in lib.
+fn installLib(b: *std.Build, lib: *std.Build.Step.Compile, sub: []const u8) *std.Build.Step {
+    if (sub.len == 0) return &b.addInstallArtifact(lib, .{}).step;
+    return &b.addInstallArtifact(lib, .{
+        .dest_dir = .{ .override = subDir(b, sub, if (lib.isDll()) .bin else .lib) },
+        .implib_dir = if (lib.producesImplib()) .{ .override = subDir(b, sub, .lib) } else .default,
+    }).step;
+}
+
+/// Adds libztcl of the level `api` and its kit to `step`, in the folder
+/// `sub` of the prefix.
+fn addLibztcl(b: *std.Build, step: *std.Build.Step, c: LibztclBuild, api: []const u8, options: *std.Build.Step.Options, sub: []const u8) void {
+    const t = c.target.result;
+    const level = apiLevel(api).?;
+    const mod = b.createModule(.{
+        .root_source_file = b.path("src/libztcl.zig"),
+        .target = c.target,
+        .optimize = c.optimize,
+        .link_libc = true,
+        .pic = true,
+    });
+    mod.addOptions("build_options", options);
+    addVt(b, mod, c.target, c.optimize);
+    if (c.aot_region) addAotRegion(b, mod, c.target);
+    const lib = b.addLibrary(.{
+        .name = if (t.os.tag == .windows) level.dll else b.fmt("tcl{s}", .{api}),
+        .linkage = .dynamic,
+        .root_module = mod,
+    });
+    if (t.abi.isAndroid()) {
+        androidPages(lib);
+        androidLibc(b, lib);
+    }
+    if (t.os.tag == .macos) {
+        const dylib = b.fmt("libtcl{s}.dylib", .{api});
+        lib.install_name = b.fmt("@rpath/{s}", .{dylib});
+        lib.headerpad_size = 0x1000;
+        // The linker of Zig writes no compatibility version, so the signer
+        // of src/cli/macho.zig writes both versions of the level into
+        // LC_ID_DYLIB and signs the library again.
+        const run = b.addRunArtifact(machoSigner(b));
+        run.addArgs(&.{ "--dylib-versions", level.compat, level.current });
+        run.addArtifactArg(lib);
+        const signed = run.addOutputFileArg(dylib);
+        run.addArg(dylib[0 .. dylib.len - ".dylib".len]);
+        step.dependOn(&b.addInstallFileWithDir(signed, subDir(b, sub, .lib), dylib).step);
+    } else step.dependOn(installLib(b, lib, sub));
+    // libtommath.dll of the 9 levels on Windows (ztcl#1363): the bignum
+    // functions with the names of libtommath, as jumps to the Tcl DLL.
+    if (t.os.tag == .windows and api[0] == '9') {
+        const tm = b.addLibrary(.{ .name = "libtommath", .linkage = .dynamic, .root_module = b.createModule(.{
+            .root_source_file = b.path("src/libtommath.zig"),
+            .target = c.target,
+            .optimize = c.optimize,
+        }) });
+        tm.root_module.linkLibrary(lib);
+        step.dependOn(installLib(b, tm, sub));
+    }
+    // The kit has the headers and the files of Tcl 8.6 or 9.1. The
+    // headers of 9.0 are not in packaging/libztcl.
+    if (!std.mem.eql(u8, api, "9.0")) addKit(b, step, c.target, api, level, c.kit_prefix, sub);
+}
+
 /// The development kit of libztcl (docs/libztcl.md): the headers of Tcl
 /// 9.1.0 (or 8.6.16) in include and include/tcl9.1 (or include/tcl8.6),
 /// the stub library lib/libtclstub.a (or lib/libtclstub8.6.a),
 /// lib/tclConfig.sh for TEA, and lib/pkgconfig/tcl.pc and ztcl.pc.
 /// tclConfig.sh finds the prefix from TCL_BIN_DIR, else uses
 /// `-Dkit-prefix`. The .pc files find the prefix from their own folder.
-fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget, api: []const u8, level: ApiLevel) void {
+/// With `sub`, the kit goes in that folder of the prefix.
+fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget, api: []const u8, level: ApiLevel, kit_prefix: []const u8, sub: []const u8) void {
     const os = target.result.os.tag;
     const nine = api[0] == '9';
     // The names of Tcl on Windows: tcl86t.lib or tcl91.lib, the import
@@ -1681,21 +1737,21 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         .pic = true,
         .strip = true,
     }) });
-    step.dependOn(&b.addInstallArtifact(stub, .{}).step);
+    step.dependOn(installLib(b, stub, sub));
     // Debian and Homebrew put the headers in include/tclX.Y, and Arch and
     // the build of Tcl in include. A configure script of TEA looks in
     // both, so the kit has both.
     const inc_sub = b.fmt("tcl{s}", .{api});
-    for ([_][]const u8{ inc_sub, "" }) |sub| {
+    for ([_][]const u8{ inc_sub, "" }) |inc| {
         step.dependOn(&b.addInstallDirectory(.{
             .source_dir = b.path(if (nine) "packaging/libztcl/include9.1" else "packaging/libztcl/include"),
-            .install_dir = .header,
-            .install_subdir = sub,
+            .install_dir = subDir(b, sub, .header),
+            .install_subdir = inc,
         }).step);
     }
-    step.dependOn(&b.addInstallFileWithDir(b.path("licenses/tcl-license.txt"), .prefix, "share/doc/libztcl/tcl-license.txt").step);
+    step.dependOn(&b.addInstallFileWithDir(b.path("licenses/tcl-license.txt"), subDir(b, sub, .prefix), "share/doc/libztcl/tcl-license.txt").step);
 
-    const prefix = b.option([]const u8, "kit-prefix", "The prefix of libztcl that lib/tclConfig.sh names when TCL_BIN_DIR is not set (default /usr/local)") orelse "/usr/local";
+    const prefix = if (sub.len == 0) kit_prefix else b.fmt("{s}/{s}", .{ kit_prefix, sub });
     const mac = os == .macos;
     const so = if (mac) ".dylib" else if (win) ".dll" else ".so";
     const cfg = b.fmt(
@@ -1775,7 +1831,7 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         .search = if (mac or win) "" else "\"-Wl,-rpath,${LIB_RUNTIME_DIR}\"",
     });
     const wf = b.addWriteFiles();
-    step.dependOn(&b.addInstallFileWithDir(wf.add("tclConfig.sh", cfg), .lib, "tclConfig.sh").step);
+    step.dependOn(&b.addInstallFileWithDir(wf.add("tclConfig.sh", cfg), subDir(b, sub, .lib), "tclConfig.sh").step);
     for ([_][2][]const u8{ .{ "tcl", "Tool Command Language, as ztcl" }, .{ "ztcl", b.fmt("ztcl with the C API of Tcl {s}", .{api}) } }) |pc| {
         const text = b.fmt(
             \\prefix=${{pcfiledir}}/../..
@@ -1792,7 +1848,7 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
             \\Cflags: -I${{includedir}}
             \\
         , .{ .api = api, .libfile = if (win) b.fmt("{s}.dll", .{level.dll}) else b.fmt("libtcl{s}{s}", .{ api, so }), .lib = lib_name, .stub = stub_name, .name = pc[0], .desc = pc[1], .v = if (std.mem.eql(u8, pc[0], "tcl")) level.current else ztcl_version });
-        step.dependOn(&b.addInstallFileWithDir(wf.add(b.fmt("{s}.pc", .{pc[0]}), text), .lib, b.fmt("pkgconfig/{s}.pc", .{pc[0]})).step);
+        step.dependOn(&b.addInstallFileWithDir(wf.add(b.fmt("{s}.pc", .{pc[0]}), text), subDir(b, sub, .lib), b.fmt("pkgconfig/{s}.pc", .{pc[0]})).step);
     }
 }
 

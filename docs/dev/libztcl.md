@@ -15,6 +15,8 @@ The step writes `zig-out/lib/libtcl8.6.so` on Linux (the SONAME is `libtcl8.6.so
 
 ### API levels
 
+`zig build libztcl-all` builds the three levels in one call, each in its folder of the prefix: `tcl8.6/`, `tcl9.0/`, and `tcl9.1/` (ztcl#1904). No library exports two levels: a name such as `Tcl_NewStringObj` has a length of 4 bytes at 8.6 and of 8 bytes at 9. `tools/libztcl/levels.tcl PREFIX` builds `tests/libztcl/level.c` with the headers of each level, runs it on the library, and checks the patch level and a `Tcl_Size`. It skips 9.0, whose headers are not in `packaging/libztcl/` (ztcl#1366). `api.sh 9.0` checks that level with headers that it downloads, and `size9.sh` with C tests that need no header of Tcl 9.
+
 Each level has its own stubs tables (ztcl#1360): `src/cext/table.zig` uses the slot file of `api.level` (`slots.zig`, `slots_9_0.zig`, or `slots_9_1.zig`, from `tools/cext/stubs.tcl`). The library exports the names of those tables, so a name of one level only is an export of that level only, and the table that `Tcl_InitStubs` gives a package has the magic of the level.
 
 | | 8.6 | 9.0 | 9.1 |
