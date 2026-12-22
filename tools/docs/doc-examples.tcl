@@ -3,12 +3,16 @@
 #
 # Runs the examples of the reference pages of the modules.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--shard I/N? ?--reference? docs/modules/NAME.md ...
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--jobs N? ?--shard I/N? ?--reference? docs/modules/NAME.md ...
+#
+# --jobs N runs N parts at the same time, each in its own process. 0 is
+# one part for each core.
 #
 # --shard I/N runs part I of N (I from 0): the units are the entries of
 # the command reference, the lessons, and the examples of the pages, in
 # their order, and part I runs each unit whose number modulo N is I. The
-# N parts together run each unit once, so CI runs them at the same time.
+# N parts together run each unit once, so CI runs them on more than one
+# machine.
 #
 # On Windows, a program of exec gets only the variables of --exec-env,
 # and an example with a socket or a temporary file needs SystemRoot,
@@ -414,15 +418,13 @@ proc docex::mine {} {
 proc docex::reference {runner} {
     set count 0
     set fail 0
+    # The entries in the Tcl format. One refdoc.tcl runs them all: each
+    # start of refdoc.tcl loads each file of docs/reference/.
+    set names {}
     foreach e [reference::parse] {
         if {![mine]} continue
         if {[dict exists $e format] && [dict get $e format] == 2} {
-            lassign [reference::refdoc check $runner [dict get $e name]] code out
-            foreach line [split [string map [list \r\n \n] $out] \n] {
-                if {[string range $line 0 3] eq "FAIL"} { puts $line }
-            }
-            if {[regexp -line {^(\d+) examples and errors} $out -> n]} { incr count $n }
-            if {$code != 0} { set fail 1 }
+            lappend names [dict get $e name]
             continue
         }
         if {[dict exists $e cap] && ![dict exists $e flags]} continue
@@ -435,13 +437,74 @@ proc docex::reference {runner} {
         incr count $n
         if {$bad} { set fail 1 }
     }
+    if {[llength $names]} {
+        lassign [reference::refdoc check $runner {*}$names] code out
+        set out [string map [list \r\n \n] $out]
+        # refdoc.tcl prints the failures at its end, before the count.
+        set at [expr {[string range $out 0 4] eq "FAIL " ? 0 : [string first "\nFAIL " $out] + 1}]
+        set shown [expr {[string range $out $at $at+4] eq "FAIL "}]
+        if {$shown} {
+            puts [string trimright [regsub -line {^\d+ examples and errors.*$} [string range $out $at end] {}]]
+        }
+        if {[regexp -line {^(\d+) examples and errors} $out -> n]} {
+            incr count $n
+        } else {
+            set code 1
+        }
+        if {$code != 0} {
+            set fail 1
+            if {!$shown} { puts "FAIL docs/reference: refdoc.tcl check: [string range $out end-2000 end]" }
+        }
+    }
     return [list $count $fail]
+}
+
+# Runs the parts of the arguments `rest` in `jobs` processes at the same
+# time, and joins their reports. Gives 1 when a part fails.
+proc docex::parallel {jobs runner rest} {
+    lassign {0 1} si sn
+    if {[lindex $rest 0] eq "--shard"} {
+        if {![regexp {^(\d+)/(\d+)$} [lindex $rest 1] -> si sn] || $sn < 1 || $si >= $sn} {
+            puts "bad shard \"[lindex $rest 1]\": should be I/N with 0 <= I < N"
+            return 2
+        }
+        set rest [lrange $rest 2 end]
+    }
+    set env_flags {}
+    foreach pair $::reference::exec_env { lappend env_flags --exec-env $pair }
+    set pipes {}
+    for {set k 0} {$k < $jobs} {incr k} {
+        # Part SI of SN is the parts SI, SI + SN, ... of SN * JOBS.
+        set part [expr {$si + $k * $sn}]/[expr {$sn * $jobs}]
+        set cmd [list [reference::runner] --allow file,channels,exec {*}$env_flags --tclsh [file normalize [info script]] $runner {*}$env_flags --shard $part {*}$rest 2>@1]
+        set ch [open |$cmd r]
+        fconfigure $ch -encoding utf-8
+        lappend pipes $part $ch
+    }
+    set count 0
+    set fail 0
+    foreach {part ch} $pipes {
+        set out [string trimright [read $ch]]
+        set failed [catch {close $ch}]
+        set lines [split $out \n]
+        if {[regexp {^(\d+) examples, } [lindex $lines end] -> n]} {
+            incr count $n
+            set lines [lrange $lines 0 end-1]
+        } else {
+            puts "FAIL part $part gave no count"
+            set failed 1
+        }
+        if {[llength $lines]} { puts [join $lines \n] }
+        if {$failed} { set fail 1 }
+    }
+    puts "$count examples, [expr {$fail ? "a failure" : "all pass"}]"
+    return $fail
 }
 
 proc docex::main {argv} {
     variable root
     if {[llength $argv] < 1} {
-        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--shard I/N? ?--reference? PAGE ..."
+        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--jobs N? ?--shard I/N? ?--reference? PAGE ..."
         return 2
     }
     set runner [file normalize [lindex $argv 0]]
@@ -453,6 +516,16 @@ proc docex::main {argv} {
     while {[lindex $pages 0] eq "--exec-env" && [llength $pages] > 1} {
         lappend ::reference::exec_env [lindex $pages 1]
         set pages [lrange $pages 2 end]
+    }
+    if {[lindex $pages 0] eq "--jobs"} {
+        set jobs [lindex $pages 1]
+        if {![regexp {^\d+$} $jobs]} {
+            puts "bad job count \"$jobs\": should be 0 or more"
+            return 2
+        }
+        if {$jobs == 0 && [catch {exec nproc} jobs] && [catch {exec sysctl -n hw.ncpu} jobs]} { set jobs 4 }
+        set pages [lrange $pages 2 end]
+        if {$jobs > 1} { return [parallel $jobs $runner $pages] }
     }
     variable shard {0 1}
     variable unit 0

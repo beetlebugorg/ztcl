@@ -267,19 +267,19 @@ proc refdoc::sandbox {} {
     return $i
 }
 
-# Runs one file in a sandbox. Gives the node of its command.
+# Runs one file in the sandbox. Gives the node of its command. The files
+# share one sandbox: its only commands are the keys, which keep no state
+# there, and a new safe interp for each file was most of the load time.
 proc refdoc::loadfile {path} {
     variable doc
     variable top
     variable stack {}
     set top ""
-    set doc [sandbox]
+    if {![info exists doc]} { set doc [sandbox] }
     try {
         interp eval $doc [readfile $path]
     } on error {msg} {
         error "[file tail $path]: $msg"
-    } finally {
-        interp delete $doc
     }
     if {$top eq ""} { error "[file tail $path]: no command" }
     put $top file "docs/reference/[file tail $path]"

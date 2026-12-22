@@ -39,13 +39,13 @@ command after {
     example {after 10; set waited yes} yes -note {With no script, after waits and then returns.}
     example {
         set ::log {}
-        after 10 lappend ::log ten
-        after 5 lappend ::log five
+        after 200 lappend ::log second
+        after 100 lappend ::log first
         after idle lappend ::log idle
-        after 20 {set ::done 1}
+        after 300 {set ::done 1}
         vwait ::done
         set ::log
-    } {idle five ten}
+    } {idle first second}
     example {after 10 [list set ::msg "hi there"]; vwait msg; set msg} {hi there} -note {list keeps the value one word.}
     example {
         proc tick {n} {
@@ -110,8 +110,7 @@ command after {
         example {
             set ::log {}
             after 0 lappend ::log timer
-            after idle lappend ::log idle
-            after 10 {set ::done 1}
+            after idle {lappend ::log idle; set ::done 1}
             vwait ::done
             set ::log
         } {timer idle} -note {A timer of 0 ms is ready at once, so it runs before the idle script.}
