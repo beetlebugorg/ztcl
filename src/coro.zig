@@ -75,6 +75,9 @@ pub const Coro = struct {
     saved: Saved,
     /// The depth of the frames of the coroutine.
     depth: u32 = 0,
+    /// The levels of `Interp.lev` of the coroutine: a suspended
+    /// coroutine adds no level to its resumer.
+    lev: u32 = 0,
     /// The depth of the resumer during a run: the frames of the
     /// coroutine count from it, and each resume can have its own.
     base: u32 = 0,
@@ -320,11 +323,15 @@ fn enter(it: *Interp, c: *Coro) void {
     const outer = it.depth;
     c.base = outer;
     it.depth += c.depth;
+    const outer_lev = it.lev;
+    it.lev += c.lev;
     exchange(it, &c.saved);
     swap(&c.caller_sp, c.sp);
     exchange(it, &c.saved);
     c.depth = it.depth - outer;
     it.depth = outer;
+    c.lev = it.lev - outer_lev;
+    it.lev = outer_lev;
     it.coro = c.prev;
     c.running = false;
 }
