@@ -25,6 +25,7 @@ const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const cmds = @import("cmds.zig");
 const child = @import("child.zig");
+const chan = @import("chan.zig");
 const trace = @import("trace.zig");
 const sys = @import("sys.zig");
 const thread = @import("thread.zig");
@@ -237,34 +238,54 @@ pub fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught 
 /// `held` is a value of `Interp.hold` that has the script. Its hold ends
 /// here, before `leave` can free `x`.
 fn runGlobalOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!?cmds.Caught {
+    const c = try within(cur, x, caughtGlobal, .{ x, text, held });
+    // `within` of a caller still has the memory of `x`. A deleted
+    // interpreter has no result and no background error.
+    return if (x == cur and deleted(x)) null else c;
+}
+
+/// True when a script deleted `x` or an interpreter above it.
+pub fn deleted(x: *const Interp) bool {
+    var up: ?*const Interp = x;
+    while (up) |u| : (up = u.parent) {
+        if (u.doomed) return true;
+    }
+    return false;
+}
+
+fn caughtGlobal(x: *Interp, text: []const u8, held: ?Value) Error!cmds.Caught {
     const frame = x.frame;
     const ns = x.ns;
     x.frame = &x.global;
     x.setNs("");
-    if (x == cur) {
-        defer {
-            x.frame = frame;
-            x.setNs(ns);
-        }
-        defer if (held) |v| x.release(v);
-        return try cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
+    defer {
+        x.frame = frame;
+        x.setNs(ns);
     }
+    defer if (held) |v| x.release(v);
+    return try cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
+}
+
+/// Calls `f` with `args`, which works in `x` and can run its scripts.
+/// `cur` is the interpreter that runs the loop. Gives null when a script
+/// deleted `x`: the memory of `x` is free then.
+pub fn within(cur: *Interp, x: *Interp, comptime f: anytype, args: anytype) Within(@TypeOf(f)) {
+    if (x == cur) return try @call(.auto, f, args);
     const s = child.enter(cur, x);
-    const r = cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
-    if (held) |v| x.release(v);
-    x.frame = frame;
-    x.setNs(ns);
+    const r = @call(.auto, f, args);
     // `leave` frees a deleted interpreter when its last call ends.
-    var gone = false;
-    var up: ?*Interp = x;
-    while (up) |u| : (up = u.parent) {
-        if (u.doomed) gone = true;
-    }
-    const failure: ?Error = if (r) |_| null else |e| child.passError(cur, x, e);
+    const gone = deleted(x);
+    // The error that stops the script of a deleted interpreter is no
+    // error of the loop, as in Tcl.
+    const failure: ?Error = if (r) |_| null else |e| if (e == error.OutOfMemory) e else if (gone) null else child.passError(cur, x, e);
     child.leave(cur, x, s);
     if (failure) |e| return e;
     if (gone) return null;
     return r catch unreachable;
+}
+
+fn Within(comptime F: type) type {
+    return Error!?@typeInfo(@typeInfo(F).@"fn".return_type.?).error_union.payload;
 }
 
 /// Queues a background error of `x`: the end of an event script with a
@@ -305,7 +326,7 @@ fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!vo
 /// channels, else the stderr of the embedder, else its output.
 fn errOut(x: *Interp, text: []const u8) void {
     if (chan_ok and x.chans.table.get("stderr") != null) {
-        if (@import("chan.zig").putsTo(x, "stderr", text, false)) |done| {
+        if (chan.putsTo(x, "stderr", text, false)) |done| {
             if (done) return;
         } else |_| {}
     }
@@ -474,7 +495,6 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             var probe_at: usize = 0;
             var probed: std.ArrayList(Probe) = .empty;
             if (comptime chan_ok) {
-                const chan = @import("chan.zig");
                 for (s.watches.items) |w| {
                     if (s.mask.files) break;
                     const want = chan.wanted(w.it, w.name) orelse continue;
@@ -535,7 +555,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             if (comptime chan_ok) {
                 for (s.watches.items) |w| {
                     if (s.mask.files) break;
-                    if (@import("chan.zig").extReady(w.it, w.name)) try ext_ready.append(a, w);
+                    if (chan.extReady(w.it, w.name)) try ext_ready.append(a, w);
                 }
             }
             if (ext_ready.items.len > 0) timeout = 0;
@@ -643,6 +663,10 @@ fn liveWatch(s: *State, o: Watch) bool {
     return false;
 }
 
+fn runStep(x: *Interp, f: *const fn (it: *Interp, ctx: *anyopaque) Error!void, ctx: *anyopaque) Error!void {
+    return f(x, ctx);
+}
+
 /// Runs queued events until one of them runs a handler. True when one ran.
 fn serveQueued(it: *Interp, s: *State) Error!bool {
     var at: usize = 0;
@@ -670,11 +694,15 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
                 const k = has(s.timers.items, t) orelse continue;
                 _ = s.timers.orderedRemove(k);
                 ran = true;
-                if (t.step) |f| try f(t.it, t.ctx) else try runTimer(it, t);
+                // A step can run a script of a channel handler or of
+                // `fcopy -command`, which can delete the interpreter.
+                if (t.step) |f| {
+                    _ = try within(it, t.it, runStep, .{ t.it, f, t.ctx });
+                } else try runTimer(it, t);
             },
             .chan => |c| if (comptime chan_ok) {
                 // An earlier handler can close the channel.
-                if (liveWatch(s, c.w) and try @import("chan.zig").serve(it, c.w.it, c.w.name, c.read, c.write)) ran = true;
+                if (liveWatch(s, c.w) and try within(it, c.w.it, chan.serve, .{ c.w.it, c.w.it, c.w.name, c.read, c.write }) orelse true) ran = true;
             },
             .soft => |o| if (liveWatch(s, o)) {
                 if (try o.it.soft_chans.?.serve(it, o.it, o.name)) ran = true;
@@ -686,7 +714,7 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
                 ran = true;
             },
             .ext => |o| if (comptime chan_ok) {
-                if (liveWatch(s, o) and try @import("chan.zig").extServe(it, o.it, o.name)) ran = true;
+                if (liveWatch(s, o) and try within(it, o.it, chan.extServe, .{ o.it, o.it, o.name }) orelse true) ran = true;
             },
         }
         if (ran) return true;
@@ -1101,7 +1129,7 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
             .variable => try conds.append(a, .{ .kind = .variable, .name = try it.str(argv[i + 1]) }),
             .readable, .writable => {
                 if (comptime !chan_ok) return it.fail("can't wait for a channel: no channels in this build", .{});
-                _ = try @import("chan.zig").find(it, argv[i + 1]);
+                _ = try chan.find(it, argv[i + 1]);
                 try conds.append(a, .{ .kind = if (o == .readable) .readable else .writable, .name = try it.str(argv[i + 1]) });
             },
             .end => unreachable,
@@ -1262,7 +1290,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("update", cmdUpdate);
     if (it.tcl9()) try it.register("timer", cmdTimer);
     try it.register("tcl::Bgerror", cmdBgerror);
-    if (comptime chan_ok) try it.register("fileevent", @import("chan.zig").cmdFileevent);
+    if (comptime chan_ok) try it.register("fileevent", chan.cmdFileevent);
 }
 
 // ---- The event sources of a thread ----
