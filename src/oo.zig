@@ -1418,8 +1418,8 @@ fn removeCommand(it: *Interp, o: *Object, f: interp.NativeFn) Error!void {
 }
 
 /// Ends the objects of a namespace that goes away: an object with this
-/// namespace, and each object with a command below it.
-pub fn namespaceGone(it: *Interp, space: []const u8, prefix: []const u8) Error!void {
+/// namespace, and with a `prefix`, each object with a command below it.
+pub fn namespaceGone(it: *Interp, space: []const u8, prefix: ?[]const u8) Error!void {
     const st: *State = @ptrCast(@alignCast(it.oo orelse return));
     var i: usize = 0;
     while (i < st.all.slots.items.len) {
@@ -1427,7 +1427,7 @@ pub fn namespaceGone(it: *Interp, space: []const u8, prefix: []const u8) Error!v
             i += 1;
             continue;
         };
-        const inside = eql(o.ns, space) or std.mem.startsWith(u8, o.ns, prefix) or std.mem.startsWith(u8, o.name, prefix);
+        const inside = eql(o.ns, space) or if (prefix) |p| std.mem.startsWith(u8, o.ns, p) or std.mem.startsWith(u8, o.name, p) else false;
         if (inside and canEnd(o) and o != st.object_class and o != st.class_class) {
             try destroy(it, st, o, true);
             i = 0;

@@ -6,6 +6,7 @@
 const I = @import("interp.zig");
 const Interp = I.Interp;
 const std = @import("std");
+const ns_mod = @import("../ns.zig");
 const Allocator = std.mem.Allocator;
 const value = @import("../value.zig");
 const trace = @import("../trace.zig");
@@ -165,6 +166,9 @@ pub fn findVarIn(it: *Interp, comptime keep: bool, frame: *Frame, name_in: []con
         if (std.mem.startsWith(u8, name, "::")) {
             f = &it.global;
             name = std.mem.trimStart(u8, name, ":");
+            // The full name of a variable of a namespace that ended while
+            // it ran finds nothing.
+            if (it.spaces.dying.items.len != 0 and !create and ns_mod.hides(it, name, null)) return null;
         } else if (colon + 1 < name.len and name[colon + 1] == ':' and colon < (std.mem.indexOfScalar(u8, name, '(') orelse name.len)) {
             // A relative name with a namespace: first the current
             // namespace, then, in Tcl 8.6, the global namespace.
@@ -518,7 +522,7 @@ pub fn parentNsExists(it: *Interp, name: []const u8) bool {
     var space = std.mem.trimEnd(u8, name[0..at], ":");
     if (std.mem.startsWith(u8, name, "::")) {
         space = std.mem.trimStart(u8, space, ":");
-        return space.len == 0 or it.spaces.names.contains(space);
+        return ns_mod.known(it, "::", space) catch false;
     }
     // A relative name makes its variable below the current namespace
     // only: the fall-back to the global namespace is for a lookup, not
