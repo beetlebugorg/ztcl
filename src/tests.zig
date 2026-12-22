@@ -6321,6 +6321,12 @@ test "oo: nextto from a filter to a later method (#2599)" {
     });
 }
 
+test "oo: a code of a constructor that destroyed its object (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {constructor c {my destroy; return -code $c R}}; set r {}; foreach c {error break continue return 7} {lappend r [catch {A new $c} m o] $m [dict get $o -errorcode]}; set r", "1 R NONE 1 {object deleted in constructor} {TCL OO STILLBORN} 1 {object deleted in constructor} {TCL OO STILLBORN} 1 {object deleted in constructor} {TCL OO STILLBORN} 1 {object deleted in constructor} {TCL OO STILLBORN}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
