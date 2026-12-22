@@ -270,3 +270,36 @@ test "a long series of lseq makes no list for llength, lindex, lrange, and lreve
         try std.testing.expect(it.counter.used - before < 1 << 20);
     }
 }
+
+test "lsearch: an empty list for -index is no -index (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const r = try run(&it,
+        \\set out {}
+        \\foreach s {
+        \\    {-stride 2 -index {} {a b} a}
+        \\    {-stride 2 -index {} {a b} b}
+        \\    {-stride 2 -index {} {} a}
+        \\    {-stride 2 -index {} -all -inline {a b a c} a}
+        \\    {-stride 2 -index {} -bisect {a b c d} cc}
+        \\    {-stride 2 -index 1 -index {} -exact {a b c d} c}
+        \\    {-stride 2 -index {} {a b c} a}
+        \\    {-index {} {a b} b}
+        \\    {-index {} -subindices {a b} b}
+        \\} {catch {lsearch {*}$s} m; lappend out $m}
+        \\join $out \n
+    );
+    try std.testing.expectEqualStrings(
+        \\0
+        \\-1
+        \\-1
+        \\a b a c
+        \\2
+        \\2
+        \\list size must be a multiple of the stride length
+        \\1
+        \\-subindices cannot be used without -index option
+    , r);
+}
