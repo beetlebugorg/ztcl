@@ -41,6 +41,33 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 ## HTTP
 
 - RFC 9110 (semantics), RFC 9112 (HTTP/1.1), RFC 9113 (HTTP/2), RFC 7541 (HPACK), RFC 9218 (priorities), RFC 6455 (WebSockets), RFC 8441 (WebSockets over HTTP/2), RFC 7301 (ALPN), and the HTML standard section on server-sent events.
+- RFC 9112 and RFC 9110 for `src/stdlib/http1/server.zig`, the parser of HTTP/1.1 requests and the writer of responses. The code is new, from the text of the two RFCs. The sections and the choices where an RFC gives one:
+
+  | Rule | Section | What ztcl does |
+  |---|---|---|
+  | The end of a line, a bare CR | RFC 9112, 2.2 | Refuses a bare LF, which the RFC permits a server to accept, and a bare CR. |
+  | An empty line before the request line | RFC 9112, 2.2 | Drops one. |
+  | White space after the request line | RFC 9112, 2.2 | Refuses the request. |
+  | The version | RFC 9112, 2.3 | Reads 1.0 and 1.1. Another version gives 505. |
+  | The request line | RFC 9112, 3 | One space between the parts. The limit is above the 8,000 bytes that the RFC recommends. A longer line gives 414. |
+  | The method | RFC 9112, 3.1; RFC 9110, 5.6.2 | A token. |
+  | The target | RFC 9112, 3.2.1 | The origin form only. Refuses the other three forms. |
+  | Host | RFC 9112, 3.2; RFC 9110, 7.2 | One in HTTP/1.1, and at most one in HTTP/1.0. |
+  | A space before the colon | RFC 9112, 5.1 | Refuses the request with 400. |
+  | An obsolete line fold | RFC 9112, 5.2 | Refuses the request with 400. |
+  | The bytes of a value | RFC 9110, 5.5 | Refuses each control but the tab, in a request and in a response. |
+  | The size of the fields | RFC 9110, 5.4; RFC 6585, 5 | Gives 431 above the limit. |
+  | Transfer-Encoding | RFC 9112, 6.1 and 6.3 | One `chunked` in HTTP/1.1. Another coding gives 400. |
+  | Transfer-Encoding with Content-Length | RFC 9112, 6.1 and 6.3 | Refuses the request with 400. |
+  | Content-Length | RFC 9112, 6.2 and 6.3; RFC 9110, 8.6 | Reads equal values as one. Two different values and a value that is not a number give 400. |
+  | A body above the limit | RFC 9110, 15.5.14 | Gives 413 before it reads the body. |
+  | A chunk size | RFC 9112, 7.1 | A size past 64 bits gives 413. |
+  | Chunk extensions | RFC 9112, 7.1.1 | Drops them. One limit counts them with the rest of the framing. |
+  | Trailers | RFC 9112, 7.1.2; RFC 9110, 6.5 | Checks and drops them. |
+  | `Expect: 100-continue` | RFC 9110, 10.1.1 | Sets a flag in HTTP/1.1 when a body follows. |
+  | The date | RFC 9110, 5.6.7 and 6.6.1 | Writes IMF-fixdate when the host gives a time. |
+  | A response with no body | RFC 9112, 6.3; RFC 9110, 8.6 | A status 1xx, 204, or 304 gets no body and no Content-Length. |
+  | Response splitting | RFC 9112, 11.1 | The writer refuses a field name that is not a token and a value with a control. |
 - h2spec, https://github.com/summerwind/h2spec. **License:** MIT. The HTTP/2 conformance gate, run as an outside program.
 - `hpack-test-case`, HTTP/2 Japan Community, https://github.com/http2jp/hpack-test-case. **License:** MIT. Test data: `zig build hpack-corpus -- DIR` reads its stories. The repository has no copy.
 - nghttp2, https://nghttp2.org. **License:** MIT. `h2load` and the reference server `nghttpd` in the benchmarks only.
