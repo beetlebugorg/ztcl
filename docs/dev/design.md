@@ -220,7 +220,7 @@ A namespace is a prefix of names (`ns.zig`).
 `regex.zig` parses a pattern to a tree. It accepts the advanced, extended, basic, and literal syntaxes of `re_syntax.n`, with the embedded options, lookahead, and back references.
 
 - A Thompson simulation finds the leftmost match and its longest end, or its shortest end when the first quantifier is non-greedy. Its time is the program size times the text length.
-- A second pass splits the known span over the tree to find the capture groups. Each part of a concatenation takes the longest or shortest length that leaves a match for the rest. A table of failed spans keeps this pass polynomial.
+- A second pass splits the known span over the tree to find the capture groups. Each part of a concatenation takes the longest or shortest length that leaves a match for the rest. A table of failed spans keeps this pass polynomial. A group with a minimum count of 1 or more splits as the passes before the last one, and the last pass, which gives the text of the group.
 - A pattern with a back reference has no simulation. It searches with the second pass alone, and the compute limit bounds it.
 - Each 32 compute units of a matcher use one step of the compute limit. A repeat count is at most 255, and a program has at most 40 000 instructions.
 - Positions count characters. A cache with 64 places keeps the compiled patterns.
