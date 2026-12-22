@@ -18,7 +18,7 @@ command exec {
     description {
         Runs a pipeline of host programs and gives the standard output of the last program, with its last newline removed. The words of ARG are the programs, their arguments, and the words of redirection. Each program runs directly from its words, with no shell, so a word such as `*` or `$HOME` goes to the program as it is.
 
-        `exec` is not sandboxed. A program runs outside the root folder and outside the compute, memory, and nesting limits of the interpreter, with the full power of the user that runs the embedder. The command exists only with the capability `exec`. Turn it on only for scripts that you trust. `file` does not turn on `exec`. The embedder can give a list of the programs that a script can run (`--exec-allow`), the environment of each program (`--exec-env`), and a time limit for each pipeline (`--exec-timeout`). [Run programs](processes/) is the guide.
+        `exec` is not sandboxed. A program runs outside the root folder and outside the compute, memory, and nesting limits of the interpreter, with the full power of the user that runs the embedder. The command exists only with the capability `exec`. Turn it on only for scripts that you trust. `file` does not turn on `exec`. The embedder can give a list of the programs that a script can run (`--exec-allow`), the environment of each program (`--exec-env`, or the key `exec_env` of a project), and a time limit for each pipeline (`--exec-timeout`). [Run programs](processes/) is the guide.
 
         These words of ARG are not arguments of a program:
 

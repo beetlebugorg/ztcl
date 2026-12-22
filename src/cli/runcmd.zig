@@ -112,7 +112,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     const has_ext = for (entries.items) |e| {
         if (std.mem.eql(u8, e.name, extensions.loader_name)) break true;
     } else false;
-    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
+    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net, .exec_env = if (proj.exec_env) |names| try std.mem.join(a, " ", names) else null };
     try entries.append(a, .{ .name = bn.manifest_name, .data = manifest.write(a) catch |e| switch (e) {
         error.BadName => return .{ .err = "a path of the project has a line end or a NUL" },
         error.OutOfMemory => return error.OutOfMemory,

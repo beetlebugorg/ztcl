@@ -1116,6 +1116,23 @@ test "exec includes env, and each program gets the array env as it is" {
     try std.testing.expectEqualStrings("ZTCL_T1179=own", (try it.programEnv(std.testing.allocator))[0]);
 }
 
+test "an empty environment of the embedder stays empty, also in a child" {
+    if (!@hasField(@FieldType(@FieldType(tcl.Interp, "hosts"), "exec"), "env")) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.hosts.env = &env_1179;
+    it.hosts.exec = .{ .env_given = true };
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.exec) | @backingInt(cap.interp));
+    try std.testing.expectEqualStrings("one", try it.str(try it.eval("set env(ZTCL_T1179)")));
+    try std.testing.expectEqual(@as(usize, 0), (try it.programEnv(std.testing.allocator)).len);
+    if (tcl.proc.supported) {
+        const script = "set s {exec /bin/sh -c {echo ${ZTCL_T1179-unset}}}; interp create c; list [eval $s] [c eval $s]";
+        try std.testing.expectEqualStrings("unset unset", try it.str(try it.eval(script)));
+    }
+}
+
 test "programEnv gives the elements of the array env and leaves out a bad name" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

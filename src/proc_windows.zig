@@ -202,6 +202,10 @@ pub const Host = struct {
     /// The environment of each program: `NAME=value` strings. A program
     /// of Windows often needs `SystemRoot`.
     env: []const [:0]const u8 = &.{},
+    /// `env` is the whole environment also when it is empty. False: an
+    /// empty `env` gets the environment of the host when the interpreter
+    /// gets `exec`.
+    env_given: bool = false,
     /// A pipeline of `&` keeps running when the interpreter ends, as in
     /// tclsh (exec.test 11.5). The `ztcl` program turns it on when it acts
     /// as tclsh; else `abandonAll` kills it.

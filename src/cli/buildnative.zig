@@ -273,12 +273,16 @@ pub const Manifest = struct {
     /// `--tensor-threads`, or 0 for the default of the library, 1
     /// (ztcl#1858).
     tensor_threads: u32 = 0,
+    /// The names of the variables of the user that a program of `exec`
+    /// gets, joined by spaces: the key `exec_env` of a project. Null: the
+    /// array `env`. Empty: no variable (ztcl#1372).
+    exec_env: ?[]const u8 = null,
 
     /// The text of the manifest. A value with a line end or a NUL gives
     /// `error.BadName`, because it can add a line, such as `allow exec`.
     pub fn write(m: Manifest, a: Allocator) (error{BadName} || Allocator.Error)![]u8 {
         for (m.scripts) |s| if (badValue(s)) return error.BadName;
-        for ([_][]const u8{ m.allow, m.root orelse "", m.read_only, m.writable, m.limits, m.net }) |v| if (badValue(v)) return error.BadName;
+        for ([_][]const u8{ m.allow, m.root orelse "", m.read_only, m.writable, m.limits, m.net, m.exec_env orelse "" }) |v| if (badValue(v)) return error.BadName;
         var out: std.ArrayList(u8) = .empty;
         for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
         if (m.allow.len > 0) try out.print(a, "allow {s}\n", .{m.allow});
@@ -290,6 +294,7 @@ pub const Manifest = struct {
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
         if (m.tensor_threads > 0) try out.print(a, "tensor_threads {d}\n", .{m.tensor_threads});
+        if (m.exec_env) |names| try out.print(a, "exec_env {s}\n", .{names});
         return out.items;
     }
 
@@ -312,11 +317,30 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
             if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
+            if (std.mem.eql(u8, key, "exec_env")) m.exec_env = val;
         }
         m.scripts = scripts.items;
         return m;
     }
 };
+
+/// The strings `NAME=value` of `pairs` whose name is in `names`, a list
+/// with spaces. The names of Windows have no regard to case.
+pub fn listedEnv(a: Allocator, pairs: []const [:0]const u8, names: []const u8) Allocator.Error![]const [:0]const u8 {
+    const windows = @import("builtin").os.tag == .windows;
+    var out: std.ArrayList([:0]const u8) = .empty;
+    for (pairs) |pair| {
+        const name = pair[0 .. std.mem.indexOfScalar(u8, pair, '=') orelse continue];
+        var words = std.mem.tokenizeScalar(u8, names, ' ');
+        while (words.next()) |w| {
+            if (if (windows) std.ascii.eqlIgnoreCase(w, name) else std.mem.eql(u8, w, name)) {
+                try out.append(a, pair);
+                break;
+            }
+        }
+    }
+    return out.items;
+}
 
 pub const manifest_name = ".ztcl/manifest";
 
@@ -360,6 +384,7 @@ pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     if (m.root) |r| try out.print(a, "root {s}\n", .{r});
     if (m.read_only.len > 0) try out.print(a, "read_only {s}\n", .{m.read_only});
     if (m.writable.len > 0) try out.print(a, "write {s}\n", .{m.writable});
+    if (m.exec_env) |names| try out.print(a, "exec_env {s}\n", .{if (names.len > 0) names else "(none)"});
     for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
     return out.items;
 }
@@ -488,6 +513,26 @@ test "buildnative: the manifest" {
     try std.testing.expectEqualStrings("script main.tcl\ntensor_threads 6\n", tt_text);
     try std.testing.expectEqual(@as(u32, 6), (try Manifest.parse(arena.allocator(), tt_text)).tensor_threads);
     try std.testing.expectEqual(@as(u32, 0), dflt.tensor_threads);
+    // The names of the environment of exec (ztcl#1372): no line is no
+    // list, and an empty line is a list with no name.
+    const ee: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = "PATH HOME" };
+    const ee_text = try ee.write(arena.allocator());
+    try std.testing.expectEqualStrings("script main.tcl\nexec_env PATH HOME\n", ee_text);
+    try std.testing.expectEqualStrings("PATH HOME", (try Manifest.parse(arena.allocator(), ee_text)).exec_env.?);
+    const none: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = "" };
+    try std.testing.expectEqualStrings("", (try Manifest.parse(arena.allocator(), try none.write(arena.allocator()))).exec_env.?);
+    try std.testing.expect(dflt.exec_env == null);
+}
+
+test "buildnative: listedEnv gives only the variables of the list" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const pairs = [_][:0]const u8{ "ZT_A=1", "ZT_AB=2", "ZT_B=x=y", "=C:=C:\\", "ZT_C" };
+    const got = try listedEnv(arena.allocator(), &pairs, "ZT_A ZT_B ZT_C ZT_NONE");
+    try std.testing.expectEqual(@as(usize, 2), got.len);
+    try std.testing.expectEqualStrings("ZT_A=1", got[0]);
+    try std.testing.expectEqualStrings("ZT_B=x=y", got[1]);
+    try std.testing.expectEqual(@as(usize, 0), (try listedEnv(arena.allocator(), &pairs, "")).len);
 }
 
 test "buildnative: the manifest has one line for each setting" {
@@ -504,6 +549,7 @@ test "buildnative: the manifest has one line for each setting" {
             .{ .writable = bad },
             .{ .limits = bad },
             .{ .net = bad },
+            .{ .exec_env = bad },
         }) |m| try std.testing.expectError(error.BadName, m.write(a));
     }
     // Each setting at once, and an unknown key.

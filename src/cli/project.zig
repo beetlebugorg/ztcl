@@ -88,6 +88,10 @@ pub const Project = struct {
     /// The host folders that `file` and the channels read and write
     /// (`--write`), in the same list as `read_only`.
     write: []const []const u8 = &.{},
+    /// The names of the variables of the user that a program of `exec`
+    /// gets, and no other. Null: the key is absent, and a program gets
+    /// the array `env`.
+    exec_env: ?[]const []const u8 = null,
     tests: []const u8 = "tests",
     icon: ?[]const u8 = null,
     /// The document types of an app (ztk#2346): each one is a dict, such as
@@ -136,7 +140,7 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, exec_env, extensions, board };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
@@ -144,7 +148,7 @@ fn kindsOf(k: Key) []const Kind {
         .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
         .name, .version, .main => &.{ .app, .tool, .firmware },
         .path => &.{ .app, .tool, .library },
-        .net, .limits, .targets, .read_only, .write => &.{ .app, .tool },
+        .net, .limits, .targets, .read_only, .write, .exec_env => &.{ .app, .tool },
         .board => &.{.firmware},
         .provides, .license => &.{.library},
         .id, .icon, .documents => &.{.app},
@@ -437,7 +441,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
         if (std.mem.indexOfScalar(Kind, kindsOf(k), kind) == null) return r.fail("the key {s} is not for a project of the kind {s}", .{ key, @tagName(kind) });
         switch (k) {
             // A list or a dict: the reader of each one checks its elements.
-            .provides, .files, .data, .allow, .read_only, .write, .limits, .documents, .extensions, .targets, .requires, .replace, .license, .@"made-by" => {},
+            .provides, .files, .data, .allow, .read_only, .write, .exec_env, .limits, .documents, .extensions, .targets, .requires, .replace, .license, .@"made-by" => {},
             .format, .kind, .name, .path, .id, .version, .tcl, .main, .board, .net, .tests, .icon => try r.line1(key, v),
         }
         switch (k) {
@@ -465,6 +469,16 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
                 for (dirs) |d| if (d.len == 0 or std.mem.indexOfScalar(u8, d, ',') != null)
                     return r.fail("bad folder \"{s}\" in {s}: must be a path with no comma", .{ d, key });
                 if (k == .write) p.write = dirs else p.read_only = dirs;
+            },
+            .exec_env => {
+                const names = try r.list(key, v);
+                for (names) |n| {
+                    const bad = n.len == 0 or for (n) |c| {
+                        if (c <= ' ' or c == '=' or c == 0x7f) break true;
+                    } else false;
+                    if (bad) return r.fail("bad name \"{s}\" in exec_env: must be the name of a variable, with no value and no space", .{n});
+                }
+                p.exec_env = names;
             },
             .limits => {
                 p.limits = try r.dict(key, v);
@@ -721,6 +735,7 @@ test "project: a line end or a NUL in a value of each key is an error" {
         .{ .kind = "tool", .key = "allow", .before = "{", .after = "}" },
         .{ .kind = "tool", .key = "read_only", .before = "{", .after = "}" },
         .{ .kind = "tool", .key = "write", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "exec_env", .before = "{", .after = "}" },
         .{ .kind = "library", .key = "provides", .before = "{", .after = "}" },
         .{ .kind = "library", .key = "license", .before = "{", .after = "}" },
         .{ .kind = "tool", .key = "made-by", .before = "{", .after = "}" },
@@ -763,6 +778,20 @@ test "project: a line end or a NUL in a value of each key is an error" {
     const p = (try read(a, "format 1\nkind app\nname a\nmain m.tcl\nread_only {\n    /usr\n    conf\n}\nlimits {\n    threads 2\n}\ndocuments {\n    {name A\n     ext b}\n}\nextensions {\n    {path x names {a\n b}}\n}\ntargets {\n    ios {\n        usage {\n camera {Scans codes.}\n }\n    }\n}")).ok;
     try testing.expectEqualStrings("conf", p.read_only[1]);
     try testing.expectEqualStrings("Scans codes.", p.targets[0].usage[0].value);
+}
+
+test "project: exec_env is a list of names of variables (#1372)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = (try read(a, "format 1\nkind tool\nname a\nmain m.tcl\nexec_env {PATH ProgramFiles(x86)}")).ok;
+    try testing.expectEqual(@as(usize, 2), p.exec_env.?.len);
+    try testing.expectEqualStrings("ProgramFiles(x86)", p.exec_env.?[1]);
+    try testing.expectEqual(@as(usize, 0), (try read(a, "format 1\nkind tool\nname a\nmain m.tcl\nexec_env {}")).ok.exec_env.?.len);
+    try testing.expect((try read(a, "format 1\nkind tool\nname a\nmain m.tcl")).ok.exec_env == null);
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nexec_env {PATH A=1}", 5, "bad name \"A=1\" in exec_env: must be the name of a variable, with no value and no space");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nexec_env {{A B}}", 5, "bad name \"A B\" in exec_env: must be the name of a variable, with no value and no space");
+    try expectErr("format 1\nkind library\nexec_env PATH", 3, "the key exec_env is not for a project of the kind library");
 }
 
 test "project: the background of a target is audio, on iOS and Android" {
