@@ -40,6 +40,6 @@ command incr {
     error {set f 1.5; incr f} {expected integer but got "1.5"} {TCL VALUE INTEGER}
     error {incr} {wrong # args: should be "incr varName ?increment?"} {TCL WRONGARGS}
     error {incr a 1 2} {wrong # args: should be "incr varName ?increment?"} {TCL WRONGARGS}
-    error {array set z {}; incr z} {can't set "z": variable is array} NONE
+    error {array set z {}; incr z} {can't set "z": variable is array} {TCL WRITE VARNAME}
     error {set n 1_000; incr n} {expected integer but got "1_000"} {TCL VALUE INTEGER} -tcl 8.6
 }

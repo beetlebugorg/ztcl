@@ -199,7 +199,7 @@ command namespace {
             namespace eval m {namespace export}
         } {add sub}
         example {namespace eval m2 {namespace export a*; namespace export b*; namespace export}} {a* b*}
-        error {namespace eval m {namespace export ::x::y}} {invalid export pattern "::x::y": pattern can't specify a namespace} NONE
+        error {namespace eval m {namespace export ::x::y}} {invalid export pattern "::x::y": pattern can't specify a namespace} {TCL EXPORT INVALID}
         option -clear {
             type flag
             summary {Empties the export list before it adds the patterns.}
@@ -233,7 +233,7 @@ command namespace {
         example {namespace eval app {namespace origin add}} ::m::add
         example {namespace eval app {namespace import ::m::_priv; info commands _priv}} {} -note {_priv is not exported.}
         error {namespace import nope::*} {unknown namespace in import pattern "nope::*"} {TCL LOOKUP NAMESPACE}
-        error {namespace eval app {proc mine {} {}}; namespace eval m {proc mine {} {}; namespace export mine}; namespace eval app {namespace import ::m::mine}} {can't import command "mine": already exists} NONE
+        error {namespace eval app {proc mine {} {}}; namespace eval m {proc mine {} {}; namespace export mine}; namespace eval app {namespace import ::m::mine}} {can't import command "mine": already exists} {TCL IMPORT OVERWRITE}
         option -force {
             type flag
             summary {Replaces a command of the same name.}

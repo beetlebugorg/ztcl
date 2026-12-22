@@ -2517,7 +2517,7 @@ inline fn runReady(it: *Interp, code: *Code, f: *jit.Fn, comptime start: bool) E
     const clean = gc.precise and it.gc.token;
     if (gc.precise) it.gc.token = false;
     try it.checkNative();
-    if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.nest >= it.max_nest) return it.levelFail();
     it.nest += 1;
     defer it.nest -= 1;
     // The clean chain of a precise build, as in `runFull`: the code of
@@ -2553,7 +2553,7 @@ fn runFull(it: *Interp, code: *Code) Error!Value {
     const clean = gc.precise and it.gc.token;
     if (gc.precise) it.gc.token = false;
     try it.checkNative();
-    if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.nest >= it.max_nest) return it.levelFail();
     it.nest += 1;
     defer it.nest -= 1;
     const outer_clean = it.gc.clean_nest;

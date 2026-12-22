@@ -348,10 +348,10 @@ pub fn builtinEnsemble(it: *Interp, c: *interp.Command, own: bool) Error!?*Ensem
 fn ensembleOption(it: *Interp, e: *Ensemble, o: []const u8, v: Value, creating: bool) Error!void {
     if (eql(o, "-map")) {
         const l = try it.list(v);
-        if (l.len % 2 != 0) return it.fail("missing value to go with key", .{});
+        if (l.len % 2 != 0) return it.failCode("TCL VALUE DICTIONARY", "missing value to go with key", .{});
         var k: usize = 1;
         while (k < l.len) : (k += 2) {
-            if ((try it.list(l[k])).len == 0) return it.fail("ensemble subcommand implementations must be non-empty lists", .{});
+            if ((try it.list(l[k])).len == 0) return it.failCode("TCL ENSEMBLE EMPTY_TARGET", "ensemble subcommand implementations must be non-empty lists", .{});
         }
         // A target name that is not absolute is qualified in the
         // current namespace, as in Tcl: the namespace of the ensemble
@@ -577,7 +577,7 @@ fn ensembleNames(it: *Interp, e: *Ensemble) Error![]const []const u8 {
 pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A map can name the ensemble itself, so each call is one level.
     try it.checkNative();
-    if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.nest >= it.max_nest) return it.levelFail();
     it.nest += 1;
     defer it.nest -= 1;
     const a = it.alloc();
@@ -813,7 +813,7 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const target = it.findCommand(first) orelse return lookupError(it, name);
     if (target.impl == .native and target.impl.native == &cmdUnknown) return lookupError(it, name);
     try it.checkNative();
-    if (it.spaces.unknown_depth >= 64) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.spaces.unknown_depth >= 64) return it.levelFail();
     it.spaces.unknown_depth += 1;
     defer it.spaces.unknown_depth -= 1;
     const words = try a.alloc(Value, handler.len + argv.len);
@@ -1355,9 +1355,9 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
             force = true;
             continue;
         }
-        if (text.len == 0) return it.fail("empty import pattern", .{});
+        if (text.len == 0) return it.failCode("TCL IMPORT EMPTY", "empty import pattern", .{});
         const tail_pat = tail(text);
-        if (tail_pat.len == 0) return it.fail("empty import pattern", .{});
+        if (tail_pat.len == 0) return it.failCode("TCL IMPORT EMPTY", "empty import pattern", .{});
         // The commands of the pattern can come from auto_index, as in
         // Tcl, which runs `auto_import` first.
         if (it.findCommand("::auto_import") != null) {
@@ -1366,10 +1366,11 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
         }
         // `::name` imports from the global namespace.
         const from = if (std.mem.startsWith(u8, text, "::") and qualifiers(text).len == 0) "" else try resolve(it, qualifiers(text));
-        if (std.mem.indexOf(u8, text, "::") == null or (from.len > 0 and !it.spaces.names.contains(from))) {
-            return it.failCode("TCL LOOKUP NAMESPACE", "unknown namespace in import pattern \"{s}\"", .{text});
+        if (std.mem.indexOf(u8, text, "::") == null) return it.failCode("TCL IMPORT ORIGIN", "no namespace specified in import pattern \"{s}\"", .{text});
+        if (from.len > 0 and !it.spaces.names.contains(from)) {
+            return it.failWord("TCL LOOKUP NAMESPACE", text, "unknown namespace in import pattern \"{s}\"", .{text});
         }
-        if (eql(from, it.ns)) return it.fail("import pattern \"{s}\" tries to import from namespace \"{s}\" into itself", .{ text, tail(from) });
+        if (eql(from, it.ns)) return it.failCode("TCL IMPORT SELF", "import pattern \"{s}\" tries to import from namespace \"{s}\" into itself", .{ text, tail(from) });
         const prefix = if (from.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{from});
         var found: std.ArrayList([]const u8) = .empty;
         try cmds.chargeEntries(it, it.commands.count());
@@ -1395,7 +1396,7 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
                         if (hops > it.commands.count()) break;
                         try cmds.chargeEntries(it, 1);
                         if (eql(src, name)) {
-                            return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
+                            return it.failCode("TCL IMPORT LOOP", "import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
                         }
                         cur = src;
                     }
@@ -1403,12 +1404,12 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
                 }
                 if (eql(old.name, target.name)) continue;
                 if (eql(old.name, name) and eql(qualifiers(target.name), it.ns)) {
-                    return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
+                    return it.failCode("TCL IMPORT LOOP", "import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
                 }
-                if (!force) return it.fail("can't import command \"{s}\": already exists", .{k[prefix.len..]});
+                if (!force) return it.failCode("TCL IMPORT OVERWRITE", "can't import command \"{s}\": already exists", .{k[prefix.len..]});
             }
             if (eql(qualifiers(target.name), it.ns)) {
-                return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
+                return it.failCode("TCL IMPORT LOOP", "import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
             }
             target = try it.ownCommand(target);
             target.imported = true;
@@ -1429,7 +1430,7 @@ fn forgetHere(it: *Interp, args: []const Value) Error!Value {
         const has_ns = std.mem.indexOf(u8, text, "::") != null;
         const from = if (has_ns) try resolve(it, qualifiers(text)) else "";
         if (has_ns and from.len > 0 and !it.spaces.names.contains(from)) {
-            return it.failCode("TCL LOOKUP NAMESPACE", "unknown namespace in namespace forget pattern \"{s}\"", .{text});
+            return it.failWord("TCL LOOKUP NAMESPACE", text, "unknown namespace in namespace forget pattern \"{s}\"", .{text});
         }
         const pat = tail(text);
         var gone: std.ArrayList([]const u8) = .empty;
@@ -1503,7 +1504,7 @@ fn exportHere(it: *Interp, args: []const Value) Error!Value {
             continue;
         }
         if (std.mem.indexOf(u8, pat, "::") != null) {
-            return it.fail("invalid export pattern \"{s}\": pattern can't specify a namespace", .{pat});
+            return it.failCode("TCL EXPORT INVALID", "invalid export pattern \"{s}\": pattern can't specify a namespace", .{pat});
         }
         var seen = false;
         for (list.items) |old| {
