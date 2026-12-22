@@ -1,0 +1,2 @@
+<!-- area: Security -->
+- **`http::geturl` with `-keepalive 1` could send an `https` request with no TLS** (#2599). It used the open socket of an `http` request to the same address, so the request could be read on the network. The address is the host and the port of the URL, or the proxy when `http::config` sets one. With a proxy, each `https` request after an `http` request had the fault. Each protocol now has its own sockets. The releases v1.0.0-beta.1 to v1.0.0-beta.27 have the fault, only with `-keepalive 1`. With such a release, use `-keepalive 0`, the default.

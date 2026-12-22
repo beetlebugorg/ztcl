@@ -1,0 +1,94 @@
+//! Tests of the package `http` (`lib/http.tcl` in Tcl 9.1 mode and
+//! `lib/http8.tcl` in Tcl 8.6 mode) on loopback. A server in the same
+//! interpreter answers each request with the bytes that a test gives,
+//! so the tests reach the replies of a broken server. Each test runs in
+//! both modes.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("ztcl.zig");
+const Cap = tcl.interp.Capability;
+
+fn now(_: ?*anyopaque) i64 {
+    return tcl.proc.nowMs() * 1000;
+}
+
+fn sleep(_: ?*anyopaque, micros: i64) void {
+    tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
+}
+
+/// `serve REPLY` listens on 127.0.0.1, sends REPLY to each client, and
+/// closes the socket after 50 ms. `url` is its address.
+const prelude =
+    \\package require http
+    \\proc bgerror {m} {lappend ::out "bgerror $m"}
+    \\proc listen {accept} {
+    \\    set srv [socket -server $accept -myaddr 127.0.0.1 0]
+    \\    set ::url http://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/
+    \\    return $srv
+    \\}
+    \\proc serve {reply} {listen [list answer $reply]}
+    \\proc answer {reply s a p} {
+    \\    fconfigure $s -translation binary
+    \\    puts -nonewline $s $reply
+    \\    flush $s
+    \\    after 50 [list close $s]
+    \\}
+    \\set out {}
+    \\
+;
+
+fn run(script: []const u8, expect: []const u8) !void {
+    const gpa = std.testing.allocator;
+    const full = try std.mem.concat(gpa, u8, &.{ prelude, script });
+    defer gpa.free(full);
+    for ([_]tcl.interp.TclVersion{ .v9_1, .v8_6 }) |version| {
+        var it: tcl.Interp = undefined;
+        try it.init(gpa);
+        defer it.deinit();
+        try it.setTclVersion(version);
+        try it.allow(@backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels) |
+            @backingInt(Cap.event) | @backingInt(Cap.clock));
+        // The sockets are real, so the event loop runs in real time.
+        it.hosts.event = .{ .now = now, .sleep = sleep };
+        it.hosts.clock = .{ .now = now };
+        const v = it.eval(full) catch |e| {
+            std.debug.print("error: {s}\n", .{it.str(it.result) catch "?"});
+            return e;
+        };
+        try std.testing.expectEqualStrings(expect, try it.str(v));
+    }
+}
+
+test "http: a persistent socket serves one protocol" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation crlf -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    while {[gets $s line] >= 0} {
+        \\        if {$line eq ""} {puts $s "HTTP/1.1 200 OK\nContent-Length: 0\n"; flush $s}
+        \\    }
+        \\    if {[eof $s]} {close $s}
+        \\}
+        \\# The command of the protocol counts its sockets.
+        \\proc secure {args} {incr ::secure; socket {*}$args}
+        \\set secure 0
+        \\http::register secure 1 secure
+        \\set srv [listen accept]
+        \\foreach u [list $url $url secure[string range $url 4 end] secure[string range $url 4 end] $url] {
+        \\    lappend out [http::status [http::geturl $u -keepalive 1 -timeout 2000]] $secure
+        \\}
+        \\# Each protocol goes to the same address through a proxy.
+        \\regexp {//(.*):(\d+)/} $url - host port
+        \\http::config -proxyhost $host -proxyport $port
+        \\foreach u {http://a.test/ secure://a.test/ http://b.test/ secure://b.test/} {
+        \\    lappend out [http::status [http::geturl $u -keepalive 1 -timeout 2000]] $secure
+        \\}
+        \\close $srv
+        \\set out
+    , "ok 0 ok 0 ok 1 ok 1 ok 1 ok 1 ok 1 ok 1 ok 1");
+}
