@@ -5365,6 +5365,15 @@ test "oo: my with no method goes to a scripted unknown (#2599)" {
     });
 }
 
+test "oo: the users of a mixin are in info class, and end with it (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create M; oo::class create A; A create x; M create m; oo::objdefine x mixin M; M create n; oo::define A mixin M; oo::class create S {superclass M}; list [info class instances M] [info class subclasses M] [info class instances M ::x*] [info class subclasses M ::A*]", "{::m ::x ::n} {::S ::A} ::x ::A", null },
+        .{ "oo::class create M; oo::class create N; oo::class create A {mixin M}; A create a; oo::objdefine a mixin M N; oo::copy a b; oo::copy A B; list [info class instances M] [info class subclasses M] [oo::define A mixin] [oo::objdefine a mixin N] [info class instances M] [info class subclasses M] [b destroy] [B destroy] [info class instances M] [info class subclasses M] [info class instances N]", "{::a ::b} {::A ::B} {} {} ::b ::B {} {} {} {} ::a", null },
+        .{ "oo::class create R {destructor {lappend ::r [self]}}; oo::class create M {superclass R}; M create m1; oo::class create S {superclass M}; oo::class create X {superclass R; mixin M}; R create r1; oo::objdefine r1 mixin M; M create m2; R create r2; oo::objdefine r2 mixin M; S create s1; X create x1; X create x2; M destroy; list $r [info commands {[mrsxMSXR]*[12MSX]}]", "{::x2 ::x1 ::s1 ::r2 ::m2 ::r1 ::m1} {}", null },
+        .{ "oo::class create M; M create m; oo::objdefine m mixin M; info class instances M", "::m", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
