@@ -1092,7 +1092,7 @@ fn hasObjCmd(it: *Interp, word: []const u8) bool {
 
 fn need(it: *Interp, v: Value) Error!*Object {
     const word = try it.str(v);
-    return lookup(it, word) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP OBJECT {s}", .{word}), "{s} does not refer to an object", .{word});
+    return lookup(it, word) orelse it.failCode(try lookupCode(it, "OBJECT", word), "{s} does not refer to an object", .{word});
 }
 
 /// The object that a word names inside a definition or outside, or null.
@@ -1119,8 +1119,8 @@ fn needClass(it: *Interp, v: Value) Error!*Object {
     const word = try it.str(v);
     const found = try findObject(it, word);
     // As Tcl, a name with no object is the error of an object.
-    const o = found orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP OBJECT {s}", .{word}), "{s} does not refer to an object", .{word});
-    if (o.cls == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{word}), "\"{s}\" is not a class", .{word});
+    const o = found orelse return it.failCode(try lookupCode(it, "OBJECT", word), "{s} does not refer to an object", .{word});
+    if (o.cls == null) return it.failCode(try lookupCode(it, "CLASS", word), "\"{s}\" is not a class", .{word});
     return o;
 }
 
@@ -2067,7 +2067,7 @@ pub fn objCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     // TclOOGetCallContext of Tcl gives no chain.
     if (o.dead and argv.len >= 2) {
         const m = try it.str(argv[1]);
-        return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP METHOD {s}", .{m}), "impossible to invoke method \"{s}\": no defined method or unknown method", .{m});
+        return it.failCode(try lookupCode(it, "METHOD", m), "impossible to invoke method \"{s}\": no defined method or unknown method", .{m});
     }
     if (argv.len < 2) return noMethod(it, st, o, argv);
     return invoke(it, st, o, argv, 2, true);
@@ -2467,6 +2467,15 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     };
 }
 
+/// The error code of a search that found nothing: the kind and the word
+/// as an element of a list.
+fn lookupCode(it: *Interp, comptime kind: []const u8, word: []const u8) Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(it.alloc(), "TCL LOOKUP " ++ kind ++ " ");
+    try value.appendElement(it.alloc(), &out, word, false);
+    return out.items;
+}
+
 fn mUnknown(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     const a = it.alloc();
     const o = call.obj;
@@ -2481,7 +2490,7 @@ fn mUnknown(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Val
         std.mem.sort([]const u8, more.items, {}, lessStr);
         names = more.items;
     }
-    const code = try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name});
+    const code = try lookupCode(it, "METHOD", name);
     if (names.len == 0) return it.failCode(code, "object \"{s}\" has no visible methods", .{try full(it, o)});
     var out: std.ArrayList(u8) = .empty;
     try out.print(a, "unknown method \"{s}\": must be ", .{name});
@@ -2773,7 +2782,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return it.wrongArgs("oo::define className arg ?arg ...?");
     }
     const o = try need(it, argv[1]);
-    if (!on_object and o.cls == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{try it.str(argv[1])}), "{s} does not refer to a class", .{try it.str(argv[1])});
+    if (!on_object and o.cls == null) return it.failCode(try lookupCode(it, "CLASS", try it.str(argv[1])), "{s} does not refer to a class", .{try it.str(argv[1])});
     if (argv.len == 3) {
         return defineScript(it, st, o, on_object, argv[2], .{ .argv = argv, .i = 2, .cmd = cmd });
     }
@@ -3088,7 +3097,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         for (args) |v| {
             const name = try it.str(v);
             // The entry of an `export` with no method goes too, as in Tcl.
-            if (!methods.contains(name)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name}), "method {s} does not exist", .{name});
+            if (!methods.contains(name)) return it.failCode(try lookupCode(it, "METHOD", name), "method {s} does not exist", .{name});
             _ = methods.orderedRemove(name);
         }
         return Value.empty;
@@ -3097,7 +3106,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} oldName newName\"", .{try it.str(argv[0])});
         const from = try it.str(args[0]);
         const to = try it.str(args[1]);
-        const m = methods.get(from) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{from}), "method {s} does not exist", .{from});
+        const m = methods.get(from) orelse return it.failCode(try lookupCode(it, "METHOD", from), "method {s} does not exist", .{from});
         if (eql(from, to)) return it.failCode("TCL OO RENAME_TO_SELF", "cannot rename method to itself", .{});
         if (methods.contains(to)) return it.failCode("TCL OO RENAME_OVER", "method called {s} already exists", .{to});
         _ = methods.orderedRemove(from);
@@ -3360,17 +3369,17 @@ fn methodInfo(it: *Interp, map: *const Methods, what: []const u8, name: []const 
     const a = it.alloc();
     if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage_text});
     const m = map.get(name);
-    if (m == null or m.?.kind == .none) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name}), "unknown method \"{s}\"", .{name});
+    if (m == null or m.?.kind == .none) return it.failCode(try lookupCode(it, "METHOD", name), "unknown method \"{s}\"", .{name});
     if (eql(what, "methodtype")) return .{ .str = switch (m.?.kind) {
         .proc => "method",
         .forward => "forward",
         else => "core method: \"" ++ "",
     } };
     if (eql(what, "definition")) {
-        if (m.?.kind != .proc) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name}), "definition not available for this kind of method", .{});
+        if (m.?.kind != .proc) return it.failCode(try lookupCode(it, "METHOD", name), "definition not available for this kind of method", .{});
         return value.newList(a, &.{ m.?.params, m.?.body });
     }
-    if (m.?.kind != .forward) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name}), "prefix argument list not available for this kind of method", .{});
+    if (m.?.kind != .forward) return it.failCode(try lookupCode(it, "METHOD", name), "prefix argument list not available for this kind of method", .{});
     return value.newList(a, m.?.forward);
 }
 
@@ -3566,8 +3575,8 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     if (args.len == 0 or (two and args.len != 2) or (upto2 and args.len > 2)) {
         for (subs91, tails) |n, t| if (eql(n, s)) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info class {s} className{s}\"", .{ s, t });
     }
-    const o = lookup(it, try it.str(args[0])) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP OBJECT {s}", .{try it.str(args[0])}), "{s} does not refer to an object", .{try it.str(args[0])});
-    const cls = o.cls orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP CLASS {s}", .{try it.str(args[0])}), "\"{s}\" is not a class", .{try it.str(args[0])});
+    const o = lookup(it, try it.str(args[0])) orelse return it.failCode(try lookupCode(it, "OBJECT", try it.str(args[0])), "{s} does not refer to an object", .{try it.str(args[0])});
+    const cls = o.cls orelse return it.failCode(try lookupCode(it, "CLASS", try it.str(args[0])), "\"{s}\" is not a class", .{try it.str(args[0])});
     if (eql(s, "superclasses")) return objNames(it, cls.supers.items);
     if (eql(s, "properties")) return infoProps(it, o, false, args[1..]);
     if (eql(s, "definitionnamespace")) {
