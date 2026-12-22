@@ -249,3 +249,4 @@ test {regexp -nocase/2599 the case forms are those of the character of the patte
 test {regexp/2599 \x reads one or two digits} {list [regexp -inline {\x61c} ac] [regexp -inline {[\x613]+} a3] [regexp -inline {\x9} \t] [regexp {\x0061} a]} [list ac a3 [list \t] 0] -tcl 9.1
 test {regexp/2599 \x reads one or two digits, at 8.6} {list [regexp -inline {\x61c} ac] [regexp {\x0061} a]} {ac 0} -tcl 8.6
 test {switch -regexp/2599 -indexvar counts characters} {switch -regexp -matchvar m -indexvar i -- x\u00e9ab {{(a)(b)(c)?} {list $m $i}}} {{ab a b {}} {{2 3} {2 2} {3 3} {-1 -1}}}
+test {regexp/2599 an empty branch of an ERE} {list [regexp {(?e)a|} x] [regexp {(?e)()} x] [regexp {(?e)} x] [regexp -inline {(?e)(a|)b} b] [regexp -about {(?e)a|}]} {1 1 1 {b {}} {0 {REG_UNONPOSIX REG_UUNSPEC REG_UEMPTYMATCH}}}
