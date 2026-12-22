@@ -449,3 +449,15 @@ test "binary encode and decode do not cut a character above U+00FF (ztcl#2599)" 
         .{ "catch {binary decode uuencode \\u0141} m; set m", "invalid uuencode character \"\u{141}\" at position 0", "invalid uuencode character \"\u{141}\" (U+000141) at position 0" },
     });
 }
+
+test "binary encode uuencode checks its -wrapchar (ztcl#2599)" {
+    try check(0, &.{
+        .{ "catch {binary encode uuencode -wrapchar xy abc} m o; list $m [dict get $o -errorcode]", "{invalid wrapchar; will defeat decoding} {TCL BINARY ENCODE WRAPCHAR}", "{invalid wrapchar; will defeat decoding} {TCL BINARY ENCODE WRAPCHAR}" },
+        .{ "catch {binary encode uuencode -wrapchar { } abc} m; set m", "invalid wrapchar; will defeat decoding", "invalid wrapchar; will defeat decoding" },
+        .{ "catch {binary encode uuencode -wrapchar x -maxlen 3 abc} m; set m", "invalid wrapchar; will defeat decoding", "invalid wrapchar; will defeat decoding" },
+        .{ "binary encode uuencode -wrapchar \\r\\n abc", "#86)C\r\n", "#86)C\r\n" },
+        .{ "binary encode uuencode -wrapchar {} abc", "#86)C", "#86)C" },
+        .{ "binary encode uuencode -wrapchar \\nx abc", "#86)C\nx", "#86)C\nx" },
+        .{ "string length [binary encode uuencode -wrapchar \\n\\u0141 abc]", "8", "8" },
+    });
+}
