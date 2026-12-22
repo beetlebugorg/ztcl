@@ -1618,6 +1618,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             fi += 1;
         }
         var width: usize = 0;
+        var width_at = fi;
         while (fi < f.len and std.ascii.isDigit(f[fi])) : (fi += 1) width = width *| 10 +| (f[fi] - '0');
         var target: ?usize = null;
         if (fi < f.len and f[fi] == '$') {
@@ -1629,6 +1630,7 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             target = width - 1;
             fi += 1;
             width = 0;
+            width_at = fi;
             while (fi < f.len and std.ascii.isDigit(f[fi])) : (fi += 1) width = width *| 10 +| (f[fi] - '0');
             for (used.items) |u| if (u == target.?) return it.fail("variable is assigned by multiple \"%n$\" conversion specifiers", .{});
             try used.append(a, target.?);
@@ -1641,17 +1643,17 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // bits, `L` is `ll`, and `j`, `q`, `z`, and `t` are `l`
         // (TIP 697). A pointer of ztcl has 64 bits in `tcl_platform`.
         const nine = it.tcl9();
-        var longs: usize = 0;
-        while (fi < f.len) : (fi += 1) switch (f[fi]) {
-            'h' => {},
-            'l' => longs += 1,
-            'L' => longs += if (nine) 2 else 0,
-            'j', 'q', 'z', 't' => {
-                if (!nine) break;
-                longs += 1;
-            },
-            else => break,
+        // A conversion has one size, and `h` is a size that each letter
+        // can have.
+        const has_width = fi > width_at;
+        const size: u8 = if (fi < f.len) f[fi] else 0;
+        const longs: usize = switch (size) {
+            'l' => if (fi + 1 < f.len and f[fi + 1] == 'l') 2 else 1,
+            'L' => if (nine) 2 else 0,
+            'j', 'q', 'z', 't' => @intFromBool(nine),
+            else => 0,
         };
+        if (longs > 0 or size == 'h' or size == 'L') fi += if (size == 'l') longs else 1;
         const big = longs >= 2;
         const narrow = nine and longs == 0;
         if (fi >= f.len) return it.fail("format string ended in middle of field specifier", .{});
@@ -1659,8 +1661,11 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         fi += 1;
         if (conv == 'E' or conv == 'G') conv = 'e';
         if (conv == 'X') conv = 'x';
-        if (conv == 'c' and width != 0) return it.fail("field width may not be specified in %c conversion", .{});
+        if (conv == 'c' and has_width) return it.fail("field width may not be specified in %c conversion", .{});
         if (conv == 'u' and big and !nine) return it.fail("unsigned bignum scans are invalid", .{});
+        if ((longs > 0 or size == 'L') and std.mem.indexOfScalar(u8, "csn[", conv) != null) {
+            return it.fail("field size modifier may not be specified in %{c} conversion", .{conv});
+        }
         // The set of `%[...]`.
         var set: CharSet = .{};
         if (conv == '[') {
