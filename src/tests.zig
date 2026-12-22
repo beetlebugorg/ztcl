@@ -4261,6 +4261,28 @@ test "a C int of Tcl 8.6 takes no hexadecimal integer past 32 bits (#2599)" {
     }
 }
 
+test "zlib crc32 and adler32 read the start as a C int (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach v {0xffffffffffffffff 18446744073709551615 0xffffffff7fffffff 4294967296 4294967295 -4294967295 -1} {
+        \\    foreach s {crc32 adler32} {
+        \\        if {[catch {zlib $s a $v} m o]} {lappend r [lindex [dict get $o -errorcode] 1]} else {lappend r $m}
+        \\    }
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "IOVERFLOW IOVERFLOW IOVERFLOW IOVERFLOW IOVERFLOW IOVERFLOW IOVERFLOW IOVERFLOW 3310005809 8192111 2679148245 6422626 3310005809 8192111",
+        "3310005809 8192111 3310005809 8192111 IOVERFLOW IOVERFLOW IOVERFLOW IOVERFLOW 3310005809 8192111 IOVERFLOW IOVERFLOW 3310005809 8192111",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

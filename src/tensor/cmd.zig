@@ -524,7 +524,7 @@ fn Rand(comptime normal: bool, comptime who: []const u8) interp.NativeFn {
                 if (eql(o, "-dtype")) {
                     dt = try dtypeOf(it, v);
                 } else if (eql(o, "-seed")) {
-                    seed = @bitCast(try it.int(v));
+                    seed = try it.bits64(v);
                 } else if (eql(o, "-lo") or eql(o, "-mean")) {
                     a = try number(it, v);
                 } else if (eql(o, "-hi") or eql(o, "-std")) {
@@ -550,7 +550,7 @@ fn cmdPerm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "perm n seed");
     const n = try it.int(argv[1]);
     if (n < 0 or n > std.math.maxInt(i32)) return fail(it, "tensor perm: the count {d} is out of range", .{n});
-    const seed: u64 = @bitCast(try it.int(argv[2]));
+    const seed = try it.bits64(argv[2]);
     const t = try newT(it, .i32, &.{@intCast(n)});
     try charge(it, t.count, W.copy);
     k.perm(P(i32, t), t.count, seed);

@@ -276,7 +276,7 @@ fn encode(it: *Interp, kind: Type, v: Value) Error![]const u8 {
         },
         .qword => {
             const out = try a.alloc(u8, 8);
-            std.mem.writeInt(u64, out[0..8], @bitCast(try it.int(v)), .little);
+            std.mem.writeInt(u64, out[0..8], try it.bits64(v), .little);
             return out;
         },
         .multi_sz => {
