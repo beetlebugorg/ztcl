@@ -44,6 +44,8 @@ const Args = struct {
     it: *Interp,
     argv: []const Value,
 
+    pub const Fail = Error;
+
     pub fn str(s: Args, k: usize) Error![]const u8 {
         return s.it.str(s.argv[k]);
     }
@@ -80,10 +82,6 @@ const Args = struct {
     pub fn work(s: Args, n: usize) Error!void {
         return stringcmd.chargeWork(s.it, n);
     }
-    pub fn fail(s: Args, comptime fmt: []const u8, args: anytype) Error {
-        return s.it.fail(fmt, args);
-    }
-
     pub fn failCode(s: Args, code: []const u8, comptime fmt: []const u8, args: anytype) Error {
         return s.it.failCode(code, fmt, args);
     }
@@ -113,11 +111,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             continue;
         }
         i += 1;
-        if (i >= f.len) {
-            if (!saw_pos and next >= n) return src.fail("not enough arguments for all format specifiers", .{});
-            return src.fail("format string ended in middle of field specifier", .{});
-        }
-        if (f[i] == '%') {
+        if (i < f.len and f[i] == '%') {
             try out.append(a, '%');
             i += 1;
             continue;
@@ -127,16 +121,20 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         var di = i;
         while (di < f.len and std.ascii.isDigit(f[di])) di += 1;
         if (di > i and di < f.len and f[di] == '$') {
-            if (saw_seq) return src.fail("cannot mix \"%\" and \"%n$\" conversion specifiers", .{});
+            if (saw_seq) return mixed(src);
             saw_pos = true;
             const k = std.fmt.parseInt(usize, f[i..di], 10) catch std.math.maxInt(usize);
-            if (k == 0 or k > n) return src.fail("\"%n$\" argument index out of range", .{});
-            positional = k - 1;
+            // The position 0 becomes an index past each argument.
+            positional = k -% 1;
             i = di + 1;
         } else {
-            if (saw_pos) return src.fail("cannot mix \"%\" and \"%n$\" conversion specifiers", .{});
+            if (saw_pos) return mixed(src);
             saw_seq = true;
         }
+        // The argument of the specifier. A `*` reads it, and the next
+        // argument takes its place.
+        var arg_at = positional orelse next;
+        if (arg_at >= n) return noArgument(src, saw_pos);
         var sp: Spec = .{};
         var short = false;
         while (i < f.len) : (i += 1) {
@@ -149,39 +147,24 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 else => break,
             }
         }
-        // With %n$, a `*` reads the argument n and the value follows it.
-        var pos: ?usize = positional;
         if (i < f.len and f[i] == '*') {
-            var w: i64 = 0;
-            if (pos) |k| {
-                w = try src.int(k);
-                pos = k + 1;
-            } else {
-                if (next >= n) return src.fail("not enough arguments for all format specifiers", .{});
-                w = try src.int(next);
-                next += 1;
-            }
+            if (arg_at + 1 >= n) return noArgument(src, saw_pos);
+            const w = try src.int(arg_at);
+            arg_at += 1;
             if (w < 0) sp.left = true;
             sp.width = @intCast(@min(@abs(w), 1 << 40));
             i += 1;
         } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
             sp.width = @min(sp.width * 10 + (f[i] - '0'), 1 << 40);
         }
-        if (sp.width > max_size) return src.fail("max size for a Tcl value exceeded", .{});
+        if (sp.width > max_size) return src.failCode("TCL FORMAT OVERFLOW", "max size for a Tcl value exceeded", .{});
         if (i < f.len and f[i] == '.') {
             i += 1;
             var p: usize = 0;
             if (i < f.len and f[i] == '*') {
-                var w: i64 = 0;
-                if (pos) |k| {
-                    if (k >= n) return src.fail("\"%n$\" argument index out of range", .{});
-                    w = try src.int(k);
-                    pos = k + 1;
-                } else {
-                    if (next >= n) return src.fail("not enough arguments for all format specifiers", .{});
-                    w = try src.int(next);
-                    next += 1;
-                }
+                if (arg_at + 1 >= n) return noArgument(src, saw_pos);
+                const w = try src.int(arg_at);
+                arg_at += 1;
                 p = @intCast(std.math.clamp(w, 0, 1 << 40));
                 i += 1;
             } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
@@ -219,7 +202,8 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             },
             else => {},
         };
-        if (i >= f.len) return src.fail("format string ended in middle of field specifier", .{});
+        if (!saw_pos) next = arg_at + 1;
+        if (i >= f.len) return src.failCode("TCL FORMAT INCOMPLETE", "format string ended in middle of field specifier", .{});
         var conv = f[i];
         i += 1;
         // Tcl 9 has %p: a pointer, as %#x with the size of a pointer.
@@ -233,15 +217,8 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         }
         const narrow = nine and !sp.long;
         if (std.mem.indexOfScalar(u8, "diuxXobcsfeEgG", conv) == null and !(nine and conv | 0x20 == 'a')) {
-            return src.fail("bad field specifier \"{c}\"", .{conv});
-        }
-        var arg_at = next;
-        if (positional != null) {
-            arg_at = pos.?;
-            if (arg_at >= n) return src.fail("\"%n$\" argument index out of range", .{});
-        } else {
-            if (next >= n) return src.fail("not enough arguments for all format specifiers", .{});
-            next += 1;
+            const len = std.unicode.utf8ByteSequenceLength(conv) catch 1;
+            return src.failCode("TCL FORMAT BADTYPE", "bad field specifier \"{s}\"", .{f[i - 1 .. @min(i - 1 + len, f.len)]});
         }
         var sign: []const u8 = "";
         var prefix: []const u8 = "";
@@ -278,11 +255,12 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             },
             'd', 'i', 'u', 'x', 'X', 'o', 'b' => {
                 const signed = conv == 'd' or conv == 'i';
+                // Tcl 8.6 refuses %llu for each value.
+                if (sp.full and conv == 'u' and !nine) return badUnsigned(src);
                 const v = try src.intArg(arg_at);
                 // An integer of more than 64 bits is text.
                 var neg = if (v == .str) value.trimSpace(v.str)[0] == '-' else v.int < 0;
-                // Tcl 8.6 refuses %llu for each value.
-                if (sp.full and conv == 'u' and (!nine or neg)) return src.fail("unsigned bignum format is invalid", .{});
+                if (sp.full and conv == 'u' and neg) return badUnsigned(src);
                 const base: u8 = switch (conv) {
                     'd', 'i', 'u' => 10,
                     'o' => 8,
@@ -349,7 +327,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         // The flag 0 wins over `-` for an integer. A text with both has
         // its zeros on the right, and a float has blanks.
         if (sp.zero and sp.left and kind == .int) sp.left = false;
-        if (zeros > max_size) return src.fail("max size for a Tcl value exceeded", .{});
+        if (zeros > max_size) return src.failCode("TCL FORMAT OVERFLOW", "max size for a Tcl value exceeded", .{});
         // The width counts characters.
         var len = sign.len + prefix.len + zeros + tail.len;
         for (body) |ch| {
@@ -371,6 +349,20 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
         if (sp.left) out.appendNTimesAssumeCapacity(if (sp.zero and kind == .text) '0' else ' ', pad);
     }
     return out.items;
+}
+
+/// The error of a specifier with no argument: of `%n$`, or of the next one.
+fn noArgument(src: anytype, positional: bool) @TypeOf(src).Fail {
+    if (positional) return src.failCode("TCL FORMAT INDEXRANGE", "\"%n$\" argument index out of range", .{});
+    return src.failCode("TCL FORMAT FIELDVARMISMATCH", "not enough arguments for all format specifiers", .{});
+}
+
+fn mixed(src: anytype) @TypeOf(src).Fail {
+    return src.failCode("TCL FORMAT MIXEDSPECTYPES", "cannot mix \"%\" and \"%n$\" conversion specifiers", .{});
+}
+
+fn badUnsigned(src: anytype) @TypeOf(src).Fail {
+    return src.failCode("TCL FORMAT BADUNSIGNED", "unsigned bignum format is invalid", .{});
 }
 
 /// The most characters of a width, and the most zeros of a precision.
