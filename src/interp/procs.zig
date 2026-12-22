@@ -150,7 +150,7 @@ pub inline fn popFrame(it: *Interp) void {
     it.free_frames = f;
     // A proc gives back its namespace before its frame goes: a
     // namespace that a script deleted while it ran can end now.
-    if (it.spaces.dying.items.len != 0) {
+    if (it.spaces.leaving) {
         @branchHint(.cold);
         @import("../ns.zig").leftDying(it, it.ns);
     }
