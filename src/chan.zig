@@ -1118,11 +1118,13 @@ fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: 
         c.in_state.fail = null;
     }
     // A CR LF of the input is one character of the text, so a count of
-    // characters decodes more until the text has the count (#2418).
+    // characters decodes more until the text has the count (#2418). A
+    // pass with fewer than `want` characters stopped at a character that
+    // `raw` cuts, so a larger count gives no more text.
     const start = c.in_state;
     var want = limit;
     var got = try enc.toUtf(it, e, &c.in_state, raw, end, want, &out);
-    while (limit != std.math.maxInt(usize) and got.used < raw.len and c.in_state.fail == null) {
+    while (got.chars == want and got.used < raw.len and c.in_state.fail == null) {
         const n = std.unicode.utf8CountCodepoints(try translate(it, c, out.items, false, false)) catch break;
         if (n >= limit) break;
         want += limit - n;
