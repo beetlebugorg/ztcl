@@ -31,6 +31,6 @@ command append {
     example {append a(x) 1 2; set a(x)} 12
     example {set l {a b}; append l c; list [llength $l] $l} {2 {a bc}} -note {The text c goes at the end of the last element.}
     error {append missing} {can't read "missing": no such variable} {TCL LOOKUP VARNAME missing}
-    error {array set arr {}; append arr x} {can't set "arr": variable is array} NONE
+    error {array set arr {}; append arr x} {can't set "arr": variable is array} {TCL WRITE VARNAME}
     error {append} {wrong # args: should be "append varName ?value ...?"} {TCL WRONGARGS}
 }

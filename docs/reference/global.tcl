@@ -42,5 +42,5 @@ command global {
         g5
     } 7
     example {global total} {} -note {Outside a proc it does nothing.}
-    error {proc g6 {} {set q 1; global q}; g6} {variable "q" already exists} NONE
+    error {proc g6 {} {set q 1; global q}; g6} {variable "q" already exists} {TCL UPVAR EXISTS}
 }

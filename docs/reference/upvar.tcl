@@ -65,5 +65,5 @@ command upvar {
     error {upvar 1 a b} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {At the global scope there is no caller.}
     error {upvar a b c} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {A first word that is not a level is a name, and the level is 1.}
     error {proc u1 {} {upvar 5 a b}; u1} {bad level "5"} {TCL LOOKUP LEVEL 5}
-    error {proc u3 {} {set l 1; upvar g l}; u3} {variable "l" already exists} NONE
+    error {proc u3 {} {set l 1; upvar g l}; u3} {variable "l" already exists} {TCL UPVAR EXISTS}
 }
