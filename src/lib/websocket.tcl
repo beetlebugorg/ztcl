@@ -810,6 +810,8 @@ proc ::ztcl::websocket::recv {tok args} {
         set id [after [dict get $o -timeout] [list set ${tok}(wake) timeout]]
         vwait ${tok}(wake)
         after cancel $id
+        # A script closed the token during the wait.
+        if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
         if {![llength $s(queue)]} {
             return -code error -errorcode {ZTCL WEBSOCKET TIMEOUT} "no message in [dict get $o -timeout] ms"
         }
@@ -837,15 +839,17 @@ proc ::ztcl::websocket::close {tok {code 1000} {reason ""}} {
     set reason [encoding convertto utf-8 $reason]
     if {[string length $reason] > 123} {return -code error -errorcode {ZTCL WEBSOCKET REASON} "a close reason has 123 bytes at most"}
     set s(ended) 1
+    set sock $s(sock)
     if {$s(state) eq "open"} {
         set s(state) closing
         catch {Write $tok [Frame 8 [binary format S $code]$reason [expr {$s(role) eq "client"}]]}
         set id [after 1000 [list set ${tok}(state) closed]]
-        while {$s(state) ne "closed"} {vwait ${tok}(state)}
+        # A second close can free the token during this wait.
+        while {[info exists s(state)] && $s(state) ne "closed"} {vwait ${tok}(state)}
         after cancel $id
-        catch {::close $s(sock)}
     }
-    unset s
+    catch {::close $sock}
+    unset -nocomplain s
     return
 }
 
