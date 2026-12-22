@@ -5045,6 +5045,18 @@ test "coroutine: ended coroutines keep neither a stack nor the locals of a call 
     try std.testing.expect(used[3] < used[0] + (6 << 20));
 }
 
+test "gc: the caches of the last long strings keep no string alive (#2582)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // `string length` puts the address of the string in the count cache
+    // of the heap. The string of 4 MB is garbage after the proc returns.
+    _ = try it.eval("proc f {} { set s [string repeat a 4000000]; string length $s; return }; f; set x 1");
+    scrubStack();
+    it.collect();
+    try std.testing.expect(it.memUsed() < 2 << 20);
+}
+
 test "regexp: a text with a wide character keeps the offsets of its characters (#2404)" {
     try check(&.{
         .{ "set t \"\\u00e9[string repeat abcdefghij 5000]x\"; list [regexp -indices {x$} $t m] $m [string length $t]", "1 {50001 50001} 50002" },

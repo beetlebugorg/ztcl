@@ -404,6 +404,18 @@ pub const Heap = struct {
     const find_slots = 64;
     const FindSlot = struct { chunk: usize = 0, span: ?*Span = null, gen: u32 = 0 };
 
+    /// Forgets the caches of the last long strings: `counts`, `hints`,
+    /// `bytes_of`, and `graphemes`. Each entry holds the address of a
+    /// string, and the mark reads the words of the heap struct, so the
+    /// mark calls this first: else the last 4 strings that a script
+    /// measured stayed live through the collection (ztcl#2582).
+    pub fn dropStringCaches(h: *Heap) void {
+        h.counts = @splat(.{});
+        h.hints = @splat(.{});
+        h.bytes_of = @splat(.{});
+        h.graphemes = @splat(.{});
+    }
+
     pub const Count = struct { ptr: usize = 0, len: usize = 0, n: usize = 0 };
     pub const BytesOf = struct { ptr: usize = 0, len: usize = 0, bytes: []const u8 = &.{} };
     pub const Graphemes = struct { ptr: usize = 0, len: usize = 0, n: usize = 0, marks: []const u32 = &.{} };
@@ -1960,10 +1972,7 @@ fn sweep(h: *Heap) void {
     h.partial = @splat(null);
     h.clearOwners();
     h.last = null;
-    h.counts = @splat(.{});
-    h.hints = @splat(.{});
-    h.bytes_of = @splat(.{});
-    h.graphemes = @splat(.{});
+    h.dropStringCaches();
     // The stress mode poisons in each build, so a suite run in
     // ReleaseFast also shows a use of a freed block.
     const poison = fill_dead or h.stress != 0;
