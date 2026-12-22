@@ -69,14 +69,15 @@ Sets the return options of the interpreter from the dict OPTIONS, as the options
 
 static int Fail(ClientData cd, Tcl_Interp *it, int objc, Tcl_Obj *const objv[]) {
     Tcl_SetObjResult(it, Tcl_NewStringObj("not found", -1));
-    return Tcl_SetReturnOptions(it, Tcl_NewStringObj("-code error -level 0 -errorcode {APP NOTFOUND}", -1));
+    return Tcl_SetReturnOptions(it, Tcl_NewStringObj("-code error -errorcode {APP NOTFOUND}", -1));
 }
 
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
     Tcl_CreateObjCommand(it, "fail", Fail, NULL, NULL);
-    Tcl_Eval(it, "list [catch fail msg opts] $msg [dict get $opts -errorcode]");
+    Tcl_Eval(it, "proc lookup {} {fail; return found}");
+    Tcl_Eval(it, "list [catch lookup msg opts] $msg [dict get $opts -errorcode]");
     printf("%s\n", Tcl_GetStringResult(it));
     int code = Tcl_SetReturnOptions(it, Tcl_NewStringObj("-code bogus", -1));
     printf("%d %s\n", code, Tcl_GetStringResult(it));

@@ -24,6 +24,28 @@ proc q {} {cxerr setopts {-code error -level 1 -errorcode Q} qmsg; puts notreach
 show {q}
 proc r {} {cxerr setopts {-code ok -level 1} rval; puts notreached}
 puts [r]
+# The options of a return that a catch in its own frame gets, and the
+# error of a script that returns them again.
+foreach o {
+    {-code error -errorcode {A B}}
+    {-code error -level 2 -errorcode {A B} -tag t}
+    {-code error}
+    {-code error -errorcode Q -errorinfo given}
+    {-code error -errorcode Q -errorinfo given -errorline 7}
+    {-code ok -tag t}
+    {-code break}
+} {
+    puts [list [catch {cxerr setopts $o m} m r] $m $r]
+}
+proc again {} {
+    catch {cxerr setopts {-code error -errorcode {A B}} amsg} m r
+    return -options $r $m
+}
+show {again}
+# The return of a script that the command evaluates.
+puts [list [catch {cxerr eval {return -code error -errorcode {R C} x}} m r] $m $r]
+proc through {} {cxerr eval {return -code error -errorcode {R C} x}; puts notreached}
+show {through}
 show {cxerr setopts {-code bad} m}
 show {cxerr setopts {-level -1} m}
 puts [list [catch {cxerr transfer {error moved {} {T MOVED}}} m o] $m [dict get $o -errorcode]]

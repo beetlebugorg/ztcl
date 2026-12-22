@@ -63,6 +63,8 @@ pub fn takeError(ip: *Interp) void {
 /// Gives ztcl the error state of a command that ends with `code`
 /// (TCL_ERROR or TCL_RETURN).
 pub fn giveError(ip: *Interp, code: c_int) void {
+    // The return of a script passes through the command with its options.
+    if (code == RETURN and ip.ret_script) return;
     const set = host.host.err_set orelse return;
     const l = obj.Tcl_NewListObj(0, null);
     obj.incr(l);
@@ -76,6 +78,7 @@ pub fn giveError(ip: *Interp, code: c_int) void {
         obj.Tcl_NewIntObj(ip.error_line_dont_use),
         obj.Tcl_NewIntObj(if (code == RETURN) ip.ret_code else code),
         obj.Tcl_NewIntObj(if (code == RETURN) ip.ret_level else 0),
+        if (code == RETURN) ip.ret_opts orelse newText("") else newText(""),
     };
     for (items) |o| _ = obj.Tcl_ListObjAppendElement(null, l, o);
     const a = host.argOf(l);
@@ -267,6 +270,18 @@ pub fn Tcl_SetReturnOptions(ip: *Interp, opts: *Obj) callconv(.c) c_int {
         if (line) |l| ip.error_line_dont_use = l;
     }
     if (level == 0) return code;
+    const rest = obj.Tcl_NewListObj(0, null);
+    obj.incr(rest);
+    i = 0;
+    while (i < n) : (i += 2) {
+        const k = obj.text(v[i]);
+        if (std.mem.eql(u8, k, "-code") or std.mem.eql(u8, k, "-level")) continue;
+        _ = obj.Tcl_ListObjAppendElement(null, rest, v[i]);
+        _ = obj.Tcl_ListObjAppendElement(null, rest, v[i + 1]);
+    }
+    if (ip.ret_opts) |old| obj.decr(old);
+    ip.ret_opts = rest;
+    ip.ret_script = false;
     ip.ret_code = code;
     ip.ret_level = level;
     return RETURN;

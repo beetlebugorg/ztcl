@@ -1,0 +1,2 @@
+<!-- area: Compatibility -->
+- **Return options of a C command** (#2407): `Tcl_SetReturnOptions` with a level above 0 gives all its options to the caller. `catch` had `-errorcode NONE` in the options of such a return, and `return -options` of these options lost the error code. A C command that evaluates a script with `return -code error` and gives its `TCL_RETURN` back also keeps the code and the options of that return.

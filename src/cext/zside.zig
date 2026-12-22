@@ -137,6 +137,8 @@ const ErrState = struct {
     line: u32,
     ret_code: i64,
     ret_level: i64,
+    /// The other options of the return, as pairs.
+    ret_opts: []const Value,
 };
 threadlocal var pending_err: ?ErrState = null;
 
@@ -154,6 +156,7 @@ pub fn resultOf(it: *Interp, code: i32, r: Value) Error!Value {
             if (pe) |e| {
                 it.ret_code = @fromBackingInt(@intCast(@as(u32, @intCast(std.math.clamp(e.ret_code, 0, std.math.maxInt(u32))))));
                 it.ret_level = @intCast(std.math.clamp(e.ret_level, 0, std.math.maxInt(u32)));
+                it.ret_opts = e.ret_opts;
                 if (e.ret_code == 1) setInfo(it, pc, e) catch {};
             }
             break :blk error.TclReturn;
@@ -206,11 +209,13 @@ pub fn errGet(it: *Interp, out: *Arg) i32 {
 }
 
 /// Takes the error state of a command of a package: the list
-/// {errorCode errorInfo hasInfo errorLine returnCode returnLevel}.
+/// {errorCode errorInfo hasInfo errorLine returnCode returnLevel
+/// returnOptions}. A package in WebAssembly of an earlier stub library
+/// gives no returnOptions.
 pub fn errSet(it: *Interp, a: *const Arg) i32 {
     const v = valueOf(it, a.*) catch return 1;
     const items = if (v == .list) v.list.items() else return 1;
-    if (items.len != 6) return 1;
+    if (items.len != 6 and items.len != 7) return 1;
     const int = struct {
         fn f(x: *Interp, y: Value) i64 {
             return x.int(y) catch 0;
@@ -223,6 +228,8 @@ pub fn errSet(it: *Interp, a: *const Arg) i32 {
         .line = @intCast(std.math.clamp(int(it, items[3]), 0, std.math.maxInt(u32))),
         .ret_code = int(it, items[4]),
         .ret_level = int(it, items[5]),
+        // `catch` and `return` keep the slice, so it is a copy.
+        .ret_opts = if (items.len == 7) it.alloc().dupe(Value, it.list(items[6]) catch &.{}) catch &.{} else &.{},
     };
     return 0;
 }

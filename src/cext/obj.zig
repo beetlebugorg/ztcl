@@ -134,6 +134,10 @@ pub const Interp = extern struct {
     /// The code and the level of a TCL_RETURN of Tcl_SetReturnOptions.
     ret_code: c_int = 0,
     ret_level: c_int = 1,
+    /// The other options of that TCL_RETURN, as a list of pairs, or null.
+    ret_opts: ?*Obj = null,
+    /// An eval of a script gave the TCL_RETURN: ztcl has its options.
+    ret_script: bool = false,
     /// Tcl_AllowExceptions was called.
     allow_exceptions: bool = false,
 };
@@ -917,6 +921,9 @@ pub fn Tcl_ResetResult(ip: *Interp) callconv(.c) void {
     ip.error_line_dont_use = 0;
     ip.ret_code = 0;
     ip.ret_level = 1;
+    if (ip.ret_opts) |o| decr(o);
+    ip.ret_opts = null;
+    ip.ret_script = false;
     if (ip.result) |old| {
         if (old.refCount == 1 and old.typePtr == null and old.bytes == @as([*]u8, &empty_rep)) return;
         decr(old);

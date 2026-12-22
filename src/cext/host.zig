@@ -700,6 +700,7 @@ pub fn ztcl_cext_interp_free(ip: *Interp) callconv(.c) void {
     if (ip.result) |r| decr(r);
     if (ip.err_code) |o| decr(o);
     if (ip.err_info) |o| decr(o);
+    if (ip.ret_opts) |o| decr(o);
     gpa.destroy(ip);
 }
 
@@ -766,6 +767,7 @@ pub fn Tcl_EvalObjEx(ip: *Interp, o: *Obj, flags: c_int) callconv(.c) c_int {
     const code = host.eval(ip.handle, s.ptr, s.len, evalFlags(ip, flags));
     takeReply(ip);
     if (code == 1) @import("errors.zig").takeError(ip);
+    ip.ret_script = code == 2;
     return asyncAfter(ip, code);
 }
 
@@ -780,6 +782,7 @@ pub fn evalText(ip: *Interp, s: []const u8, flags: c_int) c_int {
     const code = host.eval(ip.handle, s.ptr, s.len, evalFlags(ip, flags));
     takeReply(ip);
     if (code == 1) @import("errors.zig").takeError(ip);
+    ip.ret_script = code == 2;
     return asyncAfter(ip, code);
 }
 
@@ -1181,6 +1184,7 @@ pub fn Tcl_EvalObjv(ip: *Interp, objc: abi.Size, objv: [*]const *Obj, flags: c_i
     const code = run(ip.handle, out.items.ptr, out.items.len, &a, flags);
     takeReply(ip);
     if (code == 1) @import("errors.zig").takeError(ip);
+    ip.ret_script = code == 2;
     return code;
 }
 
