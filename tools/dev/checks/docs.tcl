@@ -134,6 +134,15 @@ check typeset docs {
     }
     metric terminal-columns $wide
     expect $wide <= 48 "the text of the terminal is too wide"
+    step "the hyphenation of the pattern files"
+    foreach {file word want} {
+        hyph-de-1996 Silbentrennung Sil-ben-tren-nung
+        hyph-nl woordafbreking woord-af-bre-king
+        hyph-no orddeling ord-de-ling
+    } {
+        set got [string trim [dict get [prog $z --allow file,channels examples/typeset/hyphenate.tcl examples/typeset/hyphenation/$file.pat.txt $word] out]]
+        expect $got eq $want "the hyphens of $file are wrong"
+    }
 }
 
 # The examples of the use-case pages (examples/usecases/).

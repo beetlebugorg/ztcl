@@ -20,7 +20,20 @@ Franklin Mark Liang, "Word Hy-phen-a-tion by Com-put-er", PhD thesis, Stanford U
 
 **License:** the header of the file says: "Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken. Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved." This license is permissive and has no copyleft term. `src/typeset/data/hyph-en-us.LICENSE` keeps the notice next to the data, with no change to it.
 
-The pattern files of other languages in hyph-utf8 have many licenses, and some are copyleft (LPPL with conditions, GPL, and others). Check the license of each one before it goes into ztcl. ztcl has only the American English patterns today.
+The patterns of other languages come from the same package, from `tex/generic/hyph-utf8/patterns/txt/` and the header of each `.tex` file of `patterns/tex/` on GitHub (`hyphenation/tex-hyphen`, branch master, downloaded on 2026-12-22), with no change. The files of German, Dutch, and Norwegian are in `examples/typeset/hyphenation/`, as they would add 548 KB to each program, and the others are in `src/typeset/data/`. `hyph-LANG.LICENSE` keeps the notice of each file next to its data.
+
+| Files | Source | Copyright | License |
+|---|---|---|---|
+| `hyph-da.pat.txt` | `hyph-da.tex`, Danish | 1994 Frank Jensen | LPPL 1.3 or MIT; ztcl takes MIT |
+| `hyph-de-1996.pat.txt` | `hyph-de-1996.tex`, German, the spelling of 1996 and 2006 | 2013-2024, Deutschsprachige Trennmustermannschaft | MIT |
+| `hyph-es.pat.txt` | `hyph-es.tex`, Spanish | 1993, 1997, 2001-2019 Javier Bezos, CervanTeX | MIT |
+| `hyph-fr.pat.txt` | `hyph-fr.tex`, French | 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer | MIT |
+| `hyph-it.pat.txt` | `hyph-it.tex`, Italian | 2008-2011 Claudio Beccari | LPPL 1.3 or MIT; ztcl takes MIT |
+| `hyph-nl.pat.txt`, `hyph-nl.hyp.txt` | `hyph-nl.tex`, Dutch | 1996 Piet Tutelaers | MIT (the header has no text; the LICENSE file adds it) |
+| `hyph-no.pat.txt`, `hyph-no.hyp.txt` | `hyph-no.tex` through `hyph-nb.tex` and `hyph-nn.tex` (the same patterns), Norwegian | 2004, 2005 Rune Kleveland, Ole Michael Selberg, 2007 Karl Ove Hufthammer | Copying and distribution with or without modification, with the notice kept |
+| `hyph-pt.pat.txt`, `hyph-pt.hyp.txt` | `hyph-pt.tex`, Portuguese | 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida, 2024 Leonardo Araujo and Aline Benevides | BSD 3-clause |
+
+None of these licenses is copyleft. The header of the Finnish patterns (`hyph-fi.tex`) says only "Patterns may be freely distributed", which is no clear license, and ztcl does not have them. The Swedish patterns (`hyph-sv.tex`) have only the LPPL 1.2, and ztcl does not have them. Check the license of each other file before it goes into ztcl.
 
 ## PDF
 

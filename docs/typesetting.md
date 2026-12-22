@@ -106,9 +106,17 @@ al-go-rithm
 para-graph
 ```
 
-A word keeps at least two letters before the first hyphen and three after the last. The line breaker uses a hyphen only when it lowers the total cost: each hyphen has a penalty, and two hyphenated lines in a row cost more. `-hyphenate 0` turns hyphens off.
+`-lang` takes `da`, `en-us`, `es`, `fr`, `it`, or `pt`. For another language, give the text of its patterns with `-patterns`. `examples/typeset/hyphenation/` has the files of German, Dutch, and Norwegian, and `examples/typeset/hyphenate.tcl` reads them:
 
-The patterns are those of American English from the hyph-utf8 package, with a permissive license. [References](references/typeset.md) has the license, and explains why other languages need a check first.
+```sh
+ztcl --allow file,channels examples/typeset/hyphenate.tcl examples/typeset/hyphenation/hyph-de-1996.pat.txt Silbentrennung
+```
+
+It prints `Sil-ben-tren-nung`. Dutch and Norwegian also have a file `.hyp.txt` with the words that do not follow the patterns: join its text to the patterns, with a newline between them.
+
+In English, a word keeps at least two letters before the first hyphen and three after the last. The line breaker uses a hyphen only when it lowers the total cost: each hyphen has a penalty, and two hyphenated lines in a row cost more. `-hyphenate 0` turns hyphens off.
+
+The patterns come from the hyph-utf8 package. [References](references/typeset.md) has the license of each language.
 
 ## Words with a font
 
