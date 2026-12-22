@@ -101,8 +101,10 @@ fn classHas(cl: Class, c: u21) bool {
         .digit => ucd.isDigit(c),
         .xdigit => c < 128 and std.ascii.isHex(@intCast(c)),
         .alnum => ucd.isAlnum(c),
-        .print => ucd.isPrint(c),
-        .blank => c == ' ' or c == '\t' or c == 0xA0 or c == 0x3000 or (c >= 0x2000 and c <= 0x200A),
+        // Tcl has each space character in the print class of a pattern,
+        // and `string is print` leaves out U+85 and U+200B.
+        .print => ucd.isPrint(c) or (c >= 128 and ucd.isSpace(c)),
+        .blank => c == ' ' or c == '\t',
         .space => ucd.isSpace(c),
         .punct => ucd.isPunct(c),
         .graph => ucd.isGraph(c),
