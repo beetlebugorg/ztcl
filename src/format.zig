@@ -156,27 +156,21 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             const w = try src.int(arg_at);
             arg_at += 1;
             if (w < 0) sp.left = true;
-            sp.width = @intCast(@min(@abs(w), 1 << 40));
+            sp.width = @intCast(@min(@abs(w), max_count));
             i += 1;
             // Tcl reads digits after the `*` and does not use them.
             while (i < f.len and std.ascii.isDigit(f[i])) i += 1;
-        } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
-            sp.width = @min(sp.width * 10 + (f[i] - '0'), 1 << 40);
-        }
+        } else sp.width = countAt(f, &i);
         if (sp.width > max_size) return src.failCode("TCL FORMAT OVERFLOW", "max size for a Tcl value exceeded", .{});
         if (i < f.len and f[i] == '.') {
             i += 1;
-            var p: usize = 0;
             if (i < f.len and f[i] == '*') {
                 if (arg_at + 1 >= n) return noArgument(src, saw_pos);
                 const w = try src.int(arg_at);
                 arg_at += 1;
-                p = @intCast(std.math.clamp(w, 0, 1 << 40));
+                sp.prec = @intCast(std.math.clamp(w, 0, max_count));
                 i += 1;
-            } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
-                p = @min(p * 10 + (f[i] - '0'), 1 << 40);
-            }
-            sp.prec = p;
+            } else sp.prec = countAt(f, &i);
         }
         const nine = src.narrow();
         // One size at most: a second one is a bad conversion.
@@ -395,6 +389,17 @@ fn badUnsigned(src: anytype) @TypeOf(src).Fail {
 
 /// The most characters of a width, and the most zeros of a precision.
 const max_size = 1 << 28;
+
+/// A larger width or precision is this one. It is above `max_size` with
+/// room for the digits of a value, and it fits a `usize` of 32 bits.
+const max_count = 1 << 30;
+
+/// The digits of a width or a precision at `i.*`, at most `max_count`.
+fn countAt(f: []const u8, i: *usize) usize {
+    var n: u64 = 0;
+    while (i.* < f.len and std.ascii.isDigit(f[i.*])) : (i.* += 1) n = @min(n * 10 + (f[i.*] - '0'), max_count);
+    return @intCast(n);
+}
 
 /// No digit after this count of decimals or of significant digits is
 /// other than 0: the last bit of a double is 2^-1074.
