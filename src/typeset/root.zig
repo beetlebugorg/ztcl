@@ -22,6 +22,7 @@ test {
     _ = para;
     _ = vary;
     _ = @import("svg.zig");
+    _ = @import("epub.zig");
     _ = @import("pathdata.zig");
     _ = @import("cmd.zig");
     _ = @import("../pdf/cmd.zig");
