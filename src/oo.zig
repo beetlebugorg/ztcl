@@ -2455,6 +2455,32 @@ fn nsVars(it: *Interp, space: []const u8) Error![]const Value {
     return out.items;
 }
 
+/// The end of a constructor or of `<cloned>` with a code other than ok,
+/// before the object ends: Tcl makes each such code an error with the
+/// result of the script. A `return -level 2` thus ends at the call that
+/// makes the object.
+fn failedStart(it: *Interp, st: *State, o: *Object, e: Error) Error {
+    if (e == error.OutOfMemory) return e;
+    if (e != error.TclError) {
+        it.ret_code = .ok;
+        it.ret_level = 1;
+        it.ret_opts = &.{};
+        it.err.code = .{ .str = "NONE" };
+        it.err.active = false;
+        it.err.info = .empty;
+    }
+    const res = it.result;
+    const code = it.err.code;
+    const info = it.err.info;
+    const in_error = it.err.active;
+    destroy(it, st, o, true) catch {};
+    it.result = res;
+    it.err.code = code;
+    it.err.info = info;
+    it.err.active = in_error;
+    return error.TclError;
+}
+
 fn construct(it: *Interp, st: *State, class: *Object, name: ?[]const u8, space: ?[]const u8, argv: []const Value, skip: usize) Error!Value {
     const a = it.alloc();
     if (class.cls == null) return it.fail("\"{s}\" is not a class", .{try full(it, class)});
@@ -2463,19 +2489,7 @@ fn construct(it: *Interp, st: *State, class: *Object, name: ?[]const u8, space: 
     try special(a, o, &chain, .ctor);
     if (chain.items.len > 0) {
         var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = skip, .name = "<constructor>", .kind = .ctor };
-        _ = run(it, st, &call) catch |e| {
-            if (e == error.OutOfMemory) return e;
-            const res = it.result;
-            const code = it.err.code;
-            const info = it.err.info;
-            const in_error = it.err.active;
-            destroy(it, st, o, true) catch {};
-            it.result = res;
-            it.err.code = code;
-            it.err.info = info;
-            it.err.active = in_error;
-            return e;
-        };
+        _ = run(it, st, &call) catch |e| return failedStart(it, st, o, e);
     }
     if (o.dead) return it.failCode("TCL OO STILLBORN", "object deleted in constructor", .{});
     return fullV(it, o);
@@ -3162,13 +3176,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     // The method `<cloned>` copies the variables and the procs.
     const words = try a.dupe(Value, &.{ try fullV(it, o), .{ .str = "<cloned>" }, try fullV(it, src) });
-    _ = invoke(it, st, o, words, 2, false) catch |e| {
-        if (e == error.OutOfMemory) return e;
-        const res = it.result;
-        destroy(it, st, o, false) catch {};
-        it.result = res;
-        return e;
-    };
+    _ = invoke(it, st, o, words, 2, false) catch |e| return failedStart(it, st, o, e);
     return fullV(it, o);
 }
 
