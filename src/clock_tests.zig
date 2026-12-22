@@ -252,13 +252,13 @@ test "clock: a time or a count past the range of the calendar is an error" {
         .{ "clock add 9223372036854775807 1 second", large },
         .{ "clock add 9223372036854775807 1 day -timezone EST5EDT", large },
         .{ "clock add -9223372036854775808 0 months -timezone EST5EDT", large },
-        .{ "clock format 9223372036854775807 -timezone +0100", large },
         .{ "clock scan 12:00 -base 9223372036854775807", large },
         .{ "clock scan 12 -format %H -base -9223372036854775808", large },
         .{ "clock scan {Stardate 9223372036854775807.9} -format %Q", date },
         .{ "clock scan 999999999999999999 -format %J", date },
     };
     const nine = [_][2][]const u8{
+        .{ "clock format 9223372036854775807 -timezone +0100", large },
         .{ "clock add 0 -9223372036854775808 weekdays", large },
         .{ "clock scan {now + 9223372036854775807 weeks} -base 0", large },
         .{ "clock scan {+9223372036854775807 seconds} -base 10", large },
@@ -283,6 +283,28 @@ test "clock: a time or a count past the range of the calendar is an error" {
         try t.expectEqualStrings("9223372036854775807 9467085600000 4417973280000000000", try ev(&it, "list [clock add 0 9223372036854775807 seconds] [clock add 0 300000 years -gmt 1] [clock add 0 140000000000 years -gmt 1]"));
         // A number of the rule of a zone past the days of a year.
         try t.expectEqualStrings("1 1", try ev(&it, "list [catch {clock add 0 1 day -timezone <a>5<b>4,J99999999999999999999,1}] [catch {clock add 0 1 day -timezone <a>5<b>4,M3.99999999999999999999.0,M11.1.0}]"));
+    }
+}
+
+test "clock format of Tcl 8.6 takes each time of 64 bits, and Tcl 9.1 gives an error (#2599)" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.clock));
+        try it.setTclVersion(v);
+        // Each conversion, in zones before and after UTC and with a rule.
+        const got = try ev(&it,
+            \\set r {}
+            \\foreach n {0x7fffffffffffffff -0x8000000000000000 0x7ffffffffffffff0 5000000000000000000} {
+            \\  foreach z {:UTC <a>-14 <b>+12 EST5EDT} {
+            \\    lappend r [catch {clock format $n -format %s -timezone $z} m] $m
+            \\    foreach c {a A b B c C d D e g G h H I j J k l m M N p P Q r R S T u U V w W x X y Y z Z + Ec EC Ed EE EH Ej EJ Ey EY Od} {catch {clock format $n -format %$c -timezone $z}}
+            \\  }
+            \\}
+            \\lsort -unique $r
+        );
+        try t.expectEqualStrings(if (v == .v9_1) "1 {integer value too large to represent}" else "-9223372036854775808 0 5000000000000000000 9223372036854775792 9223372036854775807", got);
     }
 }
 

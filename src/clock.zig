@@ -984,8 +984,8 @@ fn formatInto(it: *Interp, out: *std.ArrayList(u8), f: []const u8, c: *const Ctx
                 's' => if (it.tcl9()) try pad(a, out, c.local, 1, '0') else try out.appendSlice(a, "%Es"),
                 // Tcl 9.1: the Julian date with the part of the day, from
                 // midnight (calendar) or from noon (astronomical).
-                'J' => try julianDate(a, out, d.jd * 86400 + @mod(c.local, 86400)),
-                'j' => try julianDate(a, out, d.jd * 86400 + @mod(c.local, 86400) - 43200),
+                'J' => try julianDate(a, out, d.jd *| 86400 +| @mod(c.local, 86400)),
+                'j' => try julianDate(a, out, d.jd *| 86400 +| @mod(c.local, 86400) -| 43200),
                 'C' => {
                     if (try eraOf(it, L, c.local)) |e| {
                         try out.appendSlice(a, e.name);
@@ -1203,9 +1203,16 @@ fn starSeconds(year: i64, frac_year: i64, frac_day: i64, day_div: i64) i64 {
 }
 
 fn ctxAt(it: *Interp, secs: i64, z: *const Zone, locale: []const u8) Error!Ctx {
-    _ = try datable(it, secs);
-    const here = at(z, secs);
-    const local = secs + here.offset;
+    return ctxOf(it, try datable(it, secs), z, locale);
+}
+
+/// The date of each time, as `clock format` of Tcl 8.6 gives one. Near
+/// the ends of the range, the zone is the one of three years before the
+/// end, and the local time stops at the end.
+fn ctxOf(it: *Interp, secs: i64, z: *const Zone, locale: []const u8) Ctx {
+    const edge = std.math.maxInt(i64) - 3 * 366 * 86400;
+    const here = at(z, std.math.clamp(secs, -edge, edge));
+    const local = secs +| here.offset;
     const d = fromJd(@divFloor(local, 86400) + epoch_jd, changeDate(it, locale));
     return .{ .d = d, .secs = secs, .local = local, .here = here, .locale = locale };
 }
@@ -1219,7 +1226,7 @@ fn subFormat(it: *Interp, args: []const Value) Error!Value {
     if (it.tcl9() and (secs > 0x00F0000000000000 or secs < -0x00F0000000000000)) return it.failCode(try codeWord(it, "CLOCK badOption", try it.str(args[0])), "integer value too large to represent", .{});
     const o = try parseOpts(it, args[1..], usage, true, false);
     const z = try zoneOf(it, o.zone);
-    const c = try ctxAt(it, secs, z, o.locale);
+    const c = if (it.tcl9()) try ctxAt(it, secs, z, o.locale) else ctxOf(it, secs, z, o.locale);
     var out: std.ArrayList(u8) = .empty;
     try formatInto(it, &out, o.format orelse "%a %b %d %H:%M:%S %Z %Y", &c, 0);
     return .{ .str = out.items };
