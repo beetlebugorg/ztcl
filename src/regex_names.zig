@@ -1,0 +1,117 @@
+//! The names of the collating elements of a bracket, such as
+//! `[.hyphen.]` (`regex.zig`). The search goes over the table in order.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+
+/// The names of collating elements of the POSIX locale that patterns use.
+pub fn collate(name: []const u21) ?u21 {
+    var buf: [32]u8 = undefined;
+    if (name.len > buf.len) return null;
+    for (name, 0..) |x, i| {
+        if (x >= 128) return null;
+        buf[i] = @intCast(x);
+    }
+    // cnames of regc_locale.c of Tcl.
+    const table = [_]struct { []const u8, u21 }{
+        .{ "NUL", 0 },
+        .{ "SOH", 1 },
+        .{ "STX", 2 },
+        .{ "ETX", 3 },
+        .{ "EOT", 4 },
+        .{ "ENQ", 5 },
+        .{ "ACK", 6 },
+        .{ "BEL", 7 },
+        .{ "alert", 7 },
+        .{ "BS", 8 },
+        .{ "backspace", 8 },
+        .{ "HT", 9 },
+        .{ "tab", 9 },
+        .{ "LF", 10 },
+        .{ "newline", 10 },
+        .{ "VT", 11 },
+        .{ "vertical-tab", 11 },
+        .{ "FF", 12 },
+        .{ "form-feed", 12 },
+        .{ "CR", 13 },
+        .{ "carriage-return", 13 },
+        .{ "SO", 14 },
+        .{ "SI", 15 },
+        .{ "DLE", 16 },
+        .{ "DC1", 17 },
+        .{ "DC2", 18 },
+        .{ "DC3", 19 },
+        .{ "DC4", 20 },
+        .{ "NAK", 21 },
+        .{ "SYN", 22 },
+        .{ "ETB", 23 },
+        .{ "CAN", 24 },
+        .{ "EM", 25 },
+        .{ "SUB", 26 },
+        .{ "ESC", 27 },
+        .{ "IS4", 28 },
+        .{ "FS", 28 },
+        .{ "IS3", 29 },
+        .{ "GS", 29 },
+        .{ "IS2", 30 },
+        .{ "RS", 30 },
+        .{ "IS1", 31 },
+        .{ "US", 31 },
+        .{ "space", 32 },
+        .{ "exclamation-mark", 33 },
+        .{ "quotation-mark", 34 },
+        .{ "number-sign", 35 },
+        .{ "dollar-sign", 36 },
+        .{ "percent-sign", 37 },
+        .{ "ampersand", 38 },
+        .{ "apostrophe", 39 },
+        .{ "left-parenthesis", 40 },
+        .{ "right-parenthesis", 41 },
+        .{ "asterisk", 42 },
+        .{ "plus-sign", 43 },
+        .{ "comma", 44 },
+        .{ "hyphen", 45 },
+        .{ "hyphen-minus", 45 },
+        .{ "period", 46 },
+        .{ "full-stop", 46 },
+        .{ "slash", 47 },
+        .{ "solidus", 47 },
+        .{ "zero", 48 },
+        .{ "one", 49 },
+        .{ "two", 50 },
+        .{ "three", 51 },
+        .{ "four", 52 },
+        .{ "five", 53 },
+        .{ "six", 54 },
+        .{ "seven", 55 },
+        .{ "eight", 56 },
+        .{ "nine", 57 },
+        .{ "colon", 58 },
+        .{ "semicolon", 59 },
+        .{ "less-than-sign", 60 },
+        .{ "equals-sign", 61 },
+        .{ "greater-than-sign", 62 },
+        .{ "question-mark", 63 },
+        .{ "commercial-at", 64 },
+        .{ "left-square-bracket", 91 },
+        .{ "backslash", 92 },
+        .{ "reverse-solidus", 92 },
+        .{ "right-square-bracket", 93 },
+        .{ "circumflex", 94 },
+        .{ "circumflex-accent", 94 },
+        .{ "underscore", 95 },
+        .{ "low-line", 95 },
+        .{ "grave-accent", 96 },
+        .{ "left-brace", 123 },
+        .{ "left-curly-bracket", 123 },
+        .{ "vertical-line", 124 },
+        .{ "right-brace", 125 },
+        .{ "right-curly-bracket", 125 },
+        .{ "tilde", 126 },
+        .{ "DEL", 127 },
+    };
+    for (table) |t| if (std.mem.eql(u8, t[0], buf[0..name.len])) return t[1];
+    return null;
+}
