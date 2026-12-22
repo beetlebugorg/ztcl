@@ -313,14 +313,16 @@ const Call = struct {
     name: []const u8,
     /// The level of the proc frame of the method.
     level: u32 = 0,
+    /// The proc frame of the method, or for `eval_frame` the frame of the
+    /// caller of `eval`. A frame of another call can have the same level:
+    /// `uplevel #0 PROC` in a method gives one.
+    frame: ?*const interp.Frame = null,
     /// The words of a `next` or `nextto` call that reached this method,
     /// for its usage error in place of the words of the object.
     shown: ?[]const Value = null,
     /// The call runs the script of `eval`: `self` and `next` see it.
     eval_frame: bool = false,
     kind: enum { method, ctor, dtor } = .method,
-    /// The record of the caller, for `self caller`.
-    from: ?*Call = null,
     /// The frame of the method while the names `lazy` wait for their
     /// links (`flushLazy`), or null.
     lazy_frame: ?*interp.Frame = null,
@@ -1760,8 +1762,6 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
     const a = it.alloc();
     const m = call.chain[call.at].m;
     const args = call.argv[call.skip..];
-    const stack = calls(it);
-    call.from = if (stack.len > 0) stack[stack.len - 1] else null;
     try it.oo_calls.append(a, call);
     defer _ = it.oo_calls.pop();
     const was_filtering = call.obj.filtering;
@@ -2043,14 +2043,19 @@ pub fn myClassCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
 /// The record of the method that runs in the current frame.
 fn current(it: *Interp, st: *State) ?*Call {
     _ = st;
+    return callOf(it, it.frame);
+}
+
+/// The record of the method whose body, or whose script of `eval`, runs in
+/// the frame `f`, or null.
+fn callOf(it: *Interp, f: *const interp.Frame) ?*Call {
     const stack = calls(it);
     var i = stack.len;
     while (i > 0) {
         i -= 1;
         const c = stack[i];
-        // The script of `eval` runs in a frame of its method.
-        if (c.level == it.frame.level and (c.eval_frame or c.chain[c.at].m.kind == .proc)) return c;
-        if (c.level != 0 and c.level < it.frame.level) return null;
+        if (c.level == f.level and (if (c.eval_frame) f.parent == c.frame and f.ns != null else c.frame == f)) return c;
+        if (c.level != 0 and c.level < f.level) return null;
     }
     return null;
 }
@@ -2148,7 +2153,9 @@ fn cmdSelf(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return value.newList(a, &.{ try fullV(it, c.chain[i].m.owner), .{ .str = c.chain[i].m.name } });
     }
     if (eql(w, "caller")) {
-        const from = c.from orelse return it.failCode("TCL OO CONTEXT_REQUIRED", "caller is not an object", .{});
+        // Only the method of the frame of the caller counts, as in Tcl: a
+        // proc, a lambda, or `namespace eval` between is no method.
+        const from = (if (it.frame.parent) |p| callOf(it, p) else null) orelse return it.failCode("TCL OO CONTEXT_REQUIRED", "caller is not an object", .{});
         const fm = from.chain[from.at].m;
         return value.newList(a, &.{ try fullV(it, fm.owner), try fullV(it, from.obj), .{ .str = if (from.kind == .ctor) "<constructor>" else if (from.kind == .dtor) "<destructor>" else fm.name } });
     }
@@ -2215,6 +2222,7 @@ fn plainNames(names: []const []const u8) bool {
 pub fn bindMethod(it: *Interp, data: *const anyopaque) Error!void {
     const info: *const FrameInfo = @ptrCast(@alignCast(data));
     const m = info.m;
+    @constCast(info.call).frame = it.frame;
     if (!m.bound) return;
     const owner = linkOwner(it);
     for (m.bind) |name| try linkDeclared(it, owner, it.ns, name, null);
@@ -2365,6 +2373,7 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     // The script runs in a frame of the method, as in Tcl: `self` works
     // there.
     call.level = it.frame.level + 1;
+    call.frame = it.frame;
     call.eval_frame = true;
     defer call.eval_frame = false;
     return it.callWords(words) catch |e| {
