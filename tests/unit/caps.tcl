@@ -229,6 +229,11 @@ set r [list [catch {$c eval {package require nosuchpackage}} m] $m [$c eval {pac
 interp delete $c
 set r} {1 {can't find package nosuchpackage} {}} -allow interp,package
 
+# Both levels of tclsh give this result.
+test {a safe interp with :: in its name (#2599)} {set i [safe::interpCreate foo::bar]
+set j [safe::interpCreate [list $i hello::world]]
+set r [list [llength [info vars ::safe::S*]] [interp eval $j {join {o k} ""}] [lindex [safe::interpConfigure $i -statics] 1]]
+lappend r [safe::interpDelete $i] [interp exists $j] [info vars ::safe::S*]} {2 ok 1 {} 0 {}} -allow package,interp
 test {safe::interpCreate keeps file hidden with an alias at Tcl 9 and exposes it at Tcl 8 (#2451)} {set s [safe::interpCreate]
 set nine [expr {[lindex [split [info tclversion] .] 0] >= 9}]
 set r [list [expr {("file" in [interp hidden $s]) == $nine}] [expr {([interp alias $s file] ne "") == $nine}]]
