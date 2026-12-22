@@ -159,12 +159,19 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         };
         const n = try it.int(got);
         // A negative count is a failed write: the bytes go.
-        if (n < 0) return;
+        if (n < 0) {
+            r.wleft = 0;
+            return;
+        }
         if (n == 0) return it.fail("write wrote nothing", .{});
         if (n > rest.len) return it.fail("write wrote more than requested", .{});
         at += @intCast(n);
     }
-    if (had > 0) try rewatch(it, r);
+    // A write of a handler to the same channel can have left bytes: they
+    // are in the new buffer of the channel, and none of `data` wait.
+    const nested = r.wleft > 0;
+    r.wleft = 0;
+    if (had > 0 or nested) try rewatch(it, r);
 }
 
 const vtable: chan.Driver.VTable = .{
