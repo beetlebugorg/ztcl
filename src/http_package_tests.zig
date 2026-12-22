@@ -413,3 +413,46 @@ test "http: a reply with a bad Content-Length or with two of them" {
         \\lsearch -all -inline -not -exact $out "bad Content-Length in the reply"
     , "01 01 01 0123456789");
 }
+
+test "http: unset of a token in a callback frees its socket and its turn" {
+    try run(
+        \\proc accept {s a p} {
+        \\    incr ::conns
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got($s) [read $s]
+        \\    if {[eof $s]} {close $s; incr ::closed; return}
+        \\    if {[string first \r\n\r\n $::got($s)] < 0} return
+        \\    set ::got($s) ""
+        \\    puts -nonewline $s "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n\r\nab"
+        \\    flush $s
+        \\    after 30 [list rest $s]
+        \\}
+        \\proc rest {s} {catch {puts -nonewline $s cd; flush $s}}
+        \\proc end {t} {lappend ::out [http::status $t] [http::data $t]; set ::done 1}
+        \\proc lose {t args} {unset $t}
+        \\set srv [listen accept]
+        \\foreach keep {1 0} {
+        \\    set closed 0
+        \\    # One request waits in the queue, and one starts later.
+        \\    http::geturl $url -keepalive $keep -progress lose -command end
+        \\    http::geturl $url -keepalive $keep -timeout 1000 -command end
+        \\    vwait ::done
+        \\    http::geturl $url -keepalive $keep -progress lose -command end
+        \\    after 15 {set ::go 1}; vwait ::go
+        \\    http::geturl $url -keepalive $keep -timeout 1000 -command end
+        \\    vwait ::done
+        \\    after 60 {set ::go 1}; vwait ::go
+        \\    lappend out $closed
+        \\}
+        \\# The script unsets the token outside a callback.
+        \\set t [http::geturl $url -keepalive 1 -command end]
+        \\unset $t
+        \\http::geturl $url -keepalive 1 -timeout 1000 -command end
+        \\vwait ::done
+        \\close $srv
+        \\set out
+    , "ok abcd ok abcd 2 ok abcd ok abcd 4 ok abcd");
+}
