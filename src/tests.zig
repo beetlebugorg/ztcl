@@ -6047,6 +6047,29 @@ test "oo: destroy gives the result of the destructor (#2599)" {
     });
 }
 
+test "oo: self, my, and next in a call of an object that ended (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method m {} {[self] destroy; list [self] [info commands ::a] [self method] [self class] [catch {my k} m] $m [catch next m] $m}; method k {} {}}; A create a; a m", "{} {} m ::A 1 {invalid command name \"my\"} 1 {no next method implementation}", null },
+        .{ "oo::class create A {method m {} {A destroy; list [self] [self method] [catch {self class} m] $m [self call]}}; A create a; a m", "{} m 1 {method not defined by a class} {{{method m object method}} 0}", "{} m 0 {} {{{method m {} method}} 0}" },
+        .{ "oo::class create A {constructor {} {[self] destroy; lappend ::r [self]}}; list [catch {A create a} m] $m $r", "1 {object deleted in constructor} {{}}", null },
+        .{ "oo::class create A {method k {} {return K}; destructor {lappend ::r [my destroy] [self] [info commands ::a] [catch {my k} m] $m; return Z}}; A create a; list [a destroy] $r", "Z {{} {} {} 1 {invalid command name \"my\"}}", null },
+        .{ "oo::class create A {method k {} {return K}; destructor {rename [self] {}; lappend ::r [self] [info commands ::a] [catch {my k} m] $m; return Z}}; A create a; list [a destroy] $r", "Z {{} {} 1 {invalid command name \"my\"}}", null },
+        .{ "oo::class create A {method k {} {return K}; destructor {namespace delete [namespace current]; lappend ::r [self] [info commands ::a] [catch {my k} m] $m; return Z}}; A create a; list [a destroy] $r", "Z {{} {} 1 {invalid command name \"my\"}}", null },
+        .{ "oo::class create A {method k {} {return K}; destructor {A destroy; lappend ::r [self] [info commands ::a] [info commands A] [catch {my k} m] $m; return Z}}; A create a; list [a destroy] $r", "Z {{} {} {} 1 {invalid command name \"my\"}}", null },
+        .{ "oo::class create A {method k {} {return K}; destructor {my destroy; lappend ::r [self] [info commands ::a] [my k]}}; A create a; list [rename a {}] $r [info commands a]", "{} {::a {} K} {}", null },
+        .{ "oo::class create A {method k {} {return K}; destructor {A destroy; lappend ::r [self] [info commands ::a] [my k]}}; A create a; A create b; list [A destroy] $r [info commands ?]", "{} {::b ::a K} {}", null },
+        .{ "oo::class create B {destructor {lappend ::r B}}; oo::class create A {superclass B; destructor {my destroy; lappend ::r [catch next m] $m}}; A create a; a destroy; set r", "1 {no next destructor implementation}", null },
+        .{ "oo::class create foo; catch {oo::define foo {self {rename ::foo {}; error E}}} m o; dict get $o -errorinfo", "E\n    while executing\n\"error E\"\n    (in definition script for class object \"::foo\" line 1)\n    invoked from within\n\"self {rename ::foo {}; error E}\"\n    (in definition script for class \"::foo\" line 1)\n    invoked from within\n\"oo::define foo {self {rename ::foo {}; error E}}\"", null },
+        .{ "oo::class create A {destructor {A destroy; lappend ::r [catch {self class} m] $m}}; set r {}; A create b; b destroy; set r", "0 {}", null },
+        .{ "oo::class create A {constructor {} {A destroy; lappend ::r [catch {self class} m] $m}}; set r {}; catch {A create b}; set r", "0 {}", null },
+        .{ "oo::class create A {method m {} {A destroy; lappend ::r [catch {self class} m] $m}}; set r {}; A create b; catch {b m}; set r", "1 {method not defined by a class}", "0 {}" },
+        .{ "oo::class create A {destructor {A destroy; lappend ::r [self call]}}; set r {}; A create b; b destroy; set r", "{{{method <destructor> {} method}} 0}", null },
+        .{ "oo::class create A {constructor {} {A destroy; lappend ::r [self call]}}; set r {}; catch {A create b}; set r", "{{{method <constructor> {} method}} 0}", null },
+        .{ "oo::class create A {method m {} {A destroy; lappend ::r [self call]}}; set r {}; A create b; catch {b m}; set r", "{{{method m object method}} 0}", "{{{method m {} method}} 0}" },
+        .{ "oo::class create A {method f args {A destroy; lappend ::r [self call]}; filter f; method m {} {}}; set r {}; A create b; catch {b m}; set r", "{{{filter f object method} {method m object method}} 0}", "{{{filter f {} method} {method m {} method}} 0}" },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },

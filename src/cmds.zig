@@ -1110,10 +1110,12 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var old = it.commandKey(try it.str(argv[1])) orelse stripNs(try it.str(argv[1]));
     const new_given = try it.str(argv[2]);
     const new = if (new_given.len == 0) new_given else try it.qualify(new_given);
-    // An object that ends keeps its command until its destructor is done,
-    // as Tcl keeps a command while it deletes it: a delete of it then does
-    // nothing.
-    if (comptime features.on("oo")) if (new.len == 0) if (it.commands.get(old)) |c| if (@import("oo.zig").ending(c)) return Value.empty;
+    // A delete of the command of an object that ends already runs no
+    // trace a second time.
+    if (comptime features.on("oo")) if (new.len == 0) if (it.commands.get(old)) |c| if (@import("oo.zig").ending(c)) {
+        @import("oo.zig").commandGone(it, c);
+        return Value.empty;
+    };
     // A rename to the name that the command has fails, as in Tcl: the
     // target exists.
     if (new.len != 0 and it.commands.contains(old) and it.commands.contains(new))
