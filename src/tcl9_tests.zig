@@ -348,3 +348,20 @@ test "scan gives the nearest integer for a value out of the range in Tcl 9.1 (zt
         .{ "scan -20000000000000000000 %lld", "-20000000000000000000", "-20000000000000000000" },
     });
 }
+
+test "scan gives an underflow where the text of a number ends (ztcl#2599)" {
+    try check(0, &.{
+        .{ "scan . %f", "", "" },
+        .{ "scan +7 %1i v", "-1", "-1" },
+        .{ "scan + %20X v", "0", "0" },
+        .{ "scan + %X v", "-1", "-1" },
+        .{ "scan a {%*3s%i%n}", "{} {}", "{} {}" },
+        .{ "scan 1.5 {%*3s %X}", "{}", "{}" },
+        .{ "scan na %f v", "-1", "-1" },
+        .{ "scan in1 %f v", "0", "0" },
+        .{ "scan e5 %f v", "0", "0" },
+        .{ "scan -. %2f v", "-1", "-1" },
+        .{ "scan {nan 5} {%*f %d}", "5", "5" },
+        .{ "scan nan %f", "{}", "{}" },
+    });
+}
