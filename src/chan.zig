@@ -971,7 +971,14 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     if (c.fail != null) return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
     // A UDP read takes one datagram, so the room holds the largest.
     try c.rbuf.ensureUnusedCapacity(it.alloc(), if (c.kind == .udp) @import("udp.zig").max_recv else 16384);
-    const room = c.rbuf.unusedCapacitySlice();
+    // A handler of a layer can read the channel, which changes the read
+    // buffer: the layer reads into a buffer of its own.
+    const own: ?[]u8 = if (c.drv != null or c.xform != null)
+        try it.alloc().alloc(u8, @intCast(std.math.clamp(c.buffersize, 16384, 1 << 20)))
+    else
+        null;
+    defer if (own) |b| it.alloc().free(b);
+    const room = own orelse c.rbuf.unusedCapacitySlice();
     if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
     const got: sys.IoResult = if (c.kind == .udp) try @import("udp.zig").read(it, c, room) else if (c.filter) |f| .{ .n = try f.read(f, it, c.fd, room) } else try @import("tape.zig").read(it, c.fd, room);
     switch (got) {
@@ -990,7 +997,7 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
                 return .eof;
             }
             const old = c.rbuf.items.len;
-            c.rbuf.items.len += n;
+            if (own) |b| try c.rbuf.appendSlice(it.alloc(), b[0..n]) else c.rbuf.items.len += n;
             cutAtEof(c, old);
             if (c.rbuf.items.len == old) return .eof;
             return .data;
