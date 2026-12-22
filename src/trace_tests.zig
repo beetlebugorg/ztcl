@@ -222,3 +222,13 @@ test "step traces see the target of an alias and the command of a built-in ensem
         .{ start ++ "proc p {} {set a 1; set b 2}; proc t args {log $args; trace remove execution p enterstep t}; trace add execution p enterstep t; list [p] $r", "2 {{{{set a 1} enterstep}}}" },
     });
 }
+
+test "info exists of a link to an element runs the traces of the element only (ztcl#2599)" {
+    try check(&.{.{ "set n 0; set a(d) 1; trace add variable a read {incr ::n;#}; trace add variable a(d) read {incr ::n 10;#}; proc p {} {upvar #0 a(d) d; info exists d}; list [p] $n", "1 10" }});
+}
+
+test "a link to an element runs the traces of the array at level 9.1 only (ztcl#2599)" {
+    const script = "set r {}; proc log args {lappend ::r $args}; set a(d) 1; trace add variable a {read write unset} log; trace add variable a(d) write log; proc p {} {upvar #0 a(d) d; set d 4; incr d; unset d}; p; set r";
+    try checkAt(.v8_6, script, "{d {} write} {d {} write}");
+    try checkAt(.v9_1, script, "{d d write} {d d write} {d d read} {d d write} {d d write} {d d unset}");
+}
