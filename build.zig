@@ -1544,6 +1544,8 @@ const all_modules = [_]Mod{
     // CSV with a SIMD index (ztcl#1593).
     .{ .name = "csv", .std = true },
     .{ .name = "vt", .std = true },
+    // The key decoder of the shell for scripts (ztcl#1378).
+    .{ .name = "keys", .std = true },
     .{ .name = "probe", .std = true },
     .{ .name = "disasm", .std = true },
     .{ .name = "tls", .std = true },

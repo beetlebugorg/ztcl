@@ -80,6 +80,7 @@ pub const table = [_]Feature{
     .{ .name = "hello", .kind = .module, .commands = &.{ "ztcl::hello", "ztcl::hello::", "hello" }, .packages = &.{ "ztcl::hello", "hello", "ztcl::hellonet" } },
     .{ .name = "json", .kind = .module, .commands = &.{ "ztcl::json", "ztcl::json::", "json::" }, .packages = &.{ "ztcl::json", "json", "json::write" } },
     .{ .name = "vt", .kind = .module, .commands = &.{"ztcl::vt"}, .packages = &.{"ztcl::vt"} },
+    .{ .name = "keys", .kind = .module, .commands = &.{ "ztcl::keys", "ztcl::keys::" }, .packages = &.{"ztcl::keys"} },
     .{ .name = "probe", .kind = .module, .commands = &.{ "ztcl::probe", "ztcl::probe::" }, .packages = &.{"ztcl::probe"} },
     .{ .name = "disasm", .kind = .module, .commands = &.{ "ztcl::disasm", "ztcl::disasm::" }, .packages = &.{"ztcl::disasm"} },
     .{ .name = "tls", .kind = .module, .commands = &.{"ztcl::tls::"}, .packages = &.{"ztcl::tls"}, .needs = &.{"socket"} },

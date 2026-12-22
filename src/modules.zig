@@ -47,6 +47,7 @@ pub const table: []const Module = blk: {
     if (options.mod_json) list = list ++ @import("json/cmd.zig").modules;
     if (options.mod_csv) list = list ++ @import("csv/cmd.zig").modules;
     if (options.mod_vt) list = list ++ @import("vt.zig").modules;
+    if (options.mod_keys) list = list ++ @import("keys/cmd.zig").modules;
     if (options.mod_probe) list = list ++ @import("probe.zig").modules;
     if (options.mod_disasm) list = list ++ @import("disasm.zig").modules;
     if (options.mod_text) list = list ++ @import("text/cmd.zig").modules;

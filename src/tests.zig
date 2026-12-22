@@ -669,6 +669,38 @@ test "ztcl::vt keeps a terminal state with no capability" {
     try std.testing.expectEqualStrings("can not find terminal \"vt0\"", try it.str(try it.eval("ztcl::vt delete vt0; catch {ztcl::vt size vt0} m; set m")));
 }
 
+test "ztcl::keys decodes terminal bytes to events (#1378)" {
+    if (modules.find("ztcl::keys") == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::keys");
+    const cases = [_][2][]const u8{
+        .{ "set d [ztcl::keys new]; $d feed a\\x01\\x1b\\[A\\x1b\\[1\\;5C", "{type key keysym a char a mods {}} {type key keysym a char \x01 mods Control} {type key keysym Up char {} mods {}} {type key keysym Right char {} mods Control}" },
+        // Esc alone waits, and a flush gives it.
+        .{ "set d [ztcl::keys new]; list [$d feed \\x1b] [$d flush]", "{} {{type key keysym Escape char \x1b mods {}}}" },
+        // Esc, then [ slowly: no key until the flush, then Escape and [.
+        .{ "set d [ztcl::keys new]; list [$d feed \\x1b] [$d feed \\[] [$d flush]", "{} {} {{type key keysym Escape char \x1b mods {}} {type key keysym bracketleft char \\[ mods {}}}" },
+        .{ "ztcl::keys decode \\x1bx", "{{type key keysym x char x mods Alt}} {}" },
+        // A paste with an Esc inside is one event.
+        .{ "lindex [ztcl::keys decode \\x1b\\[200~a\\x1bb\\x1b\\[201~] 0", "{type paste text a\x1bb}" },
+        .{ "ztcl::keys decode \\x1b\\[<0\\;201\\;51M", "{{type mouse button 1 x 200 y 50 action press mods {}}} {}" },
+        // A sequence split over two calls.
+        .{ "set d [ztcl::keys new]; list [$d feed \\x1b\\[1\\;] [$d feed 5D]", "{} {{type key keysym Left char {} mods Control}}" },
+        // CSI u and modifyOtherKeys give the events of the legacy forms.
+        .{ "string equal [ztcl::keys decode \\x01] [ztcl::keys decode \\x1b\\[97\\;5u]]", "1" },
+        .{ "string equal [ztcl::keys decode \\r] [ztcl::keys decode \\x1b\\[27\\;1\\;13~]]", "1" },
+        .{ "lindex [ztcl::keys decode \\x1b\\[15\\;2~\\x1bOQ] 0", "{type key keysym F5 char {} mods Shift} {type key keysym F2 char {} mods {}}" },
+        .{ "lindex [ztcl::keys decode \\x1b\\[I\\x1b\\[O] 0", "{type focus focus in} {type focus focus out}" },
+        // One U+FFFD for each bad byte.
+        .{ "lindex [ztcl::keys decode \\xff\\xfe] 0", "{type key keysym \u{FFFD} char \u{FFFD} mods {}} {type key keysym \u{FFFD} char \u{FFFD} mods {}}" },
+        .{ "set d [ztcl::keys new]; $d delete; info commands $d", "" },
+    };
+    for (cases) |c| {
+        try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+    }
+}
+
 test "ztcl::vt checks the subcommand and the count before the handle (#713)" {
     if (modules.find("ztcl::vt") == null) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
