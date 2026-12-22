@@ -99,6 +99,7 @@ test "http: a persistent socket goes to one request at a time" {
         \\    lappend ::out $name [http::status $t]
         \\    if {$name eq "A"} {go C}
         \\    if {$name eq "D"} {http::reset $::e}
+        \\    if {$name eq "G"} {unset $::h}
         \\    if {[llength $::out] == $::want} {set ::done 1}
         \\}
         \\set srv [listen accept]
@@ -108,9 +109,13 @@ test "http: a persistent socket goes to one request at a time" {
         \\set want 12
         \\go D; set e [go E]; go F
         \\vwait ::done
+        \\# The reply to G unsets the array of H, which has the turn.
+        \\set want 16
+        \\go G; set h [go H]; go I
+        \\vwait ::done
         \\close $srv
         \\set out
-    , "A ok B ok C ok D ok E reset F ok");
+    , "A ok B ok C ok D ok E reset F ok G ok I ok");
 }
 
 test "http: a reply that ends too soon has the status eof" {
