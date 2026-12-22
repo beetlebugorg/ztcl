@@ -433,6 +433,82 @@ test "the DAP server stops in a loop body of the top level, at an error, and at 
     try has(out2.written(), "\"event\":\"exited\",\"body\":{\"exitCode\":0}");
 }
 
+const dap_lines_script =
+    \\proc id {x} {
+    \\    return $x
+    \\}
+    \\proc f {n} {
+    \\    set k [expr {$n * 3}]
+    \\    set a(3) [id $k]
+    \\    set b $a([expr {$n + 2}])
+    \\    set c [string cat $b [
+    \\        id 6]]
+    \\    if {$n > 5} {
+    \\        set c 0
+    \\    } else { set d [list {*}[list $c]] }
+    \\    return $d
+    \\}
+    \\set r [f 1]
+    \\foreach i {1} {
+    \\    set q [list {*}[list $i]]
+    \\    set q [expr {$i + 1}]
+    \\}
+    \\puts $r
+;
+
+fn dapReadLines(_: ?*anyopaque, _: []const u8, a: std.mem.Allocator) anyerror![]u8 {
+    return a.dupe(u8, dap_lines_script);
+}
+
+/// The line of each stop of a run with a breakpoint on each line.
+fn dapStops(plain: bool, lines: *std.ArrayList(u32)) !void {
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    it.no_inline = plain;
+    var in: std.ArrayList(u8) = .empty;
+    defer in.deinit(a);
+    try frame(a, &in, "{\"seq\":1,\"type\":\"request\",\"command\":\"launch\",\"arguments\":{\"program\":\"/w/s.tcl\"}}");
+    var breaks: std.ArrayList(u8) = .empty;
+    defer breaks.deinit(a);
+    for (1..21) |n| try breaks.print(a, "{s}{{\"line\":{d}}}", .{ if (n == 1) "" else ",", n });
+    const set = try std.fmt.allocPrint(a, "{{\"seq\":2,\"type\":\"request\",\"command\":\"setBreakpoints\",\"arguments\":{{\"source\":{{\"path\":\"/w/s.tcl\"}},\"breakpoints\":[{s}]}}}}", .{breaks.items});
+    defer a.free(set);
+    try frame(a, &in, set);
+    try frame(a, &in, "{\"seq\":3,\"type\":\"request\",\"command\":\"configurationDone\"}");
+    for (0..40) |_| {
+        try frame(a, &in, "{\"seq\":4,\"type\":\"request\",\"command\":\"stackTrace\",\"arguments\":{\"threadId\":1}}");
+        try frame(a, &in, "{\"seq\":5,\"type\":\"request\",\"command\":\"continue\",\"arguments\":{\"threadId\":1}}");
+    }
+    var reader: std.Io.Reader = .fixed(in.items);
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    var server: tcl.dap.Server = .{ .it = &it, .gpa = a, .in = &reader, .out = &out.writer, .read = dapReadLines };
+    try tcl.dap.serve(&server);
+    const text = out.written();
+    try has(text, "\"output\":\"36\\n\"");
+    var at: usize = 0;
+    while (std.mem.indexOfPos(u8, text, at, "\"event\":\"stopped\"")) |stop| {
+        const top = std.mem.indexOfPos(u8, text, stop, "\"stackFrames\":[{") orelse return error.TestUnexpectedResult;
+        const from = (std.mem.indexOfPos(u8, text, top, "\"line\":") orelse return error.TestUnexpectedResult) + 7;
+        const end = std.mem.indexOfNonePos(u8, text, from, "0123456789") orelse text.len;
+        try lines.append(a, try std.fmt.parseInt(u32, text[from..end], 10));
+        at = end;
+    }
+}
+
+test "a breakpoint stops one time on a line with the inline forms on and off (#1246)" {
+    if (!options.mod_probe) return error.SkipZigTest;
+    for ([_]bool{ false, true }) |plain| {
+        var lines: std.ArrayList(u32) = .empty;
+        defer lines.deinit(std.testing.allocator);
+        try dapStops(plain, &lines);
+        const want = [_]u32{ 1, 4, 15, 5, 6, 2, 7, 8, 9, 2, 10, 12, 13, 16, 17, 18, 20 };
+        try std.testing.expectEqualSlices(u32, &want, lines.items);
+    }
+}
+
 const dap_uncaught_script =
     \\catch {error boom}
     \\try {error trapped} trap {} {} {}
