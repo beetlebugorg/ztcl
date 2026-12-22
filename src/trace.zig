@@ -227,6 +227,8 @@ const State = struct {
         it.err.active = false;
         it.err.info = .empty;
         it.err.stack = .empty;
+        it.err.skip_info = false;
+        it.endEvaluation();
         return s;
     }
 
@@ -298,6 +300,52 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
     };
     saved.back(it);
     return null;
+}
+
+/// Runs the script of the execution trace `tr` for the command `text`,
+/// with the step traces off. Gives the result of the script, and keeps the
+/// state of the interpreter. Each code but ok goes to the caller of the
+/// command, as in Tcl: `continue` in an `enter` trace skips the command and
+/// goes on with the loop around it. The error trace is the one of the
+/// script and the line `(enter trace on "foo")`.
+fn execScript(it: *Interp, tr: *ExecTrace, kind: enum { enter, leave }, text: []const u8, words: []const []const u8) Error!Value {
+    const saved: State = .take(it);
+    it.traces.quiet += 1;
+    tr.busy = true;
+    defer {
+        it.traces.quiet -= 1;
+        tr.busy = false;
+    }
+    runScript(it, tr.cmd, words) catch |e| {
+        if (e == error.OutOfMemory or (e == error.TclError and it.uncatchable())) return saved.stop(it, e);
+        if (e != error.TclError) return e;
+        const info = try scriptInfo(it, e);
+        const a = it.alloc();
+        it.err.info = .empty;
+        try it.err.info.appendSlice(a, info);
+        try it.err.info.print(a, "\n    ({s} trace on \"{s}\")", .{ @tagName(kind), text });
+        it.err.active = true;
+        it.endEvaluation();
+        // The traced command adds no line of its own.
+        it.err.skip_info = true;
+        return e;
+    };
+    const out = it.result;
+    saved.back(it);
+    return out;
+}
+
+/// The number of the return code of `e`, or null for an error that is no
+/// return code.
+fn codeOf(it: *Interp, e: Error) ?i64 {
+    return switch (e) {
+        error.TclError => 1,
+        error.TclReturn => 2,
+        error.TclBreak => 3,
+        error.TclContinue => 4,
+        error.TclCustom => it.err.custom_code,
+        else => null,
+    };
 }
 
 /// Runs the command value `c` with the words `words`, as `runHook` runs
@@ -1161,17 +1209,27 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     return execCallNamed(it, try it.str(argv[0]), argv, c);
 }
 
+/// Whether `c` has the wrapper of an execution trace.
+fn wrapped(c: *const interp.Command) bool {
+    return c.impl == .native and c.impl.native == &execCall;
+}
+
 /// Calls `command` with the words `argv`. A command with an execution
 /// trace finds itself by `lname`, which differs from the first word for
 /// the target of an alias. No state outlives the call.
 pub fn callNamed(it: *Interp, command: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
-    if (command.traces) |t| if (t.orig != null and command.impl == .native and command.impl.native == &execCall)
-        return execCallNamed(it, lname, argv, c);
+    if (wrapped(command)) return execCallNamed(it, lname, argv, c);
     return it.call(command, argv, c);
 }
 
 fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
-    const self = it.findCommand(lname) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
+    const self = it.findCommand(lname) orelse return it.call(&it.missing, argv, c);
+    return execRun(it, self, lname, argv, c, true);
+}
+
+/// The call of `self`, a command with the wrapper. With `enter` false, the
+/// enter traces do not run.
+fn execRun(it: *Interp, self: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd, enter: bool) Error!Value {
     const t = self.traces.?;
     const under: interp.Command = .{ .name = self.name, .impl = t.orig.?, .ctx = self.ctx };
     var inner = under;
@@ -1179,49 +1237,30 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
     const text = try value.listToString(a, argv);
     try cmds.chargeEntries(it, t.execs.items.len);
     const snapshot = try a.dupe(*ExecTrace, t.execs.items);
-    for (snapshot) |tr| {
+    if (enter) for (snapshot) |tr| {
         if (tr.ops & 1 == 0 or tr.busy or tr.gone or !onCommand(it, self)) continue;
         it.next_site = c;
-        tr.busy = true;
-        defer tr.busy = false;
-        if (try runQuiet(it, tr.cmd, &.{ text, "enter" })) |msg| {
-            // The error trace is the one of the trace script and the line
-            // `(enter trace on "foo")`, as in Tcl (tclTrace.c:
-            // TraceExecutionProc).
-            const info = it.traces.info;
-            it.traces.info = null;
-            const err = it.fail("{s}", .{msg});
-            if (info) |tx| if (tx.len > 0 and !it.err.active) {
-                it.err.info = .empty;
-                try it.err.info.appendSlice(a, tx);
-                try it.err.info.print(a, "\n    (enter trace on \"{s}\")", .{text});
-                it.err.active = true;
-                it.endEvaluation();
-                // The traced command adds no line of its own.
-                it.err.skip_info = true;
-            };
-            return err;
-        }
+        _ = try execScript(it, tr, .enter, text, &.{ text, "enter" });
+    };
+    // An enter trace can delete the command, or put a new command in its
+    // place. The new one then runs with its leave traces and no enter
+    // trace, as in Tcl.
+    const now = it.findCommand(lname) orelse &it.missing;
+    if (now != self) {
+        if (wrapped(now)) return execRun(it, now, lname, argv, c, false);
+        return it.call(now, argv, c);
     }
-    // An enter trace can delete the command.
-    // An enter trace can also put a new command in its place, which
-    // then runs, as in Tcl.
-    if (it.findCommand(lname)) |now| {
-        if (now != self) {
-            return callNamed(it, now, lname, argv, c);
-        }
-    } else return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);
     // The step traces watch each command inside the call.
     var steps: std.ArrayList(*ExecHook) = .empty;
-    for (snapshot) |tr| {
+    if (enter) for (snapshot) |tr| {
         if (tr.ops & 12 == 0 or tr.busy or tr.gone or stepping(it, tr)) continue;
         const h = try a.create(ExecHook);
         h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr };
         try it.traces.hooks.append(a, h);
         it.traces.strict += 1;
         try steps.append(a, h);
-    }
+    };
     if (steps.items.len > 0) it.epoch += 1;
     defer if (steps.items.len > 0) {
         for (steps.items) |h| {
@@ -1239,17 +1278,12 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
         it.result = v;
     } else |e| {
         failure = e;
-        code = switch (e) {
-            error.TclError => 1,
-            error.TclReturn => 2,
-            error.TclBreak => 3,
-            error.TclContinue => 4,
-            error.TclCustom => it.err.custom_code,
-            else => return e,
-        };
+        code = codeOf(it, e) orelse return e;
     }
     if (t.probes != 0) probe.fireCommand(it, self, argv, .{ .code = code, .result = it.result });
-    const res_text = try it.str(it.result);
+    // A leave trace after another one gets the result of the script of
+    // that one, as in Tcl. The command keeps its result.
+    var shown = try it.str(it.result);
     const code_text = try std.fmt.allocPrint(a, "{d}", .{code});
     // The leave traces run oldest first, and not after a delete of the
     // command. A trace that the call added runs too.
@@ -1260,11 +1294,7 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
         const tr = leave[li];
         if (tr.ops & 2 == 0 or tr.busy or tr.gone or !onCommand(it, self)) continue;
         it.next_site = c;
-        tr.busy = true;
-        defer tr.busy = false;
-        if (try runQuiet(it, tr.cmd, &.{ text, code_text, res_text, "leave" })) |msg| {
-            return it.fail("{s}", .{msg});
-        }
+        shown = try it.str(try execScript(it, tr, .leave, text, &.{ text, code_text, shown, "leave" }));
     }
     if (failure) |e| return e;
     return out;
@@ -1571,14 +1601,7 @@ pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c:
         it.result = v;
     } else |e| {
         failure = e;
-        code = switch (e) {
-            error.TclError => 1,
-            error.TclReturn => 2,
-            error.TclBreak => 3,
-            error.TclContinue => 4,
-            error.TclCustom => it.err.custom_code,
-            else => return e,
-        };
+        code = codeOf(it, e) orelse return e;
     }
     try runLeaveSteps(it, argv, code);
     if (failure) |e| return e;
@@ -1596,20 +1619,11 @@ fn stepText(it: *Interp, argv: []const Value) Error![]const u8 {
     return value.listToString(it.alloc(), argv);
 }
 
-/// Runs the script of a trace with the hooks of the interp quiet, so
-/// that no step trace watches the commands of a trace, as in Tcl.
-fn runQuiet(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8 {
-    it.traces.quiet += 1;
-    defer it.traces.quiet -= 1;
-    return runHook(it, cmd, words);
-}
-
 /// Runs the `leavestep` traces after a command with the code `code`.
 fn runLeaveSteps(it: *Interp, argv: []const Value, code: i64) Error!void {
     const a = it.alloc();
     const snapshot = try a.dupe(*ExecHook, it.traces.hooks.items);
-    const res = it.result;
-    const res_text = try it.str(res);
+    var shown = try it.str(it.result);
     const code_text = try std.fmt.allocPrint(a, "{d}", .{code});
     const text = try stepText(it, argv);
     var i = snapshot.len;
@@ -1618,11 +1632,8 @@ fn runLeaveSteps(it: *Interp, argv: []const Value, code: i64) Error!void {
         const h = snapshot[i];
         const st = h.step orelse continue;
         if (h.dead or st.busy or st.gone or st.ops & 8 == 0) continue;
-        st.busy = true;
-        defer st.busy = false;
-        if (try runQuiet(it, st.cmd, &.{ text, code_text, res_text, "leavestep" })) |msg| return it.fail("{s}", .{msg});
+        shown = try it.str(try execScript(it, st, .leave, text, &.{ text, code_text, shown, "leavestep" }));
     }
-    it.result = res;
 }
 
 /// Runs a command substitution while a hook exists. Tcl compiles a
@@ -1652,9 +1663,8 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
         if (h.dead or h.busy or level > h.level) continue;
         if (h.step) |st| {
             if (st.ops & 4 == 0 or st.busy or st.gone) continue;
-            st.busy = true;
-            defer st.busy = false;
-            if (try runQuiet(it, st.cmd, &.{ try stepText(it, argv), "enterstep" })) |msg| return it.fail("{s}", .{msg});
+            const text = try stepText(it, argv);
+            _ = try execScript(it, st, .enter, text, &.{ text, "enterstep" });
             continue;
         }
         const hook = h.target orelse it.findCommand(h.cmd) orelse continue;
