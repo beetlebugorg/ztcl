@@ -411,3 +411,11 @@ test "incr of an element with a read trace makes the array first (ztcl#2599)" {
         .{ "set r {}; set a 1; trace add variable a read {lappend r;#}; list [catch {incr a(x)} m] $m [catch {lappend a(x) 1} m] $m $r", "1 {can't read \"a(x)\": variable isn't array} 1 {can't set \"a(x)\": variable isn't array} {}" },
     });
 }
+
+test "an error of a trace names the link to the element (ztcl#2599)" {
+    try check(&.{
+        .{ "upvar 0 a(x) v; trace add variable v write {error e;#}; list [catch {set v 1} m] $m [catch {append v 1} m] $m [catch {set a(x) 1} m] $m", "1 {can't set \"v\": e} 1 {can't set \"v\": e} 1 {can't set \"a(x)\": e}" },
+        .{ "upvar 0 a(x) v; trace add variable v {read array} {error e;#}; list [catch {array size v} m] $m [set v 1] [catch {set v} m] $m [catch {set a(x)} m] $m", "1 {can't trace array \"v\": e} 1 1 {can't read \"v\": e} 1 {can't read \"a(x)\": e}" },
+        .{ "set a 1; list [catch {incr a(x)} m] $m", "1 {can't read \"a(x)\": variable isn't array}" },
+    });
+}
