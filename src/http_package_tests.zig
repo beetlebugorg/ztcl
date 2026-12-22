@@ -131,3 +131,25 @@ test "http: a reply that ends too soon has the status eof" {
         \\lappend out [http::status [http::geturl $url -handler {apply {{s t} {string length [read $s 10]}}}]]
     , "eof ab eof ab eof ab eof ab eof {} ok ab ok ab ok ab eof");
 }
+
+test "http: a Host in -headers takes the place of the default" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation crlf -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    while {[gets $s line] >= 0} {
+        \\        if {[string match -nocase host:* $line]} {lappend ::out $line}
+        \\        if {$line eq ""} {puts $s "HTTP/1.1 204 No Content\n"; close $s; return}
+        \\    }
+        \\}
+        \\set srv [listen accept]
+        \\http::geturl $url -headers {Host foo.example}
+        \\http::geturl $url -headers {hOST bar.example}
+        \\http::geturl $url
+        \\close $srv
+        \\lappend out [expr {"Host: [string trim [string range $url 7 end] /]" eq [lindex $out 2]}]
+        \\lreplace $out 2 2
+    , "{Host: foo.example} {hOST: bar.example} 1");
+}

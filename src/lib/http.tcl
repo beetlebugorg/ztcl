@@ -511,8 +511,8 @@ proc http::Connected {token} {
     set given {}
     foreach {k v} $state(-headers) {lappend given [string tolower $k]}
     set req "$state(method) $state(srvurl) HTTP/$state(-protocol)\r\n"
-    append req "Host: $state(hostport)\r\n"
-    if {$state(proxy) && $http(-proxyauth) ne ""} {
+    if {"host" ni $given} {append req "Host: $state(hostport)\r\n"}
+    if {$state(proxy) && $http(-proxyauth) ne "" && "proxy-authorization" ni $given} {
         append req "Proxy-Authorization: $http(-proxyauth)\r\n"
     }
     if {"user-agent" ni $given} {append req "User-Agent: $http(-useragent)\r\n"}
