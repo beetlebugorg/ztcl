@@ -6132,6 +6132,13 @@ test "oo: deletemethod and renamemethod of an export with no method (#2599)" {
     });
 }
 
+test "oo: renamemethod keeps the export state (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method k {} {return K}; method Z {} {return Z}; renamemethod k K; renamemethod Z z}; A create a; list [info class methods A] [a K] [catch {a z} m] $m", "K K 1 {unknown method \"z\": must be K or destroy}", null },
+        .{ "oo::class create A {method k {} {return K}}; list [catch {oo::define A renamemethod k k} m o] $m [dict get $o -errorcode] [catch {oo::define A renamemethod n n} m] $m [info class methods A]", "1 {cannot rename method to itself} {TCL OO RENAME_TO_SELF} 1 {method n does not exist} k", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
