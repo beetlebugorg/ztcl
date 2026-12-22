@@ -103,3 +103,11 @@ test "the end of a proc runs the unset traces of elements and of variables with 
         .{ start ++ "proc p {} {trace add variable v {read write} log; return 1}; list [p] [p] $r", "1 1 {}" },
     });
 }
+
+test "a trace with an empty command runs no script (ztcl#2599)" {
+    try check(&.{
+        .{ "set g 1; trace add variable g {read write unset} {}; list [set g] [set g 2] [trace info variable g] [unset g]", "1 2 {{{read write unset} {}}} {}" },
+        .{ "set g(1) 1; trace add variable g array [list]; array size g", "1" },
+        .{ "set r {}; proc {} args {lappend ::r $args}; proc f {} {}; trace add command f {rename delete} {}; rename f g; rename g {}; set r", "" },
+    });
+}
