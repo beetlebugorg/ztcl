@@ -1,10 +1,11 @@
 //! The `format` command: the conversions of C `printf` that Tcl has.
 //!
-//! Conversions: d i u x X o b c s f e E g G and %%, with the flags
-//! `- + space 0 #`, a width, a precision, and `*` for both. An integer
-//! conversion keeps the low 64 bits, and `ll` keeps each digit. In Tcl
-//! 9.1 an integer conversion with no size keeps the low 32 bits, `L` is
-//! `ll`, and `j`, `q`, `z`, and `t` are `l` (TIP 697).
+//! Conversions: d i u x X o b c s f e E g G and %%, and in Tcl 9.1 a, A,
+//! and p, with the flags `- + space 0 #`, a width, a precision, and `*`
+//! for both. An integer conversion keeps the low 64 bits, and `ll` keeps
+//! each digit. In Tcl 9.1 an integer conversion with no size keeps the low
+//! 32 bits, `L` is `ll`, and `j`, `q`, `z`, `t`, and `I64` are `l`
+//! (TIP 697).
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -206,6 +207,12 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 sp.full = f[i] == 'L';
                 i += 1;
             },
+            // I and I32 are the size of a C int, and I64 is `l`.
+            'I' => if (nine) {
+                i += 1;
+                sp.long = std.mem.startsWith(u8, f[i..], "64");
+                if (sp.long or std.mem.startsWith(u8, f[i..], "32")) i += 2;
+            },
             else => {},
         };
         if (i >= f.len) return src.fail("format string ended in middle of field specifier", .{});
@@ -221,7 +228,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             short = false;
         }
         const narrow = nine and !sp.long;
-        if (std.mem.indexOfScalar(u8, "diuxXobcsfeEgG", conv) == null) {
+        if (std.mem.indexOfScalar(u8, "diuxXobcsfeEgG", conv) == null and !(nine and conv | 0x20 == 'a')) {
             return src.fail("bad field specifier \"{c}\"", .{conv});
         }
         var arg_at = next;
@@ -314,11 +321,14 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 x = @abs(x);
                 const prec = sp.prec orelse 6;
                 const kept = @min(prec, max_prec);
-                body = (if (conv == 'f' and !sp.alt) fastFixed(&digit_buf, x, prec) else null) orelse try formatFloat(a, x, conv, kept, sp.alt);
+                if (conv | 0x20 == 'a' and std.math.isFinite(x)) {
+                    prefix = "0x";
+                    body = try hex(a, x, if (sp.prec == null) null else kept, sp.alt, conv == 'A');
+                } else body = (if (conv == 'f' and !sp.alt) fastFixed(&digit_buf, x, prec) else null) orelse try formatFloat(a, x, conv, kept, sp.alt);
                 // The digits after `kept` are zeros, which %g drops.
                 if (prec > kept and std.math.isFinite(x) and (sp.alt or conv | 0x20 != 'g')) {
                     zeros = prec - kept;
-                    const e = std.mem.indexOfAny(u8, body, "eE") orelse body.len;
+                    const e = std.mem.indexOfAny(u8, body, if (prefix.len > 0) "p" else "eE") orelse body.len;
                     tail = body[e..];
                     body = body[0..e];
                 }
@@ -456,7 +466,7 @@ fn rounded(buf: *[max_digits]u8, x: f64, n: usize, point: bool) Decimal {
 
 /// Formats a double that is not negative as %f, %e, or %g does.
 pub fn formatFloat(a: std.mem.Allocator, x: f64, conv: u8, prec_in: usize, alt: bool) std.mem.Allocator.Error![]const u8 {
-    const upper = conv == 'E' or conv == 'G';
+    const upper = conv < 'a';
     if (std.math.isNan(x)) return if (upper) "NAN" else "nan";
     if (std.math.isInf(x)) return if (upper) "INF" else "inf";
     var prec = prec_in;
@@ -507,4 +517,34 @@ fn sci(a: std.mem.Allocator, v: Decimal, prec: usize, alt: bool, upper: bool) st
         @abs(v.exp),
     }) catch unreachable;
     return out[0 .. end + e.len];
+}
+
+/// %a of the finite double `x` that is not negative, with no `0x`: the
+/// bits of the double in hexadecimal and a binary exponent. Fewer than 13
+/// decimals round half to even, and the first digit can become a 2. With
+/// no precision, the zeros at the end go away.
+fn hex(a: std.mem.Allocator, x: f64, prec: ?usize, alt: bool, upper: bool) std.mem.Allocator.Error![]const u8 {
+    const bits: u64 = @bitCast(x);
+    const e: i32 = @intCast(bits >> 52);
+    var m = bits & ((1 << 52) - 1);
+    const count = prec orelse if (m == 0) 0 else 13 - @ctz(m) / 4;
+    if (e != 0) m |= 1 << 52;
+    if (count < 13) {
+        const shift: u6 = @intCast(4 * (13 - count));
+        const half = @as(u64, 1) << (shift - 1);
+        // One less than a half rounds an even digit down at a half.
+        m = (m + half - 1 + (m >> shift & 1)) >> shift << shift;
+    }
+    const dot: usize = @intFromBool(alt or count > 0);
+    const end = 1 + dot + count;
+    const out = try a.alloc(u8, end + 6);
+    @memset(out[0..end], '0');
+    out[0] += @intCast(m >> 52);
+    if (dot > 0) out[1] = '.';
+    for (out[1 + dot ..][0..@min(count, 13)], 0..) |*c, k| {
+        c.* = std.fmt.digitToChar(@intCast(m >> @intCast(48 - 4 * k) & 15), if (upper) .upper else .lower);
+    }
+    const exp: i32 = if (x == 0) 0 else @as(i32, @max(e, 1)) - 1023;
+    const t = std.fmt.bufPrint(out[end..], "p{c}{d}", .{ @as(u8, if (exp < 0) '-' else '+'), @abs(exp) }) catch unreachable;
+    return out[0 .. end + t.len];
 }

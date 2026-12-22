@@ -12,23 +12,24 @@ command format {
         Between the `%` and the letter, a specifier can have these parts, in this order:
 
         - `N$`, a position: the specifier uses ARG number N, from 1. A FORMATSTRING has positions in each specifier or in none.
-        - flags: `-` puts the value at the left of its width, `0` fills the width with zeros, `+` gives a sign also to a positive number, a space puts a space before a positive number, and `#` gives the form with a prefix, such as `0x` for `%#x`.
+        - flags: `-` puts the value at the left of its width, `0` fills the width with zeros, also with `-` for an integer or a string, `+` gives a sign also to a positive number, a space puts a space before a positive number, and `#` gives the form with a prefix, such as `0x` for `%#x`.
         - a width: the least count of characters of the field. The field is filled with spaces on the left, or on the right with `-`.
-        - a precision after a `.`: the count of digits after the point for `%f` and `%e`, the count of significant digits for `%g`, the least count of digits for an integer, and the most characters for `%s`.
-        - a size for an integer: `h`, `l`, `ll`, and in Tcl 9.1 also `L`, `j`, `q`, `z`, and `t`.
+        - a precision after a `.`: the count of digits after the point for `%f` and `%e`, the count of significant digits for `%g`, the least count of digits for an integer, and the most characters for `%s`. A width or a precision of more than 268,435,456 is an error, and a wide field uses one compute unit for each 4,096 characters of padding.
+        - a size for an integer: `h`, `l`, `ll`, and in Tcl 9.1 also `L`, `j`, `q`, `z`, `t`, `I`, `I32`, and `I64`. A specifier has one size at most.
 
         A width or a precision of `*` uses its value from the next ARG.
 
-        The size sets the count of bits of an integer. `h` keeps the low 16 bits, and `l` keeps 64 bits. `ll` keeps each digit, so an integer of any size prints in full. With no size, Tcl 8.6 keeps 64 bits and Tcl 9.1 keeps 32 bits. In Tcl 9.1, `L` is `ll`, and `j`, `q`, `z`, and `t` are `l`. A value with more bits than its size keeps the low bits, and `%d` reads them as a signed number.
+        The size sets the count of bits of an integer. `h` keeps the low 16 bits, and `l` keeps 64 bits. `ll` keeps each digit, so an integer of any size prints in full. With no size, Tcl 8.6 keeps 64 bits and Tcl 9.1 keeps 32 bits. In Tcl 9.1, `L` is `ll`, `j`, `q`, `z`, `t`, and `I64` are `l`, and `I` and `I32` are the same as no size. A value with more bits than its size keeps the low bits, and `%d` reads them as a signed number.
 
         An ARG for an integer conversion can be an integer in any form of Tcl, such as `0x1F`, `0b101`, or ` 5 ` with spaces. An ARG for a float conversion can be an integer or a float.
     }
     returns {The new string.}
     see {scan {string repeat} {string cat} subst}
     release {With no size, an integer of Tcl 8.6 keeps 64 bits and an integer of Tcl 9.1 keeps 32 bits.}
-    release {Tcl 9.1 has the sizes `L`, `j`, `q`, `z`, and `t`. In Tcl 8.6 they are a bad field specifier.}
+    release {Tcl 9.1 has the sizes `L`, `j`, `q`, `z`, `t`, `I`, `I32`, and `I64`, and the conversions `%a`, `%A`, and `%p`. In Tcl 8.6 they are a bad field specifier.}
     release {`%#o` gives `0o10` in Tcl 9.1 and `010` in Tcl 8.6. `%#X` gives `0xFF` in Tcl 9.1 and `0XFF` in Tcl 8.6.}
     release {Tcl 9.1 reads an integer with `_` between its digits, such as `1_000`. In Tcl 8.6 it is an error.}
+    difference {`format %A -1.5` gives `-0x1.8p+0`. Tcl 9.1.0 replaces a wrong character and gives `-xX1.8p+0`, also with a sign or blanks before the number.}
     difference {The `l` size and a conversion with no size have the widths of Tcl on Linux: `l` is 64 bits on each platform. On Windows, tclsh 8.6 keeps 32 bits for `%ld` and for `%d`.}
     argument FORMATSTRING {
         type string
@@ -43,6 +44,8 @@ command format {
         choice %f {A float with a fixed point: six digits after the point by default.}
         choice %e {A float with an exponent, such as `1.234568e+04`. `%E` has a capital `E`.}
         choice %g {A float as `%e` when its exponent is below -4 or at least the precision, else as `%f`, with no zeros at the end. `%G` is `%g` with a capital `E`.}
+        choice %a {A float in hexadecimal with a binary exponent, such as `0x1.8p+0`, only in Tcl 9.1. `%A` has capital digits.}
+        choice %p {An integer as `%#lx`, only in Tcl 9.1. The value 0 is `0x0`.}
         choice %% {A `%` character. It uses no ARG.}
     }
     argument ARG {
@@ -62,6 +65,7 @@ command format {
     example {format "%.2f %f" 1 1} {1.00 1.000000}
     example {format "%e %.2e" 12345.678 12345.678} {1.234568e+04 1.23e+04}
     example {format "%g %g" 0.0001 100000000} {0.0001 1e+08}
+    example {format "%a %.1a" 0.1 0.1} {0x1.999999999999ap-4 0x1.ap-4} -tcl 9.1
     example {format %.3s abcdef} abc
     example {format %c 65} A
     example {format %b 5} 101
