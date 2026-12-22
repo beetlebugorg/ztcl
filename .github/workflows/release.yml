@@ -111,6 +111,14 @@ jobs:
           mkdir -p "pkg/$name"
           cp LICENSE README.md zig-out/lib/ztcl-aot.wasm "pkg/$name/"
           cp -r licenses "pkg/$name/"
+          # The edge runtimes (docs/build.md) go in the archives of Linux,
+          # for `ztcl build` with ZTCL_RUNTIME_DIR.
+          case "$T" in
+            *linux*)
+              zig build edge-runtimes --prefix out/edge
+              cp -r out/edge/lib/ztcl/runtime-edge "pkg/$name/"
+              ;;
+          esac
           case "$T" in
             *windows*)
               # Each DLL that loads at the start is in each Windows.

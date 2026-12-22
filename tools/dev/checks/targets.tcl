@@ -38,6 +38,12 @@ check strip targets {
     sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/strip.tcl [shellQuote [file normalize [runner]]]
 }
 
+# The edge runtimes build, run a program, and name the parts that they do
+# not have (ztcl#1387).
+check edge targets {
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/edge.tcl [shellQuote [file normalize [runner]]]
+}
+
 # docs/targets.md has a row for each runtime target of build.zig, and the
 # row says tier 1 when the target has a JIT backend in src/jit.zig.
 check targets targets {

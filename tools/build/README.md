@@ -20,6 +20,14 @@ tcl-tests: 1529 pass, 0 fail, 0 skip, 14 files
 
 The program of the Tcl unit tests. It calls the test host of `src/testhost.zig`, which runs the files of `tests/unit/`. `zig build test` runs it and prints the line `tcl-tests:` above.
 
+## print_size.zig
+
+Prints the size of each file that a build gives it. `zig build edge-runtimes` runs it on its runtimes.
+
+```sh
+zig build edge-runtimes
+```
+
 ## suite_cmds.zig
 
 The suite runner: the ztcl runner with stand-ins for some `test*` commands of the Tcl test binary. Only `zig build suite-runner` builds it. The library, the default runner, and the wasm build do not have these commands.

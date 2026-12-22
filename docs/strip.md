@@ -97,7 +97,7 @@ ZTCL STRIPPED regexp regexp
 "switch -regexp" is not in this build: the build left out the feature regexp (rebuild with --keep regexp)
 ```
 
-The error code is `ZTCL STRIPPED feature command`. A command of a capability that the program does not have gives the usual error, `invalid command name "clock"`, as in a build with no strip.
+The error code is `ZTCL STRIPPED feature command`. A `package require` of a module that the build left out gives the same error with the name of the package. A command of a capability that the program does not have gives the usual error, `invalid command name "clock"`, as in a build with no strip.
 
 ## Check the result
 
@@ -135,7 +135,7 @@ The runtime of the strip mode is the build step `app-runtime`:
 zig build app-runtime -Dapp-target=aarch64-linux -Ddrop=regexp,oo --prefix out
 ```
 
-It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it runs only the payload of `ztcl build`: it has no shell and no tools. `-Ddrop` works on each build of ztcl, so `zig build -Ddrop=oo` builds a `ztcl` program with no TclOO.
+It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it runs only the payload of `ztcl build`: it has no shell and no tools. The [edge runtime](build.md#the-edge-runtime) is this step with a fixed list. `-Ddrop` works on each build of ztcl, so `zig build -Ddrop=oo` builds a `ztcl` program with no TclOO.
 
 ## WebAssembly
 

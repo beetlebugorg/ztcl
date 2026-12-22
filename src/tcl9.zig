@@ -180,7 +180,7 @@ const commands = [_]Entry{
 pub fn apply(it: *Interp) std.mem.Allocator.Error!void {
     // `tcl::process` goes with `exec`. A target with no `exec`, such as
     // WebAssembly, has no `tcl::process`.
-    if (comptime @import("proc.zig").supported or @import("builtin").os.tag == .windows) {
+    if (comptime @import("features.zig").on("exec") and (@import("proc.zig").supported or @import("builtin").os.tag == .windows)) {
         if (it.commands.get("exec") != null or it.commands.get("tcl::process") != null) {
             const have = it.commands.get("tcl::process");
             if (it.tcl9()) {
@@ -205,7 +205,7 @@ pub fn apply(it: *Interp) std.mem.Allocator.Error!void {
             }
         }
     }
-    try @import("oo.zig").applyVersion(it);
+    if (comptime @import("features.zig").on("oo")) try @import("oo.zig").applyVersion(it);
     for (commands) |c| {
         const have = it.commands.get(c.name);
         if (it.tcl9()) {

@@ -181,6 +181,9 @@ fn runOnThread(init: std.process.Init, result: *anyerror!void) void {
 /// binary.
 fn appMain(init: std.process.Init) !void {
     const arena = init.arena.allocator();
+    if (comptime tcl.app_plant > 0) std.mem.doNotOptimizeAway(&struct {
+        const plant: [tcl.app_plant]u8 = @splat(0xa5);
+    }.plant);
     host_io = init.io;
     host_preopens = init.preopens;
     _ = tcl.wasmGuardPages();

@@ -757,7 +757,7 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
                 try out.appendSlice(a, &.{ .{ .str = "proc" }, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{name}) } });
             },
             .lambda => if (f.argv.len > 1) try out.appendSlice(a, &.{ .{ .str = "lambda" }, f.argv[1] }),
-            .method => if (f.lv.method) |m| try oo.frameInfo(it, m, &out),
+            .method => if (comptime @import("features.zig").on("oo")) if (f.lv.method) |m| try oo.frameInfo(it, m, &out),
             .script, .words => {},
         };
     }

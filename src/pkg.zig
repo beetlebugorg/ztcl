@@ -20,6 +20,7 @@ const Interp = interp.Interp;
 const Cmd = interp.Cmd;
 const Error = interp.Error;
 const modules = @import("modules.zig");
+const features = @import("features.zig");
 const tcllib = @import("tcllib.zig");
 
 pub const Pkg = struct {
@@ -299,6 +300,7 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
             try runUnknown(it, name, if (words.len == 0) &.{.{ .str = "0-" }} else words);
             continue;
         }
+        if (features.strippedPackage(name)) |f| return features.packageError(it, name, f);
         if (reqs.len == 0) return it.failCode("TCL PACKAGE UNFOUND", "can't find package {s}", .{name});
         return it.failCode("TCL PACKAGE UNFOUND", "can't find package {s} {s}{s}", .{ name, if (exact) "exactly " else "", try it.str(try value.newList(a, reqs)) });
     }

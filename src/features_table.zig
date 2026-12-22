@@ -107,6 +107,15 @@ pub fn ofCommand(name: []const u8) ?usize {
     return null;
 }
 
+/// The first feature that the package `name` of `package require` needs,
+/// or null for a package that needs no feature.
+pub fn ofPackage(name: []const u8) ?usize {
+    for (table, 0..) |f, i| {
+        for (f.packages) |p| if (eql(p, name)) return i;
+    }
+    return null;
+}
+
 /// Sets `on[i]` for each feature that a feature in the build needs.
 /// Gives true when it changed a flag.
 pub fn closeNeeds(on: *[table.len]bool) bool {

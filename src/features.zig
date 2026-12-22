@@ -37,6 +37,23 @@ pub fn on(comptime name: []const u8) bool {
     return flags[i];
 }
 
+/// The dropped module of the package `name`, or null.
+pub fn strippedPackage(name: []const u8) ?[]const u8 {
+    if (comptime full) return null;
+    const i = table.ofPackage(name) orelse return null;
+    if (flags[i] or table.table[i].kind != .module) return null;
+    return table.table[i].name;
+}
+
+/// The error of `package require` of the package `name` of the dropped
+/// module `feature`.
+pub fn packageError(it: *interp.Interp, name: []const u8, feature: []const u8) interp.Error {
+    const a = it.alloc();
+    it.result = .{ .str = try std.fmt.allocPrint(a, "package \"{s}\" is not in this build: the build left out the feature {s} (rebuild with --keep {s})", .{ name, feature, feature }) };
+    it.err.code = try value.newList(a, &.{ .{ .str = "ZTCL" }, .{ .str = "STRIPPED" }, .{ .str = feature }, .{ .str = name } });
+    return error.TclError;
+}
+
 /// True when no feature is dropped.
 pub const full = blk: {
     for (flags) |f| if (!f) break :blk false;
@@ -95,6 +112,8 @@ test "the table maps commands to features" {
     try std.testing.expectEqualStrings("oo", table.table[table.ofCommand("oo::class").?].name);
     try std.testing.expect(table.ofCommand("oo::") == null);
     try std.testing.expect(table.ofCommand("set") == null);
+    try std.testing.expectEqualStrings("vt", table.table[table.ofPackage("ztcl::vt").?].name);
+    try std.testing.expect(table.ofPackage("platform") == null);
     try std.testing.expect(table.listHas("a,regexp,b", "regexp"));
     try std.testing.expect(!table.listHas("a,regexps", "regexp"));
 }
