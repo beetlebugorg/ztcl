@@ -73,6 +73,10 @@ pub const Project = struct {
     data: []const []const u8 = &.{},
     allow: []const []const u8 = &.{},
     net: ?[]const u8 = null,
+    /// The names of the environment variables that the program gets
+    /// from the user: the array `env` and each program of `exec`. Null:
+    /// each variable (ztcl#1372).
+    env: ?[]const []const u8 = null,
     limits: []const Pair = &.{},
     /// The host folders that `file` and the channels read, and nothing
     /// else (`--read-only` of the `ztcl` program). A relative folder is
@@ -130,7 +134,7 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board, env };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
@@ -138,7 +142,7 @@ fn kindsOf(k: Key) []const Kind {
         .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
         .name, .version, .main => &.{ .app, .tool, .firmware },
         .path => &.{ .app, .tool, .library },
-        .net, .limits, .targets, .read_only, .write => &.{ .app, .tool },
+        .net, .limits, .targets, .read_only, .write, .env => &.{ .app, .tool },
         .board => &.{.firmware},
         .provides, .license => &.{.library},
         .id, .icon, .documents => &.{.app},
@@ -413,6 +417,12 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             .data => p.data = try r.list(key, v),
             .allow => p.allow = try r.capabilities(v),
             .net => p.net = v,
+            .env => {
+                const names = try r.list(key, v);
+                for (names) |n| if (n.len == 0 or std.mem.indexOfAny(u8, n, "=, \t\r\n") != null)
+                    return r.fail("bad name \"{s}\" in env: a name has no =, comma, or space", .{n});
+                p.env = names;
+            },
             .read_only, .write => {
                 const dirs = try r.list(key, v);
                 for (dirs) |d| if (d.len == 0 or std.mem.indexOfScalar(u8, d, ',') != null)

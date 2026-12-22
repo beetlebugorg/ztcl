@@ -995,6 +995,9 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     const z = &it.vfs.mounts.items[0].z;
     const m_entry = z.find(bn.manifest_name) orelse return error.NoManifest;
     const m = try bn.Manifest.parse(arena, try z.extract(arena, m_entry));
+    // The key `env` of a project: the program, its array `env`, and each
+    // program of `exec` get only the named variables (ztcl#1372).
+    if (m.env) |names| it.hosts.env = try bn.filterEnv(arena, h.env_pairs, names);
     const bits = (tcl.interp.Capability.parse(m.allow) orelse 0) | @backingInt(tcl.interp.Capability.embedded);
     it.hosts.clock = h.clock;
     it.hosts.event = h.event;

@@ -112,7 +112,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     const has_ext = for (entries.items) |e| {
         if (std.mem.eql(u8, e.name, extensions.loader_name)) break true;
     } else false;
-    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
+    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net, .env = if (proj.env) |e| try std.mem.join(a, ",", e) else null };
     try entries.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = zipwrite.write(a, entries.items, false) catch |e| switch (e) {
         error.TooLarge => return .{ .err = "the files of the project are too large for a payload" },
@@ -295,6 +295,25 @@ test "run: the key net goes to the manifest of the payload" {
         const m = try bn.Manifest.parse(a, try z.extract(a, z.find(bn.manifest_name).?));
         try std.testing.expectEqualStrings(c.net, m.net);
     }
+}
+
+test "run: the key env goes to the manifest of the payload" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const text = "format 1\nkind tool\nname a\nmain m.tcl\nenv {PATH HOME}\n";
+    const r = try payloadOf(a, try parsed(a, text), "", &.{});
+    const z = try zipread.Archive.parse(a, r.ok);
+    const m = try bn.Manifest.parse(a, try z.extract(a, z.find(bn.manifest_name).?));
+    try std.testing.expectEqualStrings("PATH,HOME", m.env.?);
+    // A child sees only the names of the list (ztcl#1372).
+    const pairs = [_][:0]const u8{ "PATH=/bin", "LEAK=secret", "HOME=/h" };
+    const kept = try bn.filterEnv(a, &pairs, m.env.?);
+    for (kept) |e| try std.testing.expect(!std.mem.startsWith(u8, e, "LEAK="));
+    try std.testing.expectEqual(@as(usize, 2), kept.len);
+    const none = try payloadOf(a, try parsed(a, "format 1\nkind tool\nname a\nmain m.tcl\n"), "", &.{});
+    const z2 = try zipread.Archive.parse(a, none.ok);
+    try std.testing.expect((try bn.Manifest.parse(a, try z2.extract(a, z2.find(bn.manifest_name).?))).env == null);
 }
 
 test "run: a library, requires, a bad net, and limits are errors" {

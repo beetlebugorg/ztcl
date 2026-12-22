@@ -163,6 +163,7 @@ requires {}
 | `allow` | The capabilities of the program, with the names of `--allow`. |
 | `read_only` | The host folders that `file` and channels read, and nothing else, as with `--read-only` ([Limits](limits.md#read-only-folders)). A relative folder is below the folder of the project, so the project file works where it is cloned; `ztcl build` makes it absolute at the time of the build. An app or a tool. |
 | `write` | The host folders that `file` and channels read and write, as with `--write`, in the same list as `read_only`. A folder of `read_only` cannot be inside a folder of `write`. Relative folders as for `read_only`. An app or a tool. |
+| `env` | The names of the environment variables of the user that the program gets, such as `env {PATH HOME LANG}`. The array `env` and each program of `exec`, `open "|cmd"`, and `ztcl::pty spawn` start from these variables alone, in `ztcl run` and in a program of `ztcl build`. With no key, the program gets each variable of the user. An app or a tool. |
 | `tests` | The folder of the tests. |
 | `requires` | The dependencies: an import path and its version. |
 | `icon` | The icon of an app: a PNG file. |

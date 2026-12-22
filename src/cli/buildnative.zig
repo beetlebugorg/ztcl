@@ -262,6 +262,9 @@ pub const Manifest = struct {
     /// `loopback`: the key `net` of a project in the payload of
     /// `ztcl run`.
     net: []const u8 = "",
+    /// The names of the variables of the user that the program gets,
+    /// joined by commas: the key `env` of a project. Null: each one.
+    env: ?[]const u8 = null,
     /// The most threads of one `ztcl::tensor` kernel, as
     /// `--tensor-threads`, or 0 for the default of the library, 1
     /// (ztcl#1858).
@@ -278,6 +281,7 @@ pub const Manifest = struct {
         if (m.tcl != TclVersion.host_default) try out.print(a, "tcl {s}\n", .{m.tcl.version()});
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
+        if (m.env) |e| try out.print(a, "env {s}\n", .{e});
         if (m.tensor_threads > 0) try out.print(a, "tensor_threads {d}\n", .{m.tensor_threads});
         return out.items;
     }
@@ -300,6 +304,7 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "tcl")) m.tcl = TclVersion.parse(val) orelse m.tcl;
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
+            if (std.mem.eql(u8, key, "env")) m.env = val;
             if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
         }
         m.scripts = scripts.items;
@@ -308,6 +313,40 @@ pub const Manifest = struct {
 };
 
 pub const manifest_name = ".ztcl/manifest";
+
+/// The pairs `NAME=VALUE` of `pairs` whose name is in `names`, a list
+/// joined by commas: the environment of a program with the key `env`
+/// (ztcl#1372). The array `env` and each program of `exec` start from it,
+/// so a variable outside the list reaches neither.
+pub fn filterEnv(a: Allocator, pairs: []const [:0]const u8, names: []const u8) Allocator.Error![]const [:0]const u8 {
+    var out: std.ArrayList([:0]const u8) = .empty;
+    for (pairs) |p| {
+        const eq = std.mem.indexOfScalar(u8, p, '=') orelse continue;
+        var it = std.mem.tokenizeScalar(u8, names, ',');
+        while (it.next()) |n| if (std.mem.eql(u8, n, p[0..eq])) {
+            try out.append(a, p);
+            break;
+        };
+    }
+    return out.items;
+}
+
+test "filterEnv keeps only the names of the list" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const pairs = [_][:0]const u8{ "PATH=/bin", "SECRET=x", "HOME=/h", "PATHX=y" };
+    const got = try filterEnv(a, &pairs, "PATH,HOME");
+    try std.testing.expectEqual(@as(usize, 2), got.len);
+    try std.testing.expectEqualStrings("PATH=/bin", got[0]);
+    try std.testing.expectEqualStrings("HOME=/h", got[1]);
+    try std.testing.expectEqual(@as(usize, 0), (try filterEnv(a, &pairs, "")).len);
+    const m = try Manifest.parse(a, try (Manifest{ .scripts = &.{"main.tcl"}, .env = "PATH,HOME" }).write(a));
+    try std.testing.expectEqualStrings("PATH,HOME", m.env.?);
+    const none = try Manifest.parse(a, try (Manifest{ .scripts = &.{"main.tcl"}, .env = "" }).write(a));
+    try std.testing.expectEqualStrings("", none.env.?);
+    try std.testing.expect((try Manifest.parse(a, "script main.tcl\n")).env == null);
+}
 
 /// The line of `ztcl version` with no newline: the version of the
 /// program, the Tcl release that a script gets by default, the target,
