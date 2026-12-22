@@ -1103,12 +1103,12 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             };
             const cur = try it.getVarOpt(var_name) orelse Value.empty;
             const out = try setIn(it, cur, args[1 .. args.len - 1], args[args.len - 1]);
-            try it.setVar(var_name, out);
+            const res = try it.setVarResult(var_name, out);
             if (dropped) {
                 before.own();
                 return Value.empty;
             }
-            return out;
+            return res;
         },
         .unset => {
             if (args.len < 2) return it.wrongArgs("dict unset dictVarName key ?key ...?");
@@ -1120,12 +1120,12 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             };
             const cur = try it.getVarOpt(var_name) orelse Value.empty;
             const out = try unsetIn(it, cur, args[1..]);
-            try it.setVar(var_name, out);
+            const res = try it.setVarResult(var_name, out);
             if (dropped) {
                 before.own();
                 return Value.empty;
             }
-            return out;
+            return res;
         },
         .keys, .values => {
             if (args.len < 1 or args.len > 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"dict {s} dictionary ?pattern?\"", .{name});
@@ -1232,12 +1232,12 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             }
             if (owned) |d| if (try updateOwned(it, d, args[1], 0, new)) return Value.empty;
             const out = try setIn(it, cur, args[1..2], new);
-            try it.setVar(var_name, out);
+            const res = try it.setVarResult(var_name, out);
             if (dropped) {
                 before.own();
                 return Value.empty;
             }
-            return out;
+            return res;
         },
     }
 }
