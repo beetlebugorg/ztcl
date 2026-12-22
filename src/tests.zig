@@ -680,7 +680,7 @@ test "ztcl::keys decodes terminal bytes to events (#1378)" {
         // Esc alone waits, and a flush gives it.
         .{ "set d [ztcl::keys new]; list [$d feed \\x1b] [$d flush]", "{} {{type key keysym Escape char \x1b mods {}}}" },
         // Esc, then [ slowly: no key until the flush, then Escape and [.
-        .{ "set d [ztcl::keys new]; list [$d feed \\x1b] [$d feed \\[] [$d flush]", "{} {} {{type key keysym Escape char \x1b mods {}} {type key keysym bracketleft char \\[ mods {}}}" },
+        .{ "set d [ztcl::keys new]; list [$d feed \\x1b] [$d feed \\[] [$d flush]", "{} {} {{type key keysym Escape char \x1b mods {}} {type key keysym bracketleft char {[} mods {}}}" },
         .{ "ztcl::keys decode \\x1bx", "{{type key keysym x char x mods Alt}} {}" },
         // A paste with an Esc inside is one event.
         .{ "lindex [ztcl::keys decode \\x1b\\[200~a\\x1bb\\x1b\\[201~] 0", "{type paste text a\x1bb}" },
