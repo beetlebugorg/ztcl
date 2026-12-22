@@ -306,6 +306,8 @@ pub const Commands = struct {
             }
         };
         const gop = try t.map.getOrPut(a, key);
+        // A failed allocation below leaves no entry with half a value.
+        errdefer if (!gop.found_existing) t.map.removeByPtr(gop.key_ptr);
         if (from_base) |bc| {
             gop.key_ptr.* = try withColons(a, key);
             if (t.counted) {
