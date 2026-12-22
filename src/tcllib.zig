@@ -12,8 +12,15 @@
 //! `package` command (capability `package`). The scripts are text in
 //! the binary, and no file is read.
 //!
+//! A package that needs a feature of `features_table.zig`, such as `http`
+//! with `socket`, is in the `packages` of that feature. A build that
+//! leaves out the feature (`-Ddrop`) has no entry and no text of the
+//! package, so `package require` finds no such package.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
+
+const features = @import("features.zig");
 
 pub const Lib = struct {
     name: []const u8,
@@ -23,7 +30,7 @@ pub const Lib = struct {
     mode: enum { any, tcl8, tcl9 } = .any,
 };
 
-pub const table = [_]Lib{
+const all = [_]Lib{
     .{ .name = "http", .version = "2.10.2", .script = @embedFile("lib/http.tcl"), .mode = .tcl9 },
     .{ .name = "http", .version = "2.9.8", .script = @embedFile("lib/http8.tcl"), .mode = .tcl8 },
     .{ .name = "http", .version = "1.0", .script = @embedFile("lib/http1.tcl") },
@@ -44,3 +51,25 @@ pub const table = [_]Lib{
     .{ .name = "ztcl::cdp", .version = "1.0", .script = @embedFile("lib/cdp.tcl") },
     .{ .name = "ztcl::browser", .version = "1.0", .script = @embedFile("lib/browser.tcl") },
 };
+
+/// The packages of the build.
+pub const table = blk: {
+    @setEvalBranchQuota(100_000);
+    var list: []const Lib = &.{};
+    for (all) |lib| if (features.hasPackage(lib.name)) {
+        list = list ++ &[_]Lib{lib};
+    };
+    break :blk list[0..list.len].*;
+};
+
+test "each package of the table has its feature in the build" {
+    const std = @import("std");
+    for ([_]struct { []const u8, []const u8 }{ .{ "http", "socket" }, .{ "ztcl::websocket", "socket" }, .{ "ztcl::cdp", "exec" }, .{ "opt", "interp" }, .{ "safe", "interp" }, .{ "tls", "tls" }, .{ "platform", "" } }) |c| {
+        const want = c[1].len == 0 or features.isOn(c[1]);
+        const have = for (table) |lib| {
+            if (std.mem.eql(u8, lib.name, c[0])) break true;
+        } else false;
+        try std.testing.expect(!have or want);
+        if (features.full) try std.testing.expect(have);
+    }
+}

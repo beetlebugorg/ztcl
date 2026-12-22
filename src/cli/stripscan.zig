@@ -400,6 +400,13 @@ pub fn planFor(comptime tbl: []const ft.Feature, s: *const Scan, o: Options) Pla
         const r: struct { bool, []const u8 } = blk: {
             if (keepHas(o.keep, f)) break :blk .{ true, "kept by --keep" };
             if (ft.listHas(o.drop, f.name)) break :blk .{ false, "left out by --drop-module" };
+            // A package of the Tcl library, such as http, keeps the feature
+            // that it needs, with or without the capability: the package
+            // is not in a build without the feature.
+            if (f.kind != .module) {
+                for (f.packages) |n| if (s.packages.contains(n)) break :blk .{ true, "package require" };
+                if (dyn_pkg and f.packages.len > 0 and ft.listHas(o.allow, "package")) break :blk .{ true, "kept for a package require of a computed name" };
+            }
             switch (f.kind) {
                 .engine => break :blk if (o.jit) .{ true, "on by default" } else .{ false, "--no-jit" },
                 .module => {
@@ -460,6 +467,23 @@ test "the scan finds commands, options, packages, and dynamic sites" {
     try std.testing.expect(!p.on[ft.index("clock").?]);
     const q = plan(&s, .{});
     try std.testing.expect(q.on[ft.index("oo").?]);
+}
+
+test "a package of the Tcl library keeps its feature" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var s = Scan.init(arena.allocator());
+    try s.script(&it, "a.tcl", "package require http");
+    const p = plan(&s, .{});
+    try std.testing.expect(p.on[ft.index("socket").?]);
+    try std.testing.expect(!p.on[ft.index("interp").?]);
+    var c = Scan.init(arena.allocator());
+    try c.script(&it, "a.tcl", "package require $name");
+    try std.testing.expect(!plan(&c, .{}).on[ft.index("interp").?]);
+    try std.testing.expect(plan(&c, .{ .allow = "package" }).on[ft.index("interp").?]);
 }
 
 test "a capability feature needs the capability" {

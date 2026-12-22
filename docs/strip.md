@@ -36,6 +36,7 @@ The rules:
 - A module stays when a `package require` names it or an alias of it, or when the scan sees one of its commands.
 - The JIT stays, unless `--no-jit` is on.
 - A feature that a feature in the build needs stays too: `tls` needs `socket`.
+- A `package require` of a package of the Tcl library keeps the feature that the package needs, also when the capability is not in `--allow`: `http`, `cookiejar`, and `ztcl::websocket` need `socket`, `ztcl::cdp` needs `socket` and `exec`, `ztcl::browser` needs `coroutine` too, `opt` and `safe` need `interp`, and `tls` needs the module `tls`. A build without the feature does not have the package, and `package require http` gives `can't find package http`.
 
 ## Dynamic sites
 

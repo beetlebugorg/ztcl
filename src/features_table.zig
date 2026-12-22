@@ -36,7 +36,9 @@ pub const Feature = struct {
     options: []const []const u8 = &.{},
     /// The features that stay in the build when this feature stays.
     needs: []const []const u8 = &.{},
-    /// The names of `package require` of a module feature.
+    /// The names of `package require` of the feature: those of a module,
+    /// and the packages of the Tcl library (`tcllib.zig`) that need it.
+    /// A package can be in more than one feature.
     packages: []const []const u8 = &.{},
     /// The capability name of `--allow`, for a capability feature.
     capability: []const u8 = "",
@@ -45,15 +47,15 @@ pub const Feature = struct {
 pub const table = [_]Feature{
     .{ .name = "regexp", .kind = .commands, .commands = &.{ "regexp", "regsub" }, .options = &.{ "switch -regexp", "lsearch -regexp", "array names -regexp", "array get -regexp", "array unset -regexp" } },
     .{ .name = "oo", .kind = .commands, .commands = &.{ "oo::", "self", "next", "nextto", "my", "info object", "info class" } },
-    .{ .name = "coroutine", .kind = .commands, .commands = &.{ "coroutine", "yield", "yieldto" } },
+    .{ .name = "coroutine", .kind = .commands, .commands = &.{ "coroutine", "yield", "yieldto" }, .packages = &.{"ztcl::browser"} },
     .{ .name = "binary", .kind = .commands, .commands = &.{"binary"} },
     .{ .name = "zlib", .kind = .commands, .commands = &.{"zlib"} },
     .{ .name = "clock", .kind = .capability, .capability = "clock", .commands = &.{ "clock", "time", "timerate", "msgcat::" } },
-    .{ .name = "interp", .kind = .capability, .capability = "interp", .commands = &.{"interp"} },
+    .{ .name = "interp", .kind = .capability, .capability = "interp", .commands = &.{"interp"}, .packages = &.{ "opt", "safe" } },
     .{ .name = "event", .kind = .capability, .capability = "event", .commands = &.{ "after", "timer", "vwait", "update", "fileevent", "tcl::Bgerror" } },
     .{ .name = "launch", .kind = .capability, .capability = "launch", .commands = &.{"ztcl::open"} },
-    .{ .name = "exec", .kind = .capability, .capability = "exec", .commands = &.{ "exec", "pid", "tcl::process", "ztcl::pty" } },
-    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{ "socket", "ztcl::socket" } },
+    .{ .name = "exec", .kind = .capability, .capability = "exec", .commands = &.{ "exec", "pid", "tcl::process", "ztcl::pty" }, .packages = &.{ "ztcl::cdp", "ztcl::browser" } },
+    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{ "socket", "ztcl::socket" }, .packages = &.{ "http", "cookiejar", "ztcl::websocket", "ztcl::cdp", "ztcl::browser" } },
     .{ .name = "thread", .kind = .capability, .capability = "thread", .commands = &.{ "thread::", "tsv::", "tpool::" } },
     .{ .name = "vm", .kind = .capability, .capability = "vm", .commands = &.{"ztcl::vm"} },
     .{ .name = "meter", .kind = .capability, .capability = "meter", .commands = &.{ "ztcl::meter", "ztcl::gc" } },
@@ -82,7 +84,7 @@ pub const table = [_]Feature{
     .{ .name = "vt", .kind = .module, .commands = &.{"ztcl::vt"}, .packages = &.{"ztcl::vt"} },
     .{ .name = "probe", .kind = .module, .commands = &.{ "ztcl::probe", "ztcl::probe::" }, .packages = &.{"ztcl::probe"} },
     .{ .name = "disasm", .kind = .module, .commands = &.{ "ztcl::disasm", "ztcl::disasm::" }, .packages = &.{"ztcl::disasm"} },
-    .{ .name = "tls", .kind = .module, .commands = &.{"ztcl::tls::"}, .packages = &.{"ztcl::tls"}, .needs = &.{"socket"} },
+    .{ .name = "tls", .kind = .module, .commands = &.{"ztcl::tls::"}, .packages = &.{ "ztcl::tls", "tls" }, .needs = &.{"socket"} },
 };
 
 /// The index of the feature `name`, or null.

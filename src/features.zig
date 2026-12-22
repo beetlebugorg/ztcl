@@ -37,7 +37,27 @@ pub fn on(comptime name: []const u8) bool {
     return flags[i];
 }
 
-/// The dropped module of the package `name`, or null.
+/// `on` for a name of run time.
+pub fn isOn(name: []const u8) bool {
+    return flags[table.index(name) orelse return false];
+}
+
+/// False when the package `name` of the Tcl library (`tcllib.zig`) needs
+/// a feature that is not in the build. `cookiejar` keeps its cookies in
+/// SQLite, and an app runtime can load no `sqlite3` from outside.
+pub fn hasPackage(name: []const u8) bool {
+    const app_only = @hasDecl(options, "app_only") and options.app_only;
+    if (app_only and !options.mod_sqlite and std.mem.eql(u8, name, "cookiejar")) return false;
+    for (table.table, flags) |f, v| {
+        if (v) continue;
+        for (f.packages) |p| if (std.mem.eql(u8, p, name)) return false;
+    }
+    return true;
+}
+
+/// The dropped module of the package `name`, or null. A package of the
+/// Tcl library, such as `http`, is not a module: a build without it gives
+/// the error of a package that does not exist.
 pub fn strippedPackage(name: []const u8) ?[]const u8 {
     if (comptime full) return null;
     const i = table.ofPackage(name) orelse return null;
@@ -112,7 +132,7 @@ test "the table maps commands to features" {
     try std.testing.expectEqualStrings("oo", table.table[table.ofCommand("oo::class").?].name);
     try std.testing.expect(table.ofCommand("oo::") == null);
     try std.testing.expect(table.ofCommand("set") == null);
-    try std.testing.expectEqualStrings("vt", table.table[table.ofPackage("ztcl::vt").?].name);
+    try std.testing.expectEqualStrings("socket", table.table[table.ofPackage("http").?].name);
     try std.testing.expect(table.ofPackage("platform") == null);
     try std.testing.expect(table.listHas("a,regexp,b", "regexp"));
     try std.testing.expect(!table.listHas("a,regexps", "regexp"));

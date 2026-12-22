@@ -85,7 +85,16 @@ command "thread::create" is not in this build: the build left out the feature th
         [program $edge thread [errors {{oo::class create c} {coroutine c list} {thread::create}}]]
     check "a module that is not in the runtime" {package "ztcl::vt" is not in this build: the build left out the feature vt (rebuild with --keep vt)} \
         [program $edge package [errors {{package require ztcl::vt}}]]
+    set libs [errors {{package require http} {package require opt} {package require safe}}]
+    check "http is in a build with socket" "2.10.2\ncan't find package opt\ncan't find package safe" [program $edge package $libs]
+    check "no package that needs a dropped feature" "can't find package http\ncan't find package opt\ncan't find package safe" [program $flags package $libs]
     check "the module of -Dmod-text" 1 [program $flags package {puts [expr {[package require ztcl::text] > 0}]}]
+
+    set f [open $top/src/lib/http.tcl]
+    set line [gets $f]
+    close $f
+    check "the text of http in the two runtimes" {1 0} [list \
+        [expr {[string first $line [run::readBinary $edge]] >= 0}] [expr {[string first $line [run::readBinary $flags]] >= 0}]]
 
     lassign [run::go $flags --panic-plant] rc out
     check "the message of a panic has no stack trace" 1 \
