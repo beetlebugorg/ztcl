@@ -93,6 +93,8 @@ namespace eval refdoc {
     }
     # The plural name of each child list in a node.
     variable CHILD {subcommand subs option options argument args example examples error errors choice choices look looks binding bindings event events state states}
+    # The words of a slug for the characters of the operators.
+    variable SYMBOLS {! not = equal < less > greater + plus - minus * star / slash % percent & and | or ^ caret ~ tilde ? query}
 
     variable N
     variable stack {}
@@ -137,9 +139,17 @@ proc refdoc::dedent {text} {
     return [join $out "\n"]
 }
 
+# The name of NAME in a URL. The last part of an operator, such as
+# tcl::mathop::<<, has no letter: each of its characters becomes a word
+# of SYMBOLS, so two operators never have the same slug.
 proc refdoc::slug {name} {
-    set s [string trim [regsub -all {[^A-Za-z0-9_-]+} [string trim $name :] -] -]
-    expr {$s eq "" ? "op" : $s}
+    variable SYMBOLS
+    if {[regexp {^(.*::)?([^A-Za-z0-9_:]+)$} $name -> ns op]} {
+        set name $ns[join [lmap c [split $op ""] {
+            expr {[dict exists $SYMBOLS $c] ? [dict get $SYMBOLS $c] : [format u%04x [scan $c %c]]}
+        }] -]
+    }
+    string trim [regsub -all {[^A-Za-z0-9_-]+} [string trim $name :] -] -
 }
 
 # ---------------------------------------------------------------------------
@@ -326,6 +336,17 @@ proc refdoc::releases {} {
     return $out
 }
 
+# The full name of the subcommand SUB of the command ID. A family of a
+# namespace has commands of their own, such as thread::create of the
+# entry thread, and the synopsis shows that name. Each other subcommand
+# is a word after its command, such as "string length".
+proc refdoc::fullname {id sub} {
+    set name [get $sub name]
+    set first [lindex [split [string trim [lindex [get $sub synopsis] 0]]] 0]
+    if {[string first :: $first] >= 0 && [namespace tail $first] eq $name} { return $first }
+    return "[get $id name] $name"
+}
+
 # The entries in the order of their area and of their file name. Each
 # subcommand gets `full`, its full name. Errors in the files stop the
 # run with each message.
@@ -341,7 +362,7 @@ proc refdoc::loadall {{only {}}} {
         }
         if {[llength $only] && [get $id name] ni $only} continue
         put $id full [get $id name]
-        foreach s [get $id subs] { put $s full "[get $id name] [get $s name]" }
+        foreach s [get $id subs] { put $s full [fullname $id $s] }
         lappend entries $id
     }
     set names {}
@@ -1461,6 +1482,30 @@ proc refdoc::selftest {} {
         puts "ok a file of declarations loads"
     }
     file delete $path
+    # The full name of a subcommand is the name that its synopsis shows.
+    writefile $path {command fam {
+        subcommand make { synopsis {fam::make ?NAME?} }
+        subcommand word { synopsis {fam word NAME} }
+        subcommand plus { synopsis {fam::+ ?NUMBER ...?} }
+    }}
+    set id [loadfile $path]
+    file delete $path
+    set names [lmap s [get $id subs] { fullname $id $s }]
+    if {$names eq {fam::make {fam word} {fam plus}}} {
+        puts "ok the full names of subcommands"
+    } else {
+        puts "FAIL the full names of subcommands: $names"
+        incr fails
+    }
+    # Each operator has its own slug.
+    set ops {! != % & * ** + - / < << <= == > >= >> ^ | ~ eq in ne ni lt gt le ge && ||}
+    set slugs [lmap op $ops { slug tcl::mathop::$op }]
+    if {[llength [lsort -unique $slugs]] == [llength $ops] && [slug tcl::mathop::<<] eq "tcl-mathop-less-less" && [slug +] eq "plus" && [slug ::tcl::mathop] eq "tcl-mathop"} {
+        puts "ok each operator has its own slug"
+    } else {
+        puts "FAIL two operators have the same slug: $slugs"
+        incr fails
+    }
     return [expr {$fails ? 1 : 0}]
 }
 

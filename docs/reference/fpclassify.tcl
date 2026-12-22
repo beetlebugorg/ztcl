@@ -18,7 +18,7 @@ command fpclassify {
         An integer counts as the double nearest to it, so `fpclassify 5` is `normal`. The command is in Tcl 9.1 only.
     }
     returns {One of `zero`, `subnormal`, `normal`, `infinite`, and `nan`.}
-    see {{tcl::mathfunc isnormal} {tcl::mathfunc issubnormal} {tcl::mathfunc isinf} {tcl::mathfunc isnan} frexp}
+    see {tcl::mathfunc::isnormal tcl::mathfunc::issubnormal tcl::mathfunc::isinf tcl::mathfunc::isnan frexp}
     argument NUMBER {
         type number
         summary {An integer of any size, a float, or NaN.}

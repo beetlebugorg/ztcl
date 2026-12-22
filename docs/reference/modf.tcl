@@ -15,7 +15,7 @@ command modf {
         The command is in Tcl 9.1 only.
     }
     returns {A list of two floats: the integer part and the fraction part.}
-    see {{tcl::mathfunc trunc} {tcl::mathfunc entier} frexp}
+    see {tcl::mathfunc::trunc tcl::mathfunc::entier frexp}
     argument NUMBER {
         type number
         summary {An integer or a float.}

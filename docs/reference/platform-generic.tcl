@@ -45,7 +45,7 @@ command platform::generic {
             Gives the identifier OS-CPU of the host. On macOS the OS part names the version of the system from the major version of Darwin in `tcl_platform(osVersion)`, as in Tcl 9.1: Darwin 13 to 19 give `macosx10.9` to `macosx10.15`, Darwin 20 to 24 give `macos11` to `macos15`, and Darwin 25 and later give `macos26` and later. On the other systems it is the identifier of `platform::generic`.
         }
         returns {The identifier OS-CPU.}
-        see {{platform::generic patterns}}
+        see {platform::patterns}
         example {platform::identify} ztcl-generic
         example {expr {[platform::identify] eq [platform::generic]}} 1
         example {
@@ -68,7 +68,7 @@ command platform::generic {
             ID can be any text: the command does not check its form.
         }
         returns {A list of identifiers that ends with `tcl`.}
-        see {{platform::generic identify}}
+        see {platform::identify}
         argument ID {
             type {platform identifier}
             summary {An identifier OS-CPU, such as one of `platform::identify`.}

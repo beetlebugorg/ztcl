@@ -42,7 +42,7 @@ command tcl::mathfunc {
         summary {Gives the absolute value of a number.}
         description {Gives NUMBER with no sign. An integer gives an integer of any size, so `abs` of the smallest 64-bit integer is exact. A float gives a float, and `abs(-0.0)` is `0.0`.}
         returns {An integer or a float, 0 or more.}
-        see {{tcl::mathfunc copysign} {tcl::mathfunc signbit}}
+        see {tcl::mathfunc::copysign tcl::mathfunc::signbit}
         argument NUMBER {
             type number
             summary {An integer or a float.}
@@ -62,7 +62,7 @@ command tcl::mathfunc {
         summary {Gives the arc cosine of a number, in radians.}
         description {Gives the angle from 0 to pi whose cosine is NUMBER. NUMBER must be from -1 to 1.}
         returns {A float from 0 to pi.}
-        see {{tcl::mathfunc cos} {tcl::mathfunc asin} {tcl::mathfunc acosh}}
+        see {tcl::mathfunc::cos tcl::mathfunc::asin tcl::mathfunc::acosh}
         argument NUMBER {
             type number
             summary {A number from -1 to 1.}
@@ -80,7 +80,7 @@ command tcl::mathfunc {
         summary {Gives the arc sine of a number, in radians.}
         description {Gives the angle from -pi/2 to pi/2 whose sine is NUMBER. NUMBER must be from -1 to 1.}
         returns {A float from -pi/2 to pi/2.}
-        see {{tcl::mathfunc sin} {tcl::mathfunc acos} {tcl::mathfunc asinh}}
+        see {tcl::mathfunc::sin tcl::mathfunc::acos tcl::mathfunc::asinh}
         argument NUMBER {
             type number
             summary {A number from -1 to 1.}
@@ -97,7 +97,7 @@ command tcl::mathfunc {
         summary {Gives the arc tangent of a number, in radians.}
         description {Gives the angle from -pi/2 to pi/2 whose tangent is NUMBER. Each number is valid: `atan(-Inf)` is -pi/2. For the angle of a point, use `atan2`.}
         returns {A float from -pi/2 to pi/2.}
-        see {{tcl::mathfunc atan2} {tcl::mathfunc tan} {tcl::mathfunc atanh}}
+        see {tcl::mathfunc::atan2 tcl::mathfunc::tan tcl::mathfunc::atanh}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -114,7 +114,7 @@ command tcl::mathfunc {
         summary {Gives the angle of the point at X and Y, in radians.}
         description {Gives the angle from the positive x axis to the point (X, Y), from -pi to pi. The signs of both arguments choose the quadrant, so `atan2(0, -1)` is pi. `atan2(0, 0)` is 0.0. Y comes first.}
         returns {A float from -pi to pi.}
-        see {{tcl::mathfunc atan} {tcl::mathfunc hypot}}
+        see {tcl::mathfunc::atan tcl::mathfunc::hypot}
         argument Y {
             type number
             summary {The y coordinate.}
@@ -156,7 +156,7 @@ command tcl::mathfunc {
         summary {Gives the smallest whole number at or above a number, as a float.}
         description {Rounds NUMBER up to a whole number and gives it as a float, also for an integer argument. A large integer loses the digits that a double does not keep. For an integer result, use `entier` on the result.}
         returns {A float with no fraction part.}
-        see {{tcl::mathfunc floor} {tcl::mathfunc round} {tcl::mathfunc entier}}
+        see {tcl::mathfunc::floor tcl::mathfunc::round tcl::mathfunc::entier}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -174,7 +174,7 @@ command tcl::mathfunc {
         summary {Gives the cosine of an angle in radians.}
         description {Gives the cosine of RADIANS. An infinite angle is a domain error.}
         returns {A float from -1 to 1.}
-        see {{tcl::mathfunc sin} {tcl::mathfunc acos} {tcl::mathfunc cosh}}
+        see {tcl::mathfunc::sin tcl::mathfunc::acos tcl::mathfunc::cosh}
         argument RADIANS {
             type number
             summary {The angle, in radians.}
@@ -192,7 +192,7 @@ command tcl::mathfunc {
         summary {Gives the hyperbolic cosine of a number.}
         description {Gives the hyperbolic cosine of NUMBER. A result too large for a double is `Inf`.}
         returns {A float, 1 or more.}
-        see {{tcl::mathfunc sinh} {tcl::mathfunc tanh} {tcl::mathfunc acosh}}
+        see {tcl::mathfunc::sinh tcl::mathfunc::tanh tcl::mathfunc::acosh}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -210,7 +210,7 @@ command tcl::mathfunc {
         summary {Gives a number as a float.}
         description {Gives NUMBER as a double. An integer gets the nearest double, and an integer too large for a double is an error. Use it to make `/` divide as floats: `double(1) / 3`.}
         returns {A float.}
-        see {{tcl::mathfunc int} {tcl::mathfunc entier}}
+        see {tcl::mathfunc::int tcl::mathfunc::entier}
         argument NUMBER {
             type number
             summary {An integer or a float.}
@@ -228,7 +228,7 @@ command tcl::mathfunc {
         summary {Gives the integer part of a number, as an integer of any size.}
         description {Cuts the fraction part off NUMBER, toward zero, and gives an integer of any size. An integer stays as it is. `Inf` is an error.}
         returns {An integer.}
-        see {{tcl::mathfunc int} {tcl::mathfunc wide} {tcl::mathfunc round}}
+        see {tcl::mathfunc::int tcl::mathfunc::wide tcl::mathfunc::round}
         argument NUMBER {
             type number
             summary {An integer or a finite float.}
@@ -246,7 +246,7 @@ command tcl::mathfunc {
         summary {Gives e to the power of a number.}
         description {Gives e raised to NUMBER. A result too large for a double is `Inf`, and a result too small is `0.0`.}
         returns {A float, 0 or more.}
-        see {{tcl::mathfunc log} {tcl::mathfunc expm1} {tcl::mathfunc exp2} {tcl::mathfunc pow}}
+        see {tcl::mathfunc::log tcl::mathfunc::expm1 tcl::mathfunc::exp2 tcl::mathfunc::pow}
         argument NUMBER {
             type number
             summary {The exponent.}
@@ -265,7 +265,7 @@ command tcl::mathfunc {
         summary {Gives the largest whole number at or below a number, as a float.}
         description {Rounds NUMBER down to a whole number and gives it as a float, also for an integer argument.}
         returns {A float with no fraction part.}
-        see {{tcl::mathfunc ceil} {tcl::mathfunc round} {tcl::mathfunc entier}}
+        see {tcl::mathfunc::ceil tcl::mathfunc::round tcl::mathfunc::entier}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -283,7 +283,7 @@ command tcl::mathfunc {
         summary {Gives the remainder of a division of floats, with the sign of the dividend.}
         description {Gives X minus Y times the quotient X/Y cut toward zero. The result has the sign of X, so `fmod(-7, 3)` is `-1.0`, and `-7 % 3` is 2. A zero Y or an infinite X is a domain error. An infinite Y gives X.}
         returns {A float.}
-        see {{tcl::mathfunc remainder} {tcl::mathop arithmetic} remquo divmod}
+        see {tcl::mathfunc::remainder {tcl::mathop arithmetic} remquo divmod}
         argument X {
             type number
             summary {The dividend.}
@@ -306,7 +306,7 @@ command tcl::mathfunc {
         summary {Gives the length of the hypotenuse of a right triangle.}
         description {Gives the square root of X squared plus Y squared: the distance of the point (X, Y) from the origin. It does not overflow for large arguments, so `hypot(1e300, 1e300)` is finite.}
         returns {A float, 0 or more.}
-        see {{tcl::mathfunc sqrt} {tcl::mathfunc atan2}}
+        see {tcl::mathfunc::sqrt tcl::mathfunc::atan2}
         argument X {
             type number
             summary {One side.}
@@ -331,7 +331,7 @@ command tcl::mathfunc {
             In Tcl 9.1 the result is an integer of any size, as with `entier`. In Tcl 8.6 the result keeps the low 64 bits, as with `wide`, so a value of 2**63 or more wraps around.
         }
         returns {An integer.}
-        see {{tcl::mathfunc entier} {tcl::mathfunc wide} {tcl::mathfunc round}}
+        see {tcl::mathfunc::entier tcl::mathfunc::wide tcl::mathfunc::round}
         argument NUMBER {
             type number
             summary {An integer or a finite float.}
@@ -351,7 +351,7 @@ command tcl::mathfunc {
         summary {Gives the integer square root of a number.}
         description {Gives the largest integer whose square is at or below NUMBER. It is exact for an integer of any size. A float argument gives the integer square root of its integer part.}
         returns {An integer, 0 or more.}
-        see {{tcl::mathfunc sqrt}}
+        see {tcl::mathfunc::sqrt}
         argument NUMBER {
             type number
             summary {A number, 0 or more.}
@@ -370,7 +370,7 @@ command tcl::mathfunc {
         summary {Gives the natural logarithm of a number.}
         description {Gives the logarithm of NUMBER to the base e. `log(0)` is `-Inf`, and a negative number is a domain error. An integer too large for a double gives `Inf`.}
         returns {A float.}
-        see {{tcl::mathfunc exp} {tcl::mathfunc log10} {tcl::mathfunc log2} {tcl::mathfunc log1p}}
+        see {tcl::mathfunc::exp tcl::mathfunc::log10 tcl::mathfunc::log2 tcl::mathfunc::log1p}
         argument NUMBER {
             type number
             summary {A number, 0 or more.}
@@ -388,7 +388,7 @@ command tcl::mathfunc {
         summary {Gives the logarithm of a number to the base 10.}
         description {Gives the logarithm of NUMBER to the base 10. `log10(0)` is `-Inf`, and a negative number is a domain error.}
         returns {A float.}
-        see {{tcl::mathfunc log} {tcl::mathfunc log2}}
+        see {tcl::mathfunc::log tcl::mathfunc::log2}
         argument NUMBER {
             type number
             summary {A number, 0 or more.}
@@ -405,7 +405,7 @@ command tcl::mathfunc {
         summary {Gives the largest of one or more numbers.}
         description {Compares the arguments as numbers and gives the largest one as it is: an integer stays an integer and a float stays a float. Of two equal arguments the first one is the result, so `max(1, 1.0)` is 1. NaN is an error.}
         returns {One of the arguments.}
-        see {{tcl::mathfunc min} lsort}
+        see {tcl::mathfunc::min lsort}
         argument NUMBER {
             type number
             repeats
@@ -427,7 +427,7 @@ command tcl::mathfunc {
         summary {Gives the smallest of one or more numbers.}
         description {Compares the arguments as numbers and gives the smallest one as it is: an integer stays an integer and a float stays a float. Of two equal arguments the first one is the result, so `min(1.0, 1)` is `1.0`. NaN is an error.}
         returns {One of the arguments.}
-        see {{tcl::mathfunc max} lsort}
+        see {tcl::mathfunc::max lsort}
         argument NUMBER {
             type number
             repeats
@@ -447,7 +447,7 @@ command tcl::mathfunc {
         summary {Gives a number to the power of another, as a float.}
         description {Gives X raised to Y as a float, also for integer arguments. A negative X with a Y that has a fraction part is a domain error. A result too large for a double is `Inf`. For an exact integer power, use the operator `**`.}
         returns {A float.}
-        see {{tcl::mathop arithmetic} {tcl::mathfunc exp} {tcl::mathfunc sqrt}}
+        see {{tcl::mathop arithmetic} tcl::mathfunc::exp tcl::mathfunc::sqrt}
         argument X {
             type number
             summary {The base.}
@@ -474,7 +474,7 @@ command tcl::mathfunc {
             The first `rand()` before any `srand` takes its seed from the entropy of the host, so each run gives new values, as in tclsh. No capability is needed. A host with no entropy source keeps the seed 1. For tests, `ztcl --seed N` fixes the seed as `srand(N)` does, so `--seed 1` gives the first value of `srand(1)`.
         }
         returns {A float greater than 0 and less than 1.}
-        see {{tcl::mathfunc srand}}
+        see {tcl::mathfunc::srand}
         example {expr {srand(1)}} 7.826369259425611e-6 -note {The first value of the seed 1.}
         example {expr {srand(42)}} 0.00032870750889587566
         example {expr {rand()}} 0.5245871020129822 -note {The next value after srand(42), as in tclsh.}
@@ -488,7 +488,7 @@ command tcl::mathfunc {
         summary {Gives the nearest integer to a number.}
         description {Rounds NUMBER to the nearest integer, and a half rounds away from zero: `round(2.5)` is 3 and `round(-2.5)` is -3. The result is an integer of any size. An integer stays as it is. `Inf` and NaN are errors.}
         returns {An integer.}
-        see {{tcl::mathfunc entier} {tcl::mathfunc floor} {tcl::mathfunc ceil} {tcl::mathfunc trunc}}
+        see {tcl::mathfunc::entier tcl::mathfunc::floor tcl::mathfunc::ceil tcl::mathfunc::trunc}
         argument NUMBER {
             type number
             summary {An integer or a finite float.}
@@ -507,7 +507,7 @@ command tcl::mathfunc {
         summary {Gives the sine of an angle in radians.}
         description {Gives the sine of RADIANS. An infinite angle is a domain error.}
         returns {A float from -1 to 1.}
-        see {{tcl::mathfunc cos} {tcl::mathfunc asin} {tcl::mathfunc sinh}}
+        see {tcl::mathfunc::cos tcl::mathfunc::asin tcl::mathfunc::sinh}
         argument RADIANS {
             type number
             summary {The angle, in radians.}
@@ -524,7 +524,7 @@ command tcl::mathfunc {
         summary {Gives the hyperbolic sine of a number.}
         description {Gives the hyperbolic sine of NUMBER. A result too large for a double is `Inf` or `-Inf`.}
         returns {A float.}
-        see {{tcl::mathfunc cosh} {tcl::mathfunc tanh} {tcl::mathfunc asinh}}
+        see {tcl::mathfunc::cosh tcl::mathfunc::tanh tcl::mathfunc::asinh}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -542,7 +542,7 @@ command tcl::mathfunc {
         summary {Gives the square root of a number, as a float.}
         description {Gives the square root of NUMBER as a float. A negative number is a domain error. An integer too large for a double gives `Inf`. For an exact square root of an integer, use `isqrt`.}
         returns {A float, 0 or more.}
-        see {{tcl::mathfunc isqrt} {tcl::mathfunc cbrt} {tcl::mathfunc hypot}}
+        see {tcl::mathfunc::isqrt tcl::mathfunc::cbrt tcl::mathfunc::hypot}
         argument NUMBER {
             type number
             summary {A number, 0 or more.}
@@ -560,7 +560,7 @@ command tcl::mathfunc {
         summary {Sets the seed of the pseudo-random generator and gives its first value.}
         description {Sets the seed of the generator of `rand` from SEED and gives the first value of the new sequence. The same seed gives the same sequence. The seed must be an integer: `srand(1.5)` is an error, as in Tcl. A seed of any size is valid, and the generator uses its low 31 bits, so `srand(2147483649)` is `srand(1)`. A seed of 0 or 2147483647 becomes 123459876, as in Tcl.}
         returns {A float greater than 0 and less than 1: the first value of the new sequence.}
-        see {{tcl::mathfunc rand}}
+        see {tcl::mathfunc::rand}
         argument SEED {
             type integer
             summary {The seed: an integer of any size.}
@@ -582,7 +582,7 @@ command tcl::mathfunc {
         summary {Gives the tangent of an angle in radians.}
         description {Gives the tangent of RADIANS. Near pi/2 the result is large but finite, since no double is exactly pi/2.}
         returns {A float.}
-        see {{tcl::mathfunc atan} {tcl::mathfunc tanh}}
+        see {tcl::mathfunc::atan tcl::mathfunc::tanh}
         argument RADIANS {
             type number
             summary {The angle, in radians.}
@@ -600,7 +600,7 @@ command tcl::mathfunc {
         summary {Gives the hyperbolic tangent of a number.}
         description {Gives the hyperbolic tangent of NUMBER, from -1 to 1. A large argument gives 1.0 or -1.0.}
         returns {A float from -1 to 1.}
-        see {{tcl::mathfunc sinh} {tcl::mathfunc cosh} {tcl::mathfunc atanh}}
+        see {tcl::mathfunc::sinh tcl::mathfunc::cosh tcl::mathfunc::atanh}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -617,7 +617,7 @@ command tcl::mathfunc {
         summary {Gives the integer part of a number, cut to 64 bits.}
         description {Cuts the fraction part off NUMBER, toward zero, and keeps the low 64 bits of the integer as a signed integer. A value outside the range of 64 bits wraps around: `wide(2**63)` is the smallest 64-bit integer.}
         returns {An integer from -2**63 to 2**63-1.}
-        see {{tcl::mathfunc int} {tcl::mathfunc entier}}
+        see {tcl::mathfunc::int tcl::mathfunc::entier}
         argument NUMBER {
             type number
             summary {An integer or a finite float.}
@@ -637,7 +637,7 @@ command tcl::mathfunc {
         description {Gives the number, 0 or more, whose hyperbolic cosine is NUMBER. NUMBER must be 1 or more.}
         returns {A float, 0 or more.}
         tcl 9.1
-        see {{tcl::mathfunc cosh} {tcl::mathfunc acos}}
+        see {tcl::mathfunc::cosh tcl::mathfunc::acos}
         argument NUMBER {
             type number
             summary {A number, 1 or more.}
@@ -656,7 +656,7 @@ command tcl::mathfunc {
         description {Gives the number whose hyperbolic sine is NUMBER. Each number is valid.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc sinh} {tcl::mathfunc asin}}
+        see {tcl::mathfunc::sinh tcl::mathfunc::asin}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -676,7 +676,7 @@ command tcl::mathfunc {
         description {Gives the number whose hyperbolic tangent is NUMBER. NUMBER must be from -1 to 1. `atanh(1)` is `Inf`, and `atanh(-1)` is `-Inf`.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc tanh} {tcl::mathfunc atan}}
+        see {tcl::mathfunc::tanh tcl::mathfunc::atan}
         argument NUMBER {
             type number
             summary {A number from -1 to 1.}
@@ -695,7 +695,7 @@ command tcl::mathfunc {
         description {Gives the real cube root of NUMBER. A negative number has a negative cube root.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc sqrt} {tcl::mathfunc pow}}
+        see {tcl::mathfunc::sqrt tcl::mathfunc::pow}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -715,7 +715,7 @@ command tcl::mathfunc {
         description {Gives the absolute value of X with the sign of Y. The sign of a zero counts: `copysign(3, -0.0)` is `-3.0`.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc abs} {tcl::mathfunc signbit}}
+        see {tcl::mathfunc::abs tcl::mathfunc::signbit}
         argument X {
             type number
             summary {The magnitude.}
@@ -738,7 +738,7 @@ command tcl::mathfunc {
         description {Gives X minus Y when X is greater than Y, and 0.0 otherwise. It is `fdim` of C.}
         returns {A float, 0 or more.}
         tcl 9.1
-        see {{tcl::mathfunc max} {tcl::mathop arithmetic}}
+        see {tcl::mathfunc::max {tcl::mathop arithmetic}}
         argument X {
             type number
             summary {The first number.}
@@ -760,7 +760,7 @@ command tcl::mathfunc {
         description {Gives the error function of NUMBER, from -1 to 1. `erf(Inf)` is 1.0.}
         returns {A float from -1 to 1.}
         tcl 9.1
-        see {{tcl::mathfunc erfc}}
+        see {tcl::mathfunc::erfc}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -779,7 +779,7 @@ command tcl::mathfunc {
         description {Gives 1 minus `erf(NUMBER)`, from 0 to 2. For a large NUMBER it keeps the digits that `1 - erf(NUMBER)` loses.}
         returns {A float from 0 to 2.}
         tcl 9.1
-        see {{tcl::mathfunc erf}}
+        see {tcl::mathfunc::erf}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -798,7 +798,7 @@ command tcl::mathfunc {
         description {Gives 2 raised to NUMBER, as a float.}
         returns {A float, 0 or more.}
         tcl 9.1
-        see {{tcl::mathfunc log2} {tcl::mathfunc exp} {tcl::mathfunc ldexp}}
+        see {tcl::mathfunc::log2 tcl::mathfunc::exp tcl::mathfunc::ldexp}
         argument NUMBER {
             type number
             summary {The exponent.}
@@ -817,7 +817,7 @@ command tcl::mathfunc {
         description {Gives `exp(NUMBER) - 1`. For a NUMBER near zero it keeps the digits that the subtraction loses.}
         returns {A float greater than -1.}
         tcl 9.1
-        see {{tcl::mathfunc exp} {tcl::mathfunc log1p}}
+        see {tcl::mathfunc::exp tcl::mathfunc::log1p}
         argument NUMBER {
             type number
             summary {The exponent.}
@@ -863,7 +863,7 @@ command tcl::mathfunc {
         description {Gives the gamma function of NUMBER, so `gamma(N)` is the factorial of N-1 for a whole N. `gamma(0)` is `Inf`, and a negative whole number is a domain error. It is `tgamma` of C.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc lgamma}}
+        see {tcl::mathfunc::lgamma}
         argument NUMBER {
             type number
             summary {Any number except a negative whole number.}
@@ -883,7 +883,7 @@ command tcl::mathfunc {
         description {Gives 1 when NUMBER as a double is neither infinite nor NaN. An integer too large for a double counts as infinite.}
         returns {1 or 0.}
         tcl 9.1
-        see {{tcl::mathfunc isinf} {tcl::mathfunc isnan} fpclassify}
+        see {tcl::mathfunc::isinf tcl::mathfunc::isnan fpclassify}
         argument NUMBER {
             type number
             summary {An integer of any size, a float, or NaN.}
@@ -902,7 +902,7 @@ command tcl::mathfunc {
         description {Gives 1 when NUMBER as a double is `Inf` or `-Inf`. An integer too large for a double counts as infinite.}
         returns {1 or 0.}
         tcl 9.1
-        see {{tcl::mathfunc isfinite} fpclassify}
+        see {tcl::mathfunc::isfinite fpclassify}
         argument NUMBER {
             type number
             summary {An integer of any size, a float, or NaN.}
@@ -921,7 +921,7 @@ command tcl::mathfunc {
         description {Gives 1 when NUMBER is NaN, the float that is not a number, and 0 for each other number.}
         returns {1 or 0.}
         tcl 9.1
-        see {{tcl::mathfunc isunordered} fpclassify}
+        see {tcl::mathfunc::isunordered fpclassify}
         argument NUMBER {
             type number
             summary {An integer of any size, a float, or NaN.}
@@ -939,7 +939,7 @@ command tcl::mathfunc {
         description {Gives 1 when NUMBER as a double is finite and nonzero and is not subnormal. Zero, a subnormal number such as 1e-310, `Inf`, and NaN give 0.}
         returns {1 or 0.}
         tcl 9.1
-        see {{tcl::mathfunc issubnormal} fpclassify}
+        see {tcl::mathfunc::issubnormal fpclassify}
         argument NUMBER {
             type number
             summary {An integer of any size, a float, or NaN.}
@@ -958,7 +958,7 @@ command tcl::mathfunc {
         description {Gives 1 when NUMBER as a double is not zero and smaller in magnitude than the smallest normal double, about 2.2e-308.}
         returns {1 or 0.}
         tcl 9.1
-        see {{tcl::mathfunc isnormal} fpclassify}
+        see {tcl::mathfunc::isnormal fpclassify}
         argument NUMBER {
             type number
             summary {An integer of any size, a float, or NaN.}
@@ -977,7 +977,7 @@ command tcl::mathfunc {
         description {Gives 1 when X or Y is NaN, so that the two have no order, and 0 otherwise.}
         returns {1 or 0.}
         tcl 9.1
-        see {{tcl::mathfunc isnan}}
+        see {tcl::mathfunc::isnan}
         argument X {
             type number
             summary {An integer of any size, a float, or NaN.}
@@ -1000,7 +1000,7 @@ command tcl::mathfunc {
         description {Gives X times 2 raised to EXP. EXP must be an integer. It is the inverse of `frexp`. A result too large for a double is `Inf`.}
         returns {A float.}
         tcl 9.1
-        see {frexp {tcl::mathfunc exp2}}
+        see {frexp tcl::mathfunc::exp2}
         argument X {
             type number
             summary {The number.}
@@ -1024,7 +1024,7 @@ command tcl::mathfunc {
         description {Gives the logarithm of the absolute value of `gamma(NUMBER)`. It is finite for arguments where `gamma` gives `Inf`, such as 200. At zero and at a negative whole number it is `Inf`.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc gamma}}
+        see {tcl::mathfunc::gamma}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -1044,7 +1044,7 @@ command tcl::mathfunc {
         description {Gives `log(1 + NUMBER)`. For a NUMBER near zero it keeps the digits that the sum loses. `log1p(-1)` is `-Inf`, and a number below -1 is a domain error.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc log} {tcl::mathfunc expm1}}
+        see {tcl::mathfunc::log tcl::mathfunc::expm1}
         argument NUMBER {
             type number
             summary {A number, -1 or more.}
@@ -1063,7 +1063,7 @@ command tcl::mathfunc {
         description {Gives the logarithm of NUMBER to the base 2. `log2(0)` is `-Inf`, and a negative number is a domain error.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc log} {tcl::mathfunc exp2} {tcl::mathfunc logb}}
+        see {tcl::mathfunc::log tcl::mathfunc::exp2 tcl::mathfunc::logb}
         argument NUMBER {
             type number
             summary {A number, 0 or more.}
@@ -1082,7 +1082,7 @@ command tcl::mathfunc {
         description {Gives the exponent of NUMBER in base 2 as a float: the whole part of `log2(abs(NUMBER))`. The sign of NUMBER does not count. `logb(0)` is `-Inf`, and `logb(Inf)` is `Inf`.}
         returns {A float with no fraction part, or an infinity.}
         tcl 9.1
-        see {{tcl::mathfunc log2} frexp}
+        see {tcl::mathfunc::log2 frexp}
         argument NUMBER {
             type number
             summary {Any number.}
@@ -1102,7 +1102,7 @@ command tcl::mathfunc {
         description {Gives the double next to X on the side of Y. When X equals Y it gives Y. From 0 it gives the smallest subnormal double, 5e-324, or its negative.}
         returns {A float.}
         tcl 9.1
-        see {{tcl::mathfunc issubnormal}}
+        see {tcl::mathfunc::issubnormal}
         argument X {
             type number
             summary {The start.}
@@ -1126,7 +1126,7 @@ command tcl::mathfunc {
         description {Gives X minus Y times the quotient X/Y rounded to the nearest integer, with a half rounded to the even integer. The result can be negative for positive arguments: `remainder(7, 2)` is `-1.0`, since 3.5 rounds to 4. A zero Y or an infinite X is a domain error.}
         returns {A float, at most half of Y in magnitude.}
         tcl 9.1
-        see {{tcl::mathfunc fmod} remquo divmod}
+        see {tcl::mathfunc::fmod remquo divmod}
         argument X {
             type number
             summary {The dividend.}
@@ -1150,7 +1150,7 @@ command tcl::mathfunc {
         description {Gives 1 for a negative number, also for `-0.0` and for a NaN with the sign bit, and 0 otherwise.}
         returns {1 or 0.}
         tcl 9.1
-        see {{tcl::mathfunc copysign} {tcl::mathfunc abs}}
+        see {tcl::mathfunc::copysign tcl::mathfunc::abs}
         argument NUMBER {
             type number
             summary {An integer of any size, a float, or NaN.}
@@ -1169,7 +1169,7 @@ command tcl::mathfunc {
         description {Cuts the fraction part off NUMBER, toward zero, and gives a float. `trunc(-0.5)` is `-0.0`, and `trunc(Inf)` is `Inf`. For an integer result, use `entier`.}
         returns {A float with no fraction part, or an infinity.}
         tcl 9.1
-        see {{tcl::mathfunc entier} {tcl::mathfunc floor} {tcl::mathfunc round}}
+        see {tcl::mathfunc::entier tcl::mathfunc::floor tcl::mathfunc::round}
         argument NUMBER {
             type number
             summary {Any number.}

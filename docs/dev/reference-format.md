@@ -85,7 +85,7 @@ A word with a block runs that block with the node of the block as the place of t
 | Word | In | Value |
 |---|---|---|
 | `command NAME BLOCK` | the file | The command, such as `string` or `tcl::prefix`. A file has one. |
-| `subcommand NAME BLOCK` | command | A subcommand: the word after the command. |
+| `subcommand NAME BLOCK` | command | A subcommand: the word after the command. When the first synopsis starts with a qualified name that ends in `::NAME`, such as `thread::create`, the page has that name as its title. |
 | `option NAME BLOCK` | command, subcommand | An option, such as `-nocase`. It is the anchor of the option on its page: `#-nocase`. |
 | `argument NAME BLOCK` | command, subcommand | An argument: a placeholder of the synopsis. |
 | `area NAME` | command | An area of the settings. Required. |
@@ -110,7 +110,7 @@ A word with a block runs that block with the node of the block as the place of t
 | `cost TEXT` | command, subcommand | The compute cost when it is not one compute unit for the call. |
 | `names LIST` | command | Other command names that the page covers. |
 | `page TARGET` | command | The guide page of a module, as a link target. |
-| `see LIST` | command, subcommand, option | Related commands and subcommands, such as `{regsub {string replace}}`. |
+| `see LIST` | command, subcommand, option | Related commands and subcommands, such as `{regsub {string replace} thread::create}`. Each name is the title of its page. |
 | `release TEXT` | command, subcommand | How Tcl 8.6 and Tcl 9.1 differ for it in ztcl, once for each difference. |
 | `difference TEXT` | command, subcommand | How ztcl differs from Tcl, once for each difference. |
 | `noerrors TEXT` | command, subcommand, option | Why it has no error, for one that accepts each call, such as `string cat`. It stands in for `error`. |

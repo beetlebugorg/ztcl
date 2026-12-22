@@ -112,9 +112,10 @@ whole paragraph.
             type boolean
             default 1
             summary {Lets the breaker break a word at a hyphen of the patterns.}
-            description {The value `0` turns hyphenation off. The option does not read the other false values of Tcl: `no` keeps hyphenation on.}
+            description {The value `0` turns hyphenation off. The option reads each boolean of Tcl, such as `no` or `off`.}
             example {lmap l [ztcl::typeset break "the typesetting program" -width 10 -hyphenate 0] {dict get $l text}} {the {typesetting program}}
-            noerrors {Each value other than 0 keeps hyphenation on.}
+            example {lmap l [ztcl::typeset break "the typesetting program" -width 10 -hyphenate no] {dict get $l text}} {the {typesetting program}}
+            error {ztcl::typeset break "a" -width 10 -hyphenate maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
         }
         option -indent {
             value W
@@ -236,6 +237,7 @@ bbb
 }
         error {ztcl::typeset svg "Hello world" -width 200} {svg needs -font} {ZTCL TYPESET VALUE}
         error {ztcl::typeset svg "Hello world" -width 200 -font nofont} {can not find font "nofont"} {ZTCL TYPESET HANDLE}
+        error {ztcl::typeset svg "a" -width 200 -bogus 1} {unknown option "-bogus": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang, -leading, -family} {TCL LOOKUP INDEX option -bogus}
         error {ztcl::typeset svg "a" -width 0 -font $font} {-width must be more than 0} {ZTCL TYPESET VALUE}
         option -leading {
             value POINTS

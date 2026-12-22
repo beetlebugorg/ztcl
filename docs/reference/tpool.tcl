@@ -52,7 +52,7 @@ command tpool {
             Each option has a value, and an unknown option, or an option with no value, gives the usage of the command. The new pool has the reference count 0.
         }
         returns {The id of the new pool, such as `tpool0x1`.}
-        see {{tpool post} {tpool release}}
+        see {tpool::post tpool::release}
         example {
             set p [tpool::create]
             tpool::release $p
@@ -146,7 +146,7 @@ command tpool {
             The command `tpool::post` puts SCRIPT in the queue of the pool and gives the id of the new job. A worker runs it at the global level of its interpreter. When no worker is idle and the pool has fewer than `-maxworkers` workers, the post starts one. A post that needs a worker when the group has no free thread waits for a free worker of the pool, and with no worker at all it gives the error of the limit.
         }
         returns {The job id, or an empty string with `-detached`.}
-        see {{tpool wait} {tpool get} {tpool cancel}}
+        see {tpool::wait tpool::get tpool::cancel}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -202,7 +202,7 @@ command tpool {
             A wait on a suspended pool where no job of the list runs or ended gives an error, so the wait has an end.
         }
         returns {A list of job ids.}
-        see {{tpool post} {tpool get}}
+        see {tpool::post tpool::get}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -260,7 +260,7 @@ command tpool {
             The command `tpool::get` gives the result of the job JOB, which must have ended. An error of the job is the error of `tpool::get`, with its message and its `-errorcode`. With VARNAME, the result or the message goes to the variable, and the command gives the return code of the job: 0 for a result, 1 for an error, and 3 for `break`. The pool then forgets the job, so a second `tpool::get` of it is an error.
         }
         returns {The result of the job, or its return code with VARNAME.}
-        see {{tpool wait} {tpool post}}
+        see {tpool::wait tpool::post}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -320,7 +320,7 @@ command tpool {
         summary {Removes jobs of a pool that did not start.}
         description {The command `tpool::cancel` removes each job of the list JOBS that waits in the queue and did not start, and gives the ids of the removed jobs. With VARNAME, the variable gets the ids of the jobs of the list that run or ended, which stay. An id that names no job is left out of both lists.}
         returns {A list of the removed job ids.}
-        see {{tpool post} {tpool suspend}}
+        see {tpool::post tpool::suspend}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -359,7 +359,7 @@ command tpool {
         summary {Stops the start of new jobs of a pool.}
         description {The command `tpool::suspend` stops the workers of the pool from taking jobs out of the queue. A job that runs goes on to its end. A post still queues its job, and `tpool::resume` starts the jobs again.}
         returns {An empty string.}
-        see {{tpool resume} {tpool cancel}}
+        see {tpool::resume tpool::cancel}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -381,7 +381,7 @@ command tpool {
         summary {Starts the jobs of a suspended pool again.}
         description {The command `tpool::resume` lets the workers of the pool take jobs out of the queue again, after `tpool::suspend`. On a pool that is not suspended it has no effect.}
         returns {An empty string.}
-        see {{tpool suspend}}
+        see {tpool::suspend}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -405,7 +405,7 @@ command tpool {
         summary {Adds one to the reference count of a pool.}
         description {The command `tpool::preserve` adds one to the reference count of the pool and gives the new count. A new pool has the count 0. Each `tpool::release` subtracts one, and the release that leaves 0 ends the pool.}
         returns {The new reference count.}
-        see {{tpool release}}
+        see {tpool::release}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -428,7 +428,7 @@ command tpool {
             The command `tpool::release` subtracts one from the reference count of the pool and gives the new count. The count does not go below 0. When the count is 0 after the release, the pool leaves the table at once, so its id names no pool, and its workers end after their jobs. A release of a new pool, with the count 0, ends it.
         }
         returns {The new reference count.}
-        see {{tpool preserve} {tpool names}}
+        see {tpool::preserve tpool::names}
         argument POOL {
             type {pool id}
             summary {The pool.}
@@ -459,7 +459,7 @@ command tpool {
         summary {Gives the ids of the pools of the group.}
         description {The command `tpool::names` gives the id of each pool of the group, in the order of their creation. A released pool is not in the list.}
         returns {A list of pool ids.}
-        see {{tpool create}}
+        see {tpool::create}
         example {tpool::names} {}
         example {
             set a [tpool::create]

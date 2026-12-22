@@ -43,7 +43,7 @@ command tsv {
         summary {Sets or gives the value of an element of a shared array.}
         description {The command `tsv::set` sets the element ELEMENT of the shared array ARRAY to VALUE and gives VALUE. It makes the array and the element when they do not exist. With no VALUE, it gives the value of the element, as `tsv::get` does.}
         returns {The value of the element.}
-        see {{tsv get} {tsv exists} set}
+        see {tsv::get tsv::exists set}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -75,7 +75,7 @@ command tsv {
         summary {Gives the value of an element of a shared array.}
         description {The command `tsv::get` gives the value of the element ELEMENT of ARRAY. With VARNAME, it gives 1 and puts the value in the variable when the element exists, and gives 0 and leaves the variable as it is when it does not, so the form is a test and a read in one step.}
         returns {The value, or 1 or 0 with VARNAME.}
-        see {{tsv set} {tsv exists}}
+        see {tsv::set tsv::exists}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -114,7 +114,7 @@ command tsv {
         summary {Tests if an element of a shared array exists.}
         description {The command `tsv::exists` gives 1 when the array ARRAY has the element ELEMENT, and 0 when it does not or when the array does not exist. It needs ELEMENT: for an array, test `tsv::array size` or `tsv::names`.}
         returns {1 or 0.}
-        see {{tsv get} {tsv names}}
+        see {tsv::get tsv::names}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -136,7 +136,7 @@ command tsv {
         summary {Removes elements of a shared array, or the whole array.}
         description {The command `tsv::unset` removes each ELEMENT of ARRAY. With no ELEMENT, it removes the array. An element or an array that does not exist is an error.}
         returns {An empty string.}
-        see {{tsv pop} {tsv array} unset}
+        see {tsv::pop tsv::array unset}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -171,7 +171,7 @@ command tsv {
         summary {Adds an integer to an element of a shared array.}
         description {The command `tsv::incr` adds N, 1 by default, to the integer in the element and gives the new value. An element that does not exist starts at 0. The read and the write are one step under the lock of the array, so two threads that count in one element lose no count.}
         returns {The new integer.}
-        see {{tsv set} incr}
+        see {tsv::set incr}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -204,7 +204,7 @@ command tsv {
         summary {Adds text to the end of an element of a shared array.}
         description {The command `tsv::append` adds each VALUE to the end of the text of the element and gives the new text. An element that does not exist starts empty.}
         returns {The new text.}
-        see {{tsv lappend} append}
+        see {tsv::lappend append}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -232,7 +232,7 @@ command tsv {
         summary {Adds elements to the end of a list in a shared array.}
         description {The command `tsv::lappend` adds each VALUE as an element to the end of the list in the element, and gives the new list. An element that does not exist starts as an empty list. The list grows in place, so each call is amortized constant time.}
         returns {The new list.}
-        see {{tsv lpush} {tsv lpop} lappend}
+        see {tsv::lpush tsv::lpop lappend}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -260,7 +260,7 @@ command tsv {
         summary {Gives one element of a list in a shared array.}
         description {The command `tsv::lindex` gives the element at INDEX of the list in the element, as `lindex` does with one index. An index before the start or after the end gives an empty string.}
         returns {The element, or an empty string.}
-        see {{tsv lrange} {tsv llength} lindex}
+        see {tsv::lrange tsv::llength lindex}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -304,7 +304,7 @@ command tsv {
         summary {Gives the count of elements of a list in a shared array.}
         description {The command `tsv::llength` gives the count of elements of the list in the element.}
         returns {A non-negative integer.}
-        see {{tsv lindex} llength}
+        see {tsv::lindex llength}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -333,7 +333,7 @@ command tsv {
         summary {Gives a range of the elements of a list in a shared array.}
         description {The command `tsv::lrange` gives the elements from FIRST to LAST of the list in the element, as `lrange` does. A range with no element gives an empty list.}
         returns {A list.}
-        see {{tsv lindex} lrange}
+        see {tsv::lindex lrange}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -369,7 +369,7 @@ command tsv {
         summary {Puts elements into a list in a shared array.}
         description {The command `tsv::linsert` puts each VALUE into the list in the element before the element at INDEX, as `linsert` does, and changes the list in place. `end` puts them after the last element.}
         returns {An empty string.}
-        see {{tsv lpush} {tsv lreplace} linsert}
+        see {tsv::lpush tsv::lreplace linsert}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -408,7 +408,7 @@ command tsv {
         summary {Replaces a range of a list in a shared array.}
         description {The command `tsv::lreplace` replaces the elements from FIRST to LAST of the list in the element with the VALUE words, as `lreplace` does, and changes the list in place. With no VALUE, it removes the range.}
         returns {An empty string.}
-        see {{tsv linsert} {tsv lset} lreplace}
+        see {tsv::linsert tsv::lset lreplace}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -452,7 +452,7 @@ command tsv {
         summary {Finds an element of a list in a shared array.}
         description {The command `tsv::lsearch` searches the list in the element for PATTERN with `lsearch`, and gives the index of the first match or -1. MODE is one option of `lsearch`, such as `-exact`, `-glob` (the default), `-regexp`, `-nocase`, `-all`, or `-inline`.}
         returns {The result of `lsearch`: an index or -1, or a list with `-all` or `-inline`.}
-        see {{tsv lindex} lsearch}
+        see {tsv::lindex lsearch}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -503,7 +503,7 @@ command tsv {
         summary {Sets one element of a list in a shared array.}
         description {The command `tsv::lset` sets the element at INDEX of the list in the element to VALUE, as `lset` does, and gives the new list. Two or more INDEX words are a path into nested lists. An index past the end is an error.}
         returns {The new list.}
-        see {{tsv lreplace} lset}
+        see {tsv::lreplace lset}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -546,7 +546,7 @@ command tsv {
         summary {Puts one element into a list in a shared array, at the start by default.}
         description {The command `tsv::lpush` puts VALUE into the list in the element before the element at INDEX, 0 by default, so with no INDEX it goes at the start. `end` puts it at the end in amortized constant time. An element that does not exist starts as an empty list.}
         returns {An empty string.}
-        see {{tsv lpop} {tsv lappend} {tsv linsert}}
+        see {tsv::lpop tsv::lappend tsv::linsert}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -586,7 +586,7 @@ command tsv {
         summary {Removes one element of a list in a shared array and gives it.}
         description {The command `tsv::lpop` removes the element at INDEX, 0 by default, of the list in the element, and gives it. With `end` it removes the last element in amortized constant time, so `tsv::lappend` and `tsv::lpop ... end` are a stack, and `tsv::lappend` and `tsv::lpop` are a queue. An empty list, or an index past the end, gives an empty string and leaves the list as it is.}
         returns {The removed element, or an empty string.}
-        see {{tsv lpush} {tsv lappend} {tsv pop}}
+        see {tsv::lpush tsv::lappend tsv::pop}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -621,7 +621,7 @@ command tsv {
         summary {Gives the value of an element of a shared array and removes the element.}
         description {The command `tsv::pop` gives the value of the element and removes the element, in one step under the lock of the array.}
         returns {The value of the element.}
-        see {{tsv get} {tsv unset} {tsv lpop}}
+        see {tsv::get tsv::unset tsv::lpop}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -646,7 +646,7 @@ command tsv {
         summary {Gives an element of a shared array a new name.}
         description {The command `tsv::move` moves the value of ELEMENT to the element NEWNAME of the same array, and removes ELEMENT. NEWNAME must not exist.}
         returns {An empty string.}
-        see {{tsv set} {tsv unset}}
+        see {tsv::set tsv::unset}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -681,7 +681,7 @@ command tsv {
         summary {Gives the names of the shared arrays.}
         description {The command `tsv::names` gives the name of each shared array of the group, or of each one whose name matches the glob PATTERN, in no set order.}
         returns {A list of array names.}
-        see {{tsv array} {array names}}
+        see {tsv::array {array names}}
         argument PATTERN {
             type {glob pattern}
             optional
@@ -722,7 +722,7 @@ command tsv {
             An array that does not exist has no elements, so `get`, `names`, and `size` give an empty list or 0.
         }
         returns {An empty string for `set` and `reset`, else a list or a count.}
-        see {{tsv names} array}
+        see {tsv::names array}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -768,7 +768,7 @@ command tsv {
             The command `tsv::lock` locks ARRAY, runs the script, and unlocks the array, also after an error. Two or more ARG words are joined with spaces into one script, as `eval` does. The lock is recursive for its thread, so each `tsv` command of the script on that array runs in the same lock, and no other thread sees the array between two of those commands. The array does not need to exist.
         }
         returns {The result of the script.}
-        see {{thread eval} {thread mutex}}
+        see {thread::eval thread::mutex}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -797,7 +797,7 @@ command tsv {
             The command `tsv::keylset` sets each KEY of the keyed list in the element to its VALUE. A keyed list is a list of pairs of a key and a value, such as `{name Ann} {age 30}`. A KEY with dots, such as `a.b`, is a path: the value of `a` is a keyed list with the key `b`. An element that does not exist starts as an empty keyed list.
         }
         returns {An empty string.}
-        see {{tsv keylget} {tsv keylkeys} {tsv keyldel} dict}
+        see {tsv::keylget tsv::keylkeys tsv::keyldel dict}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -834,7 +834,7 @@ command tsv {
             The command `tsv::keylget` gives the value of KEY in the keyed list of the element. A KEY with dots is a path. With VARNAME, it gives 1 and puts the value in the variable when the key exists, and gives 0 when it does not. With no KEY, it gives the keys of the top level, as `tsv::keylkeys` does.
         }
         returns {The value, 1 or 0 with VARNAME, or a list of keys with no KEY.}
-        see {{tsv keylset} {tsv keylkeys}}
+        see {tsv::keylset tsv::keylkeys}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -881,7 +881,7 @@ command tsv {
         summary {Gives the keys of a keyed list in a shared array.}
         description {The command `tsv::keylkeys` gives the keys of the top level of the keyed list in the element, or the keys of the keyed list that is the value of KEY.}
         returns {A list of keys.}
-        see {{tsv keylget} {tsv keylset}}
+        see {tsv::keylget tsv::keylset}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -915,7 +915,7 @@ command tsv {
         summary {Removes keys of a keyed list in a shared array.}
         description {The command `tsv::keyldel` removes each KEY and its value from the keyed list in the element. A key that does not exist is an error.}
         returns {An empty string.}
-        see {{tsv keylset} {tsv keylget}}
+        see {tsv::keylset tsv::keylget}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -951,7 +951,7 @@ command tsv {
             The command `tsv::object` gives the name of a new command, such as `::tsv::obj0x0`, for the element ELEMENT of ARRAY. A call `CMD NAME ?ARG ...?` runs `tsv::NAME ARRAY ELEMENT ?ARG ...?`, so `$o set 5` is `tsv::set ARRAY ELEMENT 5`. The element does not need to exist.
         }
         returns {The name of the new command.}
-        see {{tsv set} {tsv get}}
+        see {tsv::set tsv::get}
         argument ARRAY {
             type {array name}
             summary {The name of the shared array.}
@@ -983,7 +983,7 @@ command tsv {
         summary {Gives the names of the storage handlers, which ztcl does not have.}
         description {The command `tsv::handlers` gives the names of the persistent storage handlers of `tsv::array bind`. ztcl has none, so the list is empty.}
         returns {An empty list.}
-        see {{tsv array}}
+        see {tsv::array}
         example {tsv::handlers} {}
         error {tsv::handlers x} {wrong # args: should be "tsv::handlers"} {TCL WRONGARGS}
     }
