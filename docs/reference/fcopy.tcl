@@ -13,6 +13,8 @@ command fcopy {
 
         With no `-command`, `fcopy` copies all of the data before it returns, and gives the count of characters that it read. With `-command`, `fcopy` returns at once, the copy runs in the event loop, and at its end the loop calls CALLBACK with the count, and an error message when the copy had an error. The script must then run the event loop, such as with `vwait`.
 
+        The two channels are busy up to the end of the copy: a script of a channel handler or of the event loop that reads INPUT or writes OUTPUT gets an error.
+
         A new interpreter has no `fcopy`: the host turns on the capability `channels`, and a copy with `-command` also needs `event`.
     }
     returns {The count of characters that it read, or an empty string with `-command`.}

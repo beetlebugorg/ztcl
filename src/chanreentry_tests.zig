@@ -217,3 +217,23 @@ test "chan reentry: bytes that wait after a nested write go out one time (#2597)
         \\set got
     );
 }
+
+const loops = @backingInt(Cap.event) | @backingInt(Cap.interp);
+
+test "chan reentry: the channels of a background fcopy are busy (#2597)" {
+    try both(loops, "{error reading \"R\": E} {error writing \"W\": E} -1 abc",
+        \\lassign [chan pipe] r w; puts $w abc; close $w
+        \\lassign [chan pipe] r2 w2
+        \\fcopy $r $w2 -command {set done}
+        \\set out {}
+        \\foreach s {{gets $r} {puts $w2 x}} {
+        \\  catch $s m
+        \\  lappend out [string map [list $r R $w2 W {file busy} E {device or resource busy} E] $m]
+        \\}
+        \\lappend out [tell $r]
+        \\after 1000 {set done 1}
+        \\vwait done
+        \\close $w2
+        \\lappend out [gets $r2]
+    );
+}
