@@ -195,7 +195,7 @@ fn dServe(x: *zchan.Driver, cur: *Interp, it: *Interp) Error!bool {
     return zchan.serve(cur, it, c.name, rd, wr);
 }
 
-fn dRewatch(x: *zchan.Driver) Error!void {
+fn dRewatch(x: *zchan.Driver, _: *Interp) Error!void {
     return rewatch(ofD(x));
 }
 
