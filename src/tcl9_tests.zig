@@ -314,3 +314,19 @@ test "scan skips the white space of Unicode (ztcl#2599)" {
         .{ "scan \\u00e95 \\u00e9%d", "5", "5" },
     });
 }
+
+test "the set of scan %[...] has characters and the ranges of Tcl (ztcl#2599)" {
+    try check(0, &.{
+        .{ "scan \\u00e9\\u00ea\\u00f0 %\\[\\u00e8-\\u00eb\\]", "\u{e9}\u{ea}", "\u{e9}\u{ea}" },
+        .{ "scan \\u00e9 %\\[\\u00c3\\]", "{}", "{}" },
+        .{ "scan \\u65e5\\u672c %\\[\\u65e5\\]", "\u{65e5}", "\u{65e5}" },
+        .{ "scan \\u00e9\\u00ea %\\[^\\u00ea\\]", "\u{e9}", "\u{e9}" },
+        .{ "scan \\u00e9\\u00eax %1\\[^a\\]%s", "\u{e9} \u{ea}x", "\u{e9} \u{ea}x" },
+        .{ "scan d {%[a-c-e]}", "d", "d" },
+        .{ "scan - {%[a-c-e]}", "{}", "{}" },
+        .{ "scan +x {%[+--]%s}", "{} {}", "{} {}" },
+        .{ "scan \\]_-b {%[]-a]%s}", "\\]_ -b", "\\]_ -b" },
+        .{ "scan a-c {%[-a]}", "a-", "a-" },
+        .{ "catch {scan a {%[a-}} m; set m", "unmatched [ in format string", "unmatched [ in format string" },
+    });
+}

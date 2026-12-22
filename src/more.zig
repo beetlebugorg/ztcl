@@ -1460,6 +1460,70 @@ fn encode64(a: std.mem.Allocator, bytes: []const u8) Error![]const u8 {
 
 // ---- scan ----
 
+/// The set of characters of `%[...]`.
+const CharSet = struct {
+    negate: bool = false,
+    /// The ASCII characters, one test for each.
+    ascii: [4]u32 = @splat(0),
+    /// The ranges with a character above U+007F.
+    wide: std.ArrayList([2]u21) = .empty,
+
+    fn add(set: *CharSet, a: std.mem.Allocator, x: u21, y: u21) !void {
+        const lo = @min(x, y);
+        const hi = @max(x, y);
+        var c = lo;
+        while (c <= @min(hi, 127)) : (c += 1) set.ascii[c >> 5] |= @as(u32, 1) << @intCast(c & 31);
+        if (hi > 127) try set.wide.append(a, .{ lo, hi });
+    }
+
+    fn has(set: *const CharSet, c: u21) bool {
+        const hit = if (c < 128)
+            set.ascii[c >> 5] >> @intCast(c & 31) & 1 != 0
+        else for (set.wide.items) |r| {
+            if (c >= r[0] and c <= r[1]) break true;
+        } else false;
+        return hit != set.negate;
+    }
+
+    /// Reads the set of the format `f` after its `[`, and gives the
+    /// place after the `]`, or null when there is none. A `-` or a `]`
+    /// in the first place is a member. A character before a `-` is not
+    /// yet a member: it is the start of a range, and only a `-` before
+    /// the `]` adds it with the `-`. So `+--` has only `-`, and in
+    /// `a-c-e` the second range is `a` to `e`, as in Tcl.
+    fn read(set: *CharSet, a: std.mem.Allocator, f: []const u8, from: usize) !?usize {
+        var i = from;
+        if (i < f.len and f[i] == '^') {
+            set.negate = true;
+            i += 1;
+        }
+        var start: u21 = 0;
+        if (i < f.len and (f[i] == ']' or f[i] == '-')) {
+            start = f[i];
+            try set.add(a, start, start);
+            i += 1;
+        }
+        while (i < f.len and f[i] != ']') {
+            const d = ucd.next(f, i);
+            i += d.len;
+            if (i >= f.len) break;
+            if (f[i] == '-') {
+                start = d.cp;
+            } else if (d.cp != '-') {
+                try set.add(a, d.cp, d.cp);
+            } else if (f[i] == ']') {
+                try set.add(a, start, start);
+                try set.add(a, '-', '-');
+            } else {
+                const end = ucd.next(f, i);
+                try set.add(a, start, end.cp);
+                i += end.len;
+            }
+        }
+        return if (i < f.len) i + 1 else null;
+    }
+};
+
 /// The length in bytes of the character of `s` at `i` when it is white
 /// space, or 0. Tcl skips the white space of Unicode.
 fn wsLen(s: []const u8, i: usize) usize {
@@ -1589,31 +1653,9 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (conv == 'c' and width != 0) return it.fail("field width may not be specified in %c conversion", .{});
         if (conv == 'u' and big and !nine) return it.fail("unsigned bignum scans are invalid", .{});
         // The set of `%[...]`.
-        var set: [32]u8 = @splat(0);
+        var set: CharSet = .{};
         if (conv == '[') {
-            var negate = false;
-            if (fi < f.len and f[fi] == '^') {
-                negate = true;
-                fi += 1;
-            }
-            var first = true;
-            while (true) : (first = false) {
-                if (fi >= f.len) return it.fail("unmatched [ in format string", .{});
-                const ch = f[fi];
-                if (ch == ']' and !first) break;
-                var hi = ch;
-                if (fi + 2 < f.len and f[fi + 1] == '-' and f[fi + 2] != ']') {
-                    hi = f[fi + 2];
-                    fi += 2;
-                }
-                var x: usize = @min(ch, hi);
-                while (x <= @max(ch, hi)) : (x += 1) set[x >> 3] |= @as(u8, 1) << @intCast(x & 7);
-                fi += 1;
-            }
-            fi += 1;
-            if (negate) for (&set) |*b| {
-                b.* = ~b.*;
-            };
+            fi = try set.read(a, f, fi) orelse return it.fail("unmatched [ in format string", .{});
         } else if (std.mem.indexOfScalar(u8, "dioxbucsefgn", conv) == null) {
             return it.fail("bad scan conversion character \"{c}\"", .{conv});
         }
@@ -1650,7 +1692,11 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             },
             '[' => {
                 const start = si;
-                while (si < limit and set[s[si] >> 3] & (@as(u8, 1) << @intCast(s[si] & 7)) != 0) si += 1;
+                while (si < limit) {
+                    const d = ucd.next(s, si);
+                    if (!set.has(d.cp)) break;
+                    si += d.len;
+                }
                 if (si == start) {
                     stopped = true;
                     continue;
