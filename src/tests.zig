@@ -4063,6 +4063,22 @@ test "format: a large hexadecimal integer in a float conversion (#2599)" {
     }
 }
 
+test "format: digits after a width of * have no effect (#2599)" {
+    const script =
+        \\list [format %*5d| 3 7] [format %-*12s| 3 a] [catch {format %.*5d 3 7} m] $m
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "{  7|} {a  |} 1 {bad field specifier \"5\"}",
+        "{  7|} {a  |} 1 {bad field specifier \"5\"}",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
