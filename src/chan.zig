@@ -1685,12 +1685,26 @@ fn closeFds(it: *Interp, c: *Channel) void {
     serial.closing(c.fd, &c.tty);
     if (!c.read_closed or c.wfd < 0) sys.close(c.fd);
     if (c.wfd >= 0 and !c.write_closed) sys.close(c.wfd);
+    // A command that runs now can still have the record: its reads and
+    // writes fail, and do not go to a new file with the number.
+    c.fd = -1;
+    c.wfd = -1;
+}
+
+/// Takes the channel out of the table and the event loop, unless its name
+/// is the name of another channel now.
+fn unlist(it: *Interp, c: *Channel) void {
+    if (it.chans.table.get(c.name) != c) return;
+    event.unwatch(it, c.name);
+    _ = it.chans.table.orderedRemove(c.name);
 }
 
 pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     if (c.refs > 0) {
         // Another interp holds the channel: this interp lets it go.
         try flushOut(it, c);
+        // A handler of the flush can have closed the channel.
+        if (it.chans.table.get(c.name) != c) return;
         try letGo(it, c);
         c.refs -= 1;
         return;
@@ -1698,6 +1712,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     if (c.link) |l| {
         if (l.others(c)) {
             const r = flushOut(it, c);
+            if (it.chans.table.get(c.name) != c) return r;
             c.dropHandler(it);
             if (l.cur == c) if (c.drv) |d| d.vt.rewatch(d, it) catch {};
             try letGo(it, c);
@@ -1707,18 +1722,26 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         try sync(it, c);
         endLink(it, c);
     }
-    if (c.writable and !c.draining) try endEncoding(it, c);
+    // The channel leaves the table first, as in Tcl: a handler that runs
+    // in the close finds no channel, so the close runs one time.
+    if (!c.draining) dropStd(it, c);
+    unlist(it, c);
+    var r: Error!void = if (c.writable and !c.draining) endEncoding(it, c) else {};
     if (c.writable and c.eof_out != 0 and !c.draining) {
-        try c.wbuf.append(it.alloc(), c.eof_out);
+        c.wbuf.append(it.alloc(), c.eof_out) catch |e| {
+            r = e;
+        };
         c.eof_out = 0;
     }
-    const r = flushOut(it, c);
-    if (!c.draining) dropStd(it, c);
+    const w = flushOut(it, c);
+    if (r) |_| {
+        r = w;
+    } else |_| {}
     if (c.wbuf.items.len > 0 and !c.blocking and !c.draining) {
         // The channel leaves the table of the script under a name that
         // no script can give, and the event loop ends the write.
-        event.unwatch(it, c.name);
-        _ = it.chans.table.orderedRemove(c.name);
+        if (!it.chans.table.contains(c.name)) event.unwatch(it, c.name);
+        errdefer closeFds(it, c);
         c.name = try std.fmt.allocPrint(it.alloc(), "\x00drain{d}", .{State.number(it, .next)});
         c.draining = true;
         c.copy_in = null;
@@ -1729,8 +1752,8 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         return;
     }
     closeFds(it, c);
-    event.unwatch(it, c.name);
-    _ = it.chans.table.orderedRemove(c.name);
+    // The flush can have asked for a write event.
+    if (!it.chans.table.contains(c.name)) event.unwatch(it, c.name);
     endServer(c);
     if (c.draining) return;
     try r;
