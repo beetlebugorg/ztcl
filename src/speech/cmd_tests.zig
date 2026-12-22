@@ -79,6 +79,7 @@ const tiny_model =
 
 /// Makes the folder DIR the root of `it`, with the files and channels.
 fn modelRoot(it: *tcl.Interp, dir: anytype) !void {
+    if (comptime @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;
     const rc = if (@import("builtin").os.tag == .macos)
         linux.openat(dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)

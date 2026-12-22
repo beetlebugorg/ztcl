@@ -16,6 +16,9 @@ const on_mac = builtin.os.tag == .macos;
 
 const ev = @import("testkit.zig").eval;
 
+/// The standard library has no number of it for macOS.
+const IOCSWINSZ: c_int = if (on_mac) @bitCast(@as(u32, 0x80087467)) else std.os.linux.T.IOCSWINSZ;
+
 /// Opens the master side of a new PTY and puts the path of the other
 /// side in `name`.
 fn openMaster(name: *[128]u8) !i32 {
@@ -263,7 +266,7 @@ test "-winsize and -closemode of Tcl 9.1 on a PTY" {
     defer it.deinit();
 
     var ws: std.posix.winsize = .{ .row = 30, .col = 101, .xpixel = 0, .ypixel = 0 };
-    try std.testing.expect(std.posix.errno(std.posix.system.ioctl(m, std.posix.T.IOCSWINSZ, @intFromPtr(&ws))) == .SUCCESS);
+    try std.testing.expect(std.posix.errno(std.posix.system.ioctl(m, IOCSWINSZ, @intFromPtr(&ws))) == .SUCCESS);
     try std.testing.expectEqualStrings("101 30", try ev(&it, "fconfigure $f -winsize"));
 
     const generic = "should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, ";
