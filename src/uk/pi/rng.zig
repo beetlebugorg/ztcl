@@ -76,3 +76,10 @@ pub fn fill(out: []u8) void {
     gen.fill(out);
     since_seed += out.len;
 }
+
+/// The `fill` of `Interp.hosts.random` for TclOS, which gives the bytes
+/// of `ztcl::crypto random`: `.{ .fill = rng.hostFill }`.
+pub fn hostFill(_: ?*anyopaque, buf: []u8) bool {
+    fill(buf);
+    return true;
+}

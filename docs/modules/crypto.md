@@ -24,7 +24,7 @@ puts [string length $seed]   ;# 32
 puts [string length [ztcl::crypto pubkey ed25519 $seed]]   ;# 32
 ```
 
-The bytes come from the embedder. The `ztcl` program and the C API give the entropy of the system: `getrandom` on Linux, `arc4random_buf` on macOS, and `ProcessPrng` on Windows. An embedder of the Zig API sets `Interp.hosts.random`, a `RandomHost` with a function that fills a buffer. With no host, or a host that has no entropy, the command is an error with the code `ZTCL CRYPTO RANDOM`: no pseudo-random generator takes the place of the entropy. A recorded tape (`ztcl debug --record`) keeps the bytes, so a replay gives the same bytes.
+The bytes come from the embedder. The `ztcl` program and the C API give the entropy of the system: `getrandom` on Linux, `arc4random_buf` on macOS, and `ProcessPrng` on Windows. An embedder of the Zig API sets `Interp.hosts.random`, a `RandomHost` with a function that fills a buffer. TclOS sets `.{ .fill = rng.hostFill }` of `src/uk/pi/rng.zig`, the hardware RNG of the board through ChaCha20. With no host, or a host that has no entropy, the command is an error with the code `ZTCL CRYPTO RANDOM`: no pseudo-random generator takes the place of the entropy. A recorded tape (`ztcl debug --record`) keeps the bytes, so a replay gives the same bytes.
 
 ## Algorithms
 
