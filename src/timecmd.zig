@@ -75,7 +75,7 @@ pub fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const script = try it.scriptOf(argv, i, cmd);
     const st = &it.clock;
     const start = try nowMicros(it);
-    const limit_us = limit_ms * 1000;
+    const limit_us = limit_ms *| 1000;
     var count: i64 = 0;
     while (count < max_count) {
         count += 1;

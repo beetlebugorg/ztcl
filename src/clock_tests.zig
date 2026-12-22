@@ -238,3 +238,50 @@ test "a deny of clock leaves no global variable" {
     try t.expectEqualStrings(before, try ev(&it, "lsort [info globals]"));
     try t.expectEqualStrings("", try ev(&it, "info commands clock"));
 }
+
+test "clock: a time or a count past the range of the calendar is an error" {
+    const large = "integer value too large to represent";
+    const date = "requested date too large to represent";
+    const all = [_][2][]const u8{
+        .{ "clock add 0 100000000000000000 days", large },
+        .{ "clock add 0 9223372036854775807 years", large },
+        .{ "clock add 0 -9223372036854775808 months", large },
+        .{ "clock add 0 9223372036854775807 weeks", large },
+        .{ "clock add 0 9223372036854775807 hours", large },
+        .{ "clock add 0 9223372036854775807 minutes", large },
+        .{ "clock add 9223372036854775807 1 second", large },
+        .{ "clock add 9223372036854775807 1 day -timezone EST5EDT", large },
+        .{ "clock add -9223372036854775808 0 months -timezone EST5EDT", large },
+        .{ "clock format 9223372036854775807 -timezone +0100", large },
+        .{ "clock scan 12:00 -base 9223372036854775807", large },
+        .{ "clock scan 12 -format %H -base -9223372036854775808", large },
+        .{ "clock scan {Stardate 9223372036854775807.9} -format %Q", date },
+        .{ "clock scan 999999999999999999 -format %J", date },
+    };
+    const nine = [_][2][]const u8{
+        .{ "clock add 0 -9223372036854775808 weekdays", large },
+        .{ "clock scan {now + 9223372036854775807 weeks} -base 0", large },
+        .{ "clock scan {+9223372036854775807 seconds} -base 10", large },
+        .{ "clock scan 9223372036854775807 -format %Es", large },
+        .{ "clock scan -99999999999999999 -format %J", date },
+        .{ "tcl::unsupported::clock::configure -year-century -9223372036854775808", large },
+    };
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.clock));
+        try it.setTclVersion(v);
+        for ([_][]const [2][]const u8{ &all, if (v == .v9_1) &nine else &.{} }) |cases| for (cases) |c| {
+            try it.setVar("s", .{ .str = c[0] });
+            t.expectEqualStrings(c[1], try ev(&it, "list [catch $s m] $m; set m")) catch |e| {
+                std.debug.print("script: {s}\n", .{c[0]});
+                return e;
+            };
+        };
+        // The largest counts that fit still work.
+        try t.expectEqualStrings("9223372036854775807 9467085600000 4417973280000000000", try ev(&it, "list [clock add 0 9223372036854775807 seconds] [clock add 0 300000 years -gmt 1] [clock add 0 140000000000 years -gmt 1]"));
+        // A number of the rule of a zone past the days of a year.
+        try t.expectEqualStrings("1 1", try ev(&it, "list [catch {clock add 0 1 day -timezone <a>5<b>4,J99999999999999999999,1}] [catch {clock add 0 1 day -timezone <a>5<b>4,M3.99999999999999999999.0,M11.1.0}]"));
+    }
+}
