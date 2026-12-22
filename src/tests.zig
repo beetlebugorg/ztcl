@@ -18,6 +18,7 @@ test {
     _ = @import("cloud/xml_fuzz.zig");
     _ = @import("cloud/creds.zig");
     _ = @import("cloud/tarball.zig");
+    _ = @import("cloud/aws_boot.zig");
     if (@import("build_options").mod_wasmrt and @import("fsroot.zig").supported) _ = @import("wasmrt/tests.zig");
     _ = @import("text/tests.zig");
     _ = @import("uk/pi/pl011.zig");

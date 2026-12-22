@@ -144,6 +144,28 @@ foreach g [ztcl::vm create -snapshot ready.snap -count 4] {
 - The file holds the memory of the guest. Keep it as private as the guest.
 - With the pool on (`Host.pool_size`), the interpreter keeps prepared machines (a VM, its memory slot, its devices, and its vCPU threads) for `create -snapshot`, and a restore is about 0.5 ms; the pool of `create -image` makes its guests as clones of a snapshot of its first guest. `docs/dev/vm-turbo.md` has the measurements.
 
+## The host
+
+A host of `-provider aws` is an Amazon Linux 2023 instance. Its user data
+(`src/cloud/aws_boot.zig`) has two parts:
+
+- The boot hook sets a systemd timer that powers off at the expiry time,
+  or a `sleep` when `systemd-run` fails. The instance then terminates,
+  because the launch sets `InstanceInitiatedShutdownBehavior=terminate`.
+- The script makes the user `ztcl`, starts the watch of the Spot notice
+  (each 5 seconds, IMDSv2), gets the input into `/work`, and runs the task
+  as `ztcl` (or root) in `/work` with `OUT=/out`.
+- Each line of the output of the task goes to the console with the prefix
+  `ztcl| `. Events go to the console as `ztcl-event KIND ARGS`: `state
+  input`, `state task`, `exit CODE`, `state done`, `error input`, `error
+  output`, and `spot-notice JSON`.
+- With a result URL, it puts `/out` and `meta/` (`exit` and `log`) in a
+  pax archive and sends it.
+- Then it powers off.
+
+The user data has no credentials. The only secrets are the presigned
+URLs, which end at the expiry time of the host.
+
 ## Limits
 
 The embedder sets `Interp.vm_host`:
