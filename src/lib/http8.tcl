@@ -777,7 +777,7 @@ proc http::Chunks {token} {
             if {[gets $sock line] < 0} break
             set line [string trim $line]
             if {$line eq ""} continue
-            if {![scan $line %x size]} {
+            if {![regexp {^([0-9a-fA-F]{1,15})[ \t]*(?:;.*)?$} $line -> hex] || ![scan $hex %llx size]} {
                 Finish $token "bad chunk size \"$line\""
                 return
             }

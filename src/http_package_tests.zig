@@ -242,3 +242,16 @@ test "http: the headers of an interim reply do not apply to the real one" {
         \\set out
     , "ok 200 ab ok 200 ab ok 200 ab ok 200 ab");
 }
+
+test "http: a chunk size that is not a hex number is an error" {
+    try run(
+        \\foreach size {-1 -2 -5 zz 10000000000000002 0x2 +2 "2 2" {2;ext=1} {2 ; x} 02} {
+        \\    set srv [serve "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n$size\r\nab\r\n0\r\n\r\n"]
+        \\    set t [http::geturl $url -command {set ::done}]
+        \\    vwait ::done
+        \\    lappend out [http::status $t] [http::data $t] [string match "bad chunk size*" [lindex [http::error $t] 0]]
+        \\    close $srv
+        \\}
+        \\set out
+    , "error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 error {} 1 ok ab 0 ok ab 0 ok ab 0");
+}
