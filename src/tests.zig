@@ -5043,9 +5043,11 @@ test "coroutine: ended coroutines keep neither a stack nor the locals of a call 
         it.collect();
         u.* = it.memUsed();
     }
-    // The pool keeps 4 stacks, and the rest is small after at least one
-    // round: the old words differ from round to round.
-    try std.testing.expect(std.mem.min(usize, &used) < 4 * tcl.heap.coro_stack_bytes + (6 << 20));
+    // The pool keeps 4 stacks, and the rest is about 5 MB. The margin
+    // holds several strings of 1 MB that old words still name (#2582). It
+    // is less than the 12 strings of one round, and in Debug less than
+    // one stack of 16 MB, so a leak of either still fails.
+    try std.testing.expect(std.mem.min(usize, &used) < 4 * tcl.heap.coro_stack_bytes + (12 << 20));
     try std.testing.expect(used[3] < used[0] + (6 << 20));
 }
 
