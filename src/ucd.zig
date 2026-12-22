@@ -130,16 +130,20 @@ pub fn toTitle(c: u21) u21 {
     return moved(c, caseOf(c).title);
 }
 
-/// The lower, upper, and title form of `c`, for a match with no regard to
-/// case. Here a form with a longer UTF-8 form counts.
-pub fn caseForms(c: u21) [3]u21 {
-    const up = toUpper(c);
-    const low = switch (c) {
+/// The lowercase form of `c`, also when it has more bytes in UTF-8.
+pub fn longLower(c: u21) u21 {
+    return switch (c) {
         0x23A => 0x2C65,
         0x23E => 0x2C66,
         else => toLower(c),
     };
-    return .{ low, if (up == c) longUpper(c) else up, toTitle(c) };
+}
+
+/// The lower, upper, and title form of `c`, for a match with no regard to
+/// case. Here a form with a longer UTF-8 form counts.
+pub fn caseForms(c: u21) [3]u21 {
+    const up = toUpper(c);
+    return .{ longLower(c), if (up == c) longUpper(c) else up, toTitle(c) };
 }
 
 /// The uppercase form of `c` that `toUpper` leaves out, or `c`. Only U+DF
