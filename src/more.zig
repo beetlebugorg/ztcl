@@ -1758,7 +1758,9 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     stopped = true;
                     continue;
                 };
-                v = .{ .double = d };
+                // Digits alone are an integer, which has no -0.
+                const integer = d == 0 and std.mem.indexOfAny(u8, s[start..si], ".eE") == null;
+                v = .{ .double = if (integer) 0 else d };
             },
             else => {
                 var neg = false;
