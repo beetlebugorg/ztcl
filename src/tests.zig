@@ -4172,6 +4172,26 @@ test "lsort -real and lsearch -real read an integer of each size and base (#2599
     }
 }
 
+test "an index with a blank next to the sign of its offset is an error (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach i {{1 -1} {1 +1} {1+ 1} {1 + 1} {end- 1} {end+ 1} {1+ +1} "1\t+1" {1+1 } { 1+1} {end-1 } {1 } {1--1}} {
+        \\    lappend r [catch {string index abc $i} m] [string range $m 0 2] [catch {lrange {a b c} $i end}] [catch {lindex {{a b c} {a b c}} [list 1 $i]}]
+        \\}
+        \\join $r ,
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,0,c,0,0,0,c,0,0,0,b,0,0,0,b,0,0,0,c,0,0",
+        "1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,1,bad,1,1,0,c,0,0,0,c,0,0,0,b,0,0,0,b,0,0,0,c,0,0",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
