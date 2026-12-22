@@ -274,6 +274,10 @@ pub const Archive = struct {
                 }
                 x += 4 + len;
             }
+            // The sizes of zip64 have 64 bits. A larger one does not fit
+            // in the integers of Tcl, or in the sum with the 12 bytes of
+            // the encryption header.
+            if (size > std.math.maxInt(i64) - 12) return error.BadArchive;
             // A drive letter and the slashes at the start go, as in Tcl:
             // C:/src/a.txt and /src/a.txt are src/a.txt (zipfs.test
             // zipfs-content-paths-1).
@@ -626,4 +630,32 @@ test "zipread: a drive letter and a slash at the start of a name go" {
     try std.testing.expect(z.find("src/a.txt") != null);
     try std.testing.expect(z.find("b.txt") != null);
     try std.testing.expect(z.find("c.txt") != null);
+}
+
+test "zipread: a zip64 size past the integers of Tcl is an error" {
+    const a = std.testing.allocator;
+    const plain = try encryptedZip(a, "a.txt", "x", "pw");
+    defer a.free(plain);
+    const at = std.mem.indexOf(u8, plain, "PK\x01\x02").?;
+    const end = std.mem.indexOf(u8, plain, "PK\x05\x06").?;
+    // The size of the central header is all ones, and the extra field at
+    // its end has the real one.
+    const extra = [_]u8{ 1, 0, 8, 0 } ++ @as([8]u8, @splat(0xff));
+    const buf = try std.mem.concat(a, u8, &.{ plain[0..end], &extra, plain[end..] });
+    defer a.free(buf);
+    @memset(buf[at + 24 ..][0..4], 0xff);
+    buf[at + 30] = extra.len;
+    std.mem.writeInt(u32, buf[end + extra.len + 12 ..][0..4], @intCast(end + extra.len - at), .little);
+    for ([_]u16{ 0, 8 }) |method| {
+        buf[at + 10] = @intCast(method);
+        for ([_]u64{ std.math.maxInt(u64), std.math.maxInt(u64) - 12, std.math.maxInt(i64) }) |size| {
+            std.mem.writeInt(u64, buf[end + 4 ..][0..8], size, .little);
+            try std.testing.expectError(error.BadArchive, Archive.parse(a, buf));
+        }
+    }
+    // The right size parses, so the errors above come from the size.
+    buf[at + 10] = 0;
+    std.mem.writeInt(u64, buf[end + 4 ..][0..8], 1, .little);
+    var z = try Archive.parse(a, buf);
+    z.deinit(a);
 }
