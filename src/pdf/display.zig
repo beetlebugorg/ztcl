@@ -260,7 +260,7 @@ const Space = union(enum) {
             .indexed => |ix| {
                 const i: usize = @intFromFloat(std.math.clamp(@round(c.at(v, 0)), 0, @as(f64, @floatFromInt(ix.hival))));
                 const n = ix.base.count();
-                var comp: [4]f64 = .{ 0, 0, 0, 0 };
+                var comp: [32]f64 = undefined;
                 for (0..n) |k| {
                     const at = i * n + k;
                     comp[k] = if (at < ix.table.len) @as(f64, @floatFromInt(ix.table[at])) / 255 else 0;
@@ -411,8 +411,8 @@ fn space(c: *Ctx, res: ?Dict, o0: Object, depth: usize) Error!Space {
     if (std.mem.eql(u8, f, "ICCBased") and arr.len >= 2) {
         const s = c.d.resolve(arr[1]);
         if (s == .stream) {
-            const n = c.d.resolve(s.stream.dict.get("N") orelse Object.null).number() orelse 3;
-            return switch (@as(i64, @intFromFloat(n))) {
+            const n = c.d.resolve(s.stream.dict.get("N") orelse Object.null).integer() orelse 3;
+            return switch (n) {
                 1 => .gray,
                 4 => .cmyk,
                 else => .rgb,
@@ -1055,8 +1055,11 @@ pub fn imagePixels(d: *Document, a: std.mem.Allocator, ref: obj.Ref, fill: [3]f3
         if (std.mem.eql(u8, f, "DCTDecode") or std.mem.eql(u8, f, "DCT")) return .{ .jpeg = .{ .data = r.data, .components = @intCast(@min(n, 4)) } };
         return .none;
     }
-    const bpc: usize = if (is_mask) 1 else @intFromFloat(d.resolve(sd.get("BitsPerComponent") orelse sd.get("BPC") orelse Object.null).number() orelse 8);
-    if (bpc != 1 and bpc != 2 and bpc != 4 and bpc != 8 and bpc != 16) return .none;
+    const bits = d.resolve(sd.get("BitsPerComponent") orelse sd.get("BPC") orelse Object.null);
+    const bpc: usize = if (is_mask) 1 else switch (bits.integer() orelse @as(i64, if (bits.number() == null) 8 else 0)) {
+        inline 1, 2, 4, 8, 16 => |b| b,
+        else => return .none,
+    };
     const maxv: f64 = @floatFromInt((@as(u32, 1) << @intCast(bpc)) - 1);
     // The Decode array: a pair for each component.
     var lo: [32]f64 = undefined;
@@ -1281,8 +1284,7 @@ fn annotations(c: *Ctx, pd: Dict) Error!void {
         const ad = an.dict;
         const sub = c.d.resolve(ad.get("Subtype") orelse Object.null);
         if (sub.isName("Popup")) continue;
-        const fl = c.d.resolve(ad.get("F") orelse Object.null).number() orelse 0;
-        const flags: i64 = @intFromFloat(fl);
+        const flags = c.d.resolve(ad.get("F") orelse Object.null).integer() orelse 0;
         // Invisible, hidden, or no view.
         if (flags & (1 | 2 | 32) != 0) continue;
         if (ad.get("OC")) |oc| if (!c.oc.visible(c.d, oc)) continue;
@@ -1687,4 +1689,33 @@ test "imagePixels reads the gray samples of an image, and gives none for a font"
     try testing.expectEqualSlices(u8, &.{ 48, 48, 48, 255 }, p.rgba.data[0..4]);
     try testing.expectEqualSlices(u8, &.{ 55, 55, 55, 255 }, p.rgba.data[28..32]);
     try testing.expectEqual(Pixels.none, try imagePixels(r.d, arena.allocator(), .{ .num = 5, .gen = 0 }, .{ 0, 0, 0 }));
+}
+
+test "numbers of a file outside their range give a default" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const big = "99999999999999999999";
+    const data = try pdfOf(a, &.{
+        .{ .dict = "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [-5 << /S /D /St 9223372036854775807 >>] >> >>" },
+        .{ .dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        .{ .dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [5 0 R] /Resources << /ColorSpace << /I [/Indexed [/DeviceN [/A /B /C /D /E] /DeviceRGB 7 0 R] 1 <00112233445566778899>] /P [/ICCBased 6 0 R] >> >> >>" },
+        .{ .dict = "", .data = "/I cs 1 sc 0 0 1 1 re f /P cs 1 0 0 sc 0 0 1 1 re f" },
+        .{ .dict = "<< /Subtype /Square /F " ++ big ++ " >>" },
+        .{ .dict = "/N " ++ big, .data = "x" },
+        .{ .dict = "null" },
+        .{ .dict = "/Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent " ++ big, .data = "x" },
+        .{ .dict = "/Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent -8", .data = "x" },
+    });
+    const d = try Document.open(testing.allocator, data, .{});
+    defer d.deinit();
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    const l = try page(d, d.arena(), 0, &cache, true);
+    try testing.expectEqual(@as(usize, 2), l.items.len);
+    // No tint transform: the largest of the 5 tints, 0x99, as gray.
+    try testing.expectApproxEqAbs(@as(f32, 0.4), l.items[0].paint.rgb[0], 1e-6);
+    try testing.expectEqual([3]f32{ 1, 0, 0 }, l.items[1].paint.rgb);
+    for ([_]u32{ 8, 9 }) |n| try testing.expect(try imagePixels(d, a, .{ .num = n, .gen = 0 }, .{ 0, 0, 0 }) == .none);
+    const label = (try @import("labels.zig").pageLabel(d, a, 0)).?;
+    try testing.expectEqualStrings("9223372036854775807", label);
 }
