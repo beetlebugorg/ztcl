@@ -381,7 +381,7 @@ command ztcl::websocket {
         synopsis {ztcl::websocket close TOKEN ?CODE? ?REASON?}
         summary {Closes the connection and frees its token.}
         description {
-            Sends a close frame with CODE (1000 by default) and REASON, and waits up to 1 second in the event loop for the close frame of the peer. Then it closes the socket and frees the token. Each other command gives the error `ZTCL WEBSOCKET TOKEN` for the token after that.
+            Sends a close frame with CODE (1000 by default) and REASON, and waits up to 1 second in the event loop for the close frame of the peer. Then it closes the socket and frees the token. Each other command gives the error `ZTCL WEBSOCKET TOKEN` for the token after that. The script of `-onmessage` gets no more messages of the token after the call of `close`, and no `close` message for it.
 
             `close` of a connection that the peer closed already only frees the token. Close each token that `connect` gave, also after a `close` message, to free its array.
         }
