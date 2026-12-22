@@ -355,6 +355,7 @@ test "a link to an element makes its array (ztcl#2599)" {
 test "array runs the array traces of an element with no value (ztcl#2599)" {
     const start = "set r {}; proc log args {lappend ::r $args}; trace add variable a(x) array log; trace add variable b array log; ";
     try check(&.{
+        .{ start ++ "trace add variable a array log; array size a(y); array size a(x); catch {array set a(x) {}}; set r", "{a x array} {a x array} {a x array} {a x array}" },
         .{ start ++ "array exists a(x); array names a(y); array size b(x); set a(x) 1; array exists a(x); set r", "{a x array}" },
         .{ "trace add variable a(x) array {error e;#}; list [catch {array get a(x)} m] $m", "1 {can't trace array \"a(x)\": e}" },
         .{ "trace add variable a(x) array {unset a;#}; list [catch {array set a(x) {1 2}} m] $m", "1 {can't set \"a(x)\": variable isn't array}" },
