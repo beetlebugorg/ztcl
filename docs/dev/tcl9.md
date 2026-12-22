@@ -95,3 +95,12 @@ These results are the same in 8.6.16 and 9.1.0, so they need no choice. They are
 - Lookahead in regular expressions.
 - A negative base with a fractional power is a domain error in Tcl. ztcl gives NaN.
 - The message of `llength {a {b}c}`.
+
+Some regular expressions also give another result (#2599). ztcl keeps its result in these cases:
+
+- An empty pass sets the group of a quantifier with the minimum 0. `regexp -inline -indices {(a*)*} b` gives `{0 -1}` for the group, as `re_syntax.n` says, and Tcl gives `{-1 -1}`.
+- A back reference to an unset group, with a quantifier that permits 0 passes, matches the empty text. `regexp {(?:(a)|b)\1*x} bx` gives 1, and Tcl gives 0.
+- An earlier part with no group has priority over a later one. `regexp -inline -indices {(?:a|ab)(?:c|bcd)?(d*)} abcd` gives `{3 3}` for the group, and Tcl gives `{4 3}`.
+- A back reference matches the text of its group and does not repeat an assertion of the group. `regexp {(^a)\1} aa` gives 1, and Tcl gives 0.
+- A back reference to a group with the empty text can match many times. `regexp {()(\1){2}} {}` gives 1, and Tcl gives 0.
+- A group of an alternative that did not match is unset. `regexp -inline -indices {(\w)\1|[a].} ab` gives `{-1 -1}` for the group, and Tcl gives `{0 0}`.
