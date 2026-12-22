@@ -199,7 +199,11 @@ pub const Writer = struct {
                 }
                 return w.byte(']');
             }
-            if (eql(head, "optional")) return w.schema(v, words[1]);
+            if (eql(head, "optional")) {
+                try w.enter();
+                defer w.depth -= 1;
+                return w.schema(v, words[1]);
+            }
             if (eql(head, "object")) {
                 try w.enter();
                 defer w.depth -= 1;
