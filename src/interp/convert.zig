@@ -95,6 +95,13 @@ pub fn int(it: *Interp, v: Value) Error!i64 {
     return (if (it.tcl9()) v.asIntStrict() else v.asInt()) orelse it.failInt(v);
 }
 
+/// The 64 bits of an integer from -(2^64-1) to 2^64-1, for an argument
+/// that is a pattern of bits, such as a seed or an unsigned number of a
+/// protocol. Each release reads 0xffffffffffffffff here.
+pub fn bits64(it: *Interp, v: Value) Error!u64 {
+    return @bitCast(try @import("../bigint.zig").wide86(it, v) orelse return it.failInt(v));
+}
+
 /// `int` for an argument that Tcl 8.6 reads with `Tcl_GetIntFromObj`,
 /// such as the count of `lrepeat`. In Tcl 8.6 a value that is no
 /// integer then gives `TCL VALUE INTEGER`, and an integer of more

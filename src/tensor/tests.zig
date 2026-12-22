@@ -68,6 +68,27 @@ test "the string form of a tensor reads back to the same bits" {
     });
 }
 
+test "a seed is a pattern of 64 bits (#2599)" {
+    if (!on) return;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings("1 1 1 1", try run(&it,
+            \\package require ztcl::tensor
+            \\namespace eval ::ztcl::tensor {
+            \\    set r {}
+            \\    foreach s {14695981039346656037 -3750763034362895579} {
+            \\        lappend r [equal [rand 4 -seed 0xcbf29ce484222325] [rand 4 -seed $s]]
+            \\        lappend r [equal [perm 9 0xcbf29ce484222325] [perm 9 $s]]
+            \\    }
+            \\    set r
+            \\}
+        ));
+    }
+}
+
 test "a command gives a new tensor and does not change its operands" {
     if (!on) return;
     try evalAll(&.{

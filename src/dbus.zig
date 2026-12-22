@@ -121,7 +121,7 @@ fn marshalOne(it: *Interp, w: *Writer, sig: []const u8, v: Value) Error!void {
         'i' => try w.int(i32, try intIn(it, v, i32)),
         'u', 'h' => try w.int(u32, try intIn(it, v, u32)),
         'x' => try w.int(i64, try it.int(v)),
-        't' => try w.int(u64, @bitCast(try it.int(v))),
+        't' => try w.int(u64, try it.bits64(v)),
         'd' => try w.int(u64, @bitCast(try number(it, v))),
         's', 'o' => {
             const s = try it.str(v);
@@ -344,6 +344,20 @@ test "dbus: the wire format of the basic types" {
     try roundTrip(&it, "s", "set _ foo", &.{ 3, 0, 0, 0, 'f', 'o', 'o', 0 });
     try roundTrip(&it, "g", "set _ as", &.{ 2, 'a', 's', 0 });
     try roundTrip(&it, "d", "set _ 1.0", &.{ 0, 0, 0, 0, 0, 0, 0xf0, 0x3f });
+}
+
+test "dbus: an unsigned number of 64 bits (#2599)" {
+    for ([_]interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: Interp = undefined;
+        try it.init(testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        for ([_][]const u8{ "0xfffffffffffffffe", "18446744073709551614", "-2" }) |text| {
+            var w: Writer = .{ .a = it.alloc() };
+            try marshal(&it, &w, "t", .{ .str = text });
+            try testing.expectEqualSlices(u8, &.{ 0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }, w.buf.items);
+        }
+    }
 }
 
 test "dbus: arrays, structs, dicts, and variants" {

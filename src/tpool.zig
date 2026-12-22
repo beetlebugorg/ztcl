@@ -490,7 +490,7 @@ fn cmdPost(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn jobIds(it: *Interp, v: Value) Error![]u64 {
     const items = try it.list(v);
     const out = try it.alloc().alloc(u64, items.len);
-    for (items, out) |x, *o| o.* = @bitCast(try it.int(x));
+    for (items, out) |x, *o| o.* = try it.bits64(x);
     return out;
 }
 
@@ -579,7 +579,7 @@ fn cmdGet(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3 or argv.len > 4) return it.wrongArgs("tpool::get tpoolId jobId ?result?");
     const p = try find(it, try it.str(argv[1]));
     defer unuse(p);
-    const id: u64 = @bitCast(try it.int(argv[2]));
+    const id = try it.bits64(argv[2]);
     p.lock.lock();
     const j = p.jobs.get(id) orelse {
         p.lock.unlock();

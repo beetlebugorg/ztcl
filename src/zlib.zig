@@ -53,7 +53,7 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len < 1 or args.len > 2) return if (sub[0] == 'a') it.wrongArgs("zlib adler32 data ?startValue?") else it.wrongArgs("zlib crc32 data ?startValue?");
         const data = try bytesOf(it, args[0]);
         try charge(it, data.len);
-        const start: ?u32 = if (args.len == 2) @truncate(@as(u64, @bitCast(try it.int(args[1])))) else null;
+        const start: ?u32 = if (args.len == 2) @bitCast(try it.cInt(args[1])) else null;
         const sum = if (sub[0] == 'a') adler32(start orelse 1, data) else crc32(start orelse 0, data);
         return .{ .int = sum };
     }
@@ -266,7 +266,7 @@ fn parseHeader(it: *Interp, v: Value, head: *GzipHead) Error!void {
         } else if (std.mem.eql(u8, key, "time")) {
             head.time = @truncate(@as(u64, @bitCast(try it.int(items[k + 1]))));
         } else if (std.mem.eql(u8, key, "os")) {
-            head.os = @truncate(@as(u64, @bitCast(try it.int(items[k + 1]))));
+            head.os = @truncate(@as(u32, @bitCast(try it.cInt(items[k + 1]))));
         } else if (std.mem.eql(u8, key, "type")) {
             const t = try it.str(items[k + 1]);
             if (std.mem.eql(u8, t, "text")) {
