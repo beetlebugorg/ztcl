@@ -60,10 +60,8 @@ pub const VarTrace = struct {
 const Active = struct {
     idx: ?[]const u8,
     next: ?*Active,
-    /// A trace of the event unset the variable of the event.
+    /// A trace of the event unset the whole variable.
     wiped: bool = false,
-    /// A trace of the event wrote it through a link to an element.
-    revived: bool = false,
     /// The event is the unset of an element with no value.
     unset: bool = false,
 
@@ -86,10 +84,9 @@ pub const Traced = struct {
     /// as in Tcl, where each element has its own flag (tclTrace.c,
     /// TclCallVarTraces).
     busy: ?*Active = null,
-    /// `wiped` and `revived` of the event that ended last. A write checks
-    /// them after its traces (trace-16.14).
+    /// `wiped` of the event that ended last. A read and a write check it
+    /// after their traces (trace-16.7, trace-16.14).
     wiped: bool = false,
-    revived: bool = false,
     /// The cell of `tcl_precision`. A write sets the print precision,
     /// and an unset keeps the value. It does not turn the inline forms
     /// off, because a store to a `.traced` cell uses the general path.
@@ -442,7 +439,6 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
     const shown = it.traces.shown;
     it.traces.shown = null;
     t.wiped = false;
-    t.revived = false;
     // While the traces of the whole array run, an element access skips
     // the traces of the array, as in TclCallVarTraces (generic/tclTrace.c).
     var skip_whole = false;
@@ -461,7 +457,6 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
     defer {
         t.busy = mine.next;
         t.wiped = mine.wiped;
-        t.revived = mine.revived;
     }
     try cmds.chargeEntries(it, t.list.items.len - t.probes);
     var snapshot = try it.alloc().dupe(VarTrace, t.list.items);
@@ -567,11 +562,13 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     if (try fire(it, t, name, idx, op_read)) |msg| {
         return traceFail(it, "read", "can't read", shown orelse name, if (shown == null) idx else null, msg);
     }
-    // A trace that unset the element and made it again by its name leaves
-    // the reader with the old element, which is gone (trace-16.7). This
+    // A trace that unset the array and made the element again leaves the
+    // reader with the old element, which is gone (trace-16.7). An element
+    // that a trace unset alone is the same variable when it is made again.
+    // This
     // follows TclPtrGetVarIdx (generic/tclVar.c), which checks the Var
     // after the read traces.
-    const gone = idx != null and t.wiped and !t.revived;
+    const gone = idx != null and t.wiped;
     const remade = gone and cell.v != .traced and blk: {
         const now = (it.findVar(it.frame, name, false) catch null) orelse break :blk false;
         break :blk now.v == .arr or now.v == .traced;
@@ -712,17 +709,11 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         if (t.precision) try setPrecision(it, t, old, v);
     }
     const shown = it.traces.shown;
-    if (shown != null) {
-        var link = t.busy;
-        while (link) |l| : (link = l.next) if (l.meets(idx)) {
-            l.revived = true;
-        };
-    }
     if (try fire(it, t, name, idx, op_write)) |msg| {
         return traceFail(it, "write", "can't set", shown orelse name, if (shown == null) idx else null, msg);
     }
     const empty_now = cell.v == .undef or (cell.v == .traced and cell.v.traced.inner == .undef);
-    it.traces.write_wiped = t.wiped and (if (idx != null) !t.revived else empty_now);
+    it.traces.write_wiped = t.wiped and (idx != null or empty_now);
 }
 
 /// The value of a traced variable after a write, for the result of `set`.
@@ -743,11 +734,6 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     it.dropElem();
     const t = cell.v.traced;
     if (t.precision) return true;
-    // The unset of one element ends no event of another element.
-    var link = t.busy;
-    while (link) |l| : (link = l.next) if (l.meets(idx)) {
-        l.wiped = true;
-    };
     if (idx) |i| {
         if (t.inner != .arr) return false;
         if (!t.inner.arr.orderedRemove(i)) {
@@ -776,6 +762,8 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
         _ = try fire(it, &gone, name, i, op_unset);
         return true;
     }
+    var link = t.busy;
+    while (link) |l| : (link = l.next) l.wiped = true;
     const existed = t.inner != .undef;
     // `unset env` removes the interp from the family of `env` (env-5.2).
     if (t.env) |fam| {
