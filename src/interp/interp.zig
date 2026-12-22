@@ -686,7 +686,7 @@ pub const Spaces = struct {
     unknown_depth: u32 = 0,
     /// The namespaces that `namespace delete` ended while they ran: their
     /// variables go when the script leaves them (`ns.leftDying`).
-    dying: std.ArrayListUnmanaged([]const u8) = .empty,
+    dying: std.ArrayListUnmanaged(ns_mod.Dying) = .empty,
     /// True when a change of the namespace or the end of a frame can end a
     /// namespace of `dying`. False when a coroutine that waits holds each.
     leaving: bool = false,
