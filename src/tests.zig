@@ -4283,6 +4283,32 @@ test "zlib crc32 and adler32 read the start as a C int (#2599)" {
     }
 }
 
+test "a count takes no hexadecimal integer past 64 bits (#2599)" {
+    const script =
+        \\interp create k
+        \\proc level v {info frame $v}
+        \\set r {}
+        \\foreach v {0xffffffffffffffff -0xffffffffffffffff 18446744073709551615} {
+        \\    foreach c {{string repeat a $v} {string repeat a [list $v]} {lrepeat $v a} {lsort -stride $v {a b}} {time {} $v} {format %*d $v 1} {format %.*d $v 1} {string compare -length $v a b} {info level $v} {binary encode base64 -maxlen $v abc} {binary encode uuencode -maxlen $v abc} {interp recursionlimit k $v} {interp limit k time -granularity $v} {interp limit k command -granularity $v}} {
+        \\        if {[catch $c m o]} {lappend r [lindex [dict get $o -errorcode] 1]} else {lappend r $m}
+        \\    }
+        \\    lappend r [catch {level $v}]
+        \\}
+        \\join $r ,
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,1,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,1,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,1",
+        "IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,BINARY,IOVERFLOW,OPERATION,OPERATION,0,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,1,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,IOVERFLOW,BINARY,IOVERFLOW,OPERATION,OPERATION,0",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
