@@ -1730,7 +1730,10 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = c.name };
     };
     var perm: u32 = 0o666;
-    if (argv.len == 4) perm = @intCast((try it.cInt(argv[3])) & 0o777);
+    // Host mode keeps the bits of set-user-ID, set-group-ID, and sticky, as
+    // in Tcl. A script of a root folder makes no file with them.
+    const keep: i32 = if (it.fs.host) 0o7777 else 0o777;
+    if (argv.len == 4) perm = @intCast((try it.cInt(try it.modeValue(argv[3]))) & keep);
     // A Windows serial port, `COM3`, is a device of the system, so it
     // needs host mode.
     const win_port = if (comptime builtin.os.tag == .windows) serial.winPortPath(path) else null;
