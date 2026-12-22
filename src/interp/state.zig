@@ -325,6 +325,8 @@ pub const Traces = struct {
     shown: ?[]const u8 = null,
     /// A write trace unset the variable: the `set` that wrote gives the
     /// empty string (`trace.after`).
+    /// The count of command and execution traces made so far.
+    made: u32 = 0,
     write_wiped: bool = false,
     /// The words of a call whose leave traces wait for its end, by
     /// address, or 0. A tail call that a proc of this call scheduled goes
