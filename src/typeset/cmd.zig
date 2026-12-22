@@ -1740,6 +1740,34 @@ test "ztcl::typeset: book takes the keys of the look of a manual: colors, flags,
     try t.expectEqualStrings("table_grid is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {table_grid 2}"));
 }
 
+test "ztcl::typeset: markdown gives no letter more than the font expansion on a narrow measure (#1564)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // Long words on a measure of 170 points: the spaces of some lines get
+    // much more than their stretch. The scale of each word stays in 98 to
+    // 102, and one line has all of its stretch. It is the same with a mono
+    // font and with none, where the mono font is the serif font.
+    try t.expectEqualStrings("0 102.0 0 102.0", try outcome(&it,
+        \\set text "Counterrevolutionaries misunderstood internationalization, and characteristically overcompensated; the misrepresentation of straightforward responsibilities notwithstanding, telecommunications infrastructure disproportionately disenfranchised underrepresented constituencies."
+        \\set out {}
+        \\foreach mono {1 0} {
+        \\    set u [ztcl::pdf create -compress 0]
+        \\    set fonts [list serif [ztcl::pdf font $u $bytes]]
+        \\    if {$mono} {lappend fonts mono [ztcl::pdf font $u $bytes]}
+        \\    ztcl::typeset markdown $u $text -fonts $fonts -style {inner 167 outer 167}
+        \\    set far 0
+        \\    set most 0
+        \\    foreach {- z} [regexp -all -inline {([\d.]+) Tz\n\[} [ztcl::pdf bytes $u]] {
+        \\        if {$z < 97.99 || $z > 102.01} {incr far}
+        \\        if {$z > $most} {set most $z}
+        \\    }
+        \\    lappend out $far [format %.1f $most]
+        \\}
+        \\set out
+    ));
+}
+
 test "ztcl::typeset: book sets front matter, parts, and chapters on right-hand pages (#1591)" {
     var it: Interp = undefined;
     try testInterp(&it);

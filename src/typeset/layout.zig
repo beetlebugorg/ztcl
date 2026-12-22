@@ -29,7 +29,7 @@
 //! goes a part of its width into the margin, so the edge of the text
 //! looks straight. Font expansion: each word of the text font can get
 //! `expansion` (2% by default) wider or narrower with the spaces of its
-//! line, so the spaces vary less.
+//! line, and never more, so the spaces vary less.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -470,7 +470,9 @@ pub const Ctx = struct {
                     inf.rise = rise;
                     // The frame of a key is part of its width.
                     if (inf.kbd) item.width += 2 * kbdPad(inf.size);
-                    if (!(sp.style.code or sp.style.kbd) and font != c.f.mono and font != c.f.mono_bold) c.microtype(item, inf.*);
+                    // With no mono font in `-fonts`, mono is the serif font.
+                    const mono = font != c.f.serif and (font == c.f.mono or font == c.f.mono_bold);
+                    if (!(sp.style.code or sp.style.kbd or mono)) c.microtype(item, inf.*);
                 };
                 if (pending_index.items.len > 0) {
                     infos.items[infos.items.len - 1].index = try pending_index.toOwnedSlice(c.a);
@@ -1826,7 +1828,8 @@ pub const Ctx = struct {
         const end = l.to;
         // Sums of the line, for the ratio with margin kerning.
         var w: f32 = 0;
-        var y_s: f32 = 0;
+        var box_y: f32 = 0;
+        var glue_y: f32 = 0;
         var z_s: f32 = 0;
         var k = start;
         while (k < end) : (k += 1) {
@@ -1834,12 +1837,12 @@ pub const Ctx = struct {
             switch (it.kind) {
                 .box => {
                     w += it.width;
-                    y_s += it.stretch;
+                    box_y += it.stretch;
                     z_s += it.shrink;
                 },
                 .glue => {
                     w += it.width;
-                    y_s += it.stretch;
+                    glue_y += it.stretch;
                     z_s += it.shrink;
                 },
                 .penalty => {},
@@ -1855,7 +1858,9 @@ pub const Ctx = struct {
         const target = l.width + pr + pl;
         var r: f32 = 0;
         if (w < target) {
-            r = if (y_s > 0) (target - w) / y_s else 0;
+            // A line that has no space and is too short for its letters
+            // keeps its natural width.
+            if (glue_y > 0 or target - w <= box_y) r = knuth.stretchRatio(target - w, box_y, glue_y);
         } else if (w > target) {
             r = if (z_s > 0) (target - w) / z_s else 0;
             if (r < -1) r = -1;
@@ -1894,7 +1899,8 @@ pub const Ctx = struct {
                     }
                     // Font expansion: the box gets the share of the ratio
                     // of its stretch or shrink, and its letters a scale.
-                    const dw = if (r >= 0) r * it.stretch else r * it.shrink;
+                    // Past a ratio of 1 only the spaces grow.
+                    const dw = if (r >= 0) @min(r, 1) * it.stretch else r * it.shrink;
                     if (inf.glyphs.len > 0) {
                         const hscale = if (it.width > 0) 1 + dw / it.width else 1;
                         try c.doc.glyphRunScaled(c.cur_page, inf.font, inf.size, gx, y + inf.rise, inf.glyphs, inf.text, inf.color, hscale);
