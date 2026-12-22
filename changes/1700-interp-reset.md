@@ -1,0 +1,2 @@
+- **`Interp.reset` keeps the current folder and frees the templates (#1700).** The reset kept the path of the current folder in memory that it freed, so `interp create` crashed in `ztcl_eval` after a `ztcl_run` in a server with the capabilities `file` and `interp`. The paths of the root and of the read-only folders had the same error. The reset also leaked the templates of `ztcl::template`.
+<!-- area: Core -->
