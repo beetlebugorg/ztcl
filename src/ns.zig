@@ -1146,7 +1146,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // count of Tcl: its commands stay, so the script in it can still
         // call them, until the script leaves it (`leftDying`). The
         // commands of a namespace that does not run go now.
-        const active = space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix));
+        const active = space.len > 0 and (within(it.ns, space) or onStack(it, space));
         if (!active) try dropCommands(it, space, prefix, false);
         // A path of another namespace drops a namespace that is gone
         // after its commands go, so a delete trace still finds them by
@@ -1216,7 +1216,7 @@ fn dropCommands(it: *Interp, space: []const u8, prefix: []const u8, hide: bool) 
 fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     if (space.len == 0 or !eql(space, it.object_ns_ending)) return false;
     // A namespace that runs now keeps its variables (`ns_dying`).
-    if (eql(it.ns, space) or (std.mem.startsWith(u8, it.ns, space) and std.mem.startsWith(u8, it.ns[space.len..], "::"))) return false;
+    if (within(it.ns, space) or onStack(it, space)) return false;
     const x = &it.spaces.index;
     if (!x.valid) try x.build(it);
     if (!it.commands.per_ns_valid) try it.commands.recount(it.alloc());
@@ -1652,6 +1652,11 @@ fn within(space: []const u8, d: []const u8) bool {
 fn onStack(it: *Interp, d: []const u8) bool {
     var f: ?*interp.Frame = it.frame;
     while (f) |x| : (f = x.parent) if (within(x.space, d)) return true;
+    // `uplevel` hides the frame of its caller.
+    f = it.up_from;
+    while (f) |x| : (f = x.parent) if (within(x.space, d)) return true;
+    // `next` hides the frame of a method from the methods after it.
+    if (comptime @import("features.zig").on("oo")) for (@import("oo.zig").callsBelow(it)) |c| if (within(c.obj.ns, d) and c.hasBody()) return true;
     return false;
 }
 
