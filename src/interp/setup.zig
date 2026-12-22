@@ -49,6 +49,7 @@ const lookup = Interp.lookup;
 /// free all its memory. The interpreter must not move after `init`.
 pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
     try initBare(it, gpa);
+    errdefer it.deinit();
     // `clock` is on by default (ztcl#2556). `deny` turns it off.
     // The host gives the time; the library has the clock of the system
     // when the embedder sets none.
@@ -63,8 +64,13 @@ pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
 pub fn initBare(it: *Interp, gpa: Allocator) Allocator.Error!void {
     it.* = .{ .counter = .{ .child = gpa }, .heap = undefined };
     const h = try gpa.create(Heap);
+    errdefer gpa.destroy(h);
     h.* = Heap.init(it.counter.allocator());
     h.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
+    errdefer {
+        h.deinit();
+        it.counter.releaseSpare();
+    }
     it.own_heap = h;
     it.heap = h;
     h.over_fn = Counting.ownerOver;
@@ -264,6 +270,12 @@ fn fsCopy(a: Allocator, fs: @import("../fsroot.zig").State) Allocator.Error!@imp
 }
 
 pub fn start(it: *Interp) Allocator.Error!void {
+    // The caches are in no heap of the interpreter, so the caller, which
+    // drops the heap after an error, does not free them.
+    errdefer {
+        it.freeCaches();
+        it.dropFixedCaches();
+    }
     it.frame = &it.global;
     try cmds.register(it);
     if (comptime features.on("oo")) try @import("../oo.zig").register(it);
