@@ -1,0 +1,335 @@
+sqrt <0>: 0 0.0 
+sqrt <0>: 0 0.0 
+sqrt <0>: 0 0.0 
+sqrt <0>: 0 0.0 
+sqrt <0>: 0 0.0 
+sqrt <0>: 0 0.0 
+<0> <0>: 0 0.0 0 0.0 0 0.0 1 {domain error: argument not in valid range} 0 0 0 0
+<0> <2>: 0 2.0 0 2.0 0 0.0 0 0.0 0 2 0 0
+<0> <-1>: 0 -1.0 0 -1.0 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -1 0 0
+<0> <-0.0>: 0 0.0 0 0.0 0 0.0 1 {domain error: argument not in valid range} 0 0.0 0 0.0
+<0> <2.25>: 0 2.25 0 2.25 0 0.0 0 0.0 0 2.25 0 0.0
+<0> <Inf>: 0 Inf 0 Inf 1 {domain error: argument not in valid range} 0 0.0 0 Inf 1 {domain error: argument not in valid range}
+<0> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<0> <9007199254740993>: 0 9007199254740992.0 0 9007199254740992.0 0 0.0 0 0.0 0 9007199254740993 0 0
+<0> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <1>: 0 1.0 
+sqrt <1>: 0 1.0 
+sqrt <1>: 0 1.0 
+sqrt <1>: 0 1.0 
+sqrt <1>: 0 1.0 
+sqrt <1>: 0 1.0 
+<1> <0>: 0 1.0 0 -1.0 0 0.0 0 Inf 0 1 0 0
+<1> <2>: 0 3.0 0 1.0 0 1.4142135623730951 0 0.7071067811865475 0 3 0 2
+<1> <-1>: 0 0.0 0 -2.0 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 0 0 -1
+<1> <-0.0>: 0 1.0 0 -1.0 0 0.0 0 Inf 0 1.0 0 0.0
+<1> <2.25>: 0 3.25 0 1.25 0 1.5 0 0.6666666666666666 0 3.25 0 2.25
+<1> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<1> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<1> <9007199254740993>: 0 9007199254740992.0 0 9007199254740991.0 0 94906265.62425156 0 1.0536712127723507e-8 0 9007199254740994 0 9007199254740993
+<1> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <2>: 0 1.4142135623730951 
+sqrt <2>: 0 1.4142135623730951 
+sqrt <2>: 0 1.4142135623730951 
+sqrt <2>: 0 1.4142135623730951 
+sqrt <2>: 0 1.4142135623730951 
+sqrt <2>: 0 1.4142135623730951 
+<2> <0>: 0 1.4142135623730951 0 -1.4142135623730951 0 0.0 0 Inf 0 2 0 0
+<2> <2>: 0 3.414213562373095 0 0.5857864376269049 0 2.0000000000000004 0 1.0 0 4 0 4
+<2> <-1>: 0 0.41421356237309515 0 -2.414213562373095 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 1 0 -2
+<2> <-0.0>: 0 1.4142135623730951 0 -1.4142135623730951 0 0.0 0 Inf 0 2.0 0 0.0
+<2> <2.25>: 0 3.664213562373095 0 0.8357864376269049 0 2.121320343559643 0 0.9428090415820635 0 4.25 0 4.5
+<2> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<2> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<2> <9007199254740993>: 0 9007199254740994.0 0 9007199254740991.0 0 134217728.00000003 0 1.4901161193847656e-8 0 9007199254740995 0 18014398509481986
+<2> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <-1>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-1>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-1>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-1>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-1>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-1>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+<-1> <0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -1 0 0
+<-1> <2>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 1 0 -2
+<-1> <-1>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -2 0 1
+<-1> <-0.0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -1.0 0 -0.0
+<-1> <2.25>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 1.25 0 -2.25
+<-1> <Inf>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 Inf 0 -Inf
+<-1> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<-1> <9007199254740993>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 9007199254740992 0 -9007199254740993
+<-1> <abc>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <0.0>: 0 0.0 
+sqrt <0.0>: 0 0.0 
+sqrt <0.0>: 0 0.0 
+sqrt <0.0>: 0 0.0 
+sqrt <0.0>: 0 0.0 
+sqrt <0.0>: 0 0.0 
+<0.0> <0>: 0 0.0 0 0.0 0 0.0 1 {domain error: argument not in valid range} 0 0.0 0 0.0
+<0.0> <2>: 0 2.0 0 2.0 0 0.0 0 0.0 0 2.0 0 0.0
+<0.0> <-1>: 0 -1.0 0 -1.0 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -1.0 0 -0.0
+<0.0> <-0.0>: 0 0.0 0 0.0 0 0.0 1 {domain error: argument not in valid range} 0 0.0 0 0.0
+<0.0> <2.25>: 0 2.25 0 2.25 0 0.0 0 0.0 0 2.25 0 0.0
+<0.0> <Inf>: 0 Inf 0 Inf 1 {domain error: argument not in valid range} 0 0.0 0 Inf 1 {domain error: argument not in valid range}
+<0.0> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<0.0> <9007199254740993>: 0 9007199254740992.0 0 9007199254740992.0 0 0.0 0 0.0 0 9007199254740992.0 0 0.0
+<0.0> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <-0.0>: 0 -0.0 
+sqrt <-0.0>: 0 -0.0 
+sqrt <-0.0>: 0 -0.0 
+sqrt <0.0>: 0 0.0 
+sqrt <0.0>: 0 0.0 
+sqrt <0.0>: 0 0.0 
+<-0.0> <0>: 0 0.0 0 0.0 0 0.0 1 {domain error: argument not in valid range} 0 0.0 0 0.0
+<-0.0> <2>: 0 2.0 0 2.0 0 0.0 0 0.0 0 2.0 0 0.0
+<-0.0> <-1>: 0 -1.0 0 -1.0 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -1.0 0 -0.0
+<-0.0> <-0.0>: 0 0.0 0 0.0 0 0.0 1 {domain error: argument not in valid range} 0 0.0 0 0.0
+<-0.0> <2.25>: 0 2.25 0 2.25 0 0.0 0 0.0 0 2.25 0 0.0
+<-0.0> <Inf>: 0 Inf 0 Inf 1 {domain error: argument not in valid range} 0 0.0 0 Inf 1 {domain error: argument not in valid range}
+<-0.0> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<-0.0> <9007199254740993>: 0 9007199254740992.0 0 9007199254740992.0 0 0.0 0 0.0 0 9007199254740992.0 0 0.0
+<-0.0> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <2.25>: 0 1.5 
+sqrt <2.25>: 0 1.5 
+sqrt <2.25>: 0 1.5 
+sqrt <2.25>: 0 1.5 
+sqrt <2.25>: 0 1.5 
+sqrt <2.25>: 0 1.5 
+<2.25> <0>: 0 1.5 0 -1.5 0 0.0 0 Inf 0 2.25 0 0.0
+<2.25> <2>: 0 3.5 0 0.5 0 2.121320343559643 0 1.0606601717798212 0 4.25 0 4.5
+<2.25> <-1>: 0 0.5 0 -2.5 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 1.25 0 -2.25
+<2.25> <-0.0>: 0 1.5 0 -1.5 0 0.0 0 Inf 0 2.25 0 0.0
+<2.25> <2.25>: 0 3.75 0 0.75 0 2.25 0 1.0 0 4.5 0 5.0625
+<2.25> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<2.25> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<2.25> <9007199254740993>: 0 9007199254740994.0 0 9007199254740990.0 0 142359398.43637735 0 1.580506819158526e-8 0 9007199254740994.0 0 20266198323167230.0
+<2.25> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <-2.25>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-2.25>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-2.25>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-2.25>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-2.25>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-2.25>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+<-2.25> <0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -2.25 0 -0.0
+<-2.25> <2>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -0.25 0 -4.5
+<-2.25> <-1>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -3.25 0 2.25
+<-2.25> <-0.0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -2.25 0 -0.0
+<-2.25> <2.25>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 0.0 0 -5.0625
+<-2.25> <Inf>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 Inf 0 -Inf
+<-2.25> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<-2.25> <9007199254740993>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 9007199254740990.0 0 -20266198323167230.0
+<-2.25> <abc>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <4.9e-324>: 0 2.2227587494850775e-162 
+sqrt <4.9e-324>: 0 2.2227587494850775e-162 
+sqrt <4.9e-324>: 0 2.2227587494850775e-162 
+sqrt <5e-324>: 0 2.2227587494850775e-162 
+sqrt <5e-324>: 0 2.2227587494850775e-162 
+sqrt <5e-324>: 0 2.2227587494850775e-162 
+<4.9e-324> <0>: 0 2.2227587494850775e-162 0 -2.2227587494850775e-162 0 0.0 0 Inf 0 5e-324 0 0.0
+<4.9e-324> <2>: 0 2.0 0 2.0 0 3.1434555694052576e-162 0 1.5717277847026285e-162 0 2.0 0 1e-323
+<4.9e-324> <-1>: 0 -1.0 0 -1.0 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -1.0 0 -5e-324
+<4.9e-324> <-0.0>: 0 2.2227587494850775e-162 0 -2.2227587494850775e-162 0 0.0 0 Inf 0 5e-324 0 0.0
+<4.9e-324> <2.25>: 0 2.25 0 2.25 0 3.334138124227616e-162 0 1.481839166323385e-162 0 2.25 0 1e-323
+<4.9e-324> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<4.9e-324> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<4.9e-324> <9007199254740993>: 0 9007199254740992.0 0 9007199254740992.0 0 2.1095373229726e-154 0 2.3420569072702952e-170 0 9007199254740992.0 0 4.450147717014403e-308
+<4.9e-324> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <1e308>: 0 1e+154 
+sqrt <1e308>: 0 1e+154 
+sqrt <1e308>: 0 1e+154 
+sqrt <1e+308>: 0 1e+154 
+sqrt <1e+308>: 0 1e+154 
+sqrt <1e+308>: 0 1e+154 
+<1e308> <0>: 0 1e+154 0 -1e+154 0 0.0 0 Inf 0 1e+308 0 0.0
+<1e308> <2>: 0 1e+154 0 -1e+154 0 1.4142135623730953e+154 0 7.071067811865475e+153 0 1e+308 0 Inf
+<1e308> <-1>: 0 1e+154 0 -1e+154 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 1e+308 0 -1e+308
+<1e308> <-0.0>: 0 1e+154 0 -1e+154 0 0.0 0 Inf 0 1e+308 0 0.0
+<1e308> <2.25>: 0 1e+154 0 -1e+154 0 1.5e+154 0 6.666666666666667e+153 0 1e+308 0 Inf
+<1e308> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<1e308> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<1e308> <9007199254740993>: 0 1e+154 0 -1e+154 0 9.490626562425157e+161 0 1.0536712127723508e+146 0 1e+308 0 Inf
+<1e308> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <Inf>: 0 Inf 
+sqrt <Inf>: 0 Inf 
+sqrt <Inf>: 0 Inf 
+sqrt <Inf>: 0 Inf 
+sqrt <Inf>: 0 Inf 
+sqrt <Inf>: 0 Inf 
+<Inf> <0>: 0 Inf 0 -Inf 1 {domain error: argument not in valid range} 0 Inf 0 Inf 1 {domain error: argument not in valid range}
+<Inf> <2>: 0 Inf 0 -Inf 0 Inf 0 Inf 0 Inf 0 Inf
+<Inf> <-1>: 0 Inf 0 -Inf 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 Inf 0 -Inf
+<Inf> <-0.0>: 0 Inf 0 -Inf 1 {domain error: argument not in valid range} 0 Inf 0 Inf 1 {domain error: argument not in valid range}
+<Inf> <2.25>: 0 Inf 0 -Inf 0 Inf 0 Inf 0 Inf 0 Inf
+<Inf> <Inf>: 0 Inf 1 {domain error: argument not in valid range} 0 Inf 1 {domain error: argument not in valid range} 0 Inf 0 Inf
+<Inf> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<Inf> <9007199254740993>: 0 Inf 0 -Inf 0 Inf 0 Inf 0 Inf 0 Inf
+<Inf> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <-Inf>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-Inf>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-Inf>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-Inf>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-Inf>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-Inf>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+<-Inf> <0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -Inf 1 {domain error: argument not in valid range}
+<-Inf> <2>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -Inf 0 -Inf
+<-Inf> <-1>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -Inf 0 Inf
+<-Inf> <-0.0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -Inf 1 {domain error: argument not in valid range}
+<-Inf> <2.25>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -Inf 0 -Inf
+<-Inf> <Inf>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 1 {domain error: argument not in valid range} 0 -Inf
+<-Inf> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<-Inf> <9007199254740993>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -Inf 0 -Inf
+<-Inf> <abc>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <NaN>: 1 floating point value is Not a Number TCL VALUE DOUBLE NAN
+sqrt <NaN>: 1 floating point value is Not a Number TCL VALUE DOUBLE NAN
+sqrt <NaN>: 1 floating point value is Not a Number TCL VALUE DOUBLE NAN
+sqrt <NaN>: 1 floating point value is Not a Number TCL VALUE DOUBLE NAN
+sqrt <NaN>: 1 floating point value is Not a Number TCL VALUE DOUBLE NAN
+sqrt <NaN>: 1 floating point value is Not a Number TCL VALUE DOUBLE NAN
+<NaN> <0>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <2>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <-1>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <-0.0>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <2.25>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <Inf>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <NaN>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <9007199254740993>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<NaN> <abc>: 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+sqrt <9007199254740993>: 0 94906265.62425156 
+sqrt <9007199254740993>: 0 94906265.62425156 
+sqrt <9007199254740993>: 0 94906265.62425156 
+sqrt <9007199254740993>: 0 94906265.62425156 
+sqrt <9007199254740993>: 0 94906265.62425156 
+sqrt <9007199254740993>: 0 94906265.62425156 
+<9007199254740993> <0>: 0 94906265.62425156 0 -94906265.62425156 0 0.0 0 Inf 0 9007199254740993 0 0
+<9007199254740993> <2>: 0 94906267.62425156 0 -94906263.62425156 0 134217728.00000003 0 67108864.0 0 9007199254740995 0 18014398509481986
+<9007199254740993> <-1>: 0 94906264.62425156 0 -94906266.62425156 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 9007199254740992 0 -9007199254740993
+<9007199254740993> <-0.0>: 0 94906265.62425156 0 -94906265.62425156 0 0.0 0 Inf 0 9007199254740992.0 0 0.0
+<9007199254740993> <2.25>: 0 94906267.87425156 0 -94906263.37425156 0 142359398.43637735 0 63270843.74950104 0 9007199254740994.0 0 20266198323167230.0
+<9007199254740993> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<9007199254740993> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<9007199254740993> <9007199254740993>: 0 9007199349647258.0 0 9007199159834726.0 0 9007199254740994.0 0 1.0 0 18014398509481986 0 81129638414606699710187514626049
+<9007199254740993> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <9223372036854775807>: 0 3037000499.97605 
+sqrt <9223372036854775807>: 0 3037000499.97605 
+sqrt <9223372036854775807>: 0 3037000499.97605 
+sqrt <9223372036854775807>: 0 3037000499.97605 
+sqrt <9223372036854775807>: 0 3037000499.97605 
+sqrt <9223372036854775807>: 0 3037000499.97605 
+<9223372036854775807> <0>: 0 3037000499.97605 0 -3037000499.97605 0 0.0 0 Inf 0 9223372036854775807 0 0
+<9223372036854775807> <2>: 0 3037000501.97605 0 -3037000497.97605 0 4294967296.000001 0 2147483648.0 0 9223372036854775809 0 18446744073709551614
+<9223372036854775807> <-1>: 0 3037000498.97605 0 -3037000500.97605 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 9223372036854775806 0 -9223372036854775807
+<9223372036854775807> <-0.0>: 0 3037000499.97605 0 -3037000499.97605 0 0.0 0 Inf 0 9.223372036854776e+18 0 0.0
+<9223372036854775807> <2.25>: 0 3037000502.22605 0 -3037000497.72605 0 4555500749.964075 0 2024666999.9840333 0 9.223372036854776e+18 0 2.0752587082923246e+19
+<9223372036854775807> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<9223372036854775807> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<9223372036854775807> <9007199254740993>: 0 9007202291741492.0 0 9007196217740492.0 0 2.882303761517118e+17 0 32.0 0 9232379236109516800 0 83076749736557251270852778867556351
+<9223372036854775807> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <-9223372036854775808>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-9223372036854775808>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-9223372036854775808>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-9223372036854775808>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-9223372036854775808>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+sqrt <-9223372036854775808>: 1 domain error: argument not in valid range ARITH DOMAIN {domain error: argument not in valid range}
+<-9223372036854775808> <0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -9223372036854775808 0 0
+<-9223372036854775808> <2>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -9223372036854775806 0 -18446744073709551616
+<-9223372036854775808> <-1>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -9223372036854775809 0 9223372036854775808
+<-9223372036854775808> <-0.0>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -9.223372036854776e+18 0 -0.0
+<-9223372036854775808> <2.25>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -9.223372036854776e+18 0 -2.0752587082923246e+19
+<-9223372036854775808> <Inf>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 Inf 0 -Inf
+<-9223372036854775808> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<-9223372036854775808> <9007199254740993>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 -9214364837600034815 0 -83076749736557251279859978122297344
+<-9223372036854775808> <abc>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <9223372036854775808>: 0 3037000499.97605 
+sqrt <9223372036854775808>: 0 3037000499.97605 
+sqrt <9223372036854775808>: 0 3037000499.97605 
+sqrt <9223372036854775808>: 0 3037000499.97605 
+sqrt <9223372036854775808>: 0 3037000499.97605 
+sqrt <9223372036854775808>: 0 3037000499.97605 
+<9223372036854775808> <0>: 0 3037000499.97605 0 -3037000499.97605 0 0.0 0 Inf 0 9223372036854775808 0 0
+<9223372036854775808> <2>: 0 3037000501.97605 0 -3037000497.97605 0 4294967296.000001 0 2147483648.0 0 9223372036854775810 0 18446744073709551616
+<9223372036854775808> <-1>: 0 3037000498.97605 0 -3037000500.97605 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 9223372036854775807 0 -9223372036854775808
+<9223372036854775808> <-0.0>: 0 3037000499.97605 0 -3037000499.97605 0 0.0 0 Inf 0 9.223372036854776e+18 0 0.0
+<9223372036854775808> <2.25>: 0 3037000502.22605 0 -3037000497.72605 0 4555500749.964075 0 2024666999.9840333 0 9.223372036854776e+18 0 2.0752587082923246e+19
+<9223372036854775808> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<9223372036854775808> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<9223372036854775808> <9007199254740993>: 0 9007202291741492.0 0 9007196217740492.0 0 2.882303761517118e+17 0 32.0 0 9232379236109516801 0 83076749736557251279859978122297344
+<9223372036854775808> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <0x10>: 0 4.0 
+sqrt <0x10>: 0 4.0 
+sqrt <0x10>: 0 4.0 
+sqrt <16>: 0 4.0 
+sqrt <16>: 0 4.0 
+sqrt <16>: 0 4.0 
+<0x10> <0>: 0 4.0 0 -4.0 0 0.0 0 Inf 0 16 0 0
+<0x10> <2>: 0 6.0 0 -2.0 0 5.656854249492381 0 2.82842712474619 0 18 0 32
+<0x10> <-1>: 0 3.0 0 -5.0 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 15 0 -16
+<0x10> <-0.0>: 0 4.0 0 -4.0 0 0.0 0 Inf 0 16.0 0 0.0
+<0x10> <2.25>: 0 6.25 0 -1.75 0 6.0 0 2.6666666666666665 0 18.25 0 36.0
+<0x10> <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+<0x10> <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+<0x10> <9007199254740993>: 0 9007199254740996.0 0 9007199254740988.0 0 379625062.49700624 0 4.214684851089403e-8 0 9007199254741009 0 144115188075855888
+<0x10> <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt < 9 >: 0 3.0 
+sqrt < 9 >: 0 3.0 
+sqrt < 9 >: 0 3.0 
+sqrt <9>: 0 3.0 
+sqrt <9>: 0 3.0 
+sqrt <9>: 0 3.0 
+< 9 > <0>: 0 3.0 0 -3.0 0 0.0 0 Inf 0 9 0 0
+< 9 > <2>: 0 5.0 0 -1.0 0 4.242640687119286 0 2.1213203435596424 0 11 0 18
+< 9 > <-1>: 0 2.0 0 -4.0 1 {can't use non-numeric floating-point value as operand of "*"} 1 {can't use non-numeric floating-point value as operand of "/"} 0 8 0 -9
+< 9 > <-0.0>: 0 3.0 0 -3.0 0 0.0 0 Inf 0 9.0 0 0.0
+< 9 > <2.25>: 0 5.25 0 -0.75 0 4.5 0 2.0 0 11.25 0 20.25
+< 9 > <Inf>: 0 Inf 0 Inf 0 Inf 0 0.0 0 Inf 0 Inf
+< 9 > <NaN>: 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "-"} 1 {floating point value is Not a Number} 1 {floating point value is Not a Number} 1 {can't use non-numeric floating-point value as operand of "+"} 1 {can't use non-numeric floating-point value as operand of "+"}
+< 9 > <9007199254740993>: 0 9007199254740996.0 0 9007199254740989.0 0 284718796.8727547 0 3.161013638317052e-8 0 9007199254741002 0 81064793292668937
+< 9 > <abc>: 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "-"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <>: 1 expected floating-point number but got "" TCL VALUE NUMBER
+sqrt <>: 1 expected floating-point number but got "" TCL VALUE NUMBER
+sqrt <>: 1 expected floating-point number but got "" TCL VALUE NUMBER
+sqrt <>: 1 expected floating-point number but got "" TCL VALUE NUMBER
+sqrt <>: 1 expected floating-point number but got "" TCL VALUE NUMBER
+sqrt <>: 1 expected floating-point number but got "" TCL VALUE NUMBER
+<> <0>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <2>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <-1>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <-0.0>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <2.25>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <Inf>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <NaN>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <9007199254740993>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+<> <abc>: 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {expected floating-point number but got ""} 1 {can't use empty string as operand of "+"} 1 {can't use empty string as operand of "+"}
+sqrt <abc>: 1 expected floating-point number but got "abc" TCL VALUE NUMBER
+sqrt <abc>: 1 expected floating-point number but got "abc" TCL VALUE NUMBER
+sqrt <abc>: 1 expected floating-point number but got "abc" TCL VALUE NUMBER
+sqrt <abc>: 1 expected floating-point number but got "abc" TCL VALUE NUMBER
+sqrt <abc>: 1 expected floating-point number but got "abc" TCL VALUE NUMBER
+sqrt <abc>: 1 expected floating-point number but got "abc" TCL VALUE NUMBER
+<abc> <0>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <2>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <-1>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <-0.0>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <2.25>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <Inf>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <NaN>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <9007199254740993>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<abc> <abc>: 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {expected floating-point number but got "abc"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+sqrt <1 2>: 1 expected floating-point number but got "1 2" TCL VALUE NUMBER
+sqrt <1 2>: 1 expected floating-point number but got "1 2" TCL VALUE NUMBER
+sqrt <1 2>: 1 expected floating-point number but got "1 2" TCL VALUE NUMBER
+sqrt <1 2>: 1 expected floating-point number but got "1 2" TCL VALUE NUMBER
+sqrt <1 2>: 1 expected floating-point number but got "1 2" TCL VALUE NUMBER
+sqrt <1 2>: 1 expected floating-point number but got "1 2" TCL VALUE NUMBER
+<1 2> <0>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <2>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <-1>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <-0.0>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <2.25>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <Inf>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <NaN>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <9007199254740993>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+<1 2> <abc>: 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {expected floating-point number but got "1 2"} 1 {can't use non-numeric string as operand of "+"} 1 {can't use non-numeric string as operand of "+"}
+0:1878.3420754046178
+0:1878.8420754046178
+0:9.223372036854776e+18
+1:can't use non-numeric string as operand of "+"
+1878.3420754046178

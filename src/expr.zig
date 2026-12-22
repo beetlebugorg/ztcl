@@ -1289,9 +1289,18 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
     // A seed must be an integer, with the errors of Tcl, before the
     // check of a number.
     if (f == .srand) return srandOf(it, vals[0]);
-    const args = vals;
-    for (vals, 0..) |a, i| buf[i] = try numOf(it, a, f);
-    const x = if (args.len > 0) buf[0] else Value{ .int = 0 };
+    // One number is read by its fields. The instruction before wrote its
+    // words and its tag with separate stores, and a load of the whole value
+    // waits until these stores are complete (#2528).
+    const one: ?Value = if (vals.len != 1) null else switch (vals[0]) {
+        .int => |i| .{ .int = i },
+        .double => |d| if (std.math.isNan(d)) null else .{ .double = d },
+        else => null,
+    };
+    if (one == null) for (vals, 0..) |a, i| {
+        buf[i] = try numOf(it, a, f);
+    };
+    const x = one orelse if (vals.len > 0) buf[0] else Value{ .int = 0 };
     const fx = toF(x);
     const d: f64 = switch (f) {
         .abs => return switch (x) {
