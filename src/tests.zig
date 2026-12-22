@@ -6092,7 +6092,7 @@ fn checkOo(cases: []const OoCase) !void {
         try it.init(std.testing.allocator);
         defer it.deinit();
         try it.setTclVersion(v);
-        try it.allow(@backingInt(tcl.interp.Capability.event));
+        try it.allow(@backingInt(tcl.interp.Capability.event) | @backingInt(tcl.interp.Capability.interp));
         @import("testkit.zig").fakeEvents(&it);
         it.compute_limit = 10_000_000;
         const got = if (it.eval(c[0])) |r| try it.str(r) else |e| switch (e) {
@@ -6305,6 +6305,12 @@ test "oo: a wrong count of arguments after next names next (#2599)" {
 test "oo: the error code of a lookup is a list (#2599)" {
     try checkOo(&.{
         .{ "set r {}; foreach s {{info object class {}} {info object class {a b}} {info class methods {}} {oo::define {} {}} {oo::objdefine {} {}} {[oo::object new] {}} {[oo::object new] {a b}} {oo::define oo::class deletemethod {a b}} {oo::define oo::class renamemethod {} x} {info class definition oo::class {}} {info object forward oo::class {a b}}} {catch $s m o; lappend r [dict get $o -errorcode]}; set r", "{TCL LOOKUP OBJECT {}} {TCL LOOKUP OBJECT {a b}} {TCL LOOKUP OBJECT {}} {TCL LOOKUP OBJECT {}} {TCL LOOKUP OBJECT {}} {TCL LOOKUP METHOD {}} {TCL LOOKUP METHOD {a b}} {TCL LOOKUP METHOD {a b}} {TCL LOOKUP METHOD {}} {TCL LOOKUP METHOD {}} {TCL LOOKUP METHOD {a b}}", null },
+    });
+}
+
+test "oo: the level of a constructor, a destructor, and eval (#2599)" {
+    try checkOo(&.{
+        .{ "proc ok {a} {expr {$::n > $a - 3 && $::n <= $a}}; interp recursionlimit {} 100; oo::class create A {constructor {} {incr ::n; A new}}; catch {A new} m; set r [ok 50]; set n 0; oo::define A {constructor {} {}; destructor {incr ::n; A create b; b destroy}; method m {} {incr ::n; my eval {my m}}}; A create a; catch {a m} m; lappend r [ok 50]; set n 0; catch {a destroy} m; lappend r [ok 50] $m", "1 1 1 {too many nested evaluations (infinite loop?)}", null },
     });
 }
 
