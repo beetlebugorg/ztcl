@@ -5384,6 +5384,15 @@ test "oo: filter and mixin -append keep a second entry (#2599)" {
     });
 }
 
+test "oo: a filter has one place in a chain (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method m {} {return Am}; method n {} {return An}; filter n}; A create b; oo::objdefine b filter n m; list [info object call b x] [oo::define A method f args {next}] [oo::define A filter n f n] [info class call A x]", "{{filter m ::A method} {filter n ::A method} {unknown unknown ::oo::object {core method: \"unknown\"}}} {} {} {{filter n ::A method} {filter f ::A method} {unknown unknown ::oo::object {core method: \"unknown\"}}}", null },
+        .{ "oo::class create D {method f args {next}}; oo::class create A {superclass D; method m args {next}; filter m n}; oo::class create B {superclass A; method m args {next}}; oo::class create C {superclass B; filter m f}; info class call C m", "{filter m ::B method} {filter m ::A method} {filter f ::D method} {method m ::B method} {method m ::A method}", null },
+        .{ "oo::class create B {method m args {next}}; oo::class create D {mixin B}; oo::class create C {superclass B; mixin B D}; oo::class create A {mixin C; method m args {return m}}; A create b; oo::objdefine b {method m args {next}; filter m}; info object call b m", "{filter m ::B method} {filter m object method} {filter m ::A method} {method m ::B method} {method m object method} {method m ::A method}", null },
+        .{ "oo::class create A; oo::class create C {method m {} {return C}}; oo::define A mixin C; oo::class create B {superclass A; method m {} {list B}}; list [info class call B m] [[B new] m]", "{{method m ::C method} {method m ::B method}} C", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
