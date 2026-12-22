@@ -818,6 +818,19 @@ fn writeBack(it: *Interp, var_name: []const u8, path: []const Value, names: Name
     before.own();
 }
 
+/// The value of the variable that `dict` changes. For an element of an
+/// array that is not there it is null and runs no read trace, as in Tcl.
+fn readVar(it: *Interp, name: []const u8) Error!?Value {
+    if (it.traces.vars != 0) {
+        const base, const index = interp.Interp.splitName(name);
+        if (index != null) {
+            const cell = try it.findVar(it.frame, base, false) orelse return null;
+            if (!cell.exists()) return null;
+        }
+    }
+    return it.getVarOpt(name);
+}
+
 /// The keys and the variables of `writeBack`: the key of pair `j` is
 /// `keys[2 * j]`, and its variable is `vars[2 * j]`.
 const Names = struct {
@@ -1101,7 +1114,7 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
                 ep.finish(it);
                 if (done) return Value.empty;
             };
-            const cur = try it.getVarOpt(var_name) orelse Value.empty;
+            const cur = try readVar(it, var_name) orelse Value.empty;
             const out = try setIn(it, cur, args[1 .. args.len - 1], args[args.len - 1]);
             const res = try it.setVarResult(var_name, out);
             if (dropped) {
@@ -1118,7 +1131,7 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             if (args.len == 2) if (before.cell) |c| if (before.ownedDict() != null) {
                 if (try unsetOwned(it, c, args[1])) return Value.empty;
             };
-            const cur = try it.getVarOpt(var_name) orelse Value.empty;
+            const cur = try readVar(it, var_name) orelse Value.empty;
             const out = try unsetIn(it, cur, args[1..]);
             const res = try it.setVarResult(var_name, out);
             if (dropped) {
@@ -1192,7 +1205,7 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             // An owned dict is read with no end of its ownership. The
             // new value does not share a buffer with it.
             const owned = before.ownedDict();
-            const cur = owned orelse try it.getVarOpt(var_name) orelse Value.empty;
+            const cur = owned orelse try readVar(it, var_name) orelse Value.empty;
             const items = try readPairs(it, cur);
             const at = try lookup(it, cur, items, args[1]);
             const old: Value = if (at) |i| items[i + 1] else Value.empty;
