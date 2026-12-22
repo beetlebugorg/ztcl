@@ -158,7 +158,7 @@ const Set = struct {
 
     fn rawHas(s: *const Set, c: u21) bool {
         if (c < 256) return s.bits[c >> 6] & (@as(u64, 1) << @intCast(c & 63)) != 0;
-        for (s.ranges.items) |r| if (c >= r.lo and c <= r.hi) return true;
+        if (s.inRanges(c)) return true;
         if (s.word and ucd.isWordChar(c)) return true;
         var m = s.classes;
         var i: u4 = 0;
@@ -167,6 +167,45 @@ const Set = struct {
             m >>= 1;
         }
         return false;
+    }
+
+    /// The list of a set with more than `few` ranges is in order, so a
+    /// character of the text costs no more than one step of the search.
+    fn inRanges(s: *const Set, c: u21) bool {
+        const items = s.ranges.items;
+        if (items.len <= few) {
+            for (items) |r| if (c >= r.lo and c <= r.hi) return true;
+            return false;
+        }
+        const k = std.sort.upperBound(Range, items, c, struct {
+            fn order(x: u21, r: Range) std.math.Order {
+                return std.math.order(x, r.lo);
+            }
+        }.order);
+        return k > 0 and c <= items[k - 1].hi;
+    }
+
+    const few = 8;
+
+    /// Puts a long list of ranges in order and joins those that meet.
+    fn arrange(s: *Set) void {
+        const items = s.ranges.items;
+        if (items.len <= few) return;
+        std.sort.pdq(Range, items, {}, struct {
+            fn less(_: void, x: Range, y: Range) bool {
+                return x.lo < y.lo;
+            }
+        }.less);
+        var n: usize = 0;
+        for (items[1..]) |r| {
+            if (r.lo <= @as(u32, items[n].hi) + 1) {
+                items[n].hi = @max(items[n].hi, r.hi);
+            } else {
+                n += 1;
+                items[n] = r;
+            }
+        }
+        s.ranges.items.len = n + 1;
     }
 
     fn has(s: *const Set, c: u21) bool {
@@ -1410,6 +1449,7 @@ const Parser = struct {
             try s.addRange(a, lo, hi);
             if (p.opts.nocase) try s.addForms(p, lo, hi);
         }
+        s.arrange();
         return p.node(.{ .kind = .{ .set = s } });
     }
 };
