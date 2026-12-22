@@ -33,3 +33,23 @@ test {coroutines and tail calls/18} {catch {tcl::unsupported::corotype set} m; s
 # with the error of the limit, with no fault.
 test {memory checks at the limit of the native stack/1} {interp recursionlimit {} 1000000; proc r {n} {set x [string repeat a 20000]; r [incr n]}; catch {r 0} m; set m} {too many nested evaluations (infinite loop?)} -allow interp -ztcl {tclsh overflows its C stack with this recursion limit}
 test {memory checks at the limit of the native stack/2} {interp recursionlimit {} 1000000; proc r {n} {set x [string repeat a 20000]; r [incr n]}; list [coroutine c apply {{} {yield [catch {r 0} m]; return $m}}] [c]} {1 {too many nested evaluations (infinite loop?)}} -needs coro -allow interp -ztcl {tclsh overflows its C stack with this recursion limit}
+
+# A call into another interpreter or a method of a channel handler is not at
+# its end, so a yield in it is an error.
+test {a yield through a child interpreter is an error} {
+    interp create k
+    interp alias k y {} yield
+    k eval {set gv global; proc p {} {set gv local; y; return $gv}}
+    proc g {} {k eval p}
+    set out [list [catch {coroutine a g} m] $m [k eval {set gv}]]
+    catch {coroutine b g}
+    catch a
+    catch b
+    lappend out [k eval {set gv}]
+} {1 {cannot yield: C stack busy} global global} -needs coro -allow interp
+test {a coroutine of a child interpreter yields in the call} {
+    interp create k
+    k eval {proc g {} {yield 1; yield 2; return 3}}
+    proc p {} {set r [k eval {coroutine c g}]; yield $r; lappend r [k eval c]; yield $r; lappend r [k eval c]}
+    list [coroutine a p] [a] [a]
+} {1 {1 2} {1 2 3}} -needs coro -allow interp
