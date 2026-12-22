@@ -2141,8 +2141,9 @@ fn cmdNext(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, head: []const Value, args: []const Value) Error!Value {
-    // An object that ended has no next method, as in Tcl (bug 135804138e).
-    if (at >= c.chain.len or c.obj.dead) return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{kindWord(c)});
+    // An object that ended has no next method with a body, as in Tcl (bug
+    // 135804138e). A method of oo::object and a forward still run.
+    if (at >= c.chain.len or (c.obj.dead and c.chain[at].m.kind == .proc)) return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{kindWord(c)});
     const a = it.alloc();
     const words = try a.alloc(Value, c.skip + args.len);
     @memcpy(words[0..c.skip], c.argv[0..c.skip]);
@@ -2441,13 +2442,15 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     const words = try a.alloc(Value, args.len + 3);
     words[0] = .{ .str = "namespace" };
     words[1] = .{ .str = "eval" };
-    words[2] = .{ .str = try std.mem.concat(a, u8, &.{ "::", call.obj.ns }) };
+    // The script of an object that ended runs in the global namespace, as in
+    // Tcl: `namespace eval` would make the namespace of the object again.
+    words[2] = .{ .str = if (call.obj.dead) "::" else try std.mem.concat(a, u8, &.{ "::", call.obj.ns }) };
     @memcpy(words[3..], args);
     // The script runs in a frame of the method, as in Tcl: `self` works
     // there.
     call.level = it.frame.level + 1;
     call.frame = it.frame;
-    call.eval_frame = true;
+    call.eval_frame = !call.obj.dead;
     defer call.eval_frame = false;
     return it.callWords(words) catch |e| {
         // `my eval` keeps its word; a call by the object names it in full,
