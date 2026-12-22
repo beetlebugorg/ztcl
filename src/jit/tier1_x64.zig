@@ -65,8 +65,9 @@ const Cold = union(enum) {
     /// address of the tier 2 code of the loop, or zero.
     tier_up: struct { at: Label, pc: u32, back: Label },
     /// An operand of the arithmetic `binary` at `pc` is no integer: the
-    /// operator on doubles, or `slow` (`Emitter.dblBinary`).
-    dbl: struct { at: Label, pc: u32, slow: Label },
+    /// operator on doubles, or `slow` (`Emitter.dblBinary`). `back` is
+    /// the units of a checked run that the code after `pc` spends again.
+    dbl: struct { at: Label, pc: u32, slow: Label, back: u32 },
 };
 
 /// The status values of a function.
@@ -173,6 +174,9 @@ pub const Emitter = struct {
     /// instruction (or `leave` in a checked run).
     versioned: bool = false,
     leave: ?Label = null,
+    /// The units of the checked run after the instruction, in the copy of
+    /// `fastRun`; 0 in other code.
+    back: u32 = 0,
     /// The versions, in the order of their creation. The emitter emits
     /// each one after the generic code.
     versions: std.ArrayList(Version) = .empty,
@@ -476,7 +480,9 @@ pub const Emitter = struct {
                     const old = e.slows[k];
                     e.slows[k] = bail;
                     e.leave = bail;
+                    e.back = back;
                     try e.instruction(k);
+                    e.back = 0;
                     e.leave = null;
                     e.slows[k] = old;
                     k += 1;
@@ -881,7 +887,7 @@ pub const Emitter = struct {
         const slow_l = try e.slow(pc);
         const other = if (sseOp(op) == null) slow_l else blk: {
             const at = try e.s.newLabel();
-            try e.addCold(.{ .dbl = .{ .at = at, .pc = pc, .slow = slow_l } });
+            try e.addCold(.{ .dbl = .{ .at = at, .pc = pc, .slow = slow_l, .back = e.back } });
             break :blk at;
         };
         try e.stackInt(d - 2, .rax, other);
@@ -903,8 +909,10 @@ pub const Emitter = struct {
 
     /// `binary` with `+`, `-`, `*`, or `/` when an operand is a double:
     /// the same result as `vm.dblFast`. The helper gets another kind of
-    /// value and a NaN operand or result, with the stack unchanged.
-    fn dblBinary(e: *Emitter, pc: u32, slow_l: Label) Error!void {
+    /// value and a NaN operand or result, with the stack unchanged. It
+    /// goes to the code with the checks, which spends the units of the
+    /// checks after `pc`, so it gives `back` units of a checked run back.
+    fn dblBinary(e: *Emitter, pc: u32, slow_l: Label, back: u32) Error!void {
         const d: i64 = e.info.depth[pc];
         try e.stackDouble(d - 2, .xmm0, slow_l);
         try e.stackDouble(d - 1, .xmm1, slow_l);
@@ -912,6 +920,7 @@ pub const Emitter = struct {
         try e.s.ucomisd(.xmm0, .xmm0);
         try e.s.jcc(.p, slow_l);
         try e.putDouble(d - 2, .xmm0);
+        if (back != 0) try e.s.aluMI(.add, itAt(e.l.it_compute_limit), @intCast(back));
         try e.s.jmp(e.labels[pc + 1]);
     }
 
@@ -1218,7 +1227,7 @@ pub const Emitter = struct {
                 },
                 .dbl => |c| {
                     s.bind(c.at);
-                    try e.dblBinary(c.pc, c.slow);
+                    try e.dblBinary(c.pc, c.slow, c.back);
                 },
                 .recheck => |c| {
                     s.bind(c.at);
