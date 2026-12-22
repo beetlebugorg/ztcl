@@ -252,6 +252,8 @@ pub inline fn slotCell(it: *Interp, name: []const u8, hint: *u32) ?*Var {
         hint.* = @intCast(i);
         cell = vars[i].cell;
     }
+    // A relative name of a variable of an ended namespace.
+    if (it.spaces.dying.items.len != 0 and it.frame == &it.global and ns_mod.unseen(it, name, null)) return null;
     return cell.settle();
 }
 
@@ -309,7 +311,7 @@ pub fn findCommand(it: *Interp, name: []const u8) ?*Command {
             if (it.ns.len > 0) {
                 var buf: [256]u8 = undefined;
                 if (std.fmt.bufPrint(&buf, "{s}::{s}", .{ it.ns, name })) |full| {
-                    if (it.commands.get(full)) |c| return c;
+                    if (it.commands.get(full)) |c| if (!ns_mod.unseen(it, full, c)) return c;
                 } else |_| {}
             }
             if (it.spaces.path_count != 0) {
@@ -321,19 +323,17 @@ pub fn findCommand(it: *Interp, name: []const u8) ?*Command {
                     }
                 }
             }
-            if (it.commands.get(name)) |c| return c;
+            if (it.commands.get(name)) |c| if (it.spaces.dying.items.len == 0 or !inDying(it, name)) return c;
         }
     }
     const key = it.commandKey(name) orelse return null;
     return it.commands.get(key);
 }
 
-/// True when the command key `k` is in a namespace of `ns_dying`.
+/// True when the name from the global namespace of the command key `k` finds nothing: the
+/// command is in a namespace that ended while it ran.
 pub fn inDying(it: *const Interp, k: []const u8) bool {
-    for (it.spaces.dying.items) |d| {
-        if (k.len > d.len + 2 and std.mem.startsWith(u8, k, d) and std.mem.startsWith(u8, k[d.len..], "::")) return true;
-    }
-    return false;
+    return ns_mod.hidesMember(it, k, it.commands.get(k));
 }
 
 /// The key of a command name in the table: the name in the current
@@ -375,7 +375,7 @@ pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
     if (it.ns.len > 0) {
         var buf: [256]u8 = undefined;
         if (std.fmt.bufPrint(&buf, "{s}::{s}", .{ it.ns, name })) |full| {
-            if (it.commands.getKey(full)) |k| return k;
+            if (it.commands.getKey(full)) |k| if (!ns_mod.unseen(it, k, it.commands.get(k))) return k;
         } else |_| {}
     }
     if (it.spaces.path_count != 0) {
@@ -387,7 +387,7 @@ pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
             }
         }
     }
-    if (it.commands.getKey(name)) |k| return k;
+    if (it.commands.getKey(name)) |k| if (it.spaces.dying.items.len == 0 or !inDying(it, k)) return k;
     return it.builtinTarget(name);
 }
 
@@ -424,17 +424,16 @@ pub fn internNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
     if (it.spaces.names.getKey(name)) |k| return k;
     // A namespace that a script deleted while it ran stays out of
     // the table: its name is the one of `ns_dying`.
-    for (it.spaces.dying.items) |d| if (std.mem.eql(u8, d, name)) return d;
+    for (it.spaces.dying.items) |d| if (std.mem.eql(u8, d.name, name)) return d.name;
     return it.addNs(name);
 }
 
-/// Makes the namespace `name` again when a script deleted it while
-/// it ran, as a proc of a dying namespace does in Tcl 9.1: the
-/// namespace exists after the script leaves it (basic-15.3,
-/// Tcl bug 24d7f1a695). `leftDying` then keeps it.
-pub fn reviveNs(it: *Interp, name: []const u8) Allocator.Error!void {
-    if (name.len == 0 or it.spaces.names.contains(name)) return;
-    _ = try it.addNs(name);
+/// Makes the namespace `name` again when a script deleted it while it ran
+/// and the new command `key` replaces one of its commands, as in Tcl
+/// (basic-15.3, Tcl bug 24d7f1a695).
+pub fn reviveNs(it: *Interp, name: []const u8, key: []const u8) Allocator.Error!void {
+    if (name.len == 0 or it.spaces.names.contains(name) or !it.commands.contains(key)) return;
+    try ns_mod.startOver(it, name);
 }
 
 pub fn addNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {

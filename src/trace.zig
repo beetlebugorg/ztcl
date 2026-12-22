@@ -226,7 +226,7 @@ fn oldLetter(op: u8) []const u8 {
 /// The result, the return code, and the error of the interpreter. A trace
 /// can run while a command returns a code or an error, such as the unset
 /// trace of a local, and its script must not change them.
-const State = struct {
+pub const State = struct {
     result: Value,
     ret_code: interp.ReturnCode,
     ret_level: u32,
@@ -235,7 +235,7 @@ const State = struct {
     err: @FieldType(Interp, "err"),
 
     /// Saves the state, and gives the script a state with no error.
-    fn take(it: *Interp) State {
+    pub fn take(it: *Interp) State {
         const s: State = .{ .result = it.result, .ret_code = it.ret_code, .ret_level = it.ret_level, .ret_opts = it.ret_opts, .ok_opts = it.ok_opts, .err = it.err };
         it.result = Value.empty;
         it.err.active = false;
@@ -257,7 +257,7 @@ const State = struct {
         return e;
     }
 
-    fn back(s: *const State, it: *Interp) void {
+    pub fn back(s: *const State, it: *Interp) void {
         it.result = s.result;
         it.ret_code = s.ret_code;
         it.ret_level = s.ret_level;

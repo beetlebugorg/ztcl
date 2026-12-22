@@ -151,7 +151,7 @@ command namespace {
     subcommand delete {
         synopsis {namespace delete ?NS ...?}
         summary {Removes namespaces with their commands, variables, and namespaces.}
-        description {Removes each NS, with each command, variable, and namespace in it. With no NS it does nothing. A NS that does not exist is an error, and the namespaces before it in the call are already gone.}
+        description {Removes each NS, with each command, variable, and namespace in it. With no NS it does nothing. A NS that does not exist is an error, and the namespaces before it in the call are already gone. A coroutine with its command in NS ends. A NS that a proc, a method, or a coroutine still runs in has no name from then on, and its commands and variables stay for that code until the last one returns. Unlike Tcl, a command that this code makes with the full name of NS ends with NS, and after a script makes a namespace of the same name, this code finds the new commands.}
         returns {An empty string.}
         see {{namespace eval} {namespace exists}}
         argument NS {
