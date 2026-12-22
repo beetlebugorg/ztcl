@@ -365,7 +365,9 @@ proc ::ztcl::websocket::Frames {tok} {
 # The readable event of a connection.
 proc ::ztcl::websocket::Readable {tok} {
     upvar #0 $tok s
-    if {[catch {read $s(sock)} data]} {
+    # A part of the data at a time, so that the limit of the queue holds.
+    # The rest gives the next readable event.
+    if {[catch {read $s(sock) 262144} data]} {
         Closed $tok 1006 "read: $data"
         return
     }
@@ -438,11 +440,34 @@ proc ::ztcl::websocket::Message {tok type data} {
         Fail $tok 1007 "a text message is not valid UTF-8"
         return
     }
+    # close waits for the peer only: no command reads this message.
+    if {[info exists s(ended)]} return
     if {$s(onmessage) ne ""} {
         after 0 [list ::ztcl::websocket::Deliver $tok $s(onmessage) $type $data]
     } else {
         lappend s(queue) [list $type $data]
+        incr s(queued) [Cost $data]
         set s(wake) 1
+        if {$s(queued) > $s(maxmessage) && !$s(paused)} {
+            set s(paused) 1
+            fileevent $s(sock) readable {}
+        }
+    }
+}
+
+# The size of a message in the queue: its characters, and 64 for the
+# list, so that empty messages count too.
+proc ::ztcl::websocket::Cost {data} {
+    return [expr {[string length $data] + 64}]
+}
+
+# Reads the socket again after the queue was over its limit.
+proc ::ztcl::websocket::Resume {tok} {
+    upvar #0 $tok s
+    if {!$s(paused)} return
+    set s(paused) 0
+    if {$s(state) in {open closing}} {
+        fileevent $s(sock) readable [list ::ztcl::websocket::Readable $tok]
     }
 }
 
@@ -491,7 +516,7 @@ proc ::ztcl::websocket::New {sock role opts} {
     variable count
     set tok ::ztcl::websocket::ws[incr count]
     upvar #0 $tok s
-    array set s {buf {} part {} parttype {} queue {} wake 0 state open code {} reason {}}
+    array set s {buf {} part {} parttype {} queue {} queued 0 paused 0 wake 0 state open code {} reason {}}
     set s(sock) $sock
     set s(role) $role
     set s(maxframe) [dict get $opts -maxframe]
@@ -818,6 +843,8 @@ proc ::ztcl::websocket::recv {tok args} {
     }
     set m [lindex $s(queue) 0]
     set s(queue) [lrange $s(queue) 1 end]
+    if {[lindex $m 0] ne "close"} {incr s(queued) -[Cost [lindex $m 1]]}
+    if {$s(queued) <= $s(maxmessage)} {Resume $tok}
     return $m
 }
 
@@ -842,6 +869,8 @@ proc ::ztcl::websocket::close {tok {code 1000} {reason ""}} {
     set sock $s(sock)
     if {$s(state) eq "open"} {
         set s(state) closing
+        # The close frame of the peer comes after the messages.
+        Resume $tok
         catch {Write $tok [Frame 8 [binary format S $code]$reason [expr {$s(role) eq "client"}]]}
         set id [after 1000 [list set ${tok}(state) closed]]
         # A second close can free the token during this wait.
@@ -864,6 +893,8 @@ proc ::ztcl::websocket::onmessage {tok args} {
     set s(onmessage) [lindex $args 0]
     foreach m $s(queue) {after 0 [list ::ztcl::websocket::Deliver $tok $s(onmessage) {*}$m]}
     set s(queue) {}
+    set s(queued) 0
+    Resume $tok
     return
 }
 
