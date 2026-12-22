@@ -733,12 +733,31 @@ pub fn bytesStrict(it: *Interp, v: Value) Error![]const u8 {
             const n = std.unicode.utf8ByteSequenceLength(s[i]) catch 1;
             if (n > 1 and i + n <= s.len) {
                 const cp = std.unicode.wtf8Decode(s[i .. i + n]) catch 0;
-                if (cp > 0xFF) return it.fail("expected code point values below 0xff but value at byte offset {d} was 0x{x}", .{ at, cp });
+                if (cp > 0xFF) return it.failCode("TCL VALUE BYTES", "expected code point values below 0xff but value at byte offset {d} was 0x{x}", .{ at, cp });
             }
             i += n;
         }
     }
     return toBytes(it, s);
+}
+
+/// The text of `v` for `binary decode`: one byte for each character. No
+/// form of `binary decode` has a character above U+00FF, so such a
+/// character is a byte with the top bit, which each form refuses or
+/// skips. The low 6 bits stay, since `uuLoose` reads them.
+fn decodeText(it: *Interp, v: Value) Error![]const u8 {
+    const b = try bytesOf(it, v);
+    if (v == .bytes) return b;
+    const s = try it.str(v);
+    if (b.len == s.len) return b;
+    const out = try it.alloc().dupe(u8, b);
+    var i: usize = 0;
+    for (out) |*x| {
+        const d = ucd.next(s, i);
+        if (d.cp > 0xFF) x.* = 0x80 | @as(u8, @as(u7, @truncate(d.cp)));
+        i += d.len;
+    }
+    return out;
 }
 
 /// A byte array value of `b`, a result of `binary`. `b` must not change
@@ -1099,8 +1118,8 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             return it.fail("bad option \"{s}\": must be -maxlen or -wrapchar", .{o});
         } else return it.fail("bad option \"{s}\": must be -strict", .{o});
     }
-    // The data is a string of bytes for the two directions, as in Tcl.
-    const data = try bytesStrict(it, argv[argv.len - 1]);
+    const src = argv[argv.len - 1];
+    const data = try if (encode) bytesStrict(it, src) else decodeText(it, src);
     var out: std.ArrayList(u8) = .empty;
     if (encode) {
         const bytes = data;
@@ -1125,7 +1144,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         }
         return if (isAscii(wrap)) asciiValue(it, out.items) else .{ .str = out.items };
     }
-    return bytesValue(it, if (strict) try uuStrict(it, data) else try uuLoose(it, data));
+    return bytesValue(it, if (strict) try uuStrict(it, src, data) else try uuLoose(it, src, data));
 }
 
 /// `binary decode uuencode -strict`, as Tcl reads it: the groups of
@@ -1137,14 +1156,14 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
 /// end of the text a short group has the value 32 in each missing place,
 /// and a line with fewer bytes than its length is an error. The newline
 /// after a whole line is skipped.
-fn uuStrict(it: *Interp, data: []const u8) Error![]const u8 {
+fn uuStrict(it: *Interp, src: Value, data: []const u8) Error![]const u8 {
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
     const short = "short uuencode data";
     var pos: usize = 0;
     while (pos < data.len) {
         const c = data[pos];
-        if (c < ' ' or c > '`') return badChar(it, "uuencode character", data, pos);
+        if (c < ' ' or c > '`') return badChar(it, "uuencode character", src, pos);
         const want: usize = (c - 32) & 63;
         pos += 1;
         var made: usize = 0;
@@ -1163,7 +1182,7 @@ fn uuStrict(it: *Interp, data: []const u8) Error![]const u8 {
                 // sets again, as in `uuLoose`.
                 vals[have] = (d -% 32) & 63;
                 if (d != ' ' and std.ascii.isWhitespace(d)) continue;
-                if (d < ' ' or d > '`') return badChar(it, "uuencode character", data, pos - 1);
+                if (d < ' ' or d > '`') return badChar(it, "uuencode character", src, pos - 1);
                 have += 1;
             }
             // A whole line stops before its newline, so a newline in a
@@ -1193,7 +1212,7 @@ fn uuStrict(it: *Interp, data: []const u8) Error![]const u8 {
 /// a place with no character has the value 32. A group gives its bytes
 /// up to the length of the line. A length character outside the 64 is
 /// an error.
-fn uuLoose(it: *Interp, data: []const u8) Error![]const u8 {
+fn uuLoose(it: *Interp, src: Value, data: []const u8) Error![]const u8 {
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
     var pos: usize = 0;
@@ -1204,7 +1223,7 @@ fn uuLoose(it: *Interp, data: []const u8) Error![]const u8 {
             pos += 1;
             continue;
         }
-        if (c < ' ' or c > '`') return badChar(it, "uuencode character", data, pos);
+        if (c < ' ' or c > '`') return badChar(it, "uuencode character", src, pos);
         const want: usize = (c - 32) & 63;
         pos += 1;
         var made: usize = 0;
@@ -1277,8 +1296,8 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             return it.fail("bad option \"{s}\": must be -maxlen or -wrapchar", .{o});
         } else return it.fail("bad option \"{s}\": must be -strict", .{o});
     }
-    // The data is a string of bytes for the two directions, as in Tcl.
-    const data = try bytesOf(it, argv[argv.len - 1]);
+    const src = argv[argv.len - 1];
+    const data = try if (encode) bytesStrict(it, src) else decodeText(it, src);
     var out: std.ArrayList(u8) = .empty;
     if (encode) {
         const bytes = data;
@@ -1316,7 +1335,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         for (data[did..], did..) |ch, pos| {
             const d = std.fmt.charToDigit(ch, 16) catch {
                 if (!strict and std.ascii.isWhitespace(ch)) continue;
-                return badChar(it, "hexadecimal digit", data, pos);
+                return badChar(it, "hexadecimal digit", src, pos);
             };
             if (half) |h| {
                 hbuf[made] = h << 4 | d;
@@ -1367,7 +1386,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
                 ch = data[pos];
                 pos += 1;
             } else if (slot <= 1) {
-                if (strict and slot == 1) return badBase64(it, data, pos - 1);
+                if (strict and slot == 1) return badBase64(it, src, pos - 1);
                 cut = 3;
                 break;
             }
@@ -1377,7 +1396,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
                     v <<= 6;
                     cut += 1;
                 } else if (strict) {
-                    return badBase64(it, data, pos - 1);
+                    return badBase64(it, src, pos - 1);
                 } else continue;
             } else if (d < 64) {
                 v = v << 6 | d;
@@ -1385,7 +1404,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
                 v <<= 6;
                 if (slot > 0) cut += 1;
             } else if (strict) {
-                return badBase64(it, data, pos - 1);
+                return badBase64(it, src, pos - 1);
             } else continue;
             slot += 1;
         }
@@ -1395,25 +1414,29 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         made += keep;
         if (cut > 0) {
             // The text ends at the padding. -strict permits no more text.
-            if (strict and pos < data.len) return badBase64(it, data, pos - 1);
+            if (strict and pos < data.len) return badBase64(it, src, pos - 1);
             break;
         }
     }
     return bytesValue(it, buf[0..made]);
 }
 
-fn badBase64(it: *Interp, data: []const u8, pos: usize) Error {
-    return badChar(it, "base64 character", data, pos);
+fn badBase64(it: *Interp, src: Value, pos: usize) Error {
+    return badChar(it, "base64 character", src, pos);
 }
 
 /// The error of a character that a decoder cannot read, as in Tcl: Tcl
-/// 9.1 adds the number of the character. A byte above 127 shows as the
-/// character with that number.
-fn badChar(it: *Interp, comptime kind: []const u8, data: []const u8, pos: usize) Error {
+/// 9.1 adds the number of the character. `pos` counts the characters of
+/// the text `src`.
+fn badChar(it: *Interp, comptime kind: []const u8, src: Value, pos: usize) Error {
     const code = "TCL BINARY DECODE INVALID";
-    const ch = try fromBytes(it, data[pos..][0..1]);
+    const s = try it.str(src);
+    var i: usize = 0;
+    for (0..pos) |_| i += ucd.next(s, i).len;
+    const d = ucd.next(s, i);
+    const ch = s[i..][0..d.len];
     if (it.tcl == .v8_6) return it.failCode(code, "invalid " ++ kind ++ " \"{s}\" at position {d}", .{ ch, pos });
-    return it.failCode(code, "invalid " ++ kind ++ " \"{s}\" (U+{X:0>6}) at position {d}", .{ ch, data[pos], pos });
+    return it.failCode(code, "invalid " ++ kind ++ " \"{s}\" (U+{X:0>6}) at position {d}", .{ ch, d.cp, pos });
 }
 
 /// The value of each base64 character, and 255 for any other byte.
