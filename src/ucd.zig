@@ -130,6 +130,41 @@ pub fn toTitle(c: u21) u21 {
     return moved(c, caseOf(c).title);
 }
 
+/// The lower, upper, and title form of `c`, for a match with no regard to
+/// case. Here an uppercase form with a longer UTF-8 form counts.
+pub fn caseForms(c: u21) [3]u21 {
+    const up = toUpper(c);
+    return .{ toLower(c), if (up == c) longUpper(c) else up, toTitle(c) };
+}
+
+/// The uppercase form of `c` that `toUpper` leaves out, or `c`. Only U+DF
+/// and letters from U+19B to U+29E have one. It is the letter of the
+/// ranges below with the lowercase form `c`.
+fn longUpper(c: u21) u21 {
+    if (c != 0xDF and (c < 0x19B or c > 0x29E)) return c;
+    for ([_][2]u21{ .{ 0x1E9E, 0x1E9E }, .{ 0x2C62, 0x2C7F }, .{ 0xA78D, 0xA7E2 } }) |r| {
+        var u = r[0];
+        while (u <= r[1]) : (u += 1) if (toLower(u) == c) return u;
+    }
+    return c;
+}
+
+/// The first character of `from..to` with another case form, or null.
+pub fn nextCased(from: u21, to: u21) ?u21 {
+    // The block of U+3400 has no letter with a case.
+    const none = case_table.blocks[0x3400 >> 7];
+    var c = from;
+    while (c <= to and c < case_table.end) {
+        if (c & 127 == 0 and case_table.blocks[c >> 7] == none) {
+            c += 128;
+            continue;
+        }
+        for (caseForms(c)) |f| if (f != c) return c;
+        c += 1;
+    }
+    return null;
+}
+
 /// The case of a letter after the first one of `string totitle`: the
 /// lowercase, except for the Georgian Mtavruli letters (U+1C90 to
 /// U+1CBF), which keep their case there, as in Tcl.
