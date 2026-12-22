@@ -563,7 +563,7 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     // An element of a variable that is not an array has no trace to run.
     if (idx != null and t.inner != .arr) return peek(it, cell, name, idx, shown);
     if (try fire(it, t, name, idx, op_read)) |msg| {
-        return traceFail(it, "read", "can't read", name, idx, msg);
+        return traceFail(it, "read", "can't read", shown orelse name, if (shown == null) idx else null, msg);
     }
     // A trace that unset the element and made it again by its name leaves
     // the reader with the old element, which is gone (trace-16.7). This
@@ -716,7 +716,7 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         };
     }
     if (try fire(it, t, name, idx, op_write)) |msg| {
-        return traceFail(it, "write", "can't set", name, idx, msg);
+        return traceFail(it, "write", "can't set", shown orelse name, if (shown == null) idx else null, msg);
     }
     const empty_now = cell.v == .undef or (cell.v == .traced and cell.v.traced.inner == .undef);
     it.traces.write_wiped = t.wiped and (if (idx != null) !t.revived else empty_now);
