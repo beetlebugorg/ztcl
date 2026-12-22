@@ -33,6 +33,7 @@ pub fn register(it: *Interp) !void {
     try it.register("memory", cmdMemory);
     try it.register("testguard", cmdTestGuard);
     try it.register("testowner", cmdTestOwner);
+    try it.register("testchildheap", cmdTestChildHeap);
     // A build with the C API (-Dcext=true) has the test commands that call it.
     if (comptime has_capi) try @import("testcmds_capi.zig").register(it);
 }
@@ -440,6 +441,14 @@ fn exprCmd(comptime kind: ExprKind, comptime obj: bool) tcl.interp.NativeFn {
     }.call;
 }
 
+/// `testchildheap bool`: with a true value, each later child of this
+/// interpreter gets a heap of its own (`Interp.child_own_heap`, #2569).
+fn cmdTestChildHeap(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testchildheap bool");
+    it.child_own_heap = try tcl.expr.truthy(it, argv[1]);
+    return Value.empty;
+}
+
 /// `testowner CHILD`: the heap bytes of the owner of the child interp
 /// CHILD (a name of a child of this interp), after a collection, as a
 /// dict. `owner` is the count of the owner and its descendants; `spans`
@@ -451,8 +460,8 @@ fn cmdTestOwner(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("testowner child");
     const name = try it.str(argv[1]);
     const c = it.children.get(name) orelse return it.fail("no child \"{s}\"", .{name});
-    it.collect();
-    const h = it.heap;
+    c.it.collect();
+    const h = c.it.heap;
     const o = c.it.mem_own orelse return it.fail("child \"{s}\" has no owner", .{name});
     var n: [12]u64 = @splat(0);
     const K = enum { spans, used, slack, scan, noscan, le64, le256, le1k, le8k, large, store, nspans };

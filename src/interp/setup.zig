@@ -122,7 +122,6 @@ pub fn initChildOwn(it: *Interp, parent: *Interp) Allocator.Error!void {
     errdefer parent.heap.backing.destroy(h);
     h.* = Heap.init(it.counter.allocator());
     h.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
-    h.small = true;
     // The free pages of a sweep go back at once: the count of the child
     // is its live pages, as the count of a heap owner is.
     h.keep_min = 0;
@@ -131,8 +130,12 @@ pub fn initChildOwn(it: *Interp, parent: *Interp) Allocator.Error!void {
     h.over_fn = Counting.ownerOver;
     h.over_ctx = &it.counter;
     it.counter.up = &parent.heapRoot().counter;
-    it.counter.up_owner = parent.mem_own;
     errdefer it.counter.detach();
+    errdefer h.deinit();
+    const own = try h.newOwner(parent.mem_own);
+    h.top = own;
+    h.setOwner(own);
+    it.mem_own = own;
     it.setRoots();
     try it.start();
     @import("../observehook.zig").added(it);

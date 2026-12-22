@@ -278,9 +278,10 @@ pub const Heap = struct {
     /// Called when a charge takes an owner past its `limit`, so that the
     /// interpreter checks its limits at its next safe point.
     over_fn: ?*const fn (ctx: *anyopaque) void = null,
-    /// The heap of a child interpreter (ztcl#2569): it sizes its pages as
-    /// a child of a shared heap does, with sub-pages, by its own bytes.
-    small: bool = false,
+    /// The owner of a child with a heap of its own (ztcl#2569), in
+    /// `owners`. Its parent is an owner of the heap of the parent, so the
+    /// limit of each ancestor counts the pages of this heap too.
+    top: ?*Owner = null,
     over_ctx: *anyopaque = undefined,
     /// The bytes of the heap at which the next collection starts.
     threshold: usize = min_threshold,
@@ -1054,6 +1055,7 @@ pub const Heap = struct {
 
     fn clearOwners(h: *Heap) void {
         h.root_lists = .{};
+        if (h.top) |t| if (h.spans.items.len == 0) Owner.credit(t.parent, t.bytes);
         var at = h.owners;
         while (at) |x| : (at = x.next) {
             x.lists = .{};
@@ -1078,8 +1080,8 @@ pub const Heap = struct {
         const size = class_size[class];
         // A child sizes its pages by its own bytes: a small child of a
         // large heap takes small pages.
-        const page = if (h.own) |o| childPageBytes(size, o.bytes) else if (h.small) childPageBytes(size, h.bytes) else pageBytes(size, h.bytes);
-        const sub = page == 4096 and size <= sub_bytes and (h.own != null or h.small);
+        const page = if (h.own) |o| childPageBytes(size, o.bytes) else pageBytes(size, h.bytes);
+        const sub = page == 4096 and size <= sub_bytes and h.own != null;
         if (sub) return h.newSubPage(index, size);
         const count: usize = page / size;
         const got = h.spanMem(page, span_align) orelse return null;
