@@ -963,6 +963,10 @@ pub const Interp = struct {
     coro_count: u32 = 0,
     /// The coroutines that did not end, linked by `next_live`.
     coro_live: ?*coro.Coro = null,
+    /// The count of the frames of waiting coroutines for the hash of each
+    /// namespace name (`coro.holdSpaces`), and true when it is not complete.
+    coro_spaces: std.AutoHashMapUnmanaged(u64, u32) = .empty,
+    coro_uncounted: bool = false,
     /// The count of `zlib stream` commands made in this interpreter: it names them.
     zlib_streams: u32 = 0,
     coro_stacks: std.ArrayList([]u8) = .empty,

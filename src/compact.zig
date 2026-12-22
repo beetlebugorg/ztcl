@@ -545,6 +545,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.re_bits = .empty;
     it.re_dirty = .empty;
     it.coro_stacks = .empty;
+    it.coro_spaces = .empty;
     // The address of each held value changes, and the embedder has only
     // the old one. A value that must stay goes in `roots`.
     it.held.clear();

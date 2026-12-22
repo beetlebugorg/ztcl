@@ -119,8 +119,12 @@ pub const Coro = struct {
     probe_out: Value = Value.empty,
     probe_err: ?Error = null,
     prev: ?*Coro = null,
-    /// The next one in `Interp.coro_live`.
+    /// The next one and the one before in `Interp.coro_live`.
     next_live: ?*Coro = null,
+    prev_live: ?*Coro = null,
+    /// The entries that the frames of the coroutine have in
+    /// `Interp.coro_spaces` while it waits.
+    held_spaces: std.ArrayList(u64) = .empty,
     /// The command that made or resumed the coroutine last, for `info
     /// frame`.
     site: ?*const Cmd = null,
@@ -322,8 +326,60 @@ pub fn ownDepth(it: *const Interp) u32 {
     return it.depth - c.base;
 }
 
+/// Counts the namespaces of the frames of a coroutine that starts to
+/// wait. A delete of a namespace then reads one count, and walks the
+/// coroutines only when one of them can hold the namespace. The global
+/// namespace has no count: a coroutine with no other one costs no lookup.
+fn holdSpaces(it: *Interp, c: *Coro) void {
+    addSpace(it, c, c.saved.ns) catch return;
+    var last: []const u8 = c.saved.ns;
+    var f: ?*interp.Frame = c.saved.frame;
+    while (f) |x| : (f = x.parent) {
+        if (x.space.ptr == last.ptr and x.space.len == last.len) continue;
+        last = x.space;
+        addSpace(it, c, last) catch return;
+    }
+    var l = c.saved.levels;
+    while (l) |lv| : (l = lv.next) {
+        const x = @import("ns.zig").frameOf(lv) orelse continue;
+        if (x.space.ptr == last.ptr and x.space.len == last.len) continue;
+        last = x.space;
+        addSpace(it, c, last) catch return;
+    }
+}
+
+/// Adds one to the count of `space` and of each namespace above it. With
+/// no memory for it, each later delete walks the coroutines.
+fn addSpace(it: *Interp, c: *Coro, space: []const u8) std.mem.Allocator.Error!void {
+    errdefer it.coro_uncounted = true;
+    var s = space;
+    while (s.len > 0) : (s = @import("ns.zig").qualifiers(s)) {
+        const h = std.hash.Wyhash.hash(0, s);
+        try c.held_spaces.ensureUnusedCapacity(it.alloc(), 1);
+        const e = try it.coro_spaces.getOrPut(it.alloc(), h);
+        e.value_ptr.* = if (e.found_existing) e.value_ptr.* + 1 else 1;
+        c.held_spaces.appendAssumeCapacity(h);
+    }
+}
+
+fn freeSpaces(it: *Interp, c: *Coro) void {
+    for (c.held_spaces.items) |h| {
+        const n = it.coro_spaces.getPtr(h) orelse continue;
+        n.* -= 1;
+        if (n.* == 0) _ = it.coro_spaces.remove(h);
+    }
+    c.held_spaces.clearRetainingCapacity();
+}
+
+/// True when a waiting coroutine can have a frame in the namespace `d` or
+/// a child of it. The hash of two names can be the same, so a walk follows.
+pub fn canHold(it: *const Interp, d: []const u8) bool {
+    return it.coro_uncounted or (it.coro_spaces.count() != 0 and it.coro_spaces.contains(std.hash.Wyhash.hash(0, d)));
+}
+
 /// Runs the coroutine until it yields or ends.
 fn enter(it: *Interp, c: *Coro) void {
+    freeSpaces(it, c);
     c.prev = it.coro;
     c.running = true;
     it.coro = c;
@@ -342,6 +398,7 @@ fn enter(it: *Interp, c: *Coro) void {
     it.lev = outer_lev;
     it.coro = c.prev;
     c.running = false;
+    if (!c.done) holdSpaces(it, c);
     // The switch can end a namespace that the coroutine held.
     if (it.spaces.dying.items.len != 0) {
         it.spaces.leaving = true;
@@ -359,12 +416,10 @@ fn finish(it: *Interp, c: *Coro) void {
         it.epoch += 1;
     }
     it.coro_count -= 1;
-    var at = &it.coro_live;
-    while (at.*) |x| : (at = &x.next_live) if (x == c) {
-        at.* = c.next_live;
-        c.next_live = null;
-        break;
-    };
+    if (c.prev_live) |p| p.next_live = c.next_live else it.coro_live = c.next_live;
+    if (c.next_live) |n| n.prev_live = c.prev_live;
+    c.next_live = null;
+    c.prev_live = null;
     // The pool keeps a few stacks for the next coroutines. The mark scans
     // each block that it reaches, and the old words of a stack look like
     // pointers, so a stack goes into the pool cleared. A stack past the
@@ -615,6 +670,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     c.cmd = command;
     it.coro_count += 1;
     c.next_live = it.coro_live;
+    if (it.coro_live) |n| n.prev_live = c;
     it.coro_live = c;
     enter(it, c);
     return outcome(it, c);
