@@ -1,0 +1,99 @@
+//! Tests of channels whose record changes under a command that uses it: a
+//! move to another thread, and a handler of `chan create` or `chan push`
+//! that reads, writes, or closes the channel that calls it. Each test
+//! compares the data that the script gets, so bytes of a freed or an
+//! unwritten buffer fail it also when the program does not crash.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("ztcl.zig");
+const t = std.testing;
+const Cap = tcl.interp.Capability;
+const ev = @import("testkit.zig").eval;
+
+const host = struct {
+    fn now(_: ?*anyopaque) i64 {
+        return std.Io.Clock.awake.now(t.io).toMicroseconds();
+    }
+    fn sleep(_: ?*anyopaque, us: i64) void {
+        t.io.sleep(.fromMicroseconds(us), .awake) catch {};
+    }
+};
+
+const Bench = struct {
+    it: tcl.Interp,
+    tmp: t.TmpDir,
+
+    fn init(b: *Bench, version: tcl.interp.TclVersion, more: u64) !void {
+        b.tmp = t.tmpDir(.{});
+        errdefer b.tmp.cleanup();
+        try b.it.init(t.allocator);
+        errdefer b.it.deinit();
+        try b.it.setTclVersion(version);
+        b.it.hosts.event = .{ .now = host.now, .sleep = host.sleep };
+        var buf: [256]u8 = undefined;
+        try tcl.fsroot.setRoot(&b.it, try std.fmt.bufPrint(&buf, ".zig-cache/tmp/{s}", .{b.tmp.sub_path}));
+        try b.it.allow(@backingInt(Cap.file) | @backingInt(Cap.channels) | more);
+    }
+
+    fn deinit(b: *Bench) void {
+        b.it.deinit();
+        b.tmp.cleanup();
+    }
+};
+
+/// Runs `script` at both levels of Tcl, and compares its result.
+fn both(more: u64, want: []const u8, script: []const u8) !void {
+    if (comptime !tcl.interp.chan_supported or !tcl.fsroot.supported) return error.SkipZigTest;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var b: Bench = undefined;
+        try b.init(v, more);
+        defer b.deinit();
+        try t.expectEqualStrings(want, try ev(&b.it, script));
+    }
+}
+
+const threads = @backingInt(Cap.thread) | @backingInt(Cap.socket) | @backingInt(Cap.event);
+
+test "chan reentry: thread::transfer of a channel with an encoding outlives its first thread (#2597)" {
+    if (!tcl.thread.supported) return error.SkipZigTest;
+    // The name and the table of the encoding are in the heap of the
+    // thread that set them.
+    try both(threads, "cp1252 \u{20ac}uro cp1252",
+        \\set f [open e.txt w]; fconfigure $f -translation binary; puts -nonewline $f \x80uro; close $f
+        \\set t [thread::create]
+        \\set r [thread::create -joinable]
+        \\set f [thread::send $r {set f [open e.txt]; fconfigure $f -encoding [string cat cp 1252]; set f}]
+        \\thread::send $r [list thread::transfer $t $f]
+        \\thread::release $r; thread::join $r
+        \\set out [thread::send $t [list fconfigure $f -encoding]]
+        \\lappend out [thread::send $t [list read $f]] [thread::send $t [list fconfigure $f -encoding]]
+    );
+}
+
+test "chan reentry: thread::transfer of a UDP channel outlives its first thread (#2597)" {
+    if (!tcl.thread.supported) return error.SkipZigTest;
+    try both(threads, "{127.0.0.1 9} 0",
+        \\set t [thread::create]
+        \\set r [thread::create -joinable]
+        \\set s [thread::send $r {ztcl::socket udp -myport 0 127.0.0.1 9}]
+        \\thread::send $r [list thread::transfer $t $s]
+        \\thread::release $r; thread::join $r
+        \\set out [list [thread::send $t [list fconfigure $s -remote]]]
+        \\lappend out [catch {thread::send $t [list fconfigure $s]}]
+    );
+}
+
+test "chan reentry: thread::transfer of a channel in a background fcopy is an error (#2597)" {
+    if (!tcl.thread.supported) return error.SkipZigTest;
+    try both(threads, "1 {channel \"F\" is busy} 1",
+        \\set f [open a.txt w]; puts $f hello; close $f
+        \\set f [open a.txt]; set g [open b.txt w]
+        \\fcopy $f $g -command list
+        \\set t [thread::create]
+        \\set r [catch {thread::transfer $t $f} m]
+        \\list $r [string map [list $f F] $m] [expr {$f in [file channels]}]
+    );
+}
