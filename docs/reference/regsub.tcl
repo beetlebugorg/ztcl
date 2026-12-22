@@ -13,7 +13,7 @@ command regsub {
 
         With VARNAME, `regsub` puts the new string in the variable and gives the count of replacements. The variable gets STRING also when there is no match.
 
-        The options come before EXP, and `--` ends them. A unique prefix of an option is the option.
+        The options come before EXP, and `--` ends them. An option needs its whole name.
     }
     returns {The new string, or with VARNAME the count of replacements.}
     see {regexp {string map} {string replace} subst}

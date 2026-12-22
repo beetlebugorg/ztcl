@@ -3117,18 +3117,10 @@ pub fn aboutValue(it: *Interp, re: *const Regex) Error!Value {
 const regexp_options = [_][]const u8{ "-all", "-about", "-indices", "-inline", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start" };
 const regsub_options = [_][]const u8{ "-all", "-nocase", "-expanded", "-line", "-linestop", "-lineanchor", "-start", "-command" };
 
-/// The option that a word names: an exact name or a unique prefix.
+/// The option that a word names, or null.
 fn optionName(word: []const u8, table: []const []const u8) ?[]const u8 {
-    var found: ?[]const u8 = null;
-    var count: usize = 0;
-    for (table) |n| {
-        if (eql(n, word)) return n;
-        if (word.len > 1 and std.mem.startsWith(u8, n, word)) {
-            found = n;
-            count += 1;
-        }
-    }
-    return if (count == 1) found else null;
+    for (table) |n| if (eql(n, word)) return n;
+    return null;
 }
 
 fn applyOption(o: []const u8, opts: *Options) bool {
@@ -3173,7 +3165,8 @@ pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             break;
         }
-        const o = optionName(w, &regexp_options) orelse
+        // The compiled `regexp` of Tcl takes a prefix of -nocase.
+        const o = if (w.len > 1 and std.mem.startsWith(u8, "-nocase", w)) "-nocase" else optionName(w, &regexp_options) orelse
             return it.failCode("TCL LOOKUP INDEX switch", "bad option \"{s}\": must be -all, -about, -indices, -inline, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --", .{w});
         if (applyOption(o, &opts)) {
             continue;

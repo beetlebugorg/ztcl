@@ -21,7 +21,7 @@ command regexp {
 
         Put EXP in braces, so that the Tcl parser does not change its backslashes and brackets. A character class such as `\w` and `[[:alpha:]]` matches each Unicode letter, also the letters outside ASCII.
 
-        The options come before EXP, and `--` ends them, so an EXP that starts with `-` needs `--`. A unique prefix of an option is the option.
+        The options come before EXP, and `--` ends them, so an EXP that starts with `-` needs `--`. An option needs its whole name, except that a prefix of `-nocase` such as `-noc` is `-nocase`.
     }
     returns {1 for a match and 0 for none, the count of matches with `-all`, a list with `-inline`, or a list of the groups and the flags with `-about`.}
     see {regsub {string match} lsearch scan {string first}}
