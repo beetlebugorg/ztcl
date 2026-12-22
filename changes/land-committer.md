@@ -1,0 +1,1 @@
+- **The lander commits each change as the owner**: `./dev land` rewrites each commit of a branch in its rebase, also a branch that is already on main, so no commit reaches main with the committer of another machine.

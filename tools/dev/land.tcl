@@ -179,7 +179,7 @@ proc dev::land::prepare {wt items} {
         if {[dev::git rev-list $main..$commit] eq ""} {
             return -code error -errorcode [list LAND $i "the branch has no commit that main does not have"] empty
         }
-        if {[catch {exec -ignorestderr git -C $wt -c rerere.enabled=false rebase -q --onto HEAD $base $commit} msg]} {
+        if {[catch {exec -ignorestderr git -C $wt -c rerere.enabled=false rebase -q --force-rebase --onto HEAD $base $commit} msg]} {
             set left [finishRebase $wt]
             if {[llength $left]} {
                 catch {exec git -C $wt rebase --abort}
