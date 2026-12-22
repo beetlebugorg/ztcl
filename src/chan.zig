@@ -894,7 +894,15 @@ fn flushFull(it: *Interp, c: *Channel) Error!void {
     const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
     c.wbuf.items.len = n;
     try flushOut(it, c);
+    // A handler of a layer can have written more after these bytes.
+    if (c.filter != null) return c.wbuf.insertSlice(it.alloc(), @min(waiting(c), c.wbuf.items.len), keep);
     try c.wbuf.appendSlice(it.alloc(), keep);
+}
+
+/// The count of bytes at the start of the write buffer that the driver
+/// could not take yet.
+fn waiting(c: *const Channel) usize {
+    return if (c.drv) |d| d.vt.left(d) else 0;
 }
 
 fn flushOut(it: *Interp, c: *Channel) Error!void {
@@ -914,15 +922,18 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
         return @import("udp.zig").send(it, c, c.wbuf.items);
     }
     if (c.filter) |f| {
-        f.write(f, it, outFd(c), c.wbuf.items) catch |e| {
-            c.wbuf.clearRetainingCapacity();
-            return e;
-        };
-        // The bytes that a reflected channel could not take yet stay.
-        const keep = if (c.drv) |d| d.vt.left(d) else 0;
-        const n = c.wbuf.items.len;
-        std.mem.copyForwards(u8, c.wbuf.items[0..keep], c.wbuf.items[n - keep ..]);
-        c.wbuf.items.len = keep;
+        // A handler of the layer can write to the channel, so the channel
+        // has a new buffer while the layer has this one.
+        var out = c.wbuf;
+        c.wbuf = .empty;
+        try f.write(f, it, outFd(c), out.items);
+        // The bytes that a reflected channel could not take yet stay,
+        // before the bytes that a handler wrote.
+        const left = out.items[out.items.len - @min(waiting(c), out.items.len) ..];
+        if (c.wbuf.items.len > 0) return c.wbuf.insertSlice(it.alloc(), 0, left);
+        std.mem.copyForwards(u8, out.items[0..left.len], left);
+        out.items.len = left.len;
+        c.wbuf = out;
         return;
     }
     var at: usize = 0;
