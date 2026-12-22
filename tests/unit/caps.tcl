@@ -70,6 +70,16 @@ puts -nonewline $c x; flush $c
 close $c
 list $r $::log} {abcdef {limit? read limit? read clear write drain flush finalize}} -allow channels
 
+# The small `package` of an interpreter with no capability compares
+# version numbers. Each subcommand that loads or finds code stays closed.
+test {package: vcompare and vsatisfies need no capability} {set r {}
+lappend r [package vcompare 1.2 1.10] [package vcompare 1.0 1] [package vcompare 2.0 2b1]
+lappend r [package vsatisfies 8.6.16 8.5] [package vsatisfies 9.1 8.5] [package vsatisfies 9.1 8.5-]
+lappend r [catch {package vcompare 1.x 2} m o] $m [dict get $o -errorcode]} {-1 0 1 1 0 1 1 {expected version number but got "1.x"} {TCL VALUE VERSION}}
+test {package: forget, ifneeded, prefer, unknown, and files need the capability package} {set r {}
+foreach call {{forget a} {ifneeded a 1 {}} prefer unknown {files a}} {lappend r [catch {package {*}$call}]}
+set r} {1 1 1 1 1} -ztcl {tclsh has the full package}
+
 # The results come from tclsh 8.6.16 (package-11.x, 15.4, init-3.0).
 test {package: vsatisfies pads a stable bound with a0, prefer stays latest, and a:::b names a::b (#244)} {set r {}
 foreach {v req} {5.0a0 5.0 8.5b1 8.5- 3.0a1 2 8.5b1 8.5-8.5 8.5 8.5a0-8.5.0} {

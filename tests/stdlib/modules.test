@@ -65,7 +65,19 @@ test provide-1 {
     list [package present mine] [package require mine 2]
 } {0 {2.1 2.1}}
 
-test small-1 {package ifneeded a 1 {set x 1}} {1 {bad option "ifneeded": must be names, present, provide, require, or versions}}
+test small-1 {package ifneeded a 1 {set x 1}} {1 {bad option "ifneeded": must be names, present, provide, require, vcompare, versions, or vsatisfies}}
+test small-3 {
+    list [package vcompare 1.2 1.10] [package vcompare 1.0 1] [package vcompare 2.0 2b1]
+} {0 {-1 0 1}}
+test small-4 {
+    list [package vsatisfies 8.6.16 8.5] [package vsatisfies 9.1 8.5] [package vsatisfies 9.1 8.5-]
+} {0 {1 0 1}}
+test small-5 {package vcompare 1.x 2} {1 {expected version number but got "1.x"}}
+test small-6 {
+    set r {}
+    foreach sub {forget ifneeded prefer unknown} {lappend r [catch {package $sub}]}
+    set r
+} {0 {1 1 1 1}}
 test small-2 {package req ztcl::hello} {0 1.0}
 
 if {[llength [info commands interp]]} {

@@ -9,9 +9,9 @@ command package {
     description {
         The commands of packages. A package is a name with a version, such as `ztcl::json 1.0`. `package provide` says that a package is loaded, `package ifneeded` gives the script that loads a version of a package, and `package require` loads a package that fits the requirements and gives its version.
 
-        Each interpreter has a small `package` with five subcommands: `names`, `present`, `provide`, `require`, and `versions`. `require` loads only the built-in modules of the build, such as `ztcl::json`, from memory, and the packages that a script provides itself. It reads no file.
+        Each interpreter has a small `package` with seven subcommands: `names`, `present`, `provide`, `require`, `vcompare`, `versions`, and `vsatisfies`. `require` loads only the built-in modules of the build, such as `ztcl::json`, from memory, and the packages that a script provides itself. It reads no file.
 
-        The capability `package` gives the full command, with `forget`, `ifneeded`, `prefer`, `unknown`, `vcompare`, and `vsatisfies`. It also gives the library commands of Tcl: `auto_path`, the handler [tclPkgUnknown](cmd:tclPkgUnknown) that reads the `pkgIndex.tcl` file of each folder of `auto_path` and of each folder in it, the Tcl modules of [tcl::tm::path](cmd:tcl::tm::path), and [auto_load](cmd:auto_load). A search of the folders needs the capability `file` when it runs. With no `file`, it finds no package.
+        The capability `package` gives the full command, with `forget`, `ifneeded`, `prefer`, and `unknown`. It also gives the library commands of Tcl: `auto_path`, the handler [tclPkgUnknown](cmd:tclPkgUnknown) that reads the `pkgIndex.tcl` file of each folder of `auto_path` and of each folder in it, the Tcl modules of [tcl::tm::path](cmd:tcl::tm::path), and [auto_load](cmd:auto_load). A search of the folders needs the capability `file` when it runs. With no `file`, it finds no package.
 
         A version is a list of integers with a dot between each two, such as `1.2.3`. In place of a dot, `a` marks an alpha release and `b` a beta release: `2.0b1` comes before `2.0`. A requirement is `MIN` (a version from MIN up to the next major version), `MIN-` (each version from MIN), or `MIN-MAX` (from MIN up to MAX, without MAX itself). A unique prefix of a subcommand is the subcommand: `package pres` is `package present`.
     }
@@ -23,7 +23,7 @@ command package {
     example {package require Tcl 8.6-} 9.1.0 -tcl 9.1
     example {package require Tcl 8.6-} 8.6.16 -tcl 8.6
     example {package pres Tcl 8} 8.6.16 -tcl 8.6 -note {A unique prefix of a subcommand is the subcommand.}
-    error {package bogus} {bad option "bogus": must be names, present, provide, require, or versions} {TCL LOOKUP INDEX option} -note {With no capability, the command has five subcommands.}
+    error {package bogus} {bad option "bogus": must be names, present, provide, require, vcompare, versions, or vsatisfies} {TCL LOOKUP INDEX option} -note {With no capability, the command has seven subcommands.}
     error {package} {wrong # args: should be "package option ?arg ...?"} {TCL WRONGARGS}
 
     subcommand require {
@@ -250,12 +250,8 @@ command package {
         summary {Compares two version numbers.}
         description {
             Gives -1 when VERSION1 comes before VERSION2, 0 when they are equal, and 1 when it comes after. The parts compare as integers, so `1.10` comes after `1.2`. A missing part counts as 0, so `1` and `1.0` are equal. An alpha comes before a beta of the same number, and a beta before the release.
-
-            It needs the capability `package`.
         }
         returns {-1, 0, or 1.}
-        capability package
-        flags {--allow package}
         see {{package vsatisfies}}
         argument VERSION1 {
             type version
@@ -278,12 +274,8 @@ command package {
         summary {Tests whether a version fits one of the requirements.}
         description {
             Gives 1 when VERSION fits at least one REQUIREMENT, and else 0. `MIN` fits a version from MIN up to the next major version, `MIN-` each version from MIN, and `MIN-MAX` a version from MIN up to MAX, without MAX. A MIN-MAX with the same MIN and MAX fits only that version. As in Tcl, a stable bound has `a0` added: `2` is the range from `2a0` to `3a0`, so the alphas and the betas of 2 fit it and those of 3 do not.
-
-            It needs the capability `package`.
         }
         returns {1 or 0.}
-        capability package
-        flags {--allow package}
         see {{package vcompare} {package require}}
         argument VERSION {
             type version

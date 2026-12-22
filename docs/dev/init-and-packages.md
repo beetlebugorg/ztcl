@@ -33,7 +33,7 @@ These facts are from `main` at the commit of this page, checked with the `ztcl` 
 
 | Part | State |
 |---|---|
-| `package` | The full command needs the capability `package`. A build with modules has a small `package` by default (`names`, `present`, `provide`, `require`, `versions`). It finds the built-in modules of `src/modules.zig` and the names that a script provides. It runs no `ifneeded` script and reads no file (`src/pkg.zig`). |
+| `package` | The full command needs the capability `package`. A build with modules has a small `package` by default (`names`, `present`, `provide`, `require`, `vcompare`, `versions`, `vsatisfies`). It finds the built-in modules of `src/modules.zig` and the names that a script provides. It runs no `ifneeded` script and reads no file (`src/pkg.zig`). |
 | Library scripts | `src/tcllib.zig` has `http`, `opt`, `safe`, and `platform` as text in the binary. They need the capability `package`. |
 | `pkgIndex.tcl` and `.tm` | `src/library.tcl` has `auto_path`, the `pkgIndex.tcl` search, and `tcl::tm`, with the capability `package` and the file capabilities. |
 | Names with a slash | `package provide beetlebugorg/tcldims 1.0` and `package require beetlebugorg/tcldims` work today, with and without the capability `package`. |
