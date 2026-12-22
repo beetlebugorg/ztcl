@@ -429,6 +429,17 @@ test "array unset with a pattern runs the unset traces of each element (ztcl#259
     });
 }
 
+test "the cost of array unset with an unset trace does not grow with the square of the array (ztcl#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("proc t args {incr ::n}; set l {}; for {set i 0} {$i < 2000} {incr i} {lappend l $i $i}; array set k $l; trace add variable k unset t");
+    it.compute_limit = 400_000;
+    // The elements that stay keep their order.
+    try std.testing.expectEqualStrings("1111 0 20 21 22", try @import("testkit.zig").eval(&it, "array unset k 1*; list $n {*}[lrange [array names k] 0 0] {*}[lrange [array names k] 9 11]"));
+    it.compute_limit = 1 << 40;
+}
+
 test "a trace that deletes the array ends an array unset (ztcl#2599)" {
     // tclsh ends with a panic in this case.
     try check(&.{
