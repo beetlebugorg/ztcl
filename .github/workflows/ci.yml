@@ -956,7 +956,7 @@ jobs:
       # model of the search by meaning in it, much faster than in the
       # Debug runner.
       - run: zig build -Doptimize=ReleaseSafe install -p zig-out/safe
-      # The forms of command text: docs/dev/reference.md#commands-in-the-docs.
+      # The forms of command text: WRITING.md#commands-in-the-docs.
       - run: zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-style.tcl
       # The model of the ranking by meaning of the search, by the hash of
       # its inputs (.fm-cache/ of Flight Manual): a build with the same

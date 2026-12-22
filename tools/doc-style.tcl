@@ -3,11 +3,10 @@
 #
 # Checks the form of command text on the pages of the docs site.
 #
-# The rules are in the section "Commands in the docs" of
-# docs/dev/reference.md in ztcl and of WRITING.md in ztk. The check reads
-# each Markdown page of docs/ and the pages of the site at the top of the
-# repository (TOP). It skips docs/dev/, docs/references/, and the task
-# lists.
+# The rules are in the section "Commands in the docs" of WRITING.md. The
+# check reads each Markdown page of docs/ and the pages of the site at
+# the top of the repository (TOP). It skips docs/dev/, docs/references/,
+# and the task lists.
 #
 # The check splits a page into fenced blocks and text. In the text it
 # also skips each code span, each link target, and each HTML tag. It
@@ -231,7 +230,7 @@ foreach pg [pages] {
     check_text [lrange $lines $from end] [expr {$from + 1}]
 }
 if {$faults} {
-    puts "$faults faults of form: see \"Commands in the docs\" in docs/dev/reference.md (ztcl) or WRITING.md (ztk)"
+    puts "$faults faults of form: see \"Commands in the docs\" in WRITING.md"
     exit 1
 }
 puts "ok: the command text of each page has the forms of the docs"
