@@ -4331,6 +4331,88 @@ test "a decimal integer from 2^63 to 2^64-1 is its low 64 bits in Tcl 8.6 (#2599
     }
 }
 
+test "open reads a mode with a leading 0 as octal (#2599)" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const script =
+        \\set r {}
+        \\foreach v {0600 0o600 384 0x180 { 0600 } 00600 06_00 +0600 0700 08 0800 0600.0 rw {06 00} 040000000600} {
+        \\    if {[catch {close [open m.txt w $v]} m o]} {lappend r [lindex [dict get $o -errorcode] 1]} else {
+        \\        lappend r [format %o [expr {[file attributes m.txt -permissions] & 0o0700}]]
+        \\        file delete m.txt
+        \\    }
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "600 600 600 600 600 600 VALUE 600 700 VALUE VALUE VALUE VALUE VALUE IOVERFLOW",
+        "600 600 600 600 600 600 600 100 700 0 400 VALUE VALUE VALUE IOVERFLOW",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
+test "file attributes reads each form of a mode (#2599)" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const script =
+        \\set r {}
+        \\close [open p.txt w]
+        \\foreach v {0600 0o600 600 0x180 08 0800 { 0600 } +0600 -0600 0b110 06_00 0_600 0d384 -1 0xffffffffffffffff 18446744073709551616 040000000600 {} 1e2 rw rwsr-Sr-T rwxr-xr-s u=s g= o+t a= u+x, ,u+x u+x-w u+} {
+        \\    file attributes p.txt -permissions 07644
+        \\    if {[catch {file attributes p.txt -permissions $v} m o]} {lappend r [lindex [dict get $o -errorcode] 2]} else {
+        \\        lappend r [format %o [file attributes p.txt -permissions]]
+        \\    }
+        \\}
+        \\file delete p.txt
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "600 600 1130 600 PERMISSION PERMISSION 600 600 7200 6 PERMISSION PERMISSION PERMISSION 7777 7777 PERMISSION 600 7644 PERMISSION PERMISSION 7744 PERMISSION 7044 5604 7644 0 7744 PERMISSION PERMISSION 7644",
+        "600 600 1130 600 10 1440 600 1130 6650 6 600 1130 600 7777 PERMISSION PERMISSION 600 7644 PERMISSION PERMISSION 7744 PERMISSION 7044 5604 7644 0 7744 PERMISSION PERMISSION 7644",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
+test "open keeps the set-user-ID and sticky bits only in host mode (#2599)" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    for ([_]bool{ true, false }, [_][]const u8{ "4700 1600", "700 600" }) |host, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(.v9_1);
+        try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const dir = try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path});
+        if (host) try tcl.fsroot.setHost(&it) else try tcl.fsroot.setRoot(&it, dir);
+        try it.setVar("d", .{ .str = if (host) dir else "." });
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(
+            \\set r {}
+            \\foreach {n v} {a 04700 b 0o1600} {
+            \\    close [open $d/$n w $v]
+            \\    lappend r [format %o [expr {[file attributes $d/$n -permissions] & 0o7700}]]
+            \\}
+            \\set r
+        )));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

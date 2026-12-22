@@ -46,7 +46,7 @@ command open {
         type integer
         optional
         default 0666
-        summary {The permission bits of a new file.}
+        summary {The permission bits of a new file, where a leading 0 is octal in each release.}
     }
     example {set f [open notes.txt w]; puts $f "buy milk"; close $f} {}
     example {set f [open notes.txt]; set t [gets $f]; close $f; set t} {buy milk}

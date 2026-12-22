@@ -145,6 +145,18 @@ pub fn cInt(it: *Interp, v: Value) Error!i32 {
     return @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n)))));
 }
 
+/// The value of a file mode, for `cInt` or another reader of integers.
+/// Tcl 9.1 reads 0600 as decimal in each place but a mode: there a
+/// leading 0 is octal, as in Tcl 8.6, when the rest is octal digits. A
+/// sign before it makes it decimal.
+pub fn modeValue(it: *Interp, v: Value) Error!Value {
+    if (!it.tcl9() or v == .int or v == .double) return v;
+    const s = value.trimSpace(try it.str(v));
+    if (s.len < 2 or s[0] != '0' or !std.ascii.isDigit(s[1])) return v;
+    const octal = try std.mem.concat(it.alloc(), u8, &.{ "0o", s[1..] });
+    return if (@import("../bigint.zig").isIntegerText(octal)) .{ .str = octal } else v;
+}
+
 /// The number of `v` as a float: an integer or a floating-point
 /// number, with the error of Tcl for any other value.
 pub fn real(it: *Interp, v: Value) Error!f64 {
