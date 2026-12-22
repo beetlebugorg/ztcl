@@ -64,6 +64,9 @@ namespace eval ::http {
     array set socketMap {}
     array set socketBusy {}
     array set socketQueue {}
+    # sockOwner(sock) is the token of the request that uses the socket.
+    variable sockOwner
+    array set sockOwner {}
     variable registeredErrors
     array set registeredErrors {}
     variable defaultCharset iso8859-1
@@ -468,6 +471,9 @@ proc http::geturl {url args} {
     }
 
     set key $state(key)
+    if {[info exists socketBusy($key)] && $socketBusy($key) ne "" && ![array exists $socketBusy($key)]} {
+        Gone $socketBusy($key)
+    }
     if {$state(-keepalive) && [info exists socketBusy($key)] && $socketBusy($key) ne ""} {
         # A request uses the socket, or opens it soon: this one waits.
         lappend socketQueue($key) $token
@@ -475,6 +481,7 @@ proc http::geturl {url args} {
         set state(sock) $socketMap($key)
         set state(reusing) 1
         set socketBusy($key) $token
+        set ::http::sockOwner($state(sock)) $token
         fileevent $state(sock) readable {}
         Connected $token
     } elseif {[catch {OpenSocket $token} err opts]} {
@@ -507,11 +514,14 @@ proc http::OpenSocket {token} {
     variable socketMap
     variable socketBusy
     variable socketQueue
+    variable sockOwner
+    unset -nocomplain sockOwner($state(sock))
     set cmd $state(defcmd)
     if {[info exists state(-myaddr)]} {lappend cmd -myaddr $state(-myaddr)}
     if {[info exists state(-command)]} {lappend cmd -async}
     set sock [uplevel #0 [concat $cmd $state(target)]]
     set state(sock) $sock
+    set sockOwner($sock) $token
     set state(reusing) 0
     if {$state(-keepalive)} {
         set key $state(key)
@@ -523,19 +533,19 @@ proc http::OpenSocket {token} {
         if {![info exists socketQueue($key)]} {set socketQueue($key) {}}
     }
     if {[info exists state(-command)]} {
-        fileevent $sock writable [list http::Connected $token]
+        fileevent $sock writable [list http::Connected $token $sock]
     } else {
         Connected $token
     }
 }
 
 # Writes the request line and the headers, and then the body.
-proc http::Connected {token} {
+proc http::Connected {token {given ""}} {
     variable http
     variable $token
     upvar 0 $token state
     if {![array exists state]} {
-        Gone $token
+        Gone $token $given
         return
     }
     # A request of the queue that ended before its turn.
@@ -613,16 +623,20 @@ proc http::Connected {token} {
         Finish $token $err
         return
     }
-    fileevent $sock readable [list http::Event $token]
+    fileevent $sock readable [list http::Event $token $sock]
     if {$post} {
-        fileevent $sock writable [list http::Write $token]
+        fileevent $sock writable [list http::Write $token $sock]
     }
 }
 
 # Writes one block of the body of a POST.
-proc http::Write {token} {
+proc http::Write {token {given ""}} {
     variable $token
     upvar 0 $token state
+    if {![array exists state]} {
+        Gone $token $given
+        return
+    }
     set sock $state(sock)
     set n $state(-queryblocksize)
     if {[catch {
@@ -660,9 +674,13 @@ proc http::Write {token} {
 }
 
 # Reads the reply: the status line, the headers, and the body.
-proc http::Event {token} {
+proc http::Event {token {given ""}} {
     variable $token
     upvar 0 $token state
+    if {![array exists state]} {
+        Gone $token $given
+        return
+    }
     set sock $state(sock)
     if {$state(state) eq "header"} {
         while {1} {
@@ -741,16 +759,20 @@ proc http::Event {token} {
             if {[Active $token]} {Finish $token $n}
             return
         }
-        if {![info exists state(sock)]} return
+        if {![info exists state(sock)]} {
+            Gone $token $sock
+            return
+        }
         if {[string is integer -strict $n]} {incr state(currentsize) $n}
         if {[Active $token]} {Progress $token}
+        if {![array exists state]} {Gone $token $sock}
         if {![Active $token]} return
         if {$state(totalsize) > 0 && $state(currentsize) >= $state(totalsize)} {
             Done $token
         } elseif {[eof $sock]} {
             Done $token [expr {$state(totalsize) > 0 ? "eof" : "ok"}]
         } elseif {$state(status) eq ""} {
-            fileevent $sock readable [list http::Event $token]
+            fileevent $sock readable [list http::Event $token $sock]
         }
         return
     }
@@ -760,7 +782,9 @@ proc http::Event {token} {
         } else {
             Block $token
         }
+        if {![array exists state]} {Gone $token $sock}
     } err opts]} {
+        if {![array exists state]} {Gone $token $sock}
         # An error of a callback after its reset is a background error.
         if {![Active $token]} {return -options $opts $err}
         Finish $token $err
@@ -1005,6 +1029,7 @@ proc http::Finish {token {errormsg ""}} {
     catch {after cancel $state(after)}
     if {$state(sock) ne ""} {
         set sock $state(sock)
+        unset -nocomplain ::http::sockOwner($sock)
         catch {fileevent $sock readable {}}
         catch {fileevent $sock writable {}}
         if {$state(status) eq "ok" && $state(-keepalive) && [KeepOpen $token]} {
@@ -1069,6 +1094,7 @@ proc http::KeepSocket {token} {
         variable $next
         upvar 0 $next nstate
         set nstate(sock) $sock
+        set ::http::sockOwner($sock) $next
         set nstate(reusing) 1
         after idle [list http::Connected $next]
         return
@@ -1124,10 +1150,23 @@ proc http::PassTurn {token} {
 
 # The script unset the array of a request that had the turn of a
 # persistent socket, with no reset: the turn goes to the next request.
-proc http::Gone {token} {
+# The socket closes, because the reply to the lost request can still come.
+# A socket that Finish gave back is not of the token, and stays open.
+proc http::Gone {token {sock ""}} {
     variable socketBusy
+    variable socketMap
+    variable sockOwner
+    if {[info exists sockOwner($sock)] && $sockOwner($sock) eq $token} {
+        unset sockOwner($sock)
+        catch {close $sock}
+    }
     foreach key [array names socketBusy] {
         if {$socketBusy($key) ne $token} continue
+        if {[info exists socketMap($key)]} {
+            unset -nocomplain sockOwner($socketMap($key))
+            catch {close $socketMap($key)}
+            unset socketMap($key)
+        }
         set next [NextRequest $key]
         if {$next ne ""} {after idle [list http::OpenQueued $next]}
     }

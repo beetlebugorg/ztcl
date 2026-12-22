@@ -540,3 +540,90 @@ test "http: a reply with a bad Content-Length or with two of them" {
         \\lsearch -all -inline -not -exact $out "bad Content-Length in the reply"
     , "01 01 01 0123456789");
 }
+
+test "http: unset of a token in a callback frees its socket and its turn" {
+    try run(
+        \\proc accept {s a p} {
+        \\    incr ::conns
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got($s) [read $s]
+        \\    if {[eof $s]} {close $s; incr ::closed; return}
+        \\    if {[string first \r\n\r\n $::got($s)] < 0} return
+        \\    set ::got($s) ""
+        \\    puts -nonewline $s "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n\r\nab"
+        \\    flush $s
+        \\    after 30 [list rest $s]
+        \\}
+        \\proc rest {s} {catch {puts -nonewline $s cd; flush $s}}
+        \\proc end {t} {lappend ::out [http::status $t] [http::data $t]; set ::done 1}
+        \\proc lose {t args} {unset $t}
+        \\set srv [listen accept]
+        \\foreach keep {1 0} {
+        \\    set closed 0
+        \\    # One request waits in the queue, and one starts later.
+        \\    http::geturl $url -keepalive $keep -progress lose -command end
+        \\    http::geturl $url -keepalive $keep -timeout 1000 -command end
+        \\    vwait ::done
+        \\    http::geturl $url -keepalive $keep -progress lose -command end
+        \\    after 15 {set ::go 1}; vwait ::go
+        \\    http::geturl $url -keepalive $keep -timeout 1000 -command end
+        \\    vwait ::done
+        \\    after 60 {set ::go 1}; vwait ::go
+        \\    lappend out $closed
+        \\}
+        \\# The script unsets the token outside a callback.
+        \\set t [http::geturl $url -keepalive 1 -command end]
+        \\unset $t
+        \\http::geturl $url -keepalive 1 -timeout 1000 -command end
+        \\vwait ::done
+        \\close $srv
+        \\set out
+    , "ok abcd ok abcd 2 ok abcd ok abcd 4 ok abcd");
+}
+
+test "http: cleanup in -command keeps the persistent socket" {
+    try run(
+        \\proc accept {s a p} {
+        \\    incr ::conns
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got($s) [read $s]
+        \\    if {[eof $s]} {close $s; incr ::closed; return}
+        \\    if {[string first \r\n\r\n $::got($s)] < 0} return
+        \\    set ::got($s) ""
+        \\    puts -nonewline $s "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n$::head"
+        \\    flush $s
+        \\}
+        \\proc go {} {http::geturl $::url -keepalive $::keep -timeout 1000 -command end {*}$::opts}
+        \\# Each reply frees its token and starts the next request.
+        \\proc end {t} {
+        \\    lappend ::out [http::status $t][http::data $t]
+        \\    http::cleanup $t
+        \\    if {[incr ::n] == 4} {set ::done 1} else {go}
+        \\}
+        \\proc handle {s t} {string length [append ::body [read $s 2]]}
+        \\set srv [listen accept]
+        \\foreach {keep head opts} [list \
+        \\    1 "Content-Length: 2\r\n\r\nok" {} \
+        \\    1 "Transfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n" {} \
+        \\    0 "Content-Length: 2\r\n\r\nok" {} \
+        \\    0 "Content-Length: 2\r\n\r\nok" {-handler handle}] {
+        \\    lassign {0 0} n conns
+        \\    go
+        \\    vwait ::done
+        \\    lappend out $conns
+        \\}
+        \\# The script unsets the token before the end of the connection.
+        \\after 50 {set ::go 1}; vwait ::go
+        \\set closed 0
+        \\unset [http::geturl $url -command end]
+        \\after 100 {set ::go 1}; vwait ::go
+        \\close $srv
+        \\lappend out $closed
+    , "okok okok okok okok 1 okok okok okok okok 0 okok okok okok okok 4 ok ok ok ok 4 1");
+}
