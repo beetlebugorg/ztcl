@@ -21,7 +21,7 @@ pub const main =
     \\       ztcl help [COMMAND]                           the usage, or the usage of a command
     \\       ztcl init [--library] NAME|PATH               write a new project
     \\       ztcl run [options] [--] [ARG...]              run the project of this folder
-    \\       ztcl test [FILE...]                           run the tests of the project of this folder
+    \\       ztcl test [--allow LIST] [FILE...]            run the tests of the project of this folder
     \\       ztcl env [-json | NAME ...]                   the settings of the host and of the build
     \\       ztcl code [SCRIPT | COMMAND ARG ...]          the tools of ztcl::code with short output
     \\       ztcl debug [options] script.tcl               run with probes and write a report

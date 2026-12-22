@@ -1357,7 +1357,8 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         return runPayload(&h, "ztcl run", p.payload);
     }
     // `ztcl test` runs the test files of the project of this folder, each
-    // in a new interpreter with no capability (`testcmd.zig`).
+    // in a new interpreter with the capabilities of `test-allow` and of
+    // `--allow`, and with none by default (`testcmd.zig`).
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "test")) {
         var out_buf: [1 << 16]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
@@ -1365,7 +1366,12 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
         const words = try arena.alloc([]const u8, args.len - 2);
         for (args[2..], words) |w, *d| d.* = w;
-        const status = try tcl.testcmd.run(io, init.gpa, arena, Io.Dir.cwd(), words, &out_w.interface, &err_w.interface);
+        var in_buf: [4096]u8 = undefined;
+        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        const h = nativeHost(init, words, &out_w.interface, &in_r.interface);
+        var q = asker(&h, io, &err_w.interface, arena);
+        q.cmd = "ztcl test";
+        const status = try tcl.testcmd.run(io, init.gpa, arena, Io.Dir.cwd(), words, &out_w.interface, &err_w.interface, q, .{ .ctx = &h, .allow = testCaps });
         out_w.interface.flush() catch {};
         err_w.interface.flush() catch {};
         if (status != 0) std.process.exit(status);
@@ -2431,6 +2437,18 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, asked: u64, root: ?[]const u8) !vo
     const fs_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
     if (root == null and bits & fs_bits != 0 and !it.fs.host and it.fs.ro.len == 0) tcl.fsroot.setHost(it) catch {};
     if (it.fs.host) hostInfo(it, h);
+}
+
+/// Turns on the capabilities `bits` of a test file of `ztcl test`
+/// (`testcmd.Grants`), as `--allow` does. The command `clock` is on by
+/// default: with no capability `clock` in `bits` it keeps the clock of the
+/// library (`hostclock.zig`), with no local zone.
+fn testCaps(ctx: *const anyopaque, it: *tcl.Interp, bits: u64) anyerror!void {
+    const h: *const Host = @ptrCast(@alignCast(ctx));
+    it.hosts.env = h.env_pairs;
+    const before = it.hosts.clock;
+    try allowCaps(it, h, bits, null);
+    if (bits & @backingInt(tcl.interp.Capability.clock) == 0) it.hosts.clock = before;
 }
 
 /// Host mode gives the real path of the `ztcl` program and the real values of

@@ -333,6 +333,13 @@ pub fn projectKey(folder: []const u8) [64]u8 {
     return hash("ztcl.project", folder);
 }
 
+/// The key of the tests of a project in the store, for the capabilities
+/// of `test-allow` (`ztcl test`). An answer for the program gives the
+/// tests nothing, and an answer for the tests gives the program nothing.
+pub fn testsKey(folder: []const u8) [64]u8 {
+    return hash("ztcl.project test-allow", folder);
+}
+
 /// The stored answer "always" of a project: its capabilities, and the
 /// hash of the code that it was given for.
 pub const ProjectAnswer = struct { have: u64, code: []const u8 };

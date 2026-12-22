@@ -90,6 +90,9 @@ pub const Project = struct {
     /// program gets the environment of the user.
     exec_env: []const [:0]const u8 = &.{},
     tests: []const u8 = "tests",
+    /// The capabilities of the tests of `ztcl test` (ztcl#1371). The key
+    /// `allow` of the program gives the tests nothing.
+    test_allow: []const []const u8 = &.{},
     icon: ?[]const u8 = null,
     /// The document types of an app (ztk#2346): each one is a dict, such as
     /// of `name`, `ext`, `mime`, `uti`, `icon`, and `role`. A target can
@@ -137,12 +140,12 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board, @"exec-timeout", @"exec-env" };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board, @"exec-timeout", @"exec-env", @"test-allow" };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
         .format, .kind => &.{ .app, .tool, .library, .firmware },
-        .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions, .@"exec-timeout", .@"exec-env" => &.{ .app, .tool, .library },
+        .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions, .@"exec-timeout", .@"exec-env", .@"test-allow" => &.{ .app, .tool, .library },
         .name, .version, .main => &.{ .app, .tool, .firmware },
         .path => &.{ .app, .tool, .library },
         .net, .limits, .targets, .read_only, .write => &.{ .app, .tool },
@@ -260,6 +263,15 @@ const Reader = struct {
         const names = try r.list("allow", text);
         for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null and !isHostGrant(n) and !isBuildGrant(n))
             return r.fail("unknown capability \"{s}\" in allow", .{n});
+        return names;
+    }
+
+    /// The names of `test-allow`: each one a capability of `--allow`. The
+    /// tests get no grant of ztk and no grant of the build.
+    fn testCapabilities(r: *Reader, text: []const u8) Fail![]const []const u8 {
+        const names = try r.list("test-allow", text);
+        for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null)
+            return r.fail("unknown capability \"{s}\" in test-allow", .{n});
         return names;
     }
 
@@ -452,6 +464,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
                 return r.fail("the value of exec-timeout is not a count of milliseconds: \"{s}\"", .{v}),
             .@"exec-env" => p.exec_env = try r.environment(v),
             .tests => p.tests = v,
+            .@"test-allow" => p.test_allow = try r.testCapabilities(v),
             .icon => p.icon = v,
             .documents => p.documents = try r.dicts(key, v),
             .extensions => {
@@ -703,6 +716,24 @@ test "project: exec-timeout and exec-env have the values of the flags (#1370)" {
     // A line end in a value is an error, so a value adds no line to the
     // manifest of the program.
     try expectErr(head ++ "exec-env {{A=1\nallow exec}}", 5, "bad variable 1 of exec-env: must be NAME=VALUE with no line end");
+}
+
+test "project: test-allow is a list of its own, empty by default (#1371)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const head = "format 1\nkind tool\nname a\nmain m.tcl\n";
+    // The capabilities of the program are not the ones of the tests.
+    const p = (try read(arena.allocator(), head ++ "allow {exec socket}")).ok;
+    try testing.expectEqual(@as(usize, 0), p.test_allow.len);
+    const q = (try read(arena.allocator(), head ++ "test-allow {file channels}")).ok;
+    try testing.expectEqual(@as(usize, 2), q.test_allow.len);
+    try testing.expectEqual(@as(usize, 0), q.allow.len);
+    const lib = (try read(arena.allocator(), "format 1\nkind library\npath x/y\ntest-allow file")).ok;
+    try testing.expectEqualStrings("file", lib.test_allow[0]);
+    try expectErr(head ++ "test-allow {file disk}", 5, "unknown capability \"disk\" in test-allow");
+    // The grants of ztk and of the build are not for the tests.
+    try expectErr(head ++ "test-allow webview", 5, "unknown capability \"webview\" in test-allow");
+    try expectErr(head ++ "test-allow native", 5, "unknown capability \"native\" in test-allow");
 }
 
 test "project: the background of a target is audio, on iOS and Android" {
