@@ -225,3 +225,32 @@ test "fsroot read-only: glob with the folder in its pattern (ztcl#2485)" {
     ));
     try testing.expectEqualStrings("0", try eval(&it, "llength [glob -nocomplain $d/../*]"));
 }
+
+test "fsroot read-only: the attributes of macOS give no write" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest;
+    const tk = @import("testkit.zig");
+    var host: tcl.Interp = undefined;
+    try host.init(testing.allocator);
+    defer host.deinit();
+    try host.allow(@backingInt(Cap.file) | @backingInt(Cap.channels));
+    try tcl.fsroot.setHost(&host);
+    _ = try eval(&host, try tk.own(host.alloc(), "set d [file normalize [file join [pwd] .zig-cache ztcl-roattr-test]]; file delete -force $d; file mkdir $d/ro $d/rw; foreach n {ro rw} {close [open $d/$n/f w]; set c [open $d/$n/f/..namedfork/rsrc w]; puts -nonewline $c abc; close $c}"));
+    defer tk.removeOwn("ztcl-roattr-test");
+    const ro = try eval(&host, "set ro $d/ro");
+    const rw = try eval(&host, "set rw $d/rw");
+
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.file) | @backingInt(Cap.channels));
+    try tcl.fsroot.setFolders(&it, &.{ro}, &.{rw});
+    try it.setVar("ro", .{ .str = ro });
+    try it.setVar("rw", .{ .str = rw });
+    for ([_][]const u8{ "f -rsrclength 0", "f -creator abcd", "f -type abcd", "f -hidden 1", "f -readonly 1", ". -hidden 1", ". -readonly 1" }) |w| {
+        try it.setVar("w", .{ .str = w });
+        try testing.expectEqualStrings("1 {POSIX EACCES {permission denied}}", try eval(&it, "list [catch {file attributes $ro/[lindex $w 0] {*}[lrange $w 1 end]} m o] [dict get $o -errorcode]"));
+    }
+    try testing.expectEqualStrings("-readonly 0 -creator {} -type {} -hidden 0 -rsrclength 3", try eval(&host, "lrange [file attributes $ro/f] 6 end"));
+    // A writable folder takes the change.
+    try testing.expectEqualStrings("1 0", try eval(&it, "file attributes $rw/f -hidden 1 -rsrclength 0; list [file attributes $rw/f -hidden] [file attributes $rw/f -rsrclength]"));
+}

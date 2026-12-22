@@ -1173,6 +1173,17 @@ pub const Parent = struct { fd: i32, base: [:0]const u8 };
 /// A descriptor of the parent folder and the last name of a normal path.
 pub const ParentResult = union(enum) { ok: Parent, err: sys.Errno };
 
+/// False for a path that the folders of `setFolders` give for reading
+/// only: a path of a read-only folder, a writable folder itself, and a
+/// path outside each folder. A caller that changes a file through a
+/// descriptor of a plain open checks this first.
+pub fn canChange(it: *const Interp, rel: []const u8) bool {
+    if (comptime !ro_ok) return true;
+    if (it.fs.host or it.fs.ro.len == 0) return true;
+    const m = mountOf(it, rel) orelse return false;
+    return m.write and m.rest.len > 0;
+}
+
 pub fn parentOf(it: *Interp, rel: []const u8) Error!ParentResult {
     if (isNone(rel)) return .{ .err = .NOENT };
     if (it.fs.host) {
@@ -1184,10 +1195,7 @@ pub fn parentOf(it: *Interp, rel: []const u8) Error!ParentResult {
     }
     // Each caller of a parent writes or makes a link: a read-only folder
     // has none, and a writable folder has none for the folder itself.
-    if (comptime ro_ok) if (it.fs.ro.len > 0) {
-        const m = mountOf(it, rel) orelse return .{ .err = .ACCES };
-        if (!m.write or m.rest.len == 0) return .{ .err = .ACCES };
-    };
+    if (!canChange(it, rel)) return .{ .err = .ACCES };
     if (comptime on_win) if (!inMem(it)) return win.parentOf(it, rel);
     const cut = std.mem.lastIndexOfScalar(u8, rel, '/');
     const dir = if (cut) |c| rel[0..c] else "";
