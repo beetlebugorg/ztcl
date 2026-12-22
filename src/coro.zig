@@ -378,18 +378,56 @@ fn finish(it: *Interp, c: *Coro) ?*interp.Command {
     return gone;
 }
 
+/// Removes the other keys of the command of an ended coroutine: its
+/// imports, and the key that `interp hide` or `interp expose` gave it.
+fn dropKeys(it: *Interp, cmd: *interp.Command) Error!void {
+    // Another command can have the name: after a hide, or from a script
+    // of a delete trace. The search below then finds the imports.
+    if (!it.commands.contains(cmd.name)) try @import("ns.zig").dropImportsOf(it, cmd.name);
+    try @import("cmds.zig").chargeEntries(it, it.commands.count() + it.hidden.count());
+    const a = it.alloc();
+    var keys: std.ArrayList([]const u8) = .empty;
+    var hidden = it.hidden.iterator();
+    while (hidden.next()) |e| if (e.value_ptr.* == cmd) try keys.append(a, e.key_ptr.*);
+    for (keys.items) |k| _ = it.hidden.remove(k);
+    keys.clearRetainingCapacity();
+    var live = it.commands.iterator();
+    while (live.next()) |e| if (e.value_ptr.* == cmd) try keys.append(a, e.key_ptr.*);
+    for (keys.items) |k| {
+        // The delete traces of an import run while it is still there, as in
+        // `dropImportsOf`. A trace can make a new command with the name of
+        // this key or of a later one.
+        if (it.commands.get(k) != cmd) continue;
+        if (it.traces.imports.contains(k)) {
+            @import("trace.zig").commandEvent(it, cmd, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+            if (it.commands.get(k) != cmd) continue;
+        }
+        _ = it.commands.remove(k);
+        try @import("ns.zig").dropImportsOf(it, k);
+    }
+    it.epoch += 1;
+}
+
 /// Gives the outcome of a switch to the resumer.
 fn outcome(it: *Interp, c: *Coro) Error!Value {
     if (c.done) {
         // A coroutine that returns deletes its command, and the delete
         // traces of the command run, as in Tcl (bug 0b809cd3fc).
-        if (finish(it, c)) |cmd| if (cmd.traces != null) {
+        const out = c.transfer;
+        const failure = c.failure;
+        const deleted = c.deleted;
+        const gone = finish(it, c);
+        if (gone) |cmd| if (cmd.traces != null) {
             const saved = .{ it.result, it.err.active, it.err.info };
             try @import("trace.zig").commandEvent(it, cmd, cmd.name, "", 2);
             it.result, it.err.active, it.err.info = saved;
         };
-        const out = c.transfer;
-        if (c.failure) |e| {
+        if (!deleted) if (c.cmd) |cmd| if (gone == null or cmd.imported) {
+            const saved = .{ it.result, it.err.active, it.err.info };
+            try dropKeys(it, cmd);
+            it.result, it.err.active, it.err.info = saved;
+        };
+        if (failure) |e| {
             it.result = out;
             return e;
         }
@@ -405,6 +443,8 @@ fn outcome(it: *Interp, c: *Coro) Error!Value {
 pub fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const self = try it.selfCommand(argv) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const c: *Coro = @ptrCast(@alignCast(self.ctx.?));
+    // A delete trace can call a key that is not removed yet.
+    if (c.done) return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", try it.str(argv[0]) }, "invalid command name \"{s}\"", .{try it.str(argv[0])});
     if (c.running) return it.failCode("TCL COROUTINE BUSY", "coroutine \"{s}\" is already running", .{try it.str(argv[0])});
     if (c.many_args) {
         c.transfer = try value.newList(it.alloc(), argv[1..]);

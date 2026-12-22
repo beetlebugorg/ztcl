@@ -5025,6 +5025,83 @@ test "coroutine: info coroutine gives the name after a rename (#2405)" {
     });
 }
 
+test "coroutine: the end removes the imports and the hidden name (#2599)" {
+    if (!tcl.coro.supported) return error.SkipZigTest;
+    const gone = "list [catch c m o] $m [dict get $o -errorcode] [info commands c] [info commands n::c]";
+    const no_c = "1 {invalid command name \"c\"} {TCL LOOKUP COMMAND c} {} {}";
+    try check(&.{
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace import n::c; n::c; " ++ gone, no_c },
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace import n::c; c; " ++ gone, no_c },
+        // The body ends with an error.
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1; error boom}; coroutine c g}; namespace import n::c; list [catch c m] $m [catch c m] $m", "1 boom 1 {invalid command name \"c\"}" },
+        // An import of an import.
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace eval m {namespace export c; namespace import ::n::c}; namespace import m::c; n::c; list [info commands m::*] [catch m::c m] $m " ++ "[" ++ gone ++ "]", "{} 1 {invalid command name \"m::c\"} {" ++ no_c ++ "}" },
+        // An import of a command with a new name.
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace import n::c; rename n::c n::d; n::d; " ++ gone, no_c },
+        // A delete trace calls the import.
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1; return R}; coroutine c g}; namespace import n::c; trace add command n::c delete {apply {args {catch ::c ::m}}}; list [c] $m [catch c m] $m", "R {invalid command name \"::c\"} 1 {invalid command name \"c\"}" },
+        // A delete trace makes a new command and a new import.
+        .{ "namespace eval n {namespace export c; proc g {} {yield 1}; coroutine c g}; namespace import n::c; trace add command n::c delete {apply {args {proc ::n::c {} {return new}; namespace eval ::k {namespace import ::n::c}}}}; c; list [catch c] [n::c] [k::c]", "1 new new" },
+        // Another import keeps its command.
+        .{ "namespace eval n {namespace export *; proc g {} {yield 1}; proc p {} {return p}; coroutine c g}; namespace import n::*; c; list [p] [catch c]", "p 1" },
+    });
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        const r = try it.eval(
+            \\proc g {} {yield 1; return R}
+            \\proc two args {list [{*}$args] [catch $args m o] $m [dict get $o -errorcode]}
+            \\set out {}
+            \\coroutine c g; interp hide {} c
+            \\lappend out [two interp invokehidden {} c]
+            \\coroutine c g; interp hide {} c tok
+            \\lappend out [two interp invokehidden {} tok]
+            \\# A visible command has the name of the coroutine.
+            \\coroutine c g; interp hide {} c; proc c {} {return visible}
+            \\namespace export c; namespace eval k {namespace import ::c}
+            \\lappend out [two interp invokehidden {} c] [c] [k::c]
+            \\rename c {}
+            \\# The command goes back with another name.
+            \\coroutine c g; interp hide {} c; interp expose {} c d
+            \\lappend out [two d] [interp hidden {}]
+            \\# The delete trace of an import makes a command with the name of
+            \\# another import.
+            \\coroutine c g
+            \\foreach n {x y} {namespace eval $n {namespace export c; namespace import ::c}}
+            \\namespace eval z {namespace import ::y::c}
+            \\interp hide {} c; proc c {} {return other}
+            \\trace add command z::c delete {apply {args {foreach n {x y} {catch {rename ::${n}::c {}}; proc ::${n}::c {} {return new}}}}}
+            \\interp invokehidden {} c
+            \\lappend out [catch x::c m] $m [catch y::c m] $m
+            \\# Each import runs its own delete trace.
+            \\rename c {}; namespace delete x y z; set fired {}
+            \\coroutine c g
+            \\foreach n {x y z} {namespace eval $n {namespace import ::c}; trace add command ${n}::c delete [list apply {{n args} {lappend ::fired $n}} $n]}
+            \\interp hide {} c; proc c {} {return other}
+            \\interp invokehidden {} c
+            \\lappend out [lsort $fired]
+            \\join $out \n
+        );
+        try std.testing.expectEqualStrings(
+            \\R 1 {invalid hidden command name "c"} {TCL LOOKUP HIDDENTOKEN c}
+            \\R 1 {invalid hidden command name "tok"} {TCL LOOKUP HIDDENTOKEN tok}
+            \\R 1 {invalid hidden command name "c"} {TCL LOOKUP HIDDENTOKEN c}
+            \\visible
+            \\visible
+            \\R 1 {invalid command name "d"} {TCL LOOKUP COMMAND d}
+            \\
+            \\0
+            \\new
+            \\0
+            \\new
+            \\x y z
+        , try it.str(r));
+    }
+}
+
 test "coroutine: an ended coroutine gives back its stack (#2403)" {
     if (!tcl.coro.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
