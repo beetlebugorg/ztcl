@@ -456,3 +456,51 @@ test "http: unset of a token in a callback frees its socket and its turn" {
         \\set out
     , "ok abcd ok abcd 2 ok abcd ok abcd 4 ok abcd");
 }
+
+test "http: no part of a request adds a line to its head" {
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\proc request {s} {
+        \\    append ::got [read $s]
+        \\    if {[eof $s]} {close $s; return}
+        \\    if {[string first \r\n\r\n $::got] < 0} return
+        \\    puts -nonewline $s "HTTP/1.1 204 No Content\r\n\r\n"
+        \\    close $s
+        \\}
+        \\set srv [listen accept]
+        \\proc filter {host} [list return [list 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]]
+        \\http::config -proxyfilter filter
+        \\# Gives the error, or the lines of the request that are not default.
+        \\proc try1 {url args} {
+        \\    set ::got ""
+        \\    if {[catch {http::geturl $url -timeout 2000 {*}$args} t]} {
+        \\        lappend ::out $t
+        \\        return
+        \\    }
+        \\    http::cleanup $t
+        \\    set lines {}
+        \\    foreach l [split [string map {\r\n \n} [regsub {\r\n\r\n.*} $::got ""]] \n] {
+        \\        if {$l ne "" && ![regexp {^(User-Agent|Accept|Accept-Encoding|Connection|Content-Length):} $l]} {lappend lines $l}
+        \\    }
+        \\    lappend ::out $lines
+        \\}
+        \\try1 "http://a\r\nContent-Length:5/p"
+        \\try1 "http://\[a\r\nX: y\r\nZ: \]/p"
+        \\try1 "http://a b/"
+        \\try1 "http://a/x\r\nX: y" -strict 0
+        \\try1 "http://a/x y" -strict 0
+        \\try1 http://a/ -method "GET / HTTP/1.1\r\nX: y\r\nZ:"
+        \\try1 http://a/ -protocol "1.1\r\nX: y"
+        \\try1 http://a/ -headers [list "X\r\nY" 1]
+        \\try1 http://a/ -headers [list X "1\r\nY: 2\0" " A b " 3 "" 4]
+        \\try1 http://a/ -query q -type "t/x\r\nY: 2"
+        \\http::config -useragent "u\r\nX: y" -accept "*/*\r\nX: y"
+        \\try1 http://a_b.example:81/x?q#f\ g
+        \\try1 http://b\u00fccher.example/\u00fc -strict 0
+        \\close $srv
+        \\set out
+    , "{Illegal characters in URL host} {Illegal characters in URL host} {Illegal characters in URL host} {Illegal characters in URL path} {Illegal characters in URL path} {Illegal characters in -method} {Illegal characters in -protocol} {Illegal characters in a name of -headers} {{GET http://a/ HTTP/1.1} {Host: a} {X: 1Y: 2} {A-b: 3}} {{POST http://a/ HTTP/1.1} {Host: a} {Content-Type: t/xY: 2}} {{GET http://a_b.example:81/x?q HTTP/1.1} {Host: a_b.example:81}} {{GET http://bücher.example/ü HTTP/1.1} {Host: bücher.example}}");
+}
