@@ -13,6 +13,9 @@
 #   is inside the visible part of the rail;
 # - the group that the reader opened is still open;
 # - the page has the links Previous or Next, and the link to the index.
+# Then the button "A to Z" shows the commands with no groups, in the
+# order of their names, and the next page keeps the choice (ztcl#1383).
+# The button "By group" gives the groups back.
 # A move to the next command keeps the scroll place of the rail when
 # the new entry is already in view.
 #
@@ -120,5 +123,37 @@ set c [state]
 checks $c
 check [expr {[jget $c path] ne [jget $a path]}] "Next did not change the page"
 check [expr {abs([jget $c scroll] - [jget $a scroll]) < 80}] "[jget $c path]: the rail jumped from [jget $a scroll] to [jget $c scroll]"
+
+# The names of the commands of the rail, the pressed button, and the
+# state of the current entry.
+proc order {} {
+    run {JSON.stringify((() => {
+  const s = document.querySelector(".sidebar"), sr = s.getBoundingClientRect();
+  const names = [...s.querySelectorAll("a.cmd")].map((a) => a.title || a.textContent);
+  const low = names.map((n) => n.toLowerCase());
+  const cur = s.querySelector("a.cmd[aria-current]"), cr = cur && cur.getBoundingClientRect();
+  return {
+    count: names.length, areas: s.querySelectorAll("details.cmd-area").length,
+    sorted: low.every((n, i) => !i || low[i - 1] <= n),
+    by: [...s.querySelectorAll(".cmd-by button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.by).join(" "),
+    inView: !!cr && cr.height > 0 && cr.top >= sr.top && cr.bottom <= sr.bottom,
+  };
+})())}
+}
+set g [order]
+check [expr {[jget $g by] eq "group" && [jget $g areas] > 1}] "the rail does not start by group: $g"
+run {document.querySelector('.cmd-by [data-by="az"]').click()}
+foreach where {"after the click" "on the next page"} {
+    set z [order]
+    check [expr {[jget $z by] eq "az" && [jget $z areas] == 0}] "A to Z $where: $z"
+    check [expr {[jget $z count] == [jget $g count]}] "A to Z $where: [jget $z count] of [jget $g count] commands"
+    check [jget $z sorted] "A to Z $where: the names are not in order"
+    check [jget $z inView] "A to Z $where: the current command is not in view"
+    if {$where eq "after the click"} {go [jget $c next]}
+}
+run {document.querySelector('.cmd-by [data-by="group"]').click()}
+set z [order]
+check [expr {[jget $z by] eq "group" && [jget $z areas] == [jget $g areas]}] "By group does not give the groups back: $z"
+
 puts [expr {$fail ? "rail: $fail failed" : "rail: ok ([jget $a path] → [jget $c path])"}]
 done [expr {$fail ? 1 : 0}]

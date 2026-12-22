@@ -1,7 +1,9 @@
 # The pages of the ztcl site, in the order of the menu. A new page of
-# ztcl goes in this list. A line is the Markdown file, the page path,
-# and the label in the menu. The plugin ztcl.tcl adds the lessons of the
-# Learn course before docs/language.md and after docs/i18n.md.
+# ztcl goes in this list. The modules of a part of the group Modules are
+# in the order of their names (docs/dev/reference.md). A line is the
+# Markdown file, the page path, and the label in the menu. The plugin
+# ztcl.tcl adds the lessons of the Learn course before docs/language.md
+# and after docs/i18n.md.
 group Start
 README.md overview/ Overview
 docs/ztcl-and-tcl.md ztcl-and-tcl/ "What ztcl adds to Tcl"
@@ -83,50 +85,50 @@ docs/extensions.md extensions/ "ztcl extensions"
 group Modules
 docs/modules/README.md modules/ "All modules"
 group Modules/Data
-docs/modules/json.md modules/json/ ztcl::json
+docs/modules/sqlite.md modules/sqlite/ sqlite3
+docs/modules/crypto.md modules/crypto/ ztcl::crypto
 docs/modules/csv.md modules/csv/ ztcl::csv
+docs/modules/json.md modules/json/ ztcl::json
+docs/modules/search.md modules/search/ ztcl::search
 docs/modules/tensor.md modules/tensor/ ztcl::tensor
 docs/modules/train.md modules/train/ ztcl::train
-docs/modules/search.md modules/search/ ztcl::search
-docs/modules/crypto.md modules/crypto/ ztcl::crypto
-docs/modules/sqlite.md modules/sqlite/ sqlite3
 group "Modules/Text and PDF"
-docs/modules/text.md modules/text/ ztcl::text
-docs/modules/markdown.md modules/markdown/ ztcl::markdown
 docs/modules/html.md modules/html/ ztcl::html
-docs/modules/typeset.md modules/typeset/ ztcl::typeset
+docs/modules/markdown.md modules/markdown/ ztcl::markdown
 docs/modules/pdf.md modules/pdf/ ztcl::pdf
 docs/modules/template.md modules/template/ ztcl::template
+docs/modules/text.md modules/text/ ztcl::text
+docs/modules/typeset.md modules/typeset/ ztcl::typeset
 group Modules/System
-docs/modules/open.md modules/open/ ztcl::open
-docs/modules/notify.md modules/notify/ ztcl::notify
-docs/modules/watch.md modules/watch/ ztcl::watch
 docs/modules/appdata.md modules/appdata/ ztcl::appdata
-docs/modules/file.md modules/file/ ztcl::file
-docs/modules/tui.md modules/tui/ ztcl::tui
-docs/modules/pty.md modules/pty/ ztcl::pty
-docs/modules/vt.md modules/vt/ ztcl::vt
-docs/modules/tls.md modules/tls/ ztcl::tls
-docs/modules/websocket.md modules/websocket/ ztcl::websocket
-docs/modules/cdp.md modules/cdp/ ztcl::cdp
 docs/modules/browser.md modules/browser/ ztcl::browser
-docs/modules/vm.md modules/vm/ ztcl::vm
-docs/modules/sysinfo.md modules/sysinfo/ ztcl::sysinfo
-docs/modules/win.md modules/win/ ztcl::win
-docs/modules/mac.md modules/mac/ ztcl::mac
+docs/modules/cdp.md modules/cdp/ ztcl::cdp
+docs/modules/file.md modules/file/ ztcl::file
 docs/modules/linux.md modules/linux/ ztcl::linux
+docs/modules/mac.md modules/mac/ ztcl::mac
+docs/modules/notify.md modules/notify/ ztcl::notify
+docs/modules/open.md modules/open/ ztcl::open
+docs/modules/pty.md modules/pty/ ztcl::pty
 docs/modules/screen.md modules/screen/ ztcl::screen
 docs/modules/socket.md modules/socket/ ztcl::socket
+docs/modules/sysinfo.md modules/sysinfo/ ztcl::sysinfo
+docs/modules/tls.md modules/tls/ ztcl::tls
+docs/modules/tui.md modules/tui/ ztcl::tui
+docs/modules/vm.md modules/vm/ ztcl::vm
+docs/modules/vt.md modules/vt/ ztcl::vt
+docs/modules/watch.md modules/watch/ ztcl::watch
+docs/modules/websocket.md modules/websocket/ ztcl::websocket
+docs/modules/win.md modules/win/ ztcl::win
 group Modules/Devices
+docs/modules/audio.md modules/audio/ ztcl::audio
 docs/modules/avr.md modules/avr/ ztcl::avr
 docs/modules/c64.md modules/c64/ ztcl::c64
-docs/modules/nes.md modules/nes/ ztcl::nes
 docs/modules/device.md modules/device/ ztcl::device
+docs/modules/wasm-device.md modules/wasm-device/ "ztcl::device (WebAssembly)"
 docs/modules/location.md modules/location/ ztcl::location
 docs/modules/motion.md modules/motion/ ztcl::motion
-docs/modules/audio.md modules/audio/ ztcl::audio
+docs/modules/nes.md modules/nes/ ztcl::nes
 docs/modules/speech.md modules/speech/ ztcl::speech
-docs/modules/wasm-device.md modules/wasm-device/ "ztcl::device (WebAssembly)"
 group Modules/WebAssembly
 docs/modules/wasm.md modules/wasm/ ztcl::wasm
 docs/modules/wasm-host.md modules/wasm-host/ ztcl::wasm::host
@@ -134,18 +136,18 @@ group "Modules/Web APIs"
 docs/modules/web.md modules/web/ web
 docs/modules/web-bluetooth.md modules/web-bluetooth/ web::bluetooth
 docs/modules/web-gamepad.md modules/web-gamepad/ web::gamepad
+docs/modules/web-hid.md modules/web-hid/ web::hid
 docs/modules/web-midi.md modules/web-midi/ web::midi
 docs/modules/web-usb.md modules/web-usb/ web::usb
-docs/modules/web-hid.md modules/web-hid/ web::hid
 group Modules/Debugging
-docs/modules/probe.md modules/probe/ ztcl::probe
-docs/modules/disasm.md modules/disasm/ ztcl::disasm
 docs/modules/code.md modules/code/ ztcl::code
+docs/modules/disasm.md modules/disasm/ ztcl::disasm
+docs/modules/probe.md modules/probe/ ztcl::probe
 group "Modules/Agents and metering"
 docs/modules/agent.md modules/agent/ ztcl::agent
 docs/modules/ai.md modules/ai/ ztcl::ai
-docs/modules/meter.md modules/meter/ ztcl::meter
 docs/modules/gc.md modules/gc/ ztcl::gc
+docs/modules/meter.md modules/meter/ ztcl::meter
 group "Use cases"
 docs/usecases/README.md usecases/ "All use cases"
 docs/usecases/untrusted-code.md usecases/untrusted-code/ "Run untrusted code"
