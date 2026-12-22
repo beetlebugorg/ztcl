@@ -330,16 +330,39 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// `frame`, as `upvar` does. The C slot `Tcl_UpVar2` calls it too.
 pub fn upvar(it: *Interp, frame: *interp.Frame, other: []const u8, local: []const u8) Error!void {
     const base, const elem = Interp.splitName(other);
+    // A name with `::` counts from the namespace of the frame.
+    const saved = it.ns;
+    const moved = std.mem.indexOf(u8, base, "::") != null and !eql(saved, frame.space);
+    if (moved) it.setNs(frame.space);
+    const target = if (elem == null) it.linkTarget(frame, base) else it.findVar(frame, base, true);
+    if (moved) it.setNs(saved);
+    const cell = (try target).?;
     // A variable of a namespace lives longer than the frame of a
     // procedure, so it cannot link to a local, as in Tcl.
-    if (it.frame.ns != null and frame != &it.global and frame.ns == null and std.mem.indexOf(u8, base, "::") == null)
+    if (it.inNamespace(local) and isLocal(frame, if (cell.v == .elem) cell.v.elem.array else cell, &it.global))
         return it.failCode("TCL UPVAR INVERTED", "bad variable name \"{s}\": can't create namespace variable that refers to procedure variable", .{local});
-    if (elem) |at| {
-        const array = (try it.findVar(frame, base, true)).?;
-        if (array.v == .val) return it.fail("can't upvar from variable to itself", .{});
-        return it.linkVar(local, try it.elemCell(array, base, at));
+    const at = elem orelse return it.linkVar(local, cell);
+    switch (cell.v) {
+        .undef, .arr => {},
+        .traced => |t| if (t.inner == .val) return notArray(it, other, base),
+        else => return notArray(it, other, base),
     }
-    try it.linkVar(local, try it.linkTarget(frame, other));
+    try it.linkVar(local, try it.elemCell(cell, base, at));
+}
+
+fn notArray(it: *Interp, name: []const u8, base: []const u8) Error {
+    return it.failWord("TCL LOOKUP VARNAME", base, "can't access \"{s}\": variable isn't array", .{name});
+}
+
+/// Whether `cell`, the end of the links of a variable of `frame`, is a local
+/// of the proc of `frame` or of a proc that called it.
+fn isLocal(frame: *interp.Frame, cell: *const interp.Var, global: *const interp.Frame) bool {
+    var at: ?*interp.Frame = frame;
+    while (at) |f| : (at = f.parent) {
+        if (f == global or f.ns != null) continue;
+        for (f.vars.items) |e| if (e.cell == cell) return true;
+    }
+    return false;
 }
 
 /// The frame of level word `word`, such as `1` or `#0`, or the error of
