@@ -335,3 +335,24 @@ same tables from the files of DIR. Do not edit a table by hand.
 A program that embeds the three tables grows by their size, about 1.06 MB.
 The tables are not compressed, because that is below 1.5 MB. No program
 embeds them until a command uses `models.zig`.
+
+## The waiters and the pages
+
+`src/cloud/waiter.zig` uses the `wait` and the `page` records. It makes each
+call and each pause through a `Caller`, so it has no network and no clock.
+
+- `wait` calls the operation and checks the acceptors in order. The first
+  acceptor that matches gives the state. `path` and `pathAny` need one equal
+  value at the path, and `pathAll` needs at least one value and only equal
+  values. `status` compares the status, and `error` compares the code. Two
+  booleans of the same truth are equal, such as `true` and `1`.
+- `success` gives the answer, and `failure` ends the waiter. `retry`, or no
+  match on a success, waits `delay` seconds. An error of the service that no
+  acceptor has ends the waiter.
+- The waiter gives up after `max` tries, or before a pause that ends after
+  the time limit of the caller. The default limit is `delay` times `max`.
+- `pages` calls the operation again with the token of each answer, for at
+  most 100 pages. The result is the last answer with the joined list and no
+  token.
+- `operations` lists the operations of a table, and `help` lists the members
+  of one operation with their kinds.

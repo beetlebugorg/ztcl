@@ -30,6 +30,7 @@ test {
     _ = @import("cloud/proto_fuzz.zig");
     _ = @import("cloud/aws_boot.zig");
     _ = @import("cloud/fake_aws_tests.zig");
+    _ = @import("cloud/waiter.zig");
     if (@import("build_options").mod_wasmrt and @import("fsroot.zig").supported) _ = @import("wasmrt/tests.zig");
     _ = @import("text/tests.zig");
     _ = @import("uk/pi/pl011.zig");
