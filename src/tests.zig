@@ -5393,6 +5393,13 @@ test "oo: a filter has one place in a chain (#2599)" {
     });
 }
 
+test "oo: a filter does not run for a call with no method (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method f args {lappend ::r F$args; next {*}$args}; filter f}; A create a; list [catch {a} m] $m [catch {a zz} m] $m $r", "1 {wrong # args: should be \"a method ?arg ...?\"} 1 {unknown method \"zz\": must be destroy or f} Fzz", null },
+        .{ "oo::class create A {method f args {lappend ::r F$args; next {*}$args}; filter f; method unknown args {return U$args}; method g {} {my}}; A create a; list [a] [a zz] [a g] $r", "U Uzz U {Fzz F}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
