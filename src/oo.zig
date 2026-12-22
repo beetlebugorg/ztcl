@@ -2009,22 +2009,25 @@ pub fn objCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
         const m = try it.str(argv[1]);
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP METHOD {s}", .{m}), "impossible to invoke method \"{s}\": no defined method or unknown method", .{m});
     }
-    if (argv.len < 2) {
-        // A call with no method name goes to a scripted `unknown`.
-        var chain: std.ArrayList(Link) = .empty;
-        try chainOf(it, o, "unknown", &chain, false);
-        if (chain.items.len == 0 or chain.items[0].m.kind == .native) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(argv[0])});
-        var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = 1, .name = "unknown" };
-        return run(it, st, &call);
-    }
+    if (argv.len < 2) return noMethod(it, st, o, argv);
     return invoke(it, st, o, argv, 2, true);
+}
+
+/// A call of an object or of `my` with no method name: it goes to a
+/// scripted `unknown`.
+fn noMethod(it: *Interp, st: *State, o: *Object, argv: []const Value) Error!Value {
+    var chain: std.ArrayList(Link) = .empty;
+    try chainOf(it, o, "unknown", &chain, false);
+    if (chain.items.len == 0 or chain.items[0].m.kind == .native) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(argv[0])});
+    var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = 1, .name = "unknown" };
+    return run(it, st, &call);
 }
 
 pub fn myCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     const st = try state(it);
     const self = it.siteCommand(site, argv) orelse it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const o: *Object = @ptrCast(@alignCast(self.ctx.?));
-    if (argv.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(argv[0])});
+    if (argv.len < 2) return noMethod(it, st, o, argv);
     return invoke(it, st, o, argv, 2, false);
 }
 
@@ -2389,7 +2392,7 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
 fn mUnknown(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     const a = it.alloc();
     const o = call.obj;
-    if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(call.argv[0])});
+    if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str((call.shown orelse call.argv)[0])});
     const name = try it.str(args[0]);
     const public = !eql(tail(try it.str(call.argv[0])), "my");
     var names = try methodNames(it, o, true, !public);
