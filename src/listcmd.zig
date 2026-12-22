@@ -151,7 +151,11 @@ pub fn cmdLappend(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     // In a proc, Tcl compiles `lappend name value`, and the compiled form
     // reads the variable with no read trace. The inline form of ztcl goes
     // to this command when the variable has a trace.
-    if (site) |s| if (argv.len == 3 and s.words.len == 3 and cmds.literalWord(s, 0) and cmds.inProc(it)) return lappendWith(it, argv, true);
+    if (site) |s| if (argv.len == 3 and s.words.len == 3 and s.words[0].kind == .lit and cmds.inProc(it)) {
+        // The word `{*}{1}` is a value too: Tcl expands it at the compile.
+        const w = s.words[2];
+        if (!s.has_expand or (w.expand and w.kind == .lit)) return lappendWith(it, argv, true);
+    };
     return lappendWith(it, argv, false);
 }
 
