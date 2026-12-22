@@ -6199,6 +6199,15 @@ test "oo: self caller and self read the frame of the method (#2599)" {
     });
 }
 
+test "oo: my with no method goes to a scripted unknown (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {forward unknown my}; A create a; list [catch {a} m] $m [catch {a zz} m] $m", "1 {too many nested evaluations (infinite loop?)} 1 {too many nested evaluations (infinite loop?)}", null },
+        .{ "oo::class create A {method unknown args {list U $args [self method]}; method m {} {my}}; A create a; list [a] [a m]", "{U {} unknown} {U {} unknown}", null },
+        .{ "oo::class create A {method unknown args {next {*}$args}; method m {} {my}}; A create a; list [catch a m] $m [catch {a m} m] $m [catch {oo::object create b; b} m] $m", "1 {wrong # args: should be \"next method ?arg ...?\"} 1 {wrong # args: should be \"next method ?arg ...?\"} 1 {wrong # args: should be \"b method ?arg ...?\"}", null },
+        .{ "oo::class create A {method m {} {my}}; A create a; list [catch {a m} m o] $m [dict get $o -errorcode]", "1 {wrong # args: should be \"my method ?arg ...?\"} {TCL WRONGARGS}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
