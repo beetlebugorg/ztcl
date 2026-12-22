@@ -1,5 +1,5 @@
 # thread::transfer, thread::detach, and thread::attach.
-# thread-tests-flags: --allow channels,file,socket,exec --exec-allow cat
+# thread-tests-flags: --allow channels,file,socket,exec,interp --exec-allow cat
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
@@ -60,6 +60,17 @@ test refuse-1 {thread::transfer $t $srv} "!cannot move server socket \"$srv\""
 set p [open |cat r+]
 test refuse-2 {thread::transfer $t $p} "!cannot move command pipeline \"$p\""
 close $p
+
+# A channel that another interpreter holds too stays, as in tclsh.
+interp create k
+set r [open data.txt]
+interp share {} $r k
+test shared-1 {thread::detach $r} {!channel is shared}
+test shared-2 {thread::transfer $t $r} {!channel is shared}
+test shared-3 {k eval [list close $r]; gets $r} line1
+test shared-4 {thread::transfer $t $r; thread::send $t [list gets $r]} line2
+thread::send $t [list close $r]
+interp delete k
 
 # The move removes the fileevent handlers, as in tclsh.
 fileevent $cl readable {set x 1}
