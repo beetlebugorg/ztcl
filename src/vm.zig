@@ -2119,12 +2119,11 @@ fn compileNamedWide(it: *Interp, s: *interp.Script, drop: bool, wide: bool) Erro
     if (lines) |l| {
         c.probe_lines = l;
         c.line_base = of.?.base;
-        // The command of the body, such as `catch`, is on the first line.
-        c.outer_line = of.?.base;
+        c.outer_line = @import("probe.zig").outerLine(s, of.?.base);
     } else if (top_base) |b| {
         c.probe_lines = &top_lines;
         c.line_base = b;
-        c.outer_line = b;
+        c.outer_line = @import("probe.zig").outerLine(s, b);
     }
     if (drop) {
         try c.compileScriptAs(s, .pop);

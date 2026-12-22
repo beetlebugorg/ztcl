@@ -215,6 +215,29 @@ pub fn topBase(it: *Interp, script: *const interp.Script) ?u32 {
     return line + 1 - @min(c.line, line);
 }
 
+/// The line of the command that runs `script`, in the lines of `base`,
+/// the line of line 1 of `script`. A command of `script` on this line gets
+/// no probe of its own, as in the inline form of the outer command.
+pub fn outerLine(script: *const interp.Script, base: u32) u32 {
+    const o = script.owner orelse {
+        // The index of `$a([f])` has no owner. A bracket is before its
+        // first command in the text of the outer script.
+        if (script.origin != .plain or script.cmds.len == 0) return base;
+        const c = script.cmds[0];
+        const off = @intFromPtr(c.text.ptr) -% @intFromPtr(script.text.ptr);
+        if (off > script.text.len) return base;
+        const before = std.mem.trimEnd(u8, script.text[0..off], " \t");
+        return if (std.mem.endsWith(u8, before, "[")) base + c.line - 1 else base;
+    };
+    return switch (script.origin) {
+        // A command substitution has the lines of the script of its command.
+        .part => base + o.line - 1,
+        // Line 1 of a body is the line of its word.
+        .slot => if (script.word < o.words.len) (base + o.line) -| o.words[script.word].line else base,
+        else => base,
+    };
+}
+
 /// The `probe` instruction of a body of the top level: line `line` of
 /// the program file starts.
 pub fn fireTopLine(it: *Interp, line: u32) void {
