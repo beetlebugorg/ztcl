@@ -122,7 +122,6 @@ These parts of Tcl 9.1 are not in ztcl yet. A script that uses them gets an erro
 - `info cmdtype`, `info constant`, `info consts`, `interp set`, `chan isbinary`, `file home`, `file tildeexpand`, `file tempdir`, `clock monotonic`, and `package files`.
 - The options `-backslashes`, `-commands`, and `-variables` of `subst`.
 - The removal of the old forms of `trace` (`variable`, `vdelete`, `vinfo`).
-- The changes of `format` for 64-bit values, such as `format %x -1`, and integers above 64 bits in `string is integer`.
 - The zipfs subcommands that 9.1 adds to the ones that ztcl has.
 - C modules for Tcl 9. The stubs table of Tcl 9 differs from the table of 8.6, and the loader of C modules supports only 8.6. A C module for 8.6 loads in both releases: the loader gives it the table of 8.6.
 - A list index above 2^31. Lists and strings of ztcl have 64-bit sizes, and an index in a list command still has 32 bits.
