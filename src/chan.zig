@@ -597,6 +597,8 @@ pub const State = struct {
     next_rc: u32 = 0,
     /// The number of the next handle `rtN` of `chan push`.
     next_rt: u32 = 0,
+    /// True while `closeAll` runs: `chan create` and `chan push` fail.
+    ending: bool = false,
     /// True after a `chan create` or a `chan push` of this interpreter.
     handles: bool = false,
     /// The words of the handlers of this interpreter for channels that
@@ -1784,7 +1786,10 @@ pub fn resetTerminals(it: *Interp) void {
 }
 
 fn endTerminals(it: *Interp) void {
-    for (it.chans.table.values()) |c| {
+    // A flush can run a handler that changes the table.
+    var i: usize = 0;
+    while (i < it.chans.table.count()) : (i += 1) {
+        const c = it.chans.table.values()[i];
         if (c.mem or (c.tty.id == 0 and c.tty.close == .default)) continue;
         flushOut(it, c) catch {};
         serial.endOutput(c.fd, &c.tty);
@@ -1835,9 +1840,15 @@ fn makerGone(c: *Channel) void {
     c.sibling = null;
 }
 
-/// Closes all channels when the interpreter ends.
+/// Closes all channels when the interpreter ends, the newest one first.
+/// The end of a channel can run a handler that opens or closes others, so
+/// each channel leaves the table before its end. `chan create` and `chan
+/// push` fail while it runs, so the loop ends.
 pub fn closeAll(it: *Interp) void {
-    for (it.chans.table.values()) |c| {
+    it.chans.ending = true;
+    defer it.chans.ending = false;
+    while (it.chans.table.pop()) |kv| {
+        const c = kv.value;
         flushOut(it, c) catch {};
         if (c.refs > 0) {
             c.dropHandler(it);
