@@ -83,7 +83,7 @@ One test tree for several PRs is the key step. The gate runs one time for the se
 
 ## Rules of the coordinator
 
-- Test before each merge. The gate and CI run the same checks, from one table: `tools/dev/check/table.tcl`. `./dev check run` runs each check on a tree and prints one line for each. `./dev check run -changed origin/main` runs only the checks of the areas that a branch changes.
+- Test before each merge. The gate and CI run the same checks, from one table: the files of `tools/dev/checks/`. `./dev check run` runs each check on a tree and prints one line for each. `./dev check run -changed origin/main` runs only the checks of the areas that a branch changes.
 - Build the docs site before the merge of each docs change.
 - Show a visual change to the owner before the merge.
 - Compare the head of a PR before and after the test.
