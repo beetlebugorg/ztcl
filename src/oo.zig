@@ -95,6 +95,10 @@ const Class = struct {
     meta_epoch: u64 = 0,
     methods: Methods = .empty,
     mixins: std.ArrayList(*Object) = .empty,
+    /// The objects and the classes that mix this class in, one entry for
+    /// each time that it is in their list (`linkMixin`).
+    mixed: std.ArrayList(MixedIn) = .empty,
+    mixed_subs: std.ArrayList(*Object) = .empty,
     filters: std.ArrayList([]const u8) = .empty,
     vars: std.ArrayList([]const u8) = .empty,
     /// The private variables of TIP 500. A method of the class sees the
@@ -116,6 +120,11 @@ const Class = struct {
     props_r: std.ArrayList([]const u8) = .empty,
     props_w: std.ArrayList([]const u8) = .empty,
 };
+
+/// An object that has the class of the list as its own mixin. `before` is
+/// the id of the next object at the time of the mixin: it gives the place
+/// of the entry between the instances of the class.
+const MixedIn = struct { obj: *Object, before: u32 };
 
 pub const Object = struct {
     /// The key of the command, with no leading `::`.
@@ -1260,47 +1269,11 @@ fn finish(it: *Interp, st: *State, o: *Object) Error!void {
     const a = it.alloc();
     o.early = false;
     if (o.cls) |c| {
-        while (c.instances.last()) |x| {
-            if (x == o or !canEnd(x)) {
-                _ = c.instances.pop();
-                continue;
-            }
-            try destroy(it, st, x, true);
-        }
-        while (c.subs.items.len > 0) {
-            const x = c.subs.items[c.subs.items.len - 1];
-            if (!canEnd(x)) {
-                _ = c.subs.pop();
-                continue;
-            }
-            try destroy(it, st, x, true);
-        }
+        try endUsers(it, st, o);
         for (c.supers.items) |s| if (s.cls) |sc| drop(&sc.subs, o);
-        // The classes and the objects that mix the class in end too, as
-        // ReleaseClassContents of Tcl.
-        var k: usize = 0;
-        while (k < st.all.slots.items.len) {
-            const x = st.all.slots.items[k] orelse {
-                k += 1;
-                continue;
-            };
-            if (x.cls) |xc| if (has(xc.mixins.items, o)) {
-                drop(&xc.mixins, o);
-                if (canEnd(x) and x != st.object_class and x != st.class_class) {
-                    try destroy(it, st, x, true);
-                    k = 0;
-                    continue;
-                }
-            };
-            if (has(x.rd().mixins.items, o) and canEnd(x)) {
-                drop(&x.more.?.mixins, o);
-                try destroy(it, st, x, true);
-                k = 0;
-                continue;
-            }
-            k += 1;
-        }
+        for (c.mixins.items) |m| unlinkMixin(m, o, false);
     }
+    for (o.rd().mixins.items) |m| unlinkMixin(m, o, true);
     // An object that is a member of the namespace and ends below finds no
     // method here (`objCmd`), but one that ended above did.
     o.dead = true;
@@ -1330,6 +1303,68 @@ fn finish(it: *Interp, st: *State, o: *Object) Error!void {
     try removeCommand(it, o, objCmd);
     o.gone = true;
     it.epoch += 1;
+}
+
+/// Ends the objects that need the class `o`, in the order of Tcl and each
+/// list from its end: the classes that mix it in, its subclasses, and its
+/// instances with the objects that mix it in. A destructor can change each
+/// list, so each turn reads its last entry again.
+fn endUsers(it: *Interp, st: *State, o: *Object) Error!void {
+    const c = o.cls.?;
+    while (c.mixed_subs.items.len > 0) {
+        const x = c.mixed_subs.items[c.mixed_subs.items.len - 1];
+        if (x != o and canEnd(x)) try destroy(it, st, x, true);
+        // An object whose destructor runs above keeps no class that ended.
+        if (has(c.mixed_subs.items, x)) {
+            unlinkMixin(o, x, false);
+            if (x.cls) |xc| drop(&xc.mixins, o);
+        }
+    }
+    while (c.subs.items.len > 0) {
+        const x = c.subs.items[c.subs.items.len - 1];
+        if (canEnd(x)) try destroy(it, st, x, true);
+        drop(&c.subs, x);
+    }
+    while (true) {
+        const last = c.instances.last();
+        if (c.mixed.items.len > 0) {
+            const e = c.mixed.items[c.mixed.items.len - 1];
+            if (last == null or e.before > last.?.id) {
+                const x = e.obj;
+                if (x != o and canEnd(x)) try destroy(it, st, x, true);
+                if (x.more) |more| if (has(more.mixins.items, o)) {
+                    drop(&more.mixins, o);
+                    unlinkMixin(o, x, true);
+                };
+                continue;
+            }
+        }
+        const x = last orelse break;
+        if (x != o and canEnd(x)) try destroy(it, st, x, true);
+        c.instances.remove(x);
+    }
+}
+
+/// Adds `o` to the users of the mixin `m`: as an object, or as a class.
+fn linkMixin(a: std.mem.Allocator, st: *const State, m: *Object, o: *Object, on_object: bool) Error!void {
+    const c = m.cls.?;
+    // An instance of the class is one of its users already.
+    if (on_object and o.class == m) return;
+    if (on_object) try c.mixed.append(a, .{ .obj = o, .before = st.next_id }) else try c.mixed_subs.append(a, o);
+}
+
+/// Takes one entry of `o` out of the users of the mixin `m`.
+fn unlinkMixin(m: *Object, o: *const Object, on_object: bool) void {
+    const c = m.cls orelse return;
+    if (!on_object) return drop(&c.mixed_subs, o);
+    var i = c.mixed.items.len;
+    while (i > 0) {
+        i -= 1;
+        if (c.mixed.items[i].obj == o) {
+            _ = c.mixed.orderedRemove(i);
+            return;
+        }
+    }
 }
 
 /// The object can end now: its end did not start, or its destructor runs
@@ -3101,9 +3136,14 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         }
         if (is_mixin) {
             const list = if (def.on_object) &(try o.wr(a)).mixins else &o.cls.?.mixins;
-            if (op != 'a') list.* = .empty;
+            if (op != 'a') {
+                for (list.items) |c| unlinkMixin(c, o, def.on_object);
+                list.* = .empty;
+            }
             for (found.items) |c| {
-                if (!has(list.items, c)) try list.append(a, c);
+                if (has(list.items, c)) continue;
+                try list.append(a, c);
+                try linkMixin(a, st, c, o, def.on_object);
             }
             return Value.empty;
         }
@@ -3161,11 +3201,9 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         // The object stops being a class: its instances and its
         // subclasses end.
         const old = o.cls.?;
-        while (old.instances.pop()) |x| {
-            if (x != o) try destroy(it, st, x, true);
-        }
-        while (old.subs.items.len > 0) try destroy(it, st, old.subs.pop().?, true);
+        try endUsers(it, st, o);
         for (old.supers.items) |x| if (x.cls) |xc| drop(&xc.subs, o);
+        for (old.mixins.items) |x| unlinkMixin(x, o, false);
         o.cls = null;
     } else if (o.cls == null and class_like) {
         o.cls = try a.create(Class);
@@ -3206,6 +3244,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (src.more) |sm| {
         const om = try o.wr(a);
         try om.mixins.appendSlice(a, sm.mixins.items);
+        for (sm.mixins.items) |m| try linkMixin(a, st, m, o, true);
         try om.filters.appendSlice(a, sm.filters.items);
         try om.vars.appendSlice(a, sm.vars.items);
     }
@@ -3226,6 +3265,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try oc.methods.put(a, k, c);
         }
         try oc.mixins.appendSlice(a, sc.mixins.items);
+        for (sc.mixins.items) |m| try linkMixin(a, st, m, o, false);
         try oc.filters.appendSlice(a, sc.filters.items);
         try oc.vars.appendSlice(a, sc.vars.items);
         inline for (.{ "ctor", "dtor" }) |f| {
@@ -3505,10 +3545,23 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     if (eql(s, "filters")) return strings(it, cls.filters.items);
     if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info class variables className ?-private?")).pick(cls.vars.items, cls.pvars.items));
     if (eql(s, "subclasses") or eql(s, "instances")) {
-        const list: []const ?*Object = if (eql(s, "instances")) cls.instances.slots.items else cls.subs.items;
+        // The objects and the classes that mix the class in are users too:
+        // an object by the time of its mixin, a class after the subclasses.
+        var list: std.ArrayList(*const Object) = .empty;
+        if (eql(s, "instances")) {
+            var k: usize = 0;
+            for (cls.instances.slots.items) |slot| {
+                const x = slot orelse continue;
+                while (k < cls.mixed.items.len and cls.mixed.items[k].before <= x.id) : (k += 1) try list.append(a, cls.mixed.items[k].obj);
+                try list.append(a, x);
+            }
+            for (cls.mixed.items[k..]) |e| try list.append(a, e.obj);
+        } else {
+            for (cls.subs.items) |x| try list.append(a, x);
+            for (cls.mixed_subs.items) |x| try list.append(a, x);
+        }
         var out: std.ArrayList(Value) = .empty;
-        for (list) |slot| {
-            const x = slot orelse continue;
+        for (list.items) |x| {
             if (x.dead) continue;
             const n = try full(it, x);
             if (args.len > 1 and !cmds.globMatch(try it.str(args[1]), n, false)) continue;
