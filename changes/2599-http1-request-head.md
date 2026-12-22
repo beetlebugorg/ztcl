@@ -1,0 +1,2 @@
+<!-- area: Security -->
+- **`http_get` of the package `http` 1.0 could send header lines that came from a URL** (#2599). A line end in the path went into the request, with no proxy too. The names of `-headers`, and `-accept` and `-useragent` of `http_config`, had the same fault. A control character or a space in the URL is now an error, and so is a control character in a header name. The releases v1.0.0-beta.1 to v1.0.0-beta.27 have the fault. With such a release, refuse a URL from another program when `regexp {[\x00-\x20\x7f]} $url` gives 1.
