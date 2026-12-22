@@ -46,6 +46,11 @@ pub const Rule = struct {
     /// A rule of `in:`: it takes connections to a server of the script,
     /// and allows no connection out and no DNS answer (ztcl#2542).
     in_only: bool = false,
+    /// A rule of `dns:`: a name, `*.SUFFIX`, or `*` that
+    /// `ztcl::dns resolve` can look up (ztcl#2598). `host` and `net` are
+    /// null, so the rule matches no connection, no server, no datagram,
+    /// and no lookup of `socket`.
+    lookup: ?[]const u8 = null,
 };
 
 pub const Policy = union(enum) {
@@ -104,6 +109,28 @@ pub fn hostRule(policy: Policy, name: []const u8, port: u16) bool {
         if (r.host) |h| if (hostMatch(h, name)) return true;
     }
     return false;
+}
+
+/// True when the policy lets `ztcl::dns resolve` ask for `name`: under
+/// `allow`, a rule of `dns:` or a host rule, whatever its port, matches
+/// it. A dot at the end of a name does not count.
+pub fn lookupRule(policy: Policy, name_in: []const u8) bool {
+    const rules = switch (policy) {
+        .loopback => return false,
+        .any => return true,
+        .allow => |r| r,
+    };
+    const name = undot(name_in);
+    for (rules) |r| {
+        if (r.lookup) |p| if (eql(p, "*") or hostMatch(p, name)) return true;
+        if (r.host) |h| if (hostMatch(undot(h), name)) return true;
+    }
+    return false;
+}
+
+/// A name with no dot at its end.
+pub fn undot(name: []const u8) []const u8 {
+    return if (std.mem.endsWith(u8, name, ".")) name[0 .. name.len - 1] else name;
 }
 
 /// True when an address rule of the policy covers `addr` and `port`.
@@ -186,7 +213,10 @@ fn check(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8, in: bool)
 /// below SUFFIX), `address`, or `address/bits`, with an optional
 /// `:port` or `:port-port`. An IPv6
 /// address is in brackets. A rule of an address that starts with `in:`
-/// takes connections to a server only. Gives null for a bad text.
+/// takes connections to a server only. A rule `dns:NAME`,
+/// `dns:*.SUFFIX`, or `dns:*` allows a lookup of the name and no
+/// connection; it has no port. `dns:53` stays the host `dns` with a
+/// port. Gives null for a bad text.
 pub fn parsePolicy(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error!?Policy {
     if (eql(text, "loopback")) return .loopback;
     if (eql(text, "any")) return .any;
@@ -196,6 +226,14 @@ pub fn parsePolicy(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Err
     while (items.next()) |item| {
         var r: Rule = .{};
         var head = item;
+        if (std.mem.startsWith(u8, item, "dns:") and std.mem.indexOfNone(u8, item[4..], "0123456789-") != null) {
+            const name = undot(item[4..]);
+            const base = if (std.mem.startsWith(u8, name, "*.")) name[2..] else name;
+            if (!eql(item[4..], "*") and (!dns.validName(base) or std.mem.endsWith(u8, base, ".") or sys.parseAddr(base) != null)) return null;
+            r.lookup = try a.dupe(u8, name);
+            try rules.append(a, r);
+            continue;
+        }
         if (std.mem.startsWith(u8, item, "in:")) {
             r.in_only = true;
             head = item[3..];
@@ -458,17 +496,22 @@ fn source(it: *Interp, host: []const u8, p: u16) ?dnsjob.Source {
     // Under `allow`, a query carries only a name of a host rule: the
     // name, or the name with a search name of resolv.conf.
     const ctx: PolicyPort = .{ .policy = it.hosts.net, .port = p };
-    const filter: ?dns.Filter = if (it.hosts.net == .allow) .{ .ctx = &ctx, .ok = PolicyPort.ok } else null;
+    return sourceOf(it, host, if (it.hosts.net == .allow) .{ .ctx = &ctx, .ok = PolicyPort.ok } else null, null);
+}
+
+/// The lookup of `host` with the candidates that `filter` allows, or null
+/// for none. `only` is one record type (`dns.Config.only`).
+pub fn sourceOf(it: *Interp, host: []const u8, filter: ?dns.Filter, only: ?u16) ?dnsjob.Source {
     var root = it;
     while (root.parent) |pa| root = pa;
     // Windows, macOS, and iOS: the resolver of the system, unless the
     // embedder gives the servers (as the tests do).
     if ((comptime builtin.os.tag == .windows or builtin.os.tag.isDarwin()) and root.hosts.dns_servers == null) {
         if (filter) |f| if (!f.ok(f.ctx, host)) return null;
-        return .system;
+        return .{ .system = only };
     }
     // The servers of the embedder come with no search list.
-    var conf: dns.Config = .{};
+    var conf: dns.Config = .{ .only = only };
     if (root.hosts.dns_servers) |list| {
         const n = @min(list.len, dns.max_servers);
         @memcpy(conf.servers.items[0..n], list[0..n]);
@@ -503,27 +546,13 @@ fn keep(root: *Interp, host: []const u8, plan: *const dns.Plan, r: dns.Searched,
 /// The query of a prepared lookup, and the cache of `root` for an
 /// answer of the DNS client.
 fn runLookup(root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
-    switch (src.*) {
-        .client => |*cl| {
-            const r = dns.run(a, &cl.conf, &cl.plan, timeout_ms, found) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.BadName => return .{ .result = .no_name },
-            };
-            keep(root, host, &cl.plan, r, found.items);
-            return .{ .result = r.result, .name = if (r.result == .found and found.items.len > 0) r.name else null };
-        },
-        .system => {
-            if (comptime builtin.os.tag == .windows) {
-                const r = try sys.win.systemLookup(a, host, timeout_ms, found);
-                return .{ .result = if (r == .timeout) .timeout else .found };
-            }
-            if (comptime builtin.os.tag.isDarwin()) {
-                const r = try @import("sys_darwin_dns.zig").systemLookup(a, host, timeout_ms, found);
-                return .{ .result = if (r == .timeout) .timeout else .found };
-            }
-            return .{ .result = .no_server };
-        },
-    }
+    const r = try dnsjob.look(a, src, host, timeout_ms, found);
+    const cl = switch (src.*) {
+        .client => |*x| x,
+        .system => return .{ .result = r.result },
+    };
+    keep(root, host, &cl.plan, r, found.items);
+    return .{ .result = r.result, .name = if (r.result == .found and found.items.len > 0) r.name else null };
 }
 
 /// `socket -async` for a name that needs a resolver: the checks of the

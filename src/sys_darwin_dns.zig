@@ -146,14 +146,15 @@ fn answer(a: std.mem.Allocator, j: *Job, out: *std.ArrayList(Addr)) std.mem.Allo
 /// with no IPv6 never sends, so the lookup of both families ends at the
 /// timeout. The first answer with an address wins: the IPv4 one, or the
 /// one of both families. The network policy checks each address after
-/// the call, as for each other name.
-pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
+/// the call, as for each other name. `v6` asks for one family in one
+/// job: true for IPv6, false for IPv4.
+pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, v6: ?bool, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
     if (host.len == 0 or host.len > 253 or std.mem.indexOfScalar(u8, host, 0) != null) return .no_name;
     var jobs: [2]*Job = undefined;
     var n: usize = 0;
     defer for (jobs[0..n]) |j| j.release();
-    const families = [_]u32{ c.AF.UNSPEC, c.AF.INET };
-    for (families[0..if (isLocal(host)) 2 else 1]) |f| {
+    const families = [_]u32{ if (v6) |x| (if (x) c.AF.INET6 else c.AF.INET) else c.AF.UNSPEC, c.AF.INET };
+    for (families[0..if (v6 == null and isLocal(host)) 2 else 1]) |f| {
         switch (startJob(host, f)) {
             .job => |j| {
                 jobs[n] = j;
@@ -221,7 +222,7 @@ test "sys_darwin_dns: localhost and a literal through the resolver of the system
     if (comptime !builtin.os.tag.isDarwin()) return error.SkipZigTest;
     var out: std.ArrayList(Addr) = .empty;
     defer out.deinit(t.allocator);
-    try t.expectEqual(SystemLookup.found, try systemLookup(t.allocator, "localhost", 5000, &out));
+    try t.expectEqual(SystemLookup.found, try systemLookup(t.allocator, "localhost", 5000, null, &out));
     var loop = false;
     for (out.items) |x| {
         if (!x.v6 and x.bytes[0] == 127) loop = true;
@@ -229,7 +230,7 @@ test "sys_darwin_dns: localhost and a literal through the resolver of the system
     }
     try t.expect(loop);
     out.clearRetainingCapacity();
-    try t.expectEqual(SystemLookup.found, try systemLookup(t.allocator, "192.0.2.7", 5000, &out));
+    try t.expectEqual(SystemLookup.found, try systemLookup(t.allocator, "192.0.2.7", 5000, null, &out));
     try t.expectEqual(@as(usize, 1), out.items.len);
     try t.expectEqualSlices(u8, &.{ 192, 0, 2, 7 }, out.items[0].bytes[0..4]);
 }
@@ -245,7 +246,7 @@ test "sys_darwin_dns: a .local name runs two jobs that both end" {
     defer out.deinit(t.allocator);
     // No host has this name: the answer is no address, at most at the
     // timeout, and both helpers end.
-    const r = try systemLookup(t.allocator, "ztcl-no-such-host-1903.local", 300, &out);
+    const r = try systemLookup(t.allocator, "ztcl-no-such-host-1903.local", 300, null, &out);
     try t.expect(r != .found);
     var waited: u32 = 0;
     const step: c.timespec = .{ .sec = 0, .nsec = 10_000_000 };
@@ -256,10 +257,10 @@ test "sys_darwin_dns: a .local name runs two jobs that both end" {
 test "sys_darwin_dns: a bad name gives no_name with no thread" {
     var out: std.ArrayList(Addr) = .empty;
     defer out.deinit(t.allocator);
-    try t.expectEqual(SystemLookup.no_name, try systemLookup(t.allocator, "", 100, &out));
-    try t.expectEqual(SystemLookup.no_name, try systemLookup(t.allocator, "a\x00b", 100, &out));
+    try t.expectEqual(SystemLookup.no_name, try systemLookup(t.allocator, "", 100, null, &out));
+    try t.expectEqual(SystemLookup.no_name, try systemLookup(t.allocator, "a\x00b", 100, null, &out));
     const long: [254]u8 = @splat('a');
-    try t.expectEqual(SystemLookup.no_name, try systemLookup(t.allocator, &long, 100, &out));
+    try t.expectEqual(SystemLookup.no_name, try systemLookup(t.allocator, &long, 100, null, &out));
     try t.expectEqual(@as(u32, 0), running.load(.acquire));
 }
 
@@ -270,7 +271,7 @@ test "sys_darwin_dns: the .invalid name of RFC 6761 gives no_name" {
     // The resolver answers .invalid itself, with no query (RFC 6761). A
     // runner of CI (macos-15-intel) sent no answer in 5 s, so a timeout
     // passes too: the test checks that no address comes back.
-    const r = try systemLookup(t.allocator, "nothing.invalid", 5000, &out);
+    const r = try systemLookup(t.allocator, "nothing.invalid", 5000, null, &out);
     try t.expect(r != .found);
     try t.expectEqual(@as(usize, 0), out.items.len);
 }
@@ -279,7 +280,7 @@ test "sys_darwin_dns: a timeout of 0 returns at once and the late job frees itse
     if (comptime !builtin.os.tag.isDarwin()) return error.SkipZigTest;
     var out: std.ArrayList(Addr) = .empty;
     defer out.deinit(t.allocator);
-    const r = try systemLookup(t.allocator, "localhost", 0, &out);
+    const r = try systemLookup(t.allocator, "localhost", 0, null, &out);
     try t.expect(r == .timeout or r == .found);
     // The helper ends soon after; its count goes back to 0.
     var waited: u32 = 0;

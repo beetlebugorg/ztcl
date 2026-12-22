@@ -1582,6 +1582,8 @@ const all_modules = [_]Mod{
     .{ .name = "search", .std = true },
     // The `udp` package of tcludp on `ztcl::socket udp` (ztcl#1298).
     .{ .name = "udp", .std = true },
+    // `ztcl::dns resolve` on the resolver of `socket` (ztcl#2598).
+    .{ .name = "dns", .std = true },
     // The compiler of the AVR subset of Tcl (docs/modules/avr.md).
     .{ .name = "avr", .std = true },
     // The compiler of the 6502 subset of Tcl, for the C64 and the C128

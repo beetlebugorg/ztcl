@@ -229,7 +229,7 @@ The server needs `socket`, `event`, and `thread`. TLS also needs `random` and a 
 | `time` | `clock` for the current time. Conversions of a given time need none. | |
 | `log` | none. Records go to the output callback of the embedder or to a channel that the script has. | |
 | `sys` | `file` for paths and watch, `exec` for processes, `env` for the environment | |
-| `dns` | `socket` | the policy also applies to the name server address |
+| `dns` | `socket` | the policy checks each name before its query; 16 lookups on helper threads at once in the process |
 | `tmpl` | none | |
 | `aio` | `event` | |
 | `http` client | `socket` and `event` | 64 KiB of headers, 100 headers, the body at most the memory limit, 20 redirects |
@@ -427,7 +427,7 @@ All primitives are `std.crypto`. The hashes are SHA-1, SHA-2, SHA-3, BLAKE2b, BL
 - `ztcl::proc run ?-timeout ms? ?-memory bytes? ?-env dict? ?-stdin data? cmd args`: one process with no shell, and a result dict (`code`, `stdout`, `stderr`, `time`). It uses the program list of `exec` and the capability `exec`. The memory limit uses `setrlimit` on Linux and macOS and a job object on Windows. `exec` stays unsandboxed, and the manual says so.
 - `ztcl::sys env ?name?` (capability `env`), `ztcl::sys platform`, `ztcl::sys cpus`, and `ztcl::sys signal $name $cmd` (the `ztcl` program only).
 - `ztcl::args parse $spec $argv`: a spec of options, types, defaults, and help text. It gives a dict and prints the usage for `--help`. The tcllib `cmdline` commands wrap it.
-- `ztcl::dns resolve ?-type A|AAAA|TXT|MX|SRV? $name`: a stub resolver over UDP and TCP to the name servers of the embedder, with the policy on the name server address and on each result. `sys.resolve` stays the only path from a name to a socket address, and it calls this resolver when the module is present. The roadmap lists this gap.
+- `ztcl::dns resolve ?-type A|AAAA? ?-timeout MS? ?-command PREFIX? NAME` is in the build ([ztcl#2598](https://github.com/beetlebugorg/ztcl/issues/2598), `src/dnscmd.zig`, [the page](../modules/dns.md)). It uses the resolver of `socket`: the client of `src/dns.zig` on Linux, and the resolver of the system on macOS and Windows. The policy checks each name before its query, with a host rule or a rule of `dns:`. The addresses are data for the script: `socket` makes its own lookup and its own checks. The types TXT, MX, and SRV are later work.
 
 ## Templates
 
