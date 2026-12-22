@@ -72,6 +72,76 @@ test {a handler of fcopy cannot use the channels of the copy} {
     set out
 } {3 0 {error reading "I": device or resource busy} {error writing "O": device or resource busy} {error flushing "O": device or resource busy} {error during seek on "O": device or resource busy} {channel "I" is busy} -1 {unable to set channel options: background copy in progress} 4096} -allow channels
 
+# A write method that writes to its own channel or gives EAGAIN.
+set setup {
+    proc h {cmd ch args} {
+        switch $cmd {
+            initialize {return {initialize finalize watch write}}
+            watch {lappend ::log $args}
+            write {
+                set s [lindex $args 0]
+                lappend ::log [string map {\n .} $s]
+                switch [lindex $::plan [incr ::d]] {
+                    nested {puts $ch more; flush $ch}
+                    both {puts $ch more; flush $ch; error EAGAIN}
+                    wait {error EAGAIN}
+                    part {return 2}
+                }
+                return [string length $s]
+            }
+        }
+    }
+    set d -1
+    set log {}
+}
+test {a flush in the write method, which then gives EAGAIN} {
+    set plan both
+    set c [chan create write h]
+    puts $c hello
+    flush $c
+    close $c
+    set log
+} {hello. hello. more. write {{}}} -allow channels -setup $setup
+test {a flush in the write method that gives EAGAIN} {
+    set plan {nested wait}
+    set c [chan create write h]
+    puts $c hello
+    flush $c
+    lappend log |
+    close $c
+    set log
+} {hello. hello. write {{}} more. |} -allow channels -setup $setup -ztcl {tclsh leaves out the last watch}
+test {a flush in the write method after a part of the bytes} {
+    set plan {part nested}
+    set c [chan create write h]
+    puts $c hello
+    flush $c
+    close $c
+    set log
+} {hello. llo. llo. more.} -allow channels -setup $setup
+test {output that waits after EAGAIN goes at the write event} {
+    set plan wait
+    set c [chan create write h]
+    puts $c a
+    flush $c
+    puts $c b
+    flush $c
+    lappend log |
+    chan postevent $c write
+    lappend log |
+    close $c
+    lrange $log 0 4
+} {a. write | a.b. {{}}} -allow channels,event -setup $setup -ztcl {tclsh keeps the line ends of its two buffers apart}
+test {a write method gets at most -buffersize bytes} {
+    set plan {}
+    set c [chan create write h]
+    fconfigure $c -buffersize 10
+    puts -nonewline $c [string repeat a 25]
+    lappend log |
+    close $c
+    set log
+} {aaaaaaaaaa aaaaaaaaaa | aaaaa} -allow channels -setup $setup
+
 test {seek and tell with a place past the range of a wide integer} {
     proc h {cmd ch args} {
         switch $cmd {

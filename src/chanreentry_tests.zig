@@ -350,3 +350,37 @@ test "chan reentry: the channels of a background fcopy are busy (#2597)" {
         \\lappend out [gets $r2]
     );
 }
+
+test "chan reentry: a transform that keeps its bytes after a driver gave EAGAIN (#2597)" {
+    // The event loop writes the bytes again. The transform gives none, and
+    // the write ends.
+    try both(loops, "{T abc} {R abc} {T abc} {R abc}",
+        \\proc R {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize watch write}}
+        \\  write {
+        \\    lappend ::log [list R [lindex $args 0]]
+        \\    if {[incr ::rw] == 1} {return -code error EAGAIN}
+        \\    return [string length [lindex $args 0]]
+        \\  }
+        \\}}
+        \\proc T {cmd ch args} {switch $cmd {
+        \\  initialize {return {initialize finalize write flush}}
+        \\  write {
+        \\    lappend ::log [list T [lindex $args 0]]
+        \\    if {[incr ::tw] > 9} {error loop}
+        \\    if {$::tw == 1} {return [lindex $args 0]}
+        \\    append ::held [lindex $args 0]; return {}
+        \\  }
+        \\  flush {set h $::held; set ::held {}; return $h}
+        \\}}
+        \\set held {}
+        \\set c [chan create write R]
+        \\fconfigure $c -blocking 0 -translation binary -buffering none
+        \\chan push $c T
+        \\puts -nonewline $c abc
+        \\catch {chan postevent $c write}
+        \\after 20 {set done 1}; vwait done
+        \\close $c
+        \\set log
+    );
+}
