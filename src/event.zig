@@ -234,6 +234,8 @@ pub fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught 
     return runGlobalOf(cur, x, text, null);
 }
 
+/// `held` is a value of `Interp.hold` that has the script. Its hold ends
+/// here, before `leave` can free `x`.
 fn runGlobalOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!?cmds.Caught {
     const frame = x.frame;
     const ns = x.ns;
@@ -244,10 +246,12 @@ fn runGlobalOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!?
             x.frame = frame;
             x.setNs(ns);
         }
+        defer if (held) |v| x.release(v);
         return try cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
     }
     const s = child.enter(cur, x);
     const r = cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
+    if (held) |v| x.release(v);
     x.frame = frame;
     x.setNs(ns);
     // `leave` frees a deleted interpreter when its last call ends.
@@ -287,7 +291,6 @@ pub fn runEvent(cur: *Interp, x: *Interp, text: []const u8) Error!void {
 fn runTimer(cur: *Interp, t: *Timer) Error!void {
     const v = t.held orelse return runEvent(cur, t.it, t.script);
     t.held = null;
-    defer t.it.release(v);
     return runEventOf(cur, t.it, t.script, v);
 }
 
