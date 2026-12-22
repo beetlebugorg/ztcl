@@ -158,3 +158,37 @@ fn realNow(_: ?*anyopaque) i64 {
 fn realSleep(_: ?*anyopaque, us: i64) void {
     std.testing.io.sleep(.fromMicroseconds(us), .awake) catch {};
 }
+
+/// Runs SCRIPT, whose last word makes a command, with the failure of
+/// allocation 0, 1, ... until it gives a result. `testing.allocator`
+/// finds each leak and each double free.
+fn sweep(script: []const u8, setup: []const u8) !void {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var fa = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var it: tcl.Interp = undefined;
+    try it.init(fa.allocator());
+    defer it.deinit();
+    try modelRoot(&it, tmp.dir);
+    _ = try it.eval("package require ztcl::speech");
+    _ = try run(&it, tiny_model);
+    // The name of the command goes in a namespace with a long name, so
+    // its full name is an allocation of the backing allocator.
+    _ = try it.eval("set ns [string repeat n 100000]; namespace eval $ns {}");
+    _ = try it.eval(setup);
+    var n: usize = 0;
+    while (n < 5000) : (n += 1) {
+        fa.fail_index = fa.alloc_index + n;
+        const r = it.eval(script);
+        fa.fail_index = std.math.maxInt(usize);
+        if (r) |_| break else |_| {}
+        // No poller of a stream that did not open stays.
+        try std.testing.expect(!tcl.device.active(&it));
+    }
+    try std.testing.expect(n > 5 and n < 5000);
+}
+
+test "speech: a failed allocation of stream frees the stream one time (ztcl#2597)" {
+    if (!on) return error.SkipZigTest;
+    try sweep("namespace eval $ns {$::m stream -language en -partial a -final b -end c}", "set m [ztcl::speech load $d]");
+}

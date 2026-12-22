@@ -586,20 +586,24 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
         if (!known) return fail(it, "ztcl::speech: unknown language \"{s}\": must be auto or one of the list of \"MODEL info\"", .{l});
     }
     const sh = try gpa.create(StreamH);
-    errdefer gpa.destroy(sh);
-    sh.* = .{ .stream = null, .model = h, .it = it, .partial = try gpa.dupe(u8, partial), .final = try gpa.dupe(u8, final), .end = try gpa.dupe(u8, end), .language = if (language) |l| try gpa.dupe(u8, l) else null, .mode = try gpa.dupe(u8, mode) };
-    cfg.opts.language = sh.language;
-    cfg.opts.mode = sh.mode;
-    sh.stream = stream_mod.Stream.open(std.heap.smp_allocator, h.model, cfg) catch {
-        freeStreamH(sh, gpa);
-        return error.OutOfMemory;
-    };
-    h.refs += 1;
-    device.addPoller(it, .{ .ctx = sh, .poll = pollStream, .close = closeStream }) catch |e| {
+    sh.* = .{ .stream = null, .model = h, .it = it, .partial = &.{}, .final = &.{}, .end = &.{}, .language = null, .mode = &.{} };
+    // The one release for each error below. Each step accepts a record
+    // that is made in part.
+    errdefer {
+        device.removePoller(it, sh);
         stopStream(sh, gpa);
         freeStreamH(sh, gpa);
-        return e;
-    };
+    }
+    sh.partial = try gpa.dupe(u8, partial);
+    sh.final = try gpa.dupe(u8, final);
+    sh.end = try gpa.dupe(u8, end);
+    if (language) |l| sh.language = try gpa.dupe(u8, l);
+    sh.mode = try gpa.dupe(u8, mode);
+    cfg.opts.language = sh.language;
+    cfg.opts.mode = sh.mode;
+    sh.stream = stream_mod.Stream.open(std.heap.smp_allocator, h.model, cfg) catch return error.OutOfMemory;
+    h.refs += 1;
+    try device.addPoller(it, .{ .ctx = sh, .poll = pollStream, .close = closeStream });
     var n: usize = 1;
     var name: []const u8 = undefined;
     while (true) : (n += 1) {
