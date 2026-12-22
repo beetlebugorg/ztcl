@@ -14,7 +14,7 @@ changed files. A change to one check touched four files in three languages.
 
 ## The model
 
-One table, `tools/dev/check/table.tcl`, has each check of ztcl:
+One table, the files of `tools/dev/checks/`, has each check of ztcl:
 
 - the name, and the command (one shell command, which passes with exit 0)
 - the area: a group of checks with the paths that they test

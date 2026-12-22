@@ -148,6 +148,18 @@ zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR
 
 Not run here: it fetches Flight Manual and builds the wasm libraries, which lasts several minutes.
 
+## sizes.tcl
+
+Writes the raw size and the gzip size of each WebAssembly file of a folder as JSON. `site.tcl` runs it, and the plugin of the site puts the sizes in the front page.
+
+```sh
+zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json
+```
+
+```text
+{"ztcl.wasm": {"raw": 4311374, "gzip": 1494559}}
+```
+
 ## site-pdf.tcl
 
 Sets the user pages of the site as one book with `ztcl::typeset` and writes it as a PDF. `site.tcl` runs it. It prints the counts of the layout and fails when a line passes the margin.

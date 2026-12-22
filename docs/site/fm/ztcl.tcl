@@ -1338,7 +1338,32 @@ proc z::kitpage {src path} {
         set cur [string range $text {*}$name]
         set text [string replace $text {*}$all [kitheader $root $cur]]
     }
-    return $text
+    return [sizes $text]
+}
+
+# Puts the size of a WebAssembly file of the build in each
+# <span data-size="FILE raw">...</span> or <span data-size="FILE gzip">...</span>
+# of a static page. tools/docs/sizes.tcl writes zig-out/fm/sizes.json. A
+# build with no such file, or with no FILE in it, keeps the text of the page.
+proc z::sizes {text} {
+    if {[fm::kind zig-out/fm/sizes.json] ne "file"} { return $text }
+    set sizes [json zig-out/fm/sizes.json]
+    set out ""
+    set at 0
+    foreach {- f k v} [regexp -all -inline -indices {<span data-size="([^" ]+) (raw|gzip)">([^<]*)</span>} $text] {
+        set file [string range $text {*}$f]
+        set kind [string range $text {*}$k]
+        if {![dict exists $sizes $file $kind]} { continue }
+        append out [string range $text $at [lindex $v 0]-1] [sizeText [dict get $sizes $file $kind]]
+        set at [expr {[lindex $v 1] + 1}]
+    }
+    return $out[string range $text $at end]
+}
+
+# A count of bytes as a size: "508 KB" or "1.49 MB".
+proc z::sizeText {bytes} {
+    if {$bytes < 1000000} { return "[expr {round($bytes / 1000.0)}] KB" }
+    return "[format %.2f [expr {$bytes / 1000000.0}]] MB"
 }
 
 # The sub-bar of page.html gets the links of z::links. A page of the

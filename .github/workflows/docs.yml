@@ -83,6 +83,8 @@ jobs:
           "$ZTCL" --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl zig-out/fm/ports
           # The time of each entry of changes/, for the Changelog page.
           "$ZTCL" --allow file,channels,exec,clock --tclsh tools/docs/change-times.tcl . zig-out/fm/changes.tsv
+          # The sizes of the WebAssembly files, for the front page.
+          "$ZTCL" --allow file,channels --tclsh tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json
           # The files that tools make and git does not keep (ztcl#2365), as
           # tools/docs/site.tcl makes them: the tables of the module pages,
           # the page of the ztcl program, the WIT page, and the pictures of

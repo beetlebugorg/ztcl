@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# ./dev check: the checks of ztcl, from the one table of
-# tools/dev/check/table.tcl.
+# ./dev check: the checks of ztcl, from the one table in the files of
+# tools/dev/checks/.
 #
 #   ./dev check run                        each check: the gate
 #   ./dev check run -changed origin/main   the checks of the changed areas
