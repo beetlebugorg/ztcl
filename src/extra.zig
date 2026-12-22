@@ -643,12 +643,22 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const base, const index = interp.Interp.splitName(name);
     if (cell == null and index != null) {
         if (try it.findVar(it.frame, base, sub == .set and it.parentNsExists(base))) |c| {
-            if (c.v == .undef) c.v = .{ .arr = try interp.newArray(a) };
-            if (c.v == .traced) try trace.arrayElemOp(it, c, base, index.?);
+            if (c.v == .undef and sub == .set) c.v = .{ .arr = try interp.newArray(a) };
+            if (c.v == .traced and c.v.traced.inner == .undef and sub == .set) c.v.traced.inner = .{ .arr = try interp.newArray(a) };
+            if (c.v == .traced) try trace.arrayElemOp(it, c, base, index.?, false);
         }
         // The trace can delete the variable.
         cell = null;
     }
+    if (cell) |c| if (c.v == .elem) {
+        const e = c.v.elem;
+        if (e.array.v == .traced) {
+            it.traces.shown = name;
+            defer it.traces.shown = null;
+            try trace.arrayElemOp(it, e.array, e.name, e.index, true);
+            cell = try it.findVar(it.frame, name, false);
+        }
+    };
     // Follows LocateArray in generic/tclVar.c of Tcl: array traces fire
     // only on an array or an undefined variable, not on a scalar.
     if (cell != null and cell.?.v == .traced and cell.?.v.traced.inner != .val) try trace.arrayOp(it, cell.?, name);
