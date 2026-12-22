@@ -958,7 +958,7 @@ fn rewriteWrongArgs(it: *Interp, al: *const Alias, name: Value) Error!void {
 
 fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
     try it.checkNative();
-    if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+    if (it.nest >= it.max_nest) return it.levelFail();
     if (al.target == it) {
         it.nest += 1;
         defer it.nest -= 1;

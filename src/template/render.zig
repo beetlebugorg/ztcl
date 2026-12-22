@@ -697,7 +697,7 @@ const Render = struct {
         const id = s.partials.get(name) orelse
             return it.failCode("ZTCL TEMPLATE", "no partial \"{s}\"", .{name});
         try it.checkNative();
-        if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
+        if (it.nest >= it.max_nest) return it.levelFail();
         it.nest += 1;
         defer it.nest -= 1;
         try r.run(&s.tpls.items[id].prog, c);
