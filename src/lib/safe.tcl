@@ -203,8 +203,10 @@ proc ::safe::interpConfigure {args} {
     return
 }
 
+# The name of the array of CHILD. A name with :: would name a variable of
+# another namespace.
 proc ::safe::State {child} {
-    return ::safe::S$child
+    return ::safe::S[string map {:: @N @ @A} $child]
 }
 
 proc ::safe::CheckInterp {child} {
@@ -471,9 +473,10 @@ proc ::safe::interpFindInAccessPath {child path} {
 proc ::safe::interpDelete {child} {
     Log $child "About to delete" NOTICE
     # The safe children of the child go first.
+    set own [string range [State $child] 9 end]
     foreach v [info vars ::safe::S*] {
         set c [string range $v 9 end]
-        if {[llength $c] > [llength $child] && [lrange $c 0 [llength $child]-1] eq $child} {
+        if {[llength $c] > [llength $own] && [lrange $c 0 [llength $own]-1] eq $own} {
             unset -nocomplain $v
         }
     }
