@@ -6039,6 +6039,14 @@ test "oo: next with no next constructor or destructor is an error (#2599)" {
     });
 }
 
+test "oo: destroy gives the result of the destructor (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {destructor {return 7}}; oo::class create B {superclass A; destructor {return x[next]}}; list [[A new] destroy] [[B new] destroy] [A destroy]", "7 x7 {}", null },
+        .{ "oo::class create A {method destroy {} {return x[next]}; destructor {return 7}; method m {} {my destroy}}; list [[A new] destroy] [[A new] m]", "x7 x7", null },
+        .{ "oo::class create A {destructor {return 7}}; A create a; list [rename a {}] [info commands a]", "{} {}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
