@@ -159,8 +159,9 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_wasmrt and @import("../fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("../wasmrt/cmd.zig").closeAll(it);
-    @import("../microvm.zig").closeAll(it);
+    // The programs in a guest end before the guests go away.
     if (comptime exec_supported) proc_mod.abandonAll(it);
+    @import("../microvm.zig").closeAll(it);
     if (comptime cext_mod.supported) cext_mod.drop(it);
     if (cext_mod.drop_hook) |f| f(it);
     // The arena frees the memory of the mounts.
@@ -557,8 +558,9 @@ pub fn deinit(it: *Interp) void {
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_wasmrt and @import("../fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("../wasmrt/cmd.zig").closeAll(it);
-    @import("../microvm.zig").closeAll(it);
+    // The programs in a guest end before the guests go away.
     if (comptime exec_supported) proc_mod.abandonAll(it);
+    @import("../microvm.zig").closeAll(it);
     if (comptime cext_mod.supported) cext_mod.drop(it);
     if (cext_mod.drop_hook) |f| f(it);
     if (comptime fs_supported) {

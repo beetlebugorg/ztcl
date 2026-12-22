@@ -138,7 +138,13 @@ fn takeWake(j: *Job) void {
             return;
         }
         switch (b[i]) {
-            'k' => j.kill(),
+            'k' => {
+                j.kill();
+                // No script reads the rest of the output, and a channel
+                // that is still open can have a full socket.
+                j.obuf.clearRetainingCapacity();
+                j.opos = 0;
+            },
             'r' => if (!j.exited.load(.acquire)) j.link.put(vmagent.t_resize, b[i + 1 .. i + 5]),
             's' => if (!j.exited.load(.acquire)) j.link.put(vmagent.t_signal, b[i + 1 .. i + 2]),
             else => {},
@@ -309,7 +315,7 @@ pub fn start(it: *Interp, connect: vmexec.Connect, vm: []const u8, p: *const pro
     if (p.timeout_ms > 0) j.deadline = vmexec.nowMs() + p.timeout_ms;
     j.thread = std.Thread.spawn(.{ .stack_size = sys.small_stack }, threadMain, .{j}) catch
         return it.fail("couldn't start a thread for the pty", .{});
-    return .{ .job = .{ .ctx = j, .pids = &j.pids, .vt = &vtable, .pty = &ops }, .fd = sp[0] };
+    return .{ .job = .{ .ctx = j, .pids = &j.pids, .vt = &vtable, .pty = &ops, .owner = if (fresh) |f| f.it else null }, .fd = sp[0] };
 }
 
 const vtable: proc.Job.VTable = .{ .detach = detach, .wait = wait, .kill = kill, .done = isDone, .free = free };
