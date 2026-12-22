@@ -90,7 +90,9 @@ fn run() u32 {
     it.output = .{ .write = write };
     it.hosts.clock = pi.timer.clock;
     it.hosts.event = pi.timer.event;
-    it.allow(@backingInt(Capability.clock) | @backingInt(Capability.event)) catch {
+    // The bytes of `ztcl::crypto random` come from the hardware RNG.
+    it.hosts.random = .{ .fill = pi.rng.hostFill };
+    it.allow(@backingInt(Capability.clock) | @backingInt(Capability.event) | @backingInt(Capability.random)) catch {
         uart.write("tclos: no memory for the capabilities\n");
         return 1;
     };
