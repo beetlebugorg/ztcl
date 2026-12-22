@@ -232,3 +232,23 @@ test "a link to an element runs the traces of the array at level 9.1 only (ztcl#
     try checkAt(.v8_6, script, "{d {} write} {d {} write}");
     try checkAt(.v9_1, script, "{d d write} {d d write} {d d read} {d d write} {d d write} {d d unset}");
 }
+
+test "upvar to a name of a namespace makes a variable of the namespace (ztcl#2599)" {
+    const code = " m o] $m [dict get $o -errorcode]";
+    try check(&.{
+        .{ "set x 1; proc p {} {upvar 0 ::x ::y; set ::y 5}; p; list $x $y", "5 5" },
+        .{ "set x 1; upvar 0 x ::y; set y 5; list $x [info vars ::y]", "5 ::y" },
+        .{ "array set a {1 x}; proc p {} {upvar 0 ::a ::u; upvar 0 ::a(1) ::w}; p; list $u(1) $w", "x x" },
+        .{ "namespace eval n {variable x 7}; proc p {} {upvar 0 ::n::x n::y}; p; set n::y", "7" },
+        // A name with a namespace counts from the frame of the level.
+        .{ "namespace eval n::k {variable v 1}; namespace eval n {proc p {} {::q}}; proc q {} {upvar 1 k::v z; set z}; n::p", "1" },
+        .{ "proc p {} {set z 1; upvar 0 z ::u}; list [catch p" ++ code, "1 {bad variable name \"::u\": can't create namespace variable that refers to procedure variable} {TCL UPVAR INVERTED}" },
+        .{ "proc p {} {set z(1) 1; upvar 0 z(1) ::u}; list [catch p" ++ code, "1 {bad variable name \"::u\": can't create namespace variable that refers to procedure variable} {TCL UPVAR INVERTED}" },
+        .{ "proc p {} {set z 1; q}; proc q {} {upvar 1 z y; upvar 0 y ::u}; list [catch p" ++ code, "1 {bad variable name \"::u\": can't create namespace variable that refers to procedure variable} {TCL UPVAR INVERTED}" },
+        .{ "set x 1; list [catch {upvar 0 x ::x}" ++ code, "1 {can't upvar from variable to itself} {TCL UPVAR SELF}" },
+        .{ "set x 1; set u 2; proc p {} {upvar 0 ::x ::u}; list [catch p" ++ code, "1 {variable \"::u\" already exists} {TCL UPVAR EXISTS}" },
+        .{ "set x 1; trace add variable u read x; proc p {} {upvar 0 ::x ::u}; list [catch p" ++ code, "1 {variable \"::u\" has traces: can't use for upvar} {TCL UPVAR TRACED}" },
+        .{ "set x 1; list [catch {upvar 0 x nosuch::y}" ++ code, "1 {can't create \"nosuch::y\": parent namespace doesn't exist} {TCL LOOKUP VARNAME nosuch::y}" },
+        .{ "set v 1; list [catch {upvar 0 v(1) z}" ++ code, "1 {can't access \"v(1)\": variable isn't array} {TCL LOOKUP VARNAME v}" },
+    });
+}

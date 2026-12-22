@@ -1490,6 +1490,7 @@ pub const Interp = struct {
     pub const lazyLookup = vars_part.lazyLookup;
     pub const linkGlobalSlot = vars_part.linkGlobalSlot;
     pub const linkVar = vars_part.linkVar;
+    pub const inNamespace = vars_part.inNamespace;
     pub const splitName = vars_part.splitName;
     pub const readRef = vars_part.readRef;
     pub const getElem = vars_part.getElem;
