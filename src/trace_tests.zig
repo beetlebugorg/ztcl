@@ -394,6 +394,15 @@ test "a trace of an element that unsets another element keeps the value (ztcl#25
     });
 }
 
+test "a trace that unsets its element and sets it again gives the new value (ztcl#2599)" {
+    const start = "proc t args {unset ::a(x); set ::a(x) new}; set a(x) 1; ";
+    try check(&.{
+        .{ start ++ "trace add variable a(x) {read write} t; list [set a(x)] [catch {trace info variable a(x)} m] $m", "new 0 {}" },
+        .{ start ++ "trace add variable a {read write} t; list [set a(x)] [set a(x) 2] [append a(x) 2] [lappend a(x) 2] [info exists a(x)]", "new new new new 1" },
+        .{ "proc t args {unset ::a; set ::a(x) new}; set a(x) 1; trace add variable a(x) write t; list [set a(x) 2] [set a(x)]", "{} new" },
+    });
+}
+
 test "the unset traces of an array run for a missing element with a trace or a link (ztcl#2599)" {
     const start = "set r {}; proc log args {lappend ::r $args}; ";
     try check(&.{
