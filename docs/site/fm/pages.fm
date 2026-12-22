@@ -62,6 +62,8 @@ docs/capi/format.md capi/format/ "Tcl C API: numbers and formats"
 docs/capi/handlers.md capi/handlers/ "Tcl C API: handlers and data of an interpreter"
 docs/capi/token.md capi/token/ "Tcl C API: command tokens and traces"
 docs/capi/limits.md capi/limits/ "Tcl C API: limits"
+docs/capi/trace.md capi/trace/ "Tcl C API: variable traces and upvar"
+docs/capi/regexp.md capi/regexp/ "Tcl C API: regular expressions"
 docs/webassembly.md webassembly/ WebAssembly
 docs/dom.md dom/ "Tcl in a web page"
 group Tools
