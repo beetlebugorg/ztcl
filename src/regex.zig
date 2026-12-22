@@ -15,7 +15,7 @@
 //! program of the rest, reversed, from the end of the span gives the
 //! starts where the rest matches. The split is the last (or the first)
 //! position in both, so it takes two passes over the span. The compute
-//! limit bounds each pass.
+//! limit bounds each pass, and the compile of a large pattern (`charge`).
 //!
 //! In the program, a back reference is a copy of its group with no
 //! assertion. So the program matches each text that the pattern matches,
@@ -114,6 +114,40 @@ fn classHas(cl: Class, c: u21) bool {
     };
 }
 
+/// The characters below 256 of each class, and of `\w`.
+const class_bits: [std.enums.values(Class).len][4]u64 = blk: {
+    @setEvalBranchQuota(200_000);
+    var out: [std.enums.values(Class).len][4]u64 = @splat(@splat(0));
+    for (std.enums.values(Class)) |cl| {
+        for (0..256) |c| if (classHas(cl, c)) {
+            out[@backingInt(cl)][c >> 6] |= 1 << (c & 63);
+        };
+    }
+    break :blk out;
+};
+const word_bits: [4]u64 = blk: {
+    @setEvalBranchQuota(20_000);
+    var out: [4]u64 = @splat(0);
+    for (0..256) |c| if (ucd.isWordChar(c)) {
+        out[c >> 6] |= 1 << (c & 63);
+    };
+    break :blk out;
+};
+
+/// The steps of a compile that cost no compute units. A usual pattern
+/// needs less, so its cost is the same when the cache has it.
+const free_steps = 1024;
+
+/// Adds `n` steps of a compile to `steps`, and charges the steps above
+/// `free_steps` as those of a search: 32 for one compute unit.
+fn charge(it: *Interp, steps: *u64, n: u64) Error!void {
+    steps.* += n;
+    if (steps.* < free_steps + 32) return;
+    const cost = (steps.* - free_steps) / 32;
+    steps.* -= cost * 32;
+    try it.spendUnits(cost);
+}
+
 const Set = struct {
     bits: [4]u64 = @splat(0),
     ranges: std.ArrayList(Range) = .empty,
@@ -142,7 +176,10 @@ const Set = struct {
 
     fn addRange(s: *Set, a: std.mem.Allocator, lo: u21, hi: u21) !void {
         var c = lo;
-        while (c <= hi and c < 256) : (c += 1) s.bits[c >> 6] |= @as(u64, 1) << @intCast(c & 63);
+        while (c <= hi and c < 256) : (c = (c | 63) + 1) {
+            const last = @min(hi, c | 63);
+            s.bits[c >> 6] |= @as(u64, std.math.maxInt(u64)) >> @intCast(63 - (last - c)) << @intCast(c & 63);
+        }
         if (hi < 256) return;
         const n = s.ranges.items.len;
         if (n > 0 and lo == s.ranges.items[n - 1].hi + 1) {
@@ -153,25 +190,23 @@ const Set = struct {
     /// Adds the other case forms of the characters of the range. As in
     /// Tcl, the forms are those of the character of the pattern: `k` does
     /// not match the Kelvin sign U+212A, and U+212A matches `k`.
-    fn addForms(s: *Set, a: std.mem.Allocator, lo: u21, hi: u21) !void {
+    fn addForms(s: *Set, p: *Parser, lo: u21, hi: u21) Error!void {
         var c = lo;
-        while (ucd.nextCased(c, hi)) |k| : (c = k + 1) {
-            for (ucd.caseForms(k)) |f| if (f < lo or f > hi) try s.addRange(a, f, f);
+        var steps: u64 = 0;
+        while (ucd.nextCased(c, hi, &steps)) |k| : (c = k + 1) {
+            for (ucd.caseForms(k)) |f| if (f < lo or f > hi) try s.addRange(p.it.alloc(), f, f);
         }
+        try charge(p.it, &p.steps, steps);
     }
 
     fn addClass(s: *Set, cl: Class) void {
         s.classes |= @as(u16, 1) << @backingInt(cl);
-        for (0..256) |i| {
-            if (classHas(cl, @intCast(i))) s.bits[i >> 6] |= @as(u64, 1) << @intCast(i & 63);
-        }
+        for (&s.bits, class_bits[@backingInt(cl)]) |*b, x| b.* |= x;
     }
 
     fn addWord(s: *Set) void {
         s.word = true;
-        for (0..256) |i| {
-            if (ucd.isWordChar(@intCast(i))) s.bits[i >> 6] |= @as(u64, 1) << @intCast(i & 63);
-        }
+        for (&s.bits, word_bits) |*b, x| b.* |= x;
     }
 };
 
@@ -324,6 +359,8 @@ pub const Regex = struct {
     /// (`Matcher.splitEnd`): null for a part with a lookahead or a back
     /// reference.
     parts: std.AutoHashMapUnmanaged(PartKey, ?*Part) = .empty,
+    /// The steps that made `parts`, for `charge`.
+    part_steps: u64 = 0,
     /// The whole program as a part, for the DFA of `Matcher.oneStart`,
     /// and for the ends of `Matcher.otherEnd`.
     whole: ?*Part = null,
@@ -485,8 +522,10 @@ const PartKey = struct { items: usize, len: usize, rev: bool };
 /// each concatenation in reverse order for a run from the end of a span
 /// toward its start. Null when a node has a lookahead or a back
 /// reference.
-fn partProg(a: std.mem.Allocator, items: []const *Node, rev: bool) std.mem.Allocator.Error!?[]const Inst {
+/// Adds the count of its instructions to `steps`.
+fn partProg(a: std.mem.Allocator, items: []const *Node, rev: bool, steps: *u64) std.mem.Allocator.Error!?[]const Inst {
     var list: std.ArrayList(Inst) = .empty;
+    defer steps.* += list.items.len;
     var k: usize = 0;
     while (k < items.len) : (k += 1) {
         const x = if (rev) items[items.len - 1 - k] else items[k];
@@ -526,7 +565,11 @@ fn emitPart(a: std.mem.Allocator, list: *std.ArrayList(Inst), n: *const Node, re
             for (jumps.items) |j| list.items[j].jmp = @intCast(list.items.len);
         },
         .repeat => |r| {
-            for (0..r.min) |_| if (!try emitPart(a, list, r.sub, rev)) return false;
+            for (0..r.min) |_| {
+                const start = list.items.len;
+                if (!try emitPart(a, list, r.sub, rev)) return false;
+                if (list.items.len == start) break;
+            }
             if (r.max == inf) {
                 const sp: u32 = @intCast(list.items.len);
                 try list.append(a, .{ .split = .{ .first = 0, .second = 0 } });
@@ -711,6 +754,8 @@ const Parser = struct {
     depth: u32 = 0,
     info: u16 = 0,
     has_backref: bool = false,
+    /// The steps of the compile, for `charge`.
+    steps: u64 = 0,
 
     fn fail(p: *Parser, code: []const u8) Error {
         const a = p.it.alloc();
@@ -778,12 +823,12 @@ const Parser = struct {
     }
 
     fn charNode(p: *Parser, c: u21) Error!*Node {
-        if (p.opts.nocase and ucd.nextCased(c, c) != null) {
+        if (p.opts.nocase and ucd.hasForms(c)) {
             const a = p.it.alloc();
             const s = try a.create(Set);
             s.* = .{};
             try s.addRange(a, c, c);
-            try s.addForms(a, c, c);
+            try s.addForms(p, c, c);
             return p.node(.{ .kind = .{ .set = s } });
         }
         return p.node(.{ .kind = .{ .char = c } });
@@ -1363,7 +1408,7 @@ const Parser = struct {
             }
             if (lo != hi) p.info |= Info.unport;
             try s.addRange(a, lo, hi);
-            if (p.opts.nocase) try s.addForms(a, lo, hi);
+            if (p.opts.nocase) try s.addForms(p, lo, hi);
         }
         return p.node(.{ .kind = .{ .set = s } });
     }
@@ -1396,6 +1441,11 @@ const Emitter = struct {
     }
 
     fn emit(e: *Emitter, n: *Node) Error!void {
+        // `startOf` reads 256 characters of a set.
+        try charge(e.p.it, &e.p.steps, if (n.kind == .set) 8 else 1);
+        // A copy has no assert, so this node has no instruction. Copies
+        // of empty groups in each other can double at each level.
+        if (e.copy and n.max_len == 0) return;
         switch (n.kind) {
             .empty => {},
             .char => |c| _ = try e.add(.{ .char = c }),
@@ -1442,7 +1492,11 @@ const Emitter = struct {
                 for (jumps.items) |j| e.prog.items[j].jmp = e.here();
             },
             .repeat => |r| {
-                for (0..r.min) |_| try e.emit(r.sub);
+                for (0..r.min) |_| {
+                    const start = e.here();
+                    try e.emit(r.sub);
+                    if (e.here() == start) break;
+                }
                 if (r.max == inf) {
                     const sp = try e.add(.{ .split = .{ .first = 0, .second = 0 } });
                     try e.emit(r.sub);
@@ -1605,6 +1659,7 @@ fn readDirector(p: *Parser) Error!void {
 fn compileNew(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
     const src = try decodeAll(it, pat);
     var p: Parser = .{ .it = it, .src = src, .opts = opts };
+    try charge(it, &p.steps, src.len);
     try readDirector(&p);
     var root: *Node = undefined;
     if (p.opts.syntax == .literal) {
@@ -2529,12 +2584,13 @@ pub const Matcher = struct {
         if (m.re.parts.get(key)) |p| return p;
         // Each allocation comes before the entry, so an error of the
         // memory leaves no entry with a part that is not whole.
-        const part: ?*Part = if (try partProg(a, items, rev)) |prog| blk: {
+        const part: ?*Part = if (try partProg(a, items, rev, &m.re.part_steps)) |prog| blk: {
             const p = try a.create(Part);
             p.* = .{ .prog = prog, .asserts = assertBits(prog) };
             break :blk p;
         } else null;
         try m.re.parts.put(a, key, part);
+        try charge(m.it, &m.re.part_steps, items.len);
         return part;
     }
 

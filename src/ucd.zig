@@ -146,29 +146,52 @@ pub fn caseForms(c: u21) [3]u21 {
     return .{ longLower(c), if (up == c) longUpper(c) else up, toTitle(c) };
 }
 
-/// The uppercase form of `c` that `toUpper` leaves out, or `c`. Only U+DF
-/// and letters from U+19B to U+29E have one. It is the letter of the
-/// ranges below with the lowercase form `c`.
-fn longUpper(c: u21) u21 {
-    if (c != 0xDF and (c < 0x19B or c > 0x29E)) return c;
-    for ([_][2]u21{ .{ 0x1E9E, 0x1E9E }, .{ 0x2C62, 0x2C7F }, .{ 0xA78D, 0xA7E2 } }) |r| {
-        var u = r[0];
-        while (u <= r[1]) : (u += 1) if (toLower(u) == c) return u;
+/// The first and the last letter with an entry in `long_upper`.
+const long_first = 0x19B;
+const long_last = 0x29E;
+
+/// The uppercase forms that `toUpper` leaves out, or 0: the letters of
+/// the ranges below, by their lowercase form.
+const long_upper: [long_last - long_first + 1]u16 = blk: {
+    @setEvalBranchQuota(10_000);
+    var out: [long_last - long_first + 1]u16 = @splat(0);
+    for ([_][2]u21{ .{ 0x2C62, 0x2C7F }, .{ 0xA78D, 0xA7E2 } }) |r| {
+        for (r[0]..r[1] + 1) |u| {
+            const c = toLower(@intCast(u));
+            if (c >= long_first and c <= long_last) out[c - long_first] = @intCast(u);
+        }
     }
-    return c;
+    break :blk out;
+};
+
+/// The uppercase form of `c` that `toUpper` leaves out, or `c`.
+fn longUpper(c: u21) u21 {
+    if (c == 0xDF) return 0x1E9E;
+    if (c < long_first or c > long_last) return c;
+    const u = long_upper[c - long_first];
+    return if (u == 0) c else u;
+}
+
+/// True when `c` has another case form.
+pub fn hasForms(c: u21) bool {
+    for (caseForms(c)) |f| if (f != c) return true;
+    return false;
 }
 
 /// The first character of `from..to` with another case form, or null.
-pub fn nextCased(from: u21, to: u21) ?u21 {
+/// Adds the count of the characters and the blocks that it reads to
+/// `steps`.
+pub fn nextCased(from: u21, to: u21, steps: *u64) ?u21 {
     // The block of U+3400 has no letter with a case.
     const none = case_table.blocks[0x3400 >> 7];
     var c = from;
     while (c <= to and c < case_table.end) {
-        if (c & 127 == 0 and case_table.blocks[c >> 7] == none) {
-            c += 128;
+        steps.* += 1;
+        if (case_table.blocks[c >> 7] == none) {
+            c = (c | 127) + 1;
             continue;
         }
-        for (caseForms(c)) |f| if (f != c) return c;
+        if (hasForms(c)) return c;
         c += 1;
     }
     return null;
