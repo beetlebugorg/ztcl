@@ -5239,6 +5239,41 @@ test "regexp: a literal that each match needs, missing, found, after -start, and
     });
 }
 
+/// A case of `checkOo`: the script, the result of Tcl 9.1, and the
+/// result of Tcl 8.6, or null when it is the same.
+const OoCase = struct { []const u8, []const u8, ?[]const u8 };
+
+fn checkOo(cases: []const OoCase) !void {
+    for (cases) |c| for ([_]tcl.interp.TclVersion{ .v9_1, .v8_6 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        it.compute_limit = 10_000_000;
+        const got = if (it.eval(c[0])) |r| try it.str(r) else |e| switch (e) {
+            error.TclError => try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)}),
+            else => return e,
+        };
+        const want = if (v == .v9_1) c[1] else c[2] orelse c[1];
+        std.testing.expectEqualStrings(want, got) catch |e| {
+            std.debug.print("level {s}, script: {s}\n", .{ @tagName(v), c[0] });
+            return e;
+        };
+    };
+}
+
+test "oo: an export in a mixin does not change the methods of the class (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {method k {} {return Ak}}; oo::class create M {unexport k}; A create a; oo::objdefine a mixin M; list [a k] [info object methods a -all]", "Ak {destroy k}", null },
+        .{ "oo::class create A {method K {} {return Ak}}; oo::class create M {export K}; A create a; oo::objdefine a mixin M; list [catch {a K} m] $m [info object methods a -all]", "1 {unknown method \"K\": must be destroy} destroy", null },
+        .{ "oo::class create A {method k {} {return Ak}; unexport k}; oo::class create M {method k {} {list Mk [catch next m] $m}}; A create a; oo::objdefine a mixin M; a k", "Mk 1 {no next method implementation}", null },
+        .{ "oo::class create A {method k {} {return Ak}}; oo::class create M {method k {} {return [list Mk [next]]}; unexport k}; A create a; oo::objdefine a mixin M; oo::objdefine a export eval; a k", "Ak", null },
+        .{ "oo::class create M {export K}; oo::class create A {mixin M; method K {} {return Ak}}; A create a; list [catch {a K} m] $m [info object methods a -all] [info class methods A -all]", "1 {unknown method \"K\": must be destroy} destroy {K destroy}", "1 {unknown method \"K\": must be K or destroy} {K destroy} {K destroy}" },
+        .{ "oo::class create A {method k {} {return Ak}}; oo::class create M {method k {} {return Mk}}; A create a; oo::objdefine a mixin M; oo::objdefine a unexport k; list [catch {a k} m] $m", "0 Mk", "1 {unknown method \"k\": must be destroy}" },
+        .{ "oo::class create S {method k {} {return Sk}; unexport k}; oo::class create A {superclass S; method k {} {next}}; oo::class create B {superclass A; unexport k}; oo::class create C {superclass A; export k}; B create b; list [[A new] k] [catch {b k} m] $m [[C new] k]", "Sk 1 {unknown method \"k\": must be destroy} Sk", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
