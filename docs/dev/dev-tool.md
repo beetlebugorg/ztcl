@@ -214,7 +214,7 @@ A pass does these steps:
 5. It runs the basic checks of `tools/dev/lander/checks.tcl`, and the Docs proof for a change of the Docs build. A failed proof runs again when main has moved, since a change on main can fix it.
 6. It pushes the stack to main. Then it logs LANDED, comments on each issue that a commit names, and deletes the branches. A commit can name a picture of the repository with a line `Shot: PATH`. The comment on each issue that the commit names then shows the picture, at the landed commit. Add a picture to a repository only for its own use, never only for an issue. `./dev lander shots REPO BASE TIP N` prints the pictures of a comment.
 
-A skip goes to the events log once for each branch and tip.
+A skip goes to the events log once for each branch and tip. When the branch needs a change, such as a missing test or a conflict, each issue that its commits name gets one comment with the reason. A branch that waits for a freeze to end or for a Docs run gets no comment.
 
 The basic checks are a table. Each row has a name, the repositories of the row, and a body that gives the reason of a skip:
 

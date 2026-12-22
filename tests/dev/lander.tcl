@@ -8,7 +8,9 @@
 # - a change of src/ with a test and a changes/ entry lands, and its
 #   branch goes away;
 # - a change of src/ with no test, and a branch that adds a symbolic
-#   link, stay with one SKIP line each, also after a second pass;
+#   link, stay with one SKIP line each, also after a second pass, and the
+#   issue of the first one gets one comment with the reason;
+# - a branch that waits for a freeze to end gets no comment;
 # - a branch whose commits are on main goes away with a GONE line;
 # - two branches that each add a line to src/tests.zig at the same place
 #   both land (the union of the conflict);
@@ -52,7 +54,11 @@ proc wfile {path text} {
 proc g {dir args} { exec git -C $dir {*}$args 2>@1 }
 
 # The work tree of the test: a clone of the bare origin.
-set origin [file join $tmp origin.git]
+# Its path has the form of an address of GitHub, so the pass finds the
+# name OWNER/REPO and comments with the stand-in for gh below. Windows has
+# no stand-in, and its path has no such name.
+set origin [file join $tmp {*}[expr {$tcl_platform(platform) eq "windows" ? {origin.git} : {github.com OWNER REPO.git}}]]
+file mkdir [file dirname $origin]
 set wc [file join $tmp wc]
 exec git init -q --bare -b main $origin
 exec git clone -q $origin $wc 2>@1
@@ -104,7 +110,7 @@ proc onMain {path} {
 
 # 1. Good, no test, link, and a second import of src/tests.zig.
 branch land/good "Add b" [list src/b.zig "pub fn b() u8 {\n    return 2;\n}\n\ntest \"b\" {}\n" changes/b.md "Add b.\n"]
-branch land/notest "Add c" [list src/c.zig "pub fn c() u8 {\n    return 3;\n}\n" changes/c.md "Add c.\n"]
+branch land/notest "Add c\n\nPart of #77" [list src/c.zig "pub fn c() u8 {\n    return 3;\n}\n" changes/c.md "Add c.\n"]
 branch land/link "Add a link" {} link
 branch land/imp1 "Import one" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\n" src/one.zig "test \"one\" {}\n" changes/one.md "One.\n"]
 branch land/imp2 "Import two" [list src/tests.zig "test \"a\" {}\ntest \"two\" {}\n" src/two.zig "test \"two\" {}\n" changes/two.md "Two.\n"]
@@ -130,6 +136,21 @@ foreach {b rc0 why} {
     check "identity: $b" [list $rc [string match $why $out]] [list $rc0 1]
 }
 
+# A stand-in for gh writes the arguments of each call into a file.
+set ghlog [file join $tmp gh.log]
+wfile $ghlog ""
+if {$tcl_platform(platform) ne "windows"} {
+    wfile $tmp/bin/gh "#!/bin/sh\necho \"\$@\" >> '$ghlog'\n"
+    file attributes $tmp/bin/gh -permissions 0755
+    set env(PATH) $tmp/bin:$env(PATH)
+}
+proc said {n} {
+    set f [open $::ghlog]
+    set t [read $f]
+    close $f
+    regexp -all "issue comment $n " $t
+}
+
 lassign [dev lander once t] rc out
 check "pass 1: exit code" $rc 0
 check "pass 1: good is on main" [onMain src/b.zig] 1
@@ -141,6 +162,12 @@ check "pass 1: two SKIP lines" [llength [events SKIP]] 2
 
 lassign [dev lander once t] rc out
 check "pass 2: no new SKIP line" [llength [events SKIP]] 2
+if {$tcl_platform(platform) ne "windows"} {
+    # Two passes give one comment, on the issue that the commit names.
+    check "skip: one comment on the issue" [said 77] 1
+    set f [open $ghlog]; set t [read $f]; close $f
+    check "skip: the comment has the branch and the reason" [string match "*did not land `land/notest` at *no test*" $t] 1
+}
 
 # 2. A branch with each commit on main already goes away.
 g $wc fetch -q origin
@@ -166,7 +193,7 @@ g $wc push -q origin :refs/heads/land/imp4
 
 # 3. With a freeze file, only land/fix-* lands.
 wfile [file join $tmp work freeze-t] "main is red\n"
-branch land/later "Add d" [list changes/d.md "Add d.\n"]
+branch land/later "Add d\n\nPart of #78" [list changes/d.md "Add d.\n"]
 branch land/fix-red "Fix the red main\n\nFixes main: main is red" [list changes/e.md "Fix.\n"]
 branch land/fix-other "Add f" [list changes/f.md "F.\n"]
 lassign [dev lander once t] rc out
@@ -174,6 +201,7 @@ check "freeze: the fix lands" [onMain changes/e.md] 1
 check "freeze: the other branch waits" [onMain changes/d.md] 0
 check "freeze: a fix branch that names no failure waits" [onMain changes/f.md] 0
 check "freeze: the branches that stay" [heads] {fix-other later link notest}
+check "freeze: no comment on the issue of a branch that waits" [said 78] 0
 g $wc push -q origin :refs/heads/land/fix-other
 
 # 3b. A failed run of GitHub on main freezes the lands at the next pass,
@@ -229,6 +257,28 @@ g $wc push -q origin v1.0.0-beta.5
 g $wc tag -d v1.0.0-beta.5
 check "next: past a skipped release" [lindex [dev lander next t] 1] v1.0.0-beta.6
 wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\n"
+
+namespace eval dev::lander {}
+set f [open $top/tools/dev/lander/pass.tcl]
+set src [read $f]
+close $f
+regexp {\nproc dev::lander::publicWhy .*?\n\}\n} $src proc
+eval $proc
+# What a public comment says: the output of a script, a path of the host,
+# and an email never get into it, and a branch that waits gives no comment.
+foreach {why want} {
+    "no test" "no test"
+    "fails tools/check-repo.tcl: error: /home/me/x" "the check tools/check-repo.tcl fails"
+    "the checks do not load: couldn't read file \"/home/me/x\"" "the checks of tools/dev/checks do not load"
+    "the author of 12ab is Me <me@example.org>, not You <you@example.org>" "the author of a commit is not the owner"
+    "a new rule: /home/me" "a basic check fails"
+    "frozen: no" ""
+    "docs run pending" ""
+    "the rebase failed" ""
+    "conflict" "a conflict with main or with a branch before it in the queue"
+} {
+    check "public: $why" [dev::lander::publicWhy $why] $want
+}
 
 # The repo check of a repository (tools/check-repo.tcl) runs on the tip.
 set repocheck "set w FORB; append w IDDEN\nif {!\[catch {exec git grep -q \$w}\]} { puts stderr \"error: a file has the word\"; exit 1 }\n"

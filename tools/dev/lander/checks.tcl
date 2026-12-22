@@ -230,8 +230,10 @@ dev::lander::rule zigfmt * {
         file mkdir [file join $tmp [file dirname $f]]
         dev::write [file join $tmp $f] [gitOrFail $c show [dict get $c tip]:$f]\n
     }
-    set bad [catch {exec zig fmt --check {*}[lmap f $zf {file join $tmp $f}] 2>@1}]
+    set bad [catch {exec zig fmt --check {*}[lmap f $zf {file join $tmp $f}] 2>@1} out]
     file delete -force $tmp
+    # The output names each bad file. With none, zig itself failed.
+    if {$bad && [string first fmt-[pid] $out] < 0} { return "zig fmt did not run" }
     return [expr {$bad ? "zig fmt" : ""}]
 }
 

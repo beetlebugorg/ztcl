@@ -18,7 +18,9 @@
 #    each branch (tools/dev/ledger.tcl), comment on each issue that a
 #    commit names, and delete the branches.
 #
-# A skip goes to the events log once for each branch and tip.
+# A skip goes to the events log once for each branch and tip, and a branch
+# that needs a change of its author gets a comment with the reason on each
+# issue that its commits name.
 
 namespace eval dev::lander {}
 
@@ -52,27 +54,28 @@ proc dev::lander::union {path} {
 }
 
 # Rebases the branch `b` on `onto` in the worktree, with the known
-# resolutions. Gives 1 when the rebase ends.
+# resolutions. Gives "" when the rebase ends, "conflict", or "the rebase
+# failed" for an error of git with no conflict, such as a full disk.
 proc dev::lander::rebase {c b onto} {
     git $c checkout -q -B q $b
-    if {![catch {gitOrFail $c rebase -q $onto}]} { return 1 }
+    if {![catch {gitOrFail $c rebase -q $onto}]} { return "" }
     for {set i 0} {$i < 8} {incr i} {
         set u [lsearch -all -inline -not [split [git $c diff --name-only --diff-filter=U] \n] ""]
-        if {![llength $u]} { break }
+        if {![llength $u]} { return "the rebase failed" }
         foreach f $u {
             switch -- [resolvable $f] {
                 ours { gitOrFail $c checkout -q --ours -- $f }
                 union {
                     gitOrFail $c checkout --conflict=diff3 -- $f
-                    if {![union [file join [dict get $c dir] $f]]} { return 0 }
+                    if {![union [file join [dict get $c dir] $f]]} { return conflict }
                 }
-                default { return 0 }
+                default { return conflict }
             }
             gitOrFail $c add $f
         }
-        if {![catch {exec env GIT_EDITOR=true git -C [dict get $c dir] rebase --continue 2>@1}]} { return 1 }
+        if {![catch {exec env GIT_EDITOR=true git -C [dict get $c dir] rebase --continue 2>@1}]} { return "" }
     }
-    return 0
+    return conflict
 }
 
 # The proof of a branch that changes the Docs build: a green run of the
@@ -118,10 +121,10 @@ proc dev::lander::proof {c name} {
     }
 }
 
-# The issues that the commit messages of a range name.
-proc dev::lander::issuesOf {c from} {
+# The issues that the commit messages of the range FROM..TO name.
+proc dev::lander::issuesOf {c from {to HEAD}} {
     set ns {}
-    foreach {- n} [regexp -all -nocase -inline {(?:closes|fixes|refs|part of) #([0-9]+)} [git $c log --format=%B $from..HEAD]] {
+    foreach {- n} [regexp -all -nocase -inline {(?:closes|fixes|refs|part of) #([0-9]+)} [git $c log --format=%B $from..$to]] {
         lappend ns $n
     }
     lsort -integer -unique $ns
@@ -220,11 +223,10 @@ proc dev::lander::pass {repo {dry 0}} {
                 }
                 continue
             }
-            set why conflict
-            set ok [rebase $c $b $before]
-            if {$ok} { set why [basic $c] }
-            if {$ok && $why eq ""} { set why [proof $c $name] }
-            if {$ok && $why eq ""} {
+            set why [rebase $c $b $before]
+            if {$why eq ""} { set why [basic $c] }
+            if {$why eq ""} { set why [proof $c $name] }
+            if {$why eq ""} {
                 git $c checkout -q --detach q
                 lappend landed $name
             } else {
@@ -235,7 +237,7 @@ proc dev::lander::pass {repo {dry 0}} {
         }
         if {$dry} {
             foreach s $skipped { puts "dry: skip [lindex $s 0] ([lindex $s 1])" }
-        } else {
+        } elseif {![llength $landed]} {
             logSkips $c $repo $skipped
         }
         if {![llength $landed]} { return {} }
@@ -247,6 +249,7 @@ proc dev::lander::pass {repo {dry 0}} {
         git $c fetch -q origin main
         if {[git $c rev-parse origin/main] ne $base && [catch {gitOrFail $c rebase -q origin/main}]} {
             event SKIP $repo "main moved and the stack does not rebase"
+            logSkips $c $repo $skipped
             return {}
         }
         gitOrFail $c push -q origin HEAD:refs/heads/main
@@ -260,6 +263,8 @@ proc dev::lander::pass {repo {dry 0}} {
                 catch {exec gh issue comment $n -R $slug -b $text 2>@1}
             }
         }
+        # After the push, so that the comments do not hold up the stack.
+        logSkips $c $repo $skipped
         # The row of each branch in the ledger (tools/dev/ledger.tcl). It
         # never stops the pass.
         foreach name $landed {
@@ -285,8 +290,63 @@ proc dev::lander::logSkips {c repo skipped} {
     foreach s $skipped {
         lassign $s name why
         set key "$name@[git $c rev-parse --short origin/$name] $why"
+        # The full hash: git can make the short one longer.
+        set at "$name@[git $c rev-parse origin/$name]"
         if {$key in $known} continue
         dev::write $seen $key\n a
         event SKIP $repo "$name ($why)"
+        set text [publicWhy $why]
+        if {$text eq "" || "said $at" in $known} continue
+        dev::write $seen "said $at\n" a
+        lappend known "said $at"
+        catch {saySkip $c $repo $name $text}
+    }
+}
+
+# The text of the reason WHY for a public comment. A reason can hold the
+# output of a script, with a path of this host, or the name and the email
+# of a person: those give a fixed text. A reason with no pattern here gives
+# a text with no detail. "" is a branch that can land at a later pass with
+# no change of its author: a freeze, a Docs run that goes on, or an error
+# of git, of GitHub, or of this host.
+proc dev::lander::publicWhy {why} {
+    foreach {p text} {
+        frozen:* ""
+        "git cherry failed" ""
+        "the rebase failed" ""
+        "zig fmt did not run" ""
+        "docs run failed on *" *
+        "docs run *" ""
+        "push of check/*" ""
+        conflict "a conflict with main or with a branch before it in the queue"
+        "zig fmt" "a file fails `zig fmt --check`"
+        "the author of *" "the author of a commit is not the owner"
+        "the committer of *" "the committer of a commit is not the owner"
+        "fails tools/check-repo.tcl:*" "the check tools/check-repo.tcl fails"
+        "the checks do not load:*" "the checks of tools/dev/checks do not load"
+        "no test" *
+        "no docs or changes/ entry" *
+        "no entry in docs/reference/ for *" *
+        "no copyright line before the SPDX line: *" *
+        "* is not in docs/site/fm/pages.fm" *
+        "adds a symbolic link" *
+        "adds a cache or zig-out" *
+        "adds a local path *" "a line has the path of a home folder"
+        "docs.yml of the branch deploys from a branch" *
+    } {
+        if {[string match $p $why]} { return [expr {$text eq "*" ? $why : $text}] }
+    }
+    return "a basic check fails"
+}
+
+# Comments the reason WHY of a skip on each issue that the commits of the
+# branch NAME name. The reason is on a host that its author may not see,
+# and a refused branch looks like a slow lander.
+proc dev::lander::saySkip {c repo name why} {
+    set slug [slug $repo]
+    set from [git $c merge-base origin/main origin/$name]
+    set text "The lander did not land `$name` at [git $c rev-parse --short=10 origin/$name]:\n\n    [string range $why 0 999]\n\n`./dev lander check $repo origin/main origin/$name -dir .` gives the full reason of a basic check. A new commit on the branch gives it a new try."
+    foreach n [issuesOf $c $from origin/$name] {
+        catch {exec gh issue comment $n -R $slug -b $text 2>@1}
     }
 }
