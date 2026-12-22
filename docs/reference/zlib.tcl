@@ -41,7 +41,7 @@ command zlib {
             summary {The level of compression, 0 to 9, with 6 as the default.}
         }
         example {string length [zlib compress [string repeat a 1000] 9]} 17
-        error {zlib compress x 10} {level must be 0 to 9} NONE
+        error {zlib compress x 10} {level must be 0 to 9} {TCL VALUE COMPRESSIONLEVEL}
     }
 
     subcommand decompress {
@@ -81,7 +81,7 @@ command zlib {
             summary {The level of compression, 0 to 9, with 6 as the default.}
         }
         example {zlib inflate [zlib deflate hello 0]} hello
-        error {zlib deflate x 10} {level must be 0 to 9} NONE
+        error {zlib deflate x 10} {level must be 0 to 9} {TCL VALUE COMPRESSIONLEVEL}
     }
 
     subcommand inflate {
@@ -122,7 +122,7 @@ command zlib {
             summary {The level of compression, 0 to 9, with 6 as the default.}
             description {0 stores the data with no compression, 1 is the fastest, and 9 gives the smallest data.}
             example {zlib gunzip [zlib gzip hello -level 0]} hello
-            error {zlib gzip x -level 11} {level must be 0 to 9} NONE
+            error {zlib gzip x -level 11} {level must be 0 to 9} {TCL VALUE COMPRESSIONLEVEL}
         }
         option -header {
             value HEADER
@@ -130,14 +130,14 @@ command zlib {
             summary {The fields of the gzip header: filename, comment, and time.}
             description {The keys `filename` and `comment` go into the header as bytes, and `time` as an integer of 32 bits. Other keys are ignored.}
             example {zlib gunzip [zlib gzip hi -header {comment note}] -headerVar h; dict get $h comment} note
-            error {zlib gzip x -header {filename}} {missing value to go with key} NONE
+            error {zlib gzip x -header {filename}} {missing value to go with key} {TCL VALUE DICTIONARY}
         }
         example {zlib gunzip [zlib gzip hello -level 9]} hello
         error {zlib gzip x -bogus 1} {bad option "-bogus": must be -header or -level} {TCL LOOKUP INDEX option -bogus}
     }
 
     subcommand gunzip {
-        synopsis {zlib gunzip DATA ?-headerVar VARNAME?}
+        synopsis {zlib gunzip DATA ?-buffersize SIZE? ?-headerVar VARNAME?}
         summary {Decompresses data of the gzip form.}
         description {
             Gives the bytes of DATA in the gzip form. The header, the CRC-32, and the length at the end are checked. With `-headerVar`, VARNAME gets a dict of the header: `crc`, `os`, `size`, `time`, `type`, and `filename` and `comment` when the header has them.
@@ -148,13 +148,21 @@ command zlib {
             type string
             summary {Data in the gzip form.}
         }
+        option -buffersize {
+            value SIZE
+            type integer
+            summary {The size of the output buffer, from 16 to 65,536.}
+            description {ztcl checks SIZE and picks its own size. The result is the same with each SIZE. Tcl 8.6 takes one option in a call, and Tcl 9.1 takes both.}
+            example {zlib gunzip [zlib gzip hey] -buffersize 4096} hey
+            error {zlib gunzip x -buffersize 5} {buffer size must be 16 to 65536} {TCL VALUE BUFFERSIZE}
+        }
         option -headerVar {
             value VARNAME
             type string
             summary {The name of a variable for the dict of the header.}
             description {The variable gets the dict after the data and its checks pass.}
             example {zlib gunzip [zlib gzip hey] -headerVar h; dict get $h size} 3
-            error {zlib gunzip x -bogus h} {bad option "-bogus": must be -headerVar} {TCL LOOKUP INDEX option -bogus}
+            error {zlib gunzip x -bogus h} {bad option "-bogus": must be -buffersize or -headerVar} {TCL LOOKUP INDEX option -bogus}
         }
         example {zlib gunzip [zlib gzip hi -header {filename a.txt}] -headerVar h; dict get $h filename} a.txt
         error {zlib gunzip hello} {data error} {TCL ZLIB DATA}
@@ -205,7 +213,7 @@ command zlib {
         synopsis {zlib push MODE CHANNEL ?OPTION VALUE ...?}
         summary {Adds a compression or decompression transform to a channel.}
         description {
-            Adds a transform to CHANNEL, as `chan push` does. MODE is `compress`, `decompress`, `deflate`, `inflate`, `gzip`, or `gunzip`. The options are `-level`, `-header`, `-dictionary`, and `-limit`. A write to the channel compresses, and a read decompresses. Needs the channels capability.
+            Adds a transform to CHANNEL, as `chan push` does. MODE is `compress`, `decompress`, `deflate`, `inflate`, `gzip`, or `gunzip`. The options are `-level`, `-header`, `-dictionary` (not with gzip), and `-limit` (only of a MODE that decompresses). A write to the channel compresses, and a read decompresses. Needs the channels capability.
         }
         returns {The name of the channel.}
         see {{zlib stream} {zlib gzip} {zlib gunzip}}
@@ -217,9 +225,9 @@ command zlib {
         synopsis {zlib stream MODE ?OPTION VALUE ...?}
         summary {Makes a stream object for data in parts.}
         description {
-            Makes a command that compresses or decompresses data in parts. MODE is as for `zlib push`. The object has the subcommands `put`, `get`, `flush`, `finalize`, `reset`, `close`, and `checksum`.
+            Makes a command that compresses or decompresses data in parts. MODE is as for `zlib push`. The object has the subcommands `put`, `get`, `add`, `flush`, `finalize`, `reset`, `close`, and `checksum`. `add` is `put` and then `get`, and its option `-buffer N` gives at most N bytes.
 
-            The option `-dictionary`, also of `put`, gives a preset dictionary. A compress stream names it in the zlib header, with its Adler-32; ztcl does not copy from it in the data. A decompress stream needs the same dictionary for such data, or fails with `need dictionary` and the error code `TCL ZLIB NEED_DICT ID`. A dictionary given in the middle of a raw `inflate` has no effect on it; in Tcl it replaces the data before that place, and the output can be wrong.
+            The options are `-level` of a MODE that compresses, `-header` of `gzip`, and `-dictionary` of each MODE but `gzip` and `gunzip`. The option `-dictionary`, also of `put`, gives a preset dictionary. A compress stream names it in the zlib header, with its Adler-32; ztcl does not copy from it in the data. A decompress stream needs the same dictionary for such data, or fails with `need dictionary` and the error code `TCL ZLIB NEED_DICT ID`. A dictionary given in the middle of a raw `inflate` has no effect on it; in Tcl it replaces the data before that place, and the output can be wrong.
         }
         returns {The name of the stream command.}
         see {{zlib compress} {zlib decompress} {zlib push}}
