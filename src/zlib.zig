@@ -429,6 +429,7 @@ fn unpackStream(it: *Interp, s: *Stream, data: []const u8, more: *More) Error!Un
     if (s.dec.items.len == 0 and s.mark.n == 0) {
         try s.dec.appendSlice(a, d);
         s.mark.n = d.len;
+        s.dec_dict = d;
     }
     try charge(it, data.len -| s.mark.pos);
     while (true) {
@@ -646,6 +647,37 @@ test "zlib: a stream with a preset dictionary" {
     try std.testing.expectEqualStrings("1 {need dictionary} {TCL ZLIB NEED_DICT 1200490292} 1200490292 1 1 {need dictionary}", got);
 }
 
+test "zlib: a -dictionary after the start of a decode does not change it" {
+    const got = try evalOk(
+        \\set data [string repeat "hello world " 100]
+        \\set out {}
+        \\foreach {pack unpack} {deflate inflate compress decompress} {
+        \\    set z [zlib $pack $data]
+        \\    foreach new [list [string repeat x 5000] ab] {
+        \\        set s [zlib stream $unpack]
+        \\        $s put [string range $z 0 9]
+        \\        set got [$s get]
+        \\        $s put -dictionary $new [string range $z 10 end]
+        \\        append got [$s get]
+        \\        lappend out [expr {$got eq $data}]
+        \\        $s close
+        \\    }
+        \\}
+        \\set d "the quick brown fox"
+        \\set s [zlib stream compress -dictionary $d]
+        \\$s put -finalize "$d jumps over $d"
+        \\set z [$s get]
+        \\set s [zlib stream decompress -dictionary $d]
+        \\$s put [string range $z 0 end-6]
+        \\set got [$s get]
+        \\$s put -dictionary other [string range $z end-5 end]
+        \\append got [$s get]
+        \\lappend out $got
+    );
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("1 1 1 1 {the quick brown fox jumps over the quick brown fox}", got);
+}
+
 test "zlib: bad data and the header of gzip" {
     const got = try evalOk(
         \\set out {}
@@ -733,6 +765,15 @@ pub const Stream = struct {
     /// dictionary, and the place where the decode goes on (#2533).
     dec: std.ArrayList(u8) = .empty,
     mark: inflate.Mark = .{},
+    /// The dictionary at the start of `dec`. A `-dictionary` that a
+    /// script gives after the start changes only `dict`.
+    dec_dict: []const u8 = "",
+
+    /// The dictionary of a decode: the one that started `dec`, or `dict`
+    /// when no decode started.
+    fn decodeDict(s: *const Stream) []const u8 {
+        return if (s.dec.items.len == 0 and s.mark.n == 0) s.dict else s.dec_dict;
+    }
 
     fn dropDeflate(s: *Stream) void {
         if (s.def) |d| d.destroy();
@@ -749,6 +790,7 @@ pub const Stream = struct {
         n.dec = .empty;
         try n.dec.appendSlice(a, s.dec.items);
         n.dict = try a.dupe(u8, s.dict);
+        n.dec_dict = try a.dupe(u8, s.dec_dict);
         if (s.head.name) |v| n.head.name = try a.dupe(u8, v);
         if (s.head.comment) |v| n.head.comment = try a.dupe(u8, v);
         n.head_value = .{ .str = try a.dupe(u8, try from.str(s.head_value)) };
@@ -1000,7 +1042,7 @@ var used_now: usize = 0;
 pub fn pump(it: *Interp, s: *Stream) Error!void {
     if (s.done or s.compressing() or s.input.items.len == s.seen) return;
     const before = dict_now;
-    dict_now = s.dict;
+    dict_now = s.decodeDict();
     defer dict_now = before;
     var more: More = .{};
     used_now = s.input.items.len;
