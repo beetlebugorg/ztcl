@@ -1838,9 +1838,9 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
     const was_filtering = call.obj.filtering;
     if (call.chain[call.at].by != null) {
         call.obj.filtering = true;
-    } else if (call.chain[0].by != null) {
+    } else if (call.chain[0].by != null or call.kind != .method) {
         // The methods after the filters run with filters again. `nextto`
-        // can pass the first of them.
+        // can pass the first of them. So does a destructor in a filter.
         call.obj.filtering = false;
     }
     defer call.obj.filtering = was_filtering;
