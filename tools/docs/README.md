@@ -150,10 +150,10 @@ Not run here: it fetches Flight Manual and builds the wasm libraries, which last
 
 ## sizes.tcl
 
-Writes the raw size and the gzip size of each WebAssembly file of a folder as JSON. `site.tcl` runs it, and the plugin of the site puts the sizes in the front page.
+Writes the raw size and the gzip size of each WebAssembly file of a folder, and of the `ztcl` program of a release, as JSON. `site.tcl` runs it, and the plugin of the site puts the sizes in the front page.
 
 ```sh
-zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json
+zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json ?PROGRAM?
 ```
 
 ```text

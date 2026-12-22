@@ -1341,7 +1341,7 @@ proc z::kitpage {src path} {
     return [sizes $text]
 }
 
-# Puts the size of a WebAssembly file of the build in each
+# Puts the size of a WebAssembly file, or of the program `ztcl`, in each
 # <span data-size="FILE raw">...</span> or <span data-size="FILE gzip">...</span>
 # of a static page. tools/docs/sizes.tcl writes zig-out/fm/sizes.json. A
 # build with no such file, or with no FILE in it, keeps the text of the page.
