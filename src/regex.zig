@@ -1279,6 +1279,12 @@ const Parser = struct {
         return c;
     }
 
+    /// Fails at a `-` after a class of a bracket: a class cannot start a
+    /// range. A `-` before the `]` is a plain character.
+    fn classEnd(p: *Parser) Error!void {
+        if (p.more() and p.peek() == '-' and p.at(1) != ']') return p.fail(Fault.range);
+    }
+
     fn parseBracket(p: *Parser) Error!*Node {
         const a = p.it.alloc();
         // [[:<:]] and [[:>:]] are the word boundaries.
@@ -1316,6 +1322,7 @@ const Parser = struct {
                 s.addClass(if (p.opts.nocase and (cl == .upper or cl == .lower)) .alnum else cl);
                 p.info |= Info.locale;
                 p.pos = k + 2;
+                try p.classEnd();
                 continue;
             }
             if (c == '\\' and p.are() and p.at(1) != null) {
@@ -1328,9 +1335,9 @@ const Parser = struct {
                         's' => s.addClass(.space),
                         else => s.addWord(),
                     }
+                    try p.classEnd();
                     continue;
                 }
-                if (e == 'D' or e == 'S' or e == 'W') return p.fail(Fault.range);
             }
             const lo = try p.bracketChar();
             const lo_equiv = p.last_equiv;
@@ -1341,6 +1348,7 @@ const Parser = struct {
                 if (lo_equiv) return p.fail(Fault.range);
                 p.pos += 1;
                 if (p.peek() == '[' and (p.at(1) == ':' or p.at(1) == '=')) return p.fail(Fault.range);
+                if (p.peek() == '\\' and p.are()) if (p.at(1)) |e| if (e == 'd' or e == 's' or e == 'w') return p.fail(Fault.range);
                 hi = try p.bracketChar();
                 if (p.last_equiv) return p.fail(Fault.range);
                 if (hi < lo) return p.fail(Fault.range);
