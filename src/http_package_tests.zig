@@ -262,3 +262,27 @@ test "http: a persistent socket goes to one request at a time" {
         \\set out
     , "A ok B ok C ok D ok E reset F ok");
 }
+
+test "http: a reply that ends too soon does not have the status ok" {
+    try run(
+        \\set h "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+        \\set c "${h}Transfer-Encoding: chunked\r\n\r\n"
+        \\foreach reply [list \
+        \\    "${h}Content-Length: 100\r\n\r\nab" "HTTP/1.1 200 OK\r\nContent-Ty" \
+        \\    "${c}2\r\nab\r\n0\r\n\r\n" "${c}2\r\nab\r\n0\r\n" "${h}\r\nab"] {
+        \\    set srv [serve $reply]
+        \\    set t [http::geturl $url]
+        \\    close $srv
+        \\    lappend out [http::status $t] [http::data $t]
+        \\}
+        \\foreach reply [list "${c}10\r\nab" "${c}2\r\nab\r\n" "${h}Content-Encoding: gzip\r\nContent-Length: 100\r\n\r\nab"] {
+        \\    set srv [serve $reply]
+        \\    set t [http::geturl $url -command {set ::done}]
+        \\    vwait ::done
+        \\    close $srv
+        \\    lappend out [http::status $t] [http::data $t] [lindex [http::error $t] 0]
+        \\}
+        \\set srv [serve "${h}Content-Length: 100\r\n\r\nab"]
+        \\lappend out [http::status [http::geturl $url -handler {apply {{s t} {string length [read $s 10]}}}]]
+    , "eof ab eof {} ok ab ok ab ok ab error ab {error in chunked encoding - fetch terminated} error ab {error in chunked encoding - fetch terminated} error ab {data error} eof");
+}
