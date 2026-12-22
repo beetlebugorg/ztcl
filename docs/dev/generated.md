@@ -22,7 +22,7 @@ The steps of the build add the generated files to each module of `src/` (`addGen
 | `docs/cli.md` | `tools/docs/cli-doc.tcl` from the help texts of the `ztcl` program |
 | `docs/modules/wasm-device.md` | `tools/docs/wit-doc.tcl` from `wit/device/` |
 | `docs/images/observe/` | `ztcl top --shots` |
-| The sizes of `ztcl.wasm` on the front page of the site | `tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json`. The plugin of the site puts each size in its `<span data-size="FILE gzip">` of `docs/site/index.html`. The number in git shows only when the build has no `sizes.json`. |
+| The sizes of `ztcl.wasm` and of the `ztcl` program on the front page of the site | `tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json PROGRAM`. The plugin of the site puts each size in its `<span data-size="FILE gzip">` of `docs/site/index.html`. The number in git shows only when the build has no `sizes.json`. |
 | The command tables of the module pages and of `docs/extensions.md` | `tools/refdoc.tcl tables zig-out/fm/tables.json`. The plugin of the site puts each table between its marker lines. |
 
 ## Made by a tool on request
