@@ -36,7 +36,7 @@ namespace eval dev::check {
                 tools/*.py tools/*.tcl tools/bench/*.tcl tools/docs/* tools/fetch/*.tcl tools/fuzz/*.tcl
                 tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl tools/tsan/*.tcl
                 tools/wasm/*.tcl tools/doc-* tools/site-*
-                tests/site.tcl} \
+                tests/site.tcl tests/why-pages.tcl} \
         -skip {docs/site/** docs/references/** docs/dev/** tools/build-docs.py tools/gen/html-entities.tcl tools/docs/docs-* tools/docs/site-* tools/site-*
                tools/doc-style.tcl tests/site.tcl}
     # The pages, the site, and web/, with no roots: the checks of the site

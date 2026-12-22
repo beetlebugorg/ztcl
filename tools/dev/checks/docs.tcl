@@ -19,9 +19,15 @@ check ref-coverage docs {
 check doc-examples docs {
     set pages [concat {docs/modules/vt.md docs/modules/watch.md docs/modules/device.md
         docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md} \
-        [lsort [glob docs/learn/*.md]]]
+        [lsort [glob docs/why/*.md]] [lsort [glob docs/learn/*.md]]]
     set out [ztcl tools/docs/doc-examples.tcl [runner] --reference {*}$pages]
     if {[regexp {(\d+) examples} $out - n]} {metric examples $n "" -better high}
+}
+
+# The pages of docs/why/ have their form, and the proof of each claim
+# names a file, and a text in it, that exist (docs/dev/pages.md).
+check why-pages docs {
+    sh -cases [shellQuote [runner]] --allow file,channels --tclsh tests/why-pages.tcl
 }
 
 # Each page of docs/ is in the list of the site, or says why not.
