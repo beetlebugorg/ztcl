@@ -944,15 +944,7 @@ fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
         }
 
         fn wrong(it: *Interp, call: *Call, extra: []const u8) Error {
-            const a = it.alloc();
-            var out: std.ArrayList(u8) = .empty;
-            try out.appendSlice(a, "wrong # args: should be \"");
-            for (call.argv[0..call.skip], 0..) |w, i| try ns_mod.addWord(a, &out, try it.str(w), i == 0);
-            try out.appendSlice(a, extra);
-            try out.append(a, '"');
-            it.result = .{ .str = out.items };
-            it.err.code = .{ .str = "TCL WRONGARGS" };
-            return error.TclError;
+            return wrongCall(it, call, extra);
         }
 
         fn get(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
@@ -1916,7 +1908,7 @@ fn forwardWrongArgs(it: *Interp, call: *const Call, prefix: []const Value) Error
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, head);
-    for (call.argv[0..call.skip], 0..) |w, i| try ns_mod.addWord(a, &out, try it.str(w), i == 0);
+    for (call.shown orelse call.argv[0..call.skip], 0..) |w, i| try ns_mod.addWord(a, &out, try it.str(w), i == 0);
     for (shown[prefix.len..]) |w| try ns_mod.addWord(a, &out, try it.str(w), false);
     try out.append(a, '"');
     it.result = .{ .str = out.items };
@@ -2431,13 +2423,24 @@ fn unpinCells(it: *Interp, o: *Object) void {
 
 // ---- The methods of oo::object and oo::class ----
 
+/// The error of a wrong count of arguments of a native method: the words
+/// before its arguments, or `next`, and the text `rest`.
+fn wrongCall(it: *Interp, call: *const Call, rest: []const u8) Error {
+    const a = it.alloc();
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, "wrong # args: should be \"");
+    for (call.shown orelse call.argv[0..call.skip], 0..) |w, i| try ns_mod.addWord(a, &out, try it.str(w), i == 0);
+    try out.print(a, "{s}\"", .{rest});
+    return it.failCode("TCL WRONGARGS", "{s}", .{out.items});
+}
+
 fn mDestroy(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
-    if (args.len != 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} destroy\"", .{try it.str(call.argv[0])});
+    if (args.len != 0) return wrongCall(it, call, "");
     return destroyMode(it, st, call.obj, true, true);
 }
 
 fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
-    if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} eval arg ?arg ...?\"", .{try it.str(call.argv[0])});
+    if (args.len == 0) return wrongCall(it, call, " arg ?arg ...?");
     const a = it.alloc();
     const words = try a.alloc(Value, args.len + 3);
     words[0] = .{ .str = "namespace" };
@@ -2509,7 +2512,7 @@ fn mVariable(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Va
 }
 
 fn mVarname(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
-    if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} varname varName\"", .{try it.str(call.argv[0])});
+    if (args.len != 1) return wrongCall(it, call, " varName");
     const name = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ call.obj.ns, try myVarName(it, st, call.obj, try it.str(args[0])) });
     // The variable exists from here on, with no value, as in Tcl:
     // `namespace which -variable` finds it.
@@ -2547,7 +2550,7 @@ fn globalName(it: *Interp, c: *interp.Var) ?[]const u8 {
 /// `<cloned> source`: copies the variables and the procs of the
 /// source object into the new object.
 fn mCloned(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
-    if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} <cloned> originObject\"", .{try it.str(call.argv[0])});
+    if (args.len != 1) return wrongCall(it, call, " originObject");
     const src = try need(it, args[0]);
     const script = try std.fmt.allocPrint(it.alloc(),
         \\foreach v {s} {{
@@ -2635,14 +2638,14 @@ fn mNew(it: *Interp, st: *State, call: *Call, _: []const Value) Error!Value {
 }
 
 fn mCreate(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
-    if (args.len < 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} create objectName ?arg ...?\"", .{try it.str(call.argv[0])});
+    if (args.len < 1) return wrongCall(it, call, " objectName ?arg ...?");
     const name = try it.str(args[0]);
     if (name.len == 0) return it.failCode("TCL OO EMPTY_NAME", "object name must not be empty", .{});
     return construct(it, st, call.obj, name, null, call.argv, call.skip + 1);
 }
 
 fn mCreateNs(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
-    if (args.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} createWithNamespace objectName namespaceName ?arg ...?\"", .{try it.str(call.argv[0])});
+    if (args.len < 2) return wrongCall(it, call, " objectName namespaceName ?arg ...?");
     const name = try it.str(args[0]);
     const space = try it.str(args[1]);
     if (name.len == 0) return it.failCode("TCL OO EMPTY_NAME", "object name must not be empty", .{});
@@ -2653,17 +2656,7 @@ fn mCreateNs(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Va
 /// The constructor of `oo::class`: runs a definition script.
 fn mClassCtor(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     if (args.len > 1) {
-        const a = it.alloc();
-        var out: std.ArrayList(u8) = .empty;
-        try out.appendSlice(a, "wrong # args: should be \"");
-        for (call.argv[0..call.skip], 0..) |w, i| {
-            if (i > 0) try out.append(a, ' ');
-            try out.appendSlice(a, try it.str(w));
-        }
-        try out.appendSlice(a, " ?definitionScript?\"");
-        it.result = .{ .str = out.items };
-        it.err.code = .{ .str = "TCL WRONGARGS" };
-        return error.TclError;
+        return wrongCall(it, call, " ?definitionScript?");
     }
     if (args.len == 1) _ = try defineScript(it, st, call.obj, false, args[0], .{ .argv = call.argv, .i = call.skip, .cmd = null });
     return Value.empty;
