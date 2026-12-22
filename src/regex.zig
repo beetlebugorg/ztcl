@@ -1235,7 +1235,7 @@ const Parser = struct {
         if (e == 'c' or e == 'x' or e == '0') p.info |= Info.unport;
         if (e == 'e') p.info |= Info.unport | Info.locale;
         if (try p.charEscape(e)) |c| return p.charNode(c);
-        if (e < 128 and std.ascii.isAlphanumeric(@intCast(e))) return p.fail(Fault.escape);
+        if (ucd.isAlnum(e)) return p.fail(Fault.escape);
         return p.charNode(e);
     }
 
@@ -1270,7 +1270,7 @@ const Parser = struct {
             if (e == 'x' or e == 'c' or e == '0' or e == 'e') p.info |= Info.unport;
             if (e == 'e') p.info |= Info.locale;
             if (try p.charEscape(e)) |x| return x;
-            if (e < 128 and std.ascii.isAlphanumeric(@intCast(e))) return p.fail(Fault.escape);
+            if (ucd.isAlnum(e)) return p.fail(Fault.escape);
             c = e;
         }
         return c;
