@@ -5496,6 +5496,15 @@ test "oo: a class that becomes an instance of its subclass (#2599)" {
     });
 }
 
+test "a deleted namespace stays for each frame that runs in it (#2599)" {
+    try checkOo(&.{
+        .{ "oo::class create A {constructor {} {variable v 1; proc [namespace current]::h {} {return h}}; method f args {next; variable v; list [incr v] [h]}; filter f; method m {} {rename [self] {}}}; set r [list [[A new] m] [[A new] destroy]]; lappend r [info commands ::oo::*::h] [info vars ::oo::*::v]", "{2 h} {2 h} {} {}", null },
+        .{ "oo::class create A {constructor {} {variable v 1}; method m {} {[self] destroy}}; oo::class create B {superclass A; method m {} {next; variable v; incr v}}; [B new] m", "2", null },
+        .{ "namespace eval q {proc h {} {return h}; variable v 1; proc p {} {kill; variable v; list [catch h m] $m [incr v]}}; proc kill {} {namespace delete ::q}; q::p", "0 h 2", null },
+        .{ "namespace eval q {proc h {} {return h}; variable v 1; proc p {} {uplevel 1 {namespace delete ::q}; variable v; list [catch h m] $m [incr v]}}; list [q::p] [info commands ::q::*]", "{0 h 2} {}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },

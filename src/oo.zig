@@ -340,6 +340,11 @@ const Call = struct {
     /// links (`flushLazy`), or null.
     lazy_frame: ?*interp.Frame = null,
     lazy: []const []const u8 = &.{},
+
+    /// The call runs a method with a body, which has a frame.
+    pub fn hasBody(c: *const Call) bool {
+        return c.chain[c.at].m.kind == .proc;
+    }
 };
 
 pub const State = struct {
@@ -1819,6 +1824,13 @@ fn usage(it: *Interp, call: *const Call, p: *const interp.Proc) Error {
 /// each coroutine), from the first to the last.
 fn calls(it: *Interp) []*Call {
     return @ptrCast(it.oo_calls.items);
+}
+
+/// The records of the calls below the last one, for `ns.leftDying`: the
+/// last call ends now, or its frame is on the stack.
+pub fn callsBelow(it: *Interp) []const *Call {
+    const all = calls(it);
+    return all[0..all.len -| 1];
 }
 
 /// Runs the link `call.at` of a chain.
