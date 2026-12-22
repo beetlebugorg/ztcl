@@ -308,6 +308,27 @@ test "ztcl::wasm: atomics and wait on a shared memory (#2550)" {
     try expect(m ++ "lsearch -inline [dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ atomic_mod ++ "]]] features] threads", "threads");
 }
 
+test "ztcl::wasm: an i64 argument is a pattern of 64 bits (#2599)" {
+    // The value in the memory is 5, so each wait returns at once (1),
+    // and an argument of more than 64 bits is an error.
+    const script = setup ++ "set a [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ atomic_mod ++ "]]]\n" ++
+        \\ztcl::wasm call $a add 5
+        \\set r {}
+        \\foreach v {0xcbf29ce484222325 14695981039346656037 -1 18446744073709551616} {
+        \\    lappend r [catch {ztcl::wasm call $a wait $v} m] $m
+        \\}
+        \\set r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.compute_limit = 10_000_000;
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings("0 1 0 1 0 1 1 {integer value too large to represent}", try it.str(try it.eval(script)));
+    }
+}
+
 // (module (func (export "f")))
 const bare_mod = "0061736d0100000001040160000003020100070501016600000a040102000b";
 

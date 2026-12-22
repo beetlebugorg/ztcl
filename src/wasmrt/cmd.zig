@@ -338,7 +338,7 @@ fn toWasm(it: *Interp, t: mod.ValType, v: Value, raw: bool) Error!u64 {
     if (raw) {
         const s = try it.str(v);
         if (std.fmt.parseInt(u64, s, 0)) |n| return if (t == .i32 or t == .f32) n & 0xffff_ffff else n else |_| {}
-        const n: u64 = @bitCast(try it.int(v));
+        const n = try it.bits64(v);
         return if (t == .i32 or t == .f32) n & 0xffff_ffff else n;
     }
     switch (t) {
@@ -347,7 +347,7 @@ fn toWasm(it: *Interp, t: mod.ValType, v: Value, raw: bool) Error!u64 {
             if (n < std.math.minInt(i32) or n > std.math.maxInt(u32)) return it.failCode("ZTCL WASM VALUE", "expected i32 but got \"{s}\"", .{try it.str(v)});
             return @as(u32, @truncate(@as(u64, @bitCast(n))));
         },
-        .i64 => return @bitCast(try it.int(v)),
+        .i64 => return it.bits64(v),
         .f32, .f64 => {
             const n = v.asNumber() orelse return it.failCode("ZTCL WASM VALUE", "expected floating-point number but got \"{s}\"", .{try it.str(v)});
             const d: f64 = switch (n) {
