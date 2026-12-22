@@ -85,6 +85,11 @@ pub const Lexer = struct {
 
     pub fn next(l: *Lexer) Error!Token {
         l.skipWhite();
+        // A lone `>`: skip it, as other readers do.
+        while (std.mem.startsWith(u8, l.buf[l.pos..], ">") and !std.mem.startsWith(u8, l.buf[l.pos..], ">>")) {
+            l.pos += 1;
+            l.skipWhite();
+        }
         if (l.pos >= l.buf.len) return .eof;
         const c = l.buf[l.pos];
         switch (c) {
@@ -105,13 +110,8 @@ pub const Lexer = struct {
                 return .{ .string = try l.hexString() };
             },
             '>' => {
-                if (l.pos + 1 < l.buf.len and l.buf[l.pos + 1] == '>') {
-                    l.pos += 2;
-                    return .dict_close;
-                }
-                // A lone `>`: skip it, as other readers do.
-                l.pos += 1;
-                return l.next();
+                l.pos += 2;
+                return .dict_close;
             },
             '(' => {
                 l.pos += 1;
@@ -354,4 +354,17 @@ test "a number of more than 64 bits is a real, and a lone sign is a keyword" {
     try t.expectEqualStrings("-", toks[1].keyword);
     try t.expectEqualStrings(".", toks[2].keyword);
     try t.expectEqualStrings("1.2.3", toks[3].keyword);
+}
+
+test "a long run of lone > is skipped" {
+    const buf = try t.allocator.alloc(u8, 2_000_000);
+    defer t.allocator.free(buf);
+    for (buf, 0..) |*c, i| c.* = if (i % 2 == 0) '>' else ' ';
+    @memcpy(buf[buf.len - 4 ..], "> >>");
+    var l = Lexer.init(t.allocator, buf);
+    try t.expect(try l.next() == .dict_close);
+    try t.expect(try l.next() == .eof);
+    l = Lexer.init(t.allocator, "> > 7 >");
+    try t.expectEqual(@as(i64, 7), (try l.next()).int);
+    try t.expect(try l.next() == .eof);
 }
