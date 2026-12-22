@@ -584,3 +584,29 @@ test "websocket: a frame that breaks the rules of RFC 6455 closes with 1002" {
         \\set out
     , "close {1002 {a control frame is a fragment or has more than 125 bytes}} close {1002 {a control frame is a fragment or has more than 125 bytes}} close {1002 {a frame has a reserved bit}} close {1002 {a new message starts before the end of a fragmented one}} text ab close {1006 {the connection ended with no close frame}}");
 }
+
+test "websocket: close of a token that recv or close waits for" {
+    try run(
+        \\proc bgerror {m} {lappend ::out "bgerror $m"}
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation crlf
+        \\    while {[gets $s line] > 0} {if {[regexp {Key: (.*)} $line -> key]} {}}
+        \\    puts $s "HTTP/1.1 101 x\nUpgrade: websocket\nConnection: Upgrade\nSec-WebSocket-Accept: [::ztcl::websocket::Accept $key]\n"
+        \\    flush $s
+        \\}
+        \\# The server never answers a close frame.
+        \\set srv [socket -server accept -myaddr 127.0.0.1 0]
+        \\set url ws://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/
+        \\set n [llength [chan names]]
+        \\set c [ztcl::websocket connect $url]
+        \\after 50 {ztcl::websocket close $c}
+        \\set out [list [catch {ztcl::websocket recv $c -timeout 3000} m o] [dict get $o -errorcode]]
+        \\set c [ztcl::websocket connect $url]
+        \\after 50 {ztcl::websocket close $c}
+        \\lappend out [catch {ztcl::websocket close $c} m] $m [array exists $c]
+        \\# The sockets of the client are closed: the ones of the server stay.
+        \\lappend out [expr {[llength [chan names]] - $n}]
+        \\close $srv
+        \\set out
+    , "1 {ZTCL WEBSOCKET TOKEN} 0 {} 0 2");
+}
