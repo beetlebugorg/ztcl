@@ -4,6 +4,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const I = @import("interp.zig");
+const state = @import("state.zig");
 const Interp = I.Interp;
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -160,22 +161,26 @@ pub inline fn popFrame(it: *Interp) void {
 pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
     const bc = p.code orelse return it.callProc(p, argv, site);
     if (p.has_args or argv.len - 1 != p.params.len) return it.callProc(p, argv, site);
-    return it.procTail(it.runProcFast(p, bc, argv, site), site);
+    return it.procTail(it.runProcFast(p, bc, argv, site), site, argv);
 }
 
 /// The end of a proc call with the result `r`: a tail call that the
 /// proc scheduled runs in the frame of the caller, but only after a
-/// result with no error (Tcl: `TclNRTailcallEval`).
-pub inline fn procTail(it: *Interp, r: Error!Value, site: ?*const Cmd) Error!Value {
+/// result with no error (Tcl: `TclNRTailcallEval`). `argv` has the words
+/// of the call.
+pub inline fn procTail(it: *Interp, r: Error!Value, site: ?*const Cmd, argv: []const Value) Error!Value {
     if (it.tail_words == null) return r;
-    return it.tailEnd(r, site);
+    return it.tailEnd(r, site, argv);
 }
 
-pub noinline fn tailEnd(it: *Interp, r: Error!Value, site: ?*const Cmd) Error!Value {
-    if (r) |_| return it.runTail(site) else |_| {
-        it.tail_words = null;
-        return r;
-    }
+pub noinline fn tailEnd(it: *Interp, r: Error!Value, site: ?*const Cmd, argv: []const Value) Error!Value {
+    if (r) |_| {
+        if (it.traces.keep != @intFromPtr(argv.ptr)) return it.runTail(site);
+        // The leave traces of this call run first (`trace.HeldTail`).
+        it.traces.held = .{ .words = it.tail_words.?, .space = it.tail_ns, .name = it.tail_name };
+    } else |_| {}
+    it.tail_words = null;
+    return r;
 }
 
 pub inline fn runProcFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value, site: ?*const Cmd) Error!Value {
@@ -207,7 +212,7 @@ pub inline fn runProcFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Val
 pub fn callMethodFast(it: *Interp, p: *Proc, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
     const bc = p.code orelse return it.callMethod(p, argv, skip, site, method);
     if (p.has_args or argv.len - skip != p.params.len) return it.callMethod(p, argv, skip, site, method);
-    return it.procTail(it.runMethodFast(p, bc, argv, skip, site, method), site);
+    return it.procTail(it.runMethodFast(p, bc, argv, skip, site, method), site, argv);
 }
 
 pub inline fn runMethodFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
@@ -281,11 +286,17 @@ pub inline fn leaveProcDirect(it: *Interp, saved_ns: []const u8, argv: []const V
     it.setNs(saved_ns);
     const site = it.frame.lv.site;
     it.popFrame();
-    return it.procTail(v, site);
+    return it.procTail(v, site, argv);
 }
 
 pub fn callProc(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
-    return it.procTail(it.runProc(p, argv, argv[1..], null, site, null), site);
+    return it.procTail(it.runProc(p, argv, argv[1..], null, site, null), site, argv);
+}
+
+pub fn setTail(it: *Interp, h: state.Held) void {
+    it.tail_words = h.words;
+    it.tail_ns = h.space;
+    it.tail_name = h.name;
 }
 
 /// Runs pending tail calls in a loop, in the frame of the caller
@@ -307,6 +318,11 @@ pub noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
         it.setNs(space);
         const command = it.findCommand(name) orelse &it.missing;
         it.setNs(home);
+        // A tail call of the new command comes back to this loop also
+        // after its leave traces, so a loop of tail calls uses no stack.
+        const keep = it.traces.keep;
+        defer it.traces.keep = keep;
+        it.traces.keep = @intFromPtr(words.ptr);
         const r = if (it.traces.hooks.items.len != 0) trace.callHooked(it, command, words, null) else switch (command.impl) {
             .proc => |p| it.runProc(if (p.template) try @import("../proctmpl.zig").own(it, command) else p, words, words[1..], null, site, null),
             .native => native: {
@@ -321,9 +337,14 @@ pub noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
                 }
                 it.setNs(home);
                 it.next_site = site;
+                it.traces.keep = @intFromPtr(full.ptr);
                 break :native it.call(command, full, null);
             },
         };
+        if (it.traces.held) |h| {
+            it.traces.held = null;
+            it.setTail(h);
+        }
         if (it.tail_words != null) {
             if (r) |_| continue else |_| it.tail_words = null;
         }
@@ -342,12 +363,12 @@ pub noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
 /// Runs the body of a method. The arguments start at `argv[skip]`.
 /// `method` is the data of the method for `info frame`.
 pub fn callMethod(it: *Interp, p: *Proc, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
-    return it.procTail(it.runProc(p, argv, argv[skip..], null, site, method), site);
+    return it.procTail(it.runProc(p, argv, argv[skip..], null, site, method), site, argv);
 }
 
 /// Runs a lambda of `apply`. The frame has all the words of the call.
 pub fn callLambda(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
-    return it.procTail(it.runProc(p, argv, argv[2..], argv[1], site, null), site);
+    return it.procTail(it.runProc(p, argv, argv[2..], argv[1], site, null), site, argv);
 }
 
 pub inline fn runProc(it: *Interp, given: *Proc, argv: []const Value, args: []const Value, lambda: ?Value, site: ?*const Cmd, method: ?*const anyopaque) Error!Value {
