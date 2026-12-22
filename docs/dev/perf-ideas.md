@@ -121,7 +121,7 @@ Each idea states how it keeps these rules. The words below are the short names.
 - **Size:** the budget of the WebAssembly library is 504 KB gzip. On commit `ccb35f9` (2026-11-27), `ztcl.wasm` has 506,014 bytes with `gzip -9`.
 - **Review list:** [jit-review.md](jit-review.md) applies to each change of `src/jit/`.
 
-The checks that each change runs, in this order: `zig build test`, `zig build test -Djit=false`, `tools/jit/jit-diff.tcl`, `tools/jit/jit-diff.tcl --stress`, `tools/suite.sh` and `tools/suite.sh -j`, `python3 -I tools/gc-fuzz.py` for a change of the heap or of ownership, `zig build jit-fuzz` for a change of the bytecode, `tools/bench/jit-perf.tcl --check off`, and `tools/bench/size-report.tcl --check`.
+The checks that each change runs, in this order: `zig build test`, `zig build test -Djit=false`, `tools/jit/jit-diff.tcl`, `tools/jit/jit-diff.tcl --stress`, `tools/suite.sh` and `tools/suite.sh -j`, `tools/jit/jit-diff.tcl -x "--gc-stress 1"` for a change of the heap or of ownership, `zig build jit-fuzz` for a change of the bytecode, `tools/bench/jit-perf.tcl --check off`, and `tools/bench/size-report.tcl --check`.
 
 Other work is active in `src/jit/tier1_*.zig` and `src/jit/tier2_*.zig`. Ideas 1, 2, 4, 5, 6, 7, 9, and 11 do not touch `src/jit/`. Ideas 3, 8, and 10 add a helper and a verifier row and no template. Idea 12 changes each template.
 
@@ -171,7 +171,7 @@ Estimate: the system time of `pq.tcl` goes from 0.081 s to under 0.01 s, so the 
 
 ### Checks
 
-`tools/mem-flat.sh`, `python3 -I tools/gc-fuzz.py`, the unit tests with `--gc-stress`, and `tools/jit/jit-diff.tcl` (it compares the memory count). Measure: the table above again.
+`tools/jit/jit-diff.tcl -x "--gc-stress 1"`, the unit tests with `--gc-stress`, and `tools/jit/jit-diff.tcl` (it compares the memory count). Measure: the table above again.
 
 ## 2. Keep the proc of a lambda, and run list arguments as words
 
@@ -323,7 +323,7 @@ The cases of the table reach the times of the slot forms: an estimate of 5 ms to
 
 ### Checks
 
-`python3 -I tools/gc-fuzz.py`, `tools/jit/jit-diff.tcl --stress`, `tools/suite.sh -t dict -t lset -t var -t trace -t namespace -t upvar` with and without `-j`. Measure with `bench/ideas/inplace-names.tcl`.
+`tools/jit/jit-diff.tcl -x "--gc-stress 1"`, `tools/jit/jit-diff.tcl --stress`, `tools/suite.sh -t dict -t lset -t var -t trace -t namespace -t upvar` with and without `-j`. Measure with `bench/ideas/inplace-names.tcl`.
 
 ## 5. Subcommand dispatch with a table and a site hint
 
@@ -415,7 +415,7 @@ Estimate for step 1: `dict get $d b` goes from 1,378 to about 450 instructions, 
 
 ### Checks
 
-`tools/suite.sh -t list -t dict -t string -t lindex -t lrange -t switch -t subst` with and without `-j`, `tools/jit/jit-diff.tcl --stress`, `python3 -I tools/gc-fuzz.py` (the cache holds slices, and a collection must clear it).
+`tools/suite.sh -t list -t dict -t string -t lindex -t lrange -t switch -t subst` with and without `-j`, `tools/jit/jit-diff.tcl --stress`, `tools/jit/jit-diff.tcl -x "--gc-stress 1"` (the cache holds slices, and a collection must clear it).
 
 ## 7. Keep the regex DFA with the pattern, and add anchors to it
 

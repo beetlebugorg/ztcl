@@ -21,7 +21,7 @@
    CAP tools/suite.sh -j
    CAP tools/jit/jit-diff.tcl
    CAP tools/suite/thread-tests.tcl
-   CAP python3 -I tools/gc-fuzz.py -r zig-out/bin/ztcl
+   CAP tools/jit/jit-diff.tcl -x "--gc-stress 1"
    CAP zig build json-fuzz
    CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
    CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench/bench-stdlib.tcl --only json

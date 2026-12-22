@@ -128,10 +128,8 @@ The largest groups of tests that still fail in scope: `info frame`, step traces,
 
 | Command | What it checks |
 |---|---|
-| `tools/mem-flat.sh` | Each script of `tests/mem` holds a flat peak from N to 10 N passes. |
 | `node tests/web/wasm-mem.mjs zig-out/lib/ztcl.wasm` | The same check on WebAssembly. `--browser <path>` runs it in Chromium or Firefox. `--stress` compares a run with a collection at each safe point. |
 | `tools/suite.sh -g N` | The suite with a collection at each Nth safe point and allocation. A freed block is poisoned. |
-| `tools/gc-fuzz.py -r <runner>` | Random programs with a collection at each safe point and allocation, compared with `--gc off`. |
 | `zig build suite-runner -Dtcl-api=8.6 -Dgc-precise=true -Drunner-optimize=ReleaseSafe` | A `ztcl` program with the root rules of WebAssembly and safety checks, for the two commands above. |
 | `tools/bench/kostya.tcl` | The outside programs against `tclsh`. The table is in [the JIT plan](jit.md#results-of-milestones-0-and-b). |
 | `ztcl --allow file,channels,exec --tclsh tools/suite/diff-tclsh.tcl -r <runner> -t <tclsh>` | Generated scripts of the core commands with a compiled form, with nested commands as arguments, in loops at the top level, in procs, lambdas, coroutines, namespaces, procs with upvar, and bodies of uplevel, with traces that change the value, against `tclsh`. When `tclsh` has the package Thread, the cases also use `thread::send` and run bodies in a thread (`--thread auto`). The laws of the manual pages are cases too (method 5 of [fast-path-proofs.md](fast-path-proofs.md)), and `--no-inline` is a mode when the `ztcl` program has it, in the interpreter and the JIT (#1232). Each difference is reduced to a smallest case. The faults with an open issue are counted under it. The gate runs the 200 scripts of the seeds from 1 against `tclsh8.6` (the check `diff-tclsh`, at most 60 s), and skips the check on a machine with no `tclsh8.6`. |
@@ -148,7 +146,6 @@ The largest groups of tests that still fail in scope: `info frame`, step traces,
 | `tools/inline-diff.sh [runner]`, `tools/suite.sh -i`, and `zig build test -Dno-inline` | The inline forms against the plain path (#1241, [fast-path-proofs.md](fast-path-proofs.md)). `--no-inline` runs each command in its plain form. The tool runs each script of `tests/jit/` and `tests/mem/` with the inline forms on, off, and with the JIT at threshold 0, and compares the output and the errors. With `-i` the suite has the pass count of the default run in each file. With `-Dno-inline` the unit tests pass, except the tests that check the compiled forms themselves: `src/jit/tests.zig` and the test of the inline forms in `src/thread_tests.zig`. Use a ReleaseSafe `ztcl` program: a Debug `ztcl` program fails `depth.tcl` on the native stack. |
 | `tools/bench/jit-perf.tcl --check off` and `--check jit` | The instruction counts of `puts hi` and `bench/` against `bench/jit-baseline.tsv` (at most 1 % above) and `bench/jit-gates.tsv`. |
 | `tools/jit/jit-asm-golden.tcl --check` | The golden table of the assembler is the output of `zig cc` today. |
-| `tools/gc-fuzz.py -r <runner> -j` | The collector fuzzer with the JIT at threshold 0 in the stress run. |
 | `tools/bench/kostya.tcl --jit` | The outside programs with the JIT. |
 
 ## The size report
