@@ -6462,6 +6462,24 @@ test "oo: next passes the methods with a body after the end of the object (#2599
     });
 }
 
+test "oo: the delete traces of the command of an object (#2599)" {
+    try checkOo(&.{
+        .{ "set r {}; oo::class create A {destructor {lappend ::r d}}; A create a; trace add command a delete {apply {args {lappend ::r $args [info commands a] [info object isa object a]}}}; a destroy; set r", "d {::a {} delete} a 1", null },
+        .{ "set r {}; oo::class create A {destructor {lappend ::r d}}; A create a; trace add command a delete {apply {args {lappend ::r $args [info commands a]}}}; A destroy; set r", "{::a {} delete} a d", null },
+        .{ "set r {}; oo::class create A {destructor {lappend ::r d}}; A create a; trace add command a delete {apply {args {lappend ::r $args [info commands a]}}}; rename a {}; set r", "{::a {} delete} a d", null },
+        .{ "set r {}; oo::class create A {destructor {lappend ::r d}}; trace add command A delete {apply {args {lappend ::r $args [info commands A]}}}; A create a; A destroy; set r", "{::A {} delete} A d", null },
+        .{ "set r {}; oo::class create A {destructor {lappend ::r d}}; A create a; trace add command [info object namespace a]::my delete {apply {args {lappend ::r [lindex $args 2]}}}; trace add command a delete {apply {args {lappend ::r $args}}}; a destroy; set r", "d {::a {} delete} delete", null },
+        .{ "set r {}; oo::class create A {destructor {lappend ::r d}}; A create a; trace add command a delete {apply {args {lappend ::r $args; proc ::a {} {return new}}}}; a destroy; list $r [info commands a] [catch {a} m] $m", "{d {::a {} delete}} a 0 new", null },
+        .{ "set r {}; oo::class create A; A create a; trace add command a delete {apply {args {lappend ::r x; error E}}}; list [catch {a destroy} m] $m $r", "0 {} x", null },
+        .{ "set r {}; oo::class create A; A create a; trace add command a delete {apply {args {lappend ::r [catch {a destroy} m] $m}}}; list [catch {a destroy} m] $m $r", "0 {} {0 {}}", null },
+        .{ "set r {}; oo::class create A {method m {} {my destroy; return M}}; A create a; trace add command a delete {apply {args {lappend ::r $args}}}; list [a m] $r", "M {{::a {} delete}}", null },
+        .{ "set r {}; oo::class create A {destructor {rename [self] {}}}; A create a; trace add command a delete {apply {args {lappend ::r $args}}}; a destroy; set r", "{::a {} delete}", null },
+        .{ "set r {}; oo::class create A {destructor {lappend ::r d}}; A create a; trace add command a delete {apply {args {lappend ::r $args}}}; namespace delete [info object namespace a]; set r", "d {::a {} delete}", null },
+        .{ "set r {}; oo::class create A; A create a; rename a b; trace add command b delete {apply {args {lappend ::r $args}}}; b destroy; set r", "{::b {} delete}", null },
+        .{ "set r {}; oo::class create A {constructor {} {trace add command [self] delete {apply {args {lappend ::r $args}}}; error E}}; catch {A create a}; set r", "{::a {} delete}", null },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
