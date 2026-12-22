@@ -248,3 +248,4 @@ test {regexp -nocase/2599 the title form and the long uppercase form} {list [reg
 test {regexp -nocase/2599 the case forms are those of the character of the pattern} {list [regexp -nocase {[\u212a]} k] [regexp -nocase {[j-l]} \u212a] [regexp -nocase {^[^a-c]$} B] [regexp -nocase {^[\u0430-\u044f]+$} \u0416\u0436]} {1 0 0 1}
 test {regexp/2599 \x reads one or two digits} {list [regexp -inline {\x61c} ac] [regexp -inline {[\x613]+} a3] [regexp -inline {\x9} \t] [regexp {\x0061} a]} [list ac a3 [list \t] 0] -tcl 9.1
 test {regexp/2599 \x reads one or two digits, at 8.6} {list [regexp -inline {\x61c} ac] [regexp {\x0061} a]} {ac 0} -tcl 8.6
+test {switch -regexp/2599 -indexvar counts characters} {switch -regexp -matchvar m -indexvar i -- x\u00e9ab {{(a)(b)(c)?} {list $m $i}}} {{ab a b {}} {{2 3} {2 2} {3 3} {-1 -1}}}
