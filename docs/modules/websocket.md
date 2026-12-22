@@ -101,7 +101,7 @@ HEADERS is a dict of the headers of the request, with names in any case. A reque
 
 ## Limits and closes
 
-The limit of a frame is `-maxframe` (16 MiB), and the limit of a message with its fragments is `-maxmessage` (64 MiB). A larger frame or message closes the connection with the code 1009. A server that sends a masked frame, or a client that sends a frame with no mask, gets the code 1002. A text message or a close reason that is not valid UTF-8 closes the connection with the code 1007. A connection that ends with no close frame gives the code 1006.
+The limit of a frame is `-maxframe` (16 MiB), and the limit of a message with its fragments is `-maxmessage` (64 MiB). A larger frame or message closes the connection with the code 1009. A server that sends a masked frame, or a client that sends a frame with no mask, gets the code 1002, and so does a control frame that is a fragment or has more than 125 bytes. A text message or a close reason that is not valid UTF-8 closes the connection with the code 1007. A connection that ends with no close frame gives the code 1006.
 
 ```tcl
 lassign [ztcl::websocket state $c] state code reason
