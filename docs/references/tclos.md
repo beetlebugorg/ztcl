@@ -8,7 +8,7 @@ Broadcom, "BCM2835 ARM Peripherals" (2012), with the errata of the Raspberry Pi 
 
 **License:** the text of the document. ztcl copies no text from it.
 
-**How ztcl uses it:** the address map of section 1.2 (the bus addresses 0x7Exxxxxx), the GPIO function select and the pull sequence of chapter 6 (GPFSEL1, GPPUD, GPPUDCLK0), and the PL011 UART of chapter 13 (DR, FR, IBRD, FBRD, LCRH, CR, IMSC, ICR, and the divisor of the baud rate). The ARM address of the peripherals of the BCM2710 is 0x3F000000, from the Raspberry Pi documentation of the BCM2836 and later.
+**How ztcl uses it:** the address map of section 1.2 (the bus addresses 0x7Exxxxxx), the GPIO function select and the pull sequence of chapter 6 (GPFSEL1, GPFSEL3 to GPFSEL5, GPPUD, GPPUDCLK0, GPPUDCLK1), the EMMC host of chapter 5, and the PL011 UART of chapter 13 (DR, FR, IBRD, FBRD, LCRH, CR, IMSC, ICR, and the divisor of the baud rate). The ARM address of the peripherals of the BCM2710 is 0x3F000000, from the Raspberry Pi documentation of the BCM2836 and later.
 
 ## The Raspberry Pi documentation
 
@@ -42,7 +42,7 @@ Arm, "Semihosting for AArch32 and AArch64" (version 2.0). https://github.com/ARM
 
 The QEMU documentation, "Raspberry Pi boards (raspi0, raspi1ap, raspi2b, raspi3ap, raspi3b, raspi4b)". https://www.qemu.org/docs/master/system/arm/raspi.html
 
-**How ztcl uses it:** the test machine `raspi3b`. ztcl reads no source code of QEMU.
+**How ztcl uses it:** the test machine `raspi3b`, and the `-qtest` protocol for tests of its registers. ztcl reads no source code of QEMU.
 
 ## The mailbox of the firmware
 

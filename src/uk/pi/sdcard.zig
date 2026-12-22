@@ -1,8 +1,8 @@
 //! The SD memory card of the Pi Zero 2 W on the Arasan EMMC host, the
 //! host that `sdio.zig` uses for the Wi-Fi chip. The two share the
 //! host, so the pins decide the user: `attach` moves GPIO 48 to 53
-//! (CLK, CMD, DAT0-3) to ALT3 and GPIO 34 to 39 to input, and
-//! `detach` gives the host back to the Wi-Fi chip.
+//! (CLK, CMD, DAT0-3) to input and then to ALT3, and GPIO 34 to 39 to
+//! input. `detach` gives the host back to the Wi-Fi chip.
 //!
 //! The start follows the SD Physical Layer Simplified Specification:
 //! CMD0, CMD8 (0x1AA), ACMD41 with HCS until the card is ready, CMD2,
@@ -68,6 +68,12 @@ fn pullUp(mask1: u32) void {
 pub fn attach() bool {
     ready = false;
     setFsel(34, 39, 0); // input
+    // `detach` leaves the pins of the card on ALT0 (SDHOST). QEMU
+    // raspi3b moves the card back to the EMMC host only when the six pins
+    // are inputs, the state after a reset, so a direct change from ALT0
+    // to ALT3 leaves the EMMC host with no card (ztcl#2573). The step
+    // through input is not checked on a board yet.
+    setFsel(48, 53, 0); // input
     setFsel(48, 53, 7); // ALT3
     pullUp(0x1f << 17);
     _ = mailbox.clockOn(1);

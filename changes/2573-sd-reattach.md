@@ -1,0 +1,1 @@
+- **TclOS in QEMU** (#2573): a second `sdcard.attach` finds the SD card again in QEMU `raspi3b`. The driver sets the pins of the card to input before it gives them to the EMMC host. The check `tclos-sd` attaches the card, reads a known block, and detaches the card three times, with a card of 128 MiB and a card of 4 GiB.

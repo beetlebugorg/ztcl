@@ -107,6 +107,17 @@ check tclos-fb core -needs {qemu-system-aarch64} {
     sh [shellQuote [runner]] --allow file,channels,exec,env,event --tclsh tools/tclos/qemu-fb.tcl [shellQuote [file join $out tclos pizero2w kernel8.img]]
 }
 
+# The SD card of the Tcl OS (ztcl#2573): the image attaches the card,
+# reads a known block, and detaches the card, three times, in QEMU
+# raspi3b (tools/tclos/qemu-sd.tcl, 30 seconds at most for each card).
+check tclos-sd core -needs {qemu-system-aarch64} {
+    set out [dev::path .dev out tclos-sd]
+    step "build the image"
+    zig build tclos -Dtclos-sd-test=true -Dtclos-qemu-exit=true -p $out
+    step "boot it with a card"
+    ztcl tools/tclos/qemu-sd.tcl [file join $out tclos pizero2w kernel8.img]
+}
+
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {
