@@ -126,6 +126,10 @@ pub fn pageCount(it: *Interp, d: *Document) Error!Value {
 }
 
 // ---- Values ----
+//
+// Each string of a value is a copy in the memory of the interpreter. The
+// bytes of a document go at `ztcl::pdf delete`, and a script can hold a
+// value longer.
 
 fn nameValue(it: *Interp, n: []const u8) Error!Value {
     return .{ .str = try pdf.text.bytesAsUtf8(it.alloc(), n) };
@@ -140,7 +144,7 @@ fn typed(it: *Interp, o: Object) Error!Value {
         .int => |i| list(it, &.{ .{ .str = "int" }, .{ .int = i } }),
         .real => |r| list(it, &.{ .{ .str = "real" }, .{ .double = r } }),
         .name => |n| list(it, &.{ .{ .str = "name" }, try nameValue(it, n) }),
-        .string => |s| list(it, &.{ .{ .str = "string" }, try more.bytesValue(it, s) }),
+        .string => |s| list(it, &.{ .{ .str = "string" }, try more.bytesValue(it, try a.dupe(u8, s)) }),
         .ref => |r| list(it, &.{ .{ .str = "ref" }, .{ .int = r.num }, .{ .int = r.gen } }),
         .array => |arr| blk: {
             const items = try a.alloc(Value, arr.len);
@@ -1507,6 +1511,72 @@ test "ztcl::pdf extract and search: the text of a page, its words, and the match
     try tt.expectEqualStrings("", try it.str(try it.eval("set n [ztcl::pdf create]; ztcl::pdf page $n; ztcl::pdf extract $n 1")));
     // The text of the writer's own file: it has none.
     try tt.expectEqualStrings("", try it.str(try it.eval("ztcl::pdf extract $d 1")));
+}
+
+test "ztcl::pdf: a value stays valid after the delete of its document" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(interp.Capability.random));
+    const font = @embedFile("../typeset/data/vary-test.ttf");
+    try it.setVar("font", try more.bytesValue(&it, font));
+    // The names, the keys, and the strings of a file with annotations, an
+    // XMP packet, page labels, and encryption. Each command runs two
+    // times. The first value becomes a string at once, and the second one
+    // only after the delete and the garbage.
+    _ = try it.eval(
+        \\ztcl::pdf text $w $p1 [ztcl::pdf font $w $font] 12 72 100 "AB A"
+        \\set d [ztcl::pdf open [ztcl::pdf bytes $w -encrypt aes128]]
+        \\ztcl::pdf set $d {Root PageLabels} {dict {Nums {array {{int 0} {dict {S {name r} P {string Pre}}}}}}}
+        \\ztcl::pdf metadata $d {<x>a packet of XMP</x>}
+        \\ztcl::pdf annotate $d 1 text -rect {10 10 30 30} -contents note -author Ada -icon Comment
+        \\ztcl::pdf annotate $d 1 link -rect {40 40 60 60} -uri https://example.com/
+        \\set file [ztcl::pdf bytes $d]
+        \\proc uses {cmd} {
+        \\    set r [ztcl::pdf open $::file]
+        \\    set cmd [string map [list DOC $r] $cmd]
+        \\    set want [string range "-[eval $cmd]" 1 end]
+        \\    set got [eval $cmd]
+        \\    ztcl::pdf delete $r
+        \\    set junk {}
+        \\    for {set i 0} {$i < 2000} {incr i} { lappend junk [string repeat [format %c [expr {65 + $i % 26}]] 60] }
+        \\    if {$want eq {}} { return "$cmd: no value" }
+        \\    if {$got ne $want} { return "$cmd: not the same value" }
+        \\    return {}
+        \\}
+    );
+    try tt.expectEqualStrings("", try it.str(try it.eval(
+        \\set bad {}
+        \\foreach cmd {
+        \\    {ztcl::pdf status DOC}
+        \\    {ztcl::pdf get DOC {}}
+        \\    {ztcl::pdf get DOC {} -plain 1}
+        \\    {ztcl::pdf get DOC Root -resolve 1}
+        \\    {ztcl::pdf get DOC {Root Type}}
+        \\    {ztcl::pdf get DOC {Root Type} -plain 1}
+        \\    {ztcl::pdf get DOC Info -resolve 1}
+        \\    {ztcl::pdf get DOC {Info Title}}
+        \\    {ztcl::pdf get DOC {Info Title} -plain 1}
+        \\    {ztcl::pdf get DOC {Root Pages Kids 0} -resolve 1}
+        \\    {ztcl::pdf get DOC {Root Pages Kids 0} -resolve 1 -plain 1}
+        \\    {ztcl::pdf get DOC {Root Metadata} -resolve 1}
+        \\    {ztcl::pdf stream DOC {Root Metadata}}
+        \\    {ztcl::pdf stream DOC {Root Metadata} -raw 1}
+        \\    {ztcl::pdf metadata DOC}
+        \\    {ztcl::pdf info DOC}
+        \\    {ztcl::pdf info DOC Title}
+        \\    {ztcl::pdf pageinfo DOC 1}
+        \\    {ztcl::pdf extract DOC 1}
+        \\    {ztcl::pdf extract DOC 1 -format words}
+        \\    {ztcl::pdf extract DOC 1 -format chars}
+        \\    {ztcl::pdf extract DOC 1 -format lines}
+        \\    {ztcl::pdf search DOC A}
+        \\    {ztcl::pdf display DOC 1}
+        \\    {ztcl::pdf annotations DOC 1}
+        \\    {ztcl::pdf bytes DOC}
+        \\} { set m [uses $cmd]; if {$m ne {}} { lappend bad $m } }
+        \\join $bad \n
+    )));
 }
 
 test "ztcl::pdf set, new, the pages, and bytes of a file of open" {

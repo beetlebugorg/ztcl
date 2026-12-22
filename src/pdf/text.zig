@@ -79,8 +79,10 @@ pub fn decode(a: std.mem.Allocator, b: []const u8) ![]u8 {
 
 /// Bytes as UTF-8 for a name or other bytes with no encoding: each byte
 /// of 0x80 or more is the Latin-1 character, unless the bytes are UTF-8.
-pub fn bytesAsUtf8(a: std.mem.Allocator, b: []const u8) ![]const u8 {
-    if (std.unicode.utf8ValidateSlice(b)) return b;
+/// The result is always a copy, so it stays valid after the document of
+/// `b` is gone.
+pub fn bytesAsUtf8(a: std.mem.Allocator, b: []const u8) ![]u8 {
+    if (std.unicode.utf8ValidateSlice(b)) return a.dupe(u8, b);
     var out: std.ArrayList(u8) = .empty;
     for (b) |c| try put(&out, a, c);
     return out.toOwnedSlice(a);
