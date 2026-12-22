@@ -3775,6 +3775,30 @@ test "format: an integer above 64 bits in base 8, and the prefix of the alternat
     }
 }
 
+test "format: %e and %g round by the exact value of the double (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach {f x} {
+        \\    %g 4682.125 %.3g 52.55 %.2e 1.125 %.0e 25 %.1e 0.125 %.1e 2.25 %.3g 5.425 %.4g 259.25
+        \\    %.2e 518.5 %.2e 519.5 %.0e 35 %.1g 0.95 %.3E 9.9995 %.4g 99995 %.2g 99.5 %#.3g 2.0
+        \\    %.14g 0.1 %.15g 1e23 %.17g 0.1 %.3g 5e-324 %#.0e 25 %#.0f 2.5 %.1f 0.25 %.0f 0.5 %g 0
+        \\} {
+        \\    lappend r [format $f $x]
+        \\}
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "4682.12 52.5 1.12e+00 2e+01 1.2e-01 2.2e+00 5.42 259.2 5.18e+02 5.20e+02 4e+01 0.9 9.999E+00 1e+05 1e+02 2.00 0.1 1e+23 0.10000000000000001 4.94e-324 2.e+01 2. 0.2 0 0",
+        "4682.12 52.5 1.12e+00 2e+01 1.2e-01 2.2e+00 5.42 259.2 5.18e+02 5.20e+02 4e+01 0.9 9.999E+00 1e+05 1e+02 2.00 0.1 1e+23 0.10000000000000001 4.94e-324 2.e+01 2. 0.2 0 0",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
