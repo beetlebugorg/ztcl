@@ -405,7 +405,9 @@ pub const Heap = struct {
     const FindSlot = struct { chunk: usize = 0, span: ?*Span = null, gen: u32 = 0 };
 
     pub const Count = struct { ptr: usize = 0, len: usize = 0, n: usize = 0 };
-    pub const BytesOf = struct { ptr: usize = 0, len: usize = 0, bytes: []const u8 = &.{} };
+    /// `wide`: the string has a character above U+00FF, so `bytes` has only
+    /// the low byte of it.
+    pub const BytesOf = struct { ptr: usize = 0, len: usize = 0, bytes: []const u8 = &.{}, wide: bool = false };
     pub const Graphemes = struct { ptr: usize = 0, len: usize = 0, n: usize = 0, marks: []const u32 = &.{} };
 
     /// The counts of the collections. The times come from a clock that
@@ -675,18 +677,18 @@ pub const Heap = struct {
     }
 
     /// The stored byte form of `s`, or null.
-    pub inline fn cachedBytes(h: *const Heap, s: []const u8) ?[]const u8 {
+    pub inline fn cachedBytes(h: *const Heap, s: []const u8) ?BytesOf {
         for (&h.bytes_of) |*e| {
-            if (e.ptr == @intFromPtr(s.ptr) and e.len == s.len) return e.bytes;
+            if (e.ptr == @intFromPtr(s.ptr) and e.len == s.len) return e.*;
         }
         return null;
     }
 
     /// Stores `b` as the byte form of `s`, a string in a block of this
     /// heap. `b` must not change while `s` lives.
-    pub fn putBytes(h: *Heap, s: []const u8, b: []const u8) void {
+    pub fn putBytes(h: *Heap, s: []const u8, b: []const u8, wide: bool) void {
         if (h.find(@intFromPtr(s.ptr)) == null) return;
-        h.bytes_of[h.next_bytes] = .{ .ptr = @intFromPtr(s.ptr), .len = s.len, .bytes = b };
+        h.bytes_of[h.next_bytes] = .{ .ptr = @intFromPtr(s.ptr), .len = s.len, .bytes = b, .wide = wide };
         h.next_bytes = @intCast((h.next_bytes + 1) % h.bytes_of.len);
     }
 
