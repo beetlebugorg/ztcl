@@ -628,3 +628,17 @@ test "the channels of a tree of interps have one count of names, and no share re
         \\list $l $r [catch {fconfigure sock0 -sockname}] [catch {fconfigure sock1}]
     ));
 }
+
+test "a failed allocation of Interp.init leaks nothing (ztcl#2597)" {
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        var fa = t.FailingAllocator.init(t.allocator, .{ .fail_index = n });
+        var it: tcl.Interp = undefined;
+        if (it.init(fa.allocator())) |_| {
+            it.deinit();
+            break;
+        } else |_| {}
+        try t.expectEqual(fa.allocated_bytes, fa.freed_bytes);
+    }
+    try t.expect(n > 0);
+}
