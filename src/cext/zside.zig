@@ -341,7 +341,9 @@ pub fn evalWords(it: *Interp, text: []const u8, words: *const Arg, flags: c_int,
             if (s.cmds.len == 1 and !s.cmds[0].has_expand and s.cmds[0].words.len == w.len) {
                 const p: [*]const Arg = @ptrFromInt(@as(usize, @intCast(w.bits)));
                 for (s.cmds[0].words, p[0..w.len]) |*word, a| {
-                    if (a.kind != 0 and word.kind == .lit) word.kind = .{ .lit = try valueOf(i, a) };
+                    // A string word stays a string, also with the text of
+                    // a number.
+                    if (word.kind == .lit and (a.kind != 0 or word.kind.lit != .str)) word.kind = .{ .lit = try valueOf(i, a) };
                 }
             }
             if (i.heap.scopes == 0) return i.evalTop(s);

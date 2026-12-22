@@ -268,6 +268,17 @@ int main(int argc, char **argv) {
           Tcl_EvalObjv(in, 3, sv, 0) == TCL_OK && Tcl_GetObjResult(in)->typePtr == Tcl_GetObjType("double") &&
               Tcl_GetDoubleFromObj(in, Tcl_GetObjResult(in), &d) == TCL_OK && d == 2.5);
     for (int i = 0; i < 3; i++) Tcl_DecrRefCount(sv[i]);
+    /* A string with the text of a number stays a string (ztk#2515). */
+    static const char *const texts[] = {"3", "-4", "2.5", "0x10", "+1", ".5"};
+    int strings = 1;
+    for (int t = 0; t < 6; t++) {
+        Tcl_Obj *tv[3] = {Tcl_NewStringObj("set", -1), Tcl_NewStringObj("y", -1), Tcl_NewStringObj(texts[t], -1)};
+        for (int i = 0; i < 3; i++) Tcl_IncrRefCount(tv[i]);
+        if (Tcl_EvalObjv(in, 3, tv, 0) != TCL_OK || Tcl_GetObjResult(in)->typePtr ||
+            strcmp(Tcl_GetStringResult(in), texts[t]) != 0) strings = 0;
+        for (int i = 0; i < 3; i++) Tcl_DecrRefCount(tv[i]);
+    }
+    check("Tcl_EvalObjv keeps a string word with the text of a number", strings);
     Tcl_CreateObjCommand(in, "dbl", dblCmd, NULL, NULL);
     check("a global Tcl_EvalObjv in a proc keeps a double word",
           Tcl_Eval(in, "proc p {} {dbl; info exists y}; p") == TCL_OK && strcmp(Tcl_GetStringResult(in), "0") == 0 &&

@@ -1127,8 +1127,18 @@ fn wordsText(out: *std.ArrayList(u8), objv: []const *Obj) void {
 /// True when a word of `objv` is an int, a double, or a list, whose
 /// value the text of the word loses.
 fn hasKinds(objv: []const *Obj) bool {
-    for (objv) |o| if (obj.isInt(o) or o.typePtr == &obj.double_type or o.typePtr == &obj.list_type or leafOf(o).kind == 4) return true;
+    for (objv) |o| if (obj.isInt(o) or o.typePtr == &obj.double_type or o.typePtr == &obj.list_type or leafOf(o).kind == 4 or likeNumber(o)) return true;
     return false;
+}
+
+/// True when `o` starts as a number. As the text of a script, such a
+/// string would become a number.
+fn likeNumber(o: *Obj) bool {
+    const s = obj.text(o);
+    return s.len != 0 and switch (s[0]) {
+        '0'...'9', '+', '-', '.' => true,
+        else => false,
+    };
 }
 
 /// The words `objv` as an `Arg` of kind 3, with the elements of each
