@@ -687,7 +687,7 @@ pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error
 /// found key in the order of some lookup:
 /// - A key that exists is a replacement: the epoch changes.
 /// - A key with an inlined name changes the result of the guard of
-///   the inline forms (`vm.recheck`): the epoch changes.
+///   the inline forms (`vm_guard.recheck`): the epoch changes.
 /// - A global K is the last place of a lookup with no path. A path
 ///   can name the global namespace before another namespace, as
 ///   `{:: ::a}` does (namespace-51.6): so while a namespace has a

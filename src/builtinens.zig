@@ -25,7 +25,7 @@
 //! - `namespace ensemble configure` with an option turns the command
 //!   into an ensemble of `ns.zig` with the map of the table. Then the
 //!   command is no longer the native one, so the guard of the bytecode
-//!   (`vm.recheck`) takes the slow path, and a call goes through the map.
+//!   (`vm_guard.recheck`) takes the slow path, and a call goes through the map.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause

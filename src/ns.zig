@@ -289,7 +289,7 @@ const Ensemble = struct {
 /// `info exists`: no -parameters, no -subcommands, and a map with the
 /// word `exists` to `::tcl::info::exists`, the command of the map of
 /// `builtinens.zig`. The guard of the bytecode keeps the inline form of
-/// `info exists` for such an ensemble (`vm.baseSafe`).
+/// `info exists` for such an ensemble (`vm_guard.baseSafe`).
 pub fn keepsInfoExists(it: *Interp, c: *const interp.Command) bool {
     if (c.impl != .native or c.impl.native != &ensembleCall) return false;
     const e: *const Ensemble = @ptrCast(@alignCast(c.ctx.?));
