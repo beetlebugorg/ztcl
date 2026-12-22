@@ -301,6 +301,11 @@ test {
     _ = @import("screen/mac.zig");
     _ = @import("tls_package_tests.zig");
     _ = @import("websocket_package_tests.zig");
+    if (@import("fsroot.zig").supported and @import("sys.zig").supported) {
+        _ = @import("fetch/tests.zig");
+        _ = @import("fetch/cmd.zig");
+        _ = @import("fetch/gzip.zig");
+    }
     _ = @import("fsroot_ro_tests.zig");
     _ = @import("captree_tests.zig");
     _ = interp;

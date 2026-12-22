@@ -180,6 +180,8 @@ src/winfolder.zig os
 src/dbus.zig os
 src/vfs.zig os
 src/cloud/ os
+src/fetch/ os
+src/fetch/tests.zig tests
 
 # thread: the capability `thread`.
 src/thread.zig thread

@@ -1551,6 +1551,8 @@ const all_modules = [_]Mod{
     // The client of the Messages API (src/ai.tcl, ztcl#2531).
     .{ .name = "ai", .std = true },
     .{ .name = "code", .std = true },
+    // Downloads with a hash check, and tar archives (src/fetch/, ztcl#1693).
+    .{ .name = "fetch", .std = true },
     .{ .name = "wasmrt", .std = true },
     .{ .name = "text", .std = true },
     .{ .name = "crypto", .std = true },

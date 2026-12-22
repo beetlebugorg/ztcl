@@ -1,4 +1,5 @@
-//! A reader and writer of tar archives in memory, for `ztcl::cloud`.
+//! A reader and writer of tar archives in memory, for `ztcl::cloud` and
+//! `ztcl::fetch`.
 //!
 //! `pack` writes the POSIX ustar form. Each entry gets a header block,
 //! then its data blocks, and the archive ends with two zero blocks. A
@@ -11,6 +12,14 @@
 //! reads the path and size of a pax header, and the path of a GNU long
 //! name. The data of a file points into the archive.
 //!
+//! By default `unpack` lists a link or a device in `skipped`. With
+//! `Limits.strict`, the form of `ztcl::fetch extract`, a symbolic link is
+//! an entry with its target. A hard link is a file with the data of the
+//! earlier file that it names, and these bytes count in the limit again.
+//! Each other kind of entry is an error, and so is a header form that
+//! changes the data of a file, such as a sparse file. The caller checks
+//! the targets of the symbolic links (`linkInside`).
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -19,14 +28,22 @@ const Allocator = std.mem.Allocator;
 
 pub const Entry = struct {
     path: []const u8,
-    kind: enum { file, dir },
+    kind: enum { file, dir, link },
     exec: bool = false,
     data: []const u8 = "",
+    /// The target of a symbolic link, as the archive has it.
+    target: []const u8 = "",
 };
 
 pub const Limits = struct {
     max_bytes: u64 = 256 << 20,
     max_entries: u32 = 100_000,
+    /// Links are entries, and each kind of entry that is no file, folder,
+    /// or link is `error.BadKind`.
+    strict: bool = false,
+    /// Gets the name of the entry of an error of `strict`, in memory of
+    /// the allocator that the caller frees.
+    refused: ?*[]const u8 = null,
 };
 
 pub const Result = struct {
@@ -106,12 +123,35 @@ fn header(name: []const u8, prefix: []const u8, mode: u64, size: u64, kind: @Fie
     return h;
 }
 
+/// True when the symbolic link at `path` with `target` stays below the
+/// folder of the archive. The target is relative. Its `..` parts come
+/// first, and there are at most as many as the link has folders above it.
+/// A `..` after a name is false: the name can be a link itself, and its
+/// parent is then another folder than the text shows.
+pub fn linkInside(path: []const u8, target: []const u8) bool {
+    if (target.len == 0 or target[0] == '/') return false;
+    for (target) |c| if (c == 0 or c == '\\') return false;
+    var up = std.mem.countScalar(u8, path, '/');
+    var named = false;
+    var parts = std.mem.splitScalar(u8, target, '/');
+    while (parts.next()) |p| {
+        if (p.len == 0 or std.mem.eql(u8, p, ".")) continue;
+        if (!std.mem.eql(u8, p, "..")) {
+            named = true;
+            continue;
+        }
+        if (named or up == 0) return false;
+        up -= 1;
+    }
+    return true;
+}
+
 pub fn pack(a: Allocator, entries: []const Entry, lim: Limits) error{ OutOfMemory, TooLarge, BadPath }![]u8 {
     if (@as(u64, entries.len) > lim.max_entries) return error.TooLarge;
     var total: u64 = block_len * 2;
     var file_bytes: u64 = 0;
     for (entries) |e| {
-        if (!pathValid(e.path)) return error.BadPath;
+        if (!pathValid(e.path) or e.kind == .link) return error.BadPath;
         const data_len: u64 = if (e.kind == .file) e.data.len else 0;
         if (data_len >= (@as(u64, 1) << 33)) return error.TooLarge;
         if (data_len > lim.max_bytes or file_bytes > lim.max_bytes - data_len) return error.TooLarge;
@@ -193,11 +233,15 @@ fn normalizePath(a: Allocator, raw: []const u8) error{ OutOfMemory, BadPath }!?[
 const Pending = struct {
     path: ?[]u8 = null,
     size: ?u64 = null,
+    /// The target of a link: `linkpath` of pax, or the entry `K` of GNU.
+    link: ?[]u8 = null,
+    /// A pax key of a sparse file: the data is a map and pieces.
+    sparse: bool = false,
 
     fn clear(p: *Pending, a: Allocator) void {
         if (p.path) |s| a.free(s);
-        p.path = null;
-        p.size = null;
+        if (p.link) |s| a.free(s);
+        p.* = .{};
     }
 };
 
@@ -233,18 +277,34 @@ fn pax(a: Allocator, data: []const u8, pending: *Pending) error{ OutOfMemory, Co
             const copy = try a.dupe(u8, value);
             if (pending.path) |old| a.free(old);
             pending.path = copy;
+        } else if (std.mem.eql(u8, key, "linkpath")) {
+            const copy = try a.dupe(u8, value);
+            if (pending.link) |old| a.free(old);
+            pending.link = copy;
         } else if (std.mem.eql(u8, key, "size")) {
             pending.size = decimal(value) catch return error.Corrupt;
+        } else if (std.mem.startsWith(u8, key, "GNU.sparse.")) {
+            pending.sparse = true;
         }
         at = end;
     }
+}
+
+fn freeEntry(a: Allocator, e: Entry) void {
+    a.free(e.path);
+    if (e.kind == .link) a.free(e.target);
+}
+
+/// Keeps the name of the entry of an error for the caller.
+fn refuse(a: Allocator, lim: Limits, name: []const u8) error{OutOfMemory}!void {
+    if (lim.refused) |r| r.* = try a.dupe(u8, name);
 }
 
 fn putEntry(a: Allocator, entries: *std.ArrayList(Entry), index: *std.StringHashMapUnmanaged(usize), e: Entry) !void {
     const gop = try index.getOrPut(a, e.path);
     if (gop.found_existing) {
         const i = gop.value_ptr.*;
-        a.free(entries.items[i].path);
+        freeEntry(a, entries.items[i]);
         entries.items[i] = e;
         gop.key_ptr.* = e.path;
         return;
@@ -288,10 +348,10 @@ fn headerPath(h: *const [block_len]u8, scratch: []u8) []const u8 {
     return scratch[0 .. prefix.len + 1 + name.len];
 }
 
-pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, TooLarge, BadPath, Corrupt }!Result {
+pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, TooLarge, BadPath, Corrupt, BadKind }!Result {
     var entries: std.ArrayList(Entry) = .empty;
     errdefer {
-        for (entries.items) |e| a.free(e.path);
+        for (entries.items) |e| freeEntry(a, e);
         entries.deinit(a);
     }
     var skipped: std.ArrayList([]const u8) = .empty;
@@ -320,7 +380,7 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
         const typeflag = h[156];
         const header_size = try sizeField(h[124..136]);
         if (header_size > lim.max_bytes) return error.TooLarge;
-        const metadata = typeflag == 'x' or typeflag == 'g' or typeflag == 'L';
+        const metadata = typeflag == 'x' or typeflag == 'g' or typeflag == 'L' or (lim.strict and typeflag == 'K');
         const size = if (!metadata and pending.size != null) pending.size.? else header_size;
         if (size > lim.max_bytes or total > lim.max_bytes - size) return error.TooLarge;
         total += size;
@@ -345,6 +405,21 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
                     if (pending.path) |old| a.free(old);
                     pending.path = copy;
                 },
+                'K' => {
+                    const end = std.mem.findScalar(u8, data, 0) orelse data.len;
+                    const copy = try a.dupe(u8, data[0..end]);
+                    if (pending.link) |old| a.free(old);
+                    pending.link = copy;
+                },
+                // A global header can have a comment. A path, a size, or a
+                // link of it is for each entry after it, and readers of tar
+                // do not agree on that: it is an error.
+                'g' => if (lim.strict) {
+                    var all: Pending = .{};
+                    defer all.clear(a);
+                    try pax(a, data, &all);
+                    if (all.path != null or all.size != null or all.link != null or all.sparse) return error.Corrupt;
+                },
                 else => {},
             }
             continue;
@@ -353,11 +428,53 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
         count += 1;
         var scratch: [max_prefix + 1 + max_name]u8 = undefined;
         const raw = pending.path orelse headerPath(h, &scratch);
-        const path = try normalizePath(a, raw) orelse {
+        const path = (normalizePath(a, raw) catch |err| {
+            if (err == error.BadPath) try refuse(a, lim, raw);
+            return err;
+        }) orelse {
             pending.clear(a);
             continue;
         };
+        const target: []u8 = blk: {
+            errdefer a.free(path);
+            if (lim.strict and pending.sparse) {
+                try refuse(a, lim, path);
+                return error.BadKind;
+            }
+            if (!lim.strict or (typeflag != '1' and typeflag != '2')) break :blk &.{};
+            break :blk try a.dupe(u8, pending.link orelse field(h[157..257]));
+        };
         pending.clear(a);
+        if (lim.strict and typeflag == '2') {
+            putEntry(a, &entries, &index, .{ .path = path, .kind = .link, .target = target }) catch |err| {
+                a.free(path);
+                a.free(target);
+                return err;
+            };
+            continue;
+        }
+        if (lim.strict and typeflag == '1') {
+            errdefer a.free(path);
+            defer a.free(target);
+            const to = (normalizePath(a, target) catch |err| {
+                if (err == error.BadPath) try refuse(a, lim, path);
+                return err;
+            }) orelse "";
+            defer a.free(to);
+            const i = index.get(to) orelse {
+                try refuse(a, lim, path);
+                return error.BadPath;
+            };
+            const old = entries.items[i];
+            if (old.kind != .file) {
+                try refuse(a, lim, path);
+                return error.BadPath;
+            }
+            if (total > lim.max_bytes - old.data.len) return error.TooLarge;
+            total += old.data.len;
+            try putEntry(a, &entries, &index, .{ .path = path, .kind = .file, .exec = old.exec, .data = old.data });
+            continue;
+        }
         if (typeflag == '5') {
             putEntry(a, &entries, &index, .{ .path = path, .kind = .dir }) catch |err| {
                 a.free(path);
@@ -365,8 +482,11 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
             };
             continue;
         }
-        if (typeflag == 0 or typeflag == '0') {
-            const mode = try octal(h[100..108]);
+        if (typeflag == 0 or typeflag == '0' or (lim.strict and typeflag == '7')) {
+            const mode = octal(h[100..108]) catch |err| {
+                a.free(path);
+                return err;
+            };
             const e: Entry = .{
                 .path = path,
                 .kind = .file,
@@ -379,6 +499,11 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
             };
             continue;
         }
+        if (lim.strict) {
+            defer a.free(path);
+            try refuse(a, lim, path);
+            return error.BadKind;
+        }
         skipped.append(a, path) catch |err| {
             a.free(path);
             return err;
@@ -389,7 +514,7 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
     pending.clear(a);
     const out_entries = try entries.toOwnedSlice(a);
     errdefer {
-        for (out_entries) |e| a.free(e.path);
+        for (out_entries) |e| freeEntry(a, e);
         a.free(out_entries);
     }
     const out_skipped = try skipped.toOwnedSlice(a);
@@ -399,7 +524,7 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
 const testing = std.testing;
 
 fn freeResult(a: Allocator, r: Result) void {
-    for (r.entries) |e| a.free(e.path);
+    for (r.entries) |e| freeEntry(a, e);
     a.free(r.entries);
     for (r.skipped) |p| a.free(p);
     a.free(r.skipped);
@@ -721,4 +846,86 @@ test "a GNU header uses no prefix" {
     defer freeResult(a, r);
     try testing.expectEqual(@as(usize, 1), r.entries.len);
     try testing.expectEqualStrings("f", r.entries[0].path);
+}
+
+test "strict: a link has its target, a hard link has the data, and a device is an error" {
+    const a = testing.allocator;
+    const entries = [_]Entry{
+        .{ .path = "d/f", .kind = .file, .exec = true, .data = "hello" },
+        .{ .path = "d/s", .kind = .file },
+        .{ .path = "h", .kind = .file },
+    };
+    const tar = try pack(a, &entries, .{});
+    defer a.free(tar);
+    const s: *[block_len]u8 = tar[block_len * 2 ..][0..block_len];
+    s[156] = '2';
+    @memcpy(s[157..160], "f/x");
+    fixChecksum(s);
+    const h: *[block_len]u8 = tar[block_len * 3 ..][0..block_len];
+    h[156] = '1';
+    @memcpy(h[157..160], "d/f");
+    fixChecksum(h);
+    const r = try unpack(a, tar, .{ .strict = true, .max_bytes = 10 });
+    defer freeResult(a, r);
+    try expectEntries(&.{
+        entries[0],
+        .{ .path = "d/s", .kind = .link },
+        .{ .path = "h", .kind = .file, .exec = true, .data = "hello" },
+    }, r.entries);
+    try testing.expectEqualStrings("f/x", r.entries[1].target);
+    // The copy of a hard link counts in the limit.
+    try testing.expectError(error.TooLarge, unpack(a, tar, .{ .strict = true, .max_bytes = 9 }));
+    // The hard link names a link, a file that is not there, or `..`.
+    for ([_][]const u8{ "d/s", "d/g", "../" }) |to| {
+        @memcpy(h[157..160], to);
+        fixChecksum(h);
+        var name: []const u8 = "";
+        try testing.expectError(error.BadPath, unpack(a, tar, .{ .strict = true, .refused = &name }));
+        defer a.free(name);
+        try testing.expectEqualStrings("h", name);
+    }
+    for ("346SDMVA") |kind| {
+        h[156] = kind;
+        fixChecksum(h);
+        var name: []const u8 = "";
+        try testing.expectError(error.BadKind, unpack(a, tar, .{ .strict = true, .refused = &name }));
+        defer a.free(name);
+        try testing.expectEqualStrings("h", name);
+    }
+}
+
+test "strict: a global header with a path and a sparse file are errors" {
+    const a = testing.allocator;
+    const Case = struct { kind: u8, key: []const u8, want: ?anyerror };
+    for ([_]Case{
+        .{ .kind = 'g', .key = "comment", .want = null },
+        .{ .kind = 'g', .key = "path", .want = error.Corrupt },
+        .{ .kind = 'g', .key = "linkpath", .want = error.Corrupt },
+        .{ .kind = 'x', .key = "GNU.sparse.major", .want = error.BadKind },
+    }) |c| {
+        const rec = try paxRecord(a, c.key, "1");
+        defer a.free(rec);
+        var list: std.ArrayList(u8) = .empty;
+        defer list.deinit(a);
+        var x = header("x", "", 0o644, rec.len, .file);
+        x[156] = c.kind;
+        fixChecksum(&x);
+        try appendHeader(&list, a, &x, rec);
+        var f = header("f", "", 0o644, 2, .file);
+        fixChecksum(&f);
+        try appendHeader(&list, a, &f, "hi");
+        const tar = try finishArchive(&list, a);
+        defer a.free(tar);
+        if (unpack(a, tar, .{ .strict = true })) |r| {
+            defer freeResult(a, r);
+            try testing.expect(c.want == null);
+        } else |e| try testing.expectEqual(c.want, @as(?anyerror, e));
+    }
+}
+
+test "linkInside: a target stays below the folder of the archive" {
+    for ([_][2][]const u8{ .{ "a", "b" }, .{ "a/b/c", "../../x/y" }, .{ "a/b", ".." }, .{ "a", "." }, .{ "a/b", "./../c" } }) |c|
+        try testing.expect(linkInside(c[0], c[1]));
+    for ([_][2][]const u8{ .{ "a", "/etc/passwd" }, .{ "a", ".." }, .{ "a/b", "../../x" }, .{ "a/b", "c/.." }, .{ "a/b/c", "../x/../../.." }, .{ "a", "" }, .{ "a", "b\\c" } }) |c|
+        try testing.expect(!linkInside(c[0], c[1]));
 }

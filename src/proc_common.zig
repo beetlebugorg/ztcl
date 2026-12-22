@@ -55,6 +55,11 @@ pub fn deadline(it: *Interp, start_ms: i64) ?i64 {
     return start_ms + it.hosts.exec.timeout_ms;
 }
 
+/// The first of two times, where null is no time.
+pub fn earlier(a: ?i64, b: ?i64) ?i64 {
+    return @min(a orelse return b, b orelse return a);
+}
+
 /// `text` with no last newline, as the result of `exec`.
 pub fn stripNewline(text: []const u8) []const u8 {
     return if (text.len > 0 and text[text.len - 1] == '\n') text[0 .. text.len - 1] else text;

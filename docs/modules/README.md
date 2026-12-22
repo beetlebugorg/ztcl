@@ -29,10 +29,12 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [The device APIs for WebAssembly](wasm-device.md) | The import families `info`, `location`, `motion`, and `audio` of `ztcl::wasm::host`: the APIs of a phone for a module, with the package `ztcl:device` of WIT. | `device`, `location`, `sensors`, `audio` | with a host callback: ztk on Android and iOS |
 | [`ztcl::template`](template.md) | Fills text templates in the style of Handlebars with Tcl values. | `package` | each target, and WebAssembly |
 | [`ztcl::tls`](tls.md) | Opens a TLS 1.3 connection to a server, as a channel. | `socket`, `channels` | Linux, macOS, x86-64 Windows |
+| [`ztcl::fetch`](fetch.md) | Downloads a file with a check of its SHA-256, and extracts tar archives into a new folder. | `file`, `channels`; `package`, `socket`, `event`, and `clock` for `get` | Linux, macOS, x86-64 Windows |
 | [`ztcl::websocket`](websocket.md) | A WebSocket client and server: text and binary messages, ping, fragments, and limits. | `package`, `socket`, `channels`, `event`, `clock` | each native target |
 | [`ztcl::cdp`](cdp.md) | Drives a headless Chrome or Chromium with the Chrome DevTools Protocol. | the capabilities of `ztcl::websocket`, `file`, `exec` | Linux, macOS, Windows with a Chrome |
 | [`ztcl::browser`](browser.md) | Drives web pages in the style of Expect, on a pool of headless Chromium browsers. | the capabilities of `ztcl::cdp` | Linux, macOS, Windows with a Chrome |
 | [`ztcl::pty`](pty.md) | Runs a program on a pseudo-terminal, as a channel. | `exec` | Linux, macOS, x86-64 Windows |
+| [`ztcl::process`](process.md) | Waits for a background process and gives its exit code and its peak memory. | `exec` | Linux, macOS, x86-64 Windows |
 | [`ztcl::watch`](watch.md) | Gives the changes of the files below a folder. | `file` | Linux, macOS, x86-64 Windows |
 | [`ztcl::appdata`](appdata.md) | Gives the data folder of an app for the user, with no `env` capability. | `file` | Linux, macOS, x86-64 Windows |
 | [`ztcl::file`](file.md) | Flushes a file channel and syncs its file to the disk, or syncs a folder. | `file` | Linux, macOS, x86-64 Windows; WASI preview 1 |

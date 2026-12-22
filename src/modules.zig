@@ -67,6 +67,8 @@ pub const table: []const Module = blk: {
     // The client of the Messages API is Tcl code on ztcl::json.
     if (options.mod_ai) list = list ++ @import("ai.zig").modules;
     if (options.mod_code) list = list ++ @import("codetools.zig").modules;
+    // Downloads and tar archives, with the files of `fsroot.zig`.
+    if (options.mod_fetch and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("fetch/cmd.zig").modules;
     // The compiler of the AVR subset of Tcl and its fake board.
     if (options.mod_avr) list = list ++ @import("avr/cmd.zig").modules;
     if (options.mod_c64) list = list ++ @import("m6502/cmd.zig").modules;
