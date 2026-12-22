@@ -341,18 +341,13 @@ fn enter(it: *Interp, c: *Coro) void {
     c.running = false;
 }
 
-/// Ends a coroutine; gives its command when the end removed it, for the
-/// delete traces of that command.
-fn finish(it: *Interp, c: *Coro) ?*interp.Command {
-    var gone: ?*interp.Command = null;
+/// Ends a coroutine and removes its command.
+fn finish(it: *Interp, c: *Coro) void {
     if (!c.deleted) {
         const now = nameOf(c);
-        if (it.commands.get(now)) |cmd| {
-            if (cmd.ctx == @as(?*anyopaque, c)) {
-                _ = it.commands.remove(now);
-                gone = cmd;
-            }
-        }
+        if (it.commands.get(now)) |cmd| if (cmd.ctx == @as(?*anyopaque, c)) {
+            _ = it.commands.remove(now);
+        };
         it.epoch += 1;
     }
     it.coro_count -= 1;
@@ -387,7 +382,6 @@ fn finish(it: *Interp, c: *Coro) ?*interp.Command {
     // the next collection frees them (ztcl#2412).
     it.free_frames = null;
     it.free_vars = null;
-    return gone;
 }
 
 /// Removes the other keys of the command of an ended coroutine: its
@@ -427,14 +421,21 @@ fn outcome(it: *Interp, c: *Coro) Error!Value {
         // traces of the command run, as in Tcl (bug 0b809cd3fc).
         const out = c.transfer;
         const failure = c.failure;
-        const deleted = c.deleted;
-        const gone = finish(it, c);
-        if (gone) |cmd| if (cmd.traces != null) {
+        // The traces run while the command is still there. It can be a
+        // hidden command.
+        var traced: Error!void = {};
+        if (!c.deleted) if (c.cmd) |cmd| if (cmd.traces != null) {
             const saved = .{ it.result, it.err.active, it.err.info };
-            try @import("trace.zig").commandEvent(it, cmd, cmd.name, "", 2);
-            it.result, it.err.active, it.err.info = saved;
+            traced = @import("trace.zig").commandEvent(it, cmd, cmd.name, "", 2);
+            if (traced) |_| {
+                it.result, it.err.active, it.err.info = saved;
+            } else |_| {}
         };
-        if (!deleted) if (c.cmd) |cmd| if (gone == null or cmd.imported) {
+        const deleted = c.deleted;
+        const here = if (c.cmd) |cmd| it.commands.get(cmd.name) == cmd else false;
+        finish(it, c);
+        try traced;
+        if (!deleted) if (c.cmd) |cmd| if (!here or cmd.imported) {
             const saved = .{ it.result, it.err.active, it.err.info };
             try dropKeys(it, cmd);
             it.result, it.err.active, it.err.info = saved;
