@@ -4023,10 +4023,12 @@ test "tier 2: sqrt of a negative variable leaves the loop with its value (ztcl#2
         \\list [catch {f 200} m] $m
     ;
     const want = "result: 1 {can't use non-numeric floating-point value as operand of \"+\"}\n";
-    const got = try runModeOpts(script, .{ .threshold = 0, .tier2 = true, .tier2_count = 1 }, std.math.maxInt(u64), 0, 0);
-    defer got.deinit();
-    try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
-    try testing.expect(last_tier2 > 0);
+    for ([_]u32{ 0, jit.stress_guards }) |stress| {
+        const got = try runModeOpts(script, .{ .threshold = 0, .tier2 = true, .tier2_count = 1, .stress = stress }, std.math.maxInt(u64), 0, 0);
+        defer got.deinit();
+        try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
+        try testing.expect(last_tier2 > 0);
+    }
 }
 
 test "tier 2: a double compares with a literal integer past 2^53 (ztcl#2599)" {

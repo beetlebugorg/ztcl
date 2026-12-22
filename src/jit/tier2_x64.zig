@@ -888,11 +888,14 @@ const Emitter = struct {
                 if (v > (1 << 53) or v < -(1 << 53)) return false;
             },
             .g => |r| {
+                // The stress check uses `rax` and the flags, so the exit
+                // comes first.
+                const large = try e.guardExitAliased(pc, e.left[pc - e.p.head]);
                 try s.movRI64(.rcx, 1 << 53);
                 try s.aluRR(.add, .rcx, r);
                 try s.movRI64(.rax, 1 << 54);
                 try s.aluRR(.cmp, .rcx, .rax);
-                try s.jcc(.a, try e.guardExitAliased(pc, e.left[pc - e.p.head]));
+                try s.jcc(.a, large);
             },
         }
         return true;
@@ -957,16 +960,18 @@ const Emitter = struct {
                 if (f == .double) {
                     if (ax != dest) try s.movapd(dest, ax);
                 } else {
+                    // A negative value of `sqrt` runs the helper, for its
+                    // domain error. -0.0 is not below 0.0, and its root is
+                    // -0.0 as in the helper. The argument can still be in
+                    // the register of its variable. The stress check uses
+                    // the flags, so the exit comes before the compare.
+                    const neg = if (f == .sqrt) try e.guardExitAliased(pc, e.left[pc - e.p.head]) else undefined;
                     // 0.0 in xmm5.
                     try s.movRI32(.rcx, 0);
                     try s.cvtsi2sd(.xmm5, .rcx);
                     try s.ucomisd(ax, .xmm5);
                     if (f == .sqrt) {
-                        // A negative value runs the helper, for its domain
-                        // error. -0.0 is not below 0.0, and its root is
-                        // -0.0 as in the helper. The argument can still be
-                        // in the register of its variable.
-                        try s.jcc(.b, try e.guardExitAliased(pc, e.left[pc - e.p.head]));
+                        try s.jcc(.b, neg);
                         try s.sse(.sqrtsd, dest, ax);
                     } else {
                         // abs: 0.0 - x for x <= 0, so -0.0 gives 0.0 as
