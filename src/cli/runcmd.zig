@@ -349,7 +349,8 @@ const separators = if (@import("builtin").os.tag == .windows) "/\\" else "/";
 const not_relative = "a path of the project is relative, with no \"..\"";
 
 /// True when `path` of the project in `dir` is a path of its own: it is
-/// relative with no `..`, and no part of it is a symbolic link. A link
+/// relative with no `..`, each part of it is a file or a folder, and no
+/// part of it is a symbolic link. A link
 /// can name a folder or a file outside the project, such as a folder of
 /// the user. Its files then go into the payload, and the code of the
 /// project reads them with no capability and no question. The `run`
@@ -378,6 +379,12 @@ pub fn plainPath(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []con
         };
         if (st.kind == .sym_link) {
             try err.print("{s}: {s}: a file of the project is not a link\n", .{ cmd, try sa.cleaned(a, part) });
+            return false;
+        }
+        // The read of a named pipe waits for a writer, with no end. A
+        // device and a socket are no files of a project too.
+        if (st.kind != .file and st.kind != .directory) {
+            try err.print("{s}: {s}: a path of the project is a file or a folder\n", .{ cmd, try sa.cleaned(a, part) });
             return false;
         }
     }
@@ -618,6 +625,26 @@ test "run: a link in a path of the project is an error (#1370)" {
     const z = try zipread.Archive.parse(a, p.payload);
     try std.testing.expect(z.find("lib/a.tcl") != null);
     try std.testing.expect(z.find("lib/in.txt") == null);
+}
+
+test "run: a named pipe is no path of a project (#1370)" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const linux = std.os.linux;
+    if (linux.errno(linux.mknodat(tmp.dir.handle, "pipe", linux.S.IFIFO | 0o600, 0)) != .SUCCESS) return error.SkipZigTest;
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.txt", .data = "a" });
+    // The check stops before the read, which waits for a writer.
+    var err: Io.Writer.Allocating = .init(a);
+    try std.testing.expect(!try plainPath(io, a, tmp.dir, "ztcl run", "pipe", &err.writer));
+    try std.testing.expectEqualStrings("ztcl run: pipe: a path of the project is a file or a folder\n", err.written());
+    err.clearRetainingCapacity();
+    try std.testing.expect(try plainPath(io, a, tmp.dir, "ztcl run", "a.txt", &err.writer));
+    try std.testing.expectEqualStrings("", err.written());
 }
 
 test "run: a path of the project is relative" {
