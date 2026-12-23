@@ -1,0 +1,1 @@
+- **The suite pages give a reason for 10 more tests on Windows**: the jail of a root refuses the devices of Windows (CON, NUL) and the shares (`//name/foo`), and the network policy of the suite refuses a broadcast socket. These tests were in the bucket `bug` with no reason.
