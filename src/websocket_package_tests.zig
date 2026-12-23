@@ -631,11 +631,11 @@ test "websocket: a full queue of recv stops the reader and loses no message" {
         \\proc wait {ms} {after $ms {set ::go 1}; vwait ::go}
         \\set srv [ztcl::websocket server 0 {set ::peer} -maxmessage 100000]
         \\set url ws://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/
-        \\proc pair {} {
+        \\proc pair {{n 40}} {
         \\    set ::c [ztcl::websocket connect $::url -maxmessage 100000]
         \\    if {![info exists ::peer]} {vwait ::peer}
         \\    # 40 messages of 50,000 bytes: 20 times the limit.
-        \\    for {set i 0} {$i < 40} {incr i} {ztcl::websocket send $::c $i:[string repeat x 50000]}
+        \\    for {set i 0} {$i < $n} {incr i} {ztcl::websocket send $::c $i:[string repeat x 50000]}
         \\    wait 300
         \\}
         \\pair
@@ -662,11 +662,15 @@ test "websocket: a full queue of recv stops the reader and loses no message" {
         \\ztcl::websocket close $c
         \\ztcl::websocket close $peer
         \\unset peer
-        \\# close of a full token gets the close frame of the peer.
-        \\pair
-        \\set t [clock milliseconds]
+        \\# close of a full token gets the close frame of the peer. When it
+        \\# gives up after a second, it does not call `Closed`. With 8
+        \\# messages the queue is full, and a slow machine reads the rest
+        \\# in time.
+        \\pair 8
+        \\set ends {}
+        \\trace add execution ::ztcl::websocket::Closed enter {apply {{cmd op} {lappend ::ends [lindex $cmd 1]}}}
         \\ztcl::websocket close $peer
-        \\lappend out [expr {[clock milliseconds] - $t < 900}] [ztcl::websocket recv $c]
+        \\lappend out [expr {$peer in $ends}] [ztcl::websocket recv $c]
         \\ztcl::websocket close $c
         \\close $srv
         \\set out
