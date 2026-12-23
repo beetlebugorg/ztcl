@@ -119,7 +119,7 @@ pub const core = struct {
         while (h.host_cmds.popFirst()) |n| gpa.destroy(@as(*HostCmd, @fieldParentPtr("node", n)));
         h.result.deinit(gpa);
         h.info.deinit(gpa);
-        freeEnv(h.env);
+        freeEnv(gpa, h.env);
         gpa.destroy(h);
     }
 
@@ -184,7 +184,7 @@ pub const core = struct {
         const timed = @backingInt(ztcl.interp.Capability.clock) | @backingInt(ztcl.interp.Capability.event);
         const env_bits = @backingInt(ztcl.interp.Capability.exec) | @backingInt(ztcl.interp.Capability.env);
         if (bits & env_bits != 0 and h.env.len == 0) {
-            h.env = try copyEnv();
+            h.env = try copyEnv(gpa);
             h.it.hosts.env = h.env;
         }
         if (comptime !@import("builtin").cpu.arch.isWasm()) {
@@ -302,30 +302,36 @@ fn sleepMicros(_: ?*anyopaque, micros: i64) void {
 
 /// A copy of the environment of the process, as the `ztcl` program gives
 /// it to `exec` and to the array `env`.
-fn copyEnv() ![][:0]u8 {
+fn copyEnv(a: std.mem.Allocator) ![][:0]u8 {
     if (@import("builtin").os.tag == .windows) {
-        var map = std.process.Environ.Map.init(gpa);
+        var map = std.process.Environ.Map.init(a);
         defer map.deinit();
         try map.putWindowsBlock(.{ .ptr = std.os.windows.peb().ProcessParameters.Environment });
-        const out = try gpa.alloc([:0]u8, map.count());
+        const out = try a.alloc([:0]u8, map.count());
         var done: usize = 0;
-        errdefer freeEnv(out[0..done]);
+        errdefer {
+            for (out[0..done]) |e| a.free(e);
+            a.free(out);
+        }
         var e = map.iterator();
-        while (e.next()) |kv| : (done += 1) out[done] = try std.fmt.allocPrintSentinel(gpa, "{s}={s}", .{ kv.key_ptr.*, kv.value_ptr.* }, 0);
+        while (e.next()) |kv| : (done += 1) out[done] = try std.fmt.allocPrintSentinel(a, "{s}={s}", .{ kv.key_ptr.*, kv.value_ptr.* }, 0);
         return out;
     }
     var n: usize = 0;
     while (std.c.environ[n] != null) n += 1;
-    const out = try gpa.alloc([:0]u8, n);
+    const out = try a.alloc([:0]u8, n);
     var done: usize = 0;
-    errdefer freeEnv(out[0..done]);
-    while (done < n) : (done += 1) out[done] = try gpa.dupeSentinel(u8, std.mem.span(std.c.environ[done].?), 0);
+    errdefer {
+        for (out[0..done]) |e| a.free(e);
+        a.free(out);
+    }
+    while (done < n) : (done += 1) out[done] = try a.dupeSentinel(u8, std.mem.span(std.c.environ[done].?), 0);
     return out;
 }
 
-fn freeEnv(env: [][:0]u8) void {
-    for (env) |e| gpa.free(e);
-    if (env.len != 0) gpa.free(env);
+fn freeEnv(a: std.mem.Allocator, env: [][:0]u8) void {
+    for (env) |e| a.free(e);
+    if (env.len != 0) a.free(env);
 }
 
 fn hostGone(_: *ztcl.Interp, c: *ztcl.interp.Command) void {
@@ -805,4 +811,13 @@ test "capi: dump gives one line for each export" {
     try std.testing.expect(std.mem.indexOf(u8, text, "capi\tztcl_eval\tint ztcl_eval(ztcl *, const char *, size_t)\tcapi.core.eval") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "ztcl *ztcl_new(void)") != null);
     try std.testing.expectEqual(model.fns.len, std.mem.count(u8, text, "\ncapi\t"));
+}
+
+test "capi: a failed allocation of the environment frees the copy (ztcl#2597)" {
+    const Copy = struct {
+        fn run(a: std.mem.Allocator) !void {
+            freeEnv(a, try copyEnv(a));
+        }
+    };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, Copy.run, .{});
 }

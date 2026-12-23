@@ -1,0 +1,1 @@
+- **The C API frees its copy of the environment right when it finds no memory** (#2597).
