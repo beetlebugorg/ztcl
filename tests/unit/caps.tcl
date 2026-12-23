@@ -277,3 +277,15 @@ fconfigure $f -blocking 1
 lappend r [gets $f] [gets $f]
 close $f
 set r} {{} {} flush hi end} -allow channels,exec -needs posix -notclsh {the test needs cat and sleep}
+
+# platform::generic names the system from tcl_platform(os), as in Tcl,
+# on each host (platform-5.0).
+test {platform::generic follows tcl_platform os and machine} {package require platform
+array set old [array get tcl_platform]
+set r {}
+foreach {os plat machine} {Darwin unix arm64 Darwin unix x86_64 {Windows NT} windows amd64 {Windows NT} unix x86_64 Linux unix aarch64} {
+    set tcl_platform(os) $os; set tcl_platform(platform) $plat; set tcl_platform(machine) $machine
+    lappend r [platform::generic]
+}
+array set tcl_platform [array get old]
+set r} {macosx-arm macosx-x86_64 win32-x86_64 cygwin-x86_64 linux-arm64} -allow package
