@@ -289,3 +289,15 @@ foreach {os plat machine} {Darwin unix arm64 Darwin unix x86_64 {Windows NT} win
 }
 array set tcl_platform [array get old]
 set r} {macosx-arm macosx-x86_64 win32-x86_64 cygwin-x86_64} -allow package
+
+# On Linux and macOS `a:` is a name of a folder, with no drive: glob
+# keeps the slash after it (#2612).
+test {glob keeps the slash after a folder named a: off Windows} {set d [file tempdir]
+file mkdir $d/a:
+close [open $d/a:/x w]
+set old [pwd]
+cd $d
+set r [list [glob a:/*] [glob -directory a: *]]
+cd $old
+file delete -force $d
+set r} {a:/x a:/x} -tcl 9.1 -allow file,channels -needs posix

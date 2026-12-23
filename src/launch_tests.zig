@@ -28,6 +28,10 @@ test "fsroot: the absolute host paths of host mode, for POSIX and Windows" {
     try std.testing.expectEqualStrings("//srv/share/a", (try fs.joinWindows(a, "C:/x", "\\\\srv\\share\\a")).?);
     try std.testing.expectEqualStrings("//srv/share/b", (try fs.joinWindows(a, "//srv/share/a", "../b")).?);
     try std.testing.expectEqualStrings("E:/x", (try fs.joinWindows(a, "C:/", "E:x")).?);
+    // `c:x` counts from the current folder on drive C (#2612).
+    try std.testing.expectEqualStrings("C:/Users/x", (try fs.joinWindows(a, "C:/Users", "c:x")).?);
+    try std.testing.expectEqualStrings("C:/Users", (try fs.joinWindows(a, "C:/Users", "c:")).?);
+    try std.testing.expectEqualStrings("C:/x", (try fs.joinWindows(a, "C:/Users", "c:../x")).?);
     // The drive letter of the normal form is in upper case, as in tclsh (#2438).
     try std.testing.expectEqualStrings("C:/Users", (try fs.joinWindows(a, "C:/x", "c:/windows/../Users")).?);
     try std.testing.expectEqualStrings("D:/x/y", (try fs.joinWindows(a, "d:/x", "y")).?);
