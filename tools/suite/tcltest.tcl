@@ -187,7 +187,9 @@ array set tt_hangs {
 if {![info exists tt_host]} { set tt_host unix }
 
 proc tcltest::test {name desc args} {
-    global tt_verbose tt_match tt_capture tt_out tt_err tt_hangs tt_host
+    global tt_verbose tt_match tt_capture tt_out tt_err tt_hangs tt_host tt_only
+    # One of the parts of a file: the other parts count the other tests.
+    if {[info exists tt_only] && ![string match $tt_only $name]} return
     if {[info exists tt_hangs($tt_host)] && [dict exists $tt_hangs($tt_host) $name]} {
         tt_skip hang:[dict get $tt_hangs($tt_host) $name] $name
         return
