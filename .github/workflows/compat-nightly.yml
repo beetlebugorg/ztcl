@@ -92,6 +92,24 @@ jobs:
       - name: Add the night to the branch bench-data
         run: tclsh8.6 tools/bench/data-branch.tcl compat compat.tsv "Nightly compat"
 
+  # Each case of tests/unit with one allocation after the other refused
+  # (tools/fuzz/oom-fuzz.zig, ztcl#2613): about a minute after the build.
+  # A panic, a leak, or a wrong state fails the job.
+  oom:
+    name: Refused allocations
+    needs: image
+    runs-on: [self-hosted, Linux, X64, trusted]
+    container: ${{ fromJSON(needs.image.outputs.container) }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Refuse each allocation of the unit scripts
+        run: zig build oom-fuzz -Doptimize=ReleaseSafe -- --max 25 tests/unit/*.tcl
+
   report:
     name: The issue
     needs: compat

@@ -11,7 +11,7 @@ zig build oom-fuzz -- --max 60 tests/unit/procs.tcl
 zig build oom-fuzz -- --script N --at N --once --trace tests/unit/procs.tcl
 ```
 
-The second line runs one case of a line `FAULT` and prints the stack of each block that is left. The top of the file has the other options.
+The second line runs one case of a line `FAULT` and prints the stack of each block that is left. The top of the file has the other options. The workflow `compat-nightly.yml` runs the cases of `tests/unit` each night.
 
 ## jit-fuzz.zig
 
