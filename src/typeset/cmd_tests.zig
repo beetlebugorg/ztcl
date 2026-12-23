@@ -368,7 +368,7 @@ test "ztcl::pdf: text gives the width of measure, and a 16-bit PNG has the messa
     // A PNG of 1 by 1 with 16 bits for each sample: the signature, IHDR,
     // and IEND.
     try std.testing.expectEqualStrings("the image has a form that ztcl::pdf does not read (an interlaced PNG, or a PNG with a bit depth other than 8) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf image $d [binary format H* 89504e470d0a1a0a0000000d494844520000000100000001100000000000000000000000000049454e44ae426082]"));
-    try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF outlines or a font collection) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 4f54544f000000000000000000000000]"));
+    try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF2 outlines or a font collection) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 747463660000000000000000]"));
 }
 
 const t = std.testing;
@@ -422,6 +422,19 @@ test "ztcl::typeset: -patterns takes the patterns of a language that is not in t
     // The program's own patterns come back, and break takes the option.
     try t.expectEqualStrings("type-set-ting abba", try outcome(&it, "list [ztcl::typeset hyphenate typesetting] [ztcl::typeset hyphenate abba]"));
     try t.expectEqualStrings("ab- babb", try outcome(&it, "lmap l [ztcl::typeset break abbabb -width 5 -patterns b1b] {dict get $l text}"));
+}
+
+test "ztcl::typeset: a break that ends at the compute limit takes each unit, and a catch does not stop the error (#1561)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // 27,000 words: the text costs 528 units, and the line breaker needs
+    // more steps than the other units give.
+    _ = try it.eval("set text [string repeat {The quick brown fox jumps over the lazy dog. } 3000]");
+    it.compute_limit = 3000;
+    try t.expectError(error.TclError, it.eval("catch {ztcl::typeset break $text -width 60}"));
+    try t.expectEqualStrings("compute limit reached", try it.str(it.result));
+    try t.expectEqual(@as(u64, 0), it.compute_limit);
 }
 
 test "ztcl::typeset: an unknown subcommand, option, and value have error codes (#762)" {

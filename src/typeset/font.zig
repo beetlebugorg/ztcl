@@ -1,4 +1,4 @@
-//! A font for the typesetter: a TrueType face with the metrics of the PDF
+//! A font for the typesetter: a TrueType or OpenType face with the metrics of the PDF
 //! font descriptor, the `liga` ligatures of GSUB, and a shaper.
 //!
 //! The shaper maps each code point to a glyph through `cmap`, replaces

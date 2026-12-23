@@ -1,6 +1,6 @@
 //! The commands `ztcl::pdf` and `ztcl::typeset`.
 //!
-//! `ztcl::pdf` makes a PDF document: pages, text in embedded TrueType
+//! `ztcl::pdf` makes a PDF document: pages, text in embedded
 //! fonts, rectangles, lines, images, links, named targets, the outline,
 //! and the document information (`pdf.zig`). A handle `pdfN` is the
 //! index N in the state of the interpreter. `ztcl::typeset` breaks
@@ -11,9 +11,12 @@
 //! The commands reach no file and no other resource of the host, so
 //! they need no capability. A script reads the font and image files and
 //! writes the bytes of the PDF. Each command uses compute units: one for
-//! each 4,096 bytes that it reads or writes, and one for each 64 steps
-//! of the line breaker. A font or an image has at most 64 MiB, and a
-//! document has at most 100,000 pages.
+//! each 4,096 bytes that it reads or writes, one for each 64 steps of
+//! the line breaker, and one for each 64 charstring operators of a font
+//! with CFF outlines. Work that needs more units than are left ends
+//! with the error of the compute limit, which `catch` does not stop
+//! (`limitEnd`). A font or an image has at most 64 MiB, and a document
+//! has at most 100,000 pages.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -229,6 +232,7 @@ fn lookupDraw(it: *Interp, v: Value) Error!*pdf.Doc {
                 const gpa = it.heap.backing;
                 const l = try gpa.create(pdf.Doc);
                 l.* = pdf.Doc.init(gpa);
+                l.units = &it.compute_limit;
                 l.nextLayerNames();
                 (try state(it)).docs.items[found.index].?.read.layer = l;
                 break :blk l;
@@ -334,17 +338,30 @@ fn pathOps(it: *Interp, v: Value) Error![]u8 {
 fn docError(it: *Interp, e: anyerror) Error {
     return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
-        error.BadFont => it.failCode("ZTCL PDF FONT", "the font is not a valid TrueType font", .{}),
+        error.BadFont => it.failCode("ZTCL PDF FONT", "the font is not a valid TrueType or OpenType font", .{}),
         // A font: `image` gives the message of an image before this.
-        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the font has a form that ztcl::pdf does not read (CFF outlines or a font collection)", .{}),
+        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the font has a form that ztcl::pdf does not read (CFF2 outlines or a font collection)", .{}),
         error.BadAxis => it.failCode("ZTCL PDF AXIS", "an axis of -axes is not an axis of the font", .{}),
         error.BadImage => it.failCode("ZTCL PDF IMAGE", "the image is not a valid PNG or JPEG file", .{}),
         error.BadDest => it.failCode("ZTCL PDF DEST", "a link names a target that the document does not have", .{}),
         error.BadPage => it.failCode("ZTCL PDF INDEX", "there is no such page", .{}),
         error.OpenGroup => it.failCode("ZTCL PDF STATE", "a page has a group or a mask with no end", .{}),
-        error.TooMuchWork => it.fail("compute limit reached", .{}),
+        error.TooMuchWork => limitEnd(it),
         else => it.fail("ztcl::pdf: {s}", .{@errorName(e)}),
     };
+}
+
+/// The end of the compute limit inside a write or a layout. The work used
+/// each unit that was left, so the command is where the interpreter is
+/// with no unit for its next command (`Interp.limitOut`): the error is
+/// the one of the limit, which a `catch` does not stop. A limit of
+/// `interp limit` can give units again, by its callback or at a check
+/// point of a time limit. The command then ends with a plain error, as
+/// its work is gone, and the script goes on.
+fn limitEnd(it: *Interp) Error {
+    it.compute_limit = 0;
+    it.limitOut() catch |e| return e;
+    return it.fail("compute limit reached", .{});
 }
 
 fn bytesArg(it: *Interp, v: Value) Error![]const u8 {
@@ -419,6 +436,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const compress = if (o[0]) |v| try boolean(it, v) else true;
         const d = try gpa.create(pdf.Doc);
         d.* = pdf.Doc.init(gpa);
+        d.units = &it.compute_limit;
         d.compress = compress;
         s.docs.append(gpa, .{ .write = d }) catch |e| {
             gpa.destroy(d);

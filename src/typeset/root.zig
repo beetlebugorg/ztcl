@@ -26,5 +26,6 @@ test {
     _ = @import("pathdata.zig");
     _ = @import("cmd.zig");
     _ = @import("cmd_tests.zig");
+    _ = @import("cff_tests.zig");
     _ = @import("../pdf/cmd.zig");
 }
