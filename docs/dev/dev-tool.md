@@ -237,6 +237,7 @@ The basic checks are a table. Each row has a name, the repositories of the row, 
 | `zigfmt` | changes `src/` with Zig files that fail `zig fmt --check` |
 | `test` | changes `src/` with no test; a line `No-test: REASON` skips it |
 | `docs` | changes `src/` with no change of `docs/`, `changes/`, or `book/` |
+| `filesize` | makes a file of `src/` longer than 2,000 lines, or than its row in `tools/build/file-size.tsv` on `main`, or raises a row; a file past its limit can get shorter |
 
 A change of white space only, a branch of `zig fmt` commits only, and a change of tests only need no test and no docs.
 

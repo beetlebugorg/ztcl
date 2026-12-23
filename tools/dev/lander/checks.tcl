@@ -261,6 +261,41 @@ dev::lander::rule docs * {
     return "no docs or changes/ entry"
 }
 
+proc dev::lander::sizeRows {c rev} {
+    # The rows of tools/build/file-size.tsv at REV: path, most lines.
+    set rows {}
+    foreach line [split [git $c show $rev:tools/build/file-size.tsv] \n] {
+        if {[regexp {^([^#\t]\S*)\t(\d+)$} $line -> path n]} { dict set rows $path $n }
+    }
+    return $rows
+}
+
+dev::lander::rule filesize * {
+    # A change makes no file of src/ longer than its limit: 2,000 lines, or
+    # its row in tools/build/file-size.tsv (the check file-size, ztcl#537).
+    # The limit is the row of the base, so a change cannot raise its own
+    # limit, and a lower row counts at once. A file that is past its limit
+    # on main can get shorter.
+    set old [sizeRows $c [dict get $c base]]
+    if {![dict size $old]} { return "" }
+    set new [sizeRows $c [dict get $c tip]]
+    dict for {path n} $new {
+        set most [expr {[dict exists $old $path] ? [dict get $old $path] : 2000}]
+        if {$n > $most} { return "the row of $path in file-size.tsv goes up from $most to $n: a row only goes down" }
+    }
+    foreach f [files $c AMR] {
+        if {![string match src/*.zig $f]} continue
+        set most 2000
+        if {[dict exists $old $f]} { set most [dict get $old $f] }
+        if {[dict exists $new $f]} { set most [expr {min($most, [dict get $new $f])}] }
+        set now [llength [split [gitOrFail $c show [dict get $c tip]:$f] \n]]
+        if {$now <= $most} continue
+        if {![catch {gitOrFail $c show [dict get $c base]:$f} was] && $now <= [llength [split $was \n]]} continue
+        return "$f has $now lines, more than $most: split it by concern (docs/dev/architecture.md)"
+    }
+    return ""
+}
+
 dev::lander::rule links * {
     # A change adds no link that leaves the tree: a link to an absolute
     # path, or one that goes up out of the repository. A tool that links

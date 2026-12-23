@@ -18,6 +18,7 @@
 #   that names a failure of the freeze lands;
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
 # - ./dev lander check gives exit code 1 and the reason;
+# - a file of src/ that grows past its limit of file-size.tsv does not land;
 # - a landed branch writes a row of the ledger with the numbers of its
 #   ref refs/ledger/NAME: a good ref gives them, and a bad or an absent
 #   ref gives empty fields and still lands; the pass deletes the ref of
@@ -142,6 +143,42 @@ foreach {b rc0 why} {
     lassign [dev lander check t origin/main origin/hold/$b] rc out
     check "identity: $b" [list $rc [string match $why $out]] [list $rc0 1]
 }
+
+# 0b. A file of src/ stays within its limit: its row of file-size.tsv, or
+# 2,000 lines. A file past its limit on main can get shorter. A branch
+# cannot raise a row, with its file or alone, and it can lower one.
+proc lines {n} { return "test \"n\" {}\n[string repeat "// line\n" [expr {$n - 1}]]" }
+branch hold/size0 "Start of the sizes" [list tools/build/file-size.tsv "# rows\nsrc/row.zig\t2100\n" src/row.zig [lines 2100] src/over.zig [lines 2050] src/small.zig [lines 1999] changes/s.md "S.\n"]
+foreach {name file n row rc0 why} {
+    row src/row.zig 2101 2100 1 "*src/row.zig has 2101 lines, more than 2100*"
+    rowless src/row.zig 2099 2100 0 *
+    limit src/small.zig 2000 2100 0 *
+    past src/small.zig 2001 2100 1 "*src/small.zig has 2001 lines, more than 2000*"
+    new src/new.zig 2001 2100 1 "*src/new.zig has 2001 lines, more than 2000*"
+    shorter src/over.zig 2049 2100 0 *
+    longer src/over.zig 2051 2100 1 "*src/over.zig has 2051 lines, more than 2000*"
+    raised src/row.zig 2101 2101 1 "*the row of src/row.zig in file-size.tsv goes up from 2100 to 2101*"
+    "raised alone" src/row.zig 2100 2101 1 "*goes up from 2100 to 2101*"
+    lowered src/row.zig 2050 2050 0 *
+} {
+    g $wc checkout -q -B work origin/hold/size0
+    wfile $wc/$file [lines $n]
+    wfile $wc/tools/build/file-size.tsv "# rows\nsrc/row.zig\t$row\n"
+    wfile $wc/changes/t.md "T.\n"
+    g $wc add -A
+    g $wc commit -q -m "Change a size\n\nNo-test: only the length"
+    lassign [dev lander check t origin/hold/size0 work] rc out
+    check "size: $name" [list $rc [string match $why $out]] [list $rc0 1]
+}
+
+g $wc checkout -q -B work origin/hold/size0
+wfile $wc/src/new.zig [lines 2001]
+wfile $wc/tools/build/file-size.tsv "# rows\nsrc/new.zig\t2001\nsrc/row.zig\t2100\n"
+wfile $wc/changes/t.md "T.\n"
+g $wc add -A
+g $wc commit -q -m "Add a row\n\nNo-test: only the length"
+lassign [dev lander check t origin/hold/size0 work] rc out
+check "size: new row" [list $rc [string match "*the row of src/new.zig in file-size.tsv goes up from 2000 to 2001*" $out]] {1 1}
 
 # A stand-in for gh writes the arguments of each call into a file.
 set ghlog [file join $tmp gh.log]
