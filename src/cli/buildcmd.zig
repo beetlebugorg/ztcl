@@ -508,6 +508,12 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
             try out.print("ztcl build: {s} is in the input twice\n", .{e.name});
             return null;
         };
+        // A second file with the name of the manifest gives a program
+        // that cannot start.
+        if (std.mem.eql(u8, e.name, bn.manifest_name)) {
+            try out.writeAll("ztcl build: " ++ bn.taken_name ++ "\n");
+            return null;
+        }
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
@@ -522,6 +528,16 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});
         return null;
+    };
+    // The program reads the payload with `zipread.zig`. A payload that
+    // the reader does not take gives a program that cannot start, so the
+    // build stops here.
+    _ = tcl.zipread.Archive.parse(a, payload) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            try out.print("ztcl build: the payload: {s}: the program cannot read it\n", .{@errorName(e)});
+            return null;
+        },
     };
     return payload;
 }

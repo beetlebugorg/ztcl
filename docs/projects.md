@@ -59,6 +59,7 @@ hello, you
 - `ztcl build` puts no question: you build a project of your own, and the program has the capabilities of `allow` by design.
 - A file that the project file does not list is not in the payload, so a run fails as the built program does.
 - A path of `main`, `files`, or `data` is a relative path with no `..`. An absolute path, or a path with `..`, is an error of `ztcl run` and of `ztcl test`. A symbolic link in a part of the path is an error too, and a link in a folder of the project is not in the payload. A path that is a named pipe, a device, or a socket is an error: each path is a file or a folder. So the payload has only files of the folder of the project. `ztcl build` has no such rule: you build a project of your own.
+- No file of the project has the name `.ztcl/manifest`. The program has its manifest at that name in the payload, so `ztcl build` and `ztcl run` stop with an error.
 - `ztcl script.tcl` stays as before and reads no project file.
 
 A library has no `main`: run a script of it with `ztcl FILE`. The key `requires`, and the keys `compute` and `mem` of `limits`, are errors of `ztcl run` until the dependencies and these limits of a project come.

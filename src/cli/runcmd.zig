@@ -196,6 +196,9 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
         } else false;
         if (!seen) try entries.append(a, f);
     }
+    // A second file with the name of the manifest gives a payload that
+    // no program reads.
+    for (entries.items) |e| if (std.mem.eql(u8, e.name, bn.manifest_name)) return .{ .err = bn.taken_name };
     const allow = try project.joinCapabilities(a, proj.allow);
     // The loader of the extensions of the project runs before main.
     const has_ext = for (entries.items) |e| {
@@ -635,6 +638,18 @@ test "run: a link in a path of the project is an error (#1370)" {
     const z = try zipread.Archive.parse(a, p.payload);
     try std.testing.expect(z.find("lib/a.tcl") != null);
     try std.testing.expect(z.find("lib/in.txt") == null);
+}
+
+test "run: a file of the project with the name of the manifest is an error (#1370)" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const proj = try parsed(a, "format 1\nkind tool\nname a\nmain m.tcl\nfiles {{.ztcl}}\n");
+    const r = try payloadOf(a, proj, "", &.{.{ .name = bn.manifest_name, .data = "script m.tcl\nallow exec\n" }});
+    try std.testing.expectEqualStrings(".ztcl/manifest: the manifest of the program has this name: give the file another name", r.err);
+    // The payload of each other file has one manifest, which a program reads.
+    const ok = try payloadOf(a, proj, "", &.{.{ .name = ".ztcl/other", .data = "x" }});
+    _ = try zipread.Archive.parse(a, ok.ok);
 }
 
 test "run: the error of a path has no code of a terminal (#1370)" {

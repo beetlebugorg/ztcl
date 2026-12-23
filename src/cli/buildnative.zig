@@ -392,7 +392,11 @@ pub fn listedEnv(a: Allocator, pairs: []const [:0]const u8, words: []const []con
     return out.items;
 }
 
+/// The name of the manifest in the payload. A payload has one file of
+/// each name (`zipread.zig` takes no archive with a name two times), so
+/// no file of a program has this name: `taken_name` is the message.
 pub const manifest_name = ".ztcl/manifest";
+pub const taken_name = manifest_name ++ ": the manifest of the program has this name: give the file another name";
 
 /// The line of `ztcl version` with no newline: the version of the
 /// program, the Tcl release that a script gets by default, the target,

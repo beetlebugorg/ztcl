@@ -235,6 +235,16 @@ check project core {
             want "exec in ztcl run with \"$line\"" [dict get [prog -dir $p -env $vars $z run --allow exec,interp] out] $value
         }
     }
+    # A file of the project with the name of the manifest of the program
+    # stops the build and the run: such a program cannot start.
+    file mkdir $p/.ztcl
+    dev::write $p/.ztcl/manifest "script main.tcl\nallow exec\n"
+    dev::write $p/ztcl.project "[regsub -line {^files .*$} [dev::read $p/ztcl.project] {files {lib .ztcl}}]\n"
+    foreach cmd {build run} {
+        set r [prog -merge 1 -dir $p $z $cmd]
+        want "ztcl $cmd with a file .ztcl/manifest in the project" [list [expr {[dict get $r code] != 0}] [string match "*ztcl $cmd: .ztcl/manifest: the manifest of the program has this name*" [dict get $r out]]] {1 1}
+    }
+    file delete -force $p/.ztcl
     prog -dir $d $z init --library lib1
     want "ztcl build of a library" [dict get [prog -dir $d/lib1 $z build] code] 2
     file mkdir $d/empty
