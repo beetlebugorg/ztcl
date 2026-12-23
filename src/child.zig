@@ -197,6 +197,11 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.active -= 1;
     if (to.active == 0 and !s.rebased) to.cmd_saved = to.cmd_base -| real;
     limit.apply(from, real);
+    // The next call into the child runs on the same stack (ztcl#2624).
+    if (to.scrub_leave) {
+        to.scrub_leave = false;
+        from.scrubCall();
+    }
     reap(to);
 }
 

@@ -771,6 +771,10 @@ pub const Interp = struct {
     var_link_zeros: u32 = 0,
     /// The frames that calls can use again, linked by `next_free`.
     free_frames: ?*Frame = null,
+    /// A memory check ran since the last `scrubCall`.
+    scrub_due: bool = false,
+    /// A memory check ran since the last `child.leave` of this child.
+    scrub_leave: bool = false,
     /// The result of the last command, or the error message.
     result: Value = Value.empty,
     /// The code and the level of a pending `return`.
@@ -1298,6 +1302,7 @@ pub const Interp = struct {
     pub const memPointCold = limits_part.memPointCold;
     pub const scrubBase = limits_part.scrubBase;
     pub const scrubStack = limits_part.scrubStack;
+    pub const scrubCall = limits_part.scrubCall;
     pub const memPointBody = limits_part.memPointBody;
     pub const memError = limits_part.memError;
     pub const memCheck = limits_part.memCheck;
@@ -1487,6 +1492,7 @@ pub const Interp = struct {
     pub const newFrame = procs_part.newFrame;
     pub const popFrame = procs_part.popFrame;
     pub const callProcFast = procs_part.callProcFast;
+    pub const callProcEnd = procs_part.callProcEnd;
     pub const procTail = procs_part.procTail;
     pub const tailEnd = procs_part.tailEnd;
     pub const runProcFast = procs_part.runProcFast;

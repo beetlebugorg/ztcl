@@ -3470,7 +3470,7 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
     if (gc.precise) it.markDirect(command, argv.ptr);
     dropHint(it, command, argv, i);
     const called = switch (command.impl) {
-        .proc => |p| it.callProcFast(if (p.template) try @import("proctmpl.zig").own(it, command) else p, argv, c),
+        .proc => |p| it.callProcEnd(if (p.template) try @import("proctmpl.zig").own(it, command) else p, argv, c),
         .native => it.call(command, argv, c),
     };
     it.drop_argv = 0;
@@ -3540,7 +3540,7 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
     // host wrapper of `Interp.call`.
     dropHint(it, c.resolved.?, argv, i);
     const called = switch (c.resolved.?.impl) {
-        .proc => |p| it.callProcFast(if (p.template) try @import("proctmpl.zig").own(it, c.resolved.?) else p, argv, c),
+        .proc => |p| it.callProcEnd(if (p.template) try @import("proctmpl.zig").own(it, c.resolved.?) else p, argv, c),
         .native => |f| f(it, argv, c),
     };
     it.drop_argv = 0;

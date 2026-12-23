@@ -117,6 +117,49 @@ pub inline fn scrubBase(it: *Interp) void {
     if (host_margin + scrub_bytes < it.max_native) scrubStack();
 }
 
+/// Writes zeros on the native stack that a call that ended used, and
+/// clears `scrub_due` (`callProcEnd`). `scrubCold` writes the most of
+/// them, but its own frame and its saved registers cover the first words
+/// below the caller, and an old word stays in a slot there that it does
+/// not use. So `scrubTop` then writes zeros on those words with no frame
+/// in between.
+pub inline fn scrubCall(it: *Interp) void {
+    if (scrubCold(it)) scrubTop();
+}
+
+/// Gives false when it wrote no zeros: the stack has no room for them.
+noinline fn scrubCold(it: *Interp) bool {
+    @branchHint(.cold);
+    it.scrub_due = false;
+    if (comptime @import("builtin").cpu.arch.isWasm()) return false;
+    if (it.native_base -| @frameAddress() + scrub_bytes >= it.max_native) return false;
+    scrubStack();
+    return true;
+}
+
+/// Writes zeros on the 512 bytes below the stack pointer of the function
+/// that has this call. That function calls others, so it keeps nothing
+/// there. A call of `scrubStack` must come first: it touches each page.
+/// An architecture with no code here keeps those words, which can only
+/// keep a dead value for longer.
+inline fn scrubTop() void {
+    switch (comptime @import("builtin").cpu.arch) {
+        .x86_64 => asm volatile (
+            \\movq $-64, %%rcx
+            \\1: movq $0, (%%rsp,%%rcx,8)
+            \\incq %%rcx
+            \\jnz 1b
+            ::: .{ .rcx = true, .cc = true, .memory = true }),
+        .aarch64 => asm volatile (
+            \\sub x9, sp, #512
+            \\1: stp xzr, xzr, [x9], #16
+            \\cmp sp, x9
+            \\b.ne 1b
+            ::: .{ .x9 = true, .nzcv = true, .memory = true }),
+        else => {},
+    }
+}
+
 pub noinline fn scrubStack() void {
     var buf: [scrub_bytes]u8 = undefined;
     @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
@@ -126,6 +169,8 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     @branchHint(.cold);
     const heap_mod = @import("../heap.zig");
     const h = it.heap;
+    it.scrub_due = true;
+    it.scrub_leave = true;
     var root = it;
     while (root.parent) |p| root = p;
     if (it.meter != null) @import("../meter.zig").sync(it);
