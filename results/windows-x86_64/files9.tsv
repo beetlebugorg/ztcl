@@ -1,0 +1,431 @@
+aaa_exit.test	2	0	0	0
+abstractlist.test	0	0	123	0
+append.test	49	3	0	0
+appendComp.test	43	0	5	0
+appendComp.test	skipped	bug_3057639	5
+apply.test	40	0	4	0
+apply.test	skipped	applylambda	1
+apply.test	skipped	memory	3
+assemble.test	0	277	4	0
+assemble.test	skipped	memory	4
+assocd.test	11	0	0	0
+async.test	9	2	1	0
+async.test	skipped	knownMsvcBug	1
+autoMkindex.test	10	0	1	0
+autoMkindex.test	skipped	knownBug	1
+basic.test	116	0	31	0
+basic.test	skipped	emptyTest	27
+basic.test	skipped	memory	2
+basic.test	skipped	testcreatecommand	2
+bigdata.test	0	0	113	0
+bigdata.test	skipped	bigdata	99
+bigdata.test	skipped	bugOutOfMemoryPanic	2
+bigdata.test	skipped	bugTakesTooLong	6
+bigdata.test	skipped	bug_fa00fbbbab	2
+bigdata.test	skipped	memoryAllocationPanic	2
+bigdata.test	skipped	notenoughmemoryexception	1
+bigdata.test	skipped	panicInEnterCmdStartData	1
+binary.test	663	3	85	0
+binary.test	skipped	bigEndian	78
+binary.test	skipped	testsetbytearraylength	6
+binary.test	skipped	unix	1
+brodnik.test	0	0	422	0
+brodnik.test	skipped	testmsb	422
+chan.test	42	0	0	0
+chanio.test	384	1	396	0
+chanio.test	skipped	asyncPipeChan	3
+chanio.test	skipped	bigdata	1
+chanio.test	skipped	emptyTest	8
+chanio.test	skipped	extensive	1
+chanio.test	skipped	nonPortable	1
+chanio.test	skipped	specialfiles	1
+chanio.test	skipped	testchancreate	1
+chanio.test	skipped	testchannel	353
+chanio.test	skipped	testchannelevent	7
+chanio.test	skipped	testfevent	9
+chanio.test	skipped	testmainthread	1
+chanio.test	skipped	unix	10
+clock-ivm.test	0	0	0	0
+clock-no-tzdata.test	0	0	0	0
+clock.test	8746	12	13	0
+clock.test	skipped	valid_off	13
+cmdAH.test	12815	11	175	0
+cmdAH.test	skipped	knownBug	1
+cmdAH.test	skipped	linkDirectory	1
+cmdAH.test	skipped	nonPortable	4
+cmdAH.test	skipped	notWsl	1
+cmdAH.test	skipped	tempNotWin	1
+cmdAH.test	skipped	testchmod	3
+cmdAH.test	skipped	testsetplatform	143
+cmdAH.test	skipped	testvolumetype	1
+cmdAH.test	skipped	unix	20
+cmdIL.test	160	1	7	0
+cmdIL.test	skipped	hasIsoLocale	2
+cmdIL.test	skipped	hasMemUsage	1
+cmdIL.test	skipped	memory	2
+cmdIL.test	skipped	testWithLimit	1
+cmdIL.test	skipped	testobj	1
+cmdInfo.test	12	0	0	0
+cmdMZ.test	95	1	1	0
+cmdMZ.test	skipped	unix	1
+compExpr-old.test	182	0	2	0
+compExpr-old.test	skipped	expr:!ieeeFloatingPoint	1
+compExpr-old.test	skipped	unix	1
+compExpr.test	76	4	2	0
+compExpr.test	skipped	memory	2
+compile.test	97	63	11	0
+compile.test	skipped	knownBug	9
+compile.test	skipped	memory	2
+concat.test	9	0	0	0
+config.test	9	0	0	0
+coroutine.test	79	0	3	0
+coroutine.test	skipped	memory	1
+coroutine.test	skipped	testnrelevels	2
+dcall.test	6	0	0	0
+dict.test	369	0	6	0
+dict.test	skipped	memory	2
+dict.test	skipped	testobj	4
+dstring.test	46	0	0	0
+encoding.test	224	4	5	0
+encoding.test	skipped	perf	4
+encoding.test	skipped	teststringbytes	1
+env.test	29	2	1	0
+env.test	skipped	unix	1
+error.test	317	1	8	0
+error.test	skipped	memory	8
+eval.test	12	0	0	0
+event.test	36	5	24	0
+event.test	skipped	testfilehandler	22
+event.test	skipped	testfilewait	2
+exec.test	99	59	40	0
+exec.test	skipped	haveTestApp	23
+exec.test	skipped	haveWScript	2
+exec.test	skipped	haveWinget	1
+exec.test	skipped	nonPortable	1
+exec.test	skipped	tempNotWin	1
+exec.test	skipped	testhandlecount	5
+exec.test	skipped	unix	7
+execute.test	77	3	77	0
+execute.test	skipped	testobj	77
+expr-old.test	448	0	13	0
+expr-old.test	skipped	expr:!ieeeFloatingPoint	3
+expr-old.test	skipped	longIs32bit	10
+expr.test	2148	3	17	0
+expr.test	skipped	expr:!ieeeFloatingPoint	5
+expr.test	skipped	knownBug	1
+expr.test	skipped	longIs32bit	10
+expr.test	skipped	unix	1
+fCmd.test	168	20	118	0
+fCmd.test	skipped	TODO	2
+fCmd.test	skipped	emptyTest	2
+fCmd.test	skipped	linkDirectory	14
+fCmd.test	skipped	linkFile	4
+fCmd.test	skipped	nonPortable	1
+fCmd.test	skipped	notNetworkFilesystem	3
+fCmd.test	skipped	notWine	7
+fCmd.test	skipped	testchmod	15
+fCmd.test	skipped	testfstildeexpand	17
+fCmd.test	skipped	testsetplatform	1
+fCmd.test	skipped	unix	46
+fCmd.test	skipped	xdev	6
+fileName.test	108	32	166	0
+fileSystem.test	84	30	49	0
+fileSystem.test	skipped	hasLinkInRoot	2
+fileSystem.test	skipped	hasLinks	18
+fileSystem.test	skipped	moreThanOneDrive	1
+fileSystem.test	skipped	testfilesystem	9
+fileSystem.test	skipped	testsetplatform	3
+fileSystem.test	skipped	testsimplefilesystem	12
+fileSystem.test	skipped	unix	4
+fileSystemEncoding.test	0	0	0	0
+for-old.test	9	0	0	0
+for.test	64	0	24	0
+for.test	skipped	memory	24
+foreach.test	42	1	0	0
+format.test	268	1	0	0
+get.test	6	0	17	0
+get.test	skipped	testdoubleobj	1
+get.test	skipped	testgetint	16
+grapheme.test	0	3	0	0
+history.test	60	2	0	0
+http.test	216	0	9	0
+http.test	skipped	knownBug	3
+http.test	skipped	knownProfileBug	3
+http.test	skipped	nonPortable	3
+http11.test	129	0	18	0
+http11.test	skipped	badCompress	12
+http11.test	skipped	knownBug	6
+httpPipeline.test	0	0	5988	0
+httpPipeline.test	skipped	serverNeeded	5988
+httpProxy.test	0	12	138	0
+httpProxy.test	skipped	needsSquidAuth	108
+httpProxy.test	skipped	needsSquidNoAuth	18
+httpProxy.test	skipped	needsTls	12
+httpcookie.test	0	0	60	0
+httpcookie.test	skipped	cookiejar	60
+icu.test	0	0	58	0
+icu.test	skipped	icu	58
+idna.test	101	0	0	0
+if-old.test	33	0	0	0
+if.test	73	0	0	0
+incr-old.test	14	0	0	0
+incr.test	69	0	0	0
+indexObj.test	63	1	1	0
+indexObj.test	skipped	obsolete	1
+info.test	280	5	3	0
+info.test	skipped	knownBug	3
+init.test	37	0	0	0
+interp.test	356	9	25	0
+interp.test	skipped	knownBug	8
+interp.test	skipped	testpostinit	17
+io.test	474	1	409	0
+io.test	skipped	emptyTest	8
+io.test	skipped	extensive	1
+io.test	skipped	makeFileInHome	1
+io.test	skipped	nonPortable	2
+io.test	skipped	perf	6
+io.test	skipped	testchannel	364
+io.test	skipped	testchannelevent	7
+io.test	skipped	testfevent	9
+io.test	skipped	testmainthread	1
+io.test	skipped	testobj	1
+io.test	skipped	unix	9
+ioCmd.test	272	1	104	0
+ioCmd.test	skipped	nonPortable	4
+ioCmd.test	skipped	testchannel	99
+ioCmd.test	skipped	unix	1
+ioTrans.test	68	1	37	0
+ioTrans.test	skipped	testchannel	37
+iogt.test	0	0	17	0
+iogt.test	skipped	testchannel	17
+join.test	10	0	0	0
+lfilter.test	26	0	0	0
+lindex.test	84	0	0	0
+link.test	76	1	0	0
+linsert.test	28	0	0	0
+list.test	78	0	0	0
+listObj.test	42	0	8	0
+listObj.test	skipped	emptyTest	1
+listObj.test	skipped	testobj	7
+listRep.test	4	0	227	0
+listRep.test	skipped	testlistrep	227
+listTypes.test	0	0	9607	0
+listTypes.test	skipped	testlistapi	163
+listTypes.test	skipped	testobj	9444
+llength.test	6	0	0	0
+lmap.test	66	0	0	0
+load.test	8	0	22	0
+load.test	skipped	tcl9pkga.soRequired	12
+load.test	skipped	teststaticlibrary	5
+load.test	skipped	teststaticlibrary_8.x	5
+lpop.test	34	0	4	0
+lpop.test	skipped	perf	4
+lrange.test	1760	4	2	0
+lrange.test	skipped	testpurebytesobj	2
+lrepeat.test	11	0	1	0
+lrepeat.test	skipped	knownBug	1
+lreplace.test	3579	0	0	0
+lsearch.test	165	0	0	0
+lseq.test	114	16	15	0
+lseq.test	skipped	TIP746	3
+lseq.test	skipped	has32BitLengths	2
+lseq.test	skipped	memory	9
+lseq.test	skipped	nonPortable	1
+lset.test	88	0	1	0
+lset.test	skipped	testobj	1
+lsetComp.test	19	0	0	0
+macOSXFCmd.test	0	0	14	0
+macOSXFCmd.test	skipped	macosxFileAttr	14
+macOSXLoad.test	0	0	0	0
+main.test	20	11	36	0
+main.test	skipped	tcl::test	36
+mathfunc.test	98	0	0	0
+mathop.test	385	0	0	0
+misc.test	301	0	0	0
+msgcat.test	135	0	0	0
+mutex.test	12	0	0	0
+namespace-old.test	126	0	0	0
+namespace.test	309	2	3	0
+namespace.test	skipped	knownBug	1
+namespace.test	skipped	memory	1
+namespace.test	skipped	testevalobjv	1
+notify.test	23	0	0	0
+nre.test	5	0	24	0
+nre.test	skipped	testnrelevels	24
+obj.test	8	0	76	0
+obj.test	skipped	testobj	76
+oo.test	372	0	16	0
+oo.test	skipped	knownBug	2
+oo.test	skipped	memory	14
+ooNext2.test	57	0	5	0
+ooNext2.test	skipped	memory	5
+ooProp.test	59	0	0	0
+ooUtil.test	33	0	0	0
+opt.test	31	0	0	0
+package.test	395	1	7	0
+package.test	skipped	testpreferstable	7
+parse.test	121	3	147	0
+parse.test	skipped	emptyTest	2
+parse.test	skipped	testevalobjv	10
+parse.test	skipped	testparser	117
+parse.test	skipped	testparsevar	6
+parse.test	skipped	testparsevarname	12
+parseExpr.test	66	1	219	0
+parseExpr.test	skipped	expr:testexprparser && !ieeeFloatingPoint	1
+parseExpr.test	skipped	expr:testexprparser && ieeeFloatingPoint	1
+parseExpr.test	skipped	testexprparser	217
+parseOld.test	158	0	0	0
+pid.test	5	0	0	0
+pkgMkIndex.test	19	0	8	0
+pkgMkIndex.test	skipped	tcl9pkga.soRequired	2
+pkgMkIndex.test	skipped	unix	6
+platform.test	6	1	2	0
+platform.test	skipped	testCPUID	1
+platform.test	skipped	testlongsize	1
+proc-old.test	74	0	0	0
+proc.test	29	0	9	0
+proc.test	skipped	tcl::test	9
+process.test	18	0	0	0
+pwd.test	3	0	0	0
+range.test	0	0	0	0
+reg.test	1039	0	110	0
+reg.test	skipped	knownBug	9
+reg.test	skipped	localeRegexp	100
+reg.test	skipped	nonPortable	1
+regexp.test	252	1	4	0
+regexp.test	skipped	knownBug	3
+regexp.test	skipped	memory	1
+regexpComp.test	179	0	0	0
+registry.test	104	4	18	0
+registry.test	skipped	english	14
+registry.test	skipped	nonPortable	4
+rename.test	11	0	8	0
+rename.test	skipped	testdel	8
+resolver.test	0	0	10	0
+resolver.test	skipped	testinterpresolver	10
+result.test	4	0	22	0
+result.test	skipped	testreturn	2
+result.test	skipped	testsaveresult	11
+result.test	skipped	testseterrorcode	4
+result.test	skipped	testsetobjerrorcode	5
+safe-stock.test	2	8	0	0
+safe-stock86.test	0	0	0	0
+safe-zipfs.test	0	0	0	0
+safe.test	139	8	8	0
+safe.test	skipped	emptyTest	2
+safe.test	skipped	tcl::test	6
+scan.test	184	0	1	0
+scan.test	skipped	nonPortable	1
+security.test	1	0	0	0
+set-old.test	152	1	0	0
+set.test	64	0	0	0
+socket.test	184	2	5	0
+socket.test	skipped	testsocket_testflags	1
+socket.test	skipped	unix	4
+source.test	23	0	0	0
+split.test	18	0	0	0
+stack.test	3	0	0	0
+string.test	1391	20	8	0
+string.test	skipped	memory	8
+stringObj.test	2	2	81	0
+stringObj.test	skipped	testobj	81
+subst.test	71	0	0	0
+switch.test	144	0	0	0
+tailcall.test	29	0	11	0
+tailcall.test	skipped	memory	3
+tailcall.test	skipped	testnrelevels	8
+tcltest.test	122	22	6	0
+tcltest.test	skipped	expr:!singleTestInterp notWsl	1
+tcltest.test	skipped	knownBug	1
+tcltest.test	skipped	notValgrind	1
+tcltest.test	skipped	notWsl	1
+tcltest.test	skipped	unix	2
+thread.test	18	0	34	0
+thread.test	skipped	drainEventQueue	34
+timer.test	136	0	0	0
+tm.test	19	0	0	0
+trace.test	273	0	17	0
+trace.test	skipped	emptyTest	1
+trace.test	skipped	memory	3
+trace.test	skipped	testcmdtrace	11
+trace.test	skipped	testevalobjv	2
+unicodeNormalize.test	14	0	0	0
+unicodeProperties.test	0	0	21	0
+unicodeProperties.test	skipped	haveUnicodeIsCmds	11
+unicodeProperties.test	skipped	haveUnicodeToCmds	3
+unicodeProperties.test	skipped	teststringobj	2
+unicodeProperties.test	skipped	ucdproperties	5
+unixFCmd.test	0	0	49	0
+unixFCmd.test	skipped	emptyTest	11
+unixFCmd.test	skipped	unix	38
+unixFile.test	0	0	7	0
+unixFile.test	skipped	unix	7
+unixForkEvent.test	0	0	1	0
+unixForkEvent.test	skipped	testfork	1
+unixInit.test	0	0	8	0
+unixInit.test	skipped	emptyTest	2
+unixInit.test	skipped	unix	6
+unixNotfy.test	0	0	4	0
+unixNotfy.test	skipped	nonPortable	2
+unixNotfy.test	skipped	unix	2
+unknown.test	7	0	0	0
+unload.test	7	0	20	0
+unload.test	skipped	tcl9pkgua.soRequired	20
+uplevel.test	56	1	0	0
+upvar.test	62	0	8	0
+upvar.test	skipped	testupvar	8
+utf.test	384	5	10	0
+utf.test	skipped	teststringobj	9
+utf.test	skipped	testuniclass	1
+utfext.test	2010	0	396	0
+utfext.test	skipped	bigdata	396
+util.test	321	0	141	0
+util.test	skipped	testconcatobj	1
+util.test	skipped	testdoubledigits	126
+util.test	skipped	testprint	14
+var.test	200	0	21	0
+var.test	skipped	memory	4
+var.test	skipped	testgetvarfullname	3
+var.test	skipped	testsetnoerr	12
+var.test	skipped	testupvar	2
+while-old.test	15	0	0	0
+while.test	46	0	0	0
+winConsole.test	0	0	47	0
+winConsole.test	skipped	havePowershell	1
+winConsole.test	skipped	interactive	46
+winDde.test	47	0	3	0
+winDde.test	skipped	debug	3
+winFCmd.test	75	7	152	0
+winFCmd.test	skipped	cdrom	9
+winFCmd.test	skipped	emptyTest	3
+winFCmd.test	skipped	englishLocale	13
+winFCmd.test	skipped	exdev	2
+winFCmd.test	skipped	extensive	1
+winFCmd.test	skipped	haveTwoDrives	2
+winFCmd.test	skipped	longPathAware	28
+winFCmd.test	skipped	nonPortable	2
+winFCmd.test	skipped	testchmod	2
+winFCmd.test	skipped	testfile	90
+winFile.test	3	0	8	0
+winFile.test	skipped	nonPortable	2
+winFile.test	skipped	notNTFS	5
+winFile.test	skipped	testvolumetype	1
+winNotify.test	10	0	4	0
+winNotify.test	skipped	testeventloop	4
+winPipe.test	23	4	29	0
+winPipe.test	skipped	cat32	23
+winPipe.test	skipped	knownBug	1
+winPipe.test	skipped	slowTest	1
+winPipe.test	skipped	testexcept	4
+winTime.test	2	0	1	0
+winTime.test	skipped	testwinclock	1
+word.test	55	0	0	0
+zipfs.test	472	29	32	0
+zipfs.test	skipped	bug_4ae42446ab	1
+zipfs.test	skipped	zipfsenc	5
+zipfs.test	skipped	zipfsencbuf	5
+zipfs.test	skipped	zipfslib	21
+zlib.test	71	0	3	0
+zlib.test	skipped	knownBug	1
+zlib.test	skipped	nonPortable	1
+zlib.test	skipped	tempNotWin	1
