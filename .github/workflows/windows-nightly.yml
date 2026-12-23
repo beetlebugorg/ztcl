@@ -1,0 +1,68 @@
+name: Windows nightly
+
+# The Tcl 9.1 suite on Windows each night, so a change of main reaches
+# Windows without a run by hand. The run writes one record for each test
+# (./dev suite run -records) and compares it with the records of the
+# nightly run before it (tools/suite/new-fails.tcl): it fails only on a
+# test that passed there and fails now, or that no longer runs, and lists
+# them in its summary. So each change shows once, in the first night that
+# has it. The first run has nothing to compare with,
+# and passes.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ZIG_VERSION: "0.17.0"
+
+concurrency:
+  group: windows-nightly
+
+jobs:
+  suite:
+    name: Tcl 9.1 suite on Windows
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build
+        run: zig build -Dcext=true
+      - name: Run the suite
+        run: |
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-tcl.tcl core-9-1-0 > /dev/null
+          start=$(date +%s)
+          ./dev suite run -all -j 0 -out files9.tsv -records tests9.tsv | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "suite: $(( $(date +%s) - start )) s" >> "$GITHUB_STEP_SUMMARY"
+      - name: The records of the nightly run before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list -R "${{ github.repository }}" -w "Windows nightly" -b main -s completed -L 5 --json databaseId,conclusion -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].databaseId // ""')
+          if [ -n "$run" ]; then gh run download "$run" -R "${{ github.repository }}" -n windows-suite-records -D last || true; fi
+      - name: Compare
+        run: |
+          if [ ! -f last/tests9.tsv ]; then echo "No run to compare with." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          rc=0
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite/new-fails.tcl last/tests9.tsv tests9.tsv > compare.md || rc=$?
+          cat compare.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-suite-records
+          path: |
+            tests9.tsv
+            files9.tsv
+          retention-days: 30

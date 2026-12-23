@@ -23,6 +23,14 @@ skipped	testset2	1
 pass 61 fail 2 skip 1
 ```
 
+## new-fails.tcl
+
+Compares two records of the suite (`./dev suite run -records`): each test that passes in the old one and fails in the new one, and each test of the old one that the new one does not run. The workflow Windows nightly runs the Tcl 9.1 suite on Windows each night and compares its records with the night before, so it reports each change once.
+
+```sh
+zig-out/bin/ztcl --allow file,channels --tclsh tools/suite/new-fails.tcl OLD NEW
+```
+
 ## suite-check.tcl
 
 Compares the pass counts of a full suite run with `docs/dev/suite-counts.tsv`. The pass count of each file must not drop.

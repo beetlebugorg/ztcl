@@ -36,6 +36,11 @@ check guard core {
     sh [shellQuote $exe] --allow file,channels,exec --tclsh tests/claude/guard.tcl [shellQuote $exe]
 }
 
+# The compare of two records of the suite of the Windows nightly run.
+check new-fails core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/new-fails.tcl
+}
+
 # The fast lander (./dev lander, ztcl#2408) on a test repo with a bare
 # origin: the lands, the skips, the union of the test imports, the freeze.
 check lander core {
