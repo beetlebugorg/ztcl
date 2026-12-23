@@ -1419,11 +1419,23 @@ fn initRun(it: *Interp) !void {
     try tcl.fsroot.setRoot(it, dir);
     // The start folder is the folder of the process in the root, as the
     // suite runs its files in /tests (tools/dev/suite.tcl).
-    var buf: [4096]u8 = undefined;
-    if (std.c.getcwd(&buf, buf.len)) |p| {
-        const here = std.mem.sliceTo(p, 0);
-        if (here.len > dir.len and std.mem.startsWith(u8, here, dir) and here[dir.len] == '/') {
-            it.fs.cwd = try it.alloc().dupe(u8, std.mem.trim(u8, here[dir.len..], "/"));
+    if (comptime @import("builtin").os.tag == .windows) {
+        // A root has its own current folder: no copy of the folder of
+        // the process, which is a path of the host (`C:/C:/...`).
+        it.fs.process = false;
+        const here = try std.process.currentPathAlloc(std.Io.Threaded.global_single_threaded.io(), it.alloc());
+        if (here.len > dir.len and std.ascii.startsWithIgnoreCase(here, dir) and (here[dir.len] == '\\' or here[dir.len] == '/')) {
+            const rest = try it.alloc().dupe(u8, std.mem.trim(u8, here[dir.len..], "/\\"));
+            std.mem.replaceScalar(u8, rest, '\\', '/');
+            it.fs.cwd = rest;
+        }
+    } else {
+        var buf: [4096]u8 = undefined;
+        if (std.c.getcwd(&buf, buf.len)) |p| {
+            const here = std.mem.sliceTo(p, 0);
+            if (here.len > dir.len and std.mem.startsWith(u8, here, dir) and here[dir.len] == '/') {
+                it.fs.cwd = try it.alloc().dupe(u8, std.mem.trim(u8, here[dir.len..], "/"));
+            }
         }
     }
     it.exe_name = "/tcltest";

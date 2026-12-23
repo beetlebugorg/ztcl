@@ -1,0 +1,1 @@
+- **The `tcltest` program of main.test on Windows starts in `/tests`**: it found its start folder with `/` separators only, and kept the folder of the process as its current folder, so `pwd` gave `C:/C:/...` and the 11 tests of Tcl_Main that source a file of the test failed.
