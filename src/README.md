@@ -55,7 +55,7 @@ A command that reaches the host, such as `open` or `socket`, exists only after t
 | Parser and expressions | `parse.zig` | `parse.zig`, `scan.zig`, `expr.zig`, `expr_diag.zig` |
 | Bytecode and compiled code | `vm.zig` | `vm.zig`, `vm_switch.zig`, `jit.zig`, `codestore.zig`, `proctmpl.zig` |
 | Memory | `heap.zig` | `heap.zig`, `pagepool.zig`, `gc.zig`, `gccmd.zig`, `compact.zig`, `procmem.zig` |
-| Interpreter features | `ns.zig` | `ns.zig`, `trace.zig`, `coro.zig`, `infoframe.zig`, `builtinens*.zig` |
+| Interpreter features | `ns.zig` | `ns.zig`, `nsended.zig`, `trace.zig`, `coro.zig`, `infoframe.zig`, `builtinens*.zig` |
 | Capabilities and build features | `caps.zig` | `caps.zig`, `features.zig`, `features_table.zig` |
 | Commands of the language | `cmds.zig` | `cmds.zig`, `listcmd.zig`, `listsort.zig`, `stringcmd.zig`, `dict.zig`, `format.zig`, `regex.zig`, `oo.zig`, `mathns.zig`, `math9.zig`, `tcl9.zig`, `extra.zig` (`array` and others), `more.zig` (`lset`, `lsort`, `binary`, `scan`) |
 | Child interpreters | `child.zig` | `child.zig`, `interplimit.zig` |

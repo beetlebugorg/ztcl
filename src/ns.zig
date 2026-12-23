@@ -28,6 +28,7 @@ const value = @import("value.zig");
 const cmds = @import("cmds.zig");
 const trace = @import("trace.zig");
 const builtinens = @import("builtinens.zig");
+const ended = @import("nsended.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -1120,7 +1121,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // and the namespace would hold the command.
         if (it.coro_live != null) try dropCoroutines(it, prefix);
         // A namespace that runs now stays until its last frame leaves it.
-        const runs_now = space.len > 0 and runs(it, .{ .name = space }, it.ns, null);
+        const runs_now = space.len > 0 and ended.runs(it, .{ .name = space }, it.ns, null);
         // The object of the namespace ends first. The objects with a
         // command in it do too, or they end with the last frame.
         if (comptime @import("features.zig").on("oo")) try @import("oo.zig").namespaceGone(it, space, if (runs_now) null else prefix);
@@ -1171,7 +1172,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // count of Tcl: its commands stay, so the script in it can still
         // call them, until the script leaves it (`leftDying`). The
         // commands of a namespace that does not run go now.
-        const active = space.len > 0 and runs(it, .{ .name = space }, it.ns, null);
+        const active = space.len > 0 and ended.runs(it, .{ .name = space }, it.ns, null);
         if (!active) try dropCommands(it, space, prefix, false);
         // A path of another namespace drops a namespace that is gone
         // after its commands go, so a delete trace still finds them by
@@ -1187,7 +1188,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // the activation count of Tcl (`setNs`).
         if (active) {
             try it.spaces.dying.append(it.alloc(), .{ .name = mine, .names = names, .recs = recs });
-            forgetHolders(it, mine);
+            ended.forgetHolders(it, mine);
             for (recs, paths) |r, p| it.setNsPath(r, p);
             it.spaces.leaving = true;
         } else dropVars(it, space);
@@ -1261,7 +1262,7 @@ fn dropCommand(it: *Interp, k: []const u8) Error!void {
 fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     if (space.len == 0 or !eql(space, it.object_ns_ending)) return false;
     // A namespace that runs now keeps its variables (`ns_dying`).
-    if (runs(it, .{ .name = space }, it.ns, null)) return false;
+    if (ended.runs(it, .{ .name = space }, it.ns, null)) return false;
     const x = &it.spaces.index;
     if (!x.valid) try x.build(it);
     if (!it.commands.per_ns_valid) try it.commands.recount(it.alloc());
@@ -1708,8 +1709,13 @@ pub const Dying = struct {
     recs: []const *Namespace = &.{},
     /// A coroutine that waits and has a frame in the namespace. Its frames
     /// do not change until it runs, so no check needs to look before that.
-    /// `enter` of the coroutine and `forgetHolders` clear it.
+    /// `enter` of the coroutine and `nsended.forgetHolders` clear it.
     holder: ?*@import("coro.zig").Coro = null,
+    /// A frame that runs in the namespace, and its coroutine or null. The
+    /// frame holds the namespace until `popFrame` takes it off, so no check
+    /// needs to look for it before that (ztcl#2599).
+    at: ?*const interp.Frame = null,
+    at_coro: ?*@import("coro.zig").Coro = null,
 
     const Member = struct { key: []const u8, cmd: *interp.Command };
 };
@@ -1740,7 +1746,7 @@ pub fn unseen(it: *const Interp, key: []const u8, cmd: ?*const interp.Command) b
 /// ended namespace that still runs and that has `key`.
 fn fromInside(it: *const Interp, text: []const u8, key: []const u8) bool {
     if (std.mem.startsWith(u8, text, "::")) return false;
-    for (it.spaces.dying.items) |d| if (within(key, d.name) and (Generation{ .name = d.name, .ended = true }).has(it, it.ns)) return true;
+    for (it.spaces.dying.items) |d| if (within(key, d.name) and (ended.Generation{ .name = d.name, .ended = true }).has(it, it.ns)) return true;
     return false;
 }
 
@@ -1790,7 +1796,7 @@ pub fn startOver(it: *Interp, space: []const u8) Allocator.Error!void {
             d.old = old;
             d.names = try std.mem.concat(a, []const u8, &.{ d.names, made.items });
         }
-        forgetHolders(it, first);
+        ended.forgetHolders(it, first);
         try dropChildren(it, first);
         clearVars(it, first, true);
         // Each name on the way that an ended namespace had. `internNs`
@@ -1850,122 +1856,13 @@ fn dropChildren(it: *Interp, d: []const u8) Allocator.Error!void {
 }
 
 /// True when the namespace `space` is `d` or a child of it.
-fn within(space: []const u8, d: []const u8) bool {
+pub fn within(space: []const u8, d: []const u8) bool {
     return eql(space, d) or (std.mem.startsWith(u8, space, d) and std.mem.startsWith(u8, space[d.len..], "::"));
-}
-
-/// One of the namespaces that had the name `name`: the one of the table, or
-/// an ended one that still runs. A script can delete a namespace that runs
-/// and make it again, so a frame of one is no frame of the other. The
-/// address of the name in a frame tells them apart.
-const Generation = struct {
-    name: []const u8,
-    ended: bool = false,
-
-    /// True when `space` is this namespace or a child of it.
-    fn has(g: Generation, it: *const Interp, space: []const u8) bool {
-        if (!within(space, g.name)) return false;
-        for (it.spaces.dying.items) |d| {
-            if (g.ended and d.name.ptr == g.name.ptr) continue;
-            if (d.name.ptr == space.ptr) return false;
-            for (d.names) |n| if (n.ptr == space.ptr) return false;
-        }
-        if (!g.ended or !it.spaces.names.contains(g.name)) return true;
-        const live = it.spaces.names.getKey(space) orelse return true;
-        return live.ptr != space.ptr;
-    }
-};
-
-/// True when a script runs in the namespace `d` or a child of it: the
-/// current namespace `now`, or a frame, as a proc of `d` that calls a proc
-/// of another namespace. The namespace still runs, as the activation count
-/// of Tcl. The levels of `info frame` have each frame, also one that
-/// `uplevel`, `next`, or an event script hides. Each coroutine has its own
-/// levels. A coroutine that waits goes to `holder`, so the namespace that
-/// it alone holds costs no more checks until this coroutine runs.
-fn runs(it: *Interp, d: Generation, now: []const u8, holder: ?*?*@import("coro.zig").Coro) bool {
-    if (d.has(it, now) or framesIn(it, it.frame, it.levels, d)) return true;
-    // While a coroutine runs, its record has the state of its resumer.
-    var c = it.coro;
-    while (c) |x| : (c = x.prev) if (d.has(it, x.saved.ns) or framesIn(it, x.saved.frame, x.saved.levels, d)) return true;
-    if (!@import("coro.zig").canHold(it, d.name)) return false;
-    c = it.coro_live;
-    while (c) |x| : (c = x.next_live) if (counted(x) and !x.running and (d.has(it, x.saved.ns) or framesIn(it, x.saved.frame, x.saved.levels, d))) {
-        if (holder) |h| {
-            h.* = x;
-            x.holds_ended = true;
-        }
-        return true;
-    };
-    return false;
-}
-
-/// The count of the waiting coroutines that `runs` looked at, for a test.
-pub threadlocal var looks: usize = 0;
-
-inline fn counted(_: *const @import("coro.zig").Coro) bool {
-    if (@import("builtin").is_test) looks += 1;
-    return true;
-}
-
-/// The coroutine `c` runs now, so the namespaces that it held need a check.
-pub fn released(it: *Interp, c: *const @import("coro.zig").Coro) void {
-    for (it.spaces.dying.items) |*d| if (d.holder == c) {
-        d.holder = null;
-    };
-}
-
-/// The namespace `space` ended or starts again: a frame in it can now belong
-/// to another entry with the same name, or a name above or below it.
-fn forgetHolders(it: *Interp, space: []const u8) void {
-    for (it.spaces.dying.items) |*d| if (within(space, d.name) or within(d.name, space)) {
-        d.holder = null;
-    };
-}
-
-/// The frame of the code of a level.
-pub fn frameOf(lv: *interp.Level) ?*const interp.Frame {
-    return switch (lv.kind) {
-        .proc, .lambda, .method => @alignCast(@fieldParentPtr("lv", lv)),
-        .script, .words => lv.frame,
-    };
-}
-
-fn framesIn(it: *const Interp, top: *interp.Frame, levels: ?*interp.Level, d: Generation) bool {
-    var f: ?*interp.Frame = top;
-    while (f) |x| : (f = x.parent) if (d.has(it, x.space)) return true;
-    var l = levels;
-    while (l) |lv| : (l = lv.next) {
-        const x = frameOf(lv) orelse continue;
-        if (d.has(it, x.space)) return true;
-    }
-    return false;
-}
-
-/// Ends the namespaces that `namespace delete` left while they ran,
-/// once the current namespace `now` is outside them.
-pub fn leftDying(it: *Interp, now: []const u8) void {
-    var k: usize = 0;
-    // The entries that only a coroutine that waits holds.
-    var parked: usize = 0;
-    defer it.spaces.leaving = parked < it.spaces.dying.items.len;
-    while (k < it.spaces.dying.items.len) {
-        const d = &it.spaces.dying.items[k];
-        if (d.holder != null or runs(it, .{ .name = d.name, .ended = true }, now, &d.holder)) {
-            parked += @intFromBool(d.holder != null);
-            k += 1;
-            continue;
-        }
-        endDying(it, it.spaces.dying.swapRemove(k)) catch {};
-        // A script of the end can change the list.
-        k = 0;
-        parked = 0;
-    }
 }
 
 /// Ends the parts of an ended namespace that no frame runs in now. As in
 /// Tcl, an error of a delete trace goes nowhere.
-fn endDying(it: *Interp, d: Dying) Error!void {
+pub fn endDying(it: *Interp, d: Dying) Error!void {
     for (d.recs) |r| it.setNsPath(r, null);
     if (d.old) |l| {
         for (l.items) |m| {
@@ -1991,25 +1888,6 @@ fn endDying(it: *Interp, d: Dying) Error!void {
         try @import("oo.zig").namespaceGone(it, d.name, prefix);
     };
     try dropCommands(it, d.name, prefix, true);
-}
-
-test "each ended namespace that a coroutine holds costs one look for each switch (ztcl#2599)" {
-    if (!@import("coro.zig").supported or comptime !@import("features.zig").on("oo")) return error.SkipZigTest;
-    var it: Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    looks = 0;
-    // The coroutines wait in a method of an object that has ended. The end
-    // of one frees one object, so no other object needs a new check.
-    const left = try it.eval(
-        \\oo::class create A {method w {} {yield; set x 1}}
-        \\for {set i 0} {$i < 40} {incr i} {A create o$i; coroutine c$i o$i w; o$i destroy}
-        \\for {set i 0} {$i < 40} {incr i} {c$i}
-        \\llength [info class instances A]
-    );
-    try std.testing.expectEqualStrings("0", try it.str(left));
-    try std.testing.expect(looks > 0 and looks < 2 * 40 * 40);
-    try std.testing.expectEqual(0, it.spaces.dying.items.len);
 }
 
 test "the typed namespace functions of the C API work with no script" {

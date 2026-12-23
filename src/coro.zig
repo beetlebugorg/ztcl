@@ -357,7 +357,7 @@ fn holdSpaces(it: *Interp, c: *Coro) void {
     }
     var l = c.saved.levels;
     while (l) |lv| : (l = lv.next) {
-        const x = @import("ns.zig").frameOf(lv) orelse continue;
+        const x = @import("nsended.zig").frameOf(lv) orelse continue;
         if (x.space.ptr == last.ptr and x.space.len == last.len) continue;
         last = x.space;
         addSpace(it, c, last) catch return;
@@ -412,7 +412,7 @@ fn enter(it: *Interp, c: *Coro) void {
     exchange(it, &c.saved);
     if (c.holds_ended) {
         c.holds_ended = false;
-        @import("ns.zig").released(it, c);
+        @import("nsended.zig").released(it, c);
         it.spaces.leaving = true;
     }
     swap(&c.caller_sp, c.sp);
@@ -425,7 +425,7 @@ fn enter(it: *Interp, c: *Coro) void {
     c.running = false;
     if (!c.done) waitsNow(it, c);
     // The switch can end a namespace that the coroutine held.
-    if (it.spaces.leaving) @import("ns.zig").leftDying(it, it.ns);
+    if (it.spaces.leaving) @import("nsended.zig").leftDying(it, it.ns);
 }
 
 /// Ends a coroutine and removes its command.
@@ -464,6 +464,7 @@ fn finish(it: *Interp, c: *Coro) void {
     c.sp = 0;
     c.caller_sp = 0;
     c.saved = .{ .frame = &it.global, .ns = "", .native_base = 0, .max_native = 0 };
+    if (it.spaces.dying.items.len != 0) @import("nsended.zig").coroEnds(it, c);
     c.words = &.{};
     c.yield_words = null;
     c.injected = .empty;

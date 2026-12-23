@@ -330,6 +330,7 @@ test {
     _ = @import("api/dump.zig");
     _ = @import("scalar.zig");
     _ = @import("ns.zig");
+    _ = @import("nsended.zig");
     if ((@hasDecl(@import("build_options"), "cext") and @import("build_options").cext)) {
         _ = @import("cext/cext.zig");
         _ = @import("cext/api.zig");

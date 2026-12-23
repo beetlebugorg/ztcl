@@ -115,6 +115,7 @@ src/features_table.zig core
 src/bigint.zig core
 src/ucd.zig core
 src/ns.zig core
+src/nsended.zig core
 src/trace.zig core
 src/coro.zig core
 src/noise.zig core

@@ -24,7 +24,6 @@ src/lsp.zig	2176
 src/m6502/gen.zig	2815
 src/markdown/entities.zig	2174
 src/microvm.zig	4477
-src/ns.zig	2056
 src/oo.zig	3912
 src/regex.zig	3461
 src/tensor/cmd.zig	3521

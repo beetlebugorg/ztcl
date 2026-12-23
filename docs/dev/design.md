@@ -19,6 +19,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 | `more.zig` | `lset`, `lsort`, `binary`, and `scan`. |
 | `regex.zig` | The regular expressions: `regexp`, `regsub`, and the matcher. |
 | `ns.zig` | The `namespace` command, ensembles, and the unknown handler. |
+| `nsended.zig` | The namespaces that end while a script runs in them. |
 | `mathns.zig` | The commands of `tcl::mathop` and `tcl::mathfunc`. |
 | `extra.zig` | `array`, `case`, `tcl::prefix`, and the word boundary procs. |
 | `trace.zig` | The `trace` command and the traced cell form. |
