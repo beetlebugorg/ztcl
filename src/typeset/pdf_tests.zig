@@ -37,3 +37,35 @@ test "pdf: an end that runs out of memory leaves the group open (ztcl#2613)" {
     }
     try testing.expect(refused > 2);
 }
+
+/// Calls `f` on a document with the allocation 0, 1, 2 and so on refused,
+/// up to the first call that needs no more. The test allocator finds a
+/// leak and a second free.
+fn refuseEach(f: *const fn (d: *pdf.Doc) pdf.Error!void) !void {
+    for (0..100) |n| {
+        var fa: testing.FailingAllocator = .init(testing.allocator, .{});
+        var d: pdf.Doc = .init(fa.allocator());
+        defer d.deinit();
+        _ = try d.addPage(100, 100);
+        try d.setInfo(0, "the first title");
+        try d.setLabel(0, "the first label");
+        fa.fail_index = fa.alloc_index + n;
+        f(&d) catch |e| {
+            try testing.expectEqual(error.OutOfMemory, e);
+            try testing.expect(d.info[0].?.len > 0 and d.pages.items[0].label.?.len > 0);
+            continue;
+        };
+        try testing.expect(n > 0);
+        return;
+    }
+    return error.TestTooManyAllocations;
+}
+
+test "pdf: a new title or label that finds no memory keeps the old one (ztcl#2613)" {
+    try refuseEach(struct {
+        fn f(d: *pdf.Doc) pdf.Error!void {
+            try d.setInfo(0, "a second title");
+            try d.setLabel(0, "a second label");
+        }
+    }.f);
+}
