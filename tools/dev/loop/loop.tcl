@@ -19,12 +19,18 @@
 # itself after 30 minutes with no build and no command ($ZTCL_DEV_IDLE, in
 # seconds).
 #
-# One process, `serve`, holds `zig build dev dev-test --watch` and writes
-# what it prints into zig-out/dev/log, and "N ok" or "N failed" into
-# zig-out/dev/state after each build. A command must not take a build from
-# before the last edit. So it writes a new word into zig-out/dev/ask, which
-# is an input of both steps: the build that installs it as zig-out/dev/ask-done
-# also has each edit from before it.
+# One process, `serve`, holds `zig build dev dev-test --watch`. A command
+# asks it with a file in zig-out/dev/want/ and gets the answer in got/. It
+# must not take a program from before the last edit, so the server writes
+# a new number into zig-out/dev/ask, an input of the build:
+#
+#   ask -> a copy, ask-seen -> the two compiles -> their installs -> ask-done
+#
+# A compile starts after the copy, so it reads each edit from before the
+# number, and ask-done has the number only when both programs are in place.
+# A build that fails gives no ask-done, and its summary comes after ask-seen.
+# When one of the two compilers ended, or build.zig changed, the server
+# starts the build again.
 #
 # Not for a landing, a benchmark, or a release: the program is a Debug
 # build. The compile of Zig keeps its own state from build
@@ -33,6 +39,9 @@
 set me [file normalize [info script]]
 set root [file dirname [file dirname [file dirname [file dirname $me]]]]
 set dir $root/zig-out/dev
+set name "./dev loop"
+set idle_name ZTCL_DEV_IDLE
+set folders {docs/reference wit}
 
 proc slurp {f} {
     if {[catch {open $f} fd]} {return ""}
@@ -41,10 +50,10 @@ proc slurp {f} {
     return $text
 }
 proc spit {f text} {
-    set fd [open $f.new w]
+    set fd [open $f.[pid] w]
     puts -nonewline $fd $text
     close $fd
-    file rename -force $f.new $f
+    file rename -force $f.[pid] $f
 }
 
 # The process id of the server, or "".
@@ -55,72 +64,195 @@ proc server {} {
     return $pid
 }
 
+# The process PID and each process below it.
+proc tree {pid} {
+    set out $pid
+    if {![catch {exec pgrep -P $pid} kids]} {
+        foreach k $kids {lappend out {*}[tree $k]}
+    }
+    return $out
+}
+proc endTree {pids} {
+    set all {}
+    foreach p $pids {lappend all {*}[tree $p]}
+    foreach p $all {catch {exec kill $p}}
+}
+
+# The two compilers that stay up.
+proc compilers {} {
+    set out {}
+    foreach p [pid $::zig] {
+        foreach k [tree $p] {
+            if {[string first "\0-fincremental\0" [slurp /proc/$k/cmdline]] >= 0} {lappend out $k}
+        }
+    }
+    return [lsort -unique $out]
+}
+
+# What the watch of Zig does not see: build.zig, and a new file in a
+# folder that a generator reads.
+proc shape {} {
+    set out {}
+    foreach f {build.zig build.zig.zon} {lappend out [file mtime $f] [file size $f]}
+    foreach d $::folders {lappend out [lsort [exec find $d -type f]]}
+    return $out
+}
+
 proc serve {} {
-    global dir root zig last builds idle
-    spit $dir/pid [pid]
-    set idle [expr {[info exists ::env(ZTCL_DEV_IDLE)] ? $::env(ZTCL_DEV_IDLE) : 1800}]
-    set builds 0
-    set last [clock seconds]
-    set exe [expr {[info exists ::env(ZIG)] ? $::env(ZIG) : "zig"}]
+    global dir root last idle number batch known starts builds
     cd $root
-    set zig [open [list | $exe build dev dev-test --watch --debounce 30 --cache-dir $dir/cache < /dev/null 2>@1]]
-    fconfigure $zig -blocking 0
-    set ::log [open $dir/log w]
-    fconfigure $::log -buffering line
-    fileevent $zig readable output
+    set idle [expr {[info exists ::env($::idle_name)] ? $::env($::idle_name) : 1800}]
+    set last [clock seconds]
+    set number [clock seconds]
+    set builds 0
+    set batch {}
+    set known {}
+    set starts 0
+    ask
+    build
+    spit $dir/pid [pid]
     tick
     vwait ::done
-    foreach p [pid $zig] {catch {exec kill $p}}
+    foreach f [glob -nocomplain $dir/want/*] {answer [file tail $f] gone "the build process ended"}
+    endTree [pid $::zig]
     file delete $dir/pid
 }
+# Starts the build that stays up.
+proc build {} {
+    global dir zig
+    set ::shape [shape]
+    set ::failed 0
+    set exe [expr {[info exists ::env(ZIG)] ? $::env(ZIG) : "zig"}]
+    set zig [open [list | $exe build dev dev-test --watch --debounce 30 --cache-dir $dir/cache < /dev/null 2>@1]]
+    fconfigure $zig -blocking 0
+    set ::log {}
+    fileevent $zig readable output
+}
+proc again {why} {
+    global zig known
+    puts "[clock format [clock seconds] -format %T] start again: $why"
+    flush stdout
+    set known {}
+    fileevent $zig readable {}
+    endTree [pid $zig]
+    fconfigure $zig -blocking 1
+    catch {close $zig}
+    ask
+    build
+}
+# Writes the next number for the build to copy. Any number from FIRST on
+# has the edits of the commands that wait.
+proc ask {} {
+    unset -nocomplain ::seen
+    askMore
+    set ::first $::number
+}
+proc askMore {} {
+    spit $::dir/ask [incr ::number]
+    set ::asked [clock milliseconds]
+}
+proc has {f} {
+    set n [slurp $::dir/$f]
+    return [expr {[string is digit -strict $n] && $n >= $::first}]
+}
 proc output {} {
-    global zig log dir builds last
+    global zig log builds last failed
     while {[gets $zig line] >= 0} {
-        # Each build starts a new log, so the log has only the last one.
-        if {[info exists ::ended] && $line ne ""} {
-            unset ::ended
-            seek $log 0
-            chan truncate $log 0
-        }
-        puts $log $line
-        if {[regexp {^Build Summary: .*} $line]} {
+        # The lines of one build end with the tree of its steps.
+        if {[info exists ::ended] && $line ne ""} {unset ::ended; set log {}}
+        lappend log $line
+        if {[regexp {^Build Summary: } $line]} {
             incr builds
             set last [clock seconds]
-            set ::ok [expr {![string match "*failed*" $line]}]
-            after cancel report
-            after 40 report
+            set failed [expr {[string match "*failed*" $line] ? [clock milliseconds] : 0}]
+            spit $::dir/state "$builds [expr {$failed ? "failed" : "ok"}] $last"
+            after cancel {set ::ended 1}
+            after 40 {set ::ended 1}
         }
     }
     if {[eof $zig]} {
-        puts $log "the build process ended"
-        spit $dir/state "0 gone"
+        puts [join $log \n]
+        fileevent $zig readable {}
         set ::done 1
     }
 }
-# The tree of the steps comes after the summary, so the state comes last.
-proc report {} {
-    set ::ended 1
-    spit $::dir/state "$::builds [expr {$::ok ? "ok" : "failed"}] $::last"
+proc answer {word how {text ""}} {
+    spit $::dir/got/$word "$how\n$text"
+    file delete $::dir/want/$word
+}
+proc reply {how {text ""}} {
+    foreach w $::batch {answer $w $how $text}
+    set ::batch {}
+    set ::starts 0
+    set ::last [clock seconds]
 }
 proc tick {} {
-    if {[file exists $::dir/ask] && [file mtime $::dir/ask] > $::last} {set ::last [file mtime $::dir/ask]}
-    if {[clock seconds] - $::last > $::idle} {set ::done 1}
-    after 2000 tick
+    after 20 tick
+    global dir batch last known starts seen failed asked
+    set now [clock milliseconds]
+    if {[clock seconds] - $last > $::idle && ![llength $batch]} {set ::done 1; return}
+    if {![llength $batch]} {
+        foreach f [glob -nocomplain $dir/want/*] {lappend batch [file tail $f]}
+        # Half of a word has another name: the name of `spit`.
+        set batch [lsearch -all -inline -not $batch *.*]
+        if {![llength $batch]} return
+        if {[shape] ne $::shape} {again "build.zig or the list of the files changed"} else {ask}
+        return
+    }
+    if {![info exists seen] && [has ask-seen]} {set seen $now}
+    if {[has ask-done]} {
+        set ok 1
+    } elseif {[info exists seen] && $failed > $seen + 100 && $now > $failed + 60} {
+        set ok 0
+    } elseif {[info exists seen] && $failed >= $seen - 100 && $now > $asked + 500} {
+        # The summary came so soon that it may be of the build before. The
+        # next one is not.
+        askMore
+        return
+    } else {
+        # A word that comes while the first build starts can be lost.
+        if {![info exists seen] && $now > $asked + 10000} {askMore}
+        return
+    }
+    # A compiler that ends while it works can leave the old program, and
+    # the build still says that all steps are done.
+    set pids [compilers]
+    if {[llength $pids] < 2 || ($known ne "" && $pids ne $known)} {
+        if {[incr starts] > 2} {
+            reply failed "the compiler of Zig ends each time: use zig build\n[join $::log \n]"
+        } else {
+            again "a compiler ended ($known, now $pids)"
+        }
+        return
+    }
+    set known $pids
+    if {$ok} {reply ok} else {reply failed [join $::log \n]}
 }
 
 proc start {} {
     global dir me
     if {[server] ne ""} return
     if {$::tcl_platform(os) ne "Linux" || $::tcl_platform(machine) ne "x86_64"} {
-        puts stderr "./dev loop is for x86-64 Linux: the incremental compile of Zig has no other target yet"
+        puts stderr "$::name is for x86-64 Linux: the incremental compile of Zig has no other target yet"
         exit 2
     }
     file mkdir $dir
-    foreach f {state ask-done log} {file delete $dir/$f}
-    spit $dir/ask start
-    exec [info nameofexecutable] $me serve >& $dir/serve.log < /dev/null &
-    puts stderr "the first build takes one to two minutes"
-    for {set i 0} {$i < 100 && [server] eq ""} {incr i} {after 50}
+    # Of two commands at the same time, one starts the server.
+    if {[file exists $dir/starting] && [clock seconds] - [file mtime $dir/starting] > 15} {file delete $dir/starting}
+    if {![catch {open $dir/starting {WRONLY CREAT EXCL}} fd]} {
+        close $fd
+        if {[server] eq ""} {
+            file delete -force {*}[lmap f {want got state ask-seen ask-done pid} {string cat $dir/ $f}]
+            file mkdir $dir/want $dir/got
+            exec [info nameofexecutable] $me serve >& $dir/log < /dev/null &
+            puts stderr "the first build takes one to two minutes"
+        }
+        for {set i 0} {$i < 200 && [server] eq ""} {incr i} {after 50}
+        file delete $dir/starting
+    } else {
+        for {set i 0} {$i < 200 && [server] eq ""} {incr i} {after 50}
+    }
+    if {[server] eq ""} {puts stderr "the build did not start: $dir/log"; exit 2}
 }
 
 # Waits for a build with each edit from before now. Gives 1 when it passed.
@@ -128,35 +260,33 @@ proc await {} {
     global dir
     start
     set word [pid]-[clock microseconds]
-    spit $dir/ask $word
-    while 1 {
-        set state [slurp $dir/state]
-        # A build that failed installs the word too: its step needs no
-        # compile. The state of that build comes after the word.
-        if {[slurp $dir/ask-done] eq $word} break
-        if {[server] eq ""} {puts stderr "the build process ended: $dir/log"; exit 2}
+    spit $dir/want/$word ""
+    while {![file exists $dir/got/$word]} {
+        if {[server] eq ""} {
+            after 200
+            if {[file exists $dir/got/$word]} break
+            puts stderr "the build process ended: $dir/log"
+            exit 2
+        }
         after 20
     }
-    while {[slurp $dir/state] eq $state} {
-        if {[server] eq ""} {puts stderr "the build process ended: $dir/log"; exit 2}
-        after 20
-    }
-    if {[lindex [slurp $dir/state] 1] eq "ok"} {return 1}
-    foreach line [split [slurp $dir/log] \n] {
+    set lines [split [slurp $dir/got/$word] \n]
+    file delete $dir/got/$word
+    set lines [lassign $lines how]
+    if {$how eq "ok"} {return 1}
+    foreach line $lines {
         if {[string match "failed command:*" $line]} continue
         if {[string match "Build Summary:*" $line]} break
         puts stderr $line
     }
+    if {$how eq "gone"} {exit 2}
     return 0
 }
 
 proc stop {} {
     set pid [server]
     if {$pid eq ""} {return 0}
-    set kids {}
-    catch {set kids [exec pgrep -P $pid]}
-    catch {exec kill $pid}
-    foreach k $kids {catch {exec kill $k}}
+    endTree $pid
     file delete $::dir/pid
     return 1
 }
