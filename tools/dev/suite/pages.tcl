@@ -407,7 +407,7 @@ dev::sub suite pages {
         dev::pages::checkAge [dev::git tag --list v* --sort=-creatordate] [dev::read [dev::path docs site compat.json]]
         return
     }
-    set dev::pages::platforms {}
+    set ::dev::pages::platforms {}
     if {$platforms ne ""} {
         if {$run || $dir ne ""} {dev::fail "suite pages: -platforms goes with no -dir and no -run"}
         set dir [string trim [exec mktemp -d [dev::tmpRoot]/ztcl-suite-run.XXXXXX]]
