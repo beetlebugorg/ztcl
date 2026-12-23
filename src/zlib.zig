@@ -973,7 +973,9 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         flush = if (sub.len == 5) .sync else .full;
     } else {
         // add and put: ?-flush|-fullflush|-finalize? ?-dictionary d? ?data?,
-        // and -buffer of add. The last word is the data in each form.
+        // and -buffer of add. The last word is the data in each form, as in
+        // Tcl: with no other word it is the subcommand, so `$s put` puts
+        // the text "put".
         const names: []const []const u8 = if (sub[0] == 'a')
             &.{ "-buffer", "-dictionary", "-finalize", "-flush", "-fullflush" }
         else
@@ -997,11 +999,9 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 flush = if (is(o, "-flush")) .sync else if (is(o, "-fullflush")) .full else .finalize;
             }
         }
-        if (args.len > 0) payload = try bytesOf(it, args[args.len - 1]);
+        payload = try bytesOf(it, argv[argv.len - 1]);
         if (dict) |d| s.dict = try it.alloc().dupe(u8, d);
     }
-    // `add` with no data is an error after the end, and `put` is not.
-    if (sub[0] == 'a' and s.compressing() and s.done) return it.failCode("TCL ZLIB STREAM", "stream error", .{});
     try feed(it, s, flush, payload);
     if (sub[0] != 'a') return Value.empty;
     // add is put and then get.
@@ -1348,6 +1348,38 @@ test "zlib: the options of a stream (#2599)" {
     for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
         "ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,bad option \"-dictionary\": must be -header or -level,ok,ok,bad option \"-d\": must be -header or -level,bad option \"-x\": must be -header or -level,ambiguous option \"\": must be -header or -level,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,bad option \"-dictionary\": no valid options,bad option \"-level\": no valid options,bad option \"-header\": no valid options,bad option \"-d\": no valid options,bad option \"-x\": no valid options,bad option \"\": no valid options,TCL WRONGARGS,TCL LOOKUP INDEX,TCL LOOKUP INDEX,TCL WRONGARGS,TCL LOOKUP INDEX,h,el,lo,TCL ZIP CLOSED,TCL ZIP CLOSED,hello,TCL LOOKUP INDEX,TCL VALUE BUFFERSIZE,TCL ZIP NOVAL,TCL ZIP NOVAL,TCL ZIP EXCLUSIVE,TCL LOOKUP INDEX,TCL LOOKUP INDEX,,,TCL ZLIB STREAM,TCL ZLIB STREAM,TCL LOOKUP INDEX",
         "ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,ok,ok,bad option \"-header\": must be -dictionary or -level,ok,bad option \"-x\": must be -dictionary or -level,ambiguous option \"\": must be -dictionary or -level,bad option \"-dictionary\": must be -header or -level,ok,ok,bad option \"-d\": must be -header or -level,bad option \"-x\": must be -header or -level,ambiguous option \"\": must be -header or -level,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,ok,bad option \"-level\": must be -dictionary,bad option \"-header\": must be -dictionary,ok,bad option \"-x\": must be -dictionary,bad option \"\": must be -dictionary,bad option \"-dictionary\": no valid options,bad option \"-level\": no valid options,bad option \"-header\": no valid options,bad option \"-d\": no valid options,bad option \"-x\": no valid options,bad option \"\": no valid options,TCL WRONGARGS,TCL LOOKUP INDEX,TCL LOOKUP INDEX,TCL WRONGARGS,TCL LOOKUP INDEX,h,el,lo,TCL ZIP CLOSED,TCL ZIP CLOSED,hello,TCL LOOKUP INDEX,TCL VALUE BUFFERSIZE,TCL ZIP NOVAL,TCL ZIP NOVAL,TCL ZIP EXCLUSIVE,TCL LOOKUP INDEX,TCL LOOKUP INDEX,,,TCL ZLIB STREAM,TCL ZLIB STREAM,TCL LOOKUP INDEX",
+    }) |v, want| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
+test "zlib: add and put of a stream after its end, and with no data (#2599)" {
+    const script =
+        \\set r {}
+        \\proc t s {if {[catch {uplevel #0 $s} m o]} {set m [lrange [dict get $o -errorcode] 0 2]} else {binary scan $m H* m}; lappend ::r $m}
+        \\foreach c {put add {put -finalize} {put {}} {add {}} {add -buffer 3 {}} {add -finalize {}} {add x}} {
+        \\    set s [zlib stream compress]
+        \\    $s put -finalize hello
+        \\    t "$s $c"
+        \\    t "$s add {}"
+        \\    t "$s add {}"
+        \\    t "$s get"
+        \\    $s close
+        \\    set s [zlib stream compress]
+        \\    t "$s $c"
+        \\    t "$s finalize"
+        \\    t {zlib decompress [$s get]}
+        \\    $s close
+        \\}
+        \\join $r ,
+    ;
+    for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,707574,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,2d66696e616c697a65,,789ccb48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,,,,789ccb,48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,789c030000000001,,TCL ZLIB STREAM,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA",
+        "TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,707574,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,2d66696e616c697a65,,789ccb48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,,,,789ccb,48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,789c030000000001,,TCL ZLIB STREAM,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA",
     }) |v, want| {
         var it: Interp = undefined;
         try it.init(std.testing.allocator);
