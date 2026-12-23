@@ -1,0 +1,1 @@
+- **The install page gets the newest release.** Its command for Linux got 1.0.0-beta.14.
