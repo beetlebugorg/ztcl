@@ -183,7 +183,7 @@ const Gvar = struct {
             .array = try be32(d, 16),
         };
         if (g.axis_count != axis_count) return error.BadFont;
-        if (g.shared + @as(usize, g.shared_count) * g.axis_count * 2 > d.len) return error.BadFont;
+        if (try ttf.offset(g.shared, @as(usize, g.shared_count) * g.axis_count * 2) > d.len) return error.BadFont;
         return g;
     }
 
@@ -195,7 +195,7 @@ const Gvar = struct {
         else
             .{ @as(usize, try be16(g.d, 20 + id * 2)) * 2, @as(usize, try be16(g.d, 22 + id * 2)) * 2 };
         if (b <= a) return &.{};
-        if (g.array + b > g.d.len) return error.BadFont;
+        if (try ttf.offset(g.array, b) > g.d.len) return error.BadFont;
         return g.d[g.array + a .. g.array + b];
     }
 };
@@ -981,4 +981,30 @@ test "vary: a changed byte of a font gives an error or a font, and no crash" {
         const out = instance(gpa, buf, &.{.{ .tag = "wght".*, .value = r.float(f32) * 1000 }}) catch continue;
         gpa.free(out);
     }
+}
+
+/// The test font with the largest number of 32 bits at byte `at` of its
+/// gvar table. The caller frees it.
+fn fontWithGvarOffset(gpa: Allocator, at: usize) ![]u8 {
+    const buf = try gpa.dupe(u8, test_font);
+    errdefer gpa.free(buf);
+    const gvar = (try ttf.Face.table(buf, "gvar")).?;
+    std.mem.writeInt(u32, buf[@intFromPtr(gvar.ptr) - @intFromPtr(buf.ptr) + at ..][0..4], 0xffffffff, .big);
+    return buf;
+}
+
+// A sum of the largest offset and a count does not fit in the usize of a
+// 32-bit target, and it is past the table on each target.
+test "vary: the offset of the shared tuples of gvar past the table is a bad font" {
+    const gpa = std.testing.allocator;
+    const buf = try fontWithGvarOffset(gpa, 8);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }}));
+}
+
+test "vary: the offset of the glyph data of gvar past the table is a bad font" {
+    const gpa = std.testing.allocator;
+    const buf = try fontWithGvarOffset(gpa, 16);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }}));
 }

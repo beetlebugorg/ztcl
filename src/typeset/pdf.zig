@@ -1449,7 +1449,7 @@ fn readPng(gpa: Allocator, b: []const u8) Error!Image {
     while (at + 12 <= b.len) {
         const len = std.mem.readInt(u32, b[at..][0..4], .big);
         const kind = b[at + 4 ..][0..4];
-        if (at + 12 + @as(usize, len) > b.len) return error.BadImage;
+        if (len > b.len - at - 12) return error.BadImage;
         const body = b[at + 8 ..][0..len];
         if (std.mem.eql(u8, kind, "IHDR")) {
             if (len < 13) return error.BadImage;
@@ -1484,9 +1484,12 @@ fn readPng(gpa: Allocator, b: []const u8) Error!Image {
     }
     // An alpha channel: unfilter, then split the color and the alpha.
     const stride = @as(usize, width) * colors;
-    const raw = try inflate(gpa, idat.items, (stride + 1) * height);
+    // The rows of the largest image need more than 4 GiB, which is more
+    // than the usize of a 32-bit target holds.
+    const size = std.math.cast(usize, (@as(u64, stride) + 1) * height) orelse return error.BadImage;
+    const raw = try inflate(gpa, idat.items, size);
     defer gpa.free(raw);
-    if (raw.len < (stride + 1) * height) return error.BadImage;
+    if (raw.len < size) return error.BadImage;
     const pix = try gpa.alloc(u8, stride * height);
     defer gpa.free(pix);
     for (0..height) |y| {

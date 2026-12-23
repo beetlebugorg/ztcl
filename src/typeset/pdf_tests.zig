@@ -1,5 +1,7 @@
 //! Tests of the PDF writer (pdf.zig) when an allocation fails: a document
-//! stays whole, and the same call works when there is memory again.
+//! stays whole, and the same call works when there is memory again. The
+//! last tests give the writer a PNG file with a length or a size of
+//! about 4 GiB.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -89,3 +91,38 @@ const png = [_]u8{
     8,    0,   0,   0,    0,    0x3a, 0x7e, 0x9b, 0x55, 0, 0, 0,   10,  'I', 'D', 'A',  'T',  0x78, 0x9c, 0x63, 0x60, 0, 0, 0,
     2,    0,   1,   0xe5, 0x27, 0xde, 0xfc, 0,    0,    0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82,
 };
+
+const png_signature = "\x89PNG\r\n\x1a\n".*;
+
+// On a 32-bit target, the sums of these two tests do not fit in a usize,
+// and a build with the safety checks stopped there (ztcl#1561).
+test "pdf: a PNG chunk with a length of about 4 GiB is a bad image" {
+    var d = pdf.Doc.init(testing.allocator);
+    defer d.deinit();
+    // The file ends 4 bytes after the name of the chunk.
+    const file = png_signature ++ [_]u8{ 0xff, 0xff, 0xff, 0xf0 } ++ "IDAT".* ++ [_]u8{ 0, 0, 0, 0 };
+    try testing.expectError(error.BadImage, d.addImage(&file));
+    // In a 32-bit build with no safety checks, the sum wrapped, and the
+    // next chunk was before this one. The reader did not come to an end
+    // with these chunks: the first length puts the next chunk 4 bytes
+    // before the chunk, the 4 zeros there put it 8 bytes after the chunk,
+    // and the length there puts it 4 bytes before the chunk again.
+    const no_end = png_signature ++
+        [_]u8{ 0, 0, 0, 13 } ++ "IHDR".* ++ [_]u8{ 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0 } ++ [_]u8{ 0, 0, 0, 0 } ++
+        [_]u8{ 0xff, 0xff, 0xff, 0xf0 } ++ "zzZz".* ++ [_]u8{ 0xff, 0xff, 0xff, 0xe8 } ++ "zzZz".* ++ [_]u8{ 0, 0, 0, 0 };
+    try testing.expectError(error.BadImage, d.addImage(&no_end));
+}
+
+test "pdf: a PNG of 32,768 by 32,768 pixels with alpha and short data is a bad image" {
+    var d = pdf.Doc.init(testing.allocator);
+    defer d.deinit();
+    // Each row has a filter byte and 4 bytes for each pixel, so the rows
+    // need 131,073 times 32,768 bytes: 32,768 more than 4 GiB. The data
+    // of the file is two bytes.
+    const no_crc = [_]u8{ 0, 0, 0, 0 };
+    const file = png_signature ++
+        [_]u8{ 0, 0, 0, 13 } ++ "IHDR".* ++ [_]u8{ 0, 0, 0x80, 0, 0, 0, 0x80, 0, 8, 6, 0, 0, 0 } ++ no_crc ++
+        [_]u8{ 0, 0, 0, 10 } ++ "IDAT".* ++ [_]u8{ 0x78, 0x9c, 0x63, 0x60, 0, 0, 0, 2, 0, 1 } ++ no_crc ++
+        [_]u8{ 0, 0, 0, 0 } ++ "IEND".* ++ no_crc;
+    try testing.expectError(error.BadImage, d.addImage(&file));
+}
