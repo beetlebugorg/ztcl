@@ -28,6 +28,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `zig build -Doptimize=ReleaseFast` | Builds the release `ztcl` program. Use it only for releases, benchmarks, and size numbers. |
 | `zig build -Dcext=true` | Builds the Debug `ztcl` program with the C API. The Tcl 9.1 suite and jit-diff use this one program. No check compiles a program of its own. |
 | `zig build test` | Runs the unit tests. |
+| `./dev loop run ARG ...`, `./dev loop test [TEXT ...]`, `./dev loop wait` | On x86-64 Linux: a build that stays up, for the loop of edit and test. `run` and `test` wait for the build of the last edit. `test` takes texts of test names and needs no new compile for them. `./dev loop help` has the rest. Not for a landing, a benchmark, or a release. |
 | `zig build run -- script.tcl` | Runs a script. |
 | `zig build bench` | Runs the point proc benchmark. |
 | `zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench.tcl --tclsh tclsh` | Compares the scripts in `bench/` with a tclsh. `--tclsh NAME=PATH`, given more than once, adds a column for each release. A time counts only when the output of ztcl equals the output of the tclsh. |
