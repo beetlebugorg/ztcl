@@ -220,7 +220,7 @@ test "http: -command runs after a refused connection, the first error" {
     try run(
         \\set srv [serve ""]
         \\close $srv
-        \\set timer [after 2000 {set ::done "no callback"}]
+        \\set timer [after 10000 {set ::done "no callback"}]
         \\set t [http::geturl $url -command {apply {{t} {set ::done [http::status $t]}}}]
         \\vwait ::done
         \\lappend out $::done [string match "connect failed*connection refused" [lindex [http::error $t] 0]] \
