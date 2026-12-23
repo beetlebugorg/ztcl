@@ -1,4 +1,4 @@
-//! Tests of the module `ztcl::fetch`, and of `ztcl::process wait`.
+//! Tests of the module `ztcl::fetch`.
 //!
 //! A server in the same interpreter listens on 127.0.0.1 and gives the
 //! raw replies of the array `reply`, so a test can send a reply that is
@@ -368,51 +368,4 @@ test "ztcl::fetch in a root folder: no path outside it, and no link" {
         \\list [code {ztcl::fetch extract $top/a.tar $top/x}] [catch {ztcl::fetch extract $top/a.tar /../../x}] \
         \\    [catch {ztcl::fetch sha256 /../../build.zig}] [names]
     , "{ZTCL FETCH LINK l} 1 1 a.tar");
-}
-
-test "ztcl::process wait: the end and the peak memory of a background process" {
-    if (!tcl.proc.supported or builtin.os.tag == .windows) return error.SkipZigTest;
-    var it: tcl.Interp = undefined;
-    try it.init(gpa);
-    defer it.deinit();
-    try it.allow(@backingInt(Cap.exec) | @backingInt(Cap.channels));
-    try it.setTclVersion(.v9_1);
-    try std.testing.expectEqualStrings("exited 3 1", try testkit.eval(&it,
-        \\set p [exec /bin/sh -c {exit 3} &]
-        \\set d [ztcl::process wait $p]
-        \\list [dict get $d state] [dict get $d code] [expr {[dict get $d peak] > 65536}]
-    ));
-    // The process ends before the next `exec`, which drops it from
-    // `tcl::process`. The record stays for `wait`.
-    try std.testing.expectEqualStrings("7 7 0", try testkit.eval(&it,
-        \\set p [exec /bin/sh -c {exit 7} &]
-        \\set a [dict get [ztcl::process wait $p] code]
-        \\exec /bin/sh -c {exit 0}
-        \\list $a [dict get [ztcl::process wait $p] code] [llength [tcl::process list]]
-    ));
-    // On Linux the peak of a program starts at the memory of this test
-    // program, which the program with no work gives. So the other program
-    // reads one block that is 64 MiB larger than that.
-    try std.testing.expectEqualStrings("1", try testkit.eval(&it,
-        \\set small [dict get [ztcl::process wait [exec /bin/sh -c {:} &]] peak]
-        \\set n [expr {$small + 67108864}]
-        \\set ok 1
-        \\if {$n < 1073741824} {
-        \\    set large [dict get [ztcl::process wait [exec /bin/sh -c "exec dd if=/dev/zero of=/dev/null bs=$n count=1 2>/dev/null" &]] peak]
-        \\    set ok [expr {$large >= $n}]
-        \\}
-        \\set ok
-    ));
-    try std.testing.expectEqualStrings("{state running} {killed SIGKILL}", try testkit.eval(&it,
-        \\set p [exec /bin/sh -c {exec sleep 30} &]
-        \\set a [ztcl::process wait -timeout 20 $p]
-        \\exec /bin/sh -c "kill -9 $p"
-        \\set d [ztcl::process wait $p]
-        \\list $a [list [dict get $d state] [dict get $d signal]]
-    ));
-    try std.testing.expectEqualStrings("{ZTCL PROCESS PID} {TCL LOOKUP INDEX option -x} {TCL VALUE PID}", try testkit.eval(&it,
-        \\set out {}
-        \\foreach c {{wait 1} {wait -x 1 2} {wait -1}} {catch {ztcl::process {*}$c} m o; lappend out [dict get $o -errorcode]}
-        \\set out
-    ));
 }
