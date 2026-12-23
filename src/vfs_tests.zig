@@ -242,6 +242,13 @@ test "vfs: a script unmounts its mountdata, and a UNC path is no mount point" {
     try expectEv(&it, "zipfs mount m", "Memory Buffer");
     try expectEv(&it, "zipfs unmount m; zipfs mount", "//zipfs:/app {}");
     try std.testing.expectEqualStrings("Invalid mount path \"//unc/share/foo\"", try evErr(&it, "zipfs mountdata $d //unc/share/foo"));
+    // On Windows a backslash is a separator, so `\\srv\share` is a UNC
+    // path too, and no mount point (#2612).
+    if (@import("builtin").os.tag == .windows) {
+        try std.testing.expectEqualStrings("Invalid mount path \"\\\\srv\\share\"", try evErr(&it, "zipfs mountdata $d {\\\\srv\\share}"));
+        try expectEv(&it, "zipfs mountdata $d {\\bs}", "//zipfs:/bs");
+        try expectEv(&it, "zipfs unmount bs; zipfs mount", "//zipfs:/app {}");
+    }
     try expectEv(&it, "zipfs mount", "//zipfs:/app {}");
 }
 

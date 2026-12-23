@@ -401,8 +401,6 @@ fn lessThan(_: void, x: []const u8, y: []const u8) bool {
     return std.mem.lessThan(u8, x, y);
 }
 
-/// The point of a mount from a script word: `app`, `/app`, or
-/// `//zipfs:/app` give `app`. Gives null for a bad point.
 /// A path that zipfs gets on Windows, as tclZipfs.c reads it there: `\\`
 /// is a separator, and with `drive` a drive letter first goes away
 /// (zipfs-canonical-drivepath, zipfs-mount-basic-on-bslash).
@@ -414,6 +412,8 @@ fn winForm(a: std.mem.Allocator, path: []const u8, drive: bool) error{OutOfMemor
     return out;
 }
 
+/// The point of a mount from a script word: `app`, `/app`, or
+/// `//zipfs:/app` give `app`. Gives null for a bad point.
 fn pointOf(it: *Interp, word0: []const u8) Error!?[]const u8 {
     const word = try winForm(it.alloc(), word0, false);
     const full = if (isOurs(word)) word else try std.mem.concat(it.alloc(), u8, &.{ root, word });
@@ -487,8 +487,10 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (!has(it, .file)) return it.fail("zipfs mount of a file needs the file capability", .{});
         const file = try it.str(argv[2]);
         const word = try it.str(argv[3]);
-        // A UNC path is no mount point, as in tclZipfs.c.
-        if ((std.mem.startsWith(u8, word, "//") and !isOurs(word)) or drivePath(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
+        // A UNC path is no mount point, as in tclZipfs.c, also with
+        // backslashes on Windows (`\\srv\share`).
+        const unc = try winForm(it.alloc(), word, false);
+        if ((std.mem.startsWith(u8, unc, "//") and !isOurs(unc)) or drivePath(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         const bytes = try readHost(it, file);
         const password: ?[]const u8 = if (argv.len == 5) try a.dupe(u8, try it.str(argv[4])) else null;
@@ -615,8 +617,10 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         if (argv.len != 4) return it.wrongArgs("zipfs mountdata data mountpoint");
         const data = if (argv[2] == .bytes) argv[2].bytes.data else try @import("more.zig").toBytes(it, try it.str(argv[2]));
         const word = try it.str(argv[3]);
-        // A UNC path is no mount point, as in tclZipfs.c.
-        if ((std.mem.startsWith(u8, word, "//") and !isOurs(word)) or drivePath(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
+        // A UNC path is no mount point, as in tclZipfs.c, also with
+        // backslashes on Windows (`\\srv\share`).
+        const unc = try winForm(it.alloc(), word, false);
+        if ((std.mem.startsWith(u8, unc, "//") and !isOurs(unc)) or drivePath(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         if (data.len < 22) return it.failCode("TCL ZIPFS FILE_SIZE", "illegal file size", .{});
         try tocCheck(it, data);
