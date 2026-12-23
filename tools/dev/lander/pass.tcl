@@ -348,13 +348,19 @@ proc dev::lander::publicWhy {why} {
 }
 
 # Comments the reason WHY of a skip on each issue that the commits of the
-# branch NAME name. The reason is on a host that its author may not see,
-# and a refused branch looks like a slow lander.
+# branch NAME name, and on the tip commit of the branch when they name
+# none. The reason is on a host that its author may not see, and a
+# refused branch looks like a slow lander.
 proc dev::lander::saySkip {c repo name why} {
     set slug [slug $repo]
     set from [git $c merge-base origin/main origin/$name]
     set text "The lander did not land `$name` at [git $c rev-parse --short=10 origin/$name]:\n\n    [string range $why 0 999]\n\n`./dev lander check $repo origin/main origin/$name -dir .` gives the full reason of a basic check. A new commit on the branch gives it a new try."
-    foreach n [issuesOf $c $from origin/$name] {
+    set issues [issuesOf $c $from origin/$name]
+    foreach n $issues {
         catch {exec gh issue comment $n -R $slug -b $text 2>@1}
+    }
+    if {![llength $issues]} {
+        set tip [git $c rev-parse origin/$name]
+        catch {exec gh api repos/$slug/commits/$tip/comments -f body=$text 2>@1}
     }
 }

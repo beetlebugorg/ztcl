@@ -54,6 +54,11 @@ check land-issues core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/land-issues.tcl
 }
 
+# The lander says why it skips a branch: on its issues, else on its tip.
+check say-skip core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/say-skip.tcl
+}
+
 # The failure lines of a check that fails on main too: a branch that makes
 # the failure worse, such as a file more over its limit, stops the land.
 check land-fails core {
