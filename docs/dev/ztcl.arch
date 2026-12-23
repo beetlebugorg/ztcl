@@ -1,0 +1,190 @@
+title "ztcl" "From the text of a script to its result"
+
+box doors "The ways in" {
+    says "The same interpreter as a program, as a library for Zig and C, and as WebAssembly. Each one makes an interpreter and gives it a script."
+    code src/ztcl.zig src/capi.zig src/libztcl.zig src/wasm.zig src/enclave_core.zig src/api/
+    box program "The ztcl program" {
+        says "Reads the flags, turns on what they allow, and runs a script, a shell, or a build."
+        code src/cli/ src/limitflags.zig src/envshare.zig src/testkit.zig src/testhost.zig
+        show src/cli/main.zig main
+    }
+    box shell "The shell" {
+        says "Reads lines on a terminal, with colors, history, and completion."
+        code src/shell/ src/tui/ src/screen/
+    }
+    box embed "The library" {
+        says "What a Zig program imports. The C interface and the browser use the same parts."
+        code src/ztcl.zig src/capi.zig
+        show src/capi.zig ztcl_eval
+    }
+}
+
+box run "Run a script" {
+    says "Turns the text into commands, the commands into bytecode, and a procedure that runs often into machine code. It counts the work and the memory, and stops at the limit."
+    code src/scalar.zig src/location.zig src/infoframe.zig src/tclcommand.zig src/bytescan.zig src/noise.zig src/features*.zig src/model.zig
+    box read "Read the text" {
+        says "Splits a script into commands and words, and keeps the parsed form for the next time."
+        code src/parse.zig src/expr.zig src/expr_diag.zig
+        show src/parse.zig Parser
+    }
+    box eval "Run the commands" {
+        says "Finds each command, fills in the variables, and calls it. Any script can run here."
+        code src/interp.zig src/ns.zig src/trace.zig src/coro.zig src/mathns.zig src/builtinens*.zig
+        show src/interp.zig callProcFast
+    }
+    box value "Values" {
+        says "Every value is text to the script. Inside, it can be a number, a list, or a dict, so the text is not read again each time."
+        code src/value.zig src/bigint.zig src/ucd*.zig src/unorm.zig src/tensor/value.zig
+        show src/value.zig Value
+    }
+    box bytecode "Bytecode" {
+        says "A procedure becomes a list of short instructions, and one loop runs them."
+        code src/vm.zig src/disasm.zig
+        show src/vm.zig run
+    }
+    box jit "Machine code" {
+        says "A procedure that runs often becomes code of the processor. The result and the count of steps stay the same."
+        code src/jit.zig src/jit/ src/point*.zig
+        show src/jit.zig compileCode
+    }
+    box memory "Memory" {
+        says "One heap with a limit. When it fills up, the collector keeps only what the script can still reach."
+        code src/heap.zig src/gc.zig src/gccmd.zig src/compact.zig src/pagepool.zig src/procmem.zig
+        show src/gc.zig markRoots
+    }
+}
+
+box commands "The commands of Tcl" {
+    says "Lists, strings, dicts, format, regular expressions, classes, and packages. None of them can reach the computer."
+    code src/cmds.zig src/extra.zig src/more.zig src/math9.zig src/tcl9.zig src/hello.zig src/agent.zig src/codetools.zig src/motion.zig src/model.zig
+    box data "Lists, strings, and dicts" {
+        says "The commands that a script uses the most."
+        code src/listcmd.zig src/listsort.zig src/stringcmd.zig src/dict.zig src/format.zig src/scan.zig
+        show src/more.zig cmdLsort
+    }
+    box regex "Regular expressions" {
+        says "Follows all possible matches at once, so a pattern cannot make it try forever."
+        code src/regex.zig
+        show src/regex.zig matches
+    }
+    box classes "Classes" {
+        says "TclOO: classes, objects, methods, mixins, and filters."
+        code src/oo.zig
+    }
+    box packages "Packages and child interpreters" {
+        says "Loads a package, and makes an interpreter inside another one with fewer rights."
+        code src/pkg.zig src/child.zig src/interplimit.zig src/tcllib.zig src/modules.zig
+    }
+}
+
+box host "The gate to the computer" {
+    says "Files, the network, other programs, and the clock. A script gets none of them until the host allows it by name."
+    code src/caps.zig src/services.zig src/hostplatform.zig src/device*.zig src/sysinfo*.zig src/appdata.zig src/location.zig src/dde.zig src/winreg.zig src/wincred.zig src/winfolder.zig src/winzone.zig src/winthread.zig src/mac*.zig src/dbus*.zig src/audio.zig src/audio/ src/serial*.zig src/notify*.zig src/launch.zig
+    box caps "The capabilities" {
+        says "The list of all rights, and what each one turns on."
+        code src/caps.zig
+    }
+    box files "Files and channels" {
+        says "Keeps each path inside the folder that the host gave, also over links."
+        code src/chan*.zig src/enc*.zig src/file*.zig src/fsroot*.zig src/vfs.zig src/memfs.zig src/watch*.zig
+        show src/fsroot.zig openRel
+    }
+    box net "The network" {
+        says "Sockets and names, with a list of the addresses that a script may reach."
+        code src/sock.zig src/dns*.zig src/udp.zig src/localsock*.zig
+        show src/sock.zig permits
+    }
+    box procs "Other programs" {
+        says "Starts a program, a pipeline, or a terminal, and ends them all with the script."
+        code src/proc*.zig src/pty*.zig
+    }
+    box time "Events and the clock" {
+        says "Waits for a time, a channel, or a message, and runs the script that belongs to it."
+        code src/event.zig src/clock*.zig src/tzdata*
+        show src/event.zig cmdVwait
+    }
+    box sys "The system calls" {
+        says "One interface, with a form for Linux, macOS, Windows, and WebAssembly."
+        code src/sys.zig src/sys_*.zig src/linux.zig src/wasi/ src/aio/
+    }
+}
+
+box modules "The modules that come with it" {
+    says "JSON, HTTP and TLS, PDF, Markdown, SQLite, speech, and arrays for machine learning. A script loads the ones that it needs."
+    code src/json/ src/template/ src/text/ src/search/ src/html/ src/speech/ src/libspeech.zig src/sqlite/ src/cloud/ src/vt.zig src/libm/ src/libtommath.zig
+    box secure "HTTP, TLS, and keys" {
+        says "The safe connection and its cryptography, written in Zig."
+        code src/tls/ src/h2/ src/crypto/
+    }
+    box pages "PDF and Markdown" {
+        says "Reads and writes documents, and lays out their pages."
+        code src/pdf/ src/typeset/ src/markdown/
+    }
+    box tensor "Arrays for machine learning" {
+        says "Large arrays of numbers, on the processor or on the graphics card."
+        code src/tensor/
+    }
+    box pack "Compression" {
+        says "Reads and writes zip and gzip."
+        code src/zip*.zig src/inflate.zig src/zlib.zig
+    }
+}
+
+box apart "Work side by side" {
+    says "A script starts others that run at the same time: a thread, a process of its own, or a small virtual machine. Each step reaches less of the computer."
+    box threads "Threads" {
+        says "Each has its own interpreter. They send each other messages, and share only the variables that a script puts in a common place."
+        code src/thread*.zig src/tpool.zig src/tsv.zig src/tsync.zig src/tchan.zig
+    }
+    box processes "Isolated processes" {
+        says "The thread runs in a process that the system locks in."
+        code src/iso*.zig
+    }
+    box machines "Virtual machines" {
+        says "The thread runs in a small machine with a system of its own."
+        code src/microvm.zig src/kvm.zig src/whp.zig src/vz.zig src/vm*.zig src/vm/ src/image/ src/unikernel.zig src/uk/
+    }
+}
+
+box foreign "Code in other languages" {
+    says "Packages in C for Tcl, functions in Rust and Go, and WebAssembly in both directions."
+    box c "C packages" {
+        says "Gives a package the C interface of Tcl, so it loads with no change."
+        code src/cext/ src/cext_stubs.zig src/libtcl.zig src/tclstub.zig src/native_ext.zig src/wasm_cext.zig
+    }
+    box wasm "WebAssembly" {
+        says "Runs a WebAssembly program inside a script, and turns a procedure into one."
+        code src/wasmrt/ src/wasm_aot/ src/wasm_*.zig
+    }
+    box browser "In the browser" {
+        says "Files, threads, and the page itself, for a script that runs in a browser."
+        code src/wasm*.zig src/web*.zig
+    }
+}
+
+box look "Look inside a running script" {
+    says "Stops a script, records and replays it, counts what it uses, and helps an editor."
+    box debug "Debug and replay" {
+        says "The same record gives the same run again, step by step."
+        code src/debug*.zig src/dap.zig src/probe.zig src/tape.zig src/observe*.zig
+        show src/tape.zig Tape
+    }
+    box meter "Count" {
+        says "Compute units, time, memory, and bytes read and written."
+        code src/meter*.zig
+    }
+    box editor "Help in the editor" {
+        says "Finds errors and completes names while you type."
+        code src/lsp.zig
+    }
+}
+
+arrow doors run "a script and its limits"
+arrow run commands "a command and its words"
+arrow commands run "a result, or a script to run"
+arrow run host "a command that the host allowed"
+arrow run modules "a command of a module"
+arrow run apart "a script for a thread"
+arrow apart run "its answer"
+arrow run foreign "a call into other code"
+arrow run look "each step, when somebody watches"
