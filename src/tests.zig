@@ -8199,7 +8199,7 @@ test "a value that is too large is an error that catch catches (#2616)" {
         "trace add variable v write {apply {args {string length [lseq 20000000]}}}; catch {set v 1} m; error [string range $m [string first max $m] end]",
         "regexp a [lseq 20000000]",
         "coroutine c apply {{} {string length [lseq 20000000]}}",
-        "error [lseq 20000000]",
+        "catch {error [lseq 20000000]} m; string length $m",
     }) |script| {
         var it: tcl.Interp = undefined;
         try it.init(std.testing.allocator);
