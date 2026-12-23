@@ -926,9 +926,18 @@ fn fixBoxes(gpa: Allocator, font: []const u8, gl: *Glyphs, work: *Work) Error!vo
         if (o.points.len > 0) b = .{ o.points[0].x, o.points[0].y, o.points[0].x, o.points[0].y };
         for (o.points) |p| b = .{ @min(b[0], p.x), @min(b[1], p.y), @max(b[2], p.x), @max(b[3], p.y) };
         const at = gl.loca[g];
-        const v: [4]i32 = .{ @intFromFloat(@floor(b[0])), @intFromFloat(@floor(b[1])), @intFromFloat(@ceil(b[2])), @intFromFloat(@ceil(b[3])) };
-        for (v, 0..) |x, i| std.mem.writeInt(i16, gl.glyf.items[at + 2 + i * 2 ..][0..2], @intCast(std.math.clamp(x, -32768, 32767)), .big);
+        const v: [4]i16 = .{ boxEdge(@floor(b[0])), boxEdge(@floor(b[1])), boxEdge(@ceil(b[2])), boxEdge(@ceil(b[3])) };
+        for (v, 0..) |x, i| std.mem.writeInt(i16, gl.glyf.items[at + 2 + i * 2 ..][0..2], x, .big);
     }
+}
+
+/// One number of the box of a glyph. The scales of nested components
+/// can put a point past the numbers of 16 bits, and past those of 32
+/// bits. The number takes the nearest end of the 16 bits before the
+/// cast, and 0 when it is not a number.
+fn boxEdge(v: f32) i16 {
+    if (std.math.isNan(v)) return 0;
+    return @intFromFloat(std.math.clamp(v, -32768, 32767));
 }
 
 /// Sets the weight class and the width class of OS/2 from the `wght`
@@ -1247,4 +1256,39 @@ test "vary: tuples that serve many glyphs of many points are a bad font" {
     try std.testing.expect(@as(u64, 40) * 256 * 16388 > Work.init(buf.len).left);
     try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }}));
     try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{}));
+}
+
+test "vary: nested components with a scale that puts a point past 32 bits give a font" {
+    const gpa = std.testing.allocator;
+    // Glyph 1 has one point at -32,768. Each of the 8 glyphs after it is
+    // the glyph before it as a component, with a scale of -2.0 and an
+    // offset of 32,767 or -32,768. The point of the last glyph is past
+    // 2^31, which the cast of a float to 32 bits does not hold.
+    const simple = [_]u8{ 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 } ++ [_]u8{ 0, 0, 0, 0, 0x01 } ++ [_]u8{ 0x80, 0, 0x80, 0 };
+    var nested: [8][26]u8 = undefined;
+    var glyphs: [10][]const u8 = undefined;
+    glyphs[0] = "";
+    glyphs[1] = &simple;
+    for (&nested, 0..) |*g, level| {
+        const off: [2]u8 = if (level % 2 == 0) .{ 0x7f, 0xff } else .{ 0x80, 0 };
+        // The arguments are words and offsets, and a 2 by 2 scale follows.
+        g.* = [_]u8{ 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0 } ++ [_]u8{ 0, 0x83, 0, @intCast(1 + level) } ++ off ++ off ++ [_]u8{ 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0 };
+        glyphs[2 + level] = g;
+    }
+    const buf = try fontOfGlyphs(gpa, &glyphs, null);
+    defer gpa.free(buf);
+    const out = try instance(gpa, buf, &.{});
+    defer gpa.free(out);
+    // The box of the last glyph has the ends of the numbers of 16 bits.
+    const face = try ttf.Face.init(out);
+    const d = try face.glyphData(9);
+    var all_ends = true;
+    for (0..4) |i| {
+        const v = try be16s(d, 2 + i * 2);
+        if (v != -32768 and v != 32767) all_ends = false;
+    }
+    try std.testing.expect(all_ends);
+    try std.testing.expectEqual(0, boxEdge(std.math.nan(f32)));
+    try std.testing.expectEqual(32767, boxEdge(std.math.inf(f32)));
+    try std.testing.expectEqual(-32768, boxEdge(-3.0e38));
 }
