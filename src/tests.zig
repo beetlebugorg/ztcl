@@ -1139,8 +1139,14 @@ test "an empty environment of the embedder stays empty, also in a child" {
     try std.testing.expectEqualStrings("one", try it.str(try it.eval("set env(ZTCL_T1179)")));
     try std.testing.expectEqual(@as(usize, 0), (try it.programEnv(std.testing.allocator)).len);
     if (tcl.proc.supported) {
-        const script = "set s {exec /bin/sh -c {echo ${ZTCL_T1179-unset}}}; interp create c; list [eval $s] [c eval $s]";
-        try std.testing.expectEqualStrings("unset unset", try it.str(try it.eval(script)));
+        // Windows has no /bin/sh: cmd.exe keeps %NAME% of a name that is
+        // not set.
+        const windows = @import("builtin").os.tag == .windows;
+        const script = if (windows)
+            "set s {exec cmd.exe /c {echo %ZTCL_T1179%}}; interp create c; list [eval $s] [c eval $s]"
+        else
+            "set s {exec /bin/sh -c {echo ${ZTCL_T1179-unset}}}; interp create c; list [eval $s] [c eval $s]";
+        try std.testing.expectEqualStrings(if (windows) "%ZTCL_T1179% %ZTCL_T1179%" else "unset unset", try it.str(try it.eval(script)));
     }
 }
 
