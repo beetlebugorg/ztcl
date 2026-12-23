@@ -39,6 +39,9 @@
 //! hex). With `--aot` the JIT is off for the other code of the program,
 //! so the program maps no executable memory.
 //!
+//! `ztcl version -m FILE` prints the manifest of a program that this
+//! command made (`versionCmd`).
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -369,6 +372,34 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
         return 1;
     };
     try out.print("{s}: {d} bytes ({s}: {d} bytes, bundle: {d} bytes)\n", .{ output.?, module.len, std.fs.path.basename(base_path_s), base_final.len, payload.len });
+    return 0;
+}
+
+/// `ztcl version -m FILE`: writes the manifest of the program FILE to
+/// `out` (`buildnative.describeProgram`), or the reason that the file
+/// has none. `words` are the words after `version`. Gives the exit
+/// status: 64 for other words, with the usage. `a` is an arena.
+pub fn versionCmd(io: Io, a: std.mem.Allocator, words: []const [:0]const u8, out: *Io.Writer) !u8 {
+    if (words.len != 2 or !std.mem.eql(u8, words[0], "-m")) {
+        try out.writeAll("usage: ztcl version ?-m FILE?\n");
+        return 64;
+    }
+    const path: []const u8 = words[1];
+    // At most 4 GiB, or the largest size of a 32-bit target.
+    const bin = Io.Dir.cwd().readFileAlloc(io, path, a, .limited(std.math.cast(usize, 4 << 30) orelse std.math.maxInt(usize))) catch |e| {
+        try out.print("{s}: cannot read the file: {s}\n", .{ path, @errorName(e) });
+        return 1;
+    };
+    const text = tcl.buildnative.describeProgram(a, bin) catch |e| {
+        const why = switch (e) {
+            error.NotProgram => "the file is not a program of ztcl build",
+            error.BadPayload => "the payload of the program has no manifest that ztcl reads",
+            error.OutOfMemory => "out of memory",
+        };
+        try out.print("{s}: {s}\n", .{ path, why });
+        return 1;
+    };
+    try out.print("{s}: a program of ztcl build\n{s}", .{ path, text });
     return 0;
 }
 

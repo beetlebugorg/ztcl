@@ -1410,35 +1410,13 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         return;
     }
     // `ztcl version -m FILE` gives the manifest of a program of `ztcl
-    // build`: its Tcl release, its capabilities, and its scripts.
+    // build` (`buildcmd.versionCmd`).
     if (setup == null and args.len >= 2 and std.mem.eql(u8, args[1], "version")) {
         var out_buf: [4096]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
-        const out = &out_w.interface;
-        defer out.flush() catch {};
-        if (args.len != 4 or !std.mem.eql(u8, args[2], "-m")) {
-            try out.print("usage: ztcl version ?-m FILE?\n", .{});
-            out.flush() catch {};
-            std.process.exit(64);
-        }
-        const path: []const u8 = args[3];
-        // At most 4 GiB, or the largest size of a 32-bit target.
-        const bin = Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(std.math.cast(usize, 4 << 30) orelse std.math.maxInt(usize))) catch |e| {
-            try out.print("{s}: cannot read the file: {s}\n", .{ path, @errorName(e) });
-            out.flush() catch {};
-            std.process.exit(1);
-        };
-        const text = tcl.buildnative.describeProgram(arena, bin) catch |e| {
-            const why = switch (e) {
-                error.NotProgram => "the file is not a program of ztcl build",
-                error.BadPayload => "the payload of the program has no manifest that ztcl reads",
-                error.OutOfMemory => "out of memory",
-            };
-            try out.print("{s}: {s}\n", .{ path, why });
-            out.flush() catch {};
-            std.process.exit(1);
-        };
-        try out.print("{s}: a program of ztcl build\n{s}", .{ path, text });
+        const status = try @import("buildcmd.zig").versionCmd(io, arena, args[2..], &out_w.interface);
+        out_w.interface.flush() catch {};
+        if (status != 0) std.process.exit(status);
         return;
     }
     // `ztcl lsp`: a language server on stdin and stdout. It never runs a file.
