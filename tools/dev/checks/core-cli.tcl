@@ -261,6 +261,34 @@ check project-line-end core {
     }
 }
 
+# The keys net, limits, exec_timeout, and exec_env of a project hold for
+# ztcl run and for a program of ztcl build (ztcl#1370).
+check project-settings core -needs linux {
+    set z [file normalize [runner]]
+    set d [tmp project-settings]
+    prog -dir $d $z init q
+    set p $d/q
+    set f [open $p/ztcl.project]
+    set base [string map {"allow    {}" "allow exec"} [read $f]]
+    close $f
+    set script {
+puts "env [lsort [split [exec /usr/bin/env] \n]]"
+puts "late [catch {exec /bin/sleep 5} m] [string match {*the time limit of 200 ms ended*} $m]"
+}
+    dev::write $p/main.tcl $script
+    file delete {*}[glob $p/tests/*.test]
+    dev::write $p/tests/x.test $script
+    dev::write $p/ztcl.project "$base\nexec_timeout 200\nexec_env {A=1 {B=two words}}\nnet allow=127.0.0.1:1\nlimits {threads-process 2 thread-mem 1048576}\n"
+    set lines "env A=1 {B=two words}\nlate 1 1"
+    want "ztcl run" [dict get [prog -dir $p $z run --allow exec --net allow=127.0.0.1:1] out] $lines
+    want "ztcl build" [dict get [prog -dir $p $z build] code] 0
+    want "the program" [dict get [prog -dir $p ./build/q] out] $lines
+    want "ztcl version -m" [string match "*\nnet allow=127.0.0.1:1\nexec_timeout 200\nexec_env A=1\nexec_env B=two words\n*" [dict get [prog $z version -m $p/build/q] out]] 1
+    # Without the keys, a program of exec has the environment of the user.
+    dev::write $p/ztcl.project $base
+    want "the default" [string match "*PATH=*" [dict get [prog -dir $p $z run --allow exec] out]] 1
+}
+
 # The init program of the boot image restarts the runtime as boot.conf
 # says. A fake runtime records its arguments and exits with the codes of
 # codes.txt in turn.

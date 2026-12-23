@@ -88,9 +88,12 @@ pub const Project = struct {
     /// The host folders that `file` and the channels read and write
     /// (`--write`), in the same list as `read_only`.
     write: []const []const u8 = &.{},
-    /// The names of the variables of the user that a program of `exec`
-    /// gets, and no other. Null: the key is absent, and a program gets
-    /// the array `env`.
+    /// The longest run time of a pipeline of `exec` in milliseconds
+    /// (`--exec-timeout`), or 0 for no limit (ztcl#1370).
+    exec_timeout: u32 = 0,
+    /// The whole environment of each program of `exec` (`--exec-env`):
+    /// `NAME`, a variable of the user, or `NAME=VALUE`. Null: the key is
+    /// absent, and a program gets the array `env`. Empty: no variable.
     exec_env: ?[]const []const u8 = null,
     tests: []const u8 = "tests",
     icon: ?[]const u8 = null,
@@ -140,15 +143,15 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, exec_env, extensions, board };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board, exec_timeout, exec_env };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
         .format, .kind => &.{ .app, .tool, .library, .firmware },
-        .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
+        .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions, .exec_timeout, .exec_env => &.{ .app, .tool, .library },
         .name, .version, .main => &.{ .app, .tool, .firmware },
         .path => &.{ .app, .tool, .library },
-        .net, .limits, .targets, .read_only, .write, .exec_env => &.{ .app, .tool },
+        .net, .limits, .targets, .read_only, .write => &.{ .app, .tool },
         .board => &.{.firmware},
         .provides, .license => &.{.library},
         .id, .icon, .documents => &.{.app},
@@ -301,6 +304,26 @@ const Reader = struct {
             return r.fail("unknown capability \"{s}\" in allow", .{n});
         return names;
     }
+
+    /// The words of `exec_env`: `NAME`, a variable of the user, or
+    /// `NAME=VALUE`. A name has no space and no control character, and it
+    /// is in the list one time.
+    fn environment(r: *Reader, text: []const u8) Fail![]const []const u8 {
+        const words = try r.list("exec_env", text);
+        for (words, 0..) |w, i| {
+            const name = nameOf(w);
+            const bad = name.len == 0 or for (name) |c| {
+                if (c <= ' ' or c == 0x7f) break true;
+            } else false;
+            if (bad) return r.fail("bad variable {d} of exec_env: must be NAME or NAME=VALUE", .{i + 1});
+            for (words[0..i]) |v| if (std.mem.eql(u8, nameOf(v), name)) return r.fail("exec_env has the variable {s} two times", .{name});
+        }
+        return words;
+    }
+
+    fn nameOf(word: []const u8) []const u8 {
+        return word[0 .. std.mem.indexOfScalar(u8, word, '=') orelse word.len];
+    }
 };
 
 /// The grants of ztk that the key `allow` takes next to the capabilities
@@ -442,7 +465,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
         switch (k) {
             // A list or a dict: the reader of each one checks its elements.
             .provides, .files, .data, .allow, .read_only, .write, .exec_env, .limits, .documents, .extensions, .targets, .requires, .replace, .license, .@"made-by" => {},
-            .format, .kind, .name, .path, .id, .version, .tcl, .main, .board, .net, .tests, .icon => try r.line1(key, v),
+            .format, .kind, .name, .path, .id, .version, .tcl, .main, .board, .net, .tests, .icon, .exec_timeout => try r.line1(key, v),
         }
         switch (k) {
             .format, .kind => {},
@@ -470,21 +493,14 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
                     return r.fail("bad folder \"{s}\" in {s}: must be a path with no comma", .{ d, key });
                 if (k == .write) p.write = dirs else p.read_only = dirs;
             },
-            .exec_env => {
-                const names = try r.list(key, v);
-                for (names) |n| {
-                    const bad = n.len == 0 or for (n) |c| {
-                        if (c <= ' ' or c == '=' or c == 0x7f) break true;
-                    } else false;
-                    if (bad) return r.fail("bad name \"{s}\" in exec_env: must be the name of a variable, with no value and no space", .{n});
-                }
-                p.exec_env = names;
-            },
             .limits => {
                 p.limits = try r.dict(key, v);
                 for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !isThreadLimit(l.key) and !std.mem.eql(u8, l.key, tensor_threads_key))
                     return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, or tensor-threads", .{l.key});
             },
+            .exec_timeout => p.exec_timeout = std.fmt.parseInt(u32, v, 10) catch
+                return r.fail("the value of exec_timeout is not a count of milliseconds: \"{s}\"", .{v}),
+            .exec_env => p.exec_env = try r.environment(v),
             .tests => p.tests = v,
             .icon => p.icon = v,
             .documents => p.documents = try r.dicts(key, v),
@@ -736,6 +752,8 @@ test "project: a line end or a NUL in a value of each key is an error" {
         .{ .kind = "tool", .key = "read_only", .before = "{", .after = "}" },
         .{ .kind = "tool", .key = "write", .before = "{", .after = "}" },
         .{ .kind = "tool", .key = "exec_env", .before = "{", .after = "}" },
+        .{ .kind = "tool", .key = "exec_env", .before = "{A=", .after = "}" },
+        .{ .kind = "tool", .key = "exec_timeout" },
         .{ .kind = "library", .key = "provides", .before = "{", .after = "}" },
         .{ .kind = "library", .key = "license", .before = "{", .after = "}" },
         .{ .kind = "tool", .key = "made-by", .before = "{", .after = "}" },
@@ -780,18 +798,28 @@ test "project: a line end or a NUL in a value of each key is an error" {
     try testing.expectEqualStrings("Scans codes.", p.targets[0].usage[0].value);
 }
 
-test "project: exec_env is a list of names of variables (#1372)" {
+test "project: exec_timeout and exec_env (#1370, #1372)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const p = (try read(a, "format 1\nkind tool\nname a\nmain m.tcl\nexec_env {PATH ProgramFiles(x86)}")).ok;
-    try testing.expectEqual(@as(usize, 2), p.exec_env.?.len);
+    const head = "format 1\nkind tool\nname a\nmain m.tcl\n";
+    const p = (try read(a, head ++ "exec_timeout 5000\nexec_env {PATH ProgramFiles(x86) {GREETING=hello, you} EMPTY= A=b=c}")).ok;
+    try testing.expectEqual(@as(u32, 5000), p.exec_timeout);
+    try testing.expectEqual(@as(usize, 5), p.exec_env.?.len);
     try testing.expectEqualStrings("ProgramFiles(x86)", p.exec_env.?[1]);
-    try testing.expectEqual(@as(usize, 0), (try read(a, "format 1\nkind tool\nname a\nmain m.tcl\nexec_env {}")).ok.exec_env.?.len);
-    try testing.expect((try read(a, "format 1\nkind tool\nname a\nmain m.tcl")).ok.exec_env == null);
-    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nexec_env {PATH A=1}", 5, "bad name \"A=1\" in exec_env: must be the name of a variable, with no value and no space");
-    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nexec_env {{A B}}", 5, "bad name \"A B\" in exec_env: must be the name of a variable, with no value and no space");
-    try expectErr("format 1\nkind library\nexec_env PATH", 3, "the key exec_env is not for a project of the kind library");
+    try testing.expectEqualStrings("GREETING=hello, you", p.exec_env.?[2]);
+    try testing.expectEqualStrings("A=b=c", p.exec_env.?[4]);
+    // No key is the environment of the user, and {} is no variable.
+    const none = (try read(a, head)).ok;
+    try testing.expectEqual(@as(u32, 0), none.exec_timeout);
+    try testing.expect(none.exec_env == null);
+    try testing.expectEqual(@as(usize, 0), (try read(a, head ++ "exec_env {}")).ok.exec_env.?.len);
+    try expectErr(head ++ "exec_timeout 5s", 5, "the value of exec_timeout is not a count of milliseconds: \"5s\"");
+    try expectErr(head ++ "exec_timeout -1", 5, "the value of exec_timeout is not a count of milliseconds: \"-1\"");
+    try expectErr(head ++ "exec_env {PATH =x}", 5, "bad variable 2 of exec_env: must be NAME or NAME=VALUE");
+    try expectErr(head ++ "exec_env {{A B}}", 5, "bad variable 1 of exec_env: must be NAME or NAME=VALUE");
+    try expectErr(head ++ "exec_env {{}}", 5, "bad variable 1 of exec_env: must be NAME or NAME=VALUE");
+    try expectErr(head ++ "exec_env {PATH PATH=/bin}", 5, "exec_env has the variable PATH two times");
 }
 
 test "project: the background of a target is audio, on iOS and Android" {

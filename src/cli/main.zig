@@ -1020,17 +1020,13 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
         }
     }
     try it.setTclVersion(m.tcl);
-    // The environment of each program of `exec` (the key exec_env of a
-    // project), as --exec-env gives one: the variables of the list, and
-    // no other (ztcl#1372). It goes in before `exec` does.
-    if (comptime @hasField(@TypeOf(it.hosts.exec), "env_given")) if (m.exec_env) |names| {
-        it.hosts.exec.env = try bn.listedEnv(arena, h.env_pairs, names);
-        it.hosts.exec.env_given = true;
-    };
+    // The keys exec_timeout and exec_env of a project (ztcl#1370,
+    // ztcl#1372), before the capability exec.
+    try tcl.runcmd.applyExec(&it, arena, m.exec_timeout, m.exec_env, h.env_pairs);
     try it.allow(bits);
     // The commands in Rust or Go that `ztcl build` linked in (ztcl#2379).
     if (comptime tcl.native_ext.on) try tcl.native_ext.register(&it);
-    // The network policy of the key `net` of a project (`ztcl run`).
+    // The network policy of the key `net` of a project.
     if (m.net.len > 0) it.hosts.net = (try tcl.sock.parsePolicy(arena, m.net)) orelse {
         try out.print("{s}: a bad net line in the manifest: \"{s}\"\n", .{ exe, m.net });
         out.flush() catch {};

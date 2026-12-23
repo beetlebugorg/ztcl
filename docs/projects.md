@@ -54,12 +54,13 @@ hello, you
 - The first run of a project with capabilities puts a question on the terminal before any code of the project runs, as the [capability lines](cli.md) of a script do: the path of the project file, each capability of `allow`, and a warning for each capability that gives the full power of your user account. The answers are `y` (this run), `a` (always), and `n` (no run). "Always" is stored in `~/.ztcl_allow` for the real path of the folder, the capabilities, and the SHA-256 of the code of the project: `main` and each file of `files` and `data`. A copy in another folder gets the question again. A new capability of `allow` gets the question for that capability alone, and the stored capabilities stay given. `exec` includes `env`: a given or stored `exec` covers an added `env` with no question, and the question shows no line for `env` next to the line of `exec`. A capability that leaves `allow` leaves the stored answer too, so it gets the question again when it comes back. Changed code gets the question for each capability again, with a line about the change of the code. A change of the project file outside `allow`, such as its `name`, gets no question.
 - The program has the network policy of `net`, as `--net` gives it to a script: `loopback` (the default), `any`, or `allow=` and a list of rules, such as `net {allow=api.example.com:443}`. A policy other than `loopback` gets a line in the question: the hosts of the policy, or a warning for `any`. "Always" stores the policy for the real path of the folder and the code of the project, so a changed policy or changed code gets the question again.
 - `ztcl run --allow LIST` gives the capabilities of `LIST` in advance, and `ztcl run --net POLICY` gives the policy of `net` in advance when it is the same policy. They are the answer to the question, in either order. The words after them are `argv`. With no terminal, a run with capabilities or a policy that the store and the flags do not give stops with status 2 and names the flags: `ztcl run --allow clock,socket --net allow=api.example.com:443`.
+- The program has the limits of the threads in [`limits`](#the-settings-of-a-program), and the time limit and the environment of `exec_timeout` and `exec_env`. They get no line in the question. A changed `exec_env` counts as changed code, because another `PATH` can start other programs.
 - `ztk run` puts the same question, with the same store of answers.
 - `ztcl build` puts no question: you build a project of your own, and the program has the capabilities of `allow` by design.
 - A file that the project file does not list is not in the payload, so a run fails as the built program does.
 - `ztcl script.tcl` stays as before and reads no project file.
 
-A library has no `main`: run a script of it with `ztcl FILE`. The keys `requires` and `limits` are errors of `ztcl run` until the dependencies and the limits of a project come.
+A library has no `main`: run a script of it with `ztcl FILE`. The key `requires`, and the keys `compute` and `mem` of `limits`, are errors of `ztcl run` until the dependencies and these limits of a project come.
 
 ## How ztcl build works in a project
 
@@ -71,15 +72,31 @@ ztcl build --target x86_64-linux-musl
 ./build/hello               # prints what `ztcl run` prints
 ```
 
-`--target`, `--aot`, `--allow`, and `--tcl` work as in the full form; `--allow` and `--tcl` replace the values of the project file. A library has no program to build, and `requires` and `net` are errors here too.
+`--target`, `--aot`, `--allow`, and `--tcl` work as in the full form; `--allow` and `--tcl` replace the values of the project file. A library has no program to build, and `requires` is an error here too.
 
-The key `limits` of an app or a tool can set the limits of its threads. `ztcl build` writes them into the program, as the limit flags of `ztcl build` do. A program takes no `ztcl` flags, so this is the way to raise the memory limit of a thread (256 MiB by default):
+The keys `net`, `limits`, `exec_timeout`, and `exec_env` go into the program ([The settings of a program](#the-settings-of-a-program)). The build puts no question for them. `ztcl version -m FILE` prints the network policy and the settings of `exec` of a program. A program has the text of `exec_env` in its file, so put no secret in a word `NAME=VALUE`. The word `NAME` has no value in the file: the program reads it from the user at its start.
+
+## The settings of a program
+
+A built program has no `ztcl` flags. These keys of the project file set what the flags set for a script. `ztcl run` gives the program the same settings.
 
 ```
-limits {thread-mem 1073741824 threads 8}
+net          allow=api.example.com:443
+exec_timeout 10000
+exec_env     {PATH HOME LANG=C}
+limits       {thread-mem 1073741824 threads-process 8}
 ```
 
-The keys are `threads`, `threads-process`, `thread-compute`, `thread-mem`, `threads-compute`, and `threads-mem`, with the meaning of the `ztcl` flags of the same names ([Threads](threads.md)), and `tensor-threads`, the count of threads of `ztcl::tensor` ([tensor](modules/tensor.md#threads)). A program has 1 tensor thread without it. A limit flag of the command line of `ztcl build` wins over the project. The keys `compute` and `mem` of `limits` are still errors of `ztcl build`.
+| Key | Flag | Value with no key |
+|---|---|---|
+| `net` | `--net POLICY` | `loopback` |
+| `exec_timeout` | `--exec-timeout MS` | No time limit |
+| `exec_env` | `--exec-env NAME=VALUE`, one word of the list for each flag. The word `NAME` alone gives the value of the user | The environment of the user |
+| `limits` | A dict of the limit flags of the threads, with no `--` | The defaults of the flags |
+
+No key turns on a capability: `net` needs `socket` in `allow`, and `exec_timeout` and `exec_env` need `exec` ([Run programs](processes.md)). `exec_env {}` gives a program of `exec` no variable.
+
+The keys of `limits` are `threads`, `threads-process`, `thread-compute`, `thread-mem`, `threads-compute`, and `threads-mem`, with the meaning of the `ztcl` flags of the same names ([Threads](threads.md)), and `tensor-threads`, the count of threads of `ztcl::tensor` ([tensor](modules/tensor.md#threads)). A program has 1 tensor thread without it. A limit flag of the command line of `ztcl build` wins over the project. The keys `compute` and `mem` of `limits` are still errors.
 
 ## Commands in Rust and Go
 
@@ -114,7 +131,7 @@ ztcl test tests/foobar.test
 tests/foobar.test:	Total	1	Passed	1	Skipped	0	Failed	0
 ```
 
-- Each file runs in a new interpreter with no capability: no file of the host, no channel, no process, no socket, and no clock. The files of the project are at `//zipfs:/app/`, read-only, as in `ztcl run`, so a test file sources the code of the project with `[file dirname [info script]]`.
+- Each file runs in a new interpreter. By default it has no capability of the host: no file, no channel, no process, and no socket. The command `clock` is on, as in each interpreter. The files of the project are at `//zipfs:/app/`, read-only, as in `ztcl run`, so a test file sources the code of the project with `[file dirname [info script]]`.
 - The interpreter has the commands of tcltest that a test file uses: `test`, `testConstraint`, `customMatch`, and `cleanupTests`. `test` has both forms: `test NAME DESC BODY RESULT`, and the options `-constraints`, `-setup`, `-body`, `-cleanup`, `-result`, `-returnCodes`, `-match` (`exact`, `glob`, or `regexp`), `-output`, and `-errorOutput`.
 - A failed test prints the report of tcltest. An error of a test file counts as a failure of the file. The status is 0 when each test passes, and 1 otherwise.
 - With more than one file, a last line `all:` gives the sums.
@@ -163,7 +180,10 @@ requires {}
 | `allow` | The capabilities of the program, with the names of `--allow`. |
 | `read_only` | The host folders that `file` and channels read, and nothing else, as with `--read-only` ([Limits](limits.md#read-only-folders)). A relative folder is below the folder of the project, so the project file works where it is cloned; `ztcl build` makes it absolute at the time of the build. An app or a tool. |
 | `write` | The host folders that `file` and channels read and write, as with `--write`, in the same list as `read_only`. A folder of `read_only` cannot be inside a folder of `write`. Relative folders as for `read_only`. An app or a tool. |
-| `exec_env` | The names of the variables of the user that each program of `exec` gets, such as `{PATH HOME LANG}`. A program gets no other variable of the user, and `{}` gives it none. `ztcl build` and `ztcl run` apply the key, and `ztk` does not. With no key, a program gets the array `env`, which starts as the full environment of the user ([Run programs](processes.md#the-environment-in-a-built-program)). An app or a tool. |
+| `exec_env` | The whole environment of each program of `exec`: a list of `NAME`, a variable of the user, and `NAME=VALUE`, such as `{PATH HOME LANG=C}`. `{}` gives a program no variable. With no key, a program gets the array `env`, which starts as the full environment of the user ([Run programs](processes.md#the-environment-in-a-built-program)). The `ztk` program does not read the key. |
+| `net` | The network policy of `socket`, as with `--net`: `loopback`, `any`, or `allow=` and a list of rules. An app or a tool. |
+| `exec_timeout` | The longest run time of a pipeline of `exec` in milliseconds, as with `--exec-timeout`. 0 is no limit. |
+| `limits` | The limits of the threads ([The settings of a program](#the-settings-of-a-program)). An app or a tool. |
 | `tests` | The folder of the tests. |
 | `requires` | The dependencies: an import path and its version. |
 | `icon` | The icon of an app: a PNG file. |

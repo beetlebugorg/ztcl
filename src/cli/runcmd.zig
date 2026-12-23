@@ -31,8 +31,13 @@
 //! The key `net` goes into the manifest, and the program gets that
 //! network policy (ztcl#1495). A policy other than `loopback` gets a
 //! line in the question, and `--net POLICY` with the same policy gives
-//! it in advance. The keys `requires` and `limits` are errors here until
-//! the dependencies and the limits of a project come.
+//! it in advance. The limits of the threads in `limits`, `exec_timeout`,
+//! and `exec_env` go into the manifest too (`settingsOf`, ztcl#1370), and
+//! `ztcl build` writes the same settings into a program. The hash of the
+//! code has the text of `exec_env`: a changed `PATH` can start other
+//! programs, so it gets the question again. The key `requires` and the
+//! keys `compute` and `mem` of `limits` are errors here until the
+//! dependencies and the limits of a project come.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -44,7 +49,9 @@ const extensions = @import("extbuild.zig");
 const bn = @import("buildnative.zig");
 const zipwrite = @import("../zipwrite.zig");
 const sock = @import("../sock.zig");
-const TclVersion = @import("../interp/interp.zig").TclVersion;
+const limitflags = @import("../limitflags.zig");
+const interp = @import("../interp/interp.zig");
+const TclVersion = interp.TclVersion;
 
 pub const usage = "usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?\n";
 
@@ -88,6 +95,83 @@ pub fn codeHash(main: []const u8, main_data: []const u8, files: []const File) [6
     return std.fmt.bytesToHex(d, .lower);
 }
 
+/// The files for the hash of the code of a run with the environment
+/// `exec_env`: `files`, then the text of `exec_env` when the project has
+/// one. A project with no `exec_env` keeps its hash.
+pub fn hashFiles(a: Allocator, files: []const File, exec_env: ?[]const []const u8) Allocator.Error![]const File {
+    const words = exec_env orelse return files;
+    const out = try a.alloc(File, files.len + 1);
+    @memcpy(out[0..files.len], files);
+    var text: std.ArrayList(u8) = .empty;
+    for (words) |v| try text.print(a, "{s}\n", .{v});
+    // No path of a project starts with "/", so no file has this name.
+    out[files.len] = .{ .name = "/exec_env", .data = text.items };
+    return out;
+}
+
+/// The settings of a program from the keys `net`, `limits`,
+/// `exec_timeout`, and `exec_env` of its project, for the manifest.
+pub const Settings = struct {
+    /// The network policy, or empty for `loopback`.
+    net: []const u8 = "",
+    /// The limit flags of the threads and their values.
+    limits: []const u8 = "",
+    tensor_threads: u32 = 0,
+    exec_timeout: u32 = 0,
+    exec_env: ?[]const []const u8 = null,
+};
+
+/// The count of `--tensor-threads` or of the key of a project: a number
+/// of 1 or more, or null.
+pub fn tensorThreads(text: []const u8) ?u32 {
+    const n = std.fmt.parseInt(u32, text, 10) catch return null;
+    return if (n >= 1) n else null;
+}
+
+/// The settings of `proj`, or the text of an error. `cmd` is the name of
+/// the command in a message.
+pub fn settingsOf(a: Allocator, cmd: []const u8, proj: project.Project) Allocator.Error!union(enum) { ok: Settings, err: []const u8 } {
+    var s: Settings = .{ .exec_timeout = proj.exec_timeout, .exec_env = proj.exec_env };
+    const net = if (proj.net) |n| std.mem.trim(u8, n, " \t") else "";
+    if (std.mem.indexOfAny(u8, net, "\r\n\t") != null or (net.len > 0 and (try sock.parsePolicy(a, net)) == null))
+        return .{ .err = "bad network policy in the key net: must be loopback, any, or allow= and a list of rules" };
+    if (!std.mem.eql(u8, net, "loopback")) s.net = net;
+    // The limits of the threads, as the limit flags of the command line.
+    var text: std.ArrayList(u8) = .empty;
+    for (proj.limits) |l| {
+        if (std.mem.eql(u8, l.key, project.tensor_threads_key)) {
+            s.tensor_threads = tensorThreads(l.value) orelse
+                return .{ .err = try std.fmt.allocPrint(a, "tensor-threads of limits in ztcl.project needs a number of 1 or more: \"{s}\"", .{l.value}) };
+            continue;
+        }
+        if (!project.isThreadLimit(l.key))
+            return .{ .err = try std.fmt.allocPrint(a, "{s} does not yet apply the key {s} of limits: only the limits of the threads", .{ cmd, l.key }) };
+        const flag = try std.fmt.allocPrint(a, "--{s}", .{l.key});
+        var check: limitflags.Limits = .{};
+        limitflags.parse(&check, flag, l.value) catch
+            return .{ .err = try std.fmt.allocPrint(a, "{s} of limits in ztcl.project needs a number: \"{s}\"", .{ l.key, l.value }) };
+        if (text.items.len > 0) try text.append(a, ' ');
+        try text.print(a, "{s} {s}", .{ flag, l.value });
+    }
+    s.limits = text.items;
+    return .{ .ok = s };
+}
+
+/// Gives the time limit and the environment of a project to the programs
+/// of `exec` in `it`, as `--exec-timeout` and `--exec-env` do. Call it
+/// before the capability `exec`. A build with no `exec` has no such
+/// settings. `words` is the key `exec_env`, and `pairs` the environment
+/// of the user. The memory of `a` stays in use as long as `it`.
+pub fn applyExec(it: *interp.Interp, a: Allocator, timeout_ms: u32, words: ?[]const []const u8, pairs: []const [:0]const u8) Allocator.Error!void {
+    const Exec = @TypeOf(it.hosts.exec);
+    if (comptime @hasField(Exec, "timeout_ms")) it.hosts.exec.timeout_ms = timeout_ms;
+    // An empty list is an environment with no variable (`env_given`).
+    if (comptime @hasField(Exec, "env_given")) if (words) |w| {
+        it.hosts.exec.env = try bn.listedEnv(a, pairs, w);
+        it.hosts.exec.env_given = true;
+    };
+}
+
 /// The payload of `proj` with the files `files`, or the text of an error.
 /// `files` has no entry for `main`: the payload puts it first.
 pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, files: []const File) Allocator.Error!union(enum) { ok: []u8, err: []const u8 } {
@@ -95,10 +179,10 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     if (proj.kind == .firmware) return .{ .err = "a firmware project runs on its board: ztcl build makes build/NAME.hex, ztcl firmware uploads it, and ztcl avr run MAIN -board BOARD runs it in the simulator" };
     const main = proj.main orelse return .{ .err = "ztcl.project has no key main" };
     if (proj.requires.len > 0) return .{ .err = "ztcl run does not yet load the packages of requires" };
-    const net = if (proj.net) |n| std.mem.trim(u8, n, " \t") else "";
-    if (std.mem.indexOfAny(u8, net, "\r\n\t") != null or (net.len > 0 and (try sock.parsePolicy(a, net)) == null))
-        return .{ .err = "bad network policy in the key net: must be loopback, any, or allow= and a list of rules" };
-    if (proj.limits.len > 0) return .{ .err = "ztcl run does not yet apply the key limits" };
+    const set = switch (try settingsOf(a, "ztcl run", proj)) {
+        .ok => |s| s,
+        .err => |m| return .{ .err = m },
+    };
     var entries: std.ArrayList(File) = .empty;
     try entries.append(a, .{ .name = main, .data = main_data });
     for (files) |f| {
@@ -112,7 +196,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     const has_ext = for (entries.items) |e| {
         if (std.mem.eql(u8, e.name, extensions.loader_name)) break true;
     } else false;
-    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net, .exec_env = if (proj.exec_env) |names| try std.mem.join(a, " ", names) else null };
+    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = set.net, .limits = set.limits, .tensor_threads = set.tensor_threads, .exec_timeout = set.exec_timeout, .exec_env = set.exec_env };
     try entries.append(a, .{ .name = bn.manifest_name, .data = manifest.write(a) catch |e| switch (e) {
         error.BadName => return .{ .err = "a path of the project has a line end or a NUL" },
         error.OutOfMemory => return error.OutOfMemory,
@@ -163,7 +247,7 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, env: *const std.process.Enviro
             .allow = try project.joinCapabilities(a, proj.allow),
             .net = proj.net,
             .text = read.text,
-            .code = codeHash(proj.main orelse "", main_data, files.items),
+            .code = codeHash(proj.main orelse "", main_data, try hashFiles(a, files.items, proj.exec_env)),
         },
         .err => |m| {
             try err.print("ztcl run: {s}\n", .{m});
@@ -300,7 +384,7 @@ test "run: the key net goes to the manifest of the payload" {
     }
 }
 
-test "run: a library, requires, a bad net, and limits are errors" {
+test "run: a library, requires, a bad net, and bad limits are errors" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -308,12 +392,47 @@ test "run: a library, requires, a bad net, and limits are errors" {
         .{ .text = "format 1\nkind library\npath x/y\n", .err = "a library has no main: run a script of it with ztcl FILE" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nrequires {x/y v1.0.0}\n", .err = "ztcl run does not yet load the packages of requires" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nnet {bad policy}\n", .err = "bad network policy in the key net: must be loopback, any, or allow= and a list of rules" },
-        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {mem 64M}\n", .err = "ztcl run does not yet apply the key limits" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {mem 64M}\n", .err = "ztcl run does not yet apply the key mem of limits: only the limits of the threads" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {thread-mem 64M}\n", .err = "thread-mem of limits in ztcl.project needs a number: \"64M\"" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {tensor-threads 0}\n", .err = "tensor-threads of limits in ztcl.project needs a number of 1 or more: \"0\"" },
     };
     for (cases) |c| {
         const r = try payloadOf(a, try parsed(a, c.text), "", &.{});
         try std.testing.expectEqualStrings(c.err, r.err);
     }
+}
+
+test "run: the limits of the threads and the settings of exec go to the manifest (#1370)" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const head = "format 1\nkind tool\nname a\nmain m.tcl\n";
+    const cases = [_]struct { text: []const u8, want: []const u8 }{
+        // With no key, the manifest has no line of a setting.
+        .{ .text = "", .want = "script m.tcl\n" },
+        .{ .text = "limits {thread-mem 1048576 threads-process 4 tensor-threads 2}\n", .want = "script m.tcl\nlimits --thread-mem 1048576 --threads-process 4\ntensor_threads 2\n" },
+        .{ .text = "exec_timeout 500\nexec_env {PATH LANG=C}\n", .want = "script m.tcl\nexec_timeout 500\nexec_env PATH\nexec_env LANG=C\n" },
+        .{ .text = "exec_env {}\n", .want = "script m.tcl\nexec_env \n" },
+    };
+    for (cases) |c| {
+        const r = try payloadOf(a, try parsed(a, try std.mem.concat(a, u8, &.{ head, c.text })), "", &.{});
+        const z = try zipread.Archive.parse(a, r.ok);
+        try std.testing.expectEqualStrings(c.want, try z.extract(a, z.find(bn.manifest_name).?));
+    }
+}
+
+test "run: a changed exec_env changes the hash of the code (#1370)" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const files = [_]File{.{ .name = "lib/a.tcl", .data = "x" }};
+    const plain = codeHash("m.tcl", "", &files);
+    const none = codeHash("m.tcl", "", try hashFiles(a, &files, null));
+    const one = codeHash("m.tcl", "", try hashFiles(a, &files, &.{"PATH=/bin"}));
+    const two = codeHash("m.tcl", "", try hashFiles(a, &files, &.{"PATH=/tmp"}));
+    try std.testing.expectEqualStrings(&plain, &none);
+    try std.testing.expect(!std.mem.eql(u8, &plain, &one));
+    try std.testing.expect(!std.mem.eql(u8, &one, &two));
 }
 
 test "run: a path of the project is relative" {

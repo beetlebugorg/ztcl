@@ -273,16 +273,20 @@ pub const Manifest = struct {
     /// `--tensor-threads`, or 0 for the default of the library, 1
     /// (ztcl#1858).
     tensor_threads: u32 = 0,
-    /// The names of the variables of the user that a program of `exec`
-    /// gets, joined by spaces: the key `exec_env` of a project. Null: the
-    /// array `env`. Empty: no variable (ztcl#1372).
-    exec_env: ?[]const u8 = null,
+    /// The time limit of a pipeline in milliseconds, or 0 for no limit:
+    /// the key `exec_timeout` of a project (ztcl#1370).
+    exec_timeout: u32 = 0,
+    /// The environment of the programs of `exec` (`listedEnv`): the key
+    /// `exec_env` of a project, with a line for each word. Null: the array
+    /// `env`. Empty: no variable, one line with no word.
+    exec_env: ?[]const []const u8 = null,
 
     /// The text of the manifest. A value with a line end or a NUL gives
     /// `error.BadName`, because it can add a line, such as `allow exec`.
     pub fn write(m: Manifest, a: Allocator) (error{BadName} || Allocator.Error)![]u8 {
         for (m.scripts) |s| if (badValue(s)) return error.BadName;
-        for ([_][]const u8{ m.allow, m.root orelse "", m.read_only, m.writable, m.limits, m.net, m.exec_env orelse "" }) |v| if (badValue(v)) return error.BadName;
+        for ([_][]const u8{ m.allow, m.root orelse "", m.read_only, m.writable, m.limits, m.net }) |v| if (badValue(v)) return error.BadName;
+        if (m.exec_env) |words| for (words) |w| if (badValue(w)) return error.BadName;
         var out: std.ArrayList(u8) = .empty;
         for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
         if (m.allow.len > 0) try out.print(a, "allow {s}\n", .{m.allow});
@@ -294,7 +298,11 @@ pub const Manifest = struct {
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
         if (m.tensor_threads > 0) try out.print(a, "tensor_threads {d}\n", .{m.tensor_threads});
-        if (m.exec_env) |names| try out.print(a, "exec_env {s}\n", .{names});
+        if (m.exec_timeout > 0) try out.print(a, "exec_timeout {d}\n", .{m.exec_timeout});
+        if (m.exec_env) |words| {
+            for (words) |w| try out.print(a, "exec_env {s}\n", .{w});
+            if (words.len == 0) try out.appendSlice(a, "exec_env \n");
+        }
         return out.items;
     }
 
@@ -302,6 +310,8 @@ pub const Manifest = struct {
     pub fn parse(a: Allocator, text: []const u8) Allocator.Error!Manifest {
         var m: Manifest = .{};
         var scripts: std.ArrayList([]const u8) = .empty;
+        var exec_env: std.ArrayList([]const u8) = .empty;
+        var has_env = false;
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |line| {
             const sp = std.mem.indexOfScalar(u8, line, ' ') orelse continue;
@@ -317,22 +327,32 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
             if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
-            if (std.mem.eql(u8, key, "exec_env")) m.exec_env = val;
+            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = std.fmt.parseInt(u32, val, 10) catch 0;
+            if (std.mem.eql(u8, key, "exec_env")) {
+                has_env = true;
+                if (val.len > 0) try exec_env.append(a, val);
+            }
         }
+        if (has_env) m.exec_env = exec_env.items;
         m.scripts = scripts.items;
         return m;
     }
 };
 
-/// The strings `NAME=value` of `pairs` whose name is in `names`, a list
-/// with spaces. The names of Windows have no regard to case.
-pub fn listedEnv(a: Allocator, pairs: []const [:0]const u8, names: []const u8) Allocator.Error![]const [:0]const u8 {
+/// The environment of the words of `exec_env`: `NAME=VALUE` as it is,
+/// and for `NAME` its string of `pairs`, the environment of the user. A
+/// name that the user does not have is left out. The names of Windows
+/// have no regard to case.
+pub fn listedEnv(a: Allocator, pairs: []const [:0]const u8, words: []const []const u8) Allocator.Error![]const [:0]const u8 {
     const windows = @import("builtin").os.tag == .windows;
     var out: std.ArrayList([:0]const u8) = .empty;
-    for (pairs) |pair| {
-        const name = pair[0 .. std.mem.indexOfScalar(u8, pair, '=') orelse continue];
-        var words = std.mem.tokenizeScalar(u8, names, ' ');
-        while (words.next()) |w| {
+    for (words) |w| {
+        if (std.mem.indexOfScalar(u8, w, '=') != null) {
+            try out.append(a, try a.dupeSentinel(u8, w, 0));
+            continue;
+        }
+        for (pairs) |pair| {
+            const name = pair[0 .. std.mem.indexOfScalar(u8, pair, '=') orelse continue];
             if (if (windows) std.ascii.eqlIgnoreCase(w, name) else std.mem.eql(u8, w, name)) {
                 try out.append(a, pair);
                 break;
@@ -362,7 +382,8 @@ pub const DescribeError = error{ NotProgram, BadPayload } || Allocator.Error;
 
 /// The text of `ztcl version -m` for the bytes of a program of `ztcl
 /// build`: the Tcl release, the capabilities, the JIT, the root folder,
-/// and the scripts of its manifest, one on each line. `a` is an arena.
+/// the network policy, the settings of `exec`, and the scripts of its
+/// manifest, one on each line. `a` is an arena.
 pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     const at = findSlot(bin) catch return error.NotProgram;
     const off = std.mem.readInt(u64, bin[at + 16 ..][0..8], .little);
@@ -384,7 +405,12 @@ pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     if (m.root) |r| try out.print(a, "root {s}\n", .{r});
     if (m.read_only.len > 0) try out.print(a, "read_only {s}\n", .{m.read_only});
     if (m.writable.len > 0) try out.print(a, "write {s}\n", .{m.writable});
-    if (m.exec_env) |names| try out.print(a, "exec_env {s}\n", .{if (names.len > 0) names else "(none)"});
+    if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
+    if (m.exec_timeout > 0) try out.print(a, "exec_timeout {d}\n", .{m.exec_timeout});
+    if (m.exec_env) |words| {
+        for (words) |w| try out.print(a, "exec_env {s}\n", .{w});
+        if (words.len == 0) try out.appendSlice(a, "exec_env (none)\n");
+    }
     for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
     return out.items;
 }
@@ -513,14 +539,18 @@ test "buildnative: the manifest" {
     try std.testing.expectEqualStrings("script main.tcl\ntensor_threads 6\n", tt_text);
     try std.testing.expectEqual(@as(u32, 6), (try Manifest.parse(arena.allocator(), tt_text)).tensor_threads);
     try std.testing.expectEqual(@as(u32, 0), dflt.tensor_threads);
-    // The names of the environment of exec (ztcl#1372): no line is no
-    // list, and an empty line is a list with no name.
-    const ee: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = "PATH HOME" };
-    const ee_text = try ee.write(arena.allocator());
-    try std.testing.expectEqualStrings("script main.tcl\nexec_env PATH HOME\n", ee_text);
-    try std.testing.expectEqualStrings("PATH HOME", (try Manifest.parse(arena.allocator(), ee_text)).exec_env.?);
-    const none: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = "" };
-    try std.testing.expectEqualStrings("", (try Manifest.parse(arena.allocator(), try none.write(arena.allocator()))).exec_env.?);
+    // The environment of exec: a line for each variable. No line is no
+    // list, and one line with no text is a list with no variable.
+    const ex: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_timeout = 500, .exec_env = &.{ "PATH", "A=b c" } };
+    const ex_text = try ex.write(arena.allocator());
+    try std.testing.expectEqualStrings("script main.tcl\nexec_timeout 500\nexec_env PATH\nexec_env A=b c\n", ex_text);
+    const ex_back = try Manifest.parse(arena.allocator(), ex_text);
+    try std.testing.expectEqual(@as(u32, 500), ex_back.exec_timeout);
+    try std.testing.expectEqual(@as(usize, 2), ex_back.exec_env.?.len);
+    try std.testing.expectEqualStrings("A=b c", ex_back.exec_env.?[1]);
+    const none: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = &.{} };
+    try std.testing.expectEqual(@as(usize, 0), (try Manifest.parse(arena.allocator(), try none.write(arena.allocator()))).exec_env.?.len);
+    try std.testing.expectEqual(@as(u32, 0), dflt.exec_timeout);
     try std.testing.expect(dflt.exec_env == null);
 }
 
@@ -528,11 +558,12 @@ test "buildnative: listedEnv gives only the variables of the list" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const pairs = [_][:0]const u8{ "ZT_A=1", "ZT_AB=2", "ZT_B=x=y", "=C:=C:\\", "ZT_C" };
-    const got = try listedEnv(arena.allocator(), &pairs, "ZT_A ZT_B ZT_C ZT_NONE");
-    try std.testing.expectEqual(@as(usize, 2), got.len);
+    const got = try listedEnv(arena.allocator(), &pairs, &.{ "ZT_A", "ZT_B", "ZT_C", "ZT_NONE", "ZT_D=new value" });
+    try std.testing.expectEqual(@as(usize, 3), got.len);
+    try std.testing.expectEqualStrings("ZT_D=new value", got[2]);
     try std.testing.expectEqualStrings("ZT_A=1", got[0]);
     try std.testing.expectEqualStrings("ZT_B=x=y", got[1]);
-    try std.testing.expectEqual(@as(usize, 0), (try listedEnv(arena.allocator(), &pairs, "")).len);
+    try std.testing.expectEqual(@as(usize, 0), (try listedEnv(arena.allocator(), &pairs, &.{})).len);
 }
 
 test "buildnative: the manifest has one line for each setting" {
@@ -549,11 +580,11 @@ test "buildnative: the manifest has one line for each setting" {
             .{ .writable = bad },
             .{ .limits = bad },
             .{ .net = bad },
-            .{ .exec_env = bad },
+            .{ .exec_env = &.{ "A", bad } },
         }) |m| try std.testing.expectError(error.BadName, m.write(a));
     }
     // Each setting at once, and an unknown key.
-    const all: Manifest = .{ .scripts = &.{ "ext/load.tcl", "main.tcl" }, .allow = "file", .root = "/r", .read_only = "/a,/b", .writable = "/c", .jit = false, .tcl = .v8_6, .limits = "--threads 2", .net = "any", .tensor_threads = 3 };
+    const all: Manifest = .{ .scripts = &.{ "ext/load.tcl", "main.tcl" }, .allow = "file", .root = "/r", .read_only = "/a,/b", .writable = "/c", .jit = false, .tcl = .v8_6, .limits = "--threads 2", .net = "any", .tensor_threads = 3, .exec_timeout = 5, .exec_env = &.{ "PATH", "A=b c" } };
     const text = try all.write(a);
     const back = try Manifest.parse(a, try std.mem.concat(a, u8, &.{ text, "later x\n" }));
     try std.testing.expectEqualStrings(text, try back.write(a));
@@ -575,7 +606,7 @@ test "buildnative: the version line and the manifest of a program for ztcl versi
     try std.testing.expect(std.mem.indexOfScalar(u8, line, '\n') == null);
 
     // A program: a file with the slot, and a zip with the manifest.
-    const manifest: Manifest = .{ .scripts = &.{ "main.tcl", "lib/util.tcl" }, .allow = "file,channels", .jit = false, .tcl = .v8_6 };
+    const manifest: Manifest = .{ .scripts = &.{ "main.tcl", "lib/util.tcl" }, .allow = "file,channels", .jit = false, .tcl = .v8_6, .net = "any", .exec_timeout = 500, .exec_env = &.{"PATH=/bin"} };
     const payload = try @import("../zipwrite.zig").write(a, &.{
         .{ .name = "main.tcl", .data = "puts hi\n" },
         .{ .name = manifest_name, .data = try manifest.write(a) },
@@ -587,7 +618,7 @@ test "buildnative: the version line and the manifest of a program for ztcl versi
     try std.testing.expectError(error.NotProgram, describeProgram(a, &bin));
     try std.testing.expectError(error.NotProgram, describeProgram(a, "a script"));
     const program = try bundle(a, &bin, payload, "t", &.{});
-    try std.testing.expectEqualStrings("tcl 8.6\nallow file,channels\njit off\nscript main.tcl\nscript lib/util.tcl\n", try describeProgram(a, program));
+    try std.testing.expectEqualStrings("tcl 8.6\nallow file,channels\njit off\nnet any\nexec_timeout 500\nexec_env PATH=/bin\nscript main.tcl\nscript lib/util.tcl\n", try describeProgram(a, program));
     // A payload that is not a zip.
     const bad = try bundle(a, &bin, "PAYLOAD", "t", &.{});
     try std.testing.expectError(error.BadPayload, describeProgram(a, bad));

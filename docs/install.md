@@ -35,7 +35,7 @@ tar xzf ztcl-$version-x86_64-linux-musl.tar.gz
 ./ztcl-$version-x86_64-linux-musl/ztcl script.tcl
 ```
 
-`ztcl version` (or `ztcl --version`) prints one line: the version, the Tcl release that a script gets by default, the target, the build mode, and the commit of a release build, such as `ztcl 1.0.0-beta.28 (9.1.0) x86_64-linux-musl fast abc1234`. `ztcl version -m FILE` prints the manifest of a program of `ztcl build`: its Tcl release, its capabilities, the JIT state, and its scripts.
+`ztcl version` (or `ztcl --version`) prints one line: the version, the Tcl release that a script gets by default, the target, the build mode, and the commit of a release build, such as `ztcl 1.0.0-beta.28 (9.1.0) x86_64-linux-musl fast abc1234`. `ztcl version -m FILE` prints the manifest of a program of `ztcl build`: its Tcl release, its capabilities, the JIT state, its folders, its network policy, its settings of `exec`, and its scripts.
 
 ## Run as tclsh
 
