@@ -49,6 +49,10 @@ pub const Axis = struct { tag: [4]u8, value: f32 };
 const max_axes = 16;
 const max_points = 16384;
 const max_components = 64;
+/// The most tables of an instance. The directory of a font file has its
+/// search range as a number of 16 bits: 16 times the largest power of
+/// two that is not more than the count of the tables.
+const max_tables = 4095;
 
 /// The tables of variations. The instance leaves them out.
 const drop_tables = [_]*const [4]u8{ "avar", "cvar", "fvar", "gvar", "HVAR", "MVAR", "STAT", "VVAR" };
@@ -726,6 +730,7 @@ const Table = struct { tag: [4]u8, data: []const u8 };
 /// checksum adjustment of head.
 fn writeFont(gpa: Allocator, list: []const Table) Error![]u8 {
     const n = list.len;
+    if (n > max_tables) return error.BadFont;
     // A font file has offsets of 32 bits. The tables of a damaged font
     // can share their bytes, so the sum of their lengths can be more
     // than the length of the font, and more than a usize holds.
@@ -1060,6 +1065,25 @@ test "vary: tables that share their bytes, with more than 4 GiB in all, are a ba
     // copy of each, so it has 4.1 GiB. A font file has offsets of 32
     // bits, and the sum does not fit in the usize of a 32-bit target.
     const buf = try fontWithMoreTables(gpa, 2100, 1 << 21);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, tablesOfInstance(buf));
+}
+
+test "vary: an instance of 4,096 tables or more is a bad font" {
+    const gpa = std.testing.allocator;
+    // The directory of a font file has its search range as a number of
+    // 16 bits: 16 times the largest power of two that is not more than
+    // the count of the tables. 4,095 tables have 16 times 2,048. The
+    // instance of the test font has 10 tables.
+    {
+        const buf = try fontWithMoreTables(gpa, 4085, 0);
+        defer gpa.free(buf);
+        const out = try instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }});
+        defer gpa.free(out);
+        try std.testing.expectEqual(4095, try be16(out, 4));
+        try std.testing.expectEqual(16 * 2048, try be16(out, 6));
+    }
+    const buf = try fontWithMoreTables(gpa, 4086, 0);
     defer gpa.free(buf);
     try std.testing.expectError(error.BadFont, tablesOfInstance(buf));
 }
