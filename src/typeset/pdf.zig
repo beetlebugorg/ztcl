@@ -455,11 +455,13 @@ pub const Doc = struct {
     pub fn end(d: *Doc, pg: u32, mask: bool) Error!void {
         const p = try d.page(pg);
         if (p.frames.items.len == 0 or p.frames.items[p.frames.items.len - 1].mask != mask) return error.NoGroup;
-        for (0..p.depth) |_| try p.content.appendSlice(d.gpa, "Q\n");
+        while (p.depth > 0) : (p.depth -= 1) try p.content.appendSlice(d.gpa, "Q\n");
         try d.forms.ensureUnusedCapacity(d.gpa, 1);
+        // The last step that can fail before the group leaves the page.
+        const content = try p.content.toOwnedSlice(d.gpa);
         const f = p.frames.pop().?;
         const fi: u32 = @intCast(d.forms.items.len);
-        d.forms.appendAssumeCapacity(.{ .page = pg, .content = p.content.toOwnedSlice(d.gpa) catch unreachable });
+        d.forms.appendAssumeCapacity(.{ .page = pg, .content = content });
         p.content = f.saved;
         p.depth = f.depth;
         if (mask) {
