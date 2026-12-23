@@ -276,7 +276,7 @@ const Reader = struct {
                 .schemes => t.schemes = try r.list(p.key, p.value),
                 .documents => t.documents = try r.dicts(p.key, p.value),
                 .permissions => t.permissions = try r.dict(p.key, p.value),
-                .@"version-code" => t.version_code = std.fmt.parseInt(u32, p.value, 10) catch
+                .@"version-code" => t.version_code = buildnative.countOf(p.value) orelse
                     return r.fail("the value of version-code is not a count: \"{s}\"", .{p.value}),
                 .@"display-name" => {
                     try r.line1(p.key, p.value);
@@ -459,7 +459,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
     r.line = 1;
     const format = seen.get(.format) orelse return r.fail("the project file has no key format", .{});
     r.line = format.line;
-    const f = std.fmt.parseInt(u32, format.text, 10) catch return r.fail("the value of format is not a count: \"{s}\"", .{format.text});
+    const f = buildnative.countOf(format.text) orelse return r.fail("the value of format is not a count: \"{s}\"", .{format.text});
     if (f != 1) return r.fail("the project file has format {d}, and this program reads format 1: a newer version of ztcl reads it", .{f});
     r.line = 1;
     const kind_v = seen.get(.kind) orelse return r.fail("the project file has no key kind", .{});
@@ -510,7 +510,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
                 for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !isThreadLimit(l.key) and !std.mem.eql(u8, l.key, tensor_threads_key))
                     return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, threads-mem, or tensor-threads", .{l.key});
             },
-            .exec_timeout => p.exec_timeout = std.fmt.parseInt(u32, v, 10) catch
+            .exec_timeout => p.exec_timeout = buildnative.countOf(v) orelse
                 return r.fail("the value of exec_timeout is not a count of milliseconds: \"{s}\"", .{v}),
             .exec_env => p.exec_env = try r.environment(v),
             .tests => p.tests = v,
@@ -830,6 +830,14 @@ test "project: exec_timeout and exec_env (#1370, #1372)" {
     try testing.expectEqual(@as(usize, 0), (try read(a, head ++ "exec_env {}")).ok.exec_env.?.len);
     try expectErr(head ++ "exec_timeout 5s", 5, "the value of exec_timeout is not a count of milliseconds: \"5s\"");
     try expectErr(head ++ "exec_timeout -1", 5, "the value of exec_timeout is not a count of milliseconds: \"-1\"");
+    // A count has digits only: no sign, no underscore, and no space.
+    try expectErr(head ++ "exec_timeout +5", 5, "the value of exec_timeout is not a count of milliseconds: \"+5\"");
+    try expectErr(head ++ "exec_timeout 1_000", 5, "the value of exec_timeout is not a count of milliseconds: \"1_000\"");
+    try expectErr(head ++ "exec_timeout {5 }", 5, "the value of exec_timeout is not a count of milliseconds: \"5 \"");
+    try expectErr(head ++ "exec_timeout 4294967296", 5, "the value of exec_timeout is not a count of milliseconds: \"4294967296\"");
+    try testing.expectEqual(@as(u32, 4294967295), (try read(a, head ++ "exec_timeout 4294967295")).ok.exec_timeout);
+    try testing.expectEqual(@as(u32, 7), (try read(a, head ++ "exec_timeout 007")).ok.exec_timeout);
+    try expectErr("format +1\nkind tool\nname a\nmain m.tcl\n", 1, "the value of format is not a count: \"+1\"");
     try expectErr(head ++ "exec_env {PATH =x}", 5, "bad variable 2 of exec_env: must be NAME or NAME=VALUE");
     try expectErr(head ++ "exec_env {{A B}}", 5, "bad variable 1 of exec_env: must be NAME or NAME=VALUE");
     try expectErr(head ++ "exec_env {{}}", 5, "bad variable 1 of exec_env: must be NAME or NAME=VALUE");

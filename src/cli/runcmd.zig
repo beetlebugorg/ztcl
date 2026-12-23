@@ -128,7 +128,7 @@ pub const Settings = struct {
 /// The count of `--tensor-threads` or of the key of a project: a number
 /// of 1 or more, or null.
 pub fn tensorThreads(text: []const u8) ?u32 {
-    const n = std.fmt.parseInt(u32, text, 10) catch return null;
+    const n = bn.countOf(text) orelse return null;
     return if (n >= 1) n else null;
 }
 

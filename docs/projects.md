@@ -203,7 +203,7 @@ requires {}
 | `write` | The host folders that `file` and channels read and write, as with `--write`, in the same list as `read_only`. A folder of `read_only` cannot be inside a folder of `write`. Relative folders as for `read_only`. An app or a tool. |
 | `exec_env` | The whole environment of each program of `exec`: a list of `NAME`, a variable of the user, and `NAME=VALUE`, such as `{PATH HOME LANG=C}`. `{}` gives a program no variable. With no key, a program gets the array `env`, which starts as the full environment of the user ([Run programs](processes.md#the-environment-in-a-built-program)). The `ztk` program does not read the key. |
 | `net` | The network policy of `socket`, as with `--net`: `loopback`, `any`, or `allow=` and a list of rules. An app or a tool. |
-| `exec_timeout` | The longest run time of a pipeline of `exec` in milliseconds, as with `--exec-timeout`. 0 is no limit. |
+| `exec_timeout` | The longest run time of a pipeline of `exec` in milliseconds, as with `--exec-timeout`. 0 is no limit. The value has decimal digits only: `+5` and `1_000` are errors. |
 | `limits` | The limits of the threads ([The settings of a program](#the-settings-of-a-program)). An app or a tool. |
 | `tests` | The folder of the tests. |
 | `test_allow` | The capabilities of the tests of `ztcl test`, with the names of `--allow` ([Capabilities for the tests](#capabilities-for-the-tests)). The default is none. |

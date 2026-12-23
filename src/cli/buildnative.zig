@@ -248,6 +248,16 @@ pub fn badValue(text: []const u8) bool {
     return std.mem.indexOfAny(u8, text, "\r\n\x00") != null;
 }
 
+/// The count of `text`, or null: decimal digits only, and a value of 32
+/// bits. Each count of a project file and of a manifest goes through
+/// this function. `std.fmt.parseInt` takes a sign and underscores too,
+/// such as `+5` and `1_000`, which are no counts of these files.
+pub fn countOf(text: []const u8) ?u32 {
+    if (text.len == 0) return null;
+    for (text) |c| if (c < '0' or c > '9') return null;
+    return std.fmt.parseInt(u32, text, 10) catch null;
+}
+
 /// The text of `.ztcl/manifest`: a line `KEY VALUE` for each setting.
 /// Only `script` has more than one line.
 pub const Manifest = struct {
@@ -350,8 +360,8 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "tcl")) m.tcl = TclVersion.parse(val) orelse m.tcl;
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
-            if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
-            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = std.fmt.parseInt(u32, val, 10) catch return error.BadManifest;
+            if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = countOf(val) orelse 0;
+            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = countOf(val) orelse return error.BadManifest;
             if (std.mem.eql(u8, key, "exec_env")) {
                 has_env = true;
                 // A line with no `=` has names with spaces between them:
@@ -667,6 +677,8 @@ test "buildnative: a line that the writer cannot make is an error" {
         "script m.tcl\nroot /x\x00\n",
         "script m.tcl\nallow exec\nexec_timeout 5s\n",
         "script m.tcl\nallow exec\nexec_timeout \n",
+        "script m.tcl\nallow exec\nexec_timeout +5\n",
+        "script m.tcl\nallow exec\nexec_timeout 1_000\n",
     }) |text| try std.testing.expectError(error.BadManifest, Manifest.parse(a, text));
 }
 
