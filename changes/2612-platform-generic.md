@@ -1,0 +1,1 @@
+- **`platform::generic` names the system from `tcl_platform(os)`**, as Tcl does: "Windows NT" gives `win32`, or `cygwin` on a unix platform, and a script that sets `tcl_platform(os)` to Darwin gets `macosx` also on Windows. It took the system from `tcl_platform(platform)` and gave `win32` for each system on Windows, and gave no `cygwin`.
