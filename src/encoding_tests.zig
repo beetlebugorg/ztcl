@@ -1,0 +1,163 @@
+//! Tests of encodings and the profiles of Tcl 9.1 on a channel.
+//!
+//! The rest of the channels is in channels_tests.zig.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("ztcl.zig");
+
+test "the system encoding of a locale, as tclsh gives it" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_]struct { env: []const [:0]const u8, want: []const u8 }{
+        .{ .env = &.{"LANG=C"}, .want = "iso8859-1" },
+        .{ .env = &.{}, .want = "iso8859-1" },
+        .{ .env = &.{"LANG=en_US.UTF-8"}, .want = "utf-8" },
+        .{ .env = &.{"LANG=de_DE.UTF-8@euro"}, .want = "iso8859-1" },
+        .{ .env = &.{"LANG=C.utf8"}, .want = "utf-8" },
+        .{ .env = &.{ "LANG=C", "LC_ALL=japanese" }, .want = "euc-jp" },
+        .{ .env = &.{ "LC_ALL=", "LC_CTYPE=ru_RU", "LANG=C" }, .want = "iso8859-5" },
+        .{ .env = &.{"LANG=fr_FR.ISO-8859-15"}, .want = "iso8859-15" },
+        .{ .env = &.{"LANG=xx_YY.nosuch"}, .want = "iso8859-1" },
+        .{ .env = &.{"LANG=xx.binary"}, .want = "iso8859-1" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c.want, tcl.enc.fromEnvironment(&it, c.env));
+}
+
+test "a read of UTF-8 under a profile in 9.1: bytes that the end of the file cuts, surrogates, and C0 80 (#978)" {
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    try it.setTclVersion(.v9_1);
+    _ = try it.eval(
+        \\proc cps s {join [lmap c [split $s ""] {format %X [scan $c %c]}]}
+        \\proc rd {bytes profile args} {
+        \\    set o [open p978.bin wb]; puts -nonewline $o $bytes; close $o
+        \\    set f [open p978.bin]
+        \\    fconfigure $f -encoding utf-8 -profile $profile
+        \\    set r [catch {read $f {*}$args} m]
+        \\    close $f
+        \\    file delete p978.bin
+        \\    if {$r} { return ERR }
+        \\    cps $m
+        \\}
+    );
+    const cases = [_][2][]const u8{
+        .{ "rd ab\\xe9 strict", "ERR" },
+        .{ "rd ab\\xe9 replace", "61 62 FFFD" },
+        .{ "rd ab\\xe2\\x82 replace", "61 62 FFFD FFFD" },
+        .{ "rd ab\\xe2\\x82\\nc replace 3", "61 62 FFFD" },
+        .{ "rd ab\\xe2\\x82\\nc strict 3", "ERR" },
+        // A surrogate half and C0 80 are one character each.
+        .{ "rd \\xed\\xa0\\x80a replace 2", "FFFD 61" },
+        .{ "rd \\xc0\\x80a replace 2", "FFFD 61" },
+        .{ "rd \\xed\\xa0\\x80\\xc0\\x80\\x82 tcl8", "D800 0 201A" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
+test "Tcl 9 refuses a wide character in iso8859-1 with -profile strict" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 0", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -encoding iso8859-1
+        \\set a [catch {puts -nonewline $w \u2022}]
+        \\fconfigure $w -profile strict
+        \\set l [list [catch {puts -nonewline $w \u2022}] $a]
+        \\close $w; close $r
+        \\set l
+    )));
+}
+
+test "read with a count ends at a character that the input cuts (#2599)" {
+    if (comptime !tcl.interp.chan_supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try it.allow(@backingInt(tcl.interp.Capability.channels));
+        const r = try it.eval(
+            \\set out {}
+            \\foreach {enc one two} {
+            \\    unicode "a\0b" "\0c\0"
+            \\    unicode "a\0\x3d\xd8" "\x00\xdeb\0"
+            \\    shiftjis "a\x82" "\xa0b"
+            \\    iso2022-jp "a\x1b\x24" "B\x24\x22\x1b(B"
+            \\} {
+            \\    lassign [chan pipe] r w
+            \\    fconfigure $r -blocking 0 -encoding $enc
+            \\    fconfigure $w -translation binary -buffering none
+            \\    puts -nonewline $w $one
+            \\    set x [read $r 5]
+            \\    lappend x [fblocked $r]
+            \\    puts -nonewline $w $two
+            \\    scan [read $r 5] %c c
+            \\    lappend out $x [format %x $c]
+            \\    close $r; close $w
+            \\}
+            \\set out
+        );
+        try std.testing.expectEqualStrings("{a 1} 62 {a 1} 1f600 {a 1} 3042 {a 1} 3042", try it.str(r));
+    }
+}
+
+test "Tcl 9 reads a byte with no character in a table encoding as a strict error" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 ab", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -translation binary
+        \\puts -nonewline $w ab\xc1; close $w
+        \\fconfigure $r -encoding ascii -profile strict
+        \\set c [catch {read $r} m o]
+        \\close $r
+        \\list $c [dict get $o -data]
+    )));
+}
+
+test "Tcl 9 writes a character with no byte in a table encoding as a strict error" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 0", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -encoding ascii -profile strict
+        \\set a [catch {puts -nonewline $w \xc1}]
+        \\fconfigure $w -profile tcl8
+        \\set l [list $a [catch {puts -nonewline $w \xc1}]]
+        \\close $w; close $r
+        \\set l
+    )));
+}
+
+test "unicode tonfc names a bad option word as Tcl 9.1 does" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings(
+        \\bad option "a": must be -profile|TCL LOOKUP INDEX option a|bad option "": must be -profile
+    , try it.str(try it.eval(
+        \\catch {unicode tonfc a b c} m o
+        \\set r [list $m [dict get $o -errorcode]]
+        \\catch {unicode tonfc {} b c} m
+        \\join [lappend r $m] |
+    )));
+}
