@@ -1,0 +1,1 @@
+- **`info commands b::p` and `info procs b::p` in a namespace** look in the namespace `b` of the current one, as in tclsh. Before, they gave the commands of the global `::b`, or nothing.

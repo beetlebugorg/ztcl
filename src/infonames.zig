@@ -164,7 +164,13 @@ pub fn commands(it: *Interp, pattern: ?[]const u8, only_procs: bool) Error!Value
     // A qualified pattern lists one namespace with full names. A
     // plain pattern lists the current and the global namespace.
     const qualified = if (pattern) |p| std.mem.indexOf(u8, p, "::") != null else false;
-    const space = if (qualified) std.mem.trim(u8, ns.qualifiers(pattern.?), ":") else it.ns;
+    // A relative pattern such as b::p names a namespace of the current one
+    // only, and never a global one.
+    const space = if (!qualified) it.ns else blk: {
+        const q = std.mem.trim(u8, ns.qualifiers(pattern.?), ":");
+        if (it.ns.len == 0 or std.mem.startsWith(u8, pattern.?, "::")) break :blk q;
+        break :blk try std.fmt.allocPrint(a, "{s}::{s}", .{ it.ns, q });
+    };
     const pat: ?[]const u8 = if (qualified) ns.tail(pattern.?) else pattern;
     if (comptime features.on("oo")) if (qualified) try @import("oo.zig").wake(it, space);
     const want: Listed = .{ .only_procs = only_procs, .qualified = qualified, .space = space, .pat = pat };
@@ -289,4 +295,20 @@ test "a name with no wildcard costs the same with 2,000 more names (ztcl#2621)" 
             if (more) try std.testing.expectEqual(f.*, used) else f.* = used;
         }
     }
+}
+
+test "a relative pattern looks in the current namespace only, as in tclsh" {
+    const tcl = @import("ztcl.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("namespace eval ::a::b {proc p {} {}; proc p2 {} {}}; namespace eval ::b {proc p {} {}; proc g {} {}}");
+    for ([_][2][]const u8{
+        .{ "b::p", "::a::b::p" }, .{ "b::p*", "::a::b::p ::a::b::p2" }, .{ "b::g", "" },
+        .{ "a::b::p", "" },       .{ "::b::g", "::b::g" },
+    }) |c| for ([_][]const u8{ "commands", "procs" }) |list| {
+        const script = try std.fmt.allocPrint(it.alloc(), "namespace eval ::a {{info {s} {s}}}", .{ list, c[0] });
+        try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
+    };
+    try std.testing.expectEqualStrings("::b::g", try it.str(try it.eval("info commands b::g")));
 }
