@@ -48,6 +48,12 @@ check help core -limit 600 {
     set r [prog -merge 1 $z --mem]
     want "flag with no value, status" [dict get $r code] 2
     want "flag with no value, text" [dict get $r out] "ztcl: --mem needs a value"
+    set r [prog -merge 1 $z --allow files x.tcl]
+    want "an unknown capability, status" [dict get $r code] 2
+    match "an unknown capability gives the names" [dict get $r out] "ztcl: unknown capability \"files\": did you mean file?\nMost scripts need: file channels*"
+    set r [prog -merge 1 $z no-such-file.tcl]
+    want "no script file, status" [dict get $r code] 2
+    want "no script file, text" [dict get $r out] {ztcl: couldn't read file "no-such-file.tcl": no such file or directory}
 }
 
 # The names tclsh, tclsh9.1, and tclsh8.6 turn on the capabilities of

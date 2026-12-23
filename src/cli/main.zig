@@ -1322,13 +1322,11 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             const v = args[first + 1];
             if (is_allow) {
                 given.allow = tcl.interp.Capability.parse(v) orelse {
-                    // The word goes through `clean`, with no control
+                    // `unknown` writes the word with no control
                     // character: a terminal escape in an argument, such
                     // as from a wrapper script, does not reach the
                     // terminal.
-                    err_w.interface.writeAll("ztcl run: --allow: unknown capability in ") catch {};
-                    tcl.scriptallow.clean(&err_w.interface, v) catch {};
-                    err_w.interface.writeAll("\n") catch {};
+                    tcl.scriptallow.unknown(&err_w.interface, "ztcl run: --allow: ", v) catch {};
                     err_w.interface.flush() catch {};
                     std.process.exit(64);
                 };
@@ -2108,7 +2106,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--allow") and i + 1 < args.len) {
             i += 1;
             const bits = tcl.interp.Capability.parse(args[i]) orelse {
-                try out.print("unknown capability in \"{s}\"\n", .{args[i]});
+                try tcl.scriptallow.unknown(out, "ztcl: ", args[i]);
                 out.flush() catch {};
                 host.exit(2);
             };
@@ -2120,7 +2118,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--deny") and i + 1 < args.len) {
             i += 1;
             const bits = tcl.interp.Capability.parse(args[i]) orelse {
-                try out.print("unknown capability in \"{s}\"\n", .{args[i]});
+                try tcl.scriptallow.unknown(out, "ztcl: ", args[i]);
                 out.flush() catch {};
                 host.exit(2);
             };
@@ -2273,7 +2271,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         ran = true;
         const text = h.read(arg, arena) catch |e| {
-            try out.print("{s}: {s}\n", .{ arg, @errorName(e) });
+            try tcl.scriptallow.noScript(out, "ztcl: ", arg, e);
             out.flush() catch {};
             host.exit(2);
         };

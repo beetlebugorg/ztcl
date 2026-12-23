@@ -204,6 +204,125 @@ pub fn clean(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     }
 }
 
+/// The words that a person types for a capability, with its name.
+const other_words = [_][2][]const u8{
+    .{ "network", "socket" },  .{ "net", "socket" }, .{ "fs", "file" },
+    .{ "filesystem", "file" }, .{ "disk", "file" },  .{ "process", "exec" },
+    .{ "shell", "exec" },      .{ "time", "clock" }, .{ "environment", "env" },
+    .{ "io", "channels" },
+};
+
+/// Writes `prefix` and the lines for a list of `--allow` or `--deny`
+/// that has a word that is no capability: the word, a hint, the names
+/// that most scripts need, and all names. The hint is the name of one of
+/// `other_words`, else the name that is nearest to the word.
+pub fn unknown(w: *std.Io.Writer, prefix: []const u8, list: []const u8) std.Io.Writer.Error!void {
+    const cap_names = @typeInfo(Capability).@"enum".field_names;
+    var it = std.mem.tokenizeScalar(u8, list, ',');
+    const word = while (it.next()) |x| {
+        if (std.meta.stringToEnum(Capability, x) == null) break x;
+    } else return;
+    try w.print("{s}unknown capability \"", .{prefix});
+    try clean(w, word);
+    try w.writeAll("\"");
+    var best: ?[]const u8 = null;
+    for (other_words) |o| {
+        if (std.ascii.eqlIgnoreCase(word, o[0])) best = o[1];
+    }
+    var least: usize = 3;
+    if (best == null) inline for (cap_names) |n| {
+        const d = distance(word, n);
+        if (d < least and d < n.len / 2 + 1) {
+            least = d;
+            best = n;
+        }
+    };
+    if (std.ascii.eqlIgnoreCase(word, "all")) {
+        try w.writeAll(": no word turns on each capability. Give each name, such as file,channels");
+    } else if (std.mem.indexOfAny(u8, word, "; :+") != null) {
+        try w.writeAll(": put a comma and no space between the names, such as file,channels");
+    } else if (best) |n| try w.print(": did you mean {s}?", .{n});
+    try w.writeAll("\nMost scripts need: file channels exec env socket event\nAll capabilities:");
+    var col: usize = 80;
+    inline for (cap_names) |n| {
+        if (col + 1 + n.len > 76) {
+            try w.writeAll("\n ");
+            col = 1;
+        }
+        try w.print(" {s}", .{n});
+        col += 1 + n.len;
+    }
+    try w.writeAll("\n");
+}
+
+/// Writes `prefix` and the reason that the script file `path` cannot be
+/// read, in the words of tclsh. A name of a capability gets one more
+/// line: `--allow file, channels` makes `channels` the script.
+pub fn noScript(w: *std.Io.Writer, prefix: []const u8, path: []const u8, e: anyerror) std.Io.Writer.Error!void {
+    const why = switch (e) {
+        error.FileNotFound => "no such file or directory",
+        error.IsDir => "illegal operation on a directory",
+        error.AccessDenied, error.PermissionDenied => "permission denied",
+        else => @errorName(e),
+    };
+    try w.print("{s}couldn't read file \"", .{prefix});
+    try clean(w, path);
+    try w.print("\": {s}\n", .{why});
+    if (std.meta.stringToEnum(Capability, path) != null)
+        try w.print("  {s} is a capability: write the list of --allow with no space, such as --allow file,{s}\n", .{ path, path });
+}
+
+/// The edit distance of two words: the least count of letters to add, to
+/// remove, or to change. A word of more than 24 bytes is far from each
+/// name.
+fn distance(a: []const u8, b: []const u8) usize {
+    if (a.len > 24 or b.len > 24) return 99;
+    var row: [25]usize = undefined;
+    for (&row, 0..) |*r, i| r.* = i;
+    for (a, 1..) |x, i| {
+        var diag = row[0];
+        row[0] = i;
+        for (b, 1..) |y, j| {
+            const up = row[j];
+            row[j] = @min(@min(up, row[j - 1]) + 1, diag + @intFromBool(std.ascii.toLower(x) != y));
+            diag = up;
+        }
+    }
+    return row[b.len];
+}
+
+test "an unknown capability gives a hint and all names" {
+    var buf: [2048]u8 = undefined;
+    const cases = [_][2][]const u8{
+        .{ "files", "ztcl: unknown capability \"files\": did you mean file?\nMost scripts need: file " },
+        .{ "file,Channel", "ztcl: unknown capability \"Channel\": did you mean channels?\n" },
+        .{ "evnt", "ztcl: unknown capability \"evnt\": did you mean event?\n" },
+        .{ "network", "ztcl: unknown capability \"network\": did you mean socket?\n" },
+        .{ "FS", "ztcl: unknown capability \"FS\": did you mean file?\n" },
+        .{ "all", "ztcl: unknown capability \"all\": no word turns on each capability. Give each name, such as file,channels\n" },
+        .{ "file;channels", "ztcl: unknown capability \"file;channels\": put a comma and no space between the names, such as file,channels\n" },
+        .{ "\x1b[31m", "ztcl: unknown capability \"[31m\"\n" },
+        .{ "a-word-that-is-longer-than-each-name", "ztcl: unknown capability \"a-word-that-is-longer-than-each-name\"\n" },
+    };
+    for (cases) |c| {
+        var w: std.Io.Writer = .fixed(&buf);
+        try unknown(&w, "ztcl: ", c[0]);
+        try std.testing.expect(std.mem.startsWith(u8, w.buffered(), c[1]));
+        inline for (@typeInfo(Capability).@"enum".field_names) |n|
+            try std.testing.expect(std.mem.indexOf(u8, w.buffered(), " " ++ n) != null);
+    }
+}
+
+test "a script file that cannot be read gives the reason of tclsh" {
+    var buf: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try noScript(&w, "ztcl: ", "x.tcl", error.FileNotFound);
+    try std.testing.expectEqualStrings("ztcl: couldn't read file \"x.tcl\": no such file or directory\n", w.buffered());
+    w = .fixed(&buf);
+    try noScript(&w, "ztcl: ", "channels", error.FileNotFound);
+    try std.testing.expect(std.mem.endsWith(u8, w.buffered(), "\n  channels is a capability: write the list of --allow with no space, such as --allow file,channels\n"));
+}
+
 /// Where the files of the run are: the root folder, `root_outside` when
 /// that folder is not the folder of the script or below it, and
 /// `host_files` when file and channels reach each file of the user (no
