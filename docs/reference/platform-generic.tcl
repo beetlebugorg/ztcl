@@ -12,7 +12,7 @@ command platform::generic {
     description {
         The platform package 1.0.19, with `package require platform`: names for the system and the CPU, for the folders of binary packages. `platform::generic` gives the identifier OS-CPU from the array `tcl_platform`.
 
-        The OS part is `win32` when `tcl_platform(platform)` is `windows`. Otherwise it is `tcl_platform(os)` in lowercase, with `macosx` for Darwin, and `solaris`, `aix`, `hpux`, `freebsd`, `netbsd`, and `openbsd` for the names that start with them. The CPU part is `tcl_platform(machine)` in lowercase: `ix86` for a 32-bit Intel CPU, `x86_64` for `amd64`, `arm64` for `aarch64`, and `arm` for an arm64 Mac. A `-` in the CPU part becomes `_`.
+        The OS part comes from the first word of `tcl_platform(os)`, as in Tcl: `win32` for `Windows NT`, or `cygwin` when `tcl_platform(platform)` is `unix`. Otherwise it is that word in lowercase, with `macosx` for Darwin, and `solaris`, `aix`, `hpux`, `freebsd`, `netbsd`, and `openbsd` for the names that start with them. The CPU part is `tcl_platform(machine)` in lowercase: `ix86` for a 32-bit Intel CPU, `x86_64` for `amd64`, `arm64` for `aarch64`, and `arm` for an arm64 Mac. A `-` in the CPU part becomes `_`.
 
         An interpreter of ztcl has the fixed values `ztcl` and `generic` in `tcl_platform(os)` and `tcl_platform(machine)`, so a script reads no fact of the host, and the identifier is `ztcl-generic`. A `ztcl` program with the name `tclsh` has the values of the host, such as `linux-x86_64`. The package needs the capability `package`.
     }
@@ -32,6 +32,7 @@ command platform::generic {
         platform::generic
     } macosx-arm
     example {
+        set tcl_platform(os) {Windows NT}
         set tcl_platform(platform) windows
         set tcl_platform(machine) amd64
         platform::generic
