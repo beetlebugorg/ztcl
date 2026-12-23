@@ -1,0 +1,1 @@
+- **A command pipe on Windows writes \r\n, as in Tcl** (#2619). `open |cmd` gave the output translation lf, so a script wrote other bytes than under tclsh.

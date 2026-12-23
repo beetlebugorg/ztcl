@@ -1800,6 +1800,19 @@ test "glob keeps the slash after a folder named a: off Windows (#2612)" {
     try std.testing.expectEqualStrings("a:/x a:/x", try it.str(try it.eval("list [glob a:/*] [glob -directory a: *]")));
 }
 
+test "a command pipe writes the line end of Windows, as in Tcl (#2619)" {
+    if (!tcl.proc.supported or @import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("{auto crlf} crlf", try it.str(try it.eval(
+        \\set f [open |[list cmd.exe /c exit] r+]; set g [open |[list cmd.exe /c exit] w]
+        \\set r [list [fconfigure $f -translation] [fconfigure $g -translation]]
+        \\close $f; close $g; set r
+    )));
+}
+
 test "drive paths in a root with the path rules of Windows (#2612)" {
     const builtin = @import("builtin");
     if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;

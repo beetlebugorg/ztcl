@@ -1285,6 +1285,9 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     const st = try start(it, &plan, readable, writable);
     const c = try chan.adopt(it, "file", if (readable) st.out else st.in, readable, writable);
     c.kind = .pipe;
+    // A pipe writes the line end of Windows, as a file does: Tcl gives a
+    // command pipe the translation {auto crlf} (#2619).
+    c.output = chan.platform_eol;
     if (readable and writable) c.wfd = st.in;
     c.pids = st.pids;
     try recordProcs(it, st.pids, st.tree.procs);
