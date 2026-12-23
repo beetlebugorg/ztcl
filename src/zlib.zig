@@ -860,16 +860,22 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
     const a = it.alloc();
     const s = try a.create(Stream);
     s.* = .{ .mode = mode, .sum = Stream.initSum(mode) };
+    // As in Tcl, each name is checked before a value, and the level before
+    // the other values. The last value of an option counts.
+    var level: ?Value = null;
     var head_value: ?Value = null;
+    var dict: ?Value = null;
     var i: usize = 1;
     while (i < args.len) : (i += 2) {
         const opt = names[try pickWord(it, names, "option", try it.str(args[i]))];
-        if (opt[1] == 'l') {
-            s.level = try levelOf(it, args[i + 1]);
-        } else if (opt[1] == 'h') {
-            head_value = args[i + 1];
-        } else s.dict = try a.dupe(u8, try bytesOf(it, args[i + 1]));
+        switch (opt[1]) {
+            'l' => level = args[i + 1],
+            'h' => head_value = args[i + 1],
+            else => dict = args[i + 1],
+        }
     }
+    if (level) |v| s.level = try levelOf(it, v);
+    if (dict) |v| s.dict = try a.dupe(u8, try bytesOf(it, v));
     if (head_value) |v| try parseHeader(it, v, &s.head);
     // Tcl: tclZlib.c, Tcl_ZlibStreamInit: the name is ::tcl::zlib::streamcmd_N.
     var name: []const u8 = undefined;
@@ -1412,6 +1418,26 @@ test "zlib: the count of get of a stream (#2599)" {
     for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
         "789ccb48cdc9c90700062c0215,,,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,789ccb,48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,,789ccb48cdc9c90700062c0215,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,TCL VALUE INTEGER,789ccb48cdc9c90700062c0215,68656c6c6f,,68656c6c6f,,,68656c6c6f,68656c,6c6f,68656c6c6f,,68656c6c6f,,68656c6c6f,,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,68656c6c6f,,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,TCL VALUE INTEGER,68656c6c6f,TCL VALUE INTEGER,TCL ZLIB DATA",
         "789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,,789ccb48cdc9c90700062c0215,789ccb,48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,TCL VALUE NUMBER,789ccb48cdc9c90700062c0215,68656c6c6f,,68656c6c6f,,,68656c6c6f,68656c,6c6f,68656c6c6f,,68656c6c6f,,68656c6c6f,,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,68656c6c6f,,TCL VALUE NUMBER,68656c6c6f,TCL VALUE NUMBER,TCL ZLIB DATA",
+    }) |v, want| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
+test "zlib: a stream checks the option names before the values (#2599)" {
+    const script =
+        \\set r {}
+        \\foreach c {{compress -level 99 -x 1} {gzip -level 99 -x 1} {gzip -header x -x 1} {gzip -header x -level 99} {gzip -level 99 -header x} {gzip -header x -header {}} {compress -level x -level 5} {compress -level 5 -level x} {decompress -dictionary {} -level 99}} {
+        \\    if {[catch {zlib stream {*}$c} m o]} {lappend r "$m | [lrange [dict get $o -errorcode] 0 2]"} else {lappend r ok; $m close}
+        \\}
+        \\join $r ,
+    ;
+    for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "bad option \"-x\": must be -dictionary or -level | TCL LOOKUP INDEX,bad option \"-x\": must be -header or -level | TCL LOOKUP INDEX,bad option \"-x\": must be -header or -level | TCL LOOKUP INDEX,level must be 0 to 9 | TCL VALUE COMPRESSIONLEVEL,level must be 0 to 9 | TCL VALUE COMPRESSIONLEVEL,ok,ok,expected integer but got \"x\" | TCL VALUE INTEGER,bad option \"-level\": must be -dictionary | TCL LOOKUP INDEX",
+        "bad option \"-x\": must be -dictionary or -level | TCL LOOKUP INDEX,bad option \"-x\": must be -header or -level | TCL LOOKUP INDEX,bad option \"-x\": must be -header or -level | TCL LOOKUP INDEX,level must be 0 to 9 | TCL VALUE COMPRESSIONLEVEL,level must be 0 to 9 | TCL VALUE COMPRESSIONLEVEL,ok,ok,expected integer but got \"x\" | TCL VALUE NUMBER,bad option \"-level\": must be -dictionary | TCL LOOKUP INDEX",
     }) |v, want| {
         var it: Interp = undefined;
         try it.init(std.testing.allocator);
