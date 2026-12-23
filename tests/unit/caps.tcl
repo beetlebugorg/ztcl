@@ -260,3 +260,20 @@ foreach s {foo {foo; foo} {for {set i 0} {$i < 10} {incr i} {foo}}} {
 }
 interp delete c
 set r} {1 1 1} -allow interp
+
+# A read of a pipe sends no output of the same channel: it stays in the
+# buffer until a flush, as in Tcl. The reads and the writes of a file share
+# one place, so a read of a file sees the output.
+test {a read of a two-way pipe leaves the output in its buffer (#2618)} {set f [open |cat r+]
+fconfigure $f -blocking 0 -buffering full -translation lf
+puts $f hi
+set r [list [gets $f] [read $f]]
+exec sleep 0.2
+lappend r {*}[gets $f] {*}[read $f]
+lappend r flush
+puts $f end
+flush $f
+fconfigure $f -blocking 1
+lappend r [gets $f] [gets $f]
+close $f
+set r} {{} {} flush hi end} -allow channels,exec -needs posix -notclsh {the test needs cat and sleep}
