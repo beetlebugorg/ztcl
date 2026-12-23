@@ -1,0 +1,1 @@
+- **A release tag made outside main fails at once**: the release workflow checks, before it builds anything, that the commit of the tag has one parent on main and adds only the generated bindings, as `tools/release/tag.tcl` makes it.

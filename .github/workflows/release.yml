@@ -63,6 +63,24 @@ jobs:
       # A dry run can take a branch (main), so a release is checked
       # before its tag.
       - run: test "$DRY_RUN" = true || echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9]+)?)?$'
+      # The commit of the tag must be the commit of tools/release/tag.tcl:
+      # one parent on main, and only the generated files added. A wrong tag
+      # fails here, before each build. This is a guard against a mistake.
+      # For the push of a tag, GitHub runs the release.yml of the tag, so a
+      # tag on a commit whose release.yml has no such job is not checked:
+      # only a rule of GitHub for the tags v* closes that.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: env.DRY_RUN != 'true'
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check that the tag was made from main by tools/release/tag.tcl
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -eu
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          git fetch -q origin "refs/tags/$TAG:refs/tags/$TAG"
+          tclsh tools/release/check-tag.tcl "$TAG" origin/main
 
   test:
     name: Test
