@@ -1155,7 +1155,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     const space = if (ns_in) |n| std.mem.trimStart(u8, n, ":") else std.fmt.bufPrint(&name_buf, "oo::Obj{d}", .{id}) catch unreachable;
     if (ns_in != null and it.spaces.names.contains(space)) return it.fail("can't create namespace \"{s}\": already exists", .{ns_in.?});
     var key = if (name_in) |n| try it.qualify(n) else space;
-    if (name_in != null and it.commands.contains(key)) return it.failCode("TCL OO OVERWRITE_OBJECT", "can't create object \"{s}\": command already exists with that name", .{name_in.?});
+    if (name_in != null) if (it.commands.get(key)) |c| if (!@import("ns.zig").unseen(it, key, c)) return it.failCode("TCL OO OVERWRITE_OBJECT", "can't create object \"{s}\": command already exists with that name", .{name_in.?});
     const fresh = !it.spaces.names.contains(space);
     const o = try a.create(Object);
     it.making_obj_ns = true;
@@ -1458,7 +1458,8 @@ fn implName(it: *Interp, m: *const Method) Error![]const u8 {
 }
 
 /// Ends the objects of a namespace that goes away: an object with this
-/// namespace, and with a `prefix`, each object with a command below it.
+/// namespace, and with a `prefix`, each object with a command below it. An
+/// ended namespace of the same name that still runs keeps its objects.
 pub fn namespaceGone(it: *Interp, space: []const u8, prefix: ?[]const u8) Error!void {
     const st: *State = @ptrCast(@alignCast(it.oo orelse return));
     var i: usize = 0;
@@ -1467,7 +1468,7 @@ pub fn namespaceGone(it: *Interp, space: []const u8, prefix: ?[]const u8) Error!
             i += 1;
             continue;
         };
-        const inside = eql(o.ns, space) or if (prefix) |p| std.mem.startsWith(u8, o.ns, p) or std.mem.startsWith(u8, o.name, p) else false;
+        const inside = eql(o.ns, space) or if (prefix) |p| std.mem.startsWith(u8, o.ns, p) or std.mem.startsWith(u8, o.name, p) and !@import("ns.zig").ofOlder(it, objCmd, o) else false;
         if (inside and canEnd(o) and o != st.object_class and o != st.class_class) {
             try destroy(it, st, o, true, .last);
             i = 0;

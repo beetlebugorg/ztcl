@@ -6292,6 +6292,24 @@ test "the namespaces of TclOO are there before the first object (#2599)" {
     });
 }
 
+test "a namespace that a script makes again while the old one runs (#2599)" {
+    try checkOo(&.{
+        // Two loads from the inside: the last namespace stays.
+        .{ "proc load v {catch {namespace delete ::n}; namespace eval ::n {proc q {} {return hi}; proc w {} {load 2; load 3; q}}}; load 1; n::w; list [catch {n::q} m] $m [namespace exists n]", "0 hi 1", null },
+        // The delete of the new one runs its traces at once, with a
+        // coroutine that waits in the old one.
+        .{ "set log {}; namespace eval n {proc w {} {yield; yield}}; coroutine c n::w; namespace delete n; namespace eval n {proc p {} {}; trace add command p delete {apply {args {lappend ::log gone}}}}; namespace delete n; lappend log after; c; lappend log resumed; rename c {}; set log", "gone after resumed", null },
+        // The end of the new one leaves the commands of the old one.
+        .{ "namespace eval n {proc w {} {yield; p}; proc p {} {return P}}; coroutine c n::w; namespace delete n; namespace eval n {proc q {} {}}; namespace delete n; c", "P", null },
+        // Each has an object of the same name, with its own end.
+        .{ "set log {}; oo::class create C {destructor {lappend ::log d}; method m {} {return m}}; proc load v {catch {namespace delete n}; namespace eval n {C create o; proc w {} {yield; yield}}}; load 1; coroutine c n::w; load 2; lappend log 2; load 3; lappend log 3; c; c; list $log [n::o m]", "{2 d 3 d} m", null },
+        // The end of the object deletes the namespace that the method runs in.
+        .{ "oo::class create C {method m {} {namespace delete [namespace current]; list [catch {n2} r] $r}; destructor {proc n2 {} {return n2}}}; C create o; o m", "0 n2", null },
+        // An ended namespace with a coroutine in each: all end.
+        .{ "for {set i 0} {$i < 5} {incr i} {namespace eval n {proc w {} {yield}}; coroutine c$i n::w; namespace delete n}; namespace eval n {proc q {} {return q}}; for {set i 0} {$i < 5} {incr i} {c$i}; list [n::q] [info commands n::*]", "q ::n::q", null },
+    });
+}
+
 test "the namespaces of the frames of a waiting coroutine are counted (#2599)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -6299,11 +6317,12 @@ test "the namespaces of the frames of a waiting coroutine are counted (#2599)" {
     _ = try it.eval("namespace eval a::b {proc w {} {yield; g}; proc g {} {yield}}; proc g {} {while 1 yield}");
     _ = try it.eval("coroutine x g; coroutine y a::b::w; coroutine z a::b::w");
     // `a` and `a::b`; the global namespace has no count.
-    try std.testing.expectEqual(2, it.coro_spaces.count());
     try std.testing.expect(@import("coro.zig").canHold(&it, "a"));
+    try std.testing.expectEqual(2, it.coro_spaces.count());
     try std.testing.expect(!@import("coro.zig").canHold(&it, "b"));
     // One coroutine waits in another proc, one ends, and one is deleted.
     _ = try it.eval("y; z; x; z; rename y {}");
+    try std.testing.expect(!@import("coro.zig").canHold(&it, "a"));
     try std.testing.expectEqual(0, it.coro_spaces.count());
     try std.testing.expect(!it.coro_uncounted);
 }

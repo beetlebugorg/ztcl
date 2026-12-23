@@ -967,6 +967,8 @@ pub const Interp = struct {
     /// namespace name (`coro.holdSpaces`), and true when it is not complete.
     coro_spaces: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     coro_uncounted: bool = false,
+    /// The coroutines that started to wait after the last count.
+    coro_new: std.ArrayListUnmanaged(*coro.Coro) = .empty,
     /// The count of `zlib stream` commands made in this interpreter: it names them.
     zlib_streams: u32 = 0,
     coro_stacks: std.ArrayList([]u8) = .empty,
