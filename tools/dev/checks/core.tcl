@@ -42,6 +42,12 @@ check lander core {
     sh [shellQuote [runner]] --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 }
 
+# The Docs proof of the lander: two failed runs of one tip of a branch
+# start no more runs, also when main moves.
+check docs-proof core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/docs-proof.tcl
+}
+
 # The issues of the commits of a land: "Closes #N" and "Closes REPO#N" of
 # the repo of the work (ztcl#2527).
 check land-issues core {

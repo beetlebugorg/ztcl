@@ -110,8 +110,16 @@ proc dev::lander::proof {c name} {
         "completed success" { return "" }
         completed* {
             # A change on main can fix the failure: when main moved, the
-            # rebased branch is another commit, and it gets a new run.
+            # rebased branch is another commit, and it gets a new run. Two
+            # failed runs of one tip of the branch stop the runs, so a
+            # branch that fails in each run starts no run on each move of
+            # main. A new tip of the branch starts again.
             if {[git $c rev-parse q] ne $sha} {
+                set fails $st.fails
+                if {[file exists $fails]} {
+                    return "docs run failed twice on check/$name: no new run until a new tip of $name"
+                }
+                dev::write $fails 1\n
                 file delete $st
                 return [proof $c $name]
             }
