@@ -661,6 +661,11 @@ test "http: the limits of the headers of a reply" {
         \\get "" [string repeat "\r\n" 25000]
         \\get "${c}2;" [string repeat x 50000]
         \\get "${c}0\r\n" [string repeat "X: [string repeat y 996]\r\n" 50]
+        \\# The empty lines of a chunked body count. This header ends 500
+        \\# bytes below the limit of all lines.
+        \\set near "${h}Transfer-Encoding: chunked\r\n[string repeat "X: [string repeat y 59995]\r\n" 17]"
+        \\append near "X: [string repeat y [expr {1048576 - 500 - [string length $near] - 7}]]\r\n\r\n"
+        \\get $near [string repeat "\r\n" 300]
         \\# Below the limits.
         \\foreach n {65500 70000} {
         \\    set srv [serve "${h}X: [string repeat y $n]\r\nContent-Length: 0\r\n\r\n"]
@@ -669,8 +674,17 @@ test "http: the limits of the headers of a reply" {
         \\    lappend out [http::status $t]
         \\    close $srv
         \\}
-        \\set r [list [lsort -unique [lrange $out 0 13]] {*}[lrange $out 14 end]]
-    , "{error {header too large}} ok error");
+        \\# The one empty line at the end of each chunk does not count.
+        \\# A close with the request not read cuts the reply.
+        \\proc once {reply s a p} {fconfigure $s -translation binary -blocking 0; fileevent $s readable [list send $reply $s]}
+        \\proc send {reply s} {read $s; puts -nonewline $s $reply; close $s}
+        \\set srv [listen [list once "$near[string repeat "1\r\nx\r\n" 300]0\r\n\r\n"]]
+        \\set t [http::geturl $url -command {set ::done}]
+        \\vwait ::done
+        \\lappend out [http::status $t] [string length [http::data $t]]
+        \\close $srv
+        \\set r [list [lsort -unique [lrange $out 0 15]] {*}[lrange $out 16 end]]
+    , "{error {header too large}} ok error ok 300");
 }
 
 test "http: a letter outside ASCII in the path of a URL" {

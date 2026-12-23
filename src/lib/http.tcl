@@ -1159,13 +1159,15 @@ proc http::Body {token} {
 }
 
 # Reads chunks: a size line, the data, and the end of the line, until
-# the chunk of size 0 and its trailer.
+# the chunk of size 0 and its trailer. state(chunk) is the count of bytes
+# that are left of the data of a chunk, -1 before a size line, -3 before
+# the line end of the data of a chunk, and -2 in the trailer.
 proc http::Chunks {token} {
     variable $token
     upvar 0 $token state
     set sock $state(sock)
     while {1} {
-        if {$state(chunk) == -1} {
+        if {$state(chunk) == -1 || $state(chunk) == -3} {
             set n [gets $sock line]
             if {$n < 0} {
                 if {[chan pending input $sock] > 65536} {
@@ -1175,7 +1177,14 @@ proc http::Chunks {token} {
                 break
             }
             set line [string trim $line]
-            if {$line eq ""} continue
+            if {$line eq ""} {
+                # One empty line ends the data of a chunk. Each other one
+                # counts as a line of the headers, so a server that sends
+                # only empty lines reaches the limit.
+                if {$state(chunk) == -1 && [Large $token $n]} return
+                set state(chunk) -1
+                continue
+            }
             if {![regexp {^([0-9a-fA-F]{1,15})[ \t]*(?:;.*)?$} $line -> hex] || ![scan $hex %llx size]} {
                 Finish $token "bad chunk size \"$line\""
                 return
@@ -1204,7 +1213,7 @@ proc http::Chunks {token} {
             Store $token $block
             Progress $token
             if {![Active $token]} return
-            if {$state(chunk) == 0} {set state(chunk) -1}
+            if {$state(chunk) == 0} {set state(chunk) -3}
         }
     }
     if {[eof $sock]} {
