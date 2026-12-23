@@ -89,7 +89,7 @@ jobs:
           git config user.name "Jeremy Collins"
           git config user.email jeremy.collins@beetlebug.org
           mkdir -p handoff
-          printf 'work %s\nrepos {ztcl %s}\nidentity {Jeremy Collins <jeremy.collins@beetlebug.org>}\n' "$RUNNER_TEMP/lander" "$PWD" > "$RUNNER_TEMP/lander.tcl"
+          printf 'work %s\nrepos {ztcl %s}\nidentity {Jeremy Collins <jeremy.collins@beetlebug.org>}\nagents beetlebug-\n' "$RUNNER_TEMP/lander" "$PWD" > "$RUNNER_TEMP/lander.tcl"
           start=$(date +%s)
           DEV_LANDER="$RUNNER_TEMP/lander.tcl" ./dev lander once ztcl -check handoff/verdicts.txt
           cat handoff/verdicts.txt >> "$GITHUB_STEP_SUMMARY"
@@ -140,7 +140,7 @@ jobs:
         run: |
           git config user.name "Jeremy Collins"
           git config user.email jeremy.collins@beetlebug.org
-          printf 'work %s\nrepos {ztcl %s}\nidentity {Jeremy Collins <jeremy.collins@beetlebug.org>}\nnext {%s}\n' "$PWD/.dev/lander" "$PWD" "${NEXT:-the next release}" > "$RUNNER_TEMP/lander.tcl"
+          printf 'work %s\nrepos {ztcl %s}\nidentity {Jeremy Collins <jeremy.collins@beetlebug.org>}\nagents beetlebug-\nnext {%s}\n' "$PWD/.dev/lander" "$PWD" "${NEXT:-the next release}" > "$RUNNER_TEMP/lander.tcl"
           before=$(git rev-parse origin/main)
           DEV_LANDER="$RUNNER_TEMP/lander.tcl" ./dev lander once ztcl -publish handoff/verdicts.txt
           tail -20 .dev/lander/lander-events.log >> "$GITHUB_STEP_SUMMARY" || true

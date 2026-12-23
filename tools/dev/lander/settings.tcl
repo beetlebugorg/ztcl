@@ -17,6 +17,9 @@
 #   identity
 #           "NAME <EMAIL>": the author and the committer of each commit that
 #           lands (default "": no check)
+#   agents  the start of the names of the GitHub Apps of the agents, such as
+#           "beetlebug-". The author of a commit can be such an agent too,
+#           with the owner as the co-author (default "": no agent)
 #
 # A missing key takes its default. dev::lander::setting NAME gives a value.
 
@@ -37,7 +40,7 @@ proc dev::lander::loadSettings {} {
     variable settingsTime
     set work [file join [dev::path] .dev lander]
     set s [dict create work $work events "" next "the next release" \
-        repos [dict create ztcl [dev::path]] ignore {} identity ""]
+        repos [dict create ztcl [dev::path]] ignore {} identity "" agents ""]
     set f [settingsFile]
     set settingsTime ""
     if {$f ne "" && [file exists $f]} {

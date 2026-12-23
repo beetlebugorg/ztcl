@@ -38,7 +38,7 @@ Use US English. Write a number of five or more digits with commas between the gr
 
 ## Commit messages
 
-Keep the subject under 72 characters. Wrap the body at 72. Give what changed and the one fact a reviewer needs. The last line is `Agent: NAME (ROLE)`, for the agent that made the change. Add no other attribution trailers, no session links, and no references to ignored paths.
+Keep the subject under 72 characters. Wrap the body at 72. Give what changed and the one fact a reviewer needs. The last line is `Agent: NAME (ROLE)`, for the agent that made the change. Git adds the owner as the co-author by itself. Add no other attribution trailers, no session links, and no references to ignored paths.
 
 ## PR bodies
 

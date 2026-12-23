@@ -249,6 +249,7 @@ The settings of the host are not in git. The file `$DEV_LANDER`, else `~/.config
 - `repos`: each repository name and its checkout.
 - `ignore`: the branches that never land.
 - `identity`: `NAME <EMAIL>`, the author and the committer of each commit that lands. With no key, the lander does not check them.
+- `agents`: the start of the names of the GitHub Apps of the agents, such as `beetlebug-`. Such an agent can be the author too, and then the commit needs a line `Co-authored-by` with the owner.
 
 The file `tools/dev/lander/settings.tcl` names the default of each key. `tests/dev/lander.tcl` (the check `lander`) runs the passes on a test repository with a bare origin.
 

@@ -87,7 +87,7 @@ proc branch {name msg files {link ""}} {
 }
 
 set settings [file join $tmp settings.tcl]
-wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\nidentity {Test <test@example.org>}\n"
+wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\nidentity {Test <test@example.org>}\nagents my-\n"
 set env(DEV_LANDER) $settings
 
 proc dev {args} {
@@ -135,10 +135,30 @@ set env(GIT_AUTHOR_NAME) Robot
 branch hold/author "Add h" [list changes/h.md "H.\n"]
 unset env(GIT_AUTHOR_NAME)
 branch hold/clean "Add j" [list changes/j.md "J.\n"]
+# An agent is the author by the address of its GitHub App, with a co-author.
+set co "\n\nCo-authored-by: Test <test@example.org>"
+foreach {b name mail text committer} {
+    agent Ann 12+my-ann[bot]@users.noreply.github.com co Ann
+    agentalone Ann 12+my-ann[bot]@users.noreply.github.com {} Test
+    agentother Ann 12+my-bob[bot]@users.noreply.github.com co Test
+    agentforeign Ann 12+your-ann[bot]@users.noreply.github.com co Test
+    agentmail Ann 12+my-ann[bot]@example.com co Test
+    agentcommit Ann 12+my-ann[bot]@users.noreply.github.com co Bob
+} {
+    set env(GIT_AUTHOR_NAME) $name; set env(GIT_AUTHOR_EMAIL) $mail; set env(GIT_COMMITTER_NAME) $committer
+    branch hold/$b "Add $b[expr {$text eq "co" ? $co : ""}]" [list changes/$b.md "K.\n"]
+    unset env(GIT_AUTHOR_NAME) env(GIT_AUTHOR_EMAIL) env(GIT_COMMITTER_NAME)
+}
 foreach {b rc0 why} {
     committer 1 "*the committer of * is Robot <test@example.org>, not Test*"
     author 1 "*the author of * is Robot <test@example.org>, not Test*"
     clean 0 *
+    agent 0 *
+    agentalone 1 "* of Ann has no line Co-authored-by: Test <test@example.org>*"
+    agentother 1 "*the author of * is Ann *my-bob*"
+    agentforeign 1 "*the author of * is Ann *your-ann*"
+    agentmail 1 "*the author of * is Ann *example.com*"
+    agentcommit 1 "*the committer of * is Bob *"
 } {
     lassign [dev lander check t origin/main origin/hold/$b] rc out
     check "identity: $b" [list $rc [string match $why $out]] [list $rc0 1]

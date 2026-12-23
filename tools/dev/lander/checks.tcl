@@ -80,17 +80,41 @@ dev::lander::rule symlink * {
     return ""
 }
 
+# The name of the agent when AUTHOR is "Name <NUMBER+PREFIXname[bot]@...>" of
+# GitHub with the prefix of the setting `agents`, else "".
+proc dev::lander::agentOf {author} {
+    set prefix [setting agents]
+    if {$prefix eq "" || ![regexp {^([A-Z][a-z]+) <[0-9]+\+([a-z0-9-]+)\[bot\]@users\.noreply\.github\.com>$} $author -> name app]} { return "" }
+    return [expr {$app eq "$prefix[string tolower $name]" ? $name : ""}]
+}
+
+# True when commit SHA of change C names WHO in a line Co-authored-by.
+proc dev::lander::coAuthored {c sha who} {
+    foreach l [split [git $c log -1 --format=%B $sha] \n] {
+        if {[regexp -nocase {^co-authored-by:\s*(.*\S)} $l -> got] && $got eq $who} { return 1 }
+    }
+    return 0
+}
+
 dev::lander::rule identity * {
     # The author and the committer of each commit are the identity of the
     # settings. A session with its own committer in the environment put two
     # commits under another name on main on 2026-12-21.
+    # An agent is the author of its own commits: the address of its GitHub App,
+    # with the prefix of the setting `agents`. The owner is the co-author then.
     set want [setting identity]
     if {$want eq ""} { return "" }
     foreach l [split [git $c log "--format=%h%x09%an <%ae>%x09%cn <%ce>" [range $c]] \n] {
         lassign [split $l \t] sha author committer
         if {$sha eq ""} continue
-        if {$author ne $want} { return "the author of $sha is $author, not $want" }
-        if {$committer ne $want} { return "the committer of $sha is $committer, not $want" }
+        set agent [agentOf $author]
+        if {$author ne $want && $agent eq ""} { return "the author of $sha is $author, not $want" }
+        if {$agent ne "" && ![coAuthored $c $sha $want]} { return "$sha of $agent has no line Co-authored-by: $want" }
+        # An agent keeps the address of the owner as the committer.
+        regexp {<.*>$} $want mail
+        if {$committer ne $want && ($agent eq "" || $committer ne "$agent $mail")} {
+            return "the committer of $sha is $committer, not $want"
+        }
     }
     return ""
 }
