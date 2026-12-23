@@ -515,7 +515,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
 /// Writes the command component of WASI 0.3.2 with the app payload.
 fn componentApp(io: Io, a: std.mem.Allocator, env: anytype, base: ?[]const u8, nat: Native, entries: []const wb.Entry, output: []const u8, out: *Io.Writer) !u8 {
     if (nat.allow.len > 0 and tcl.interp.Capability.parse(nat.allow) == null) {
-        try out.print("ztcl build: unknown capability in \"{s}\"\n", .{nat.allow});
+        try tcl.scriptallow.unknown(out, "ztcl build: ", nat.allow);
         return 2;
     }
     const cwd = Io.Dir.cwd();
@@ -564,7 +564,7 @@ fn native(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, entries: []co
         return 2;
     }
     if (nat.allow.len > 0 and tcl.interp.Capability.parse(nat.allow) == null) {
-        try out.print("ztcl build: unknown capability in \"{s}\"\n", .{nat.allow});
+        try tcl.scriptallow.unknown(out, "ztcl build: ", nat.allow);
         return 2;
     }
     const cwd = Io.Dir.cwd();
