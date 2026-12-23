@@ -403,7 +403,19 @@ fn lessThan(_: void, x: []const u8, y: []const u8) bool {
 
 /// The point of a mount from a script word: `app`, `/app`, or
 /// `//zipfs:/app` give `app`. Gives null for a bad point.
-fn pointOf(it: *Interp, word: []const u8) Error!?[]const u8 {
+/// A path that zipfs gets on Windows, as tclZipfs.c reads it there: `\\`
+/// is a separator, and with `drive` a drive letter first goes away
+/// (zipfs-canonical-drivepath, zipfs-mount-basic-on-bslash).
+fn winForm(a: std.mem.Allocator, path: []const u8, drive: bool) error{OutOfMemory}![]const u8 {
+    if (comptime @import("builtin").os.tag != .windows) return path;
+    const out = try a.dupe(u8, path);
+    std.mem.replaceScalar(u8, out, '\\', '/');
+    if (drive and out.len >= 2 and std.ascii.isAlphabetic(out[0]) and out[1] == ':') return out[2..];
+    return out;
+}
+
+fn pointOf(it: *Interp, word0: []const u8) Error!?[]const u8 {
+    const word = try winForm(it.alloc(), word0, false);
     const full = if (isOurs(word)) word else try std.mem.concat(it.alloc(), u8, &.{ root, word });
     const ps = try parts(it, full);
     const joined = try std.mem.join(it.alloc(), "/", ps);
@@ -577,7 +589,8 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
     const a = it.alloc();
     if (eql(u8, sub, "canonical")) {
         if (argv.len < 3 or argv.len > 4) return it.wrongArgs("zipfs canonical ?mountpoint? filename");
-        const file = try it.str(argv[argv.len - 1]);
+        const file0 = try it.str(argv[argv.len - 1]);
+        const file = if (isZipPath(file0)) file0 else try winForm(a, file0, true);
         var base: []const u8 = root;
         if (argv.len == 4) {
             const m = try it.str(argv[2]);

@@ -1,0 +1,1 @@
+- **zipfs on Windows reads `\` as a separator and drops a drive letter**, as Tcl does there: `zipfs canonical X:\foo\bar` is `//zipfs:/foo/bar`, and `zipfs mount ARCHIVE \testmount` mounts at `//zipfs:/testmount`, where it gave "bad mount point".
