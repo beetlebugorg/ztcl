@@ -15,6 +15,7 @@ fail	cmdAH.test/cmdAH-2[789].*	could not read "[^"]*([cC][oO][nN])(\.txt)?": per
 fail	binary.test/binary-76.2	couldn't open "NUL": permission denied	design	on Windows the jail of a root refuses the devices of Windows, NUL too
 fail	fileSystem.test/filesystem-1.2[02]	couldn't access "//name/	design	on Windows a share (//name/foo) is outside the root folder, so its paths are refused
 fail	socket.test/socket-14.13	the network policy does not allow the host "255.255.255.255"	design	the network policy of the suite allows the loopback addresses only; the test opens a broadcast socket
+fail	clock.test/clock-49.2*	invalid command name "::tcl::clock::GuessWindowsTimeZone"	internals	the test replaces the table ::tcl::clock::WinZoneInfo of clock.tcl and calls GuessWindowsTimeZone; ztcl reads the zone of Windows in Zig, with no such table
 fail	exec.test/exec-20.*	a program path must be a full path or a bare name	platform	on Windows the test runs a batch file it writes in the root folder; ztcl runs a file of the root folder only from the list of --exec-allow-root
 fail	exec.test/exec-win-[23].*	a program path must be a full path or a bare name	platform	on Windows the test runs a program it writes in the root folder; ztcl runs a file of the root folder only from the list of --exec-allow-root
 fail	exec.test/exec-win-[67].*	no such file or directory	platform	on Windows chcp and attrib are programs of the system outside the --exec-allow list of the suite
