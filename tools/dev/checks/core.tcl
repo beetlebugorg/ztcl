@@ -82,6 +82,12 @@ check dev-load core {
     sh [shellQuote [file join [pwd] dev]] help
 }
 
+# The proof that a split of Zig files only moves code finds each kind of
+# loss.
+check split-check core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/split-check.tcl
+}
+
 # The size of each Zig file of src/: 2,000 lines, or the row of
 # tools/build/file-size.tsv (ztcl#537).
 check file-size core {

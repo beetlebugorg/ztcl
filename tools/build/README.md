@@ -80,3 +80,17 @@ zig build image-sample -- OUT
 ```
 
 Not run here: the check needs the readers of FAT and squashfs of the system. Run `./dev check run image-writers`.
+
+## split-check.tcl
+
+Proves that a split of Zig files moves code and changes nothing: each function, constant, and test is there the same number of times, with the same text and the same comments. A test that is gone and a file that the list of the tests does not name are errors. So is a name in moved code that means another declaration in the new file: the compiler does not find it when the two have the same type.
+
+```sh
+ztcl --allow file,channels,exec,env --tclsh tools/build/split-check.tcl origin/main
+```
+
+```text
+split-check: 24 files, 480 declarations, 0 differences, 97 more imports and names
+```
+
+The text says nothing about a helper that only Windows or macOS uses. Compile the tests for them too: `zig build test-bin -Dtarget=x86_64-windows` and `-Dtarget=aarch64-macos`.
