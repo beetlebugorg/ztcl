@@ -1070,6 +1070,14 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
     c.wbuf.clearRetainingCapacity();
 }
 
+/// Writes the output before a read of the same channel. The reads and the
+/// writes of a file share one place, so the read must see the output. A
+/// pipe or a socket has two ways, and its output stays in the buffer until
+/// a flush, as in Tcl (io-36.1.1).
+fn flushForRead(it: *Interp, c: *Channel) Error!void {
+    if (c.kind == .file or c.kind == .udp) try flushOut(it, c);
+}
+
 pub fn flushChannel(it: *Interp, c: *Channel) Error!void {
     return flushOut(it, c);
 }
@@ -2406,7 +2414,7 @@ fn dropAutoLf(c: *Channel, unit: usize) void {
 fn readLine(it: *Interp, c: *Channel) Error!Line {
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     try notCopying(it, c, true, false, "reading");
-    try flushOut(it, c);
+    try flushForRead(it, c);
     c.blocked = false;
     clearEof(c);
     var scan: usize = c.rpos;
@@ -2567,7 +2575,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = try find(it, args[0]);
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     try notCopying(it, c, true, false, "reading");
-    try flushOut(it, c);
+    try flushForRead(it, c);
     c.blocked = false;
     clearEof(c);
     var want: ?usize = null;
@@ -2685,7 +2693,7 @@ pub fn readBytes(it: *Interp, v: Value, dst: []u8) Error!usize {
         return it.fail("channel \"{s}\" needs -translation binary", .{c.name});
     }
     try notCopying(it, c, true, false, "reading");
-    try flushOut(it, c);
+    try flushForRead(it, c);
     c.blocked = false;
     clearEof(c);
     var got: usize = 0;
