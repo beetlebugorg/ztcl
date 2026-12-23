@@ -1,0 +1,1 @@
+- **The steps of a release close its milestone**, so the lander names the right version in "ships in".
