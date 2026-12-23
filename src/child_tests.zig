@@ -268,6 +268,29 @@ test "the memory count of a child does not depend on the lists that its parent p
     try std.testing.expectEqual(try childListCount(false), try childListCount(true));
 }
 
+test "the memory limit of a child does not count the values of a call that ended (#2624)" {
+    const procs =
+        \\proc fill n {set l {}; for {set k 0} {$k < $n} {incr k} {lappend l [string repeat [format %c [expr {65 + $k % 26}]] 1000]}; llength $l}
+        \\proc more n {fill $n; set l {}; for {set k 0} {$k < $n} {incr k} {lappend l [string repeat [format %c [expr {65 + $k % 26}]] 1000]}; llength $l}
+    ;
+    // Each list has about 9 MB, and the limit has room for one of them.
+    // `more` makes its list after the call that made the first one ended.
+    for ([_][]const u8{ "fill 9000", "fill 9000; fill 9000", "more 9000" }) |script| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        _ = try it.eval("interp create c");
+        const c = try @import("child.zig").resolve(&it, .{ .str = "c" });
+        _ = try c.eval(procs);
+        _ = try it.eval("interp limit c memory -value 16000000");
+        for (0..6) |_| {
+            const cmd = try std.fmt.allocPrint(it.alloc(), "list [catch {{c eval {{{s}}}}} m] $m", .{script});
+            try std.testing.expectEqualStrings("0 9000", try it.str(try it.eval(cmd)));
+        }
+    }
+}
+
 test "two small children share the 4 KB carriers of their sub-pages, each with its own count (#2534)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

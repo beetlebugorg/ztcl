@@ -117,6 +117,15 @@ pub inline fn scrubBase(it: *Interp) void {
     if (host_margin + scrub_bytes < it.max_native) scrubStack();
 }
 
+/// Writes zeros on the native stack that a call that ended used, and
+/// clears `scrub_due` (`callProcEnd`).
+pub noinline fn scrubCall(it: *Interp) void {
+    @branchHint(.cold);
+    it.scrub_due = false;
+    if (comptime @import("builtin").cpu.arch.isWasm()) return;
+    if (it.native_base -| @frameAddress() + scrub_bytes < it.max_native) scrubStack();
+}
+
 pub noinline fn scrubStack() void {
     var buf: [scrub_bytes]u8 = undefined;
     @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
@@ -126,6 +135,8 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     @branchHint(.cold);
     const heap_mod = @import("../heap.zig");
     const h = it.heap;
+    it.scrub_due = true;
+    it.scrub_leave = true;
     var root = it;
     while (root.parent) |p| root = p;
     if (it.meter != null) @import("../meter.zig").sync(it);

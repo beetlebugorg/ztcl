@@ -167,6 +167,19 @@ pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cm
     return it.procTail(it.runProcFast(p, bc, argv, site), site, argv);
 }
 
+/// `callProcFast` from a frame that runs on after the call. When the call
+/// reached a memory check, the native stack that it used gets zeros: a
+/// later call at that depth has slots that it did not write yet, and an
+/// old word there kept a dead value of this call alive. A child was so
+/// stopped at its memory limit for a list of a call that had ended
+/// (ztcl#2624). The check comes at most once for each MiB that the
+/// script takes, so a call that takes little memory pays one test.
+pub inline fn callProcEnd(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
+    const r = it.callProcFast(p, argv, site);
+    if (it.scrub_due) it.scrubCall();
+    return r;
+}
+
 /// The end of a proc call with the result `r`: a tail call that the
 /// proc scheduled runs in the frame of the caller, but only after a
 /// result with no error (Tcl: `TclNRTailcallEval`). `argv` has the words
