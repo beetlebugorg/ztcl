@@ -3,6 +3,7 @@
 //!   zig build jit-fuzz -- [--seed N] [--count N] [--seconds N] [--tier2]
 //!                         [--stress N] [--expect-diff] [--out DIR]
 //!                         [--corpus DIR ...] [--replay FILE] [--mem-runs N]
+//!                         [--known]
 //!
 //! A seed gives one random Tcl program. A small generator of
 //! pseudo-random numbers (splitmix64) gives the choices, so the same seed
@@ -39,6 +40,11 @@
 //!
 //! `--mem-runs N` gives each program N runs with a random memory limit in
 //! place of one. The runs after the first use each JIT mode in turn.
+//!
+//! `--known` goes on after a difference of the known kind, and counts it:
+//! both runs stopped at the memory limit with the same error, at another
+//! place (`limitPlace`), or one of them ended and the limit is at the edge
+//! of the program (`limitEdge`).
 //!
 //! `--replay FILE` runs a file of `--out` again: the reference and the
 //! mode of its first line, with the compute limit, the memory limit, and
@@ -1023,6 +1029,25 @@ fn runOnce(a: Allocator, text: []const u8, mode: Mode, cfg: Config, out: *std.Ar
     }
 }
 
+/// True when two results differ only in the place where the run stopped
+/// at the memory limit: the same error, and the output of one run starts
+/// with the output of the other. The heap of the host decides if a block
+/// can grow in place, so the count of the memory at the limit depends on
+/// the runs before, also with no JIT (ztcl#2608). A value of the program
+/// that differs is no such case.
+fn limitPlace(ref: []const u8, got: []const u8) bool {
+    const stop = "error TclError: the script used too much memory\n";
+    if (!std.mem.startsWith(u8, ref, stop) or !std.mem.startsWith(u8, got, stop)) return false;
+    const mark = "\nsteps: ";
+    const out = "\noutput:\n";
+    const ra = std.mem.indexOf(u8, ref, mark) orelse return false;
+    const ga = std.mem.indexOf(u8, got, mark) orelse return false;
+    if (!std.mem.eql(u8, ref[0..ra], got[0..ga])) return false;
+    const ro = ref[(std.mem.indexOfPos(u8, ref, ra, out) orelse return false) + out.len ..];
+    const go = got[(std.mem.indexOfPos(u8, got, ga, out) orelse return false) + out.len ..];
+    return std.mem.startsWith(u8, ro, go) or std.mem.startsWith(u8, go, ro);
+}
+
 const Fuzz = struct {
     a: Allocator,
     io: Io,
@@ -1030,6 +1055,9 @@ const Fuzz = struct {
     cfg: Config,
     out_dir: []const u8,
     expect_diff: bool,
+    /// `--known`: count the differences of `limitPlace` and go on.
+    known: bool = false,
+    places: u64 = 0,
     /// The count of runs with a random memory limit for each program.
     mem_runs: u32 = 1,
     /// The runs with a random memory limit that stopped at the limit.
@@ -1116,32 +1144,60 @@ const Fuzz = struct {
                 var y: Extra = .{};
                 try runOnce(f.a, text, m, f.cfg, &f.got, &y, false);
                 f.runs += 1;
-                if (std.mem.indexOf(u8, f.got.items, "too many nested evaluations") == null) return f.report(text, seed, label, m, f.cfg);
+                if (std.mem.indexOf(u8, f.got.items, "too many nested evaluations") == null and !try f.report(text, seed, label, m, f.cfg)) return false;
             }
             return true;
         }
         for (f.modes[1..]) |m| {
-            if (!try f.against(text, m, f.cfg)) return f.report(text, seed, label, m, f.cfg);
+            if (!try f.against(text, m, f.cfg) and !try f.report(text, seed, label, m, f.cfg)) return false;
         }
         var r = Rng.init(seed, 1);
         // A compute limit inside the run, and a memory limit inside the peak.
         const jm = f.modes[1 + @as(usize, @intCast(r.below(f.modes.len - 1)))];
         var c = f.cfg;
         c.steps = r.below(x.steps + 1);
-        if (!try f.pair(text, jm, c)) return f.report(text, seed, label, jm, c);
+        if (!try f.pair(text, jm, c) and !try f.report(text, seed, label, jm, c)) return false;
         const base: usize = 64 << 10;
         for (0..f.mem_runs) |k| {
             c = f.cfg;
             c.mem = base + @as(usize, @intCast(r.below(@max(x.peak, base) - base + 1)));
             // The later runs use each JIT mode in turn.
             const mm = if (k == 0) jm else f.modes[1 + k % (f.modes.len - 1)];
-            if (!try f.pair(text, mm, c)) return f.report(text, seed, label, mm, c);
+            if (!try f.pair(text, mm, c) and !try f.report(text, seed, label, mm, c)) return false;
             if (std.mem.indexOf(u8, f.ref.items, "too much memory") != null) f.mem_stops += 1;
         }
         return true;
     }
 
+    /// True when one run stopped at the memory limit and the other one
+    /// ended, and a limit at most 16 KiB away gives the interpreter the
+    /// same result as the mode, with the same steps and memory count. So
+    /// the limit is at the edge of the program. A limit that does not
+    /// stop the JIT at all is no such case.
+    fn limitEdge(f: *Fuzz, text: []const u8, c: Config) !bool {
+        const stop = "error TclError: the script used too much memory\n";
+        const ref_stop = std.mem.startsWith(u8, f.ref.items, stop);
+        if (ref_stop == std.mem.startsWith(u8, f.got.items, stop)) return false;
+        var near: std.ArrayList(u8) = .empty;
+        defer near.deinit(f.a);
+        var d: usize = 128;
+        while (d <= 16 << 10) : (d += 128) {
+            var cfg = c;
+            cfg.mem = if (ref_stop) c.mem +| d else c.mem -| d;
+            var x: Extra = .{};
+            try runOnce(f.a, text, f.modes[0], cfg, &near, &x, false);
+            if (std.mem.eql(u8, near.items, f.got.items)) return true;
+        }
+        return false;
+    }
+
+    /// Writes a difference to a file. True for a difference of the known
+    /// kind with `--known`: the run goes on.
     fn report(f: *Fuzz, text: []const u8, seed: u64, label: []const u8, m: Mode, c: Config) !bool {
+        if (f.known and (limitPlace(f.ref.items, f.got.items) or try f.limitEdge(text, c))) {
+            f.places += 1;
+            return true;
+        }
         f.diffs += 1;
         Io.Dir.cwd().createDirPath(f.io, f.out_dir) catch {};
         const path = try std.fmt.allocPrint(f.a, "{s}/diff-{s}.tcl", .{ f.out_dir, label });
@@ -1178,6 +1234,7 @@ const Fuzz = struct {
         std.debug.print("mean bytecode instructions compiled at threshold 0: {d:.1} in {d:.2} functions\n", .{ @as(f64, @floatFromInt(f.ins)) / pf, @as(f64, @floatFromInt(f.compiled)) / pf });
         std.debug.print("programs that reached the compute limit: {d}, the memory limit: {d}, the nesting limit (depth not compared): {d}\n", .{ f.stopped_steps, f.stopped_mem, f.deep });
         std.debug.print("runs with a random memory limit that stopped at the limit: {d}\n", .{f.mem_stops});
+        if (f.known) std.debug.print("runs that stopped at another place at the memory limit (known, ztcl#2608): {d}\n", .{f.places});
         std.debug.print("runs that reached the cap of 256 MiB (not compared): {d}\n", .{f.capped});
         if (f.t2_runs > 0) std.debug.print("tier 2: {d} loops compiled in {d} of {d} runs of the tier 2 modes, {d} exits\n", .{ f.t2_loops, f.t2_hit, f.t2_runs, f.t2_exits });
         if (f.marked == 0) return;
@@ -1203,7 +1260,7 @@ const usage =
     \\                [--expect-diff] [--out DIR] [--print N] [--verbose]
     \\                [--asm FILE] [--asm-a64 FILE] [--verify]
     \\                [--corpus DIR ...] [--write DIR] [--replay FILE]
-    \\                [--mem-runs N]
+    \\                [--mem-runs N] [--known]
     \\
 ;
 
@@ -1228,6 +1285,7 @@ pub fn main(init: std.process.Init) !void {
     var write_dir: ?[]const u8 = null;
     var replay_file: ?[]const u8 = null;
     var mem_runs: u32 = 1;
+    var known = false;
     var k: usize = 1;
     while (k < args.len) : (k += 1) {
         const arg: []const u8 = args[k];
@@ -1275,6 +1333,8 @@ pub fn main(init: std.process.Init) !void {
             verify_mode = true;
         } else if (std.mem.eql(u8, arg, "--verbose")) {
             verbose = true;
+        } else if (std.mem.eql(u8, arg, "--known")) {
+            known = true;
         } else if (std.mem.eql(u8, arg, "--expect-diff")) {
             expect_diff = true;
         } else {
@@ -1303,6 +1363,7 @@ pub fn main(init: std.process.Init) !void {
         .out_dir = out_dir,
         .expect_diff = expect_diff,
         .mem_runs = mem_runs,
+        .known = known,
     };
     defer f.ref.deinit(a);
     defer f.got.deinit(a);
@@ -1411,6 +1472,10 @@ fn replay(f: *Fuzz, path: []const u8) !bool {
     const end = std.mem.indexOf(u8, text, "\n# The reference:\n") orelse text.len;
     const prog = text[@min(nl + 1, end)..end];
     if (!try f.pair(prog, m, c)) {
+        if (f.known and (limitPlace(f.ref.items, f.got.items) or try f.limitEdge(prog, c))) {
+            std.debug.print("{s}: mode {s} differs from the reference only in the place of the memory limit\n", .{ path, m.name });
+            return true;
+        }
         std.debug.print("DIFF {s}: mode {s}\n# The reference:\n{s}\n# The mode:\n{s}\n", .{ path, m.name, f.ref.items, f.got.items });
         return false;
     }
