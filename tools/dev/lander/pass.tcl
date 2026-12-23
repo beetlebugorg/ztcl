@@ -242,6 +242,10 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         if {!$dry && $mode ne "check"} { githubFreeze $repo }
         if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
         set ignore [setting ignore]
+        # The signatures (lander/signatures.tcl): soft, read by the jobs
+        # that publish, from the commits as they were pushed.
+        set signatures [expr {$mode eq "check" ? "" : [setting signatures]}]
+        set warned [dict create]
         set landed {}; set skipped {}
         foreach b [split [git $c for-each-ref --sort=committerdate --format=%(refname:short) $pat] \n] {
             if {$b eq ""} continue
@@ -276,6 +280,9 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
                     event GONE $repo "$name (each commit is on main)"
                 }
                 continue
+            }
+            if {$signatures eq "soft"} {
+                dict set warned $name [list [signatureWarning $c $repo $tip] [issuesOf $c origin/main $tip]]
             }
             set why [rebase $c $b $before]
             if {$why eq "" && $mode eq "publish"} {
@@ -312,6 +319,11 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         if {![llength $landed]} { return {} }
         set issues [issuesOf $c $base]
         if {$dry} {
+            foreach name $landed {
+                if {[dict exists $warned $name] && [lindex [dict get $warned $name] 0] ne ""} {
+                    puts "dry: $name: [lindex [dict get $warned $name] 0]"
+                }
+            }
             puts "dry: would land [join $landed { }] on $repo; issues [join $issues { }]"
             return $landed
         }
@@ -324,11 +336,21 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         gitOrFail $c push -q origin HEAD:refs/heads/main
         set sha [git $c rev-parse --short=10 HEAD]
         event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
+        foreach name $landed {
+            if {[dict exists $warned $name] && [lindex [dict get $warned $name] 0] ne ""} {
+                event WARN $repo "$name [lindex [dict get $warned $name] 0]"
+            }
+        }
         if {[llength $issues] && ![catch {slug $repo} slug]} {
             foreach n $issues {
                 set text "Landed on main in $sha; ships in [nextOf $repo]."
                 set pics [shots $c $base HEAD $n $slug [git $c rev-parse HEAD]]
                 if {$pics ne ""} { append text "\n\n$pics" }
+                foreach name $landed {
+                    if {![dict exists $warned $name]} continue
+                    lassign [dict get $warned $name] warn ns
+                    if {$warn ne "" && $n in $ns} { append text "\n\n$name: $warn" }
+                }
                 catch {exec gh issue comment $n -R $slug -b $text 2>@1}
             }
         }

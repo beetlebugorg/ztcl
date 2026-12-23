@@ -16,9 +16,10 @@
 #                                 waiting branch, every 60 s
 #
 # lander/settings.tcl has the settings of the host, lander/checks.tcl the
-# checks, and lander/pass.tcl the pass.
+# checks, lander/signatures.tcl the check of the signatures, and
+# lander/pass.tcl the pass.
 
-foreach f {settings checks pass} {
+foreach f {settings checks signatures pass} {
     source [file join [file dirname [info script]] lander $f.tcl]
 }
 
