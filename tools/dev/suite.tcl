@@ -148,6 +148,19 @@ proc dev::suite::prepare {cfg file} {
         file copy $pkg [file join $root usr lib tcl8.6]
     }
     set options [runnerOptions $cfg $root]
+    # ZTCL_SUITE_HOST=1: the run uses the real paths of the host in place
+    # of a root folder, as tclsh does (the host mode of fsroot). It is for
+    # the tests of links and of two devices, which the root does not allow.
+    set hostMode [info exists ::env(ZTCL_SUITE_HOST)]
+    if {$hostMode} {
+        set i [lsearch $options --root]
+        set options [lreplace $options $i [expr {$i + 1}]]
+        foreach {k v} [list --exe-name $root/ztclsh --library $root/usr/lib/tcl8.6 --exec-allow-root $root/ztclsh,$root/tcltest] {
+            set i [lsearch $options $k]
+            set options [lreplace $options [expr {$i + 1}] [expr {$i + 1}] $v]
+        }
+        dev::write $root.host.tcl "set tt_interpreter $root/ztclsh\n"
+    }
     # A file of Windows only runs with the platform constraints of
     # Windows on a Windows host (tt_platform of tools/suite/tcltest.tcl).
     # Each file has the path rules of Windows in its root on Windows,
@@ -213,7 +226,15 @@ proc dev::suite::prepare {cfg file} {
         # only with the helpers before tcltest.tcl, as before (42 after).
         if {$file eq "tcltest.test"} {lappend extra [file join $dir tcltests.tcl]} else {set helpers [list [file join $dir tcltests.tcl]]}
     }
+    # ZTCL_SUITE_CONS="perf extensive": constraints that the run turns on,
+    # as `-constraints` of tcltest does. They go after tcltest.tcl, which
+    # sets the defaults, and before the file, which may set them again.
+    if {[info exists ::env(ZTCL_SUITE_CONS)]} {
+        dev::write $root.cons.tcl "foreach c [list $::env(ZTCL_SUITE_CONS)] {set ::tt_cons(\$c) 1}\n"
+        lappend helpers $root.cons.tcl
+    }
     if {[file exists $root.main.tcl]} {lappend extra $root.main.tcl}
+    if {[file exists $root.host.tcl]} {lappend extra $root.host.tcl}
     if {$winFile} {
         # $env(TEMP) is the host path $root.tmp. With the path rules of
         # Windows a script reads it as a path of the root, below the
