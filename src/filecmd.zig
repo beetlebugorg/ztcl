@@ -1578,7 +1578,10 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
     try names.appendSlice(a, &.{ ".", ".." });
     try names.appendSlice(a, listed);
     for (names.items) |n| {
-        if (n[0] == '.' and p[0] != '.' and !hidden) continue;
+        // On Windows a name with a dot first is no hidden file, as in
+        // tclsh: `*` matches `.1`, but not `.` or `..` (filename-11.17.1).
+        const dot_hidden = if (fsroot.winSyntax(it)) eql(n, ".") or eql(n, "..") else n[0] == '.';
+        if (dot_hidden and p[0] != '.' and !hidden) continue;
         // Names of Windows match with no regard to case, as in tclsh
         // (winFile-2.1), with each path rule: the file system of the host
         // ignores case (filesystem-12.1).

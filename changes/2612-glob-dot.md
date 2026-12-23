@@ -1,0 +1,1 @@
+- **`glob *` on Windows matches a name with a dot first**, as tclsh: `.1` is no hidden file there. `.` and `..` still match only a pattern with a dot first.
