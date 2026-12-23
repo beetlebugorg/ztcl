@@ -863,6 +863,12 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     reapZombies(g);
     const text = g.alloc().dupe(u8, script) catch return groupFull(it, error.GroupFull);
     var st = try startOf(it);
+    // The new OS thread closes the copy of the root folder. Until its
+    // spawn, each error return closes it here.
+    var own_fd = true;
+    defer if (comptime fd_root) {
+        if (own_fd and st.fs_fd >= 0) closeFd(st.fs_fd);
+    };
     if (o.caps) |c| st.caps &= c;
     const stack = std.math.clamp(o.stack orelse default_stack, min_stack, max_stack);
     st.max_native = nativeFor(stack);
@@ -916,9 +922,6 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
-        if (comptime fd_root) {
-            if (st.fs_fd >= 0) closeFd(st.fs_fd);
-        }
         return it.failCode("ZTCL ISOLATION LEVEL", "the level {s} is not available on this platform yet", .{@tagName(o.isolation)});
     }
     const iso = if (comptime iso_ok) (if (o.isolation != .interp) @import("isothread.zig").prepare(it, w, st, o.host_files, o.write, o.isolation == .vm, o.guest) catch |e| {
@@ -926,9 +929,6 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
-        if (comptime fd_root) {
-            if (st.fs_fd >= 0) closeFd(st.fs_fd);
-        }
         return e;
     } else null) else null;
     g.next_id += 1;
@@ -954,6 +954,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.gpa.destroy(w);
         return it.failCode("THREAD CREATE", "the system refused a new thread", .{});
     };
+    own_fd = false;
     while (w.state == .starting) g.ev.wait(&g.lock, slice_ns);
     const ok = w.state != .failed;
     // The thread or the bridge took the reservation.

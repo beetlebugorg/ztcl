@@ -1,0 +1,1 @@
+- **A `thread::create` that fails leaves no open file** when the interpreter has a root folder (#2597).
