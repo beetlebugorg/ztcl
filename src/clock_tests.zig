@@ -343,4 +343,12 @@ test "-locale system on Windows has the formats of the Control Panel (#2612)" {
         \\::tcl::clock::ClearCaches
         \\lappend r [string equal [clock format 0 -timezone :UTC -locale system -format %x] [clock format 0 -timezone :UTC -format %x]]
     ));
+    // A registry that gives an error for each value gives no format: the
+    // formats of the current locale.
+    try t.expectEqualStrings("1", try ev(&it,
+        \\proc ::tcl::clock::registry {args} {error "no such value"}
+        \\proc ::tcl::clock::_hasRegistry {} {return 1}
+        \\::tcl::clock::ClearCaches
+        \\string equal [clock format 0 -timezone :UTC -locale system -format %x] [clock format 0 -timezone :UTC -format %x]
+    ));
 }

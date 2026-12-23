@@ -905,9 +905,14 @@ fn systemLocale(it: *Interp) Error![]const u8 {
     const name = try std.mem.concat(a, u8, &.{ cur, windows_suffix });
     if (it.clock.locales.contains(name)) return name;
     // The entry marks the locale as read, also when the registry has no
-    // formats.
+    // formats. A read that stops (no memory, a limit) leaves no entry, so
+    // the next use reads again.
     try it.clock.locales.put(a, name, .empty);
-    const has = it.callWords(&.{.{ .str = "::tcl::clock::_hasRegistry" }}) catch return name;
+    errdefer _ = it.clock.locales.remove(name);
+    const has = it.callWords(&.{.{ .str = "::tcl::clock::_hasRegistry" }}) catch |e| {
+        if (e != error.TclError or it.uncatchable()) return e;
+        return name;
+    };
     if (!(try @import("expr.zig").truthy(it, has))) return name;
     const date_map = [_][2][]const u8{ .{ "dddd", "%A" }, .{ "ddd", "%a" }, .{ "dd", "%d" }, .{ "d", "%e" }, .{ "MMMM", "%B" }, .{ "MMM", "%b" }, .{ "MM", "%m" }, .{ "M", "%N" }, .{ "yyyy", "%Y" }, .{ "yy", "%y" }, .{ "y", "%y" }, .{ "gg", "" } };
     const time_map = [_][2][]const u8{ .{ "HH", "%H" }, .{ "H", "%k" }, .{ "hh", "%I" }, .{ "h", "%l" }, .{ "mm", "%M" }, .{ "m", "%M" }, .{ "ss", "%S" }, .{ "s", "%S" }, .{ "tt", "%p" }, .{ "t", "%p" } };
@@ -929,7 +934,11 @@ fn systemLocale(it: *Interp) Error![]const u8 {
 fn windowsFormat(it: *Interp, value_name: []const u8, map: []const [2][]const u8) Error!?[]const u8 {
     const a = it.alloc();
     // The command `registry` of the namespace ::tcl::clock, or the global one.
-    const r = it.evalWords(&.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::tcl::clock" }, .{ .str = try std.fmt.allocPrint(a, "registry get {{HKEY_CURRENT_USER\\Control Panel\\International}} {s}", .{value_name}) } }) catch return null;
+    const r = it.evalWords(&.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::tcl::clock" }, .{ .str = try std.fmt.allocPrint(a, "registry get {{HKEY_CURRENT_USER\\Control Panel\\International}} {s}", .{value_name}) } }) catch |e| {
+        // No such value is no format. No memory and a limit go on.
+        if (e != error.TclError or it.uncatchable()) return e;
+        return null;
+    };
     const text = try it.str(r);
     var out: std.ArrayList(u8) = .empty;
     var quote: []const u8 = "";
