@@ -26,4 +26,4 @@ src/tensor/cmd.zig	3521
 src/tests.zig	7607
 src/typeset/layout.zig	2747
 src/ucd_norm.zig	4191
-src/vm.zig	4355
+src/vm.zig	4358
