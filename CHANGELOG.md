@@ -151,6 +151,7 @@ This release corrects security faults in `http`, `--read-only` on macOS, and `in
 - **A breakpoint stops one time on a line** (#1246): `ztcl debug --dap` stopped a second time on the line of a command with a nested command, such as `set k [f 1]`, when the outer command ran on the general path. That path runs each command of the top level, and each command when the inline forms are off.
 - **The project key `exec_env {PATH HOME}`** lists the variables of the user that a program of `exec` gets in a program of `ztcl build` and in `ztcl run`. A program gets no other variable, as with `--exec-env` of the `ztcl` program. With no key, it gets the array `env`, as before (#1372).
 - **Debug builds** (#2599): a Debug build of `ztcl` on a busy Linux or macOS machine no longer stops a script at a few hundred nested calls. The program now sets the size of its stack before the thread of the script starts. Release builds had no such fault.
+- **A flag of `ztcl` with a value that is no number says so**: `ztcl --mem 32M app.tcl` ended with the exit code 1 and no output. It now prints `ztcl: --mem needs a whole number: "32M"` and ends with 2, as for an unknown flag.
 
 ### Docs
 
