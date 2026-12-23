@@ -219,7 +219,7 @@ command tcl::mathfunc {
         example {expr {double(3)}} 3.0
         example {expr {double(1) / 3}} 0.3333333333333333
         example {expr {double("0x10")}} 16.0
-        error {expr {double(2**1024)}} {floating-point value too large to represent} NONE
+        example {expr {double(2**1024)}} Inf
         error {expr {double("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 

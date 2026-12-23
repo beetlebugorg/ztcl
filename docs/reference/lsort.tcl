@@ -138,6 +138,6 @@ command lsort {
         example {lsort -stride 2 -index 1 {b 2 a 1}} {a 1 b 2}
         error {lsort -stride 3 {a b}} {list size must be a multiple of the stride length} {TCL OPERATION LSORT BADSTRIDE}
         error {lsort -stride 1 {b a}} {stride length must be at least 2} {TCL OPERATION LSORT BADSTRIDE}
-        error {lsort -stride 2 -index 2 {a b}} {when used with "-stride", the leading "-index" value must be within the group} NONE
+        error {lsort -stride 2 -index 2 {a b}} {when used with "-stride", the leading "-index" value must be within the group} {TCL OPERATION LSORT BADINDEX}
     }
 }
