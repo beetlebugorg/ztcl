@@ -41,6 +41,8 @@ const std = @import("std");
 const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const child = @import("child.zig");
+const gc = @import("gc.zig");
+const heap_mod = @import("heap.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
@@ -107,7 +109,7 @@ pub fn memLimited(it: *const Interp) bool {
 pub fn overOf(it: *const Interp) ?*Interp {
     var x = it;
     while (x.parent) |p| : (x = p) {
-        if (memLimited(x) and x.mem_own.?.bytes > x.limits.?.mem_value.?) return @constCast(x);
+        if (memLimited(x) and x.mem_own.?.held() > x.limits.?.mem_value.?) return @constCast(x);
     }
     return null;
 }
@@ -115,6 +117,44 @@ pub fn overOf(it: *const Interp) ?*Interp {
 pub fn memOver(it: *const Interp) bool {
     return overOf(it) != null;
 }
+
+/// Before a memory limit stops `it`: finds the memory that only the frames
+/// of the caller of the child reach, and does not count it (`Owner.stray`).
+///
+/// The collector reads each word of the native stack as a possible pointer.
+/// A frame of a caller has slots that it did not set, and one can hold an
+/// old pointer to a list that the child dropped in an earlier call. What a
+/// child holds is in its variables and in the frames below the first call
+/// into it, so the words above that call say nothing about it (ztcl#2630).
+/// The extra mark frees nothing.
+pub fn strayBytes(it: *Interp) void {
+    if (!gc.native_scan or gc.precise) return;
+    // Each limit of the chain gets its own look, as an inner child has a
+    // deeper first call.
+    while (overOf(it)) |x| {
+        const own = x.mem_own.?;
+        if (own.stray != 0 or x.entry_sp == 0) return;
+        var look: Look = .{ .it = it, .top = x.entry_sp, .own = own };
+        heap_mod.markOnly(it.heap, &look, Look.roots, Look.visit);
+        if (own.stray == 0) return;
+    }
+}
+
+const Look = struct {
+    it: *Interp,
+    top: usize,
+    own: *heap_mod.Owner,
+
+    fn roots(ctx: *anyopaque, h: *heap_mod.Heap) bool {
+        const l: *Look = @ptrCast(@alignCast(ctx));
+        return gc.markBelow(l.it, h, l.top);
+    }
+
+    fn visit(ctx: *anyopaque, h: *heap_mod.Heap) void {
+        const l: *Look = @ptrCast(@alignCast(ctx));
+        l.own.stray = heap_mod.unmarkedBytes(h, l.own);
+    }
+};
 
 /// `it` is over a memory limit: runs the callback of the limit of
 /// `interp limit memory` once, and gives true when no limit holds after

@@ -144,7 +144,7 @@ comptime {
     if (native_scan) @export(&spillAsm, .{ .name = "ztcl_gc_spill", .visibility = .hidden });
 }
 
-const Job = extern struct { h: *Heap, base: usize, ok: bool };
+const Job = extern struct { h: *Heap, base: usize, top: usize, ok: bool };
 
 extern fn ztcl_gc_spill(job: *Job, f: *const fn (*Job, usize) callconv(.c) void) callconv(.c) void;
 
@@ -168,7 +168,7 @@ fn scanFrom(job: *Job, sp: usize) callconv(.c) void {
         job.ok = false;
         return;
     }
-    heap_mod.markStack(job.h, sp, job.base - sp);
+    heap_mod.markStack(job.h, sp, clip(sp, job.base, job.top) - sp);
 }
 
 /// True when a collection is safe for the running interpreter `it`.
@@ -192,7 +192,9 @@ pub inline fn isClean(it: *const Interp) bool {
 
 /// The roots that belong to one interpreter. Returns false for a bad
 /// stack range.
-fn markInterp(it: *const Interp, h: *Heap) bool {
+///
+/// `top` is an address of a native stack: that stack is read only below it.
+fn markInterp(it: *const Interp, h: *Heap, top: usize) bool {
     markInterpWords(it, h);
     if (it.points) |p| heap_mod.markRange(h, @intFromPtr(p), @sizeOf(@TypeOf(p.*)));
     for (it.gc.roots.items) |r| heap_mod.markRange(h, @intFromPtr(r.ptr), r.len);
@@ -211,9 +213,15 @@ fn markInterp(it: *const Interp, h: *Heap) bool {
         const lo = co.caller_sp;
         const hi = co.saved.native_base;
         if (lo == 0 or hi <= lo or hi - lo >= max_stack) return false;
-        heap_mod.markStack(h, lo, hi - lo);
+        heap_mod.markStack(h, lo, clip(lo, hi, top) - lo);
     }
     return true;
+}
+
+/// The end of the scan of the stack from `lo` to `hi`: `top` when it is an
+/// address of that part.
+fn clip(lo: usize, hi: usize, top: usize) usize {
+    return if (top > lo and top < hi) top else hi;
 }
 
 /// Marks the words of each level of the list from `first`. A linked
@@ -359,7 +367,11 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
 /// roots of `heap.markOnly`. A precise build reads no native frame, so
 /// a caller inside a native command keeps the values of that frame.
 pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
-    const it: *Interp = @ptrCast(@alignCast(ctx));
+    return markBelow(@ptrCast(@alignCast(ctx)), h, std.math.maxInt(usize));
+}
+
+/// `markLive` with no word of the native stack above `top`.
+pub fn markBelow(it: *Interp, h: *Heap, top: usize) bool {
     const root = it.heapRoot();
     dropAddressCaches(root);
     dropEnded(root);
@@ -367,11 +379,11 @@ pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
         dropAddressCaches(k);
         dropEnded(k);
     }
-    if (!markInterp(root, h)) return false;
-    for (root.kids.items) |k| if (!markInterp(k, h)) return false;
+    if (!markInterp(root, h, top)) return false;
+    for (root.kids.items) |k| if (!markInterp(k, h, top)) return false;
     if (native_scan and it.gc.scope != 0) {
-        const top = if (it.host_top != 0 and scanTop(it.native_base) == it.host_top) it.host_top else it.native_base;
-        var job: Job = .{ .h = h, .base = top, .ok = true };
+        const base = if (it.host_top != 0 and scanTop(it.native_base) == it.host_top) it.host_top else it.native_base;
+        var job: Job = .{ .h = h, .base = base, .top = top, .ok = true };
         ztcl_gc_spill(&job, &scanFrom);
         if (!job.ok) return false;
     }

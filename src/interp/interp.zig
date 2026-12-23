@@ -727,6 +727,9 @@ pub const Interp = struct {
     /// (`Heap.addOwner`). Null for the root. A pointer keeps the offsets
     /// of the fields that the JIT reads small.
     mem_own: ?*@import("../heap.zig").Owner = null,
+    /// The address of the native stack at the first call into this child
+    /// that still runs (`interplimit.strayBytes`).
+    entry_sp: usize = 0,
     /// The most bytes that the arena can hold. Above the limit, the
     /// next command or loop pass stops the script with an error, and
     /// `catch` cannot catch this error. Call `reset` to free the memory.

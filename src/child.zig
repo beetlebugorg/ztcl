@@ -125,7 +125,9 @@ fn realMemLimit(to: *Interp) usize {
     return if (to.cancel_flags.load(.acquire) != 0) to.cancel_mem else to.mem_limit;
 }
 
-fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
+/// Not inline: `entry_sp` must be below the frame of the caller, which has
+/// the slot of the result (`interplimit.strayBytes`).
+noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     const real = from.compute_limit + from.lim_hold;
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
@@ -138,6 +140,7 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // interpreter runs with `active` 0, below `Interp.eval`.
     const back = open and (to.active > 0 or inTree(to, from));
     if (to.active == 0) {
+        to.entry_sp = @frameAddress();
         // A root interpreter with a compute limit that no `Interp.eval`
         // entered has no count yet: it starts from its saved count. With
         // no limit, the base of `maxInt` counts as it is.

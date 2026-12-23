@@ -200,6 +200,7 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
             // the heap would else collect again after 1 MiB (#2518).
             if (collected) next = c.used +| @max(h.threshold -| h.live_bytes, 1 << 20);
             if (collected and c.used <= hroot.mem_limit) c.over_start = false;
+            if (collected) @import("../interplimit.zig").strayBytes(it);
         }
     }
     // A precise build that waits for a clean safe point keeps `trip`

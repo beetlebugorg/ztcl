@@ -235,6 +235,10 @@ pub const Lists = struct {
 pub const Owner = struct {
     lists: Lists = .{},
     bytes: usize = 0,
+    /// The part of `bytes` that only the native stack above the first call
+    /// into the interpreter reaches (`interplimit.strayBytes`). It does not
+    /// count for the limit. Each collection sets it to 0.
+    stray: usize = 0,
     /// Past these bytes, a charge calls `Heap.over_fn`.
     limit: usize = std.math.maxInt(usize),
     parent: ?*Owner = null,
@@ -264,6 +268,18 @@ pub const Owner = struct {
     fn credit(o: ?*Owner, n: usize) void {
         var at = o;
         while (at) |x| : (at = x.parent) x.bytes -|= n;
+    }
+
+    /// The bytes that count for the limit.
+    pub fn held(o: *const Owner) usize {
+        return o.bytes -| o.stray;
+    }
+
+    /// True when the owner is `top` or below it.
+    fn below(o: ?*const Owner, top: *const Owner) bool {
+        var at = o;
+        while (at) |x| : (at = x.parent) if (x == top) return true;
+        return false;
     }
 };
 
@@ -1060,7 +1076,7 @@ pub const Heap = struct {
         var at = o;
         while (at) |x| : (at = x.parent) {
             x.bytes += n;
-            if (x.bytes > x.limit) over = true;
+            if (x.held() > x.limit) over = true;
         }
         if (over) if (h.over_fn) |f| f(h.over_ctx);
     }
@@ -1966,7 +1982,11 @@ fn collectOnce(h: *Heap) void {
     }
     drain(h);
     h.work.clearRetainingCapacity();
-    if (h.mark_ok) h.collections += 1;
+    if (h.mark_ok) {
+        h.collections += 1;
+        var o = h.owners;
+        while (o) |x| : (o = x.next) x.stray = 0;
+    }
     const t1 = clock();
     h.stats.mark_ns += t1 -| t0;
     sweep(h);
@@ -1992,6 +2012,16 @@ pub fn markOnly(h: *Heap, ctx: *anyopaque, roots: *const fn (*anyopaque, *Heap) 
     if (!roots(ctx, h)) return;
     drain(h);
     if (h.mark_ok) visit(ctx, h);
+}
+
+/// The bytes of the spans of `o` and its descendants with no mark, for a
+/// `visit` of `markOnly`.
+pub fn unmarkedBytes(h: *const Heap, o: *const Owner) usize {
+    var n: usize = 0;
+    for (h.spans.items) |s| {
+        if (Owner.below(s.owner, o) and std.mem.allEqual(u64, s.mark, 0)) n += s.len;
+    }
+    return n;
 }
 
 fn clock() u64 {
