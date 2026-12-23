@@ -25,7 +25,9 @@
 #   a branch that it lands, and keeps the ref of a branch that stays;
 # - the check job of the workflow Land (-check) lands nothing and writes
 #   a verdict for each tip; the publish job (-publish) lands a tip only
-#   with the verdict ok, drops forged lines, and skips a held tip.
+#   with the verdict ok, drops forged lines, and skips a held tip;
+# - a land deletes land/NAME and the branches that it finished, each with
+#   a lease, and names them in the log and on the issue.
 #
 # Use: ztcl --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 # It needs git and zig on the PATH.
@@ -453,6 +455,43 @@ check "publish job: the branches that stay" [heads] {job-held job-late job-notes
 check "publish job: a new tip waits" [onMain changes/p.md] 0
 lassign [dev lander once t -check $v -publish $v] rc out
 check "check and publish: refused" $rc 1
+
+# A land deletes land/NAME and each branch of the kinds fix/, park/, ...
+# whose commits are all on main now, one of them by this land. A branch
+# with one more commit stays; so do agent/, feature/ztk, and a branch that
+# had nothing new. A delete has a lease: a branch that moved stays.
+g $wc checkout -q -B work origin/main
+wfile $wc/changes/drop.md "D.\n"
+g $wc add -A
+g $wc commit -q -m "Add drop\n\nCloses #96"
+set dropTip [g $wc rev-parse HEAD]
+foreach b {land/drop fix/drop park/drop-copy agent/drop feature/ztk} { g $wc push -q -f origin work:refs/heads/$b }
+wfile $wc/changes/drop2.md "D2.\n"
+g $wc add -A
+g $wc commit -q -m "Add more"
+g $wc push -q -f origin work:refs/heads/fix/drop-more
+g $wc push -q -f origin origin/main:refs/heads/wip/drop-old
+wfile $ghlog ""
+lassign [dev lander once t] rc out
+check "drop: exit code" $rc 0
+check "drop: the land" [onMain changes/drop.md] 1
+proc remoteHeads {} {
+    global wc
+    lsort [lmap l [split [g $wc ls-remote --heads origin] \n] {string range [lindex $l 1] 11 end}]
+}
+set rh [remoteHeads]
+check "drop: the branches of the land go" [lmap b {land/drop fix/drop park/drop-copy} {expr {$b in $rh}}] {0 0 0}
+check "drop: the others stay" [lmap b {fix/drop-more agent/drop feature/ztk wip/drop-old} {expr {$b in $rh}}] {1 1 1 1}
+check "drop: a line for each, with its last commit" [lsort [lmap l [events DELETED] {if {![string match *drop* $l]} continue; lrange $l 3 end}]] [lsort [list "fix/drop $dropTip" "land/drop $dropTip" "park/drop-copy $dropTip"]]
+if {$tcl_platform(platform) ne "windows"} {
+    set f [open $ghlog]; set t [read $f]; close $f
+    check "drop: the comment names them" [string match "*issue comment 96 *Deleted with the land, each with its last commit: *fix/drop [string range $dropTip 0 9]*" $t] 1
+}
+regexp {\nproc dev::lander::dropBranch .*?\n\}\n} $src proc
+eval $proc
+g $wc push -q -f origin work:refs/heads/fix/drop-moved
+check "drop: a branch that moved stays" [list [dev::lander::dropBranch $wc fix/drop-moved $dropTip] [expr {"fix/drop-moved" in [remoteHeads]}]] {0 1}
+check "drop: a branch at its tip goes" [list [dev::lander::dropBranch $wc fix/drop-moved [g $wc rev-parse work]] [expr {"fix/drop-moved" in [remoteHeads]}]] {1 0}
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]

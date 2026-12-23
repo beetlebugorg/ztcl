@@ -15,8 +15,9 @@
 # 4. Run the basic checks (checks.tcl) and, for a change of the Docs
 #    build, the proof: a green Docs run on check/NAME.
 # 5. Push the stack to main, log LANDED, write a row of the ledger for
-#    each branch (tools/dev/ledger.tcl), comment on each issue that a
-#    commit names, and delete the branches.
+#    each branch (tools/dev/ledger.tcl), delete each land/NAME and each
+#    other branch that the land finished (dropFinished), and comment on
+#    each issue that a commit names, with the deleted branches.
 #
 # A skip goes to the events log once for each branch and tip, and a branch
 # that needs a change of its author gets a comment with the reason on each
@@ -242,7 +243,7 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         if {!$dry && $mode ne "check"} { githubFreeze $repo }
         if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
         set ignore [setting ignore]
-        set landed {}; set skipped {}
+        set landed {}; set skipped {}; set tips [dict create]
         foreach b [split [git $c for-each-ref --sort=committerdate --format=%(refname:short) $pat] \n] {
             if {$b eq ""} continue
             set name [string range $b [string length origin/] end]
@@ -294,6 +295,7 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             if {$why eq ""} {
                 git $c checkout -q --detach q
                 lappend landed $name
+                dict set tips $name $tip
             } else {
                 git $c rebase --abort
                 git $c checkout -q --detach $before
@@ -324,32 +326,87 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         gitOrFail $c push -q origin HEAD:refs/heads/main
         set sha [git $c rev-parse --short=10 HEAD]
         event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
-        if {[llength $issues] && ![catch {slug $repo} slug]} {
-            foreach n $issues {
-                set text "Landed on main in $sha; ships in [nextOf $repo]."
-                set pics [shots $c $base HEAD $n $slug [git $c rev-parse HEAD]]
-                if {$pics ne ""} { append text "\n\n$pics" }
-                catch {exec gh issue comment $n -R $slug -b $text 2>@1}
-            }
-        }
-        # After the push, so that the comments do not hold up the stack.
-        logSkips $c $repo $skipped
         # The row of each branch in the ledger (tools/dev/ledger.tcl). It
         # never stops the pass.
         foreach name $landed {
             catch {dev::ledger::record $wt $repo $name $base $sha}
         }
+        # The branches that the land finished go: each land/NAME, and each
+        # other branch whose commits are all on main now.
+        set gone [dropFinished $c $base $tips]
+        foreach {name tip} $gone { event DELETED $repo "$name $tip" }
         foreach name $landed {
-            git $c push -q origin :refs/heads/$name
             if {![catch {exec git -C $wt ls-remote -q --exit-code origin refs/heads/check/$name}]} {
                 git $c push -q origin :refs/heads/check/$name
             }
         }
+        if {[llength $issues] && ![catch {slug $repo} slug]} {
+            foreach n $issues {
+                set text "Landed on main in $sha; ships in [nextOf $repo]."
+                set pics [shots $c $base HEAD $n $slug [git $c rev-parse HEAD]]
+                if {$pics ne ""} { append text "\n\n$pics" }
+                if {[llength $gone]} {
+                    append text "\n\nDeleted with the land, each with its last commit: [join [lmap {name tip} $gone {string cat $name " " [string range $tip 0 9]}] {, }]."
+                }
+                catch {exec gh issue comment $n -R $slug -b $text 2>@1}
+            }
+        }
+        # After the push, so that the comments do not hold up the stack.
+        logSkips $c $repo $skipped
         return $landed
     } finally {
         catch {exec git -C $src worktree remove --force $wt 2>@1}
         file delete -force $lock
     }
+}
+
+# The kinds of branches that a land can finish. Never main, board,
+# agent/, firefly/, archive/, or a tag; never a branch of keepBranches.
+namespace eval dev::lander {
+    variable dropKinds {fix feature speed docs tool park land wip}
+    variable keepBranches {feature/ztk}
+}
+
+# The branches of origin that the land from BASE to HEAD finished, as a
+# list NAME TIP ...: each commit of the branch is on main now (the same
+# change counts, as git cherry says), and one of them was not on main at
+# BASE. An error of git keeps the branch.
+proc dev::lander::finished {c base} {
+    variable dropKinds
+    variable keepBranches
+    set out {}
+    foreach line [split [git $c for-each-ref "--format=%(refname:short)\t%(objectname)" refs/remotes/origin] \n] {
+        lassign [split $line \t] ref tip
+        if {![string match origin/*/* $ref]} continue
+        set name [string range $ref [string length origin/] end]
+        if {$name in $keepBranches || [lindex [split $name /] 0] ni $dropKinds} continue
+        if {[catch {gitOrFail $c cherry HEAD $tip} now] || [catch {gitOrFail $c cherry $base $tip} before]} continue
+        if {[regexp -line {^\+} $now] || ![regexp -line {^\+} $before]} continue
+        lappend out $name $tip
+    }
+    return $out
+}
+
+# Deletes the branch NAME of origin only while it is still at TIP, so that
+# a push in between wins. Gives 1 when it is deleted.
+proc dev::lander::dropBranch {dir name tip} {
+    expr {![catch {exec git -C $dir push -q --force-with-lease=refs/heads/$name:$tip origin :refs/heads/$name 2>@1}]}
+}
+
+# Deletes each land/NAME of TIPS (NAME -> its tip at the land) and each
+# branch that the land finished. Gives the deleted ones: NAME TIP ...
+proc dev::lander::dropFinished {c base tips} {
+    set dir [dict get $c dir]
+    set gone {}
+    dict for {name tip} $tips {
+        if {[dropBranch $dir $name $tip]} { lappend gone $name $tip }
+    }
+    if {[catch {gitOrFail $c fetch -q --prune origin}] || [catch {finished $c $base} more]} { return $gone }
+    foreach {name tip} $more {
+        if {[dict exists $tips $name]} continue
+        if {[dropBranch $dir $name $tip]} { lappend gone $name $tip }
+    }
+    return $gone
 }
 
 # Logs each skip once for each branch and tip, not at each pass.

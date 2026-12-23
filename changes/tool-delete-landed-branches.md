@@ -1,0 +1,1 @@
+- **A land deletes the branches that it finished**: land/NAME, and each fix/, feature/, speed/, docs/, tool/, park/, or wip/ branch whose commits are all on main after the land. Each delete holds a lease on the commit that the lander looked at, and the log and the comment on the issue name each branch with its last commit.
