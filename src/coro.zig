@@ -354,11 +354,11 @@ fn finish(it: *Interp, c: *Coro) void {
     // The pool keeps a few stacks for the next coroutines. The mark scans
     // each block that it reaches, and the old words of a stack look like
     // pointers, so a stack goes into the pool cleared. A stack past the
-    // pool is no root: the next collection frees it (ztcl#2403).
+    // pool is free at once (ztcl#2403, #2582).
     if (it.coro_stacks.items.len < pool_stacks) {
         @memset(c.stack, 0);
         it.coro_stacks.append(it.alloc(), c.stack) catch {};
-    }
+    } else @import("heap.zig").Heap.freeCoroStack(it.alloc(), @alignCast(c.stack));
     c.stack = &.{};
     // Something can still reach the ended coroutine: its command until
     // the next collection, or a value that names it. The mark reads each
@@ -529,7 +529,11 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A new coroutine replaces a command of the same name.
     try @import("builtinens.zig").defining(it, name);
     const prev = try cmds.replace(it, name);
-    const stack = it.coro_stacks.pop() orelse try a.alignedAlloc(u8, .@"16", stack_size);
+    const stack = it.coro_stacks.pop() orelse blk: {
+        const s = try a.alignedAlloc(u8, .@"16", stack_size);
+        @import("heap.zig").Heap.setCoroStack(a, s);
+        break :blk s;
+    };
     const c = try a.create(Coro);
     c.* = .{
         .name = name,

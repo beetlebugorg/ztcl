@@ -178,6 +178,8 @@ pub const Span = struct {
     alignment: Alignment = .@"16",
     /// True for a span of the page pool of the heap.
     pooled: bool = false,
+    /// True for the stack of a coroutine (`setCoroStack`).
+    coro: bool = false,
     /// The interpreter that took the span (`Owner`), or null for the root.
     owner: ?*Owner = null,
     /// The carrier of a sub-page, or null.
@@ -1190,6 +1192,22 @@ pub const Heap = struct {
         return mem;
     }
 
+    /// Notes that `stack`, a block of `a`, is the stack of a coroutine. An
+    /// allocator that is not a heap has no mark.
+    pub fn setCoroStack(a: Allocator, stack: []u8) void {
+        if (a.vtable.alloc != &alloc) return;
+        const h: *Heap = @ptrCast(@alignCast(a.ptr));
+        if (h.lookup(@intFromPtr(stack.ptr))) |s| s.coro = s.large;
+    }
+
+    /// Frees the stack of a coroutine that ended, at once: no code runs on
+    /// it, and an old word with its address would keep it for as long as
+    /// that word stays (#2582).
+    pub fn freeCoroStack(a: Allocator, stack: []align(16) u8) void {
+        if (a.vtable.alloc != &alloc) return;
+        freeNow(a.ptr, stack, .@"16", 0);
+    }
+
     fn alloc(ctx: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
         return allocKeep(@ptrCast(@alignCast(ctx)), len, alignment, 0);
     }
@@ -1404,11 +1422,11 @@ inline fn markHit(comptime parallel: bool, m: *Marker, w: usize) void {
 /// after it. Such a word never keeps a coroutine stack. The stacks lie
 /// side by side in the heap, and a word near the top or the start of one
 /// stack would keep its neighbor, so a row of ended stacks stayed
-/// together (ztcl#2412). Only an exact pointer keeps a stack.
+/// together (ztcl#2412).
 inline fn markNear(comptime parallel: bool, m: *Marker, w: usize) void {
     const s = if (m.last) |l| (if (w -% l.base < l.len) l else m.h.lookup(w)) else m.h.lookup(w);
     const sp = s orelse return;
-    if (sp.large and sp.len == coro_stack_bytes) return;
+    if (sp.coro) return;
     m.last = sp;
     markIn(parallel, m, sp, w);
 }
@@ -1422,6 +1440,12 @@ inline fn markIn(comptime parallel: bool, m: *Marker, s: *Span, w: usize) void {
     if (!s.large) {
         idx = s.blockAt(w - s.base);
         if (idx >= s.count) return;
+    } else if (s.coro and w != s.base) {
+        // `Coro.stack` and the pool name a stack by its first byte. The
+        // other addresses of its 16 MB often come from half an old
+        // pointer, with 32 bits of another field over its low half, and
+        // kept the stacks of ended coroutines (ztcl#2582).
+        return;
     }
     const word = idx >> 6;
     const bit = @as(u64, 1) << @intCast(idx & 63);
@@ -1439,11 +1463,10 @@ inline fn markIn(comptime parallel: bool, m: *Marker, s: *Span, w: usize) void {
     }
     if (s.noscan) return;
     const start = if (s.large) s.base else s.base + idx * s.size;
-    const is_stack = s.large and s.len == coro_stack_bytes;
     const vals: Heap.Range.Vals = if (s.vals[word] & bit == 0)
         (if (s.vhead[word] & bit != 0) .cell else .none)
     else if (s.vhead[word] & bit != 0) .head else .items;
-    push(parallel, m, .{ .ptr = start, .len = if (s.large) s.len else s.size, .stack = is_stack, .vals = vals });
+    push(parallel, m, .{ .ptr = start, .len = if (s.large) s.len else s.size, .stack = s.coro, .vals = vals });
 }
 
 /// Puts a range on the work list of `m`. In a parallel mark a large range
