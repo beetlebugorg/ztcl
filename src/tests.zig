@@ -8178,3 +8178,49 @@ test "two interps keep one copy of the compiled parts of the same proc body (#25
     @import("interp/limits.zig").collect(&b);
     try std.testing.expectEqualStrings("288", try b.str(try b.eval("proc f {n} {return 288}; f 1")));
 }
+
+test "a value that is too large is an error that catch catches (#2616)" {
+    const long = "1 {max length of a Tcl list exceeded}";
+    // Each script reads the string or the list of a series of 20,000,000.
+    for ([_][]const u8{
+        "string length [lseq 20000000]",
+        "set l [lseq 20000000]; append l x",
+        "expr {[lseq 20000000] eq {a}}",
+        "join [lseq 20000000] ,",
+        "puts [lseq 20000000]",
+        "list {*}[lseq 20000000]",
+        "set a([lseq 20000000]) 1",
+        "dict create k [string cat [lseq 20000000] x]",
+        "switch [lseq 20000000] {a {}}",
+        "proc p {} {set l [lseq 20000000]; string length $l}; for {set i 0} {$i < 3000} {incr i} {catch p m}; p",
+        "apply {l {string length $l}} [lseq 20000000]",
+        "interp create c; c eval {string length [lseq 20000000]}",
+        "interp create -safe s; s eval [list set l [lseq 20000000]]",
+        "trace add variable v write {apply {args {string length [lseq 20000000]}}}; catch {set v 1} m; error [string range $m [string first max $m] end-1]",
+        "regexp a [lseq 20000000]",
+        "coroutine c apply {{} {string length [lseq 20000000]}}",
+        "error [lseq 20000000]",
+    }) |script| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(.v9_1);
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        it.compute_limit = 1 << 40;
+        it.mem_limit = 2 << 30;
+        const text = try std.fmt.allocPrint(std.testing.allocator, "set r [catch {{{s}}} m]; list $r $m", .{script});
+        defer std.testing.allocator.free(text);
+        const got = it.eval(text) catch |e| {
+            std.debug.print("{s}: {t} {s}\n", .{ script, e, it.str(it.result) catch "" });
+            return e;
+        };
+        std.testing.expectEqualStrings(long, try it.str(got)) catch |e| {
+            std.debug.print("{s}\n", .{script});
+            return e;
+        };
+        // The interpreter goes on.
+        try std.testing.expectEqualStrings("3", try it.str(try it.eval("expr {1 + 2}")));
+        // With no catch the caller gets an error of Tcl.
+        try std.testing.expectError(error.TclError, it.eval("string length [lseq 20000000]"));
+    }
+}

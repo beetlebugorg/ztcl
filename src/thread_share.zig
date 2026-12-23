@@ -83,7 +83,7 @@ pub fn share(a: Allocator, it: *Interp, v: Value) ShareError!Shared {
 
 fn shareDepth(a: Allocator, it: *Interp, v: Value, depth: u32) ShareError!Shared {
     // A series goes to the other thread as its list.
-    if (v == .series) return shareDepth(a, it, .{ .list = v.series.expand(it.alloc()) catch return error.GroupFull }, depth);
+    if (v == .series) return shareDepth(a, it, .{ .list = try v.series.expand(it.alloc()) }, depth);
     switch (v) {
         .int => |i| return .{ .int = i },
         .double => |d| return .{ .double = d },

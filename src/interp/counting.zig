@@ -42,6 +42,12 @@ pub const Counting = struct {
     /// next limit check then stops the script, and `catch` cannot catch
     /// the error. `evalTop` clears the flag.
     refused: bool = false,
+    /// True after an allocation failed below the cap: the memory of the
+    /// system or of the embedder ran out. An error OutOfMemory with this
+    /// flag and `refused` off comes from code that gave it for a value
+    /// with too many items, and `limitError` makes it an error that
+    /// `catch` catches. `clearRefused` clears the flag.
+    failed: bool = false,
     /// True while the top level stores an error in `errorInfo` and
     /// `errorCode`. A request can then go `report_grace` bytes above the
     /// hard cap, so the error of the memory limit reaches the caller.
@@ -117,6 +123,7 @@ pub const Counting = struct {
             x.used = c.used;
             x.trip = if (@atomicLoad(bool, &x.poke, .monotonic)) std.math.maxInt(usize) else c.trip;
             x.refused = c.refused;
+            x.failed = c.failed;
             x.over_start = c.over_start;
         }
         if (c.up != null and c.used != c.sent) c.send();
@@ -209,10 +216,19 @@ pub const Counting = struct {
         return true;
     }
 
-    /// Clears `refused` after the error reached the top level.
+    /// Notes in this counter and in each one above it that the memory ran
+    /// out: the error can reach an interpreter around this one.
+    fn fail(c: *Counting) void {
+        c.failed = true;
+        c.sync();
+        if (c.up) |u| u.fail();
+    }
+
+    /// Clears `refused` and `failed` after the error reached the top level.
     pub fn clearRefused(c: *Counting) void {
-        if (!c.refused) return;
+        if (!c.refused and !c.failed) return;
         c.refused = false;
+        c.failed = false;
         c.sync();
     }
 
@@ -271,7 +287,10 @@ pub const Counting = struct {
                 return @ptrCast(n);
             }
         }
-        const p = c.child.rawAlloc(len, alignment, ra) orelse return null;
+        const p = c.child.rawAlloc(len, alignment, ra) orelse {
+            c.fail();
+            return null;
+        };
         c.used += len;
         c.sync();
         return p;
