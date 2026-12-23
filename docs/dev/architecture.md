@@ -147,21 +147,13 @@ The splits for the five largest files follow. Each split is a PR of its own afte
 
 The three backends then have one interface in `vm/cmd.zig`, as rule 5 asks.
 
-### `tests.zig` (3,608 lines)
+### `tests.zig`: done
 
-Each group moves beside its module, and `tests.zig` keeps only the imports.
+`tests.zig` is the list of the files with tests and has no test of its own. Its 339 tests are in the `NAME_tests.zig` files of `src/`, by area: limits, collector, folder jail, `exec`, files, links, channels, encodings, sockets, `format`, numbers, lists, strings, variables, traces, errors, commands, child interpreters, objects, modules, clock, and events. The helpers of more than one file are in `testkit.zig`.
 
-| New file | Lines today | Tests |
-|---|---|---|
-| `core/parse_tests.zig` | 41 to 503 | The parser, `expr`, and `dict`. |
-| `core/limits_tests.zig` | 504 to 907 | The compute limit, the memory limit, and the bounds of `glob` and `info`. |
-| `core/bytecode/tests.zig` | 908 to 1,186 and 2,723 to 2,873 | The bytecode, `lset` in place, `switch`, and `lassign`. |
-| `os/caps_tests.zig` | 1,187 to 2,281 | Traces, modules, the capabilities of a child, the folder jail, `exec`, and `socket`. |
-| `core/gc_tests.zig` | 2,282 to 2,722 | The collector. |
-| `cmds/binary_tests.zig` | 2,874 to 2,990 | `binary encode` and `binary decode` of base64. |
-| `os/launch_tests.zig` | 2,991 to 3,258 | `ztcl::open` and `ztcl::notify`. Done in `src/launch_tests.zig`, with the host paths of host mode and the tests of Windows and macOS. |
-| `vm/tests.zig` | 3,259 to 3,575 | `ztcl::vm`. Done in `src/vm_tests.zig`. |
-| `isolate/tests.zig` | 3,576 to the end | Isolated threads. Done in `src/isolate_tests.zig`. |
+### How to split a file
+
+A split moves code and changes nothing else, in a commit of its own. `tools/build/split-check.tcl` proves it: it compares the top declarations before and after ([tools/build/README.md](../../tools/build/README.md)).
 
 ### `cmds.zig` (2,947 lines)
 

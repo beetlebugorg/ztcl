@@ -504,3 +504,109 @@ test "a link to an element of a deleted array has no value for info exists (ztcl
         .{ "array set a {x 1}; upvar 0 a(x) l; trace add variable a(x) read {unset ::a; array set ::a {x 2};#}; list [info exists l] [info exists l]", "0 0" },
     });
 }
+
+test "trace: an execution trace on ::tcl::string::equal runs for string equal (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // trace-39.1 of Tcl 9.1: a proc that calls the subcommand counts too.
+    const got = try it.str(try it.eval(
+        \\proc dotrace args {incr ::n}
+        \\proc foo {} {string equal zip zap}
+        \\set n 0
+        \\foo
+        \\trace add execution ::tcl::string::equal enter dotrace
+        \\set r [list [string equal a b] $n [::tcl::string::equal a a] $n]
+        \\foo
+        \\lappend r $n
+        \\trace remove execution ::tcl::string::equal enter dotrace
+        \\foo
+        \\lappend r $n [string length abc]
+    ));
+    try std.testing.expectEqualStrings("0 1 1 2 3 3 3", got);
+}
+
+test "trace: enterstep and leavestep traces run for each command of a call, and history follows tclsh 8.6.16 (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // `history` comes with the capability `package`.
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    // The lines come from tclsh 8.6.16 (trace-21.5, 34.1, history-6.15).
+    const got = try it.str(try it.eval(
+        \\proc foo {a} {set b $a}
+        \\set log {}
+        \\proc t {args} {lappend ::log $args}
+        \\trace add execution foo {enter leave enterstep leavestep} t
+        \\foo 3
+        \\trace remove execution foo {enter leave enterstep leavestep} t
+        \\proc bar {} {lappend ::x bar}
+        \\proc once {args} {lappend ::x $args; trace remove execution bar enterstep once}
+        \\trace add execution bar enterstep once
+        \\bar
+        \\history clear
+        \\history add {set q 1}
+        \\history add {set q 2}
+        \\list $log $::x [history event -1] [catch {history keep -3} m] $m [history info 1]
+    ));
+    try std.testing.expectEqualStrings(
+        "{{{foo 3} enter} {{set b 3} enterstep} {{set b 3} 0 3 leavestep} {{foo 3} 0 3 leave}} {{{lappend ::x bar} enterstep} bar} {set q 1} 1 {illegal keep count \"-3\"} {     2  set q 2}",
+        got,
+    );
+}
+
+test "trace: a trace on an element makes the array, and unset runs the traces of each element (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The results come from tclsh 8.6.16 (trace-12.1, 12.8, 4.4, 4.6).
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\proc t {args} {lappend ::r $args}
+        \\trace add variable x(0) write t
+        \\lappend r [catch {set x 22} m] $m
+        \\set y 44
+        \\lappend r [catch {trace add variable y(0) write t} m] $m
+        \\set z(0) 18
+        \\trace add variable z(1) unset t
+        \\unset -nocomplain z(1)
+        \\set w(1) 18
+        \\trace add variable w(1) unset t
+        \\unset w
+        \\set r
+    ));
+    try std.testing.expectEqualStrings(
+        "1 {can't set \"x\": variable is array} 1 {can't trace \"y(0)\": variable isn't array} {z 1 unset} {w 1 unset}",
+        got,
+    );
+}
+
+test "the error trace of an enter trace names the trace script" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("bar\n    while executing\n\"error bar\"\n    (enter trace on \"foo 1\")|INNER {error bar}", try it.str(try it.eval(
+        \\proc foo args {}
+        \\trace add execution foo enter {error bar;#}
+        \\catch {foo 1} m d
+        \\return "[dict get $d -errorinfo]|[dict get $d -errorstack]"
+    )));
+}
+
+test "a delete trace finds its command by name unless its namespace runs (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // trace-34.4 and 34.5 of Tcl.
+    const got = try it.str(try it.eval(
+        \\proc callback {old - -} { lappend ::x [namespace which -command $old] }
+        \\namespace eval ::foo {proc bar {} {}}
+        \\trace add command ::foo::bar delete callback
+        \\namespace delete ::foo
+        \\namespace eval ::foo {proc bar {} {}}
+        \\trace add command ::foo::bar delete callback
+        \\namespace eval ::foo namespace delete ::foo
+        \\set ::x
+    ));
+    try std.testing.expectEqualStrings("::foo::bar {}", got);
+}

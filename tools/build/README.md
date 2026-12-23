@@ -90,7 +90,7 @@ ztcl --allow file,channels,exec,env --tclsh tools/build/split-check.tcl origin/m
 ```
 
 ```text
-split-check: 24 files, 480 declarations, 0 differences, 97 more imports and names
+split-check: 24 files, 526 declarations, 0 differences, 97 more imports and names
 ```
 
 The text says nothing about a helper that only Windows or macOS uses. Compile the tests for them too: `zig build test-bin -Dtarget=x86_64-windows` and `-Dtarget=aarch64-macos`.
