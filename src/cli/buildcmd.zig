@@ -321,7 +321,13 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
         for (files.items) |rel| {
             const data = try dir.readFileAlloc(io, rel, a, .limited(64 << 20));
             const full = if (name.len == 0) rel else try std.fmt.allocPrint(a, "{s}/{s}", .{ name, rel });
-            try entries.append(a, .{ .kind = .file, .name = (try clean(a, full)).?, .data = data });
+            // `clean` takes no name with a colon. Windows has no such
+            // file name, and Linux and macOS have.
+            const entry_name = try clean(a, full) orelse {
+                try out.print("ztcl build: {s}: the name of a file of a program has no \":\"\n", .{try tcl.scriptallow.cleaned(a, full)});
+                return 1;
+            };
+            try entries.append(a, .{ .kind = .file, .name = entry_name, .data = data });
         }
     }
 

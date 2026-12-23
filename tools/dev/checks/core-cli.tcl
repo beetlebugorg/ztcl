@@ -239,12 +239,22 @@ check project core {
     # stops the build and the run: such a program cannot start.
     file mkdir $p/.ztcl
     dev::write $p/.ztcl/manifest "script main.tcl\nallow exec\n"
-    dev::write $p/ztcl.project "[regsub -line {^files .*$} [dev::read $p/ztcl.project] {files {lib .ztcl}}]\n"
+    set text [dev::read $p/ztcl.project]
+    dev::write $p/ztcl.project "[regsub -line {^files .*$} $text {files {lib .ztcl}}]\n"
     foreach cmd {build run} {
         set r [prog -merge 1 -dir $p $z $cmd]
         want "ztcl $cmd with a file .ztcl/manifest in the project" [list [expr {[dict get $r code] != 0}] [string match "*ztcl $cmd: .ztcl/manifest: the manifest of the program has this name*" [dict get $r out]]] {1 1}
     }
     file delete -force $p/.ztcl
+    dev::write $p/ztcl.project $text
+    # A file name with a colon is an error of the build, with no crash.
+    # Windows has no such file name.
+    if {$::tcl_platform(platform) ne "windows"} {
+        dev::write $p/lib/a:b.txt x
+        set r [prog -merge 1 -dir $p $z build]
+        want "ztcl build with a colon in a file name" [list [dict get $r code] [string match "*ztcl build: lib/a:b.txt: the name of a file of a program has no \":\"*" [dict get $r out]]] {1 1}
+        file delete $p/lib/a:b.txt
+    }
     prog -dir $d $z init --library lib1
     want "ztcl build of a library" [dict get [prog -dir $d/lib1 $z build] code] 2
     file mkdir $d/empty
