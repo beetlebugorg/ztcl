@@ -297,6 +297,31 @@ fn testRoots(_: *anyopaque, h: *Heap) bool {
     return true;
 }
 
+test "only its first address keeps the stack of a coroutine, and any address keeps another block (#2582)" {
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    const a = h.allocator();
+    var ctx: u8 = 0;
+    h.roots_ctx = &ctx;
+    h.roots_fn = testRoots;
+    defer test_root = 0;
+    // A block of the same size that is no stack, such as a large list.
+    for ([_]bool{ true, false }) |is_stack| {
+        const s = try a.alignedAlloc(u8, .@"16", heap.coro_stack_bytes);
+        const at = @intFromPtr(s.ptr);
+        if (is_stack) Heap.setCoroStack(a, s);
+        test_root = at;
+        heap.collect(&h);
+        try std.testing.expect(!heap.isFree(&h, at));
+        test_root = at + s.len / 2;
+        heap.collect(&h);
+        try std.testing.expectEqual(is_stack, heap.isFree(&h, at));
+        test_root = 0;
+        heap.collect(&h);
+        try std.testing.expect(heap.isFree(&h, at));
+    }
+}
+
 test "allocFill clears the old addresses past the bytes that its caller writes" {
     var h = Heap.init(std.testing.allocator);
     defer h.deinit();
