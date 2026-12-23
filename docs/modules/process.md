@@ -24,7 +24,7 @@ puts "exit [dict get $r code], [expr {[dict get $r peak] / 1048576}] MiB"
 
 The wait obeys the compute limit, a cancel, and the time limit of `exec`. A pid of another process is an error with the code `ZTCL PROCESS PID`.
 
-An `exec` drops the ended processes from [`tcl::process`](../reference/tcl-process/). `ztcl::process wait` still knows the last 256 of them, so a script can start several programs and wait for them in any order.
+An `exec` drops the ended processes from [`tcl::process`](../reference/tcl-process/). `ztcl::process wait` still knows the last 256 of them, so a script can start several programs and wait for them in any order. A wait for an older one is an error. The wait and the `close` of a channel of `open "|..."` give the same exit code, in each order.
 
 ## The peak
 

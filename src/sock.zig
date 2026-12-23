@@ -847,6 +847,56 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return sysError(it, failure orelse .{ .name = "EADDRNOTAVAIL", .text = "can't assign requested address" }, "couldn't open socket: ");
 }
 
+/// A client socket as `socket HOST PORT` opens it, or null when the time
+/// `end` of the clock `now` comes first. The connect of each address runs
+/// in the background, and the wait polls it. The lookup of the name is not
+/// in the time: it has the limit of the resolver.
+pub fn connectBy(it: *Interp, host_word: Value, port_word: Value, end: i64, now: *const fn () i64) Error!?*chan.Channel {
+    const host = try it.str(host_word);
+    const p = try portOf(it, port_word);
+    var failure: ?sys.Fail = null;
+    for (try allowed(it, host, p, "host")) |t_in| {
+        var t = t_in;
+        t.port = p;
+        const fd = switch (sys.connectTo(t, null, false)) {
+            .fd => |x| x,
+            .err => |f| {
+                failure = failure orelse f;
+                continue;
+            },
+        };
+        errdefer sys.close(fd);
+        var w = [_]sys.Want{.{ .fd = fd, .write = true }};
+        while (true) {
+            const left = end - now();
+            if (left <= 0) {
+                sys.close(fd);
+                return null;
+            }
+            // A short wait, so that a cancel of the script ends it.
+            sys.poll(it.alloc(), &w, @intCast(@min(left, 50)));
+            if (w[0].can_write) break;
+            if (try it.takeCanceled(false) != 0) return error.TclError;
+        }
+        if (sys.connectError(fd)) |f| {
+            failure = failure orelse f;
+            sys.close(fd);
+            continue;
+        }
+        // The second check: the address of the connection itself.
+        const peer = sys.peerName(fd);
+        if (peer == null or !permits(it.hosts.net, peer.?, p, host)) return denied(it, "host", host);
+        sys.setBlocking(fd, true);
+        const name = try it.alloc().dupe(u8, host);
+        const c = try chan.adopt(it, "sock", fd, true, true);
+        c.kind = .socket;
+        c.peer_host = name;
+        if (@import("meter.zig").of(it)) |m| m.addConnection(host);
+        return c;
+    }
+    return sysError(it, failure orelse .{ .name = "EADDRNOTAVAIL", .text = "can't assign requested address" }, "couldn't open socket: ");
+}
+
 /// The check of a background connect at its end. Gives false when the
 /// policy does not allow the address of the connection.
 pub fn checkPeer(it: *Interp, c: *chan.Channel) bool {

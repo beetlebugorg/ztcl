@@ -1126,6 +1126,7 @@ pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Er
         .err => |e| .{ .err = e },
     };
     const z = try it.alloc().dupeSentinel(u8, if (rel.len == 0) "." else rel, 0);
+    defer it.alloc().free(z);
     const f = hostFlags(flags);
     var how: OpenHow = .{ .flags = @as(u32, @bitCast(f)), .mode = if (f.CREAT) mode else 0, .resolve = resolve_flags };
     const rc = linux.syscall4(.openat2, @as(usize, @bitCast(@as(isize, it.fs.fd))), @intFromPtr(z.ptr), @intFromPtr(&how), @sizeOf(OpenHow));
@@ -1146,6 +1147,7 @@ fn hostOpen(it: *Interp, path: []const u8, flags: sys.OpenFlags, mode: u32) Erro
     if (comptime on_win) return win.hostOpen(it, path, flags, mode);
     if (comptime on_wasi or !supported) return it.fail("the file system is not available on this target", .{});
     const z = try it.alloc().dupeSentinel(u8, path, 0);
+    defer it.alloc().free(z);
     const f = followFlags(flags);
     const rc = linux.openat(linux.AT.FDCWD, z, f, if (f.CREAT) @intCast(mode) else 0);
     const e = linux.errno(rc);

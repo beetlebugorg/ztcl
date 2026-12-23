@@ -241,11 +241,14 @@ const Tls = struct {
         return got;
     }
 
+    /// Sets the end of the connect and of the handshake from now on.
+    fn limit(t: *Tls, ms: i64) void {
+        t.timeout_ms = ms;
+        t.deadline = nowMs() +| ms;
+    }
+
     fn handshake(t: *Tls, it: *Interp, fd: i32, timeout_ms: i64) Error!void {
-        if (timeout_ms > 0) {
-            t.timeout_ms = timeout_ms;
-            t.deadline = nowMs() + timeout_ms;
-        }
+        if (timeout_ms > 0 and t.deadline == null) t.limit(timeout_ms);
         defer t.deadline = null;
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.hello(&w) catch |e| return t.tlsError(it, e);
@@ -399,9 +402,15 @@ fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const t = try newTls(it, o, try it.str(argv[argv.len - 2]));
     var owned = true;
     defer if (owned) Tls.deinit(&t.filter, it);
-    const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
-    const name = try it.str(try sock.cmdSocket(it, &tcp, null));
-    const c = chan.lookup(it, name).?;
+    const c = if (o.timeout > 0) c: {
+        t.limit(o.timeout);
+        break :c try sock.connectBy(it, argv[argv.len - 2], argv[argv.len - 1], t.deadline.?, Tls.nowMs) orelse
+            return it.failCode("ZTCL TLS TIMEOUT", "TLS connection timed out after {d} ms", .{o.timeout});
+    } else c: {
+        const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
+        const name = try it.str(try sock.cmdSocket(it, &tcp, null));
+        break :c chan.lookup(it, name).?;
+    };
     t.handshake(it, c.fd, o.timeout) catch |e| {
         chan.closeChan(it, c) catch {};
         return e;

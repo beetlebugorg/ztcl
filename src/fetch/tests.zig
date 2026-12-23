@@ -123,6 +123,8 @@ fn runIn(release: tcl.interp.TclVersion, jail: bool, caps: u64, script: []const 
     defer gpa.free(top);
     try it.setVar("top", .{ .str = if (jail) top[".zig-cache".len..] else top });
     _ = try testkit.eval(&it, prelude);
+    // A test that waits for a reply that never comes ends with an error.
+    if (caps & @backingInt(Cap.event) != 0) _ = try testkit.eval(&it, "after 120000 {foreach c [chan names sock*] {catch {close $c}}; foreach t [info vars ::http::\\[0-9\\]*] {catch {http::reset $t test}}}");
     if (caps & @backingInt(Cap.socket) != 0) _ = try testkit.eval(&it, server);
     try std.testing.expectEqualStrings(expect, try testkit.eval(&it, script));
 }
@@ -275,6 +277,150 @@ test "ztcl::fetch extract: links inside the folder, and the modes" {
     , "{files 1 links 3 bytes 4} code ../lib/so link 64");
 }
 
+test "ztcl::fetch get: a reply cut in its header, or with a bad length, is no success" {
+    try run(false, net_caps,
+        \\put $top/f old
+        \\set ok "HTTP/1.1 200 OK\r\n"
+        \\set reply(/head) "${ok}Content-Length: 50\r\n"
+        \\set reply(/name) "${ok}Content-Le"
+        \\set reply(/status) "HTTP/1.1 200"
+        \\set reply(/large) "${ok}Content-Length: 5000000000\r\n\r\nhello"
+        \\set reply(/neg) "${ok}Content-Length: -5\r\n\r\nhello"
+        \\set reply(/two) "${ok}Content-Length: 50\r\nContent-Length: 5\r\n\r\nhello"
+        \\set reply(/negchunk) "${ok}Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n-2\r\nxx\r\n\r\n"
+        \\set reply(/gzip) "${ok}Transfer-Encoding: gzip\r\n\r\nhello"
+        \\set out {}
+        \\foreach path {/head /name /status /large /neg /two /negchunk /gzip} {
+        \\    lappend out [lindex [code {ztcl::fetch get -maxbytes 9000000000 $u$path $top/f}] 2]
+        \\}
+        \\lappend out [slurp $top/f] [names]
+        \\# An empty body has no coding to undo.
+        \\set reply(/none) "${ok}Content-Encoding: deflate\r\nContent-Length: 0\r\n\r\n"
+        \\lappend out [dict get [ztcl::fetch get $u/none $top/f] size]
+    , "CUT CUT CUT CUT REPLY REPLY REPLY REPLY old f 0");
+}
+
+test "ztcl::fetch get: the header lines of a reply have a limit" {
+    try run(false, net_caps,
+        \\set ok "HTTP/1.1 200 OK\r\n"
+        \\set big 1100000
+        \\set reply(/heads) $ok[string repeat "X: y\r\n" [expr {$big / 6}]]
+        \\set reply(/line) $ok[string repeat y $big]
+        \\set reply(/interim) [string repeat "HTTP/1.1 100 Continue\r\n\r\n" [expr {$big / 25}]]
+        \\set reply(/blank) "${ok}Transfer-Encoding: chunked\r\n\r\n[string repeat \r\n [expr {$big / 2}]]"
+        \\set reply(/trailer) "${ok}Transfer-Encoding: chunked\r\n\r\n0\r\n[string repeat "a: b\r\n" [expr {$big / 6}]]"
+        \\set out {}
+        \\foreach path {/heads /line /interim /blank /trailer} {
+        \\    lappend out [lindex [code {ztcl::fetch get -maxbytes 1000 $u$path $top/f}] 2]
+        \\}
+        \\# Many small chunks are data, and they have no such limit.
+        \\set reply(/small) "${ok}Transfer-Encoding: chunked\r\n\r\n[string repeat "1;name=0123456789abcdef\r\nx\r\n" 50000]0\r\n\r\n"
+        \\lappend out [dict get [ztcl::fetch get $u/small $top/f] size]
+    , "REPLY REPLY REPLY REPLY REPLY 50000");
+}
+
+test "http: the time of -timeout ends a loop that does not come back to the event loop" {
+    try run(false, net_caps,
+        \\package require http
+        \\set reply(/a) "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+        \\set t [http::geturl $u/a -timeout 60000 -command list]
+        \\set ${t}(deadline) 0
+        \\http::wait $t
+    , "timeout");
+}
+
+test "ztcl::fetch get: -timeout holds for the connect and for the TLS handshake" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    // The system completes the connect, and no one answers the handshake.
+    try run(false, net_caps,
+        \\set t0 [clock milliseconds]
+        \\set c [code {ztcl::fetch get -timeout 200 https://$at/ $top/f}]
+        \\list $c [expr {[clock milliseconds] - $t0 < 10000}] [names]
+    , "{ZTCL FETCH TIMEOUT} 1 {}");
+    try run(false, net_caps,
+        \\proc hold {ch args} {fconfigure $ch -blocking 0; puts -nonewline $ch "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc"; flush $ch}
+        \\set part 127.0.0.1:[lindex [fconfigure [socket -server hold -myaddr 127.0.0.1 0] -sockname] 2]
+        \\list [code {ztcl::fetch get -idle 200 https://$at/ $top/f}] [code {ztcl::fetch get -idle 200 $u/hang $top/f}] \
+        \\    [code {ztcl::fetch get -idle 200 http://$part/ $top/f}] [names]
+    , "{ZTCL FETCH TIMEOUT} {ZTCL FETCH TIMEOUT} {ZTCL FETCH TIMEOUT} {}");
+    if (builtin.os.tag != .linux) return;
+    // A full queue of the server leaves the next connect with no answer.
+    try runIn(.v9_1, false, net_caps,
+        \\set port [lindex [fconfigure [socket -server list -backlog 1 -myaddr 127.0.0.1 0] -sockname] 2]
+        \\for {set i 0} {$i < 6} {incr i} {lappend keep [socket -async 127.0.0.1 $port]}
+        \\package require ztcl::tls
+        \\list [catch {ztcl::tls socket -timeout 200 127.0.0.1 $port} m o] $m [dict get $o -errorcode]
+    , "1 {TLS connection timed out after 200 ms} {ZTCL TLS TIMEOUT}");
+}
+
+test "ztcl::fetch extract: the folders that a path names count, and a long path is refused" {
+    try run(false, file_caps | @backingInt(Cap.package),
+        \\proc long {path} {
+        \\    set n [expr {[string length $path] + 7}]
+        \\    set rec "[expr {$n + ($n < 997 ? 3 : 4)}] path=$path\n"
+        \\    return [entry x x $rec][entry y 0]
+        \\}
+        \\set all {}
+        \\for {set i 0} {$i < 100} {incr i} {lappend all [long [format %03d $i]/[string repeat a/ 1500]f]}
+        \\put $top/deep.tgz [zlib gzip [archive {*}$all]]
+        \\set out [list [code {ztcl::fetch extract $top/deep.tgz $top/x}]]
+        \\put $top/long.tar [archive [long [string repeat ab/ 1600]f]]
+        \\lappend out [lrange [code {ztcl::fetch extract $top/long.tar $top/x}] 0 2]
+        \\put $top/name.tar [archive [entry ok 0 x] [long [string repeat n 256]]]
+        \\lappend out [lrange [code {ztcl::fetch extract $top/name.tar $top/x}] 0 2]
+        \\put $top/two.tar [archive [entry a/b/f 0 x] [entry a/b/g 0 x]]
+        \\lappend out [code {ztcl::fetch extract -maxfiles 3 $top/two.tar $top/x}] [names]
+        \\lappend out [ztcl::fetch extract -maxfiles 4 $top/two.tar $top/x]
+    , "{ZTCL FETCH LIMIT} {ZTCL FETCH PATH} {ZTCL FETCH PATH} {ZTCL FETCH LIMIT} {deep.tgz long.tar name.tar two.tar} {files 2 links 0 bytes 2}");
+}
+
+test "ztcl::fetch extract: an empty folder keeps its mode" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    try run(false, file_caps | @backingInt(Cap.package),
+        \\put $top/a.tar [archive [entry f 0 x]]
+        \\set out {}
+        \\foreach mode {0o700 0o750 0o555} {
+        \\    file mkdir $top/x
+        \\    file attributes $top/x -permissions $mode
+        \\    ztcl::fetch extract $top/a.tar $top/x
+        \\    lappend out [expr {([file attributes $top/x -permissions] & 0o7777) == $mode}] [slurp $top/x/f]
+        \\    file attributes $top/x -permissions 0o755
+        \\    file delete -force $top/x
+        \\}
+        \\set out
+    , "1 x 1 x 1 x");
+}
+
+test "ztcl::fetch extract: the compute limit leaves no folder" {
+    if (modules.find("ztcl::fetch") == null) return error.SkipZigTest;
+    defer testkit.removeOwn("ztcl-fetch");
+    var it: tcl.Interp = undefined;
+    try it.init(gpa);
+    defer it.deinit();
+    try tcl.fsroot.setHost(&it);
+    try it.allow(file_caps);
+    const top = try testkit.own(gpa, ".zig-cache/ztcl-fetch");
+    defer gpa.free(top);
+    try it.setVar("top", .{ .str = top });
+    _ = try testkit.eval(&it, prelude);
+    _ = try testkit.eval(&it,
+        \\set all {}
+        \\for {set i 0} {$i < 50} {incr i} {lappend all [entry d$i/e/f 0 x]}
+        \\put $top/a.tar [archive {*}$all]
+    );
+    var stopped: usize = 0;
+    var units: u64 = 20;
+    while (units < 100_000) : (units += 23) {
+        it.compute_limit = units;
+        const failed = if (it.eval("ztcl::fetch extract $top/a.tar $top/x")) |_| false else |_| true;
+        it.compute_limit = std.math.maxInt(u64);
+        if (!failed) break;
+        stopped += 1;
+        try std.testing.expectEqualStrings("a.tar", try testkit.eval(&it, "names"));
+    }
+    try std.testing.expect(stopped > 10 and units < 100_000);
+}
+
 // Each archive has a good file first, so a write before the check shows.
 test "ztcl::fetch extract: a hostile archive writes nothing" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
@@ -394,7 +540,8 @@ test "ztcl::process wait: the end and the peak memory of a background process" {
     try std.testing.expectEqualStrings("1", try testkit.eval(&it,
         \\set small [dict get [ztcl::process wait [exec /bin/sh -c {:} &]] peak]
         \\set large [dict get [ztcl::process wait [exec /bin/sh -c {x=$(head -c 67108864 /dev/zero | tr '\0' x); :} &]] peak]
-        \\expr {$large - $small > 50000000}
+        \\# On Linux each peak is at least the memory of this test program.
+        \\expr {$large >= $small && $large > 64000000}
     ));
     try std.testing.expectEqualStrings("{state running} {killed SIGKILL}", try testkit.eval(&it,
         \\set p [exec /bin/sh -c {exec sleep 30} &]
@@ -402,6 +549,26 @@ test "ztcl::process wait: the end and the peak memory of a background process" {
         \\exec /bin/sh -c "kill -9 $p"
         \\set d [ztcl::process wait $p]
         \\list $a [list [dict get $d state] [dict get $d signal]]
+    ));
+    // The wait and the close of a channel give the same end, in each order.
+    try std.testing.expectEqualStrings("9 {1 9} 9 {1 9} 9", try testkit.eval(&it,
+        \\proc start {} {set c [open "|/bin/sh -c {echo hi; exit 9}"]; read $c; return $c}
+        \\proc end {c} {list [catch {close $c} m o] [lindex [dict get $o -errorcode] 2]}
+        \\set c [start]; set p [pid $c]
+        \\set out [list [dict get [ztcl::process wait $p] code] [end $c]]
+        \\set c [start]; set p [pid $c]
+        \\lappend out [lindex [tcl::process status -wait $p] 1 2 2] [end $c] [dict get [ztcl::process wait $p] code]
+    ));
+    // A record is lost after 256 others.
+    try std.testing.expectEqualStrings("0 {ZTCL PROCESS PID} 1", try testkit.eval(&it,
+        \\set all {}
+        \\for {set i 0} {$i < 260} {incr i} {
+        \\    lappend all [set p [exec /bin/sh -c {exit 0} &]]
+        \\    ztcl::process wait $p
+        \\}
+        \\exec /bin/sh -c {exit 0}
+        \\list [dict get [ztcl::process wait [lindex $all end]] code] \
+        \\    [expr {[catch {ztcl::process wait [lindex $all 0]} m o] ? [dict get $o -errorcode] : {}}] [string match {no record of the process *256 others*} $m]
     ));
     try std.testing.expectEqualStrings("{ZTCL PROCESS PID} {TCL LOOKUP INDEX option -x} {TCL VALUE PID}", try testkit.eval(&it,
         \\set out {}

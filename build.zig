@@ -498,6 +498,9 @@ pub fn build(b: *std.Build) void {
         b.step("aio-stress", "Run the stress test of aio: zig build aio-stress -- --conns N --seconds S").dependOn(&stress.step);
     }
     // The tests of C packages only, for a build with `-Dcext=true`.
+    // LOCAL-ONLY
+    const fetch_tests = b.addTest(.{ .name = "fetch-tests", .root_module = ztcl, .filters = &.{ "fetch", "http:", "ztcl::process", "gzip:", "strict:" } });
+    b.step("fetch-tests", "local").dependOn(&b.addRunArtifact(fetch_tests).step);
     const captree_tests = b.addTest(.{ .root_module = ztcl, .filters = &.{"captree:"} });
     b.step("captree", "Run the property test of the capabilities of a tree of interpreters: zig build captree -Dcaptree-seeds=N").dependOn(&b.addRunArtifact(captree_tests).step);
     const cext_tests = b.addTest(.{ .root_module = ztcl, .filters = &.{"cext:"} });

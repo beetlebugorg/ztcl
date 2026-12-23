@@ -126,7 +126,7 @@ pub const ended_max = 256;
 /// and its peak resident set in bytes.
 /// On Windows the status is the exit code, and `handle` is a copy of the
 /// handle of the process, so the code stays after its tree closes.
-pub const ProcRec = struct { pid: i32, status: ?u32 = null, handle: ?*anyopaque = null, peak: u64 = 0 };
+pub const ProcRec = struct { pid: i32, status: ?u32 = null, handle: ?*anyopaque = null, peak: u64 = 0, gone: bool = false };
 
 /// The host side of `tcl::process`: `wait4` here, the process handles
 /// of `proc_windows.zig` on Windows.
@@ -141,7 +141,9 @@ const process_ops = if (@import("builtin").os.tag == .windows) @import("proc_win
         return waitStatus(it, r, end);
     }
     fn ended(r: *ProcRec) ?u32 {
-        return waitUse(r.pid, false, &r.peak);
+        const st = waitUse(r.pid, false, &r.peak) orelse return null;
+        r.gone = r.peak == no_child;
+        return st;
     }
     fn clock() i64 {
         return nowMs();
@@ -157,6 +159,7 @@ fn recordStatus(it: *Interp, pid: i32, status: u32, peak: u64) void {
         if (r.pid == pid and r.status == null) {
             r.status = status;
             r.peak = peak;
+            r.gone = peak == no_child;
         }
     }
 }
@@ -1268,6 +1271,10 @@ pub fn waitPid(pid: i32, block: bool) ?u32 {
     return waitUse(pid, block, &peak);
 }
 
+/// The peak that `waitUse` gives for a pid that `wait4` refuses: another
+/// wait has its status already.
+const no_child = std.math.maxInt(u64);
+
 /// `waitPid`, and the peak resident set of the ended process in bytes.
 fn waitUse(pid: i32, block: bool, peak: *u64) ?u32 {
     var status: i32 = 0;
@@ -1281,7 +1288,10 @@ fn waitUse(pid: i32, block: bool, peak: *u64) ?u32 {
                 return @bitCast(status);
             },
             .INTR => continue,
-            else => return 0,
+            else => {
+                peak.* = no_child;
+                return 0;
+            },
         }
     }
 }
@@ -1389,7 +1399,10 @@ fn finish(it: *Interp, st: Started, text: *std.ArrayList(u8), ignore_err: bool) 
             var none: [0]sys.Want = .{};
             sys.poll(a, &none, 2);
         }
-        const s = status.?;
+        // `ztcl::process wait` or `tcl::process status` on the pid of a
+        // channel has its status, and the record keeps it for `close`.
+        const old = if (peak == no_child) findProc(it, pid) else null;
+        const s = if (old) |r| r.status orelse 0 else status.?;
         recordStatus(it, pid, s, peak);
         if (s & 0x7f == 0) {
             const exit_code = (s >> 8) & 0xff;
@@ -1979,14 +1992,15 @@ pub fn cmdWait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const pids = try pidArgs(it, argv[argv.len - 1]);
     if (pids.len != 1) return it.wrongArgs(usage);
     const pid = pids[0];
-    const r = findProc(it, pid) orelse return it.failCode("ZTCL PROCESS PID", "process {d} is no background process of this interpreter", .{pid});
+    const r = findProc(it, pid) orelse return it.failCode("ZTCL PROCESS PID", "no record of the process {d}: it is no process of `exec ... &` or `open \"|...\"` of this interpreter, or {d} others ended after it", .{ pid, ended_max });
     if (r.status == null) {
         if (try process_ops.waitUntil(it, r, end)) |got| switch (got) {
             .done => |st| r.status = st,
             .running => {},
-            .gone => return it.failCode("TCL OPERATION PROCESS", "error waiting for process {d}", .{pid}),
+            .gone => r.gone = true,
         };
     }
+    if (r.gone) return it.failCode("ZTCL PROCESS PID", "the status of the process {d} is lost: something else waited for it", .{pid});
     const a = it.alloc();
     const st = r.status orelse return value.newList(a, &.{ .{ .str = "state" }, .{ .str = "running" } });
     const killed = supported and st & 0x7f != 0;

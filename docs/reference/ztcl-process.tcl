@@ -24,7 +24,7 @@ command ztcl::process {
         description {
             Gives a dict. `state` is `exited` with the exit code in `code`, `killed` with the name of the signal in `signal`, or `running` when `-timeout` ends first. `peak` is the peak resident set of the process in bytes: `getrusage` on Linux and macOS, and the peak working set on Windows. On Linux the count starts with the memory of the ztcl process at the start of the program.
 
-            The wait obeys the compute limit, a cancel, and the time limit of `exec`. The command knows the last 256 processes that `exec` dropped from `tcl::process`, so a script can wait for several processes in any order.
+            The wait obeys the compute limit, a cancel, and the time limit of `exec`. The command knows the last 256 processes that `exec` dropped from `tcl::process`, so a script can wait for several processes in any order. After more than that, the record is lost, and the command gives an error.
         }
         returns {A dict.}
         argument PID {
@@ -47,7 +47,7 @@ command ztcl::process {
             set r [ztcl::process wait $pid]
             list [dict get $r state] [dict get $r code] [expr {[dict get $r peak] > 0}]
         } {exited 0 1} -platform unix
-        error {ztcl::process wait 1} {process 1 is no background process of this interpreter} {ZTCL PROCESS PID}
+        error {ztcl::process wait 1} {no record of the process 1: it is no process of `exec ... &` or `open "|..."` of this interpreter, or 256 others ended after it} {ZTCL PROCESS PID}
         error {ztcl::process wait x} {expected integer but got "x"} {TCL VALUE NUMBER}
     }
 }

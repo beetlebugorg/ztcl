@@ -59,6 +59,7 @@ namespace eval ::http {
     variable registeredErrors
     array set registeredErrors {}
     variable defaultCharset iso8859-1
+    variable openLimit 0
     # The Tcl encodings of Tcl 8.6. An encoding of this list that the
     # interpreter cannot load gives binary data in Finish.
     variable knownEncodings {
@@ -145,10 +146,15 @@ proc http::ProxyRequired {host} {
 # has no effect, and -myaddr is not supported.
 proc http::TlsSocket {args} {
     package require ztcl::tls
+    set limit {}
+    if {[lindex $args 0] eq "-timeout"} {
+        set limit [lrange $args 0 1]
+        set args [lrange $args 2 end]
+    }
     set args [lsearch -all -inline -not -exact $args -async]
     if {[lindex $args 0] eq "-myaddr"} {set args [lrange $args 2 end]}
     lassign $args host port
-    return [ztcl::tls socket -servername $host $host $port]
+    return [ztcl::tls socket -servername $host {*}$limit $host $port]
 }
 
 proc http::register {proto port command} {
@@ -367,7 +373,7 @@ proc http::geturl {url args} {
     array set state $opts
     array set state {
         binary 0 body {} charset {} coding {} connection keep-alive
-        currentsize 0 http {} meta {} queryoffset 0 querylength 0
+        currentsize 0 head 0 http {} meta {} queryoffset 0 querylength 0
         reusing 0 sock {} state connecting status {} totalsize 0
         transfer {} type text/html
     }
@@ -423,6 +429,9 @@ proc http::geturl {url args} {
     set state(defcmd) $defcmd
 
     if {$state(-timeout) > 0} {
+        if {[llength [info commands ::clock]]} {
+            set state(deadline) [expr {[clock milliseconds] + $state(-timeout)}]
+        }
         set state(after) [after $state(-timeout) [list http::reset $token timeout]]
     }
 
@@ -463,6 +472,18 @@ proc http::OpenSocket {token} {
     variable socketBusy
     variable socketQueue
     set cmd $state(defcmd)
+    # The connect and the handshake of ztcl::tls block, so they get the
+    # time that is left. openLimit is a limit in ms for them alone, and
+    # ztcl::fetch sets it.
+    if {$cmd eq "::http::TlsSocket"} {
+        variable openLimit
+        set limits {}
+        if {$openLimit > 0} {lappend limits $openLimit}
+        if {[info exists state(deadline)]} {
+            lappend limits [expr {max(1, $state(deadline) - [clock milliseconds])}]
+        }
+        if {[llength $limits]} {lappend cmd -timeout [tcl::mathfunc::min {*}$limits]}
+    }
     if {[info exists state(-myaddr)]} {lappend cmd -myaddr $state(-myaddr)}
     if {[info exists state(-command)]} {lappend cmd -async}
     set sock [uplevel #0 [concat $cmd $state(target)]]
@@ -589,6 +610,35 @@ proc http::Write {token} {
     }
 }
 
+# True when the reply has more than 1 MiB of lines that are no data: the
+# headers, the interim replies, the empty lines, and the trailer. ADD is
+# the length of a line, or -1 for a line with no end yet. The request
+# then ends with an error.
+proc http::TooLong {token add} {
+    variable $token
+    upvar 0 $token state
+    if {$add < 0} {
+        set add 0
+        catch {set add [chan pending input $state(sock)]}
+        set n [expr {$state(head) + $add}]
+    } else {
+        set n [incr state(head) [expr {$add + 2}]]
+    }
+    if {$n <= 1048576} {return 0}
+    Finish $token "the header lines of the reply are too long"
+    return 1
+}
+
+# True when the time of -timeout ended. A loop over the data of a fast
+# server does not come back to the event loop, so its timer cannot fire.
+proc http::Late {token} {
+    variable $token
+    upvar 0 $token state
+    if {![info exists state(deadline)] || [clock milliseconds] < $state(deadline)} {return 0}
+    reset $token timeout
+    return 1
+}
+
 # Reads the reply: the status line, the headers, and the body.
 proc http::Event {token} {
     variable $token
@@ -596,6 +646,7 @@ proc http::Event {token} {
     set sock $state(sock)
     if {$state(state) eq "header"} {
         while {1} {
+            if {[Late $token]} return
             if {[catch {gets $sock line} n]} {
                 Finish $token $n
                 return
@@ -604,9 +655,12 @@ proc http::Event {token} {
                 if {[eof $sock]} {
                     if {$state(http) eq "" && $state(reusing) && [Retry $token]} return
                     Eof $token
+                } else {
+                    TooLong $token -1
                 }
                 return
             }
+            if {[TooLong $token $n]} return
             set line [string trimright $line \r]
             if {$state(http) eq ""} {
                 if {$line eq ""} continue
@@ -742,11 +796,16 @@ proc http::Chunks {token} {
     upvar 0 $token state
     set sock $state(sock)
     while {1} {
+        if {[Late $token]} return
         if {$state(chunk) == -1} {
-            if {[gets $sock line] < 0} break
+            if {[set n [gets $sock line]] < 0} {
+                if {[TooLong $token -1]} return
+                break
+            }
+            if {[TooLong $token $n]} return
             set line [string trim $line]
             if {$line eq ""} continue
-            if {![scan $line %x size]} {
+            if {![regexp {^[0-9a-fA-F]+} $line size] || ![scan $size %llx size]} {
                 Finish $token "bad chunk size \"$line\""
                 return
             }
@@ -755,9 +814,16 @@ proc http::Chunks {token} {
                 continue
             }
             set state(chunk) $size
+            # A chunk with data has 64 bytes for its own line, so a long
+            # body in small chunks does not reach the limit of TooLong.
+            set state(head) [expr {max(0, $state(head) - 64)}]
         } elseif {$state(chunk) == -2} {
             # The trailer ends at an empty line.
-            if {[gets $sock line] < 0} break
+            if {[set n [gets $sock line]] < 0} {
+                if {[TooLong $token -1]} return
+                break
+            }
+            if {[TooLong $token $n]} return
             if {[string trim $line] eq ""} {
                 Done $token
                 return
@@ -845,7 +911,8 @@ proc http::Done {token} {
     upvar 0 $token state
     if {[catch {
         set body $state(body)
-        switch -- $state(coding) {
+        # An empty body has no coding to undo.
+        switch -- [expr {$body eq "" ? "" : $state(coding)}] {
             gzip - x-gzip {set body [zlib gunzip $body]}
             deflate {
                 if {[catch {zlib decompress $body} d]} {set d [zlib inflate $body]}
@@ -878,6 +945,10 @@ proc http::Finish {token {errormsg ""}} {
     global errorInfo errorCode
     if {![array exists state]} return
     if {$errormsg ne ""} {
+        # An error that this package finds itself comes with no errorInfo.
+        foreach {name none} {errorInfo {} errorCode NONE} {
+            if {![info exists $name]} {set $name $none}
+        }
         set state(error) [list $errormsg $errorInfo $errorCode]
         set state(status) error
     }

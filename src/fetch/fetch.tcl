@@ -14,8 +14,7 @@
 # Content-Encoding is not decoded: the check of the hash is then for the
 # same bytes, and a small reply cannot give a large file.
 #
-# `extract` lets the native command Unpack write the archive into a new
-# folder beside the target, and then moves that folder to its name.
+# `extract` checks the target, and the native command Unpack does the rest.
 #
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
@@ -59,8 +58,8 @@ proc ::ztcl::fetch::Options {defaults counts words} {
 }
 
 proc ::ztcl::fetch::get {args} {
-    lassign [Options {-headers {} -maxbytes 1073741824 -redirects 10 -sha256 {} -timeout 0} \
-        {-maxbytes -redirects -timeout} $args] opts words
+    lassign [Options {-headers {} -idle 60000 -maxbytes 1073741824 -redirects 10 -sha256 {} -timeout 0} \
+        {-idle -maxbytes -redirects -timeout} $args] opts words
     if {[llength $words] != 2} {
         return -code error -errorcode {TCL WRONGARGS} \
             {wrong # args: should be "ztcl::fetch get ?-option value ...? url file"}
@@ -116,7 +115,7 @@ proc ::ztcl::fetch::Follow {url ch opts} {
     set headers [dict get $opts -headers]
     set max [dict get $opts -maxbytes]
     for {set hops 0} {1} {incr hops} {
-        lassign [Request $url $ch $headers $max [dict get $opts -timeout]] code line location
+        lassign [Request $url $ch $headers $max [dict get $opts -timeout] [dict get $opts -idle]] code line location
         if {$code == 200} {return $url}
         if {$code ni {301 302 303 307 308} || $location eq ""} {
             Fail [list STATUS $code] "\"$url\" gave the status \"$line\""
@@ -139,39 +138,102 @@ proc ::ztcl::fetch::Follow {url ch opts} {
 }
 
 # One request. Gives the status code, the status line, and the Location.
-proc ::ztcl::fetch::Request {url ch headers max timeout} {
+# With -command the connect runs in the background, so -timeout is for the
+# connect too. Idle ends a request that gets no byte for a time, so a
+# server that says nothing never holds the script.
+proc ::ztcl::fetch::Request {url ch headers max timeout idle} {
     variable uid
     variable over
     set id [incr uid]
     # A server that ignores the default Accept-Encoding of http gives the
     # file as it is.
     dict set headers Accept-Encoding identity
+    set ::http::openLimit $idle
     set failed [catch {
         ::http::geturl $url -binary 1 -channel $ch -headers $headers -timeout $timeout \
-            -progress [list ::ztcl::fetch::Progress $id $ch $max]
+            -progress [list ::ztcl::fetch::Progress $id $ch $max] -command list
     } token opts]
+    set ::http::openLimit 0
+    if {$failed} {
+        if {[lrange [dict get $opts -errorcode] 0 2] eq "ZTCL TLS TIMEOUT"} {Late $url}
+        return -options $opts $token
+    }
+    if {$idle > 0} {Idle $token $idle {} [clock milliseconds]}
+    ::http::wait $token
+    upvar #0 $token state
+    array set reply [array get state]
+    set code [::http::ncode $token]
+    ::http::cleanup $token
     if {[info exists over($id)]} {
         unset over($id)
-        if {!$failed} {::http::cleanup $token}
         Fail LIMIT "\"$url\" has more than $max bytes"
     }
-    if {$failed} {return -options $opts $token}
-    upvar #0 $token state
-    set status $state(status)
-    set result [list [::http::ncode $token] [::http::code $token]]
-    set location ""
-    foreach {name value} $state(meta) {
-        if {[string equal -nocase $name location]} {set location $value}
+    if {$reply(status) eq "timeout"} {Late $url}
+    if {$reply(status) eq "error"} {
+        lassign $reply(error) msg info ecode
+        if {[lrange $ecode 0 2] eq "ZTCL TLS TIMEOUT"} {Late $url}
+        if {$reply(state) ne "connecting"} {Fail REPLY "\"$url\": $msg"}
+        if {[string match "connect failed*" $msg]} {Fail CONNECT "\"$url\": $msg"}
+        return -code error -errorcode $ecode $msg
     }
-    lappend result $location
-    # The package http takes the end of the connection as the end of the
-    # reply, so a reply that is cut shows only here.
-    set cut [expr {($state(state) eq "length" && $state(currentsize) < $state(totalsize)) ||
-        ($state(state) eq "chunked" && $state(chunk) != -2)}]
-    ::http::cleanup $token
-    if {$status eq "timeout"} {Fail TIMEOUT "\"$url\" gave no whole reply in $timeout ms"}
-    if {$status ne "ok" || $cut} {Fail CUT "\"$url\" closed the connection before the end of the reply"}
-    return $result
+    Whole $url reply
+    return [list $code $reply(http) [Header reply location]]
+}
+
+proc ::ztcl::fetch::Late {url} {
+    return -level 2 -code error -errorcode {ZTCL FETCH TIMEOUT} \
+        "\"$url\" gave no whole reply in the time of -timeout, or no data in the time of -idle"
+}
+
+# Looks ten times in IDLE ms if the request has new bytes: SEEN is its
+# state at the time SINCE. With none for IDLE ms, the request ends.
+proc ::ztcl::fetch::Idle {token idle seen since} {
+    upvar #0 $token state
+    if {![info exists state(status)] || $state(status) ne ""} return
+    set new [list $state(state) $state(currentsize) $state(head)]
+    set now [clock milliseconds]
+    if {$new ne $seen} {
+        set since $now
+    } elseif {$now - $since >= $idle} {
+        ::http::reset $token timeout
+        return
+    }
+    after [expr {max(1, min($idle / 10, 1000))}] [list ::ztcl::fetch::Idle $token $idle $new $since]
+}
+
+# The values of a response header, each one time. With one value, that is
+# the value.
+proc ::ztcl::fetch::Header {var header} {
+    upvar 1 $var reply
+    set out {}
+    foreach {name value} $reply(meta) {
+        if {[string equal -nocase $name $header] && $value ni $out} {lappend out $value}
+    }
+    return [expr {[llength $out] == 1 ? [lindex $out 0] : $out}]
+}
+
+# An error when the reply is not whole. The package http takes the end of
+# the connection as the end of the reply, also inside the header, and in
+# Tcl 8.6 it reads a Content-Length above 4 GB as no length.
+proc ::ztcl::fetch::Whole {url var} {
+    upvar 1 $var reply
+    set cut "\"$url\" closed the connection before the end of the reply"
+    if {$reply(status) ne "ok" || $reply(state) in {connecting header}} {Fail CUT $cut}
+    set coding [string tolower [Header reply transfer-encoding]]
+    if {$coding eq "chunked"} {
+        if {$reply(chunk) != -2} {Fail CUT $cut}
+        return
+    }
+    if {$coding ni {"" identity}} {
+        Fail REPLY "\"$url\" gave the unknown Transfer-Encoding \"$coding\""
+    }
+    set length [Header reply content-length]
+    if {$length eq ""} return
+    if {![regexp {^[0-9]+$} $length]} {
+        Fail REPLY "\"$url\" gave the bad Content-Length \"$length\""
+    }
+    scan $length %lld length
+    if {$reply(currentsize) != $length} {Fail CUT $cut}
 }
 
 # Runs after each block of a reply. An error here ends the request.
@@ -232,24 +294,10 @@ proc ::ztcl::fetch::extract {args} {
     }
     lassign $words archive dir
     set dir [file normalize $dir]
-    set exists [expr {![catch {file type $dir} type]}]
-    if {$exists && ($type ne "directory" ||
+    if {![catch {file type $dir} type] && ($type ne "directory" ||
             [lsearch -not -regexp [glob -nocomplain -directory $dir -tails * .*] {^\.\.?$}] >= 0)} {
         Fail EXISTS "\"$dir\" exists and is not an empty folder"
     }
-    for {set i 0} {![MakeDir $dir.part$i]} {incr i} {
-        if {$i == 1000} {Fail EXISTS "\"$dir.part$i\" exists"}
-    }
-    set tmp $dir.part$i
-    try {
-        set result [Unpack $archive $tmp [dict get $opts -maxbytes] [dict get $opts -maxfiles] \
-            [dict get $opts -strip] [dict get $opts -only]]
-        # With no -force, the delete fails when a file came in since.
-        if {$exists} {file delete -- $dir}
-        Move $tmp $dir
-    } on error {msg eopts} {
-        catch {file delete -force -- $tmp}
-        return -options [dict replace $eopts -level 1 -errorinfo $msg] $msg
-    }
-    return $result
+    return [Unpack $archive $dir [dict get $opts -maxbytes] [dict get $opts -maxfiles] \
+        [dict get $opts -strip] [dict get $opts -only]]
 }
