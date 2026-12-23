@@ -6289,6 +6289,9 @@ test "the namespaces of TclOO are there before the first object (#2599)" {
         .{ "proc ::oo::Helpers::cb {m args} {list [uplevel 1 {namespace which my}] $m {*}$args}; oo::class create A {method k {} {cb z 1}}; list [string match {*my z 1} [[A new] k]] [catch {cb} m] $m", "1 1 {invalid command name \"cb\"}", null },
         .{ "namespace eval ::oo::Helpers {proc hi {} {return hi}}; oo::class create A {method k {} {hi}}; [A new] k", "hi", null },
         .{ "llength [lsearch -all -inline [info commands ::oo::define::*] *::method]", "1", null },
+        // As in Tcl, a method finds them by the path of its namespace. A
+        // global one was a new command for `pkg_mkIndex`.
+        .{ "namespace children ::oo::Helpers; oo::class create A {method m {} {self}}; oo::class create B {superclass A; method m {} {list [next] [nextto A]}}; B create b; list [info commands next*] [info commands self] [b m] [catch {next} e] $e", "{} {} {::b ::b} 1 {invalid command name \"next\"}", null },
     });
 }
 

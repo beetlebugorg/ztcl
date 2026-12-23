@@ -9,14 +9,13 @@ command self {
     description {
         Gives a fact about the running method. With no SUBCOMMAND it gives the full name of the object, as `self object` does. A unique prefix of a SUBCOMMAND is the subcommand.
 
-        `self` works only in the code of a method, a constructor, a destructor, or a filter. A call at the top level or in a proc is an error with the code `TCL OO CONTEXT_REQUIRED`.
+        `self` works only in the code of a method, a constructor, a destructor, or a filter. A call at the top level or in a proc is an error, since the command is there only for the code of a method.
 
         The examples of each page run in order in one interpreter.
     }
     returns {The fact of the subcommand.}
     names oo::Helpers::self
     see {my next {info object} {info class}}
-    difference {Outside a method, Tcl gives `invalid command name "self"`, since `self` is a command only in the code of a method.}
     difference {The `-errorcode` of an unknown subcommand is `TCL LOOKUP INDEX subcommand`, with no name at its end.}
     example {
         oo::class create Pt {method me {} {self}}
@@ -27,7 +26,7 @@ command self {
         oo::define Pt method m {} {self m}
         p m
     } m -note {A unique prefix of a subcommand is the subcommand: m is method.}
-    error {self} {self may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
+    error {self} {invalid command name "self"} {TCL LOOKUP COMMAND self}
     error {
         oo::define Pt method bad {} {self bogus}
         p bad
@@ -55,7 +54,7 @@ command self {
             set q [Pt new]
             string equal [$q me] $q
         } 1
-        error {self object} {self may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
+        error {self object} {invalid command name "self"} {TCL LOOKUP COMMAND self}
     }
 
     subcommand class {
@@ -98,7 +97,7 @@ command self {
             Job create j
             list [j run] $::made
         } {run <constructor>}
-        error {self method} {self may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
+        error {self method} {invalid command name "self"} {TCL LOOKUP COMMAND self}
     }
 
     subcommand namespace {
@@ -115,7 +114,7 @@ command self {
             string equal [b ns] [info object namespace b]
         } 1
         example {string match ::oo::Obj* [b ns]} 1
-        error {self namespace} {self may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
+        error {self namespace} {invalid command name "self"} {TCL LOOKUP COMMAND self}
     }
 
     subcommand next {
@@ -135,7 +134,7 @@ command self {
             oo::define P method last {} {self next}
             [K new] last
         } {}
-        error {self next} {self may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
+        error {self next} {invalid command name "self"} {TCL LOOKUP COMMAND self}
     }
 
     subcommand call {
@@ -151,7 +150,7 @@ command self {
             oo::class create K {superclass P; method who {} {self call}}
             [K new] who
         } {{{method who ::K method} {method who ::P method}} 0}
-        error {self call} {self may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
+        error {self call} {invalid command name "self"} {TCL LOOKUP COMMAND self}
     }
 
     subcommand caller {
