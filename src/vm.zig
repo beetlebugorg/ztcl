@@ -1470,6 +1470,7 @@ const Compiler = struct {
     /// list of ranges until `keepRanges`.
     fn loopRange(c: *Compiler, start: u32, end: u32, l: LoopRange) Error!void {
         const p = try c.big.create(LoopRange);
+        errdefer c.big.destroy(p);
         p.* = l;
         try c.ranges.append(c.big, .ofLoop(start, end, p));
     }

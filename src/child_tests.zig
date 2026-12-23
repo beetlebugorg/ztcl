@@ -736,6 +736,23 @@ test "a failed allocation of a frame leaves the depth as it was (ztcl#2613)" {
     try t.expect(ran > 0 and ran < runs);
 }
 
+test "a loop leaves no block behind when an allocation of its compile fails (ztcl#2613)" {
+    // The host refuses allocation n of the script and each later one. The
+    // test allocator reports a block that stays after `deinit`. In this
+    // script the list of the ranges is full at the range of the loop.
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        var fa = t.FailingAllocator.init(t.allocator, .{});
+        var it: tcl.Interp = undefined;
+        try it.init(fa.allocator());
+        defer it.deinit();
+        fa.fail_index = fa.alloc_index + n;
+        const r = it.eval("set s 0; for {set i 0} {$i < 5} {incr i} {if {$i == 3} continue; incr s $i}; set s");
+        if (r) |_| break else |e| try t.expect(e != error.TclError);
+    }
+    try t.expect(n > 10);
+}
+
 test "a failed allocation of Commands.put leaves the table as it was (ztcl#2597)" {
     const Commands = tcl.interp.Commands;
     var arena = std.heap.ArenaAllocator.init(t.allocator);
