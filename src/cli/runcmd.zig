@@ -179,6 +179,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     if (proj.kind == .library) return .{ .err = "a library has no main: run a script of it with ztcl FILE" };
     if (proj.kind == .firmware) return .{ .err = "a firmware project runs on its board: ztcl build makes build/NAME.hex, ztcl firmware uploads it, and ztcl avr run MAIN -board BOARD runs it in the simulator" };
     const main = proj.main orelse return .{ .err = "ztcl.project has no key main" };
+    if (!relative(main)) return .{ .err = try std.fmt.allocPrint(a, "{s}: " ++ not_relative, .{try sa.cleaned(a, main)}) };
     if (proj.requires.len > 0) return .{ .err = "ztcl run does not yet load the packages of requires" };
     const set = switch (try settingsOf(a, "ztcl run", proj)) {
         .ok => |s| s,
@@ -224,6 +225,13 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, env: *const std.process.Enviro
         proj.read_only = try project.resolveFolders(a, base, proj.read_only);
         proj.write = try project.resolveFolders(a, base, proj.write);
     }
+    // `main` is a path of the project, as each path of `files`. A file
+    // outside the folder is not code of the project: a run with no
+    // capability and no question does not read it.
+    if (proj.main) |m| if (!relative(m)) {
+        try err.print("ztcl run: {s}: " ++ not_relative ++ "\n", .{try sa.cleaned(a, m)});
+        return null;
+    };
     const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
         try err.print("ztcl run: {s}: {s}\n", .{ m, @errorName(e) });
         return null;
@@ -297,7 +305,7 @@ fn addPath(io: Io, a: Allocator, dir: Io.Dir, path: []const u8, files: *std.Arra
 /// command in a message.
 pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []const u8, files: *std.ArrayList(File), err: *Io.Writer) !bool {
     if (!relative(path)) {
-        try err.print("{s}: {s}: a path of the project is relative, with no \"..\"\n", .{ cmd, path });
+        try err.print("{s}: {s}: " ++ not_relative ++ "\n", .{ cmd, try sa.cleaned(a, path) });
         return false;
     }
     var sub = dir.openDir(io, path, .{ .iterate = true }) catch |e| switch (e) {
@@ -331,6 +339,10 @@ pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []con
     }
     return true;
 }
+
+/// The error of a path of `main`, `files`, `data`, or `tests` that
+/// `relative` does not take.
+const not_relative = "a path of the project is relative, with no \"..\"";
 
 /// True for a relative path with no element `..`.
 pub fn relative(path: []const u8) bool {
@@ -398,6 +410,8 @@ test "run: a library, requires, a bad net, and bad limits are errors" {
         .{ .text = "format 1\nkind library\npath x/y\n", .err = "a library has no main: run a script of it with ztcl FILE" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nrequires {x/y v1.0.0}\n", .err = "ztcl run does not yet load the packages of requires" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nnet {bad policy}\n", .err = "bad network policy in the key net: must be loopback, any, or allow= and a list of rules" },
+        .{ .text = "format 1\nkind tool\nname a\nmain /etc/hostname\n", .err = "/etc/hostname: a path of the project is relative, with no \"..\"" },
+        .{ .text = "format 1\nkind tool\nname a\nmain lib/../../m.tcl\n", .err = "lib/../../m.tcl: a path of the project is relative, with no \"..\"" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {mem 64M}\n", .err = "ztcl run does not yet apply the key mem of limits: only the limits of the threads" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {thread-mem 64M}\n", .err = "thread-mem of limits in ztcl.project needs a number: \"64M\"" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {tensor-threads 0}\n", .err = "tensor-threads of limits in ztcl.project needs a number of 1 or more: \"0\"" },
@@ -469,6 +483,36 @@ test "run: an error of the project file has no code of a terminal" {
     // The limits come after the reader: the value of a limit.
     const r = try payloadOf(a, try parsed(a, head ++ "limits {threads {" ++ esc ++ "}}\n"), "", &.{});
     try std.testing.expectEqualStrings("threads of limits in ztcl.project needs a number: \"[2J]0;t\"", r.err);
+}
+
+test "run: a main outside the folder of the project is not read (#1370)" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // A script of the user next to the folder of the project.
+    try tmp.dir.writeFile(io, .{ .sub_path = "outside.tcl", .data = "puts outside" });
+    try tmp.dir.createDirPath(io, "proj");
+    var dir = try tmp.dir.openDir(io, "proj", .{});
+    defer dir.close(io);
+    try dir.writeFile(io, .{ .sub_path = "inside.tcl", .data = "puts inside" });
+    const full = try tmp.dir.realPathFileAlloc(io, "outside.tcl", a);
+    var env: std.process.Environ.Map = .init(a);
+    for ([_][]const u8{ full, "../outside.tcl" }) |main| {
+        try dir.writeFile(io, .{ .sub_path = file_name, .data = try std.fmt.allocPrint(a, "format 1\nkind tool\nname a\nmain {{{s}}}\n", .{main}) });
+        var err: Io.Writer.Allocating = .init(a);
+        try std.testing.expect((try prepare(io, a, dir, &env, &err.writer)) == null);
+        try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "ztcl run: {s}: a path of the project is relative, with no \"..\"\n", .{main}), err.written());
+    }
+    // A main in the folder runs as before.
+    try dir.writeFile(io, .{ .sub_path = file_name, .data = "format 1\nkind tool\nname a\nmain inside.tcl\n" });
+    var err: Io.Writer.Allocating = .init(a);
+    const p = (try prepare(io, a, dir, &env, &err.writer)).?;
+    try std.testing.expectEqualStrings("", err.written());
+    const z = try zipread.Archive.parse(a, p.payload);
+    try std.testing.expectEqualStrings("puts inside", try z.extract(a, z.find("inside.tcl").?));
 }
 
 test "run: a path of the project is relative" {

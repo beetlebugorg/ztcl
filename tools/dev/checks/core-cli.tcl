@@ -259,6 +259,16 @@ check project-line-end core {
             want "ztcl $cmd with a line end in $key" [list [expr {[dict get $r code] != 0}] [string match "*the value of $key has a line end or a NUL*" [dict get $r out]] [string match "*exec 1*" [dict get $r out]]] {1 1 0}
         }
     }
+    # A main outside the folder of the project does not run in ztcl run
+    # and ztcl test: an absolute path, and a path with "..".
+    dev::write $d/outside.tcl {puts RAN}
+    foreach {what main} [list "an absolute main" [file normalize $d/outside.tcl] "a main with .." ../outside.tcl] {
+        dev::write $p/ztcl.project [regsub -line {^main .*$} $base "main [list $main]"]
+        foreach cmd {run test} {
+            set r [prog -merge 1 -dir $p $z $cmd]
+            want "ztcl $cmd with $what" [list [expr {[dict get $r code] != 0}] [string match "*a path of the project is relative*" [dict get $r out]] [string match "*RAN*" [dict get $r out]]] {1 1 0}
+        }
+    }
     # The codes of a terminal in a key or a value do not go to the
     # terminal with the error of the reader.
     foreach {what line} [list test_allow "test_allow {\x1b\[2Jx}" exec_timeout "exec_timeout {\x1b\]0;t\x07}" "a key" "{\x1b\[2Jkey} 1"] {

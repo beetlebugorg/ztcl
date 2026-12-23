@@ -58,6 +58,7 @@ hello, you
 - `ztk run` puts the same question, with the same store of answers.
 - `ztcl build` puts no question: you build a project of your own, and the program has the capabilities of `allow` by design.
 - A file that the project file does not list is not in the payload, so a run fails as the built program does.
+- A path of `main`, `files`, or `data` is a relative path with no `..`. An absolute path, or a path with `..`, is an error of `ztcl run` and of `ztcl test`.
 - `ztcl script.tcl` stays as before and reads no project file.
 
 A library has no `main`: run a script of it with `ztcl FILE`. The key `requires`, and the keys `compute` and `mem` of `limits`, are errors of `ztcl run` until the dependencies and these limits of a project come.
