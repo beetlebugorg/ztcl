@@ -1427,15 +1427,12 @@ pub const Shell = struct {
             if (!web and e == error.TclError) {
                 var arena = std.heap.ArenaAllocator.init(a);
                 defer arena.deinit();
-                const ha = arena.allocator();
-                const h1 = tcl.caphint.hint(ha, a, msg) catch null;
-                const h2 = tcl.caphint.packageHint(ha, msg, it.capabilities) catch null;
-                for ([_]?[]u8{ h1, h2 }) |h| if (h) |line| {
+                if (tcl.caphint.lineFor(arena.allocator(), a, msg, it.capabilities, .shell)) |line| {
                     try s.color(&out, .hint);
                     try out.appendSlice(a, line);
                     try s.color(&out, .plain);
                     try out.appendSlice(a, "\r\n");
-                };
+                }
             }
             const info = it.getVarPlain("::errorInfo") catch null;
             const trace = if (info) |iv| try a.dupe(u8, it.str(iv) catch "") else null;

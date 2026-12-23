@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **A hint for `exit`, for `env`, and in a program of `ztcl build`** (#1122): when a script calls `exit` with no `--tclsh`, or reads `$env(NAME)` with no capability `env`, the `ztcl` program adds one line with the option that turns it on, as it does for `open` and `exec`. A program of `ztcl build` gets the same line with the option of the build, and one for a path outside the program, where the error is "permission denied".

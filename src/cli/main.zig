@@ -837,27 +837,21 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
                 if (comptime chan_ok) {
                     _ = tcl.sys.write(2, msg);
                     _ = tcl.sys.write(2, "\n");
-                    if (tcl.caphint.hint(a, host.gpa, msg) catch null) |line| {
-                        _ = tcl.sys.write(2, line);
-                        _ = tcl.sys.write(2, "\n");
-                    }
-                    if (tcl.caphint.packageHint(a, msg, it.capabilities) catch null) |line| {
-                        _ = tcl.sys.write(2, line);
-                        _ = tcl.sys.write(2, "\n");
-                    }
+                    tcl.caphint.show(tcl.caphint.lineFor(a, host.gpa, msg, it.capabilities, .tclsh));
                 }
                 traceOut(it, file.?, msg);
                 leave(it, 1);
             }
-            return tclshError(it, e);
+            return tclshError(it, e, null);
         };
         leave(it, 0);
     }
-    _ = it.eval(script) catch |e| return tclshError(it, e);
+    _ = it.eval(script) catch |e| return tclshError(it, e, null);
     leave(it, 0);
 }
 
-fn tclshError(it: *tcl.Interp, e: tcl.Error) noreturn {
+/// `hint` is one more line after the trace of the error.
+fn tclshError(it: *tcl.Interp, e: tcl.Error, hint: ?[]const u8) noreturn {
     if (e == error.TclError) {
         it.finishError() catch {};
         const info = it.getVarPlain("::errorInfo") catch it.result;
@@ -865,6 +859,7 @@ fn tclshError(it: *tcl.Interp, e: tcl.Error) noreturn {
         if (comptime chan_ok) {
             _ = tcl.sys.write(2, text);
             _ = tcl.sys.write(2, "\n");
+            tcl.caphint.show(hint);
         }
         leave(it, 1);
     }
@@ -1080,7 +1075,11 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     for (m.scripts) |name| {
         const path = try std.fmt.allocPrint(a, "//zipfs:/app/{s}", .{name});
         const cmd = try tcl.value.newList(a, &.{ .{ .str = "source" }, .{ .str = path } });
-        _ = it.eval(try it.str(cmd)) catch |e| tclshError(&it, e);
+        _ = it.eval(try it.str(cmd)) catch |e| {
+            // The capability that the program was built without (caphint.zig).
+            const msg = if (e == error.TclError) it.str(it.result) catch "" else "";
+            tclshError(&it, e, tcl.caphint.lineFor(a, h.gpa, msg, it.capabilities, .built));
+        };
     }
     leave(&it, 0);
 }
@@ -2322,10 +2321,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 try out.print("{s}:{d}: {s}\n", .{ arg, fileLine(&it, e), msg });
                 // A command of a capability that is off: the flag that
                 // turns it on (caphint.zig).
-                if (e == error.TclError) if (tcl.caphint.hint(arena, h.gpa, msg) catch null) |line| {
-                    try out.print("{s}\n", .{line});
-                };
-                if (e == error.TclError) if (tcl.caphint.packageHint(arena, msg, it.capabilities) catch null) |line| {
+                if (e == error.TclError) if (tcl.caphint.lineFor(arena, h.gpa, msg, it.capabilities, .script)) |line| {
                     try out.print("{s}\n", .{line});
                 };
                 out.flush() catch {};

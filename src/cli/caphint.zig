@@ -15,6 +15,25 @@
 //!     can't find package http
 //!       the package http is built in; turn on the capability with --allow package
 //!
+//! The array `env` and the command `exit` get one too:
+//!
+//!     can't read "env(HOME)": no such variable
+//!       env needs the capability env: start with --allow env
+//!     invalid command name "exit"
+//!       exit needs the option --tclsh before the script; return ends a script without it
+//!
+//! No capability has `exit`: `--tclsh` and `ztcl build` register it.
+//!
+//! A program of `ztcl build` gets the line after its trace, with the
+//! option of the build. It also gets one for a path outside the program.
+//! That path is the error "permission denied" when the capability is off:
+//!
+//!     couldn't open "access.log": permission denied
+//!       a file outside the program needs the capability channels: build the program with --allow file,channels
+//!
+//! The line names `file` too: a program gets the paths of the host only
+//! with `file` (`runPayload` of main.zig).
+//!
 //! `hint` finds the capability with interpreters of its own: one for each
 //! capability, with only that one on, and a look for the command. So the
 //! hint follows the commands that each capability registers in this build
@@ -71,7 +90,7 @@ pub fn capabilitiesOf(gpa: std.mem.Allocator, name: []const u8) u64 {
 /// message is no unknown command or no capability has the command. With
 /// two capabilities that have it, the line names both and the flag of the
 /// first.
-pub fn hint(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8) !?[]u8 {
+fn hint(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, from: From) !?[]u8 {
     const name = commandOf(msg) orelse return null;
     const bits = capabilitiesOf(gpa, name);
     if (bits == 0) return null;
@@ -84,18 +103,84 @@ pub fn hint(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8) !?[]u
             if (first.len == 0) first = n;
         }
     }
-    return try std.fmt.allocPrint(a, "  {s} needs the capability {s}: start with --allow {s}", .{ name, names.items, first });
+    return try std.fmt.allocPrint(a, "  {s} needs the capability {s}: {s} --allow {s}", .{ name, names.items, from.verb(), first });
+}
+
+/// The capability of a path outside the mounts of a program of
+/// `ztcl build`, when `msg` is the error of `vfs.gate` for it and the
+/// capability is off. The commands of channels start the message with
+/// "couldn't", and the commands of `file` with "could not".
+fn outsideOf(msg: []const u8, capabilities: u64) ?[]const u8 {
+    if (!std.mem.endsWith(u8, msg, "\": permission denied")) return null;
+    const on = struct {
+        fn f(caps: u64, c: Capability) bool {
+            return caps & @backingInt(c) != 0;
+        }
+    }.f;
+    if (std.mem.startsWith(u8, msg, "couldn't ") and !on(capabilities, .channels)) return "channels";
+    if (std.mem.startsWith(u8, msg, "could not ") and !on(capabilities, .file)) return "file";
+    return null;
+}
+
+/// Whether the message is the error of a read of the array `env` when
+/// there is no such array. An array with no such element has another
+/// message.
+fn readsEnv(msg: []const u8) bool {
+    const head = "can't read \"";
+    if (!std.mem.startsWith(u8, msg, head) or !std.mem.endsWith(u8, msg, "\": no such variable")) return false;
+    const name = msg[head.len..];
+    return std.mem.startsWith(u8, name, "env(") or std.mem.startsWith(u8, name, "::env(");
+}
+
+/// The program that asks for a hint. In a script of `ztcl` with no
+/// `--tclsh`, an unknown `exit` gets the option. The shell has its own
+/// `exit`, and with `--tclsh` only a child interp has none.
+/// A program of `ztcl build` gets the option of the build.
+pub const From = enum {
+    script,
+    tclsh,
+    shell,
+    built,
+
+    fn verb(from: From) []const u8 {
+        return if (from == .built) "build the program with" else "start with";
+    }
+};
+
+/// The one line of a hint for the error message `msg`, or null.
+/// `capabilities` is the set of the interpreter that gave the error.
+pub fn lineFor(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, capabilities: u64, from: From) ?[]const u8 {
+    if (from == .script) if (commandOf(msg)) |name| if (std.mem.eql(u8, name, "exit")) {
+        return "  exit needs the option --tclsh before the script; return ends a script without it";
+    };
+    if (capabilities & @backingInt(Capability.env) == 0 and readsEnv(msg)) {
+        return std.fmt.allocPrint(a, "  env needs the capability env: {s} --allow env", .{from.verb()}) catch null;
+    }
+    if (from == .built) if (outsideOf(msg, capabilities)) |cap| {
+        const list = if (std.mem.eql(u8, cap, "file")) "file" else "file,channels";
+        return std.fmt.allocPrint(a, "  a file outside the program needs the capability {s}: build the program with --allow {s}", .{ cap, list }) catch null;
+    };
+    if (hint(a, gpa, msg, from) catch null) |l| return l;
+    return packageHint(a, msg, capabilities, from) catch null;
+}
+
+/// Writes the line of a hint to the standard error, when there is one.
+pub fn show(line: ?[]const u8) void {
+    const l = line orelse return;
+    _ = tcl.sys.write(2, l);
+    _ = tcl.sys.write(2, "\n");
 }
 
 /// The line of the hint for a library package of this build that the
 /// full capability `package` adds, or null. `capabilities` is the set of
 /// the interpreter that gave the error.
-pub fn packageHint(a: std.mem.Allocator, msg: []const u8, capabilities: u64) !?[]u8 {
+fn packageHint(a: std.mem.Allocator, msg: []const u8, capabilities: u64, from: From) !?[]u8 {
     if (capabilities & @backingInt(Capability.package) != 0) return null;
     const name = packageOf(msg) orelse return null;
     for (tcllib.table) |lib| {
         if (std.mem.eql(u8, lib.name, name)) {
-            return try std.fmt.allocPrint(a, "  the package {s} is built in; turn on the capability with --allow package", .{name});
+            const how = if (from == .built) "build the program" else "turn on the capability";
+            return try std.fmt.allocPrint(a, "  the package {s} is built in; {s} with --allow package", .{ name, how });
         }
     }
     return null;
@@ -151,7 +236,7 @@ test "caphint: one command of each capability that has commands" {
         }
         if (found) |name| {
             const msg = try std.fmt.allocPrint(a, "invalid command name \"{s}\"", .{name});
-            const line = (try hint(a, gpa, msg)).?;
+            const line = (try hint(a, gpa, msg, .script)).?;
             const want = try std.fmt.allocPrint(a, "  {s} needs the capability {s}: start with --allow {s}", .{ name, n, n });
             try std.testing.expectEqualStrings(want, line);
             covered += 1;
@@ -160,7 +245,7 @@ test "caphint: one command of each capability that has commands" {
     // thread, exec, clock, event, socket, interp, and file at least.
     try std.testing.expect(covered >= 7);
     // A command of no capability gets no hint.
-    try std.testing.expect(try hint(a, gpa, "invalid command name \"no_such_command_anywhere\"") == null);
+    try std.testing.expect(try hint(a, gpa, "invalid command name \"no_such_command_anywhere\"", .script) == null);
 }
 
 test "caphint: the name of a package that is not found" {
@@ -178,10 +263,41 @@ test "caphint: a library package that needs the capability package" {
     const a = arena.allocator();
     const off: u32 = 0;
     const on = @backingInt(Capability.package);
-    const line = (try packageHint(a, "can't find package http", off)).?;
+    const line = (try packageHint(a, "can't find package http", off, .script)).?;
     try std.testing.expectEqualStrings("  the package http is built in; turn on the capability with --allow package", line);
     // The capability is on, or the build has no such package.
-    try std.testing.expect(try packageHint(a, "can't find package http", on) == null);
-    try std.testing.expect(try packageHint(a, "can't find package no_such_package", off) == null);
-    try std.testing.expect(try packageHint(a, "invalid command name \"http\"", off) == null);
+    try std.testing.expect(try packageHint(a, "can't find package http", on, .script) == null);
+    try std.testing.expect(try packageHint(a, "can't find package no_such_package", off, .script) == null);
+    try std.testing.expect(try packageHint(a, "invalid command name \"http\"", off, .script) == null);
+}
+
+test "caphint: the array env and the command exit" {
+    const gpa = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const on = @backingInt(Capability.env);
+    const env = "  env needs the capability env: start with --allow env";
+    try std.testing.expectEqualStrings(env, lineFor(a, gpa, "can't read \"env(HOME)\": no such variable", 0, .script).?);
+    try std.testing.expectEqualStrings(env, lineFor(a, gpa, "can't read \"::env(HOME)\": no such variable", 0, .shell).?);
+    // The capability is on, the array is there, or it is another variable.
+    try std.testing.expect(lineFor(a, gpa, "can't read \"env(HOME)\": no such variable", on, .script) == null);
+    try std.testing.expect(lineFor(a, gpa, "can't read \"env(HOME)\": no such element in array", 0, .script) == null);
+    try std.testing.expect(lineFor(a, gpa, "can't read \"envoy(x)\": no such variable", 0, .script) == null);
+    const exit = "invalid command name \"exit\"";
+    try std.testing.expect(std.mem.indexOf(u8, lineFor(a, gpa, exit, 0, .script).?, "--tclsh") != null);
+    try std.testing.expect(lineFor(a, gpa, exit, 0, .tclsh) == null);
+    try std.testing.expect(lineFor(a, gpa, exit, 0, .shell) == null);
+    // The hints of a command and of a package come through the same function.
+    try std.testing.expectEqualStrings("  exec needs the capability exec: start with --allow exec", lineFor(a, gpa, "invalid command name \"exec\"", 0, .script).?);
+    try std.testing.expect(lineFor(a, gpa, "can't find package http", 0, .tclsh) != null);
+    // A program of ztcl build gets the option of the build.
+    try std.testing.expectEqualStrings("  exec needs the capability exec: build the program with --allow exec", lineFor(a, gpa, "invalid command name \"exec\"", 0, .built).?);
+    const denied = "couldn't open \"access.log\": permission denied";
+    try std.testing.expectEqualStrings("  a file outside the program needs the capability channels: build the program with --allow file,channels", lineFor(a, gpa, denied, 0, .built).?);
+    try std.testing.expect(std.mem.endsWith(u8, lineFor(a, gpa, "could not read \"x\": permission denied", 0, .built).?, "--allow file"));
+    // The capability is on, so the system gave the error. A script of ztcl has host paths.
+    try std.testing.expect(lineFor(a, gpa, denied, @backingInt(Capability.channels), .built) == null);
+    try std.testing.expect(lineFor(a, gpa, denied, 0, .script) == null);
+    try std.testing.expect(lineFor(a, gpa, exit, 0, .built) == null);
 }

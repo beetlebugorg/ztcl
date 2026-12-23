@@ -365,6 +365,28 @@ check cli-table core {
         set ok [expr {($code eq "*" || [dict get $r code] == $code) && [string match $pattern $first]}]
         want "ztcl $words" [expr {$ok ? "ok" : "code [dict get $r code]: $first"}] ok
     }
+    # The hint after an error of a script (caphint.zig): exit needs
+    # --tclsh, and the array env needs its capability. A program of
+    # ztcl build gets the option of the build.
+    dev::write $d/exit.tcl {exit 3}
+    dev::write $d/env.tcl {set x $env(PATH)}
+    dev::write $d/open.tcl {close [open open.tcl]}
+    prog -dir $d $z build -o $d/closed open.tcl
+    prog -dir $d $z build --allow file,channels -o $d/opened open.tcl
+    set x [expr {[file exists $d/closed.exe] ? ".exe" : ""}]
+    foreach {words code pattern} [list \
+        [list $z exit.tcl] 1 "*\n  exit needs the option --tclsh *" \
+        [list $z --tclsh exit.tcl] 3 "" \
+        [list $z env.tcl] 1 "*\n  env needs the capability env: start with --allow env\n*" \
+        [list $z --allow env env.tcl] 0 "" \
+        [list ./closed$x] 1 "*\n  a file outside the program needs the capability channels: build the program with --allow file,channels" \
+        [list ./opened$x] 0 "" \
+    ] {
+        set r [prog -dir $d {*}$words]
+        set text [string trim "[dict get $r out]\n[dict get $r err]"]
+        set ok [expr {[dict get $r code] == $code && [string match $pattern $text]}]
+        want "the hint of [lrange $words 1 end] [file tail [lindex $words 0]]" [expr {$ok ? "ok" : "code [dict get $r code]: $text"}] ok
+    }
     # Each subcommand of the usage has rows.
     foreach line [split [dict get [prog $z --help] out] \n] {
         if {[regexp {^(?:usage:|      ) ztcl ([a-z][a-z0-9-]*)} $line - sub] && $sub ni {help}} {
