@@ -256,7 +256,7 @@ A coroutine has its own native stack, word stack, and frame chain. An exported a
 
 ### The event loop
 
-One loop serves an interpreter and its children (`event.zig`). The state has the timers, the idle scripts, and the channels with a handler. One pass waits until a timer is due or a descriptor is ready, runs the due timers in the order of their times, runs the handlers of the ready channels, and runs the idle scripts when no other script ran. A script of the pass cannot make the pass longer: a new timer or idle script runs in a later pass. Each script runs at the global level of its interpreter. An error goes to the handler of `interp bgerror` as an idle entry. `vwait` adds a trace to the variable that sets a flag and runs no script.
+One loop serves an interpreter and its children (`event.zig`). The state has the timers, the idle scripts, and the channels with a handler. One pass waits until a timer is due or a descriptor is ready, runs the handlers of the ready channels (of one channel, the handler that was added last is first), runs the due timers in the order of their times, and runs the idle scripts when no other script ran. A script of the pass cannot make the pass longer: a new timer or idle script runs in a later pass. Each script runs at the global level of its interpreter. An error goes to the handler of `interp bgerror` as an idle entry. `vwait` adds a trace to the variable that sets a flag and runs no script.
 
 A channel that does not block keeps output that the peer has no room for. The loop writes the rest when the descriptor is ready. A close of such a channel keeps the descriptor under a hidden name until the output is gone.
 

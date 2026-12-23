@@ -280,6 +280,9 @@ pub const Channel = struct {
             h.?.* = .{ .it = it, .next = c.handlers };
             c.handlers = h;
         }
+        // The script that was added last runs first. A new text of a script
+        // that is there keeps its place.
+        if (text != null and (if (readable) h.?.read else h.?.write) == null) h.?.write_first = !readable;
         if (readable) h.?.read = text else h.?.write = text;
         if (text == null) h.?.posted &= if (readable) 2 else 1;
         if (h.?.read == null and h.?.write == null) c.dropHandler(it);
@@ -314,6 +317,9 @@ pub const Handler = struct {
     it: *const Interp,
     read: ?[]const u8 = null,
     write: ?[]const u8 = null,
+    /// The script for writable was added after the one for readable: it
+    /// runs first when both can run, as in Tcl.
+    write_first: bool = false,
     /// The events of a driver (`chan postevent`, `Tcl_NotifyChannel`) that
     /// wait for these scripts: 1 read, 2 write.
     posted: u8 = 0,
@@ -2265,27 +2271,21 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
         if (c.wbuf.items.len == 0 and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
-    if (can_read) if (c.on(it).read) |script| {
+    const first = c.on(it).write_first;
+    for ([2]bool{ !first, first }) |readable| {
+        if (!(if (readable) can_read else can_write)) continue;
+        const h = c.on(it);
+        const script = (if (readable) h.read else h.write) orelse continue;
         ran = true;
         switch (try event.runHandler(cur, it, script)) {
             .ok => {},
             .gone => return true,
             .failed => if (it.chans.table.get(name) == c) {
-                try c.setHandler(it, true, null);
+                try c.setHandler(it, readable, null);
             },
         }
         if (it.chans.table.get(name) != c) return ran;
-    };
-    if (can_write) if (c.on(it).write) |script| {
-        ran = true;
-        switch (try event.runHandler(cur, it, script)) {
-            .ok => {},
-            .gone => return true,
-            .failed => if (it.chans.table.get(name) == c) {
-                try c.setHandler(it, false, null);
-            },
-        }
-    };
+    }
     return ran;
 }
 

@@ -2,7 +2,8 @@
 //! nonblocking input, a `source` of the main script from a proc, and a
 //! child interp made under a compute limit that runs out, and a read of
 //! a `zlib push` on a nonblocking channel with no data yet, and the
-//! names of `zipfs mkzip` of the folder `.`.
+//! names of `zipfs mkzip` of the folder `.`, and the order of the events
+//! of one pass of the loop.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -146,5 +147,73 @@ test "zipfs mkzip of the folder . gives names with no ./ at their start (ztcl#23
         \\set f [open /t.zip rb]; set d [read $f]; close $f
         \\zipfs mountdata $d def
         \\list {*}[zipfs list -glob //zipfs:/abc/cp*] {*}[zipfs list -glob //zipfs:/def/cp*]
+    ));
+}
+
+test "the handler of a channel that was added last runs first (#2615)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event));
+    @import("testkit.zig").clock = 0;
+    @import("testkit.zig").fakeEvents(&it);
+    _ = try ev(&it,
+        \\proc drv {cmd ch args} {
+        \\    switch $cmd {
+        \\        initialize {return {initialize finalize watch read write}}
+        \\        read {return -code error EAGAIN}
+        \\        write {return 1}
+        \\    }
+        \\}
+        \\proc order {body} {
+        \\    set ::log {}
+        \\    set ::ch [chan create {read write} drv]
+        \\    uplevel #0 $body
+        \\    chan postevent $::ch {read write}
+        \\    after 5 {set d 1}
+        \\    vwait ::d
+        \\    close $::ch
+        \\    return $::log
+        \\}
+    );
+    // Each answer is the one of tclsh 8.6 and 9.1.
+    for ([_][2][]const u8{
+        .{ "fileevent $ch readable {lappend log r}; fileevent $ch writable {lappend log w}", "w r" },
+        .{ "fileevent $ch writable {lappend log w}; fileevent $ch readable {lappend log r}", "r w" },
+        // A new text keeps the place of the script.
+        .{ "fileevent $ch readable {lappend log r}; fileevent $ch writable {lappend log w}; fileevent $ch readable {lappend log n}", "w n" },
+        // A script that was removed is new again.
+        .{ "fileevent $ch readable {lappend log r}; fileevent $ch writable {lappend log w}; fileevent $ch readable {}; fileevent $ch readable {lappend log n}", "n w" },
+        // The first script removes the other one, or closes the channel.
+        .{ "fileevent $ch readable {lappend log r}; fileevent $ch writable {lappend log w; fileevent $ch readable {}}", "w" },
+        .{ "fileevent $ch readable {lappend log r}; fileevent $ch writable {lappend log w; close $ch; set ch [chan create read drv]}", "w" },
+    }) |c| {
+        const script = try std.fmt.allocPrint(t.allocator, "order {{{s}}}", .{c[0]});
+        defer t.allocator.free(script);
+        try t.expectEqualStrings(c[1], try ev(&it, script));
+    }
+}
+
+test "the ready channels of a pass run before its due timers (#2615)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event));
+    @import("testkit.zig").clock = 0;
+    @import("testkit.zig").fakeEvents(&it);
+    try t.expectEqualStrings("a T2 T1", try ev(&it,
+        \\lassign [chan pipe] r w
+        \\puts $w x
+        \\flush $w
+        \\fconfigure $r -blocking 0
+        \\fileevent $r readable {lappend log a; gets $r}
+        \\after 5 {lappend log T1; set d 1}
+        \\after 3 {lappend log T2}
+        \\after 15
+        \\vwait d
+        \\close $r; close $w
+        \\set log
     ));
 }

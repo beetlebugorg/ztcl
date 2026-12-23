@@ -7,9 +7,10 @@
 //!
 //! 1. It waits until a timer is due or a descriptor is ready. The wait
 //!    is 0 when a caller does not wait or when an idle script exists.
-//! 2. It runs the timers that are due, oldest due time first. A timer
+//! 2. It runs the handlers of the channels that are ready. When both
+//!    handlers of a channel can run, the one that was added last is first.
+//! 3. It runs the timers that are due, oldest due time first. A timer
 //!    that a script makes during the pass runs in a later pass.
-//! 3. It runs the handlers of the channels that are ready.
 //! 4. When steps 2 and 3 ran no script, it runs the idle scripts that
 //!    existed at the start of the step.
 //!
@@ -500,6 +501,8 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             // The entries of `wants` from `probe_at` on are the probes of
             // `vwait`, with no owner.
             var probe_at: usize = 0;
+            // For each entry of `wants`: only the buffer has input.
+            var held: std.ArrayList(bool) = .empty;
             var probed: std.ArrayList(Probe) = .empty;
             if (comptime chan_ok) {
                 for (s.watches.items) |w| {
@@ -594,7 +597,10 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 // The queue of a thread needs a check between polls.
                 if (src != null and (ms < 0 or ms > 10)) ms = 10;
                 try @import("tape.zig").poll(it, a, wants.items, ms);
-                for (wants.items, ready_now) |*w, r| w.can_read = w.can_read or r;
+                for (wants.items, ready_now) |*w, r| {
+                    try held.append(a, r and !w.can_read);
+                    w.can_read = w.can_read or r;
+                }
                 if (wake >= 0) {
                     _ = wants.pop();
                     thread.drainWake(src.?);
@@ -620,9 +626,9 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                     return if (x.at != y.at) x.at < y.at else x.id < y.id;
                 }
             }.f);
-            // Tcl_DoOneEvent queues the due timers as one event, and one
-            // event for each ready channel, in this order.
-            if (due.items.len > 0) try s.queue.append(s.a, .{ .timers = try due.toOwnedSlice(s.a) });
+            // One event for each ready channel, then the due timers as one
+            // event: a pass of Tcl finds the ready descriptors in its wait
+            // and looks at the timers after it.
             if (comptime chan_ok) {
                 for (wants.items, owners.items, 0..) |w, o, k| {
                     if (!w.can_read and !w.can_write) continue;
@@ -632,10 +638,16 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                         ran = true;
                         continue;
                     }
-                    try s.queue.append(s.a, .{ .chan = .{ .w = try ownWatch(s, o), .read = w.can_read, .write = w.can_write } });
+                    // Input that waits only in the buffer of the channel is
+                    // an event of its own in Tcl, after the one of the
+                    // descriptor.
+                    const split = w.can_write and k < held.items.len and held.items[k];
+                    if (split) try s.queue.append(s.a, .{ .chan = .{ .w = try ownWatch(s, o), .read = false, .write = true } });
+                    try s.queue.append(s.a, .{ .chan = .{ .w = try ownWatch(s, o), .read = w.can_read, .write = w.can_write and !split } });
                 }
             }
             for (soft_ready.items) |o| try s.queue.append(s.a, .{ .soft = try ownWatch(s, o) });
+            if (due.items.len > 0) try s.queue.append(s.a, .{ .timers = try due.toOwnedSlice(s.a) });
             if (device.pending(it) or device.active(it)) try s.queue.append(s.a, .device);
             if (dde_on) try s.queue.append(s.a, .dde);
             for (ext_ready.items) |o| try s.queue.append(s.a, .{ .ext = try ownWatch(s, o) });
