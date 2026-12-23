@@ -160,6 +160,8 @@ pub const Channel = struct {
     mem: bool = false,
     /// The terminal options of Tcl 9.1 mode (`serial.zig`).
     tty: serial.Tty = .{},
+    /// `open` found a serial port or a terminal, which cannot seek.
+    port: bool = false,
     /// The mount point of zipfs of a file the channel reads, or empty:
     /// `zipfs unmount` of it fails while the channel is open.
     zip_point: []const u8 = "",
@@ -1074,11 +1076,11 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
 
 /// Writes the output before a read of the same channel, when the channel
 /// can seek: its reads and its writes share one place, so the read must see
-/// the output. A pipe, a socket, and a channel of a handler with no `seek`
-/// have two ways, and their output stays in the buffer until a flush, as in
-/// Tcl (io-36.1.1).
+/// the output. A pipe, a socket, a serial port, a terminal, and a channel
+/// of a handler with no `seek` have two ways. Their output stays in the
+/// buffer until a flush, as in Tcl (io-36.1.1).
 fn flushForRead(it: *Interp, c: *Channel) Error!void {
-    if (if (c.drv) |d| d.seeks else c.kind == .file or c.kind == .udp) try flushOut(it, c);
+    if (if (c.drv) |d| d.seeks else (c.kind == .file and !c.port) or c.kind == .udp) try flushOut(it, c);
 }
 
 pub fn flushChannel(it: *Interp, c: *Channel) Error!void {
@@ -1766,8 +1768,10 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     };
     // A serial port goes into raw mode, as in Tcl.
     var tty: serial.Tty = .{};
+    var port = win_port != null;
     if (comptime serial.supported) {
-        if (win_port == null and serial.isPort(fd)) serial.opened(fd, &tty, it.tcl9()) catch |e| {
+        port = port or serial.isPort(fd);
+        if (win_port == null and port) serial.opened(fd, &tty, it.tcl9()) catch |e| {
             sys.close(fd);
             return e;
         };
@@ -1776,7 +1780,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const name = try State.fileName(it, a, fd);
     // A file writes the line end of the platform, as in Tcl: crlf on
     // Windows.
-    c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol, .tty = tty };
+    c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol, .tty = tty, .port = port };
     // A file in append mode starts at its end, so `tell` gives its size.
     if (m.append) _ = sys.seek(fd, 0, 2);
     // A new channel takes the system encoding, as in Tcl.

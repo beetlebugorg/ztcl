@@ -212,6 +212,25 @@ fn canonical(m: i32) !bool {
     return (try @import("shell/term.zig").getAttr(m)).lflag.ICANON;
 }
 
+test "a read of a terminal leaves the output in its buffer (ztcl#2618)" {
+    if (!on_linux and !on_mac) return error.SkipZigTest;
+    var name: [128]u8 = undefined;
+    const m = try openMaster(&name);
+    defer tcl.sys.close(m);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try tcl.fsroot.setHost(&it);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    var buf: [256]u8 = undefined;
+    _ = try ev(&it, try std.fmt.bufPrint(&buf, "set f [open {{{s}}} r+]", .{std.mem.sliceTo(&name, 0)}));
+    _ = try ev(&it, "fconfigure $f -blocking 0 -buffering full -translation lf; puts $f hey; gets $f");
+    try std.testing.expectEqualStrings("4", try ev(&it, "chan pending output $f"));
+    _ = try ev(&it, "read $f 2");
+    try std.testing.expectEqualStrings("4", try ev(&it, "chan pending output $f"));
+    try std.testing.expectEqualStrings("0", try ev(&it, "flush $f; chan pending output $f"));
+}
+
 test "the channels of one terminal share its first settings" {
     if (!on_linux and !on_mac) return error.SkipZigTest;
     var name: [128]u8 = undefined;
