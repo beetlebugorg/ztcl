@@ -25,10 +25,14 @@
 #   a branch that it lands, and keeps the ref of a branch that stays;
 # - the check job of the workflow Land (-check) lands nothing and writes
 #   a verdict for each tip; the publish job (-publish) lands a tip only
-#   with the verdict ok, drops forged lines, and skips a held tip.
+#   with the verdict ok, drops forged lines, and skips a held tip;
+# - with the setting signers, a branch lands with one warning line when a
+#   commit has no signature of its author, or when the list of keys (on
+#   main, or in the folder of the setting signerKeys) has no signature of
+#   the key of the setting.
 #
 # Use: ztcl --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
-# It needs git and zig on the PATH.
+# It needs git, gpg, and zig on the PATH.
 
 set top [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 set tmp [file join [expr {[info exists env(TMPDIR)] ? $env(TMPDIR) : "/tmp"}] lander-test-[pid]]
@@ -473,6 +477,94 @@ check "publish job: the branches that stay" [heads] {job-held job-late job-notes
 check "publish job: a new tip waits" [onMain changes/p.md] 0
 lassign [dev lander once t -check $v -publish $v] rc out
 check "check and publish: refused" $rc 1
+
+# The signatures (lander/signatures.tcl), soft: each branch lands. A
+# commit that its author did not sign gives one line WARN in the events
+# and the same line in the comment on its issue. The key of the owner has
+# two subkeys, of the agents Ann and Bob.
+set gnupg [file join $tmp gnupg]
+file mkdir $gnupg
+# The gpg of Git for Windows takes /c/x for the folder C:/x.
+if {$tcl_platform(platform) eq "windows" && ![catch {exec gpg --version} v] && [regexp -line {^Home: /} $v]} {
+    regexp {^([A-Za-z]):/(.*)$} $gnupg -> d rest
+    set gnupg /[string tolower $d]/$rest
+}
+proc gpgT {args} { exec gpg --homedir $::gnupg --batch --no-tty --passphrase "" --pinentry-mode loopback {*}$args 2>@1 }
+proc bytes {path text} {
+    file mkdir [file dirname $path]
+    set f [open $path wb]; puts -nonewline $f $text; close $f
+}
+gpgT --quick-gen-key "Owner <owner@example.org>" ed25519 cert,sign never
+lassign [lmap {- x} [regexp -all -inline -line {^fpr:+([0-9A-F]{40}):} [gpgT --list-keys --with-colons]] {set x}] ownerKey
+gpgT --quick-add-key $ownerKey ed25519 sign never
+gpgT --quick-add-key $ownerKey ed25519 sign never
+lassign [lmap {- x} [regexp -all -inline -line {^fpr:+([0-9A-F]{40}):} [gpgT --list-keys --with-colons]] {set x}] - annKey bobKey
+g $wc checkout -q -B work origin/main
+set kd $wc/tools/dev/lander/keys
+bytes $kd/agents.tsv "# serial 1\n# name\tteam\tfingerprint\tfrom\tuntil\tstate\nann\tbeetle\t$annKey\t2026-01-01\t2099-12-31\tactive\nbob\tbeetle\t$bobKey\t2026-01-01\t2099-12-31\tactive\n"
+bytes $kd/agents.asc [gpgT --armor --export $ownerKey]\n
+set here [pwd]; cd $kd
+gpgT --armor --detach-sign -u $ownerKey! --output agents.tsv.sig agents.tsv
+cd $here
+g $wc -c core.autocrlf=false add -A
+g $wc commit -q -m "Add the keys"
+g $wc push -q origin work:main
+proc sigSettings {fpr {keys ""}} {
+    wfile $::settings "work [list $::tmp/work]\nrepos [list [list t $::wc]]\nnext beta\nidentity {Test <test@example.org>}\nagents my-\nsigners $fpr\nsignerKeys [list $keys]\n"
+}
+sigSettings $ownerKey
+# A commit of Ann, signed with KEY ("" for none).
+proc sigBranch {name key n} {
+    global wc env gnupg
+    g $wc checkout -q -B work origin/main
+    wfile $wc/changes/$name.md "S.\n"
+    g $wc add -A
+    set env(GNUPGHOME) $gnupg
+    set env(GIT_COMMITTER_NAME) Ann
+    set sign [expr {$key eq "" ? {} : [list -c gpg.format=openpgp -c gpg.program=gpg -c user.signingkey=$key!]}]
+    try {
+        exec git -C $wc {*}$sign commit -q {*}[expr {$key eq "" ? {} : {-S}}] --author "Ann <12+my-ann\[bot\]@users.noreply.github.com>" -m "Add $name\n\nCloses #$n\n\nCo-authored-by: Test <test@example.org>" 2>@1
+    } finally {
+        unset env(GNUPGHOME) env(GIT_COMMITTER_NAME)
+    }
+    g $wc push -q -f origin work:refs/heads/land/$name
+}
+sigBranch sig-good $annKey 91
+sigBranch sig-none "" 92
+sigBranch sig-bob $bobKey 93
+lassign [dev lander once t] rc out
+check "signatures: exit code" $rc 0
+check "signatures: each branch lands" [list [onMain changes/sig-good.md] [onMain changes/sig-none.md] [onMain changes/sig-bob.md]] {1 1 1}
+check "signatures: no warning for a commit of Ann signed by Ann" [llength [lsearch -all [events WARN] "*land/sig-good *"]] 0
+check "signatures: a commit with no signature" [llength [lsearch -all [events WARN] "* WARN t land/sig-none signature warning, the land goes on: *: it has no signature"]] 1
+check "signatures: a commit of Ann signed by Bob" [llength [lsearch -all [events WARN] "* WARN t land/sig-bob signature warning, the land goes on: *: it is signed by Bob, and its author is Ann"]] 1
+if {$tcl_platform(platform) ne "windows"} {
+    set f [open $ghlog]; set t [read $f]; close $f
+    set said92 0; set said91 0
+    foreach part [split [string map [list "issue comment " \x01] $t] \x01] {
+        if {[string match "92 *land/sig-none: signature warning*" $part]} { set said92 1 }
+        if {[string match "91 *signature warning*" $part]} { set said91 1 }
+    }
+    check "signatures: the comment on the issue has the warning" [list $said92 $said91] {1 0}
+}
+# A list of keys that the key of the setting did not sign: the warning
+# says that no signature was checked.
+sigSettings $bobKey
+sigBranch sig-list $annKey 94
+lassign [dev lander once t] rc out
+check "signatures: a list signed by another key" [list [onMain changes/sig-list.md] [llength [lsearch -all [events WARN] "*land/sig-list signatures not checked: the list of keys is signed by $ownerKey, and only $bobKey may sign it"]]] {1 1}
+# The keys from a folder of the host, with a list that main does not have.
+file copy $kd $tmp/hostkeys
+bytes $tmp/hostkeys/agents.tsv "# serial 2\n# name\tteam\tfingerprint\tfrom\tuntil\tstate\nann\tbeetle\t$annKey\t2026-01-01\t2099-12-31\trevoked\n"
+set here [pwd]; cd $tmp/hostkeys
+gpgT --armor --detach-sign -u $ownerKey! --output agents.tsv.sig.new agents.tsv
+cd $here
+file rename -force $tmp/hostkeys/agents.tsv.sig.new $tmp/hostkeys/agents.tsv.sig
+sigSettings $ownerKey $tmp/hostkeys
+sigBranch sig-host $annKey 95
+lassign [dev lander once t] rc out
+check "signatures: the keys of a folder of the host" [list [onMain changes/sig-host.md] [llength [lsearch -all [events WARN] "*land/sig-host signature warning, the land goes on: *: it is signed by Ann with a key that is revoked"]]] {1 1}
+catch {exec gpgconf --homedir $gnupg --kill gpg-agent}
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]

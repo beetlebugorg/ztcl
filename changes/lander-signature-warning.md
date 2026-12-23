@@ -1,0 +1,1 @@
+- **The lander warns of commits with no signature of their author**: with the settings `signers` and `signerKeys`, it checks each commit of a branch as pushed against the keys of the agents, and a land goes on with one warning line in its log and in the comment on its issue.
