@@ -322,13 +322,18 @@ const Reader = struct {
     /// is in the list one time.
     fn environment(r: *Reader, text: []const u8) Fail![]const []const u8 {
         const words = try r.list("exec_env", text);
+        // The names so far are in a set. A compare of each word with
+        // each earlier word takes a time that grows with the square of
+        // the count: more than one minute for 40,000 words.
+        var names: std.StringHashMapUnmanaged(void) = .empty;
+        try names.ensureTotalCapacity(r.a, std.math.cast(u32, words.len) orelse return error.OutOfMemory);
         for (words, 0..) |w, i| {
             const name = nameOf(w);
             const bad = name.len == 0 or for (name) |c| {
                 if (c <= ' ' or c == 0x7f) break true;
             } else false;
             if (bad) return r.fail("bad variable {d} of exec_env: must be NAME or NAME=VALUE", .{i + 1});
-            for (words[0..i]) |v| if (std.mem.eql(u8, nameOf(v), name)) return r.fail("exec_env has the variable {s} two times", .{name});
+            if (names.fetchPutAssumeCapacity(name, {}) != null) return r.fail("exec_env has the variable {s} two times", .{name});
         }
         return words;
     }
@@ -842,6 +847,24 @@ test "project: exec_timeout and exec_env (#1370, #1372)" {
     try expectErr(head ++ "exec_env {{A B}}", 5, "bad variable 1 of exec_env: must be NAME or NAME=VALUE");
     try expectErr(head ++ "exec_env {{}}", 5, "bad variable 1 of exec_env: must be NAME or NAME=VALUE");
     try expectErr(head ++ "exec_env {PATH PATH=/bin}", 5, "exec_env has the variable PATH two times");
+}
+
+test "project: a long exec_env reads in a time that grows with its length (#1370)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // 40,000 words: a compare of each word with each earlier word took
+    // more than one minute here.
+    var text: std.ArrayList(u8) = .empty;
+    try text.appendSlice(a, "format 1\nkind tool\nname a\nmain m.tcl\nexec_env {");
+    for (0..40_000) |i| try text.print(a, "V{d}=x ", .{i});
+    const len = text.items.len;
+    try text.appendSlice(a, "}");
+    try testing.expectEqual(@as(usize, 40_000), (try read(a, text.items)).ok.exec_env.?.len);
+    // A name that the list has already, as its last word.
+    text.shrinkRetainingCapacity(len);
+    try text.appendSlice(a, "V7}");
+    try testing.expectEqualStrings("exec_env has the variable V7 two times", (try read(a, text.items)).err.message);
 }
 
 test "project: test_allow is a list of its own, empty by default (#1371)" {
