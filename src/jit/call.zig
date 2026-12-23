@@ -106,6 +106,7 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
     it.setNs(saved_ns);
     it.popFrame();
     slot.* = v;
+    it.scrubEnd();
     return helpers.done;
 }
 
@@ -131,5 +132,6 @@ noinline fn finish(ctx: *EnterCtx, slot: *Value, argv: []const Value, saved_ns: 
     @branchHint(.unlikely);
     const v = ctx.it.leaveProcDirect(saved_ns, argv, r) catch |e| return fail(ctx, e);
     slot.* = v;
+    ctx.it.scrubEnd();
     return helpers.done;
 }
