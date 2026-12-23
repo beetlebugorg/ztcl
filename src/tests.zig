@@ -1774,6 +1774,32 @@ test "the Windows jail gives an error for each escape" {
     _ = WinFs.DeleteFileW((try WinFs.w(a, try at(a, base, "secret"))).ptr);
 }
 
+test "glob keeps the slash after a folder named a: off Windows (#2612)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base: i32 = tmp.dir.handle;
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, "root", 0o777)));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, "root/a:", 0o777)));
+    const f = linux.openat(base, "root/a:/x", .{ .ACCMODE = .WRONLY, .CREAT = true }, 0o666);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(f));
+    _ = linux.close(@intCast(f));
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const rc = if (@import("builtin").os.tag == .macos)
+        linux.openat(base, "root", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+    else
+        linux.openat(base, "root", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    // On Linux and macOS `a:` is a name of a folder, with no drive, as
+    // tclsh 9.1 gives it.
+    try std.testing.expectEqualStrings("a:/x a:/x", try it.str(try it.eval("list [glob a:/*] [glob -directory a: *]")));
+}
+
 test "drive paths in a root with the path rules of Windows (#2612)" {
     const builtin = @import("builtin");
     if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
