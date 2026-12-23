@@ -8,18 +8,20 @@
 //!
 //! `Unpack` reads the whole archive and checks each entry before it writes
 //! one byte: the names, the targets of the links, the kinds, and the
-//! limits (`cloud/tarball.zig` with `strict`, and `gzip.zig`). Then it
-//! writes into a new folder of `MakeDir`, in three steps: the folders, the
-//! files, and the symbolic links last. So no write goes through a link of
+//! limits (`cloud/tarball.zig` with `strict`, and `gzip.zig`). A folder
+//! that only the path of an entry names counts as an entry too. Then it
+//! makes a new folder beside the target and writes in three steps: the
+//! folders, the files, and the symbolic links last. So no write goes through a link of
 //! the archive, also on a file system that ignores the case of names. A
 //! folder or a file that exists already is an error: two names of the
-//! archive are then one name on the disk. `extract` moves the folder to
-//! its name at the end, and deletes it after an error.
+//! archive are then one name on the disk. At the end one rename gives the
+//! folder its name. After an error, and also after the end of a limit of
+//! the interpreter, `Writer.undo` deletes what it wrote.
 //!
 //! The modes of the archive give only the execute bit. Owners, times, and
 //! the bits setuid, setgid, and sticky are not used. The work costs one
 //! compute unit for each 4,096 bytes read, decoded, or written, and one
-//! for each entry.
+//! for each entry and each folder.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -50,7 +52,6 @@ pub const modules: []const mods.Module = &.{.{
 
 fn install(it: *Interp) Error!void {
     try it.register("ztcl::fetch::sha256", cmdSha256);
-    try it.register("ztcl::fetch::MakeDir", cmdMakeDir);
     try it.register("ztcl::fetch::Move", cmdMove);
     try it.register("ztcl::fetch::Unpack", cmdUnpack);
 }
@@ -98,26 +99,6 @@ fn cmdSha256(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     const hex = std.fmt.bytesToHex(h.finalResult(), .lower);
     return .{ .str = try it.alloc().dupe(u8, &hex) };
-}
-
-/// The errno of a new folder at the normal path `rel`, or null.
-fn makeDir(it: *Interp, rel: []const u8) Error!?sys.Errno {
-    const p = switch (try fsroot.parentOf(it, rel)) {
-        .ok => |x| x,
-        .err => |e| return e,
-    };
-    defer sys.close(p.fd);
-    return fsroot.mkdirAt(p);
-}
-
-/// ztcl::fetch::MakeDir PATH: makes a new folder. Gives 0 when the name
-/// exists, also as a link.
-fn cmdMakeDir(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len != 2) return it.wrongArgs("ztcl::fetch::MakeDir path");
-    const path = try it.str(argv[1]);
-    const e = try makeDir(it, try fsroot.need(it, path)) orelse return .{ .int = 1 };
-    if (e == .EXIST) return .{ .int = 0 };
-    return posix(it, e, "can't create directory", path);
 }
 
 /// ztcl::fetch::Move FROM TO: one rename call. `file rename` moves FROM
@@ -181,85 +162,112 @@ fn tooLarge(it: *Interp) Error {
     return it.failCode("ZTCL FETCH LIMIT", "the archive has more data or more entries than the limit", .{});
 }
 
+/// The longest path that the calls of the host take, with its NUL.
+const host_path = if (builtin.os.tag == .macos) 1024 else 4096;
+
 /// ztcl::fetch::Unpack ARCHIVE DIR MAXBYTES MAXFILES STRIP ONLY: writes
-/// the entries of the archive below DIR, a new and empty folder. Gives a
+/// the archive to DIR, which does not exist or is an empty folder. Gives a
 /// dict of the counts.
 fn cmdUnpack(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 7) return it.wrongArgs("ztcl::fetch::Unpack archive dir maxbytes maxfiles strip only");
-    const a = it.alloc();
     const path = try it.str(argv[1]);
-    const dir = try it.str(argv[2]);
     const max: u64 = @intCast(@max(0, try it.int(argv[3])));
+    const max_files: u64 = @intCast(@max(0, try it.int(argv[4])));
     const strip: usize = @intCast(@max(0, try it.int(argv[5])));
     const only = std.mem.trimEnd(u8, try it.str(argv[6]), "/");
+    // The names and the lists of this call go away with it.
+    var arena: std.heap.ArenaAllocator = .init(it.alloc());
+    defer arena.deinit();
+    const a = arena.allocator();
 
     const raw = try readAll(it, path, max);
-    defer a.free(raw);
+    defer it.alloc().free(raw);
     var tar: []const u8 = raw;
     const zipped = gzip.is(raw);
     if (zipped) {
-        tar = gzip.unpack(a, raw, max) catch |e| switch (e) {
+        tar = gzip.unpack(it.alloc(), raw, max) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             error.TooLarge => return tooLarge(it),
             error.Corrupt => return it.failCode("ZTCL FETCH FORMAT", "\"{s}\" has bad gzip data", .{path}),
         };
     }
-    defer if (zipped) a.free(tar);
+    defer if (zipped) it.alloc().free(tar);
     try it.memCheck();
     try cmds.chargeWork(it, tar.len);
 
     var bad: []const u8 = "";
     const res = tarball.unpack(a, tar, .{
         .max_bytes = max,
-        .max_entries = std.math.cast(u32, @max(0, try it.int(argv[4]))) orelse std.math.maxInt(u32),
+        .max_entries = std.math.cast(u32, max_files) orelse std.math.maxInt(u32),
         .strict = true,
         .refused = &bad,
     }) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         error.TooLarge => return tooLarge(it),
         error.Corrupt => return it.failCode("ZTCL FETCH FORMAT", "\"{s}\" is no tar archive, or it has bad data", .{path}),
-        error.BadPath => return refuse(it, "PATH", bad, "its path or its hard link is not inside the archive"),
-        error.BadKind => return refuse(it, "KIND", bad, "it is not a file, a folder, or a link"),
+        error.BadPath => return refuse(it, "PATH", try it.alloc().dupe(u8, bad), "its path or its hard link is not inside the archive, or is too long"),
+        error.BadKind => return refuse(it, "KIND", try it.alloc().dupe(u8, bad), "it is not a file, a folder, or a link"),
     };
     try it.memCheck();
     try it.spendUnits(res.entries.len);
 
+    const dir = try fsroot.need(it, try it.str(argv[2]));
+    var w: Writer = .{ .it = it, .a = a, .dir = dir };
     // Each entry gets its new name and its checks before the first write.
+    // The longest name of the new folder ends with ".part1000".
+    const room = host_path -| (dir.len + ".part1000/".len + 1);
     var n: usize = 0;
+    var others: u64 = 0;
     for (res.entries) |*e| {
         const whole = e.path;
         if (!wanted(whole, only)) continue;
         e.path = stripped(whole, strip) orelse continue;
-        if (comptime on_win) if (!windowsNames(e.path)) return refuse(it, "PATH", whole, "Windows has no file of this name");
+        if (e.path.len > room or longName(e.path)) return refuse(it, "PATH", try it.alloc().dupe(u8, whole), "its path is too long");
+        if (comptime on_win) if (!windowsNames(e.path)) return refuse(it, "PATH", try it.alloc().dupe(u8, whole), "Windows has no file of this name");
         if (e.kind == .link) {
-            if (!tarball.linkInside(e.path, e.target)) return refuse(it, "LINK", whole, "the link leaves the folder");
-            if (!it.fs.host or on_win) return refuse(it, "LINK", whole, "links are not available here");
+            if (!tarball.linkInside(e.path, e.target)) return refuse(it, "LINK", try it.alloc().dupe(u8, whole), "the link leaves the folder");
+            if (!it.fs.host or on_win) return refuse(it, "LINK", try it.alloc().dupe(u8, whole), "links are not available here");
         }
+        if (e.kind == .dir) {
+            try w.plan(e.path, max_files);
+        } else {
+            others += 1;
+            if (std.mem.findScalarLast(u8, e.path, '/')) |i| try w.plan(e.path[0..i], max_files);
+        }
+        if (w.dirs.items.len + others > max_files) return tooLarge(it);
         res.entries[n] = e.*;
         n += 1;
     }
-    const entries = res.entries[0..n];
+    w.entries = res.entries[0..n];
     if (n == 0) return it.failCode("ZTCL FETCH EMPTY", "the archive has no entry to extract", .{});
+    try it.memCheck();
 
-    var w: Writer = .{ .it = it, .dir = dir };
-    for (entries) |e| {
-        if (e.kind == .dir) try w.folder(e.path) else if (std.mem.findScalarLast(u8, e.path, '/')) |i| try w.folder(e.path[0..i]);
-    }
+    const mode = try w.begin();
+    errdefer w.undo();
     var bytes: u64 = 0;
-    var files: i64 = 0;
     var links: i64 = 0;
-    for (entries) |e| {
-        if (e.kind != .file) continue;
+    for (w.dirs.items) |d| {
+        try it.spendUnits(1);
+        if (try w.makeDir(d, 0o777)) |e| return posix(it, e, "can't create directory", d);
+    }
+    for (w.entries) |e| if (e.kind == .file) {
         try w.file(e);
         bytes += e.data.len;
-        files += 1;
-    }
-    for (entries) |e| {
-        if (e.kind != .link) continue;
+    };
+    for (w.entries) |e| if (e.kind == .link) {
         try w.link(e);
         links += 1;
-    }
-    return value.newList(a, &.{ .{ .str = "files" }, .{ .int = files }, .{ .str = "links" }, .{ .int = links }, .{ .str = "bytes" }, .{ .int = @intCast(bytes) } });
+    };
+    try w.finish(mode);
+    const files = @as(i64, @intCast(others)) - links;
+    return value.newList(it.alloc(), &.{ .{ .str = "files" }, .{ .int = files }, .{ .str = "links" }, .{ .int = links }, .{ .str = "bytes" }, .{ .int = @intCast(bytes) } });
+}
+
+/// True when a name of the path has more bytes than a host allows.
+fn longName(path: []const u8) bool {
+    var it = std.mem.splitScalar(u8, path, '/');
+    while (it.next()) |name| if (name.len > 255) return true;
+    return false;
 }
 
 /// The bytes of a file of at most `max` bytes.
@@ -286,24 +294,129 @@ fn readAll(it: *Interp, path: []const u8, max: u64) Error![]u8 {
 
 const Writer = struct {
     it: *Interp,
+    a: std.mem.Allocator,
+    /// The target, and the new folder beside it, as normal paths.
     dir: []const u8,
-    /// The folders that this archive made.
-    made: std.StringHashMapUnmanaged(void) = .empty,
+    top: []const u8 = "",
+    entries: []const tarball.Entry = &.{},
+    /// Each folder of the archive one time, with a parent before its child.
+    dirs: std.ArrayList([]const u8) = .empty,
+    known: std.StringHashMapUnmanaged(void) = .empty,
+    /// The buffer of `at`.
+    buf: std.ArrayList(u8) = .empty,
 
-    fn at(w: *Writer, path: []const u8) Error![]const u8 {
-        return fsroot.need(w.it, try std.fmt.allocPrint(w.it.alloc(), "{s}/{s}", .{ w.dir, path }));
+    /// Adds a folder and each folder above it that is new. The walk goes up
+    /// and stops at the first known folder, so many entries below one deep
+    /// folder cost one lookup each.
+    fn plan(w: *Writer, path: []const u8, max: u64) Error!void {
+        const from = w.dirs.items.len;
+        var part = path;
+        while (!(try w.known.getOrPut(w.a, part)).found_existing) {
+            if (w.dirs.items.len >= max) return tooLarge(w.it);
+            try w.it.spendUnits(1);
+            try w.dirs.append(w.a, part);
+            part = part[0 .. std.mem.findScalarLast(u8, part, '/') orelse break];
+        }
+        std.mem.reverse([]const u8, w.dirs.items[from..]);
+        try w.it.memCheck();
     }
 
-    /// Makes a folder and each folder above it.
-    fn folder(w: *Writer, path: []const u8) Error!void {
-        var end: usize = 0;
-        while (end < path.len) {
-            end = std.mem.findScalarPos(u8, path, end, '/') orelse path.len;
-            const part = path[0..end];
-            end += 1;
-            if ((try w.made.getOrPut(w.it.alloc(), part)).found_existing) continue;
-            if (try makeDir(w.it, try w.at(part))) |e| return posix(w.it, e, "can't create directory", part);
+    /// The normal path of an entry, or of the new folder for "". The
+    /// entries have no `.`, `..`, or empty name, so the join is normal.
+    /// The next call reuses the memory.
+    fn at(w: *Writer, path: []const u8) Error![]const u8 {
+        w.buf.clearRetainingCapacity();
+        try w.buf.appendSlice(w.a, w.top);
+        if (path.len > 0) {
+            try w.buf.append(w.a, '/');
+            try w.buf.appendSlice(w.a, path);
         }
+        return w.buf.items;
+    }
+
+    fn close(w: *Writer, p: fsroot.Parent) void {
+        sys.close(p.fd);
+        w.it.alloc().free(p.base);
+    }
+
+    fn makeDir(w: *Writer, path: []const u8, mode: u16) Error!?sys.Errno {
+        const p = switch (try fsroot.parentOf(w.it, try w.at(path))) {
+            .ok => |x| x,
+            .err => |e| return e,
+        };
+        defer w.close(p);
+        return fsroot.mkdirAtMode(p, mode);
+    }
+
+    /// Makes the new folder: `DIR.part0`, or the next free number. Gives
+    /// the mode of the empty folder at the target, or null with none.
+    fn begin(w: *Writer) Error!?u16 {
+        const mode: ?u16 = switch (try fsroot.lstat(w.it, w.dir)) {
+            .ok => |st| if (fsroot.isDir(st.mode)) @intCast(st.mode & 0o7777) else null,
+            .err => null,
+        };
+        for (0..1001) |i| {
+            w.top = try std.fmt.allocPrint(w.a, "{s}.part{d}", .{ w.dir, i });
+            // No other user reads the files while the mode is not set.
+            const e = try w.makeDir("", if (mode) |m| (m & 0o777) | 0o700 else 0o777) orelse return mode;
+            if (e != .EXIST) return posix(w.it, e, "can't create directory", w.top);
+        }
+        return w.it.failCode("ZTCL FETCH EXISTS", "\"{s}\" exists", .{w.dir});
+    }
+
+    /// Gives the new folder the mode and the name of the target.
+    fn finish(w: *Writer, mode: ?u16) Error!void {
+        if (mode) |m| if (comptime !on_win) {
+            const fd = switch (try fsroot.openRel(w.it, try w.at(""), .{ .directory = true }, 0)) {
+                .fd => |x| x,
+                .err => |e| return posix(w.it, e, "couldn't write", w.dir),
+            };
+            defer sys.close(fd);
+            const e = sys.os.errno(sys.os.fchmod(fd, m));
+            if (e != .SUCCESS) return posix(w.it, e, "couldn't write", w.dir);
+        };
+        const from = switch (try fsroot.parentOf(w.it, try w.at(""))) {
+            .ok => |x| x,
+            .err => |e| return posix(w.it, e, "couldn't write", w.dir),
+        };
+        defer w.close(from);
+        const to = switch (try fsroot.parentOf(w.it, w.dir)) {
+            .ok => |x| x,
+            .err => |e| return posix(w.it, e, "couldn't write", w.dir),
+        };
+        defer w.close(to);
+        // A rename replaces an empty folder on Linux and macOS. On Windows
+        // the folder goes away first. In both, a folder that has a file
+        // by now is an error.
+        if (comptime on_win) if (mode != null) if (fsroot.removeAt(to, true)) |e| return posix(w.it, e, "couldn't write", w.dir);
+        if (fsroot.renameAt(from, to)) |e| return posix(w.it, e, "couldn't write", w.dir);
+    }
+
+    /// Deletes each name that `cmdUnpack` can have written. It runs also
+    /// after a limit, so it spends no unit and gives no error.
+    fn undo(w: *Writer) void {
+        const saved = w.it.result;
+        const code = w.it.err.code;
+        defer {
+            w.it.result = saved;
+            w.it.err.code = code;
+        }
+        for (w.entries) |e| if (e.kind != .dir) w.remove(e.path, false);
+        var i = w.dirs.items.len;
+        while (i > 0) {
+            i -= 1;
+            w.remove(w.dirs.items[i], true);
+        }
+        w.remove("", true);
+    }
+
+    fn remove(w: *Writer, path: []const u8, dir: bool) void {
+        const p = switch (fsroot.parentOf(w.it, w.at(path) catch return) catch return) {
+            .ok => |x| x,
+            .err => return,
+        };
+        defer w.close(p);
+        _ = if (dir) fsroot.removeAt(p, true) else fsroot.removeLinkAt(p);
     }
 
     fn file(w: *Writer, e: tarball.Entry) Error!void {
@@ -321,6 +434,7 @@ const Writer = struct {
             try cmds.chargeWork(w.it, n);
             rest = rest[n..];
         }
+        try w.it.spendUnits(1);
     }
 
     fn link(w: *Writer, e: tarball.Entry) Error!void {
@@ -330,8 +444,8 @@ const Writer = struct {
                 .ok => |x| x,
                 .err => |err| return posix(w.it, err, "couldn't write", e.path),
             };
-            defer sys.close(p.fd);
-            const target = try w.it.alloc().dupeSentinel(u8, e.target, 0);
+            defer w.close(p);
+            const target = try w.a.dupeSentinel(u8, e.target, 0);
             const err = sys.os.errno(sys.os.symlinkat(target, p.fd, p.base));
             if (err != .SUCCESS) return posix(w.it, err, "couldn't write", e.path);
         }

@@ -54,6 +54,8 @@ pub const Result = struct {
 const block_len = 512;
 const max_path = 255;
 const max_name = 100;
+/// The longest path of `strict`: no host opens a longer one.
+const strict_path = 4096;
 const max_prefix = 155;
 
 const Split = struct { prefix: []const u8, name: []const u8 };
@@ -428,6 +430,10 @@ pub fn unpack(a: Allocator, tar: []const u8, lim: Limits) error{ OutOfMemory, To
         count += 1;
         var scratch: [max_prefix + 1 + max_name]u8 = undefined;
         const raw = pending.path orelse headerPath(h, &scratch);
+        if (lim.strict and raw.len > strict_path) {
+            try refuse(a, lim, raw[0..60]);
+            return error.BadPath;
+        }
         const path = (normalizePath(a, raw) catch |err| {
             if (err == error.BadPath) try refuse(a, lim, raw);
             return err;

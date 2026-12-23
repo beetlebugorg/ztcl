@@ -42,7 +42,7 @@ command ztcl::fetch {
     description {
         `get` downloads a file over HTTP or HTTPS, `sha256` gives the hash of a file, and `extract` writes the files of a tar archive into a new folder. A download or an archive that fails a check leaves no file.
 
-        Load the module with `package require ztcl::fetch`. It needs the capabilities `file` and `channels`. `get` also needs `package`, `socket`, `event`, and `clock`, and the module `ztcl::tls` for `https`. The network policy applies to each request and each redirect.
+        Load the module with `package require ztcl::fetch`. It needs the capabilities `file` and `channels`. `get` also needs `package`, `socket`, and `event`, the capability `clock` for `-timeout`, and the module `ztcl::tls` for `https`. The network policy applies to each request and each redirect.
 
         An error of the module has a code that starts with `ZTCL FETCH`.
     }
@@ -112,12 +112,21 @@ command ztcl::fetch {
             example {dict get [ztcl::fetch get -headers {Authorization {Bearer K}} $url/file a] size} 5
             error {ztcl::fetch get -headers x $url/file a} {bad value for -headers: must be a list of names and values} {ZTCL FETCH VALUE}
         }
+        option -idle {
+            value MS
+            type integer
+            default 60000
+            summary {Sets the most milliseconds with no new byte of the reply.}
+            description {The connect and the TLS handshake have the same limit. So a server that sends no byte cannot hold the script, and a long download that goes on has no limit. The error code is `ZTCL FETCH TIMEOUT`. 0 is no limit.}
+            example {dict get [ztcl::fetch get -idle 5000 $url/file a] size} 5
+            error {ztcl::fetch get -idle x $url/file a} {bad value "x" for -idle: must be an integer of 0 or more} {ZTCL FETCH VALUE}
+        }
         option -timeout {
             value MS
             type integer
             default 0
             summary {Sets the most milliseconds of each request.}
-            description {A request that passes the time is an error with the code `ZTCL FETCH TIMEOUT`. 0 is no limit.}
+            description {The time is for the connect, the TLS handshake, and the reply. A request that passes it is an error with the code `ZTCL FETCH TIMEOUT`. 0 is no limit. The lookup of a host name for `https` has the limit of the resolver. The option needs the capability `clock`: without it, the error code is `ZTCL FETCH CAPABILITY clock`.}
             example {dict get [ztcl::fetch get -timeout 10000 $url/file a] size} 5
             error {ztcl::fetch get -timeout -1 $url/file a} {bad value "-1" for -timeout: must be an integer of 0 or more} {ZTCL FETCH VALUE}
         }
@@ -197,9 +206,9 @@ command ztcl::fetch {
             type integer
             default 100000
             summary {Sets the most entries of the archive.}
-            description {Files, folders, and links all count.}
-            example {ztcl::fetch extract -maxfiles 2 tool.tgz x8} {files 2 links 0 bytes 7}
-            error {ztcl::fetch extract -maxfiles 1 tool.tgz x9} {the archive has more data or more entries than the limit} {ZTCL FETCH LIMIT}
+            description {Files, folders, and links all count, also a folder that only the path of a file names.}
+            example {ztcl::fetch extract -maxfiles 4 tool.tgz x8} {files 2 links 0 bytes 7}
+            error {ztcl::fetch extract -maxfiles 3 tool.tgz x9} {the archive has more data or more entries than the limit} {ZTCL FETCH LIMIT}
         }
     }
 }
