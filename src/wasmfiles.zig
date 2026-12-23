@@ -187,8 +187,9 @@ pub const State = struct {
                 1 => st.ended = true,
                 else => {
                     st.ended = true;
+                    const err = try gpa.dupe(u8, bytes);
                     gpa.free(st.err);
-                    st.err = try gpa.dupe(u8, bytes);
+                    st.err = err;
                 },
             }
             return true;

@@ -1410,8 +1410,9 @@ pub const Shell = struct {
         s.last_compute = before - it.compute_limit;
         _ = s.term.enableRaw();
         if (res) |v| {
+            const shown = try a.dupe(u8, try it.str(v));
             if (s.last_result) |old| a.free(old);
-            s.last_result = try a.dupe(u8, try it.str(v));
+            s.last_result = shown;
             try s.printResult(&out, v);
         } else |e| {
             const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
@@ -1437,8 +1438,9 @@ pub const Shell = struct {
                 };
             }
             const info = it.getVarPlain("::errorInfo") catch null;
+            const trace = if (info) |iv| try a.dupe(u8, it.str(iv) catch "") else null;
             if (s.last_trace) |old| a.free(old);
-            s.last_trace = if (info) |iv| try a.dupe(u8, it.str(iv) catch "") else null;
+            s.last_trace = trace;
             if (s.last_trace) |tr| if (std.mem.indexOfScalar(u8, tr, '\n') != null) {
                 try s.color(&out, .hint);
                 try out.appendSlice(a, "  (Alt-T shows the whole trace)");
@@ -1487,8 +1489,9 @@ pub const Shell = struct {
             const st = styleByName(name) orelse return it.fail("bad style \"{s}\"", .{name});
             s.screen.theme.sgr[@backingInt(st)] = s.a.dupe(u8, try arg(it, argv, 3)) catch return error.OutOfMemory;
         } else if (std.mem.eql(u8, sub, "prompt")) {
+            const name = s.a.dupe(u8, try arg(it, argv, 2)) catch return error.OutOfMemory;
             if (s.prompt_proc) |p| s.a.free(p);
-            s.prompt_proc = s.a.dupe(u8, try arg(it, argv, 2)) catch return error.OutOfMemory;
+            s.prompt_proc = name;
         } else if (std.mem.eql(u8, sub, "history")) {
             const n = argv[3].asInt() orelse return it.fail("expected integer but got \"{s}\"", .{try arg(it, argv, 3)});
             s.hist.limit = @intCast(@max(n, 1));

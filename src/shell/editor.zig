@@ -307,8 +307,9 @@ pub const Editor = struct {
         if (e.hist_at == null) {
             e.saved.clearRetainingCapacity();
             try e.saved.appendSlice(e.a, e.buf.items);
+            const prefix = if (e.cur > 0 and e.cur == e.buf.items.len) try e.a.dupe(u8, e.buf.items) else null;
             if (e.hist_prefix) |p| e.a.free(p);
-            e.hist_prefix = if (e.cur > 0 and e.cur == e.buf.items.len) try e.a.dupe(u8, e.buf.items) else null;
+            e.hist_prefix = prefix;
         }
         const pre = e.hist_prefix orelse "";
         const from = e.hist_at orelse h.len();
@@ -659,8 +660,9 @@ pub const Editor = struct {
         if (e.registers[i]) |old| e.a.free(old);
         e.registers[i] = copy;
         if (i != 0) {
+            const first = try e.a.dupe(u8, s);
             if (e.registers[0]) |old| e.a.free(old);
-            e.registers[0] = try e.a.dupe(u8, s);
+            e.registers[0] = first;
         }
         e.register = '"';
     }

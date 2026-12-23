@@ -573,9 +573,10 @@ fn global(s: *Server, a: Allocator, req: json.ObjectMap) !void {
         if (given != null or s.text.len == 0) {
             const text = s.read(s.read_ctx, path, s.gpa) catch |e| return failGlobal(s, a, req, try std.fmt.allocPrint(a, "{s}: {s}", .{ path, @errorName(e) }));
             setText(s, text);
+            const copy = try s.gpa.dupe(u8, path);
             if (s.program_buf) |b| s.gpa.free(b);
-            s.program_buf = try s.gpa.dupe(u8, path);
-            s.program = s.program_buf;
+            s.program_buf = copy;
+            s.program = copy;
         }
         try respond(s, a, req, true, null, null);
     } else if (eql(cmd, "setBreakpoints")) {

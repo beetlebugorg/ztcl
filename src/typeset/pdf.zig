@@ -587,14 +587,17 @@ pub const Doc = struct {
     }
 
     pub fn setInfo(d: *Doc, key: usize, v: []const u8) Error!void {
+        // The copy comes first: when it fails, the old value stays.
+        const copy = try d.gpa.dupe(u8, v);
         if (d.info[key]) |old| d.gpa.free(old);
-        d.info[key] = try d.gpa.dupe(u8, v);
+        d.info[key] = copy;
     }
 
     pub fn setLabel(d: *Doc, pg: u32, label: []const u8) Error!void {
         const p = try d.page(pg);
+        const copy = try d.gpa.dupe(u8, label);
         if (p.label) |l| d.gpa.free(l);
-        p.label = try d.gpa.dupe(u8, label);
+        p.label = copy;
     }
 
     pub fn image(d: *Doc, pg: u32, img: u32, x: f32, y: f32, w: f32, h: f32) Error!void {
