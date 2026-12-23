@@ -126,7 +126,8 @@ pub fn memOver(it: *const Interp) bool {
 /// old pointer to a list that the child dropped in an earlier call. What a
 /// child holds is in its variables and in the frames below the first call
 /// into it, so the words above that call say nothing about it (ztcl#2630).
-/// The extra mark frees nothing.
+/// The extra mark frees nothing, so it also leaves out the margin that a
+/// collection has around each block (`heap.markStack`).
 pub fn strayBytes(it: *Interp) void {
     if (!gc.native_scan or gc.precise) return;
     // Each limit of the chain gets its own look, as an inner child has a

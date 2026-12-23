@@ -1623,10 +1623,12 @@ pub const coro_stack_bytes: usize = if (builtin.mode == .debug) 16 << 20 else 1 
 const stack_margin: usize = 64;
 
 /// Reads each aligned word of a native stack as a possible pointer, with
-/// the margin for a pointer just outside a block.
-pub fn markStack(h: *Heap, ptr: usize, len: usize) void {
+/// the margin for a pointer just outside a block. `count`: the mark is for
+/// a count and frees nothing (`interplimit.strayBytes`), so it has no margin.
+/// With one, a live block kept the dead block that ends where it begins.
+pub fn markStack(h: *Heap, ptr: usize, len: usize, count: bool) void {
     var m = marker(h);
-    scanStack(false, &m, ptr, len);
+    if (count) scan(false, &m, ptr, len) else scanStack(false, &m, ptr, len);
     sync(h, m);
     drain(h);
 }

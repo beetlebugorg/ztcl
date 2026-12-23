@@ -168,7 +168,7 @@ fn scanFrom(job: *Job, sp: usize) callconv(.c) void {
         job.ok = false;
         return;
     }
-    heap_mod.markStack(job.h, sp, clip(sp, job.base, job.top) - sp);
+    heap_mod.markStack(job.h, sp, clip(sp, job.base, job.top) - sp, job.top != no_top);
 }
 
 /// True when a collection is safe for the running interpreter `it`.
@@ -213,7 +213,7 @@ fn markInterp(it: *const Interp, h: *Heap, top: usize) bool {
         const lo = co.caller_sp;
         const hi = co.saved.native_base;
         if (lo == 0 or hi <= lo or hi - lo >= max_stack) return false;
-        heap_mod.markStack(h, lo, clip(lo, hi, top) - lo);
+        heap_mod.markStack(h, lo, clip(lo, hi, top) - lo, top != no_top);
     }
     return true;
 }
@@ -367,10 +367,14 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
 /// roots of `heap.markOnly`. A precise build reads no native frame, so
 /// a caller inside a native command keeps the values of that frame.
 pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
-    return markBelow(@ptrCast(@alignCast(ctx)), h, std.math.maxInt(usize));
+    return markBelow(@ptrCast(@alignCast(ctx)), h, no_top);
 }
 
-/// `markLive` with no word of the native stack above `top`.
+/// The `top` of `markBelow` that reads each stack in full.
+const no_top = std.math.maxInt(usize);
+
+/// `markLive` for a count that frees nothing: with no word of the native
+/// stack above `top`, and with no margin around a block.
 pub fn markBelow(it: *Interp, h: *Heap, top: usize) bool {
     const root = it.heapRoot();
     dropAddressCaches(root);
