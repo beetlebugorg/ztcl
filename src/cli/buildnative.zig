@@ -281,6 +281,9 @@ pub const Manifest = struct {
     /// `env`. Empty: no variable, one line with no word.
     exec_env: ?[]const []const u8 = null,
 
+    /// The keys, in the order of `write`.
+    const keys = [_][]const u8{ "script", "allow", "root", "read_only", "write", "jit", "tcl", "limits", "net", "tensor_threads", "exec_timeout", "exec_env" };
+
     /// The text of the manifest. A value with a line end or a NUL gives
     /// `error.BadName`, because it can add a line, such as `allow exec`.
     pub fn write(m: Manifest, a: Allocator) (error{BadName} || Allocator.Error)![]u8 {
@@ -306,8 +309,16 @@ pub const Manifest = struct {
         return out.items;
     }
 
-    /// Reads the text of a manifest. Unknown lines are skipped.
-    pub fn parse(a: Allocator, text: []const u8) Allocator.Error!Manifest {
+    /// Reads the text of a manifest. A line with an unknown key is
+    /// skipped. A line that `write` cannot make gives `error.BadManifest`:
+    /// a key before its place in `keys`, a repeated key other than
+    /// `script` and `exec_env`, a value with a carriage return or a
+    /// NUL, or an `exec_timeout` that is no number. So a line that a
+    /// value added does not turn on a capability of `allow`, and a
+    /// damaged time limit does not become no limit. The releases up to
+    /// v1.0.0-beta.26 write the keys in this order too.
+    pub fn parse(a: Allocator, text: []const u8) (error{BadManifest} || Allocator.Error)!Manifest {
+        var last: usize = 0;
         var m: Manifest = .{};
         var scripts: std.ArrayList([]const u8) = .empty;
         var exec_env: std.ArrayList([]const u8) = .empty;
@@ -317,6 +328,12 @@ pub const Manifest = struct {
             const sp = std.mem.indexOfScalar(u8, line, ' ') orelse continue;
             const key = line[0..sp];
             const val = line[sp + 1 ..];
+            const place = for (keys, 0..) |k, i| {
+                if (std.mem.eql(u8, k, key)) break i;
+            } else continue;
+            const many = place == 0 or std.mem.eql(u8, key, "exec_env");
+            if (badValue(val) or place < last or (place == last and !many)) return error.BadManifest;
+            last = place;
             if (std.mem.eql(u8, key, "script")) try scripts.append(a, val);
             if (std.mem.eql(u8, key, "allow")) m.allow = val;
             if (std.mem.eql(u8, key, "root")) m.root = val;
@@ -327,7 +344,7 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
             if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
-            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = std.fmt.parseInt(u32, val, 10) catch 0;
+            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = std.fmt.parseInt(u32, val, 10) catch return error.BadManifest;
             if (std.mem.eql(u8, key, "exec_env")) {
                 has_env = true;
                 if (val.len > 0) try exec_env.append(a, val);
@@ -399,7 +416,10 @@ pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.BadPayload,
     };
-    const m = try Manifest.parse(a, text);
+    const m = Manifest.parse(a, text) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadManifest => return error.BadPayload,
+    };
     var out: std.ArrayList(u8) = .empty;
     try out.print(a, "tcl {s}\nallow {s}\njit {s}\n", .{ m.tcl.version(), if (m.allow.len > 0) m.allow else "(none)", if (m.jit) "on" else "off" });
     if (m.root) |r| try out.print(a, "root {s}\n", .{r});
@@ -588,6 +608,48 @@ test "buildnative: the manifest has one line for each setting" {
     const text = try all.write(a);
     const back = try Manifest.parse(a, try std.mem.concat(a, u8, &.{ text, "later x\n" }));
     try std.testing.expectEqualStrings(text, try back.write(a));
+}
+
+test "buildnative: a line that the writer cannot make is an error" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{
+        "script m.tcl\nread_only /usr\nallow exec\n",
+        "script m.tcl\nwrite /tmp\nallow exec\n",
+        "script m.tcl\nallow file\nallow exec\n",
+        "script m.tcl\nnet any\nnet any\n",
+        "script m.tcl\nlimits --threads 2\nroot /\n",
+        "script m.tcl\nallow file\nscript n.tcl\n",
+        "script m.tcl\nexec_env A=1\nallow exec\n",
+        "script m.tcl\nallow exec\r\n",
+        "script m.tcl\nroot /x\x00\n",
+        "script m.tcl\nallow exec\nexec_timeout 5s\n",
+        "script m.tcl\nallow exec\nexec_timeout \n",
+    }) |text| try std.testing.expectError(error.BadManifest, Manifest.parse(a, text));
+}
+
+test "buildnative: the manifests of v1.0.0-beta.26 stay valid" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // From a program that `ztcl build` of v1.0.0-beta.26 made.
+    const m = try Manifest.parse(a, "script main.tcl\nallow file,channels\nread_only /usr,/etc\nwrite /tmp\ntcl 8.6\nlimits --threads 2\n");
+    try std.testing.expectEqualStrings("file,channels", m.allow);
+    try std.testing.expectEqualStrings("/usr,/etc", m.read_only);
+    try std.testing.expectEqualStrings("/tmp", m.writable);
+    try std.testing.expectEqualStrings("--threads 2", m.limits);
+    try std.testing.expectEqual(TclVersion.v8_6, m.tcl);
+    // The two forms of `ztk bundle` of v1.0.0-beta.26: a program with
+    // commands in Rust, and an app of the Raspberry Pi, with an empty
+    // `allow` and the line `ztk`.
+    const k = try Manifest.parse(a, "script ext/load.tcl\nscript main.tcl\nallow file,socket\nroot /srv\ntcl 8.6\nlimits --threads 2\n");
+    try std.testing.expectEqual(@as(usize, 2), k.scripts.len);
+    try std.testing.expectEqualStrings("file,socket", k.allow);
+    try std.testing.expectEqualStrings("/srv", k.root.?);
+    const pi = try Manifest.parse(a, "script main.tcl\nallow \nztk\n");
+    try std.testing.expectEqualStrings("main.tcl", pi.scripts[0]);
+    try std.testing.expectEqualStrings("", pi.allow);
 }
 
 test "buildnative: the version line and the manifest of a program for ztcl version" {

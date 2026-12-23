@@ -990,7 +990,14 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     };
     const z = &it.vfs.mounts.items[0].z;
     const m_entry = z.find(bn.manifest_name) orelse return error.NoManifest;
-    const m = try bn.Manifest.parse(arena, try z.extract(arena, m_entry));
+    const m = bn.Manifest.parse(arena, try z.extract(arena, m_entry)) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadManifest => {
+            try out.print("{s}: the manifest of the program is not valid\n", .{exe});
+            out.flush() catch {};
+            h.exit(70);
+        },
+    };
     const bits = (tcl.interp.Capability.parse(m.allow) orelse 0) | @backingInt(tcl.interp.Capability.embedded);
     it.hosts.clock = h.clock;
     it.hosts.event = h.event;
