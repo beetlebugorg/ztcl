@@ -281,16 +281,21 @@ check project-line-end core {
         file link -symbolic $p/data ../user
         file link -symbolic $p/one.txt ../user/secret.txt
         file link -symbolic $p/start.tcl ../user/start.tcl
+        # A backslash is a character of a file name here, so this link is
+        # one file, and no file zz exists.
+        file link -symbolic "$p/zz\\link" ../user
         dev::write $p/main.tcl {puts [catch {set f [open [file join [file dirname [info script]] data secret.txt]]; read $f} r]:$r}
         foreach {what line} {
             "a link to a folder" "data {data}"
             "a link in a part of a path" "data {data/secret.txt}"
             "a link to a file" "data {one.txt}"
             "a main that is a link" "main start.tcl"
+            "a link with a backslash in its name" "data {{zz\\link}}"
+            "a main below a link with a backslash in its name" "main {zz\\link/start.tcl}"
         } {
             set text $base
             if {[string match "main *" $line]} {
-                set text [regsub -line {^main .*$} $base $line]
+                set text [regsub -line {^main .*$} $base [string map {\\ \\\\ & \\&} $line]]
             } else {
                 append text "\n$line\n"
             }
@@ -300,7 +305,7 @@ check project-line-end core {
                 want "ztcl $cmd with $what" [list [expr {[dict get $r code] != 0}] [string match "*a file of the project is not a link*" [dict get $r out]] [regexp {SECRET|RAN} [dict get $r out]]] {1 1 0}
             }
         }
-        file delete $p/data $p/one.txt $p/start.tcl
+        file delete $p/data $p/one.txt $p/start.tcl "$p/zz\\link"
         dev::write $p/main.tcl {puts "exec [llength [info commands exec]]"}
     }
     # The codes of a terminal in a key or a value do not go to the

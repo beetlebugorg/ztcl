@@ -338,6 +338,12 @@ pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []con
     return true;
 }
 
+/// The characters that separate the parts of a path on this host. A
+/// backslash separates them only on Windows. On Linux and macOS it is a
+/// character of a file name: `zz\link` is one file there, which can be a
+/// link, and no file `zz` exists.
+const separators = if (@import("builtin").os.tag == .windows) "/\\" else "/";
+
 /// The error of a path of `main`, `files`, `data`, or `tests` that
 /// `relative` does not take.
 const not_relative = "a path of the project is relative, with no \"..\"";
@@ -347,20 +353,24 @@ const not_relative = "a path of the project is relative, with no \"..\"";
 /// can name a folder or a file outside the project, such as a folder of
 /// the user. Its files then go into the payload, and the code of the
 /// project reads them with no capability and no question. The `run`
-/// command of ztk has the same rule. A path that does not exist gives
-/// true: the read gives its error. For each other path the function
-/// writes the error to `err`, with the name `cmd` of the command.
+/// command of ztk has the same rule. The function splits the path as the
+/// host does (`separators`), so each part that the read goes through
+/// gets the check. A path that does not exist gives true: the read gives
+/// its error. For each other path the function writes the error to
+/// `err`, with the name `cmd` of the command.
 pub fn plainPath(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []const u8, err: *Io.Writer) !bool {
     if (!relative(path)) {
         try err.print("{s}: {s}: " ++ not_relative ++ "\n", .{ cmd, try sa.cleaned(a, path) });
         return false;
     }
     // Each part of the path, from the first folder to the path itself.
-    var parts = std.mem.tokenizeAny(u8, path, "/\\");
+    var parts = std.mem.tokenizeAny(u8, path, separators);
     while (parts.next()) |_| {
         const part = path[0..parts.index];
         const st = dir.statFile(io, part, .{ .follow_symlinks = false }) catch |e| switch (e) {
-            error.FileNotFound => return true,
+            // A longer part does not exist then. The loop continues, so
+            // that the check of a part never depends on a shorter part.
+            error.FileNotFound => continue,
             else => {
                 try err.print("{s}: {s}: {s}\n", .{ cmd, try sa.cleaned(a, part), @errorName(e) });
                 return false;
@@ -581,6 +591,17 @@ test "run: a link in a path of the project is an error (#1370)" {
         var err: Io.Writer.Allocating = .init(a);
         try std.testing.expect((try prepare(io, a, dir, &env, &err.writer)) == null);
         try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "ztcl run: {s}: a file of the project is not a link\n", .{c.part}), err.written());
+    }
+    // A backslash is a character of a file name on Linux and macOS: the
+    // link `zz\link` is one file there, and no file `zz` exists.
+    if (@import("builtin").os.tag != .windows) {
+        try dir.symLink(io, "../user", "zz\\link", .{ .is_directory = true });
+        for ([_][]const u8{ "main main.tcl\ndata {{zz\\link}}\n", "main main.tcl\nfiles {{zz\\link/secret.txt}}\n", "main {zz\\link/start.tcl}\n" }) |text| {
+            try dir.writeFile(io, .{ .sub_path = file_name, .data = try std.mem.concat(a, u8, &.{ head, text }) });
+            var err: Io.Writer.Allocating = .init(a);
+            try std.testing.expect((try prepare(io, a, dir, &env, &err.writer)) == null);
+            try std.testing.expectEqualStrings("ztcl run: zz\\link: a file of the project is not a link\n", err.written());
+        }
     }
     // `ztcl test` adds its paths with the same function.
     var files: std.ArrayList(File) = .empty;
