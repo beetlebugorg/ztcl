@@ -19,8 +19,9 @@
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
 # - ./dev lander check gives exit code 1 and the reason;
 # - with tools/release-window.txt on main, only the branches of the
-#   release land, the others wait with the reason, and main opens a day
-#   after the window began or with a line of another form;
+#   release land, the others wait with the reason, a repair of a red
+#   main still lands, and main opens a day after the window began or with
+#   a line of another form;
 # - a file of src/ that grows past its limit of file-size.tsv does not land;
 # - a landed branch writes a row of the ledger with the numbers of its
 #   ref refs/ledger/NAME: a good ref gives them, and a bad or an absent
@@ -484,6 +485,17 @@ set v [file join $tmp verdicts-win.txt]
 lassign [dev lander once t -check $v] rc out
 set f [open $v]; set vt [string trim [read $f]]; close $f
 check "window: the check job gives the reason" [string match "land/win-other * skip main is closed for the release 1.0.0-beta.29*" $vt] 1
+# A red main during the window: its repair lands, a land/fix-* with no
+# line "Fixes main:" and the branch of the release wait.
+wfile [file join $tmp work freeze-t] "main is red\n"
+branch land/fix-win-red "Fix the red main\n\nFixes main: main is red" [list changes/w5.md "W5.\n"]
+branch land/fix-win-other "Fix something" [list changes/w6.md "W6.\n"]
+branch land/release-29-two "Add w7" [list changes/w7.md "W7.\n"]
+dev lander once t
+check "window and freeze: the repair of main lands" [onMain changes/w5.md] 1
+check "window and freeze: the others wait" [list [onMain changes/w6.md] [onMain changes/w7.md] [onMain changes/w1.md]] {0 0 0}
+file delete [file join $tmp work freeze-t]
+foreach b {fix-win-other release-29-two} { g $wc push -q origin :refs/heads/land/$b }
 branch land/win-pattern "Add w3" [list changes/w3.md "W3.\n"]
 window "1.0.0-beta.29 Chase $since land/win-pat*\n"
 dev lander once t
