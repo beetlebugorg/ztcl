@@ -56,8 +56,8 @@ command after {
         vwait stop
         set ticks
     } {1 2 3}
-    error {after nope} {bad argument "nope": must be cancel, idle, info, or an integer} {TCL LOOKUP INDEX argument}
-    error {after 1.5} {bad argument "1.5": must be cancel, idle, info, or an integer} {TCL LOOKUP INDEX argument}
+    error {after nope} {bad argument "nope": must be cancel, idle, info, or an integer} {TCL LOOKUP INDEX argument nope}
+    error {after 1.5} {bad argument "1.5": must be cancel, idle, info, or an integer} {TCL LOOKUP INDEX argument 1.5}
     error {after} {wrong # args: should be "after option ?arg ...?"} {TCL WRONGARGS}
 
     subcommand cancel {

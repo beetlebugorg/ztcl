@@ -100,7 +100,8 @@ command fconfigure {
         description {The size of the buffers of the channel. A size above 1,048,576 bytes is 1,048,576.}
         example {set f [open a.txt]; fconfigure $f -buffersize 10; set r [fconfigure $f -buffersize]; close $f; set r} 10
         example {set f [open a.txt]; fconfigure $f -buffersize 99999999; set r [fconfigure $f -buffersize]; close $f; set r} 1048576
-        error {set f [open a.txt]; catch {fconfigure $f -buffersize x} m o; close $f; return -options $o $m} {expected integer but got "x"} {TCL VALUE NUMBER}
+        error {set f [open a.txt]; catch {fconfigure $f -buffersize x} m o; close $f; return -options $o $m} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+        error {set f [open a.txt]; catch {fconfigure $f -buffersize x} m o; close $f; return -options $o $m} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
     }
     option -encoding {
         value NAME

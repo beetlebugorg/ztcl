@@ -555,7 +555,7 @@ command ztcl::cdp {
             summary {The time in milliseconds.}
         }
         example {ztcl::cdp sleep 10} {}
-        error {ztcl::cdp sleep x} {bad argument "x": must be cancel, idle, info, or an integer} {TCL LOOKUP INDEX argument}
+        error {ztcl::cdp sleep x} {bad argument "x": must be cancel, idle, info, or an integer} {TCL LOOKUP INDEX argument x}
     }
 
     subcommand waitfor {
