@@ -1544,7 +1544,8 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
         fn f(x: std.mem.Allocator, l: []const u8, r: []const u8) ![]const u8 {
             if (r.len == 0) return x.dupe(u8, l);
             if (l.len == 0) return x.dupe(u8, r);
-            if (l[l.len - 1] == '/') return std.mem.concat(x, u8, &.{ l, r });
+            // `c:` and a name: `c:name`, from the current folder of the drive.
+            if (l[l.len - 1] == '/' or (l.len == 2 and l[1] == ':')) return std.mem.concat(x, u8, &.{ l, r });
             return std.mem.concat(x, u8, &.{ l, "/", r });
         }
     }.f;
@@ -1706,21 +1707,41 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 if (it.capabilities & @backingInt(interp.Capability.file) == 0) return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{whole});
                 var parts: std.ArrayList([]const u8) = .empty;
                 // A drive or a share of Windows in host mode starts the walk there.
+                // On Windows an escaped backslash `\\` is a separator, as
+                // in tclsh: `c:\\*bTest` is `c:/*bTest` (filename-16.6),
+                // and `\\` alone is the root (filename-14.24).
+                if (fsroot.winSyntax(it) and std.mem.indexOf(u8, pat, "\\\\") != null) {
+                    var out: std.ArrayList(u8) = .empty;
+                    var j: usize = 0;
+                    while (j < pat.len) : (j += 1) {
+                        if (pat[j] == '\\' and j + 1 < pat.len) {
+                            if (pat[j + 1] == '\\') {
+                                try out.append(a, '/');
+                            } else try out.appendSlice(a, pat[j .. j + 2]);
+                            j += 1;
+                        } else try out.append(a, pat[j]);
+                    }
+                    pat = out.items;
+                }
                 const drive: ?[]const u8 = if (dir == null) fsroot.hostPrefix(it, pat) else null;
+                // `c:` with no slash after it counts from the current
+                // folder of the drive, and its results start with `c:`
+                // (filename-16.2, 16.5).
+                const drive_rel = if (drive) |l| l.len == 2 and (pat.len == 2 or pat[2] != '/') else false;
                 var iter = std.mem.tokenizeScalar(u8, if (drive) |l| pat[l.len..] else pat, '/');
                 while (iter.next()) |w0| {
                     // `a\/b` is `a/b`: the backslash quotes the slash.
                     const w = if (w0.len > 0 and w0[w0.len - 1] == '\\' and (w0.len < 2 or w0[w0.len - 2] != '\\')) w0[0 .. w0.len - 1] else w0;
                     if (w.len > 0) try parts.append(a, w);
                 }
-                const absolute = dir == null and (drive != null or (pat.len > 0 and pat[0] == '/'));
+                const absolute = dir == null and !drive_rel and (drive != null or (pat.len > 0 and pat[0] == '/'));
                 const top: []const u8 = if (drive) |l| try std.fmt.allocPrint(a, "{s}/", .{l}) else "/";
-                const from = if (absolute) top else (dir orelse ".");
+                const from = if (drive_rel) drive.? else if (absolute) top else (dir orelse ".");
                 // With -nocomplain a folder outside the root has no
                 // match, as a drive with no disk has none (winFCmd-17.1).
                 const base = (try fsroot.normal(it, from)) orelse if (nocomplain) continue else return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
                 // A pattern from the network root `//name` keeps its two slashes.
-                const shown: []const u8 = if (absolute and dir == null and drive == null and netRoot(it, pat) != null) "//" else if (absolute) top else (dir orelse "");
+                const shown: []const u8 = if (absolute and dir == null and drive == null and netRoot(it, pat) != null) "//" else if (drive_rel) drive.? else if (absolute) top else (dir orelse "");
                 // Under the rules of Windows a pattern from `/` is on the
                 // drive of the current folder, and each result has the
                 // letter of that drive, as in tclsh: `glob /` gives `C:/`
