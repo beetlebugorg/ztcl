@@ -1286,7 +1286,9 @@ proc http::Done {token {status ok}} {
     upvar 0 $token state
     if {[catch {
         set body $state(body)
-        switch -- $state(coding) {
+        # An empty body has no coding to undo: the reply to a HEAD, or
+        # a reply with the length 0.
+        switch -- [expr {$body eq "" ? "" : $state(coding)}] {
             gzip - x-gzip {set body [zlib gunzip $body]}
             deflate {
                 if {[catch {zlib decompress $body} d]} {set d [zlib inflate $body]}

@@ -882,6 +882,38 @@ test "http: -timeout ends the TLS handshake with a server that never answers (#2
     , "timeout 1 timeout 1 timeout timeout 1");
 }
 
+test "http: a reply with a coding and no body is no error" {
+    try run(
+        \\set h "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n"
+        \\foreach {reply opts} [list "${h}Content-Length: 1234\r\n\r\n" {-validate 1} "${h}Content-Length: 0\r\n\r\n" {} \
+        \\        "HTTP/1.1 304 Not Modified\r\nContent-Encoding: gzip\r\n\r\n" {} "${h}Content-Length: 3\r\n\r\nabc" {}] {
+        \\    set srv [serve $reply]
+        \\    set t [http::geturl $url {*}$opts -command {set ::done}]
+        \\    vwait ::done
+        \\    close $srv
+        \\    lappend out [http::status $t] [http::ncode $t] [lindex [http::error $t] 0]
+        \\}
+        \\set out
+    , "ok 200 {} ok 200 {} ok 304 {} error 200 {data error}");
+}
+
+test "http: -timeout ends a reply that comes with no pause" {
+    // The client never reads all the chunks that wait, so the read loop
+    // does not come back to the event loop, and the timer cannot run.
+    for (versions) |version| {
+        var f: testkit.Flood = .{ .head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", .part = "1\r\nx\r\n" };
+        const port = try f.start();
+        defer f.stop();
+        var buf: [512]u8 = undefined;
+        try runIn(version, try std.fmt.bufPrint(&buf,
+            \\set t0 [clock milliseconds]
+            \\set t [http::geturl http://127.0.0.1:{d}/ -timeout 300 -command {{set ::done}}]
+            \\vwait ::done
+            \\list [http::status $t] [expr {{[clock milliseconds] - $t0 < 4000}}]
+        , .{port}), "timeout 1");
+    }
+}
+
 /// A port of 127.0.0.1 whose queue of connections is full, and nobody
 /// takes one from it. The system drops the next connect with no answer, so
 /// it is as an address that drops each packet, with no network.
