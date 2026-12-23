@@ -242,6 +242,17 @@ The settings of the host are not in git. The file `$DEV_LANDER`, else `~/.config
 
 The file `tools/dev/lander/settings.tcl` names the default of each key. `tests/dev/lander.tcl` (the check `lander`) runs the passes on a test repository with a bare origin.
 
+## The store of finished builds
+
+Main check builds each commit of main once, and keeps the programs of `zig-out/bin` for 30 days as an artifact of its run. The name of the artifact has the platform and the hash of the build inputs (`./dev check plan`), such as `ztcl-build-linux-x86_64-2cb4f29c1dfe7e7b`. A commit that changes no build input, such as a change of a page or of a Tcl tool, has the build of its parent. The build has the CPU level `x86_64_v3`, so it runs on each such machine.
+
+```sh
+./dev store key        # the name of the build of HEAD on this host
+./dev store fetch      # put that build into zig-out/bin, with gh
+```
+
+A new worktree of main fetches its build in place of a compile. `fetch` fails when the store has no build with that name, such as for a change of `src/`, or on a platform that Main check does not build: then build with `zig build`. Main check builds only Linux x86-64 for now.
+
 ## The gate of main
 
 `./dev gate` compiles and tests main, since the fast lander lands with no compile (ztcl#2408).

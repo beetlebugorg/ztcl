@@ -245,7 +245,15 @@ proc dev::check::buildInputs {} {
 # The hash of the build inputs at HEAD: the git hash of the list of the
 # blobs of the files.
 proc dev::check::inputsHash {} {
-    set list [dev::git ls-files -s -- {*}[buildInputs]]
+    # One list of each file, filtered here: on Windows the paths are longer
+    # than a command line can be. The lines keep the order of git.
+    set want [dict create]
+    foreach f [buildInputs] { dict set want $f 1 }
+    set lines {}
+    foreach line [split [dev::git ls-files -s] \n] {
+        if {[dict exists $want [lindex [split $line \t] 1]]} { lappend lines $line }
+    }
+    set list [join $lines \n]
     set f [open |[list git -C [dev::path] hash-object --stdin] r+]
     puts -nonewline $f $list
     chan close $f write
