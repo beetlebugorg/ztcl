@@ -6305,6 +6305,13 @@ test "a namespace that a script makes again while the old one runs (#2599)" {
         .{ "set log {}; oo::class create C {destructor {lappend ::log d}; method m {} {return m}}; proc load v {catch {namespace delete n}; namespace eval n {C create o; proc w {} {yield; yield}}}; load 1; coroutine c n::w; load 2; lappend log 2; load 3; lappend log 3; c; c; list $log [n::o m]", "{2 d 3 d} m", null },
         // The end of the object deletes the namespace that the method runs in.
         .{ "oo::class create C {method m {} {namespace delete [namespace current]; list [catch {n2} r] $r}; destructor {proc n2 {} {return n2}}}; C create o; o m", "0 n2", null },
+        // One that ends while an older one waits takes its commands, its
+        // traces, and its objects with it.
+        .{ "namespace eval n {proc w {} {yield}}; coroutine c n::w; namespace delete n; namespace eval n {proc p {} {namespace delete ::n}; proc stale {} {return stale}}; n::p; namespace eval n {proc fresh {} {}}; list [lsort [info commands n::*]] [catch n::stale r] $r", "::n::fresh 1 {invalid command name \"n::stale\"}", null },
+        .{ "set log {}; namespace eval n {proc w {} {yield}}; coroutine c n::w; namespace delete n; namespace eval n {proc p {} {namespace delete ::n}; proc t {} {}; trace add command t delete {apply {args {lappend ::log gone}}}}; n::p; lappend log after; c; set log", "gone after", null },
+        .{ "set log {}; oo::class create C {destructor {lappend ::log d}}; namespace eval n {proc w {} {yield}}; coroutine c n::w; namespace delete n; namespace eval n {proc p {} {namespace delete ::n}; C create o}; n::p; lappend log after; namespace eval n {C create o}; list $log [info object isa object n::o]", "{d after} 1", null },
+        // A frame in a child that the old one made does not hold the new one.
+        .{ "set log {}; namespace eval n {proc w {} {namespace delete ::n; namespace eval k {proc y {} {yield}}; k::y}}; coroutine c n::w; namespace eval n {proc p {} {}; trace add command p delete {apply {args {lappend ::log gone}}}}; namespace delete n; lappend log after; c; set log", "gone after", null },
         // An ended namespace with a coroutine in each: all end.
         .{ "for {set i 0} {$i < 5} {incr i} {namespace eval n {proc w {} {yield}}; coroutine c$i n::w; namespace delete n}; namespace eval n {proc q {} {return q}}; for {set i 0} {$i < 5} {incr i} {c$i}; list [n::q] [info commands n::*]", "q ::n::q", null },
     });

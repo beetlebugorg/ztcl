@@ -1691,8 +1691,9 @@ pub const Dying = struct {
     /// name exists (`startOver`), or null. The keys are the same, so the
     /// old script sees the new commands too.
     old: ?std.ArrayList(Member) = null,
-    /// The names of the namespace and of its children at the delete, as its
-    /// frames have them.
+    /// The names of the namespace and of its children, as its frames have
+    /// them: those at the delete, and those that its scripts made up to the
+    /// start of a new namespace of the same name.
     names: []const []const u8 = &.{},
 
     const Member = struct { key: []const u8, cmd: *interp.Command };
@@ -1750,6 +1751,8 @@ pub fn startOver(it: *Interp, space: []const u8) Allocator.Error!void {
     // The namespaces that this call makes. Two ended ones can have one
     // name, each with its own frames.
     var made: std.ArrayList([]const u8) = .empty;
+    // The namespaces that the scripts of the ended one made in it.
+    var kids: std.ArrayList([]const u8) = .empty;
     for (it.spaces.dying.items) |*d| {
         if (!within(space, d.name)) continue;
         const mine = for (made.items) |m| {
@@ -1757,6 +1760,7 @@ pub fn startOver(it: *Interp, space: []const u8) Allocator.Error!void {
         } else false;
         if (!mine) {
             if (it.spaces.names.contains(d.name)) continue;
+            for (it.spaces.names.keys()) |k| if (within(k, d.name)) try kids.append(a, k);
             try dropChildren(it, d.name);
             clearVars(it, d.name, true);
             const name = try a.dupe(u8, d.name);
@@ -1769,6 +1773,7 @@ pub fn startOver(it: *Interp, space: []const u8) Allocator.Error!void {
         var iter = it.commands.iterator();
         while (iter.next()) |e| if (within(e.key_ptr.*, d.name) and !ofOlder(it, null, e.value_ptr.*)) try old.append(a, .{ .key = e.key_ptr.*, .cmd = e.value_ptr.* });
         d.old = old;
+        d.names = try std.mem.concat(a, []const u8, &.{ d.names, kids.items });
     }
     _ = try it.internNs(space);
 }
@@ -1910,9 +1915,10 @@ fn endDying(it: *Interp, d: Dying) Error!void {
         }
     }
     // A new namespace of the name has the variables and the other commands,
-    // also one that ended and still runs.
+    // also one that ended and still runs. One with a list has only the
+    // commands of the list.
     if (it.spaces.names.contains(d.name)) return;
-    for (it.spaces.dying.items) |x| if (eql(x.name, d.name)) return;
+    for (it.spaces.dying.items) |x| if (x.old == null and eql(x.name, d.name)) return;
     const prefix = try std.mem.concat(it.alloc(), u8, &.{ d.name, "::" });
     defer dropVars(it, d.name);
     try dropChildren(it, d.name);
