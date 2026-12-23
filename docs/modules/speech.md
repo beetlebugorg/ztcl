@@ -147,7 +147,7 @@ $s close
 How the stream works:
 
 1. A voice detector looks at each 20 ms of audio: its energy against a floor of the noise, and its count of sign changes for the sounds of "s" and "f". Two frames with voice start an utterance. The utterance keeps the 300 ms before it.
-2. After each step of new audio, the worker decodes all of the utterance again. It skips a pass when the last pass, scaled to the new length, takes more than 2 steps. So a slow machine gets fewer partial texts and no queue.
+2. After each step of new audio, the worker decodes all of the utterance again. It skips a pass when the last pass, scaled to the new length, takes more than 2 steps. So a slow machine gets fewer partial texts and no queue. When a pass takes more than half a step and the model can time words, the next pass reads only the audio from the second last fixed word on. So the time of a pass follows the new audio, and the live text goes on in a long utterance with no pause. A Whisper model has no word times, so there the live text of a slow machine can stop until the endpoint.
 3. Local agreement: the words that two passes in a row agree on, from the start, go out as final text. The other words go out as partial text.
 4. An endpoint comes after the silence of `-silence`, or when an utterance is 25 seconds long. The text of the endpoint is a decode of the utterance up to 200 ms after its last frame with voice. Its words after the final words go out as final text. The `end` of that text is the end of the last frame with voice.
 5. The pass of the endpoint starts early: after 200 ms of silence, the worker decodes the same audio as the endpoint. When the silence reaches `-silence` with no new voice, the endpoint uses that text. No partial pass starts after the voice stops.

@@ -23,6 +23,12 @@
 //!    it has no more input to read, and only when the time of the last
 //!    pass, scaled to the new length, is under 2 steps. So a slow model
 //!    makes fewer passes, and the pass of the endpoint does not wait.
+//!    When a pass takes over half a step and the model can time words,
+//!    the next pass reads only the audio from the second last stable word
+//!    on (`trim`), and the words before it stay. So the time of a pass
+//!    follows the new audio, and the live text goes on in a long utterance
+//!    with no pause (ztcl#2629). Before two passes agree, a pass that is
+//!    too slow waits for as much new audio as it takes time.
 //! 4. Local agreement: the words that two passes in a row give at the
 //!    same start of the text are stable. The stable words go out as a
 //!    final result. The words after them go out as a partial result.
@@ -138,7 +144,12 @@ pub const Stream = struct {
     voiced_end: usize = 0,
     passed: usize = 0,
     prev: std.ArrayList([]u8) = .empty,
+    /// The count of the words of `prev` that are stable.
     stable: usize = 0,
+    /// The partial passes read utt[base..]. The stable words before it are
+    /// in `fixed`, and `prev` has the words after it (`trim`).
+    base: usize = 0,
+    fixed: std.ArrayList([]u8) = .empty,
     /// The samples and the time of the last pass.
     last_n: usize = 0,
     last_ns: u64 = 0,
@@ -146,9 +157,11 @@ pub const Stream = struct {
     /// `early_n` is 0 when there is no early pass.
     early: std.ArrayList([]u8) = .empty,
     early_n: usize = 0,
-    /// The decoder of the tests: the text of the first n samples of the
-    /// utterance, in place of the model.
-    fake: ?*const fn (n: usize) []const u8 = null,
+    /// The decoder of the tests: the text of the samples [from, n) of the
+    /// utterance, in place of the model, and the time of a pass for each
+    /// sample in ns. Each word of it takes 200 ms.
+    fake: ?*const fn (from: usize, n: usize) []const u8 = null,
+    fake_ns: u64 = 0,
 
     /// A stream on `model`, which must stay alive until `close`.
     pub fn open(gpa: std.mem.Allocator, model: *const speech.Model, cfg: Config) !*Stream {
@@ -178,6 +191,7 @@ pub const Stream = struct {
         s.utt.deinit(s.gpa);
         s.dropWords();
         s.prev.deinit(s.gpa);
+        s.fixed.deinit(s.gpa);
         s.dropEarly();
         s.early.deinit(s.gpa);
         s.gpa.destroy(s);
@@ -341,7 +355,7 @@ pub const Stream = struct {
             s.utt_at = s.seen;
             return;
         }
-        if (s.talking and s.quiet < tail and s.utt.items.len >= s.passed + s.cfg.step_ms * (rate / 1000) and s.cheap(s.utt.items.len)) try s.pass();
+        if (s.talking and s.quiet < tail and s.due()) try s.pass();
     }
 
     fn onFrame(s: *Stream, f: *const [frame]f32) !void {
@@ -391,13 +405,39 @@ pub const Stream = struct {
         }
     }
 
+    /// The time in ns of a pass over `n` samples, from the last pass.
+    fn cost(s: *const Stream, n: usize) f64 {
+        if (s.last_n == 0) return 0;
+        return @as(f64, @floatFromInt(s.last_ns)) * @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(s.last_n));
+    }
+
     /// True when a pass over `n` samples can end within 2 steps, from
     /// the time of the last pass. A slow model or a busy machine then
     /// makes no partial pass, and the pass of the endpoint starts sooner.
     fn cheap(s: *const Stream, n: usize) bool {
-        if (s.last_n == 0) return true;
-        const est = @as(f64, @floatFromInt(s.last_ns)) * @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(s.last_n));
-        return est < 2e6 * @as(f64, @floatFromInt(s.cfg.step_ms));
+        return s.last_n == 0 or s.cost(n) < 2e6 * @as(f64, @floatFromInt(s.cfg.step_ms));
+    }
+
+    /// True when it is time for a partial pass: after a step of new audio,
+    /// when the pass is cheap. A pass that is not cheap waits for as much
+    /// new audio as it takes time, when `trim` can make the next ones
+    /// short: two passes must agree before that.
+    fn due(s: *const Stream) bool {
+        const new = s.utt.items.len - s.passed;
+        if (new < s.cfg.step_ms * (rate / 1000)) return false;
+        const n = s.utt.items.len - s.base;
+        return s.cheap(n) or (s.canTrim() and @as(f64, @floatFromInt(new)) * (1e9 / @as(f64, rate)) >= s.cost(n));
+    }
+
+    /// True when the model can time words.
+    fn canTrim(s: *const Stream) bool {
+        return s.fake != null or (s.cfg.opts.fold != null and s.model.canTimeWords());
+    }
+
+    /// True when a pass over `n` samples takes over half a step: then the
+    /// next passes read less audio (`trim`).
+    fn slow(s: *const Stream, n: usize) bool {
+        return s.cost(n) > 0.5e6 * @as(f64, @floatFromInt(s.cfg.step_ms));
     }
 
     /// True when a pass over `n` samples can end before the endpoint,
@@ -406,29 +446,36 @@ pub const Stream = struct {
     /// does not lose a full pass at each short pause.
     fn quick(s: *const Stream, n: usize) bool {
         if (s.last_n == 0) return false;
-        const est = @as(f64, @floatFromInt(s.last_ns)) * @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(s.last_n));
         const rest_ms = @as(f64, @floatFromInt(s.cfg.silence_ms)) - @as(f64, @floatFromInt(tail / (rate / 1000)));
-        return est < 1e6 * rest_ms;
+        return s.cost(n) < 1e6 * rest_ms;
     }
 
     fn secs(n: u64) f64 {
         return @as(f64, @floatFromInt(n)) / rate;
     }
 
-    /// The words of one pass over utt[0..n].
-    fn decode(s: *Stream, n: usize, words: *std.ArrayList([]u8)) !void {
+    /// The words of one pass over utt[from..n]. `starts` gets the start of
+    /// each word in samples of the utterance, or `no_time` when the model
+    /// does not say it.
+    fn decode(s: *Stream, from: usize, n: usize, words: *std.ArrayList([]u8), starts: ?*std.ArrayList(usize)) !void {
         if (s.fake) |f| {
-            var it = std.mem.tokenizeAny(u8, f(n), " ");
-            while (it.next()) |w| try words.append(s.gpa, try s.gpa.dupe(u8, w));
-            s.last_n = n;
-            s.last_ns = 1;
+            var it = std.mem.tokenizeAny(u8, f(from, n), " ");
+            while (it.next()) |w| {
+                if (starts) |t| try t.append(s.gpa, from + words.items.len * (rate / 5));
+                try words.append(s.gpa, try s.gpa.dupe(u8, w));
+            }
+            s.last_n = n - from;
+            s.last_ns = @max(1, s.fake_ns * (n - from));
+            s.passes += 1;
             return;
         }
+        var o = s.cfg.opts;
+        o.words = starts != null and s.canTrim();
         const t0 = thread.nowNs();
-        const segs = try s.model.transcribe(s.gpa, s.utt.items[0..n], s.cfg.opts);
+        const segs = try s.model.transcribe(s.gpa, s.utt.items[from..n], o);
         defer speech.freeSegments(s.gpa, segs);
         const dt: u64 = @intCast(@max(0, thread.nowNs() - t0));
-        s.last_n = n;
+        s.last_n = n - from;
         s.last_ns = dt;
         s.lock.lock();
         s.passes += 1;
@@ -436,8 +483,43 @@ pub const Stream = struct {
         s.lock.unlock();
         for (segs) |sg| {
             var it = std.mem.tokenizeAny(u8, sg.text, " \t\n");
-            while (it.next()) |w| try words.append(s.gpa, try s.gpa.dupe(u8, w));
+            // A word of punctuation only has no time, so `sg.words` can have
+            // fewer words than the text.
+            var at: usize = 0;
+            while (it.next()) |w| {
+                if (starts) |t| {
+                    const known = at < sg.words.len and std.mem.eql(u8, sg.words[at].text, w);
+                    try t.append(s.gpa, if (known) from + @as(usize, @intFromFloat(@max(0, sg.words[at].start) * rate)) else no_time);
+                    at += @intFromBool(known);
+                }
+                try words.append(s.gpa, try s.gpa.dupe(u8, w));
+            }
         }
+    }
+
+    /// The count of the words at the start of `words` that are the words
+    /// `known`: the split with the least edits. Two passes over different
+    /// audio can write a word in two ways, or as two words.
+    fn split(gpa: std.mem.Allocator, known: []const []u8, words: []const []u8) !usize {
+        const row = try gpa.alloc(usize, words.len + 1);
+        defer gpa.free(row);
+        for (row, 0..) |*v, j| v.* = j;
+        for (known, 1..) |k, i| {
+            var diag = row[0];
+            row[0] = i;
+            for (words, 1..) |w, j| {
+                const sub = diag + @intFromBool(!same(k, w));
+                diag = row[j];
+                row[j] = @min(sub, @min(row[j], row[j - 1]) + 1);
+            }
+        }
+        var best: usize = 0;
+        for (row, 0..) |v, j| {
+            const far = @max(j, known.len) - @min(j, known.len);
+            const best_far = @max(best, known.len) - @min(best, known.len);
+            if (v < row[best] or (v == row[best] and far < best_far)) best = j;
+        }
+        return best;
     }
 
     fn same(a: []const u8, b: []const u8) bool {
@@ -461,20 +543,60 @@ pub const Stream = struct {
         const n = s.utt.items.len;
         s.passed = n;
         var words: std.ArrayList([]u8) = .empty;
-        defer {
-            for (words.items) |w| s.gpa.free(w);
-            words.deinit(s.gpa);
+        defer freeWords(s.gpa, &words);
+        var starts: std.ArrayList(usize) = .empty;
+        defer starts.deinit(s.gpa);
+        const timed = s.base > 0 or s.slow(n - s.base);
+        try s.decode(s.base, n, &words, if (timed) &starts else null);
+        if (s.base > 0) {
+            // The audio starts inside the text, so its first words can be
+            // wrong. The stable words of the passes before stay.
+            const at = try split(s.gpa, s.prev.items[0..s.stable], words.items);
+            for (words.items[0..at]) |w| s.gpa.free(w);
+            words.replaceRangeAssumeCapacity(0, at, &.{});
+            starts.replaceRangeAssumeCapacity(0, at, &.{});
+            try words.ensureUnusedCapacity(s.gpa, s.stable);
+            try starts.ensureUnusedCapacity(s.gpa, s.stable);
+            for (s.prev.items[0..s.stable], 0..) |w, i| {
+                const copy = try s.gpa.dupe(u8, w);
+                words.insertAssumeCapacity(i, copy);
+                starts.insertAssumeCapacity(i, no_time);
+            }
         }
-        try s.decode(n, &words);
         var agree: usize = 0;
         while (agree < words.items.len and agree < s.prev.items.len and same(words.items[agree], s.prev.items[agree])) agree += 1;
-        if (agree > s.stable and !s.cfg.whole) {
-            try s.post(.final, words.items[s.stable..agree], n);
+        if (agree > s.stable) {
+            if (!s.cfg.whole) try s.post(.final, words.items[s.stable..agree], n);
             s.stable = agree;
         }
-        if (s.stable < words.items.len) try s.post(.partial, words.items[s.stable..], n);
-        s.dropWords();
+        if (s.cfg.whole) {
+            var all: std.ArrayList([]u8) = .empty;
+            defer all.deinit(s.gpa);
+            try all.appendSlice(s.gpa, s.fixed.items);
+            try all.appendSlice(s.gpa, words.items);
+            if (all.items.len > 0) try s.post(.partial, all.items, n);
+        } else if (s.stable < words.items.len) try s.post(.partial, words.items[s.stable..], n);
         std.mem.swap(std.ArrayList([]u8), &s.prev, &words);
+        if (s.slow(n - s.base)) try s.trim(starts.items);
+    }
+
+    /// A word whose start is not known.
+    const no_time = std.math.maxInt(usize);
+    /// The stable words that the next pass reads again.
+    const overlap = 2;
+
+    /// Lets the next pass start at the last stable words, so that its time
+    /// follows the new audio and not the length of the utterance. `starts`
+    /// are the starts of the words of `prev`.
+    fn trim(s: *Stream, starts: []const usize) !void {
+        if (starts.len == 0 or s.stable <= overlap) return;
+        var k = s.stable - overlap;
+        while (k > 0 and starts[k] == no_time) k -= 1;
+        if (k == 0 or starts[k] <= s.base or starts[k] >= s.utt.items.len) return;
+        try s.fixed.appendSlice(s.gpa, s.prev.items[0..k]);
+        s.prev.replaceRangeAssumeCapacity(0, k, &.{});
+        s.stable -= k;
+        s.base = starts[k];
     }
 
     /// The audio after the last frame with voice that the pass of the
@@ -490,7 +612,7 @@ pub const Stream = struct {
     fn earlyPass(s: *Stream) !void {
         const n = s.endN();
         s.dropEarly();
-        if (n >= rate / 10) try s.decode(n, &s.early);
+        if (n >= rate / 10) try s.decode(0, n, &s.early, null);
         s.early_n = @max(n, 1);
     }
 
@@ -506,17 +628,22 @@ pub const Stream = struct {
     fn endpoint(s: *Stream) !void {
         const n = s.endN();
         var words: std.ArrayList([]u8) = .empty;
-        defer {
-            for (words.items) |w| s.gpa.free(w);
-            words.deinit(s.gpa);
-        }
+        defer freeWords(s.gpa, &words);
         if (s.early_n == @max(n, 1)) {
             std.mem.swap(std.ArrayList([]u8), &words, &s.early);
-        } else if (n >= rate / 10) try s.decode(n, &words);
+        } else if (n >= rate / 10) try s.decode(0, n, &words, null);
         s.dropEarly();
-        if (s.stable < words.items.len) try s.post(if (s.cfg.whole) .end else .final, words.items[s.stable..], @min(n, s.voiced_end));
+        // The words that are out already. With no trim it is their count.
+        var at: usize = if (s.cfg.whole) 0 else s.stable;
+        if (!s.cfg.whole and s.base > 0) {
+            try s.fixed.appendSlice(s.gpa, s.prev.items[0..s.stable]);
+            s.prev.replaceRangeAssumeCapacity(0, s.stable, &.{});
+            at = try split(s.gpa, s.fixed.items, words.items);
+        }
+        if (at < words.items.len) try s.post(if (s.cfg.whole) .end else .final, words.items[at..], @min(n, s.voiced_end));
         s.dropWords();
         s.stable = 0;
+        s.base = 0;
         s.talking = false;
         s.passed = 0;
     }
@@ -524,6 +651,13 @@ pub const Stream = struct {
     fn dropWords(s: *Stream) void {
         for (s.prev.items) |w| s.gpa.free(w);
         s.prev.clearRetainingCapacity();
+        for (s.fixed.items) |w| s.gpa.free(w);
+        s.fixed.clearRetainingCapacity();
+    }
+
+    fn freeWords(gpa: std.mem.Allocator, list: *std.ArrayList([]u8)) void {
+        for (list.items) |w| gpa.free(w);
+        list.deinit(gpa);
     }
 };
 
@@ -578,7 +712,7 @@ test "stream: the early pass of the endpoint runs only when it ends in time" {
 }
 
 /// The fake text of the test of `whole`: a word for each 200 ms.
-fn fakeWords(n: usize) []const u8 {
+fn fakeWords(_: usize, n: usize) []const u8 {
     const all = "a b c d e f g h i j k l m n o p q r s t";
     const k = @min(n / (rate / 5), 20);
     return if (k == 0) "" else all[0 .. 2 * k - 1];
@@ -623,4 +757,83 @@ test "stream: with whole, each utterance gives one end after its silence and no 
     try std.testing.expect(partials > 0);
     // The end is the last result of each utterance.
     try std.testing.expectEqual(Kind.end, s.out.items[s.out.items.len - 1].kind);
+}
+
+/// 125 words with one of 200 ms each, for 25 s of speech.
+const long_text = blk: {
+    @setEvalBranchQuota(200_000);
+    var t: []const u8 = "";
+    for (0..125) |i| t = t ++ std.fmt.comptimePrint("w{d:0>3} ", .{i});
+    break :blk t;
+};
+var longest: usize = 0;
+
+fn fakeLong(from: usize, n: usize) []const u8 {
+    longest = @max(longest, n - from);
+    const a = @min(from / (rate / 5), 125);
+    const b = @min(n / (rate / 5), 125);
+    return long_text[5 * a .. 5 * b];
+}
+
+test "stream: a slow machine keeps the live text in an utterance with no pause" {
+    const gpa = std.testing.allocator;
+    // A pass takes 0.33 s for each second of audio, as on a Raspberry Pi 5,
+    // and 1.4 s, where the first pass is too slow already.
+    for ([_]struct { bool, u64, usize, f64 }{ .{ true, 330, 4 * rate, 1.0 }, .{ false, 330, 4 * rate, 1.0 }, .{ true, 1400, 5 * rate, 4.0 }, .{ false, 1400, 5 * rate, 4.0 } }) |c| {
+        const whole, const ms, const most, const gap = c;
+        var s: Stream = .{ .gpa = gpa, .model = undefined, .cfg = .{ .whole = whole }, .fake = fakeLong, .fake_ns = ms * std.time.ns_per_ms / rate };
+        defer {
+            for (s.out.items) |r| gpa.free(r.text);
+            s.out.deinit(gpa);
+            s.utt.deinit(gpa);
+            s.dropWords();
+            s.prev.deinit(gpa);
+            s.fixed.deinit(gpa);
+            s.dropEarly();
+            s.early.deinit(gpa);
+        }
+        longest = 0;
+        var tone: [frame]f32 = undefined;
+        for (&tone, 0..) |*v, j| v.* = 0.2 * @sin(@as(f32, @floatFromInt(j)) * 0.3);
+        // 20 s of voice with no pause.
+        for (0..1000) |_| try s.consume(&tone, false);
+        try std.testing.expect(longest < most);
+        var last: f64 = 0;
+        for (s.out.items) |r| {
+            try std.testing.expect(r.end - last < gap);
+            last = r.end;
+        }
+        try std.testing.expect(last > 20 - gap);
+        const quiet: [frame]f32 = @splat(0);
+        for (0..50) |_| try s.consume(&quiet, false);
+        // Each word comes one time, in its order.
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(gpa);
+        for (s.out.items) |r| if (r.kind != .partial) {
+            try text.appendSlice(gpa, r.text);
+            try text.append(gpa, ' ');
+        };
+        try std.testing.expectEqualStrings(long_text[0..text.items.len], text.items);
+        try std.testing.expect(text.items.len >= 5 * 99);
+    }
+}
+
+test "stream: the split of a text after known words" {
+    const gpa = std.testing.allocator;
+    const Case = struct { []const u8, []const u8, usize };
+    for ([_]Case{
+        .{ "the red folder", "The red boulder is here", 3 },
+        .{ "the red folder", "the red is here", 2 },
+        .{ "ice cream", "icecream is good", 1 },
+        .{ "", "a b", 0 },
+        .{ "a b", "", 0 },
+    }) |c| {
+        var lists: [2]std.ArrayList([]u8) = .{ .empty, .empty };
+        defer for (&lists) |*l| Stream.freeWords(gpa, l);
+        for ([_][]const u8{ c[0], c[1] }, &lists) |text, *l| {
+            var it = std.mem.tokenizeAny(u8, text, " ");
+            while (it.next()) |w| try l.append(gpa, try gpa.dupe(u8, w));
+        }
+        try std.testing.expectEqual(c[2], try Stream.split(gpa, lists[0].items, lists[1].items));
+    }
 }
