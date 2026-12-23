@@ -771,8 +771,12 @@ pub const Interp = struct {
     var_link_zeros: u32 = 0,
     /// The frames that calls can use again, linked by `next_free`.
     free_frames: ?*Frame = null,
-    /// A memory check ran since the last `scrubCall`.
-    scrub_due: bool = false,
+    /// The level of the frame of the last `scrubCall`. A memory check sets
+    /// it to `scrub_all`. A call that ends in a frame of a lower level
+    /// (`scrubEnd`) has more old words on the native stack.
+    scrub_level: u32 = 0,
+    /// The address of the native stack at the last `scrubCall`.
+    scrub_at: usize = 0,
     /// A memory check ran since the last `child.leave` of this child.
     scrub_leave: bool = false,
     /// The result of the last command, or the error message.
@@ -1303,6 +1307,8 @@ pub const Interp = struct {
     pub const scrubBase = limits_part.scrubBase;
     pub const scrubStack = limits_part.scrubStack;
     pub const scrubCall = limits_part.scrubCall;
+    pub const scrubEnd = limits_part.scrubEnd;
+    pub const scrub_all = std.math.maxInt(u32);
     pub const memPointBody = limits_part.memPointBody;
     pub const memError = limits_part.memError;
     pub const memCheck = limits_part.memCheck;

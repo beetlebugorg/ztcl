@@ -3476,6 +3476,8 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
     it.drop_argv = 0;
     it.drop_proc = 0;
     if (gc.precise) it.clearDirect();
+    // A method runs in a native command, so `callProcEnd` does not see its end.
+    it.scrubEnd();
     stack[sp - i.b] = try called;
 }
 
@@ -3545,6 +3547,7 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
     };
     it.drop_argv = 0;
     it.drop_proc = 0;
+    it.scrubEnd();
     stack[sp - i.b] = try called;
 }
 

@@ -176,7 +176,7 @@ pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cm
 /// script takes, so a call that takes little memory pays one test.
 pub inline fn callProcEnd(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
     const r = it.callProcFast(p, argv, site);
-    if (it.scrub_due) it.scrubCall();
+    it.scrubEnd();
     return r;
 }
 
