@@ -387,7 +387,8 @@ pub fn joinPosix(a: std.mem.Allocator, cwd: []const u8, path: []const u8) !?[]co
 /// with `/` between the parts: `C:/a/b` for a drive, `//server/share/a`
 /// for a UNC path. `\` is a separator. A path that starts with `/` is on
 /// the drive or the share of `cwd`. A drive with no `/` after it
-/// (`C:a`) counts from the top of that drive. A NUL byte gives null.
+/// (`C:a`) counts from `cwd` when `cwd` is on that drive, as in tclsh,
+/// and from the top of another drive. A NUL byte gives null.
 pub fn joinWindows(a: std.mem.Allocator, cwd: []const u8, path_in: []const u8) !?[]const u8 {
     if (std.mem.indexOfScalar(u8, path_in, 0) != null) return null;
     const path = try a.dupe(u8, path_in);
