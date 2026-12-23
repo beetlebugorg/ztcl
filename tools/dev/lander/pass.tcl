@@ -224,6 +224,49 @@ proc dev::lander::held {c} {
     return $out
 }
 
+# The release window: tools/release-window.txt on main closes main to each
+# branch but those of one release, while the release is made. Its first
+# line that is no comment is "VERSION NAME SINCE ?PATTERN ...?": the
+# version, who closed main, the time in UTC (2026-12-23T10:00:00Z), and the
+# glob patterns of the branches that may land, land/release-* by default.
+# The window ends when the release vVERSION is published on GitHub, and at
+# the latest a day after SINCE; the line can stay. Gives {} when main is
+# open, else a dict with version, name, since, until, and patterns.
+proc dev::lander::window {c repo {now ""}} {
+    if {$now eq ""} { set now [clock seconds] }
+    if {[catch {gitOrFail $c show origin/main:tools/release-window.txt} text]} { return {} }
+    foreach line [split $text \n] {
+        set line [string trim $line]
+        if {$line eq "" || [string index $line 0] eq "#"} continue
+        if {[string length $line] > 500} { return {} }
+        set w [split [regsub -all {\s+} $line " "] " "]
+        lassign $w version name since
+        if {![regexp {^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$} $version]
+            || ![regexp {^[A-Za-z][A-Za-z0-9 ._-]*$} $name]
+            || [catch {clock scan $since -format %Y-%m-%dT%H:%M:%SZ -timezone :UTC} t]} {
+            event SKIP $repo "tools/release-window.txt: a line of another form, main stays open: $line"
+            return {}
+        }
+        set until [expr {$t + 86400}]
+        if {$now < $t || $now >= $until} { return {} }
+        if {[released $repo $version]} { return {} }
+        set patterns [lrange $w 3 end]
+        if {![llength $patterns]} { set patterns {land/release-*} }
+        return [dict create version $version name $name since $since \
+            until [clock format $until -format %Y-%m-%dT%H:%M:%SZ -timezone :UTC] patterns $patterns]
+    }
+    return {}
+}
+
+# True when the release vVERSION of the repository is published on GitHub:
+# it exists and is no draft. A repository with no origin on GitHub, or no
+# answer of gh, counts as not published.
+proc dev::lander::released {repo version} {
+    if {[catch {slug $repo} s]} { return 0 }
+    if {[catch {exec gh release view v$version -R $s --json isDraft -q .isDraft} d]} { return 0 }
+    return [expr {[string trim $d] eq "false"}]
+}
+
 proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
     variable verdicts
     set src [checkout $repo]
@@ -238,6 +281,7 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         set pat refs/remotes/origin/land/*
         set out {}
         set hold [held $c]
+        set win [window $c $repo]
         if {$mode eq "publish"} { set verdicts [readVerdicts $handoff] }
         if {!$dry && $mode ne "check"} { githubFreeze $repo }
         if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
@@ -249,6 +293,13 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             if {[list $repo $name] in $ignore} continue
             set tip [git $c rev-parse origin/$name]
             if {$tip in $hold} continue
+            if {[dict size $win] && ![apply {{name ps} {
+                    foreach p $ps { if {[string match $p $name]} { return 1 } }
+                    return 0 }} $name [dict get $win patterns]]} {
+                set why "main is closed for the release [dict get $win version] by [dict get $win name] since [dict get $win since], until it is published or [dict get $win until]"
+                if {$mode eq "check"} { lappend out "$name $tip skip $why" } else { lappend skipped [list $name $why] }
+                continue
+            }
             set before [git $c rev-parse HEAD]
             dict set c base $before
             # A branch with no commit, or whose commits are each on main

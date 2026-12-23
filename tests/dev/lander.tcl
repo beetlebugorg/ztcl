@@ -18,6 +18,9 @@
 #   that names a failure of the freeze lands;
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
 # - ./dev lander check gives exit code 1 and the reason;
+# - with tools/release-window.txt on main, only the branches of the
+#   release land, the others wait with the reason, and main opens a day
+#   after the window began or with a line of another form;
 # - a file of src/ that grows past its limit of file-size.tsv does not land;
 # - a landed branch writes a row of the ledger with the numbers of its
 #   ref refs/ledger/NAME: a good ref gives them, and a bad or an absent
@@ -453,6 +456,45 @@ check "publish job: the branches that stay" [heads] {job-held job-late job-notes
 check "publish job: a new tip waits" [onMain changes/p.md] 0
 lassign [dev lander once t -check $v -publish $v] rc out
 check "check and publish: refused" $rc 1
+
+# The release window: tools/release-window.txt on main lets only the
+# branches of the release land, for a day at most, and says why the others
+# wait. A line of another form leaves main open.
+foreach b [heads] { g $wc push -q origin :refs/heads/land/$b }
+proc window {text} {
+    global wc
+    g $wc fetch -q origin
+    g $wc checkout -q -B win origin/main
+    wfile $wc/tools/release-window.txt $text
+    g $wc add -A
+    g $wc commit -q -m "Set the release window"
+    g $wc push -q origin win:main
+}
+set iso {clock format [expr {[clock seconds] + $d}] -format %Y-%m-%dT%H:%M:%SZ -timezone :UTC}
+set d -3600; set since [eval $iso]
+window "# The release window\n1.0.0-beta.29 Chase $since\n"
+branch land/win-other "Add w1" [list changes/w1.md "W1.\n"]
+branch land/release-29-fix "Add w2" [list changes/w2.md "W2.\n"]
+lassign [dev lander once t] rc out
+check "window: exit code" $rc 0
+check "window: the branch of the release lands" [onMain changes/w2.md] 1
+check "window: another branch waits" [list [onMain changes/w1.md] [heads]] {0 win-other}
+check "window: the reason names the release, who, and since when" [llength [lsearch -all -inline -glob [split $out \n] "*land/win-other*closed for the release 1.0.0-beta.29 by Chase since $since*"]] 1
+set v [file join $tmp verdicts-win.txt]
+lassign [dev lander once t -check $v] rc out
+set f [open $v]; set vt [string trim [read $f]]; close $f
+check "window: the check job gives the reason" [string match "land/win-other * skip main is closed for the release 1.0.0-beta.29*" $vt] 1
+branch land/win-pattern "Add w3" [list changes/w3.md "W3.\n"]
+window "1.0.0-beta.29 Chase $since land/win-pat*\n"
+dev lander once t
+check "window: a pattern of the line lets a branch in" [list [onMain changes/w3.md] [onMain changes/w1.md]] {1 0}
+set d -90000; window "1.0.0-beta.29 Chase [eval $iso]\n"
+dev lander once t
+check "window: a day after it was closed, main is open" [onMain changes/w1.md] 1
+branch land/win-bad "Add w4" [list changes/w4.md "W4.\n"]
+window "beta29 Chase yesterday\n"
+dev lander once t
+check "window: a line of another form leaves main open" [onMain changes/w4.md] 1
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]

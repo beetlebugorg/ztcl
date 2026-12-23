@@ -1,0 +1,1 @@
+- **A release can close main for a day**: with a line in `tools/release-window.txt`, the lander lands only the branches of that release, and the others wait with the reason, who closed main, and since when. Main opens when the release is published, or a day later.

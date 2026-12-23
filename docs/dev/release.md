@@ -10,6 +10,8 @@
 
 ## Steps
 
+To keep main for the release while it is made, add the line `VERSION NAME SINCE` to `tools/release-window.txt` on main (SINCE in UTC, such as 2026-12-23T10:00:00Z). The lander then lands only branches named `land/release-*`, or those of the glob patterns after SINCE on the line, and gives the others a reason with the release, the name, and the time. Main opens again when the release is published, and at the latest a day after SINCE.
+
 1. Run `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release VERSION` to copy the entries of `changes/` into `CHANGELOG.md` and move their files into `changes/VERSION/`, then name the section and give it a summary. Update the version in `build.zig.zon`. Update the two version lines of `docs/site/index.html` (the facts line and "Beta:") to the same version.
 2. Run the tests, the suite, and the wasm build.
 3. Run a dry run of the release on the commit of the release, after it lands on main: `gh workflow run release.yml --ref main -f tag=main -f dry_run=true`. It builds each file of the release on each target, with the checks of the release, and publishes nothing. Tag only when it passes. The release of 1.0.0-beta.19 stopped twice on checks of the release workflow that a tag runs first: the DLLs of `ztcl.exe` (`ci/windows-imports.txt`) and the count of the files of a release. The dry run also checks the size of each file against `ci/bloat.txt` (`tools/bloat.tcl`). On a Linux machine with `perf`, run `tclsh tools/bloat.tcl start release FILE` on the x86-64 `ztcl` program of its artifact `dist`: the CI runners have no counter of instructions.
