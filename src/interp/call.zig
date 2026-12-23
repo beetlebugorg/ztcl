@@ -59,7 +59,11 @@ pub fn call(it: *Interp, command: *Command, argv: []const Value, c: ?*Cmd) Error
             // Tcl checks the level only at a command that it does
             // not compile into bytecode.
             if (it.level() > it.max_depth and !tclCompiles(c)) return it.levelFail();
-            return f(it, argv, c);
+            const count = it.scrub_count;
+            const r = f(it, argv, c);
+            // The command can be a method, or have run a child.
+            it.scrubNative(count);
+            return r;
         },
         .proc => |p| return it.callProcEnd(if (p.template) try @import("../proctmpl.zig").own(it, command) else p, argv, c),
     }

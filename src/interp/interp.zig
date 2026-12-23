@@ -775,6 +775,10 @@ pub const Interp = struct {
     /// it to `scrub_all`. A call that ends in a frame of a lower level
     /// (`scrubEnd`) has more old words on the native stack.
     scrub_level: u32 = 0,
+    /// Counts the memory checks and the calls of `scrubCall`. A native
+    /// command such as `my` runs a body at the level of its caller, or a
+    /// child, so `scrub_level` does not show that its frames have old words.
+    scrub_count: u32 = 0,
     /// The address of the native stack at the last `scrubCall`.
     scrub_at: usize = 0,
     /// A memory check ran since the last `child.leave` of this child.
@@ -1308,6 +1312,7 @@ pub const Interp = struct {
     pub const scrubStack = limits_part.scrubStack;
     pub const scrubCall = limits_part.scrubCall;
     pub const scrubEnd = limits_part.scrubEnd;
+    pub const scrubNative = limits_part.scrubNative;
     pub const scrub_all = std.math.maxInt(u32);
     pub const memPointBody = limits_part.memPointBody;
     pub const memError = limits_part.memError;

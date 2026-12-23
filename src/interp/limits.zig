@@ -125,6 +125,12 @@ pub inline fn scrubEnd(it: *Interp) void {
     if (it.scrub_level > it.frame.level) it.scrubCall();
 }
 
+/// `scrubEnd` for a native command. `count` is the `scrub_count` from
+/// before the command.
+pub inline fn scrubNative(it: *Interp, count: u32) void {
+    if (it.scrub_count != count) it.scrubCall();
+}
+
 /// Writes zeros on the native stack that a call that ended used. `scrubCold` writes the most of
 /// them, but its own frame and its saved registers cover the first words
 /// below the caller, and an old word stays in a slot there that it does
@@ -139,6 +145,7 @@ noinline fn scrubCold(it: *Interp) bool {
     @branchHint(.cold);
     const first = it.scrub_level == Interp.scrub_all;
     it.scrub_level = it.frame.level;
+    it.scrub_count +%= 1;
     if (comptime @import("builtin").cpu.arch.isWasm()) return false;
     const here = @frameAddress();
     // The stack below the last place is clean, so a deep recursion that
@@ -190,6 +197,7 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     const heap_mod = @import("../heap.zig");
     const h = it.heap;
     it.scrub_level = Interp.scrub_all;
+    it.scrub_count +%= 1;
     it.scrub_leave = true;
     var root = it;
     while (root.parent) |p| root = p;

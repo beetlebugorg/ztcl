@@ -3469,6 +3469,7 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
     // stack. A native command can hold values in locals.
     if (gc.precise) it.markDirect(command, argv.ptr);
     dropHint(it, command, argv, i);
+    const count = it.scrub_count;
     const called = switch (command.impl) {
         .proc => |p| it.callProcEnd(if (p.template) try @import("proctmpl.zig").own(it, command) else p, argv, c),
         .native => it.call(command, argv, c),
@@ -3477,7 +3478,7 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
     it.drop_proc = 0;
     if (gc.precise) it.clearDirect();
     // A method runs in a native command, so `callProcEnd` does not see its end.
-    it.scrubEnd();
+    it.scrubNative(count);
     stack[sp - i.b] = try called;
 }
 
@@ -3541,13 +3542,14 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
     // Machine code runs at a nest above 0, so a native command needs no
     // host wrapper of `Interp.call`.
     dropHint(it, c.resolved.?, argv, i);
+    const count = it.scrub_count;
     const called = switch (c.resolved.?.impl) {
         .proc => |p| it.callProcEnd(if (p.template) try @import("proctmpl.zig").own(it, c.resolved.?) else p, argv, c),
         .native => |f| f(it, argv, c),
     };
     it.drop_argv = 0;
     it.drop_proc = 0;
-    it.scrubEnd();
+    it.scrubNative(count);
     stack[sp - i.b] = try called;
 }
 

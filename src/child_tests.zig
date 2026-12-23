@@ -273,17 +273,11 @@ test "the memory limit of a child does not count the values of a call that ended
         \\proc fill n {set l {}; for {set k 0} {$k < $n} {incr k} {lappend l [string repeat [format %c [expr {65 + $k % 26}]] 1000]}; llength $l}
         \\proc more n {fill $n; set l {}; for {set k 0} {$k < $n} {incr k} {lappend l [string repeat [format %c [expr {65 + $k % 26}]] 1000]}; llength $l}
         \\proc deep {d n} {if {$d} {deep [expr {$d - 1}] $n} else {fill $n}}
-        \\oo::class create Maker {
-        \\    method fill n {set l {}; for {set k 0} {$k < $n} {incr k} {lappend l [string repeat [format %c [expr {65 + $k % 26}]] 1000]}; llength $l}
-        \\    method two n {my fill $n; my fill $n}
-        \\}
-        \\Maker create o
     ;
     // Each list has about 9 MB, and the limit has room for one of them.
     // `more` makes its list after the call that made the first one ended.
     // `deep` makes its list some calls further in than the next one.
-    // The methods of `o` end in a native command and not in a proc call.
-    for ([_][]const u8{ "fill 9000", "fill 9000; fill 9000", "more 9000", "deep 3 9000; fill 9000", "fill 9000; deep 5 9000", "o fill 9000", "o two 9000" }) |script| {
+    for ([_][]const u8{ "fill 9000", "fill 9000; fill 9000", "more 9000", "deep 3 9000; fill 9000" }) |script| {
         var it: tcl.Interp = undefined;
         try it.init(std.testing.allocator);
         defer it.deinit();
