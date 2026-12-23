@@ -18,7 +18,7 @@ check help core -limit 600 {
         bug {usage: ztcl bug ?--print?}
         init {usage: ztcl init ?--library? ?--tcl 8.6|9.0|9.1? ?--force? NAME|PATH}
         run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?}
-        test {usage: ztcl test ?FILE ...?}
+        test {usage: ztcl test ?--allow LIST? ?FILE ...?}
         build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...? ?--tensor-threads N?}
         compile {usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?}
         bench {usage: ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?}
@@ -261,8 +261,39 @@ check project-line-end core {
     }
 }
 
+# The capabilities of the tests of a project (ztcl#1371). They are off by
+# default, also when the program has them. The key test_allow needs the
+# consent of the user, and with no terminal it stops with the flag.
+check test-allow core {
+    set z [file normalize [runner]]
+    set d [tmp test-allow]
+    prog -dir $d $z init hello
+    set p $d/hello
+    set f [open $p/ztcl.project]
+    set base [string map {"allow    {}" ""} [read $f]]
+    close $f
+    file delete {*}[glob $p/tests/*.test]
+    dev::write $p/tests/caps.test {puts "file [catch {file exists /}] exec [llength [info commands exec]] socket [llength [info commands socket]]"}
+    dev::write $p/ztcl.project "$base\nallow {file exec socket clock}\n"
+    set r [prog -dir $p $z test]
+    want "the tests have no capability of allow" [list [dict get $r code] [lindex [split [dict get $r out] \n] 0]] {0 {file 1 exec 0 socket 0}}
+    dev::write $p/ztcl.project "$base\ntest_allow file\n"
+    set r [prog -dir $p sh -c "'$z' test 2>&1 </dev/null"]
+    want "test_allow with no terminal stops" [list [dict get $r code] [string match "*(test_allow) requests the capabilities file. *--allow file*" [dict get $r out]] [string match "*exec*" [dict get $r out]]] {2 1 0}
+    set r [prog -dir $p $z test --allow file]
+    want "test_allow with its flag" [list [dict get $r code] [lrange [split [dict get $r out] \n] 0 1]] {0 {{capabilities of the tests: file (test_allow of ztcl.project)} {file 0 exec 0 socket 0}}}
+    dev::write $p/ztcl.project $base
+    set r [prog -dir $p $z test --allow file tests/caps.test]
+    want "ztcl test --allow with no key" [list [dict get $r code] [lrange [split [dict get $r out] \n] 0 1]] {0 {{capabilities of the tests: file (--allow)} {file 0 exec 0 socket 0}}}
+    set r [prog -merge 1 -dir $p $z test --allow disk]
+    want "an unknown capability of --allow, status" [dict get $r code] 64
+    match "an unknown capability of --allow gives the names" [dict get $r out] "ztcl test: --allow: unknown capability \"disk\": did you mean file?\nMost scripts need some of: file channels*"
+    want "--allow with no value" [dict get [prog -merge 1 -dir $p $z test --allow] out] "ztcl test: --allow needs a value"
+}
+
 # The keys net, limits, exec_timeout, and exec_env of a project hold for
-# ztcl run and for a program of ztcl build (ztcl#1370).
+# ztcl run and for a program of ztcl build, and the ones of exec for the
+# tests (ztcl#1370).
 check project-settings core -needs linux {
     set z [file normalize [runner]]
     set d [tmp project-settings]
@@ -284,6 +315,7 @@ puts "late [catch {exec /bin/sleep 5} m] [string match {*the time limit of 200 m
     want "ztcl build" [dict get [prog -dir $p $z build] code] 0
     want "the program" [dict get [prog -dir $p ./build/q] out] $lines
     want "ztcl version -m" [string match "*\nnet allow=127.0.0.1:1\nexec_timeout 200\nexec_env A=1\nexec_env B=two words\n*" [dict get [prog $z version -m $p/build/q] out]] 1
+    want "ztcl test" [string match "*(--allow)\n$lines\n*" [dict get [prog -dir $p $z test --allow exec] out]] 1
     # Without the keys, a program of exec has the environment of the user.
     dev::write $p/ztcl.project $base
     want "the default" [string match "*PATH=*" [dict get [prog -dir $p $z run --allow exec] out]] 1
@@ -367,8 +399,8 @@ check cli-table core {
     lappend rows [list $p {run -- a b} 0 {hello, a}]
     lappend rows [list $p {run --allow clock -- a b} 0 {hello, a}]
     lappend rows [list $p {test} 0 {*Passed*1*Failed*0}]
-    # ztcl test runs its files with no capability, so --allow is an error.
-    lappend rows [list $p {test --allow clock} 1 {*--allow*}]
+    # --allow gives the tests a capability, and the first line names it.
+    lappend rows [list $p {test --allow file} 0 {capabilities of the tests: file (--allow)}]
     lappend rows [list $p {build} 0 *]
     # A flag that reads a number names itself when its value is none.
     foreach flag {--compute --mem --gpu-memory --repeat --thread-mem --threads} {

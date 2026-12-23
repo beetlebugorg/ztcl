@@ -1,6 +1,6 @@
 # Projects
 
-`ztcl init` writes a new project: a folder with a project file, the code, the tests, and a README. A project keeps its logic apart from its start script, runs its tests with no capability, and lists the capabilities that it needs.
+`ztcl init` writes a new project: a folder with a project file, the code, the tests, and a README. A project keeps its logic apart from its start script, runs its tests with no capability by default, and lists the capabilities that it needs.
 
 ## Make a project
 
@@ -149,6 +149,25 @@ test greet-2 {the output of a proc} -body {
 "
 ```
 
+### Capabilities for the tests
+
+The key `test_allow` gives the tests capabilities, with the names of `--allow`. The key `allow` of the program gives the tests no capability:
+
+```
+test_allow {file channels}
+```
+
+- `ztcl test` puts the question of [`ztcl run`](#how-ztcl-run-works) before any code of the project runs. "Always" is stored for the tests alone, with the hash of the files of the project and of the tests. An answer for the program gives the tests nothing.
+- `ztcl test --allow LIST` gives capabilities for one run. It is the answer to the question in advance, and it can add a capability that the project file does not name. The flag comes before the files.
+- With no terminal, such as in CI, a run with capabilities that the store and the flag do not give stops with status 2 and names the flag.
+- Before the first file, `ztcl test` prints each grant and its source:
+
+```text
+capabilities of the tests: file,channels (test_allow of ztcl.project)
+```
+
+With `file`, a test reaches the files of your user account, as a program does. The network policy of the tests is always `loopback`. `exec_timeout` and `exec_env` hold for the tests too. The keys `net`, `limits`, `read_only`, and `write` do not.
+
 ## The project file
 
 `ztcl.project` is Tcl words: one `key value` pair on each line, with `#` comments. ztcl reads it with the parser of Tcl and runs no command, so a word with `$`, `[`, or a backslash out of braces is an error. A list can have line ends between its elements. A single value with a line end or a NUL is an error.
@@ -185,6 +204,7 @@ requires {}
 | `exec_timeout` | The longest run time of a pipeline of `exec` in milliseconds, as with `--exec-timeout`. 0 is no limit. |
 | `limits` | The limits of the threads ([The settings of a program](#the-settings-of-a-program)). An app or a tool. |
 | `tests` | The folder of the tests. |
+| `test_allow` | The capabilities of the tests of `ztcl test`, with the names of `--allow` ([Capabilities for the tests](#capabilities-for-the-tests)). The default is none. |
 | `requires` | The dependencies: an import path and its version. |
 | `icon` | The icon of an app: a PNG file. |
 | `documents` | The document types of an app: a list of dicts, each with keys such as `name`, `ext`, `mime`, `uti`, `icon`, and `role`. The keys are free: the build of each platform reads the ones it needs. |
@@ -205,7 +225,7 @@ targets {
 ## The rules of a good project
 
 1. The logic is apart from the start script. `lib/` has the model and the rules, and `main.tcl` connects the parts.
-2. The tests need no capability.
+2. The tests of the logic need no capability. A test that needs one gets it from `test_allow`.
 3. The capabilities are in `allow`, and the template starts with none.
 4. The program gets its code from its own files, never from the network at run time.
 5. Paths come from `[file dirname [info script]]`, so the same code runs from the project folder and from a program of [`ztcl build`](build.md).
