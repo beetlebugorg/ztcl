@@ -69,3 +69,23 @@ test "pdf: a new title or label that finds no memory keeps the old one (ztcl#261
         }
     }.f);
 }
+
+test "pdf: a font or an image that finds no memory leaves nothing behind (ztcl#2613)" {
+    try refuseEach(struct {
+        fn f(d: *pdf.Doc) pdf.Error!void {
+            _ = try d.addFont(@embedFile("data/vary-test.ttf"));
+        }
+    }.f);
+    try refuseEach(struct {
+        fn f(d: *pdf.Doc) pdf.Error!void {
+            _ = try d.addImage(&png);
+        }
+    }.f);
+}
+
+/// A PNG of one gray pixel.
+const png = [_]u8{
+    0x89, 'P', 'N', 'G',  '\r', '\n', 0x1a, '\n', 0,    0, 0, 13,  'I', 'H', 'D', 'R',  0,    0,    0,    1,    0,    0, 0, 1,
+    8,    0,   0,   0,    0,    0x3a, 0x7e, 0x9b, 0x55, 0, 0, 0,   10,  'I', 'D', 'A',  'T',  0x78, 0x9c, 0x63, 0x60, 0, 0, 0,
+    2,    0,   1,   0xe5, 0x27, 0xde, 0xfc, 0,    0,    0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82,
+};

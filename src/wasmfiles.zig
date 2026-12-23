@@ -162,8 +162,11 @@ pub const State = struct {
     pub fn addPort(s: *State, gpa: std.mem.Allocator, name: []const u8, id: u32) std.mem.Allocator.Error!void {
         if (s.streams.get(name) != null) return;
         const st = try gpa.create(Stream);
+        errdefer gpa.destroy(st);
         st.* = .{ .id = id };
-        try s.streams.put(gpa, try gpa.dupe(u8, name), st);
+        const own = try gpa.dupe(u8, name);
+        errdefer gpa.free(own);
+        try s.streams.put(gpa, own, st);
     }
 
     /// Puts bytes of the host into the stream `id`: data (`kind` 0), the

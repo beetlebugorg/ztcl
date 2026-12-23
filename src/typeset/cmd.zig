@@ -420,7 +420,10 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const d = try gpa.create(pdf.Doc);
         d.* = pdf.Doc.init(gpa);
         d.compress = compress;
-        try s.docs.append(gpa, .{ .write = d });
+        s.docs.append(gpa, .{ .write = d }) catch |e| {
+            gpa.destroy(d);
+            return e;
+        };
         return .{ .str = try std.fmt.allocPrint(it.alloc(), "pdf{d}", .{s.docs.items.len - 1}) };
     }
     if (std.mem.eql(u8, sub, "open")) {
