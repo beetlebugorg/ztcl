@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## v1.0.0-beta.28 (2026-12-22)
+## v1.0.0-beta.28 (2026-12-23)
 
 This release corrects security faults in `http`, `--read-only` on macOS, and `interp create -capabilities`, and wrong results of `sqrt` and of comparisons with large integers in hot loops. It has fewer crashes and results closer to Tcl 9.1. `ztcl::dns resolve` is new.
 
@@ -19,6 +19,9 @@ This release corrects security faults in `http`, `--read-only` on macOS, and `in
 
 ### Core
 
+- **A value that is too large no longer ends the program** (#2616): the string of a list of `lseq` with more than 16,777,216 items ended the program, also from a child interpreter and inside `catch`. It is an error now, `max length of a Tcl list exceeded`, and a script can catch it. Each other command that finds a value too large gives such an error too, `not enough memory`.
+- **`ztcl --tclsh` tells when the memory ran out** (#2616): it wrote nothing and gave the exit code 0. Now it writes `out of memory` and gives 1.
+- **A call that finds no memory for its frame leaves the recursion depth as it was** (#2613). In a script at its memory limit, the depth stayed one too high after an unset trace of a local failed in this way, so a later deep recursion ended one level too early. A build with safety checks stopped with an assert at the next `catch`.
 - **`Interp.reset` keeps the current folder and frees the templates (#1700).** The reset kept the path of the current folder in memory that it freed, so `interp create` crashed in `ztcl_eval` after a `ztcl_run` in a server with the capabilities `file` and `interp`. The paths of the root and of the read-only folders had the same error. The reset also leaked the templates of `ztcl::template`.
 - **`Tcl_TransferResult` in libztcl**: with `TCL_ERROR` it moves the error code and the error info to the other interpreter, as in Tcl (#2407).
 - **`sqrt` and the arithmetic of doubles in tier 1** (#2528). Tier 1 of the JIT computes `sqrt`, and `+`, `-`, `*`, and `/` of two values of which one is a double, with no call on x86-64. A loop of 10,000,000 passes of `expr {$result + sqrt($i)}` with tier 2 off goes from 397 ms to 74 ms in a proc, where the interpreter takes 271 ms, and from 515 ms to 383 ms at the top level, where the interpreter takes 399 ms. The other functions of `expr` with one argument read a number with no copy of the whole value, on each platform: a loop of `floor($i)` goes from 343 ms to 189 ms in tier 1.
@@ -109,7 +112,7 @@ This release corrects security faults in `http`, `--read-only` on macOS, and `in
 ### Compatibility
 
 - **Terminal options of Tcl 9.1** (#354): at the level 9.1, which is the default, `fconfigure` of a terminal has `-inputmode` (`normal`, `password`, `raw`, or `reset`), `-winsize`, and `-closemode` (`default`, `discard`, or `drain`), as TIP 160 has them. `stdin`, `stdout`, and `stderr` have them when they are a terminal, with the options of a serial port such as `-mode`. The close of the channel, the end of the program, and an error of the script put the first settings of the terminal back, also when more than one channel or a child interpreter changed them. The list of the options of a terminal has `-translation` before them, as in tclsh 9.1.
-- **Channels that change under a command** (#2597): a handler of `chan create` or `chan push` can read, write, or close the channel that calls it, and can open channels at the end of its interpreter. Before, such a handler could give wrong bytes, close the file of another channel, or stop the program. A close takes the channel out of the table first, so its handler gets the error `can not find channel named`, as in Tcl. A channel that `thread::transfer` or `thread::detach` moves keeps its encoding after the end of the first thread, and a UDP socket keeps its state. A second `fcopy` of a channel in a background `fcopy` gives the error `channel "NAME" is busy`, and `thread::detach` and `thread::transfer` give `channel is shared`. A read or a write of such a channel gives no error yet (#2606).
+- **Channels that change under a command** (#2597): a handler of `chan create` or `chan push` can read, write, or close the channel that calls it, and can open channels at the end of its interpreter. Before, such a handler could give wrong bytes, close the file of another channel, or stop the program. A close takes the channel out of the table first, so its handler gets the error `can not find channel named`, as in Tcl. A channel that `thread::transfer` or `thread::detach` moves keeps its encoding after the end of the first thread, and a UDP socket keeps its state. A second `fcopy` of a channel in a background `fcopy` gives the error `channel "NAME" is busy`, and `thread::detach` and `thread::transfer` give `channel is shared`. A read or a write of such a channel gives no error yet (#2606). A `flush` inside the write method of a channel still writes bytes two times; 1.0.0-beta.29 corrects it.
 - **`binary encode` and `binary decode` do not cut a character above U+00FF** (#2599): they used its low byte with no error. `binary encode uuencode` gives an error for a `-wrapchar` that a decoder reads as data.
 - **`format` gives the values and the errors of Tcl** (#2599): `%e` and `%g` round by the exact value of the double, so `format %.2e 1.125` is `1.12e+00`. A precision above 300 gives all its digits, up to 268,435,456, and uses compute units. The flags of `%+llx` and `%-05s`, `%p` of 0, and the 0 of `%#o` are right, and Tcl 9.1 has `%a`, `%A`, and the sizes `I`, `I32`, and `I64`. A NaN, a second size as in `%hhd`, and a `%c` outside 32 bits are errors, and each error has its error code.
 - **A backslash in a bracket of a glob pattern is a plain character** (#2599), as in Tcl. `string match {[a\]]} a` is now 0. It applies to each command with a glob pattern, such as `lsearch -glob` and `switch -glob`. After a member matches, the first `]` closes the bracket.
@@ -148,6 +151,7 @@ This release corrects security faults in `http`, `--read-only` on macOS, and `in
 - **A breakpoint stops one time on a line** (#1246): `ztcl debug --dap` stopped a second time on the line of a command with a nested command, such as `set k [f 1]`, when the outer command ran on the general path. That path runs each command of the top level, and each command when the inline forms are off.
 - **The project key `exec_env {PATH HOME}`** lists the variables of the user that a program of `exec` gets in a program of `ztcl build` and in `ztcl run`. A program gets no other variable, as with `--exec-env` of the `ztcl` program. With no key, it gets the array `env`, as before (#1372).
 - **Debug builds** (#2599): a Debug build of `ztcl` on a busy Linux or macOS machine no longer stops a script at a few hundred nested calls. The program now sets the size of its stack before the thread of the script starts. Release builds had no such fault.
+- **A flag of `ztcl` with a value that is no number says so**: `ztcl --mem 32M app.tcl` ended with the exit code 1 and no output. It now prints `ztcl: --mem needs a whole number: "32M"` and ends with 2, as for an unknown flag.
 
 ### Docs
 
