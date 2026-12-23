@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## v1.0.0-beta.28 (2026-12-22)
+## v1.0.0-beta.28 (2026-12-23)
 
 This release corrects security faults in `http`, `--read-only` on macOS, and `interp create -capabilities`, and wrong results of `sqrt` and of comparisons with large integers in hot loops. It has fewer crashes and results closer to Tcl 9.1. `ztcl::dns resolve` is new.
 
@@ -19,6 +19,9 @@ This release corrects security faults in `http`, `--read-only` on macOS, and `in
 
 ### Core
 
+- **A value that is too large no longer ends the program** (#2616): the string of a list of `lseq` with more than 16,777,216 items ended the program, also from a child interpreter and inside `catch`. It is an error now, `max length of a Tcl list exceeded`, and a script can catch it. Each other command that finds a value too large gives such an error too, `not enough memory`.
+- **`ztcl --tclsh` tells when the memory ran out** (#2616): it wrote nothing and gave the exit code 0. Now it writes `out of memory` and gives 1.
+- **A call that finds no memory for its frame leaves the recursion depth as it was** (#2613). In a script at its memory limit, the depth stayed one too high after an unset trace of a local failed in this way, so a later deep recursion ended one level too early. A build with safety checks stopped with an assert at the next `catch`.
 - **`Interp.reset` keeps the current folder and frees the templates (#1700).** The reset kept the path of the current folder in memory that it freed, so `interp create` crashed in `ztcl_eval` after a `ztcl_run` in a server with the capabilities `file` and `interp`. The paths of the root and of the read-only folders had the same error. The reset also leaked the templates of `ztcl::template`.
 - **`Tcl_TransferResult` in libztcl**: with `TCL_ERROR` it moves the error code and the error info to the other interpreter, as in Tcl (#2407).
 - **`sqrt` and the arithmetic of doubles in tier 1** (#2528). Tier 1 of the JIT computes `sqrt`, and `+`, `-`, `*`, and `/` of two values of which one is a double, with no call on x86-64. A loop of 10,000,000 passes of `expr {$result + sqrt($i)}` with tier 2 off goes from 397 ms to 74 ms in a proc, where the interpreter takes 271 ms, and from 515 ms to 383 ms at the top level, where the interpreter takes 399 ms. The other functions of `expr` with one argument read a number with no copy of the whole value, on each platform: a loop of `floor($i)` goes from 343 ms to 189 ms in tier 1.
