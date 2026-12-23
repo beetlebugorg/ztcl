@@ -464,6 +464,7 @@ fn finish(it: *Interp, c: *Coro) void {
     c.sp = 0;
     c.caller_sp = 0;
     c.saved = .{ .frame = &it.global, .ns = "", .native_base = 0, .max_native = 0 };
+    if (it.spaces.dying.items.len != 0) @import("ns.zig").coroEnds(it, c);
     c.words = &.{};
     c.yield_words = null;
     c.injected = .empty;
