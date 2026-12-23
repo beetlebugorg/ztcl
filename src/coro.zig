@@ -125,6 +125,11 @@ pub const Coro = struct {
     /// The entries that the frames of the coroutine have in
     /// `Interp.coro_spaces` while it waits.
     held_spaces: std.ArrayList(u64) = .empty,
+    /// The index in `Interp.coro_new`, or null.
+    uncounted_at: ?usize = null,
+    /// True when an ended namespace waits for the frames of this coroutine
+    /// (`ns.runs`).
+    holds_ended: bool = false,
     /// The command that made or resumed the coroutine last, for `info
     /// frame`.
     site: ?*const Cmd = null,
@@ -326,10 +331,21 @@ pub fn ownDepth(it: *const Interp) u32 {
     return it.depth - c.base;
 }
 
-/// Counts the namespaces of the frames of a coroutine that starts to
-/// wait. A delete of a namespace then reads one count, and walks the
-/// coroutines only when one of them can hold the namespace. The global
-/// namespace has no count: a coroutine with no other one costs no lookup.
+/// Notes a coroutine that starts to wait. The next delete of a namespace
+/// counts its namespaces, so a yield does not walk the frames.
+fn waitsNow(it: *Interp, c: *Coro) void {
+    if (c.uncounted_at != null) return;
+    it.coro_new.append(it.alloc(), c) catch {
+        it.coro_uncounted = true;
+        return;
+    };
+    c.uncounted_at = it.coro_new.items.len - 1;
+}
+
+/// Counts the namespaces of the frames of a coroutine that waits. A delete
+/// of a namespace then reads one count, and walks the coroutines only when
+/// one of them can hold the namespace. The global namespace has no count: a
+/// coroutine with no other one costs no lookup.
 fn holdSpaces(it: *Interp, c: *Coro) void {
     addSpace(it, c, c.saved.ns) catch return;
     var last: []const u8 = c.saved.ns;
@@ -373,7 +389,12 @@ fn freeSpaces(it: *Interp, c: *Coro) void {
 
 /// True when a waiting coroutine can have a frame in the namespace `d` or
 /// a child of it. The hash of two names can be the same, so a walk follows.
-pub fn canHold(it: *const Interp, d: []const u8) bool {
+pub fn canHold(it: *Interp, d: []const u8) bool {
+    for (it.coro_new.items) |c| {
+        c.uncounted_at = null;
+        if (!c.running) holdSpaces(it, c);
+    }
+    it.coro_new.clearRetainingCapacity();
     return it.coro_uncounted or (it.coro_spaces.count() != 0 and it.coro_spaces.contains(std.hash.Wyhash.hash(0, d)));
 }
 
@@ -389,7 +410,10 @@ fn enter(it: *Interp, c: *Coro) void {
     const outer_lev = it.lev;
     it.lev += c.lev;
     exchange(it, &c.saved);
-    if (it.spaces.dying.items.len != 0) it.spaces.leaving = true;
+    if (c.holds_ended) {
+        c.holds_ended = false;
+        it.spaces.leaving = true;
+    }
     swap(&c.caller_sp, c.sp);
     exchange(it, &c.saved);
     c.depth = it.depth - outer;
@@ -398,12 +422,9 @@ fn enter(it: *Interp, c: *Coro) void {
     it.lev = outer_lev;
     it.coro = c.prev;
     c.running = false;
-    if (!c.done) holdSpaces(it, c);
+    if (!c.done) waitsNow(it, c);
     // The switch can end a namespace that the coroutine held.
-    if (it.spaces.dying.items.len != 0) {
-        it.spaces.leaving = true;
-        @import("ns.zig").leftDying(it, it.ns);
-    }
+    if (it.spaces.leaving) @import("ns.zig").leftDying(it, it.ns);
 }
 
 /// Ends a coroutine and removes its command.
@@ -420,6 +441,11 @@ fn finish(it: *Interp, c: *Coro) void {
     if (c.next_live) |n| n.prev_live = c.prev_live;
     c.next_live = null;
     c.prev_live = null;
+    if (c.uncounted_at) |k| {
+        _ = it.coro_new.swapRemove(k);
+        if (k < it.coro_new.items.len) it.coro_new.items[k].uncounted_at = k;
+        c.uncounted_at = null;
+    }
     // The pool keeps a few stacks for the next coroutines. The mark scans
     // each block that it reaches, and the old words of a stack look like
     // pointers, so a stack goes into the pool cleared. A stack past the

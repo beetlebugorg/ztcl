@@ -1120,10 +1120,12 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // and the namespace would hold the command.
         if (it.coro_live != null) try dropCoroutines(it, prefix);
         // A namespace that runs now stays until its last frame leaves it.
-        const runs_now = space.len > 0 and (within(it.ns, space) or runs(it, space, null));
+        const runs_now = space.len > 0 and runs(it, .{ .name = space }, it.ns, null);
         // The object of the namespace ends first. The objects with a
         // command in it do too, or they end with the last frame.
         if (comptime @import("features.zig").on("oo")) try @import("oo.zig").namespaceGone(it, space, if (runs_now) null else prefix);
+        // The end of its object deleted the namespace.
+        if (space.len > 0 and !it.spaces.names.contains(space)) continue;
         // The namespace, its children, its commands, and its variables.
         var drop: std.ArrayList(usize) = .empty;
         for (it.spaces.names.keys(), 0..) |k, i| {
@@ -1131,6 +1133,8 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         }
         // The copy of the name that its frames have.
         const mine = it.spaces.names.getKey(space) orelse space;
+        const names = try a.alloc([]const u8, drop.items.len);
+        for (names, drop.items) |*n, i| n.* = it.spaces.names.keys()[i];
         it.spaces.deletes += 1;
         for (drop.items) |i| try it.spaces.gone.put(a, try a.dupe(u8, it.spaces.names.keys()[i]), it.spaces.deletes);
         // The record of each namespace, with its exports, its path, and
@@ -1161,7 +1165,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // count of Tcl: its commands stay, so the script in it can still
         // call them, until the script leaves it (`leftDying`). The
         // commands of a namespace that does not run go now.
-        const active = space.len > 0 and (within(it.ns, space) or runs(it, space, null));
+        const active = space.len > 0 and runs(it, .{ .name = space }, it.ns, null);
         if (!active) try dropCommands(it, space, prefix, false);
         // A path of another namespace drops a namespace that is gone
         // after its commands go, so a delete trace still finds them by
@@ -1176,7 +1180,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // eval`, keeps its variables until the script leaves it, as
         // the activation count of Tcl (`setNs`).
         if (active) {
-            try it.spaces.dying.append(it.alloc(), .{ .name = mine });
+            try it.spaces.dying.append(it.alloc(), .{ .name = mine, .names = names });
             it.spaces.leaving = true;
         } else dropVars(it, space);
         it.epoch += 1;
@@ -1205,7 +1209,8 @@ fn dropCommands(it: *Interp, space: []const u8, prefix: []const u8, hide: bool) 
             const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
             break :blk eql(en.ns, space) or std.mem.startsWith(u8, en.ns, prefix);
         };
-        if (ens or std.mem.startsWith(u8, k, prefix)) try gone.append(a, k);
+        // An ended namespace of the same name keeps its commands.
+        if (ens or (std.mem.startsWith(u8, k, prefix) and !ofOlder(it, null, c))) try gone.append(a, k);
     }
     for (gone.items) |k| try dropCommand(it, k);
 }
@@ -1248,7 +1253,7 @@ fn dropCommand(it: *Interp, k: []const u8) Error!void {
 fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     if (space.len == 0 or !eql(space, it.object_ns_ending)) return false;
     // A namespace that runs now keeps its variables (`ns_dying`).
-    if (within(it.ns, space) or runs(it, space, null)) return false;
+    if (runs(it, .{ .name = space }, it.ns, null)) return false;
     const x = &it.spaces.index;
     if (!x.valid) try x.build(it);
     if (!it.commands.per_ns_valid) try it.commands.recount(it.alloc());
@@ -1686,6 +1691,9 @@ pub const Dying = struct {
     /// name exists (`startOver`), or null. The keys are the same, so the
     /// old script sees the new commands too.
     old: ?std.ArrayList(Member) = null,
+    /// The names of the namespace and of its children at the delete, as its
+    /// frames have them.
+    names: []const []const u8 = &.{},
 
     const Member = struct { key: []const u8, cmd: *interp.Command };
 };
@@ -1716,7 +1724,7 @@ pub fn unseen(it: *const Interp, key: []const u8, cmd: ?*const interp.Command) b
 /// ended namespace that still runs and that has `key`.
 fn fromInside(it: *const Interp, text: []const u8, key: []const u8) bool {
     if (std.mem.startsWith(u8, text, "::")) return false;
-    for (it.spaces.dying.items) |d| if (within(it.ns, d.name) and within(key, d.name)) return true;
+    for (it.spaces.dying.items) |d| if (within(key, d.name) and (Generation{ .name = d.name, .ended = true }).has(it, it.ns)) return true;
     return false;
 }
 
@@ -1739,18 +1747,42 @@ pub fn known(it: *Interp, text: []const u8, space: []const u8) Error!bool {
 /// its frames keep the cells that they link to.
 pub fn startOver(it: *Interp, space: []const u8) Allocator.Error!void {
     const a = it.alloc();
+    // The namespaces that this call makes. Two ended ones can have one
+    // name, each with its own frames.
+    var made: std.ArrayList([]const u8) = .empty;
     for (it.spaces.dying.items) |*d| {
-        if (!within(space, d.name) or it.spaces.names.contains(d.name)) continue;
+        if (!within(space, d.name)) continue;
+        const mine = for (made.items) |m| {
+            if (eql(m, d.name)) break true;
+        } else false;
+        if (!mine) {
+            if (it.spaces.names.contains(d.name)) continue;
+            try dropChildren(it, d.name);
+            clearVars(it, d.name, true);
+            const name = try a.dupe(u8, d.name);
+            _ = try it.addNs(name);
+            try made.append(a, name);
+        }
+        // One that ended before has its commands already.
+        if (d.old != null) continue;
         var old: std.ArrayList(Dying.Member) = .empty;
         var iter = it.commands.iterator();
-        while (iter.next()) |e| if (within(e.key_ptr.*, d.name)) try old.append(a, .{ .key = e.key_ptr.*, .cmd = e.value_ptr.* });
-        try dropChildren(it, d.name);
-        clearVars(it, d.name, true);
+        while (iter.next()) |e| if (within(e.key_ptr.*, d.name) and !ofOlder(it, null, e.value_ptr.*)) try old.append(a, .{ .key = e.key_ptr.*, .cmd = e.value_ptr.* });
         d.old = old;
-        const name = try a.dupe(u8, d.name);
-        _ = try it.addNs(name);
     }
     _ = try it.internNs(space);
+}
+
+/// True when an ended namespace whose name a new one has holds a command:
+/// `what`, or with `native`, the one of this function with the context
+/// `what`.
+pub fn ofOlder(it: *const Interp, native: ?interp.NativeFn, what: *const anyopaque) bool {
+    for (it.spaces.dying.items) |d| if (d.old) |l| for (l.items) |m| {
+        if (native) |f| {
+            if (m.cmd.impl == .native and m.cmd.impl.native == f and m.cmd.ctx == @as(?*anyopaque, @constCast(what))) return true;
+        } else if (@as(*const anyopaque, m.cmd) == what) return true;
+    };
+    return false;
 }
 
 /// Notes the new command `cmd` that a script of an ended namespace makes in
@@ -1779,21 +1811,47 @@ fn within(space: []const u8, d: []const u8) bool {
     return eql(space, d) or (std.mem.startsWith(u8, space, d) and std.mem.startsWith(u8, space[d.len..], "::"));
 }
 
-/// True when a frame runs in the namespace `d` or a child of it, as a proc
-/// of `d` that calls a proc of another namespace: the namespace still runs,
-/// as the activation count of Tcl. The levels of `info frame` have each
-/// frame, also one that `uplevel`, `next`, or an event script hides. Each
-/// coroutine has its own levels. A coroutine that waits sets `waits`, so the
-/// namespace that it alone holds costs no more checks until a switch.
-fn runs(it: *Interp, d: []const u8, waits: ?*bool) bool {
-    if (framesIn(it.frame, it.levels, d)) return true;
+/// One of the namespaces that had the name `name`: the one of the table, or
+/// an ended one that still runs. A script can delete a namespace that runs
+/// and make it again, so a frame of one is no frame of the other. The
+/// address of the name in a frame tells them apart.
+const Generation = struct {
+    name: []const u8,
+    ended: bool = false,
+
+    /// True when `space` is this namespace or a child of it.
+    fn has(g: Generation, it: *const Interp, space: []const u8) bool {
+        if (!within(space, g.name)) return false;
+        for (it.spaces.dying.items) |d| {
+            if (g.ended and d.name.ptr == g.name.ptr) continue;
+            if (d.name.ptr == space.ptr) return false;
+            for (d.names) |n| if (n.ptr == space.ptr) return false;
+        }
+        if (!g.ended or !it.spaces.names.contains(g.name)) return true;
+        const live = it.spaces.names.getKey(space) orelse return true;
+        return live.ptr != space.ptr;
+    }
+};
+
+/// True when a script runs in the namespace `d` or a child of it: the
+/// current namespace `now`, or a frame, as a proc of `d` that calls a proc
+/// of another namespace. The namespace still runs, as the activation count
+/// of Tcl. The levels of `info frame` have each frame, also one that
+/// `uplevel`, `next`, or an event script hides. Each coroutine has its own
+/// levels. A coroutine that waits sets `waits`, so the namespace that it
+/// alone holds costs no more checks until this coroutine runs.
+fn runs(it: *Interp, d: Generation, now: []const u8, waits: ?*bool) bool {
+    if (d.has(it, now) or framesIn(it, it.frame, it.levels, d)) return true;
     // While a coroutine runs, its record has the state of its resumer.
     var c = it.coro;
-    while (c) |x| : (c = x.prev) if (within(x.saved.ns, d) or framesIn(x.saved.frame, x.saved.levels, d)) return true;
-    if (!@import("coro.zig").canHold(it, d)) return false;
+    while (c) |x| : (c = x.prev) if (d.has(it, x.saved.ns) or framesIn(it, x.saved.frame, x.saved.levels, d)) return true;
+    if (!@import("coro.zig").canHold(it, d.name)) return false;
     c = it.coro_live;
-    while (c) |x| : (c = x.next_live) if (!x.running and (within(x.saved.ns, d) or framesIn(x.saved.frame, x.saved.levels, d))) {
-        if (waits) |w| w.* = true;
+    while (c) |x| : (c = x.next_live) if (!x.running and (d.has(it, x.saved.ns) or framesIn(it, x.saved.frame, x.saved.levels, d))) {
+        if (waits) |w| {
+            w.* = true;
+            x.holds_ended = true;
+        }
         return true;
     };
     return false;
@@ -1807,13 +1865,13 @@ pub fn frameOf(lv: *interp.Level) ?*const interp.Frame {
     };
 }
 
-fn framesIn(top: *interp.Frame, levels: ?*interp.Level, d: []const u8) bool {
+fn framesIn(it: *const Interp, top: *interp.Frame, levels: ?*interp.Level, d: Generation) bool {
     var f: ?*interp.Frame = top;
-    while (f) |x| : (f = x.parent) if (within(x.space, d)) return true;
+    while (f) |x| : (f = x.parent) if (d.has(it, x.space)) return true;
     var l = levels;
     while (l) |lv| : (l = lv.next) {
         const x = frameOf(lv) orelse continue;
-        if (within(x.space, d)) return true;
+        if (d.has(it, x.space)) return true;
     }
     return false;
 }
@@ -1828,13 +1886,16 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
     while (k < it.spaces.dying.items.len) {
         const d = it.spaces.dying.items[k];
         var waits = false;
-        if (within(now, d.name) or runs(it, d.name, &waits)) {
+        if (runs(it, .{ .name = d.name, .ended = true }, now, &waits)) {
             parked += @intFromBool(waits);
             k += 1;
             continue;
         }
         _ = it.spaces.dying.swapRemove(k);
         endDying(it, d) catch {};
+        // A script of the end can change the list.
+        k = 0;
+        parked = 0;
     }
 }
 
@@ -1842,13 +1903,16 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
 /// Tcl, an error of a delete trace goes nowhere.
 fn endDying(it: *Interp, d: Dying) Error!void {
     if (d.old) |l| {
-        for (l.items) |m| if (it.commands.get(m.key) == m.cmd) {
-            try dropCommand(it, m.key);
+        for (l.items) |m| {
+            if (it.commands.get(m.key) == m.cmd) try dropCommand(it, m.key);
+            // Also an object whose command the new namespace replaced.
             if (comptime @import("features.zig").on("oo")) @import("oo.zig").commandGone(it, m.cmd);
-        };
-        // A new namespace has the variables.
-        if (it.spaces.names.contains(d.name)) return;
+        }
     }
+    // A new namespace of the name has the variables and the other commands,
+    // also one that ended and still runs.
+    if (it.spaces.names.contains(d.name)) return;
+    for (it.spaces.dying.items) |x| if (eql(x.name, d.name)) return;
     const prefix = try std.mem.concat(it.alloc(), u8, &.{ d.name, "::" });
     defer dropVars(it, d.name);
     try dropChildren(it, d.name);
