@@ -80,7 +80,7 @@ namespace eval ::http {
 
 # Sets the counter of tokens and the map of the bytes for
 # formatQuery: each byte that is not unreserved in RFC 3986 gives %XX,
-# and a newline gives %0D%0A.
+# and a newline gives %0D%0A. Closes the idle persistent sockets.
 proc http::init {} {
     variable http
     variable formMap
@@ -93,11 +93,31 @@ proc http::init {} {
         }
     }
     set formMap(\n) %0D%0A
+    # The persistent sockets with no request are closed, as in Tcl.
+    variable socketMap
+    variable socketBusy
+    foreach key [array names socketMap] {
+        if {[info exists socketBusy($key)] && $socketBusy($key) ne ""} continue
+        catch {close $socketMap($key)}
+        unset socketMap($key)
+        unset -nocomplain socketBusy($key)
+    }
     return
 }
 http::init
 
+# Does nothing. A program can replace it to see the steps of the requests.
 proc http::Log {args} {}
+
+# Logs a step of a request: `^`, the letter of the step, the number of the
+# token, and the text. These are the marks that httpTest.tcl of the Tcl
+# tests reads (ztcl#2611). The steps are A the call, B the start of the
+# request, C its end, D the wait for the reply, E the end of the headers,
+# F the end of the body, R a second try on a new socket, and X an error
+# or an end with no complete reply.
+proc http::Step {letter token text} {
+    Log ^$letter[namespace tail $token] $text - token $token
+}
 
 proc http::config {args} {
     variable http
@@ -456,22 +476,21 @@ proc http::geturl {url args} {
     set state(target) [list $target $tport]
     set state(defcmd) $defcmd
 
+    Step A $token "URL $url"
     if {$state(-timeout) > 0} {
         set state(after) [after $state(-timeout) [list http::reset $token timeout]]
     }
 
     set key $state(key)
-    if {$state(-keepalive) && [info exists socketMap($key)]} {
-        if {$socketBusy($key) ne ""} {
-            # The socket is busy: the request waits for it.
-            lappend socketQueue($key) $token
-        } else {
-            set state(sock) $socketMap($key)
-            set state(reusing) 1
-            set socketBusy($key) $token
-            fileevent $state(sock) readable {}
-            Connected $token
-        }
+    if {$state(-keepalive) && [info exists socketBusy($key)] && $socketBusy($key) ne ""} {
+        # The socket is busy, or a request opens a new one: this one waits.
+        lappend socketQueue($key) $token
+    } elseif {$state(-keepalive) && [info exists socketMap($key)]} {
+        set state(sock) $socketMap($key)
+        set state(reusing) 1
+        set socketBusy($key) $token
+        fileevent $state(sock) readable {}
+        Connected $token
     } elseif {[catch {OpenSocket $token} err opts]} {
         catch {after cancel $state(after)}
         unset state
@@ -576,8 +595,19 @@ proc http::Connected {token} {
         }
     }
     append req "\r\n"
+    # A small body goes out with the headers: a server that closed the
+    # socket would else end the request before its body.
+    set body ""
+    if {$post && ![info exists state(-querychannel)] && ![info exists state(-queryprogress)] &&
+            $state(querylength) == [string length $state(-query)] &&
+            $state(querylength) <= $state(-queryblocksize)} {
+        set body $state(-query)
+        set state(queryoffset) $state(querylength)
+        set post 0
+    }
+    Step B $token "begin sending request"
     if {[catch {
-        puts -nonewline $sock [encoding convertto iso8859-1 $req]
+        puts -nonewline $sock [encoding convertto iso8859-1 $req]$body
         flush $sock
     } err]} {
         Finish $token $err
@@ -586,7 +616,15 @@ proc http::Connected {token} {
     fileevent $sock readable [list http::Event $token]
     if {$post} {
         fileevent $sock writable [list http::Write $token]
+    } else {
+        Sent $token
     }
+}
+
+# The whole request is written.
+proc http::Sent {token} {
+    Step C $token "end sending request"
+    Step D $token "begin receiving response"
 }
 
 # Writes one block of the body of a POST.
@@ -615,6 +653,7 @@ proc http::Write {token} {
     }
     if {$state(queryoffset) >= $state(querylength)} {
         fileevent $sock writable {}
+        Sent $token
     }
     if {[info exists state(-queryprogress)] && $state(-queryprogress) ne ""} {
         uplevel #0 [concat $state(-queryprogress) \
@@ -680,6 +719,7 @@ proc http::Event {token} {
                 set state(meta) {}
                 continue
             }
+            Step E $token "end of response headers"
             Body $token
             return
         }
@@ -854,7 +894,10 @@ proc http::Retry {token} {
     variable $token
     upvar 0 $token state
     variable socketMap
-    if {$state(method) eq "POST" && !$http(-repost)} {return 0}
+    if {$state(method) eq "POST" && !$http(-repost)} {
+        Step X $token "the server closed the socket, and -repost is 0"
+        return 0
+    }
     if {[info exists state(retried)]} {return 0}
     set state(retried) 1
     set key $state(key)
@@ -863,6 +906,7 @@ proc http::Retry {token} {
         unset socketMap($key)
     }
     set state(queryoffset) 0
+    Step R $token "try again on a new socket"
     if {[info exists state(-querychannel)]} {
         catch {seek $state(-querychannel) [expr {-$state(querylength)}] current}
     }
@@ -900,6 +944,7 @@ proc http::Done {token} {
         return
     }
     set state(status) ok
+    Step F $token "end of response body"
     Finish $token
 }
 
@@ -915,6 +960,7 @@ proc http::Finish {token {errormsg ""}} {
         set state(status) error
     }
     catch {after cancel $state(after)}
+    if {$state(status) ni {"" ok}} {Step X $token "end of request ($state(status))"}
     if {$state(sock) ne ""} {
         set sock $state(sock)
         catch {fileevent $sock readable {}}
@@ -930,7 +976,16 @@ proc http::Finish {token {errormsg ""}} {
         variable socketQueue
         if {[info exists socketQueue($state(key))]} {
             set i [lsearch -exact $socketQueue($state(key)) $token]
-            if {$i >= 0} {set socketQueue($state(key)) [lreplace $socketQueue($state(key)) $i $i]}
+            if {$i >= 0} {
+                set socketQueue($state(key)) [lreplace $socketQueue($state(key)) $i $i]
+                # A request that did not go out has no method, as in Tcl.
+                set state(method) ""
+            }
+        }
+        # It had its turn, but got no socket.
+        variable socketBusy
+        if {[info exists socketBusy($state(key))] && $socketBusy($state(key)) eq $token} {
+            NextOpens $state(key) $state(status)
         }
     }
     if {$state(status) eq ""} {set state(status) ok}
@@ -1003,20 +1058,40 @@ proc http::CloseSocket {token} {
     variable $token
     upvar 0 $token state
     variable socketMap
-    variable socketBusy
-    variable socketQueue
     set sock $state(sock)
     catch {close $sock}
     set key $state(key)
     if {[info exists socketMap($key)] && $socketMap($key) eq $sock} {
         unset socketMap($key)
-        set socketBusy($key) ""
-        if {[info exists socketQueue($key)] && [llength $socketQueue($key)]} {
-            set next [lindex $socketQueue($key) 0]
-            set socketQueue($key) [lrange $socketQueue($key) 1 end]
-            after idle [list http::OpenQueued $next]
-        }
+        NextOpens $key $state(status)
     }
+}
+
+# The persistent socket of `key` went away with a request of `status`: the
+# next request of the queue opens a new one. It is the busy request from
+# now on. A request that comes before its turn, from the -command of the
+# last one, would else open a second socket, and one of the two closed the
+# socket of the other.
+proc http::NextOpens {key status} {
+    variable socketBusy
+    variable socketQueue
+    set socketBusy($key) ""
+    if {![info exists socketQueue($key)] || ![llength $socketQueue($key)]} return
+    if {$status in {eof timeout error}} {
+        # The requests that wait must not go out after a request that
+        # failed. After http::reset they do, as in Tcl.
+        set waiting $socketQueue($key)
+        set socketQueue($key) {}
+        foreach next $waiting {
+            set ${next}(method) ""
+            after idle [list http::reset $next eof]
+        }
+        return
+    }
+    set next [lindex $socketQueue($key) 0]
+    set socketQueue($key) [lrange $socketQueue($key) 1 end]
+    set socketBusy($key) $next
+    after idle [list http::OpenQueued $next]
 }
 
 proc http::OpenQueued {token} {

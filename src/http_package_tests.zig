@@ -215,3 +215,58 @@ test "http 1.0: no part of a request adds a line to its head" {
         \\set out
     , "{Illegal characters in URL} {Illegal characters in URL} {Illegal characters in URL} {Illegal characters in a name of -headers} {Illegal characters in a name of -headers} {{GET /x HTTP/1.0} {Accept: */*X: y} {User-Agent: uX: y} {X: 1Y: 2}} {{GET /x HTTP/1.0} {Accept: */*X: y} {User-Agent: u??X: y} {X: 1??Y: 2}}");
 }
+
+test "http: a request that waits for a socket always gets its turn (#2614)" {
+    // In order: a request from the callback of the request that closed the
+    // socket, a reset of the request whose turn it is, a request that
+    // fails, and a reset of the request that has the socket. The last line
+    // has the marks of `http::Log` for one request.
+    try run(
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    fileevent $s readable [list request $s]
+        \\}
+        \\# A path with "close" ends the socket, and one with "never" gets no reply.
+        \\proc request {s} {
+        \\    while {[gets $s line] >= 0} {
+        \\        if {[string match "GET *" $line]} {set ::path($s) $line}
+        \\        if {[string trim $line] ne "" || [string match *never* $::path($s)]} continue
+        \\        set close [string match *close* $::path($s)]
+        \\        puts -nonewline $s "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: [lindex {keep-alive close} $close]\r\n\r\nx"
+        \\        flush $s
+        \\        if {$close} {close $s; return}
+        \\    }
+        \\    if {[eof $s]} {close $s}
+        \\}
+        \\proc go {path {ms 3000}} {http::geturl $::url$path -keepalive 1 -timeout $ms -command [list end $path]}
+        \\# The requests of `paths`; `then` runs in the callback of a path.
+        \\proc end {path t} {
+        \\    lappend ::got $path=[http::status $t]
+        \\    if {[dict exists $::then $path]} {eval [dict get $::then $path]}
+        \\    http::cleanup $t
+        \\}
+        \\proc round {paths then} {
+        \\    set ::got {}
+        \\    set ::then $then
+        \\    foreach p $paths {set ::t($p) [go {*}$p]}
+        \\    set left [expr {[llength $paths] + [string match *go* $then]}]
+        \\    while {[llength $::got] < $left} {vwait ::got}
+        \\    lappend ::out [join [lsort $::got]]
+        \\}
+        \\set srv [listen accept]
+        \\round {a close b c} {close {go d}}
+        \\round {a close b c} {close {http::reset $::t(b)}}
+        \\round {a {never 200} b c} {}
+        \\round {a never b} {never {} a {after 100 {http::reset $::t(never)}}}
+        \\proc http::Log {mark args} {append ::marks " $mark"}
+        \\set n [http::geturl ${url}a]
+        \\lappend out [regsub -all {\^(.)\d+} $marks {\1}]
+        \\# http::init closes the socket that waits for a request.
+        \\http::geturl ${url}a -keepalive 1
+        \\set n [llength [chan names]]
+        \\http::init
+        \\lappend out [expr {$n - [llength [chan names]]}]
+        \\close $srv
+        \\join $out |
+    , "a=ok b=ok c=ok close=ok d=ok|a=ok b=reset c=ok close=ok|a=ok b=eof c=eof never=timeout|a=ok b=ok never=reset| A B C D E F|1");
+}
