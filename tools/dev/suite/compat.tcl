@@ -294,6 +294,7 @@ proc dev::pages::compatMd {} {
         lappend out "| Tcl 8.6.16 | [commas $total] | [commas $applicable] | [commas $npass] | [pct $npass $applicable] |"
         lappend out "| Tcl 9.1.0 | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas [dict get $t9 pass]] | [pct [dict get $t9 pass] [dict get $t9 apply]] |" ""
         lappend out "The pass rate is the count of the tests that pass, divided by the count of the tests that apply." ""
+        if {[exemptText] ne ""} {lappend out [exemptText] ""}
     }
     lappend out {*}[platformSection]
     lappend out "A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs." ""

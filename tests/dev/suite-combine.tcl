@@ -131,6 +131,16 @@ set tests {{a.test t} {skip icu} {a.test u} {skip win} {a.test v} {pass {}}}
 check skips [dev::pages::skipReasons $rules $tests $data] {{1 {another platform}}}
 check exempt [dev::pages::exempt $rules $tests $data] {{1 win {a program of the host}}}
 
+# The count of these tests next to the pass rates: also when it is 0, and
+# not for one platform.
+set rowsOf {linux {} win {} Combined {}}
+set dev::pages::platforms [dict create 8 {rows {linux {} Combined {}} exempt {}} 9 [dict create rows $rowsOf exempt {{3 win a} {2 win b}}]]
+check exempt-text [string match "*(Tcl 9.1.0: 5)*" [dev::pages::exemptText]] 1
+dict set dev::pages::platforms 9 exempt {}
+check exempt-zero [string match "*(Tcl 9.1.0: 0)*" [dev::pages::exemptText]] 1
+set dev::pages::platforms {}
+check exempt-one [dev::pages::exemptText] {}
+
 # The counts of a file and its records.
 set files {a.test {1 1 0 0} b.test {0 0 0 139}}
 check records-ok [catch {dev::pages::checkRecords win $files {{a.test t} {pass {}} {a.test u} {fail x} {b.test t} {pass {}}}}] 0

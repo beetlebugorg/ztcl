@@ -335,6 +335,21 @@ proc dev::pages::combineRuns {dir out} {
     dev::write [file join $out meta] $text
 }
 
+# The sentence for each suite with the count of the tests of exempt, for
+# the place next to the pass rates. A run of one platform has none.
+proc dev::pages::exemptText {} {
+    variable platforms
+    set out {}
+    foreach {rel name} {8 "Tcl 8.6.16" 9 "Tcl 9.1.0"} {
+        if {![dict exists $platforms $rel] || [dict size [dict get $platforms $rel rows]] < 3} continue
+        set n 0
+        foreach e [dict get $platforms $rel exempt] {incr n [lindex $e 0]}
+        lappend out "$name: [commas $n]"
+    }
+    if {![llength $out]} return
+    return "The pass count includes tests that fail on a platform where they do not apply, and pass on each other platform that runs them ([join $out {, }]). \[Platforms\](#platforms) lists them with the platform and the reason."
+}
+
 # The lines of the section "Platforms" of docs/compatibility.md.
 proc dev::pages::platformSection {} {
     variable platforms
