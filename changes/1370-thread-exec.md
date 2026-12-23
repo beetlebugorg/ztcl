@@ -1,0 +1,2 @@
+- **A thread has the settings of `exec` of its creator** (#1370). The program list of `--exec-allow`, the time limit of `--exec-timeout`, and the environment of `--exec-env` did not hold in a thread of `thread::create`: a thread ran each host program with no time limit. The keys `exec_timeout` and `exec_env` of a project had the same gap. A thread of the level `interp` now has the same settings as its creator. A thread of the level `process` or `vm` does not get them yet.
+<!-- area: Core -->

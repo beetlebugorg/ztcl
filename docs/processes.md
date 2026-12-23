@@ -41,6 +41,8 @@ The embedder sets `Interp.exec_host`. The `ztcl` program has a flag for each fie
 | `timeout_ms` | `--exec-timeout MS` | The longest run time of a pipeline. At the end of it, each process of the tree of the pipeline ends. 0 is no limit. |
 | `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the `ztcl` program gives the environment of the user (`Interp.host_env`). |
 
+A child interp has the settings of its parent. A thread of `thread::create` at the level `interp` has the settings of its creator too: the same program list, the same time limit, and the same environment of `--exec-env`. With no `--exec-env`, the programs of a thread get the array `env` of the thread, which is an array of its own. A thread of the level `process` or `vm` does not get these settings yet: its limits are the limits of [an isolated thread](isolation.md#programs-in-an-isolated-thread).
+
 ### The environment in a built program
 
 A program of `ztcl build` takes no `ztcl` flags. The key `exec_env` of [`ztcl.project`](projects.md#the-project-file) lists the variables that the programs of `exec` get. A word is the name of a variable of the user, or `NAME=VALUE`:
