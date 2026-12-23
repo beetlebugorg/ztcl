@@ -337,8 +337,12 @@ check cli-table core {
     lappend rows [list $p {test --allow clock} 1 {*--allow*}]
     lappend rows [list $p {build} 0 *]
     # A flag that reads a number names itself when its value is none.
-    foreach flag {--compute --mem --gpu-memory --repeat --thread-mem --threads} {
+    foreach flag {--compute --repeat --threads} {
         lappend rows [list $d [list $flag 32M "a b/s.tcl"] 2 "ztcl: $flag needs a whole number: \"32M\""]
+    }
+    foreach flag {--mem --gpu-memory --thread-mem --threads-mem} {
+        lappend rows [list $d [list $flag 32M "a b/s.tcl" x] 0 x]
+        lappend rows [list $d [list $flag 32MB "a b/s.tcl"] 2 "ztcl: $flag needs a whole number: \"32MB\""]
     }
     # The capabilities of src/caps.zig, each with a script in a folder
     # with a space, -- and words after it.

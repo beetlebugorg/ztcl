@@ -3,7 +3,9 @@
 //! reads one flag and its value into `thread.Limits`, with the same
 //! names, ranges, and errors in each program. `usage` is the lines of
 //! the help, and `flags` the names, for the list of the flags that read
-//! a value.
+//! a value. `bytes` reads the value of each flag that is a size, those of
+//! this file and `--mem` and `--gpu-memory` of the `ztcl` program: a
+//! number of bytes, or a number with K, M, or G for units of 1,024.
 //!
 //! A script has no command that raises one of these limits: only the
 //! embedder sets them, before it turns on the capability `thread`.
@@ -60,14 +62,36 @@ pub fn parseText(lim: *Limits, text: []const u8) Error!void {
     }
 }
 
+/// The bytes of a size: `65536`, `64K`, `32M`, or `2G`. A unit is 1,024
+/// times the one before it, and a small letter is the same.
+pub fn bytes(text: []const u8) Error!usize {
+    const last = if (text.len == 0) 0 else std.ascii.toUpper(text[text.len - 1]);
+    const shift: u6 = switch (last) {
+        'K' => 10,
+        'M' => 20,
+        'G' => 30,
+        else => 0,
+    };
+    const n = try std.fmt.parseInt(u64, text[0 .. text.len - @intFromBool(shift > 0)], 10);
+    return std.math.cast(usize, try std.math.mul(u64, n, @as(u64, 1) << shift)) orelse error.Overflow;
+}
+
 /// Sets the limit of the flag `arg` from `value` in `lim`. A count above
 /// `max_count` gives `max_count`. A value that is no number gives
 /// `error.InvalidCharacter`, and a flag that is not in `flags` gives
 /// `error.UnknownFlag`.
 pub fn parse(lim: *Limits, arg: []const u8, value: []const u8) Error!void {
+    const eql = std.mem.eql;
+    if (eql(u8, arg, "--thread-mem")) {
+        lim.mem_limit = try bytes(value);
+        return;
+    }
+    if (eql(u8, arg, "--threads-mem")) {
+        lim.total_mem = try bytes(value);
+        return;
+    }
     const n = try std.fmt.parseInt(u64, value, 10);
     const count: u32 = @intCast(@min(n, max_count));
-    const eql = std.mem.eql;
     if (eql(u8, arg, "--threads")) {
         lim.max_threads = count;
     } else if (eql(u8, arg, "--threads-process")) {
@@ -76,13 +100,28 @@ pub fn parse(lim: *Limits, arg: []const u8, value: []const u8) Error!void {
         lim.max_vm = count;
     } else if (eql(u8, arg, "--thread-compute")) {
         lim.compute_limit = n;
-    } else if (eql(u8, arg, "--thread-mem")) {
-        lim.mem_limit = std.math.cast(usize, n) orelse return error.Overflow;
     } else if (eql(u8, arg, "--threads-compute")) {
         lim.total_compute = n;
-    } else if (eql(u8, arg, "--threads-mem")) {
-        lim.total_mem = std.math.cast(usize, n) orelse return error.Overflow;
     } else return error.UnknownFlag;
+}
+
+test "limitflags: a size has a unit of 1,024 or none" {
+    const good = .{
+        .{ "0", 0 },          .{ "1000", 1000 },    .{ "64K", 64 << 10 },
+        .{ "32M", 32 << 20 }, .{ "32m", 32 << 20 }, .{ "2G", 2 << 30 },
+    };
+    inline for (good) |g| try std.testing.expectEqual(@as(usize, g[1]), try bytes(g[0]));
+    for ([_][]const u8{ "", "M", "1.5M", "32MB", "32 M", "1T", "M32" }) |bad| {
+        try std.testing.expectError(error.InvalidCharacter, bytes(bad));
+    }
+    try std.testing.expectError(error.Overflow, bytes("99999999999999999999"));
+    try std.testing.expectError(error.Overflow, bytes("18446744073709551615K"));
+    var lim: Limits = .{};
+    try parseText(&lim, "--thread-mem 64M --threads-mem 1G");
+    try std.testing.expectEqual(@as(usize, 64 << 20), lim.mem_limit);
+    try std.testing.expectEqual(@as(usize, 1 << 30), lim.total_mem);
+    // A count has no unit.
+    try std.testing.expectError(error.InvalidCharacter, parse(&lim, "--threads", "1K"));
 }
 
 test "limitflags: a text of flags sets each limit" {

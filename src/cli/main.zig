@@ -2225,12 +2225,12 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--mem") and i + 1 < args.len) {
             i += 1;
-            it.mem_limit = try number(usize, out, arg, args[i]);
+            it.mem_limit = tcl.limitflags.bytes(args[i]) catch try badNumber(out, arg, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--gpu-memory") and i + 1 < args.len) {
             i += 1;
-            it.gpu_memory_limit = try number(usize, out, arg, args[i]);
+            it.gpu_memory_limit = tcl.limitflags.bytes(args[i]) catch try badNumber(out, arg, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--tensor-threads") and i + 1 < args.len) {
