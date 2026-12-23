@@ -281,7 +281,10 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         set pat refs/remotes/origin/land/*
         set out {}
         set hold [held $c]
-        set win [window $c $repo]
+        # Only the job that lands looks at the window: the check job of
+        # land.yml starts with no freeze file, so it cannot tell that the
+        # repair of a red main may land.
+        set win [expr {$mode eq "check" ? {} : [window $c $repo]}]
         if {$mode eq "publish"} { set verdicts [readVerdicts $handoff] }
         if {!$dry && $mode ne "check"} { githubFreeze $repo }
         # A red main takes only its repair, also while a release window is
@@ -434,6 +437,7 @@ proc dev::lander::logSkips {c repo skipped} {
 proc dev::lander::publicWhy {why} {
     foreach {p text} {
         frozen:* ""
+        "main is closed for the release *" ""
         "git cherry failed" ""
         "no check of this tip yet" ""
         "the rebase failed" ""

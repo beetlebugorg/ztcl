@@ -20,8 +20,8 @@
 # - ./dev lander check gives exit code 1 and the reason;
 # - with tools/release-window.txt on main, only the branches of the
 #   release land, the others wait with the reason, a repair of a red
-#   main still lands, and main opens a day after the window began or with
-#   a line of another form;
+#   main still lands, also with the two jobs of land.yml, and main opens
+#   a day after the window began or with a line of another form;
 # - a file of src/ that grows past its limit of file-size.tsv does not land;
 # - a landed branch writes a row of the ledger with the numbers of its
 #   ref refs/ledger/NAME: a good ref gives them, and a bad or an absent
@@ -484,7 +484,11 @@ check "window: the reason names the release, who, and since when" [llength [lsea
 set v [file join $tmp verdicts-win.txt]
 lassign [dev lander once t -check $v] rc out
 set f [open $v]; set vt [string trim [read $f]]; close $f
-check "window: the check job gives the reason" [string match "land/win-other * skip main is closed for the release 1.0.0-beta.29*" $vt] 1
+# The check job looks at no window: it cannot know of a red main, so the
+# job that lands decides.
+check "window: the check job gives no reason of the window" [string match "*closed for the release*" $vt] 0
+lassign [dev lander once t -publish $v] rc out
+check "window: the publish job keeps the branch waiting" [list [onMain changes/w1.md] [heads]] {0 win-other}
 # A red main during the window: its repair lands, a land/fix-* with no
 # line "Fixes main:" and the branch of the release wait.
 wfile [file join $tmp work freeze-t] "main is red\n"
@@ -494,6 +498,16 @@ branch land/release-29-two "Add w7" [list changes/w7.md "W7.\n"]
 dev lander once t
 check "window and freeze: the repair of main lands" [onMain changes/w5.md] 1
 check "window and freeze: the others wait" [list [onMain changes/w6.md] [onMain changes/w7.md] [onMain changes/w1.md]] {0 0 0}
+# The same with the two jobs of land.yml: the check job starts with no
+# freeze file, and the publish job has it.
+file delete [file join $tmp work freeze-t]
+branch land/fix-win-red2 "Fix the red main again\n\nFixes main: main is red" [list changes/w8.md "W8.\n"]
+set v2 [file join $tmp verdicts-win2.txt]
+dev lander once t -check $v2
+wfile [file join $tmp work freeze-t] "main is red\n"
+dev lander once t -publish $v2
+check "window and freeze, two jobs: the repair of main lands" [onMain changes/w8.md] 1
+check "window and freeze, two jobs: the others wait" [list [onMain changes/w6.md] [onMain changes/w7.md] [onMain changes/w1.md]] {0 0 0}
 file delete [file join $tmp work freeze-t]
 foreach b {fix-win-other release-29-two} { g $wc push -q origin :refs/heads/land/$b }
 branch land/win-pattern "Add w3" [list changes/w3.md "W3.\n"]
