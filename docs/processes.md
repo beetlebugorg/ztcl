@@ -80,7 +80,7 @@ Runs a pipeline and gives the standard output of its last program, with the last
 | `2> FILE`, `2>> FILE`, `2>@ CHAN` | The error output. |
 | `>& FILE`, `>>& FILE`, `>&@ CHAN` | The output and the error output. |
 | `2>@1` | The error output goes with the output. It is the last word. |
-| `&` as the last word | Runs the pipeline in the background and gives the list of its process ids. |
+| `&` as the last word | Runs the pipeline in the background and gives the list of its process ids. [`ztcl::process wait`](modules/process.md) gives the exit code and the peak memory of one. |
 
 With no input redirection, the first program reads the standard input of the application when the `stdin` channel of the interpreter is a file of the host, as in tclsh. Else its input is empty, so an embedder keeps its own input.
 

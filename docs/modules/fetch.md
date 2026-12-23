@@ -1,0 +1,95 @@
+# Module `ztcl::fetch`
+
+`ztcl::fetch` downloads a file over HTTP or HTTPS with a check of its SHA-256, and extracts a tar archive into a new folder. A script needs no `curl`, `tar`, or `sha256sum`.
+
+```tcl
+package require ztcl::fetch
+set r [ztcl::fetch get -sha256 $hash https://example.com/tool-1.2.tar.gz tool.tar.gz]
+puts "[dict get $r size] bytes from [dict get $r url]"
+ztcl::fetch extract -strip 1 tool.tar.gz tool
+```
+
+The module needs the capabilities `file` and `channels`. `get` uses the package `http`, so it also needs `package`, `socket`, `event`, and `clock`, and an `https` URL needs the module [`ztcl::tls`](tls.md):
+
+```sh
+ztcl --allow file,channels,package,socket,event,clock script.tcl
+```
+
+## Commands
+
+[//]: # (commands ztcl::fetch)
+[//]: # (end commands)
+
+## Downloads
+
+`ztcl::fetch get ?-option VALUE ...? URL FILE` writes the reply into a new file beside FILE, such as `FILE.part0`. It checks the status, the size, and the SHA-256, and then renames the new file to FILE. After an error the new file is deleted, and FILE is as it was.
+
+| Option | Default | Description |
+|---|---|---|
+| `-sha256` | none | The SHA-256 that the file must have, as 64 hex digits. With no value the file has no check, and the result gives its hash. |
+| `-maxbytes` | 1,073,741,824 | The most bytes of a reply. The download stops when the reply passes it, or when its `Content-Length` does. |
+| `-redirects` | 10 | The most redirects. |
+| `-headers` | none | A list of names and values of request headers. |
+| `-timeout` | 0 | The most milliseconds of each request. 0 is no limit. |
+
+- Each redirect opens its connection under the network policy of the interpreter, as the first request does. A server of the allowlist cannot send the script to another host.
+- A redirect to a URL that is not `http` or `https`, or from `https` to `http`, is an error.
+- The `-headers` go only to the first server: a redirect to another scheme, host, or port gets none of them.
+- A reply that ends before its `Content-Length`, or before its last chunk, is an error. A reply with no length and no chunks ends at the end of the connection, so only `-sha256` finds a cut there.
+- The file has the bytes that the server sent. A reply with a `Content-Encoding` is not decoded.
+
+The result is a dict: `url` is the last URL, `size` is the count of bytes, and `sha256` is the hash.
+
+## Archives
+
+`ztcl::fetch extract ?-option VALUE ...? ARCHIVE FOLDER` reads a tar file, plain or with gzip. FOLDER must not exist, or it must be an empty folder. The files go into a new folder beside it, such as `FOLDER.part0`, which gets the name FOLDER at the end. After an error the new folder is deleted.
+
+| Option | Default | Description |
+|---|---|---|
+| `-strip` | 0 | The count of folders to remove from the start of each path. An entry with no more folders than that is skipped. |
+| `-only` | all | The path in the archive of the one file or folder to extract. `-strip` applies after it. |
+| `-maxbytes` | 1,073,741,824 | The most bytes of the archive, of the archive after gzip, and of its files. |
+| `-maxfiles` | 100,000 | The most entries of the archive. |
+
+The command checks the whole archive before it writes a file. Each of these is an error:
+
+- a path that is absolute or empty, or that has a `..`, a `\`, or a NUL
+- a symbolic link with an absolute target, or with a target outside FOLDER after `-strip`
+- a symbolic link with a `..` after a name in its target, because that name can be a link too
+- a hard link to a name that is not an earlier file of the archive
+- a device, a named pipe, a sparse file, and each other kind of entry
+- a wrong checksum, a cut file, and wrong gzip data
+- an archive with more bytes or entries than the limits; a hard link counts the bytes of its file again
+- on Windows, a name that Windows gives another meaning, such as `NUL`, `a:b`, or `a.`
+
+The symbolic links are written after the files, so no file goes through a link of the archive. A hard link becomes a copy of its file. Two entries that are one name on the disk, such as `a` and `A` on macOS, are an error. A later entry with the same path replaces an earlier one.
+
+The files keep only the execute bit of their mode. The owner, the times, and the bits setuid, setgid, and sticky are not used. In a root folder (`--root`) and on Windows, an archive with a symbolic link is an error.
+
+The archive and its data are in memory during the call, so the memory limit of the interpreter applies too. The result is a dict: `files`, `links`, and `bytes`.
+
+## Hashes
+
+`ztcl::fetch sha256 FILE` gives the SHA-256 of a file as 64 hex digits. It reads the file in blocks. [`ztcl::crypto hash`](crypto.md) gives the hash of a value.
+
+## Errors
+
+| Error code | Reason |
+|---|---|
+| `ZTCL FETCH HASH WANTED GOT` | The SHA-256 is not the one of `-sha256`. |
+| `ZTCL FETCH STATUS CODE` | The last reply has a status other than 200. |
+| `ZTCL FETCH REDIRECT` | Too many redirects, or a redirect from `https` to `http`. |
+| `ZTCL FETCH URL URL` | The URL, or the URL of a redirect, is not `http` or `https`. |
+| `ZTCL FETCH CUT` | The connection closed before the end of the reply. |
+| `ZTCL FETCH TIMEOUT` | A request passed `-timeout`. |
+| `ZTCL FETCH LIMIT` | The reply or the archive passes a limit. |
+| `ZTCL FETCH PATH NAME` | The path of the entry NAME, or the file of its hard link, is refused. |
+| `ZTCL FETCH LINK NAME` | The symbolic link NAME leaves the folder, or links are not available. |
+| `ZTCL FETCH KIND NAME` | The entry NAME is not a file, a folder, or a link. |
+| `ZTCL FETCH FORMAT` | The gzip data or the tar data is bad. |
+| `ZTCL FETCH EMPTY` | No entry is left after `-only` and `-strip`. |
+| `ZTCL FETCH EXISTS` | FOLDER exists and is not an empty folder. |
+| `ZTCL FETCH FILE` | FILE is a folder, or the file to read is not a plain file. |
+| `ZTCL FETCH VALUE` | An option has a bad value. |
+
+A connection that the network policy refuses, and an error of a file, have the code of `socket` and of `open`.

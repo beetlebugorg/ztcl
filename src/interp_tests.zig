@@ -56,7 +56,7 @@ test "the optional commands are absent by default" {
     defer it.deinit();
     // A build with modules has the small `package` by default.
     try std.testing.expect((it.findCommand("package") == null) == (modules.table.len == 0));
-    for ([_][]const u8{ "tui::frame", "ztcl::sysinfo", "ztcl::sysinfo::sample", "ztcl::sysinfo::signal", "ztcl::sysinfo::nice", "interp", "file", "open", "socket", "exec", "pid", "auto_execok", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder", "ztcl::crypto::random" }) |name| {
+    for ([_][]const u8{ "tui::frame", "ztcl::sysinfo", "ztcl::sysinfo::sample", "ztcl::sysinfo::signal", "ztcl::sysinfo::nice", "interp", "file", "open", "socket", "exec", "pid", "ztcl::process", "auto_execok", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder", "ztcl::crypto::random" }) |name| {
         try std.testing.expect(it.findCommand(name) == null);
     }
     try std.testing.expectEqualStrings("1 {invalid command name \"pid\"}", try it.str(try it.eval("list [catch {pid} m] $m")));
