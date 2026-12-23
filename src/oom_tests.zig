@@ -72,3 +72,11 @@ test "a wasm instance that finds no memory leaves nothing behind (ztcl#2613)" {
     try refuseEach(0, setup, "ztcl::wasm call [ztcl::wasm instantiate $mem] div 7 2");
     try refuseEach(0, setup, "ztcl::wasm delete [ztcl::wasm instantiate $tab]");
 }
+
+test "a probe on a line that finds no memory leaves nothing behind (ztcl#2613)" {
+    try refuseEach(0, "package require ztcl::probe; proc g n {incr n; return $n}", "set p [ztcl::probe add -proc g -capture n]; g 1; g 2; ztcl::probe remove $p; g 3");
+}
+
+test "a thread of a pool that cannot start is joined all the same (ztcl#2613)" {
+    try refuseEach(@backingInt(Cap.thread), "", "set p [tpool::create]; set j [tpool::post $p {expr 6*7}]; tpool::wait $p $j; tpool::get $p $j");
+}

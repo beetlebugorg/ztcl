@@ -462,7 +462,7 @@ fn cmdJoin(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (w.os) |t| t.join();
             w.os = null;
             g.lock.lock();
-            g.zombies.append(g.gpa, w) catch {};
+            thread.addZombie(g, w);
             g.lock.unlock();
             thread.reapZombies(g);
             return .{ .int = status };

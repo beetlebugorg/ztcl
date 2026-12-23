@@ -376,6 +376,8 @@ pub const Worker = struct {
     on_message_ctx: ?*anyopaque = null,
     /// The text of the start script, in group memory.
     script: []u8 = &.{},
+    /// The next record of `Group.zombies`.
+    next_zombie: ?*Worker = null,
     /// A pool worker: the pool and its loop.
     pool: ?*anyopaque = null,
     pool_main: ?*const fn (w: *Worker, it: *Interp) void = null,
@@ -471,8 +473,9 @@ pub const Group = struct {
     workers: std.ArrayList(*Worker) = .empty,
     /// Ended joinable threads that no join took yet.
     ended: std.ArrayList(*Worker) = .empty,
-    /// Ended threads that wait for their OS join.
-    zombies: std.ArrayList(*Worker) = .empty,
+    /// Ended threads that wait for their OS join: a chain, which needs no
+    /// memory. No one would join a thread that is not here.
+    zombies: ?*Worker = null,
     next_id: u64 = 1,
     limits: Limits,
     /// The threads that run, the main thread not counted.
@@ -641,7 +644,6 @@ pub fn endGroup(host: *Interp) void {
     g.finalizers.deinit(g.gpa);
     g.workers.deinit(g.gpa);
     g.ended.deinit(g.gpa);
-    g.zombies.deinit(g.gpa);
     drainQueue(g, w);
     w.queue.deinit(g.alloc());
     closeWake(w);
@@ -660,29 +662,29 @@ pub fn endGroup(host: *Interp) void {
 /// Joins each ended thread and frees its record.
 fn reapAll(g: *Group) void {
     g.lock.lock();
-    const zs = g.zombies.toOwnedSlice(g.gpa) catch &.{};
-    const es = g.ended.toOwnedSlice(g.gpa) catch &.{};
+    for (g.ended.items) |e| addZombie(g, e);
+    g.ended.clearRetainingCapacity();
     g.lock.unlock();
-    for (zs) |z| freeWorker(g, z);
-    for (es) |e| freeWorker(g, e);
-    g.gpa.free(zs);
-    g.gpa.free(es);
+    reapZombies(g);
 }
 
 /// Joins the threads that ended with no join. The caller holds no lock.
 pub fn reapZombies(g: *Group) void {
     g.lock.lock();
-    if (g.zombies.items.len == 0) {
-        g.lock.unlock();
-        return;
-    }
-    const zs = g.zombies.toOwnedSlice(g.gpa) catch {
-        g.lock.unlock();
-        return;
-    };
+    var next = g.zombies;
+    g.zombies = null;
     g.lock.unlock();
-    for (zs) |z| freeWorker(g, z);
-    g.gpa.free(zs);
+    while (next) |z| {
+        next = z.next_zombie;
+        freeWorker(g, z);
+    }
+}
+
+/// Puts the record of an ended thread where the next reap joins it. The
+/// caller holds the lock of the group.
+pub fn addZombie(g: *Group, w: *Worker) void {
+    w.next_zombie = g.zombies;
+    g.zombies = w;
 }
 
 fn freeWorker(g: *Group, w: *Worker) void {
@@ -1197,7 +1199,7 @@ pub fn failStart(w: *Worker, st: Start) void {
     if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += w.steps;
     // The creator frees nothing: the record goes to the zombies, and a
     // later reap joins the thread.
-    g.zombies.append(g.gpa, w) catch {};
+    addZombie(g, w);
     g.lock.unlock();
     g.ev.signal();
 }
@@ -1300,9 +1302,9 @@ fn retireLocked(w: *Worker, left: u64) void {
     if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += @min(left, w.steps);
     countRunning(g, w, false);
     if (w.joinable and !g.stopping) {
-        g.ended.append(g.gpa, w) catch g.zombies.append(g.gpa, w) catch {};
+        g.ended.append(g.gpa, w) catch addZombie(g, w);
     } else {
-        g.zombies.append(g.gpa, w) catch {};
+        addZombie(g, w);
     }
     g.lock.unlock();
     g.ev.signal();

@@ -615,6 +615,7 @@ pub fn linesFor(it: *Interp, p: *interp.Proc) Allocator.Error!?[]u32 {
     if (comptime !enabled) return null;
     const s = it.traces.probes orelse return null;
     var out: std.ArrayList(u32) = .empty;
+    errdefer out.deinit(s.gpa);
     if (s.line_hook != null) try out.append(s.gpa, all_lines);
     for (s.probes.items) |pr| {
         if (pr.proc != p) continue;
