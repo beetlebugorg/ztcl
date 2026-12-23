@@ -1,0 +1,2 @@
+- **On Windows `open` and `source` of a folder fail as in Tcl there.** Each mode of `open` gives `couldn't open "DIR": permission denied` with the errorcode `POSIX EACCES`, and `source` gives `couldn't read file "DIR": permission denied`, as tclsh 8.6.16 and 9.1.0 on Windows do. Before, `open DIR r` gave a channel whose `read` failed. Other systems and the file system in memory keep their answers.
+<!-- area: Compatibility -->

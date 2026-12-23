@@ -1767,7 +1767,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // No name holds a NUL, as tclsh words it.
         if (std.mem.indexOfScalar(u8, path, 0) != null) return it.fail("couldn't open \"{s}\": filename is invalid on this platform", .{path});
         const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't open \"{s}\": permission denied", .{path});
-        break :blk switch (try fsroot.openRel(it, rel, m.flags, perm)) {
+        break :blk switch (try fsroot.openFile(it, rel, m.flags, perm)) {
             .fd => |x| x,
             .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "couldn't open \"{s}\": ", .{path})),
         };
@@ -3411,7 +3411,7 @@ pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (try vfs.gate(it, path, .channels, "couldn't read file")) |h| return sourceText(it, argv, path, try sourceDecode(it, e_name, try vfs.read(it, h, "couldn't read file", path)));
     try fsroot.noUser(it, path);
     const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't read file \"{s}\": permission denied", .{path});
-    const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {
+    const fd = switch (try fsroot.openFile(it, rel, .{}, 0)) {
         .fd => |x| x,
         .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "couldn't read file \"{s}\": ", .{path})),
     };

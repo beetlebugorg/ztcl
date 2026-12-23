@@ -43,6 +43,46 @@ test "EISDIR has the text of the Tcl level (#2570)" {
     try std.testing.expectEqualStrings("1 {is a directory} {is a directory}", try it.str(try it.eval(probe)));
 }
 
+test "on Windows a folder does not open, and source of a folder fails, as in Tcl there" {
+    if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(std.testing.io, "d", .default_dir);
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+    errdefer std.debug.print("the last result: {s}\n", .{it.str(it.result) catch "?"});
+    // Each mode of open, the root folder itself, and source: tclsh 8.6.16
+    // and 9.1.0 on Windows give EACCES for each.
+    const probe =
+        \\set r {}
+        \\foreach {how name} {r d w d a d r+ d {RDWR CREAT} d r .} {
+        \\    lappend r [catch {open $name $how} m o] $m [dict get $o -errorcode]
+        \\}
+        \\lappend r [catch {source d} m o] $m [dict get $o -errorcode]
+    ;
+    const want = "1 {couldn't open \"d\": permission denied} {POSIX EACCES {permission denied}} " ++
+        "1 {couldn't open \"d\": permission denied} {POSIX EACCES {permission denied}} " ++
+        "1 {couldn't open \"d\": permission denied} {POSIX EACCES {permission denied}} " ++
+        "1 {couldn't open \"d\": permission denied} {POSIX EACCES {permission denied}} " ++
+        "1 {couldn't open \"d\": permission denied} {POSIX EACCES {permission denied}} " ++
+        "1 {couldn't open \".\": permission denied} {POSIX EACCES {permission denied}} " ++
+        "1 {couldn't read file \"d\": permission denied} {POSIX EACCES {permission denied}}";
+    try tcl.fsroot.setRoot(&it, root);
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval(probe)));
+    // The same in host mode, from the folder of the test.
+    try tcl.fsroot.setHost(&it);
+    const cd = try std.fmt.allocPrint(std.testing.allocator, "cd {{{s}}}", .{root});
+    defer std.testing.allocator.free(cd);
+    _ = try it.eval(cd);
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval(probe)));
+    // A file still opens, and its text reads back.
+    try std.testing.expectEqualStrings("x", try it.str(try it.eval("set f [open d/f w]; puts -nonewline $f x; close $f; set f [open d/f r]; set t [read $f]; close $f; set t")));
+}
+
 /// Makes a fresh folder in /tmp for a test, and an interpreter with
 /// `file` in it.
 fn fileJail(it: *tcl.Interp, buf: *[64:0]u8, what: []const u8) ![:0]const u8 {

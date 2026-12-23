@@ -1142,6 +1142,31 @@ pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Er
     return .{ .fd = @intCast(rc) };
 }
 
+/// Opens a file for `open` and `source`. On Windows a folder is no file:
+/// Tcl there gives EACCES for each mode of `open` and for `source`, where
+/// on Linux a folder opens for reading and its read is EISDIR. openRel
+/// still opens a folder for reading, for the callers that read one, and
+/// the file system in memory keeps the rules of Linux.
+pub fn openFile(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
+    const r = try openRel(it, rel, flags, mode);
+    // The file system in memory has the same rules on each host.
+    if (comptime !on_win) return r;
+    if (inMem(it)) return r;
+    switch (r) {
+        .err => |e| return if (e == .ISDIR) .{ .err = .ACCES } else r,
+        .fd => |fd| {
+            switch (statFd(fd)) {
+                .ok => |info| if (isDir(info.mode)) {
+                    sys.close(fd);
+                    return .{ .err = .ACCES };
+                },
+                .err => {},
+            }
+            return r;
+        },
+    }
+}
+
 /// The flags of an open in host mode, which follows symlinks.
 fn followFlags(flags: sys.OpenFlags) linux.O {
     var f = hostFlags(flags);
