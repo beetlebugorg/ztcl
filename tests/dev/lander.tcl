@@ -121,6 +121,10 @@ branch land/imp2 "Import two" [list src/tests.zig "test \"a\" {}\ntest \"two\" {
 lassign [dev lander check t origin/main origin/land/notest] rc out
 check "check: exit code of a range with no test" $rc 1
 check "check: the reason" [string match "*no test*" $out] 1
+# A change of the root test file only is a change of tests: no docs.
+branch hold/roottests "Test more" [list src/tests.zig "test \"a\" {}\ntest \"more\" {}\n"]
+lassign [dev lander check t origin/main origin/hold/roottests] rc out
+check "check: src/tests.zig only needs no docs" $rc 0
 
 # 0. A commit with another committer or another author does not land.
 set env(GIT_COMMITTER_NAME) Robot

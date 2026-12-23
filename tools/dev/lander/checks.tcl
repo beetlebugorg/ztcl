@@ -60,14 +60,15 @@ proc dev::lander::added {c args} {
 }
 
 # True when a change of src/*.zig needs a test and docs: not white space
-# only, not zig fmt commits only, and not tests only.
+# only, not zig fmt commits only, and not tests only. The tests are the
+# files *_test.zig and *_tests.zig, src/tests/, and the root src/tests.zig.
 proc dev::lander::needsTestAndDocs {c} {
     set src [lsearch -all -inline -regexp [files $c] {^src/.*\.zig$}]
     if {![llength $src]} { return 0 }
     if {[git $c diff -w --ignore-blank-lines [dict get $c base] [dict get $c tip] -- src] eq ""} { return 0 }
     set subjects [split [git $c log --format=%s [range $c]] \n]
     if {[llength [lsearch -all -inline -not -regexp $subjects {^Format .*zig fmt}]] == 0} { return 0 }
-    set notest [lsearch -all -inline -not -regexp [lsearch -all -inline -regexp [files $c] {^src/}] {_tests?\.zig$|^src/tests/}]
+    set notest [lsearch -all -inline -not -regexp [lsearch -all -inline -regexp [files $c] {^src/}] {_tests?\.zig$|^src/tests/|^src/tests\.zig$}]
     return [expr {[llength $notest] > 0}]
 }
 
