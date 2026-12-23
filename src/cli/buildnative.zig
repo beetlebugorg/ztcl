@@ -31,6 +31,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const TclVersion = @import("../interp/interp.zig").TclVersion;
+const sa = @import("scriptallow.zig");
 
 pub const slot_len = 32;
 
@@ -412,7 +413,8 @@ pub const DescribeError = error{ NotProgram, BadPayload } || Allocator.Error;
 /// The text of `ztcl version -m` for the bytes of a program of `ztcl
 /// build`: the Tcl release, the capabilities, the JIT, the root folder,
 /// the network policy, the settings of `exec`, and the scripts of its
-/// manifest, one on each line. `a` is an arena.
+/// manifest, one on each line. A value has no control character
+/// (`describe`). `a` is an arena.
 pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     const at = findSlot(bin) catch return error.NotProgram;
     const off = std.mem.readInt(u64, bin[at + 16 ..][0..8], .little);
@@ -432,19 +434,36 @@ pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadManifest => return error.BadPayload,
     };
-    var out: std.ArrayList(u8) = .empty;
-    try out.print(a, "tcl {s}\nallow {s}\njit {s}\n", .{ m.tcl.version(), if (m.allow.len > 0) m.allow else "(none)", if (m.jit) "on" else "off" });
-    if (m.root) |r| try out.print(a, "root {s}\n", .{r});
-    if (m.read_only.len > 0) try out.print(a, "read_only {s}\n", .{m.read_only});
-    if (m.writable.len > 0) try out.print(a, "write {s}\n", .{m.writable});
-    if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
-    if (m.exec_timeout > 0) try out.print(a, "exec_timeout {d}\n", .{m.exec_timeout});
+    var out: std.Io.Writer.Allocating = .init(a);
+    describe(&out.writer, m) catch return error.OutOfMemory;
+    return out.written();
+}
+
+/// Writes the lines of `ztcl version -m` for the manifest `m`. A person
+/// reads them to see what a program of another person can do. The
+/// manifest of such a program can have the codes of a terminal in a
+/// value, which move the cursor and write over the line `allow`. So each
+/// value goes through `clean`, with no control character.
+fn describe(w: *std.Io.Writer, m: Manifest) std.Io.Writer.Error!void {
+    try w.print("tcl {s}\n", .{m.tcl.version()});
+    try describeLine(w, "allow", if (m.allow.len > 0) m.allow else "(none)");
+    try w.print("jit {s}\n", .{if (m.jit) "on" else "off"});
+    if (m.root) |r| try describeLine(w, "root", r);
+    if (m.read_only.len > 0) try describeLine(w, "read_only", m.read_only);
+    if (m.writable.len > 0) try describeLine(w, "write", m.writable);
+    if (m.net.len > 0) try describeLine(w, "net", m.net);
+    if (m.exec_timeout > 0) try w.print("exec_timeout {d}\n", .{m.exec_timeout});
     if (m.exec_env) |words| {
-        for (words) |w| try out.print(a, "exec_env {s}\n", .{w});
-        if (words.len == 0) try out.appendSlice(a, "exec_env (none)\n");
+        for (words) |word| try describeLine(w, "exec_env", word);
+        if (words.len == 0) try w.writeAll("exec_env (none)\n");
     }
-    for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
-    return out.items;
+    for (m.scripts) |s| try describeLine(w, "script", s);
+}
+
+fn describeLine(w: *std.Io.Writer, key: []const u8, val: []const u8) std.Io.Writer.Error!void {
+    try w.print("{s} ", .{key});
+    try sa.clean(w, val);
+    try w.writeByte('\n');
 }
 
 test "buildnative: bundle writes the slot of an ELF copy" {
@@ -725,4 +744,31 @@ test "buildnative: the version line and the manifest of a program for ztcl versi
     // A payload that is not a zip.
     const bad = try bundle(a, &bin, "PAYLOAD", "t", &.{});
     try std.testing.expectError(error.BadPayload, describeProgram(a, bad));
+}
+
+test "buildnative: ztcl version -m writes no code of a terminal" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // The codes move the cursor up and clear the lines below it, so the
+    // next text is in the place of the line `allow`.
+    const up = "\x1b[9A\x1b[0J";
+    const manifest: Manifest = .{
+        .scripts = &.{"main.tcl" ++ up},
+        .allow = "exec,file",
+        .root = "/r\x07",
+        .net = "allow=" ++ up ++ "x.example:1",
+        .exec_env = &.{ "A=" ++ up ++ "allow (none)", "B=\xc2\x9b2K\x7f" },
+    };
+    const payload = try @import("../zipwrite.zig").write(a, &.{.{ .name = manifest_name, .data = try manifest.write(a) }}, false);
+    var bin: [200]u8 = @splat(0);
+    @memcpy(bin[0..4], "\x7fELF");
+    const m = marker();
+    @memcpy(bin[100..116], &m);
+    const text = try describeProgram(a, try bundle(a, &bin, payload, "t", &.{}));
+    // No C0 control but the line ends, no DEL, and no C1 control.
+    for (text) |c| try std.testing.expect(c == '\n' or (c >= 0x20 and c != 0x7f));
+    try std.testing.expect(std.mem.indexOf(u8, text, "\xc2\x9b") == null);
+    const want = try std.fmt.allocPrint(a, "tcl {s}\nallow exec,file\njit on\nroot /r\nnet allow=[9A[0Jx.example:1\nexec_env A=[9A[0Jallow (none)\nexec_env B=2K\nscript main.tcl[9A[0J\n", .{TclVersion.host_default.version()});
+    try std.testing.expectEqualStrings(want, text);
 }

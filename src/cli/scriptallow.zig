@@ -204,6 +204,14 @@ pub fn clean(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     }
 }
 
+/// The text of `clean`, in the memory of `a`: for a message that has a
+/// value of a file of another person.
+pub fn cleaned(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error![]const u8 {
+    var w: std.Io.Writer.Allocating = .init(a);
+    clean(&w.writer, text) catch return error.OutOfMemory;
+    return w.written();
+}
+
 /// The words that a person types for a capability, with its name.
 const other_words = [_][2][]const u8{
     .{ "network", "socket" },  .{ "net", "socket" }, .{ "fs", "file" },

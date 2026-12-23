@@ -259,6 +259,15 @@ check project-line-end core {
             want "ztcl $cmd with a line end in $key" [list [expr {[dict get $r code] != 0}] [string match "*the value of $key has a line end or a NUL*" [dict get $r out]] [string match "*exec 1*" [dict get $r out]]] {1 1 0}
         }
     }
+    # The codes of a terminal in a key or a value do not go to the
+    # terminal with the error of the reader.
+    foreach {what line} [list test_allow "test_allow {\x1b\[2Jx}" exec_timeout "exec_timeout {\x1b\]0;t\x07}" "a key" "{\x1b\[2Jkey} 1"] {
+        dev::write $p/ztcl.project "$base\n$line\n"
+        foreach cmd {run build test} {
+            set r [prog -merge 1 -dir $p $z $cmd]
+            want "ztcl $cmd with a code of a terminal in $what" [list [expr {[dict get $r code] != 0}] [string match "ztcl.project:*" [dict get $r out]] [string match "*\[\x1b\x07\]*" [dict get $r out]]] {1 1 0}
+        }
+    }
 }
 
 # The capabilities of the tests of a project (ztcl#1371). They are off by
@@ -316,6 +325,12 @@ puts "late [catch {exec /bin/sleep 5} m] [string match {*the time limit of 200 m
     want "the program" [dict get [prog -dir $p ./build/q] out] $lines
     want "ztcl version -m" [string match "*\nnet allow=127.0.0.1:1\nexec_timeout 200\nexec_env A=1\nexec_env B=two words\n*" [dict get [prog $z version -m $p/build/q] out]] 1
     want "ztcl test" [string match "*(--allow)\n$lines\n*" [dict get [prog -dir $p $z test --allow exec] out]] 1
+    # A value with the codes of a terminal goes into the program as it
+    # is, and ztcl version -m writes it with no control character.
+    dev::write $p/ztcl.project "$base\nexec_env {{A=\x1b\[9A\x1b\[0Jallow (none)}}\n"
+    want "ztcl build with a code of a terminal" [dict get [prog -dir $p $z build] code] 0
+    set out [dict get [prog $z version -m $p/build/q] out]
+    want "ztcl version -m writes no code of a terminal" [list [string match "*\x1b*" $out] [string match "*\nallow exec\n*\nexec_env A=\\\[9A\\\[0Jallow (none)\n*" $out]] {0 1}
     # Without the keys, a program of exec has the environment of the user.
     dev::write $p/ztcl.project $base
     want "the default" [string match "*PATH=*" [dict get [prog -dir $p $z run --allow exec] out]] 1

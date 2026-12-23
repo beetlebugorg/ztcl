@@ -49,6 +49,7 @@ const extensions = @import("extbuild.zig");
 const bn = @import("buildnative.zig");
 const zipwrite = @import("../zipwrite.zig");
 const sock = @import("../sock.zig");
+const sa = @import("scriptallow.zig");
 const limitflags = @import("../limitflags.zig");
 const interp = @import("../interp/interp.zig");
 const TclVersion = interp.TclVersion;
@@ -141,7 +142,7 @@ pub fn settingsOf(a: Allocator, cmd: []const u8, proj: project.Project) Allocato
     for (proj.limits) |l| {
         if (std.mem.eql(u8, l.key, project.tensor_threads_key)) {
             s.tensor_threads = tensorThreads(l.value) orelse
-                return .{ .err = try std.fmt.allocPrint(a, "tensor-threads of limits in ztcl.project needs a number of 1 or more: \"{s}\"", .{l.value}) };
+                return .{ .err = try std.fmt.allocPrint(a, "tensor-threads of limits in ztcl.project needs a number of 1 or more: \"{s}\"", .{try sa.cleaned(a, l.value)}) };
             continue;
         }
         if (!project.isThreadLimit(l.key))
@@ -149,7 +150,7 @@ pub fn settingsOf(a: Allocator, cmd: []const u8, proj: project.Project) Allocato
         const flag = try std.fmt.allocPrint(a, "--{s}", .{l.key});
         var check: limitflags.Limits = .{};
         limitflags.parse(&check, flag, l.value) catch
-            return .{ .err = try std.fmt.allocPrint(a, "{s} of limits in ztcl.project needs a number: \"{s}\"", .{ l.key, l.value }) };
+            return .{ .err = try std.fmt.allocPrint(a, "{s} of limits in ztcl.project needs a number: \"{s}\"", .{ l.key, try sa.cleaned(a, l.value) }) };
         if (text.items.len > 0) try text.append(a, ' ');
         try text.print(a, "{s} {s}", .{ flag, l.value });
     }
@@ -275,7 +276,12 @@ fn readProjectText(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, err: *Io.
     return switch (try project.read(a, text)) {
         .ok => |p| .{ .project = p, .text = text },
         .err => |e| {
-            try err.print("{s}:{d}: {s}\n", .{ file_name, e.line, e.message });
+            // A message can have a key or a value of the file, which
+            // can come from another person: no code of a terminal of it
+            // goes to the terminal.
+            try err.print("{s}:{d}: ", .{ file_name, e.line });
+            try sa.clean(err, e.message);
+            try err.writeAll("\n");
             return null;
         },
     };
@@ -433,6 +439,36 @@ test "run: a changed exec_env changes the hash of the code (#1370)" {
     try std.testing.expectEqualStrings(&plain, &none);
     try std.testing.expect(!std.mem.eql(u8, &plain, &one));
     try std.testing.expect(!std.mem.eql(u8, &one, &two));
+}
+
+test "run: an error of the project file has no code of a terminal" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const head = "format 1\nkind tool\nname a\nmain m.tcl\n";
+    // The codes clear the screen and set the title of the window.
+    const esc = "\x1b[2J\x1b]0;t\x07";
+    for ([_][]const u8{
+        head ++ "test_allow {" ++ esc ++ "}\n",
+        head ++ "exec_timeout {" ++ esc ++ "}\n",
+        head ++ "exec_env {{A\xc2\x9b2J=1} {A\xc2\x9b2J=2}}\n",
+        head ++ "{" ++ esc ++ "} x\n",
+    }) |text| {
+        try tmp.dir.writeFile(io, .{ .sub_path = file_name, .data = text });
+        var err: Io.Writer.Allocating = .init(a);
+        try std.testing.expect((try readProject(io, a, tmp.dir, "ztcl run", &err.writer)) == null);
+        const got = err.written();
+        try std.testing.expect(std.mem.startsWith(u8, got, "ztcl.project:5: "));
+        try std.testing.expect(std.mem.endsWith(u8, got, "\n"));
+        for (got[0 .. got.len - 1]) |c| try std.testing.expect(c >= 0x20 and c != 0x7f);
+        try std.testing.expect(std.mem.indexOf(u8, got, "\xc2\x9b") == null);
+    }
+    // The limits come after the reader: the value of a limit.
+    const r = try payloadOf(a, try parsed(a, head ++ "limits {threads {" ++ esc ++ "}}\n"), "", &.{});
+    try std.testing.expectEqualStrings("threads of limits in ztcl.project needs a number: \"[2J]0;t\"", r.err);
 }
 
 test "run: a path of the project is relative" {
