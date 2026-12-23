@@ -154,14 +154,27 @@ fn cmdSqlite3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const rc = c.sqlite3_open_v2(path.ptr, &raw, flags, null);
     if (rc != c.OK) {
         const msg = if (raw) |h| std.mem.span(c.sqlite3_errmsg(h)) else "out of memory";
+        defer if (raw) |h| {
+            _ = c.sqlite3_close_v2(h);
+        };
         const text = try it.alloc().dupe(u8, msg);
-        if (raw) |h| _ = c.sqlite3_close_v2(h);
         return it.fail("{s}", .{text});
     }
     const h = raw.?;
     const gpa = it.heap.backing;
-    const d = try gpa.create(Db);
-    d.* = .{ .it = it, .name = try gpa.dupe(u8, name), .db = h };
+    // The list of the interpreter owns the database from the end of this
+    // block.
+    const d = own: {
+        errdefer _ = c.sqlite3_close_v2(h);
+        const s = try state(it);
+        const d = try gpa.create(Db);
+        errdefer gpa.destroy(d);
+        const own_name = try gpa.dupe(u8, name);
+        errdefer gpa.free(own_name);
+        d.* = .{ .it = it, .name = own_name, .db = h };
+        try s.dbs.append(gpa, d);
+        break :own d;
+    };
     // The limits of the design: no SQL text over 1 MB, no more than 2000
     // columns, an expression depth of 1000, and no ATTACH without `file`.
     _ = c.sqlite3_limit(h, c.LIMIT_SQL_LENGTH, 1_000_000);
@@ -169,8 +182,6 @@ fn cmdSqlite3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     _ = c.sqlite3_limit(h, c.LIMIT_EXPR_DEPTH, 1000);
     if (it.capabilities & @backingInt(interp.Capability.file) == 0) _ = c.sqlite3_limit(h, c.LIMIT_ATTACHED, 0);
     c.sqlite3_progress_handler(h, steps_per_unit, progress, d);
-    const s = try state(it);
-    try s.dbs.append(gpa, d);
     // A second `sqlite3` of the same name closes the first, as in Tcl.
     if (it.findCommand(name) != null) _ = it.callWords(&.{ .{ .str = "rename" }, .{ .str = name }, .{ .str = "" } }) catch {};
     const full = try it.qualify(name);
@@ -567,12 +578,13 @@ fn function(d: *Db, argv: []const Value) Error!Value {
         } else return it.fail("bad option \"{s}\": must be -argcount, -deterministic, -directonly, -innocuous, or -returntype", .{opt});
     }
     const gpa = d.gpa();
+    const name = try it.alloc().dupeSentinel(u8, try it.str(argv[2]), 0);
     const f = try gpa.create(Fn);
     f.* = .{ .d = d, .script = gpa.dupe(u8, try it.str(argv[argv.len - 1])) catch {
         gpa.destroy(f);
         return error.OutOfMemory;
     } };
-    const name = try it.alloc().dupeSentinel(u8, try it.str(argv[2]), 0);
+    // With an error, sqlite calls `freeFn`.
     if (c.sqlite3_create_function_v2(d.db, name.ptr, nargs, flags, f, callFn, null, null, freeFn) != c.OK) return dbError(d);
     return Value.empty;
 }

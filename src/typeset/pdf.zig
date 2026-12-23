@@ -64,6 +64,12 @@ const Image = struct {
     /// The object of the image in a document of the reader, once it is
     /// there (`toDocument`, `flushInto`).
     ref: ?rd.Ref = null,
+
+    fn free(im: Image, gpa: Allocator) void {
+        gpa.free(im.data);
+        gpa.free(im.palette);
+        if (im.alpha) |a| gpa.free(a);
+    }
 };
 
 const Link = struct {
@@ -232,11 +238,7 @@ pub const Doc = struct {
             gpa.destroy(f);
         }
         d.fonts.deinit(gpa);
-        for (d.images.items) |im| {
-            gpa.free(im.data);
-            gpa.free(im.palette);
-            if (im.alpha) |a| gpa.free(a);
-        }
+        for (d.images.items) |im| im.free(gpa);
         d.images.deinit(gpa);
         var dit = d.dests.keyIterator();
         while (dit.next()) |k| gpa.free(k.*);
@@ -257,6 +259,7 @@ pub const Doc = struct {
         errdefer gpa.free(data);
         const ft = try Font.init(data);
         const used = try gpa.alloc(bool, ft.face.glyph_count);
+        errdefer gpa.free(used);
         @memset(used, false);
         rec.* = .{ .data = data, .font = ft, .used = used };
         try d.fonts.append(gpa, rec);
@@ -620,6 +623,7 @@ pub const Doc = struct {
             try readJpeg(d.gpa, bytes)
         else
             return error.BadImage;
+        errdefer im.free(d.gpa);
         try d.images.append(d.gpa, im);
         return @intCast(d.images.items.len - 1);
     }
