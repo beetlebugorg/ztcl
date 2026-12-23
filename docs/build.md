@@ -106,7 +106,7 @@ Thu Jan 01 00:00:00 GMT 1970
 
 ## A smaller binary
 
-`--strip` builds a runtime with only the parts that the scripts use: the command groups, the capabilities of `--allow`, the modules of `package require`, and the JIT. A hello world is 1,236,273 bytes on x86-64 Linux, and 3,086,881 bytes with the full runtime. The strip mode needs the source of ztcl and Zig. [Strip a program](strip.md) has the rules, the report, `--check`, and `--profile`.
+`--strip` builds a runtime with only the parts that the scripts use: the command groups, the capabilities of `--allow`, the modules of `package require`, and the JIT. With 1.0.0-beta.26, a hello world is 6,564,721 bytes on x86-64 Linux, and 19,392,785 bytes with the full runtime. The strip mode needs the source of ztcl and Zig. [Strip a program](strip.md) has the rules, the report, `--check`, and `--profile`.
 
 ## Compiled code
 
