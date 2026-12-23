@@ -17,10 +17,12 @@ proc ::platform::generic {} {
     set os [expr {[info exists tcl_platform(os)] ? $tcl_platform(os) : "unknown"}]
     set cpu [expr {[info exists tcl_platform(machine)] ? $tcl_platform(machine) : "unknown"}]
     set plat [expr {[info exists tcl_platform(platform)] ? $tcl_platform(platform) : "unix"}]
-    if {$plat eq "windows"} {
-        set os win32
+    # The system comes from tcl_platform(os), as in Tcl: "Windows NT" is
+    # win32, or cygwin on a unix platform (platform-5.0).
+    set os [string tolower [lindex $os 0]]
+    if {$os eq "windows"} {
+        set os [expr {$plat eq "unix" ? "cygwin" : "win32"}]
     } else {
-        set os [string tolower $os]
         switch -glob -- $os {
             darwin {set os macosx}
             sunos* {set os solaris}
