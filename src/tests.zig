@@ -11,6 +11,7 @@
 
 test {
     _ = @import("json/tests.zig");
+    _ = @import("infonames.zig");
     _ = @import("cloud/sigv4.zig");
     _ = @import("cloud/xml.zig");
     _ = @import("cloud/xml_fuzz.zig");

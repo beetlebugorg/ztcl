@@ -261,7 +261,7 @@ fn notFound(it: *Interp, text: []const u8) Error {
     return it.failCode(code, "namespace \"{s}\" not found in \"::{s}\"", .{ text, it.ns });
 }
 
-fn display(it: *Interp, name: []const u8) Error!Value {
+pub fn display(it: *Interp, name: []const u8) Error!Value {
     // The global namespace needs no new string.
     if (name.len == 0) return .{ .str = "::" };
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{name}) };
@@ -988,20 +988,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const space = if (args.len >= 1) try resolve(it, try it.str(args[0])) else it.ns;
         if (args.len >= 1 and !try known(it, try it.str(args[0]), space)) return notFound(it, try it.str(args[0]));
         if (comptime @import("features.zig").on("oo")) if (eql(space, "oo")) try @import("oo.zig").wake(it, "oo::");
-        var out: std.ArrayList(Value) = .empty;
-        try cmds.chargeEntries(it, it.spaces.names.count());
-        for (it.spaces.names.keys()) |k| {
-            if (!eql(qualifiers(k), space)) continue;
-            if (space.len == 0 and std.mem.indexOf(u8, k, "::") != null) continue;
-            const shown = try display(it, k);
-            if (args.len == 2) {
-                var pat = try it.str(args[1]);
-                if (!std.mem.startsWith(u8, pat, "::")) pat = try std.fmt.allocPrint(a, "::{s}{s}{s}", .{ space, if (space.len > 0) "::" else "", pat });
-                if (!try cmds.globSteps(it, pat, shown.str, false)) continue;
-            }
-            try out.append(a, shown);
-        }
-        return value.wrapList(a, out.items);
+        return @import("infonames.zig").children(it, space, if (args.len == 2) try it.str(args[1]) else null);
     }
     if (eql(sub, "delete")) return deleteSpaces(it, args);
     if (eql(sub, "which")) {

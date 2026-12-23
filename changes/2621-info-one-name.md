@@ -1,0 +1,1 @@
+- **`info commands NAME` takes the same time with 10 commands and with 4,000** (#2621). A name with no wildcard was compared with every command. Now it is one lookup, also in `info procs`, `info vars`, `info globals`, and `namespace children`.

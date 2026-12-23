@@ -2169,86 +2169,8 @@ const StringSub = stringcmd.StringSub;
 
 // ---- info, puts, array ----
 
-fn namesList(it: *Interp, frame: *interp.Frame, pattern: ?[]const u8, links: bool) Error!Value {
-    var out: std.ArrayList(Value) = .empty;
-    try it.flushLazyOf(frame);
-    try chargeEntries(it, frame.vars.items.len);
-    for (frame.vars.items) |e| {
-        // The global frame also has the variables of the namespaces, by
-        // their qualified names. They are not global variables.
-        if (frame == &it.global and std.mem.indexOf(u8, e.name, "::") != null) continue;
-        if (!isSet(e.cell, links)) continue;
-        if (pattern) |p| if (!try globSteps(it, p, e.name, false)) continue;
-        try out.append(it.alloc(), .{ .str = e.name });
-    }
-    return value.wrapList(it.alloc(), out.items);
-}
-
-fn isSet(cell: *interp.Var, links: bool) bool {
-    // A link is a variable of its frame, set or not, as in Tcl, whose
-    // `info vars` lists each link.
-    if (cell.v == .link) return links;
-    return !(cell.v == .undef or cell.v == .dead or (cell.v == .traced and cell.v.traced.inner == .undef));
-}
-
-/// The variables of the namespace `space` (no leading "::", "" for the
-/// global namespace) whose names match `pattern`. With `full`, each name
-/// has the full form "::space::name".
-fn nsVarNames(it: *Interp, space: []const u8, pattern: []const u8, full: bool, out: *std.ArrayList(Value)) Error!void {
-    try chargeEntries(it, it.global.vars.items.len);
-    for (it.global.vars.items) |e| {
-        var name = e.name;
-        if (space.len > 0) {
-            if (!std.mem.startsWith(u8, name, space) or !std.mem.startsWith(u8, name[space.len..], "::")) continue;
-            name = name[space.len + 2 ..];
-        }
-        if (std.mem.indexOf(u8, name, "::") != null) continue;
-        if (!isSet(e.cell, true) and !it.declared.contains(e.name)) continue;
-        if (!try globSteps(it, pattern, name, false)) continue;
-        const v: Value = if (!full) .{ .str = name } else if (space.len > 0) .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}::{s}", .{ space, name }) } else .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{name}) };
-        try out.append(it.alloc(), v);
-    }
-}
-
-/// `info vars`: a pattern with "::" lists the variables of that
-/// namespace by their full names. In a frame of `namespace eval`, the
-/// list has the variables of the namespace, and in Tcl 8.6 also the
-/// global variables. Tcl 9 lists only the variables of the namespace
-/// (InfoVarsCmd of generic/tclVar.c at core-9-1-0).
-fn infoVars(it: *Interp, pattern: ?[]const u8) Error!Value {
-    var out: std.ArrayList(Value) = .empty;
-    if (pattern) |p| if (std.mem.indexOf(u8, p, "::") != null) {
-        const q = ns.qualifiers(p);
-        var space: []const u8 = undefined;
-        if (std.mem.startsWith(u8, p, "::")) {
-            space = std.mem.trim(u8, q, ":");
-        } else if (it.ns.len > 0) {
-            space = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ it.ns, q });
-            if (!it.spaces.names.contains(space)) space = q;
-        } else space = q;
-        // From outside, no name finds a variable of an ended namespace.
-        const inside = !std.mem.startsWith(u8, p, "::") and it.ns.len > 0;
-        const probe = try std.mem.concat(it.alloc(), u8, &.{ space, "::*" });
-        if (if (inside) ns.unseen(it, probe, null) else ns.hidesMember(it, probe, null)) return Value.empty;
-        try nsVarNames(it, space, ns.tail(p), true, &out);
-        return value.wrapList(it.alloc(), out.items);
-    };
-    if (it.frame.ns) |space| {
-        const pat = pattern orelse "*";
-        try nsVarNames(it, space, pat, false, &out);
-        if (it.tcl9()) return value.wrapList(it.alloc(), out.items);
-        var globals: std.ArrayList(Value) = .empty;
-        // Tcl 9 (TIP 278): no global variable resolves in a namespace.
-        if (!it.tcl9()) try nsVarNames(it, "", pat, false, &globals);
-        for (globals.items) |g| {
-            for (out.items) |o| {
-                if (eql(o.str, g.str)) break;
-            } else try out.append(it.alloc(), g);
-        }
-        return value.wrapList(it.alloc(), out.items);
-    }
-    return namesList(it, it.frame, pattern, true);
-}
+// The lists of names of `info` (`infonames.zig`).
+const infonames = @import("infonames.zig");
 
 /// The subcommand of `info` that `word` names or is a unique prefix of.
 fn infoSub(word: []const u8) ?InfoSub {
@@ -2354,7 +2276,7 @@ fn infoConst(it: *Interp, argv: []const Value, word: []const u8) Error!?Value {
     }
     if (!eql(word, "consts")) return null;
     if (argv.len > 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info consts ?pattern?\"", .{});
-    const all = try it.list(try infoVars(it, if (argv.len > 2) try it.str(argv[2]) else null));
+    const all = try it.list(try infonames.vars(it, if (argv.len > 2) try it.str(argv[2]) else null));
     var out: std.ArrayList(Value) = .empty;
     for (all) |name| {
         if (try trace.isConstant(it, try it.str(name))) try out.append(it.alloc(), name);
@@ -2433,89 +2355,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (idx) |i| return .{ .int = @intFromBool(cell.v == .arr and cell.v.arr.contains(i)) };
         return .{ .int = @intFromBool(cell.exists()) };
     } else if (which == .commands or which == .procs) {
-        // A list of a namespace of the maps of the built-in ensembles has
-        // their commands, such as ::tcl::dict::get.
-        if (which == .commands and !it.ens_made and @import("builtinens.zig").wanted(it, pattern orelse "")) try @import("builtinens.zig").make(it);
-        var out: std.ArrayList(Value) = .empty;
-        const only_procs = which == .procs;
-        // A qualified pattern lists one namespace with full names. A
-        // plain pattern lists the current and the global namespace.
-        const qualified = if (pattern) |p| std.mem.indexOf(u8, p, "::") != null else false;
-        const space = if (qualified) std.mem.trim(u8, ns.qualifiers(pattern.?), ":") else it.ns;
-        const pat: ?[]const u8 = if (qualified) ns.tail(pattern.?) else pattern;
-        if (comptime features.on("oo")) if (qualified) try @import("oo.zig").wake(it, space);
-        try chargeEntries(it, it.commands.count());
-        var iter = it.commands.iterator();
-        while (iter.next()) |e| {
-            if (only_procs and e.value_ptr.*.impl != .proc) continue;
-            const key = e.key_ptr.*;
-            // A qualified pattern does not find a command of a namespace
-            // that a script deleted while it ran, as in Tcl.
-            if (qualified and it.spaces.dying.items.len != 0 and it.inDying(key)) continue;
-            const local = eql(ns.qualifiers(key), space);
-            const global = !qualified and std.mem.indexOf(u8, key, "::") == null;
-            if (!local and !global) continue;
-            if (!local and only_procs) continue;
-            if (!local and it.ns.len > 0) {
-                const mine = try std.fmt.allocPrint(a, "{s}::{s}", .{ it.ns, key });
-                if (it.commands.contains(mine)) continue;
-            }
-            if (pat) |p| if (!try globSteps(it, p, ns.tail(key), false)) continue;
-            var shown: []const u8 = key;
-            if (qualified) {
-                shown = try std.fmt.allocPrint(a, "::{s}", .{key});
-            } else if (local and it.ns.len > 0) {
-                // A plain pattern gives plain names, as InfoCommandsCmd of Tcl.
-                shown = ns.tail(key);
-            }
-            try out.append(a, .{ .str = shown });
-        }
-        // A fixed order, for determinism.
-        const S = struct {
-            fn less(_: void, x: Value, y: Value) bool {
-                return std.mem.order(u8, x.str, y.str) == .lt;
-            }
-        };
-        std.mem.sort(Value, out.items, {}, S.less);
-        // A plain pattern also lists the namespaces of the path, after the
-        // current namespace and before the global one, with no repeat, as
-        // InfoCommandsCmd of generic/tclNamesp.c in Tcl 8.6.16.
-        if (which == .commands and !qualified and it.ns.len > 0) if (it.nsPath(it.ns)) |path| if (path.len > 0) {
-            var locals: std.ArrayList(Value) = .empty;
-            var globals: std.ArrayList(Value) = .empty;
-            for (out.items) |v| {
-                const mine = try std.fmt.allocPrint(a, "{s}::{s}", .{ it.ns, v.str });
-                try (if (it.commands.contains(mine)) &locals else &globals).append(a, v);
-            }
-            var all: std.ArrayList(Value) = .empty;
-            try all.appendSlice(a, locals.items);
-            for (path) |pn| {
-                if (pn.len == 0) continue;
-                const start = all.items.len;
-                var it2 = it.commands.iterator();
-                while (it2.next()) |e| {
-                    const key = e.key_ptr.*;
-                    if (!eql(ns.qualifiers(key), pn)) continue;
-                    if (pat) |pp| if (!try globSteps(it, pp, ns.tail(key), false)) continue;
-                    const nm = ns.tail(key);
-                    var seen = false;
-                    for (all.items) |x| {
-                        if (eql(x.str, nm)) seen = true;
-                    }
-                    if (!seen) try all.append(a, .{ .str = nm });
-                }
-                std.mem.sort(Value, all.items[start..], {}, S.less);
-            }
-            for (globals.items) |g| {
-                var seen = false;
-                for (all.items) |x| {
-                    if (eql(x.str, g.str)) seen = true;
-                }
-                if (!seen) try all.append(a, g);
-            }
-            return value.wrapList(a, all.items);
-        };
-        return value.wrapList(a, out.items);
+        return infonames.commands(it, pattern, which == .procs);
     } else if (which == .default) {
         if (argv.len != 5) return it.wrongArgs("info default procname arg varname");
         const c = it.findCommand(pattern.?);
@@ -2558,17 +2398,17 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (comptime features.on("oo")) if (try @import("oo.zig").levelWords(it, f)) |words| return value.newList(a, words);
         return value.newList(a, f.argv);
     } else if (which == .vars) {
-        return infoVars(it, pattern);
+        return infonames.vars(it, pattern);
     } else if (which == .locals) {
         if (it.frame == &it.global) return Value.empty;
-        return namesList(it, it.frame, pattern, false);
+        return infonames.ofFrame(it, it.frame, pattern, false);
     } else if (which == .globals) {
         // A pattern can name the global namespace: "::x" and ":::x" are "x".
         var pat = pattern;
         if (pat) |q| {
             if (std.mem.startsWith(u8, q, "::")) pat = std.mem.trimStart(u8, q[2..], ":");
         }
-        return namesList(it, &it.global, pat, true);
+        return infonames.ofFrame(it, &it.global, pat, true);
     } else if (which == .complete) {
         if (argv.len != 3) return it.wrongArgs("info complete command");
         // A backslash and a newline at the end continue the command.
