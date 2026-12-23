@@ -237,6 +237,11 @@ pub const Instance = struct {
     /// imported memory that is not shared can be freed first.
     shared_imports: std.ArrayList(*Memory) = .empty,
     own_globals: []*Global = &.{},
+    /// How many of the own tables, memories, and globals are there. An
+    /// instance that could not start has fewer than its lists have places.
+    made_tables: usize = 0,
+    made_mems: usize = 0,
+    made_globals: usize = 0,
     freed: bool = false,
     /// A value for the host, such as the WASI state.
     host_data: ?*anyopaque = null,
@@ -358,13 +363,13 @@ pub const Store = struct {
     fn freeParts(s: *Store, inst: *Instance) void {
         if (inst.freed) return;
         inst.freed = true;
-        for (inst.own_tables) |t| {
+        for (inst.own_tables[0..inst.made_tables]) |t| {
             t.refs.deinit(s.gpa);
             s.gpa.destroy(t);
         }
         for (inst.shared_imports.items) |m| shared_mem.release(m);
         inst.shared_imports.deinit(s.gpa);
-        for (inst.own_mems) |m| {
+        for (inst.own_mems[0..inst.made_mems]) |m| {
             if (m.shared) {
                 shared_mem.release(m);
                 continue;
@@ -372,7 +377,7 @@ pub const Store = struct {
             s.freeBytes(m);
             s.gpa.destroy(m);
         }
-        for (inst.own_globals) |g| s.gpa.destroy(g);
+        for (inst.own_globals[0..inst.made_globals]) |g| s.gpa.destroy(g);
         for (inst.elems) |e| s.gpa.free(e);
         s.gpa.free(inst.elems);
         s.gpa.free(inst.datas);
@@ -588,35 +593,29 @@ pub const Store = struct {
     pub fn instantiate(s: *Store, m: *const Module, imports: []const Extern) (LinkError || Error)!*Instance {
         try s.checkImports(m, imports);
         const a = s.gpa;
+        try s.instances.ensureUnusedCapacity(a, 1);
         const inst = try a.create(Instance);
-        inst.* = .{
-            .module = m,
-            .funcs = try a.alloc(u32, m.func_types.len),
-            .tables = try a.alloc(*Table, m.tables.len),
-            .mems = try a.alloc(*Memory, m.mems.len),
-            .globals = try a.alloc(*Global, m.globals.len),
-            .tags = try a.alloc(u32, m.tags.len),
-            .elems = try a.alloc([]const u64, m.elems.len),
-            .datas = try a.alloc([]const u8, m.datas.len),
-            .own_tables = try a.alloc(*Table, m.tables.len - m.import_tables),
-            .own_mems = try a.alloc(*Memory, m.mems.len - m.import_mems),
-            .own_globals = try a.alloc(*Global, m.globals.len - m.import_globals),
-        };
-        for (inst.elems) |*e| e.* = &.{};
-        try s.instances.append(a, inst);
-        var made_tables: usize = 0;
-        var made_mems: usize = 0;
-        var made_globals: usize = 0;
+        inst.* = .{ .module = m, .funcs = &.{}, .tables = &.{}, .mems = &.{}, .globals = &.{}, .elems = &.{}, .datas = &.{} };
+        // The store owns the instance from here on.
+        s.instances.appendAssumeCapacity(inst);
         // After the first segment, a function of the instance can be in a
         // table of another instance, so the instance stays alive.
         var segments = false;
         errdefer if (!segments) {
-            inst.own_tables = inst.own_tables[0..made_tables];
-            inst.own_mems = inst.own_mems[0..made_mems];
-            inst.own_globals = inst.own_globals[0..made_globals];
             inst.dead = true;
             s.collect(inst);
         };
+        inst.funcs = try a.alloc(u32, m.func_types.len);
+        inst.tables = try a.alloc(*Table, m.tables.len);
+        inst.mems = try a.alloc(*Memory, m.mems.len);
+        inst.globals = try a.alloc(*Global, m.globals.len);
+        inst.tags = try a.alloc(u32, m.tags.len);
+        inst.elems = try a.alloc([]const u64, m.elems.len);
+        for (inst.elems) |*e| e.* = &.{};
+        inst.datas = try a.alloc([]const u8, m.datas.len);
+        inst.own_tables = try a.alloc(*Table, m.tables.len - m.import_tables);
+        inst.own_mems = try a.alloc(*Memory, m.mems.len - m.import_mems);
+        inst.own_globals = try a.alloc(*Global, m.globals.len - m.import_globals);
         // The instances of the imports.
         var deps: std.ArrayList(*Instance) = .empty;
         defer deps.deinit(a);
@@ -678,7 +677,7 @@ pub const Store = struct {
             const tab = try a.create(Table);
             tab.* = .{ .elem = t.elem, .max = t.limits.max, .types = m.types, .is64 = t.limits.is64 };
             inst.own_tables[i] = tab;
-            made_tables += 1;
+            inst.made_tables += 1;
             if (t.limits.min > mod.max_table) return error.OutOfMemory;
             const fill: u64 = if (t.init) |e| @truncate(try s.evalConst(inst, e)) else 0;
             try tab.refs.appendNTimes(a, fill, @intCast(t.limits.min));
@@ -689,18 +688,18 @@ pub const Store = struct {
             const most: u64 = if (l.is64) (if (l.page_log2 == 0) std.math.maxInt(u64) else mod.max_pages64) else if (l.page_log2 == 0) std.math.maxInt(u32) else mod.max_pages;
             mem.* = .{ .max = l.max orelse most, .is64 = l.is64, .page_log2 = l.page_log2, .shared = l.shared };
             inst.own_mems[i] = mem;
-            made_mems += 1;
+            inst.made_mems += 1;
             if (l.shared) {
                 // In place of `mem`: a memory of the page allocator. The
                 // bytes of the minimum count in the memory limit.
                 const max = mem.max;
-                made_mems -= 1;
+                inst.made_mems -= 1;
                 a.destroy(mem);
                 if (max > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
                 if (!s.fits(@intCast(l.min << l.page_log2))) return error.OutOfMemory;
                 const sm = try shared_mem.create(l, max, s.room());
                 inst.own_mems[i] = sm;
-                made_mems += 1;
+                inst.made_mems += 1;
                 inst.mems[mi + i] = sm;
                 continue;
             } else if (guard.active() and !l.is64 and l.page_log2 == 16 and l.min <= mod.max_pages) {
@@ -729,15 +728,16 @@ pub const Store = struct {
             inst.mems[mi + i] = mem;
         }
         for (m.global_inits, 0..) |gexpr, i| {
-            const g = try a.create(Global);
             const v = try s.evalConst(inst, gexpr);
+            const g = try a.create(Global);
             g.* = .{ .type = m.globals[gi + i], .val = @truncate(v), .hi = @truncate(v >> 64), .types = m.types };
             inst.own_globals[i] = g;
-            made_globals += 1;
+            inst.made_globals += 1;
             inst.globals[gi + i] = g;
         }
         for (m.elems, 0..) |e, i| {
             const refs = try a.alloc(u64, e.init.len);
+            errdefer a.free(refs);
             for (e.init, refs) |x, *r| r.* = @truncate(try s.evalConst(inst, x));
             inst.elems[i] = refs;
         }
@@ -768,9 +768,9 @@ pub const Store = struct {
     fn ownerOf(s: *Store, comptime kind: mod.ExternKind, p: anytype) ?*Instance {
         for (s.instances.items) |inst| {
             const list = switch (kind) {
-                .table => inst.own_tables,
-                .mem => inst.own_mems,
-                .global => inst.own_globals,
+                .table => inst.own_tables[0..inst.made_tables],
+                .mem => inst.own_mems[0..inst.made_mems],
+                .global => inst.own_globals[0..inst.made_globals],
                 .func, .tag => unreachable,
             };
             for (list) |x| if (x == p) return inst;

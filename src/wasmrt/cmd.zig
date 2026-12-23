@@ -108,6 +108,8 @@ const Rec = struct {
     traps: u64 = 0,
     wasi: ?*wasi.Wasi = null,
     hosts: std.ArrayList(*TclHost) = .empty,
+    /// The next record of `State.zombies`.
+    next: ?*Rec = null,
 };
 
 const ModRec = struct {
@@ -125,7 +127,8 @@ pub const State = struct {
     pending: ?Error = null,
     /// The records of deleted instances. Their host functions can still
     /// be in the tables of other instances, so they stay until the end.
-    zombies: std.ArrayList(*Rec) = .empty,
+    /// A chain needs no memory, so a delete cannot fail.
+    zombies: ?*Rec = null,
     /// The C packages of `ztcl::wasm package`.
     pkgs: std.ArrayList(*cext.Pkg) = .empty,
     /// The record of the call of `ztcl::wasm call` that runs, for the
@@ -167,8 +170,10 @@ pub fn closeAll(it: *Interp) void {
     const gpa = it.heap.backing;
     for (s.insts.items) |r| if (r) |x| freeRec(gpa, x);
     s.insts.deinit(gpa);
-    for (s.zombies.items) |x| freeRec(gpa, x);
-    s.zombies.deinit(gpa);
+    while (s.zombies) |x| {
+        s.zombies = x.next;
+        freeRec(gpa, x);
+    }
     for (s.pkgs.items) |p| p.deinit(gpa);
     s.pkgs.deinit(gpa);
     s.store.deinit();
@@ -182,11 +187,14 @@ pub fn closeAll(it: *Interp) void {
 }
 
 /// Releases the instance of a record and keeps the record until the end.
-fn retire(st: *State, gpa: std.mem.Allocator, r: *Rec) Error!void {
+fn retire(st: *State, r: *Rec) void {
     if (r.wasi) |w| w.closeFds();
-    if (r.inst_set) st.store.release(r.inst);
-    gc.unpin(&st.store, @intFromPtr(r.inst));
-    try st.zombies.append(gpa, r);
+    if (r.inst_set) {
+        st.store.release(r.inst);
+        gc.unpin(&st.store, @intFromPtr(r.inst));
+    }
+    r.next = st.zombies;
+    st.zombies = r;
 }
 
 fn freeRec(gpa: std.mem.Allocator, r: *Rec) void {
@@ -633,7 +641,7 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
     };
     var done = false;
     // A host function of the record can be in the store from here on.
-    errdefer if (!done) retire(st, gpa, rec) catch freeRec(gpa, rec);
+    errdefer if (!done) retire(st, rec);
     if (o.wasi) |wo| rec.wasi = try wasi.create(it, gpa, wo, &st.pending);
     const imports = try it.alloc().alloc(exec.Extern, m.imports.len);
     // The references of the shared memories of handles: the instance
@@ -786,7 +794,6 @@ fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
 fn cmdRun(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 3 or argv.len % 2 != 1) return it.wrongArgs("ztcl::wasm run module|fileName ?-args list? ?-env dict? ?-dirs dict? ?-stdin text? ?-imports dict? ?-limit units?");
     const st = try state(it);
-    const gpa = it.heap.backing;
     const name = try it.str(argv[2]);
     const mr = findModule(it, argv[2]) catch blk: {
         _ = try addModule(it, try readFile(it, name));
@@ -829,7 +836,7 @@ fn cmdRun(it: *Interp, argv: []const Value) Error!Value {
     defer {
         const idx = st.insts.items.len - 1;
         if (st.insts.items[idx] == r.rec) st.insts.items[idx] = null;
-        retire(st, gpa, r.rec) catch {};
+        retire(st, r.rec);
     }
     const addr = try exportFunc(it, r.rec, "_start");
     var ctx: CallCtx = .{ .st = st, .addr = addr, .args = &.{}, .results = &.{} };
@@ -1062,7 +1069,7 @@ fn cmdDelete(it: *Interp, argv: []const Value) Error!Value {
             const r = try findInst(it, v);
             const idx = std.fmt.parseInt(usize, name[4..], 10) catch unreachable;
             st.insts.items[idx] = null;
-            try retire(st, gpa, r);
+            retire(st, r);
         }
     }
     return Value.empty;
