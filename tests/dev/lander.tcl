@@ -25,7 +25,10 @@
 #   a branch that it lands, and keeps the ref of a branch that stays;
 # - the check job of the workflow Land (-check) lands nothing and writes
 #   a verdict for each tip; the publish job (-publish) lands a tip only
-#   with the verdict ok, drops forged lines, and skips a held tip.
+#   with the verdict ok, drops forged lines, and skips a held tip;
+# - with the setting signatures soft, a branch lands with one warning line
+#   when GitHub does not call a commit verified, when its author is no
+#   app of an agent, or when its committer is not the owner.
 #
 # Use: ztcl --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 # It needs git and zig on the PATH.
@@ -507,6 +510,64 @@ if {$tcl_platform(platform) ne "windows"} {
     wfile $ghrun "completed success\n"
     lassign [dev lander once t] rc out
     check "docs: the run is done, the branch lands" [onMain docs/page.md] 1
+}
+
+# The signatures (lander/signatures.tcl), soft: each branch lands. A
+# commit that GitHub does not call verified, whose author is no app of an
+# agent, or whose committer is not the owner, gives one line WARN in the
+# events and the same line in the comment on its issue. The stand-in for
+# gh answers for each commit from the file facts.tsv: SHA, verified,
+# reason, login, committer.
+if {$tcl_platform(platform) ne "windows"} {
+    set facts [file join $tmp facts.tsv]
+    wfile $facts ""
+    wfile $tmp/bin/gh "#!/bin/sh\necho \"\$@\" >> '$ghlog'\ncase \"\$1 \$2\" in \"api repos/\"*/commits/*) s=\${2##*/}; awk -F '\\t' -v s=\"\$s\" '\$1 == s {print \$2 \"\\t\" \$3 \"\\t\" \$4 \"\\t\" \$5}' '$facts';; esac\n"
+    wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\nidentity {Test <test@example.org>}\nagents my-\nsignatures soft\ncommitter owner\n"
+    # A commit of Ann, with what GitHub says of it.
+    proc sigBranch {name n verified reason login {committer owner}} {
+        global wc env facts
+        g $wc checkout -q -B work origin/main
+        wfile $wc/changes/$name.md "S.\n"
+        g $wc add -A
+        set env(GIT_COMMITTER_NAME) Ann
+        try {
+            g $wc commit -q --author "Ann <12+my-ann\[bot\]@users.noreply.github.com>" -m "Add $name\n\nCloses #$n\n\nCo-authored-by: Test <test@example.org>"
+        } finally {
+            unset env(GIT_COMMITTER_NAME)
+        }
+        set f [open $facts a]; puts $f [join [list [g $wc rev-parse HEAD] $verified $reason $login $committer] \t]; close $f
+        g $wc push -q -f origin work:refs/heads/land/$name
+    }
+    wfile $ghlog ""
+    sigBranch sig-good 91 true valid my-ann\[bot\]
+    sigBranch sig-none 92 false unsigned my-ann\[bot\]
+    sigBranch sig-person 93 true valid someone
+    sigBranch sig-other 94 true valid your-ann\[bot\]
+    sigBranch sig-committer 96 true valid my-ann\[bot\] someone
+    lassign [dev lander once t] rc out
+    check "signatures: exit code" $rc 0
+    check "signatures: each branch lands" [lmap b {good none person other committer} {onMain changes/sig-$b.md}] {1 1 1 1 1}
+    check "signatures: no warning for a verified commit of an agent" [llength [lsearch -all [events WARN] "*land/sig-good *"]] 0
+    check "signatures: a commit that GitHub does not call verified" [llength [lsearch -all [events WARN] "* WARN t land/sig-none signature warning, the land goes on: *: GitHub does not call its signature verified (unsigned)"]] 1
+    check "signatures: an author who is no app" [llength [lsearch -all [events WARN] "* WARN t land/sig-person signature warning, the land goes on: *: its author is someone, who is no app of an agent"]] 1
+    check "signatures: an app of another prefix" [llength [lsearch -all [events WARN] "*land/sig-other *who is no app of an agent"]] 1
+    check "signatures: a verified commit of an agent with another committer" [llength [lsearch -all [events WARN] "* WARN t land/sig-committer signature warning, the land goes on: *: its committer is someone, and only owner commits for the agents"]] 1
+    set f [open $ghlog]; set t [read $f]; close $f
+    set said92 0; set said91 0
+    foreach part [split [string map [list "issue comment " \x01] $t] \x01] {
+        if {[string match "92 *land/sig-none: signature warning*" $part]} { set said92 1 }
+        if {[string match "91 *signature warning*" $part]} { set said91 1 }
+    }
+    check "signatures: the comment on the issue has the warning" [list $said92 $said91] {1 0}
+    # No answer of GitHub: the line says that no commit was checked.
+    sigBranch sig-gone 95 true valid my-ann\[bot\]
+    set f [open $facts w]; close $f
+    file rename -force $tmp/bin/gh $tmp/bin/gh.ok
+    wfile $tmp/bin/gh "#!/bin/sh\nexit 1\n"
+    file attributes $tmp/bin/gh -permissions 0755
+    lassign [dev lander once t] rc out
+    file rename -force $tmp/bin/gh.ok $tmp/bin/gh
+    check "signatures: no answer of GitHub" [list [onMain changes/sig-gone.md] [llength [lsearch -all [events WARN] "*land/sig-gone signatures not checked: GitHub did not answer for *"]]] {1 1}
 }
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }

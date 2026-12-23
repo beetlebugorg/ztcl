@@ -1,0 +1,1 @@
+- **The lander warns of commits that are not signed by an agent**: for each commit of a branch as pushed, GitHub must call its signature verified, its author must be the app of an agent, and its committer must be the owner. A land goes on, with one warning line in its log and in the comment on its issue.

@@ -20,6 +20,14 @@
 #   agents  the start of the names of the GitHub Apps of the agents, such as
 #           "beetlebug-". The author of a commit can be such an agent too,
 #           with the owner as the co-author (default "": no agent)
+#   signatures
+#           "soft": warn of each commit of a branch that GitHub does not
+#           call signed by an agent (tools/dev/lander/signatures.tcl);
+#           the branch lands all the same (default "": no check)
+#   committer
+#           the account on GitHub of the committer of each commit of an
+#           agent, the owner; with signatures soft, another committer
+#           gives a warning (default "": no check of the committer)
 #
 # A missing key takes its default. dev::lander::setting NAME gives a value.
 
@@ -40,7 +48,7 @@ proc dev::lander::loadSettings {} {
     variable settingsTime
     set work [file join [dev::path] .dev lander]
     set s [dict create work $work events "" next "the next release" \
-        repos [dict create ztcl [dev::path]] ignore {} identity "" agents ""]
+        repos [dict create ztcl [dev::path]] ignore {} identity "" agents "" signatures "" committer ""]
     set f [settingsFile]
     set settingsTime ""
     if {$f ne "" && [file exists $f]} {
