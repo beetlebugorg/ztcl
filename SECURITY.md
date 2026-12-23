@@ -73,15 +73,15 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 
 These unit tests prove that the commands are absent by default:
 
-- `the optional commands are absent by default` (`src/tests.zig`): `interp`, `clock`, `file`, `open`, `socket`, `exec`, `after`, `source`, `load`, `ztcl::open`, `ztcl::notify`, and the commands of Windows and macOS.
-- `socket accepts only loopback addresses by default` (`src/tests.zig`).
+- `the optional commands are absent by default` (`src/interp_tests.zig`): `interp`, `clock`, `file`, `open`, `socket`, `exec`, `after`, `source`, `load`, `ztcl::open`, `ztcl::notify`, and the commands of Windows and macOS.
+- `socket accepts only loopback addresses by default` (`src/sockets_tests.zig`).
 - `the default interpreter has no thread commands` (`src/thread_tests.zig`).
 - `the default interpreter has no ztcl::meter` and `the default interpreter has no ztcl::gc` (`src/meter_tests.zig`).
 - `vfs: zipfs is absent by default` (`src/vfs_tests.zig`).
 - `ztcl::pty is absent without exec` (`src/pty_tests.zig`) and `ztcl::watch is absent without file` (`src/watch_tests.zig`).
 - `cext: load needs the capability cext` (`src/cext/cext.zig`).
-- `ztcl::vm: the capability, the jail of its paths, and the limits` (`src/tests.zig`) and `ztcl::wasm::host: the family vm is absent by default` (`src/wasmrt/host_tests.zig`).
-- `info hostname gives localhost with no capability` (`src/tests.zig`).
+- `ztcl::vm: the capability, the jail of its paths, and the limits` (`src/vm_tests.zig`) and `ztcl::wasm::host: the family vm is absent by default` (`src/wasmrt/host_tests.zig`).
+- `info hostname gives localhost with no capability` (`src/interp_tests.zig`).
 
 ## Limits
 

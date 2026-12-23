@@ -19,6 +19,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const Interp = @import("interp/interp.zig").Interp;
+const tcl = @import("ztcl.zig");
 
 /// The result of `script` as text.
 pub fn eval(it: *Interp, script: []const u8) ![]const u8 {
@@ -110,3 +111,160 @@ pub fn sleep(_: ?*anyopaque, micros: i64) void {
 pub fn fakeEvents(it: *Interp) void {
     it.hosts.event = .{ .now = now, .sleep = sleep };
 }
+
+pub const Case = struct { []const u8, []const u8 };
+
+/// Runs each script in a new interpreter and compares the result. An
+/// expected text that starts with "!" is an error message.
+pub fn check(cases: []const Case) !void {
+    for (cases) |c| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.compute_limit = 10_000_000;
+        var got: []const u8 = undefined;
+        if (it.eval(c[0])) |v| {
+            got = try it.str(v);
+        } else |e| {
+            if (e != error.TclError) return e;
+            got = try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)});
+        }
+        std.testing.expectEqualStrings(c[1], got) catch |e| {
+            std.debug.print("script: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}
+
+pub fn collect(ctx: ?*anyopaque, bytes: []const u8) void {
+    const list: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
+    list.appendSlice(std.testing.allocator, bytes) catch {};
+}
+
+pub fn evalStr(it: *tcl.Interp, script: []const u8) ![]const u8 {
+    return it.str(try it.eval(script));
+}
+
+pub fn callCompact(it: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.Error!tcl.Value {
+    it.compact(&.{}, .{}) catch |e| switch (e) {
+        error.InterpBusy => return .{ .str = "busy" },
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+    return .{ .str = "done" };
+}
+
+/// Runs `script` in `it` and compares the result, or "!" and the message.
+pub fn expectCase(it: *tcl.Interp, script: []const u8, want: []const u8) !void {
+    const got = if (it.eval(script)) |v| try it.str(v) else |e| blk: {
+        if (e != error.TclError) return e;
+        break :blk try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)});
+    };
+    if (!std.mem.eql(u8, got, want)) {
+        std.debug.print("script: {s}\nwant: {s}\ngot:  {s}\n", .{ script, want, got });
+        return error.TestUnexpectedResult;
+    }
+}
+
+pub const WinFs = struct {
+    pub const H = ?*anyopaque;
+    pub extern "kernel32" fn CreateDirectoryW(name: [*:0]const u16, security: ?*anyopaque) callconv(.winapi) i32;
+    pub extern "kernel32" fn RemoveDirectoryW(name: [*:0]const u16) callconv(.winapi) i32;
+    pub extern "kernel32" fn DeleteFileW(name: [*:0]const u16) callconv(.winapi) i32;
+    pub extern "kernel32" fn CreateFileW(name: [*:0]const u16, access: u32, share: u32, security: ?*anyopaque, disposition: u32, flags: u32, template: H) callconv(.winapi) H;
+    pub extern "kernel32" fn CloseHandle(h: H) callconv(.winapi) i32;
+    pub extern "kernel32" fn WriteFile(h: H, buf: [*]const u8, n: u32, put: *u32, over: ?*anyopaque) callconv(.winapi) i32;
+    pub extern "kernel32" fn ReadFile(h: H, buf: [*]u8, n: u32, got: *u32, over: ?*anyopaque) callconv(.winapi) i32;
+    pub extern "kernel32" fn DeviceIoControl(h: H, code: u32, in: ?*const anyopaque, in_len: u32, out: ?*anyopaque, out_len: u32, got: *u32, over: ?*anyopaque) callconv(.winapi) i32;
+    pub extern "kernel32" fn GetFullPathNameW(name: [*:0]const u16, size: u32, buf: [*]u16, file: ?*?[*]u16) callconv(.winapi) u32;
+    pub extern "kernel32" fn GetShortPathNameW(name: [*:0]const u16, buf: [*]u16, size: u32) callconv(.winapi) u32;
+    pub extern "kernel32" fn GetFileAttributesW(name: [*:0]const u16) callconv(.winapi) u32;
+    pub extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) u32;
+    pub extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
+    pub const bad: H = @ptrFromInt(~@as(usize, 0));
+
+    pub fn w(a: std.mem.Allocator, text: []const u8) ![:0]u16 {
+        return std.unicode.utf8ToUtf16LeAllocZ(a, text);
+    }
+
+    pub fn writeNew(a: std.mem.Allocator, path: []const u8, text: []const u8) !void {
+        const h = CreateFileW((try w(a, path)).ptr, 0x4000_0000, 0, null, 2, 0x80, null);
+        if (h == bad) return error.TestUnexpectedResult;
+        defer _ = CloseHandle(h);
+        var put: u32 = 0;
+        if (WriteFile(h, text.ptr, @intCast(text.len), &put, null) == 0) return error.TestUnexpectedResult;
+    }
+
+    pub fn readAll(a: std.mem.Allocator, path: []const u8, buf: []u8) ![]u8 {
+        const h = CreateFileW((try w(a, path)).ptr, 0x8000_0000, 7, null, 3, 0x80, null);
+        if (h == bad) return error.TestUnexpectedResult;
+        defer _ = CloseHandle(h);
+        var got: u32 = 0;
+        if (ReadFile(h, buf.ptr, @intCast(buf.len), &got, null) == 0) return error.TestUnexpectedResult;
+        return buf[0..got];
+    }
+
+    /// A junction at `link` to the absolute folder `target`. It needs no
+    /// privilege.
+    pub fn junction(a: std.mem.Allocator, link: []const u8, target: []const u8) !void {
+        const wl = try w(a, link);
+        if (CreateDirectoryW(wl.ptr, null) == 0) return error.TestUnexpectedResult;
+        // GENERIC_WRITE, with BACKUP_SEMANTICS and OPEN_REPARSE_POINT.
+        const h = CreateFileW(wl.ptr, 0x4000_0000, 0, null, 3, 0x0200_0000 | 0x0020_0000, null);
+        if (h == bad) return error.TestUnexpectedResult;
+        defer _ = CloseHandle(h);
+        const sub = try w(a, try std.fmt.allocPrint(a, "\\??\\{s}", .{target}));
+        const sub_bytes: u16 = @intCast(sub.len * 2);
+        var data: [2048]u8 align(4) = @splat(0);
+        std.mem.writeInt(u32, data[0..4], 0xA000_0003, .little);
+        std.mem.writeInt(u16, data[4..6], 8 + sub_bytes + 2 + 2, .little);
+        std.mem.writeInt(u16, data[8..10], 0, .little);
+        std.mem.writeInt(u16, data[10..12], sub_bytes, .little);
+        std.mem.writeInt(u16, data[12..14], sub_bytes + 2, .little);
+        std.mem.writeInt(u16, data[14..16], 0, .little);
+        @memcpy(data[16..][0..sub_bytes], std.mem.sliceAsBytes(sub));
+        var got: u32 = 0;
+        if (DeviceIoControl(h, 0x0009_00A4, &data, 8 + 8 + @as(u32, sub_bytes) + 4, null, 0, &got, null) == 0) return error.TestUnexpectedResult;
+    }
+};
+
+/// `form` with `@o` as the letter `o` and `@d` as the letter `d`.
+pub fn subst(a: std.mem.Allocator, form: []const u8, o: u8, d: u8) ![]const u8 {
+    const x = try std.mem.replaceOwned(u8, a, form, "@o", &.{o});
+    return std.mem.replaceOwned(u8, a, x, "@d", &.{d});
+}
+
+/// The temporary folder of the tests. On macOS /tmp is a symlink, and
+/// the root folder of a jail must be a path with no symlink.
+pub const tmp_base = if (@import("builtin").os.tag == .macos) "/private/tmp" else "/tmp";
+
+/// Makes a fresh folder in /tmp for a test. The caller removes it.
+pub fn tmpFolder(buf: *[64:0]u8, what: []const u8) ![:0]const u8 {
+    const linux = tcl.sys.os;
+    const z = try std.fmt.bufPrintSentinel(buf, "{s}/ztcl-{s}-{d}", .{ tmp_base, what, linux.getpid() }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(linux.AT.FDCWD, z, 0o700)));
+    return z;
+}
+
+/// Removes a test folder with `rm -rf`, from the host.
+pub fn removeFolder(path: []const u8) void {
+    var it: tcl.Interp = undefined;
+    it.init(std.testing.allocator) catch return;
+    defer it.deinit();
+    it.allow(@backingInt(tcl.interp.Capability.exec)) catch return;
+    it.hosts.exec = .{ .allow = &.{"rm"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    const script = std.fmt.allocPrint(it.alloc(), "exec rm -rf -- {{{s}}}", .{path}) catch return;
+    _ = it.eval(script) catch {};
+}
+
+/// Writes zeros on the native stack below the caller, so that no old
+/// word of a call that returned looks like a pointer to the collector.
+pub noinline fn scrubStack() void {
+    var buf: [256 * 1024]u8 = undefined;
+    @memset(@as(*volatile [256 * 1024]u8, &buf), 0);
+}
+
+pub fn bgNow(_: ?*anyopaque) i64 {
+    return 0;
+}
+
+pub fn bgSleep(_: ?*anyopaque, _: i64) void {}

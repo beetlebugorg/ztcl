@@ -7,6 +7,12 @@
 
 const std = @import("std");
 const interp = @import("interp/interp.zig");
+const tcl = @import("ztcl.zig");
+const testkit = @import("testkit.zig");
+const tmpFolder = testkit.tmpFolder;
+const removeFolder = testkit.removeFolder;
+const bgNow = testkit.bgNow;
+const bgSleep = testkit.bgSleep;
 const Interp = interp.Interp;
 
 test "event: vwait of a host that runs the events names the variable" {
@@ -166,4 +172,171 @@ test "event: an event script that deletes its interpreter leaves the vwait of th
     try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {interp create d; d alias die die; d eval die; set x 1}}; wait"));
     if (@import("coro.zig").supported)
         try std.testing.expectEqualStrings("0 {} 0", try tk.eval(&it, "child; k eval {after 1 {coroutine c apply {{} {die; set x 1}}}}; wait"));
+}
+
+test "timer of Tcl 9.1: in, idle, cancel, info, sleep, and the errors" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {timer in 1 ms x}")));
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("b a", try it.str(try it.eval("timer in 20 ms {set done 1}; timer in 2 ms {lappend l a}; timer in 1 ms {lappend l b}; vwait done; set l")));
+    try std.testing.expectEqualStrings("1 {event \"nope\" doesn't exist}", try it.str(try it.eval("list [catch {timer info nope} m] $m")));
+    try std.testing.expectEqualStrings("{x idle} 1 {}", try it.str(try it.eval("set id [timer idle x]; set i [timer info $id]; timer cancel $id; list $i [catch {timer cancel} m] [timer info]")));
+    try std.testing.expectEqualStrings("{wrong # args: should be \"timer cancel id|script\"} {bad unit \"bla\": must be us, microseconds, milliseconds, ms, s, or seconds} {unknown or ambiguous subcommand \"x\": must be at, cancel, idle, in, info, or sleep}", try it.str(try it.eval("list [catch {timer cancel} a; set a] [catch {timer in 0 bla x} b; set b] [catch {timer x} c; set c]")));
+    try std.testing.expectEqualStrings("monotonic", try it.str(try it.eval("lindex [timer info [timer in 1 s x]] 1")));
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("timer sleep for 3; update; timer sleep for 1 us; llength [list]")));
+}
+
+test "the event loop runs timers and idle scripts in order" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+    _ = it.eval("after 10 {set x 1}") catch {};
+    try std.testing.expectEqualStrings("the embedder gave no event clock", try it.str(it.result));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    try std.testing.expectEqualStrings("c a b", try it.str(try it.eval("after 20 {lappend l b; set done 1}; after 10 {lappend l a}; after idle {lappend l c}; vwait done; set l")));
+    // The clock of the test moved only through the sleep callback.
+    try std.testing.expectEqual(@as(i64, 20_000), testkit.clock);
+    try std.testing.expectEqualStrings("can't wait for variable \"never\": would wait forever", try it.str(try it.eval("catch {vwait never} m; set m")));
+    try std.testing.expectEqualStrings("1 {}", try it.str(try it.eval("set id [after 5 {set y 1}]; set n [llength [after info]]; after cancel $id; list $n [after info]")));
+    try std.testing.expectEqualStrings("boom", try it.str(try it.eval("proc bgerror {m} {set ::got $m}; after 0 {error boom}; vwait got; set got")));
+    // A child uses the loop of its parent, and its events end with it.
+    try std.testing.expectEqualStrings("2 0", try it.str(try it.eval("interp create c; c eval {after 1 {set z 2}}; update; after 1; update; set r [c eval {set z}]; c eval {after 1000 {set q 1}}; interp delete c; list $r [llength [after info]]")));
+    try std.testing.expectEqualStrings("{} {}", try it.str(try it.eval("interp create -safe s; list [s eval {info commands socket}] [s eval {info commands exec}]")));
+    // An event script and an error handler can delete their interpreter.
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create d; interp alias d kill {} interp delete d; d eval {after 0 kill; after 0 {set never 1}}; update; interp exists d")));
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create e; interp alias e kill {} interp delete e; e eval {proc bgerror {m} {kill}; after 0 {error x}}; update; update; interp exists e")));
+    // After a failed bgerror, the hidden one sees the errorCode of the
+    // background error (event-7.7).
+    try std.testing.expectEqualStrings("foo NONE", try it.str(try it.eval("set ::r {}; interp create -safe h; h alias result ::lappend ::r; h eval {proc bgerror m {result $m $::errorCode}}; h hide bgerror; h eval {proc bgerror m {error bar soom baz}}; h eval {after 0 error foo}; update; interp delete h; set ::r")));
+    // A long delay does not overflow.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("set id [after 99999999999999 {set z 1}]; after cancel $id; llength [list $id]")));
+}
+
+test "vwait returns after each handler that sets its variable, as Tcl_DoOneEvent" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "vwait");
+    defer removeFolder(dir);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.event));
+    try tcl.fsroot.setHost(&it);
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // A file is always readable, so the three handlers are ready at the
+    // first check: each vwait ends after one of them.
+    const script = try std.fmt.allocPrint(it.alloc(),
+        \\set p {{{s}/data}}
+        \\close [open $p w]
+        \\proc hit i {{fileevent $::f($i) readable {{}}; set ::x $i}}
+        \\foreach i {{1 2 3}} {{set f($i) [open $p]; fileevent $f($i) readable [list hit $i]}}
+        \\set r {{}}
+        \\foreach i {{1 2 3}} {{vwait x; lappend r $x}}
+        \\foreach i {{1 2 3}} {{close $f($i)}}
+        \\set r
+    , .{dir});
+    try std.testing.expectEqualStrings("1 2 3", try it.str(try it.eval(script)));
+}
+
+test "background error with no event capability: bgerror runs (ztk#1545)" {
+    // A callback of another capability, such as the accept command of
+    // `socket -server`, can fail with no `::tcl::Bgerror`.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expect(it.findCommand("::tcl::Bgerror") == null);
+    it.hosts.event = .{ .now = bgNow, .sleep = bgSleep };
+    _ = try it.eval("proc bgerror {m} {set ::got [list $m $::errorCode]}");
+    const c = try @import("cmds.zig").runCaught(&it, it.scriptOfText("error boom {} {X Y}"));
+    try tcl.event.background(&it, c);
+    _ = try tcl.event.doOne(&it, false, false);
+    try std.testing.expectEqualStrings("boom {X Y}", try it.str(try it.eval("set ::got")));
+}
+
+test "background error with no bgerror goes to the stderr of the embedder (event-7.5)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.hosts.event = .{ .now = bgNow, .sleep = bgSleep };
+    var outs: [2]std.ArrayList(u8) = .{ .empty, .empty };
+    defer for (&outs) |*o| o.deinit(std.testing.allocator);
+    const W = struct {
+        fn out(ctx: ?*anyopaque, b: []const u8) void {
+            const l: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
+            l.appendSlice(std.testing.allocator, b) catch {};
+        }
+    };
+    it.output = .{ .ctx = &outs[0], .write = W.out, .err = W.out, .err_ctx = &outs[1] };
+    const c = try @import("cmds.zig").runCaught(&it, it.scriptOfText("error hello"));
+    try tcl.event.background(&it, c);
+    _ = try tcl.event.doOne(&it, false, false);
+    try std.testing.expectEqualStrings("", outs[0].items);
+    try std.testing.expect(std.mem.startsWith(u8, outs[1].items, "hello\n"));
+}
+
+test "vwait of 9.1 takes the options of TIP 455" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        .{ "after 5 {set ::a 1}; vwait -timeout 100 ::a", "95" },
+        .{ "vwait -timeout 10 ::never", "-1" },
+        .{ "after 5 {set ::b 1}; after 7 {set ::c 1}; vwait -extended -all -timeout 100 ::c ::b", "variable ::b variable ::c timeleft 93" },
+        .{ "after 5 {set ::d 1}; vwait -extended -variable ::d", "variable ::d" },
+        // Two variables set in one pass of the loop come in the order of
+        // their sets, not in the order of the arguments (ztcl#2380).
+        .{ "after 0 {set ::p 1}; after 0 {set ::q 1}; vwait -extended -all ::q ::p", "variable ::p variable ::q" },
+        .{ "after 0 {set ::q 2; set ::p 2}; vwait -extended -all ::p ::q", "variable ::q variable ::p" },
+        // With no -all, each variable of the pass that ends the wait, as
+        // in Tcl 9.1.
+        .{ "after 0 {set ::q 3; set ::p 3}; vwait -extended ::p ::q", "variable ::q variable ::p" },
+        .{ "after idle {set ::e 1}; vwait -noidleevents -timeout 3 ::e", "-1" },
+        .{ "update; set ::e", "1" },
+        .{ "vwait -extended -timeout 0", "" },
+        .{ "catch {vwait -all -timeout 5} m; list $m $::errorCode", "{} NONE" },
+        .{ "catch {vwait -timeout -1 ::x} m; list $m $::errorCode", "{timeout must be positive} {TCL EVENT NEGTIME}" },
+        .{ "catch {vwait -notimerevents -timeout 5 ::x} m; set ::errorCode", "TCL EVENT NO_TIME" },
+        .{ "catch {vwait -nofileevents -notimerevents -noidleevents -nowindowevents ::x} m; set ::errorCode", "TCL EVENT NO_SOURCES" },
+        .{ "catch {vwait -no ::x} m; set ::errorCode", "TCL LOOKUP INDEX option -no" },
+        // An option with no value after it is a name.
+        .{ "after 1 {set ::-timeout 1}; vwait -timeout", "" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectError(error.TclError, it.eval("vwait -timeout 1 ::x"));
+}
+
+test "vwait of 9.1 runs the step of the host in place of the loop of ztcl" {
+    const Host = struct {
+        var steps: u32 = 0;
+        fn step(_: ?*anyopaque, x: *tcl.Interp) tcl.Error!bool {
+            steps += 1;
+            if (steps == 3) _ = try x.eval("set ::x 1");
+            return true;
+        }
+    };
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    try it.setTclVersion(.v9_1);
+    it.hosts.event = .{ .now = bgNow, .sleep = bgSleep, .step = Host.step };
+    try std.testing.expectEqualStrings("variable x", try it.str(try it.eval("vwait -extended x")));
+    try std.testing.expectEqual(@as(u32, 3), Host.steps);
 }

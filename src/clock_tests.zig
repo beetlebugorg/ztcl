@@ -367,3 +367,205 @@ test "-locale system on Windows has the formats of the Control Panel (#2612)" {
         \\string equal [clock format 0 -timezone :UTC -locale system -format %x] [clock format 0 -timezone :UTC -format %x]
     ));
 }
+
+fn fixedClock(_: ?*anyopaque) i64 {
+    return 86_400_000_000;
+}
+
+test "clock reads the time only from the host callback" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.hosts.clock = null;
+    _ = it.eval("clock seconds") catch {};
+    try std.testing.expectEqualStrings("the embedder gave no clock", try it.str(it.result));
+    it.hosts.clock = .{ .now = fixedClock };
+    try std.testing.expectEqualStrings("86400", try it.str(try it.eval("clock seconds")));
+    try std.testing.expectEqualStrings("1970-01-02", try it.str(try it.eval("clock format [clock seconds] -format %Y-%m-%d -gmt 1")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {clock format 0 -timezone :../../etc/passwd}")));
+}
+
+/// TZif data of one zone with no transitions: EST, five hours west.
+const est_tzif = "TZif" ++ "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" ++ "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" ++
+    "\x00\x00\x00\x01" ++ "\x00\x00\x00\x04" ++ "\xff\xff\xb9\xb0\x00\x00" ++ "EST\x00";
+
+fn estZone(_: ?*anyopaque, _: std.mem.Allocator) ?[]const u8 {
+    return est_tzif;
+}
+
+fn estNamed(_: ?*anyopaque, name: []const u8, _: std.mem.Allocator) ?[]const u8 {
+    return if (std.mem.eql(u8, name, "Test/East")) est_tzif else null;
+}
+
+test "clock gives the local zone as tclsh does" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    const f = "clock format 0 -format {%H %Z}";
+    // No zone of the system: UTC.
+    it.hosts.clock = .{ .now = fixedClock };
+    try std.testing.expectEqualStrings("00 UTC", try it.str(try it.eval(f)));
+    // The zone of the system names %Z; :localtime gives the offset.
+    it.hosts.clock = .{ .now = fixedClock, .local = estZone, .zone = estNamed };
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f)));
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f ++ " -timezone {}")));
+    try std.testing.expectEqualStrings("19 -0500", try it.str(try it.eval(f ++ " -timezone :localtime")));
+    // A zone name with no colon.
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f ++ " -timezone Test/East")));
+    // env(TZ), and env(TCL_TZ) before it.
+    try std.testing.expectEqualStrings("09 JST", try it.str(try it.eval("set env(TZ) JST-9; " ++ f)));
+    try std.testing.expectEqualStrings("01 CET", try it.str(try it.eval("set env(TCL_TZ) CET-1; " ++ f)));
+    // A TCL_TZ that names no zone gives :localtime, which follows TZ.
+    try std.testing.expectEqualStrings("09 +0900", try it.str(try it.eval("set env(TCL_TZ) bogus/x; " ++ f)));
+    // An empty value counts as none.
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval("set env(TCL_TZ) {}; set env(TZ) {}; " ++ f)));
+}
+
+test "clock scan -validate of Tcl 9.1" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.hosts.clock = .{ .now = fixedClock };
+    const probe =
+        \\proc p {args} {
+        \\    set r [catch {clock scan {*}$args} m o]
+        \\    if {$r} {return [list $m [dict get $o -errorcode]]}
+        \\    return $m
+        \\}
+    ;
+    _ = try it.eval(probe);
+    const cases = [_][2][]const u8{
+        .{ "p 2016-02-30 -format %Y-%m-%d -gmt 1", "{unable to convert input string: invalid day} {CLOCK invInpStr day}" },
+        .{ "p 2016-02-30 -format %Y-%m-%d -gmt 1 -valid 0", "1456790400" },
+        .{ "p 24:00:00 -base 0 -gmt 1 -format %H:%M:%S", "86400" },
+        .{ "p 24:00:01 -base 0 -gmt 1 -format %H:%M:%S", "{unable to convert input string: invalid time} {CLOCK invInpStr time}" },
+        .{ "p {13:00 am} -base 0 -gmt 1", "{unable to convert input string: invalid time (hour)} {CLOCK invInpStr hour}" },
+        .{ "p 23:70 -base 0 -gmt 1", "{unable to convert input string: invalid time (minutes)} {CLOCK invInpStr minutes}" },
+        .{ "p 13/13/2017 -gmt 1", "{unable to convert input string: invalid month} {CLOCK invInpStr month}" },
+        .{ "p {Sat Jan 02 00:00:00 1970} -gmt 1", "{unable to convert input string: invalid day of week} {CLOCK invInpStr {day of week}}" },
+        .{ "p 2017-366 -format %Y-%j -gmt 1", "{unable to convert input string: invalid day of year} {CLOCK invInpStr {day of year}}" },
+        .{ "p {2026-03-08 02:30} -format {%Y-%m-%d %H:%M} -timezone EST5EDT,M3.2.0,M11.1.0", "{unable to convert input string: invalid time (does not exist in this time-zone)} {CLOCK invInpStr out-of-time}" },
+        .{ "p {2026-03-08 03:30} -format {%Y-%m-%d %H:%M} -timezone EST5EDT,M3.2.0,M11.1.0", "1772955000" },
+    };
+    // Tcl 8.6 has no -validate: each scan gives a time.
+    try std.testing.expectEqualStrings("{bad option \"-valid\", must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption -valid}", try it.str(try it.eval("p 1 -valid 1")));
+    try std.testing.expectEqualStrings("1456790400", try it.str(try it.eval("p 2016-02-30 -format %Y-%m-%d -gmt 1")));
+    it.tcl = .v9_1;
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
+fn buildZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 {
+    return tcl.tzdata.lookup(a, tcl.tzdata.data, name) catch null;
+}
+
+test "clock reads the zones of the build, also after the last change of a slim file" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.hosts.clock = .{ .now = fixedClock, .zone = buildZone };
+    // Each line as tclsh 8.6.16 gives it. A slim file has the transitions
+    // up to the last change of the rules of its zone, and the rule of its
+    // footer gives the later times: 2030 and 2045 come from the footer.
+    const want =
+        \\Europe/Berlin -2422054408 1893-04-01 00:06:32 +0100 CET
+        \\Europe/Berlin 646790400 1990-07-01 02:00:00 +0200 CEST
+        \\Europe/Berlin 662688000 1991-01-01 01:00:00 +0100 CET
+        \\Europe/Berlin 1909008000 2030-06-30 02:00:00 +0200 CEST
+        \\Europe/Berlin 1924905600 2030-12-31 01:00:00 +0100 CET
+        \\Europe/Berlin 2382220800 2045-06-28 02:00:00 +0200 CEST
+        \\Europe/Berlin 2397945600 2045-12-27 01:00:00 +0100 CET
+        \\America/New_York -2422054408 1893-03-31 18:06:32 -0500 EST
+        \\America/New_York 646790400 1990-06-30 20:00:00 -0400 EDT
+        \\America/New_York 662688000 1990-12-31 19:00:00 -0500 EST
+        \\America/New_York 1909008000 2030-06-29 20:00:00 -0400 EDT
+        \\America/New_York 1924905600 2030-12-30 19:00:00 -0500 EST
+        \\America/New_York 2382220800 2045-06-27 20:00:00 -0400 EDT
+        \\America/New_York 2397945600 2045-12-26 19:00:00 -0500 EST
+        \\Australia/Sydney -2422054408 1893-04-01 09:11:24 +100452 LMT
+        \\Australia/Sydney 646790400 1990-07-01 10:00:00 +1000 AEST
+        \\Australia/Sydney 662688000 1991-01-01 11:00:00 +1100 AEDT
+        \\Australia/Sydney 1909008000 2030-06-30 10:00:00 +1000 AEST
+        \\Australia/Sydney 1924905600 2030-12-31 11:00:00 +1100 AEDT
+        \\Australia/Sydney 2382220800 2045-06-28 10:00:00 +1000 AEST
+        \\Australia/Sydney 2397945600 2045-12-27 11:00:00 +1100 AEDT
+        \\Asia/Kolkata -2422054408 1893-04-01 04:27:42 +052110 MMT
+        \\Asia/Kolkata 646790400 1990-07-01 05:30:00 +0530 IST
+        \\Asia/Kolkata 662688000 1991-01-01 05:30:00 +0530 IST
+        \\Asia/Kolkata 1909008000 2030-06-30 05:30:00 +0530 IST
+        \\Asia/Kolkata 1924905600 2030-12-31 05:30:00 +0530 IST
+        \\Asia/Kolkata 2382220800 2045-06-28 05:30:00 +0530 IST
+        \\Asia/Kolkata 2397945600 2045-12-27 05:30:00 +0530 IST
+    ;
+    const got = try it.str(try it.eval(
+        \\set out {}
+        \\foreach z {Europe/Berlin America/New_York Australia/Sydney Asia/Kolkata} {
+        \\    foreach t {-2422054408 646790400 662688000 1909008000 1924905600 2382220800 2397945600} {
+        \\        lappend out "$z $t [clock format $t -timezone :$z -format {%Y-%m-%d %H:%M:%S %z %Z}]"
+        \\    }
+        \\}
+        \\join $out \n
+    ));
+    try std.testing.expectEqualStrings(want, got);
+    // A link and a name that the data does not have.
+    try std.testing.expectEqualStrings("EDT", try it.str(try it.eval("clock format 1909008000 -timezone :US/Eastern -format %Z")));
+    try std.testing.expectEqualStrings("1 {time zone \":Foo/Bar\" not found}", try it.str(try it.eval("list [catch {clock format 0 -timezone :Foo/Bar} m] $m")));
+}
+
+/// The names of `%Z` for Dubai, Sao Paulo, Kathmandu, a rule of the
+/// script, an offset, and Antarctica/Troll in 1950, with the zone data of
+/// the build and the form `names`.
+fn zoneNames(names: @import("clock.zig").Names) ![]const u8 {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.hosts.clock = .{ .now = fixedClock, .zone = buildZone, .names = names };
+    const got = try it.str(try it.eval(
+        \\set out {}
+        \\foreach spec {:Asia/Dubai :America/Sao_Paulo :Asia/Kathmandu <+04>-4 +04} {
+        \\    lappend out [clock format 1910347200 -timezone $spec -format %Z]
+        \\}
+        \\lappend out [clock format -631152000 -timezone :Antarctica/Troll -format %Z]
+        \\join $out " "
+    ));
+    return std.testing.allocator.dupe(u8, got);
+}
+
+test "clock gives a numeric zone name with its minutes as tclsh on Windows does" {
+    // tclsh 8.6.16 and 9.0.4 on Windows read the zone data of their
+    // library: +0400 for Dubai. -00, a rule of the script, and a name
+    // with minutes stay.
+    const got = try zoneNames(.tcl);
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("+0400 -0300 +0545 +04 +04 -00", got);
+}
+
+test "clock gives a numeric zone name as the data has it as tclsh on Linux does" {
+    // tclsh 8.6.16 on Linux reads the zoneinfo of the system: +04.
+    const got = try zoneNames(.data);
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("+04 -03 +0545 +04 +04 -00", got);
+}
+
+test "clock add takes weekdays and unit prefixes in 9.1, and the exact unit in 8.6" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        // 1385164800 is Saturday 2013-11-23 00:00 UTC.
+        .{ "clock add 1385164800 1 weekday -gmt 1", "1385337600" },
+        .{ "clock add 1385164800 -1 weekdays -gmt 1", "1384992000" },
+        .{ "clock add 1385164800 0 weekdays -gmt 1", "1385164800" },
+        .{ "clock add 1385164800 5 weekdays -gmt 1", "1385683200" },
+        .{ "clock add 0 1 h 1 week -gmt 1", "608400" },
+        .{ "catch {clock add 0 1 w -gmt 1} m; list $m $::errorCode", "{ambiguous unit \"w\": must be years, months, week, weeks, days, weekdays, hours, minutes, or seconds} {TCL LOOKUP INDEX unit w}" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("{unknown unit \"Days\", must be  years, months, weeks, days, hours, minutes or seconds} {CLOCK badUnit Days}", try it.str(try it.eval("catch {clock add 0 1 Days -gmt 1} m; list $m $::errorCode")));
+}

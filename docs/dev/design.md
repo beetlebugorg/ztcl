@@ -60,7 +60,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 | `jit/abi.zig`, `jit/tier1.zig`, `jit/tier1_x64.zig` | The registers, the driver, and the templates of tier 1. |
 | `jit/tests.zig` | The tests of the JIT. |
 | `main.zig` | The `ztcl` program. |
-| `tests.zig` | The tests of the language and the commands. |
+| `tests.zig` | The list of the files with unit tests. |
 | `wasm.zig` | The WebAssembly interface. |
 | `cext/cext.zig` | The capability `cext` of `-Dcext`: the shadow `Tcl_Interp` of C packages, `load`, and the call into C. |
 | `cext/stubs.zig`, `cext/slots.zig` | The four stubs tables of Tcl 8.6, built at compile time from the slot list and the group files. |
