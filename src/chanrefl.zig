@@ -314,6 +314,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     c.* = .{ .name = name, .fd = -1, .readable = readable, .writable = writable, .mem = true };
     const r = try a.create(Refl);
     r.* = .{ .owner = it, .c = c, .prefix = prefix, .methods = methods };
+    r.drv.seeks = r.has(.seek);
     c.drv = &r.drv;
     c.filter = &r.filter;
     try it.chans.table.put(a, name, c);

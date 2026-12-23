@@ -160,3 +160,29 @@ test {seek and tell with a place past the range of a wide integer} {
     close $c
     set out
 } {9223372036854775807 1 {error during seek on "C": invalid argument}} -allow channels -ztcl {the sum in tclsh wraps}
+
+# A channel that can seek has one place for its reads and its writes, so a
+# read writes the output first. With no `seek`, the output waits for a flush.
+foreach {seek want} {seek {{write read} {write read}} {} {read {read write}}} {
+    test "a read of a channel of a handler, with the method {$seek} (#2618)" [string map [list SEEK $seek] {
+        proc h {op c args} {
+            lappend ::log $op
+            switch $op {
+                initialize {return {initialize finalize watch read write SEEK}}
+                read {return "abc\n"}
+                write {return [string length [lindex $args 0]]}
+                seek {return 0}
+            }
+        }
+        set c [chan create {read write} h]
+        fconfigure $c -translation lf -buffering full
+        set log {}
+        puts $c out
+        gets $c
+        set before $log
+        flush $c
+        set r [list $before $log]
+        close $c
+        set r
+    }] $want -allow channels
+}

@@ -76,6 +76,8 @@ pub const Layer = struct { drv: *Driver, filter: *Filter };
 
 pub const Driver = struct {
     vt: *const VTable,
+    /// The driver can seek, so the reads and the writes share one place.
+    seeks: bool = false,
     /// The last read had no data yet, and is not the end.
     again: bool = false,
     /// The last write ended with `EAGAIN`. The output waits for a write
@@ -1070,12 +1072,13 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
     c.wbuf.clearRetainingCapacity();
 }
 
-/// Writes the output before a read of the same channel. The reads and the
-/// writes of a file share one place, so the read must see the output. A
-/// pipe or a socket has two ways, and its output stays in the buffer until
-/// a flush, as in Tcl (io-36.1.1).
+/// Writes the output before a read of the same channel, when the channel
+/// can seek: its reads and its writes share one place, so the read must see
+/// the output. A pipe, a socket, and a channel of a handler with no `seek`
+/// have two ways, and their output stays in the buffer until a flush, as in
+/// Tcl (io-36.1.1).
 fn flushForRead(it: *Interp, c: *Channel) Error!void {
-    if (c.kind == .file or c.kind == .udp) try flushOut(it, c);
+    if (if (c.drv) |d| d.seeks else c.kind == .file or c.kind == .udp) try flushOut(it, c);
 }
 
 pub fn flushChannel(it: *Interp, c: *Channel) Error!void {
