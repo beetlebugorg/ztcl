@@ -410,7 +410,7 @@ pub fn build(b: *std.Build) void {
     b.step("h2-tls-test", "Run the tests of HTTP/2 over TLS").dependOn(&h2_tls_test.step);
     // The HTTP/1.1 parser and writer (#1393): the tests, and the fuzz run
     // in ReleaseSafe.
-    const http1_test = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+    const http1_test = b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/stdlib/http1/server.zig"),
         .target = target,
         .optimize = optimize,
