@@ -1133,6 +1133,18 @@ pub fn build(b: *std.Build) void {
     fuzz_run.addPassthruArgs();
     b.step("jit-fuzz", "Run the differential fuzzer of the JIT").dependOn(&fuzz_run.step);
 
+    // `zig build oom-fuzz -- FILE.tcl ...`: the scripts of the unit tests
+    // with one allocation after the other refused (ztcl#2613).
+    const oom_exe = b.addExecutable(.{ .name = "oom-fuzz", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/fuzz/oom-fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+    }) });
+    const oom_run = b.addRunArtifact(oom_exe);
+    oom_run.addPassthruArgs();
+    b.step("oom-fuzz", "Refuse each allocation of the scripts of the unit tests").dependOn(&oom_run.step);
+
     // `zig build vm-image-verify -- DIR`: the check of a guest image
     // release with the verifier of ztcl (tools/vm-image-verify).
     const vmiv_exe = b.addExecutable(.{ .name = "vm-image-verify", .root_module = b.createModule(.{

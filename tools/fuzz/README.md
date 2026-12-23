@@ -2,6 +2,17 @@
 
 The fuzzers of ztcl. A differential fuzzer runs the same input two ways and compares the results. Each fuzzer has a seed option. The seed of a failure gives the same input again. The Zig fuzzers run through their step of `build.zig`.
 
+## oom-fuzz.zig
+
+Runs each case of `tests/unit/*.tcl` again and again, and refuses its first allocation, then its second, and so on. After each run it checks the counters of the interpreter, the answer of a fixed second script, and that no byte is left after `deinit` (ztcl#2613). Run it after a change of code that allocates and changes a count or a list.
+
+```sh
+zig build oom-fuzz -- --max 60 tests/unit/procs.tcl
+zig build oom-fuzz -- --script N --at N --once --trace tests/unit/procs.tcl
+```
+
+The second line runs one case of a line `FAULT` and prints the stack of each block that is left. The top of the file has the other options.
+
 ## jit-fuzz.zig
 
 The differential fuzzer of the JIT. A seed gives one random Tcl program. The program runs in the interpreter and in each mode of the JIT, and each run must give the same result as the interpreter. A second pass runs it with a random compute limit and a random memory limit.
