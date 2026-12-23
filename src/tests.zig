@@ -6432,6 +6432,9 @@ test "a namespace that a script makes again while the old one runs (#2599)" {
         .{ "set log {}; oo::class create C {destructor {lappend ::log d}}; namespace eval n {proc w {} {yield}}; coroutine c n::w; namespace delete n; namespace eval n {proc p {} {namespace delete ::n}; C create o}; n::p; lappend log after; namespace eval n {C create o}; list $log [info object isa object n::o]", "{d after} 1", null },
         // A frame in a child that the old one made does not hold the new one.
         .{ "set log {}; namespace eval n {proc w {} {namespace delete ::n; namespace eval k {proc y {} {yield}}; k::y}}; coroutine c n::w; namespace eval n {proc p {} {}; trace add command p delete {apply {args {lappend ::log gone}}}}; namespace delete n; lappend log after; c; set log", "gone after", null },
+        // A child and its parent that both ended, and the child comes again.
+        .{ "namespace eval n {proc w {} {yield}; namespace eval k {proc w {} {yield}}}; coroutine c n::w; coroutine ck n::k::w; namespace delete n::k; namespace delete n; namespace eval n::k {proc fresh {} {return f}}; list [catch n::k::fresh r] $r [namespace exists n::k] [c] [ck] [n::k::fresh]", "0 f 1 {} {} f", null },
+        .{ "namespace eval n {proc w {} {yield}; namespace eval k {proc w {} {yield; v}; proc v {} {return old}}}; coroutine c n::w; coroutine ck n::k::w; namespace delete n::k; namespace delete n; namespace eval n::k::z {proc fresh {} {return f}}; c; list [ck] [n::k::z::fresh] [namespace children n] [info commands n::k::*]", "old f ::n::k {}", null },
         // An ended namespace with a coroutine in each: all end.
         .{ "for {set i 0} {$i < 5} {incr i} {namespace eval n {proc w {} {yield}}; coroutine c$i n::w; namespace delete n}; namespace eval n {proc q {} {return q}}; for {set i 0} {$i < 5} {incr i} {c$i}; list [n::q] [info commands n::*]", "q ::n::q", null },
     });

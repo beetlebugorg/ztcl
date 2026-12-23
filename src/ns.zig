@@ -1746,36 +1746,58 @@ pub fn known(it: *Interp, text: []const u8, space: []const u8) Error!bool {
 /// Makes a new namespace `space` while the ended one of the same name, or
 /// of a parent, still runs. The variables of the ended one leave the table:
 /// its frames keep the cells that they link to.
+///
+/// All ended namespaces with a name on the way to `space` start over at one
+/// time, from the first one that is not in the table. First each one gets
+/// what is its own, then the old names go, then the new namespaces come,
+/// the parents first.
 pub fn startOver(it: *Interp, space: []const u8) Allocator.Error!void {
     const a = it.alloc();
-    // The namespaces that this call makes. Two ended ones can have one
-    // name, each with its own frames.
-    var made: std.ArrayList([]const u8) = .empty;
-    // The namespaces that the scripts of the ended one made in it.
-    var kids: std.ArrayList([]const u8) = .empty;
-    for (it.spaces.dying.items) |*d| {
-        if (!within(space, d.name)) continue;
-        const mine = for (made.items) |m| {
-            if (eql(m, d.name)) break true;
-        } else false;
-        if (!mine) {
-            if (it.spaces.names.contains(d.name)) continue;
-            for (it.spaces.names.keys()) |k| if (within(k, d.name)) try kids.append(a, k);
-            try dropChildren(it, d.name);
-            clearVars(it, d.name, true);
-            const name = try a.dupe(u8, d.name);
-            _ = try it.addNs(name);
-            try made.append(a, name);
-        }
-        // One that ended before has its commands already.
-        if (d.old != null) continue;
-        var old: std.ArrayList(Dying.Member) = .empty;
+    const dying = it.spaces.dying.items;
+    var top: ?[]const u8 = null;
+    for (dying) |d| if (within(space, d.name) and !it.spaces.names.contains(d.name) and (top == null or d.name.len < top.?.len)) {
+        top = d.name;
+    };
+    if (top) |first| {
+        const olds = try a.alloc(std.ArrayList(Dying.Member), dying.len);
+        @memset(olds, .empty);
+        const kids = try a.alloc(std.ArrayList([]const u8), dying.len);
+        @memset(kids, .empty);
         var iter = it.commands.iterator();
-        while (iter.next()) |e| if (within(e.key_ptr.*, d.name) and !ofOlder(it, null, e.value_ptr.*)) try old.append(a, .{ .key = e.key_ptr.*, .cmd = e.value_ptr.* });
-        d.old = old;
-        d.names = try std.mem.concat(a, []const u8, &.{ d.names, kids.items });
+        while (iter.next()) |e| if (within(e.key_ptr.*, first) and !ofOlder(it, null, e.value_ptr.*)) {
+            if (ownerOf(dying, e.key_ptr.*)) |k| try olds[k].append(a, .{ .key = e.key_ptr.*, .cmd = e.value_ptr.* });
+        };
+        for (it.spaces.names.keys()) |n| if (within(n, first)) {
+            if (ownerOf(dying, n)) |k| try kids[k].append(a, n);
+        };
+        for (dying, olds, kids) |*d, old, made| {
+            if (d.old != null or !within(space, d.name) or d.name.len < first.len) continue;
+            d.old = old;
+            d.names = try std.mem.concat(a, []const u8, &.{ d.names, made.items });
+        }
+        try dropChildren(it, first);
+        clearVars(it, first, true);
+        // Each name on the way that an ended namespace had. `internNs`
+        // would give the ended one.
+        var at: usize = first.len;
+        while (true) {
+            const name = space[0..at];
+            if (!it.spaces.names.contains(name)) _ = try it.addNs(name);
+            if (at == space.len) return;
+            at = std.mem.indexOfPos(u8, space, at + 2, "::") orelse space.len;
+        }
     }
     _ = try it.internNs(space);
+}
+
+/// The ended namespace that owns `key`, a command or a namespace that is in
+/// the table: the one with the longest name that has no list yet.
+fn ownerOf(dying: []const Dying, key: []const u8) ?usize {
+    var best: ?usize = null;
+    for (dying, 0..) |d, k| if (d.old == null and within(key, d.name) and (best == null or d.name.len > dying[best.?].name.len)) {
+        best = k;
+    };
+    return best;
 }
 
 /// True when an ended namespace whose name a new one has holds a command:
