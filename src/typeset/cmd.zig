@@ -203,6 +203,8 @@ fn lookupRead(it: *Interp, v: Value) Error!*reader.Document {
     const r = switch (found.h) {
         .read => |r| r,
         .write => |d| blk: {
+            // An edit of a command of `open` can break a rule of PDF/A.
+            if (d.pdfa) return it.failCode("ZTCL PDF PDFA", "the document \"{s}\" is PDF/A, and the command needs a document of open: open the bytes of the document", .{try it.str(v)});
             const doc = d.toDocument() catch |e| return docError(it, e);
             const r: Read = .{ .doc = doc, .layer = d };
             (try state(it)).docs.items[found.index] = .{ .read = r };
@@ -392,6 +394,13 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
         } });
     }
     return out;
+}
+
+/// The value of `-pdfa`: true for `2b`, the one level that the writer has.
+fn pdfaLevel(it: *Interp, v: Value) Error!bool {
+    const s = try it.str(v);
+    if (std.ascii.eqlIgnoreCase(s, "2b")) return true;
+    return it.failWord("TCL LOOKUP INDEX level", s, "unknown PDF/A level \"{s}\": the level is 2b", .{s});
 }
 
 pub const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|annotations|annotate|annotset|annotdelete|delete ?arg ...?";
@@ -778,19 +787,35 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         return it.failWord("TCL LOOKUP INDEX key", k, "unknown key \"{s}\": the keys are Title, Author, Subject, and Keywords", .{k});
     }
     if (std.mem.eql(u8, sub, "bytes")) {
-        const usage = "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool?";
+        const usage = "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool? ?-pdfa level?";
         if (argv.len % 2 == 0) return it.wrongArgs(usage);
-        // -objectstreams, and the options of the encryption.
+        // -objectstreams, -pdfa, and the options of the encryption.
         var rest: std.ArrayList(Value) = .empty;
         var object_streams = false;
+        // -pdfa of `ztcl::typeset book` stays on, and this one is for this
+        // file only.
+        const book_pdfa = d.pdfa;
+        var pdfa = book_pdfa;
         var i: usize = 3;
         while (i < argv.len) : (i += 2) {
             if (std.mem.eql(u8, try it.str(argv[i]), "-objectstreams")) {
                 object_streams = try boolean(it, argv[i + 1]);
+            } else if (std.mem.eql(u8, try it.str(argv[i]), "-pdfa")) {
+                pdfa = try pdfaLevel(it, argv[i + 1]);
             } else try rest.appendSlice(it.alloc(), argv[i .. i + 2]);
         }
         const enc = try encryptOptions(it, rest.items);
-        const b = d.writeOpts(enc, object_streams) catch |e| return docError(it, e);
+        if (enc != null and pdfa) return it.failCode("ZTCL PDF PDFA", "the document is not PDF/A-2b: the file is encrypted", .{});
+        // The document has its own value again before the charge for the
+        // bytes: a callback of `interp limit` runs in the charge, and it
+        // can delete the document.
+        d.pdfa = pdfa;
+        const written = d.writeOpts(enc, object_streams);
+        d.pdfa = book_pdfa;
+        const b = written catch |e| return switch (e) {
+            error.NotPdfa => it.failCode("ZTCL PDF PDFA", "the document is not PDF/A-2b: {s}", .{d.broken}),
+            else => docError(it, e),
+        };
         defer gpa.free(b);
         try charge(it, b.len / 4096);
         return more.bytesValue(it, try it.alloc().dupe(u8, b));
@@ -813,7 +838,7 @@ fn typesetCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (std.mem.eql(u8, sub, "svg")) return cmdSvg(it, argv);
     if (std.mem.eql(u8, sub, "pages")) return cmdPages(it, argv);
     if (std.mem.eql(u8, sub, "font")) return cmdFont(it, argv);
-    if (std.mem.eql(u8, sub, "book")) return cmdBook(it, argv, "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?");
+    if (std.mem.eql(u8, sub, "book")) return cmdBook(it, argv, "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict? ?-pdfa level?");
     if (std.mem.eql(u8, sub, "epub")) return cmdEpub(it, argv, true);
     if (std.mem.eql(u8, sub, "html")) return cmdEpub(it, argv, false);
     if (std.mem.eql(u8, sub, "markdown")) {
@@ -1175,8 +1200,8 @@ fn parseColor(it: *Interp, v: Value) Error!layout.Rgb {
 /// `ztcl::typeset book doc -fonts dict ?-style dict? ?-run prefix? chapters`
 fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!Value {
     if (argv.len < 6) return it.wrongArgs(usage);
-    // Only book takes -front; markdown comes here with its own usage.
-    const book_opts = [_][]const u8{ "-fonts", "-style", "-run", "-front" };
+    // Only book takes -front and -pdfa; markdown comes here with its own usage.
+    const book_opts = [_][]const u8{ "-fonts", "-style", "-run", "-front", "-pdfa" };
     const o = try options(it, argv[4..], if (comptime std.mem.indexOf(u8, usage, "-front") != null) &book_opts else book_opts[0..3], usage);
     const d = try lookup(it, argv[2]);
     const fd = o[0] orelse return it.wrongArgs(usage);
@@ -1315,6 +1340,8 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
         }
         try chapters.append(a, .{ .name = try a.dupe(u8, try it.str(c[0])), .source = try a.dupe(u8, text), .number = @intCast(n), .images = images.items, .part = part });
     }
+    const level: ?Value = if (o.len > 4) o[4] else null;
+    if (level) |v| d.pdfa = try pdfaLevel(it, v);
     var rc: RunCtx = .{ .it = it, .prefix = if (o[2]) |r| try it.list(r) else &.{} };
     const runner: ?layout.Runner = if (o[2] != null) .{ .ctx = &rc, .run = runBlock } else null;
     var msgs: std.ArrayList(u8) = .empty;
@@ -1424,7 +1451,7 @@ fn encryptOptions(it: *Interp, opts: []const Value) Error!?pdf.Encrypt {
                     return it.failWord("TCL LOOKUP INDEX permission", name, "bad permission \"{s}\": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility", .{name});
                 try perms.append(it.alloc(), p);
             }
-        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encrypt, -objectstreams, -ownerpassword, -password, or -permissions", .{o});
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encrypt, -objectstreams, -ownerpassword, -password, -pdfa, or -permissions", .{o});
     }
     if (it.capabilities & @backingInt(interp.Capability.random) == 0)
         return it.failCode("ZTCL PDF CAPABILITY", "an encrypted file needs the capability random for its keys", .{});

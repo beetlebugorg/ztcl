@@ -66,6 +66,17 @@ pub fn maxOps(size: usize) usize {
     return @min(max_ops, base_ops +| ops_per_byte *| size);
 }
 
+/// A check of the glyphs of the set that the text shows, for PDF/A.
+pub const Check = struct {
+    /// The advance of each glyph in `hmtx`.
+    advances: []const u16,
+    broken: ?Broken = null,
+};
+
+/// The first glyph that is damaged, or whose width in the font program is
+/// more than 1 unit from its advance.
+pub const Broken = struct { gid: u16, width: ?f64 };
+
 /// A font that is damaged gives `BadFont` for one glyph, and `TooLarge`
 /// for the whole subset.
 const Inner = error{ OutOfMemory, BadFont, TooLarge, TooMuchWork };
@@ -228,8 +239,8 @@ fn charstring(a: Allocator, pen: *const Pen, width: ?f64, left: *usize) Inner![]
 /// for a font named `name`. The call pays for its work in `work`. With no
 /// units left the result is `error.TooMuchWork`, and past `maxOps` of the
 /// font it is `error.BadFont`. The caller frees the result.
-pub fn subset(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, work: *cff.Work) Error![]u8 {
-    return write(gpa, data, name, used_in, work) catch |e| switch (e) {
+pub fn subset(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, work: *cff.Work, check: ?*Check) Error![]u8 {
+    return write(gpa, data, name, used_in, work, check) catch |e| switch (e) {
         error.TooLarge => error.BadFont,
         else => |x| x,
     };
@@ -244,7 +255,7 @@ fn stopped(work: *const cff.Work) ?Inner {
     };
 }
 
-fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, work: *cff.Work) Inner![]u8 {
+fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bool, work: *cff.Work, check: ?*Check) Inner![]u8 {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
@@ -271,7 +282,12 @@ fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bo
     for (glyphs, 0..) |*g, i| {
         g.* = &.{14};
         if (i > 0 and !used_in[i]) continue;
-        const gid: u32 = @intCast(i);
+        const gid: u16 = @intCast(i);
+        // A glyph is damaged until its charstring is in the output.
+        var fault: ?Broken = .{ .gid = gid, .width = null };
+        defer if (check) |c| if (used_in.len > i and used_in[i] and c.broken == null) {
+            c.broken = fault;
+        };
         const fd = f.groupOf(gid);
         if (fd >= privates.len) continue;
         if (locals[fd].len == 0) {
@@ -291,6 +307,12 @@ fn write(gpa: Allocator, data: []const u8, name: []const u8, used_in: []const bo
             error.BadFont => continue,
             else => |x| return x,
         } else try f.charstrings.get(i);
+        fault = null;
+        if (check) |c| {
+            const width = if (t.width) |w| privates[fd].nominal_width + w else privates[fd].default_width;
+            const advance: f64 = @floatFromInt(if (i < c.advances.len) c.advances[i] else 0);
+            if (!(@abs(width - advance) <= 1)) fault = .{ .gid = gid, .width = width };
+        }
     }
 
     var o: Out = .{ .a = gpa, .limit = limit };
@@ -547,7 +569,7 @@ test "cff_subset: subroutines that call each other end the subset at the limit o
     const all = 1 << 40;
     var units: u64 = all;
     var work: cff.Work = .{ .units = &units };
-    try std.testing.expectError(error.BadFont, subset(a, data, "T", &used, &work));
+    try std.testing.expectError(error.BadFont, subset(a, data, "T", &used, &work, null));
     try std.testing.expect(work.stopped == .font);
     // The operators of the subset that ended with an error did count.
     const ops = (all - units) * cff.Work.per_unit;
@@ -559,7 +581,7 @@ test "cff_subset: subroutines that call each other end the subset at the limit o
     // the compute limit, and no unit is left.
     units = 1000;
     work = .{ .units = &units };
-    try std.testing.expectError(error.TooMuchWork, subset(a, data, "T", &used, &work));
+    try std.testing.expectError(error.TooMuchWork, subset(a, data, "T", &used, &work, null));
     try std.testing.expect(work.stopped == .units);
     try std.testing.expectEqual(@as(u64, 0), units);
 

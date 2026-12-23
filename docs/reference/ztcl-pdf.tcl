@@ -998,16 +998,16 @@ command ztcl::pdf {
     }
 
     subcommand bytes {
-        synopsis {ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-compress BOOLEAN?}
+        synopsis {ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-pdfa LEVEL? ?-compress BOOLEAN?}
         summary {Gives the bytes of the PDF file of a document, with the changes of a file of `open`, or encrypted with a password when an option asks for it.}
         description {
             Gives the whole file as a byte string, from `%PDF-1.7` to `%%EOF`. The document stays, so a script can add more pages and call `bytes` again. Write the bytes to a channel in binary mode, such as `open $path wb`.
 
-            Any of the four options encrypts the file with the standard security handler: each string and stream of the file has the encryption, and a reader asks for the password. An encrypted file needs the capability `random` for its keys, and two calls give different bytes. `ztcl-shell.wasm` has no entropy of the system, so an option of encryption gives an error there. A file with no option has no encryption, and the same document gives the same bytes.
+            Each of the options `-encrypt`, `-password`, `-ownerpassword`, and `-permissions` encrypts the file with the standard security handler: each string and stream of the file has the encryption, and a reader asks for the password. An encrypted file needs the capability `random` for its keys, and two calls give different bytes. `ztcl-shell.wasm` has no entropy of the system, so an option of encryption gives an error there. A file with none of them has no encryption, and the same document gives the same bytes.
 
             A link to a name with no `dest` is an error here.
 
-            Of a document of `open`, gives the file with the changes of `set`, `new`, `info`, `metadata`, and the commands of the pages, with the options `-incremental`, `-objectstreams`, and `-compress`. A full write keeps only the objects that the file reaches, so a removed page and what only it used go. An encrypted file stays encrypted, with its keys and passwords; the other options of encryption are for a document of `create`. A document of `create` takes `-objectstreams` too.
+            Of a document of `open`, gives the file with the changes of `set`, `new`, `info`, `metadata`, and the commands of the pages, with the options `-incremental`, `-objectstreams`, and `-compress`. A full write keeps only the objects that the file reaches, so a removed page and what only it used go. An encrypted file stays encrypted, with its keys and passwords; the other options of encryption are for a document of `create`. A document of `create` takes `-objectstreams` and `-pdfa` too.
         }
         returns {A byte string.}
         see {{ztcl::pdf delete} open puts}
@@ -1021,8 +1021,21 @@ command ztcl::pdf {
         error {ztcl::pdf bytes nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
         example {set e [ztcl::pdf bytes $doc -password secret]; catch {ztcl::pdf open $e}} 1
         example {ztcl::pdf pages [ztcl::pdf open $e -password secret]} 1
-        error {ztcl::pdf bytes $doc x} {wrong # args: should be "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool?"} {TCL WRONGARGS}
-        error {ztcl::pdf bytes $doc -x 1} {bad option "-x": must be -encrypt, -objectstreams, -ownerpassword, -password, or -permissions} {TCL LOOKUP INDEX option -x}
+        error {ztcl::pdf bytes $doc x} {wrong # args: should be "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool? ?-pdfa level?"} {TCL WRONGARGS}
+        error {ztcl::pdf bytes $doc -x 1} {bad option "-x": must be -encrypt, -objectstreams, -ownerpassword, -password, -pdfa, or -permissions} {TCL LOOKUP INDEX option -x}
+        option -pdfa {
+            value LEVEL
+            type string
+            summary {Writes a PDF/A file, for archives and print.}
+            description {
+                LEVEL is `2b`: PDF/A-2, level B (ISO 19005-2). The file gets XMP metadata with the document information, an sRGB color profile as its output intent, and the flag Print on each link. `bytes` checks the document, and gives an error with the first rule that the document breaks: a character with no glyph in its font, a glyph that is damaged or whose outline has another width than the font tables, a CMYK image, more than 28 levels of `save`, a page side under 3 points, or a text of more than 32,767 bytes.
+
+                The option is for a document of `create` that no command of `open` changed, and it does not go with a password. After `ztcl::typeset book -pdfa 2b`, each `bytes` of the document has the option, and a command of `open`, such as `set`, gives an error, as an edit can break a rule. The check is not a full validator: it does not read each part of the font programs or the samples of the images. The embedding permissions of a font are for the author of the script to check.
+            }
+            example {regexp <pdfaid:part>2 [ztcl::pdf bytes $doc -pdfa 2b]} 1
+            error {ztcl::pdf bytes $doc -pdfa 2b -password x} {the document is not PDF/A-2b: the file is encrypted} {ZTCL PDF PDFA}
+            error {ztcl::pdf bytes $doc -pdfa 1a} {unknown PDF/A level "1a": the level is 2b} {TCL LOOKUP INDEX level 1a}
+        }
         option -encrypt {
             value METHOD
             type string

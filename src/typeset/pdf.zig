@@ -35,7 +35,7 @@ const crypt = rd.crypt;
 
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadAxis, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup, TooMuchWork };
+pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadAxis, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup, TooMuchWork, NotPdfa };
 
 pub const Rgb = [3]f32;
 
@@ -45,6 +45,8 @@ const FontRec = struct {
     used: []bool,
     /// The text of each glyph in use, for the ToUnicode map.
     text: std.AutoHashMapUnmanaged(u16, []u8) = .empty,
+    /// The glyph that the last write found for PDF/A.
+    broken: ?subset.Broken = null,
 };
 
 const Image = struct {
@@ -178,6 +180,10 @@ pub const Doc = struct {
     /// no limit. The work on a CFF font takes its units from here while it
     /// runs, and gives `error.TooMuchWork` with none left.
     units: ?*u64 = null,
+    /// Write PDF/A-2b. `write` gives `error.NotPdfa` for a document that
+    /// breaks a rule of it, with the rule in `broken`.
+    pdfa: bool = false,
+    broken: []u8 = &.{},
     /// The prefix of the names of fonts and images in the content. A
     /// layer on a file of `open` has a new one after each flush, such as
     /// `Ztcl1R`, so that its names are not the names of the page, and a
@@ -186,6 +192,7 @@ pub const Doc = struct {
     prefix_buf: [24]u8 = undefined,
     flushes: u32 = 0,
 
+    const producer = "ztcl::pdf";
     pub const info_keys = [_][]const u8{ "Title", "Author", "Subject", "Keywords" };
 
     pub fn init(gpa: Allocator) Doc {
@@ -232,6 +239,7 @@ pub const Doc = struct {
         d.freeForms();
         d.forms.deinit(d.gpa);
         const gpa = d.gpa;
+        gpa.free(d.broken);
         for (d.pages.items) |*p| d.freePage(p);
         d.pages.deinit(gpa);
         for (d.fonts.items) |f| {
@@ -662,6 +670,7 @@ pub const Doc = struct {
         defer doc.deinit();
         var csprng: std.Random.DefaultCsprng = undefined;
         _ = try d.build(doc, enc, &csprng);
+        if (d.pdfa) try d.conform(doc);
         return rd.write.write(doc, d.gpa, .{
             .compress = d.compress,
             .object_streams = object_streams,
@@ -672,6 +681,52 @@ pub const Doc = struct {
             // The keys are new, and the write is in full.
             error.Encrypted, error.Repaired => unreachable,
         };
+    }
+
+    /// Puts the metadata and the output intent of PDF/A-2b in the objects
+    /// of the document, and checks them.
+    fn conform(d: *Doc, doc: *rd.Document) Error!void {
+        const a = doc.arena();
+        // The check reads each content stream. A document that breaks a
+        // rule gives no bytes to pay for, so the check pays first.
+        var size: usize = 0;
+        for (d.pages.items) |p| size += p.content.items.len;
+        for (d.forms.items) |f| size += f.content.len;
+        if (d.units) |u| {
+            const cost = size / 4096 + 1;
+            if (cost > u.*) {
+                u.* = 0;
+                return error.TooMuchWork;
+            }
+            u.* -= cost;
+        }
+        // PDF/A-2 permits no text with the glyph .notdef (6.2.11.8).
+        for (d.fonts.items, 0..) |f, i| if (f.text.get(0)) |s| {
+            return d.notPdfa("the font {d} has no glyph for \"{s}\"", .{ i, s });
+        };
+        for (d.fonts.items, 0..) |f, i| {
+            var ids = f.text.keyIterator();
+            while (ids.next()) |id| if (id.* >= f.used.len) return d.notPdfa("the font {d} has no glyph {d}", .{ i, id.* });
+            if (f.text.count() == 0) continue;
+            const b = f.broken orelse continue;
+            const width = b.width orelse return d.notPdfa("the glyph {d} of the font {d} is damaged", .{ b.gid, i });
+            return d.notPdfa("the glyph {d} of the font {d} has the width {d} in its outline and {d} in hmtx", .{ b.gid, i, width, f.font.face.advance(b.gid) });
+        }
+        rd.pdfa.mark(doc, .{
+            .title = d.info[0],
+            .author = d.info[1],
+            .subject = d.info[2],
+            .keywords = d.info[3],
+            .producer = producer,
+        }) catch return error.OutOfMemory;
+        if (try rd.pdfa.check(doc, a)) |rule| return d.notPdfa("{s}", .{rule});
+    }
+
+    fn notPdfa(d: *Doc, comptime fmt: []const u8, args: anytype) Error {
+        const s = try std.fmt.allocPrint(d.gpa, fmt, args);
+        d.gpa.free(d.broken);
+        d.broken = s;
+        return error.NotPdfa;
     }
 
     /// The objects of the document in a new document of the reader with
@@ -899,7 +954,7 @@ pub const Doc = struct {
         try w.set(2, tree.obj());
 
         var info: DictB = .{ .a = w.a };
-        try info.put("Producer", .{ .string = "ztcl::pdf" });
+        try info.put("Producer", .{ .string = producer });
         for (d.info, 0..) |v, k| if (v) |s| try info.put(info_keys[k], .{ .string = try rd.edit.textString(w.a, s) });
         try w.set(3, info.obj());
 
@@ -952,6 +1007,8 @@ pub const Doc = struct {
                     const de = d.dests.get(dn) orelse return error.BadDest;
                     try an.put("Dest", try w.arr(&.{ ref(page_base + de.page * 2), pname("XYZ"), real(de.x, 2), real(de.y, 2), .null }));
                 }
+                // The flag Print.
+                if (d.pdfa) try an.put("F", .{ .int = 4 });
                 try w.set(annot_next, an.obj());
                 annot_next += 1;
             }
@@ -1227,7 +1284,7 @@ pub const Doc = struct {
         // The font program. The subset of a CFF font has a limit of its
         // own for its operators, for a document with no compute limit.
         var work: subset.Work = .{ .units = d.units };
-        const prog = try subset.subset(w.a, &ft.face, base_font, f.used, &work);
+        const prog = try subset.subset(w.a, &ft.face, base_font, f.used, &work, if (d.pdfa) &f.broken else null);
         var ff: DictB = .{ .a = w.a };
         if (has_cff) try ff.put("Subtype", pname("CIDFontType0C")) else try ff.put("Length1", .{ .int = @intCast(prog.len) });
         try w.stream(num + 4, ff.done(), prog);

@@ -37,7 +37,9 @@ None of these licenses is copyleft. The header of the Finnish patterns (`hyph-fi
 
 ## PDF
 
-ISO 32000-2:2020, *Document management: Portable document format, Part 2: PDF 2.0*. ztcl used the sections on the file structure (the header, the objects, the cross-reference table, and the trailer), the filters (FlateDecode with the PNG predictors, and DCTDecode), text (the text operators, composite fonts with Identity-H, embedded font programs, and ToUnicode maps), images and soft masks, link annotations and their actions, destinations, the document outline, and page labels. The output is PDF 1.7, the version of ISO 32000-1, with no feature of 2.0 that a 1.7 reader does not have. PDF/A is not in this version.
+ISO 32000-2:2020, *Document management: Portable document format, Part 2: PDF 2.0*. ztcl used the sections on the file structure (the header, the objects, the cross-reference table, and the trailer), the filters (FlateDecode with the PNG predictors, and DCTDecode), text (the text operators, composite fonts with Identity-H, embedded font programs, and ToUnicode maps), images and soft masks, link annotations and their actions, destinations, the document outline, and page labels. The output is PDF 1.7, the version of ISO 32000-1, with no feature of 2.0 that a 1.7 reader does not have.
+
+PDF/A-2b is ISO 19005-2:2011, *Electronic document file format for long-term preservation, Part 2: Use of ISO 32000-1 (PDF/A-2)*. `src/pdf/pdfa.zig` writes and checks its rules. The XMP packet follows ISO 16684-1 (XMP) and the schemas of Dublin Core and of Adobe PDF. The sRGB profile (`src/pdf/icc.zig`) comes from the numbers of IEC 61966-2-1 and the format of ICC.1:2010. The build computes it, and no file of another party is in it.
 
 ## Fonts
 

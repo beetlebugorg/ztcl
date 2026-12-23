@@ -406,7 +406,7 @@ test "ztcl::typeset: markdown names itself in its usage (#762)" {
     try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown"));
     try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown $d x"));
     try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown $d x -style {}"));
-    try t.expectEqualStrings("wrong # args: should be \"ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?\" | TCL WRONGARGS", try outcome(&it, "ztcl::typeset book $d {}"));
+    try t.expectEqualStrings("wrong # args: should be \"ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict? ?-pdfa level?\" | TCL WRONGARGS", try outcome(&it, "ztcl::typeset book $d {}"));
 }
 
 test "ztcl::typeset: -patterns takes the patterns of a language that is not in the program (#1565)" {
