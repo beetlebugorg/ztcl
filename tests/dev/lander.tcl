@@ -200,11 +200,17 @@ g $wc commit -q -m "Add a row\n\nNo-test: only the length"
 lassign [dev lander check t origin/hold/size0 work] rc out
 check "size: new row" [list $rc [string match "*the row of src/new.zig in file-size.tsv goes up from 2000 to 2001*" $out]] {1 1}
 
-# A stand-in for gh writes the arguments of each call into a file.
+# A stand-in for gh writes the arguments of each call into a file. For
+# `gh run list` it prints the file ghrun: the state of a run of Docs.
 set ghlog [file join $tmp gh.log]
+set ghrun [file join $tmp gh-run.txt]
 wfile $ghlog ""
+wfile $ghrun ""
 if {$tcl_platform(platform) ne "windows"} {
-    wfile $tmp/bin/gh "#!/bin/sh\necho \"\$@\" >> '$ghlog'\n"
+    wfile $tmp/bin/gh [string map [list LOG $ghlog RUN $ghrun] {#!/bin/sh
+echo "$@" >> 'LOG'
+if [ "$1 $2" = "run list" ]; then cat 'RUN'; fi
+}]
     file attributes $tmp/bin/gh -permissions 0755
     set env(PATH) $tmp/bin:$env(PATH)
 }
@@ -473,6 +479,35 @@ check "publish job: the branches that stay" [heads] {job-held job-late job-notes
 check "publish job: a new tip waits" [onMain changes/p.md] 0
 lassign [dev lander once t -check $v -publish $v] rc out
 check "check and publish: refused" $rc 1
+
+# 7. A branch with a change of the docs waits for the run of Docs on
+# check/land/NAME, and lands when the run is done. The lander starts that
+# run with its token, and GitHub starts no workflow_run from a run of the
+# token: the job wake-lander of docs.yml starts Land at the end of the
+# run, also when it failed.
+set f [open $top/.github/workflows/docs.yml]; set dy [read $f]; close $f
+check "docs.yml: the end of a run on check/land starts Land" [regexp {\n  wake-lander:\n.*?\n    if: always\(\) && startsWith\(github\.ref, 'refs/heads/check/land/'\)\n.*?\n      actions: write\n.*?gh workflow run land\.yml} $dy] 1
+if {$tcl_platform(platform) ne "windows"} {
+    foreach b [heads] { g $wc push -q origin :refs/heads/land/$b }
+    g $wc checkout -q -B docsyml origin/main
+    wfile $wc/.github/workflows/docs.yml "jobs:\n  deploy:\n    if: github.ref == 'refs/heads/main'\n"
+    g $wc add -A
+    g $wc commit -q -m "Add Docs"
+    g $wc push -q origin docsyml:main
+    branch land/docs-page "Say more in the docs" [list docs/page.md "A page.\n" changes/page.md "Page.\n"]
+    wfile $ghlog ""
+    wfile $ghrun ""
+    lassign [dev lander once t] rc out
+    set f [open $ghlog]; set t [read $f]; close $f
+    check "docs: the pass starts the run on check/land/docs-page" [string match "*workflow run docs.yml -R OWNER/REPO --ref check/land/docs-page*" $t] 1
+    check "docs: the branch waits for the run" [onMain docs/page.md] 0
+    wfile $ghrun "in_progress \n"
+    lassign [dev lander once t] rc out
+    check "docs: the run is pending, the branch waits" [onMain docs/page.md] 0
+    wfile $ghrun "completed success\n"
+    lassign [dev lander once t] rc out
+    check "docs: the run is done, the branch lands" [onMain docs/page.md] 1
+}
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]
