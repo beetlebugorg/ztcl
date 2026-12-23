@@ -396,3 +396,21 @@ tools/
    delete each tool that no check, workflow, or page uses.
 5. Sort what stays: the Zig programs of the build to `tools/zig/`, the tables
    to `tools/data/`, and the Node scripts to `tests/web/`.
+
+## The fast loop
+
+`./dev loop` keeps one `zig build --watch` alive for a worktree, with the
+incremental compile of Zig on its own x86-64 backend. Only Linux has it.
+
+| Edit of one line, until the new program has run | Time |
+|---|---|
+| `src/cmds.zig` | 1.5 s |
+| `src/library.tcl`, until the build ends | 1.3 s |
+| the first build of a worktree | 31 s |
+| all unit tests of `src/ztcl.zig`, in 4 processes | 130 s |
+
+Measured with `./dev loop run` and `./dev loop test`, 2026-12-23, Linux
+x86-64, 4 cores, with another build running. It takes 1.6 GB of memory and
+1.1 GB of disk, and stops after 30 minutes with no edit and no command. The
+program is a Debug build. When a result looks wrong, `./dev loop clean`
+removes the state that Zig keeps.

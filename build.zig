@@ -775,6 +775,30 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&p3_install.step);
     } else b.installArtifact(exe);
 
+    // The two steps of `./dev loop` (tools/dev/loop/loop.tcl): the program
+    // and the unit tests with the incremental compile of Zig, on its own
+    // x86-64 backend. No landing and no release uses them.
+    const dev = b.step("dev", "Build the program of ./dev loop into zig-out/dev (x86-64 Linux)");
+    const dev_test = b.step("dev-test", "Build the unit tests of ./dev loop into zig-out/dev (x86-64 Linux)");
+    if (t.os.tag == .linux and t.cpu.arch == .x86_64 and runner_optimize == .debug and optimize == .debug) {
+        const to: std.Build.Step.InstallArtifact.Options = .{ .dest_dir = .{ .override = .{ .custom = "dev" } } };
+        const prog = b.addExecutable(.{ .name = "ztcl", .root_module = exe.root_module });
+        prog.incremental = true;
+        dev.dependOn(&b.addInstallArtifact(prog, to).step);
+        const unit = b.addTest(.{ .name = "ztcl-unit", .root_module = ztcl, .test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server } });
+        unit.incremental = true;
+        dev_test.dependOn(&b.addInstallArtifact(unit, to).step);
+        // `./dev loop` writes a word into this file and waits for its copy:
+        // the build that copies it has each edit from before it.
+        const ask = b.addInstallFile(b.path("zig-out/dev/ask"), "dev/ask-done");
+        dev.dependOn(&ask.step);
+        dev_test.dependOn(&ask.step);
+    } else {
+        const fail = b.addFail("./dev loop is for a Debug build of x86-64 Linux");
+        dev.dependOn(&fail.step);
+        dev_test.dependOn(&fail.step);
+    }
+
     // `zig build book`: the PDF of the book, from book/ with the commands
     // ztcl::pdf and ztcl::typeset of this `ztcl` program. The build runs each
     // example with the flag `run` and fails when its output differs.
