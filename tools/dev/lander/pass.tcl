@@ -284,7 +284,9 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         set win [window $c $repo]
         if {$mode eq "publish"} { set verdicts [readVerdicts $handoff] }
         if {!$dry && $mode ne "check"} { githubFreeze $repo }
-        if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
+        # A red main takes only its repair, also while a release window is
+        # closed: else no branch could repair main until the window ends.
+        if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-*; set win {} }
         set ignore [setting ignore]
         set landed {}; set skipped {}
         foreach b [split [git $c for-each-ref --sort=committerdate --format=%(refname:short) $pat] \n] {
