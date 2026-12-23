@@ -953,13 +953,14 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (is(sub, "get")) {
         if (args.len > 1) return it.wrongArgs("get ?count?");
-        try pump(it, s);
         var most: usize = std.math.maxInt(usize);
         if (args.len == 1) {
-            const c = try it.int86(args[0]);
-            if (c < 0) return it.fail("count must be at least 0", .{});
-            most = std.math.cast(usize, c) orelse most;
+            // A negative count is all the data. Below -1, a stream of Tcl
+            // 8.6 that compresses gives none.
+            const c = try it.cInt(args[0]);
+            if (c >= 0) most = @intCast(c) else if (c < -1 and s.compressing() and !it.tcl9()) most = 0;
         }
+        try pump(it, s);
         return getOut(it, s, most);
     }
     var flush: Flush = .none;
@@ -1380,6 +1381,37 @@ test "zlib: add and put of a stream after its end, and with no data (#2599)" {
     for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
         "TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,707574,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,2d66696e616c697a65,,789ccb48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,,,,789ccb,48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,789c030000000001,,TCL ZLIB STREAM,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA",
         "TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,707574,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,,,2d66696e616c697a65,,789ccb48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,,,,789ccb,48cdc9c90700062c0215,,,,,,789ccb48cdc9c90700062c0215,,,,789c030000000001,,TCL ZLIB STREAM,TCL ZLIB STREAM,789ccb48cdc9c90700062c0215,,,789c,,TCL ZLIB DATA",
+    }) |v, want| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
+test "zlib: the count of get of a stream (#2599)" {
+    const script =
+        \\set r {}
+        \\proc t s {if {[catch {uplevel #0 $s} m o]} {set m [lrange [dict get $o -errorcode] 0 2]} else {binary scan $m H* m}; lappend ::r $m}
+        \\foreach m {compress decompress} {
+        \\    foreach n {-1 -2 0 3 99 4294967295 4294967294 4294967296 -2147483649 0xffffffffffffffff x} {
+        \\        set s [zlib stream $m]
+        \\        if {$m eq "compress"} {$s put -finalize hello} else {$s put [zlib compress hello]}
+        \\        t "$s get $n"
+        \\        t "$s get"
+        \\        $s close
+        \\    }
+        \\}
+        \\set s [zlib stream decompress]
+        \\$s put garbage!
+        \\t {$s get x}
+        \\t {$s get -1}
+        \\join $r ,
+    ;
+    for ([_]interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "789ccb48cdc9c90700062c0215,,,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,789ccb,48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,,789ccb48cdc9c90700062c0215,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,TCL VALUE INTEGER,789ccb48cdc9c90700062c0215,68656c6c6f,,68656c6c6f,,,68656c6c6f,68656c,6c6f,68656c6c6f,,68656c6c6f,,68656c6c6f,,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,68656c6c6f,,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,TCL VALUE INTEGER,68656c6c6f,TCL VALUE INTEGER,TCL ZLIB DATA",
+        "789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,,789ccb48cdc9c90700062c0215,789ccb,48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,789ccb48cdc9c90700062c0215,,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,ARITH IOVERFLOW {integer value too large to represent},789ccb48cdc9c90700062c0215,789ccb48cdc9c90700062c0215,,TCL VALUE NUMBER,789ccb48cdc9c90700062c0215,68656c6c6f,,68656c6c6f,,,68656c6c6f,68656c,6c6f,68656c6c6f,,68656c6c6f,,68656c6c6f,,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,ARITH IOVERFLOW {integer value too large to represent},68656c6c6f,68656c6c6f,,TCL VALUE NUMBER,68656c6c6f,TCL VALUE NUMBER,TCL ZLIB DATA",
     }) |v, want| {
         var it: Interp = undefined;
         try it.init(std.testing.allocator);
