@@ -159,6 +159,7 @@ pub fn build(a: std.mem.Allocator, docs: []const Doc, dict_target: usize) ![]u8 
         var it: words.Iter = .{ .s = d.text };
         while (it.next()) |w| {
             n +|= 1;
+            // getOrPut: a map of this call, which goes away with the error.
             const g = try ids.getOrPut(a, w);
             if (!g.found_existing) {
                 g.key_ptr.* = try a.dupe(u8, w);

@@ -600,6 +600,7 @@ var spec_seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
 fn specDump(it: *tcl.Interp, code: *const tcl.vm.Code) void {
     const rec = tcl.disasm.rawRecord(it, code) catch return;
     const h = std.hash.Wyhash.hash(0, rec);
+    // getOrPut: a set, so the entry has no value.
     const got = spec_seen.getOrPut(std.heap.page_allocator, h) catch return;
     if (got.found_existing) return;
     const pid: i64 = if (builtin.os.tag == .linux) std.os.linux.getpid() else 0;

@@ -339,6 +339,7 @@ pub fn noteProc(it: *Interp, p: *const interp.Proc) void {
     h.update(args);
     h.update(&.{0});
     h.update(body);
+    // getOrPut: a set, so the entry has no value.
     const g = record_seen.getOrPut(record_alloc, h.final()) catch return;
     if (g.found_existing) return;
     var len: [4]u8 = undefined;

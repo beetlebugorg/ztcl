@@ -574,6 +574,7 @@ const Reader = struct {
 
     fn number(r: *Reader, n: u32) !void {
         try std.testing.expect(n >= 1 and n <= r.count);
+        // getOrPut: a set of a test.
         const gop = try r.seen.getOrPut(r.a, n);
         try std.testing.expect(!gop.found_existing);
     }

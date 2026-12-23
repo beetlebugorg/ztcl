@@ -237,6 +237,7 @@ pub fn query(a: std.mem.Allocator, s: *const Segment, text: []const u8, limit: u
     var imps: std.ArrayList(u32) = .empty;
     var it: words.Iter = .{ .s = text };
     while (it.next()) |w| {
+        // getOrPut: a set of this call, which goes away with the error.
         const g = try seen.getOrPut(a, w);
         if (g.found_existing) continue;
         g.key_ptr.* = try a.dupe(u8, w);

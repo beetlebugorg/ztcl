@@ -90,6 +90,7 @@ pub const Copier = struct {
     }
 
     fn tensor(c: *Copier, old: *value.Tensor) Allocator.Error!*value.Tensor {
+        // getOrPut: the maps and the copy go away with the error.
         const gop = try c.tensors.getOrPut(c.temp, old);
         if (gop.found_existing) return gop.value_ptr.*;
         if (old.dev != null) {
@@ -100,6 +101,7 @@ pub const Copier = struct {
             gop.value_ptr.* = n;
             return n;
         }
+        // getOrPut: the maps and the copy go away with the error.
         const dop = try c.tensor_data.getOrPut(c.temp, old.data);
         var n: *value.Tensor = undefined;
         // Two tensors on one block of `tv.Room` have one data address and
@@ -124,6 +126,7 @@ pub const Copier = struct {
     }
 
     fn listObj(c: *Copier, old: *value.ListObj) Allocator.Error!*value.ListObj {
+        // getOrPut: the maps and the copy go away with the error.
         const gop = try c.lists.getOrPut(c.temp, old);
         if (gop.found_existing) return gop.value_ptr.*;
         const obj = try c.a.create(value.ListObj);
@@ -152,6 +155,7 @@ pub const Copier = struct {
     }
 
     fn cell(c: *Copier, old: *Var) Allocator.Error!*Var {
+        // getOrPut: the maps and the copy go away with the error.
         const gop = try c.cells.getOrPut(c.temp, old);
         if (gop.found_existing) return gop.value_ptr.*;
         const new = try c.a.create(Var);
@@ -223,6 +227,7 @@ pub const Copier = struct {
     }
 
     fn command(c: *Copier, old: *interp.Command) Allocator.Error!*interp.Command {
+        // getOrPut: the maps and the copy go away with the error.
         const gop = try c.commands.getOrPut(c.temp, old);
         if (gop.found_existing) return gop.value_ptr.*;
         const new = try c.a.create(interp.Command);
@@ -374,6 +379,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     // The stored keys, each with its leading "::".
     var cit = it.commands.map.iterator();
     while (cit.next()) |e| {
+        // getOrPut: the new table goes away with the error.
         const gop = commands.getOrPutAssumeCapacity(e.key_ptr.*);
         gop.value_ptr.* = try c.command(e.value_ptr.*);
         try c.text(@constCast(gop.key_ptr));

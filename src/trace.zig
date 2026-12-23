@@ -698,9 +698,7 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
             .arr => {},
             .val => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}({s})\": variable isn't array", .{ name, i }),
         }
-        const gop = try t.inner.arr.getOrPut(it.alloc(), i);
-        if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, i);
-        gop.value_ptr.* = v;
+        try interp.putElem(t.inner.arr, it.alloc(), i, v);
         if (t.env) |fam| try @import("envshare.zig").wrote(it, fam, i, v);
     } else {
         if (t.inner == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{name});

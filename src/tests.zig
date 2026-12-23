@@ -5465,6 +5465,28 @@ noinline fn scrubStack() void {
     @memset(@as(*volatile [256 * 1024]u8, &buf), 0);
 }
 
+test "a failed allocation of a new array element leaves the array as it was (#2613)" {
+    const I = tcl.interp;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // With 0 to 20 elements before: some of the new ones make the map grow.
+    for (0..21) |count| {
+        var n: usize = 0;
+        while (true) : (n += 1) {
+            const m = try I.newArray(a);
+            for (0..count) |k| try I.putElem(m, a, try std.fmt.allocPrint(a, "k{d}", .{k}), .{ .int = 1 });
+            var fa = std.testing.FailingAllocator.init(a, .{ .fail_index = n });
+            const done = if (I.putElem(m, fa.allocator(), "new", .{ .int = 2 })) |_| true else |_| false;
+            try std.testing.expectEqual(count + @intFromBool(done), m.count());
+            for (m.values()[0..count]) |v| try std.testing.expectEqual(@as(i64, 1), v.int);
+            try std.testing.expectEqual(done, m.contains("new"));
+            if (done) break;
+        }
+        try std.testing.expect(n > 0);
+    }
+}
+
 test "coroutine: ended coroutines keep neither a stack nor the locals of a call (#2412)" {
     if (!tcl.coro.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

@@ -580,6 +580,7 @@ const Reader = struct {
                 continue;
             }
             const short: [11]u8 = e[0..11].*;
+            // getOrPut: a set of a test.
             const gop = try shorts.getOrPut(a, try a.dupe(u8, &short));
             try t.expect(!gop.found_existing);
             var name: []const u8 = undefined;

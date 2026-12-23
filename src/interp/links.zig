@@ -231,9 +231,7 @@ pub fn writeElemLink(it: *Interp, e: *ElemLink, v: Value, local: []const u8) Err
         cell.v = .{ .arr = m };
     }
     if (cell.v != .arr) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", e.name }, "can't set \"{s}({s})\": variable isn't array", .{ e.name, e.index });
-    const gop = try cell.v.arr.getOrPut(it.alloc(), e.index);
-    if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, e.index);
-    gop.value_ptr.* = v;
+    try I.putElem(cell.v.arr, it.alloc(), e.index, v);
 }
 
 /// Marks dead each link to an element of the array `cell`, which

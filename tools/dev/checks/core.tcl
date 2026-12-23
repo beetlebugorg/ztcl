@@ -29,6 +29,12 @@ check copyright core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/copyright.tcl
 }
 
+# No table keeps an entry with no value after an error (tools/getorput.tcl,
+# ztcl#2613).
+check getorput core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/getorput.tcl
+}
+
 # The hook of Claude Code (tools/claude/guard.tcl) denies the calls that
 # break a rule and lets the others go, also with a long command.
 check guard core {

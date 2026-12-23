@@ -162,6 +162,18 @@ pub fn newArray(a: Allocator) error{OutOfMemory}!*ArrayMap {
     return &b.map;
 }
 
+/// Sets the element `key` of `m` to `v`. A new element gets a copy of the
+/// key. When the copy fails, the element goes out again: it has no value
+/// yet, and a later walk of the array would read it (ztcl#2613).
+pub fn putElem(m: *ArrayMap, a: Allocator, key: []const u8, v: Value) Allocator.Error!void {
+    const gop = try m.getOrPut(a, key);
+    if (!gop.found_existing) gop.key_ptr.* = a.dupe(u8, key) catch |e| {
+        _ = m.pop();
+        return e;
+    };
+    gop.value_ptr.* = v;
+}
+
 /// The default of the array `m`. Null when the array has none.
 pub fn arrayDefault(m: *ArrayMap) *?Value {
     // `newArray` makes each map as a field of a box, so the box has its

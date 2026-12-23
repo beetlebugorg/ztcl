@@ -502,10 +502,7 @@ pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
             .arr => {},
             else => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full}),
         }
-        const gop = try cell.v.arr.getOrPut(it.alloc(), i);
-        if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, i);
-        gop.value_ptr.* = v;
-        return;
+        return I.putElem(cell.v.arr, it.alloc(), i, v);
     }
     if (cell.v == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{full});
     cell.v = .{ .val = v };

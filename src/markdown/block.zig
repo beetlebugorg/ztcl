@@ -391,6 +391,7 @@ pub const Parser = struct {
         }
         const key = try scan.normalizeLabel(p.a, label.text);
         if (key.len == 0) return null;
+        // getOrPut: the parser goes away with the error.
         const gop = try p.refs.getOrPut(p.a, key);
         if (!gop.found_existing) {
             gop.value_ptr.* = .{ .url = try p.a.dupe(u8, try scan.unescape(p.a, dest.text)), .title = try p.a.dupe(u8, try scan.unescape(p.a, title)) };
