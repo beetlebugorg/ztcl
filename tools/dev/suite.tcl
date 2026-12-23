@@ -46,8 +46,10 @@ namespace eval dev::suite {
         chanio.test io.test timer.test
     }
     # The tests that fail under load: a file, and a test name or "*" for
-    # any test. A name needs the records of -records.
-    variable flaky {chanio.test chan-io-36.1}
+    # any test. A name needs the records of -records. cmdMZ-6.13 has a
+    # time limit of 500 ms, and a Debug build fails it in 3 of 110 runs
+    # under load (ztcl#2599).
+    variable flaky {chanio.test chan-io-36.1 cmdMZ.test cmdMZ-6.13}
 
     # The capabilities, the limits, and the programs of `exec` of a run.
     variable caps package,interp,clock,channels,file,event,socket,exec,thread,sqlite
