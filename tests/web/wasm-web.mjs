@@ -122,6 +122,23 @@ const wr = await wi.eval("puts a; puts b");
 check(wr.output === "a\nb\n" && wout === "a\nb\n", "WorkerInterp: onOutput gets the text of puts one time");
 wi.stop();
 
+// A dropped string goes away also when the hash of a dict key or of an
+// array name is by chance a number inside it (ztcl#2623). The linear
+// memory never shrinks, so its size is the peak.
+for (const [what, use] of [
+  ["a dict", "set d [dict create {*}$l]; dict get $d k77"],
+  ["an array", "array set a $l"],
+]) {
+  const tcl = await Interp.create(module, { memLimit: 1 << 30 });
+  const r = tcl.eval(`
+    for {set i 0} {$i < 20000} {incr i} { lappend l k$i $i }
+    ${use}
+    unset l
+    proc make {} { set s [string repeat x 7000000]; return }
+    for {set i 0} {$i < 60} {incr i} { make }`);
+  check(r.ok && tcl.memorySize < 250e6, `dropped strings next to ${what} of 20000 keys: ${Math.round(tcl.memorySize / 1e6)} MB`);
+}
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const run = (...args) =>
   spawnSync(process.execPath, [path.join(here, "../../examples/web/run.mjs"), "--wasm", wasm, ...args], { encoding: "utf8" });

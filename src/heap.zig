@@ -1399,6 +1399,16 @@ fn sync(h: *Heap, m: Marker) void {
     }
 }
 
+/// The form of a 32-bit hash that a table can keep in a block that the
+/// mark reads. On a 32-bit target a hash is as wide as an address, and
+/// one that is by chance inside a large block kept the block after the
+/// script dropped it (ztcl#2623). There the top four bits are set, so
+/// the word is 3.75 GB or more, above the blocks of the heap. A table
+/// takes the place of a key from the low bits, which do not change.
+pub fn hashWord(h: u32) u32 {
+    return if (@sizeOf(usize) == 4) h | 0xf000_0000 else h;
+}
+
 /// Marks the block that holds the word `w`, when the word is an address
 /// of a live block. The block goes on the work list, unless it holds no
 /// pointer.

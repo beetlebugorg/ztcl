@@ -144,7 +144,18 @@ pub const Parts = parse.Parts;
 
 // ---- Variables and frames ----
 
-pub const ArrayMap = std.StringArrayHashMapUnmanaged(Value);
+/// The elements of an array in the order of their first set. The map
+/// keeps the hash of each name, in the form of `heap.hashWord`.
+pub const ArrayMap = std.array_hash_map.Custom([]const u8, Value, NameContext, true);
+
+const NameContext = struct {
+    pub fn hash(_: NameContext, s: []const u8) u32 {
+        return @import("../heap.zig").hashWord(std.array_hash_map.hashString(s));
+    }
+    pub fn eql(_: NameContext, a: []const u8, b: []const u8, _: usize) bool {
+        return std.mem.eql(u8, a, b);
+    }
+};
 
 /// The block of an array: the elements, and the value of `array default`
 /// (Tcl 9.1, TIP 508). Each `*ArrayMap` of a cell points at `map` of a
