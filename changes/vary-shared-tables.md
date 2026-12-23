@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A variable font whose tables have more than 4 GiB in all is a bad font.** The tables of a damaged font can share their bytes, so a font of 2 MiB can have 2,100 tables of 2 MiB each, and the instance for a PDF has a copy of each table. In the WebAssembly library with the shell, `ztcl::pdf font` stopped with `memory access out of bounds` for such a font. A build with the safety checks stopped with a panic: on a 32-bit target at the sum of the lengths, and on a 64-bit target after it made 4.1 GiB.

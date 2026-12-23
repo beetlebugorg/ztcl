@@ -725,6 +725,13 @@ const Table = struct { tag: [4]u8, data: []const u8 };
 /// Writes a font file of the tables, with their checksums and the
 /// checksum adjustment of head.
 fn writeFont(gpa: Allocator, list: []const Table) Error![]u8 {
+    const n = list.len;
+    // A font file has offsets of 32 bits. The tables of a damaged font
+    // can share their bytes, so the sum of their lengths can be more
+    // than the length of the font, and more than a usize holds.
+    var size: u64 = 12 + n * 16;
+    for (list) |t| size += std.mem.alignForward(u64, t.data.len, 4);
+    if (size > std.math.maxInt(u32)) return error.BadFont;
     const tables = try gpa.dupe(Table, list);
     defer gpa.free(tables);
     std.mem.sort(Table, tables, {}, struct {
@@ -732,10 +739,7 @@ fn writeFont(gpa: Allocator, list: []const Table) Error![]u8 {
             return std.mem.order(u8, &a.tag, &b.tag) == .lt;
         }
     }.lt);
-    const n = tables.len;
-    var size: usize = 12 + n * 16;
-    for (tables) |t| size += std.mem.alignForward(usize, t.data.len, 4);
-    const out = try gpa.alloc(u8, size);
+    const out = try gpa.alloc(u8, @intCast(size));
     @memset(out, 0);
     var p: u5 = 0;
     while ((@as(usize, 1) << (p + 1)) <= n) p += 1;
@@ -1007,4 +1011,55 @@ test "vary: the offset of the glyph data of gvar past the table is a bad font" {
     const buf = try fontWithGvarOffset(gpa, 16);
     defer gpa.free(buf);
     try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }}));
+}
+
+/// The test font with `count` more tables in its directory, each with
+/// the first `len` bytes of the file. The file has `len` bytes or more.
+/// The caller frees it.
+fn fontWithMoreTables(gpa: Allocator, count: usize, len: usize) ![]u8 {
+    const n: usize = try be16(test_font, 4);
+    // The tables of the test font follow its directory. They move to
+    // the end of the new records.
+    const dir = 12 + n * 16;
+    const shift = count * 16;
+    const out = try gpa.alloc(u8, @max(test_font.len + shift, len));
+    @memset(out, 0);
+    @memcpy(out[0..dir], test_font[0..dir]);
+    @memcpy(out[dir + shift ..][0 .. test_font.len - dir], test_font[dir..]);
+    std.mem.writeInt(u16, out[4..6], @intCast(n + count), .big);
+    for (0..n) |i| {
+        const off = out[12 + i * 16 + 8 ..][0..4];
+        std.mem.writeInt(u32, off, std.mem.readInt(u32, off, .big) + @as(u32, @intCast(shift)), .big);
+    }
+    for (0..count) |i| {
+        const rec = out[dir + i * 16 ..][0..16];
+        rec[0..4].* = "more".*;
+        std.mem.writeInt(u32, rec[12..16], @intCast(len), .big);
+    }
+    return out;
+}
+
+/// The count of the tables of the instance of `font` at a weight of 900.
+fn tablesOfInstance(font: []const u8) !u16 {
+    const gpa = std.testing.allocator;
+    const out = try instance(gpa, font, &.{.{ .tag = "wght".*, .value = 900 }});
+    defer gpa.free(out);
+    return be16(out, 4);
+}
+
+test "vary: tables that share their bytes, with more than 4 GiB in all, are a bad font" {
+    const gpa = std.testing.allocator;
+    // The instance of the test font has 10 tables. It keeps each table
+    // that is not a part of the variations.
+    {
+        const buf = try fontWithMoreTables(gpa, 3, 64);
+        defer gpa.free(buf);
+        try std.testing.expectEqual(13, try tablesOfInstance(buf));
+    }
+    // 2,100 tables of 2 MiB each in a file of 2 MiB. An instance has a
+    // copy of each, so it has 4.1 GiB. A font file has offsets of 32
+    // bits, and the sum does not fit in the usize of a 32-bit target.
+    const buf = try fontWithMoreTables(gpa, 2100, 1 << 21);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, tablesOfInstance(buf));
 }
