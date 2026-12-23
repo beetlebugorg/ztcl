@@ -400,6 +400,13 @@ pub fn joinWindows(a: std.mem.Allocator, cwd: []const u8, path_in: []const u8) !
     if (prefixOf(path)) |p| {
         prefix = p;
         rest = path[p.len..];
+        // `c:a` counts from the current folder when it is on drive C,
+        // as in tclsh. Another drive counts from its root.
+        if (p.len == 2 and (rest.len == 0 or rest[0] != '/')) {
+            if (prefixOf(cwd)) |cp| {
+                if (cp.len == 2 and std.ascii.toLower(cp[0]) == std.ascii.toLower(p[0])) try fold(a, &parts, cwd[cp.len..]);
+            }
+        }
     } else {
         const cp = prefixOf(cwd) orelse return null;
         prefix = cp;

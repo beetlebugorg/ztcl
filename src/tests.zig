@@ -1818,6 +1818,13 @@ test "drive paths in a root with the path rules of Windows (#2612)" {
         // -path keeps the slash after the drive.
         .{ "cd /sub; set x [glob -path @d:/s *]; cd /; set x", "@d:/sub" },
         .{ "file separator //zipfs:/a", "/" },
+        // `c:` counts from the current folder of the drive, an escaped
+        // backslash is a separator, and `*` matches a name with a dot
+        // first (#2612).
+        .{ "cd /sub; set x [list [glob @d:] [glob @d:*] [glob {@d:\\\\*}]]; cd /; set x", "@d: @d:z1.c @d:/sub" },
+        .{ "glob {\\\\}", "@d:/" },
+        .{ "close [open /sub/.dot w]; set x [lsort [glob -tails -directory /sub *]]; file delete /sub/.dot; set x", ".dot z1.c" },
+        .{ "llength [concat [glob @o:*] [glob {@d:\\\\..\\\\..\\\\*}] [glob @o:/*]]", "0" },
         .{ "file separator /a", "\\" },
     }) |c| {
         const script = try subst(a, c[0], other, d);
