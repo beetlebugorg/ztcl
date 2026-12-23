@@ -117,8 +117,20 @@ pub inline fn scrubBase(it: *Interp) void {
     if (host_margin + scrub_bytes < it.max_native) scrubStack();
 }
 
+/// Marks the native stack for `scrubEnd`, `scrubNative`, and `child.leave`:
+/// the calls that run now leave old pointers there. A memory check does it,
+/// and each MiB that a child with a memory limit takes (`Heap.grow_fn`). A
+/// call can end with a big value and no check, and the check of a later call
+/// then found the old pointer (ztcl#2630).
+pub fn scrubMark(ctx: *anyopaque) void {
+    const it: *Interp = @ptrCast(@alignCast(ctx));
+    it.scrub_level = Interp.scrub_all;
+    it.scrub_count +%= 1;
+    it.scrub_leave = true;
+}
+
 /// The end of a call, in the function that made it: writes zeros on the
-/// native stack that the call used, when it reached a memory check. A
+/// native stack that the call used, when `scrubMark` ran in it. A
 /// deeper call that ended first cleaned only the stack below itself, so
 /// each level on the way out needs this one time (ztcl#2624).
 pub inline fn scrubEnd(it: *Interp) void {
@@ -196,9 +208,7 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     @branchHint(.cold);
     const heap_mod = @import("../heap.zig");
     const h = it.heap;
-    it.scrub_level = Interp.scrub_all;
-    it.scrub_count +%= 1;
-    it.scrub_leave = true;
+    scrubMark(it);
     var root = it;
     while (root.parent) |p| root = p;
     if (it.meter != null) @import("../meter.zig").sync(it);

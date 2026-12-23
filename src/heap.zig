@@ -225,6 +225,11 @@ pub const Lists = struct {
     partial: [kinds * class_count]?*Span = @splat(null),
 };
 
+/// The bytes of a child with a memory limit between two calls of
+/// `Heap.grow_fn`. Each call costs one write of zeros on the native stack at
+/// the end of the command that ran.
+const grow_step: usize = 1 << 20;
+
 /// The spans of a child interpreter in the heap of its tree (ztcl#2543).
 /// A span belongs to the owner that ran when the heap took it, and a
 /// small block comes only from a page of the running owner, so `bytes`
@@ -296,6 +301,12 @@ pub const Heap = struct {
     /// Called when a charge takes an owner past its `limit`, so that the
     /// interpreter checks its limits at its next safe point.
     over_fn: ?*const fn (ctx: *anyopaque) void = null,
+    /// Called with `roots_ctx` each time that owners with a limit took
+    /// `grow_step` bytes: the stack of the calls that made the values has
+    /// old pointers to them (`Interp.scrubMark`).
+    grow_fn: ?*const fn (ctx: *anyopaque) void = null,
+    /// The bytes since the last call of `grow_fn`.
+    grown: usize = 0,
     /// The owner of a child with a heap of its own (ztcl#2569), in
     /// `owners`. Its parent is an owner of the heap of the parent, so the
     /// limit of each ancestor counts the pages of this heap too.
@@ -1073,10 +1084,19 @@ pub const Heap = struct {
 
     fn chargeOwner(h: *Heap, o: ?*Owner, n: usize) void {
         var over = false;
+        var limited = false;
         var at = o;
         while (at) |x| : (at = x.parent) {
             x.bytes += n;
             if (x.held() > x.limit) over = true;
+            if (x.limit != std.math.maxInt(usize)) limited = true;
+        }
+        if (limited) {
+            h.grown +|= n;
+            if (h.grown >= grow_step) {
+                h.grown = 0;
+                if (h.grow_fn) |f| f(h.roots_ctx);
+            }
         }
         if (over) if (h.over_fn) |f| f(h.over_ctx);
     }
