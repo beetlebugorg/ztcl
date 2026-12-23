@@ -762,6 +762,12 @@ fn homeOf(it: *Interp, user: []const u8) Error![]const u8 {
             if (home) |h| {
                 const p = try fsroot.jailHome(it, "~", try it.str(h));
                 if (p.len > 0 and p[0] == '/') return p;
+                // With the path rules of Windows a drive path in the root
+                // is absolute too (filename-14.17). A path of another
+                // drive leaves the root: it gives the root, as before.
+                if (fsroot.winSyntax(it) and p.len >= 2 and p[1] == ':') {
+                    if (try fsroot.normal(it, p)) |n| return fsroot.shown(it, n);
+                }
             }
             return fsroot.shown(it, "");
         }
@@ -1047,6 +1053,8 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "system") and args.len > 1) return it.wrongArgs("file system name");
     // The empty path is in no file system, as in Tcl.
     if ((eql(s, "separator") or eql(s, "system")) and args.len == 1 and (try it.str(args[0])).len == 0) return it.failCode("TCL LOOKUP FILESYSTEM {}", "unrecognised path", .{});
+    // A path of zipfs has the separator of zipfs, `/`, on each system.
+    if (eql(s, "separator") and args.len == 1 and std.mem.startsWith(u8, try it.str(args[0]), "//zipfs:/")) return .{ .str = "/" };
     if (eql(s, "separator")) return .{ .str = if (fsroot.winSyntax(it)) "\\" else "/" };
     if (eql(s, "volumes")) {
         const native = (try fsroot.hostVolumes(it)) orelse "/";
@@ -1641,7 +1649,9 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var lead: []const u8 = "";
     if (path) |p| {
         if (std.mem.lastIndexOfScalar(u8, p, '/')) |k| {
-            dir = if (k == 0) "/" else p[0..k];
+            // The slash after a drive stays: `C:/s` is in `C:/`, and `C:`
+            // alone is the current folder of the drive (filename-12.9).
+            dir = if (k == 0) "/" else if (k == 2 and driveLen(p) == 2) p[0..3] else p[0..k];
             lead = try quoteGlob(a, p[k + 1 ..]);
         } else lead = try quoteGlob(a, p);
     }
@@ -1708,7 +1718,17 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 const base = (try fsroot.normal(it, from)) orelse if (nocomplain) continue else return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
                 // A pattern from the network root `//name` keeps its two slashes.
                 const shown: []const u8 = if (absolute and dir == null and drive == null and netRoot(it, pat) != null) "//" else if (absolute) top else (dir orelse "");
-                try globWalk(it, base, shown, parts.items, types.hidden, &results);
+                // Under the rules of Windows a pattern from `/` is on the
+                // drive of the current folder, and each result has the
+                // letter of that drive, as in tclsh: `glob /` gives `C:/`
+                // (filename-14.23.2), and `glob /*` the normal form of each
+                // folder (filesystem-13.0).
+                const shown_win: []const u8 = if (absolute and drive == null and !it.fs.host and it.fs.win_paths and it.fs.drive != 0 and eql(shown, "/")) try std.fmt.allocPrint(a, "{c}:/", .{it.fs.drive}) else shown;
+                if (parts.items.len == 0 and shown_win.ptr != shown.ptr) {
+                    try results.append(a, shown_win);
+                    continue;
+                }
+                try globWalk(it, base, shown_win, parts.items, types.hidden, &results);
             }
             if (slash) {
                 // Only folders, for a pattern with a wildcard at its end.

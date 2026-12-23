@@ -1774,6 +1774,62 @@ test "the Windows jail gives an error for each escape" {
     _ = WinFs.DeleteFileW((try WinFs.w(a, try at(a, base, "secret"))).ptr);
 }
 
+test "drive paths in a root with the path rules of Windows (#2612)" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache")).ptr, null);
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache\\tmp")).ptr, null);
+    var full: [1024]u16 = undefined;
+    const name = try std.fmt.allocPrint(a, ".zig-cache\\tmp\\ztcl-drive-{d}-{d}", .{ WinFs.GetCurrentProcessId(), WinFs.GetTickCount64() });
+    const n = WinFs.GetFullPathNameW((try WinFs.w(a, name)).ptr, full.len, &full, null);
+    try std.testing.expect(n > 0 and n < full.len);
+    const root = try std.unicode.utf16LeToUtf8Alloc(a, full[0..n]);
+    try std.testing.expect(WinFs.CreateDirectoryW((try WinFs.w(a, root)).ptr, null) != 0);
+    const sub = try std.fmt.allocPrint(a, "{s}\\sub", .{root});
+    try std.testing.expect(WinFs.CreateDirectoryW((try WinFs.w(a, sub)).ptr, null) != 0);
+    const file = try std.fmt.allocPrint(a, "{s}\\z1.c", .{sub});
+    try WinFs.writeNew(a, file, "");
+    defer {
+        _ = WinFs.DeleteFileW((WinFs.w(a, file) catch unreachable).ptr);
+        _ = WinFs.RemoveDirectoryW((WinFs.w(a, sub) catch unreachable).ptr);
+        _ = WinFs.RemoveDirectoryW((WinFs.w(a, root) catch unreachable).ptr);
+    }
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try tcl.fsroot.setRoot(&it, root);
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.env));
+    const d = it.fs.drive;
+    try std.testing.expect(d != 0);
+    const other: u8 = if (d == 'Q') 'R' else 'Q';
+    for ([_][2][]const u8{
+        // A HOME with the drive of the root is a folder of the root.
+        .{ "set env(HOME) @d:/sub; file home", "@d:/sub" },
+        .{ "set env(HOME) @d:/sub; glob [file home]/z*", "@d:/sub/z1.c" },
+        // A HOME on another drive is outside: the home is the root.
+        .{ "set env(HOME) @o:/sub; file home", "@d:/" },
+        // A pattern from `/` has the drive of the root.
+        .{ "glob /", "@d:/" },
+        .{ "glob -types d /*", "@d:/sub" },
+        // -path keeps the slash after the drive.
+        .{ "cd /sub; set x [glob -path @d:/s *]; cd /; set x", "@d:/sub" },
+        .{ "file separator //zipfs:/a", "/" },
+        .{ "file separator /a", "\\" },
+    }) |c| {
+        const script = try subst(a, c[0], other, d);
+        const want = try subst(a, c[1], other, d);
+        const got = it.eval(script) catch |e| {
+            std.debug.print("{s}: {s}\n", .{ script, it.str(it.result) catch "" });
+            return e;
+        };
+        try std.testing.expectEqualStrings(want, try it.str(got));
+    }
+}
+
 test "timer of Tcl 9.1: in, idle, cancel, info, sleep, and the errors" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

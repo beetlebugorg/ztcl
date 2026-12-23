@@ -147,14 +147,11 @@ proc dev::suite::prepare {cfg file} {
     }
     set options [runnerOptions $cfg $root]
     # A file of Windows only runs with the platform constraints of
-    # Windows on a Windows host (tt_platform of tools/suite/tcltest.tcl),
-    # and with the path rules of Windows in its root. The other files
-    # keep the paths of POSIX there, as their records come from Linux.
+    # Windows on a Windows host (tt_platform of tools/suite/tcltest.tcl).
+    # Each file has the path rules of Windows in its root on Windows,
+    # the rules that a script gets there (#2612).
     set winFile [expr {$::tcl_platform(platform) eq "windows" &&
         ([string match win*.test $file] || $file eq "registry.test")}]
-    if {$::tcl_platform(platform) eq "windows" && !$winFile} {
-        lappend options --root-paths posix
-    }
     if {$winFile && $file eq "registry.test"} {
         # registry.test reaches the key HKEY_CURRENT_USER\TclFoobar of
         # the user, and makes and deletes it, as in Tcl: the run has that
