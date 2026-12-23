@@ -48,6 +48,11 @@ check docs-proof core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/docs-proof.tcl
 }
 
+# The store of finished builds: the platform and the name of a build.
+check store core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/store.tcl
+}
+
 # The issues of the commits of a land: "Closes #N" and "Closes REPO#N" of
 # the repo of the work (ztcl#2527).
 check land-issues core {
