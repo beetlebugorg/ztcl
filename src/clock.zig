@@ -18,6 +18,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const Value = value.Value;
@@ -864,11 +865,93 @@ fn setMsg(it: *Interp, locale: []const u8, key: Value, v: Value) Error!void {
     try gop.value_ptr.put(a, try a.dupe(u8, try it.str(key)), v);
 }
 
-/// `::tcl::clock::ClearCaches`: the zone data has no cache here, so it
-/// does nothing.
+/// `::tcl::clock::ClearCaches`: the zone data has no cache here. It
+/// drops the formats of the system locale of Windows, so the next
+/// `-locale system` reads the registry again (clock-31.1).
 fn cmdClearCaches(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 1) return it.wrongArgs("::tcl::clock::ClearCaches");
+    var gone: std.ArrayList([]const u8) = .empty;
+    var keys = it.clock.locales.keyIterator();
+    while (keys.next()) |k| if (std.mem.endsWith(u8, k.*, windows_suffix)) try gone.append(it.alloc(), k.*);
+    for (gone.items) |k| _ = it.clock.locales.remove(k);
     return Value.empty;
+}
+
+/// `::tcl::clock::_hasRegistry`: true on Windows, as clock.tcl of Tcl
+/// gives it. A script can replace it, as clock.test does.
+fn cmdHasRegistry(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 1) return it.wrongArgs("::tcl::clock::_hasRegistry");
+    const os = it.getVarOpt("::tcl_platform(os)") catch null;
+    const yes = if (os) |v| eql(try it.str(v), "Windows NT") else false;
+    return .{ .str = if (yes) "1" else "0" };
+}
+
+/// The name of the system locale of Windows ends with this, after the
+/// current locale, as in clock.tcl of Tcl (GetSystemLocale).
+const windows_suffix = "_windows";
+
+/// The locale of `-locale system`. On Windows it is the current locale
+/// with the date and time formats of the Control Panel, from the
+/// registry: `LoadWindowsDateTimeFormats` of clock.tcl. Elsewhere it is
+/// the current locale.
+fn systemLocale(it: *Interp) Error![]const u8 {
+    const a = it.alloc();
+    var cur: []const u8 = "c";
+    if (it.clock.msgcat) {
+        const r = try it.callWords(&.{.{ .str = "::msgcat::mclocale" }});
+        cur = try std.ascii.allocLowerString(a, try it.str(r));
+    }
+    if (comptime builtin.os.tag != .windows) return cur;
+    const name = try std.mem.concat(a, u8, &.{ cur, windows_suffix });
+    if (it.clock.locales.contains(name)) return name;
+    // The entry marks the locale as read, also when the registry has no
+    // formats.
+    try it.clock.locales.put(a, name, .empty);
+    const has = it.callWords(&.{.{ .str = "::tcl::clock::_hasRegistry" }}) catch return name;
+    if (!(try @import("expr.zig").truthy(it, has))) return name;
+    const date_map = [_][2][]const u8{ .{ "dddd", "%A" }, .{ "ddd", "%a" }, .{ "dd", "%d" }, .{ "d", "%e" }, .{ "MMMM", "%B" }, .{ "MMM", "%b" }, .{ "MM", "%m" }, .{ "M", "%N" }, .{ "yyyy", "%Y" }, .{ "yy", "%y" }, .{ "y", "%y" }, .{ "gg", "" } };
+    const time_map = [_][2][]const u8{ .{ "HH", "%H" }, .{ "H", "%k" }, .{ "hh", "%I" }, .{ "h", "%l" }, .{ "mm", "%M" }, .{ "m", "%M" }, .{ "ss", "%S" }, .{ "s", "%S" }, .{ "tt", "%p" }, .{ "t", "%p" } };
+    const date = try windowsFormat(it, "sShortDate", &date_map);
+    const ldate = try windowsFormat(it, "sLongDate", &date_map);
+    const time = try windowsFormat(it, "sTimeFormat", &time_map);
+    if (date) |f| try setMsg(it, name, .{ .str = "DATE_FORMAT" }, .{ .str = f });
+    if (ldate) |f| try setMsg(it, name, .{ .str = "LOCALE_DATE_FORMAT" }, .{ .str = f });
+    if (time) |f| try setMsg(it, name, .{ .str = "TIME_FORMAT" }, .{ .str = f });
+    if (date != null and time != null) try setMsg(it, name, .{ .str = "DATE_TIME_FORMAT" }, .{ .str = try std.mem.concat(a, u8, &.{ date.?, " ", time.? }) });
+    if (ldate != null and time != null) try setMsg(it, name, .{ .str = "LOCALE_DATE_TIME_FORMAT" }, .{ .str = try std.mem.concat(a, u8, &.{ ldate.?, " ", time.? }) });
+    return name;
+}
+
+/// A format of the Control Panel in the form of `clock format`: each
+/// group of letters outside quotes maps to a field, and a quoted run
+/// keeps its text with the quotes, as clock.tcl converts it. Null when
+/// the registry has no such value.
+fn windowsFormat(it: *Interp, value_name: []const u8, map: []const [2][]const u8) Error!?[]const u8 {
+    const a = it.alloc();
+    // The command `registry` of the namespace ::tcl::clock, or the global one.
+    const r = it.evalWords(&.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::tcl::clock" }, .{ .str = try std.fmt.allocPrint(a, "registry get {{HKEY_CURRENT_USER\\Control Panel\\International}} {s}", .{value_name}) } }) catch return null;
+    const text = try it.str(r);
+    var out: std.ArrayList(u8) = .empty;
+    var quote: []const u8 = "";
+    var pieces = std.mem.splitScalar(u8, text, '\'');
+    while (pieces.next()) |unquoted| {
+        const quoted = pieces.next() orelse "";
+        try out.appendSlice(a, quote);
+        var i: usize = 0;
+        outer: while (i < unquoted.len) {
+            for (map) |m| {
+                if (std.mem.startsWith(u8, unquoted[i..], m[0])) {
+                    try out.appendSlice(a, m[1]);
+                    i += m[0].len;
+                    continue :outer;
+                }
+            }
+            try out.append(a, unquoted[i]);
+            i += 1;
+        }
+        quote = if (quoted.len == 0) "'" else quoted;
+    }
+    return out.items;
 }
 
 /// `::tcl::clock::SetMsg locale src translation`: the store of the
@@ -1135,6 +1218,8 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
                 const r = try it.callWords(&.{.{ .str = "::msgcat::mclocale" }});
                 o.locale = try std.ascii.allocLowerString(it.alloc(), try it.str(r));
             }
+            // `system` on Windows has the formats of the Control Panel.
+            if (eql(o.locale, "system") and builtin.os.tag == .windows) o.locale = try systemLocale(it);
         } else if (w.len > 1 and std.mem.startsWith(u8, "-timezone", w)) {
             o.zone = try it.str(v);
             zone_given = true;
@@ -2573,6 +2658,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("timerate", timecmd.cmdTimerate);
     try it.register("tcl::clock::SetMsg", cmdSetMsg);
     try it.register("tcl::clock::ClearCaches", cmdClearCaches);
+    try it.register("tcl::clock::_hasRegistry", cmdHasRegistry);
     // msgcat.tcl runs at the first call of a command of msgcat: its
     // procs and their first call hold about 300 KB of the heap, in each
     // interpreter and thread with the capability (ztcl#1276). Until

@@ -319,3 +319,28 @@ test "time and timerate use one compute unit for each run of an empty script" {
         try t.expectEqualStrings("compute limit reached", try it.str(it.result));
     }
 }
+
+test "-locale system on Windows has the formats of the Control Panel (#2612)" {
+    if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    // A registry of the test, as clock.test of Tcl has: the formats of
+    // the Control Panel, with a quoted run, and the hook of clock.tcl.
+    try t.expectEqualStrings("{1970-01-01 at 00:00} {Thursday, 01 January 1970} 1", try ev(&it,
+        \\proc ::tcl::clock::registry {cmd path key} {
+        \\    dict get {sShortDate {yyyy-MM-dd} sLongDate {dddd, dd MMMM yyyy} sTimeFormat {'at' HH:mm}} $key
+        \\}
+        \\rename ::tcl::clock::_hasRegistry ::tcl::clock::_old
+        \\proc ::tcl::clock::_hasRegistry {} {return 1}
+        \\::tcl::clock::ClearCaches
+        \\set r [list [clock format 0 -timezone :UTC -locale system -format {%x %X}] [clock format 0 -timezone :UTC -locale system -format %Ex]]
+        \\# ClearCaches drops the formats: with no registry the system
+        \\# locale has the formats of the current locale again.
+        \\proc ::tcl::clock::_hasRegistry {} {return 0}
+        \\::tcl::clock::ClearCaches
+        \\lappend r [string equal [clock format 0 -timezone :UTC -locale system -format %x] [clock format 0 -timezone :UTC -format %x]]
+    ));
+}

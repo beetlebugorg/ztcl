@@ -1,0 +1,1 @@
+- **`clock format -locale system` on Windows has the formats of the Control Panel**, as in Tcl: the short date, the long date, and the time of `HKEY_CURRENT_USER\Control Panel\International`, through the command `registry`, when `::tcl::clock::_hasRegistry` is true. `::tcl::clock::_hasRegistry` exists, and `::tcl::clock::ClearCaches` drops the formats it read.

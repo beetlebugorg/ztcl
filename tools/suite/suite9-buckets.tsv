@@ -11,6 +11,7 @@ fail	*	^code 1/[0-9,]+: invalid command name "(::)?tcl::unsupported::representat
 fail	fileName.test/fileName-6d4e9d1af5bf5b7d	^code 0/0,2: -?[0-9]+ \| want: 0$	design	a leak test: on a Windows host the live bytes of the ztcl heap after a collection differ between two passes of the script
 fail	fCmd.test/fCmd-3[12].*	.	design	in a root folder `file home` and `file tildeexpand ~` give the root, so the paths of the host stay hidden; env(HOME) and the user names are paths of the host
 fail	fileSystem.test/filesystem-1.30.3	.	design	in a root folder `file home USER` has no user of the host
+fail	clock.test/clock-49.2*	invalid command name "::tcl::clock::GuessWindowsTimeZone"	internals	the test replaces the table ::tcl::clock::WinZoneInfo of clock.tcl and calls GuessWindowsTimeZone; ztcl reads the zone of Windows in Zig, with no such table
 fail	exec.test/exec-20.*	a program path must be a full path or a bare name	platform	on Windows the test runs a batch file it writes in the root folder; ztcl runs a file of the root folder only from the list of --exec-allow-root
 fail	exec.test/exec-win-[23].*	a program path must be a full path or a bare name	platform	on Windows the test runs a program it writes in the root folder; ztcl runs a file of the root folder only from the list of --exec-allow-root
 fail	exec.test/exec-win-[67].*	no such file or directory	platform	on Windows chcp and attrib are programs of the system outside the --exec-allow list of the suite
