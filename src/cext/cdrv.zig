@@ -169,6 +169,7 @@ pub fn create(it: *Interp, ch: *cchan.Channel, name: []const u8) Error!*zchan.Ch
     zc.* = .{ .name = try a.dupe(u8, name), .fd = -1, .readable = ch.mask & TCL_READABLE != 0, .writable = ch.mask & TCL_WRITABLE != 0, .mem = true };
     const d = try a.create(CDrv);
     d.* = .{ .zc = zc, .ch = ch };
+    d.drv.seeks = ch.type.seek != null or hasWideSeek(ch.type);
     zc.drv = &d.drv;
     zc.filter = &d.filter;
     try zchan.install(it, zc);
@@ -203,12 +204,16 @@ fn dRewatch(x: *zchan.Driver, _: *Interp) Error!void {
     return rewatch(ofD(x));
 }
 
+fn hasWideSeek(t: anytype) bool {
+    return cchan.versionOf(t) >= 3 and t.wide_seek != null;
+}
+
 fn dSeek(x: *zchan.Driver, it: *Interp, off: i64, whence: usize) Error!?i64 {
     const d = ofD(x);
     const t = d.ch.type;
     var err: c_int = 0;
     const w: c_int = @intCast(whence);
-    const at: i64 = if (cchan.versionOf(t) >= 3 and t.wide_seek != null)
+    const at: i64 = if (hasWideSeek(t))
         t.wide_seek.?(d.ch.data, off, w, &err)
     else if (t.seek) |s|
         s(d.ch.data, std.math.cast(c_long, off) orelse return errnoFail(it, cchan.EINVAL, "error during seek on", d.zc.name), w, &err)

@@ -143,6 +143,17 @@ try cxchan std
 try cxchan close $m
 try cxchan closed
 try cxchan names
+# A read writes the output that waits first, because the type can seek
+# (ztcl#2618).
+set w [cxchan open]
+try cxchan write $w "abcdef"
+try cxchan flush $w
+try cxchan seek $w 0
+try cxchan write $w "XY"
+try cxchan raw $w
+try cxchan read $w 2
+try cxchan raw $w
+try cxchan close $w
 set r [cxchan open r]
 try cxchan info $r
 try cxchan cfg $r
