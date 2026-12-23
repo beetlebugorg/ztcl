@@ -42,6 +42,11 @@ check "name" [regexp {^ztcl-build-linux-x86_64-[0-9a-f]{16}$} $name] 1
 check "name of this host" [string match ztcl-build-[dev::store::platform]-* [dev::store::name]] 1
 check "same inputs, same name" [dev::store::name linux-x86_64] $name
 
+# Only a run on main of the repository itself: newest first, a run of
+# a fork and of a branch come before it here.
+check "pick" [dev::store::pick "11 main 99 1 false\n12 fix-x 1 1 false\n13 main 1 1 true\n14 main 1 1 false\n15 main 1 1 false"] 14
+check "pick none" [dev::store::pick "11 main 99 1 false\n12 fix-x 1 1 false"] ""
+check "pick empty" [dev::store::pick ""] ""
 check "slug" [regexp {^[^/]+/[^/.]+$} [dev::store::slug]] 1
 
 if {$fails} { puts "$fails failed"; exit 1 }
