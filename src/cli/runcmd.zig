@@ -10,8 +10,11 @@
 //! built program see the same paths: `[info script]` is
 //! `//zipfs:/app/main.tcl`, and `source` of a file of the project needs
 //! no capability `file`. A file that the project file does not list is
-//! not in the payload. The walk of a folder skips each link, and sorts
-//! its files, so the payload has the same bytes on each run.
+//! not in the payload. A path of the project is relative with no `..`,
+//! and no part of it is a link (`plainPath`). The walk of a folder skips
+//! each link too. So the payload has only files of the folder of the
+//! project. The walk sorts the files, so the payload has the same bytes
+//! on each run.
 //!
 //! The first run of a project with capabilities puts the question of
 //! `consent.zig`, with the text of the capability lines of a script
@@ -228,10 +231,7 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, env: *const std.process.Enviro
     // `main` is a path of the project, as each path of `files`. A file
     // outside the folder is not code of the project: a run with no
     // capability and no question does not read it.
-    if (proj.main) |m| if (!relative(m)) {
-        try err.print("ztcl run: {s}: " ++ not_relative ++ "\n", .{try sa.cleaned(a, m)});
-        return null;
-    };
+    if (proj.main) |m| if (!try plainPath(io, a, dir, "ztcl run", m, err)) return null;
     const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
         try err.print("ztcl run: {s}: {s}\n", .{ m, @errorName(e) });
         return null;
@@ -301,13 +301,11 @@ fn addPath(io: Io, a: Allocator, dir: Io.Dir, path: []const u8, files: *std.Arra
 }
 
 /// Adds the file `path`, or each file below the folder `path`, to
-/// `files`, in sorted order and with no link. `cmd` is the name of the
-/// command in a message.
+/// `files`, in sorted order and with no link: `plainPath` takes the
+/// path, and the walk leaves out each entry that is not a file. `cmd` is
+/// the name of the command in a message.
 pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []const u8, files: *std.ArrayList(File), err: *Io.Writer) !bool {
-    if (!relative(path)) {
-        try err.print("{s}: {s}: " ++ not_relative ++ "\n", .{ cmd, try sa.cleaned(a, path) });
-        return false;
-    }
+    if (!try plainPath(io, a, dir, cmd, path, err)) return false;
     var sub = dir.openDir(io, path, .{ .iterate = true }) catch |e| switch (e) {
         error.NotDir => {
             const data = dir.readFileAlloc(io, path, a, .limited(max_file)) catch |e2| {
@@ -343,6 +341,38 @@ pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []con
 /// The error of a path of `main`, `files`, `data`, or `tests` that
 /// `relative` does not take.
 const not_relative = "a path of the project is relative, with no \"..\"";
+
+/// True when `path` of the project in `dir` is a path of its own: it is
+/// relative with no `..`, and no part of it is a symbolic link. A link
+/// can name a folder or a file outside the project, such as a folder of
+/// the user. Its files then go into the payload, and the code of the
+/// project reads them with no capability and no question. The `run`
+/// command of ztk has the same rule. A path that does not exist gives
+/// true: the read gives its error. For each other path the function
+/// writes the error to `err`, with the name `cmd` of the command.
+pub fn plainPath(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []const u8, err: *Io.Writer) !bool {
+    if (!relative(path)) {
+        try err.print("{s}: {s}: " ++ not_relative ++ "\n", .{ cmd, try sa.cleaned(a, path) });
+        return false;
+    }
+    // Each part of the path, from the first folder to the path itself.
+    var parts = std.mem.tokenizeAny(u8, path, "/\\");
+    while (parts.next()) |_| {
+        const part = path[0..parts.index];
+        const st = dir.statFile(io, part, .{ .follow_symlinks = false }) catch |e| switch (e) {
+            error.FileNotFound => return true,
+            else => {
+                try err.print("{s}: {s}: {s}\n", .{ cmd, try sa.cleaned(a, part), @errorName(e) });
+                return false;
+            },
+        };
+        if (st.kind == .sym_link) {
+            try err.print("{s}: {s}: a file of the project is not a link\n", .{ cmd, try sa.cleaned(a, part) });
+            return false;
+        }
+    }
+    return true;
+}
 
 /// True for a relative path with no element `..`.
 pub fn relative(path: []const u8) bool {
@@ -513,6 +543,60 @@ test "run: a main outside the folder of the project is not read (#1370)" {
     try std.testing.expectEqualStrings("", err.written());
     const z = try zipread.Archive.parse(a, p.payload);
     try std.testing.expectEqualStrings("puts inside", try z.extract(a, z.find("inside.tcl").?));
+}
+
+test "run: a link in a path of the project is an error (#1370)" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The files of the user are next to the folder of the project.
+    try tmp.dir.createDirPath(io, "user");
+    try tmp.dir.writeFile(io, .{ .sub_path = "user/secret.txt", .data = "the secret" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "user/start.tcl", .data = "puts outside" });
+    try tmp.dir.createDirPath(io, "proj/lib");
+    var dir = try tmp.dir.openDir(io, "proj", .{});
+    defer dir.close(io);
+    try dir.writeFile(io, .{ .sub_path = "main.tcl", .data = "puts inside" });
+    try dir.writeFile(io, .{ .sub_path = "lib/a.tcl", .data = "proc a {} {}" });
+    // A host that gives no right to make a link has no such project.
+    dir.symLink(io, "../user", "data", .{ .is_directory = true }) catch return error.SkipZigTest;
+    try dir.symLink(io, "../user/secret.txt", "one.txt", .{});
+    try dir.symLink(io, "../user/start.tcl", "start.tcl", .{});
+    try dir.symLink(io, "../../user/secret.txt", "lib/in.txt", .{});
+    var env: std.process.Environ.Map = .init(a);
+    const head = "format 1\nkind tool\nname a\n";
+    const cases = [_]struct { text: []const u8, part: []const u8 }{
+        // A link to a folder, a link in a part of a path, a link to a
+        // file, and a main that is a link.
+        .{ .text = "main main.tcl\ndata {data}\n", .part = "data" },
+        .{ .text = "main main.tcl\ndata {data/secret.txt}\n", .part = "data" },
+        .{ .text = "main main.tcl\nfiles {lib one.txt}\n", .part = "one.txt" },
+        .{ .text = "main start.tcl\n", .part = "start.tcl" },
+    };
+    for (cases) |c| {
+        try dir.writeFile(io, .{ .sub_path = file_name, .data = try std.mem.concat(a, u8, &.{ head, c.text }) });
+        var err: Io.Writer.Allocating = .init(a);
+        try std.testing.expect((try prepare(io, a, dir, &env, &err.writer)) == null);
+        try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "ztcl run: {s}: a file of the project is not a link\n", .{c.part}), err.written());
+    }
+    // `ztcl test` adds its paths with the same function.
+    var files: std.ArrayList(File) = .empty;
+    var err: Io.Writer.Allocating = .init(a);
+    try std.testing.expect(!try addPathOf(io, a, dir, "ztcl test", "data", &files, &err.writer));
+    try std.testing.expectEqualStrings("ztcl test: data: a file of the project is not a link\n", err.written());
+    try std.testing.expectEqual(@as(usize, 0), files.items.len);
+    // A link in a folder of the project is not in the payload. The files
+    // of the folder are.
+    try dir.writeFile(io, .{ .sub_path = file_name, .data = head ++ "main main.tcl\nfiles {lib}\n" });
+    err.clearRetainingCapacity();
+    const p = (try prepare(io, a, dir, &env, &err.writer)).?;
+    try std.testing.expectEqualStrings("", err.written());
+    const z = try zipread.Archive.parse(a, p.payload);
+    try std.testing.expect(z.find("lib/a.tcl") != null);
+    try std.testing.expect(z.find("lib/in.txt") == null);
 }
 
 test "run: a path of the project is relative" {

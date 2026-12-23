@@ -242,7 +242,9 @@ check project core {
 }
 
 # A value of the project file with a line end adds no line to the manifest,
-# so a project cannot give itself a capability with no question.
+# so a project cannot give itself a capability with no question. A main
+# outside the folder and a link do not run or read a file of the user, and
+# no code of a terminal of the file goes to the terminal.
 check project-line-end core {
     set z [file normalize [runner]]
     set d [tmp project-line-end]
@@ -268,6 +270,38 @@ check project-line-end core {
             set r [prog -merge 1 -dir $p $z $cmd]
             want "ztcl $cmd with $what" [list [expr {[dict get $r code] != 0}] [string match "*a path of the project is relative*" [dict get $r out]] [string match "*RAN*" [dict get $r out]]] {1 1 0}
         }
+    }
+    # A link in a path of the project puts no file of the user into the
+    # payload of ztcl run and ztcl test: a link to a folder, a link to a
+    # file, and a main that is a link.
+    if {$::tcl_platform(platform) ne "windows"} {
+        file mkdir $d/user
+        dev::write $d/user/secret.txt SECRET
+        dev::write $d/user/start.tcl {puts RAN}
+        file link -symbolic $p/data ../user
+        file link -symbolic $p/one.txt ../user/secret.txt
+        file link -symbolic $p/start.tcl ../user/start.tcl
+        dev::write $p/main.tcl {puts [catch {set f [open [file join [file dirname [info script]] data secret.txt]]; read $f} r]:$r}
+        foreach {what line} {
+            "a link to a folder" "data {data}"
+            "a link in a part of a path" "data {data/secret.txt}"
+            "a link to a file" "data {one.txt}"
+            "a main that is a link" "main start.tcl"
+        } {
+            set text $base
+            if {[string match "main *" $line]} {
+                set text [regsub -line {^main .*$} $base $line]
+            } else {
+                append text "\n$line\n"
+            }
+            dev::write $p/ztcl.project $text
+            foreach cmd {run test} {
+                set r [prog -merge 1 -dir $p $z $cmd]
+                want "ztcl $cmd with $what" [list [expr {[dict get $r code] != 0}] [string match "*a file of the project is not a link*" [dict get $r out]] [regexp {SECRET|RAN} [dict get $r out]]] {1 1 0}
+            }
+        }
+        file delete $p/data $p/one.txt $p/start.tcl
+        dev::write $p/main.tcl {puts "exec [llength [info commands exec]]"}
     }
     # The codes of a terminal in a key or a value do not go to the
     # terminal with the error of the reader.
