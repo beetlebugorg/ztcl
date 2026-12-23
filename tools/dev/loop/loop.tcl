@@ -157,9 +157,17 @@ proc serve {} {
     endTree [pid $::zig]
     file delete $dir/pid
 }
+# Takes the programs of the compilers before away: each start makes new
+# ones, about 750 MB. The other files of the cache stay.
+proc sweep {} {
+    foreach name {ztcl ztcl-unit} {
+        foreach f [glob -nocomplain $::dir/cache/o/*/$name] {file delete -force [file dirname $f]}
+    }
+}
 # Starts the build that stays up.
 proc build {} {
     global dir zig
+    sweep
     set ::shape [shape]
     set ::sources [sources]
     set ::failed 0
