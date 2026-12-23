@@ -456,6 +456,8 @@ pub fn addNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
 /// The record of the namespace `name` (no leading "::", "" for the
 /// global namespace), or null when there is none.
 pub fn nsRecord(it: *Interp, name: []const u8) ?*ns_mod.Namespace {
+    // A script of an ended namespace has the address of the old name.
+    for (it.spaces.dying.items) |d| for (d.recs, d.names[0..d.recs.len]) |r, n| if (n.ptr == name.ptr and n.len == name.len) return r;
     if (name.len == 0) return &it.spaces.global;
     return it.spaces.names.get(name);
 }

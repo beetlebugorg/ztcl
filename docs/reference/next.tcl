@@ -19,7 +19,6 @@ command next {
     returns {The result of the next method.}
     names {nextto oo::Helpers::next oo::Helpers::nextto}
     see {self my {oo::define superclass} {oo::define mixin} {oo::define filter}}
-    difference {Outside a method, Tcl gives `invalid command name "next"` or `invalid command name "nextto"`.}
     difference {For a CLASS of `nextto` that is not an object, Tcl 8.6 gives `NAME does not refer to an object`.}
     argument CLASS {
         type {class name}
@@ -62,8 +61,8 @@ command next {
         }
         [Pt3 new 1 2] sum
     } 3
-    error {next} {next may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
-    error {nextto Animal} {nextto may only be called from inside a method} {TCL OO CONTEXT_REQUIRED}
+    error {next} {invalid command name "next"} {TCL LOOKUP COMMAND next}
+    error {nextto Animal} {invalid command name "nextto"} {TCL LOOKUP COMMAND nextto}
     error {
         oo::define Animal method speak {x} {next $x}
         d speak hi

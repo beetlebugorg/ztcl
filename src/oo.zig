@@ -484,9 +484,6 @@ fn state(it: *Interp) Error!*State {
     if (it.tcl9()) try it.register("oo::objdefine::private", defineCmd);
     try it.register("oo::LinkPrivate", cmdLinkPrivate);
     try it.register("oo::Link", cmdLink);
-    try it.register("self", cmdSelf);
-    try it.register("next", cmdNext);
-    try it.register("nextto", cmdNextto);
     // A short form of a definition word goes to the unknown handler.
     try it.register("oo::UnknownDefinition", cmdUnknownDef);
     (try it.nsRecord(try it.internNs("oo::define")).?.moreOf(a)).unknown = .{ .str = "::oo::UnknownDefinition" };

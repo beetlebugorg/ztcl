@@ -1134,7 +1134,13 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // The copy of the name that its frames have.
         const mine = it.spaces.names.getKey(space) orelse space;
         const names = try a.alloc([]const u8, drop.items.len);
-        for (names, drop.items) |*n, i| n.* = it.spaces.names.keys()[i];
+        const recs = try a.alloc(*Namespace, drop.items.len);
+        const paths = try a.alloc(?[]const []const u8, drop.items.len);
+        for (names, recs, paths, drop.items) |*n, *r, *p, i| {
+            n.* = it.spaces.names.keys()[i];
+            r.* = it.spaces.names.values()[i];
+            p.* = r.*.path;
+        }
         it.spaces.deletes += 1;
         for (drop.items) |i| try it.spaces.gone.put(a, try a.dupe(u8, it.spaces.names.keys()[i]), it.spaces.deletes);
         // The record of each namespace, with its exports, its path, and
@@ -1180,7 +1186,8 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // eval`, keeps its variables until the script leaves it, as
         // the activation count of Tcl (`setNs`).
         if (active) {
-            try it.spaces.dying.append(it.alloc(), .{ .name = mine, .names = names });
+            try it.spaces.dying.append(it.alloc(), .{ .name = mine, .names = names, .recs = recs });
+            for (recs, paths) |r, p| it.setNsPath(r, p);
             it.spaces.leaving = true;
         } else dropVars(it, space);
         it.epoch += 1;
@@ -1695,6 +1702,9 @@ pub const Dying = struct {
     /// them: those at the delete, and those that its scripts made up to the
     /// start of a new namespace of the same name.
     names: []const []const u8 = &.{},
+    /// The records of the first of `names`. Their paths stay, so the scripts
+    /// that still run find `next` and `self`, as in Tcl.
+    recs: []const *Namespace = &.{},
 
     const Member = struct { key: []const u8, cmd: *interp.Command };
 };
@@ -1929,6 +1939,7 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
 /// Ends the parts of an ended namespace that no frame runs in now. As in
 /// Tcl, an error of a delete trace goes nowhere.
 fn endDying(it: *Interp, d: Dying) Error!void {
+    for (d.recs) |r| it.setNsPath(r, null);
     if (d.old) |l| {
         for (l.items) |m| {
             if (it.commands.get(m.key) == m.cmd) try dropCommand(it, m.key);
