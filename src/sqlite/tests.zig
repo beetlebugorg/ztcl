@@ -158,6 +158,20 @@ test "sqlite: sqlite3 eval in its three forms, with bound variables" {
     try t.expectEqualStrings("5 1 5", try tcl(&it, "db eval {INSERT INTO t(a) VALUES (5)}; list [db last_insert_rowid] [db changes] [db total_changes]"));
     try t.expectEqualStrings("NULL", try tcl(&it, "db nullvalue NULL; db onecolumn {SELECT b FROM t WHERE a = 5}"));
     try t.expectEqualStrings("3", try tcl(&it, "set blob [binary format c3 {1 2 3}]; db eval {UPDATE t SET d = @blob WHERE a = 1}; string length [db onecolumn {SELECT d FROM t WHERE a = 1}]"));
+    // The bytes of a blob stay after its row, and after the database.
+    try t.expectEqualStrings("{ABAB ABAB} ABABAB ABAB", try tcl(&it,
+        \\sqlite3 b :memory:
+        \\b eval {CREATE TABLE p(k BLOB)}
+        \\set k [binary format H* 41424142]
+        \\b eval {INSERT INTO p VALUES($k); INSERT INTO p VALUES($k)}
+        \\set got [list [b eval {SELECT k FROM p}]]
+        \\proc keep {v} { append ::kept $v; return $v$v }
+        \\b function keep keep
+        \\b eval {SELECT keep(k) AS twice FROM p LIMIT 1} r { set twice $r(twice) }
+        \\b eval {SELECT randomblob(4) FROM p}
+        \\b close
+        \\lappend got [string range $twice 0 5] $kept
+    ));
     try t.expectEqualStrings("1", try tcl(&it, "db close; expr {[info commands db] eq {}}"));
 }
 

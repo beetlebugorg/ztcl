@@ -442,7 +442,8 @@ fn column(d: *Db, s: *c.sqlite3_stmt, i: c_int) Error!Value {
         c.BLOB => blk: {
             const n: usize = @intCast(c.sqlite3_column_bytes(s, i));
             const p: [*]const u8 = @ptrCast(c.sqlite3_column_blob(s, i) orelse break :blk try value_mod.newBytes(it.alloc(), ""));
-            break :blk try value_mod.newBytes(it.alloc(), p[0..n]);
+            // SQLite uses its memory again at the next step.
+            break :blk try value_mod.newBytes(it.alloc(), try it.alloc().dupe(u8, p[0..n]));
         },
         else => blk: {
             const p = c.sqlite3_column_text(s, i) orelse break :blk Value.empty;
@@ -619,7 +620,7 @@ fn callFnTcl(f: *Fn, ctx: *c.sqlite3_context, args: []?*c.sqlite3_value) Error!v
             c.BLOB => blk: {
                 const len: usize = @intCast(c.sqlite3_value_bytes(v));
                 const p: [*]const u8 = @ptrCast(c.sqlite3_value_blob(v) orelse break :blk try value_mod.newBytes(a, ""));
-                break :blk try value_mod.newBytes(a, p[0..len]);
+                break :blk try value_mod.newBytes(a, try a.dupe(u8, p[0..len]));
             },
             else => blk: {
                 const p = c.sqlite3_value_text(v) orelse break :blk Value.empty;
