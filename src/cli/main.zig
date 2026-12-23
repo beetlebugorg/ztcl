@@ -178,6 +178,20 @@ fn runOnThread(init: std.process.Init, result: *anyerror!void) void {
     result.* = runWith(init, null);
 }
 
+/// The number in `text`, the value of the flag `flag`. A value that is
+/// no whole number, or one too large for `T`, ends the program.
+fn number(T: type, out: *Io.Writer, flag: []const u8, text: []const u8) !T {
+    return std.fmt.parseInt(T, text, 10) catch try badNumber(out, flag, text);
+}
+
+/// Says that the value of `flag` is no number, and ends the program with
+/// the exit code of an unknown flag.
+fn badNumber(out: *Io.Writer, flag: []const u8, text: []const u8) !noreturn {
+    try out.print("ztcl: {s} needs a whole number: \"{s}\"\n", .{ flag, text });
+    out.flush() catch {};
+    host.exit(2);
+}
+
 /// The entry of the app runtime of a stripped build: it runs only the
 /// payload of `ztcl build`, so the shell and the tools are not in the
 /// binary.
@@ -1887,13 +1901,13 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--compute") and i + 1 < args.len) {
             i += 1;
-            it.compute_limit = try std.fmt.parseInt(u64, args[i], 10);
+            it.compute_limit = try number(u64, out, arg, args[i]);
             max_compute = it.compute_limit;
             continue;
         }
         if (std.mem.eql(u8, arg, "--gc-stress") and i + 1 < args.len) {
             i += 1;
-            it.setGcStress(try std.fmt.parseInt(u32, args[i], 10));
+            it.setGcStress(try number(u32, out, arg, args[i]));
             continue;
         }
         if (std.mem.eql(u8, arg, "--gc") and i + 1 < args.len) {
@@ -1929,7 +1943,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--jit-threshold") and i + 1 < args.len) {
             i += 1;
-            jit_opts.threshold = try std.fmt.parseInt(u32, args[i], 10);
+            jit_opts.threshold = try number(u32, out, arg, args[i]);
             if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
@@ -1948,7 +1962,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--jit-stress") and i + 1 < args.len) {
             i += 1;
-            jit_opts.stress = try std.fmt.parseInt(u32, args[i], 10);
+            jit_opts.stress = try number(u32, out, arg, args[i]);
             if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
@@ -1959,13 +1973,13 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--jit-tier2-count") and i + 1 < args.len) {
             i += 1;
-            jit_opts.tier2_count = try std.fmt.parseInt(u32, args[i], 10);
+            jit_opts.tier2_count = try number(u32, out, arg, args[i]);
             if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-stress-alloc") and i + 1 < args.len) {
             i += 1;
-            jit_opts.fail_from = try std.fmt.parseInt(u32, args[i], 10);
+            jit_opts.fail_from = try number(u32, out, arg, args[i]);
             if (it.jit) |s| tcl.jit.setOptions(s, jit_opts);
             continue;
         }
@@ -2160,7 +2174,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--exec-timeout") and i + 1 < args.len) {
             i += 1;
-            if (comptime exec_ok) it.hosts.exec.timeout_ms = try std.fmt.parseInt(u32, args[i], 10);
+            if (comptime exec_ok) it.hosts.exec.timeout_ms = try number(u32, out, arg, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--exec-env") and i + 1 < args.len) {
@@ -2194,7 +2208,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (tcl.limitflags.isFlag(arg) and i + 1 < args.len) {
             i += 1;
             var lim = it.thread_limits;
-            try tcl.limitflags.parse(&lim, arg, args[i]);
+            tcl.limitflags.parse(&lim, arg, args[i]) catch try badNumber(out, arg, args[i]);
             tcl.thread.setLimits(&it, lim);
             continue;
         }
@@ -2206,22 +2220,22 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--repeat") and i + 1 < args.len) {
             i += 1;
-            repeat = try std.fmt.parseInt(usize, args[i], 10);
+            repeat = try number(usize, out, arg, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--mem") and i + 1 < args.len) {
             i += 1;
-            it.mem_limit = try std.fmt.parseInt(usize, args[i], 10);
+            it.mem_limit = try number(usize, out, arg, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--gpu-memory") and i + 1 < args.len) {
             i += 1;
-            it.gpu_memory_limit = try std.fmt.parseInt(usize, args[i], 10);
+            it.gpu_memory_limit = try number(usize, out, arg, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--tensor-threads") and i + 1 < args.len) {
             i += 1;
-            it.tensor_threads = @max(1, try std.fmt.parseInt(u32, args[i], 10));
+            it.tensor_threads = @max(1, try number(u32, out, arg, args[i]));
             continue;
         }
         // A word that starts with `--` here is no flag of the `ztcl` program. It

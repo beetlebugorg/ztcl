@@ -336,6 +336,10 @@ check cli-table core {
     # ztcl test runs its files with no capability, so --allow is an error.
     lappend rows [list $p {test --allow clock} 1 {*--allow*}]
     lappend rows [list $p {build} 0 *]
+    # A flag that reads a number names itself when its value is none.
+    foreach flag {--compute --mem --gpu-memory --repeat --thread-mem --threads} {
+        lappend rows [list $d [list $flag 32M "a b/s.tcl"] 2 "ztcl: $flag needs a whole number: \"32M\""]
+    }
     # The capabilities of src/caps.zig, each with a script in a folder
     # with a space, -- and words after it.
     set text [dev::read src/caps.zig]
