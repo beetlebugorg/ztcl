@@ -32,8 +32,12 @@ dev::sub lander once {
 } {
     repo "" "the repository, a name of the settings (ztcl, ztk, ...)"
     -dry flag "land nothing: print what the pass would do"
+    -check "" "the check job of the workflow Land: check each branch, write the verdicts to this file, and push and comment nothing"
+    -publish "" "the publish job of the workflow Land: land only the tips with the verdict ok in this file, and run no code of a branch"
 } {
-    set got [dev::lander::pass $repo $dry]
+    if {$check ne "" && $publish ne ""} { dev::fail "lander once: -check or -publish, not both" }
+    set mode [expr {$check ne "" ? "check" : $publish ne "" ? "publish" : ""}]
+    set got [dev::lander::pass $repo $dry $mode [expr {$check ne "" ? $check : $publish}]]
     if {!$dry} { puts "lander: [llength $got] landed on $repo" }
 }
 

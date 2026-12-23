@@ -11,6 +11,8 @@ name: Main check
 on:
   push:
     branches: [main]
+  # The workflow Land starts it: a push of its token starts no workflow.
+  workflow_dispatch:
 
 permissions:
   contents: read

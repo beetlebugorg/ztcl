@@ -186,7 +186,46 @@ proc dev::lander::githubFreeze {repo} {
     }
 }
 
-proc dev::lander::pass {repo {dry 0}} {
+# The lander as a workflow of GitHub (.github/workflows/land.yml) runs a
+# pass in two jobs. The MODE "check" has no rights: it rebases and checks
+# each branch, and writes one verdict for each tip to the file HANDOFF,
+# with no push and no comment. The mode "publish" has rights and runs no
+# code of a branch: it takes the tips from its own fetch, lands a tip only
+# when the file says "ok" for it, and runs the proof, the push, and the
+# comments itself. "" is the lander of a host, which does both.
+namespace eval dev::lander {
+    variable verdicts {}
+}
+
+# The verdicts of the file PATH of a check job: a dict NAME@TIP -> {ok},
+# {gone}, or {skip WHY}. The job ran the code of the branches, so each
+# line is read as data: a line of another form is dropped.
+proc dev::lander::readVerdicts {path} {
+    set d [dict create]
+    if {![file exists $path]} { return $d }
+    foreach line [split [dev::read $path] \n] {
+        if {[string length $line] > 500} continue
+        if {![regexp {^(land/[A-Za-z0-9._/-]+) ([0-9a-f]{40}) (ok|gone|skip)(?: ([^\t\r]+))?$} $line -> name tip kind why]} continue
+        if {[string match */../* /$name/]} continue
+        dict set d $name@$tip [expr {$kind eq "skip" ? [list skip $why] : $kind}]
+    }
+    return $d
+}
+
+# The tips that never land: the first word of each line of
+# tools/land-hold.txt on main. Old branches that wait for their author.
+proc dev::lander::held {c} {
+    if {[catch {gitOrFail $c show origin/main:tools/land-hold.txt} text]} { return {} }
+    set out {}
+    foreach line [split $text \n] {
+        set w [lindex [split [string trim $line]] 0]
+        if {[regexp {^[0-9a-f]{40}$} $w]} { lappend out $w }
+    }
+    return $out
+}
+
+proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
+    variable verdicts
     set src [checkout $repo]
     set wt [workFile lander-$repo]
     set lock [dev::land::lock [workFile lock-$repo] "lander $repo"]
@@ -197,7 +236,10 @@ proc dev::lander::pass {repo {dry 0}} {
         set c [dict create repo $repo dir $wt base "" tip q dry $dry]
         set base [git $c rev-parse HEAD]
         set pat refs/remotes/origin/land/*
-        if {!$dry} { githubFreeze $repo }
+        set out {}
+        set hold [held $c]
+        if {$mode eq "publish"} { set verdicts [readVerdicts $handoff] }
+        if {!$dry && $mode ne "check"} { githubFreeze $repo }
         if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
         set ignore [setting ignore]
         set landed {}; set skipped {}
@@ -205,6 +247,8 @@ proc dev::lander::pass {repo {dry 0}} {
             if {$b eq ""} continue
             set name [string range $b [string length origin/] end]
             if {[list $repo $name] in $ignore} continue
+            set tip [git $c rev-parse origin/$name]
+            if {$tip in $hold} continue
             set before [git $c rev-parse HEAD]
             dict set c base $before
             # A branch with no commit, or whose commits are each on main
@@ -223,7 +267,9 @@ proc dev::lander::pass {repo {dry 0}} {
                 continue
             }
             if {![regexp -line {^[+]} $cherry]} {
-                if {$dry} {
+                if {$mode eq "check"} {
+                    lappend out "$name $tip gone"
+                } elseif {$dry} {
                     puts "dry: delete $name (each commit is on main)"
                 } else {
                     git $c push -q origin :refs/heads/$name
@@ -232,8 +278,19 @@ proc dev::lander::pass {repo {dry 0}} {
                 continue
             }
             set why [rebase $c $b $before]
-            if {$why eq ""} { set why [basic $c] }
-            if {$why eq ""} { set why [proof $c $name] }
+            if {$why eq "" && $mode eq "publish"} {
+                # The verdict of the check job on this tip. A tip with none
+                # waits for the next pass with no comment.
+                set v [expr {[dict exists $verdicts $name@$tip] ? [dict get $verdicts $name@$tip] : {skip {no check of this tip yet}}}]
+                if {[lindex $v 0] eq "skip"} { set why [lindex $v 1] } elseif {$v ne "ok"} { set why "no check of this tip yet" }
+            } elseif {$why eq ""} {
+                set why [basic $c]
+            }
+            if {$mode eq "check"} {
+                lappend out [expr {$why eq "" ? "$name $tip ok" : "$name $tip skip [string map {\n { } \t { } \r { }} [string range $why 0 299]]"}]
+            } elseif {$why eq ""} {
+                set why [proof $c $name]
+            }
             if {$why eq ""} {
                 git $c checkout -q --detach q
                 lappend landed $name
@@ -242,6 +299,10 @@ proc dev::lander::pass {repo {dry 0}} {
                 git $c checkout -q --detach $before
                 lappend skipped [list $name $why]
             }
+        }
+        if {$mode eq "check"} {
+            dev::write $handoff [join $out \n]\n
+            return {}
         }
         if {$dry} {
             foreach s $skipped { puts "dry: skip [lindex $s 0] ([lindex $s 1])" }
@@ -321,6 +382,7 @@ proc dev::lander::publicWhy {why} {
     foreach {p text} {
         frozen:* ""
         "git cherry failed" ""
+        "no check of this tip yet" ""
         "the rebase failed" ""
         "zig fmt did not run" ""
         "docs run failed on *" *

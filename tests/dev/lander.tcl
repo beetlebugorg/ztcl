@@ -21,7 +21,10 @@
 # - a landed branch writes a row of the ledger with the numbers of its
 #   ref refs/ledger/NAME: a good ref gives them, and a bad or an absent
 #   ref gives empty fields and still lands; the pass deletes the ref of
-#   a branch that it lands, and keeps the ref of a branch that stays.
+#   a branch that it lands, and keeps the ref of a branch that stays;
+# - the check job of the workflow Land (-check) lands nothing and writes
+#   a verdict for each tip; the publish job (-publish) lands a tip only
+#   with the verdict ok, drops forged lines, and skips a held tip.
 #
 # Use: ztcl --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 # It needs git and zig on the PATH.
@@ -369,6 +372,46 @@ branch land/fix-led "Fix the ledger land\n\nFixes main: the test of [string rang
 dev lander once t
 lassign [dev ledger -json] rc out
 check "rework: one for the land that the fix names" [regexp {"sha":"[0-9a-f]+","branch":"land/led-good"[^\}]*"rework":1} $out] 1
+
+# The two jobs of the workflow Land. -check writes a verdict for each
+# tip and lands nothing; -publish lands only a tip with "ok", runs no
+# check of its own, and skips a held tip.
+file delete -force [file join $tmp work freeze-t]
+foreach b [heads] { g $wc push -q origin :refs/heads/land/$b }
+branch land/job-good "Add k" [list changes/k.md "K.\n"]
+branch land/job-notest "Add m" [list src/m.zig "pub fn m() u8 {\n    return 4;\n}\n" changes/m.md "M.\n"]
+branch land/job-held "Add n" [list changes/n.md "N.\n"]
+branch land/job-late "Add p" [list changes/p.md "P.\n"]
+g $wc fetch -q origin
+set heldTip [g $wc rev-parse origin/land/job-held]
+g $wc checkout -q -B hold origin/main
+wfile $wc/tools/land-hold.txt "# old branches\n$heldTip land/job-held\n"
+g $wc add -A
+g $wc commit -q -m "Hold a branch"
+g $wc push -q origin hold:main
+set before [g $wc rev-parse origin/main]
+g $wc fetch -q origin
+set before [g $wc rev-parse origin/main]
+set v [file join $tmp verdicts.txt]
+lassign [dev lander once t -check $v] rc out
+g $wc fetch -q origin
+check "check job: lands nothing" [list $rc [g $wc rev-parse origin/main]] [list 0 $before]
+set f [open $v]; set lines [split [string trim [read $f]] \n]; close $f
+check "check job: the verdicts" [lsort [lmap l $lines {lreplace [split $l] 1 1}]] [lsort {{land/job-good ok} {land/job-late ok} {land/job-notest skip no test}}]
+# A new tip after the check, and lines that the check job could forge.
+branch land/job-late "Add p again" [list changes/p.md "P2.\n"]
+set f [open $v a]
+puts $f "land/job-notest [string repeat 0 40] ok"
+puts $f "land/job-notest ok"
+puts $f "../main [g $wc rev-parse origin/land/job-notest] ok"
+close $f
+lassign [dev lander once t -publish $v] rc out
+check "publish job: exit code" $rc 0
+check "publish job: the good tip lands" [onMain changes/k.md] 1
+check "publish job: the branches that stay" [heads] {job-held job-late job-notest}
+check "publish job: a new tip waits" [onMain changes/p.md] 0
+lassign [dev lander once t -check $v -publish $v] rc out
+check "check and publish: refused" $rc 1
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]

@@ -216,6 +216,15 @@ A pass does these steps:
 
 A skip goes to the events log once for each branch and tip. When the branch needs a change, such as a missing test or a conflict, each issue that its commits name gets one comment with the reason. A branch that waits for a freeze to end or for a Docs run gets no comment.
 
+### The lander on GitHub
+
+The workflow Land (`.github/workflows/land.yml`) runs a pass each 5 minutes on GitHub, in two jobs. The checks run tools of the branch, such as `tools/check-repo.tcl`, so the job that runs them has no rights:
+
+- `./dev lander once ztcl -check FILE` rebases and checks each branch, and writes one line `NAME TIP ok`, `NAME TIP skip WHY`, or `NAME TIP gone` to FILE. It pushes nothing and comments on nothing.
+- `./dev lander once ztcl -publish FILE` has the rights. It fetches the tips itself and lands a tip only when FILE says `ok` for it. It runs no code of a branch: it makes the stack, the Docs proof, the push, and the comments with the tools of main. A tip with no line waits for the next pass.
+
+A tip in `tools/land-hold.txt` on main never lands, on GitHub or on a host: the first word of each line is the full hash of the tip. A new commit on the branch lands as usual.
+
 The basic checks are a table. Each row has a name, the repositories of the row, and a body that gives the reason of a skip:
 
 | Check | A branch fails when it |
