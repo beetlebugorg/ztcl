@@ -529,8 +529,10 @@ pub fn permissions(s: []const u8, old: u32) ?u32 {
                 else => 0o7777,
             };
         }
+        // A who with no operator at the end changes nothing, as in Tcl.
+        if (i == s.len) return mode;
         if (who == 0) who = 0o7777;
-        if (i >= s.len or std.mem.indexOfScalar(u8, "+-=", s[i]) == null) return null;
+        if (std.mem.indexOfScalar(u8, "+-=", s[i]) == null) return null;
         const op = s[i];
         i += 1;
         var bits: u32 = 0;

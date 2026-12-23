@@ -4439,6 +4439,36 @@ test "a count of Tcl 8.6 is a C int (#2599)" {
     }
 }
 
+test "a permission string can end with a who and no operator (#2599)" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const script =
+        \\set r {}
+        \\close [open p.txt w]
+        \\foreach v {u ug ugoa u+x,g g-r,u =,u u=,o u, ,u a,g u+x,,g ux u:x} {
+        \\    file attributes p.txt -permissions 07644
+        \\    if {[catch {file attributes p.txt -permissions $v} m o]} {lappend r [lindex [dict get $o -errorcode] 2]} else {
+        \\        lappend r [format %o [file attributes p.txt -permissions]]
+        \\    }
+        \\}
+        \\file delete p.txt
+        \\join $r
+    ;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "7644 7644 7644 7744 7604 0 3044 PERMISSION PERMISSION PERMISSION PERMISSION PERMISSION PERMISSION",
+        "7644 7644 7644 7744 7604 0 3044 PERMISSION PERMISSION PERMISSION PERMISSION PERMISSION PERMISSION",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "a script file with CR LF line ends: a backslash at the end of a line joins the lines" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
