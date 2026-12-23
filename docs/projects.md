@@ -157,7 +157,7 @@ The key `test_allow` gives the tests capabilities, with the names of `--allow`. 
 test_allow {file channels}
 ```
 
-- `ztcl test` puts the question of [`ztcl run`](#how-ztcl-run-works) before any code of the project runs. "Always" is stored for the tests alone, with the hash of the files of the project and of the tests. An answer for the program gives the tests nothing.
+- `ztcl test` puts the question of [`ztcl run`](#how-ztcl-run-works) before any code of the project runs. "Always" is stored for the tests alone, with the hash of the files of the project and of the tests, and the name of the folder of `tests`. Changed code, a changed `exec_env`, or another folder of `tests` gets the question again. An answer for the program gives the tests no capability.
 - `ztcl test --allow LIST` gives capabilities for one run. It is the answer to the question in advance, and it can add a capability that the project file does not name. The flag comes before the files.
 - With no terminal, such as in CI, a run with capabilities that the store and the flag do not give stops with status 2 and names the flag.
 - Before the first file, `ztcl test` prints each grant and its source:

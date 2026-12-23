@@ -16,10 +16,11 @@
 //! none. A project file can come from another person, so the capabilities
 //! of `test_allow` that `--allow` does not give get the question of
 //! `consent.zig`, as in `ztcl run`, before any code of the project runs.
-//! The stored answer is for the tests only. Before the first file, the
-//! command prints each grant and its source. The keys `exec_timeout` and
-//! `exec_env` hold for the tests too. The network policy stays
-//! `loopback`.
+//! The stored answer is for the tests only, and for the files of the
+//! payload, the text of `exec_env`, and the folder of the tests
+//! (`testsHash`). Before the first file, the command prints each grant
+//! and its source. The keys `exec_timeout` and `exec_env` hold for the
+//! tests too. The network policy stays `loopback`.
 //!
 //! The interpreter first runs `test/tcltest.tcl`: the commands of
 //! tcltest that a test file uses (`test`, `testConstraint`,
@@ -193,7 +194,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, dir: Io.Dir, words: []const []c
     // The capabilities of the project need the consent of the user, with
     // the hash of each file that a test can run.
     const wanted = try std.mem.join(a, ",", proj.test_allow);
-    const code = runcmd.codeHash("", "", try runcmd.hashFiles(a, entries.items, proj.exec_env));
+    const code = try testsHash(a, proj.tests, entries.items, proj.exec_env);
     const answer = try consent.askProject(q, .{ .allow = wanted, .net = null, .code = code, .tests = true }, .{ .allow = given });
     if (answer != .run) return answer.status();
     const own = sa.withIncluded(Capability.parse(wanted) orelse 0);
@@ -219,6 +220,16 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, dir: Io.Dir, words: []const []c
         try out.writeAll("\n");
     }
     return if (sum.failed == 0 and bad == 0) 0 else 1;
+}
+
+/// The hash of the code of the tests, for the stored answer of the user:
+/// the folder of the tests, each file of the payload with its name, and
+/// the text of `exec_env`. The files of the folder `tests` run as tests.
+/// So a project file that names another folder of the payload as `tests`
+/// runs other files with the stored capabilities, and it gets the
+/// question again.
+fn testsHash(a: Allocator, tests: []const u8, files: []const runcmd.File, exec_env: ?[]const []const u8) Allocator.Error![64]u8 {
+    return runcmd.codeHash(std.mem.trimEnd(u8, tests, "/"), "", try runcmd.hashFiles(a, files, exec_env));
 }
 
 /// Prints a line for the capabilities of the key `test_allow` and a line
@@ -319,4 +330,18 @@ test "test: the line of each grant and its source (#1371)" {
     try printGrants(arena.allocator(), file, exec, &out.writer);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "exec") != null and std.mem.indexOf(u8, out.written(), "env") != null);
     try std.testing.expect(std.mem.endsWith(u8, out.written(), " (--allow)\n"));
+}
+
+test "test: another folder of the tests changes the hash of the code (#1371)" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // The two folders are in the payload: `data` as files of the program.
+    const files = [_]runcmd.File{ .{ .name = "data/x.test", .data = "exec id" }, .{ .name = "tests/x.test", .data = "expr 1" } };
+    const one = try testsHash(a, "tests", &files, null);
+    try std.testing.expectEqualStrings(&one, &(try testsHash(a, "tests/", &files, null)));
+    try std.testing.expect(!std.mem.eql(u8, &one, &(try testsHash(a, "data", &files, null))));
+    // A file and the text of exec_env count, as in `ztcl run`.
+    try std.testing.expect(!std.mem.eql(u8, &one, &(try testsHash(a, "tests", files[0..1], null))));
+    try std.testing.expect(!std.mem.eql(u8, &one, &(try testsHash(a, "tests", &files, &.{"PATH=/tmp"}))));
 }
