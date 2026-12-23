@@ -416,3 +416,19 @@ test "tsv::lpop and lpush read an index with no call of a script (ztcl#2597)" {
     );
     try testing.expectEqualStrings("4 {1 z 2 3} 0 1 {bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?}", try it.str(v));
 }
+
+test "tpool::cancel sets its variable with no lock held (ztcl#2597)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    // The trace posts to the same pool.
+    const v = try it.eval(
+        \\set p [tpool::create -minworkers 0 -maxworkers 1]
+        \\trace add variable v write {apply {args {set ::j [tpool::post $::p {expr 2}]}}}
+        \\set r [tpool::cancel $p {} v]
+        \\tpool::wait $p $j
+        \\list $r $v [tpool::get $p $j]
+    );
+    try testing.expectEqualStrings("{} {} 2", try it.str(v));
+}

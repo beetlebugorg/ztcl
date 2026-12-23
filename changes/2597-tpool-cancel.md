@@ -1,0 +1,1 @@
+- **`tpool::cancel` with a write trace on its variable no longer waits forever** when the trace uses the same pool (#2597).

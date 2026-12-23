@@ -561,16 +561,20 @@ fn cmdCancel(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const ids = try jobIds(it, argv[2]);
     var gone: std.ArrayList(u64) = .empty;
     var rest: std.ArrayList(u64) = .empty;
-    p.lock.lock();
-    defer p.lock.unlock();
-    for (ids) |id| {
-        const j = p.jobs.get(id) orelse continue;
-        if (j.state == .pending) {
-            j.canceled = true;
-            _ = p.jobs.swapRemove(id);
-            try gone.append(it.alloc(), id);
-        } else try rest.append(it.alloc(), id);
+    {
+        p.lock.lock();
+        defer p.lock.unlock();
+        for (ids) |id| {
+            const j = p.jobs.get(id) orelse continue;
+            if (j.state == .pending) {
+                j.canceled = true;
+                _ = p.jobs.swapRemove(id);
+                try gone.append(it.alloc(), id);
+            } else try rest.append(it.alloc(), id);
+        }
     }
+    // A trace of the variable is a script that can use the pool, so the
+    // lock is free here.
     if (argv.len == 4) try it.setVar(try it.str(argv[3]), try idList(it, rest.items));
     return idList(it, gone.items);
 }
