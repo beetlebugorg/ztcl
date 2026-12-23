@@ -377,7 +377,7 @@ tools/
     check.tcl        ./dev check: run, list, why.
     land.tcl         ./dev land REF: the only way to main.
     land/parts.tcl   Its cache, its run of the failed checks on main, and its issues.
-    start.tcl        ./dev start N: the parked work and the worktree of an issue.
+    start.tcl        ./dev start N: the work of an issue on origin, the name of a new branch, and its worktree.
     check/areas.tcl  The areas and their paths.
     check/plan.tcl   ./dev check plan and prove: the jobs and builds of CI.
     check/api.tcl    The procs of a check body (the contract above).

@@ -47,6 +47,12 @@ check lander core {
     sh [shellQuote [runner]] --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 }
 
+# ./dev start on a test repo with a bare origin: the names of its
+# branches, KIND/NUMBER-WHAT-CHANGES, and the work of an issue it finds.
+check dev-start core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env,clock --tclsh tests/dev/start.tcl
+}
+
 # The Docs proof of the lander: two failed runs of one tip of a branch
 # start no more runs, also when main moves.
 check docs-proof core {
