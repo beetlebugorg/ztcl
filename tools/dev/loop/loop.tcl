@@ -29,8 +29,8 @@
 # A compile starts after the copy, so it reads each edit from before the
 # number, and ask-done has the number only when both programs are in place.
 # A build that fails gives no ask-done, and its summary comes after ask-seen.
-# When one of the two compilers ended, or build.zig changed, the server
-# starts the build again.
+# When one of the two compilers ended, build.zig changed, a file of src/ is
+# gone, or a generated file has a new path, the server starts the build again.
 #
 # Not for a landing, a benchmark, or a release: the program is a Debug
 # build. The compile of Zig keeps its own state from build
@@ -98,6 +98,46 @@ proc shape {} {
     return $out
 }
 
+# The source files. The compiler that stays up keeps the tests of a file that
+# is gone, so the build starts again for one. It sees a new file itself.
+proc sources {} {return [exec find $::root/src -name *.zig -type f]}
+proc gone {} {
+    set now [dict create]
+    foreach f [sources] {dict set now $f 1}
+    foreach f $::sources {if {![dict exists $now $f]} {return $f}}
+    set ::sources [dict keys $now]
+    return ""
+}
+
+# A generated file that the compilers `pids` do not have, or "". Such a file
+# is in a folder of the cache with a hash of its inputs, and a compiler that
+# stays up reads the path that it got at its start. The build copies each one
+# into zig-out/dev/gen/NAME/. Two modules can have files of one name, which a
+# compiler calls NAME, NAME0, NAME1, so its file must equal one of the copies.
+proc stale {pids} {
+    foreach d [glob -nocomplain -type d $::dir/gen/*] {
+        set name [file tail $d]
+        set copies [lmap f [glob -nocomplain $d/*] {bytes $f}]
+        foreach p $pids {
+            foreach arg [split [slurp /proc/$p/cmdline] \0] {
+                set at [string first = $arg]
+                if {![string match -M$name* $arg]} continue
+                if {![regexp {^[0-9]*$} [string range $arg [string length -M$name] $at-1]]} continue
+                set has [string range $arg $at+1 end]
+                if {[file pathtype $has] ne "absolute"} {set has $::root/$has}
+                if {[bytes $has] ni $copies} {return $name}
+            }
+        }
+    }
+    return ""
+}
+proc bytes {f} {
+    if {[catch {open $f rb} fd]} {return ""}
+    set data [read $fd]
+    close $fd
+    return $data
+}
+
 proc serve {} {
     global dir root last idle number batch known starts builds
     cd $root
@@ -121,6 +161,7 @@ proc serve {} {
 proc build {} {
     global dir zig
     set ::shape [shape]
+    set ::sources [sources]
     set ::failed 0
     set exe [expr {[info exists ::env(ZIG)] ? $::env(ZIG) : "zig"}]
     set zig [open [list | $exe build dev dev-test --watch --debounce 30 --cache-dir $dir/cache < /dev/null 2>@1]]
@@ -196,7 +237,11 @@ proc tick {} {
         # Half of a word has another name: the name of `spit`.
         set batch [lsearch -all -inline -not $batch *.*]
         if {![llength $batch]} return
-        if {[shape] ne $::shape} {again "build.zig or the list of the files changed"} else {ask}
+        if {[shape] ne $::shape} {
+            again "build.zig or the list of the files changed"
+        } elseif {[set f [gone]] ne ""} {
+            again "$f is gone"
+        } else {ask}
         return
     }
     if {![info exists seen] && [has ask-seen]} {set seen $now}
@@ -226,6 +271,11 @@ proc tick {} {
         return
     }
     set known $pids
+    if {[set f [stale $pids]] ne "" && $starts < 2} {
+        incr starts
+        again "a new $f"
+        return
+    }
     if {$ok} {reply ok} else {reply failed [join $::log \n]}
 }
 
@@ -242,7 +292,7 @@ proc start {} {
     if {![catch {open $dir/starting {WRONLY CREAT EXCL}} fd]} {
         close $fd
         if {[server] eq ""} {
-            file delete -force {*}[lmap f {want got state ask-seen ask-done pid} {string cat $dir/ $f}]
+            file delete -force {*}[lmap f {want got state ask-seen ask-done pid gen} {string cat $dir/ $f}]
             file mkdir $dir/want $dir/got
             exec [info nameofexecutable] $me serve >& $dir/log < /dev/null &
             puts stderr "the first build takes one to two minutes"

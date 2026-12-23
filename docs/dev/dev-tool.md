@@ -435,3 +435,9 @@ x86-64, 4 cores, with another build running. It takes 1.6 GB of memory and
 1.1 GB of disk, and stops after 30 minutes with no edit and no command. The
 program is a Debug build. When a result looks wrong, `./dev loop clean`
 removes the state that Zig keeps.
+
+The build starts again, which takes as long as a first build, when
+`build.zig` changes, when a file of `src/` is gone, and when an edit changes a
+generated file such as `point_rt.wasm` (`src/point_rt.zig` and what it
+imports). One case stays: when the import of a file goes and the file does
+not, the tests of that file still run.

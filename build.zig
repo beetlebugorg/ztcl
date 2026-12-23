@@ -788,6 +788,7 @@ pub fn build(b: *std.Build) void {
     // The two steps of `./dev loop` (tools/dev/loop/loop.tcl): the program
     // and the unit tests with the incremental compile of Zig, on its own
     // x86-64 backend. No landing and no release uses them.
+    var dev_ready: ?*std.Build.Step = null;
     const dev = b.step("dev", "Build the program of ./dev loop into zig-out/dev (x86-64 Linux)");
     const dev_test = b.step("dev-test", "Build the unit tests of ./dev loop into zig-out/dev (x86-64 Linux)");
     if (t.os.tag == .linux and t.cpu.arch == .x86_64 and runner_optimize == .debug and optimize == .debug) {
@@ -809,6 +810,7 @@ pub fn build(b: *std.Build) void {
         const ready = b.addInstallFile(ask, "dev/ask-done");
         ready.step.dependOn(&put_prog.step);
         ready.step.dependOn(&put_unit.step);
+        dev_ready = &ready.step;
         dev.dependOn(&seen.step);
         dev.dependOn(&ready.step);
         dev_test.dependOn(&seen.step);
@@ -1372,6 +1374,8 @@ pub fn build(b: *std.Build) void {
     addShared(b);
     addTestNames(b, test_step);
     addCompileStep(b);
+    // Last: each part above can add an import.
+    if (dev_ready) |ready| copyGenerated(b, exe.root_module, ready);
 }
 
 /// The step `compile`: each compile step that the steps of -Dcompile
@@ -2084,6 +2088,29 @@ const Generated = struct {
 };
 
 var gen_files: ?Generated = null;
+
+/// Copies each generated file that `root` or a module below it imports into
+/// zig-out/dev/gen/, before the step `ready`. The path of such a file in the
+/// cache has a hash of its inputs, and a compiler that stays up does not get
+/// a new path, so the loop compares the copies with the file of the compiler.
+/// Two modules can have imports of one name: the copies are NAME/0, NAME/1.
+fn copyGenerated(b: *std.Build, root: *std.Build.Module, ready: *std.Build.Step) void {
+    var modules: std.array_hash_map.Auto(*std.Build.Module, void) = .empty;
+    var names: std.array_hash_map.String(usize) = .empty;
+    modules.put(b.allocator, root, {}) catch @panic("OOM");
+    var i: usize = 0;
+    while (i < modules.count()) : (i += 1) {
+        const imports = &modules.keys()[i].import_table;
+        for (imports.keys(), imports.values()) |name, m| {
+            if ((modules.getOrPut(b.allocator, m) catch @panic("OOM")).found_existing) continue;
+            const file = m.root_source_file orelse continue;
+            if (file != .generated) continue;
+            const n = names.getOrPutValue(b.allocator, name, 0) catch @panic("OOM");
+            ready.dependOn(&b.addInstallFile(file, b.fmt("dev/gen/{s}/{d}", .{ name, n.value_ptr.* })).step);
+            n.value_ptr.* += 1;
+        }
+    }
+}
 
 /// Makes each file of the folder `dir` an input of `run`, so that the build
 /// of `./dev loop` sees a change of one. A new file needs a new start of the
