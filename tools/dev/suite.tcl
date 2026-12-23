@@ -231,6 +231,9 @@ proc dev::suite::prepare {cfg file} {
     # ZTCL_SUITE_CONS="perf extensive": constraints that the run turns on,
     # as `-constraints` of tcltest does. They go after tcltest.tcl, which
     # sets the defaults, and before the file, which may set them again.
+    # ZTCL_SUITE_SHIM=FILE: a script that the run loads after tcltest.tcl,
+    # for a stand-in of a test command that ztcl does not have.
+    if {[info exists ::env(ZTCL_SUITE_SHIM)]} {lappend helpers $::env(ZTCL_SUITE_SHIM)}
     if {[info exists ::env(ZTCL_SUITE_CONS)]} {
         dev::write $root.cons.tcl "foreach c [list $::env(ZTCL_SUITE_CONS)] {set ::tt_cons(\$c) 1}\n"
         lappend helpers $root.cons.tcl
