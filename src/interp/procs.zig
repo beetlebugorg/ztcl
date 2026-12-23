@@ -152,6 +152,7 @@ pub inline fn popFrame(it: *Interp) void {
     // namespace that a script deleted while it ran can end now.
     if (it.spaces.leaving) {
         @branchHint(.cold);
+        @import("../ns.zig").frameEnds(it, f);
         @import("../ns.zig").leftDying(it, it.ns);
     }
 }
