@@ -412,6 +412,7 @@ fn enter(it: *Interp, c: *Coro) void {
     exchange(it, &c.saved);
     if (c.holds_ended) {
         c.holds_ended = false;
+        @import("ns.zig").released(it, c);
         it.spaces.leaving = true;
     }
     swap(&c.caller_sp, c.sp);

@@ -1187,6 +1187,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // the activation count of Tcl (`setNs`).
         if (active) {
             try it.spaces.dying.append(it.alloc(), .{ .name = mine, .names = names, .recs = recs });
+            forgetHolders(it, mine);
             for (recs, paths) |r, p| it.setNsPath(r, p);
             it.spaces.leaving = true;
         } else dropVars(it, space);
@@ -1705,6 +1706,10 @@ pub const Dying = struct {
     /// The records of the first of `names`. Their paths stay, so the scripts
     /// that still run find `next` and `self`, as in Tcl.
     recs: []const *Namespace = &.{},
+    /// A coroutine that waits and has a frame in the namespace. Its frames
+    /// do not change until it runs, so no check needs to look before that.
+    /// `enter` of the coroutine and `forgetHolders` clear it.
+    holder: ?*@import("coro.zig").Coro = null,
 
     const Member = struct { key: []const u8, cmd: *interp.Command };
 };
@@ -1785,6 +1790,7 @@ pub fn startOver(it: *Interp, space: []const u8) Allocator.Error!void {
             d.old = old;
             d.names = try std.mem.concat(a, []const u8, &.{ d.names, made.items });
         }
+        forgetHolders(it, first);
         try dropChildren(it, first);
         clearVars(it, first, true);
         // Each name on the way that an ended namespace had. `internNs`
@@ -1875,23 +1881,46 @@ const Generation = struct {
 /// of another namespace. The namespace still runs, as the activation count
 /// of Tcl. The levels of `info frame` have each frame, also one that
 /// `uplevel`, `next`, or an event script hides. Each coroutine has its own
-/// levels. A coroutine that waits sets `waits`, so the namespace that it
-/// alone holds costs no more checks until this coroutine runs.
-fn runs(it: *Interp, d: Generation, now: []const u8, waits: ?*bool) bool {
+/// levels. A coroutine that waits goes to `holder`, so the namespace that
+/// it alone holds costs no more checks until this coroutine runs.
+fn runs(it: *Interp, d: Generation, now: []const u8, holder: ?*?*@import("coro.zig").Coro) bool {
     if (d.has(it, now) or framesIn(it, it.frame, it.levels, d)) return true;
     // While a coroutine runs, its record has the state of its resumer.
     var c = it.coro;
     while (c) |x| : (c = x.prev) if (d.has(it, x.saved.ns) or framesIn(it, x.saved.frame, x.saved.levels, d)) return true;
     if (!@import("coro.zig").canHold(it, d.name)) return false;
     c = it.coro_live;
-    while (c) |x| : (c = x.next_live) if (!x.running and (d.has(it, x.saved.ns) or framesIn(it, x.saved.frame, x.saved.levels, d))) {
-        if (waits) |w| {
-            w.* = true;
+    while (c) |x| : (c = x.next_live) if (counted(x) and !x.running and (d.has(it, x.saved.ns) or framesIn(it, x.saved.frame, x.saved.levels, d))) {
+        if (holder) |h| {
+            h.* = x;
             x.holds_ended = true;
         }
         return true;
     };
     return false;
+}
+
+/// The count of the waiting coroutines that `runs` looked at, for a test.
+pub threadlocal var looks: usize = 0;
+
+inline fn counted(_: *const @import("coro.zig").Coro) bool {
+    if (@import("builtin").is_test) looks += 1;
+    return true;
+}
+
+/// The coroutine `c` runs now, so the namespaces that it held need a check.
+pub fn released(it: *Interp, c: *const @import("coro.zig").Coro) void {
+    for (it.spaces.dying.items) |*d| if (d.holder == c) {
+        d.holder = null;
+    };
+}
+
+/// The namespace `space` ended or starts again: a frame in it can now belong
+/// to another entry with the same name, or a name above or below it.
+fn forgetHolders(it: *Interp, space: []const u8) void {
+    for (it.spaces.dying.items) |*d| if (within(space, d.name) or within(d.name, space)) {
+        d.holder = null;
+    };
 }
 
 /// The frame of the code of a level.
@@ -1921,15 +1950,13 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
     var parked: usize = 0;
     defer it.spaces.leaving = parked < it.spaces.dying.items.len;
     while (k < it.spaces.dying.items.len) {
-        const d = it.spaces.dying.items[k];
-        var waits = false;
-        if (runs(it, .{ .name = d.name, .ended = true }, now, &waits)) {
-            parked += @intFromBool(waits);
+        const d = &it.spaces.dying.items[k];
+        if (d.holder != null or runs(it, .{ .name = d.name, .ended = true }, now, &d.holder)) {
+            parked += @intFromBool(d.holder != null);
             k += 1;
             continue;
         }
-        _ = it.spaces.dying.swapRemove(k);
-        endDying(it, d) catch {};
+        endDying(it, it.spaces.dying.swapRemove(k)) catch {};
         // A script of the end can change the list.
         k = 0;
         parked = 0;
@@ -1964,6 +1991,25 @@ fn endDying(it: *Interp, d: Dying) Error!void {
         try @import("oo.zig").namespaceGone(it, d.name, prefix);
     };
     try dropCommands(it, d.name, prefix, true);
+}
+
+test "each ended namespace that a coroutine holds costs one look for each switch (ztcl#2599)" {
+    if (!@import("coro.zig").supported or comptime !@import("features.zig").on("oo")) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    looks = 0;
+    // The coroutines wait in a method of an object that has ended. The end
+    // of one frees one object, so no other object needs a new check.
+    const left = try it.eval(
+        \\oo::class create A {method w {} {yield; set x 1}}
+        \\for {set i 0} {$i < 40} {incr i} {A create o$i; coroutine c$i o$i w; o$i destroy}
+        \\for {set i 0} {$i < 40} {incr i} {c$i}
+        \\llength [info class instances A]
+    );
+    try std.testing.expectEqualStrings("0", try it.str(left));
+    try std.testing.expect(looks > 0 and looks < 2 * 40 * 40);
+    try std.testing.expectEqual(0, it.spaces.dying.items.len);
 }
 
 test "the typed namespace functions of the C API work with no script" {
