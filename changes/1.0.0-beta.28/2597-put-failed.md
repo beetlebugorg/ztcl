@@ -1,0 +1,1 @@
+- **A failed allocation in the table of the commands leaves no empty entry:** when the memory ended while `interp create` or `proc` added a command, the table kept an entry with no command, since 1.0.0-beta.22 (#2597, #2613). No release has a crash from it: the code that read the entry at the end of an interpreter is new in this release.
