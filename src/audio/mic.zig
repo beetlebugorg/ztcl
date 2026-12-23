@@ -99,15 +99,16 @@ fn cmdListen(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     errdefer gpa.free(m.script);
     m.rate = open(host.ctx, &m.ring, rate, name);
     if (m.rate == 0) return fail(it, "ZTCL AUDIO INPUT", "the sound input could not open: no input, or no permission", .{});
+    // The host fills the ring until the close, so an error below closes
+    // the input before the ring goes.
+    errdefer host.mic_close.?(host.ctx);
     m.block = @max(1, m.rate * block_ms / 1000);
     const s = try device.state(it);
     m.id = s.next;
     s.next += 1;
-    device.addPoller(it, .{ .ctx = m, .poll = poll, .close = closeMic }) catch |e| {
-        host.mic_close.?(host.ctx);
-        return e;
-    };
-    return .{ .str = try std.fmt.allocPrint(it.alloc(), "mic{d}", .{m.id}) };
+    const name_text = try std.fmt.allocPrint(it.alloc(), "mic{d}", .{m.id});
+    try device.addPoller(it, .{ .ctx = m, .poll = poll, .close = closeMic });
+    return .{ .str = name_text };
 }
 
 /// `unavailable` with the cause that the host names, if any.
@@ -258,3 +259,29 @@ const Clock = struct {
         t += us;
     }
 };
+
+test "mic: a failed allocation of listen closes the input (ztcl#2597)" {
+    var fa = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var it: Interp = undefined;
+    try it.init(fa.allocator());
+    defer it.deinit();
+    var f: Fake = .{};
+    it.hosts.device = f.host();
+    try it.allow(@backingInt(interp.Capability.audio) | @backingInt(interp.Capability.mic));
+    const words = [_]Value{ .{ .str = "listen" }, .{ .str = "-command" }, .{ .str = "x" } };
+    // The small blocks come from the pages of the heap. The blocks of
+    // `fill` move the place in `cmdListen` where the heap needs a page.
+    var failed: usize = 0;
+    for (0..600) |fill| {
+        for (0..fill % 7) |_| _ = try it.alloc().alloc(u8, 16);
+        fa.fail_index = fa.alloc_index + 3;
+        const r = cmdListen(&it, &words, null);
+        fa.fail_index = std.math.maxInt(usize);
+        if (r) |v| {
+            _ = try stop(&it, try it.str(v));
+        } else |_| failed += 1;
+        try std.testing.expect(f.ring == null);
+        try std.testing.expect(!device.active(&it));
+    }
+    try std.testing.expect(failed > 0);
+}

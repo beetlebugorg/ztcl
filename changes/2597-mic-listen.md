@@ -1,0 +1,1 @@
+- **A `listen` of the microphone that finds no memory closes the sound input** (#2597). Before, the input could write into memory that was free.
