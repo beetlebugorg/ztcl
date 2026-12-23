@@ -1446,17 +1446,9 @@ fn execTraced(it: *Interp, self: *interp.Command, lname: []const u8, argv: []con
         return it.call(now, argv, c);
     }
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);
-    // The step traces watch each command inside the call.
+    // The step traces watch each command inside the call. The room comes
+    // first: a failed allocation leaves no hook in the list of `it`.
     var steps: std.ArrayList(*ExecHook) = .empty;
-    if (enter) for (snapshot) |tr| {
-        if (tr.ops & 12 == 0 or tr.busy or tr.gone or stepping(it, tr)) continue;
-        const h = try a.create(ExecHook);
-        h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr, .of = self };
-        try it.traces.hooks.append(a, h);
-        it.traces.strict += 1;
-        try steps.append(a, h);
-    };
-    if (steps.items.len > 0) it.epoch += 1;
     defer if (steps.items.len > 0) {
         for (steps.items) |h| {
             h.dead = true;
@@ -1465,6 +1457,16 @@ fn execTraced(it: *Interp, self: *interp.Command, lname: []const u8, argv: []con
         }
         it.epoch += 1;
     };
+    if (enter) for (snapshot) |tr| {
+        if (tr.ops & 12 == 0 or tr.busy or tr.gone or stepping(it, tr)) continue;
+        const h = try a.create(ExecHook);
+        h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr, .of = self };
+        try steps.ensureUnusedCapacity(a, 1);
+        try it.traces.hooks.append(a, h);
+        it.traces.strict += 1;
+        steps.appendAssumeCapacity(h);
+    };
+    if (steps.items.len > 0) it.epoch += 1;
     var code: i64 = 0;
     var failure: ?Error = null;
     var out: Value = Value.empty;
