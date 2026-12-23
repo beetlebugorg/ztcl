@@ -134,8 +134,9 @@ proc dev::suite::prepare {cfg file} {
     }
     # The encoding files of Tcl, for a file that uses an encoding.
     set enc [file join $tests .. library encoding]
-    if {[file isdirectory $enc] &&
-        [regexp {encoding (convert|system|names)|-encoding [a-z]} [dev::read [file join $tests $file]]]} {
+    # zipfs.test makes a zip of the folder encoding, and mounts it.
+    if {[file isdirectory $enc] && ($file eq "zipfs.test" ||
+        [regexp {encoding (convert|system|names)|-encoding [a-z]} [dev::read [file join $tests $file]]])} {
         file mkdir [file join $root usr lib tcl8.6]
         file copy $enc [file join $root usr lib tcl8.6]
     }
