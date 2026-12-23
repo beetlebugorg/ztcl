@@ -398,6 +398,10 @@ pub const Series = struct {
 
     /// The most items that `expand` makes: the limit of a list of `lseq`.
     pub const max_items: u64 = 1 << 24;
+    /// Set when `expand` fails for a series with more items. `expand` has
+    /// no interpreter, so `Interp.limitError` reads this and gives the
+    /// error of Tcl (#2616).
+    pub threadlocal var too_long: bool = false;
     /// The count above which `lseq`, `lrange`, and `lreverse` keep a
     /// series in place of a list.
     pub const lazy_min: u64 = 1024;
@@ -434,7 +438,10 @@ pub const Series = struct {
     /// The items as a list, made at the first call.
     pub fn expand(s: *Series, a: Allocator) Allocator.Error!List {
         if (s.list) |l| return l;
-        if (s.len > max_items) return error.OutOfMemory;
+        if (s.len > max_items) {
+            too_long = true;
+            return error.OutOfMemory;
+        }
         const n: usize = @intCast(s.len);
         const l = try allocListFill(a, n, n);
         for (l.obj.buf[0..n], 0..) |*o, k| o.* = s.at(k);

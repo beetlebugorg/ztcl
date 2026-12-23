@@ -231,10 +231,22 @@ pub fn syntaxError(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// The error of the memory limit in place of an allocation error
-/// after a refused request. Each other error stays.
+/// after a refused request. An allocation error with no failed request
+/// is the error of a value that is too large, and `catch` catches it
+/// (#2616). Each other error stays.
 pub inline fn limitError(it: *Interp, e: Error) Error {
-    if (e == error.OutOfMemory and it.counter.refused) return it.memError();
-    return e;
+    if (e != error.OutOfMemory) return e;
+    return allocError(it);
+}
+
+noinline fn allocError(it: *Interp) Error {
+    if (it.counter.refused) return it.memError();
+    if (it.counter.failed) return error.OutOfMemory;
+    const long = value.Series.too_long;
+    value.Series.too_long = false;
+    it.result = .{ .str = if (long) "max length of a Tcl list exceeded" else "not enough memory" };
+    it.err.code = .{ .str = "TCL MEMORY" };
+    return error.TclError;
 }
 
 pub fn noteLine(it: *Interp, c: *Cmd, raw: Error) Error {

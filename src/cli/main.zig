@@ -877,6 +877,10 @@ fn tclshError(it: *tcl.Interp, e: tcl.Error) noreturn {
         }
         leave(it, 1);
     }
+    if (e == error.OutOfMemory) {
+        if (comptime chan_ok) _ = tcl.sys.write(2, "out of memory\n");
+        leave(it, 1);
+    }
     leave(it, 0);
 }
 

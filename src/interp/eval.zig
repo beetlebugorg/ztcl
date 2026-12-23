@@ -188,7 +188,8 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
         r = it.memError();
         if (outer) it.rootCounter().clearRefused();
     }
-    return r catch |e| {
+    return r catch |raw| {
+        const e = it.limitError(raw);
         if (e == error.TclError) {
             const c = it.rootCounter();
             c.reporting = true;
