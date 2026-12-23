@@ -305,6 +305,13 @@ proc start {} {
     if {[server] eq ""} {puts stderr "the build did not start: $dir/log"; exit 2}
 }
 
+# The free space of the disk of the build in MB. A build on a full disk can
+# stop with no word.
+proc room {} {
+    if {[catch {lindex [split [exec df -Pm $::dir] \n] end 3} mb] || ![string is integer -strict $mb]} {return 1000}
+    return $mb
+}
+
 # Waits for a build with each edit from before now. Gives 1 when it passed.
 proc await {} {
     global dir
@@ -316,6 +323,11 @@ proc await {} {
             after 200
             if {[file exists $dir/got/$word]} break
             puts stderr "the build process ended: $dir/log"
+            exit 2
+        }
+        if {[incr turns] % 100 == 0 && [room] < 100} {
+            file delete $dir/want/$word
+            puts stderr "the disk is full: [room] MB are free. $::name clean removes the state of the build"
             exit 2
         }
         after 20
