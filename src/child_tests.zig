@@ -697,6 +697,45 @@ test "a failed allocation of interp create keeps no child in the table (ztcl#259
     }
 }
 
+test "a failed allocation of a frame leaves the depth as it was (ztcl#2613)" {
+    // The unset trace of a local runs when its proc ends, and drops its
+    // error. Each level of `q` is one more than in the run before, so the
+    // lambda of the trace is the one call that needs a new frame. The host
+    // gives only the next `left` blocks after `tight`, and in some of the
+    // runs the new frame is the first that gets none. The `catch` around the proc then goes on.
+    const Host = struct {
+        var fa: t.FailingAllocator = undefined;
+        var left: usize = 0;
+        fn tight(_: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.interp.Error!tcl.Value {
+            fa.fail_index = fa.alloc_index + left;
+            return .empty;
+        }
+    };
+    Host.fa = .init(t.allocator, .{});
+    var it: tcl.Interp = undefined;
+    try it.init(Host.fa.allocator());
+    defer it.deinit();
+    it.max_depth = 2000;
+    try it.register("tight", Host.tight);
+    _ = try it.eval(
+        \\set tc 0
+        \\proc p {} {set d 1; trace add variable d unset {apply {{n1 n2 op} {incr ::tc}}}; tight; return 5}
+        \\proc q n {if {$n > 0} {q [expr {$n - 1}]} else {catch {p}}}
+    );
+    const runs = 600;
+    for (0..runs) |n| {
+        Host.left = n % 8;
+        var buf: [16]u8 = undefined;
+        _ = it.eval(try std.fmt.bufPrint(&buf, "q {d}", .{n})) catch {};
+        Host.fa.fail_index = std.math.maxInt(usize);
+        try t.expectEqual(0, it.depth);
+        try t.expect(it.frame == &it.global);
+    }
+    // The test is of use only when some of the traces did not run.
+    const ran = try std.fmt.parseInt(u32, try it.str(try it.eval("set tc")), 10);
+    try t.expect(ran > 0 and ran < runs);
+}
+
 test "a failed allocation of Commands.put leaves the table as it was (ztcl#2597)" {
     const Commands = tcl.interp.Commands;
     var arena = std.heap.ArenaAllocator.init(t.allocator);

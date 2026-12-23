@@ -80,8 +80,10 @@ pub noinline fn levelFail(it: *Interp) Error {
 /// A frame from the free list, with its own entries kept.
 pub inline fn takeFrame(it: *Interp, argv: []const Value) Error!*Frame {
     if (it.level() > it.max_depth) return it.levelFail();
-    it.depth += 1;
+    // The count comes after the allocation: when it fails, no `popFrame`
+    // takes the count back.
     const f = it.free_frames orelse try it.newFrame();
+    it.depth += 1;
     it.free_frames = f.next_free;
     // The own entries stay in the buffer: a safe build fills the
     // items that `clearRetainingCapacity` drops. The index of the
