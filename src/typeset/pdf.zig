@@ -1555,7 +1555,9 @@ fn readJpeg(gpa: Allocator, b: []const u8) Error!Image {
             };
             return .{ .width = w, .height = h, .space = space, .filter = .dct, .data = try gpa.dupe(u8, b), .predictor = false, .colors = comps };
         }
-        at += 2 + len;
+        // The sum is made in a usize: `2 + len` in 16 bits does not hold a
+        // length of 0xfffe or more.
+        at += 2 + @as(usize, len);
     }
     return error.BadImage;
 }

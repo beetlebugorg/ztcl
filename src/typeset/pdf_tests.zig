@@ -113,6 +113,25 @@ test "pdf: a PNG chunk with a length of about 4 GiB is a bad image" {
     try testing.expectError(error.BadImage, d.addImage(&no_end));
 }
 
+test "pdf: a JPEG segment with a length of 0xfffe or more is a bad image" {
+    var d = pdf.Doc.init(testing.allocator);
+    defer d.deinit();
+    // The step to the next segment is 2 more than the length. That sum
+    // does not fit in 16 bits, so a build with the safety checks stopped
+    // there on each target. In a build with no safety checks, the length
+    // 0xfffe gave a step of 0, and the reader did not come to an end.
+    for ([_]u8{ 0xfe, 0xff }) |low| {
+        const file = [_]u8{ 0xff, 0xd8, 0xff, 0xe0, 0xff, low, 0, 0 };
+        try testing.expectError(error.BadImage, d.addImage(&file));
+    }
+    // A segment of 0xfffe bytes with the size of the picture after it.
+    var long: [4 + 0xfffe + 11]u8 = @splat(0);
+    long[0..6].* = .{ 0xff, 0xd8, 0xff, 0xe0, 0xff, 0xfe };
+    long[4 + 0xfffe ..][0..10].* = .{ 0xff, 0xc0, 0, 11, 8, 0, 16, 0, 32, 3 };
+    const id = try d.addImage(&long);
+    try testing.expectEqual(32, d.images.items[id].width);
+}
+
 test "pdf: a PNG of 32,768 by 32,768 pixels with alpha and short data is a bad image" {
     var d = pdf.Doc.init(testing.allocator);
     defer d.deinit();
