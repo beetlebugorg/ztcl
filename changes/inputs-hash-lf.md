@@ -1,0 +1,1 @@
+- **The hash of the build inputs is the same on Windows under tclsh.** A pipe of Tcl on Windows writes \r\n, so `./dev store key` under tclsh gave another name than on Linux, and `./dev store fetch` in a new worktree found no build.

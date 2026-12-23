@@ -255,6 +255,9 @@ proc dev::check::inputsHash {} {
     }
     set list [join $lines \n]
     set f [open |[list git -C [dev::path] hash-object --stdin] r+]
+    # The bytes of the list, with \n: a pipe of Windows writes \r\n, and the
+    # hash of each system must be the same for the store of builds.
+    fconfigure $f -translation lf
     puts -nonewline $f $list
     chan close $f write
     set hash [string trim [read $f]]

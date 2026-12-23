@@ -47,6 +47,16 @@ check "same inputs, same name" [dev::store::name linux-x86_64] $name
 check "pick" [dev::store::pick "11 main 99 1 false\n12 fix-x 1 1 false\n13 main 1 1 true\n14 main 1 1 false\n15 main 1 1 false"] 14
 check "pick none" [dev::store::pick "11 main 99 1 false\n12 fix-x 1 1 false"] ""
 check "pick empty" [dev::store::pick ""] ""
+# The hash is the git hash of the list of the inputs with \n, the same
+# on each system: exec writes the bytes as they are.
+set want [dict create]
+foreach f [dev::check::buildInputs] { dict set want $f 1 }
+set lines {}
+foreach line [split [exec git -C $top ls-files -s] \n] {
+    if {[dict exists $want [lindex [split $line \t] 1]]} { lappend lines $line }
+}
+set direct [string range [exec git -C $top hash-object --stdin << [join $lines \n]] 0 15]
+check "the hash of the inputs" [dev::check::inputsHash] $direct
 check "slug" [regexp {^[^/]+/[^/.]+$} [dev::store::slug]] 1
 
 if {$fails} { puts "$fails failed"; exit 1 }
