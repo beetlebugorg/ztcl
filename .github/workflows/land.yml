@@ -25,9 +25,14 @@ on:
   # uses the file of main, so a branch cannot change its own lander. Land
   # reads nothing of the event (no github.event.workflow_run, ever): a
   # fork can make a workflow of the same name, and gets one more pass.
+  #
+  # Also the end of a Docs run of check/land/NAME, the proof that a branch
+  # with a change of the docs waits for. Without it, the branch waits for
+  # the next push or the schedule, which GitHub can start an hour late.
   workflow_run:
-    workflows: [Land start]
+    workflows: [Land start, Docs]
     types: [completed]
+    branches: ["land/**", "check/land/**"]
 
 permissions:
   contents: read
