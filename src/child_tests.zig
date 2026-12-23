@@ -697,6 +697,52 @@ test "a failed allocation of interp create keeps no child in the table (ztcl#259
     }
 }
 
+test "a failed allocation of Commands.put leaves the table as it was (ztcl#2597)" {
+    const Commands = tcl.interp.Commands;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const Stub = struct {
+        fn run(_: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.interp.Error!tcl.Value {
+            return .empty;
+        }
+    };
+    var one: tcl.interp.Command = .{ .name = "one", .impl = .{ .native = Stub.run } };
+    var two: tcl.interp.Command = .{ .name = "two", .impl = .{ .native = Stub.run } };
+    var base: Commands = .empty;
+    try base.put(a, "own", &one);
+    try base.put(a, "gone", &one);
+    // A new key, a key of the shared table, and a deleted key of it.
+    for ([_][]const u8{ "a::new", "own", "gone" }, [_]u32{ 2, 1, 2 }) |key, after| {
+        var n: usize = 0;
+        while (true) : (n += 1) {
+            // The table reads "own" and "gone" from the shared one.
+            var table: Commands = .empty;
+            try table.put(a, "own", &one);
+            try table.put(a, "gone", &one);
+            try table.share(a, &base);
+            try t.expect(table.remove("gone"));
+            table.per_ns_valid = true;
+            const before = table.get(key);
+            var fa = t.FailingAllocator.init(a, .{ .fail_index = n });
+            const done = if (table.put(fa.allocator(), key, &two)) |_| true else |_| false;
+            // Each entry has a command of this test.
+            var seen: u32 = 0;
+            var iter = table.iterator();
+            while (iter.next()) |e| : (seen += 1) try t.expect(e.value_ptr.* == &one or e.value_ptr.* == &two);
+            try t.expectEqual(seen, table.count());
+            if (done) {
+                try t.expectEqual(after, seen);
+                try t.expect(table.get(key) == &two);
+                break;
+            }
+            try t.expectEqual(@as(u32, 1), seen);
+            try t.expect(table.get(key) == before);
+        }
+        try t.expect(n > 0);
+    }
+}
+
 test "interp invokehidden of a command that deletes its own child" {
     for ([_]bool{ false, true }) |own| {
         var it: tcl.Interp = undefined;

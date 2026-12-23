@@ -294,20 +294,21 @@ pub const Commands = struct {
     /// Puts `c` under `key`. A new key is stored with its leading "::".
     pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
         t.tidy();
-        // A key of `base` that the child had: the new entry hides it, and
-        // the counts see no new key.
-        var from_base: ?*Command = null;
-        if (t.base) |b| if (!t.map.contains(key)) if (b.map.get(key)) |bc| {
-            if (t.gone.count() != 0 and t.gone.remove(key)) {
-                // Deleted before: a new key for the counts, still hidden.
-            } else {
-                from_base = bc;
-                t.hid += 1;
-            }
-        };
         const gop = try t.map.getOrPut(a, key);
+        // The entry has no command until the end of this call. A failed
+        // allocation takes it out again: `Interp.deinit` reads each entry.
+        errdefer if (!gop.found_existing) {
+            _ = t.map.remove(key);
+        };
+        if (!gop.found_existing) gop.key_ptr.* = try withColons(a, key);
+        // A key of `base` that the child had: the new entry hides it, and
+        // the counts see no new key. A key of `gone` was deleted before: a
+        // new key for the counts, still hidden.
+        const hides: ?*Command = if (gop.found_existing) null else if (t.base) |b| b.map.get(key) else null;
+        const was_gone = hides != null and t.gone.count() != 0 and t.gone.contains(key);
+        const from_base = if (was_gone) null else hides;
         if (from_base) |bc| {
-            gop.key_ptr.* = try withColons(a, key);
+            t.hid += 1;
             if (t.counted) {
                 const was = shadowOf(key, bc);
                 const now = shadowOf(key, c);
@@ -318,7 +319,6 @@ pub const Commands = struct {
             return;
         }
         if (!gop.found_existing) {
-            gop.key_ptr.* = try withColons(a, key);
             if (t.per_ns_valid) {
                 const n = t.per_ns.getOrPut(a, spaceOf(gop.key_ptr.*)) catch |e| {
                     t.per_ns_valid = false;
@@ -326,6 +326,7 @@ pub const Commands = struct {
                 };
                 n.value_ptr.* = if (n.found_existing) n.value_ptr.* + 1 else 1;
             }
+            if (was_gone) _ = t.gone.remove(key);
             if (oddObjText(key)) t.obj_text = true;
             if (objNsExtra(key)) t.obj_ns_cmds += 1;
         }

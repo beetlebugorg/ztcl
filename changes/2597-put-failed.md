@@ -1,0 +1,1 @@
+- **A failed allocation in the table of the commands leaves no empty entry:** when the memory of the host ended while `interp create` or `proc` added a command, the table kept an entry with no command. The end of the interpreter then read it and could stop the program (ztcl#2597, since beta.22).
