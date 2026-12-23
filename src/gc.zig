@@ -260,6 +260,28 @@ fn dropAddressCaches(it: *Interp) void {
     if (it.own_heap) |own| own.dropStringCaches();
 }
 
+/// Empties the free frames of `it`. A frame that ended keeps its own cells
+/// for the next call of the same Code, with the last values of the
+/// variables. The list of the free frames is a root, so a call that ended
+/// kept its values until another call took the frame (ztcl#2624). The next
+/// call gives each cell its start value, so it sees no difference. The
+/// cells of the free list go, and each one is emptied first: a word on the
+/// native stack can still name a free cell, and kept its last value.
+fn dropEnded(it: *Interp) void {
+    while (it.free_vars) |c| {
+        it.free_vars = c.next_free;
+        c.* = .{};
+    }
+    var next = it.free_frames;
+    while (next) |f| : (next = f.next_free) {
+        f.argv = &.{};
+        const all = f.vars.allocatedSlice();
+        for (all[0..f.own]) |e| e.cell.* = .{};
+        // The entries past them still name cells that the frame gave back.
+        @memset(std.mem.sliceAsBytes(all[f.own..]), 0);
+    }
+}
+
 /// Marks the value of each cache entry whose text is live. A compiled
 /// form can hold the text of another entry, so this runs to a fixed point.
 fn markCaches(root: *Interp, h: *Heap) void {
@@ -340,7 +362,11 @@ pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx));
     const root = it.heapRoot();
     dropAddressCaches(root);
-    for (root.kids.items) |k| dropAddressCaches(k);
+    dropEnded(root);
+    for (root.kids.items) |k| {
+        dropAddressCaches(k);
+        dropEnded(k);
+    }
     if (!markInterp(root, h)) return false;
     for (root.kids.items) |k| if (!markInterp(k, h)) return false;
     if (native_scan and it.gc.scope != 0) {

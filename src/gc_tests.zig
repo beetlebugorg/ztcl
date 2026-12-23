@@ -532,3 +532,55 @@ test "the collector keeps the scripts of the levels of info frame" {
         \\set r
     , 1);
 }
+
+test "scrubCall leaves no old word directly below the caller (#2624)" {
+    const arch = @import("builtin").cpu.arch;
+    if (arch != .x86_64 and arch != .aarch64) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The words that the frame and the saved registers of the function
+    // that writes the zeros cover: each one has an old value first.
+    var left: usize = 0;
+    switch (comptime arch) {
+        .x86_64 => asm volatile (
+            \\movq $-64, %%rcx
+            \\1: movq $0x5a5a5a5, (%%rsp,%%rcx,8)
+            \\incq %%rcx
+            \\jnz 1b
+            ::: .{ .rcx = true, .cc = true, .memory = true }),
+        .aarch64 => asm volatile (
+            \\mov x10, #0x5a5a
+            \\sub x9, sp, #512
+            \\1: stp x10, x10, [x9], #16
+            \\cmp sp, x9
+            \\b.ne 1b
+            ::: .{ .x9 = true, .x10 = true, .nzcv = true, .memory = true }),
+        else => comptime unreachable,
+    }
+    it.scrubCall();
+    switch (comptime arch) {
+        .x86_64 => left = asm volatile (
+            \\xorl %%eax, %%eax
+            \\movq $-64, %%rcx
+            \\1: orq (%%rsp,%%rcx,8), %%rax
+            \\incq %%rcx
+            \\jnz 1b
+            : [ret] "={rax}" (-> usize),
+            :
+            : .{ .rcx = true, .cc = true, .memory = true }),
+        .aarch64 => left = asm volatile (
+            \\mov x0, #0
+            \\sub x9, sp, #512
+            \\1: ldp x10, x11, [x9], #16
+            \\orr x0, x0, x10
+            \\orr x0, x0, x11
+            \\cmp sp, x9
+            \\b.ne 1b
+            : [ret] "={x0}" (-> usize),
+            :
+            : .{ .x9 = true, .x10 = true, .x11 = true, .nzcv = true, .memory = true }),
+        else => comptime unreachable,
+    }
+    try std.testing.expectEqual(@as(usize, 0), left);
+}
