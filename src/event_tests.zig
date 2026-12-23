@@ -286,6 +286,50 @@ test "background error with no bgerror goes to the stderr of the embedder (event
     try std.testing.expect(std.mem.startsWith(u8, outs[1].items, "hello\n"));
 }
 
+test "a background error of a safe child writes nothing (ztcl#2584)" {
+    var outs: [2]std.ArrayList(u8) = .{ .empty, .empty };
+    defer for (&outs) |*o| o.deinit(std.testing.allocator);
+    const W = struct {
+        fn out(ctx: ?*anyopaque, b: []const u8) void {
+            const l: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
+            l.appendSlice(std.testing.allocator, b) catch {};
+        }
+    };
+    const boom = "\n    while executing\n\"error boom\"\n    (\"after\" script)\n";
+    // Each row: a script, the result, and the text on stderr. tclsh 8.6.14
+    // gives the same for each one.
+    const cases = [_][3][]const u8{
+        .{ "interp create -safe c", "", "" },
+        .{ "interp create -safe c; interp alias c note {} lappend ::r; c eval {proc bgerror m {note own $m}}", "own boom", "" },
+        .{ "interp create -safe c; interp alias c bgerror {} lappend ::r parent", "parent boom", "" },
+        .{ "interp create -safe c; c eval {proc bgerror m {error bad}}", "", "" },
+        .{ "interp create -safe c; c eval {proc bgerror m {error bad}}; c hide bgerror", "", "" },
+        .{ "interp create -safe c; interp alias c note {} lappend ::r; c eval {proc bgerror m {note hidden $m}}; c hide bgerror", "hidden boom", "" },
+        .{ "interp create -safe c; c bgerror nosuch", "", "" },
+        .{ "interp create -safe c; c marktrusted", "", "boom" ++ boom },
+        // Only a safe interpreter calls a hidden bgerror.
+        .{ "interp create c; interp alias c note {} lappend ::r; c eval {proc bgerror m {note hidden $m}}; c hide bgerror", "", "boom" ++ boom },
+    };
+    for (cases) |x| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        const cap = tcl.interp.Capability;
+        try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+        testkit.clock = 0;
+        testkit.fakeEvents(&it);
+        for (&outs) |*o| o.clearRetainingCapacity();
+        it.output = .{ .ctx = &outs[0], .write = W.out, .err = W.out, .err_ctx = &outs[1] };
+        const got = try it.str(try it.eval(try std.fmt.allocPrint(it.alloc(), "set r {{}}; {s}; c eval {{after 0 {{error boom}}}}; update; set r", .{x[0]})));
+        std.testing.expectEqualStrings(x[1], got) catch |e| {
+            std.debug.print("case: {s}\n", .{x[0]});
+            return e;
+        };
+        try std.testing.expectEqualStrings("", outs[0].items);
+        try std.testing.expectEqualStrings(x[2], outs[1].items);
+    }
+}
+
 test "vwait of 9.1 takes the options of TIP 455" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

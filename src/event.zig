@@ -373,7 +373,7 @@ fn report(cur: *Interp, s: *State, x: *Interp, b: BgError) Error!void {
         _ = cmdBgerror(x, &.{ .{ .str = "::tcl::Bgerror" }, .{ .str = b.msg }, .{ .str = b.opts } }, null) catch |e| switch (e) {
             error.OutOfMemory => return e,
             error.TclBreak => dropBackground(s, x),
-            else => errOut(x, try std.fmt.allocPrint(a, "{s}\n", .{try x.str(x.result)})),
+            else => if (!x.is_safe) errOut(x, try std.fmt.allocPrint(a, "{s}\n", .{try x.str(x.result)})),
         };
         return;
     }
@@ -381,7 +381,7 @@ fn report(cur: *Interp, s: *State, x: *Interp, b: BgError) Error!void {
     const text = try std.fmt.allocPrint(a, "{s} {s}", .{ h, try quoted(x, &.{ b.msg, b.opts }) });
     const c = (try runGlobal(cur, x, text)) orelse return;
     if (c.code == 3) dropBackground(s, x);
-    if (c.code == 1) errOut(x, try std.fmt.allocPrint(a, "{s}\n", .{try x.str(c.res)}));
+    if (c.code == 1 and !x.is_safe) errOut(x, try std.fmt.allocPrint(a, "{s}\n", .{try x.str(c.res)}));
 }
 
 fn option(it: *Interp, pairs: []const Value, key: []const u8) Error!?Value {
@@ -395,7 +395,10 @@ fn option(it: *Interp, pairs: []const Value, key: []const u8) Error!?Value {
 
 /// `::tcl::Bgerror msg options`: the default background error handler.
 /// It calls the command `bgerror` with the message. With no such
-/// command, it writes the error trace to the error output.
+/// command, it writes the error trace to the error output. A safe
+/// interpreter writes nothing there, as in Tcl: its parent sees its
+/// errors with a command `bgerror`, also a hidden one, or `interp
+/// bgerror`.
 fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 3) return it.wrongArgs("::tcl::Bgerror msg options");
     const a = it.alloc();
@@ -434,7 +437,7 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         tried = true;
         c = try cmds.runCaught(it, it.compile(try std.fmt.allocPrint(a, "bgerror {s}", .{try quoted(it, &.{msg})})));
     }
-    if (c.code == 1) {
+    if (c.code == 1 and it.is_safe) {
         // A hidden `bgerror` of a safe interpreter is the next choice.
         if (it.hidden.get("bgerror")) |hidden| {
             // A failed `bgerror` changed errorInfo and errorCode: the
@@ -453,7 +456,7 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
     }
     if (c.code == 3) return error.TclBreak;
-    if (c.code != 1) return Value.empty;
+    if (c.code != 1 or it.is_safe) return Value.empty;
     if (!tried) {
         errOut(it, try std.fmt.allocPrint(a, "{s}\n", .{try it.str(info)}));
     } else {
