@@ -283,7 +283,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     try entries.appendSlice(a, ext_entries);
     for (scripts.items) |path| {
         const data = cwd.readFileAlloc(io, path, a, .limited(64 << 20)) catch |e| {
-            try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e) });
+            try runcmd.pathError(out, "ztcl build", path, e);
             return 1;
         };
         const name = try clean(a, path) orelse std.fs.path.basename(path);
@@ -291,20 +291,20 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     }
     for (embeds.items) |path| {
         const name = try clean(a, path) orelse {
-            try out.print("ztcl build: {s}: use a relative path with no \"..\"\n", .{path});
+            try out.print("ztcl build: {s}: use a relative path with no \"..\"\n", .{try tcl.scriptallow.cleaned(a, path)});
             return 1;
         };
         var dir = cwd.openDir(io, path, .{ .iterate = true }) catch |e| switch (e) {
             error.NotDir => {
                 const data = cwd.readFileAlloc(io, path, a, .limited(64 << 20)) catch |e2| {
-                    try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e2) });
+                    try runcmd.pathError(out, "ztcl build", path, e2);
                     return 1;
                 };
                 try entries.append(a, .{ .kind = .file, .name = name, .data = data });
                 continue;
             },
             else => {
-                try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e) });
+                try runcmd.pathError(out, "ztcl build", path, e);
                 return 1;
             },
         };

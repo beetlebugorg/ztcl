@@ -168,7 +168,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, dir: Io.Dir, words: []const []c
                 if (std.mem.eql(u8, e.name, name)) break true;
             } else false;
             if (!runcmd.relative(name) or !found) {
-                try err.print("ztcl test: {s}: not a file of the project (main, files, data, or {s})\n", .{ w, proj.tests });
+                try err.print("ztcl test: {s}: not a file of the project (main, files, data, or {s})\n", .{ try sa.cleaned(a, w), try sa.cleaned(a, proj.tests) });
                 return 1;
             }
             try names.append(a, name);
@@ -179,7 +179,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, dir: Io.Dir, words: []const []c
             if (std.mem.startsWith(u8, e.name, prefix) and std.mem.endsWith(u8, e.name, ".test")) try names.append(a, e.name);
         }
         if (names.items.len == 0) {
-            try err.print("ztcl test: no file *.test in {s}\n", .{proj.tests});
+            try err.print("ztcl test: no file *.test in {s}\n", .{try sa.cleaned(a, proj.tests)});
             return 1;
         }
     }

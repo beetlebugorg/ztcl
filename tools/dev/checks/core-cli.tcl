@@ -317,6 +317,19 @@ check project-line-end core {
             want "ztcl $cmd with a code of a terminal in $what" [list [expr {[dict get $r code] != 0}] [string match "ztcl.project:*" [dict get $r out]] [string match "*\[\x1b\x07\]*" [dict get $r out]]] {1 1 0}
         }
     }
+    # The same holds for the error of a path of main, files, or tests that
+    # does not exist, and for a folder of tests with no test.
+    file mkdir "$p/\x1b\[2Jempty"
+    foreach {what line cmds} [list files "files {{\x1b\[2Jzz}}" {run build test} main "main {\x1b\[2Jzz}" {run build test} tests "tests {\x1b\[2Jzz}" test "an empty folder of tests" "tests {\x1b\[2Jempty}" test] {
+        set text [regsub -all -line {^(main|files|tests) .*$} $base {}]
+        if {$what ne "main"} {append text "\nmain main.tcl"}
+        dev::write $p/ztcl.project "$text\n$line\n"
+        foreach cmd $cmds {
+            set r [prog -merge 1 -dir $p $z $cmd]
+            want "ztcl $cmd with a code of a terminal in a path of $what" [list [expr {[dict get $r code] != 0}] [string match "ztcl $cmd: *" [dict get $r out]] [string match "*\x1b*" [dict get $r out]]] {1 1 0}
+        }
+    }
+    file delete "$p/\x1b\[2Jempty"
 }
 
 # The capabilities of the tests of a project (ztcl#1371). They are off by

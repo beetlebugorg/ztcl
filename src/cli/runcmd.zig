@@ -233,7 +233,7 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, env: *const std.process.Enviro
     // capability and no question does not read it.
     if (proj.main) |m| if (!try plainPath(io, a, dir, "ztcl run", m, err)) return null;
     const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
-        try err.print("ztcl run: {s}: {s}\n", .{ m, @errorName(e) });
+        try pathError(err, "ztcl run", m, e);
         return null;
     } else "";
     var files: std.ArrayList(File) = .empty;
@@ -309,14 +309,14 @@ pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []con
     var sub = dir.openDir(io, path, .{ .iterate = true }) catch |e| switch (e) {
         error.NotDir => {
             const data = dir.readFileAlloc(io, path, a, .limited(max_file)) catch |e2| {
-                try err.print("{s}: {s}: {s}\n", .{ cmd, path, @errorName(e2) });
+                try pathError(err, cmd, path, e2);
                 return false;
             };
             try files.append(a, .{ .name = path, .data = data });
             return true;
         },
         else => {
-            try err.print("{s}: {s}: {s}\n", .{ cmd, path, @errorName(e) });
+            try pathError(err, cmd, path, e);
             return false;
         },
     };
@@ -336,6 +336,16 @@ pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []con
         try files.append(a, .{ .name = name, .data = data });
     }
     return true;
+}
+
+/// Writes the error `e` of the path `path` to `err`, as `CMD: PATH:
+/// Error`. Each error of a path of these commands goes through this
+/// function. A path is a value of the project file, which can come from
+/// another person: no code of a terminal of it goes to the terminal.
+pub fn pathError(err: *Io.Writer, cmd: []const u8, path: []const u8, e: anyerror) Io.Writer.Error!void {
+    try err.print("{s}: ", .{cmd});
+    try sa.clean(err, path);
+    try err.print(": {s}\n", .{@errorName(e)});
 }
 
 /// The characters that separate the parts of a path on this host. A
@@ -373,7 +383,7 @@ pub fn plainPath(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []con
             // that the check of a part never depends on a shorter part.
             error.FileNotFound => continue,
             else => {
-                try err.print("{s}: {s}: {s}\n", .{ cmd, try sa.cleaned(a, part), @errorName(e) });
+                try pathError(err, cmd, part, e);
                 return false;
             },
         };
@@ -625,6 +635,41 @@ test "run: a link in a path of the project is an error (#1370)" {
     const z = try zipread.Archive.parse(a, p.payload);
     try std.testing.expect(z.find("lib/a.tcl") != null);
     try std.testing.expect(z.find("lib/in.txt") == null);
+}
+
+test "run: the error of a path has no code of a terminal (#1370)" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "main.tcl", .data = "puts main" });
+    var env: std.process.Environ.Map = .init(a);
+    const head = "format 1\nkind tool\nname a\n";
+    // A path that does not exist, with the code that clears the screen
+    // and with a C1 control in UTF-8.
+    for ([_][]const u8{ "main main.tcl\nfiles {{\x1b[2Jzz}}\n", "main main.tcl\ndata {{\x1b[2\xc2\x9bJzz}}\n", "main {\x1b[2Jzz}\n" }) |text| {
+        try tmp.dir.writeFile(io, .{ .sub_path = file_name, .data = try std.mem.concat(a, u8, &.{ head, text }) });
+        var err: Io.Writer.Allocating = .init(a);
+        try std.testing.expect((try prepare(io, a, tmp.dir, &env, &err.writer)) == null);
+        try expectCleanError("ztcl run: [2Jzz: ", err.written());
+    }
+    // `ztcl test` adds the folder of its tests with the same function.
+    var files: std.ArrayList(File) = .empty;
+    var err: Io.Writer.Allocating = .init(a);
+    try std.testing.expect(!try addPathOf(io, a, tmp.dir, "ztcl test", "\x1b[2Jzz", &files, &err.writer));
+    try expectCleanError("ztcl test: [2Jzz: ", err.written());
+}
+
+/// Fails unless `text` is one line that starts with `start` and has no
+/// control character before its line end. The name of the error is not
+/// in the check: Windows gives another name than FileNotFound for a
+/// file name with a control character.
+fn expectCleanError(start: []const u8, text: []const u8) !void {
+    try std.testing.expectStringStartsWith(text, start);
+    try std.testing.expectStringEndsWith(text, "\n");
+    for (text[0 .. text.len - 1]) |c| try std.testing.expect(c >= 0x20 and c != 0x7f and c < 0x80);
 }
 
 test "run: a named pipe is no path of a project (#1370)" {
