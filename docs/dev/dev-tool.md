@@ -251,7 +251,7 @@ Main check builds each commit of main once, and keeps the programs of `zig-out/b
 ./dev store fetch      # put that build into zig-out/bin, with gh
 ```
 
-A new worktree of main fetches its build in place of a compile. `fetch` fails when the store has no build with that name, such as for a change of `src/`, or on a platform that Main check does not build: then build with `zig build`. Main check builds only Linux x86-64 for now.
+A new worktree of main fetches its build in place of a compile. `fetch` fails when the store has no build with that name, such as for a change of `src/`, or on a platform that Main check does not build: then build with `zig build`. Main check builds Linux x86-64 and Windows x86-64.
 
 ## The gate of main
 
