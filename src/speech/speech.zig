@@ -129,6 +129,7 @@ pub const Model = struct {
             .whisper => {
                 const cfg = try whisper.configOf(root);
                 m.net = .{ .whisper = try whisper.load(gpa, cfg, &m.file) };
+                errdefer m.net.whisper.deinit();
                 m.languages = try whisperLanguages(&m.tokens);
             },
         }

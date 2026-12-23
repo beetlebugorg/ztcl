@@ -1,0 +1,1 @@
+- **`ztcl::speech load` frees the model when it finds no memory** for the rest of the load (#2597).

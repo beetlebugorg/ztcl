@@ -214,6 +214,7 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     defer gpa.free(config);
     const tokenizer = try readPath(it, gpa, try std.fmt.allocPrint(it.alloc(), "{s}/tokenizer.json", .{dir}), max_text);
     defer gpa.free(tokenizer);
+    const align_path = try std.fmt.allocPrint(it.alloc(), "{s}/alignment_tokenizer/tokenizer.json", .{dir});
     var mapped = false;
     const weights = try weightsOf(it, weights_path, &mapped);
     var h: Handle = .{ .model = undefined, .weights = weights, .mapped = mapped, .path = undefined };
@@ -233,7 +234,7 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     // The alignment tokenizer of the word times, when the folder has one.
-    const al = readOptional(it, gpa, try std.fmt.allocPrint(it.alloc(), "{s}/alignment_tokenizer/tokenizer.json", .{dir})) catch |e| {
+    const al = readOptional(it, gpa, align_path) catch |e| {
         h.model.deinit();
         unmap(&h, gpa);
         return e;
@@ -261,6 +262,7 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     hp.* = h;
+    errdefer release(hp, gpa);
     var n: usize = 1;
     var name: []const u8 = undefined;
     while (true) : (n += 1) {

@@ -193,3 +193,8 @@ test "speech: a failed allocation of stream frees the stream one time (ztcl#2597
     if (!on) return error.SkipZigTest;
     try sweep("namespace eval $ns {$::m stream -language en -partial a -final b -end c}", "set m [ztcl::speech load $d]");
 }
+
+test "speech: a failed allocation of load frees the model (ztcl#2597)" {
+    if (!on) return error.SkipZigTest;
+    try sweep("namespace eval $ns {ztcl::speech::_load $::d}", "");
+}
