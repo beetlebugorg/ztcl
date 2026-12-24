@@ -197,7 +197,13 @@ test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2
     std.testing.allocator.free(warm);
     const off, const off_used = try runCount(script);
     defer std.testing.allocator.free(off);
-    if (!guard.enable()) return error.SkipZigTest;
+    // `want` alone changes nothing. The first memory turns them on.
+    guard.want();
+    try std.testing.expect(!guard.active());
+    const first, _ = try runCount(script);
+    defer std.testing.allocator.free(first);
+    try std.testing.expectEqualStrings(off, first);
+    if (!guard.active()) return error.SkipZigTest;
     const on, const on_used = try runCount(script);
     defer std.testing.allocator.free(on);
     try std.testing.expectEqualStrings(off, on);

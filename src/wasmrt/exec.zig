@@ -702,7 +702,7 @@ pub const Store = struct {
                 inst.made_mems += 1;
                 inst.mems[mi + i] = sm;
                 continue;
-            } else if (guard.active() and !l.is64 and l.page_log2 == 16 and l.min <= mod.max_pages) {
+            } else if (!l.is64 and l.page_log2 == 16 and l.min <= mod.max_pages and guard.ready()) {
                 // Guard pages: a reservation, and the bytes of the minimum
                 // in the memory count, as an allocation.
                 const bytes: usize = @intCast(l.min << l.page_log2);
