@@ -192,11 +192,13 @@ proc http::TlsSocket {args} {
 }
 
 # The ms that are left of the -timeout of the request TOKEN, at least 1,
-# or 0 for a request with no -timeout.
+# or 0 for a request with no -timeout. With no command clock, as in an
+# embedder that gives no capability clock, it is the whole -timeout.
 proc http::Left {token} {
     variable $token
     upvar 0 $token state
-    if {![info exists state(deadline)]} {return 0}
+    if {$state(-timeout) <= 0} {return 0}
+    if {![info exists state(deadline)]} {return $state(-timeout)}
     return [expr {max(1, $state(deadline) - [clock milliseconds])}]
 }
 
@@ -527,7 +529,9 @@ proc http::geturl {url args} {
 
     Step A $token "URL $url"
     if {$state(-timeout) > 0} {
-        set state(deadline) [expr {[clock milliseconds] + $state(-timeout)}]
+        if {[llength [info commands ::clock]]} {
+            set state(deadline) [expr {[clock milliseconds] + $state(-timeout)}]
+        }
         set state(after) [after $state(-timeout) [list http::reset $token timeout]]
     }
 

@@ -865,8 +865,19 @@ test "http: -timeout ends the TLS handshake with a server that never answers (#2
         \\if {![info exists ::done]} {vwait ::done}
         \\lappend out [http::status $t] [llength $::done]
         \\http::cleanup $t
+        \\# With no command clock, as in an embedder with no capability
+        \\# clock, a request with -timeout still works, and the handshake
+        \\# gets the whole -timeout.
+        \\rename ::clock ::realClock
+        \\set t [http::geturl http://127.0.0.1:$port/ -timeout 300]
+        \\lappend out [http::status $t]
+        \\http::cleanup $t
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 300]
+        \\lappend out [http::status $t] [expr {[realClock milliseconds] - $t0 < 6000}]
+        \\http::cleanup $t
+        \\rename ::realClock ::clock
         \\foreach s $taken {close $s}
         \\close $srv
         \\join $out " "
-    , "timeout 1 timeout 1");
+    , "timeout 1 timeout 1 timeout timeout 1");
 }
