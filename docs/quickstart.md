@@ -36,6 +36,14 @@ A script from a user or from the network can loop forever or fill the memory. Se
 ```console
 $ ztcl --compute 1000 sum.tcl
 sum.tcl:8: compute limit reached
+    while executing
+"for {set i 0} {$i < $n} {incr i} {
+        incr total $i
+    }"
+    (procedure "sum" line 3)
+    invoked from within
+"sum 10000000"
+    (file "sum.tcl" line 8)
 $ cat hog.tcl
 set l {}; while 1 {lappend l [string repeat x 1000]}
 $ ztcl --mem 67108864 hog.tcl

@@ -274,8 +274,9 @@ pub fn noteLine(it: *Interp, c: *Cmd, raw: Error) Error {
         it.err.proc_line = c.line;
         it.err.log_cmd = c;
     }
-    // The end of the compute limit leaves no trace: the unwind stays cheap.
-    if (it.compute_limit != 0 and !it.overLimit()) it.addErrorInfo(c) catch {};
+    // The memory limit leaves no trace, as there is no room for one. The
+    // compute limit leaves one: each entry is one call that paid a unit.
+    if (!it.overLimit()) it.addErrorInfo(c) catch {};
     return e;
 }
 
@@ -339,7 +340,8 @@ pub fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
         return;
     }
     if (!it.err.active) {
-        if (@import("../probe.zig").enabled and it.traces.probes != null) @import("../probe.zig").fireError(it, text);
+        // After the compute limit, the script of a probe has no unit left.
+        if (@import("../probe.zig").enabled and it.compute_limit != 0 and it.traces.probes != null) @import("../probe.zig").fireError(it, text);
         it.err.active = true;
         it.err.info = .empty;
         const msg = try it.str(it.result);

@@ -35,6 +35,7 @@ gc collections=0
 55
 $ ztcl --compute 20 sum.tcl
 sum.tcl:2: compute limit reached
+...
 ```
 
 A sort of a list of 100,000 elements uses about 26,600 units, most of them for the data.
