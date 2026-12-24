@@ -235,7 +235,9 @@ test "the compute limit of a thread gives its trace to the sender and to the err
     // The script of `thread::create` has no sender. The error of a script
     // with no limit has its trace too.
     inline for (.{ .{ "sum 3", "compute limit reached" }, .{ "error boom", "boom" } }) |c| {
-        _ = try it.eval("set t [thread::create -joinable -compute 5000 \"$body; proc run {} {" ++ c[0] ++ "}; run\"]; thread::join $t; thread::eval {set x 1}");
+        _ = try it.eval("set t [thread::create -joinable -compute 5000 \"$body; proc run {} {" ++ c[0] ++ "}; run\"]; thread::join $t");
+        // The thread queued its error before the join came back.
+        _ = try thread.serve(&it, 100);
         try testing.expectEqualStrings("1", try it.str(try it.eval("string match {" ++ c[1] ++ "*while executing*(procedure \"run\" line 1)*} $got")));
     }
 }
