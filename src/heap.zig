@@ -393,8 +393,9 @@ pub const Heap = struct {
     last: ?*Span = null,
     /// The span of a recent address of `resize`, for each slot of a hash
     /// of its 4 KiB chunk. A slot is good while its `gen` is `find_gen`.
-    /// A free of a span record increments `find_gen`, so no slot keeps a
-    /// freed span.
+    /// A free of a span record increments `find_gen`, so `resize` uses no
+    /// slot of a freed span. The slot still has the address, and the mark
+    /// empties it (`dropAddresses`).
     find_cache: [find_slots]FindSlot = @splat(.{}),
     find_gen: u32 = 1,
     /// Large blocks with no address in them (`noscan`) that a sweep
@@ -438,7 +439,11 @@ pub const Heap = struct {
     /// string, and the mark reads the words of the heap struct, so the
     /// mark calls this first: else the last 4 strings that a script
     /// measured stayed live through the collection (ztcl#2582).
-    pub fn dropStringCaches(h: *Heap) void {
+    /// `find_cache` goes too. A slot can have the address of a freed span
+    /// record, and a large block can get the memory of that record: the
+    /// slot then kept the block (ztcl#2630).
+    pub fn dropAddresses(h: *Heap) void {
+        h.find_cache = @splat(.{});
         h.counts = @splat(.{});
         h.hints = @splat(.{});
         h.bytes_of = @splat(.{});
@@ -2059,7 +2064,7 @@ fn sweep(h: *Heap) void {
     h.partial = @splat(null);
     h.clearOwners();
     h.last = null;
-    h.dropStringCaches();
+    h.dropAddresses();
     // The stress mode poisons in each build, so a suite run in
     // ReleaseFast also shows a use of a freed block.
     const poison = fill_dead or h.stress != 0;

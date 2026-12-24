@@ -265,7 +265,7 @@ fn dropAddressCaches(it: *Interp) void {
     // The table of recent dynamic names keeps no name alive: a name
     // that only it holds is garbage, and its address can come back.
     it.dyn_names = @splat(.{});
-    if (it.own_heap) |own| own.dropStringCaches();
+    if (it.own_heap) |own| own.dropAddresses();
 }
 
 /// Empties the free frames of `it`. A frame that ended keeps its own cells
