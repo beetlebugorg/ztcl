@@ -1,6 +1,6 @@
 # What ztcl adds to Tcl
 
-ztcl is Tcl. It runs the scripts of tclsh 8.6 and 9.1, and it runs the test suites of both releases: 99.3 % and 94.8 % of the tests that apply pass. It adds the parts that a program needs to ship today: one binary for each platform from one machine, phones, the browser, a compiler to machine code, a large set of built-in modules, bindings for other languages, and a sandbox around each script.
+ztcl is Tcl. It runs the scripts of tclsh 8.6 and 9.1, and it runs the test suites of both releases: 99.3 % and 98.8 % of the tests that apply pass. It adds the parts that a program needs to ship today: one binary for each platform from one machine, phones, the browser, a compiler to machine code, a large set of built-in modules, bindings for other languages, and a sandbox around each script.
 
 | Feature | ztcl | Where to read |
 |---|---|---|
@@ -11,11 +11,11 @@ ztcl is Tcl. It runs the scripts of tclsh 8.6 and 9.1, and it runs the test suit
 | Modules | PDF, Markdown, typesetting, tensors on the CPU and the GPU, Linux guests, SQLite, JSON, TLS, WebSocket, agents, speech, a browser driver, and more | [Modules](modules/README.md) |
 | Other languages | C, Go, and Rust bindings of the same API | [Programs and SDKs](sdks.md), [C and iOS](embedding.md#c-and-ios) |
 | Sandbox | Each capability off by default, limits of compute and memory, and runs that give the same output each time | [Limits and capabilities](limits.md), [Security model](../SECURITY.md) |
-| Compatibility | 99.3 % of the Tcl 8.6.16 suite and 94.8 % of the Tcl 9.1.0 suite | [Compatibility](compatibility.md) |
+| Compatibility | 99.3 % of the Tcl 8.6.16 suite and 98.8 % of the Tcl 9.1.0 suite | [Compatibility](compatibility.md) |
 
 ## The same Tcl
 
-Most scripts of tclsh run in ztcl with no change. ztcl runs the test suite of Tcl 8.6.16, and 40,230 of its 40,497 tests that apply pass. It runs the suite of Tcl 9.1.0 too, and 37,514 of its 39,586 tests that apply pass. [Compatibility](compatibility.md) has the count of each file.
+Most scripts of tclsh run in ztcl with no change. ztcl runs the test suite of Tcl 8.6.16, and 41,052 of its 41,328 tests that apply pass. It runs the suite of Tcl 9.1.0 too, and 47,737 of its 48,314 tests that apply pass. [Compatibility](compatibility.md) has the count of each file.
 
 On the benchmarks of tclbench, ztcl gives the same result as tclsh in 479 of 516 benchmarks on an Apple M1, and it is 1.56 times as fast as tclsh 9.1.0 there (geometric mean). On a Raspberry Pi 5 the numbers are 474 of 516 and 1.33 times. [Performance](performance.md) has each time.
 
