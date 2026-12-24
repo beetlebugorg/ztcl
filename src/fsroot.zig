@@ -933,6 +933,55 @@ pub fn normal(it: *Interp, path0: []const u8) Error!?[]const u8 {
     return normalClamp(it, path0, false);
 }
 
+/// The absolute path of `p` on the host, as Linux and macOS read it. A
+/// "." or ".." after a name that is a symbolic link counts from the
+/// target of the link, as the system counts: `link/..` is the folder
+/// above the target, and `link/.` is the target (ztcl#2639). After
+/// other names ".." removes the name, as text. Elsewhere `joinPosix`.
+fn hostPath(it: *Interp, p: []const u8) Error!?[]const u8 {
+    const a = it.alloc();
+    if (comptime on_wasi or on_free or !supported) return try joinPosix(a, it.fs.cwd, p);
+    if (std.mem.indexOfScalar(u8, p, 0) != null) return null;
+    const full = if (p.len > 0 and p[0] == '/') p else try std.mem.concat(a, u8, &.{ it.fs.cwd, "/", p });
+    var out: std.ArrayList(u8) = .empty;
+    var depth: u32 = 0;
+    try hostDots(a, &out, full, &depth);
+    if (out.items.len == 0) return "/";
+    return out.items;
+}
+
+/// The names of the absolute path `p` onto `out`, for `hostPath`.
+fn hostDots(a: std.mem.Allocator, out: *std.ArrayList(u8), p: []const u8, depth: *u32) Error!void {
+    var iter = std.mem.tokenizeScalar(u8, p, '/');
+    while (iter.next()) |w| {
+        const up = std.mem.eql(u8, w, "..");
+        if (!up and !std.mem.eql(u8, w, ".")) {
+            try step(a, out, w);
+            continue;
+        }
+        try hostTarget(a, out, depth);
+        if (up) try step(a, out, w);
+    }
+}
+
+/// While the path `out` is a symbolic link, its target in its place. A
+/// chain of more than 40 links (a loop) stays where it is, and the
+/// system gives the error.
+fn hostTarget(a: std.mem.Allocator, out: *std.ArrayList(u8), depth: *u32) Error!void {
+    while (out.items.len > 0 and depth.* < 40) {
+        const z = try a.dupeSentinel(u8, out.items, 0);
+        var buf: [4096]u8 = undefined;
+        const n = linux.readlinkat(linux.AT.FDCWD, z, &buf, buf.len);
+        if (linux.errno(n) != .SUCCESS or n >= buf.len) return;
+        depth.* += 1;
+        const target = try a.dupe(u8, buf[0..n]);
+        const dir = out.items[0 .. std.mem.lastIndexOfScalar(u8, out.items, '/') orelse 0];
+        const full = if (target.len > 0 and target[0] == '/') target else try std.mem.concat(a, u8, &.{ dir, "/", target });
+        out.clearRetainingCapacity();
+        try hostDots(a, out, full, depth);
+    }
+}
+
 /// Like `normal`. With `clamp`, an absolute path keeps at the root when
 /// it has `..` above the root, as `file normalize` does in Tcl.
 pub fn normalClamp(it: *Interp, path0: []const u8, clamp: bool) Error!?[]const u8 {
@@ -944,7 +993,8 @@ pub fn normalClamp(it: *Interp, path0: []const u8, clamp: bool) Error!?[]const u
         // An empty path names no file, as in Tcl: it is not the current folder.
         if (path.len == 0) return "";
         const p = try homeOf(it, path);
-        return if (comptime on_win) try joinWindows(a, it.fs.cwd, p) else try joinPosix(a, it.fs.cwd, p);
+        if (comptime on_win) return try joinWindows(a, it.fs.cwd, p);
+        return try hostPath(it, p);
     }
     if (path0.len == 0) return none;
     // In the jail, $env(HOME) is a path of the jail too. A HOME in the
