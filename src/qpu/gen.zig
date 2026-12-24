@@ -12,7 +12,10 @@
 //!     qpu load ADDR       32 bits of memory at a bus address  int
 //!     qpu loadf ADDR      the same, as a float              double
 //!     qpu tile            the color of the tile buffer      int
+//!     qpu vary            the next varying, as a float      double
 //!     qpu write COLOR     the color of the pixel; the last command
+//!     qpu writeif COND COLOR  the same, and only where COND is not 0:
+//!                         the pixel keeps its color elsewhere
 //!     qpu bits DOUBLE     the 32 bits of the float, as an int
 //!
 //! An int has 32 bits and wraps. A double is a float of 32 bits. `*` of
@@ -22,6 +25,16 @@
 //! puts its code in place. A comparison of two ints subtracts them, so
 //! the two must differ by less than 2**31. `round` rounds half away from
 //! zero, as `@round` and Tcl do.
+//!
+//! A varying is a number that each corner of a triangle has, and that the
+//! hardware interpolates for each pixel. The read leaves out the factor W,
+//! so each corner needs the W 1. A program reads each varying of its
+//! record one time, else the hardware waits forever.
+//!
+//! `compileFor` with 4 samples gives the code for a tile buffer that keeps
+//! 4 colors for each pixel. `qpu tile` is then the mean of the four, each
+//! byte rounded, and `qpu write` writes the samples that the triangle
+//! covers. The mean of four equal colors is that color.
 //!
 //! The steps:
 //!
@@ -38,7 +51,8 @@
 //!    that the loop sets gets a value of its own before the loop, which
 //!    each `set` in the loop writes again. A value from before the loop
 //!    that the loop reads lives to the end of the loop. A loop has no
-//!    `qpu uniform`, `qpu tile`, or `qpu write`, and no loop in it.
+//!    `qpu uniform`, `qpu tile`, `qpu vary`, or `qpu write`, and no loop
+//!    in it.
 //! 2. Allocation: a value lives from its first write to its last read.
 //!    It gets an accumulator r0 to r2 when one is free, else a register
 //!    of file A or B. r3 is the scratch register of the emission.
@@ -61,7 +75,7 @@ const enc = @import("enc.zig");
 const front = @import("../subset/front.zig");
 const Interp = @import("../interp/interp.zig").Interp;
 
-pub const Cmd = enum { x, y, uniform, uniformf, load, loadf, tile, write, bits };
+pub const Cmd = enum { x, y, uniform, uniformf, load, loadf, tile, write, bits, vary, writeif };
 
 pub const profile: front.Profile = .{
     .name = "the QPU",
@@ -77,6 +91,8 @@ pub const profile: front.Profile = .{
         .{ .cmd = "qpu", .sub = "tile", .result = .int, .usage = "qpu tile" },
         .{ .cmd = "qpu", .sub = "write", .args = &.{.{ .value = .int }}, .usage = "qpu write COLOR" },
         .{ .cmd = "qpu", .sub = "bits", .args = &.{.{ .value = .double }}, .result = .int, .usage = "qpu bits DOUBLE" },
+        .{ .cmd = "qpu", .sub = "vary", .result = .double, .usage = "qpu vary" },
+        .{ .cmd = "qpu", .sub = "writeif", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "qpu writeif COND COLOR" },
     },
     .hints = &.{
         .{ .cmd = "foreach", .text = "a shader has no lists: use for with a count" },
@@ -94,16 +110,26 @@ pub const Shader = struct {
     code: []const u64,
     /// The uniforms that one run of the shader reads.
     uniforms: u32,
+    /// The varyings that it reads.
+    varyings: u32 = 0,
 };
 
 /// Checks and compiles the shader TEXT. `a` is an arena: the code lives
 /// in it.
 pub fn compile(a: std.mem.Allocator, text: []const u8, diag: *front.Diag) Error!Shader {
+    return compileFor(a, text, .one, diag);
+}
+
+/// The colors that the tile buffer keeps for each pixel.
+pub const Samples = enum { one, four };
+
+/// `compile` for a tile buffer with SAMPLES colors for each pixel.
+pub fn compileFor(a: std.mem.Allocator, text: []const u8, samples: Samples, diag: *front.Diag) Error!Shader {
     const it = try a.create(Interp);
     try it.init(a);
     defer it.deinit();
     const prog = try front.check(it, a, &profile, text, diag);
-    return build(a, prog, diag);
+    return build(a, prog, samples, diag);
 }
 
 /// A virtual value.
@@ -120,6 +146,10 @@ const Src = union(enum) {
     px,
     py,
     r4,
+    /// The next varying without its constant part, and that part, which
+    /// the read of the varying puts in r5.
+    vary,
+    r5,
 };
 
 const Dst = union(enum) { none, v: V, tlb, tmu };
@@ -172,7 +202,11 @@ const Gen = struct {
     mask: ?Src = null,
     line: u32 = 0,
     uniforms: u32 = 0,
+    varyings: u32 = 0,
+    samples: Samples = .one,
     wrote: bool = false,
+    /// The program writes only some of its pixels.
+    partial: bool = false,
     depth: u32 = 0,
     /// The values of the names that the current loop sets: each `set`
     /// writes the value again in place of a new value.
@@ -402,13 +436,40 @@ const Gen = struct {
             },
             .tile => {
                 if (g.in_loop) return g.fail("qpu tile goes before the loop", .{});
+                if (g.samples == .four) return g.meanOfSamples();
                 try g.push(.{ .sig = .color_load });
                 return g.copy(.r4);
             },
-            .write => return g.fail("qpu write is a command, and the last one of the shader", .{}),
+            .vary => {
+                if (g.in_loop) return g.fail("qpu vary goes before the loop: each varying is read once", .{});
+                g.varyings += 1;
+                const v = try g.copy(.vary);
+                return g.addOp(.fadd, v, .r5);
+            },
+            .write, .writeif => return g.fail("qpu write is a command, and the last one of the shader", .{}),
             // The same register: only the type changes.
             .bits => return g.expr(args[0]),
         }
+    }
+
+    /// Each load of the color gives the next of the four samples. The sums
+    /// of two bytes of a pixel fit in one word, with 8 bits between them.
+    fn meanOfSamples(g: *Gen) Error!Src {
+        const pair = try g.konst(0x00ff_00ff);
+        const half = try g.konst(0x0002_0002);
+        const eight = try g.konst(8);
+        const two = try g.konst(2);
+        var even = half;
+        var odd = half;
+        for (0..4) |_| {
+            try g.push(.{ .sig = .color_load });
+            const c = try g.copy(.r4);
+            even = try g.addOp(.add, even, try g.addOp(.@"and", c, pair));
+            odd = try g.addOp(.add, odd, try g.addOp(.@"and", try g.addOp(.shr, c, eight), pair));
+        }
+        even = try g.addOp(.@"and", try g.addOp(.shr, even, two), pair);
+        odd = try g.addOp(.@"and", try g.addOp(.shr, odd, two), pair);
+        return g.addOp(.@"or", even, try g.addOp(.shl, odd, eight));
     }
 
     fn stmts(g: *Gen, body: []const front.Stmt, top: bool) Error!void {
@@ -425,6 +486,14 @@ const Gen = struct {
                         const c = try g.expr(e.k.builtin.args[0]);
                         try g.push(.{ .add = .@"or", .dst = .tlb, .a = c, .b = c, .sig = .thread_end });
                         g.wrote = true;
+                    } else if (e.k == .builtin and @as(Cmd, @fromBackingInt(@intCast(e.k.builtin.id))) == .writeif) {
+                        if (!top or i + 1 != body.len) return g.fail("qpu writeif must be the last command of the shader", .{});
+                        const on = try g.expr(e.k.builtin.args[0]);
+                        const c = try g.expr(e.k.builtin.args[1]);
+                        try g.setFlags(on);
+                        try g.push(.{ .add = .@"or", .dst = .tlb, .a = c, .b = c, .cond = .zc, .sig = .thread_end });
+                        g.wrote = true;
+                        g.partial = true;
                     } else _ = try g.expr(e);
                 },
                 .loop => |l| try g.loopStmt(l.cond, l.body, l.step),
@@ -543,13 +612,13 @@ const Gen = struct {
     }
 };
 
-pub fn build(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error!Shader {
-    const g = try lowerProg(a, prog, diag);
-    return .{ .code = try emit(a, g.ops.items, g.nv, diag), .uniforms = g.uniforms };
+pub fn build(a: std.mem.Allocator, prog: front.Program, samples: Samples, diag: *front.Diag) Error!Shader {
+    const g = try lowerProg(a, prog, samples, diag);
+    return .{ .code = try emit(a, g.ops.items, g.nv, diag), .uniforms = g.uniforms, .varyings = g.varyings };
 }
 
 /// The ops of the program PROG, before the places of the values.
-fn lowerProg(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error!Gen {
+fn lowerProg(a: std.mem.Allocator, prog: front.Program, samples: Samples, diag: *front.Diag) Error!Gen {
     if (prog.arrays.len != 0) {
         diag.line = prog.arrays[0].line;
         diag.msg = "a shader has no arrays";
@@ -559,6 +628,7 @@ fn lowerProg(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error
         .a = a,
         .prog = prog,
         .diag = diag,
+        .samples = samples,
         .globals = try a.alloc(?Src, prog.globals.len),
         .locals = try a.alloc(?Src, prog.procs[0].slots.items.len),
     };
@@ -591,7 +661,12 @@ pub fn compileZig(a: std.mem.Allocator, text: []const u8, name: []const u8, out:
     try it.init(a);
     defer it.deinit();
     const prog = try front.check(it, a, &profile, text, diag);
-    const g = try lowerProg(a, prog, diag);
+    const g = try lowerProg(a, prog, .one, diag);
+    if (g.varyings != 0 or g.partial) {
+        diag.line = 0;
+        diag.msg = "the CPU form of a shader has no varyings and no writeif";
+        return error.Subset;
+    }
     try out.print(a, "pub fn {s}(u: []const u32, x: V, y: V, tile: V, mem: Mem) V {{\n", .{name});
     // A long shader has more inline ops than the default quota of
     // compile-time branches.
@@ -620,6 +695,7 @@ pub fn compileZig(a: std.mem.Allocator, text: []const u8, name: []const u8, out:
                 .v => |i| try std.fmt.allocPrint(a, "v[{d}]", .{i}),
                 .imm => |c| try std.fmt.allocPrint(a, "splat(0x{x})", .{sim.smallImm(c).?}),
                 // One read of the uniform for each op, as on the QPU.
+                .vary, .r5 => unreachable,
                 .uni => try std.fmt.allocPrint(a, "splat(u[{d}])", .{uni}),
                 .px => "x",
                 .py => "y",
@@ -894,6 +970,7 @@ fn readsWritten(ra: enc.Raddr, rb: enc.Raddr, small: bool, wa: ?u5, wb: ?u5) boo
 fn place(s: Src, loc: []const ?Loc, ra: *enc.Raddr, rb: *enc.Raddr, small: *bool, sig: enc.Sig) Error!?enc.Mux {
     switch (s) {
         .r4 => return .r4,
+        .r5 => return .r5,
         .imm => |c| {
             if (sig != .none) return null;
             if (small.*) return if (@backingInt(rb.*) == c) .rb else null;
@@ -905,6 +982,11 @@ fn place(s: Src, loc: []const ?Loc, ra: *enc.Raddr, rb: *enc.Raddr, small: *bool
         .uni => {
             if (ra.* != .nop) return null;
             ra.* = .uniform;
+            return .ra;
+        },
+        .vary => {
+            if (ra.* != .nop) return null;
+            ra.* = .varying;
             return .ra;
         },
         .px => {
@@ -1130,6 +1212,74 @@ fn over(dst: u32, rgb: [3]u32, w: [3]u32, sh: [3]u5) u32 {
     }
     // The target of the test is opaque (af 0, sa 24): its alpha byte is 255.
     return out | 0xff00_0000;
+}
+
+test "with 4 samples the tile is their mean, and equal colors stay" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: front.Diag = .{};
+    const sh = try compileFor(arena.allocator(), "qpu write [qpu tile]", .four, &diag);
+    var prng = std.Random.DefaultPrng.init(4);
+    const rnd = prng.random();
+    for (0..200) |turn| {
+        var s: [4]sim.Vec = undefined;
+        for (&s) |*v| for (v) |*c| {
+            c.* = if (turn == 0) 0xffff_ffff else rnd.int(u32);
+        };
+        if (turn % 2 == 1) for (1..4) |k| {
+            s[k] = s[0];
+        };
+        var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .samples = &s, .uniforms = &.{} };
+        try sim.run(sh.code, &b);
+        for (b.color, 0..) |got, l| {
+            if (turn % 2 == 1) try std.testing.expectEqual(s[0][l], got);
+            for (0..4) |ch| {
+                const sh_by: u5 = @intCast(ch * 8);
+                var sum: u32 = 2;
+                for (s) |v| sum += (v[l] >> sh_by) & 255;
+                try std.testing.expectEqual(sum / 4, (got >> sh_by) & 255);
+            }
+        }
+    }
+    // The code for one color reads one.
+    const one = try testCompile(arena.allocator(), "qpu write [qpu tile]");
+    var s: [4]sim.Vec = @splat(@splat(1));
+    var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .samples = &s, .uniforms = &.{} };
+    try std.testing.expectError(error.Rule, sim.run(one.code, &b));
+}
+
+test "writeif leaves the pixels where its condition is 0" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(), "qpu writeif [expr {[qpu x] & 1}] [qpu uniform]");
+    var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(5), .uniforms = &.{9} };
+    try sim.run(sh.code, &b);
+    try std.testing.expectEqual(0xaaaa, b.wrote);
+    for (b.color, 0..) |c, l| try std.testing.expectEqual(if (l & 1 == 1) @as(u32, 9) else 5, c);
+}
+
+test "a varying is its two parts, in the order of the reads" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(),
+        \\set u [qpu vary]
+        \\set k [qpu uniform]
+        \\set v [qpu vary]
+        \\qpu write [expr {int($u) + int($v) * $k}]
+    );
+    try std.testing.expectEqual(2, sh.varyings);
+    var part: [2]sim.Vec = undefined;
+    for (0..16) |l| {
+        part[0][l] = @bitCast(@as(f32, @floatFromInt(l)) + 0.5);
+        part[1][l] = @bitCast(@as(f32, @floatFromInt(l / 4)) + 0.5);
+    }
+    const vary = [_]sim.Varying{ .{ .part = part[0], .constant = 100 }, .{ .part = part[1], .constant = 7 } };
+    var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .uniforms = &.{1000}, .vary = &vary };
+    try sim.run(sh.code, &b);
+    for (b.color, 0..) |got, l| try std.testing.expectEqual(100 + l + (7 + l / 4) * 1000, got);
+    // A varying that the program does not read stops the hardware.
+    b = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .uniforms = &.{1000}, .vary = &(vary ++ vary) };
+    try std.testing.expectError(error.Rule, sim.run(sh.code, &b));
 }
 
 test "an if writes only the lanes of its condition" {

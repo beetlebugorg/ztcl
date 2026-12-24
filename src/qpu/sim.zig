@@ -38,6 +38,10 @@ pub const Error = error{
     Runaway,
 };
 
+/// A varying: what its read gives on each lane, and what the read puts in
+/// r5 for the next instructions. The sum is the value.
+pub const Varying = struct { part: Vec, constant: f32 };
+
 /// The input of one batch, and its result in `color`.
 pub const Batch = struct {
     /// The X and Y of the pixel of each lane.
@@ -46,7 +50,12 @@ pub const Batch = struct {
     /// The color of the tile buffer at each pixel: the read gives it,
     /// and the write of the shader replaces it.
     color: Vec,
+    /// The four colors of each pixel, for a tile buffer that keeps them:
+    /// each read then gives the next, and `color` is only the result.
+    samples: ?*const [4]Vec = null,
     uniforms: []const u32,
+    /// The varyings of the triangle. The program reads all of them.
+    vary: []const Varying = &.{},
     /// The memory of the general loads, at the bus address `mem_base`.
     mem: []const u8 = &.{},
     mem_base: u32 = 0,
@@ -77,6 +86,8 @@ const State = struct {
     tmu: [8]Vec = undefined,
     tmu_n: usize = 0,
     waited: bool = false,
+    vary: usize = 0,
+    sample: usize = 0,
 };
 
 fn field(w: u64, comptime shift: u6, comptime bits: u7) u32 {
@@ -236,6 +247,7 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
         var mul_res: Vec = undefined;
         var add_on = false;
         var mul_on = false;
+        var new_r5: ?Vec = null;
         if (sig == @backingInt(enc.Sig.load_imm)) {
             const imm: u32 = @truncate(w);
             add_res = @splat(imm);
@@ -261,6 +273,12 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
                     if (s.uni >= b.uniforms.len) return bad(b, pc, "a uniform past the end", error.Rule);
                     ra = @splat(b.uniforms[s.uni]);
                     s.uni += 1;
+                },
+                35 => {
+                    if (s.vary == b.vary.len) return bad(b, pc, "a varying past the end", error.Rule);
+                    ra = b.vary[s.vary].part;
+                    new_r5 = @splat(@bitCast(b.vary[s.vary].constant));
+                    s.vary += 1;
                 },
                 41 => ra = b.x,
                 39 => {},
@@ -318,6 +336,8 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
             }
         }
 
+        if (new_r5) |v| s.acc[5] = v;
+
         // The signals.
         var tile_access = false;
         switch (sig) {
@@ -336,7 +356,11 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
             },
             @backingInt(enc.Sig.color_load) => {
                 tile_access = true;
-                s.acc[4] = b.color;
+                if (b.samples) |list| {
+                    if (s.sample == list.len) return bad(b, pc, "a fifth sample", error.Rule);
+                    s.acc[4] = list[s.sample];
+                    s.sample += 1;
+                } else s.acc[4] = b.color;
             },
             else => return bad(b, pc, "a signal", error.Decode),
         }
@@ -390,6 +414,8 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
         if (tile_access and !s.waited) return bad(b, pc, "a tile access before the wait on the scoreboard", error.Rule);
     }
     if (end_at == null) return bad(b, n, "no end of the thread", error.Runaway);
+    if (s.vary != b.vary.len) return bad(b, n, "a varying that the program does not read", error.Rule);
+    if (b.samples != null and s.sample % 4 != 0) return bad(b, n, "a read of a part of the samples", error.Rule);
 }
 
 test "the emulator runs the fill shader" {

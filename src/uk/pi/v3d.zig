@@ -2,7 +2,7 @@
 //! the VideoCore IV 3D Architecture Reference Guide of Broadcom. It fills
 //! rectangles of one color into an image in the RAM of the ARM: a clear
 //! of the whole image, then each rectangle in order. A renderer gives
-//! the GPU these fills and draws the rest with the CPU. `drawMesh` draws
+//! the GPU these fills and draws the rest with the CPU. `drawScene` draws
 //! many triangles that stay in memory, such as the shapes of a map.
 //!
 //! The V3D renders in tiles of 64 by 64 pixels, in two passes, and each
@@ -194,7 +194,7 @@ pub fn init() void {
     reg(INTCTL).* = 0xf;
     if (mem_handle != 0) {
         // A second init (`tclos::gpu reset`) keeps the memory.
-        if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
+        if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"), .one)) return;
         if (!selfTest()) return;
         on = true;
         status = "on";
@@ -204,7 +204,7 @@ pub fn init() void {
     mem_bus = m;
     mem_arm = m & 0x3fff_ffff;
     mmu.setUncached(mem_arm, mem_arm + mem_size);
-    if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
+    if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"), .one)) return;
     if (!selfTest()) return;
     on = true;
     status = "on";
@@ -257,11 +257,11 @@ pub fn regsText(out: []u8) []const u8 {
 /// Compiles the shader TEXT (`qpu/gen.zig`) into the memory of the
 /// driver at OFF, which has ROOM bytes. False when it does not compile
 /// or fit: the status gives the reason.
-fn loadShader(off: usize, room: usize, text: []const u8) bool {
+fn loadShader(off: usize, room: usize, text: []const u8, samples: qgen.Samples) bool {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     var diag: @import("../../subset/front.zig").Diag = .{};
-    const sh = qgen.compile(arena.allocator(), text, &diag) catch {
+    const sh = qgen.compileFor(arena.allocator(), text, samples, &diag) catch {
         fail(std.fmt.bufPrint(&fail_buf, "a shader does not compile: line {d}: {s}", .{ diag.line, diag.msg }) catch "a shader does not compile");
         return false;
     };
@@ -449,8 +449,8 @@ fn record(i: usize, shader: u32, uni: u32, r: [4]u16, width: u32, height: u32) v
     }
 }
 
-/// What a job draws: the first records of `record`, or a mesh.
-const What = union(enum) { rects: usize, mesh: *const Mesh };
+/// What a job draws: the first records of `record`, or a scene.
+const What = union(enum) { rects: usize, scene: *const Scene };
 
 /// Writes the binning list of WHAT and the render list of the tiles
 /// TILES (the index row * columns + column of each, in order), or of all
@@ -459,7 +459,7 @@ const What = union(enum) { rects: usize, mesh: *const Mesh };
 /// `waitTiles`.
 fn start(target: u32, width: u32, height: u32, clear: [4]u8, what: What, tiles: ?[]const u16, sync: bool) bool {
     // With 4 samples for each pixel, a tile has half the side.
-    const smooth = what == .mesh and what.mesh.smooth;
+    const smooth = what == .scene and what.scene.smooth;
     const side: u32 = if (smooth) tile / 2 else tile;
     const wt = (width + side - 1) / side;
     const ht = (height + side - 1) / side;
@@ -477,55 +477,17 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, what: What, tiles: 
     // list sets it, as Mesa does: 16-bit indexes, triangles.
     bl.b(56);
     bl.b(0x32);
-    bl.b(op_clip_window);
-    bl.h(0);
-    bl.h(0);
-    bl.h(@intCast(width));
-    bl.h(@intCast(height));
+    var c: Commands = .{ .bl = &bl, .width = width, .height = height };
+    c.place(.{ 0, 0 }, null);
     bl.b(op_config_bits);
     // Front and back faces; bits 6 and 7: the samples of an edge, 1 for 4.
     bl.b(0x03 | @as(u8, @intFromBool(smooth)) << 6);
     bl.b(0x70); // depth test: always
     bl.b(0x00);
-    const offset: [2]i16 = if (what == .mesh) what.mesh.offset else .{ 0, 0 };
-    bl.b(op_viewport_offset);
-    bl.h(@bitCast(offset[0]));
-    bl.h(@bitCast(offset[1]));
-    switch (what) {
-        .rects => |n| for (0..n) |i| {
-            bl.b(op_nv_shader);
-            bl.w(mem_bus + off_records + @as(u32, @intCast(i * 16)));
-            bl.b(op_vertex_array);
-            bl.b(4); // triangles
-            bl.w(6);
-            bl.w(0);
-        },
-        .mesh => |m| {
-            const records: [*]volatile Record = @ptrFromInt(at(off_mesh_records));
-            var steps: Steps = .{ .draws = m.draws };
-            var n: u32 = 0;
-            while (steps.next()) |step| {
-                if (step.state) |st| {
-                    if (n == max_steps) return false;
-                    records[n] = .{
-                        // One thread, the size of a vertex, no varyings.
-                        .flags = 0x01 | (@sizeOf(Vertex) << 8),
-                        .shader = mem_bus + off_shader,
-                        .uniforms = mem_bus + off_uniforms + @as(u32, st.color) * 4,
-                        .vertices = bus(@intFromPtr(m.vertices.ptr)) + st.base * @sizeOf(Vertex),
-                    };
-                    bl.b(op_nv_shader);
-                    bl.w(mem_bus + off_mesh_records + n * @sizeOf(Record));
-                    n += 1;
-                }
-                if (bl.n + 16 > off_render_cl - off_bin_cl) return false;
-                bl.b(op_vertex_array);
-                bl.b(4); // triangles
-                bl.w(step.count);
-                bl.w(step.first);
-            }
-        },
-    }
+    if (!switch (what) {
+        .rects => |n| c.rects(n),
+        .scene => |x| c.all(x),
+    }) return false;
     bl.b(op_flush);
 
     var rl = List{ .p = @ptrFromInt(at(off_render_cl)) };
@@ -588,24 +550,55 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, what: What, tiles: 
 }
 
 /// A corner of a triangle in memory, as the V3D reads it: the place from
-/// the top left of the image in 1/16 of a pixel, up to 2047 pixels, then Z
-/// and 1/W.
+/// the origin of its part in 1/16 of a pixel, up to 2047 pixels to each
+/// side, then Z and 1/W.
 pub const Vertex = extern struct { x: i16, y: i16, z: f32 = 0, w: f32 = 1 };
+
+/// A corner of a triangle of a picture: a `Vertex` with a place on the
+/// picture in texels, as the two varyings of the program. A picture of 1
+/// to 1 lies on whole pixels: at the center of a pixel, U and V are then
+/// the texel and a half.
+pub const PictureVertex = extern struct { x: i16, y: i16, z: f32 = 0, w: f32 = 1, u: f32, v: f32 };
 
 /// COUNT vertices from FIRST, 3 for each triangle, in the color of index
 /// COLOR.
 pub const Draw = struct { first: u32, count: u32, color: u16 };
 
-/// Triangles that stay in memory from picture to picture. A picture in
-/// other colors changes `colors`, and a drag changes `offset`: neither
-/// touches a vertex.
+/// Triangles that stay in memory from image to image. Other colors change
+/// `Scene.colors`, and a drag changes `offset`: neither touches a vertex.
 pub const Mesh = struct {
     vertices: []const Vertex,
     /// In the order of the paint.
     draws: []const Draw,
-    colors: []const [4]u8,
     /// The place of the origin of the vertices, in 1/16 of a pixel.
     offset: [2]i16 = .{ 0, 0 },
+    /// X0 Y0 X1 Y1 in pixels: no pixel outside changes. Null for the image.
+    clip: ?[4]u16 = null,
+};
+
+/// Many small pictures from one page of memory, in one draw: the program of
+/// index `program` of `loadPrograms`, which reads the two varyings.
+/// Each picture is two triangles. A pixel in the middle, where they meet,
+/// runs the program for each of them. So a program writes no color for a
+/// texel that shows nothing (`qpu writeif`), and a texel that mixes with
+/// the pixel mixes a part of it two times there.
+pub const Pictures = struct {
+    vertices: []const PictureVertex,
+    program: u8,
+    uniforms: []const u32,
+    offset: [2]i16 = .{ 0, 0 },
+    clip: ?[4]u16 = null,
+};
+
+/// A part of a scene.
+pub const Part = union(enum) { mesh: Mesh, pictures: Pictures, items: []const Item };
+
+/// An image: the clear, then each part over the ones before it.
+pub const Scene = struct {
+    clear: [4]u8,
+    /// The colors of the draws of all meshes.
+    colors: []const [4]u8 = &.{},
+    parts: []const Part,
     /// 4 samples for each pixel, so the edges are smooth.
     smooth: bool = true,
 };
@@ -613,10 +606,10 @@ pub const Mesh = struct {
 /// The state of a draw in memory: the code, its uniforms, and its vertices.
 const Record = extern struct { flags: u32, shader: u32, uniforms: u32, vertices: u32 };
 
-/// The records of a mesh lie where the vertices of the rectangles are, as
-/// one job has only one of the two.
-const off_mesh_records = off_vertices;
-/// The most changes of the state in a mesh, by the room of the binning
+/// The records of the meshes and the pictures, after the vertices of the
+/// items.
+const off_mesh_records = off_vertices + max_prims * 72;
+/// The most changes of the state in a scene, by the room of the binning
 /// list: 15 bytes for a change and its draw.
 const max_steps = (off_render_cl - off_bin_cl - 256) / 15;
 comptime {
@@ -663,31 +656,225 @@ const Steps = struct {
     }
 };
 
-/// Clears the image at the ARM address PIXELS (`width` by `height` pixels
-/// of 4 bytes, no gap between rows), then draws the triangles of MESH in
-/// order, and waits for the end. The caller calls `cleanRange` for the
-/// vertices after it writes them. False when the V3D is off, the mesh is
-/// too large, or the job fails: the image then has no defined pixels.
-pub fn drawMesh(pixels: usize, width: u32, height: u32, clear: [4]u8, mesh: *const Mesh) bool {
+/// Draws SCENE into the image at the ARM address PIXELS (`width` by
+/// `height` pixels of 4 bytes, no gap between rows), and waits for the
+/// end. The caller calls `cleanRange` for the vertices after it writes
+/// them, and for the memory that the programs load. False when the V3D is
+/// off, the scene is too large, or the job fails: the image then has no
+/// defined pixels.
+pub fn drawScene(pixels: usize, width: u32, height: u32, scene: *const Scene) bool {
     if (!on or pending_t0 != null) return false;
-    if (width == 0 or height == 0 or width > 2048 or height > 2048) return false;
-    const side: u32 = if (mesh.smooth) tile / 2 else tile;
+    // A vertex has a place below 2048.
+    if (width == 0 or height == 0 or width >= 2048 or height >= 2048) return false;
+    const side: u32 = if (scene.smooth) tile / 2 else tile;
     const wt = (width + side - 1) / side;
     const ht = (height + side - 1) / side;
     if (wt > 255 or ht > 255 or wt * ht > max_tiles) return false;
-    if (mesh.colors.len > max_colors) return false;
-    for (mesh.draws) |d| {
-        if (d.color >= mesh.colors.len or d.first > mesh.vertices.len or d.count > mesh.vertices.len - d.first) return false;
-    }
-    const uni: [*]volatile u32 = @ptrFromInt(at(off_uniforms));
-    for (mesh.colors, 0..) |c, i| uni[i] = pack(c);
+    if (!fits(scene, width, height)) return false;
     const len = @as(usize, width) * height * 4;
     flushRange(pixels, len);
-    const ok = start(bus(pixels), width, height, clear, .{ .mesh = mesh }, null, true);
+    const ok = start(bus(pixels), width, height, scene.clear, .{ .scene = scene }, null, true);
     cacheRange(.invalidate, pixels, len);
-    if (!ok) fail("a mesh job of the V3D failed");
+    if (!ok) fail("a scene of the V3D failed");
     return ok;
 }
+
+/// Checks the numbers of SCENE, and writes the uniforms of all of its
+/// parts and the records of its items.
+fn fits(scene: *const Scene, width: u32, height: u32) bool {
+    if (scene.colors.len > max_colors) return false;
+    const uni: [*]volatile u32 = @ptrFromInt(at(off_uniforms));
+    for (scene.colors, 0..) |c, i| uni[i] = pack(c);
+    // The place N of the uniforms of a program, and for an item of its
+    // record.
+    var n: usize = 0;
+    for (scene.parts) |p| switch (p) {
+        .mesh => |m| for (m.draws) |d| {
+            if (d.color >= scene.colors.len or d.first > m.vertices.len or d.count > m.vertices.len - d.first) return false;
+        },
+        .pictures => |x| {
+            if (x.vertices.len % 3 != 0 or n == max_prims or x.program >= programs or x.uniforms.len > max_uniforms) return false;
+            writeUniforms(n, x.uniforms);
+            n += 1;
+        },
+        .items => |list| {
+            if (list.len > max_prims - n) return false;
+            for (list) |it| {
+                if (it.program >= programs or it.uniforms.len > max_uniforms) return false;
+                writeUniforms(n, it.uniforms);
+                boxRecord(n, programAt(it.program, scene.smooth), @intCast(off_prims_uni + n * prim_uni), it.rect, width, height);
+                n += 1;
+            }
+        },
+    };
+    return true;
+}
+
+/// `record` with one triangle around the rectangle R, which the clip of
+/// the item then cuts. Two triangles meet in the middle of the rectangle:
+/// with 4 samples, a program that mixes with the pixel would mix a pixel
+/// there two times. The right angle is at the corner from which the
+/// triangle stays in the range of a vertex.
+fn boxRecord(i: usize, shader: u32, uni: u32, r: [4]u16, width: u32, height: u32) void {
+    record(i, shader, uni, r, width, height);
+    const b = cut(r, width, height);
+    var corner: [2]i32 = undefined;
+    var far: [2]i32 = undefined;
+    for (0..2) |k| {
+        const lo: i32 = b[k];
+        const hi: i32 = b[k + 2];
+        const up = lo + 2 * (hi - lo) <= 2047;
+        corner[k] = if (up) lo else hi;
+        far[k] = if (up) lo + 2 * (hi - lo) else hi - 2 * (hi - lo);
+    }
+    const v: [*]volatile Vertex = @ptrFromInt(at(off_vertices + i * 72));
+    for ([3][2]i32{ corner, .{ far[0], corner[1] }, .{ corner[0], far[1] } }, 0..) |c, k| v[k] = .{ .x = @intCast(c[0] * 16), .y = @intCast(c[1] * 16) };
+}
+
+/// The rectangle R inside the image, with no side below 0.
+fn cut(r: [4]u16, width: u32, height: u32) [4]u16 {
+    const x0: u16 = @min(r[0], width);
+    const y0: u16 = @min(r[1], height);
+    return .{ x0, y0, @max(@min(r[2], width), x0), @max(@min(r[3], height), y0) };
+}
+
+fn writeUniforms(n: usize, list: []const u32) void {
+    const u: [*]volatile u32 = @ptrFromInt(at(off_prims_uni + n * prim_uni));
+    for (list, 0..) |v, k| u[k] = v;
+}
+
+/// The place of the code of program K: after the codes for one sample are
+/// those for 4 samples.
+fn programAt(k: usize, smooth: bool) u32 {
+    return @intCast(off_prim_shaders + (if (smooth) k + max_programs else k) * prim_room);
+}
+
+/// The commands of the binner for a part of a scene.
+const Commands = struct {
+    bl: *List,
+    width: u32,
+    height: u32,
+    /// The records of meshes and pictures, and the uniforms and the
+    /// records of items, that the parts before took.
+    records: u32 = 0,
+    prims: u32 = 0,
+    offset: ?[2]i16 = null,
+    clip: ?[4]u16 = null,
+
+    /// The place and the clip of the next draws, when they are others.
+    fn place(c: *Commands, offset: [2]i16, clip_in: ?[4]u16) void {
+        const r = cut(clip_in orelse .{ 0, 0, @intCast(c.width), @intCast(c.height) }, c.width, c.height);
+        const clip = [4]u16{ r[0], r[1], r[2] - r[0], r[3] - r[1] };
+        if (c.clip == null or !std.meta.eql(c.clip.?, clip)) {
+            c.bl.b(op_clip_window);
+            for (clip) |v| c.bl.h(v);
+            c.clip = clip;
+        }
+        if (c.offset == null or !std.meta.eql(c.offset.?, offset)) {
+            c.bl.b(op_viewport_offset);
+            c.bl.h(@bitCast(offset[0]));
+            c.bl.h(@bitCast(offset[1]));
+            c.offset = offset;
+        }
+    }
+
+    /// Room for the longest commands of one draw: a place, a record, and
+    /// a list of vertices, with the flush at the end.
+    fn room(c: *const Commands) bool {
+        return c.bl.n + 32 <= off_render_cl - off_bin_cl;
+    }
+
+    fn state(c: *Commands, r: Record) bool {
+        if (c.records == max_steps) return false;
+        const records: [*]volatile Record = @ptrFromInt(at(off_mesh_records));
+        records[c.records] = r;
+        c.bl.b(op_nv_shader);
+        c.bl.w(mem_bus + off_mesh_records + c.records * @sizeOf(Record));
+        c.records += 1;
+        return true;
+    }
+
+    fn triangles(c: *Commands, first: u32, count: u32) void {
+        c.bl.b(op_vertex_array);
+        c.bl.b(4); // triangles
+        c.bl.w(count);
+        c.bl.w(first);
+    }
+
+    fn mesh(c: *Commands, m: *const Mesh) bool {
+        c.place(m.offset, m.clip);
+        var steps: Steps = .{ .draws = m.draws };
+        while (steps.next()) |step| {
+            if (!c.room()) return false;
+            if (step.state) |st| if (!c.state(.{
+                // One thread, the size of a vertex, no varyings.
+                .flags = 0x01 | (@sizeOf(Vertex) << 8),
+                .shader = mem_bus + off_shader,
+                .uniforms = mem_bus + off_uniforms + @as(u32, st.color) * 4,
+                .vertices = bus(@intFromPtr(m.vertices.ptr)) + st.base * @sizeOf(Vertex),
+            })) return false;
+            c.triangles(step.first, step.count);
+        }
+        return true;
+    }
+
+    fn pictures(c: *Commands, x: *const Pictures, smooth: bool) bool {
+        c.place(x.offset, x.clip);
+        const uni = mem_bus + off_prims_uni + c.prims * prim_uni;
+        c.prims += 1;
+        var at_v: usize = 0;
+        while (at_v < x.vertices.len) {
+            if (!c.room()) return false;
+            const count = @min(x.vertices.len - at_v, Steps.most);
+            if (!c.state(.{
+                // One thread, the size of a vertex, two varyings.
+                .flags = 0x01 | (@sizeOf(PictureVertex) << 8) | (2 << 24),
+                .shader = mem_bus + programAt(x.program, smooth),
+                .uniforms = uni,
+                .vertices = bus(@intFromPtr(x.vertices[at_v..].ptr)),
+            })) return false;
+            c.triangles(0, @intCast(count));
+            at_v += count;
+        }
+        return true;
+    }
+
+    /// The first N records of `record`, each of two triangles.
+    fn rects(c: *Commands, n: usize) bool {
+        c.place(.{ 0, 0 }, null);
+        for (0..n) |i| {
+            if (!c.room()) return false;
+            c.bl.b(op_nv_shader);
+            c.bl.w(mem_bus + off_records + @as(u32, @intCast(i)) * 16);
+            c.triangles(0, 6);
+        }
+        return true;
+    }
+
+    fn items(c: *Commands, list: []const Item) bool {
+        for (list) |it| {
+            if (!c.room()) return false;
+            const n = c.prims;
+            c.prims += 1;
+            const b = cut(it.rect, c.width, c.height);
+            if (b[2] == b[0] or b[3] == b[1]) continue;
+            c.place(.{ 0, 0 }, b);
+            c.bl.b(op_nv_shader);
+            c.bl.w(mem_bus + off_records + n * 16);
+            c.triangles(0, 3);
+        }
+        return true;
+    }
+
+    fn all(c: *Commands, scene: *const Scene) bool {
+        for (scene.parts) |*p| if (!switch (p.*) {
+            .mesh => |*m| c.mesh(m),
+            .pictures => |*x| c.pictures(x, scene.smooth),
+            .items => |list| c.items(list),
+        }) return false;
+        return true;
+    }
+};
 
 /// The most primitives of a tile job.
 pub const max_prims = 1024;
@@ -736,7 +923,7 @@ fn tileLines(op: Op, pixels: usize, width: u32, height: u32, tiles: []const u16)
 }
 
 /// The most programs of `loadPrograms`.
-pub const max_programs = (off_tile_alloc - off_prim_shaders) / prim_room;
+pub const max_programs = (off_tile_alloc - off_prim_shaders) / prim_room / 2;
 /// The most uniforms of one item of a tile job.
 pub const max_uniforms = prim_uni / 4;
 var programs: usize = 0;
@@ -754,7 +941,10 @@ pub fn loadPrograms(texts: []const []const u8) bool {
         fail("too many programs for the tile jobs");
         return false;
     }
-    for (texts, 0..) |text, k| if (!loadShader(off_prim_shaders + k * prim_room, prim_room, text)) return false;
+    for (texts, 0..) |text, k| {
+        if (!loadShader(programAt(k, false), prim_room, text, .one)) return false;
+        if (!loadShader(programAt(k, true), prim_room, text, .four)) return false;
+    }
     programs = texts.len;
     return true;
 }
@@ -910,7 +1100,7 @@ fn selfTest() bool {
 pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
     if (!on) return "the V3D is off";
     if (buf.len < 256 * 256 * 4) return "the buffer is too small";
-    if (!loadShader(off_test_shaders, off_test - off_test_shaders, @embedFile("../../qpu/shaders/blendtest.tcl"))) return status;
+    if (!loadShader(off_test_shaders, off_test - off_test_shaders, @embedFile("../../qpu/shaders/blendtest.tcl"), .one)) return status;
     const colors = [_]f32{ 1, 0, 0.5, 0.2, 0.8627451, 0.33333334, 0.7019608 };
     const alphas = [_][2]f32{ .{ 1, 1 }, .{ 0.87, 1 }, .{ 1, 0.5 }, .{ 0.3, 0.77 }, .{ 0.95, 0.6 } };
     var diff = [3]u32{ 0, 0, 0 };
@@ -987,6 +1177,308 @@ test "the draws of a mesh share a record until the color changes or the vertices
     }
     try std.testing.expectEqual(null, steps.next());
     try std.testing.expectEqual(12, @sizeOf(Vertex));
+}
+
+/// A V3D for the tests: it reads the commands of a scene and the records
+/// from the memory of the driver, finds the pixels of each triangle, and
+/// runs the programs in the emulator (`qpu/sim.zig`).
+const Fake = struct {
+    const sim = @import("../../qpu/sim.zig");
+    const w = 48;
+    const h = 40;
+    const room = 1 << 16;
+    const shift = [4][2]i32{ .{ 6, 2 }, .{ 14, 6 }, .{ 2, 10 }, .{ 10, 14 } };
+
+    mem: []align(4096) u8,
+    px: [h][w][4]u32,
+
+    /// The driver has addresses of 32 bits, so the memory is below 2 GB.
+    /// The last `room` bytes are for the test.
+    fn open(f: *Fake) !void {
+        if (@import("builtin").os.tag != .linux or @import("builtin").cpu.arch != .x86_64) return error.SkipZigTest;
+        const linux = std.os.linux;
+        const got = linux.mmap(null, mem_size + room, .{ .READ = true, .WRITE = true }, .{ .TYPE = .PRIVATE, .ANONYMOUS = true, .@"32BIT" = true }, -1, 0);
+        if (linux.errno(got) != .SUCCESS) return error.SkipZigTest;
+        f.mem = @as([*]align(4096) u8, @ptrFromInt(got))[0 .. mem_size + room];
+        mem_arm = got;
+        mem_bus = bus(got);
+        on = true;
+    }
+
+    fn close(f: *Fake) void {
+        _ = std.os.linux.munmap(f.mem.ptr, f.mem.len);
+        mem_arm = 0;
+        mem_bus = 0;
+        on = false;
+        programs = 0;
+    }
+
+    /// N values of T in the room of the test, from the byte FROM.
+    fn space(f: *Fake, comptime T: type, from: usize, n: usize) []T {
+        return @as([*]T, @ptrCast(@alignCast(f.mem[mem_size + from ..].ptr)))[0..n];
+    }
+
+    fn word(f: *const Fake, addr: u32) u32 {
+        return std.mem.readInt(u32, f.mem[addr - mem_bus ..][0..4], .little);
+    }
+
+    fn draw(f: *Fake, scene: *const Scene) !void {
+        try std.testing.expect(fits(scene, w, h));
+        f.px = @splat(@splat(@splat(pack(scene.clear))));
+        var list = List{ .p = @ptrFromInt(at(off_bin_cl)) };
+        var c: Commands = .{ .bl = &list, .width = w, .height = h };
+        try std.testing.expect(c.all(scene));
+        const cl = f.mem[off_bin_cl..][0..list.n];
+        var i: usize = 0;
+        var clip: [4]i32 = undefined;
+        var offset: [2]i32 = undefined;
+        var rec: u32 = 0;
+        const half = struct {
+            fn get(p: []const u8) u16 {
+                return std.mem.readInt(u16, p[0..2], .little);
+            }
+        };
+        while (i < cl.len) switch (cl[i]) {
+            op_clip_window => {
+                const x0: i32 = half.get(cl[i + 1 ..]);
+                const y0: i32 = half.get(cl[i + 3 ..]);
+                clip = .{ x0, y0, x0 + half.get(cl[i + 5 ..]), y0 + half.get(cl[i + 7 ..]) };
+                i += 9;
+            },
+            op_viewport_offset => {
+                for (&offset, 0..) |*v, k| v.* = @as(i16, @bitCast(half.get(cl[i + 1 + k * 2 ..])));
+                i += 5;
+            },
+            op_nv_shader => {
+                rec = std.mem.readInt(u32, cl[i + 1 ..][0..4], .little);
+                i += 5;
+            },
+            op_vertex_array => {
+                try std.testing.expectEqual(4, cl[i + 1]);
+                const count = std.mem.readInt(u32, cl[i + 2 ..][0..4], .little);
+                const first = std.mem.readInt(u32, cl[i + 6 ..][0..4], .little);
+                var k: u32 = 0;
+                while (k < count) : (k += 3) try f.triangle(rec, first + k, offset, clip, scene.smooth);
+                i += 10;
+            },
+            else => return error.UnknownCommand,
+        };
+        try std.testing.expectEqual(cl.len, i);
+    }
+
+    fn triangle(f: *Fake, rec: u32, first: u32, offset: [2]i32, clip: [4]i32, smooth: bool) !void {
+        const flags = f.word(rec);
+        const stride = flags >> 8 & 255;
+        const varyings = flags >> 24;
+        const code_at = f.word(rec + 4) - mem_bus;
+        const uni_at = f.word(rec + 8) - mem_bus;
+        const code: [*]const u64 = @ptrCast(@alignCast(f.mem[code_at..].ptr));
+        const uni: [*]const u32 = @ptrCast(@alignCast(f.mem[uni_at..].ptr));
+        var p: [3][2]i32 = undefined;
+        var vary: [3][2]f32 = undefined;
+        for (0..3) |k| {
+            const v = f.word(rec + 12) + (first + @as(u32, @intCast(k))) * stride;
+            const xy = f.word(v);
+            p[k] = .{ @as(i16, @bitCast(@as(u16, @truncate(xy)))) + offset[0], @as(i16, @bitCast(@as(u16, @truncate(xy >> 16)))) + offset[1] };
+            try std.testing.expectEqual(@as(u32, @bitCast(@as(f32, 1))), f.word(v + 8));
+            for (0..varyings) |n| vary[k][n] = @bitCast(f.word(v + 12 + @as(u32, @intCast(n)) * 4));
+        }
+        const side = struct {
+            fn of(a: [2]i32, b: [2]i32, x: i32, y: i32) i64 {
+                return @as(i64, b[0] - a[0]) * (y - a[1]) - @as(i64, b[1] - a[1]) * (x - a[0]);
+            }
+        };
+        const area = side.of(p[0], p[1], p[2][0], p[2][1]);
+        if (area == 0) return;
+        for (0..h) |y| for (0..w) |x| {
+            const px: i32 = @intCast(x);
+            const py: i32 = @intCast(y);
+            if (px < clip[0] or px >= clip[2] or py < clip[1] or py >= clip[3]) continue;
+            var covered: [4]bool = undefined;
+            for (&covered, shift) |*c, d| {
+                const at_x = px * 16 + if (smooth) d[0] else 8;
+                const at_y = py * 16 + if (smooth) d[1] else 8;
+                c.* = true;
+                for (0..3) |k| {
+                    const e = side.of(p[k], p[(k + 1) % 3], at_x, at_y);
+                    if (if (area > 0) e < 0 else e > 0) c.* = false;
+                    // A sample on an edge belongs to one of the two
+                    // triangles that share the edge.
+                    const dx = (p[(k + 1) % 3][0] - p[k][0]) * std.math.sign(area);
+                    const dy = (p[(k + 1) % 3][1] - p[k][1]) * std.math.sign(area);
+                    if (e == 0 and !(dy < 0 or (dy == 0 and dx > 0))) c.* = false;
+                }
+            }
+            if (std.mem.findScalar(bool, &covered, true) == null) continue;
+            var parts: [2]sim.Varying = undefined;
+            for (0..varyings) |n| {
+                var sum: f64 = 0;
+                for (0..3) |k| sum += @as(f64, vary[k][n]) * @as(f64, @floatFromInt(side.of(p[(k + 1) % 3], p[(k + 2) % 3], px * 16 + 8, py * 16 + 8)));
+                parts[n] = .{ .part = @splat(@bitCast(@as(f32, @floatCast(sum / @as(f64, @floatFromInt(area)) - 3)))), .constant = 3 };
+            }
+            var samples: [4]sim.Vec = undefined;
+            for (&samples, f.px[y][x]) |*s, c| s.* = @splat(c);
+            var b: sim.Batch = .{
+                .x = @splat(@intCast(x)),
+                .y = @splat(@intCast(y)),
+                .color = samples[0],
+                .samples = if (smooth) &samples else null,
+                .uniforms = uni[0..max_uniforms],
+                .vary = parts[0..varyings],
+                .mem = f.mem,
+                .mem_base = mem_bus,
+            };
+            var n: usize = 0;
+            // The end of the thread is two instructions before the end.
+            while (code[n] >> 60 != 3) n += 1;
+            sim.run(code[0 .. n + 3], &b) catch |e| {
+                std.debug.print("{s} at {d}\n", .{ b.why, b.at });
+                return e;
+            };
+            if (b.wrote == 0) continue;
+            for (&f.px[y][x], covered) |*s, c| if (c or !smooth) {
+                s.* = b.color[0];
+            };
+        };
+    }
+
+    /// The pixel as the V3D stores it: the mean of its samples.
+    fn pixel(f: *const Fake, x: usize, y: usize) [4]u8 {
+        var out: [4]u8 = undefined;
+        for (&out, lane) |*o, l| {
+            var sum: u32 = 2;
+            for (f.px[y][x]) |s| sum += (s >> l) & 255;
+            o.* = @intCast(sum / 4);
+        }
+        return out;
+    }
+};
+
+/// Two triangles for X0 Y0 X1 Y1 in pixels.
+fn testRect(comptime V: type, out: []V, r: [4]i16) void {
+    const corners = [6][2]i16{ .{ r[0], r[1] }, .{ r[2], r[1] }, .{ r[2], r[3] }, .{ r[0], r[1] }, .{ r[2], r[3] }, .{ r[0], r[3] } };
+    for (out[0..6], corners) |*v, c| {
+        v.* = if (V == Vertex) .{ .x = c[0] * 16, .y = c[1] * 16 } else .{ .x = c[0] * 16, .y = c[1] * 16, .u = @floatFromInt(c[0] - r[0]), .v = @floatFromInt(c[1] - r[1]) };
+    }
+}
+
+test "the parts of a scene lie one over the other, each at its place and in its clip" {
+    var f: Fake = undefined;
+    try f.open();
+    defer f.close();
+    try std.testing.expect(loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"), .one));
+    // The mean of the pixel and the color, then a page of 8 by 8 texels
+    // where a texel of 0 leaves the pixel.
+    try std.testing.expect(loadPrograms(&.{
+        "set c [qpu uniform]\nset d [qpu tile]\nqpu write [expr {(($c >> 1) & 0x7f7f7f7f) + (($d >> 1) & 0x7f7f7f7f)}]",
+        "set page [qpu uniform]\nset u [qpu vary]\nset v [qpu vary]\nset c [qpu load [expr {$page + (int($v) * 8 + int($u)) * 4}]]\nqpu writeif [expr {$c != 0}] $c",
+    }));
+    const clear = [4]u8{ 10, 20, 30, 255 };
+    const red = [4]u8{ 200, 0, 0, 255 };
+    const blue = [4]u8{ 0, 0, 240, 255 };
+    const verts = f.space(Vertex, 0, 15);
+    testRect(Vertex, verts[0..], .{ -4, -4, 20, 20 });
+    testRect(Vertex, verts[6..], .{ 0, 0, 10, 10 });
+    // A slope through many pixels.
+    verts[12] = .{ .x = 0, .y = 30 * 16 };
+    verts[13] = .{ .x = 47 * 16, .y = 33 * 16 };
+    verts[14] = .{ .x = 0, .y = 40 * 16 };
+    const page = f.space(u32, 1024, 64);
+    for (page, 0..) |*t, i| t.* = if (i % 3 == 0) 0 else pack(.{ @intCast(i), 99, 7, 255 });
+    const pics = f.space(PictureVertex, 2048, 18);
+    testRect(PictureVertex, pics[0..], .{ 0, 0, 8, 8 });
+    testRect(PictureVertex, pics[6..], .{ 12, 3, 20, 11 });
+    testRect(PictureVertex, pics[12..], .{ 0, 25, 8, 33 });
+    const page_bus = [1]u32{bus(@intFromPtr(page.ptr))};
+    const half_of = [1]u32{pack(.{ 100, 100, 100, 255 })};
+    const items = [2]Item{
+        .{ .rect = .{ 0, 0, 6, 40 }, .program = 0, .uniforms = &half_of },
+        .{ .rect = .{ 30, 6, 48, 9 }, .program = 0, .uniforms = &half_of },
+    };
+    const slope: Part = .{ .mesh = .{ .vertices = verts, .draws = &.{.{ .first = 12, .count = 3, .color = 1 }} } };
+    const parts = [_]Part{
+        .{ .mesh = .{ .vertices = verts, .draws = &.{ .{ .first = 0, .count = 6, .color = 0 }, .{ .first = 6, .count = 6, .color = 1 } }, .offset = .{ 5 * 16, 3 * 16 }, .clip = .{ 3, 2, 18, 60 } } },
+        slope,
+        .{ .pictures = .{ .vertices = pics, .program = 1, .uniforms = &page_bus, .offset = .{ 32, 16 }, .clip = .{ 0, 0, 48, 34 } } },
+        .{ .items = &items },
+        .{ .mesh = .{ .vertices = verts, .draws = &.{.{ .first = 6, .count = 6, .color = 0 }}, .offset = .{ -16, 7 * 16 } } },
+    };
+    var alone: Fake = undefined;
+    alone.mem = f.mem;
+    for ([_]bool{ true, false }) |smooth| {
+        try alone.draw(&.{ .clear = clear, .colors = &.{ red, blue }, .parts = &.{slope}, .smooth = smooth });
+        try f.draw(&.{ .clear = clear, .colors = &.{ red, blue }, .parts = &parts, .smooth = smooth });
+        var mixed: u32 = 0;
+        for (0..Fake.h) |y| for (0..Fake.w) |x| {
+            var want = clear;
+            if (x >= 3 and x < 18 and y >= 2 and y < 23) {
+                want = if (x >= 5 and x < 15 and y >= 3 and y < 13) blue else red;
+            }
+            if (y >= 28) {
+                want = alone.pixel(x, y);
+                mixed += @intFromBool(want[2] != clear[2] and want[2] != blue[2]);
+            }
+            for ([_][2]usize{ .{ 2, 1 }, .{ 14, 4 }, .{ 2, 26 } }) |o| {
+                if (y >= 34 or x < o[0] or y < o[1] or x >= o[0] + 8 or y >= o[1] + 8) continue;
+                const i = (y - o[1]) * 8 + x - o[0];
+                if (i % 3 != 0) want = .{ @intCast(i), 99, 7, 255 };
+            }
+            if (x < 6 or (x >= 30 and y >= 6 and y < 9)) for (&want, [4]u8{ 100, 100, 100, 255 }) |*c, k| {
+                c.* = c.* / 2 + k / 2;
+            };
+            if (x < 9 and y >= 7 and y < 17) want = red;
+            std.testing.expectEqual(want, f.pixel(x, y)) catch |e| {
+                std.debug.print("pixel {d} {d}, smooth {}, {any} not {any}\n", .{ x, y, smooth, f.pixel(x, y), want });
+                return e;
+            };
+        };
+        try std.testing.expectEqual(smooth, mixed > 10);
+    }
+}
+
+test "the triangle of an item holds its rectangle and stays in the range of a vertex" {
+    var f: Fake = undefined;
+    try f.open();
+    defer f.close();
+    for ([_][4]u16{ .{ 0, 0, 2047, 2047 }, .{ 2046, 0, 2047, 3 }, .{ 1000, 1023, 2047, 2046 }, .{ 0, 0, 1023, 1024 }, .{ 5, 6, 5000, 7 }, .{ 9, 9, 3, 3 } }) |rect| {
+        boxRecord(3, 0, 0, rect, 2047, 2047);
+        const b = cut(rect, 2047, 2047);
+        const v = @as([*]const Vertex, @ptrFromInt(at(off_vertices + 3 * 72)))[0..3];
+        // The coordinates of a corner on the two sides at the right
+        // angle: inside when both are 0 or more, with a sum of 1 or less.
+        for ([2]usize{ 0, 2 }) |i| for ([2]usize{ 1, 3 }) |j| {
+            if (b[2] == b[0] or b[3] == b[1]) continue;
+            const s = @as(f64, @floatFromInt(@as(i32, b[i]) * 16 - v[0].x)) / @as(f64, @floatFromInt(@as(i32, v[1].x) - v[0].x));
+            const t = @as(f64, @floatFromInt(@as(i32, b[j]) * 16 - v[0].y)) / @as(f64, @floatFromInt(@as(i32, v[2].y) - v[0].y));
+            try std.testing.expect(s >= 0 and t >= 0 and s + t <= 1);
+        };
+    }
+}
+
+test "a scene with a number out of its range is refused" {
+    var f: Fake = undefined;
+    try f.open();
+    defer f.close();
+    const verts = f.space(Vertex, 0, 6);
+    const pics = f.space(PictureVertex, 1024, 6);
+    const one = [1]Item{.{ .rect = .{ 0, 0, 1, 1 }, .program = 0, .uniforms = &.{} }};
+    const colors: []const [4]u8 = &.{.{ 1, 2, 3, 4 }};
+    programs = 1;
+    const good = [_]Part{ .{ .mesh = .{ .vertices = verts, .draws = &.{.{ .first = 3, .count = 3, .color = 0 }} } }, .{ .pictures = .{ .vertices = pics, .program = 0, .uniforms = &.{} } }, .{ .items = &one } };
+    try std.testing.expect(fits(&.{ .clear = @splat(0), .colors = colors, .parts = &good }, 48, 40));
+    for ([_]Part{
+        .{ .mesh = .{ .vertices = verts, .draws = &.{.{ .first = 4, .count = 3, .color = 0 }} } },
+        .{ .mesh = .{ .vertices = verts, .draws = &.{.{ .first = 7, .count = 0, .color = 0 }} } },
+        .{ .mesh = .{ .vertices = verts, .draws = &.{.{ .first = 0, .count = 3, .color = 1 }} } },
+        .{ .pictures = .{ .vertices = pics, .program = 1, .uniforms = &.{} } },
+        .{ .pictures = .{ .vertices = pics[0..5], .program = 0, .uniforms = &.{} } },
+        .{ .pictures = .{ .vertices = pics, .program = 0, .uniforms = &@as([max_uniforms + 1]u32, @splat(0)) } },
+        .{ .items = &@as([max_prims + 1]Item, @splat(one[0])) },
+    }) |p| try std.testing.expect(!fits(&.{ .clear = @splat(0), .colors = colors, .parts = &.{p} }, 48, 40));
+    // The items and the pictures share the room of the uniforms.
+    const many: [max_prims]Item = @splat(one[0]);
+    try std.testing.expect(fits(&.{ .clear = @splat(0), .parts = &.{.{ .items = &many }} }, 48, 40));
+    try std.testing.expect(!fits(&.{ .clear = @splat(0), .parts = &.{ .{ .items = &many }, good[1] } }, 48, 40));
 }
 
 test "the size of a fill" {

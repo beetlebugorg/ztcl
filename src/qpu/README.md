@@ -27,6 +27,7 @@ A uniform is a number that the driver gives to the shader for one drawing. The p
 | To change | Open |
 |---|---|
 | The commands and functions that a shader can use | `gen.zig`: `Cmd`, `builtin`, and `func` |
+| The code for a tile buffer with 4 samples for each pixel | `gen.zig`: `compileFor` and `meanOfSamples` |
 | How `if` and loops work | `gen.zig`: `ifStmt` and `loopStmt` |
 | The bits of an instruction | `enc.zig` |
 | The CPU form of an operation | `lanes.zig` |

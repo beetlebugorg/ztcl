@@ -1,2 +1,3 @@
 <!-- area: Raspberry Pi -->
-- **The driver of the GPU of the Pi Zero 2 W draws triangles that stay in memory.** `drawMesh` in `src/uk/pi/v3d.zig` draws many triangles in one job, with smooth edges when asked. A picture that moves or changes its colors needs no new corners.
+- **The driver of the GPU of the Pi Zero 2 W draws triangles that stay in memory.** `drawScene` in `src/uk/pi/v3d.zig` draws a list of parts in one job, in their order: triangles of one color, many small pictures from one page, and the boxes of the tile jobs. Each part has its place and its clip, and the edges are smooth when asked. An image that moves or changes its colors needs no new corners.
+- **A shader for the Pi can read the varyings of a triangle, and leave pixels as they are.** `qpu vary` gives a number that the GPU interpolates between the corners, and `qpu writeif` writes a color only where a condition holds.
