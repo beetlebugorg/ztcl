@@ -57,7 +57,15 @@ pub fn sym(lib: *anyopaque, name: [*:0]const u8) ?*anyopaque {
     return std.c.dlsym(lib, name);
 }
 
+/// False until the first `close`.
+var kept: std.atomic.Value(bool) = .init(false);
+
+/// Gives back the library of one `open`. The first call keeps it, so the
+/// library stays loaded until the process ends. ALSA holds its configuration
+/// in a global variable and frees it at no unload: each load after an unload
+/// read it again, and 105 KB of memory stayed each time.
 pub fn close(lib: *anyopaque) void {
+    if (!kept.swap(true, .acq_rel)) return;
     if (loader) |l| return l.close(lib);
     if (comptime !can_dlopen) return;
     _ = std.c.dlclose(lib);
@@ -82,12 +90,18 @@ const Fake = struct {
 test "the loader of the embedder takes the place of dlopen (#2563)" {
     setLoader(.{ .open = Fake.open, .sym = Fake.sym, .close = Fake.close });
     defer setLoader(null);
+    kept.store(false, .release);
     try std.testing.expect(available());
     const h = open("libasound.so.2").?;
     try std.testing.expect(sym(h, "snd_x") != null);
     try std.testing.expect(sym(h, "snd_y") == null);
+    // The first close keeps the library loaded, and each later one is a pair
+    // of its open.
     close(h);
+    try std.testing.expectEqual(@as(usize, 0), Fake.closed);
+    close(open("libasound.so.2").?);
+    try std.testing.expectEqual(@as(usize, 1), Fake.closed);
     try std.testing.expect(open("libnone.so") == null);
-    try std.testing.expectEqual(@as(usize, 2), Fake.opened);
+    try std.testing.expectEqual(@as(usize, 3), Fake.opened);
     try std.testing.expectEqual(@as(usize, 1), Fake.closed);
 }
