@@ -304,6 +304,8 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             # What a land closes goes into the milestone of the next release, so
             # the milestone shows what the release has.
             foreach n [closesOf $c $base] {
+                # An issue of a release that is out stays there.
+                if {![catch {exec gh issue view $n -R $slug --json milestone -q .milestone.title 2>@1} has] && [regexp {^v\d} $has] && $has ne $next} continue
                 if {[catch {exec gh issue edit $n -R $slug --milestone $next 2>@1} err]} { event MILESTONE $repo "#$n does not go into $next: [lindex [split $err \n] 0]" }
             }
             foreach n $issues {

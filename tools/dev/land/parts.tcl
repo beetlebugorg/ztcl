@@ -272,7 +272,9 @@ proc dev::land::tell {dir issues text close} {
         if {[catch {exec gh issue comment $n --body-file $f} err]} {puts "land: no comment on #$n: $err"}
         if {$close && $closes} {
             # The milestone of a release shows what the release has.
+            # An issue of a release that is out stays there.
             set m [milestone]
+            if {![catch {exec gh issue view $n --json milestone -q .milestone.title 2>@1} has] && [regexp {^v\d} $has] && $has ne $m} {set m ""}
             if {$m ne "" && [catch {exec gh issue edit $n --milestone $m 2>@1} err]} {puts "land: #$n does not go into $m: $err"}
             catch {exec gh issue close $n}
         }

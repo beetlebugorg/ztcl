@@ -216,6 +216,7 @@ if {$tcl_platform(platform) ne "windows"} {
     wfile $tmp/bin/gh [string map [list LOG $ghlog RUN $ghrun] {#!/bin/sh
 echo "$@" >> 'LOG'
 if [ "$1 $2" = "run list" ]; then cat 'RUN'; fi
+if [ "$1 $2 $3" = "issue view 83" ]; then echo v1.0.0-beta.8; fi
 }]
     file attributes $tmp/bin/gh -permissions 0755
     set env(PATH) $tmp/bin:$env(PATH)
@@ -318,10 +319,11 @@ check "the stand-in works only with a folder as origin" [list [dev::sign::standI
 
 # What a land closes goes into the milestone, and what it only names does not.
 if {$tcl_platform(platform) ne "windows"} {
-    branch land/ms "Close one\n\nCloses #81\nPart of #82" [list changes/ms.md "M.\n"]
+    branch land/ms "Close one\n\nCloses #81\nPart of #82\nFixes #83" [list changes/ms.md "M.\n"]
     dev lander once t
     set f [open $ghlog]; set t [read $f]; close $f
     check "milestone: the closed issue only" [list [regexp -all {issue edit 81 -R OWNER/REPO --milestone beta} $t] [regexp -all {issue edit 82 } $t]] {1 0}
+    check "milestone: an issue of an old release stays there" [regexp -all {issue edit 83 } $t] 0
 }
 
 # 2b. Two branches that change the same lines: the second one stays.
