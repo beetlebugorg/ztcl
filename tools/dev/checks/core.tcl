@@ -69,6 +69,12 @@ check say-skip core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/say-skip.tcl
 }
 
+# The changelog tool: the print and a release leave out an entry with
+# the line <!-- notes: no -->, and the release moves its file too.
+check changelog core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/changelog.tcl
+}
+
 # The failure lines of a check that fails on main too: a branch that makes
 # the failure worse, such as a file more over its limit, stops the land.
 check land-fails core {

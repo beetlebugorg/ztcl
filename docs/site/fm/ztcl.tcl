@@ -1016,6 +1016,8 @@ proc z::changelog {text} {
         if {$name eq "README.md" || ![string match *.md $name]} { continue }
         set t [string trim [fm::read $f]]
         if {$t eq ""} { continue }
+        # An entry about the work of the project stays out (changes/README.md).
+        if {[regexp -line {^<!--\s*notes:\s*no\s*-->\s*$} $t]} { continue }
         set iso [expr {[dict exists $times $name] ? [dict get $times $name] : "1970-01-01T00:00:00Z"}]
         set body [string trim [regsub -all -line {^<!--\s*area:.*?-->\s*$} $t ""]]
         lappend entries [list $iso $name [z::area $t] $body]
