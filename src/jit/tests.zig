@@ -1837,7 +1837,7 @@ test "the helpers run the instruction functions" {
 
 const Outcome = struct {
     text: []u8,
-    fn deinit(o: Outcome) void {
+    pub fn deinit(o: Outcome) void {
         testing.allocator.free(o.text);
     }
 };
@@ -1862,7 +1862,7 @@ fn runModeGc(script: []const u8, on: bool, limit: u64, min_compiled: u64, stress
 }
 
 /// `runModeGc` with the options of the JIT, or null for no JIT.
-fn runModeOpts(script: []const u8, opts: ?jit.Options, limit: u64, min_compiled: u64, stress: u32) !Outcome {
+pub fn runModeOpts(script: []const u8, opts: ?jit.Options, limit: u64, min_compiled: u64, stress: u32) !Outcome {
     const on = opts != null;
     const it = try newInterp();
     defer freeInterp(it);
@@ -4108,22 +4108,4 @@ test "a loop at the top level compiles at its first run" {
     const v = try it.eval("set t 0; for {set i 0} {$i < 100} {incr i} {incr t $i}; set t");
     try testing.expectEqual(@as(i64, 4950), v.asInt().?);
     try testing.expect(s.stats.compiled > before);
-}
-
-test "a variable with a link keeps its value after a loop that tests its length (ztcl#2631)" {
-    if (!jit.built) return error.SkipZigTest;
-    const script =
-        \\proc f {i use} { upvar 1 g z; incr i; while {$i >= [llength $z]} {lappend z 0}; if {$use} {concat $z 5} else {set z} }
-        \\proc h {i} { upvar 1 g z; incr i; while {$i >= [llength $z]} {lappend z 0}; concat $z 5 }
-        \\proc k {i} { upvar 1 g z; incr i; while {$i >= [llength $z]} {lappend z 0}; lset z $i [string length [lindex $z $i]] }
-        \\set r {}
-        \\for {set n 0} {$n < 3} {incr n} { set g {11 22 33}; lappend r [f 0 0] [f 0 1] [h 0] [k 0] $g }
-        \\lsort -unique $r
-    ;
-    const want = "result: {11 2 33} {11 22 33} {11 22 33 5}\n";
-    for ([_]bool{ false, true }) |hot| {
-        const got = try runModeOpts(script, .{ .threshold = 0, .tier2 = hot, .tier2_count = 1 }, std.math.maxInt(u64), 0, 0);
-        defer got.deinit();
-        try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
-    }
 }
