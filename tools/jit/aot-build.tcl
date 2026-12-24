@@ -18,7 +18,9 @@
 #
 # Then a program of --aot that loops runs for half a second, and the map
 # of its process must show no page that is writable and executable:
-# vmmap on macOS, /proc/PID/maps on Linux.
+# vmmap on macOS, /proc/PID/maps on Linux. On Linux the map must also
+# show no reservation of 1 GiB: that is the region for the code of the
+# wasm JIT, which macOS maps with all rights (rwx, `MAP_JIT`).
 #
 # The programs go in a temp folder of about 1 GB. The script removes it
 # when it ends, also after a failure. With --keep, it keeps the folder
@@ -180,11 +182,13 @@ if {$os in {Darwin Linux}} {
         catch {set v [run::read /proc/$pid/maps]}
         set mapped 0
         set hasWx 0
+        set hasRegion 0
         foreach line [split $v \n] {
             if {[llength $line] > 1} {
                 set q [lindex $line 1]
                 if {[string first x $q] >= 0} {set mapped 1}
                 if {[string first w $q] >= 0 && [string first x $q] >= 0} {set hasWx 1}
+                if {[scan [lindex $line 0] %llx-%llx from to] == 2 && $to - $from >= 1 << 30} {set hasRegion 1}
             }
         }
     }
@@ -195,6 +199,10 @@ if {$os in {Darwin Linux}} {
     } elseif {$hasWx} {
         puts "the program has a page that is writable and executable"
         set wx "a writable and executable page"
+        incr bad
+    } elseif {$os eq "Linux" && $hasRegion} {
+        puts "the program has a region for the code of a JIT that it does not use"
+        set wx "a region for the code of a JIT"
         incr bad
     } else {
         set wx "no writable and executable page"

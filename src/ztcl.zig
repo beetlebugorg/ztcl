@@ -242,11 +242,17 @@ pub const wasmrt_jit_rt = if (has_wasmrt) @import("wasmrt/jit_rt.zig") else stru
 /// (`wasmrt/guard.zig`): the JIT code has no bounds checks, and a handler
 /// of SIGSEGV and SIGBUS makes an access past the end of a memory a
 /// trap. They are off by default, so a library installs no signal
-/// handler. The `ztcl` program turns them on. Gives false when the build
-/// or the system has no form of them.
+/// handler. Gives false when the build or the system has no form of them.
 pub fn wasmGuardPages() bool {
     if (comptime !has_wasmrt) return false;
     return @import("wasmrt/guard.zig").enable();
+}
+/// Turns on the guard pages at the first memory of WebAssembly. The `ztcl`
+/// program calls this at its start, so a script with no such memory gets no
+/// signal handler and no region for the code of the wasm JIT.
+pub fn wasmGuardPagesLater() void {
+    if (comptime !has_wasmrt) return;
+    @import("wasmrt/guard.zig").want();
 }
 /// The command `dom` and the queue of its events, for a WebAssembly
 /// module that links ztcl and gives the import `ztcl_host.dom`, such as
