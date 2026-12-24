@@ -74,3 +74,4 @@ A release has about 30 files. You need none of these to run ztcl:
 | `ztcl-runtime-…` and `ztcl-runtimes-….json` | The runtimes for `ztcl build`, which downloads them for you. The `speech` runtimes add speech to text. |
 | `….symbols.tar.gz` | The debug data of the Linux programs and libraries, to read a crash report ([A crash of ztcl](debugging.md#a-crash-of-ztcl)). |
 | `SHA256SUMS` | The SHA-256 of each file. Check a download with `sha256sum -c SHA256SUMS --ignore-missing` (on macOS, `shasum -a 256 -c SHA256SUMS --ignore-missing`). |
+| `SHA256SUMS.sig` | The Ed25519 signature of `SHA256SUMS` by the owner of ztcl, from 1.0.0-beta.29 on. |

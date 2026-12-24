@@ -1,6 +1,11 @@
 name: release
 
-# Makes a GitHub release for a version tag. See docs/dev/release.md.
+# Makes a draft release for a version tag, and waits for the owner. The
+# workflow has no key and no token for another repository. The owner runs
+# tools/release/sign.tcl VERSION, which checks the files and signs
+# SHA256SUMS and the manifest of the runtimes, and then approves the run
+# (the environment `release`). The job publish checks the signatures and
+# publishes the draft. See docs/dev/release.md.
 #
 # The files of a release (VERSION is the tag with no v):
 #   ztcl-VERSION-{x86_64,aarch64}-linux-musl.tar.gz
@@ -14,14 +19,14 @@ name: release
 #   libztcl8.6-VERSION-x86_64-linux-gnu.symbols.tar.gz
 #   ztcl-runtime-VERSION-TARGET.gz (each runtime, SDK, and speech SDK of src/cli/runtimes.zig)
 #   ztcl-runtimes-VERSION.json
-#   ztcl-runtimes-VERSION.json.sig
+#   ztcl-runtimes-VERSION.json.sig (added by the owner, tools/release/sign.tcl)
 #   SHA256SUMS
+#   SHA256SUMS.sig (added by the owner, tools/release/sign.tcl)
 #
 # docs/sdks.md has a row for each file (the check sdks-doc).
 #
-# Each tag, also vX.Y.Z-alpha and vX.Y.Z-beta, is a full release, marked
-# as the latest.
-# All three forms update the Homebrew tap.
+# The publish marks each release as the latest, also vX.Y.Z-alpha and
+# vX.Y.Z-beta.
 on:
   push:
     tags:
@@ -41,7 +46,8 @@ on:
         type: boolean
         default: false
 
-# Each job reads the repository. Only publish writes: the release.
+# Each job reads the repository. draft writes the draft release, publish
+# makes it public, and npm starts npm.yml.
 permissions:
   contents: read
 
@@ -53,7 +59,7 @@ env:
 # The jobs run at the same time: the tests, one job for each target of the
 # runner, one for each SDK of libztcl, and one for the wasm library. Each
 # uploads its archive as the artifact dist-NAME. The check of the Linux
-# runner reads the archive of x86_64-linux-musl. publish needs each job,
+# runner reads the archive of x86_64-linux-musl. draft needs each job,
 # so a failure in any of them stops the release.
 jobs:
   tag:
@@ -75,6 +81,7 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
       - run: |
           ulimit -v 6000000
           zig build test
@@ -94,6 +101,7 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
       - name: Build
         env:
           T: ${{ matrix.target }}
@@ -181,6 +189,7 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
       - name: Build
         env:
           T: ${{ matrix.target }}
@@ -240,6 +249,7 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -298,12 +308,15 @@ jobs:
           printf 'puts [ztcl::vm image fetch -version 1]\nputs [ztcl::vm image verify ztcl-guest]\n' > fetch.tcl
           HOME=$(mktemp -d) "$z" --allow vm,socket,file,channels fetch.tcl
 
-  publish:
-    name: Release
+  draft:
+    name: Draft release
     needs: [test, runner, libztcl, wasm, check-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # The build attestations of the files (tools/release/sign.tcl).
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -321,46 +334,51 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
-      # The runtimes and the SDKs, and their signed manifest. The secret
-      # key is the one of the public key of src/cli/runtime-key.txt.
-      - name: Sign the runtimes
-        env:
-          ZTK_RUNTIME_SIGNING_KEY: ${{ secrets.ZTK_RUNTIME_SIGNING_KEY }}
+          use-cache: "false"
+      # The runtimes and the SDKs, and their manifest with no signature:
+      # the owner signs it (tools/release/sign.tcl).
+      - name: Pack the runtimes
         run: |
           set -eu
-          if [ -z "$ZTK_RUNTIME_SIGNING_KEY" ]; then
-            echo "::warning::no secret ZTK_RUNTIME_SIGNING_KEY: the release has no runtimes for ztcl runtime"
-          else
-            command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-            tclsh tools/release/runtimes.tcl pack "${TAG#v}" rt dist
-          fi
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh tools/release/runtimes.tcl pack "${TAG#v}" rt dist
       - name: Count the files
         run: |
           set -eu
           # 5 runners, 2 debug files of the Linux runners, 6 SDKs of
           # libztcl (Tcl 9.1 and Tcl 8.6 for each of 3 targets), the
-          # 2 debug files of the Linux SDKs, and the wasm library;
-          # with the key, 5
-          # runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), the manifest,
-          # and its signature.
+          # 2 debug files of the Linux SDKs, the wasm library, 5
+          # runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), and the manifest.
           n=$(ls dist | wc -l)
           ls dist
-          test "$n" -eq 16 || test "$n" -eq 33
+          test "$n" -eq 32
           # Each file is in its budget (ci/bloat.txt, ztcl#188).
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           tclsh tools/bloat.tcl size "${TAG#v}" dist
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
-      # A run by hand from a branch never publishes, so a test of this
-      # file on a branch cannot change a release.
-      - name: Release
+      # A build attestation of GitHub for each file, SHA256SUMS too: the
+      # proof that release.yml made the file at the commit of the tag.
+      # tools/release/sign.tcl stops for a file of the draft with no such
+      # proof, so a file that a token put into the draft gets no signature.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.DRY_RUN != 'true' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+        with:
+          subject-path: dist/*
+      # A run by hand from a branch makes no draft, so a test of this file
+      # on a branch cannot change a release. The files of a public release
+      # never change: the step stops when the release is not a draft.
+      - name: Draft release
         if: env.DRY_RUN != 'true' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::the release $TAG is public: its files do not change. Make a new version."
+              exit 1
+            fi
             gh release upload "$TAG" dist/* --clobber
-            gh release edit "$TAG" --prerelease=false --latest
           else
             # The release text starts with the files that most people
             # need, so no one looks through each file of the release.
@@ -382,89 +400,64 @@ jobs:
             awk -v t="## $TAG " 'index($0, t) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
             test -s changes.md || { echo "CHANGELOG.md has no section $TAG"; exit 1; }
             cat changes.md >> notes.md
-            gh release create "$TAG" dist/* --verify-tag --title "ztcl $TAG" --notes-file notes.md --latest
+            gh release create "$TAG" dist/* --verify-tag --title "ztcl $TAG" --notes-file notes.md --draft
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist/*
 
-  # Without the token, the release stays and the tap keeps its version.
-  homebrew:
-    name: Homebrew tap
-    needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.dry_run != true && (github.event_name == 'push' || github.ref == 'refs/heads/main') }}
+  # The run waits here, up to 30 days, until the owner approves the
+  # environment `release`. After "Approve", the draft goes public only with
+  # the signatures of the owner. A run by hand has no publish: the files
+  # need the attestation of the push of the tag.
+  publish:
+    name: Publish
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.result == 'success' && github.event_name == 'push' }}
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      # The rules of the environment.
+      actions: read
+      attestations: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ env.TAG }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/setup-zig
         with:
-          name: dist
-          path: dist
-      - name: Update the tap
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
+      - name: Check the signatures of the owner and publish
         env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if [ -z "$TAP_TOKEN" ]; then
-            echo "::warning::HOMEBREW_TAP_TOKEN is not set: the tap is not updated"
-            exit 0
-          fi
-          v="${TAG#v}"
-          git clone --depth 1 "https://x-access-token:$TAP_TOKEN@github.com/$OWNER/homebrew-tap" "$RUNNER_TEMP/tap"
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-          tclsh packaging/homebrew/tap.tcl "$v" dist "$RUNNER_TEMP/tap"
-          cd "$RUNNER_TEMP/tap"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/ztcl.rb
-          git diff --cached --quiet || git commit -m "ztcl $v"
-          git push
+          tclsh tools/release/publish.tcl "${TAG#v}" "$(git rev-parse HEAD)"
 
-  # Without the token, the release stays and the bucket keeps its version.
-  scoop:
-    name: Scoop bucket
+  # GitHub starts no workflow for a release that the token of a run
+  # publishes, so this job starts npm.yml.
+  npm:
+    name: Start the npm package
     needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.dry_run != true && (github.event_name == 'push' || github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ env.TAG }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-      - name: Update the bucket
-        env:
-          BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          set -eu
-          if [ -z "$BUCKET_TOKEN" ]; then
-            echo "::warning::SCOOP_BUCKET_TOKEN is not set: the bucket is not updated"
-            exit 0
-          fi
-          v="${TAG#v}"
-          git clone --depth 1 "https://x-access-token:$BUCKET_TOKEN@github.com/$OWNER/scoop-bucket" "$RUNNER_TEMP/bucket"
-          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-          tclsh packaging/scoop/bucket.tcl "$v" dist "$RUNNER_TEMP/bucket"
-          cd "$RUNNER_TEMP/bucket"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bucket/ztcl.json
-          git diff --cached --quiet || git commit -m "ztcl $v"
-          git push
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run npm.yml -R "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
 
   # The manifests are an artifact of the run. A person sends them to
   # microsoft/winget-pkgs: docs/dev/release.md has the steps.
   winget:
     name: winget manifests
     needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.dry_run != true && (github.event_name == 'push' || github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
