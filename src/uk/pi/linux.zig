@@ -113,18 +113,45 @@ const no_el0: u64 = 1 << 60 | 1 << 61;
 /// Block bits for the memory of the program: EL0 and EL1 read and write.
 const el0: u64 = 1 << 6;
 
+/// The memory of the program, at the addresses of the program. It is in blocks
+/// from anywhere in the heap, and a block comes when the program needs it. Only
+/// core 2 sees them, while `l1` is its table.
 const Mem = struct {
-    /// The memory in the map of TclOS, and its length without the stack
-    at: [*]align(block) u8,
+    /// The length without the stack
     len: usize,
-    stack: usize,
     /// A bit for each page that the program has
     taken: []u64,
     /// No page below this one is free.
     low: usize = 0,
     in_use: usize = 0,
-    most: usize = 0,
+    /// The blocks that the program has
+    blocks: usize = 0,
 
+    /// Gives the program the blocks of the addresses from AT to STOP.
+    fn need(m: *Mem, at: u64, stop: u64) bool {
+        var i = (at - base) / block;
+        while (base + i * block < stop) : (i += 1) {
+            if (l2[i] != 0) continue;
+            const new = heap.allocator.alignedAlloc(u8, .fromByteUnits(block), block) catch {
+                tell(now.job, "linux: the heap has no {d} MB in one piece. The program has {d} MB, and wants {d} KB\n", .{ 2 * block >> 20, m.blocks * block >> 20, stop - at >> 10 });
+                return false;
+            };
+            m.blocks += 1;
+            l2[i] = @intFromPtr(new.ptr) | mmu.l2Entry(0, block) | el0;
+            asm volatile ("dsb ishst\n isb" ::: .{ .memory = true });
+            if (at >= stack_top - stack_size) @memset(@as([*]u8, @ptrFromInt(base + i * block))[0..block], 0);
+        }
+        return true;
+    }
+    /// Gives all blocks back to the heap.
+    fn free(m: *Mem) void {
+        for (&l2) |*e| if (e.* != 0) {
+            const at: [*]align(block) u8 = @ptrFromInt(e.* & 0x0000_ffff_ffe0_0000);
+            e.* = 0;
+            heap.allocator.free(at[0..block]);
+        };
+        heap.allocator.free(m.taken);
+    }
     fn has(m: *const Mem, p: usize) bool {
         return m.taken[p / 64] >> @intCast(p % 64) & 1 != 0;
     }
@@ -134,35 +161,41 @@ const Mem = struct {
             m.taken[p / 64] ^= @as(u64, 1) << @intCast(p % 64);
             if (on) m.in_use += 1 else m.in_use -= 1;
         }
-        m.most = @max(m.most, m.in_use);
         if (!on) m.low = @min(m.low, first);
     }
     /// The first free place of BYTES, filled with zeros, as an address of the
     /// program
     fn take(m: *Mem, bytes: usize) ?usize {
         const pages = m.len / page;
-        const need = std.math.divCeil(usize, bytes, page) catch return null;
+        const n = std.math.divCeil(usize, bytes, page) catch return null;
         while (m.low < pages and m.has(m.low)) m.low += 1;
         var first = m.low;
         var p = first;
         while (p < pages) : (p += 1) {
             if (m.has(p)) {
                 first = p + 1;
-            } else if (p + 1 - first == need) {
-                m.mark(first, need, true);
-                @memset(m.at[first * page ..][0 .. need * page], 0);
-                return base + first * page;
+            } else if (p + 1 - first == n) {
+                const at = base + first * page;
+                if (!m.need(at, at + n * page)) return null;
+                m.mark(first, n, true);
+                @memset(@as([*]u8, @ptrFromInt(at))[0 .. n * page], 0);
+                return at;
             }
         }
         return null;
     }
     /// The bytes at an address of the program, or null when a part of them is
     /// not in its memory
-    fn slice(m: *const Mem, at: u64, len: u64) ?[]u8 {
-        if (at >= base and at - base <= m.len and len <= m.len - (at - base)) return m.at[at - base ..][0..len];
-        const low = stack_top - m.stack;
-        if (at >= low and at <= stack_top and len <= stack_top - at) return m.at[m.len + (at - low) ..][0..len];
-        return null;
+    fn slice(m: *Mem, at: u64, len: u64) ?[]u8 {
+        const low = stack_top - stack_size;
+        if (at >= low and at <= stack_top and len <= stack_top - at) {
+            if (!m.need(at, at + len)) return null;
+        } else {
+            if (at < base or at - base > m.len or len > m.len - (at - base)) return null;
+            var i = (at - base) / block;
+            while (base + i * block < at + len) : (i += 1) if (l2[i] == 0) return null;
+        }
+        return @as([*]u8, @ptrFromInt(at))[0..len];
     }
 };
 
@@ -177,31 +210,28 @@ var now: Now = undefined;
 fn run(job: *Job) !void {
     const gpa = heap.allocator;
     const h = try head(job.elf);
-    const len = std.mem.alignForward(usize, @max(job.memory, stack_size + block), block);
-    // The heap aligns to a page and not to a block.
-    const room = try gpa.alloc(u8, len + block);
-    defer gpa.free(room);
-    const all: []align(block) u8 = @alignCast(room[std.mem.alignPointerOffset(room.ptr, block).?..][0..len]);
-    now = .{ .job = job, .mem = .{ .at = all.ptr, .len = len - stack_size, .stack = stack_size, .taken = try gpa.alloc(u64, (len - stack_size) / page / 64 + 1) } };
+    const len = std.mem.alignForward(usize, @min(@max(job.memory, stack_size + block), stack_top - base), block) - stack_size;
+    const taken = try gpa.alloc(u64, len / page / 64 + 1);
+    @memset(taken, 0);
+    now = .{ .job = job, .mem = .{ .len = len, .taken = taken } };
     const m = &now.mem;
-    defer gpa.free(m.taken);
-    @memset(m.taken, 0);
+    defer m.free();
 
     // The tables: entries 0 and 1 are those of TclOS, for EL1 alone.
     const shared: *const [4]u64 = @ptrFromInt(mmu.shared[2]);
     @memset(&l2, 0);
-    for (0..len / block) |i| {
-        const to = if (i < m.len / block) i else 512 - len / block + i;
-        l2[to] = (@intFromPtr(all.ptr) + i * block) | mmu.l2Entry(0, block) | el0;
-    }
     l1 = .{ shared[0] | no_el0, shared[1], @intFromPtr(&l2) | 0b11, 0 };
+    const before = use(@intFromPtr(&l1));
+    defer _ = use(before);
 
     var table: u64 = 0;
     for (h.heads) |p| {
         if (p.type == .PHDR) table = p.vaddr;
         if (p.type != .LOAD) continue;
-        const to = m.slice(p.vaddr, p.memsz) orelse return error.TheProgramIsNotForThisAddress;
-        if (p.vaddr - base >= m.len or p.filesz > p.memsz or p.offset > job.elf.len or p.filesz > job.elf.len - p.offset) return error.BadProgram;
+        if (p.vaddr < base or p.vaddr - base >= m.len or p.memsz > m.len - (p.vaddr - base)) return error.TheProgramIsNotForThisAddress;
+        if (!m.need(p.vaddr, p.vaddr + p.memsz)) return error.OutOfMemory;
+        const to = m.slice(p.vaddr, p.memsz).?;
+        if (p.filesz > p.memsz or p.offset > job.elf.len or p.filesz > job.elf.len - p.offset) return error.BadProgram;
         @memcpy(to[0..p.filesz], job.elf[p.offset..][0..p.filesz]);
         @memset(to[p.filesz..], 0);
         const first = (p.vaddr - base) / page;
@@ -211,7 +241,22 @@ fn run(job: *Job) !void {
     asm volatile ("dsb ish\n ic ialluis\n dsb ish\n isb" ::: .{ .memory = true });
     const sp = try startStack(job, h, table);
     tclos_linux_enter(h.entry, sp, @intFromPtr(&l1));
-    job.most = m.most * page;
+    job.most = m.blocks * block;
+}
+
+/// Changes the table of this core, and gives the one before.
+fn use(tables: u64) u64 {
+    return asm volatile (
+        \\  mrs %[old], ttbr0_el1
+        \\  dsb ishst
+        \\  msr ttbr0_el1, %[new]
+        \\  isb
+        \\  tlbi vmalle1
+        \\  dsb nsh
+        \\  isb
+        : [old] "=&r" (-> u64),
+        : [new] "r" (tables),
+        : .{ .memory = true });
 }
 
 /// The new instructions leave the data cache of this core.
@@ -447,9 +492,13 @@ export fn tclos_linux_exception(r: *Regs, kind: u64, why: u64, at: u64, address:
         now.job.code = call(r) orelse return true;
         return false;
     }
+    const low = stack_top - stack_size;
+    // A new part of the stack: a read or a write (0x24) with no page yet
+    if (kind == 8 and why >> 26 == 0x24 and why & 0x3c == 4 and address >= low and address < stack_top) {
+        if (now.mem.need(address, address + 1)) return true;
+    }
     // A fault of the kernel itself is not one of the program.
     if (kind < 8) @import("pi.zig").tclos_exception(kind, why, at, address);
-    const low = stack_top - stack_size;
     tell(now.job, "linux: the program stopped at 0x{x}, reason 0x{x}, address 0x{x}{s}\n", .{ at, why, address, if (address < low and address >= low - block) ", its stack is full" else "" });
     return false;
 }
