@@ -54,6 +54,9 @@ namespace eval ::http {
     # The command that opens the socket below the TLS channel. Secure sets
     # it to a command that gives the tunnel of a proxy.
     variable socketCmd ::socket
+    # The ms that are left of the -timeout of the request whose socket
+    # opens now, for the TLS handshake of TlsSocket. 0: no limit.
+    variable tlsLeft 0
     # The persistent sockets by host and port, the request that uses
     # each, and the requests that wait for each.
     variable socketMap
@@ -171,17 +174,41 @@ proc http::ProxyRequired {host} {
 
 # The default command of https: a TLS 1.3 channel of the module
 # ztcl::tls. The handshake runs before the command returns, so -async
-# has no effect, and -myaddr is not supported.
+# has no effect, and -myaddr is not supported. The handshake ends when
+# the -timeout of the request ends (tlsLeft), with the error code
+# ZTCL TLS TIMEOUT.
 proc http::TlsSocket {args} {
     package require ztcl::tls
     set args [lsearch -all -inline -not -exact $args -async]
     if {[lindex $args 0] eq "-myaddr"} {set args [lrange $args 2 end]}
     lassign $args host port
     variable socketCmd
+    variable tlsLeft
+    set limit [expr {$tlsLeft > 0 ? [list -timeout $tlsLeft] : {}}]
     if {$socketCmd ne "::socket"} {
-        return [ztcl::tls import [{*}$socketCmd $host $port] -servername $host]
+        return [ztcl::tls import [{*}$socketCmd $host $port] -servername $host {*}$limit]
     }
-    return [ztcl::tls socket -servername $host $host $port]
+    return [ztcl::tls socket -servername $host {*}$limit $host $port]
+}
+
+# The ms that are left of the -timeout of the request TOKEN, at least 1,
+# or 0 for a request with no -timeout.
+proc http::Left {token} {
+    variable $token
+    upvar 0 $token state
+    if {![info exists state(deadline)]} {return 0}
+    return [expr {max(1, $state(deadline) - [clock milliseconds])}]
+}
+
+# Ends the request TOKEN after the error ERR of its socket command. A TLS
+# handshake that used up the -timeout ends it with the status timeout,
+# as the timer of -timeout does.
+proc http::Failed {token err opts} {
+    if {[string match {ZTCL TLS TIMEOUT*} [dict get $opts -errorcode]]} {
+        reset $token timeout
+    } else {
+        Finish $token $err
+    }
 }
 
 proc http::register {proto port command} {
@@ -500,6 +527,7 @@ proc http::geturl {url args} {
 
     Step A $token "URL $url"
     if {$state(-timeout) > 0} {
+        set state(deadline) [expr {[clock milliseconds] + $state(-timeout)}]
         set state(after) [after $state(-timeout) [list http::reset $token timeout]]
     }
 
@@ -518,6 +546,11 @@ proc http::geturl {url args} {
         fileevent $state(sock) readable {}
         Connected $token
     } elseif {[catch {OpenSocket $token} err opts]} {
+        if {[string match {ZTCL TLS TIMEOUT*} [dict get $opts -errorcode]]} {
+            # The TLS handshake used up the -timeout.
+            reset $token timeout
+            return $token
+        }
         catch {after cancel $state(after)}
         unset state
         return -options $opts $err
@@ -549,7 +582,12 @@ proc http::OpenSocket {token} {
     set cmd [expr {$state(tunnel) eq "" ? $state(defcmd) : "::socket"}]
     if {[info exists state(-myaddr)]} {lappend cmd -myaddr $state(-myaddr)}
     if {[info exists state(-command)]} {lappend cmd -async}
-    set sock [uplevel #0 [concat $cmd $state(target)]]
+    variable tlsLeft [Left $token]
+    try {
+        set sock [uplevel #0 [concat $cmd $state(target)]]
+    } finally {
+        set tlsLeft 0
+    }
     set state(sock) $sock
     set sockOwner($sock) $token
     set state(reusing) 0
@@ -665,13 +703,15 @@ proc http::Secure {token} {
         upvar #0 $cmdvar var
         set old $var
         set var [list ::http::Tunnel $sock]
+        variable tlsLeft [Left $token]
         try {
             set new [uplevel #0 [concat $state(defcmd) [list $host $port]]]
         } finally {
             set var $old
+            set tlsLeft 0
         }
-    } err]} {
-        if {[Active $token]} {Finish $token $err}
+    } err opts]} {
+        if {[Active $token]} {Failed $token $err $opts}
         return
     }
     if {![Active $token]} {
@@ -707,7 +747,7 @@ proc http::Connected {token {given ""}} {
     if {$state(status) ne ""} return
     set sock $state(sock)
     if {$state(reusing) && [Stale $sock]} {
-        if {[catch {OpenSocket $token} err]} {Finish $token $err}
+        if {[catch {OpenSocket $token} err opts]} {Failed $token $err $opts}
         return
     }
     fileevent $sock writable {}
@@ -1170,8 +1210,8 @@ proc http::Retry {token} {
     if {[info exists state(-querychannel)]} {
         catch {seek $state(-querychannel) [expr {-$state(querylength)}] current}
     }
-    if {[catch {OpenSocket $token} err]} {
-        Finish $token $err
+    if {[catch {OpenSocket $token} err opts]} {
+        Failed $token $err $opts
     }
     return 1
 }
@@ -1414,8 +1454,8 @@ proc http::OpenQueued {token} {
         return
     }
     if {$state(status) ne ""} return
-    if {[catch {OpenSocket $token} err]} {
-        Finish $token $err
+    if {[catch {OpenSocket $token} err opts]} {
+        Failed $token $err $opts
     }
 }
 

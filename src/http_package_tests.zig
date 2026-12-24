@@ -849,3 +849,24 @@ test "http: a request that waits for a socket always gets its turn (#2614)" {
         \\join $out |
     , "a=ok b=ok c=ok close=ok d=ok|a=ok b=reset c=ok close=ok|a=ok b=eof c=eof never=timeout|a=ok b=ok never=reset| A B C D E F|1");
 }
+
+test "http: -timeout ends the TLS handshake with a server that never answers (#2646)" {
+    try run(
+        \\# The server accepts each connection and sends no byte.
+        \\set taken {}
+        \\set srv [listen {apply {{s a p} {lappend ::taken $s}}}]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set t0 [clock milliseconds]
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 300]
+        \\lappend out [http::status $t] [expr {[clock milliseconds] - $t0 < 3000}]
+        \\http::cleanup $t
+        \\# With -command the command runs once, with the status timeout.
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 300 -command {lappend ::done}]
+        \\if {![info exists ::done]} {vwait ::done}
+        \\lappend out [http::status $t] [llength $::done]
+        \\http::cleanup $t
+        \\foreach s $taken {close $s}
+        \\close $srv
+        \\join $out " "
+    , "timeout 1 timeout 1");
+}
