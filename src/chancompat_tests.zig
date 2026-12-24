@@ -217,3 +217,124 @@ test "the ready channels of a pass run before its due timers (#2615)" {
         \\set log
     ));
 }
+
+// Each expected value of the three tests below is of tclsh 8.6.14.
+
+test "seek, tell, and truncate on a channel with zlib push fail, and no data is lost (ztcl#2641)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    _ = try ev(&it,
+        \\proc seeks c {
+        \\    foreach where {start current end} {
+        \\        lappend out [catch {seek $c 0 $where} m o] [string map [list $c F] $m] [dict get $o -errorcode]
+        \\    }
+        \\    return [lsort -unique $out]
+        \\}
+    );
+    // A channel that writes: the bytes before the push stay too.
+    try t.expectEqualStrings("4 -1 {1 {POSIX EINVAL {invalid argument}} {error during seek on \"F\": invalid argument}} 1 {could not determine current location in \"F\": invalid argument}", try ev(&it,
+        \\set c [open z.gz wb]
+        \\puts -nonewline $c HEAD
+        \\set out [tell $c]
+        \\zlib push gzip $c
+        \\puts -nonewline $c [string repeat 0123456789 50]
+        \\lappend out [tell $c] [seeks $c] [catch {chan truncate $c} m] [string map [list $c F] $m]
+        \\close $c
+        \\set out
+    ));
+    // A channel that reads goes on where it was, and has its position
+    // again after `chan pop`.
+    try t.expectEqualStrings("HEAD -1 01234 -1 {1 {POSIX EINVAL {invalid argument}} {error during seek on \"F\": invalid argument}} 56789 490 1 -1 1 0 HEAD", try ev(&it,
+        \\set c [open z.gz rb]
+        \\set out [read $c 4]
+        \\zlib push gunzip $c
+        \\lappend out [tell $c] [read $c 5] [tell $c] [seeks $c] [read $c 5]
+        \\lappend out [string length [read $c]] [catch {seek $c 0}] [tell $c]
+        \\chan pop $c
+        \\lappend out [expr {[tell $c] == [file size z.gz]}] [catch {seek $c 0}] [read $c 4]
+        \\close $c
+        \\set out
+    ));
+}
+
+test "seek and tell on a channel with a chan push that gives each byte still work (ztcl#2641)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try t.expectEqualStrings("6 0 2 cd", try ev(&it,
+        \\namespace eval same {
+        \\    proc initialize {c m} {return {initialize finalize read write}}
+        \\    proc read {c b} {return $b}
+        \\    proc write {c b} {return $b}
+        \\    proc finalize c {}
+        \\    namespace export *
+        \\    namespace ensemble create
+        \\}
+        \\set c [open same.tmp wb+]
+        \\chan push $c same
+        \\puts -nonewline $c abcdef
+        \\set out [list [tell $c] [catch {seek $c 2}] [tell $c] [read $c 2]]
+        \\close $c
+        \\set out
+    ));
+}
+
+test "one connection of a server socket is one event of the loop (ztcl#2635, ztcl#2645)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    const testkit = @import("testkit.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // Three clients wait, and each `vwait` takes one.
+    try t.expectEqualStrings("1 2 3", try ev(&it,
+        \\proc accept {s a p} {incr ::n; close $s}
+        \\set n 0
+        \\set l [socket -server accept -myaddr 127.0.0.1 0]
+        \\set port [lindex [fconfigure $l -sockname] 2]
+        \\foreach i {1 2 3} {lappend clients [socket 127.0.0.1 $port]}
+        \\set late [after 5000 {set ::n late}]
+        \\foreach i {1 2 3} {vwait n; lappend out $n}
+        \\after cancel $late
+        \\foreach c [linsert $clients 0 $l] {close $c}
+        \\set out
+    ));
+    // The script of each connection makes the next one, so one always
+    // waits. A timer of the first script runs before the 200th.
+    try t.expectEqualStrings("timer", try ev(&it,
+        \\proc accept {s a p} {
+        \\    close $s
+        \\    if {[incr ::n] == 1} {after 0 {set ::late timer}}
+        \\    if {$::n < 200} next else {set ::late full}
+        \\}
+        \\proc next {} {
+        \\    catch {close $::c}
+        \\    set ::c [socket 127.0.0.1 $::port]
+        \\}
+        \\set n 0
+        \\set l [socket -server accept -myaddr 127.0.0.1 0]
+        \\set port [lindex [fconfigure $l -sockname] 2]
+        \\next
+        \\vwait late
+        \\close $c
+        \\close $l
+        \\set late
+    ));
+}
