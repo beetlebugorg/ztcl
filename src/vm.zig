@@ -17,6 +17,11 @@ const vm_switch = @import("vm_switch.zig");
 const switchFind = vm_switch.find;
 const switchTable = vm_switch.makeTable;
 pub const textHash = vm_switch.textHash;
+const vmdrop = @import("vmdrop.zig");
+const dropHint = vmdrop.dropHint;
+const tailDropped = vmdrop.tailDropped;
+const appendDropped = vmdrop.appendDropped;
+pub const procDropped = vmdrop.procDropped;
 const builtin = @import("builtin");
 const interp = @import("interp/interp.zig");
 const gc = @import("gc.zig");
@@ -3482,50 +3487,10 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
     stack[sp - i.b] = try called;
 }
 
-/// Tells `dict` and `lset` that the bytecode drops the result of the
-/// call (`x` 1 on `invoke`). A command with traces gets no hint, because
-/// a trace runs a script before the command.
-inline fn dropHint(it: *Interp, command: *const interp.Command, argv: []const Value, i: *const Ins) void {
-    if (i.x != 1 or command.traces != null) return;
-    switch (command.impl) {
-        .native => |f| if (f == &dict.cmdDict or f == &more.cmdLset) {
-            it.drop_argv = @intFromPtr(argv.ptr);
-        },
-        .proc => if (procDropped(it, command, i)) {
-            it.drop_proc = @intFromPtr(argv.ptr);
-        },
-    }
-}
-
-/// True when the bytecode drops the result of the call of a proc at
-/// `i`, so its body can keep an owned list owned (`tailDropped`). A
-/// command trace or a step trace sees the result. The direct call of
-/// the JIT (src/jit/call.zig) uses the same rule.
-pub inline fn procDropped(it: *const Interp, command: *const interp.Command, i: *const Ins) bool {
-    return i.x == 1 and command.traces == null and it.traces.hooks.items.len == 0;
-}
-
-/// True when the result of the instruction at `i` goes nowhere: a `pop`
-/// comes next, or `ret` of a body whose result the caller drops.
-inline fn appendDropped(f: *Frame, code: *const Code, i: *const Ins) bool {
-    const next: [*]const Ins = @ptrCast(i);
-    return next[1].op == .pop or tailDropped(f, code, i);
-}
-
 /// The cell at the end of the links of a slot, with no settle, or null.
 inline fn targetCell(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) ?*Var {
     if (isNamed(named, code)) return it.slotTarget(code.names[slot], &code.hints[slot]);
     return f.vars.items[slot].cell.target();
-}
-
-/// True for an `lset` whose result the proc returns at once (the next
-/// instruction is `ret` of the body) when the caller drops the result
-/// of the proc (`Frame.drop_code`). The cell can then keep its list
-/// owned: the list on the stack goes to the caller, which pops it.
-inline fn tailDropped(f: *Frame, code: *const Code, i: *const Ins) bool {
-    if (f.drop_code != code) return false;
-    const next: [*]const Ins = @ptrCast(i);
-    return next[1].op == .ret;
 }
 
 /// `opInvoke` for a site whose cached command is valid: the JIT checks
