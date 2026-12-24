@@ -396,6 +396,12 @@ proc z::source {page text} {
         # tools/docs/capi-check.tcl compiles and runs: the site shows them
         # as they are.
         if {[regexp {^<!-- capi example(?:: [a-z-]+)? -->$} $c]} { continue }
+        # tools/docs/doc-examples.tcl runs these commands, and the site shows
+        # them as they are.
+        if {[regexp {^<!-- console(?:: .*)? -->$} $c]} {
+            if {$lang ne "console"} { error "a comment line is not just before a console block: $c" }
+            continue
+        }
         if {$lang ne "tcl"} { error "a comment line is not just before a tcl block: $c" }
         if {[string match "<!-- run:*" $c]} { continue }
         switch -regexp -matchvar m -- $c {
