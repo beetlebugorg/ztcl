@@ -20,7 +20,7 @@
 # 1. Take the lock of the repo: the file GITDIR/dev-land/lock, where
 #    GITDIR is the common git folder of each worktree. A second land on
 #    the same machine waits. A lock of a process that is gone is stale.
-# 2. Fetch main, and rebase the refs on origin/main, one after the other,
+# 2. Fetch main, and merge the refs into origin/main, one after the other,
 #    as one stack, in the temp worktree ztcl-land of $DEV_WORKTREES, else
 #    of /data/fx when the host has it, else beside the main checkout. A
 #    ref with a conflict or a merge commit leaves the stack.
@@ -53,7 +53,7 @@
 # red main writes GITDIR/dev-land/red, and -watch lands nothing until a
 # fix lands by hand with ./dev land REF and main passes again.
 
-dev::command land "Land a branch on main: rebase, check, and push. The only way to main."
+dev::command land "Land a branch on main: merge, check, and push. The only way to main."
 
 namespace eval dev::land {
     variable quiet 0
@@ -161,9 +161,10 @@ proc dev::land::fast {item main} {
     return 1
 }
 
-# Makes the worktree `wt` at origin/main, and rebases the commits of each
-# item on it, one after the other: a stack. Gives the commit of main. A
-# conflict or a merge commit gives the error code {LAND index message}.
+# Makes the worktree `wt` at origin/main, and merges each item into it, one
+# after the other: a stack. No commit of a branch changes, so each keeps the
+# signature of its author (sign.tcl). Gives the commit of main. A conflict
+# gives the error code {LAND index message}.
 proc dev::land::prepare {wt items} {
     dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
     set main [dev::git rev-parse origin/main]
@@ -172,19 +173,13 @@ proc dev::land::prepare {wt items} {
     set i 0
     foreach item $items {
         set commit [dict get $item commit]
-        set base [dev::git merge-base $commit $main]
-        if {[dev::git rev-list --merges $base..$commit] ne ""} {
-            return -code error -errorcode [list LAND $i "the branch has a merge commit: AGENTS.md wants a rebase"] merge
-        }
         if {[dev::git rev-list $main..$commit] eq ""} {
             return -code error -errorcode [list LAND $i "the branch has no commit that main does not have"] empty
         }
-        if {[catch {exec -ignorestderr git -C $wt -c rerere.enabled=false rebase -q --force-rebase --onto HEAD $base $commit} msg]} {
-            set left [finishRebase $wt]
-            if {[llength $left]} {
-                catch {exec git -C $wt rebase --abort}
-                return -code error -errorcode [list LAND $i "the branch does not rebase on main: a conflict in [join $left {, }]. Rebase it on origin/main by hand, and push it again"] conflict
-            }
+        set left [dev::sign::merge $wt [dict get $item ref] $commit]
+        if {$left eq "?"} {error "git cannot merge [dict get $item ref]"}
+        if {[llength $left]} {
+            return -code error -errorcode [list LAND $i "the branch does not merge into main: a conflict in [join $left {, }]. Merge origin/main into it by hand, sign that merge, and push it again"] conflict
         }
         incr i
     }
@@ -213,9 +208,9 @@ proc dev::land::event {text} {
     } err]} {puts "land: no event line: $err"}
 }
 
-# Rebases the stack `items` on main, checks it, and pushes it to main.
+# Merges the stack `items` into main, checks it, and pushes it to main.
 # Mode "build" builds only; mode "full" runs the checks of a land. Gives
-# a dict: result (landed, failed, moved, dry, or conflict), base, sha,
+# a dict: result (landed, failed, moved, wait, dry, or conflict), base, sha,
 # lines, onMain, and for a conflict the index and the message.
 proc dev::land::attempt {items o mode} {
     dict with o {}
@@ -251,7 +246,8 @@ proc dev::land::attempt {items o mode} {
     switch [dict get $out result] {
         landed {event "END ztcl $id LANDED [string range [dict get $out sha] 0 9] $mins"}
         dry {event "END ztcl $id DRY passed $mins"}
-        conflict {event "END ztcl $id FAILED rebase $mins"}
+        conflict {event "END ztcl $id FAILED merge $mins"}
+        wait {event "END ztcl $id FAILED no-answer $mins"}
         moved {event "END ztcl $id FAILED main-moved $mins"}
         default {
             set bad [lmap {n st} [states [dict get $out lines]] {if {$st ne "fail" || $n in [dict get $out onMain]} continue; set n}]
@@ -285,14 +281,14 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
         } else {
             set lines [list "FAIL  build            zig build failed"]
         }
-        # A failed check with a fixer (format, generated files) gets a
-        # commit of the fix, and runs again.
-        if {$code != 0 && $mode eq "full"} {
+        # A failed check with a fixer (format, generated files): the lander
+        # tries the fix only to name it. It has no key, so the author makes the
+        # commit. A stack goes in halves until one branch is left.
+        if {$code != 0 && $mode eq "full" && [llength $items] == 1} {
             set fixed [autoFix $wt $base [dict keys [dict filter [states $lines] value fail]]]
             if {[llength $fixed]} {
-                lassign [stream $wt "${wrap}$dev check run $fixed"] - again
-                lappend lines {*}$again
-                if {![llength [dict keys [dict filter [states $lines] value fail]]]} {set code 0}
+                if {!$keep} {dropTree $wt}
+                return [dict replace $out result conflict index 0 lines $lines message "[join $fixed {, }] fails, and a tool repairs it: run it, commit and sign, and push again"]
             }
         }
         set onMain {}
@@ -329,16 +325,40 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
         dict set out sha [exec git -C $wt rev-parse HEAD]
         if {$code != 0} {dict set out result failed; break}
         if {$dry} {dict set out result dry; break}
-        # A fast-forward of main: a push that main refuses means that main
-        # moved, so the stack rebases and the checks run again.
+        # The signatures, and the merges of GitHub. Its silence is no "no": the
+        # branch waits, and no refusal is written.
         dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
-        if {[dev::git rev-parse origin/main] eq $base
-                && ![catch {exec git -C $wt push -q origin HEAD:refs/heads/main 2>@1}]} {
+        try {
+            set i 0
+            set list {}
+            foreach item $items {
+                set odd [dev::sign::unsigned $wt $base [dict get $item commit]]
+                if {[llength $odd]} {
+                    if {!$keep} {dropTree $wt}
+                    return [dict replace $out result conflict index $i message [dev::sign::words $odd]]
+                }
+                lappend list [list [dict get $item ref] [dict get $item commit]]
+                incr i
+            }
+            set merge ""
+            if {[dev::git rev-parse origin/main] eq $base} {set merge [dev::sign::merged $wt $list $base]}
+        } trap {LAND ASK} text {
+            puts "land: $text: [names $items] waits"
+            dict set out result wait
+            break
+        } trap {LAND MERGE} text {
+            if {!$keep} {dropTree $wt}
+            return [dict replace $out result conflict index 0 message $text]
+        }
+        # A fast-forward of main: a push that main refuses means that main
+        # moved, so the stack merges and the checks run again.
+        if {$merge ne "" && ![catch {exec git -C $wt push -q origin $merge:refs/heads/main 2>@1}]} {
+            dict set out sha $merge
             dict set out result landed
             break
         }
         dict set out result moved
-        puts "land: main moved during the checks: rebase and check again"
+        puts "land: main moved during the checks: merge and check again"
     }
     if {[dict get $out result] eq "failed"} {
         set logs [file join $dir logs]
@@ -429,6 +449,7 @@ proc dev::land::stack {items o} {
             stack [lrange $items 0 $half-1] $o
             stack [lrange $items $half end] $o
         }
+        wait {puts "land: [names $items]: land again when GitHub answers"}
         moved {
             foreach item $items {refused $item $res "main moved in each of [dict get $o tries] runs"}
         }
@@ -462,6 +483,7 @@ proc dev::land::many {refs o} {
                 dry {puts "land: [names [list $item]] passed the fast path (-dry: no push)"}
                 conflict {refused $item $res [dict get $res message]}
                 failed {refused $item $res "the compile check failed"}
+                wait {puts "land: [names [list $item]]: land again when GitHub answers"}
                 moved {lappend full $item}
             }
             dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
@@ -560,7 +582,7 @@ proc dev::land::checkMain {from o} {
 }
 
 dev::sub land "" {
-    Land a branch on main: rebase it on origin/main, check it, and push it
+    Land a branch on main: merge it into origin/main, check it, and push it
     to main. A pushed branch land/NAME whose files main did not change
     since its base lands after a compile check only. Other refs land as
     one stack with the checks of their changed areas, the unit tests, and

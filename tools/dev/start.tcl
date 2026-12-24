@@ -20,7 +20,7 @@
 # the older park/N-*, and each branch land/*, wip/*, or wrapup/* with a
 # commit that names #N. Then it prints the last 3 comments of the issue.
 # When a branch KIND/N-* or park/N-* exists, it makes the worktree from
-# the newest one, rebased on origin/main, and the branch keeps its name.
+# the newest one, as it is: a rebase takes the signatures of its commits away.
 # Else it makes the worktree of a new branch from origin/main. The
 # .zig-cache of the worktree is a link to the shared cache of the repo
 # (./dev land).
@@ -50,7 +50,7 @@ dev::command start "Start the work on an issue: its branch, its other branches, 
 dev::sub start "" {
     Print the branches and the last comments of issue N, and make its
     worktree: from the newest branch KIND/N-* or park/N-* of origin,
-    rebased on origin/main, else a new branch KIND/N-NAME from
+    as it is, else a new branch KIND/N-NAME from
     origin/main.
 } {
     n      ""  "the number of the issue"
@@ -94,10 +94,6 @@ dev::sub start "" {
         set from [lindex $park 0]
         set branch [string range $from 0 end]
         dev::git worktree add -q -B $branch $dir refs/remotes/origin/$from
-        if {[catch {exec git -C $dir rebase -q origin/main} err]} {
-            catch {exec git -C $dir rebase --abort}
-            puts "start: $from does not rebase on main: rebase it by hand ($err)"
-        }
         puts "start: $dir on $branch, from the work of origin"
     } else {
         set branch $kind/$n-$name

@@ -151,10 +151,10 @@ of its fix, and runs again. The command:
 1. Takes the lock of the repo, the file `GITDIR/dev-land/lock`. A second
    land on the same machine waits. A lock of a process that is gone is
    stale.
-2. Fetches main, and rebases the commits on origin/main in the temp
+2. Fetches main, and merges the branch into origin/main in the temp
    worktree `ztcl-land` of `$DEV_WORKTREES`, else of `/data/fx` when the
-   host has it, else beside the main checkout. A conflict or a merge
-   commit stops it.
+   host has it, else beside the main checkout. A conflict stops it.
+   No commit changes, so each keeps the signature of its author.
 3. Builds the `ztcl` program and runs
    `./dev check run -changed origin/main -land`. `-land` adds `unit`
    always and `wasm-build` for a change of `src/`. It leaves the slow
@@ -164,9 +164,10 @@ of its fix, and runs again. The command:
    failed check fails on main too, the land goes on, and the comment
    names those checks. `GITDIR/dev-land/main-SHA.tsv` keeps the states
    of main, so a check runs at most once for each commit of main.
-5. Fetches main again. When main moved during the checks, it rebases and
-   runs the checks again, at most 3 times (`-tries`). Then it pushes to
-   main with a fast-forward.
+5. Fetches main again. When main moved during the checks, it merges and
+   runs the checks again, at most 3 times (`-tries`). Then it looks at the
+   signature of each commit, lets GitHub make and sign the merge, and
+   moves main to it.
 6. Comments on each issue that the commits name (`#N`): "Landed in SHA,
    ships in MILESTONE", with the checks and their times. It closes the
    issues of `Closes #N`, and deletes the branch `land/NAME`.
@@ -210,7 +211,7 @@ A pass does these steps:
 1. It fetches, and makes the worktree `WORK/lander-REPO` at origin/main.
 2. It takes each `land/*` branch in the order of its last commit.
 3. It deletes a branch with no commit beyond main, and logs GONE.
-4. It rebases the branch on the stack. A file of suite counts takes the copy of main. When both sides only add lines to `src/ztcl.zig` or `src/tests.zig`, the merge keeps both sides. Any other conflict skips the branch.
+4. It merges the branch into the stack, so each commit keeps the signature of its author. A conflict skips the branch: its author merges main into it, and signs that merge. A commit with no valid signature of an agent skips the branch too. GitHub makes and signs the merge that goes to main (`tools/dev/sign.tcl`).
 5. It runs the basic checks of `tools/dev/lander/checks.tcl`, and the Docs proof for a change of the Docs build. A failed proof runs again when main has moved, since a change on main can fix it.
 6. It pushes the stack to main. Then it logs LANDED, comments on each issue that a commit names, and deletes the branches. A commit can name a picture of the repository with a line `Shot: PATH`. The comment on each issue that the commit names then shows the picture, at the landed commit. Add a picture to a repository only for its own use, never only for an issue. `./dev lander shots REPO BASE TIP N` prints the pictures of a comment.
 
@@ -220,7 +221,7 @@ A skip goes to the events log once for each branch and tip. When the branch need
 
 The workflow Land (`.github/workflows/land.yml`) runs a pass each 5 minutes on GitHub, in two jobs. The checks run tools of the branch, such as `tools/check-repo.tcl`, so the job that runs them has no rights:
 
-- `./dev lander once ztcl -check FILE` rebases and checks each branch, and writes one line `NAME TIP ok`, `NAME TIP skip WHY`, or `NAME TIP gone` to FILE. It pushes nothing and comments on nothing.
+- `./dev lander once ztcl -check FILE` merges and checks each branch, and writes one line `NAME TIP ok`, `NAME TIP skip WHY`, or `NAME TIP gone` to FILE. It pushes nothing and comments on nothing.
 - `./dev lander once ztcl -publish FILE` has the rights. It fetches the tips itself and lands a tip only when FILE says `ok` for it. It runs no code of a branch: it makes the stack, the Docs proof, the push, and the comments with the tools of main. A tip with no line waits for the next pass.
 
 A tip in `tools/land-hold.txt` on main never lands, on GitHub or on a host: the first word of each line is the full hash of the tip. A new commit on the branch lands as usual.

@@ -12,8 +12,11 @@
 #   issue of the first one gets one comment with the reason;
 # - a branch that waits for a freeze to end gets no comment;
 # - a branch whose commits are on main goes away with a GONE line;
-# - two branches that each add a line to src/tests.zig at the same place
-#   both land (the union of the conflict);
+# - of two branches that each add a line to src/tests.zig at the same place,
+#   the first one lands, and the second one gets a comment: its author merges;
+# - a commit lands as its author made it, in a merge; one with no valid
+#   signature gets a comment; a silence of GitHub gives none, and the branch
+#   lands later; a merge of GitHub that is not right does not land;
 # - with a freeze file, only a land/fix-* branch with a line "Fixes main:"
 #   that names a failure of the freeze lands;
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
@@ -89,6 +92,8 @@ proc branch {name msg files {link ""}} {
 set settings [file join $tmp settings.tcl]
 wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\nidentity {Test <test@example.org>}\nagents my-\n"
 set env(DEV_LANDER) $settings
+# The stand-in for the signatures and the merges of GitHub (tools/dev/sign.tcl).
+set env(DEV_LAND_FAKE) 1
 
 proc dev {args} {
     global top
@@ -119,6 +124,7 @@ branch land/link "Add a link" {} link
 branch land/imp1 "Import one" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\n" src/one.zig "test \"one\" {}\n" changes/one.md "One.\n"]
 branch land/imp2 "Import two" [list src/tests.zig "test \"a\" {}\ntest \"two\" {}\n" src/two.zig "test \"two\" {}\n" changes/two.md "Two.\n"]
 
+set imp1 [g $wc rev-parse origin/land/imp1]
 lassign [dev lander check t origin/main origin/land/notest] rc out
 check "check: exit code of a range with no test" $rc 1
 check "check: the reason" [string match "*no test*" $out] 1
@@ -224,14 +230,16 @@ proc said {n} {
 lassign [dev lander once t] rc out
 check "pass 1: exit code" $rc 0
 check "pass 1: good is on main" [onMain src/b.zig] 1
-check "pass 1: both imports are on main" [list [onMain src/one.zig] [onMain src/two.zig]] {1 1}
-check "pass 1: the union of src/tests.zig" [g $wc show origin/main:src/tests.zig] "test \"a\" {}\ntest \"one\" {}\ntest \"two\" {}"
-check "pass 1: the branches that stay" [heads] {link notest}
+check "pass 1: the first import is on main" [list [onMain src/one.zig] [onMain src/two.zig]] {1 0}
+check "pass 1: the commit is on main as its author made it" [g $wc rev-parse origin/main^2] [g $wc rev-parse origin/main^{/^Import\ one}]
+check "pass 1: the commit is the tip of its branch" $imp1 [g $wc rev-parse origin/main^2]
+check "pass 1: the branches that stay" [heads] {imp2 link notest}
 check "pass 1: one LANDED line" [llength [events LANDED]] 1
-check "pass 1: two SKIP lines" [llength [events SKIP]] 2
+check "pass 1: three SKIP lines" [llength [events SKIP]] 3
 
 lassign [dev lander once t] rc out
-check "pass 2: no new SKIP line" [llength [events SKIP]] 2
+check "pass 2: no new SKIP line" [llength [events SKIP]] 3
+g $wc push -q origin :refs/heads/land/imp2
 if {$tcl_platform(platform) ne "windows"} {
     # Two passes give one comment, on the issue that the commit names.
     check "skip: one comment on the issue" [said 77] 1
@@ -242,14 +250,48 @@ if {$tcl_platform(platform) ne "windows"} {
 # 2. A branch with each commit on main already goes away.
 g $wc fetch -q origin
 g $wc checkout -q -B old origin/main~1
-g $wc cherry-pick origin/main >$null
+g $wc cherry-pick origin/main^2 >$null
 g $wc push -q -f origin old:refs/heads/land/old
 lassign [dev lander once t] rc out
 check "gone: the branch goes away" [heads] {link notest}
 check "gone: one GONE line" [llength [events GONE]] 1
 
-# 2b. A conflict of src/tests.zig where a side removes a line is no
-# union: the second branch stays.
+# 2a. The signatures. The branch stays while a commit has none, and also
+# while GitHub is silent, and then only the first one gets a comment.
+branch land/sign "Sign me\n\nPart of #79" [list changes/sign.md "S.\n"]
+set tip [g $wc rev-parse origin/land/sign]
+set env(DEV_LAND_FAKE_UNSIGNED) silent
+dev lander once t
+check "silence: no land" [list [onMain changes/sign.md] [said 79]] {0 0}
+set env(DEV_LAND_FAKE_UNSIGNED) [list "Sign me"]
+dev lander once t
+check "no signature: no land, and a comment" [list [onMain changes/sign.md] [expr {$tcl_platform(platform) eq "windows" ? 1 : [said 79]}]] {0 1}
+unset env(DEV_LAND_FAKE_UNSIGNED)
+set env(DEV_LAND_FAKE_MERGE) "the merge 0123456789 of GitHub has no valid signature"
+dev lander once t
+check "a bad merge of GitHub: no land" [onMain changes/sign.md] 0
+check "a bad merge of GitHub: a SKIP line says why" [llength [lsearch -all [events SKIP] *0123456789*]] 1
+unset env(DEV_LAND_FAKE_MERGE)
+dev lander once t
+check "signed: it lands as it is" [list [onMain changes/sign.md] [g $wc rev-parse origin/main^2]] [list 1 $tip]
+# A branch that took main in with a merge of its author lands too.
+branch land/later2 "Add more" [list changes/m1.md "M.\n"]
+branch land/before "Add before" [list changes/m2.md "M.\n"]
+g $wc push -q origin origin/land/later2:refs/heads/hold/later2 :refs/heads/land/later2
+dev lander once t
+g $wc fetch -q origin
+g $wc checkout -q -B work origin/hold/later2
+g $wc merge -q --no-edit origin/main
+g $wc push -q origin work:refs/heads/land/later2
+dev lander once t
+check "a branch with a merge of main lands" [list [onMain changes/m1.md] [g $wc rev-parse origin/main^2]] [list 1 [g $wc rev-parse work]]
+source [file join $top tools dev sign.tcl]
+set far [file join $tmp far]
+exec git init -q $far
+g $far remote add origin https://github.com/OWNER/REPO.git
+check "the stand-in works only with a folder as origin" [list [dev::sign::standIn $wc] [dev::sign::standIn $far]] {1 0}
+
+# 2b. Two branches that change the same lines: the second one stays.
 branch hold/imp4 "Import four" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\ntest \"two\" {}\ntest \"four\" {}\n" src/four.zig "test \"four\" {}\n" changes/four.md "Four.\n"]
 branch land/rename "Rename two" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\ntest \"2\" {}\n" changes/r.md "R.\n"]
 dev lander once t
@@ -344,8 +386,10 @@ foreach {why want} {
     "a new rule: /home/me" "a basic check fails"
     "frozen: no" ""
     "docs run pending" ""
-    "the rebase failed" ""
-    "conflict" "a conflict with main or with a branch before it in the queue"
+    "the merge failed" ""
+    "GitHub gives no answer" ""
+    "the merge 0123456789 of GitHub has other parents" "the merge 0123456789 of GitHub has other parents"
+    "conflict" "a conflict with main or with a branch before it in the queue: merge main into the branch, and sign that merge"
 } {
     check "public: $why" [dev::lander::publicWhy $why] $want
 }

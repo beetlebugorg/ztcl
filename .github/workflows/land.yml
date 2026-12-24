@@ -7,7 +7,7 @@ name: Land
 # The workflow and the dev tool always come from main: the workflow has
 # no trigger of a push, so a branch cannot change its own lander. Two
 # jobs:
-# - check, with no rights: ./dev lander once ztcl -check rebases and
+# - check, with no rights: ./dev lander once ztcl -check merges and
 #   checks each branch, and writes one verdict for each tip. The checks
 #   run tools of the branch (tools/check-repo.tcl, the table of checks),
 #   so this job pushes nothing and comments on nothing.

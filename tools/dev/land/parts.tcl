@@ -253,95 +253,6 @@ proc dev::land::repoName {wt} {
     return [file rootname [file tail [string trimright $url /]]]
 }
 
-# The text of stage N (1 the base, 2 main, 3 the branch) of a file with a
-# conflict, or "" when the stage does not exist.
-proc dev::land::stage {wt n f} {
-    if {[catch {exec git -C $wt show :$n:$f} text]} {return ""}
-    return $text
-}
-
-# The merge of the record of the suites (docs/dev/suite-counts*.tsv): the
-# larger count of each file, and a total of main plus the change of the
-# branch.
-proc dev::land::mergeCounts {base ours theirs} {
-    set rows [dict create]
-    set head ""
-    foreach {which text} [list base $base ours $ours theirs $theirs] {
-        foreach line [split $text \n] {
-            if {[string match #* $line]} {set head $line; continue}
-            set cols [split $line \t]
-            if {[llength $cols] < 2} continue
-            dict set rows [lindex $cols 0] $which [lrange $cols 1 end]
-        }
-    }
-    set out [list $head]
-    set total {}
-    foreach name [lsort [dict keys $rows]] {
-        set r [dict get $rows $name]
-        set o [expr {[dict exists $r ours] ? [dict get $r ours] : {}}]
-        set t [expr {[dict exists $r theirs] ? [dict get $r theirs] : {}}]
-        set b [expr {[dict exists $r base] ? [dict get $r base] : {}}]
-        set cols {}
-        for {set i 0} {$i < max([llength $o], [llength $t])} {incr i} {
-            set x [lindex $o $i]; set y [lindex $t $i]; set z [lindex $b $i]
-            foreach v {x y z} {if {![string is integer -strict [set $v]]} {set $v 0}}
-            lappend cols [expr {$name eq "total" ? $x + $y - $z : max($x, $y)}]
-        }
-        if {$name eq "total"} {set total $cols; continue}
-        lappend out [join [concat [list $name] $cols] \t]
-    }
-    if {[llength $total]} {lappend out [join [concat total $total] \t]}
-    join $out \n
-}
-
-# Resolves the conflicts of a rebase that the lander knows: tests that
-# both sides appended to a test file (it keeps both), and the record of
-# the suites. Gives the files with a conflict that it cannot resolve.
-proc dev::land::autoResolve {wt} {
-    set left {}
-    foreach f [split [exec git -C $wt diff --name-only --diff-filter=U] \n] {
-        if {$f eq ""} continue
-        if {[regexp {^docs/dev/suite-counts[^/]*\.tsv$} $f]} {
-            set text [mergeCounts [stage $wt 1 $f] [stage $wt 2 $f] [stage $wt 3 $f]]
-        } elseif {[regexp {^(src/tests\.zig|src/.*tests?\.zig|tests/.*)$} $f]} {
-            set tmp [file join [gitdir] dev-land merge]
-            file mkdir $tmp
-            foreach n {1 2 3} {dev::write [file join $tmp $n] "[stage $wt $n $f]\n"}
-            if {[catch {exec git merge-file -p --union [file join $tmp 2] [file join $tmp 1] [file join $tmp 3]} text]} {
-                lappend left $f
-                continue
-            }
-        } else {
-            lappend left $f
-            continue
-        }
-        dev::write [file join $wt $f] "$text\n"
-        exec git -C $wt add -- $f
-        puts "land: resolved the conflict in $f"
-    }
-    return $left
-}
-
-# Continues a rebase after its conflicts with autoResolve. Gives "" when
-# the rebase ends, else the files with a conflict that stay.
-proc dev::land::finishRebase {wt} {
-    for {set k 0} {$k < 100} {incr k} {
-        if {![file exists [exec git -C $wt rev-parse --git-path rebase-merge]]
-                && ![file exists [exec git -C $wt rev-parse --git-path rebase-apply]]} {return ""}
-        set left [autoResolve $wt]
-        if {[llength $left]} {return $left}
-        if {[catch {exec git -C $wt diff --cached --quiet}]} {
-            # The next stop of the rebase is a new conflict: the loop
-            # resolves it.
-            catch {exec -ignorestderr env GIT_EDITOR=true git -C $wt -c rerere.enabled=false rebase --continue}
-        } else {
-            # A commit with no change after the merge: main has it.
-            catch {exec -ignorestderr git -C $wt -c rerere.enabled=false rebase --skip}
-        }
-    }
-    return [list "(too many steps)"]
-}
-
 # The open milestone that ships next: of the open milestones with a
 # version name (v1.0.0-beta.19), the one with the nearest due date, else
 # the oldest one.
@@ -391,8 +302,9 @@ proc dev::land::autoFix {wt base failed} {
             continue
         }
         if {[exec git -C $wt status --porcelain --untracked-files=no] eq ""} continue
-        exec git -C $wt -c user.name=Jeremy\ Collins -c user.email=jeremy.collins@beetlebug.org commit -qam $message
-        puts "land: fixed $n: $message"
+        # Only the name of the check goes on: the author makes the commit.
+        exec git -C $wt checkout -q -- .
+        puts "land: a tool repairs $n: $message"
         lappend done $n
     }
     return $done
