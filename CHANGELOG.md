@@ -2,6 +2,135 @@
 
 ## Unreleased
 
+## v1.0.0-beta.29 (2026-12-24)
+
+This release moves ztcl closer to Tcl. The network commands and the modules
+hold up under load and low memory, and scripts written for Tcl 8.6 and 9.1 run
+with fewer surprises. A few changes alter how a program that worked in beta 28
+behaves: update now and read the next section if you read a reply right after a
+write, depend on the order of channel events, or pass an integer of more than
+64 bits.
+
+### Look at these in your own program
+
+- **A script that writes to a pipe or a socket and then reads the reply needs
+  `flush` or `-buffering line`**, as Tcl requires. Without it the write can sit
+  in the buffer while the read waits.
+- **Channel events run in Tcl's order.** A channel ready for both `readable`
+  and `writable` runs the handler added last first, and channel handlers run
+  before timers that are due. A script that leaned on the old order can behave
+  differently.
+- **An integer of more than 64 bits is an error.** `string repeat a
+  0xffffffffffffffff` gives `integer value too large to represent` in place of
+  a count of -1.
+- **`open FILE w 0600` reads the mode as octal now.** In beta 28 such a file
+  got mode 0110, so the program could not read its own file. A file that beta
+  28 made this way keeps the wrong mode: delete it, or set the mode once.
+
+### Closer to Tcl
+
+- **TclOO matches Tcl.** A program that uses TclOO with mixins, filters, and
+  destructors now runs as in Tcl 8.6 and 9.1; the changelog lists the fixes.
+- **Integers and indexes follow Tcl.** In Tcl 8.6 mode, counts such as `string
+  repeat` and `lrepeat` are a 32-bit C int, as in Tcl. `double()` of a huge
+  integer is `Inf`.
+- **Names and procs read as in tclsh.** A final `args` with a default value
+  collects the rest of the words, a name with extra colons such as `::a::::b`
+  resolves to `::a::b`, `info args` and `info body` work on a proc with an
+  execution trace, and a variable from `variable x` stays with its namespace.
+- **Channels and events match Tcl.** `fcopy` marks its channels busy while it
+  runs, and the write method of a `chan create` handler can write to its own
+  channel without losing or doubling bytes.
+- **Coroutines match Tcl.** A `yield` inside a call into a child interpreter
+  or inside a channel handler gives `cannot yield: C stack busy`. A coroutine
+  that deletes its own command ends at its next `yield` and runs its unset
+  traces.
+- **`file attributes -permissions` reads the set-user-ID and sticky letters**,
+  as in Tcl.
+- **`zlib` has Tcl's options and error messages**, including `-buffersize`
+  for `zlib gunzip` and the per-mode options of `zlib stream` and `zlib push`.
+
+### HTTP
+
+- **An `https` request through a proxy stays private from the proxy.**
+  `http::geturl` asks the proxy for a `CONNECT` tunnel and runs TLS with the
+  server inside it, so the proxy no longer sees the request. The certificate
+  check uses the server's name.
+- **A `-keepalive` request is never lost.** When a server closed a persistent
+  socket with requests waiting, one request could hang until its `-timeout`,
+  or for ever without one. Requests now keep their turn in order, a failed
+  request ends the ones behind it with `eof` as Tcl's manual says, and
+  `http::init` closes sockets that no request uses.
+- **`http` rejects a malformed reply.** A bad `Content-Length`, a bad chunk
+  size, or headers with no end now end the request with a clear error in place
+  of feeding framing into the body or filling memory. A header line has a
+  limit of 65,536 bytes, and all headers of one request a limit of 1 MiB. A
+  reply that ends too soon reports `eof` or `error` in place of `ok`, so a
+  script no longer treats a partial download as the whole file.
+- **Callbacks and headers behave.** `http::reset` and `unset` of a token work
+  inside `-progress` and `-handler`, a `-command` runs after a refused
+  connection, `-headers {Host NAME}` sends one `Host` header, and a URL path
+  may hold a letter outside ASCII, as in Tcl.
+
+### WebSocket
+
+- **`ztcl::websocket` follows RFC 6455.** A bad UTF-8 message or close reason
+  closes with code 1007, and an oversized control frame, a reserved bit, or a
+  stray message inside a fragment closes with code 1002. The receive queue has
+  a limit, so a peer can no longer fill memory, and `-onmessage` gets no
+  message after `close`. A silent client no longer holds a `vwait`, and the
+  handshake has a line and header-count limit.
+
+### Windows and platforms
+
+- **Drive paths and globbing on Windows match tclsh.** A root holds the drive
+  of its real folder, `glob` reads a drive letter and a dot-first name as
+  tclsh does, `platform::generic` names the system from `tcl_platform(os)`,
+  and zipfs reads a backslash as a separator. `clock format -locale system`
+  reads the date and time formats from the Control Panel.
+- **A command pipe on Windows writes CRLF**, as in Tcl, so `open |cmd` gives
+  the same bytes as tclsh.
+
+### Speed
+
+- **Several commands no longer slow down on large input.** `array unset` with
+  a pattern on an array with an unset trace, a loop of `binary scan` over one
+  long string in Tcl 9.1 mode, and the teardown of deeply nested objects now
+  grow with the size of the work rather than with its square or cube. `info
+  commands` for a single name is one lookup in place of a scan of every
+  command.
+
+### Reliability
+
+- **Modules error in place of crashing when memory runs out.** `ztcl::pdf`,
+  `ztcl::speech`, `ztcl::wasm`, sqlite, and the thread commands now report an
+  error and stay usable when an allocation fails, where before a script could
+  end the program.
+- **Fix wrong values from the JIT for linked variables.** On x86-64, a loop
+  that read a variable linked by `upvar`, `global`, `variable`, or `namespace
+  upvar` could give a wrong value. `math::bigfloat` of tcllib hit this at its
+  first square root. `--no-jit` was correct; the JIT now matches it.
+- **A memory limit counts only what a child still holds.** `interp limit
+  memory` could stop a child for a large value it had already dropped. It now
+  counts the live data.
+- **WebAssembly frees large values next to a big dict or array.** A page that
+  ran for a long time could use more and more memory, because a hash of a key
+  looked like the address of a large string and kept it alive.
+- **`socket -server` accepts one connection per event, as Tcl does.** A single
+  `vwait` no longer runs the accept script for several clients at once, and a
+  busy port no longer holds back timers and other channels.
+
+### Smaller changes
+
+- **The install page gives the newest release.** Its Linux command had pointed
+  at an old build.
+- **`ztcl --allow` suggests the right name** for a typo such as `files` or a
+  word such as `network`, and a missing script file reports "no such file or
+  directory".
+
+Each change has its own file in [changes/1.0.0-beta.29](https://github.com/beetlebugorg/ztcl/tree/main/changes/1.0.0-beta.29).
+
+
 ## v1.0.0-beta.28 (2026-12-23)
 
 This release corrects security faults in `http`, `--read-only` on macOS, and `interp create -capabilities`, and wrong results of `sqrt` and of comparisons with large integers in hot loops. It has fewer crashes and results closer to Tcl 9.1. `ztcl::dns resolve` is new.
