@@ -31,6 +31,7 @@ const timer = @import("../a64/timer.zig");
 const heap = @import("../heap.zig");
 const pool = @import("../pool.zig");
 const probe = @import("probe.zig");
+const linux = @import("linux.zig");
 
 pub const max_cores = 4;
 const stack_size = 256 * 1024;
@@ -175,6 +176,8 @@ export fn tclos_secondary_main(core: u64) callconv(.c) noreturn {
     _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
     while (true) {
         if (core == task_core and task_state.cmpxchgStrong(1, 2, .acq_rel, .monotonic) == null) task.run(task.ctx);
+        // Core 2 runs a program for Linux when there is one (`linux.zig`).
+        if (core == linux.core) linux.step();
         idle();
     }
 }

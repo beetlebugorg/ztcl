@@ -22,6 +22,7 @@ pub const fb = @import("fb.zig");
 pub const v3d = @import("v3d.zig");
 pub const qpu = @import("../../qpu/enc.zig");
 pub const smp = @import("smp.zig");
+pub const linux = @import("linux.zig");
 pub const pool = @import("../pool.zig");
 pub const sdio = @import("sdio.zig");
 pub const wifi = @import("wifi.zig");
@@ -115,7 +116,7 @@ pub fn halt(code: u32) noreturn {
     while (true) asm volatile ("wfe");
 }
 
-export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
+pub export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
     uart.direct();
     printf("tclos: {s} exception from {s}: ESR 0x{x} ELR 0x{x} FAR 0x{x}\n", .{ boot.kinds[index & 3], boot.groups[(index >> 2) & 3], esr, elr, far });
     halt(71);
