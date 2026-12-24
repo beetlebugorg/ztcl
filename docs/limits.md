@@ -54,7 +54,7 @@ The heap of an interpreter and its children never goes above twice the memory li
 
 - At the limit, the script stops with the error `the script used too much memory`.
 - The collector can move the point of the error between two runs. `--gc off` (Zig: `gc_on = false`) makes it exact.
-- `ztcl`: `--mem BYTES` (default 2 GiB). Zig: `Interp.mem_limit`. JS: `memLimit`.
+- `ztcl`: `--mem BYTES` (default 2 GiB). `--mem 64M` is 64 MiB: K, M, and G are units of 1,024, in each flag of a size. Zig: `Interp.mem_limit`. JS: `memLimit`.
 - `interp limit PATH memory` counts the pages of the heap that a child took. A child shares the heap and the collector of its parent by default, so its count can change with the garbage of the parent. An embedder gives each new child a heap of its own with `ztcl_set_child_heap(h, 1)` (Zig: `Interp.child_own_heap`): the count of such a child depends only on its own scripts, and values pass between the heaps as copies. `interp share` and `interp transfer` pass a channel between two heaps, and the handler of `chan create` or `chan push` runs in the interpreter that made it.
 - The process can hold up to 16 MiB more than the count of the heap. These are free pages of the heap that the interpreter keeps for its next pages, so a collection does not give them to the system and map them again. The count and the limit do not include them. Zig: `Interp.counter.spare.max` (0 gives each free page back at once).
 
@@ -155,7 +155,7 @@ With no capability on, the output of a script depends only on the script, its in
 ## Example
 
 ```sh
-ztcl --compute 1000000 --mem 67108864 --allow channels,file --root ./data script.tcl
+ztcl --compute 1000000 --mem 64M --allow channels,file --root ./data script.tcl
 ```
 
 In Zig:

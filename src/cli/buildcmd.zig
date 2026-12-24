@@ -110,7 +110,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             i += 1;
             var check: tcl.thread.Limits = .{};
             tcl.limitflags.parse(&check, arg, args[i]) catch {
-                try out.print("ztcl build: {s} needs a number: \"{s}\"\n", .{ arg, args[i] });
+                try out.print("ztcl build: {s} needs {s}: \"{s}\"\n", .{ arg, tcl.limitflags.need(arg), args[i] });
                 return 1;
             };
             nat.limits = if (nat.limits.len == 0) try std.fmt.allocPrint(a, "{s} {s}", .{ arg, args[i] }) else try std.fmt.allocPrint(a, "{s} {s} {s}", .{ nat.limits, arg, args[i] });
