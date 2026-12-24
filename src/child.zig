@@ -125,7 +125,9 @@ fn realMemLimit(to: *Interp) usize {
     return if (to.cancel_flags.load(.acquire) != 0) to.cancel_mem else to.mem_limit;
 }
 
-fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
+/// Not inline: `entry_sp` must be below the frame of the caller, which has
+/// the slot of the result (`interplimit.strayBytes`).
+noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     const real = from.compute_limit + from.lim_hold;
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
@@ -138,6 +140,7 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // interpreter runs with `active` 0, below `Interp.eval`.
     const back = open and (to.active > 0 or inTree(to, from));
     if (to.active == 0) {
+        to.entry_sp = @frameAddress();
         // A root interpreter with a compute limit that no `Interp.eval`
         // entered has no count yet: it starts from its saved count. With
         // no limit, the base of `maxInt` counts as it is.
@@ -197,10 +200,14 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.active -= 1;
     if (to.active == 0 and !s.rebased) to.cmd_saved = to.cmd_base -| real;
     limit.apply(from, real);
-    // The next call into the child runs on the same stack (ztcl#2624).
+    // The next call into the child runs on the same stack (ztcl#2624). The
+    // frame of the caller of this function is a part of it: the slot of the
+    // result keeps old pointers in the words that a small value does not set.
+    // So the stack gets its zeros after that frame ended (`scrubNative`).
     if (to.scrub_leave) {
         to.scrub_leave = false;
-        from.scrubCall();
+        from.scrub_level = Interp.scrub_all;
+        from.scrub_count +%= 1;
     }
     reap(to);
 }
@@ -866,6 +873,10 @@ fn destroyOnly(it: *Interp, name: []const u8) void {
         return;
     }
     release(child);
+    // An old copy of the command can keep this record. The next large
+    // block can get the memory of the child, and the address in the
+    // record then kept that block (ztcl#2630).
+    @memset(std.mem.asBytes(kv.value), 0);
 }
 
 /// Frees all children, for `deinit` and `reset`.

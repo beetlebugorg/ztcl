@@ -727,6 +727,9 @@ pub const Interp = struct {
     /// (`Heap.addOwner`). Null for the root. A pointer keeps the offsets
     /// of the fields that the JIT reads small.
     mem_own: ?*@import("../heap.zig").Owner = null,
+    /// The address of the native stack at the first call into this child
+    /// that still runs (`interplimit.strayBytes`).
+    entry_sp: usize = 0,
     /// The most bytes that the arena can hold. Above the limit, the
     /// next command or loop pass stops the script with an error, and
     /// `catch` cannot catch this error. Call `reset` to free the memory.
@@ -771,9 +774,17 @@ pub const Interp = struct {
     var_link_zeros: u32 = 0,
     /// The frames that calls can use again, linked by `next_free`.
     free_frames: ?*Frame = null,
-    /// A memory check ran since the last `scrubCall`.
-    scrub_due: bool = false,
-    /// A memory check ran since the last `child.leave` of this child.
+    /// The level of the frame of the last `scrubCall`. `scrubMark` sets it
+    /// to `scrub_all`. A call that ends in a frame of a lower level
+    /// (`scrubEnd`) has more old words on the native stack.
+    scrub_level: u32 = 0,
+    /// Counts the calls of `scrubMark` and of `scrubCall`. A native
+    /// command such as `my` runs a body at the level of its caller, or a
+    /// child, so `scrub_level` does not show that its frames have old words.
+    scrub_count: u32 = 0,
+    /// The address of the native stack at the last `scrubCall`.
+    scrub_at: usize = 0,
+    /// `scrubMark` ran since the last `child.leave` of this child.
     scrub_leave: bool = false,
     /// The result of the last command, or the error message.
     result: Value = Value.empty,
@@ -1303,6 +1314,10 @@ pub const Interp = struct {
     pub const scrubBase = limits_part.scrubBase;
     pub const scrubStack = limits_part.scrubStack;
     pub const scrubCall = limits_part.scrubCall;
+    pub const scrubEnd = limits_part.scrubEnd;
+    pub const scrubMark = limits_part.scrubMark;
+    pub const scrubNative = limits_part.scrubNative;
+    pub const scrub_all = std.math.maxInt(u32);
     pub const memPointBody = limits_part.memPointBody;
     pub const memError = limits_part.memError;
     pub const memCheck = limits_part.memCheck;

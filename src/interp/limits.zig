@@ -117,8 +117,33 @@ pub inline fn scrubBase(it: *Interp) void {
     if (host_margin + scrub_bytes < it.max_native) scrubStack();
 }
 
-/// Writes zeros on the native stack that a call that ended used, and
-/// clears `scrub_due` (`callProcEnd`). `scrubCold` writes the most of
+/// Marks the native stack for `scrubEnd`, `scrubNative`, and `child.leave`:
+/// the calls that run now leave old pointers there. A memory check does it,
+/// and each MiB that a child with a memory limit takes (`Heap.grow_fn`). A
+/// call can end with a big value and no check, and the check of a later call
+/// then found the old pointer (ztcl#2630).
+pub fn scrubMark(ctx: *anyopaque) void {
+    const it: *Interp = @ptrCast(@alignCast(ctx));
+    it.scrub_level = Interp.scrub_all;
+    it.scrub_count +%= 1;
+    it.scrub_leave = true;
+}
+
+/// The end of a call, in the function that made it: writes zeros on the
+/// native stack that the call used, when `scrubMark` ran in it. A
+/// deeper call that ended first cleaned only the stack below itself, so
+/// each level on the way out needs this one time (ztcl#2624).
+pub inline fn scrubEnd(it: *Interp) void {
+    if (it.scrub_level > it.frame.level) it.scrubCall();
+}
+
+/// `scrubEnd` for a native command. `count` is the `scrub_count` from
+/// before the command.
+pub inline fn scrubNative(it: *Interp, count: u32) void {
+    if (it.scrub_count != count) it.scrubCall();
+}
+
+/// Writes zeros on the native stack that a call that ended used. `scrubCold` writes the most of
 /// them, but its own frame and its saved registers cover the first words
 /// below the caller, and an old word stays in a slot there that it does
 /// not use. So `scrubTop` then writes zeros on those words with no frame
@@ -130,10 +155,18 @@ pub inline fn scrubCall(it: *Interp) void {
 /// Gives false when it wrote no zeros: the stack has no room for them.
 noinline fn scrubCold(it: *Interp) bool {
     @branchHint(.cold);
-    it.scrub_due = false;
+    const first = it.scrub_level == Interp.scrub_all;
+    it.scrub_level = it.frame.level;
+    it.scrub_count +%= 1;
     if (comptime @import("builtin").cpu.arch.isWasm()) return false;
-    if (it.native_base -| @frameAddress() + scrub_bytes >= it.max_native) return false;
-    scrubStack();
+    const here = @frameAddress();
+    // The stack below the last place is clean, so a deep recursion that
+    // ends writes each part one time. A place on another stack, or one
+    // above this frame, gives a large length and so the full size.
+    const len = if (first) scrub_bytes else @min(here -% it.scrub_at +| host_margin, scrub_bytes);
+    it.scrub_at = here;
+    if (it.native_base -| here + scrub_bytes >= it.max_native) return false;
+    scrubPart(len);
     return true;
 }
 
@@ -165,12 +198,17 @@ pub noinline fn scrubStack() void {
     @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
 }
 
+/// `scrubStack` for only the last `len` bytes, the ones next to the caller.
+noinline fn scrubPart(len: usize) void {
+    var buf: [scrub_bytes]u8 = undefined;
+    @memset(@as([*]volatile u8, &buf)[scrub_bytes - len .. scrub_bytes], 0);
+}
+
 pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     @branchHint(.cold);
     const heap_mod = @import("../heap.zig");
     const h = it.heap;
-    it.scrub_due = true;
-    it.scrub_leave = true;
+    scrubMark(it);
     var root = it;
     while (root.parent) |p| root = p;
     if (it.meter != null) @import("../meter.zig").sync(it);
@@ -200,6 +238,7 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
             // the heap would else collect again after 1 MiB (#2518).
             if (collected) next = c.used +| @max(h.threshold -| h.live_bytes, 1 << 20);
             if (collected and c.used <= hroot.mem_limit) c.over_start = false;
+            if (collected) @import("../interplimit.zig").strayBytes(it);
         }
     }
     // A precise build that waits for a clean safe point keeps `trip`
