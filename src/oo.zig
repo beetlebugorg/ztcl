@@ -1853,7 +1853,7 @@ fn usage(it: *Interp, call: *const Call, p: *const interp.Proc) Error {
     for (p.params) |prm| {
         if (prm.default != null) try out.print(a, " ?{s}?", .{prm.name}) else try out.print(a, " {s}", .{prm.name});
     }
-    if (p.has_args) try out.appendSlice(a, " ?arg ...?");
+    try out.appendSlice(a, try it.restUsage(p));
     try out.append(a, '"');
     it.result = .{ .str = out.items };
     it.err.code = .{ .str = "TCL WRONGARGS" };
