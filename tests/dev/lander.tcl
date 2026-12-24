@@ -417,6 +417,7 @@ foreach {why want} {
     "the checks do not load: couldn't read file \"/home/me/x\"" "the checks of tools/dev/checks do not load"
     "the author of 12ab is Me <me@example.org>, not You <you@example.org>" "the author of a commit is not the owner"
     "a new rule: /home/me" "a basic check fails"
+    "src/heap.zig has 2162 lines, more than 2136: split it by concern (docs/dev/architecture.md)" "src/heap.zig has 2162 lines, more than 2136: split it by concern (docs/dev/architecture.md)"
     "frozen: no" ""
     "docs run pending" ""
     "the merge failed" ""

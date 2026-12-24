@@ -383,6 +383,8 @@ proc dev::lander::publicWhy {why} {
         "no docs or changes/ entry" *
         "no entry in docs/reference/ for *" *
         "no copyright line before the SPDX line: *" *
+        "src/* has * lines, more than *" *
+        "the row of src/* in file-size.tsv goes up from *" *
         "* is not in docs/site/fm/pages.fm" *
         "adds a symbolic link" *
         "adds a cache or zig-out" *
