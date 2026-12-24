@@ -7,11 +7,13 @@
 # main has the signature of its author. GitHub makes the merge and signs it, on
 # a branch lander/N of its own, so the lander has no key. The merge counts only
 # when its parents are the last one and the branch, GitHub signed it, and its
-# tree is the tree that the checks saw.
+# tree is the tree of the merge of this lander.
 #
-# An error has one of two codes:
-#   LAND ASK    GitHub gives no answer: the branch waits for the next pass
-#   LAND MERGE  the merge is not right: the author hears of it
+# An error has one of three codes:
+#   LAND ASK     GitHub gives no answer: the branch waits for the next pass
+#   LAND MERGE   the merge is not right: the author hears of it
+#   LAND RIGHTS  GitHub refuses the request, such as a token with no right to
+#                merge: waiting does not help, so the lander stops and says it
 
 namespace eval dev::sign {}
 
@@ -30,10 +32,13 @@ proc dev::sign::slug {dir} {
 
 # The answer of GitHub to `gh api ARGS`.
 proc dev::sign::ask {args} {
-    if {[catch {exec gh api {*}$args 2>@1} got]} {
-        return -code error -errorcode {LAND ASK} "GitHub gives no answer"
+    if {![catch {exec gh api {*}$args 2>@1} got]} {return $got}
+    # A limit of requests passes by itself.
+    if {[regexp {HTTP (4\d\d)} $got -> code] && $code ni {408 429} && ![string match -nocase "*rate limit*" $got]} {
+        if {$code eq "409"} {return -code error -errorcode {LAND MERGE} "GitHub made no merge of the branch: a conflict"}
+        return -code error -errorcode {LAND RIGHTS} "GitHub refuses the request ($code): [string range [string map {\n { }} $got] 0 200]"
     }
-    return $got
+    return -code error -errorcode {LAND ASK} "GitHub gives no answer"
 }
 
 # The commits base..commit with no valid signature, as {SHA WHY}. The committer

@@ -289,6 +289,31 @@ source [file join $top tools dev sign.tcl]
 set far [file join $tmp far]
 exec git init -q $far
 g $far remote add origin https://github.com/OWNER/REPO.git
+if {$tcl_platform(platform) ne "windows"} {
+    # What an error of gh means: no right stops the lander, silence waits.
+    g $far config user.name Test
+    g $far config user.email test@example.org
+    g $far commit -q --allow-empty -m One
+    set one [g $far rev-parse HEAD]
+    g $far commit -q --allow-empty -m Two
+    set was $env(PATH)
+    foreach {text code} {
+        "gh: Resource not accessible by integration (HTTP 403)" {LAND RIGHTS}
+        "gh: Not Found (HTTP 404)" {LAND RIGHTS}
+        "gh: API rate limit exceeded (HTTP 403)" {LAND ASK}
+        "gh: Bad Gateway (HTTP 502)" {LAND ASK}
+        "error connecting to api.github.com" {LAND ASK}
+        "gh: Merge conflict (HTTP 409)" {LAND MERGE}
+    } {
+        wfile $tmp/bad/gh "#!/bin/sh\necho '$text' >&2\nexit 1\n"
+        file attributes $tmp/bad/gh -permissions 0755
+        set env(PATH) $tmp/bad:$was
+        catch {dev::sign::unsigned $far $one HEAD} - o1
+        catch {dev::sign::merged $far [list [list land/x HEAD]] $one} - o2
+        check "gh says $text" [list [dict get $o1 -errorcode] [dict get $o2 -errorcode]] [list $code $code]
+    }
+    set env(PATH) $was
+}
 check "the stand-in works only with a folder as origin" [list [dev::sign::standIn $wc] [dev::sign::standIn $far]] {1 0}
 
 # 2b. Two branches that change the same lines: the second one stays.
