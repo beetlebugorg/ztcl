@@ -97,7 +97,7 @@ ZTCL STRIPPED regexp regexp
 "switch -regexp" is not in this build: the build left out the feature regexp (rebuild with --keep regexp)
 ```
 
-The error code is `ZTCL STRIPPED feature command`. A command of a capability that the program does not have gives the usual error, `invalid command name "clock"`, as in a build with no strip.
+The error code is `ZTCL STRIPPED feature command`. A command of a capability that the program does not have gives the usual error, `invalid command name "socket"`, as in a build with no strip.
 
 ## Check the result
 

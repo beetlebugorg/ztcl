@@ -24,11 +24,10 @@
 #       OUT/NAME/ztcl (ztcl.exe on Windows).
 #   tclsh tools/release/runtimes.tcl pack VERSION RUNTIMES DIST
 #       writes DIST/ztcl-runtime-VERSION-NAME.gz for each folder of
-#       RUNTIMES (for an SDK, of a zip of the folder), the manifest
-#       DIST/ztcl-runtimes-VERSION.json, and its signature with
-#       tools/vm-guest/sign.zig and the secret key of
-#       ZTK_RUNTIME_SIGNING_KEY. The form of the manifest is the one of
-#       src/cli/release.zig.
+#       RUNTIMES (for an SDK, of a zip of the folder), and the manifest
+#       DIST/ztcl-runtimes-VERSION.json in the form of
+#       src/cli/release.zig. It writes no signature: the owner signs the
+#       manifest with tools/release/sign.tcl.
 #
 # It needs zig, gzip, zip, and sha256sum (or shasum on macOS).
 # Exit status: 1 on a missing file, 2 on a wrong call.
@@ -182,7 +181,6 @@ Libs: -L\${libdir} -lztcl-speech
         }
         set manifest $dist/ztcl-runtimes-$version.json
         writeFile $manifest "{\"version\":\"$version\",\"runtimes\":\[[join $entries ,]\]}"
-        run zig run tools/vm-guest/sign.zig -- $manifest
     }
     default usage
 }

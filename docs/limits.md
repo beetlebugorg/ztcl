@@ -21,21 +21,24 @@ The nearest feature of Tcl is `interp limit PATH commands`. The compute limit al
 - Zig: `Interp.compute_limit`, the units that are left.
 - JS: the option `computeLimit`.
 
-For example, this script uses 28 compute units:
+For example, `--report` shows the compute units of this script:
 
+<!-- console: mem= peak= -->
 ```console
 $ cat sum.tcl
 set s 0
 foreach x {1 2 3 4 5 6 7 8 9 10} {incr s $x}
 puts $s
 $ ztcl --report sum.tcl
-report compute=28 mem=547928 peak=547928
+report compute=26 mem=224344 peak=225824
+gc collections=0
 55
 $ ztcl --compute 20 sum.tcl
 sum.tcl:2: compute limit reached
+...
 ```
 
-A sort of a list of 100,000 elements uses about 28,000 units, most of them for the data.
+A sort of a list of 100,000 elements uses about 26,600 units, most of them for the data.
 
 Try it here. The loop below has no end, and the compute limit stops it. The gauge shows the compute units as they count. Change the limit and the loop runs again. The gauge runs in the same interpreter as the loop, so its count includes the work of the gauge.
 
@@ -62,7 +65,7 @@ Nesting limits also protect the native stack: the recursion limit of Tcl, 1000 l
 
 ## Capabilities
 
-The default interpreter has no command that reaches the host. `puts` writes to a callback of your program. Turn on a capability with `--allow NAME,NAME` in the `ztcl` program, or with `Interp.allow` in Zig.
+The default interpreter has no command that reaches the host. `puts` writes to a callback of your program. Turn on a capability with `--allow NAME,NAME` in the `ztcl` program, or with `Interp.allow` in Zig. The `ztcl` program and a program of `ztcl build` have `clock` and `event` by default, and `ztcl --deny clock,event` turns them off.
 
 | Capability | Commands | Policy of the host |
 |---|---|---|

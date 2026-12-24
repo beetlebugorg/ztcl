@@ -63,7 +63,8 @@ puts [fib 20]
 $ ztcl fib.tcl
 6765
 $ ztcl --compute 1000 fib.tcl
-fib.tcl:2: compute limit reached
+fib.tcl:5: compute limit reached
+...
 ```
 
 ## Documentation

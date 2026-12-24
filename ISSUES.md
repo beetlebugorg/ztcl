@@ -65,7 +65,7 @@ Say what you read first: the page of the docs, the command reference, or the exa
 
 ## Trusted people
 
-The file `.github/VOUCHED.td` lists the people whom the owner trusts, in the format of [vouch](https://github.com/mitchellh/vouch). The same list is in both repositories.
+The file `.github/VOUCHED.td` lists the people whom the owner trusts, in the format of [vouch](https://github.com/mitchellh/vouch). The same list is in both repositories. A person can also be trusted in one project alone, by the list of that project: Lookout Marine has its own.
 
 - An issue from a vouched person gets the label **vouched**. The coordinator triages it as usual, and the work starts with no approval of the owner.
 - The issue of a denounced person is closed.

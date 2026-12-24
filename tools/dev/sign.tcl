@@ -3,15 +3,14 @@
 #
 # The signatures of the commits that land, for ./dev land and ./dev lander.
 #
-# A lander merges a branch and never makes a commit again, so each commit on
-# main has the signature of its author. GitHub makes the merge and signs it, on
-# a branch lander/N of its own, so the lander has no key. The merge counts only
-# when its parents are the last one and the branch, GitHub signed it, and its
-# tree is the tree of the merge of this lander.
+# The lander moves main forward to the tip of a branch and never makes a commit,
+# so each commit on main keeps the signature of its author. It lands one branch
+# at a time, and the tip sits on the newest main, so the push is a fast-forward.
+# The lander has no key, and signs nothing.
 #
 # An error has one of three codes:
 #   LAND ASK     GitHub gives no answer: the branch waits for the next pass
-#   LAND MERGE   the merge is not right: the author hears of it
+#   LAND MERGE   the branch cannot fast-forward main: the author hears of it
 #   LAND RIGHTS  GitHub refuses the request, such as a token with no right to
 #                merge: waiting does not help, so the lander stops and says it
 
@@ -82,34 +81,23 @@ proc dev::sign::merge {dir name commit} {
     return [expr {[llength $left] ? $left : "?"}]
 }
 
-# Lets GitHub merge the ITEMS, a list of {NAME COMMIT}, into BASE, one after the
-# other, and gives the last merge. DIR has the merges that the checks saw. Main
-# does not change here.
+# Fast-forwards main to the tip of one branch: the lander makes no commit, so
+# each commit on main keeps the signature of its author. ITEMS is a list of one
+# {NAME COMMIT}, and BASE is origin/main, an ancestor of the tip, so the push
+# moves main forward with no merge. DIR holds the merge the checks saw, whose
+# tree equals the tip's tree. More than one branch at a time, or a branch that
+# is not on the newest main, cannot fast-forward: the author brings their own
+# commits onto the newest main.
 proc dev::sign::merged {dir items base} {
-    if {[standIn $dir]} {
-        if {[info exists ::env(DEV_LAND_FAKE_MERGE)]} {return -code error -errorcode {LAND MERGE} $::env(DEV_LAND_FAKE_MERGE)}
-        return [exec git -C $dir rev-parse HEAD]
+    if {[llength $items] != 1} {
+        return -code error -errorcode {LAND MERGE} "the lander lands one branch at a time: land one land/ branch, and the next in the pass after it"
     }
-    set slug [slug $dir]
-    set q lander/[clock milliseconds]-[pid]
-    ask -X POST repos/$slug/git/refs -f ref=refs/heads/$q -f sha=$base --jq .object.sha
-    try {
-        set at $base
-        foreach item $items {
-            lassign $item name commit
-            set sha [ask -X POST repos/$slug/merges -f base=$q -f head=$commit -f commit_message=[message $dir $name $commit] --jq .sha]
-            set short [string range $sha 0 9]
-            if {![regexp {^[0-9a-f]{40}$} $sha]} {return -code error -errorcode {LAND MERGE} "GitHub made no merge of [string range $commit 0 9]"}
-            if {[catch {exec git -C $dir fetch -q origin $sha 2>@1}]} {return -code error -errorcode {LAND ASK} "GitHub gives no answer"}
-            # Only a merge of these two, in this order: the first parents are
-            # the list of the lands.
-            if {[exec git -C $dir log -1 --format=%P $sha] ne "$at $commit"} {return -code error -errorcode {LAND MERGE} "the merge $short of GitHub has other parents"}
-            if {[ask repos/$slug/commits/$sha --jq .commit.verification.verified] ne "true"} {return -code error -errorcode {LAND MERGE} "the merge $short of GitHub has no valid signature"}
-            set at $sha
-        }
-        if {[exec git -C $dir rev-parse $at^{tree}] ne [exec git -C $dir rev-parse HEAD^{tree}]} {return -code error -errorcode {LAND MERGE} "the merge $short of GitHub has another tree than the checks saw"}
-        return $at
-    } finally {
-        catch {exec gh api -X DELETE repos/$slug/git/refs/heads/$q 2>@1}
+    lassign [lindex $items 0] name commit
+    if {[catch {exec git -C $dir merge-base --is-ancestor $base $commit}]} {
+        return -code error -errorcode {LAND MERGE} "`$name` is not on the newest main: put your own commits on top of it, by a rebase or a signed merge of origin/main into the branch, and push it again"
     }
+    if {[exec git -C $dir rev-parse $commit^{tree}] ne [exec git -C $dir rev-parse HEAD^{tree}]} {
+        return -code error -errorcode {LAND MERGE} "`$name` does not fast-forward to the tree the checks saw: put your own commits on the newest main and push it again"
+    }
+    return $commit
 }
