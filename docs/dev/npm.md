@@ -27,7 +27,7 @@ The same import works in a bundler, in Node.js 22.3 or later, and from a CDN wit
 | `npm/NOTICE` | The third-party notices of `ztcl.wasm`. The package also has `LICENSE` and `licenses/`. |
 | `npm/build.mjs` | Puts the files of the package in `zig-out/npm`. |
 | `npm/test/run.mjs` | Packs the package and tests the tarball. |
-| `.github/workflows/npm.yml` | Tests the package on each pull request, and publishes it on a version tag. |
+| `.github/workflows/npm.yml` | Tests the package on a run by hand, and stages it on npm after the publish of a signed release. |
 
 ## Build and test
 
@@ -53,7 +53,7 @@ Each version goes to the `latest` dist-tag, also an `-alpha` or `-beta` version.
 
 ## Publish
 
-`.github/workflows/npm.yml` runs on each push of a version tag. It builds `ztcl.wasm`, runs the package tests, and runs `npm publish`. The publish uses npm trusted publishing. GitHub Actions gives npm a short OIDC token, and npm adds a provenance statement to the version. The repository has no long-lived npm token.
+`.github/workflows/npm.yml` runs after the publish of a signed release: `release.yml` starts it with the tag ([Release process](release.md#the-gate-the-signature-and-the-approval-of-the-owner)). It checks the signature of the release, builds `ztcl.wasm`, runs the package tests, and runs `npm publish`. The publish uses npm trusted publishing. GitHub Actions gives npm a short OIDC token, and npm adds a provenance statement to the version. The repository has no long-lived npm token.
 
 ### Staged publishing
 
@@ -67,7 +67,7 @@ The workflow stages each release with `npm stage publish`. A staged version is n
    - Repository: `ztcl`
    - Workflow filename: `npm.yml`
    - Environment name: `npm`
-3. Push a version tag, for example `git tag v0.2.0-beta && git push origin v0.2.0-beta`. The `npm` workflow publishes the version.
+3. Publish a signed release. The `npm` workflow stages the version.
 
 A new trusted publisher must publish within 2 days, or the configuration expires.
 
@@ -77,7 +77,7 @@ The npm docs set up a trusted publisher in the settings of a package. These docs
 
 1. On npmjs.com, make a granular access token with read and write access to the `beetlebug` organization. Give it a short expiry.
 2. In the repository settings on GitHub, add the secret `NPM_TOKEN` with the token. Add it in the environment `npm`, or as a repository secret.
-3. Push the tag. The workflow publishes with the token, with provenance.
+3. Publish the signed release. The workflow publishes with the token, with provenance.
 4. Add the trusted publisher (step 2 above).
 5. Delete the `NPM_TOKEN` secret, and revoke the token on npmjs.com.
 6. In the package settings, under Publishing access, select "Require two-factor authentication and disallow tokens". Trusted publishing continues to work with this setting.
