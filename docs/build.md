@@ -102,7 +102,7 @@ $ ./look
 |---|---|
 | `--allow LIST` | The capabilities of the program, with the names of `ztcl --allow` (see [Limits and capabilities](limits.md)). `embedded` is always on. |
 | `--read-only A,B` | The host folders that `file` and channels read at run time, and nothing else: each write and each other path gives "permission denied" ([Limits](limits.md#read-only-folders)). Linux and macOS. |
-| `--root PATH` | The root folder of `file` and channels at run time, a jail that `..` and symlinks cannot leave. Without it, a program with `file` uses the real paths of the host, as the `ztcl` program does. |
+| `--root PATH` | The root folder of `file` and channels at run time, a jail that `..` and symlinks cannot leave. Without it, a program with `file` uses the real paths of the host, as the `ztcl` program does. A program with `channels` and no `file` reads and writes its standard streams and its own files, and opens no file of the host. |
 | `--threads N` and the other limit flags of threads | The limits of the threads of the program, with the meaning of the flags of `ztcl` (see [Threads](threads.md)). They go into the manifest as one `limits` line, and the program starts with them. |
 | `--no-jit` | Turns the JIT off. The JIT is on by default on a target with a JIT. |
 | `--aot` | Compiles the procs to machine code in the runtime, with the JIT off for the rest (see [Compiled code](#compiled-code)). |

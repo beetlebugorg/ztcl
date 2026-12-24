@@ -1,0 +1,1 @@
+- **The hint for a built program with `channels` alone**: a program of `ztcl build --allow channels` opens no file of the host, and it said only "the embedder gave no root folder". Now a line after the error names what is missing: `--allow file,channels`. What the program can reach is the same as before.

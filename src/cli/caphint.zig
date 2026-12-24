@@ -32,7 +32,12 @@
 //!       a file outside the program needs the capability channels: build the program with --allow file,channels
 //!
 //! The line names `file` too: a program gets the paths of the host only
-//! with `file` (`runPayload` of main.zig).
+//! with `file` (`runPayload` of main.zig). A program with `channels` alone
+//! and no `--root` gets that line as well, after the message of a missing
+//! root folder:
+//!
+//!     the embedder gave no root folder
+//!       a file outside the program needs the capability file: build the program with --allow file,channels
 //!
 //! `hint` finds the capability with interpreters of its own: one for each
 //! capability, with only that one on, and a look for the command. So the
@@ -111,12 +116,14 @@ fn hint(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, from: Fro
 /// capability is off. The commands of channels start the message with
 /// "couldn't", and the commands of `file` with "could not".
 fn outsideOf(msg: []const u8, capabilities: u64) ?[]const u8 {
-    if (!std.mem.endsWith(u8, msg, "\": permission denied")) return null;
     const on = struct {
         fn f(caps: u64, c: Capability) bool {
             return caps & @backingInt(c) != 0;
         }
     }.f;
+    // `channels` alone gives no path of the host to a program.
+    if (std.mem.eql(u8, msg, "the embedder gave no root folder") and on(capabilities, .channels) and !on(capabilities, .file)) return "file";
+    if (!std.mem.endsWith(u8, msg, "\": permission denied")) return null;
     if (std.mem.startsWith(u8, msg, "couldn't ") and !on(capabilities, .channels)) return "channels";
     if (std.mem.startsWith(u8, msg, "could not ") and !on(capabilities, .file)) return "file";
     return null;
@@ -157,7 +164,8 @@ pub fn lineFor(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, ca
         return std.fmt.allocPrint(a, "  env needs the capability env: {s} --allow env", .{from.verb()}) catch null;
     }
     if (from == .built) if (outsideOf(msg, capabilities)) |cap| {
-        const list = if (std.mem.eql(u8, cap, "file")) "file" else "file,channels";
+        const only_file = std.mem.eql(u8, cap, "file") and capabilities & @backingInt(Capability.channels) == 0;
+        const list = if (only_file) "file" else "file,channels";
         return std.fmt.allocPrint(a, "  a file outside the program needs the capability {s}: build the program with --allow {s}", .{ cap, list }) catch null;
     };
     if (hint(a, gpa, msg, from) catch null) |l| return l;
@@ -296,6 +304,12 @@ test "caphint: the array env and the command exit" {
     const denied = "couldn't open \"access.log\": permission denied";
     try std.testing.expectEqualStrings("  a file outside the program needs the capability channels: build the program with --allow file,channels", lineFor(a, gpa, denied, 0, .built).?);
     try std.testing.expect(std.mem.endsWith(u8, lineFor(a, gpa, "could not read \"x\": permission denied", 0, .built).?, "--allow file"));
+    // `channels` alone: no path of the host, and the error has no path.
+    const no_root = "the embedder gave no root folder";
+    const chans = @backingInt(Capability.channels);
+    try std.testing.expectEqualStrings("  a file outside the program needs the capability file: build the program with --allow file,channels", lineFor(a, gpa, no_root, chans, .built).?);
+    try std.testing.expect(lineFor(a, gpa, no_root, chans | @backingInt(Capability.file), .built) == null);
+    try std.testing.expect(lineFor(a, gpa, no_root, chans, .script) == null);
     // The capability is on, so the system gave the error. A script of ztcl has host paths.
     try std.testing.expect(lineFor(a, gpa, denied, @backingInt(Capability.channels), .built) == null);
     try std.testing.expect(lineFor(a, gpa, denied, 0, .script) == null);
