@@ -1712,7 +1712,7 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     // one frame (`uk/wait.zig`).
     const reader = if (comptime thread.uk) ukPumpOn(&c) else std.Thread.spawn(.{}, childReader, .{&c}) catch return 2;
     const r = if (st.script.len > 0) probe.evalDebug(&x, st.script) else thread.topScope(&x, thread.waitLoop, .{&x});
-    if (r) |_| {} else |e| thread.endError(w, &x, e);
+    if (r) |_| {} else |e| thread.endError(w, &x, e, st.script.len > 0);
     // The counts of the child for the meter of the parent.
     meter_mod.sync(&x);
     var counts: [meter_mod.Counts.frame_len]u8 = undefined;
