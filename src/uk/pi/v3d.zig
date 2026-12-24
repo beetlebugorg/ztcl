@@ -711,7 +711,8 @@ pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: 
     tileLines(.clean_invalidate, pixels, width, height, tiles);
     if (!start(bus(pixels), width, height, clear, n, tiles, false)) {
         pending_t0 = null;
-        jobFailed("a tile job of the V3D failed");
+        // The sorter of the tiles did not end: the render never started.
+        jobFailed(stuckText("the sorter of a tile job of the V3D did not end"));
         return false;
     }
     return true;
@@ -726,17 +727,24 @@ pub fn waitTiles() bool {
     // After: a drop of the lines that a prefetch can have read meanwhile.
     tileLines(.invalidate, pending_pixels, pending_width, pending_height, pending_tiles[0..pending_n]);
     if (!ok) {
-        var w = std.Io.Writer.fixed(&fail_buf);
-        w.print("a tile job of the V3D did not end: items of each program", .{}) catch {};
-        for (job_counts[0..@min(programs, job_counts.len)]) |c| w.print(" {d}", .{c}) catch {};
-        w.print("; ct0cs {x} ct1cs {x} ct1ca {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x} srqcs {x} fdbg {x} {x} {x} {x}", .{ stuck[0], stuck[1], stuck[3], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8], stuck[9], stuck[10], stuck[11], stuck[12], stuck[13] }) catch {};
-        jobFailed(w.buffered());
+        jobFailed(stuckText("a tile job of the V3D did not end"));
         return false;
     }
     again.good();
     jobs += 1;
     last_us = timer.monoNow(null) - t0;
     return true;
+}
+
+/// START, the count of items of each program of the job, and the state
+/// registers at the moment when the job was stopped (`stuck`). A read of
+/// the registers after that shows a V3D that the driver has reset.
+fn stuckText(start_text: []const u8) []const u8 {
+    var w = std.Io.Writer.fixed(&fail_buf);
+    w.print("{s}: items of each program", .{start_text}) catch {};
+    for (job_counts[0..@min(programs, job_counts.len)]) |c| w.print(" {d}", .{c}) catch {};
+    w.print("; ct0cs {x} ct1cs {x} ct0ca {x} ct1ca {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x} srqcs {x} fdbg {x} {x} {x} {x}", .{ stuck[0], stuck[1], stuck[2], stuck[3], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8], stuck[9], stuck[10], stuck[11], stuck[12], stuck[13] }) catch {};
+    return w.buffered();
 }
 
 /// The state registers of the V3D at the last job that did not end:
