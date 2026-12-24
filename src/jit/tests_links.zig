@@ -6,7 +6,8 @@
 
 const std = @import("std");
 const jit = @import("../jit.zig");
-const runModeOpts = @import("tests.zig").runModeOpts;
+const tests = @import("tests.zig");
+const runModeOpts = tests.runModeOpts;
 const testing = std.testing;
 
 test "a variable with a link keeps its value after a loop that tests its length (ztcl#2631)" {
@@ -25,4 +26,19 @@ test "a variable with a link keeps its value after a loop that tests its length 
         defer got.deinit();
         try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
     }
+}
+
+test "tier 2: a loop with a store to another name of its list, its counter, or its end stays in tier 1 (ztcl#2631)" {
+    if (!jit.built) return error.SkipZigTest;
+    const it = try tests.newInterp();
+    defer tests.freeInterp(it);
+    try tests.defineProcs(it, "proc m {l n d} { for {set i 0} {$i < $n} {incr i} { set x [lindex $l $i]; if {$i == 9} { set b $d } } }");
+    var p = (try tests.planOf(it, "m", &.{ .{ "i", .int }, .{ "n", .int } })).?;
+    defer p.deinit();
+    // The entry compares the cells of `b` and `x` with the cells of the
+    // counter, the end, and `l`.
+    try testing.expectEqual(1, p.bounded.len);
+    try testing.expectEqual(3, p.fixed.len);
+    try testing.expectEqual(2, p.stored.len);
+    try testing.expect(p.untraced);
 }
