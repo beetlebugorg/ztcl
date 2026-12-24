@@ -113,6 +113,9 @@ const no_el0: u64 = 1 << 60 | 1 << 61;
 /// Block bits for the memory of the program: EL0 and EL1 read and write.
 const el0: u64 = 1 << 6;
 
+/// The memory that the app always has beside the program
+pub const for_the_app = 32 << 20;
+
 /// The memory of the program, at the addresses of the program. It is in blocks
 /// from anywhere in the heap, and a block comes when the program needs it. Only
 /// core 2 sees them, while `l1` is its table.
@@ -132,16 +135,21 @@ const Mem = struct {
         var i = (at - base) / block;
         while (base + i * block < stop) : (i += 1) {
             if (l2[i] != 0) continue;
-            const new = heap.allocator.alignedAlloc(u8, .fromByteUnits(block), block) catch {
-                tell(now.job, "linux: the heap has no {d} MB in one piece. The program has {d} MB, and wants {d} KB\n", .{ 2 * block >> 20, m.blocks * block >> 20, stop - at >> 10 });
+            const mem = m.new() orelse {
+                tell(now.job, "linux: no memory. The program has {d} MB and wants {d} KB more, and {d} MB are free\n", .{ m.blocks * block >> 20, stop - at >> 10, heap.left() >> 20 });
                 return false;
             };
             m.blocks += 1;
-            l2[i] = @intFromPtr(new.ptr) | mmu.l2Entry(0, block) | el0;
+            l2[i] = @intFromPtr(mem) | mmu.l2Entry(0, block) | el0;
             asm volatile ("dsb ishst\n isb" ::: .{ .memory = true });
             if (at >= stack_top - stack_size) @memset(@as([*]u8, @ptrFromInt(base + i * block))[0..block], 0);
         }
         return true;
+    }
+    /// A block from the heap, or null when the app would have too little left
+    fn new(_: *const Mem) ?*align(block) [block]u8 {
+        if (heap.left() < block + for_the_app) return null;
+        return (heap.allocator.alignedAlloc(u8, .fromByteUnits(block), block) catch return null)[0..block];
     }
     /// Gives all blocks back to the heap.
     fn free(m: *Mem) void {

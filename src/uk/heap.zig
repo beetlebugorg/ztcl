@@ -47,6 +47,7 @@ const bin_pages = 64;
 const bin_limit = (8 << 20) / page;
 var top: usize = 0;
 var end: usize = 0;
+var first: usize = 0;
 /// The bytes that the heap gave out and did not get back, and the most.
 pub var used: usize = 0;
 pub var peak: usize = 0;
@@ -71,6 +72,12 @@ fn leave(locked: bool) void {
 pub fn init(start: usize, stop: usize) void {
     top = std.mem.alignForward(usize, start, page);
     end = stop & ~(page - 1);
+    first = top;
+}
+
+/// The bytes that no block has. They can be in many pieces.
+pub fn left() usize {
+    return (end - first) -| used;
 }
 
 /// The highest address that the heap used.
@@ -411,6 +418,7 @@ test "the page runs never overlap, and all of them join again" {
     for (wide) |w| allocator.free(w);
     try std.testing.expectEqual(@as(usize, 0), used);
     // The whole memory is free again: one block of nearly all of it fits.
+    try std.testing.expectEqual(size, left());
     const all = try allocator.alloc(u8, size - page);
     allocator.free(all);
 }
