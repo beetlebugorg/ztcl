@@ -14,7 +14,9 @@
 //! of the span gives the ends where it matches, and a simulation of the
 //! program of the rest, reversed, from the end of the span gives the
 //! starts where the rest matches. The split is the last (or the first)
-//! position in both, so it takes two passes over the span. The compute
+//! position in both, so it takes two passes over the span. The passes of
+//! a `*` with groups are found in the same way (`Matcher.lastPass`), and
+//! one simulation tells if a repeat with no groups matches. The compute
 //! limit bounds each pass, and the compile of a large pattern (`charge`).
 //!
 //! In the program, a back reference is a copy of its group with no
@@ -2618,12 +2620,22 @@ pub const Matcher = struct {
 
     /// The program of a part, made on its first use.
     fn partOf(m: *Matcher, items: []const *Node, rev: bool) Error!?*Part {
+        return m.partAt(.{ .items = @intFromPtr(items.ptr), .len = items.len, .rev = rev }, items);
+    }
+
+    /// The program of one node. A list of nodes is never empty, so the
+    /// length 0 keeps its key apart from the key of a list.
+    fn partOfNode(m: *Matcher, n: *const Node, rev: bool) Error!?*Part {
+        const items = [1]*Node{@constCast(n)};
+        return m.partAt(.{ .items = @intFromPtr(n), .len = 0, .rev = rev }, &items);
+    }
+
+    fn partAt(m: *Matcher, key: PartKey, items: []const *Node) Error!?*Part {
         const a = m.it.alloc();
-        const key: PartKey = .{ .items = @intFromPtr(items.ptr), .len = items.len, .rev = rev };
         if (m.re.parts.get(key)) |p| return p;
         // Each allocation comes before the entry, so an error of the
         // memory leaves no entry with a part that is not whole.
-        const part: ?*Part = if (try partProg(a, items, rev, &m.re.part_steps)) |prog| blk: {
+        const part: ?*Part = if (try partProg(a, items, key.rev, &m.re.part_steps)) |prog| blk: {
             const p = try a.create(Part);
             p.* = .{ .prog = prog, .asserts = assertBits(prog) };
             break :blk p;
@@ -3017,7 +3029,6 @@ pub const Matcher = struct {
     }
 
     fn repeat(m: *Matcher, n: *const Node, sub: *const Node, min: u32, max: u32, lo: usize, hi: usize) Error!bool {
-        _ = n;
         if (single(sub)) {
             const count = hi - lo;
             if (count < min or (max != inf and count > max)) return false;
@@ -3025,8 +3036,62 @@ pub const Matcher = struct {
         }
         if (sub.kind == .backref) return m.repeatRef(sub, min, max, lo, hi);
         if (lo == hi) return try m.dissect(sub, lo, lo) or min == 0;
+        if (hi - lo >= split_min and !n.ref) {
+            if (m.quiet != 0 or n.cap_lo == n.cap_hi) {
+                // With no group to set, one pass over the span tells if
+                // the repeat matches it.
+                if (try m.partOfNode(n, false)) |part| {
+                    try m.p_ends.resize(m.it.alloc(), hi - lo + 1);
+                    _ = try m.reach(part, lo, hi, false, m.p_ends.items);
+                    return m.p_ends.items[hi - lo];
+                }
+            } else if (min == 0 and max == inf) {
+                if (try m.lastPass(n, sub, lo, hi)) |found| {
+                    const at = found orelse return false;
+                    m.clearCaps(sub);
+                    if (try m.dissect(sub, at, hi)) return true;
+                }
+            }
+        }
         if (try m.passes(sub, min, max, lo, hi, false)) return true;
         return min > 1 and sub.min_len == 0 and try m.passes(sub, min, max, lo, hi, true);
+    }
+
+    /// The start of the last pass of `n`, a `*` of `sub`, over a span with
+    /// text, or null when it does not match the span. The passes are those
+    /// of `passes`. One scan from the end gives each position from where
+    /// more passes reach the end, so no pass is ever tried again. The outer
+    /// null is for a part with no program.
+    fn lastPass(m: *Matcher, n: *const Node, sub: *const Node, lo: usize, hi: usize) Error!??usize {
+        const body = (try m.partOfNode(sub, false)) orelse return null;
+        const rest = (try m.partOfNode(n, true)) orelse return null;
+        const a = m.it.alloc();
+        try m.p_starts.resize(a, hi - lo + 1);
+        _ = try m.reach(rest, lo, hi, true, m.p_starts.items);
+        if (!m.p_starts.items[0]) return @as(?usize, null);
+        const lazy = sub.pref == .lazy;
+        var pos = lo;
+        while (true) {
+            // Most passes are short, so the span of the scan grows.
+            var len: usize = 32;
+            const e = while (true) : (len *|= 2) {
+                const end = @min(hi, pos +| len);
+                try m.p_ends.resize(a, end - pos + 1);
+                const stop = try m.reach(body, pos, end, false, m.p_ends.items);
+                const whole = stop < end or end == hi;
+                if (!whole and !lazy) continue;
+                var best: ?usize = null;
+                for (pos + 1..stop + 1) |x| {
+                    if (!m.p_ends.items[x - pos] or !m.p_starts.items[x - lo]) continue;
+                    best = x;
+                    if (lazy) break;
+                }
+                if (best != null or whole) break best;
+            };
+            const next = e orelse return null;
+            if (next == hi) return @as(?usize, pos);
+            pos = next;
+        }
     }
 
     /// The repeat of a back reference: each pass has the same length.

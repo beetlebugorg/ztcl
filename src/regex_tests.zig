@@ -63,6 +63,35 @@ test "regexp: the captures after a starred group take linear time (ztcl#2343)" {
     try std.testing.expectEqualStrings("1 {0 4026} {-1 -1} 8 {{0 25} {11 17} {22 25}} {aaab a aa b}", try it.str(v));
 }
 
+test "regexp: the passes of a repeat in a group take linear time" {
+    // 4 times the text costs about 4 times the units, for a repeat with
+    // no group and for one with groups.
+    for ([_][]const u8{ "^((?:@\\[a-z\\]+)+)", "^((?:@\\[a-z\\]+){2,})", "^((@\\[a-z\\]+)|x)*$" }) |re| {
+        var buf: [160]u8 = undefined;
+        const small = try unitsOf(try std.fmt.bufPrint(&buf, "regexp \"{s}\" [string repeat @a 500] - a b", .{re}));
+        const large = try unitsOf(try std.fmt.bufPrint(&buf, "regexp \"{s}\" [string repeat @a 2000] - a b", .{re}));
+        try std.testing.expect(large <= 5 * small);
+    }
+    // The results are those of tclsh 8.6. The last pass of the greedy
+    // `(a|ab)*` cannot take the longest text first: then nothing matches
+    // the rest.
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const v = try it.eval(
+        \\set r {}
+        \\foreach {re s} {
+        \\    {^((?:@[a-z]+)+)}          @ab@cd@ef@gh
+        \\    {^((@[a-z]+)|(;))*$}       @ab;@cd;;@gh
+        \\    {^((a|ab)(c|bcd)?)*$}      abcdabcdabcac
+        \\    {^((a|ab)(c|bcd)?)*?$}     abcdabcdabcac
+        \\    {^((a|ab)(c|bcd)?)*$}      abcdabcdabcax
+        \\} { lappend r [regexp -inline -indices $re $s] }
+        \\set r
+    );
+    try std.testing.expectEqualStrings("{{0 11} {0 11}} {{0 11} {9 11} {9 11} {-1 -1}} {{0 12} {11 12} {11 11} {12 12}} {{0 12} {11 12} {11 11} {12 12}} {}", try it.str(v));
+}
+
 test "regexp: a back reference takes no cubic time (ztcl#2599)" {
     // With no match, each start costs a constant count of units here.
     const small = try unitsOf("regexp {(\\w+)\\s+\\1} [string repeat {abc def } 200]");
