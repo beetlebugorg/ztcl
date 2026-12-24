@@ -40,8 +40,8 @@ pub fn run(io: Io, gpa: std.mem.Allocator, a: std.mem.Allocator, args: []const [
                 return 2;
             }
         } else if (std.mem.eql(u8, arg, "-max-mem") and value != null) {
-            opts.max_mem = std.fmt.parseInt(u64, value.?, 10) catch {
-                try out.print("bad -max-mem \"{s}\"\n", .{value.?});
+            opts.max_mem = tcl.limitflags.bytes(value.?) catch {
+                try out.print("ztcl compile: -max-mem needs {s}: \"{s}\"\n", .{ tcl.limitflags.need("-max-mem"), value.? });
                 return 2;
             };
         } else if (std.mem.eql(u8, arg, "-manifest") and value != null) {

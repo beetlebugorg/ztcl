@@ -78,6 +78,9 @@ const Saved = struct {
     mark: u64,
     /// A call back into `to` while it runs: `leave` keeps its count.
     rebased: bool = false,
+    /// The forms of a number and of a list in the release of the caller.
+    octal_zero: bool,
+    list_join_halves: bool,
 };
 
 const ns = @import("ns.zig");
@@ -132,7 +135,11 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
     if (from.coro) |c| c.held += 1;
-    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real };
+    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real, .octal_zero = value.octal_zero, .list_join_halves = value.list_join_halves };
+    // An alias or an event runs in `to` with no `evalTop` of it, and `to`
+    // can follow another release of Tcl.
+    value.octal_zero = !to.tcl9();
+    value.list_join_halves = to.tcl == .v8_6;
     to.lim_prev = if (open) null else from;
     // A call back into an interpreter that runs, such as an alias of a
     // child into its parent, starts a new chain: `info cmdcount` of
@@ -197,6 +204,8 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.heap.roots_ctx = from;
     if (to.heap == from.heap) to.heap.setOwner(ownOf(from));
     value.precision = @import("trace.zig").currentPrecision(from);
+    value.octal_zero = s.octal_zero;
+    value.list_join_halves = s.list_join_halves;
     to.active -= 1;
     if (to.active == 0 and !s.rebased) to.cmd_saved = to.cmd_base -| real;
     limit.apply(from, real);
