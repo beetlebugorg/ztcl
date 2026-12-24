@@ -276,6 +276,55 @@ fn fail(why: []const u8) void {
     on = false;
 }
 
+/// How the driver goes on after a job that failed. One job that does not
+/// end must not turn the V3D off for the rest of a day: the driver tests
+/// the V3D and goes on. Only `limit` failed jobs in a row turn it off.
+pub const Again = struct {
+    /// The failed jobs with no good job between them.
+    row: u8 = 0,
+    /// The failed jobs after which the driver went on, since the boot.
+    total: u32 = 0,
+
+    pub const limit = 3;
+
+    /// A job failed. True when the driver tests the V3D and goes on.
+    pub fn failed(a: *Again) bool {
+        a.row +|= 1;
+        if (a.row >= limit) return false;
+        a.total += 1;
+        return true;
+    }
+
+    /// A job ended well.
+    pub fn good(a: *Again) void {
+        a.row = 0;
+    }
+};
+
+var again: Again = .{};
+/// The failed jobs after which the V3D went on, and the text of the last.
+pub var recovered: u32 = 0;
+pub var last_fail: []const u8 = "";
+var last_fail_buf: [400]u8 = undefined;
+var status_buf: [480]u8 = undefined;
+
+/// A job failed for the reason WHY. The caller draws this frame without
+/// the V3D. `wait` stopped both control lists already, and each job
+/// starts them new; the test job shows whether the V3D draws again. No
+/// power off and on here: with a job that hangs, the firmware then
+/// refuses the V3D (see `powered`).
+fn jobFailed(why: []const u8) void {
+    const n = @min(why.len, last_fail_buf.len);
+    @memcpy(last_fail_buf[0..n], why[0..n]);
+    last_fail = last_fail_buf[0..n];
+    if (!again.failed()) return fail(last_fail);
+    const lanes_before = lane;
+    if (!selfTest()) return;
+    lane = lanes_before;
+    recovered = again.total;
+    status = std.fmt.bufPrint(&status_buf, "on, after {d} failed jobs; the last: {s}", .{ recovered, last_fail }) catch "on, after failed jobs";
+}
+
 /// Mailbox tag 0x00030012: turns the QPUs and the V3D on (1) or off (0).
 /// Gives the answer of the firmware: 0 when it did, else its code.
 fn setQpu(v: u32) u32 {
@@ -394,7 +443,7 @@ pub fn fill(pixels: usize, width: u32, height: u32, clear: [4]u8, fills: []const
     flushRange(pixels, len);
     const ok = run(bus(pixels), width, height, clear, fills, off_shader, null);
     cacheRange(.invalidate, pixels, len);
-    if (!ok) fail("a job of the V3D failed");
+    if (ok) again.good() else jobFailed("a job of the V3D failed");
     return ok;
 }
 
@@ -662,7 +711,7 @@ pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: 
     tileLines(.clean_invalidate, pixels, width, height, tiles);
     if (!start(bus(pixels), width, height, clear, n, tiles, false)) {
         pending_t0 = null;
-        fail("a tile job of the V3D failed");
+        jobFailed("a tile job of the V3D failed");
         return false;
     }
     return true;
@@ -681,9 +730,10 @@ pub fn waitTiles() bool {
         w.print("a tile job of the V3D did not end: items of each program", .{}) catch {};
         for (job_counts[0..@min(programs, job_counts.len)]) |c| w.print(" {d}", .{c}) catch {};
         w.print("; ct0cs {x} ct1cs {x} ct1ca {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x} srqcs {x} fdbg {x} {x} {x} {x}", .{ stuck[0], stuck[1], stuck[3], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8], stuck[9], stuck[10], stuck[11], stuck[12], stuck[13] }) catch {};
-        fail(w.buffered());
+        jobFailed(w.buffered());
         return false;
     }
+    again.good();
     jobs += 1;
     last_us = timer.monoNow(null) - t0;
     return true;
@@ -810,6 +860,26 @@ pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
         n += (std.fmt.bufPrint(out[n..], " first{d} x {d} y {d} got {x} want {x}", .{ k, v[0], v[1], v[2], v[3] }) catch break).len;
     };
     return out[0..n];
+}
+
+test "one failed job does not turn the V3D off, three in a row do" {
+    var a: Again = .{};
+    // One failed job in an hour: the driver goes on each time.
+    for (0..10) |_| {
+        try std.testing.expect(a.failed());
+        a.good();
+    }
+    try std.testing.expectEqual(@as(u32, 10), a.total);
+    // Two in a row, then a good one: still on.
+    try std.testing.expect(a.failed());
+    try std.testing.expect(a.failed());
+    a.good();
+    // Three in a row: off, and it stays off for each later one.
+    try std.testing.expect(a.failed());
+    try std.testing.expect(a.failed());
+    try std.testing.expect(!a.failed());
+    try std.testing.expect(!a.failed());
+    try std.testing.expectEqual(@as(u32, 14), a.total);
 }
 
 test "the size of a fill" {
