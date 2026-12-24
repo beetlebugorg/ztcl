@@ -71,7 +71,7 @@ proc dev::land::onMain {dir base names cache wrap dev} {
             linkCache $wt $cache
             # A failed build of main runs one more time: a build can die
             # of the memory cap of a slot.
-            lassign [stream $wt "${wrap}zig build"] code lines
+            lassign [streamCached $wt $cache "${wrap}zig build"] code lines
             if {$code != 0} {
                 puts "land: the build of main failed: build it again"
                 lassign [stream $wt "${wrap}zig build"] code lines
@@ -79,7 +79,7 @@ proc dev::land::onMain {dir base names cache wrap dev} {
             # With no build of main, a check has the state "unknown", and
             # the file does not keep it.
             set got [dict create]
-            if {$code == 0} {set got [states [lindex [stream $wt "${wrap}$dev check run $todo"] 1]]}
+            if {$code == 0} {set got [states [lindex [streamCached $wt $cache "${wrap}$dev check run $todo"] 1]]}
             foreach n $todo {
                 set st [expr {[dict exists $got $n] ? [dict get $got $n] : "unknown"}]
                 dict set known $n $st
@@ -197,13 +197,16 @@ proc dev::land::cacheDir {} {
 
 # Prunes the cache when it has more than `limit` GB: it deletes the
 # oldest outputs (the folders of o/) until the cache has 2/3 of the limit.
-# Then it empties h/. A manifest of h/ can name an output of o/ that is
-# gone, and Zig fails on that hit (#2376). With no manifest, a step
-# builds again.
+# A manifest of h/ can name an output of o/ that is gone, and Zig fails on
+# that hit (#2376). With no manifest, a step builds again. So h/ empties
+# first: a prune that stops on the way leaves outputs that no manifest
+# names, and never a manifest with no output. It empties again at the
+# end, as a build that shares the cache can write a manifest meanwhile.
 proc dev::land::prune {cache limit} {
     if {[catch {exec du -sm $cache/} du] || [lindex $du 0] <= $limit * 1024} return
     set total [lindex $du 0]
     puts "land: the Zig cache has $total MB: prune it"
+    emptyManifests $cache
     set dirs [lsort -index 0 -integer [lmap d [glob -nocomplain -directory [file join $cache o] *] {
         list [file mtime $d] $d
     }]]
@@ -225,6 +228,38 @@ proc dev::land::emptyManifests {cache} {
     file rename $h $old
     file mkdir $h
     file delete -force $old
+}
+
+# Gives the line of the output `text` that says that the Zig cache names
+# an output that is gone, or "": an output of o/ went, and its manifest in
+# h/ stayed (#2376). A file that the code imports and that is missing
+# gives the first form too: then the step runs twice, and fails twice.
+proc dev::land::cacheFault {text} {
+    foreach re {
+        {unable to load [^\n]*: FileNotFound[^\n]*}
+        {FileNotFound[^\n]*[/\\]o[/\\][0-9a-f]{32}[^\n]*}
+        {checking cache failed[^\n]*}
+    } {
+        if {[regexp $re $text line]} {return $line}
+    }
+    return ""
+}
+
+# Runs `command` in `dir` as stream does. When it fails on a manifest of
+# the Zig cache `cache` whose output is gone, it empties the manifests
+# and runs the command once more: the fault stays until the manifest
+# goes, whatever took the output. A host that sets ZIG_LOCAL_CACHE_DIR
+# gives Zig that cache in place of `cache` (linkCache).
+proc dev::land::streamCached {dir cache command} {
+    lassign [stream $dir $command] code lines
+    if {$code != 0 && [set fault [cacheFault [join $lines \n]]] ne ""} {
+        puts "land: [string range $fault 0 119]: empty the manifests of the Zig cache, and run it again"
+        flush stdout
+        if {[info exists ::env(ZIG_LOCAL_CACHE_DIR)] && $::env(ZIG_LOCAL_CACHE_DIR) ne ""} {set cache $::env(ZIG_LOCAL_CACHE_DIR)}
+        emptyManifests $cache
+        lassign [stream $dir $command] code lines
+    }
+    list $code $lines
 }
 
 # The issues that the commits base..head name: a dict, number -> 1 when
