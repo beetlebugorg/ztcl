@@ -174,9 +174,9 @@ proc http::ProxyRequired {host} {
 
 # The default command of https: a TLS 1.3 channel of the module
 # ztcl::tls. The handshake runs before the command returns, so -async
-# has no effect, and -myaddr is not supported. The handshake ends when
-# the -timeout of the request ends (tlsLeft), with the error code
-# ZTCL TLS TIMEOUT.
+# has no effect, and -myaddr is not supported. A request with -command or
+# -timeout uses TlsLater. The handshake ends when the -timeout of the
+# request ends (tlsLeft), with the error code ZTCL TLS TIMEOUT.
 proc http::TlsSocket {args} {
     package require ztcl::tls
     set args [lsearch -all -inline -not -exact $args -async]
@@ -572,8 +572,26 @@ proc http::geturl {url args} {
     return $token
 }
 
-# Opens a new socket for the request. With -command the socket is
-# -async, and the writable event gives the end of the connection.
+# True for a request whose socket connects in the event loop: with
+# -command, and with -timeout, as its timer runs there.
+proc http::Async {token} {
+    variable $token
+    upvar 0 $token state
+    return [expr {[info exists state(-command)] || $state(-timeout) > 0}]
+}
+
+# True when TLS starts on the plain socket of the request after its
+# connect. ztcl::tls socket would hold the event loop until the server
+# answers the connect.
+proc http::TlsLater {token} {
+    variable $token
+    upvar 0 $token state
+    return [expr {$state(tunnel) eq "" && $state(defcmd) eq "::http::TlsSocket" &&
+        $::http::socketCmd eq "::socket" && [Async $token]}]
+}
+
+# Opens a new socket for the request. With -command or -timeout the
+# socket is -async, and the writable event gives the end of the connection.
 proc http::OpenSocket {token} {
     variable $token
     upvar 0 $token state
@@ -583,9 +601,10 @@ proc http::OpenSocket {token} {
     variable sockOwner
     unset -nocomplain sockOwner($state(sock))
     set state(tunneled) 0
-    set cmd [expr {$state(tunnel) eq "" ? $state(defcmd) : "::socket"}]
+    set later [TlsLater $token]
+    set cmd [expr {$state(tunnel) eq "" && !$later ? $state(defcmd) : "::socket"}]
     if {[info exists state(-myaddr)]} {lappend cmd -myaddr $state(-myaddr)}
-    if {[info exists state(-command)]} {lappend cmd -async}
+    if {[Async $token]} {lappend cmd -async}
     variable tlsLeft [Left $token]
     try {
         set sock [uplevel #0 [concat $cmd $state(target)]]
@@ -604,7 +623,7 @@ proc http::OpenSocket {token} {
         set socketBusy($key) $token
         if {![info exists socketQueue($key)]} {set socketQueue($key) {}}
     }
-    if {[info exists state(-command)]} {
+    if {[Async $token]} {
         fileevent $sock writable [list http::Connected $token $sock]
     } else {
         Connected $token
@@ -692,14 +711,20 @@ proc http::ProxyEvent {token given} {
     Secure $token
 }
 
-# Runs the command of the protocol on the tunnel, and sends the request.
-# The variable of http::register gives the command its socket.
+# Runs the command of the protocol on the open socket, a tunnel or that of
+# TlsLater, and sends the request. The variable of http::register gives the
+# command its socket.
 proc http::Secure {token} {
     variable $token
     upvar 0 $token state
     variable socketMap
     variable sockOwner
-    lassign $state(tunnel) name host port cmdvar
+    if {$state(tunnel) eq ""} {
+        lassign $state(target) host port
+        set cmdvar ::http::socketCmd
+    } else {
+        lassign $state(tunnel) name host port cmdvar
+    }
     set sock $state(sock)
     fileevent $sock readable {}
     fconfigure $sock -blocking 1
@@ -761,6 +786,10 @@ proc http::Connected {token {given ""}} {
     }
     if {$state(tunnel) ne "" && !$state(tunneled) && !$state(reusing)} {
         AskProxy $token
+        return
+    }
+    if {!$state(tunneled) && !$state(reusing) && [TlsLater $token]} {
+        Secure $token
         return
     }
     set state(state) header
