@@ -195,6 +195,7 @@ pub fn init() void {
         if (!selfTest()) return;
         on = true;
         status = "on";
+        again.reset();
         return;
     }
     const m = allocMemory(mem_size) orelse return fail("the firmware gave no memory");
@@ -205,6 +206,7 @@ pub fn init() void {
     if (!selfTest()) return;
     on = true;
     status = "on";
+    again.reset();
 }
 
 /// Gives the memory back to the firmware and turns the V3D off, before
@@ -278,26 +280,37 @@ fn fail(why: []const u8) void {
 
 /// How the driver goes on after a job that failed. One job that does not
 /// end must not turn the V3D off for the rest of a day: the driver tests
-/// the V3D and goes on. Only `limit` failed jobs in a row turn it off.
+/// the V3D and goes on. `limit` failed jobs within `window_us` turn it
+/// off, whatever ran between them: each failed job holds the program for
+/// the time of `timeout_us`, so an app with a picture that hangs each
+/// time would else stand still again and again, with a good job of a
+/// button between two of them.
 pub const Again = struct {
-    /// The failed jobs with no good job between them.
-    row: u8 = 0,
+    /// The times of the last failed jobs, the newest last.
+    at: [limit]i64 = @splat(0),
+    /// The failed jobs since the boot or the last `reset`, up to `limit`.
+    count: u8 = 0,
     /// The failed jobs after which the driver went on, since the boot.
     total: u32 = 0,
 
     pub const limit = 3;
+    pub const window_us: i64 = 60_000_000;
 
-    /// A job failed. True when the driver tests the V3D and goes on.
-    pub fn failed(a: *Again) bool {
-        a.row +|= 1;
-        if (a.row >= limit) return false;
+    /// A job failed at the time NOW_US. True when the driver tests the
+    /// V3D and goes on.
+    pub fn failed(a: *Again, now_us: i64) bool {
+        for (1..limit) |k| a.at[k - 1] = a.at[k];
+        a.at[limit - 1] = now_us;
+        if (a.count < limit) a.count += 1;
+        if (a.count == limit and now_us - a.at[0] <= window_us) return false;
         a.total += 1;
         return true;
     }
 
-    /// A job ended well.
-    pub fn good(a: *Again) void {
-        a.row = 0;
+    /// The V3D started new (`init`): the failed jobs of before do not
+    /// count against it.
+    pub fn reset(a: *Again) void {
+        a.count = 0;
     }
 };
 
@@ -317,9 +330,14 @@ fn jobFailed(why: []const u8) void {
     const n = @min(why.len, last_fail_buf.len);
     @memcpy(last_fail_buf[0..n], why[0..n]);
     last_fail = last_fail_buf[0..n];
-    if (!again.failed()) return fail(last_fail);
+    if (!again.failed(timer.monoNow(null))) return fail(last_fail);
     const lanes_before = lane;
-    if (!selfTest()) return;
+    if (!selfTest()) {
+        // The test job failed too: the status keeps both reasons, as the
+        // registers of the first job are what a search needs.
+        status = std.fmt.bufPrint(&status_buf, "{s}; the job before it: {s}", .{ status, last_fail }) catch status;
+        return;
+    }
     lane = lanes_before;
     recovered = again.total;
     status = std.fmt.bufPrint(&status_buf, "on, after {d} failed jobs; the last: {s}", .{ recovered, last_fail }) catch "on, after failed jobs";
@@ -443,7 +461,7 @@ pub fn fill(pixels: usize, width: u32, height: u32, clear: [4]u8, fills: []const
     flushRange(pixels, len);
     const ok = run(bus(pixels), width, height, clear, fills, off_shader, null);
     cacheRange(.invalidate, pixels, len);
-    if (ok) again.good() else jobFailed("a job of the V3D failed");
+    if (!ok) jobFailed("a job of the V3D failed");
     return ok;
 }
 
@@ -730,7 +748,6 @@ pub fn waitTiles() bool {
         jobFailed(stuckText("a tile job of the V3D did not end"));
         return false;
     }
-    again.good();
     jobs += 1;
     last_us = timer.monoNow(null) - t0;
     return true;
@@ -870,24 +887,39 @@ pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
     return out[0..n];
 }
 
-test "one failed job does not turn the V3D off, three in a row do" {
+test "one failed job in an hour does not turn the V3D off, three in a minute do" {
+    const s_us: i64 = 1_000_000;
     var a: Again = .{};
-    // One failed job in an hour: the driver goes on each time.
-    for (0..10) |_| {
-        try std.testing.expect(a.failed());
-        a.good();
-    }
-    try std.testing.expectEqual(@as(u32, 10), a.total);
-    // Two in a row, then a good one: still on.
-    try std.testing.expect(a.failed());
-    try std.testing.expect(a.failed());
-    a.good();
-    // Three in a row: off, and it stays off for each later one.
-    try std.testing.expect(a.failed());
-    try std.testing.expect(a.failed());
-    try std.testing.expect(!a.failed());
-    try std.testing.expect(!a.failed());
-    try std.testing.expectEqual(@as(u32, 14), a.total);
+    // One failed job each hour, for a day: the driver goes on each time.
+    for (0..24) |h| try std.testing.expect(a.failed(@as(i64, @intCast(h)) * 3600 * s_us));
+    try std.testing.expectEqual(@as(u32, 24), a.total);
+    // A picture that hangs each time it is drawn, with good jobs between:
+    // the third within a minute turns the V3D off, and it stays off.
+    var b: Again = .{};
+    try std.testing.expect(b.failed(100 * s_us));
+    try std.testing.expect(b.failed(102 * s_us));
+    try std.testing.expect(!b.failed(104 * s_us));
+    try std.testing.expect(!b.failed(105 * s_us));
+    try std.testing.expectEqual(@as(u32, 2), b.total);
+    // Two in a minute, and a third much later: on.
+    var c: Again = .{};
+    try std.testing.expect(c.failed(0));
+    try std.testing.expect(c.failed(10 * s_us));
+    try std.testing.expect(c.failed(200 * s_us));
+    // Exactly at the edge of the minute it is off, one moment later on.
+    var d: Again = .{};
+    _ = d.failed(0);
+    _ = d.failed(1);
+    try std.testing.expect(!d.failed(Again.window_us));
+    var e: Again = .{};
+    _ = e.failed(0);
+    _ = e.failed(1);
+    try std.testing.expect(e.failed(Again.window_us + 2));
+    // After a reset of the V3D the failed jobs of before do not count.
+    b.reset();
+    try std.testing.expect(b.failed(106 * s_us));
+    try std.testing.expect(b.failed(107 * s_us));
+    try std.testing.expect(!b.failed(108 * s_us));
 }
 
 test "the size of a fill" {
