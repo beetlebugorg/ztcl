@@ -2,7 +2,8 @@
 //! the VideoCore IV 3D Architecture Reference Guide of Broadcom. It fills
 //! rectangles of one color into an image in the RAM of the ARM: a clear
 //! of the whole image, then each rectangle in order. A renderer gives
-//! the GPU these fills and draws the rest with the CPU.
+//! the GPU these fills and draws the rest with the CPU. `drawMesh` draws
+//! many triangles that stay in memory, such as the shapes of a map.
 //!
 //! The V3D renders in tiles of 64 by 64 pixels, in two passes, and each
 //! pass runs a control list (a list of commands in memory):
@@ -54,6 +55,8 @@ pub var status: []const u8 = "off";
 /// The jobs that ran, and the time of the last one in microseconds.
 pub var jobs: u32 = 0;
 pub var last_us: i64 = 0;
+/// The part of `last_us` in which the binner sorts the triangles.
+pub var last_bin_us: i64 = 0;
 
 var on = false;
 /// This kernel turned the power of the V3D on and not off since. Its
@@ -417,7 +420,7 @@ fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fil
         } else uni[i] = pack(f.rgba);
         record(i, shader, off_uniforms + if (unis == null) @as(u32, @intCast(i * 4)) else 0, .{ f.x0, f.y0, f.x1, f.y1 }, width, height);
     }
-    return start(target, width, height, clear, fills.len, null, true);
+    return start(target, width, height, clear, .{ .rects = fills.len }, null, true);
 }
 
 /// Writes the shader record and the two triangles of draw I: the code at
@@ -446,14 +449,20 @@ fn record(i: usize, shader: u32, uni: u32, r: [4]u16, width: u32, height: u32) v
     }
 }
 
-/// Writes the binning list of N draws and the render list of the tiles
+/// What a job draws: the first records of `record`, or a mesh.
+const What = union(enum) { rects: usize, mesh: *const Mesh };
+
+/// Writes the binning list of WHAT and the render list of the tiles
 /// TILES (the index row * columns + column of each, in order), or of all
 /// tiles for null, then runs the binning and starts the render. With
 /// SYNC it waits for the render; else `pending` keeps the start time for
 /// `waitTiles`.
-fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[]const u16, sync: bool) bool {
-    const wt = (width + tile - 1) / tile;
-    const ht = (height + tile - 1) / tile;
+fn start(target: u32, width: u32, height: u32, clear: [4]u8, what: What, tiles: ?[]const u16, sync: bool) bool {
+    // With 4 samples for each pixel, a tile has half the side.
+    const smooth = what == .mesh and what.mesh.smooth;
+    const side: u32 = if (smooth) tile / 2 else tile;
+    const wt = (width + side - 1) / side;
+    const ht = (height + side - 1) / side;
     var bl = List{ .p = @ptrFromInt(at(off_bin_cl)) };
     bl.b(op_bin_config);
     bl.w(mem_bus + off_tile_alloc);
@@ -461,7 +470,8 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[
     bl.w(mem_bus + off_tile_state);
     bl.b(@intCast(wt));
     bl.b(@intCast(ht));
-    bl.b(0x04); // the binner sets up the tile state itself
+    // The binner sets up the tile state itself; bit 0: 4 samples.
+    bl.b(0x04 | @as(u8, @intFromBool(smooth)));
     bl.b(op_start_binning);
     // The binner keeps the primitive list format from job to job, so each
     // list sets it, as Mesa does: 16-bit indexes, triangles.
@@ -473,19 +483,48 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[
     bl.h(@intCast(width));
     bl.h(@intCast(height));
     bl.b(op_config_bits);
-    bl.b(0x03); // front and back faces
+    // Front and back faces; bits 6 and 7: the samples of an edge, 1 for 4.
+    bl.b(0x03 | @as(u8, @intFromBool(smooth)) << 6);
     bl.b(0x70); // depth test: always
     bl.b(0x00);
+    const offset: [2]i16 = if (what == .mesh) what.mesh.offset else .{ 0, 0 };
     bl.b(op_viewport_offset);
-    bl.h(0);
-    bl.h(0);
-    for (0..n) |i| {
-        bl.b(op_nv_shader);
-        bl.w(mem_bus + off_records + @as(u32, @intCast(i * 16)));
-        bl.b(op_vertex_array);
-        bl.b(4); // triangles
-        bl.w(6);
-        bl.w(0);
+    bl.h(@bitCast(offset[0]));
+    bl.h(@bitCast(offset[1]));
+    switch (what) {
+        .rects => |n| for (0..n) |i| {
+            bl.b(op_nv_shader);
+            bl.w(mem_bus + off_records + @as(u32, @intCast(i * 16)));
+            bl.b(op_vertex_array);
+            bl.b(4); // triangles
+            bl.w(6);
+            bl.w(0);
+        },
+        .mesh => |m| {
+            const records: [*]volatile Record = @ptrFromInt(at(off_mesh_records));
+            var steps: Steps = .{ .draws = m.draws };
+            var n: u32 = 0;
+            while (steps.next()) |step| {
+                if (step.state) |st| {
+                    if (n == max_steps) return false;
+                    records[n] = .{
+                        // One thread, the size of a vertex, no varyings.
+                        .flags = 0x01 | (@sizeOf(Vertex) << 8),
+                        .shader = mem_bus + off_shader,
+                        .uniforms = mem_bus + off_uniforms + @as(u32, st.color) * 4,
+                        .vertices = bus(@intFromPtr(m.vertices.ptr)) + st.base * @sizeOf(Vertex),
+                    };
+                    bl.b(op_nv_shader);
+                    bl.w(mem_bus + off_mesh_records + n * @sizeOf(Record));
+                    n += 1;
+                }
+                if (bl.n + 16 > off_render_cl - off_bin_cl) return false;
+                bl.b(op_vertex_array);
+                bl.b(4); // triangles
+                bl.w(step.count);
+                bl.w(step.first);
+            }
+        },
     }
     bl.b(op_flush);
 
@@ -500,7 +539,7 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[
     rl.w(target);
     rl.h(@intCast(width));
     rl.h(@intCast(height));
-    rl.h(0x0004); // RGBA8888, linear
+    rl.h(0x0004 | @as(u16, @intFromBool(smooth))); // RGBA8888, linear; bit 0: 4 samples
     // A store of no buffer at the first tile, so that the clear takes
     // effect.
     const first: u32 = if (tiles) |t| t[0] else 0;
@@ -535,6 +574,7 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[
     reg(CT0CA).* = mem_bus + off_bin_cl;
     reg(CT0EA).* = mem_bus + off_bin_cl + @as(u32, @intCast(bl.n));
     if (!wait(BFC, t0)) return false;
+    last_bin_us = timer.monoNow(null) - t0;
     reg(CT1CA).* = mem_bus + off_render_cl;
     reg(CT1EA).* = mem_bus + off_render_cl + @as(u32, @intCast(rl.n));
     if (!sync) {
@@ -545,6 +585,108 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[
     jobs += 1;
     last_us = timer.monoNow(null) - t0;
     return true;
+}
+
+/// A corner of a triangle in memory, as the V3D reads it: the place from
+/// the top left of the image in 1/16 of a pixel, up to 2047 pixels, then Z
+/// and 1/W.
+pub const Vertex = extern struct { x: i16, y: i16, z: f32 = 0, w: f32 = 1 };
+
+/// COUNT vertices from FIRST, 3 for each triangle, in the color of index
+/// COLOR.
+pub const Draw = struct { first: u32, count: u32, color: u16 };
+
+/// Triangles that stay in memory from picture to picture. A picture in
+/// other colors changes `colors`, and a drag changes `offset`: neither
+/// touches a vertex.
+pub const Mesh = struct {
+    vertices: []const Vertex,
+    /// In the order of the paint.
+    draws: []const Draw,
+    colors: []const [4]u8,
+    /// The place of the origin of the vertices, in 1/16 of a pixel.
+    offset: [2]i16 = .{ 0, 0 },
+    /// 4 samples for each pixel, so the edges are smooth.
+    smooth: bool = true,
+};
+
+/// The state of a draw in memory: the code, its uniforms, and its vertices.
+const Record = extern struct { flags: u32, shader: u32, uniforms: u32, vertices: u32 };
+
+/// The records of a mesh lie where the vertices of the rectangles are, as
+/// one job has only one of the two.
+const off_mesh_records = off_vertices;
+/// The most changes of the state in a mesh, by the room of the binning
+/// list: 15 bytes for a change and its draw.
+const max_steps = (off_render_cl - off_bin_cl - 256) / 15;
+comptime {
+    std.debug.assert(off_mesh_records + max_steps * @sizeOf(Record) <= off_table);
+}
+pub const max_colors = 1024;
+
+/// The draws of a mesh as commands of the binner. The binner counts the
+/// vertices of a list with 16 bits, so a draw behind vertex 65535 of its
+/// record would take others: it gets a record that starts at its first
+/// vertex, and a longer draw becomes several.
+const Steps = struct {
+    draws: []const Draw,
+    i: usize = 0,
+    done: u32 = 0,
+    color: ?u16 = null,
+    base: u32 = 0,
+
+    /// Whole triangles, so 3 of them divide it.
+    const most = 65535;
+    const Step = struct {
+        /// A new record before the draw, or null for the last one.
+        state: ?struct { color: u16, base: u32 },
+        first: u32,
+        count: u32,
+    };
+
+    fn next(s: *Steps) ?Step {
+        while (s.i < s.draws.len and s.done >= s.draws[s.i].count) {
+            s.i += 1;
+            s.done = 0;
+        }
+        if (s.i == s.draws.len) return null;
+        const d = s.draws[s.i];
+        const first = d.first + s.done;
+        const count = @min(d.count - s.done, most);
+        s.done += count;
+        if (s.color == d.color and first >= s.base and first - s.base + count <= most) {
+            return .{ .state = null, .first = first - s.base, .count = count };
+        }
+        s.color = d.color;
+        s.base = first;
+        return .{ .state = .{ .color = d.color, .base = first }, .first = 0, .count = count };
+    }
+};
+
+/// Clears the image at the ARM address PIXELS (`width` by `height` pixels
+/// of 4 bytes, no gap between rows), then draws the triangles of MESH in
+/// order, and waits for the end. The caller calls `cleanRange` for the
+/// vertices after it writes them. False when the V3D is off, the mesh is
+/// too large, or the job fails: the image then has no defined pixels.
+pub fn drawMesh(pixels: usize, width: u32, height: u32, clear: [4]u8, mesh: *const Mesh) bool {
+    if (!on or pending_t0 != null) return false;
+    if (width == 0 or height == 0 or width > 2048 or height > 2048) return false;
+    const side: u32 = if (mesh.smooth) tile / 2 else tile;
+    const wt = (width + side - 1) / side;
+    const ht = (height + side - 1) / side;
+    if (wt > 255 or ht > 255 or wt * ht > max_tiles) return false;
+    if (mesh.colors.len > max_colors) return false;
+    for (mesh.draws) |d| {
+        if (d.color >= mesh.colors.len or d.first > mesh.vertices.len or d.count > mesh.vertices.len - d.first) return false;
+    }
+    const uni: [*]volatile u32 = @ptrFromInt(at(off_uniforms));
+    for (mesh.colors, 0..) |c, i| uni[i] = pack(c);
+    const len = @as(usize, width) * height * 4;
+    flushRange(pixels, len);
+    const ok = start(bus(pixels), width, height, clear, .{ .mesh = mesh }, null, true);
+    cacheRange(.invalidate, pixels, len);
+    if (!ok) fail("a mesh job of the V3D failed");
+    return ok;
 }
 
 /// The most primitives of a tile job.
@@ -660,7 +802,7 @@ pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: 
     // Before: the dirty lines of the tiles go to memory, so that no later
     // write-back covers the pixels of the GPU.
     tileLines(.clean_invalidate, pixels, width, height, tiles);
-    if (!start(bus(pixels), width, height, clear, n, tiles, false)) {
+    if (!start(bus(pixels), width, height, clear, .{ .rects = n }, tiles, false)) {
         pending_t0 = null;
         fail("a tile job of the V3D failed");
         return false;
@@ -810,6 +952,41 @@ pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
         n += (std.fmt.bufPrint(out[n..], " first{d} x {d} y {d} got {x} want {x}", .{ k, v[0], v[1], v[2], v[3] }) catch break).len;
     };
     return out[0..n];
+}
+
+test "the draws of a mesh share a record until the color changes or the vertices are too far" {
+    const draws = [_]Draw{
+        .{ .first = 0, .count = 6, .color = 1 },
+        .{ .first = 6, .count = 3, .color = 1 },
+        .{ .first = 9, .count = 0, .color = 3 },
+        .{ .first = 9, .count = 3, .color = 2 },
+        // The last vertex of the record of color 2, and one triangle more.
+        .{ .first = 65535 + 6, .count = 3, .color = 2 },
+        .{ .first = 65535 + 9, .count = 3, .color = 2 },
+        .{ .first = 100_000, .count = 65535 + 3, .color = 2 },
+        // Before the start of the record.
+        .{ .first = 0, .count = 3, .color = 2 },
+    };
+    const want = [_]struct { ?[2]u32, u32, u32 }{
+        .{ .{ 1, 0 }, 0, 6 },
+        .{ null, 6, 3 },
+        .{ .{ 2, 9 }, 0, 3 },
+        .{ null, 65532, 3 },
+        .{ .{ 2, 65544 }, 0, 3 },
+        .{ .{ 2, 100_000 }, 0, 65535 },
+        .{ .{ 2, 165_535 }, 0, 3 },
+        .{ .{ 2, 0 }, 0, 3 },
+    };
+    var steps: Steps = .{ .draws = &draws };
+    for (want) |w| {
+        const got = steps.next().?;
+        try std.testing.expectEqual(w[0] != null, got.state != null);
+        if (w[0]) |st| try std.testing.expectEqual(st, [2]u32{ got.state.?.color, got.state.?.base });
+        try std.testing.expectEqual(w[1], got.first);
+        try std.testing.expectEqual(w[2], got.count);
+    }
+    try std.testing.expectEqual(null, steps.next());
+    try std.testing.expectEqual(12, @sizeOf(Vertex));
 }
 
 test "the size of a fill" {
