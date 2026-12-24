@@ -487,11 +487,13 @@ pub fn setNsPath(it: *Interp, rec: *ns_mod.Namespace, path: ?[]const []const u8)
 }
 
 /// The full name of a new command or variable of the current
-/// namespace, with no leading "::".
+/// namespace, with no leading "::". A run of more than two colons in
+/// `name` is one separator, as in Tcl.
 pub fn qualify(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
-    if (name.len >= 2 and name[0] == ':' and name[1] == ':') return it.alloc().dupe(u8, std.mem.trimStart(u8, name, ":"));
-    if (it.ns.len == 0) return it.alloc().dupe(u8, name);
-    return std.mem.concat(it.alloc(), u8, &.{ it.ns, "::", name });
+    if (name.len >= 2 and name[0] == ':' and name[1] == ':') return it.alloc().dupe(u8, try ns_mod.squeeze(it.alloc(), std.mem.trimStart(u8, name, ":")));
+    const rest = try ns_mod.squeeze(it.alloc(), name);
+    if (it.ns.len == 0) return it.alloc().dupe(u8, rest);
+    return std.mem.concat(it.alloc(), u8, &.{ it.ns, "::", rest });
 }
 
 /// The command `c` as an own entry of `it`: a command of the shared table

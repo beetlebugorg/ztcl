@@ -680,7 +680,9 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (items.len % 2 != 0) return it.failCode("TCL WRONGARGS", "list must have an even number of elements", .{});
             if (map == null) {
                 // Tcl says "access" in a proc and "set" in a namespace body.
-                if (!it.parentNsExists(name)) {
+                // `cell` is a declared variable with no value, which a
+                // relative name of Tcl 8.6 can find in the global namespace.
+                if (cell == null and !it.parentNsExists(name)) {
                     const verb = if (it.frame != &it.global and it.frame.ns == null) "access" else "set";
                     return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't {s} \"{s}\": parent namespace doesn't exist", .{ verb, name });
                 }

@@ -1509,6 +1509,8 @@ pub const Interp = struct {
     pub const runProc = procs_part.runProc;
     pub const procEnd = procs_part.procEnd;
     pub const usageOf = procs_part.usageOf;
+    pub const argsDefault = procs_part.argsDefault;
+    pub const restUsage = procs_part.restUsage;
     pub const procUsage = procs_part.procUsage;
     // vars.zig
     pub const appendStr = vars_part.appendStr;
