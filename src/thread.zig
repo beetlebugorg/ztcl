@@ -1466,7 +1466,6 @@ fn closeWake(w: *Worker) void {
     w.wake_wr.store(-1, .release);
 }
 
-/// Sends an error reply to a sender, when it still runs.
 /// Sends a reply with a text as its result. An empty `info` is the text.
 fn replyText(g: *Group, to: u64, seq: u64, code: i64, text: []const u8, info: []const u8, ecode: []const u8) void {
     const a = g.alloc();
