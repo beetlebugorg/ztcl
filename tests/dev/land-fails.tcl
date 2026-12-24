@@ -137,6 +137,16 @@ rename dev::land::realFile file
 check "prune: no manifest while an output goes" $hAtDelete {}
 check "prune: the oldest outputs go, h/ stays and is empty" [list [lmap d [glob -nocomplain -directory [file join $zp o] *] {file tail $d}] [glob -nocomplain -directory [file join $zp h] *] [file isdirectory [file join $zp h]]] {c {} 1}
 
+# An emptying of h/ that stopped between its rename and its delete left
+# h.old-PID of a process that is gone. The next emptying deletes it.
+# alive is in land.tcl, which this test does not load: here a process
+# with another number than this one is gone.
+proc dev::land::alive {pid} {expr {$pid == [pid]}}
+set gone 999999
+file mkdir [file join $zp h.old-$gone x]
+dev::land::emptyManifests $zp
+check "emptyManifests: the old h/ of one that stopped goes" [glob -nocomplain -tails -directory $zp h.old-*] {}
+
 file delete -force $tmp
 if {$fails} { puts "$fails failed"; exit 1 }
 puts "all passed"
