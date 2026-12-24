@@ -319,7 +319,9 @@ var again: Again = .{};
 pub var recovered: u32 = 0;
 pub var last_fail: []const u8 = "";
 var last_fail_buf: [400]u8 = undefined;
-var status_buf: [480]u8 = undefined;
+/// Room for the reason of the test job and of the job before it, each
+/// with its registers and up to 8 programs.
+var status_buf: [640]u8 = undefined;
 
 /// A job failed for the reason WHY. The caller draws this frame without
 /// the V3D. `wait` stopped both control lists already, and each job
