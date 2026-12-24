@@ -948,3 +948,110 @@ test "interp create whose name a delete trace takes or whose parent it deletes (
         , "1 {could not find interpreter \"c\"} 0");
     }
 }
+
+/// An interpreter with files, packages, and children in a temp folder.
+fn pkgInterp(it: *tcl.Interp, tmp: *std.testing.TmpDir, buf: []u8) !void {
+    try it.init(std.testing.allocator);
+    errdefer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.file) | @backingInt(C.channels) | @backingInt(C.package));
+    try tcl.fsroot.setRoot(it, try std.fmt.bufPrint(buf, ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+}
+
+test "package require reads the index files as tclPkgUnknown of Tcl does (#2625)" {
+    if (comptime !tcl.interp.chan_supported) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    var buf: [256]u8 = undefined;
+    try pkgInterp(&it, &tmp, &buf);
+    defer it.deinit();
+    // An index file adds its folder to auto_path: the first call finds
+    // the package of a folder below it.
+    try std.testing.expectEqualStrings("1.0 1.0", try it.str(try it.eval(
+        \\proc index {dir text} {file mkdir $dir; set f [open [file join $dir pkgIndex.tcl] w]; puts $f $text; close $f}
+        \\set root [file join [pwd] search]
+        \\index [file join $root lib] {if {[lsearch -exact $::auto_path $dir] == -1} {lappend ::auto_path $dir}}
+        \\index [file join $root lib demo] {package ifneeded demo 1.0 {package provide demo 1.0}}
+        \\lappend auto_path $root
+        \\list [package require demo] [package require demo]
+    )));
+    // Two folders of auto_path have the same version: the first one wins.
+    try std.testing.expectEqualStrings("first", try it.str(try it.eval(
+        \\set root [file join [pwd] two]
+        \\foreach name {first second} {
+        \\    index [file join $root $name] "package ifneeded dup 1.0 {set ::from $name; package provide dup 1.0}"
+        \\}
+        \\lappend auto_path [file join $root first] [file join $root second]
+        \\package require dup
+        \\set ::from
+    )));
+    // A folder and a folder below it: the file of the folder itself is
+    // read last, so it wins.
+    try std.testing.expectEqualStrings("top", try it.str(try it.eval(
+        \\set root [file join [pwd] below]
+        \\index $root "package ifneeded dup2 1.0 {set ::from top; package provide dup2 1.0}"
+        \\index [file join $root sub] "package ifneeded dup2 1.0 {set ::from below; package provide dup2 1.0}"
+        \\lappend auto_path $root
+        \\package require dup2
+        \\set ::from
+    )));
+    // package forget, then package require: each call reads the files again.
+    try std.testing.expectEqualStrings("1.0 1.0", try it.str(try it.eval(
+        \\set root [file join [pwd] again]
+        \\index [file join $root demo3] {package ifneeded demo3 1.0 {package provide demo3 1.0}}
+        \\lappend auto_path $root
+        \\set out [package require demo3]
+        \\package forget demo3
+        \\lappend out [package require demo3]
+    )));
+}
+
+test "info script in a file that a safe child sources is the name that source got (#2632)" {
+    if (comptime !tcl.interp.chan_supported) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    var buf: [256]u8 = undefined;
+    try pkgInterp(&it, &tmp, &buf);
+    defer it.deinit();
+    // The name has the token of the folder, not the real path, and it is
+    // the name of before again after the file.
+    try std.testing.expectEqualStrings("0 loaded 1 0 1", try it.str(try it.eval(
+        \\set d [file join [pwd] safedemo]
+        \\file mkdir $d
+        \\set f [open $d/a.tcl w]; puts $f {set a loaded}; close $f
+        \\set f [open $d/b.tcl w]
+        \\puts $f {set me [info script]; source [file join [file dirname [info script]] a.tcl]}
+        \\close $f
+        \\set i [::safe::interpCreate]
+        \\set t [::safe::interpAddToAccessPath $i $d]
+        \\set out [list [catch {interp eval $i [list source $t/b.tcl]} r] $r]
+        \\set me [interp eval $i {set me}]
+        \\lappend out [expr {$me eq "$t/b.tcl"}] [string match *safedemo* $me] [expr {[interp eval $i {info script}] eq ""}]
+    )));
+}
+
+test "a safe child that has the package msgcat has its commands (#2634)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.package) | @backingInt(C.clock));
+    try std.testing.expectEqualStrings("0 0 hello 1", try it.str(try it.eval(
+        \\set i [interp create -safe]
+        \\list [catch {interp eval $i {package require msgcat}}] [catch {interp eval $i {msgcat::mc hello}} r] $r [expr {[llength [interp eval $i {info commands ::msgcat::mc*}]] > 0}]
+    )));
+    // msgcat gives the child no command that reaches the host, and the
+    // child has no capability more than before.
+    try std.testing.expectEqualStrings("1 1 1 0", try it.str(try it.eval(
+        \\list [catch {interp eval $i {open /etc/passwd}}] [catch {interp eval $i {msgcat::mcload /etc}}] [catch {interp eval $i {exec true}}] [llength [interp eval $i {info commands ::tcl::clock::SetMsg}]]
+    )));
+    // A strict safe child hides the commands, and does not say that it has
+    // the package.
+    it.safe_strict = true;
+    try std.testing.expectEqualStrings("0 {}", try it.str(try it.eval(
+        \\set s [interp create -safe]
+        \\list [llength [interp eval $s {info commands ::msgcat::*}]] [interp eval $s {package provide msgcat}]
+    )));
+}

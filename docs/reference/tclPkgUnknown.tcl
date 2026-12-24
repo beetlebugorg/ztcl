@@ -11,7 +11,7 @@ command tclPkgUnknown {
     synopsis {tclLog MESSAGE}
     summary {Reads the pkgIndex.tcl files of auto_path for package require.}
     description {
-        The handler of [package unknown](cmd:package unknown) for the `pkgIndex.tcl` files. `package require` calls it, through the handler of Tcl modules, when no `ifneeded` script fits. It sources the file `pkgIndex.tcl` of each folder of `auto_path` and of each folder in such a folder, in the order of `auto_path`. Each file runs once: a later call skips a file that an earlier call read. The calls of `package ifneeded` in the files then give `package require` the scripts of the packages.
+        The handler of [package unknown](cmd:package unknown) for the `pkgIndex.tcl` files. `package require` calls it, through the handler of Tcl modules, when no `ifneeded` script fits. It reads the folders of `auto_path` from the last one to the first one, as Tcl does. In each folder it sources the file `pkgIndex.tcl` of each folder in it, and then the file of the folder itself. So for a package that two folders have in the same version, the first folder of `auto_path` wins. When a file adds a folder to `auto_path`, the same call reads that folder too. Each call sources each file again. The calls of `package ifneeded` in the files then give `package require` the scripts of the packages.
 
         A `pkgIndex.tcl` file runs in a procedure, with the variable `dir` set to the path of its folder, so its other variables stay local. A file that fails is no error: `tclLog` writes the message `error reading package index file FILE: MESSAGE`, and the search goes on. NAME and the requirements do not change which files it reads. The result is an empty string.
 
@@ -67,7 +67,7 @@ command tclPkgUnknown {
         tclPkgUnknown n
         tclPkgUnknown n
         list $::reads [file tail $::where]
-    } {1 n} -note {The second call skips the file, and the variable dir of the file is its folder.}
+    } {2 n} -note {Each call reads the file again, and the variable dir of the file is its folder.}
     example {
         tclPkgSetup lib/z zz 1.0 {{zz.tcl source {zzcmd zzother}}}
         list [package provide zz] $auto_index(zzcmd)
