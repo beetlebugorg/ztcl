@@ -1,3 +1,6 @@
-an array dropped: 0 of 16 children stopped
-a string dropped: 0 of 16 children stopped
-nothing dropped: 0 of 16 children stopped
+an array dropped: the next script ran
+a string dropped: the next script ran
+a list dropped: the next script ran
+a dict dropped: the next script ran
+nothing dropped: the next script ran
+a string held: 1 memory limit exceeded

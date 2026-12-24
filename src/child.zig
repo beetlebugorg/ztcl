@@ -873,6 +873,10 @@ fn destroyOnly(it: *Interp, name: []const u8) void {
         return;
     }
     release(child);
+    // An old copy of the command can keep this record. The next large
+    // block can get the memory of the child, and the address in the
+    // record then kept that block (ztcl#2630).
+    @memset(std.mem.asBytes(kv.value), 0);
 }
 
 /// Frees all children, for `deinit` and `reset`.

@@ -234,9 +234,15 @@ fn markLevels(h: *Heap, first: ?*interp.Level) void {
 /// Marks the words of the struct `it` and of the struct of its own heap,
 /// except the bounds `lo` and `hi` of that heap. The lowest block of the
 /// heap starts at `lo`, so a scan of that word keeps the block alive
-/// with no reference to it.
+/// with no reference to it. `Interp.tails` is not read too: it says where
+/// an `append` can go on, and must not keep the string. Its `base` did, so
+/// the last 4 strings of `append` were never freed (ztcl#2630).
 fn markInterpWords(it: *const Interp, h: *Heap) void {
-    heap_mod.markRange(h, @intFromPtr(it), @sizeOf(Interp));
+    const at = @intFromPtr(it);
+    const tails = @intFromPtr(&it.tails);
+    const after = tails + @sizeOf(@TypeOf(it.tails));
+    heap_mod.markRange(h, at, tails - at);
+    heap_mod.markRange(h, after, at + @sizeOf(Interp) - after);
     if (it.caches.fixed) |f| heap_mod.markRange(h, @intFromPtr(f), @sizeOf(@TypeOf(f.*)));
     if (it.caches.list) |c| heap_mod.markRange(h, @intFromPtr(c), @sizeOf(@TypeOf(c.*)));
     const own = it.own_heap orelse return;
