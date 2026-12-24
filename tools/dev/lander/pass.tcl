@@ -8,15 +8,17 @@
 # 2. Take each branch land/* of origin in the order of its last commit
 #    (only land/fix-* with a "Fixes main:" line that names a failure of
 #    WORK/freeze-REPO while it exists: main is red).
-# 3. Merge it into the stack. No commit of the branch changes, so each
-#    keeps the signature of its author (../sign.tcl). A conflict skips the
-#    branch: its author merges main into it, and signs that merge.
+# 3. Merge it onto main in the worktree, so the checks see the branch on
+#    main. No commit of the branch changes, so it keeps the signature of
+#    its author (../sign.tcl). A conflict skips the branch, and its author
+#    brings their own commits onto the newest main.
 # 4. Run the basic checks (checks.tcl) and, for a change of the Docs
 #    build, the proof: a green Docs run on check/NAME.
-# 5. Look at the signature of each commit, let GitHub make and sign the
-#    merges, push the last one to main, log LANDED, write a row of the ledger for
-#    each branch (tools/dev/ledger.tcl), comment on each issue that a
-#    commit names, and delete the branches.
+# 5. Land the first branch that passes: look at the signatures,
+#    fast-forward main to its tip with no commit of the lander, log LANDED,
+#    write a row of the ledger (tools/dev/ledger.tcl), comment on each
+#    issue that a commit names, and delete the branch. The workflow runs
+#    again for the next.
 #
 # A skip goes to the events log once for each branch and tip, and a branch
 # that needs a change of its author gets a comment with the reason on each
@@ -197,7 +199,7 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         if {!$dry && $mode ne "check"} { githubFreeze $repo }
         if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
         set ignore [setting ignore]
-        set landed {}; set skipped {}; set items {}
+        set landed {}; set skipped {}; set items {}; set firstMerge ""
         foreach b [split [git $c for-each-ref --sort=committerdate --format=%(refname:short) $pat] \n] {
             if {$b eq ""} continue
             set name [string range $b [string length origin/] end]
@@ -236,6 +238,13 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             git $c checkout -q -B q $before
             set left [dev::sign::merge $wt $name $tip]
             set why [expr {$left eq "" ? "" : $left eq "?" ? "the merge failed" : "conflict"}]
+            # The lander fast-forwards main to the tip, so the tip must sit on
+            # the newest main. A branch that only merges is still behind, and
+            # its author brings its commits onto main. This also keeps a behind
+            # branch from taking the one land of the pass.
+            if {$why eq "" && [catch {gitOrFail $c merge-base --is-ancestor $before $tip}]} {
+                set why "`$name` is not on the newest main: bring your own commits onto it, by a rebase or a signed merge of origin/main into the branch, and push it again"
+            }
             if {$why eq "" && $mode eq "publish"} {
                 # The verdict of the check job on this tip. A tip with none
                 # waits for the next pass with no comment.
@@ -255,10 +264,20 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
                 } trap {LAND ASK} text { set why $text }
                 if {$why eq ""} { set why [proof $c $name] }
             }
-            if {$why eq ""} {
+            if {$why eq "" && ($mode eq "check" || ![llength $landed])} {
+                # One branch at a time: in the publish pass only the first
+                # branch that passes lands, and the workflow runs again for
+                # the next. A later branch that passes waits with no comment.
+                # Each branch is checked on main, not on a stack, so HEAD
+                # goes back to the base. The check job writes a verdict for
+                # every tip.
                 git $c checkout -q --detach q
+                set firstMerge [git $c rev-parse HEAD]
                 lappend landed $name
                 lappend items [list $name $tip]
+                git $c checkout -q --detach $before
+            } elseif {$why eq ""} {
+                git $c checkout -q --detach $before
             } else {
                 git $c checkout -q --detach $before
                 lappend skipped [list $name $why]
@@ -274,6 +293,7 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             logSkips $c $repo $skipped
         }
         if {![llength $landed]} { return {} }
+        git $c checkout -q --detach $firstMerge
         set issues [issuesOf $c $base]
         if {$dry} {
             puts "dry: would land [join $landed { }] on $repo; issues [join $issues { }]"
@@ -285,18 +305,18 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             logSkips $c $repo $skipped
             return {}
         }
-        if {[catch {dev::sign::merged $wt $items $base} merge opts]} {
-            # The author hears of a merge that is not right. For a silence of
-            # GitHub, the branches wait.
+        if {[catch {dev::sign::merged $wt $items $base} tip opts]} {
+            # The author hears of a branch that cannot fast-forward. For a
+            # silence of GitHub, the branch waits.
             switch [dict get $opts -errorcode] {
-                {LAND MERGE} - {LAND ASK} { foreach name $landed { lappend skipped [list $name $merge] } }
-                default { return -options $opts $merge }
+                {LAND MERGE} - {LAND ASK} { foreach name $landed { lappend skipped [list $name $tip] } }
+                default { return -options $opts $tip }
             }
             logSkips $c $repo $skipped
             return {}
         }
-        gitOrFail $c push -q origin $merge:refs/heads/main
-        gitOrFail $c checkout -q --detach $merge
+        gitOrFail $c push -q origin $tip:refs/heads/main
+        gitOrFail $c checkout -q --detach $tip
         set sha [git $c rev-parse --short=10 HEAD]
         event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
         if {[llength $issues] && ![catch {slug $repo} slug]} {

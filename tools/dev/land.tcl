@@ -15,15 +15,15 @@
 # that it changes changed on main since its base, it lands after a
 # compile check only (zig build).
 #
-# The steps for the other refs:
+# The steps for the other refs, one branch at a time:
 #
 # 1. Take the lock of the repo: the file GITDIR/dev-land/lock, where
 #    GITDIR is the common git folder of each worktree. A second land on
 #    the same machine waits. A lock of a process that is gone is stale.
-# 2. Fetch main, and merge the refs into origin/main, one after the other,
-#    as one stack, in the temp worktree ztcl-land of $DEV_WORKTREES, else
-#    of /data/fx when the host has it, else beside the main checkout. A
-#    ref with a conflict or a merge commit leaves the stack.
+# 2. Fetch main, and merge the branch into origin/main in the temp
+#    worktree ztcl-land of $DEV_WORKTREES, else of /data/fx when the host
+#    has it, else beside the main checkout, so the checks see the branch
+#    on main. A branch with a conflict stays, and its author rebases it.
 # 3. Build the `ztcl` program, then run
 #    `./dev check run -changed origin/main -land`: the checks of the
 #    areas of the changed files, `unit` always, and `wasm-build` for a
@@ -34,12 +34,12 @@
 #    failed check fails on main too, the land goes on, and the comment
 #    names those checks. GITDIR/dev-land/main-SHA.tsv keeps the states of
 #    main, so a check runs at most once for each commit of main.
-# 5. When the stack fails, split it in two halves and land each half (a
-#    bisection). Only the refs with a failure stay.
-# 6. Fetch main again. When main moved during the checks, go back to
-#    step 2 (at most -tries times). Then push the stack to main with a
-#    fast-forward. A push that main refuses is a move of main too.
-# 7. For each #N in the messages of the commits, comment on issue N:
+# 5. Fetch main again. When main moved during the checks, go back to
+#    step 2 (at most -tries times). Then fast-forward main to the tip of
+#    the branch: the lander makes no commit, so the tip keeps the
+#    signature of its author. A tip that is not on the newest main cannot
+#    fast-forward, and its author brings their own commits onto main.
+# 6. For each #N in the messages of the commits, comment on issue N:
 #    "Landed in SHA, ships in MILESTONE", with the checks and their times.
 #    "Closes #N" (or Fixes, Resolves) closes the issue. Delete the branch
 #    land/NAME.
@@ -53,7 +53,7 @@
 # red main writes GITDIR/dev-land/red, and -watch lands nothing until a
 # fix lands by hand with ./dev land REF and main passes again.
 
-dev::command land "Land a branch on main: merge, check, and push. The only way to main."
+dev::command land "Land a branch on main: check and fast-forward. The only way to main."
 
 namespace eval dev::land {
     variable quiet 0
@@ -162,7 +162,7 @@ proc dev::land::fast {item main} {
 }
 
 # Makes the worktree `wt` at origin/main, and merges each item into it, one
-# after the other: a stack. No commit of a branch changes, so each keeps the
+# after the other. No commit of a branch changes, so each keeps the
 # signature of its author (sign.tcl). Gives the commit of main. A conflict
 # gives the error code {LAND index message}.
 proc dev::land::prepare {wt items} {
@@ -208,8 +208,8 @@ proc dev::land::event {text} {
     } err]} {puts "land: no event line: $err"}
 }
 
-# Merges the stack `items` into main, checks it, and pushes it to main.
-# Mode "build" builds only; mode "full" runs the checks of a land. Gives
+# Checks one branch on main, and fast-forwards main to its tip. Mode
+# "build" builds only; mode "full" runs the checks of a land. Gives
 # a dict: result (landed, failed, moved, wait, dry, or conflict), base, sha,
 # lines, onMain, and for a conflict the index and the message.
 proc dev::land::attempt {items o mode} {
@@ -221,7 +221,7 @@ proc dev::land::attempt {items o mode} {
     set dev [expr {$::tcl_platform(platform) eq "windows" ? $::dev::land::devCmd : "./dev"}]
     set out [dict create result moved lines {} onMain {}]
     set id [clock format [clock seconds] -format %H%M%S]-[pid]
-    set path [expr {$mode eq "build" ? "fast" : [llength $items] > 1 ? "stack" : "full"}]
+    set path [expr {$mode eq "build" ? "fast" : "full"}]
     set nums {}
     dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
     foreach item $items {
@@ -283,7 +283,7 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
         }
         # A failed check with a fixer (format, generated files): the lander
         # tries the fix only to name it. It has no key, so the author makes the
-        # commit. A stack goes in halves until one branch is left.
+        # commit.
         if {$code != 0 && $mode eq "full" && [llength $items] == 1} {
             set fixed [autoFix $wt $base [dict keys [dict filter [states $lines] value fail]]]
             if {[llength $fixed]} {
@@ -340,8 +340,8 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
                 lappend list [list [dict get $item ref] [dict get $item commit]]
                 incr i
             }
-            set merge ""
-            if {[dev::git rev-parse origin/main] eq $base} {set merge [dev::sign::merged $wt $list $base]}
+            set tip ""
+            if {[dev::git rev-parse origin/main] eq $base} {set tip [dev::sign::merged $wt $list $base]}
         } trap {LAND ASK} text {
             puts "land: $text: [names $items] waits"
             dict set out result wait
@@ -350,15 +350,15 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
             if {!$keep} {dropTree $wt}
             return [dict replace $out result conflict index 0 message $text]
         }
-        # A fast-forward of main: a push that main refuses means that main
-        # moved, so the stack merges and the checks run again.
-        if {$merge ne "" && ![catch {exec git -C $wt push -q origin $merge:refs/heads/main 2>@1}]} {
-            dict set out sha $merge
+        # A fast-forward of main to the tip: a push that main refuses means
+        # main moved, so the branch checks again on the newest main.
+        if {$tip ne "" && ![catch {exec git -C $wt push -q origin $tip:refs/heads/main 2>@1}]} {
+            dict set out sha $tip
             dict set out result landed
             break
         }
         dict set out result moved
-        puts "land: main moved during the checks: merge and check again"
+        puts "land: main moved during the checks: check again on the newest main"
     }
     if {[dict get $out result] eq "failed"} {
         set logs [file join $dir logs]
@@ -387,8 +387,8 @@ proc dev::land::issuesOf {item main} {
     issues [gitdir] [dev::git merge-base $commit $main] $commit
 }
 
-# Comments on the issues of each item of a stack that landed, and
-# deletes its branch land/NAME.
+# Comments on the issues of the branch that landed, and deletes its
+# branch land/NAME.
 proc dev::land::landed {items res mode secs} {
     set dir [file join [gitdir] dev-land]
     set sha [string range [dict get $res sha] 0 9]
@@ -396,7 +396,6 @@ proc dev::land::landed {items res mode secs} {
     set what [expr {$mode eq "build" ? "the compile check of the fast path" : "the checks of `./dev land`"}]
     foreach item $items {
         set text "Landed in $sha[expr {$m eq "" ? "" : ", ships in $m"}]."
-        if {[llength $items] > 1} {append text " It landed in a stack of [llength $items] branches: [names $items]."}
         append text "\n\n<details><summary>$what ([expr {$secs / 60}] min)</summary>\n\n[table [dict get $res lines] [dict get $res onMain]]\n</details>\n"
         tell $dir [issuesOf $item [dict get $res base]] $text 1
         # The lease keeps a branch that got a new push during the land.
@@ -421,43 +420,28 @@ proc dev::land::refused {item res why} {
     puts "land: [dict get $item ref] failed: $why[expr {[llength $failed] ? " ([join $failed {, }])" : ""}]"
 }
 
-# Lands a stack with the checks. When the stack fails, it splits the
-# stack in two halves and lands each half (a bisection), so that only the
-# branches with a failure stay.
-proc dev::land::stack {items o} {
-    if {![llength $items]} return
+# Lands one branch with the checks: a fast-forward of main to its tip.
+proc dev::land::one {item o} {
+    set items [list $item]
     set start [clock seconds]
     set res [attempt $items $o full]
     set secs [expr {[clock seconds] - $start}]
     switch [dict get $res result] {
         landed {landed $items $res full $secs}
         dry {puts "land: [names $items] passed (-dry: no push)"}
-        conflict {
-            set i [dict get $res index]
-            refused [lindex $items $i] $res [dict get $res message]
-            stack [lreplace $items $i $i] $o
-        }
+        conflict {refused $item $res [dict get $res message]}
         failed {
-            if {[llength $items] == 1} {
-                if {[dict get $o dry]} {puts "land: [names $items] failed (-dry)"; return}
-                refused [lindex $items 0] $res "the checks failed"
-                puts "land: logs: [file join [gitdir] dev-land logs]"
-                return
-            }
-            set half [expr {[llength $items] / 2}]
-            puts "land: the stack failed: bisect it"
-            stack [lrange $items 0 $half-1] $o
-            stack [lrange $items $half end] $o
+            if {[dict get $o dry]} {puts "land: [names $items] failed (-dry)"; return}
+            refused $item $res "the checks failed"
+            puts "land: logs: [file join [gitdir] dev-land logs]"
         }
         wait {puts "land: [names $items]: land again when GitHub answers"}
-        moved {
-            foreach item $items {refused $item $res "main moved in each of [dict get $o tries] runs"}
-        }
+        moved {refused $item $res "main moved in each of [dict get $o tries] runs"}
     }
 }
 
-# Lands the refs: each branch of the fast path alone after a compile
-# check, then the other refs as one stack with the checks.
+# Lands the refs one at a time: each branch of the fast path alone after a
+# compile check, then each other branch with the checks.
 proc dev::land::many {refs o} {
     set dir [file join [gitdir] dev-land]
     set lock [lock $dir [join $refs]]
@@ -489,7 +473,7 @@ proc dev::land::many {refs o} {
             dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
             set main [dev::git rev-parse origin/main]
         }
-        stack $full $o
+        foreach item $full {one $item $o}
     } finally {
         file delete -force $lock
     }
@@ -582,12 +566,13 @@ proc dev::land::checkMain {from o} {
 }
 
 dev::sub land "" {
-    Land a branch on main: merge it into origin/main, check it, and push it
-    to main. A pushed branch land/NAME whose files main did not change
-    since its base lands after a compile check only. Other refs land as
-    one stack with the checks of their changed areas, the unit tests, and
-    the wasm build for a change of src/. It comments on the issues of the
-    commits. It is the only way to main (AGENTS.md).
+    Land a branch on main: check it on origin/main, and fast-forward main
+    to its tip, with no commit of the lander. A pushed branch land/NAME
+    whose files main did not change since its base lands after a compile
+    check only. Other refs land one at a time with the checks of their
+    changed areas, the unit tests, and the wasm build for a change of
+    src/. It comments on the issues of the commits. It is the only way to
+    main (AGENTS.md).
 } {
     ref...   ""    "local branches or commits, or pushed branches land/NAME (with -dry and no ref: the current branch)"
     -watch   flag  "land the pushed branches land/NAME, oldest first, and look again each -every seconds"
