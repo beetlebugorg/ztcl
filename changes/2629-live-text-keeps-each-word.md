@@ -1,0 +1,1 @@
+- **The live text of `ztcl::speech` keeps each word of a long sentence, and goes on after a slow start** (#2629). When a new pass over the audio left out a word that was in the text already, the next word was lost. And when the first pass was slow, as the model still came from the disk, no text came before the end.

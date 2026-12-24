@@ -153,6 +153,10 @@ pub const Stream = struct {
     /// The samples and the time of the last pass.
     last_n: usize = 0,
     last_ns: u64 = 0,
+    /// The most new audio in ns that a pass waits for. It doubles after each
+    /// pass that takes longer than its audio: a computer that is always too slow
+    /// then does little work before the pass of the endpoint.
+    patience_ns: f64 = first_patience_ns,
     /// The words of the early pass of the endpoint, over utt[0..early_n].
     /// `early_n` is 0 when there is no early pass.
     early: std.ArrayList([]u8) = .empty,
@@ -421,13 +425,17 @@ pub const Stream = struct {
     /// True when it is time for a partial pass: after a step of new audio,
     /// when the pass is cheap. A pass that is not cheap waits for as much
     /// new audio as it takes time, when `trim` can make the next ones
-    /// short: two passes must agree before that.
+    /// short: two passes must agree before that. The first pass of a model
+    /// can be slow only because its weights come from the disk, so the wait
+    /// has an end (`patience_ns`), and the next pass measures the time again.
     fn due(s: *const Stream) bool {
         const new = s.utt.items.len - s.passed;
         if (new < s.cfg.step_ms * (rate / 1000)) return false;
         const n = s.utt.items.len - s.base;
-        return s.cheap(n) or (s.canTrim() and @as(f64, @floatFromInt(new)) * (1e9 / @as(f64, rate)) >= s.cost(n));
+        return s.cheap(n) or (s.canTrim() and @as(f64, @floatFromInt(new)) * (1e9 / @as(f64, rate)) >= @min(s.cost(n), s.patience_ns));
     }
+
+    const first_patience_ns: f64 = 3e9;
 
     /// True when the model can time words.
     fn canTrim(s: *const Stream) bool {
@@ -499,7 +507,9 @@ pub const Stream = struct {
 
     /// The count of the words at the start of `words` that are the words
     /// `known`: the split with the least edits. Two passes over different
-    /// audio can write a word in two ways, or as two words.
+    /// audio can write a word in two ways, or as two words. Only a word that
+    /// looks like the known one takes its place for one edit. Another word is
+    /// one that is gone and one that is new, so it stays in the text.
     fn split(gpa: std.mem.Allocator, known: []const []u8, words: []const []u8) !usize {
         const row = try gpa.alloc(usize, words.len + 1);
         defer gpa.free(row);
@@ -508,7 +518,7 @@ pub const Stream = struct {
             var diag = row[0];
             row[0] = i;
             for (words, 1..) |w, j| {
-                const sub = diag + @intFromBool(!same(k, w));
+                const sub = diag + @as(usize, if (same(k, w)) 0 else if (alike(k, w)) 1 else 2);
                 diag = row[j];
                 row[j] = @min(sub, @min(row[j], row[j - 1]) + 1);
             }
@@ -520,6 +530,27 @@ pub const Stream = struct {
             if (v < row[best] or (v == row[best] and far < best_far)) best = j;
         }
         return best;
+    }
+
+    /// True when at most half of the letters differ, such as "folder" and
+    /// "boulder", or when one word is the start of the other.
+    fn alike(a: []const u8, b: []const u8) bool {
+        const long = @max(a.len, b.len);
+        if (a.len == 0 or b.len == 0) return false;
+        if (std.ascii.startsWithIgnoreCase(a, b) or std.ascii.startsWithIgnoreCase(b, a)) return true;
+        var row: [32]usize = undefined;
+        if (b.len >= row.len) return false;
+        for (row[0 .. b.len + 1], 0..) |*v, j| v.* = j;
+        for (a, 1..) |x, i| {
+            var diag = row[0];
+            row[0] = i;
+            for (b, 1..) |y, j| {
+                const sub = diag + @intFromBool(std.ascii.toLower(x) != std.ascii.toLower(y));
+                diag = row[j];
+                row[j] = @min(sub, @min(row[j], row[j - 1]) + 1);
+            }
+        }
+        return 2 * row[b.len] <= long;
     }
 
     fn same(a: []const u8, b: []const u8) bool {
@@ -547,7 +578,9 @@ pub const Stream = struct {
         var starts: std.ArrayList(usize) = .empty;
         defer starts.deinit(s.gpa);
         const timed = s.base > 0 or s.slow(n - s.base);
+        const again = s.last_n > 0;
         try s.decode(s.base, n, &words, if (timed) &starts else null);
+        if (s.cost(rate) < 1e9) s.patience_ns = first_patience_ns else if (again) s.patience_ns *= 2;
         if (s.base > 0) {
             // The audio starts inside the text, so its first words can be
             // wrong. The stable words of the passes before stay.
@@ -770,16 +803,17 @@ var longest: usize = 0;
 
 fn fakeLong(from: usize, n: usize) []const u8 {
     longest = @max(longest, n - from);
-    const a = @min(from / (rate / 5), 125);
-    const b = @min(n / (rate / 5), 125);
+    const a: usize = @min(from / (rate / 5), 125);
+    const b: usize = @min(n / (rate / 5), 125);
     return long_text[5 * a .. 5 * b];
 }
 
 test "stream: a slow machine keeps the live text in an utterance with no pause" {
     const gpa = std.testing.allocator;
     // A pass takes 0.33 s for each second of audio, as on a Raspberry Pi 5,
-    // and 1.4 s, where the first pass is too slow already.
-    for ([_]struct { bool, u64, usize, f64 }{ .{ true, 330, 4 * rate, 1.0 }, .{ false, 330, 4 * rate, 1.0 }, .{ true, 1400, 5 * rate, 4.0 }, .{ false, 1400, 5 * rate, 4.0 } }) |c| {
+    // and 1.4 s, where no way keeps up: then few passes come, and each word
+    // is there at the end.
+    for ([_]struct { bool, u64, usize, f64 }{ .{ true, 330, 4 * rate, 1.0 }, .{ false, 330, 4 * rate, 1.0 }, .{ true, 1400, 10 * rate, 11.0 }, .{ false, 1400, 10 * rate, 11.0 } }) |c| {
         const whole, const ms, const most, const gap = c;
         var s: Stream = .{ .gpa = gpa, .model = undefined, .cfg = .{ .whole = whole }, .fake = fakeLong, .fake_ns = ms * std.time.ns_per_ms / rate };
         defer {
@@ -818,6 +852,31 @@ test "stream: a slow machine keeps the live text in an utterance with no pause" 
     }
 }
 
+test "stream: a first pass that is slow does not end the live text" {
+    const gpa = std.testing.allocator;
+    var s: Stream = .{ .gpa = gpa, .model = undefined, .cfg = .{ .whole = true }, .fake = fakeLong, .fake_ns = 5 * std.time.ns_per_s / rate };
+    defer {
+        for (s.out.items) |r| gpa.free(r.text);
+        s.out.deinit(gpa);
+        s.utt.deinit(gpa);
+        s.dropWords();
+        s.prev.deinit(gpa);
+        s.fixed.deinit(gpa);
+        s.dropEarly();
+        s.early.deinit(gpa);
+    }
+    var tone: [frame]f32 = undefined;
+    for (&tone, 0..) |*v, j| v.* = 0.2 * @sin(@as(f32, @floatFromInt(j)) * 0.3);
+    for (0..1000) |_| {
+        try s.consume(&tone, false);
+        // The weights are in memory after the first pass.
+        if (s.passes == 1) s.fake_ns = 200 * std.time.ns_per_ms / rate;
+    }
+    try std.testing.expect(s.out.items.len > 10);
+    try std.testing.expect(s.out.items[1].end < 4);
+    try std.testing.expect(s.out.items[s.out.items.len - 1].end > 19);
+}
+
 test "stream: the split of a text after known words" {
     const gpa = std.testing.allocator;
     const Case = struct { []const u8, []const u8, usize };
@@ -825,6 +884,8 @@ test "stream: the split of a text after known words" {
         .{ "the red folder", "The red boulder is here", 3 },
         .{ "the red folder", "the red is here", 2 },
         .{ "ice cream", "icecream is good", 1 },
+        .{ "we go to the", "we go to the harbor", 4 },
+        .{ "we go two", "we go to the harbor", 3 },
         .{ "", "a b", 0 },
         .{ "a b", "", 0 },
     }) |c| {

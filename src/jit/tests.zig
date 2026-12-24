@@ -1837,7 +1837,7 @@ test "the helpers run the instruction functions" {
 
 const Outcome = struct {
     text: []u8,
-    fn deinit(o: Outcome) void {
+    pub fn deinit(o: Outcome) void {
         testing.allocator.free(o.text);
     }
 };
@@ -1862,7 +1862,7 @@ fn runModeGc(script: []const u8, on: bool, limit: u64, min_compiled: u64, stress
 }
 
 /// `runModeGc` with the options of the JIT, or null for no JIT.
-fn runModeOpts(script: []const u8, opts: ?jit.Options, limit: u64, min_compiled: u64, stress: u32) !Outcome {
+pub fn runModeOpts(script: []const u8, opts: ?jit.Options, limit: u64, min_compiled: u64, stress: u32) !Outcome {
     const on = opts != null;
     const it = try newInterp();
     defer freeInterp(it);

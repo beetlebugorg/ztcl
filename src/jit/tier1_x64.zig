@@ -1286,6 +1286,10 @@ fn emitVersions(e: *Emitter) Error!void {
             }
             s.bind(next);
             pc += 1;
+            // The version goes on with its own facts.
+            var at = e.first_version[pc];
+            while (e.versions.items[at].label.id != next.id) at = e.versions.items[at].next;
+            e.ctx = e.versions.items[at].ctx;
         }
     }
 }
