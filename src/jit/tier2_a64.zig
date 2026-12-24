@@ -463,8 +463,28 @@ const Emitter = struct {
             try e.s.ldrW(rax, abi.it, e.l.it_var_traces);
             try e.s.cbnzW(rax, e.head_exit);
         }
+        try e.sharedChecks();
         try e.boundChecks();
         try e.loadConsts();
+    }
+
+    /// The entry checks of the slots of `stored`: none of them reaches
+    /// the cell of a slot of `fixed`, else a store in the loop changes a
+    /// value that a proof of the plan holds fixed. A link to a link goes
+    /// to tier 1 too. It uses `rax` and `rcx`.
+    fn sharedChecks(e: *Emitter) Error!void {
+        const s = e.s;
+        for (e.p.stored) |w| {
+            try e.slotCell(w, rcx);
+            try e.cmpByte(rcx, e.l.var_tag, e.l.var_link);
+            try s.bcond(.eq, e.head_exit);
+            for (e.p.fixed) |f| {
+                if (f == w) continue;
+                try e.slotCell(f, rax);
+                try s.cmpR(rax, rcx, .lsl, 0);
+                try s.bcond(.eq, e.head_exit);
+            }
+        }
     }
 
     /// The bound of the `lindex` at `pc` when it has no bounds check

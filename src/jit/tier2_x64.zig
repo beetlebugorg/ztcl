@@ -471,14 +471,17 @@ const Emitter = struct {
     /// slot of the loop may reach the target of the link, else a write
     /// to one slot changes the value of a register of another. A plain
     /// cell of the frame has one slot, so two slots share a cell only
-    /// through a link. The check uses `rcx`.
+    /// through a link. The cells of a named Code are the targets of the
+    /// links already, so each one gets the check. The check uses `rcx`.
     fn linkedCell(e: *Emitter, slot: u32, fail: Label) Error!void {
         const s = e.s;
         try e.cellPtr(slot, .rax);
         const plain = try s.newLabel();
         try s.cmpMI8(.{ .base = .rax, .disp = @intCast(e.l.var_tag) }, @intCast(e.l.var_link));
-        try s.jcc(.ne, plain);
-        try s.movRM(.rax, .{ .base = .rax, .disp = @intCast(e.l.var_payload) });
+        if (!e.code.named) {
+            try s.jcc(.ne, plain);
+            try s.movRM(.rax, .{ .base = .rax, .disp = @intCast(e.l.var_payload) });
+        } else try s.jcc(.e, fail);
         for (e.p.slots) |v| {
             if (v.slot == slot) continue;
             try e.slotCell(v.slot, .rcx);
@@ -543,8 +546,28 @@ const Emitter = struct {
             try s.aluMI32(.cmp, itAt(l.it_var_traces), 0);
             try s.jcc(.ne, e.head_exit);
         }
+        try e.sharedChecks();
         try e.boundChecks();
         try e.loadConsts();
+    }
+
+    /// The entry checks of the slots of `stored`: none of them reaches
+    /// the cell of a slot of `fixed`, else a store in the loop changes a
+    /// value that a proof of the plan holds fixed. A link to a link goes
+    /// to tier 1 too. It uses `rax` and `rcx`.
+    fn sharedChecks(e: *Emitter) Error!void {
+        const s = e.s;
+        for (e.p.stored) |w| {
+            try e.slotCell(w, .rcx);
+            try s.cmpMI8(.{ .base = .rcx, .disp = @intCast(e.l.var_tag) }, @intCast(e.l.var_link));
+            try s.jcc(.e, e.head_exit);
+            for (e.p.fixed) |f| {
+                if (f == w) continue;
+                try e.slotCell(f, .rax);
+                try s.aluRR(.cmp, .rax, .rcx);
+                try s.jcc(.e, e.head_exit);
+            }
+        }
     }
 
     /// The bound of the `lindex` at `pc` when it has no bounds check

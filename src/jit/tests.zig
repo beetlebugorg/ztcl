@@ -4099,6 +4099,21 @@ test "tier 2: an outer loop with inner loops compiles as one region (#2448)" {
     while (limit <= full) : (limit += 1) try sameLimit(nested_script, limit, 0);
 }
 
+test "tier 2: a loop with a store to another name of its list, its counter, or its end stays in tier 1 (ztcl#2631)" {
+    if (!jit.built) return error.SkipZigTest;
+    const it = try newInterp();
+    defer freeInterp(it);
+    try defineProcs(it, "proc m {l n d} { for {set i 0} {$i < $n} {incr i} { set x [lindex $l $i]; if {$i == 9} { set b $d } } }");
+    var p = (try planOf(it, "m", &.{ .{ "i", .int }, .{ "n", .int } })).?;
+    defer p.deinit();
+    // The entry compares the cells of `b` and `x` with the cells of the
+    // counter, the end, and `l`.
+    try testing.expectEqual(1, p.bounded.len);
+    try testing.expectEqual(3, p.fixed.len);
+    try testing.expectEqual(2, p.stored.len);
+    try testing.expect(p.untraced);
+}
+
 test "a loop at the top level compiles at its first run" {
     const it = try newInterp();
     defer freeInterp(it);
