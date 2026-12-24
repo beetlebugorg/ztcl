@@ -17,6 +17,7 @@ foreach id $ids { thread::join $id }
 puts [tsv::get totals all]
 ```
 
+<!-- console: threads.tcl -->
 ```console
 $ ztcl --allow thread threads.tcl
 6000000
