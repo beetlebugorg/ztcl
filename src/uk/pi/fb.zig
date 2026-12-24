@@ -18,12 +18,18 @@
 //! caches (`uk/a64/mmu.zig` `setUncached`), so a write reaches the
 //! display with no cache maintenance.
 //!
+//! `openPages` asks for a virtual buffer of several pages, each of the
+//! size of the display, one below the other. The display shows one of
+//! them, and `show` changes which (the tag "set virtual offset"). So a
+//! program draws a whole picture into a page that is not on the display,
+//! and shows it when it is done.
+//!
 //! The firmware can answer with the other pixel order. `Framebuffer.format`
 //! has the order of the answer.
 //!
 //! Source: the wiki of the firmware of the Raspberry Pi, "Mailbox
 //! property interface", the framebuffer tags (0x00040001, 0x00040003,
-//! 0x00040008, 0x00048003 to 0x00048006).
+//! 0x00040008, 0x00048003 to 0x00048006, 0x00048009).
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -49,6 +55,14 @@ pub const Framebuffer = struct {
     /// The bytes from the start of one row to the start of the next.
     pitch: u32,
     format: Format,
+    /// The pages of `height` rows in the buffer, one below the other.
+    pages: u32 = 1,
+
+    /// The memory of the page K.
+    pub fn page(f: Framebuffer, k: u32) []u8 {
+        const bytes = @as(usize, f.pitch) * f.height;
+        return @as([*]u8, @ptrFromInt(f.base + k * bytes))[0..bytes];
+    }
 };
 
 /// The last result of `open`, for `status`.
@@ -76,6 +90,12 @@ fn displaySize() ?[2]u32 {
 /// of the size of the display for 0 by 0. Gives null when the firmware
 /// gives no buffer.
 pub fn open(width: u32, height: u32) ?Framebuffer {
+    return openPages(width, height, 1);
+}
+
+/// `open` with room for PAGES pages. The firmware can give fewer:
+/// `Framebuffer.pages` has the count, 1 or more. The display shows page 0.
+pub fn openPages(width: u32, height: u32, pages: u32) ?Framebuffer {
     var w = width;
     var h = height;
     if (w == 0 or h == 0) {
@@ -89,7 +109,7 @@ pub fn open(width: u32, height: u32) ?Framebuffer {
         0,           w,
         h,           0x0004_8004,
         8,           0,
-        w,           h,
+        w,           h * @max(pages, 1),
         0x0004_8005, 4,
         0,           32,
         0x0004_8006, 4,
@@ -118,7 +138,12 @@ fn answer(buf: *const [32]u32) ?Framebuffer {
     const pitch = buf[28];
     if (addr == 0 or buf[15] != 32 or pitch < buf[5] * 4) return null;
     if (size < @as(usize, pitch) * buf[6]) return null;
+    // The pages that the virtual rows and the bytes of the buffer hold.
+    if (buf[6] == 0) return null;
+    const page_bytes = @as(usize, pitch) * buf[6];
+    const pages: u32 = @intCast(@max(1, @min(buf[11] / buf[6], size / page_bytes)));
     return .{
+        .pages = pages,
         .base = addr,
         .size = size,
         .width = buf[5],
@@ -126,6 +151,17 @@ fn answer(buf: *const [32]u32) ?Framebuffer {
         .pitch = pitch,
         .format = if (buf[19] == 1) .xbgr8888 else .xrgb8888,
     };
+}
+
+/// Shows the page K of the buffer of `openPages` on the display. False
+/// when the firmware does not take it, or K is no page.
+pub fn show(k: u32) bool {
+    const f = opened orelse return false;
+    if (k >= f.pages) return false;
+    const y = k * f.height;
+    var buf: [8]u32 align(16) = .{ 8 * 4, 0, 0x0004_8009, 8, 0, 0, y, 0 };
+    if (!mailbox.call(&buf)) return false;
+    return buf[5] == 0 and buf[6] == y;
 }
 
 test "the answer of the firmware to a framebuffer request" {
@@ -137,6 +173,13 @@ test "the answer of the firmware to a framebuffer request" {
     buf[23] = 0xfe80_0000;
     buf[24] = 800 * 4 * 480;
     buf[28] = 800 * 4;
+    // With no virtual rows in the answer, it is one page.
+    try std.testing.expectEqual(@as(u32, 1), answer(&buf).?.pages);
+    // Three pages of virtual rows, and bytes for two of them.
+    buf[11] = 480 * 3;
+    buf[24] = 800 * 4 * 480 * 2;
+    try std.testing.expectEqual(@as(u32, 2), answer(&buf).?.pages);
+    buf[24] = 800 * 4 * 480;
     const f = answer(&buf).?;
     try std.testing.expectEqual(@as(usize, 0x3e80_0000), f.base);
     try std.testing.expectEqual(Format.xrgb8888, f.format);
