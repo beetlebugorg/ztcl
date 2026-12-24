@@ -142,6 +142,29 @@ test "errorline: a catch in a proc and return -options (#2424)" {
     });
 }
 
+test "errorinfo: the line of a proc for a call in an expression" {
+    // The lines are those of tclsh. The place of the call counts, and not
+    // the first line of the proc or of the expression.
+    const trace = "proc bad {} {error boom}; proc line {} {catch p m o; regexp {\"p\" line (\\d+)} [dict get $o -errorinfo] -> n; set n}; proc p {} {\nset x 1\n";
+    try check(&.{
+        .{ trace ++ "expr {[bad] + 1}\n}; line", "3" },
+        .{ trace ++ "if {[bad]} {}\n}; line", "3" },
+        .{ trace ++ "if 0 {\n} elseif {[bad]} {\n}\n}; line", "4" },
+        .{ trace ++ "while {[bad]} {}\n}; line", "3" },
+        .{ trace ++ "for {set i 0} {[bad]} {incr i} {}\n}; line", "3" },
+        .{ trace ++ "return [expr {[bad]}]\n}; line", "3" },
+        .{ trace ++ "if 1 {\nset y [expr {1 + [bad]}]\n}\n}; line", "4" },
+        .{ trace ++ "foreach i {1 2} {\nset y [expr {$i +\n[bad]}]\n}\n}; line", "5" },
+        // The expression has more than one line, and starts with one.
+        .{ trace ++ "\nexpr {1 +\n[bad]}\n}; line", "5" },
+        .{ trace ++ "expr {\nabs([bad])}\n}; line", "4" },
+        .{ trace ++ "expr {\"a[bad]\" eq {b}}\n}; line", "3" },
+        // A body in a command of the expression.
+        .{ trace ++ "expr {1 +\n[if 1 {\nset y 2\nbad\n}]}\n}; line", "6" },
+        .{ trace ++ "if {[expr {\n[bad]}]} {}\n}; line", "4" },
+    });
+}
+
 test "info frame: levels, places, and coroutines" {
     try check(&.{
         .{ "info frame", "1" },
