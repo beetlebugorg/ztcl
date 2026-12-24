@@ -971,6 +971,10 @@ test "an alias and an event read a number in the release of the interpreter that
             try expectCase(&it, read ++ "interp create -tcl " ++ c[2] ++ " c; c eval {" ++ read ++ "}; c alias up ten\n" ++
                 "interp alias {} down c ten\nlist [ten] [c eval ten] [ten] [down] [ten] [c eval {list [ten] [up] [ten]}] [ten]", c[1] ++ " " ++ c[3] ++ " " ++ c[1] ++ " " ++ c[3] ++ " " ++ c[1] ++ " {" ++ c[3] ++ " " ++ c[1] ++ " " ++ c[3] ++ "} " ++ c[1]);
             try expectCase(&it, "c eval {after 0 {set x [ten]}}; after 0 {set x [ten]}; update; list [c eval {set x}] $x", c[3] ++ " " ++ c[1]);
+            // A host runs the loop itself, in no script.
+            _ = try it.eval("set x {}; after 0 {set x [ten]}");
+            for (0..3) |_| _ = try tcl.event.doOne(&it, false, false);
+            try expectCase(&it, "set x", c[1]);
         }
     }
 }
