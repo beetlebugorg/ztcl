@@ -270,7 +270,12 @@ proc dev::land::tell {dir issues text close} {
     dev::write $f $text
     dict for {n closes} $issues {
         if {[catch {exec gh issue comment $n --body-file $f} err]} {puts "land: no comment on #$n: $err"}
-        if {$close && $closes} {catch {exec gh issue close $n}}
+        if {$close && $closes} {
+            # The milestone of a release shows what the release has.
+            set m [milestone]
+            if {$m ne "" && [catch {exec gh issue edit $n --milestone $m 2>@1} err]} {puts "land: #$n does not go into $m: $err"}
+            catch {exec gh issue close $n}
+        }
     }
     file delete $f
 }

@@ -84,6 +84,15 @@ proc dev::lander::issuesOf {c from {to HEAD}} {
     lsort -integer -unique $ns
 }
 
+# The issues of these that a commit of the range closes: they ship with it.
+proc dev::lander::closesOf {c from {to HEAD}} {
+    set ns {}
+    foreach {- n} [regexp -all -nocase -inline {\m(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#([0-9]+)\M} [git $c log --format=%B $from..$to]] {
+        lappend ns $n
+    }
+    lsort -integer -unique $ns
+}
+
 # The pictures for the comment on issue N: the Markdown of each line
 # "Shot: PATH" of a commit of the range that names #N, when PATH is a
 # picture in the landed tree. A picture goes in a repository for its own
@@ -291,8 +300,14 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         set sha [git $c rev-parse --short=10 HEAD]
         event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
         if {[llength $issues] && ![catch {slug $repo} slug]} {
+            set next [nextOf $repo]
+            # What a land closes goes into the milestone of the next release, so
+            # the milestone shows what the release has.
+            foreach n [closesOf $c $base] {
+                if {[catch {exec gh issue edit $n -R $slug --milestone $next 2>@1} err]} { event MILESTONE $repo "#$n does not go into $next: [lindex [split $err \n] 0]" }
+            }
             foreach n $issues {
-                set text "Landed on main in $sha; ships in [nextOf $repo]."
+                set text "Landed on main in $sha; ships in $next."
                 set pics [shots $c $base HEAD $n $slug [git $c rev-parse HEAD]]
                 if {$pics ne ""} { append text "\n\n$pics" }
                 catch {exec gh issue comment $n -R $slug -b $text 2>@1}
