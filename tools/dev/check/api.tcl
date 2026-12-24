@@ -24,6 +24,7 @@
 
 namespace eval dev::ck {
     variable failed 0
+    variable failedCases {}
 }
 
 proc dev::ck::env {name {default ""}} {
@@ -47,9 +48,24 @@ proc dev::ck::metric {name value {unit ""} args} {
 
 proc dev::ck::case {name state {detail ""}} {
     variable failed
+    variable failedCases
     if {$state ni {ok fail skip}} {error "case $name: state $state is not ok, fail, or skip"}
-    if {$state eq "fail"} {incr failed}
+    if {$state eq "fail"} {incr failed; lappend failedCases $name}
     record case $name $state $detail
+}
+
+# The reason a check records when a count of its cases failed. It names
+# the cases that failed, so the nightly job reports which suite files
+# dropped below their floor together with the count (ztcl#2654). It shows
+# up to 20 names and counts the rest.
+proc dev::ck::failSummary {} {
+    variable failed
+    variable failedCases
+    set names [lsort -unique $failedCases]
+    set shown [lrange $names 0 19]
+    set rest [expr {[llength $names] - [llength $shown]}]
+    set tail [expr {$rest > 0 ? ", and $rest more" : ""}]
+    return "$failed cases failed: [join $shown {, }]$tail"
 }
 
 proc dev::ck::shot {path {title ""}} {record shot [file normalize $path] $title}
@@ -291,7 +307,7 @@ proc dev::ck::main {name body} {
         exit 1
     }
     if {$failed} {
-        record fail "$failed cases failed"
+        record fail [failSummary]
         exit 1
     }
     exit 0

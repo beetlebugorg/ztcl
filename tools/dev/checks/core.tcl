@@ -81,6 +81,12 @@ check land-fails core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/land-fails.tcl
 }
 
+# The summary of a failed check names the cases that failed, so the
+# nightly job says which suite files dropped below their floor (ztcl#2654).
+check check-summary core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/check-summary.tcl
+}
+
 # The dev tool loads: it sources each file of tools/dev/ at its start, so
 # a script there that runs on its own breaks each ./dev command
 # (2026-12-19).
