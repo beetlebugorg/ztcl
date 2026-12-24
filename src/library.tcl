@@ -26,6 +26,7 @@ proc ::tclPkgUnknown {name args} {
     if {![info exists ::auto_path]} return
     set todo $::auto_path
     set seen {}
+    set read {}
     while {[llength $todo]} {
         set d [lindex $todo end]
         set todo [lrange $todo 0 end-1]
@@ -35,6 +36,9 @@ proc ::tclPkgUnknown {name args} {
         set below {}
         catch {set below [glob -nocomplain -types d -directory $d *]}
         foreach sub [list {*}$below $d] {
+            # A folder can be in auto_path and below another folder of it.
+            if {[dict exists $read $sub]} continue
+            dict set read $sub 1
             set f [file join $sub pkgIndex.tcl]
             # A safe interpreter has no file readable: its source fails
             # for a missing file, as in Tcl.

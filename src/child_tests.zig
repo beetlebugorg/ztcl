@@ -996,6 +996,15 @@ test "package require reads the index files as tclPkgUnknown of Tcl does (#2625)
         \\package require dup2
         \\set ::from
     )));
+    // A folder in auto_path that is also below another folder of it: one
+    // search reads its file one time.
+    try std.testing.expectEqualStrings("1.0 1", try it.str(try it.eval(
+        \\set root [file join [pwd] twice]
+        \\set ::reads 0
+        \\index [file join $root sub] {incr ::reads; package ifneeded demo2 1.0 {package provide demo2 1.0}}
+        \\lappend auto_path $root [file join $root sub]
+        \\list [package require demo2] $::reads
+    )));
     // package forget, then package require: each call reads the files again.
     try std.testing.expectEqualStrings("1.0 1.0", try it.str(try it.eval(
         \\set root [file join [pwd] again]
