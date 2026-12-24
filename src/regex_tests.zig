@@ -211,3 +211,20 @@ test "regexp: a bracket with many ranges out of order (ztcl#2599)" {
         \\set bad
     )));
 }
+
+test "regexp: a repeat with no text has no pass, so its groups are unset" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The results are those of tclsh 8.6. A repeat with a minimum has its pass.
+    try std.testing.expectEqualStrings("(c?)* {-1 -1} (c?)*? {-1 -1} (c?){0,3} {-1 -1} (c*)* {-1 -1} " ++
+        "(c?|b)* {-1 -1} (c?)+ {1 0} (c?){2,} {1 0} ((c?)*) {1 0}", try it.str(try it.eval(
+        \\set out {}
+        \\foreach p {(c?)* (c?)*? (c?){0,3} (c*)* (c?|b)* (c?)+ (c?){2,} ((c?)*)} {
+        \\    regexp -indices "^x$p\$" x - g
+        \\    lappend out $p $g
+        \\}
+        \\set out
+    )));
+    try std.testing.expectEqualStrings("{0 -1} {0 -1} {-1 -1}", try it.str(try it.eval("regexp -indices -inline {^((c?)*)$} {}")));
+}

@@ -3035,7 +3035,9 @@ pub const Matcher = struct {
             return (try m.runEnd(sub, lo)) >= hi;
         }
         if (sub.kind == .backref) return m.repeatRef(sub, min, max, lo, hi);
-        if (lo == hi) return try m.dissect(sub, lo, lo) or min == 0;
+        // With no text, a repeat that can have no pass has none, and its
+        // groups stay unset.
+        if (lo == hi) return min == 0 or try m.dissect(sub, lo, lo);
         if (hi - lo >= split_min and !n.ref) {
             if (m.quiet != 0 or n.cap_lo == n.cap_hi) {
                 // With no group to set, one pass over the span tells if
