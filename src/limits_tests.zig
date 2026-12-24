@@ -730,3 +730,94 @@ test "a value that is too large is an error that catch catches (#2616)" {
         try std.testing.expectError(error.TclError, it.eval("string length [lseq 20000000]"));
     }
 }
+
+// A loop with no end, two calls deep, for the trace of a limit.
+const endless =
+    \\proc sum {n} {
+    \\    set s 0
+    \\    while 1 {incr s $n}
+    \\}
+    \\proc top {} {
+    \\    sum 3
+    \\}
+;
+
+test "the compute limit leaves a trace, with the JIT and without" {
+    for ([_]bool{ true, false }) |jit| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        if (jit and !it.enableJit(.{ .threshold = 0 })) continue;
+        _ = try it.eval(endless);
+        it.compute_limit = 200_000;
+        try std.testing.expectError(error.TclError, it.eval("\ntop"));
+        try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+        it.compute_limit = 1000;
+        try std.testing.expectEqualStrings(
+            \\compute limit reached
+            \\    while executing
+            \\"while 1 {incr s $n}"
+            \\    (procedure "sum" line 3)
+            \\    invoked from within
+            \\"sum 3"
+            \\    (procedure "top" line 2)
+            \\    invoked from within
+            \\"top"
+        , try it.str(try it.getVarPlain("::errorInfo")));
+    }
+}
+
+test "the command limit of a child leaves a trace" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create c; c eval {" ++ endless ++ "}; interp limit c commands -value 5000");
+    try std.testing.expectEqualStrings("1", try evalStr(&it, "catch {c eval top} m opts"));
+    const info = try evalStr(&it, "dict get $opts -errorinfo");
+    try std.testing.expect(std.mem.startsWith(u8, info, "command count limit exceeded\n"));
+    try std.testing.expect(std.mem.indexOf(u8, info, "(procedure \"sum\" line 3)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, info, "(procedure \"top\" line 2)") != null);
+}
+
+test "no script runs after the compute limit, also while its trace is made" {
+    // Each script would set `went` when it could go on.
+    const ways = [_][]const u8{
+        "catch {sum 3}; set went 1",
+        "proc p {} {catch {sum 3}; set ::went 1}; p",
+        "try {sum 3} trap {} {} {set went 1}",
+        "try {sum 3} on error {} {set went 1}",
+        "try {sum 3} finally {set went 1}",
+        "proc hit args {set ::went 1}; trace add execution sum leave hit; sum 3",
+        "proc hit args {set ::went 1}; trace add variable ::errorInfo write hit; sum 3",
+        "proc hit args {set ::went 1}; trace add variable ::errorCode write hit; sum 3",
+        "proc bgerror m {set ::went 1}; after 0 {sum 3}; update; set went 1",
+        "package require ztcl::probe; ztcl::probe add -error -if {[set ::went 1]}; sum 3",
+    };
+    for (ways) |way| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        if (!@import("build_options").mod_probe and std.mem.indexOf(u8, way, "::probe") != null) continue;
+        try it.allow(@backingInt(tcl.interp.Capability.event));
+        testkit.clock = 0;
+        testkit.fakeEvents(&it);
+        _ = try it.eval(endless);
+        it.compute_limit = 5000;
+        const r = it.eval(way);
+        std.testing.expectError(error.TclError, r) catch |e| {
+            std.debug.print("it went on: {s}\n", .{way});
+            return e;
+        };
+        try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+        it.compute_limit = 1000;
+        std.testing.expectEqualStrings("0", try evalStr(&it, "info exists ::went")) catch |e| {
+            std.debug.print("it went on: {s}\n", .{way});
+            return e;
+        };
+        if (std.mem.indexOf(u8, way, "::probe") != null) {
+            // Its script has no unit left, so the probe does not fire.
+            try std.testing.expectEqualStrings("0", try evalStr(&it, "dict get [lindex [ztcl::probe list] 0] hits"));
+        }
+    }
+}

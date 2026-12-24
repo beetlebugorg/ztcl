@@ -31,11 +31,22 @@ ztcl --compute 1000000 --report examples/debug/over-limit.tcl
 
 ```text
 examples/debug/over-limit.tcl:19: compute limit reached
-report compute=1000000 mem=212744 peak=212744
+    while executing
+"while {$i < [llength $lines]} {
+        set line [lindex $lines $i]
+        if {$line eq ""} continue
+        incr n [llength $line]
+        incr i
+  ..."
+    (procedure "countWords" line 4)
+    invoked from within
+"countWords {{one two} {} {three four five}}"
+    (file "examples/debug/over-limit.tcl" line 19)
+report compute=1000000 mem=238247 peak=238247
 gc collections=0
 ```
 
-The script used each of its 1,000,000 compute units, and the exit code is 1. The memory counts of the report differ between builds: the numbers here are an example. The error gives the line of the command at the top level, line 19, and no stack. A probe gives the values inside the proc. Put it on line 6 of `countWords`, the `if`, and capture `i` and `line`:
+The script used each of its 1,000,000 compute units, and the exit code is 1. The memory counts of the report differ between builds: the numbers here are an example. The first line gives the command at the top level, line 19, and the stack below it names the loop: line 4 of `countWords`. A probe gives the values inside the proc. Put it on line 6 of `countWords`, the `if`, and capture `i` and `line`:
 
 ```sh
 ztcl debug --compute 1000000 --last 3 \

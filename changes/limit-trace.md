@@ -1,0 +1,1 @@
+- **The compute limit prints the trace of the error**: the line of each procedure on the way to the command that reached the limit, as each other error and as `interp limit` of Tcl. So the message names the loop that never ends, and not only the call. The command limit of a child has the trace in `-errorinfo` too. The memory limit still prints one line.
