@@ -152,6 +152,11 @@ check debug-examples docs {
     sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/debug-examples.tcl [shellQuote [file normalize [runner]]]
 }
 
+# The pages of docs/why/ have their form, and each proof is a file.
+check why-pages docs {
+    ztcl tools/docs/why-pages.tcl
+}
+
 # The style of the pages: the words, the length of a sentence, the links.
 check doc-style site {
     set out [sh -cases [shellQuote [runner]] --allow file,channels --tclsh tools/doc-style.tcl]

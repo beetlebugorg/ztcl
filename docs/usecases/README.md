@@ -1,5 +1,7 @@
 # Use cases
 
+[Why ztcl](../why/README.md) has the reasons to choose ztcl, with the proof and the limits of each one.
+
 ztcl is a Tcl interpreter that runs scripts with limits. A script gets only the capabilities that the host gives it, and each run counts its work in compute units. These pages show programs that use these parts.
 
 Some pages show parts of ztcl that you can use today. Other pages show a prototype: a small program that shows what is possible, with its source in [`examples/usecases`](../../examples/usecases). Each page says which parts are a prototype.
