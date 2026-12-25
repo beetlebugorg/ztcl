@@ -714,6 +714,26 @@ const win_attr_bits = [_]u32{ 0x20, 0x2, 0, 0x1, 0, 0x4 };
 /// temporary, offline, and not content indexed.
 const win_attr_keep: u32 = 0x1 | 0x2 | 0x4 | 0x20 | 0x100 | 0x1000 | 0x2000;
 
+/// True when the file `name` has the hidden flag of Windows, for `glob
+/// -types hidden` (filename-12.1.4 of Tcl 9.1). A file that cannot be
+/// read has no flag.
+pub fn hiddenWin(it: *Interp, name: []const u8) Error!bool {
+    if (comptime !on_windows) return false;
+    const rel = try fsroot.need(it, name);
+    const b = if (!it.fs.host and rel.len == 0) win.rootBasic(it) else blk: {
+        const p = switch (try fsroot.parentOf(it, rel)) {
+            .ok => |x| x,
+            .err => return false,
+        };
+        defer sys.close(p.fd);
+        break :blk win.basicAt(p, null);
+    };
+    return switch (b) {
+        .ok => |x| x.attributes & 0x2 != 0,
+        .err => false,
+    };
+}
+
 /// `file attributes NAME ?OPTION? ?OPTION VALUE ...?` on Windows.
 /// `-longname` gives NAME. `-shortname` gives NAME with the 8.3 name of
 /// its last part in host mode, when the volume keeps one. The root
