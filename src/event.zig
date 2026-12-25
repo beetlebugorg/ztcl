@@ -58,11 +58,7 @@ pub const Host = struct {
 pub fn nextDue(it: *Interp) Error!?i64 {
     const s = it.events orelse return null;
     if (s.idles.items.len > 0) return try now(it);
-    var next: ?i64 = null;
-    for (s.timers.items) |t| {
-        if (next == null or t.at < next.?) next = t.at;
-    }
-    return next;
+    return if (s.timers.first()) |t| t.at else null;
 }
 
 const BgError = struct { msg: []const u8, opts: []const u8, info: []const u8, ecode: []const u8, code: i64 };
@@ -85,6 +81,94 @@ const Timer = struct {
     /// (`Interp.holdsCommandValue`): its text alone does not run it. The
     /// interpreter holds it until the timer runs or goes.
     held: ?Value = null,
+    /// The place in `Timers.heap`, while the timer waits there.
+    at_heap: usize = 0,
+};
+
+/// The timers that wait. A turn of the loop reads the first timer and
+/// the due ones only, so its time does not grow with the timers that wait.
+const Timers = struct {
+    /// The timers in the order in which they were made, which `after info`
+    /// shows and `after cancel SCRIPT` follows. The ids grow in it.
+    items: std.ArrayList(*Timer) = .empty,
+    /// The same timers as a binary heap: no timer is due before its parent,
+    /// which is the entry at `(i - 1) / 2`.
+    heap: std.ArrayList(*Timer) = .empty,
+
+    /// The order in which two timers run.
+    fn before(_: void, x: *Timer, y: *Timer) bool {
+        return if (x.at != y.at) x.at < y.at else x.id < y.id;
+    }
+
+    fn first(l: *const Timers) ?*Timer {
+        return if (l.heap.items.len > 0) l.heap.items[0] else null;
+    }
+
+    fn append(l: *Timers, a: std.mem.Allocator, t: *Timer) !void {
+        try l.items.ensureUnusedCapacity(a, 1);
+        try l.heap.append(a, t);
+        l.items.appendAssumeCapacity(t);
+        l.up(l.heap.items.len - 1, t);
+    }
+
+    /// Puts `t` at the free place `from` or above it.
+    fn up(l: *Timers, from: usize, t: *Timer) void {
+        const h = l.heap.items;
+        var i = from;
+        while (i > 0 and before({}, t, h[(i - 1) / 2])) : (i = (i - 1) / 2) {
+            h[i] = h[(i - 1) / 2];
+            h[i].at_heap = i;
+        }
+        h[i] = t;
+        t.at_heap = i;
+    }
+
+    /// Puts `t` at the free place `from` or below it.
+    fn down(l: *Timers, from: usize, t: *Timer) void {
+        const h = l.heap.items;
+        var i = from;
+        while (2 * i + 1 < h.len) {
+            var k = 2 * i + 1;
+            if (k + 1 < h.len and before({}, h[k + 1], h[k])) k += 1;
+            if (!before({}, h[k], t)) break;
+            h[i] = h[k];
+            h[i].at_heap = i;
+            i = k;
+        }
+        h[i] = t;
+        t.at_heap = i;
+    }
+
+    /// The place of the timer with the id `id` in `items`.
+    fn find(l: *const Timers, id: u64) ?usize {
+        const i = std.sort.lowerBound(*Timer, l.items.items, id, struct {
+            fn f(want: u64, t: *Timer) std.math.Order {
+                return std.math.order(want, t.id);
+            }
+        }.f);
+        return if (i < l.items.items.len and l.items.items[i].id == id) i else null;
+    }
+
+    /// Takes the timer out. False when it does not wait any more.
+    fn remove(l: *Timers, t: *Timer) bool {
+        const i = l.find(t.id) orelse return false;
+        _ = l.items.orderedRemove(i);
+        const at = t.at_heap;
+        const last = l.heap.pop().?;
+        if (last == t) return true;
+        if (at > 0 and before({}, last, l.heap.items[(at - 1) / 2])) l.up(at, last) else l.down(at, last);
+        return true;
+    }
+
+    /// Adds the timers that are due at `t_now` to `out`, from the place `i`
+    /// of the heap down.
+    fn due(l: *const Timers, a: std.mem.Allocator, i: usize, t_now: i64, out: *std.ArrayList(*Timer)) !void {
+        const h = l.heap.items;
+        if (i >= h.len or h[i].at > t_now) return;
+        try out.append(a, h[i]);
+        try l.due(a, 2 * i + 1, t_now, out);
+        try l.due(a, 2 * i + 2, t_now, out);
+    }
 };
 
 /// Runs `step` with `ctx` after `ms` milliseconds.
@@ -121,7 +205,7 @@ pub const State = struct {
     /// yet. `doOne` runs one of them for each call, as Tcl_DoOneEvent
     /// does, so `vwait` sees its variable after each handler.
     queue: std.ArrayList(Queued) = .empty,
-    timers: std.ArrayList(*Timer) = .empty,
+    timers: Timers = .{},
     idles: std.ArrayList(*Timer) = .empty,
     watches: std.ArrayList(Watch) = .empty,
     next_id: u64 = 0,
@@ -153,7 +237,7 @@ pub fn hasWatches(it: *Interp) bool {
         while (root.parent) |p| root = p;
         break :blk root.events orelse return false;
     };
-    return s.watches.items.len > 0 or s.probes.items.len > 0 or s.timers.items.len > 0;
+    return s.watches.items.len > 0 or s.probes.items.len > 0 or s.timers.first() != null;
 }
 
 /// Makes the message queue of the thread of `it` a source of the loop.
@@ -199,13 +283,16 @@ pub fn monotonicMicros(it: *Interp) Error!i64 {
 /// Removes the events of an interpreter that ends.
 pub fn forget(it: *Interp) void {
     const s = it.events orelse return;
-    inline for (.{ &s.timers, &s.idles }) |l| {
-        var i: usize = 0;
-        while (i < l.items.len) {
-            if (l.items[i].it == it) _ = l.orderedRemove(i) else i += 1;
-        }
-    }
     var i: usize = 0;
+    while (i < s.timers.items.items.len) {
+        const t = s.timers.items.items[i];
+        if (t.it != it or !s.timers.remove(t)) i += 1;
+    }
+    i = 0;
+    while (i < s.idles.items.len) {
+        if (s.idles.items[i].it == it) _ = s.idles.orderedRemove(i) else i += 1;
+    }
+    i = 0;
     while (i < s.watches.items.len) {
         if (s.watches.items[i].it == it) _ = s.watches.orderedRemove(i) else i += 1;
     }
@@ -502,7 +589,9 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
         if (!idle_only) {
             var t_now = try now(it);
             var timeout: i64 = if (wait and (s.idles.items.len == 0 or s.mask.idle) and !ran) -1 else 0;
-            for (s.timers.items) |t| {
+            // A mask leaves only the steps, which can be anywhere.
+            const first = s.timers.first();
+            for (if (s.mask.timers) s.timers.items.items else if (first) |*t| t[0..1] else &.{}) |t| {
                 if (s.mask.timers and t.step == null) continue;
                 const left = @max(t.at - t_now, 0);
                 if (timeout < 0 or left < timeout) timeout = left;
@@ -628,15 +717,12 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             if (wait and lim_us != null and limit.fire(it)) ran = true;
             // The timers that are due, oldest due time first.
             var due: std.ArrayList(*Timer) = .empty;
-            for (s.timers.items) |t| {
-                if (s.mask.timers and t.step == null) continue;
-                if (t.at <= t_now) try due.append(s.a, t);
-            }
-            std.mem.sort(*Timer, due.items, {}, struct {
-                fn f(_: void, x: *Timer, y: *Timer) bool {
-                    return if (x.at != y.at) x.at < y.at else x.id < y.id;
+            if (s.mask.timers) {
+                for (s.timers.items.items) |t| {
+                    if (t.step != null and t.at <= t_now) try due.append(s.a, t);
                 }
-            }.f);
+            } else try s.timers.due(s.a, 0, t_now, &due);
+            std.mem.sort(*Timer, due.items, {}, Timers.before);
             // One event for each ready channel, then the due timers as one
             // event: a pass of Tcl finds the ready descriptors in its wait
             // and looks at the timers after it.
@@ -721,8 +807,7 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
         var ran = false;
         switch (q) {
             .timers => |l| for (l) |t| {
-                const k = has(s.timers.items, t) orelse continue;
-                _ = s.timers.orderedRemove(k);
+                if (!s.timers.remove(t)) continue;
                 ran = true;
                 // A step can run a script of a channel handler or of
                 // `fcopy -command`, which can delete the interpreter.
@@ -772,20 +857,17 @@ fn idText(a: std.mem.Allocator, id: u64) ![]const u8 {
 fn findById(s: *State, it: *Interp, text: []const u8) ?*Timer {
     if (!std.mem.startsWith(u8, text, "after#")) return null;
     const id = std.fmt.parseInt(u64, text[6..], 10) catch return null;
-    inline for (.{ &s.timers, &s.idles }) |l| {
-        for (l.items) |t| {
-            if (t.it == it and t.bg == null and t.step == null and t.id == id) return t;
-        }
-    }
-    return null;
+    const t = if (s.timers.find(id)) |k| s.timers.items.items[k] else for (s.idles.items) |x| {
+        if (x.id == id and x.bg == null) break x;
+    } else return null;
+    return if (t.it == it and t.bg == null and t.step == null) t else null;
 }
 
 fn remove(s: *State, t: *Timer) void {
     if (t.held) |v| t.it.release(v);
     t.held = null;
-    inline for (.{ &s.timers, &s.idles }) |l| {
-        if (has(l.items, t)) |k| _ = l.orderedRemove(k);
-    }
+    if (s.timers.remove(t)) return;
+    if (has(s.idles.items, t)) |k| _ = s.idles.orderedRemove(k);
 }
 
 fn joined(it: *Interp, words: []const Value) Error![]const u8 {
@@ -881,8 +963,8 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// script, and it matches first, as in Tcl (tclTimer.c, TimerCancelDo).
 fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
     var hit: ?*Timer = null;
-    if (by_script) inline for (.{ &s.timers, &s.idles }) |l| {
-        for (l.items) |t| {
+    if (by_script) for ([_][]const *Timer{ s.timers.items.items, s.idles.items }) |l| {
+        for (l) |t| {
             if (hit == null and t.it == it and t.bg == null and t.step == null and eql(t.script, text)) hit = t;
         }
     };
@@ -896,11 +978,11 @@ fn timerInfo(it: *Interp, s: *State, argv: []const Value, is_after: bool) Error!
     const a = it.alloc();
     if (argv.len == 2) {
         var out: std.ArrayList(Value) = .empty;
-        inline for (.{ &s.idles, &s.timers }) |l| {
-            var k = l.items.len;
+        for ([_][]const *Timer{ s.idles.items, s.timers.items.items }) |l| {
+            var k = l.len;
             while (k > 0) {
                 k -= 1;
-                const t = l.items[k];
+                const t = l[k];
                 if (t.it == it and t.bg == null and t.step == null) try out.append(a, .{ .str = try idText(a, t.id) });
             }
         }
@@ -1247,8 +1329,8 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         deadline = try now(it) + @as(i64, ms) * 1000;
         timer = try laterTimer(it, ms, vwaitTimeUp, @ptrCast(&time_up));
     }
-    defer if (timer) |t| if (has(s.timers.items, t)) |k| {
-        _ = s.timers.orderedRemove(k);
+    defer if (timer) |t| {
+        _ = s.timers.remove(t);
     };
 
     while (true) {

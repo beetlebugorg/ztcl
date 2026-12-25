@@ -340,3 +340,33 @@ test "vwait of 9.1 runs the step of the host in place of the loop of ztcl" {
     try std.testing.expectEqualStrings("variable x", try it.str(try it.eval("vwait -extended x")));
     try std.testing.expectEqual(@as(u32, 3), Host.steps);
 }
+
+test "timers run in the order of their time, whatever goes in between" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // 500 timers with 40 times. A third of them goes before it runs, and
+    // the timers of a child go with the child.
+    try std.testing.expectEqualStrings("1 0 333", try it.str(try it.eval(
+        \\interp create c
+        \\set got {}; set want {}; set d 7; set ids {}
+        \\for {set i 0} {$i < 500} {incr i} {
+        \\    set d [expr {($d * 31 + 11) % 40}]
+        \\    lappend ids [after $d [list lappend got $d $i]] $d $i
+        \\    if {$i % 5 == 0} {c eval [list after $d {set never 1}]}
+        \\}
+        \\foreach {id d i} $ids {
+        \\    if {$i % 3 == 0} {after cancel $id} else {lappend want [list $d $i]}
+        \\}
+        \\interp delete c
+        \\after 100 {set done 1}
+        \\vwait done
+        \\list [expr {$got eq [concat {*}[lsort -integer -index 0 $want]]}] [llength [after info]] [expr {[llength $got] / 2}]
+    )));
+    // `after info` gives the newest first, not the order of the times.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("set a [after 30 x]; set b [after 10 y]; set c [after 20 z]; expr {[after info] eq [list $c $b $a]}")));
+}

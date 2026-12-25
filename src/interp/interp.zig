@@ -963,6 +963,10 @@ pub const Interp = struct {
     /// The namespace of the object that `oo` destroys now, while it
     /// deletes the namespace, or "".
     object_ns_ending: []const u8 = "",
+    /// An alias can have a name that is not its token, after a `rename`,
+    /// an `interp hide`, or an `interp expose`. It never goes back to
+    /// false. `findAlias` of `child.zig` reads it.
+    alias_moved: bool = false,
 
     /// The newest level of `info frame` (`Level`).
     levels: ?*Level = null,

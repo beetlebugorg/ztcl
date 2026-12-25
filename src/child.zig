@@ -1122,6 +1122,8 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
     // The name of an alias counts from the global namespace, as in Tcl,
     // also when the command runs in another namespace.
     const name = try src.qualify(if (std.mem.startsWith(u8, src_name, "::")) src_name else try std.mem.concat(a, u8, &.{ "::", src_name }));
+    // `findAlias` finds the alias at its token only when both names agree.
+    if (!eql(std.mem.trimStart(u8, src_name, ":"), std.mem.trimStart(u8, name, ":"))) src.alias_moved = true;
     // A token that a renamed alias has already becomes the full name,
     // as in Tcl.
     const token = if (findAlias(src, src_name, name)) |_| try std.mem.concat(a, u8, &.{ "::", std.mem.trimStart(u8, name, ":") }) else try a.dupe(u8, src_name);
@@ -1182,6 +1184,7 @@ fn checkLoop(it: *Interp, src: *Interp, name: []const u8, target: *Interp, first
 /// loop. Other commands pass.
 pub fn checkRename(it: *Interp, c: *const interp.Command, new_name: []const u8) Error!void {
     const al = aliasIn(c) orelse return;
+    it.alias_moved = true;
     if (al.words.len == 0) return;
     try checkLoop(it, it, new_name, al.target, try al.target.str(al.words[0]));
 }
@@ -1196,6 +1199,15 @@ fn aliasInfo(it: *Interp, src: *Interp, name: []const u8) Error!Value {
 /// of commands. `skip` is a key to leave out: the command that a new
 /// alias replaces.
 fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: []const u8, al: *Alias, hidden: bool } {
+    // An alias has its token as its name, until a rename, a hide, or an
+    // expose moves it. So one lookup finds it, and a walk of the table is
+    // for the moved ones only.
+    const plain = std.mem.trimStart(u8, token, ":");
+    const left_out = if (skip) |k| eql(plain, std.mem.trimStart(u8, k, ":")) else false;
+    if (!left_out) if (src.commands.get(plain)) |c| if (aliasIn(c)) |al| {
+        if (eql(al.token, token)) return .{ .key = src.commands.getKey(plain).?, .al = al, .hidden = false };
+    };
+    if (!src.alias_moved) return null;
     // A hidden alias is still an alias of the interpreter, as in Tcl.
     inline for ([_]bool{ false, true }) |in_hidden| {
         var iter = if (in_hidden) src.hidden.iterator() else src.commands.iterator();
@@ -1255,6 +1267,7 @@ fn aliasNames(it: *Interp, src: *Interp) Error!Value {
 pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.commands.fetchRemove(name) orelse return it.fail("unknown command \"{s}\"", .{name});
     try target.hidden.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
+    if (aliasIn(kv.value) != null) target.alias_moved = true;
     @import("builtinens.zig").noteHidden(target, kv.value, true);
     target.epoch += 1;
     return Value.empty;
@@ -1262,6 +1275,7 @@ pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) E
 
 pub fn exposeCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.hidden.fetchRemove(name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
+    if (aliasIn(kv.value) != null) target.alias_moved = true;
     try target.commands.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
     // An exposed command of a capability gives the child that
     // capability, a subset of the capabilities of its parent.

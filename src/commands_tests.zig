@@ -584,3 +584,22 @@ test "the mark of variable goes with its namespace (ztcl#2644)" {
         .{ "oo::class create D {constructor {} {variable w}}; D create o; set n [info object namespace o]; o destroy; namespace eval $n {}; look ${n}::w; info vars ${n}::w", "" },
     });
 }
+
+test "an alias keeps its token through a rename, a hide, and a new alias of the same name" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The results are those of tclsh 8.6.14.
+    const cases = [_][2][]const u8{
+        .{ "interp alias {} a {} list 1; interp alias {} a {} list 2; list [a] [interp alias {} a] [interp aliases]", "2 {list 2} a" },
+        .{ "rename a b; list [interp alias {} a] [catch {interp alias {} b}]", "{list 2} 0" },
+        .{ "interp alias {} a {} list 3; lsort [interp aliases]", "::a a" },
+        .{ "interp alias {} a {}; list [a] [catch {b}]", "3 1" },
+        .{ "interp alias {} ::a {}; list [catch {a}] [interp aliases]", "1 {}" },
+        .{ "interp create k; interp alias k x {} list h; interp hide k x; list [interp alias k x] [k aliases]", "{list h} x" },
+        .{ "interp expose k x y; list [interp alias k x] [k eval y]", "{list h} h" },
+        .{ "interp alias k x {}; list [k aliases] [catch {k eval y}]", "{} 1" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
