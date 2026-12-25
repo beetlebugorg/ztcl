@@ -1,0 +1,2 @@
+- **No memory stays for a deleted object, a deleted namespace, or a traced variable after `unset`**: a program that made and deleted many of them grew by 60 to 200 bytes for each one until it ended. This held for a server that makes an object for each request.
+- **`yieldto` in a new namespace**: a coroutine that started before `namespace delete` got the error "yieldto called in deleted namespace" also in a new namespace of the same name. Now only code of the deleted one gets it, as in Tcl.
