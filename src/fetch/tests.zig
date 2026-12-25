@@ -26,8 +26,8 @@ fn sleep(_: ?*anyopaque, micros: i64) void {
     tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
 }
 
-const file_caps = @backingInt(Cap.file) | @backingInt(Cap.channels);
-const net_caps = file_caps | @backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.event) | @backingInt(Cap.clock);
+pub const file_caps = @backingInt(Cap.file) | @backingInt(Cap.channels);
+pub const net_caps = file_caps | @backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.event) | @backingInt(Cap.clock);
 
 const prelude =
     \\package require ztcl::fetch
@@ -104,11 +104,11 @@ const server =
 /// Runs a script in a folder of its own and compares its result. With
 /// `jail`, the interpreter has the folder of the test as its root. The
 /// script runs in each release of Tcl, since each has its own `http`.
-fn run(jail: bool, caps: u64, script: []const u8, expect: []const u8) !void {
+pub fn run(jail: bool, caps: u64, script: []const u8, expect: []const u8) !void {
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |release| try runIn(release, jail, caps, script, expect);
 }
 
-fn runIn(release: tcl.interp.TclVersion, jail: bool, caps: u64, script: []const u8, expect: []const u8) !void {
+pub fn runIn(release: tcl.interp.TclVersion, jail: bool, caps: u64, script: []const u8, expect: []const u8) !void {
     if (modules.find("ztcl::fetch") == null) return error.SkipZigTest;
     defer testkit.removeOwn("ztcl-fetch");
     var it: tcl.Interp = undefined;

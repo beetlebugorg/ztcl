@@ -400,7 +400,7 @@ pub const Quiet = struct {
     stream: ?std.Io.net.Stream = null,
     done: std.atomic.Value(bool) = .init(false),
 
-    fn start(t: *Quiet) !u16 {
+    pub fn start(t: *Quiet) !u16 {
         const io = std.testing.io;
         t.listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{});
         errdefer t.listener.deinit(io);
@@ -412,7 +412,7 @@ pub const Quiet = struct {
         return t.listener.socket.address.getPort();
     }
 
-    fn stop(t: *Quiet) void {
+    pub fn stop(t: *Quiet) void {
         const io = std.testing.io;
         if (t.listener.socket.address.connect(io, .{ .mode = .stream })) |s| s.close(io) else |_| {}
         t.thread.join();
