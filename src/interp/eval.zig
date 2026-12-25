@@ -177,7 +177,10 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     const lim = @import("../interplimit.zig");
     const own_heap = it.parent != null and it.isRoot();
     if (own_heap and lim.memOver(it)) it.collect();
-    var r = if (if (lim.memOver(it)) it.memCheck() else {}) |_| it.evalTopInner(body) else |e| e;
+    // A child on the heap of its parent collects in `memPointBody`: with no
+    // collection, the values that it dropped in an earlier run stopped it
+    // here (ztcl#2630).
+    var r = if (if (!lim.memOver(it)) {} else if (own_heap) it.memCheck() else it.memPointBody(false)) |_| it.evalTopInner(body) else |e| e;
     if (r) |v| {
         if (own_heap and lim.memOver(it)) it.collect();
         if (lim.memOver(it)) r = if (it.memPointBody(false)) v else |e| e;

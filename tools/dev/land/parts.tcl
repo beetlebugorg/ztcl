@@ -71,7 +71,7 @@ proc dev::land::onMain {dir base names cache wrap dev} {
             linkCache $wt $cache
             # A failed build of main runs one more time: a build can die
             # of the memory cap of a slot.
-            lassign [stream $wt "${wrap}zig build"] code lines
+            lassign [streamCached $wt $cache "${wrap}zig build"] code lines
             if {$code != 0} {
                 puts "land: the build of main failed: build it again"
                 lassign [stream $wt "${wrap}zig build"] code lines
@@ -79,7 +79,7 @@ proc dev::land::onMain {dir base names cache wrap dev} {
             # With no build of main, a check has the state "unknown", and
             # the file does not keep it.
             set got [dict create]
-            if {$code == 0} {set got [states [lindex [stream $wt "${wrap}$dev check run $todo"] 1]]}
+            if {$code == 0} {set got [states [lindex [streamCached $wt $cache "${wrap}$dev check run $todo"] 1]]}
             foreach n $todo {
                 set st [expr {[dict exists $got $n] ? [dict get $got $n] : "unknown"}]
                 dict set known $n $st
@@ -197,13 +197,16 @@ proc dev::land::cacheDir {} {
 
 # Prunes the cache when it has more than `limit` GB: it deletes the
 # oldest outputs (the folders of o/) until the cache has 2/3 of the limit.
-# Then it empties h/. A manifest of h/ can name an output of o/ that is
-# gone, and Zig fails on that hit (#2376). With no manifest, a step
-# builds again.
+# A manifest of h/ can name an output of o/ that is gone, and Zig fails on
+# that hit (#2376). With no manifest, a step builds again. So h/ empties
+# first: a prune that stops on the way leaves outputs that no manifest
+# names, and never a manifest with no output. It empties again at the
+# end, as a build that shares the cache can write a manifest meanwhile.
 proc dev::land::prune {cache limit} {
     if {[catch {exec du -sm $cache/} du] || [lindex $du 0] <= $limit * 1024} return
     set total [lindex $du 0]
     puts "land: the Zig cache has $total MB: prune it"
+    emptyManifests $cache
     set dirs [lsort -index 0 -integer [lmap d [glob -nocomplain -directory [file join $cache o] *] {
         list [file mtime $d] $d
     }]]
@@ -220,11 +223,55 @@ proc dev::land::prune {cache limit} {
 # finds the folder.
 proc dev::land::emptyManifests {cache} {
     set h [file join $cache h]
+    dropOld $h
     if {![file isdirectory $h]} return
     set old $h.old-[pid]
     file rename $h $old
     file mkdir $h
     file delete -force $old
+}
+
+# Deletes PATH.old-PID, which a rename of PATH left behind when its process
+# stopped before the delete: du of the cache never counts it, and nobody
+# else deletes it. The folder of a process that still runs stays.
+proc dev::land::dropOld {path} {
+    foreach old [glob -nocomplain -directory [file dirname $path] -- "[file tail $path].old-*"] {
+        if {[regexp {\.old-(\d+)$} $old - pid] && ($pid == [pid] || ![alive $pid])} {
+            catch {file delete -force $old}
+        }
+    }
+}
+
+# Gives the line of the output `text` that says that the Zig cache names
+# an output that is gone, or "": an output of o/ went, and its manifest in
+# h/ stayed (#2376). A file that the code imports and that is missing
+# gives the first form too: then the step runs twice, and fails twice.
+proc dev::land::cacheFault {text} {
+    foreach re {
+        {unable to load [^\n]*: FileNotFound[^\n]*}
+        {FileNotFound[^\n]*[/\\]o[/\\][0-9a-f]{32}[^\n]*}
+        {checking cache failed[^\n]*}
+    } {
+        if {[regexp $re $text line]} {return $line}
+    }
+    return ""
+}
+
+# Runs `command` in `dir` as stream does. When it fails on a manifest of
+# the Zig cache `cache` whose output is gone, it empties the manifests
+# and runs the command once more: the fault stays until the manifest
+# goes, whatever took the output. A host that sets ZIG_LOCAL_CACHE_DIR
+# gives Zig that cache in place of `cache` (linkCache).
+proc dev::land::streamCached {dir cache command} {
+    lassign [stream $dir $command] code lines
+    if {$code != 0 && [set fault [cacheFault [join $lines \n]]] ne ""} {
+        puts "land: [string range $fault 0 119]: empty the manifests of the Zig cache, and run it again"
+        flush stdout
+        if {[info exists ::env(ZIG_LOCAL_CACHE_DIR)] && $::env(ZIG_LOCAL_CACHE_DIR) ne ""} {set cache $::env(ZIG_LOCAL_CACHE_DIR)}
+        emptyManifests $cache
+        lassign [stream $dir $command] code lines
+    }
+    list $code $lines
 }
 
 # The issues that the commits base..head name: a dict, number -> 1 when
@@ -253,95 +300,6 @@ proc dev::land::repoName {wt} {
     return [file rootname [file tail [string trimright $url /]]]
 }
 
-# The text of stage N (1 the base, 2 main, 3 the branch) of a file with a
-# conflict, or "" when the stage does not exist.
-proc dev::land::stage {wt n f} {
-    if {[catch {exec git -C $wt show :$n:$f} text]} {return ""}
-    return $text
-}
-
-# The merge of the record of the suites (docs/dev/suite-counts*.tsv): the
-# larger count of each file, and a total of main plus the change of the
-# branch.
-proc dev::land::mergeCounts {base ours theirs} {
-    set rows [dict create]
-    set head ""
-    foreach {which text} [list base $base ours $ours theirs $theirs] {
-        foreach line [split $text \n] {
-            if {[string match #* $line]} {set head $line; continue}
-            set cols [split $line \t]
-            if {[llength $cols] < 2} continue
-            dict set rows [lindex $cols 0] $which [lrange $cols 1 end]
-        }
-    }
-    set out [list $head]
-    set total {}
-    foreach name [lsort [dict keys $rows]] {
-        set r [dict get $rows $name]
-        set o [expr {[dict exists $r ours] ? [dict get $r ours] : {}}]
-        set t [expr {[dict exists $r theirs] ? [dict get $r theirs] : {}}]
-        set b [expr {[dict exists $r base] ? [dict get $r base] : {}}]
-        set cols {}
-        for {set i 0} {$i < max([llength $o], [llength $t])} {incr i} {
-            set x [lindex $o $i]; set y [lindex $t $i]; set z [lindex $b $i]
-            foreach v {x y z} {if {![string is integer -strict [set $v]]} {set $v 0}}
-            lappend cols [expr {$name eq "total" ? $x + $y - $z : max($x, $y)}]
-        }
-        if {$name eq "total"} {set total $cols; continue}
-        lappend out [join [concat [list $name] $cols] \t]
-    }
-    if {[llength $total]} {lappend out [join [concat total $total] \t]}
-    join $out \n
-}
-
-# Resolves the conflicts of a rebase that the lander knows: tests that
-# both sides appended to a test file (it keeps both), and the record of
-# the suites. Gives the files with a conflict that it cannot resolve.
-proc dev::land::autoResolve {wt} {
-    set left {}
-    foreach f [split [exec git -C $wt diff --name-only --diff-filter=U] \n] {
-        if {$f eq ""} continue
-        if {[regexp {^docs/dev/suite-counts[^/]*\.tsv$} $f]} {
-            set text [mergeCounts [stage $wt 1 $f] [stage $wt 2 $f] [stage $wt 3 $f]]
-        } elseif {[regexp {^(src/tests\.zig|src/.*tests?\.zig|tests/.*)$} $f]} {
-            set tmp [file join [gitdir] dev-land merge]
-            file mkdir $tmp
-            foreach n {1 2 3} {dev::write [file join $tmp $n] "[stage $wt $n $f]\n"}
-            if {[catch {exec git merge-file -p --union [file join $tmp 2] [file join $tmp 1] [file join $tmp 3]} text]} {
-                lappend left $f
-                continue
-            }
-        } else {
-            lappend left $f
-            continue
-        }
-        dev::write [file join $wt $f] "$text\n"
-        exec git -C $wt add -- $f
-        puts "land: resolved the conflict in $f"
-    }
-    return $left
-}
-
-# Continues a rebase after its conflicts with autoResolve. Gives "" when
-# the rebase ends, else the files with a conflict that stay.
-proc dev::land::finishRebase {wt} {
-    for {set k 0} {$k < 100} {incr k} {
-        if {![file exists [exec git -C $wt rev-parse --git-path rebase-merge]]
-                && ![file exists [exec git -C $wt rev-parse --git-path rebase-apply]]} {return ""}
-        set left [autoResolve $wt]
-        if {[llength $left]} {return $left}
-        if {[catch {exec git -C $wt diff --cached --quiet}]} {
-            # The next stop of the rebase is a new conflict: the loop
-            # resolves it.
-            catch {exec -ignorestderr env GIT_EDITOR=true git -C $wt -c rerere.enabled=false rebase --continue}
-        } else {
-            # A commit with no change after the merge: main has it.
-            catch {exec -ignorestderr git -C $wt -c rerere.enabled=false rebase --skip}
-        }
-    }
-    return [list "(too many steps)"]
-}
-
 # The open milestone that ships next: of the open milestones with a
 # version name (v1.0.0-beta.19), the one with the nearest due date, else
 # the oldest one.
@@ -359,7 +317,14 @@ proc dev::land::tell {dir issues text close} {
     dev::write $f $text
     dict for {n closes} $issues {
         if {[catch {exec gh issue comment $n --body-file $f} err]} {puts "land: no comment on #$n: $err"}
-        if {$close && $closes} {catch {exec gh issue close $n}}
+        if {$close && $closes} {
+            # The milestone of a release shows what the release has.
+            # An issue of a release that is out stays there.
+            set m [milestone]
+            if {![catch {exec gh issue view $n --json milestone -q .milestone.title 2>@1} has] && [regexp {^v\d} $has] && $has ne $m} {set m ""}
+            if {$m ne "" && [catch {exec gh issue edit $n --milestone $m 2>@1} err]} {puts "land: #$n does not go into $m: $err"}
+            catch {exec gh issue close $n}
+        }
     }
     file delete $f
 }
@@ -391,8 +356,9 @@ proc dev::land::autoFix {wt base failed} {
             continue
         }
         if {[exec git -C $wt status --porcelain --untracked-files=no] eq ""} continue
-        exec git -C $wt -c user.name=Jeremy\ Collins -c user.email=jeremy.collins@beetlebug.org commit -qam $message
-        puts "land: fixed $n: $message"
+        # Only the name of the check goes on: the author makes the commit.
+        exec git -C $wt checkout -q -- .
+        puts "land: a tool repairs $n: $message"
         lappend done $n
     }
     return $done

@@ -16,7 +16,8 @@
 #                                 waiting branch, every 60 s
 #
 # lander/settings.tcl has the settings of the host, lander/checks.tcl the
-# checks, and lander/pass.tcl the pass.
+# checks, lander/pass.tcl the pass, and sign.tcl the signatures and the
+# merges of GitHub.
 
 foreach f {settings checks pass} {
     source [file join [file dirname [info script]] lander $f.tcl]
@@ -27,7 +28,7 @@ dev::command lander {
 }
 
 dev::sub lander once {
-    One pass on a repository: rebase each land/* branch on main, check
+    One pass on a repository: merge each land/* branch into main, check
     it, and push the branches that pass.
 } {
     repo "" "the repository, a name of the settings (ztcl, ztk, ...)"

@@ -278,7 +278,16 @@ fn caughtGlobal(x: *Interp, text: []const u8, held: ?Value, unit: bool) Error!cm
 /// `cur` is the interpreter that runs the loop. Gives null when a script
 /// deleted `x`: the memory of `x` is free then.
 pub fn within(cur: *Interp, x: *Interp, comptime f: anytype, args: anytype) Within(@TypeOf(f)) {
-    if (x == cur) return try @call(.auto, f, args);
+    if (x == cur) {
+        // A host that runs the loop itself is in no `evalTop` of `x`.
+        const octal_zero = value.octal_zero;
+        const list_join_halves = value.list_join_halves;
+        defer value.octal_zero = octal_zero;
+        defer value.list_join_halves = list_join_halves;
+        value.octal_zero = !x.tcl9();
+        value.list_join_halves = x.tcl == .v8_6;
+        return try @call(.auto, f, args);
+    }
     const s = child.enter(cur, x);
     const r = @call(.auto, f, args);
     // `leave` frees a deleted interpreter when its last call ends.

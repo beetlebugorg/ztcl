@@ -305,6 +305,7 @@ pub const core = struct {
             freeStream(x);
             return error.BadArgument;
         }
+        cfg.opts.fold = fold.word;
         x.s = stream.Stream.open(gpa, h.m, cfg) catch {
             freeStream(x);
             return error.OutOfMemory;

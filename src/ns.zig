@@ -229,7 +229,7 @@ pub fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
 /// A name with each run of two or more colons as one "::", as Tcl reads
 /// a namespace path: `a:::::b` is `a::b`. One colon stays a character of
 /// a name.
-fn squeeze(a: std.mem.Allocator, name: []const u8) Allocator.Error![]const u8 {
+pub fn squeeze(a: std.mem.Allocator, name: []const u8) Allocator.Error![]const u8 {
     if (std.mem.indexOf(u8, name, ":::") == null) return name;
     var out: std.ArrayList(u8) = .empty;
     var i: usize = 0;
@@ -1324,6 +1324,9 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
         }
         e.cell.v = .{ .dead = .namespace };
         x.varGone(e.name);
+        // The mark of `variable` goes too: a new namespace of the same
+        // name does not have the variable (ztcl#2644).
+        _ = it.declared.swapRemove(e.name);
         it.removeGlobalAt(i);
     }
     if (x.valid) _ = interp.removeTidy(&x.vars, &x.vars_removed, space);
@@ -1660,6 +1663,8 @@ fn clearVars(it: *Interp, space: []const u8, values: bool) void {
                 kept += 1;
                 continue;
             }
+            // The mark of `variable` goes too (ztcl#2644).
+            _ = it.declared.swapRemove(e.name);
             if (values) continue;
             if (space.len > 0 and kept >= g.own) {
                 e.cell.v = .{ .dead = .namespace };

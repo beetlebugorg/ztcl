@@ -168,7 +168,7 @@ pub const Font = struct {
                 var t = ltype;
                 if (t == 7) {
                     t = try be16(g, sub + 2);
-                    sub += try be32(g, sub + 4);
+                    sub = try ttf.offset(sub, try be32(g, sub + 4));
                 }
                 if (t != 4 or (try be16(g, sub)) != 1) continue;
                 if (f.liga_count == max_liga) return;

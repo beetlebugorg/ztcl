@@ -104,6 +104,48 @@ test "file normalize in host mode resolves each link but the last name, as tclsh
     );
 }
 
+test "a path with . or .. after a symbolic link names the file of the system in host mode, as tclsh (#2639)" {
+    if (!tcl.fileattr.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file normalize [file join [pwd] .zig-cache ztcl-dotdot-test]]; file delete -force $d; file mkdir $d/real/sub $d/work"));
+    defer testkit.removeOwn("ztcl-dotdot-test");
+    const d = try it.str(try it.eval("set d"));
+    const linux = tcl.sys.os;
+    // work/link names real/sub, and work/link2 names work/link.
+    for ([_][2][]const u8{ .{ "work/link", "../real/sub" }, .{ "work/link2", "link" } }) |l| {
+        const name = try std.fmt.allocPrintSentinel(it.alloc(), "{s}/{s}", .{ d, l[0] }, 0);
+        const target = try it.alloc().dupeSentinel(u8, l[1], 0);
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat(target, linux.AT.FDCWD, name)));
+    }
+    // The files that the system names for these paths, as in tclsh.
+    try std.testing.expectEqualStrings(
+        "{in real} 1 directory directory 1 0 {in real} 0 {in work} 1",
+        try it.str(try it.eval(
+            \\proc put {p t} { set f [open $p w]; puts -nonewline $f $t; close $f }
+            \\proc get {p} { set f [open $p]; set t [read $f]; close $f; return $t }
+            \\put $d/real/name.txt "in real"
+            \\put $d/work/name.txt "in work"
+            \\put $d/real/only.txt x
+            \\set out [list [get $d/work/link/../name.txt] [file exists $d/work/link/../only.txt]]
+            \\lappend out [file type $d/work/link/.] [file type $d/work/link2/.]
+            \\put $d/work/link2/../new.txt y
+            \\lappend out [file exists $d/real/new.txt] [file exists $d/work/new.txt]
+            \\lappend out [get $d/work/link/../sub/../name.txt]
+            \\file delete $d/work/link/../name.txt
+            \\lappend out [file exists $d/real/name.txt] [get $d/work/name.txt]
+            \\set old [pwd]
+            \\cd $d/work
+            \\set r [file exists link/../only.txt]
+            \\cd $old
+            \\lappend out $r
+        )),
+    );
+}
+
 test "file link, readlink, attributes, and a new mtime and atime in host mode and the root folder" {
     if (!tcl.fileattr.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

@@ -67,7 +67,10 @@ runs:
         set -eu
         mkdir -p "$GITHUB_WORKSPACE/.zig-global-cache"
         echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-global-cache" >> "$GITHUB_ENV"
+    # With use-cache "false" no cache is restored or saved: a release
+    # builds from the source alone.
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.use-cache == 'true'
       with:
         path: .zig-global-cache
         key: zg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-${{ hashFiles('build.zig.zon') }}

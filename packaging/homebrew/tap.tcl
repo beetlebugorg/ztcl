@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Writes Formula/ztcl.rb for a version into a checkout of the tap
-# (beetlebugorg/homebrew-tap). The release workflow runs this script
-# with tclsh.
+# (beetlebugorg/homebrew-tap). The tap writes its formula itself
+# (scripts/write-formula.sh there), so this script is for a run by hand.
 #
 #   tclsh packaging/homebrew/tap.tcl <version> <dist folder> <tap folder>
 #

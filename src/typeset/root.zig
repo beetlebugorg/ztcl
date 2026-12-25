@@ -21,6 +21,7 @@ test {
     _ = md;
     _ = para;
     _ = vary;
+    _ = @import("font_tests.zig");
     _ = @import("svg.zig");
     _ = @import("epub.zig");
     _ = @import("pathdata.zig");

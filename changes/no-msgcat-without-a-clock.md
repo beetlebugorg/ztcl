@@ -1,0 +1,1 @@
+- **`package require msgcat` fails with `--deny clock`.** It gave the version 1.6.1, and then no command of msgcat was there. A script that looks with `catch {package require msgcat}` now takes its other way, and the error of `ztcl` names the capability `clock`.

@@ -494,3 +494,93 @@ test "commands: a loop that makes and removes commands keeps free slots in the t
     try std.testing.expect(free >= (t.capacity() - t.count()) / 2);
     try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands zq*")));
 }
+
+/// The result of each script of `cases` in a new interpreter of the
+/// version `ver`, against the text that tclsh gives.
+fn expectAs(ver: tcl.interp.TclVersion, setup: []const u8, cases: []const [2][]const u8) !void {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(ver);
+    _ = try it.eval(setup);
+    for (cases) |c| {
+        const script = try std.fmt.allocPrint(it.alloc(), "catch {{{s}}} r; set r", .{c[0]});
+        try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
+    }
+}
+
+const versions = [_]tcl.interp.TclVersion{ .v8_6, .v9_1 };
+
+test "a last parameter args with a default value gets the words that are left (ztcl#2636)" {
+    for (versions) |ver| try expectAs(ver,
+        \\proc p {a {args x}} {return a=$a,args=$args}
+        \\oo::class create C {method m {{args x}} {return $args}}
+        \\C create c
+    , &.{
+        .{ "p 1", "a=1,args=" },
+        .{ "p 1 2 3", "a=1,args=2 3" },
+        .{ "c m 1 2", "1 2" },
+        .{ "apply {{{args x}} {return $args}} 1 2", "1 2" },
+        .{ "list [info args p] [info default p args d] $d", "{a args} 1 x" },
+        .{ "p", "wrong # args: should be \"p a ?args?\"" },
+        // Only the last parameter is special.
+        .{ "apply {{{args x} b} {list $args $b}} 1 2", "1 2" },
+        .{ "proc q args {}; list [info default q args e] $e", "0 {}" },
+    });
+}
+
+test "a run of more than two colons in a name is one separator (ztcl#2637)" {
+    for (versions) |ver| try expectAs(ver, "namespace eval ::a::b {variable k 7; variable arr; array set arr {q 1}}", &.{
+        .{ "set ::a::::b::x 1; list $::a::b::x [info exists ::a:::b::::x]", "1 1" },
+        .{ "incr ::a:::b::x; append a::::b:::x 0; set :::a::b::x", "20" },
+        .{ "proc ::a::::b::p {} {namespace current}; list [::a::b::p] [info procs ::a:::b::*]", "::a::b ::a::b::p" },
+        .{ "upvar 0 ::a::b::::list v; set v 5; set ::a::b::list", "5" },
+        .{ "proc g {} {global a::::b::k; incr k}; g", "8" },
+        .{ "proc n {} {variable ::a::::b::k; incr k}; n", "9" },
+        .{ "proc e {} {incr ::a:::b::arr(q)}; e; e", "3" },
+        .{ "info vars ::a::::b::k", "::a::b::k" },
+        .{ "namespace eval ::a {set b:::k}", "9" },
+        .{ "unset ::a:::b::k; info exists ::a::b::k", "0" },
+        .{ "set ::a:::no::x 1", "can't set \"::a:::no::x\": parent namespace doesn't exist" },
+    });
+}
+
+test "info args, body, default, and procs of a proc with an execution trace (ztcl#2638)" {
+    for (versions) |ver| try expectAs(ver, "proc h {x {y 2} args} {return $x}; trace add execution h {enter leave} {apply {args {}}}", &.{
+        .{ "info args h", "x y args" },
+        .{ "info body h", "return $x" },
+        .{ "list [info default h y d] $d", "1 2" },
+        .{ "list [info procs h] [info procs ::h*]", "h ::h" },
+        .{ "trace add execution list enter {apply {args {}}}; info args list", "\"list\" isn't a procedure" },
+        .{ "trace remove execution h {enter leave} {apply {args {}}}; list [info args h] [h 4]", "{x y args} 4" },
+    });
+}
+
+test "Tcl 8.6: incr and array set find a relative name in the global namespace (ztcl#2642)" {
+    const setup =
+        \\namespace eval ::a {variable v 1; variable t; set t(m) 1; variable w}
+        \\namespace eval ::b {variable n}
+    ;
+    try expectAs(.v8_6, setup, &.{
+        .{ "namespace eval ::b {incr a::v}", "2" },
+        .{ "proc ::b::p {} {incr a::v}; ::b::p", "3" },
+        .{ "namespace eval ::b {incr a::t(m)}; set ::a::t(m)", "2" },
+        .{ "namespace eval ::a {array set b::n {k 1}}; array get ::b::n", "k 1" },
+        .{ "namespace eval ::b {incr a::none}", "can't read \"a::none\": parent namespace doesn't exist" },
+        .{ "namespace eval ::b {array set a::none {k 1}}", "can't set \"a::none\": parent namespace doesn't exist" },
+    });
+    try expectAs(.v9_1, setup, &.{
+        .{ "namespace eval ::b {incr a::v}", "can't read \"a::v\": parent namespace doesn't exist" },
+        .{ "namespace eval ::a {array set b::n {k 1}}", "can't set \"b::n\": parent namespace doesn't exist" },
+    });
+}
+
+test "the mark of variable goes with its namespace (ztcl#2644)" {
+    for (versions) |ver| try expectAs(ver, "proc look {n} {upvar #0 $n link; info exists link}", &.{
+        .{ "namespace eval N {variable x}; namespace delete N; namespace eval N {}; look ::N::x; info vars ::N::*", "" },
+        .{ "namespace eval N {variable y; namespace delete ::N}; namespace eval N {}; look ::N::y; info vars ::N::y", "" },
+        .{ "namespace eval N::M {variable x}; namespace delete N; namespace eval N::M {}; look ::N::M::x; info vars ::N::M::*", "" },
+        .{ "namespace eval N {variable x}; info vars ::N::*", "::N::x" },
+        .{ "oo::class create D {constructor {} {variable w}}; D create o; set n [info object namespace o]; o destroy; namespace eval $n {}; look ${n}::w; info vars ${n}::w", "" },
+    });
+}

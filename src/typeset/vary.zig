@@ -49,6 +49,37 @@ pub const Axis = struct { tag: [4]u8, value: f32 };
 const max_axes = 16;
 const max_points = 16384;
 const max_components = 64;
+/// The most tables of an instance. The directory of a font file has its
+/// search range as a number of 16 bits: 16 times the largest power of
+/// two that is not more than the count of the tables.
+const max_tables = 4095;
+
+/// The work that an instance can do, as a count of point visits: one
+/// for each point of a glyph, and one for each point that a tuple of
+/// gvar or a component moves. The counts of a font file are no limit on
+/// this work: 65,535 glyphs of 16,384 points can share 142 bytes of glyf,
+/// and 4,095 tuples of one block of gvar can serve each of them. A real
+/// font of 900 KiB with two axes has 0.3 visits for each byte of its
+/// file. The limit is `per_byte` visits for each byte, with `floor` more
+/// for a small font. This keeps the time of an instance in proportion to
+/// the bytes of the file, as the compute units of `ztcl::pdf font` are.
+const Work = struct {
+    left: u64,
+
+    const per_byte = 64;
+    const floor = 1 << 20;
+
+    fn init(file_len: usize) Work {
+        return .{ .left = @as(u64, file_len) * per_byte + floor };
+    }
+
+    /// Counts `n` visits. A font that needs more visits than the limit
+    /// is a bad font.
+    fn spend(w: *Work, n: usize) Error!void {
+        if (n > w.left) return error.BadFont;
+        w.left -= n;
+    }
+};
 
 /// The tables of variations. The instance leaves them out.
 const drop_tables = [_]*const [4]u8{ "avar", "cvar", "fvar", "gvar", "HVAR", "MVAR", "STAT", "VVAR" };
@@ -183,7 +214,7 @@ const Gvar = struct {
             .array = try be32(d, 16),
         };
         if (g.axis_count != axis_count) return error.BadFont;
-        if (g.shared + @as(usize, g.shared_count) * g.axis_count * 2 > d.len) return error.BadFont;
+        if (try ttf.offset(g.shared, @as(usize, g.shared_count) * g.axis_count * 2) > d.len) return error.BadFont;
         return g;
     }
 
@@ -195,7 +226,7 @@ const Gvar = struct {
         else
             .{ @as(usize, try be16(g.d, 20 + id * 2)) * 2, @as(usize, try be16(g.d, 22 + id * 2)) * 2 };
         if (b <= a) return &.{};
-        if (g.array + b > g.d.len) return error.BadFont;
+        if (try ttf.offset(g.array, b) > g.d.len) return error.BadFont;
         return g.d[g.array + a .. g.array + b];
     }
 };
@@ -332,7 +363,7 @@ fn between(x: f64, xa: f64, da: f64, xb: f64, db: f64) f64 {
 }
 
 /// Adds the deltas of the tuples of one glyph to `dx` and `dy`.
-fn applyTuples(gpa: Allocator, gv: Gvar, vd: []const u8, coords: []const f64, shape: Shape, dx: []f64, dy: []f64) Error!void {
+fn applyTuples(gpa: Allocator, gv: Gvar, vd: []const u8, coords: []const f64, shape: Shape, dx: []f64, dy: []f64, work: *Work) Error!void {
     if (vd.len < 4) return;
     const n = dx.len;
     const head = try be16(vd, 0);
@@ -341,6 +372,7 @@ fn applyTuples(gpa: Allocator, gv: Gvar, vd: []const u8, coords: []const f64, sh
     var shared_points: ?[]u16 = null;
     defer if (shared_points) |p| gpa.free(p);
     if (head & 0x8000 != 0) shared_points = try readPoints(gpa, vd, &data_at);
+    if (shared_points) |p| try work.spend(p.len);
     const tx = try gpa.alloc(f64, n);
     defer gpa.free(tx);
     const ty = try gpa.alloc(f64, n);
@@ -353,6 +385,7 @@ fn applyTuples(gpa: Allocator, gv: Gvar, vd: []const u8, coords: []const f64, sh
     var end: [max_axes]f64 = undefined;
     var at: usize = 4;
     for (0..count) |_| {
+        try work.spend(1);
         const size = try be16(vd, at);
         const index = try be16(vd, at + 2);
         at += 4;
@@ -377,11 +410,13 @@ fn applyTuples(gpa: Allocator, gv: Gvar, vd: []const u8, coords: []const f64, sh
         if (data_at > vd.len) return error.BadFont;
         const s = scalar(coords, peak[0..axis_n], start[0..axis_n], end[0..axis_n]);
         if (s == 0) continue;
+        try work.spend(n);
         const body = vd[0..data_at];
         var pos = this_at;
         var private: ?[]u16 = null;
         defer if (private) |p| gpa.free(p);
         if (index & 0x2000 != 0) private = try readPoints(gpa, body, &pos);
+        if (private) |p| try work.spend(p.len);
         const points = if (index & 0x2000 != 0) private else shared_points;
         if (points) |list| {
             const vx = try gpa.alloc(f64, list.len);
@@ -627,7 +662,7 @@ fn lsbOf(face: *const ttf.Face, g: usize) i32 {
     return be16s(face.hmtx, at) catch 0;
 }
 
-fn buildGlyphs(gpa: Allocator, face: *const ttf.Face, gv: ?Gvar, coords: []const f64) Error!Glyphs {
+fn buildGlyphs(gpa: Allocator, face: *const ttf.Face, gv: ?Gvar, coords: []const f64, work: *Work) Error!Glyphs {
     const count: usize = face.glyph_count;
     var out: Glyphs = .{
         .loca = try gpa.alloc(u32, count + 1),
@@ -676,6 +711,7 @@ fn buildGlyphs(gpa: Allocator, face: *const ttf.Face, gv: ?Gvar, coords: []const
             gpa.free(shape.x);
             gpa.free(shape.y);
         };
+        try work.spend(n + 4);
         const adv: f64 = @floatFromInt(face.advance(@intCast(g)));
         shape.x[n] = origin;
         shape.y[n] = 0;
@@ -691,7 +727,7 @@ fn buildGlyphs(gpa: Allocator, face: *const ttf.Face, gv: ?Gvar, coords: []const
         defer gpa.free(dy);
         @memset(dx, 0);
         @memset(dy, 0);
-        if (gv) |v| try applyTuples(gpa, v, try v.glyph(g), coords, shape, dx, dy);
+        if (gv) |v| try applyTuples(gpa, v, try v.glyph(g), coords, shape, dx, dy, work);
         const x = try gpa.alloc(i32, n + 4);
         defer gpa.free(x);
         const y = try gpa.alloc(i32, n + 4);
@@ -725,6 +761,14 @@ const Table = struct { tag: [4]u8, data: []const u8 };
 /// Writes a font file of the tables, with their checksums and the
 /// checksum adjustment of head.
 fn writeFont(gpa: Allocator, list: []const Table) Error![]u8 {
+    const n = list.len;
+    if (n > max_tables) return error.BadFont;
+    // A font file has offsets of 32 bits. The tables of a damaged font
+    // can share their bytes, so the sum of their lengths can be more
+    // than the length of the font, and more than a usize holds.
+    var size: u64 = 12 + n * 16;
+    for (list) |t| size += std.mem.alignForward(u64, t.data.len, 4);
+    if (size > std.math.maxInt(u32)) return error.BadFont;
     const tables = try gpa.dupe(Table, list);
     defer gpa.free(tables);
     std.mem.sort(Table, tables, {}, struct {
@@ -732,10 +776,7 @@ fn writeFont(gpa: Allocator, list: []const Table) Error![]u8 {
             return std.mem.order(u8, &a.tag, &b.tag) == .lt;
         }
     }.lt);
-    const n = tables.len;
-    var size: usize = 12 + n * 16;
-    for (tables) |t| size += std.mem.alignForward(usize, t.data.len, 4);
-    const out = try gpa.alloc(u8, size);
+    const out = try gpa.alloc(u8, @intCast(size));
     @memset(out, 0);
     var p: u5 = 0;
     while ((@as(usize, 1) << (p + 1)) <= n) p += 1;
@@ -785,7 +826,8 @@ pub fn instance(gpa: Allocator, data: []const u8, want: []const Axis) Error![]u8
     var coord_buf: [max_axes]f64 = undefined;
     const coords = try normalize(data, want, &coord_buf);
     const gv: ?Gvar = if (try ttf.Face.table(data, "gvar")) |t| try Gvar.init(t, coords.len) else null;
-    var gl = try buildGlyphs(gpa, &face, gv, coords);
+    var work: Work = .init(data.len);
+    var gl = try buildGlyphs(gpa, &face, gv, coords, &work);
     defer gl.deinit(gpa);
     const count: usize = face.glyph_count;
 
@@ -865,14 +907,14 @@ pub fn instance(gpa: Allocator, data: []const u8, want: []const Axis) Error![]u8
         font = try writeFont(gpa, tables.items);
         if (pass == 1) break;
         defer gpa.free(font);
-        try fixBoxes(gpa, font, &gl);
+        try fixBoxes(gpa, font, &gl, &work);
     }
     return font;
 }
 
 /// Writes the box of each composite glyph of `gl` from its outline in
 /// the font `font`.
-fn fixBoxes(gpa: Allocator, font: []const u8, gl: *Glyphs) Error!void {
+fn fixBoxes(gpa: Allocator, font: []const u8, gl: *Glyphs, work: *Work) Error!void {
     const face = ttf.Face.init(font) catch return error.BadFont;
     for (gl.composite, 0..) |c, g| {
         if (!c) continue;
@@ -881,13 +923,23 @@ fn fixBoxes(gpa: Allocator, font: []const u8, gl: *Glyphs) Error!void {
             else => return error.BadFont,
         };
         defer o.deinit(gpa);
+        try work.spend(o.points.len + 1);
         var b: [4]f32 = .{ 0, 0, 0, 0 };
         if (o.points.len > 0) b = .{ o.points[0].x, o.points[0].y, o.points[0].x, o.points[0].y };
         for (o.points) |p| b = .{ @min(b[0], p.x), @min(b[1], p.y), @max(b[2], p.x), @max(b[3], p.y) };
         const at = gl.loca[g];
-        const v: [4]i32 = .{ @intFromFloat(@floor(b[0])), @intFromFloat(@floor(b[1])), @intFromFloat(@ceil(b[2])), @intFromFloat(@ceil(b[3])) };
-        for (v, 0..) |x, i| std.mem.writeInt(i16, gl.glyf.items[at + 2 + i * 2 ..][0..2], @intCast(std.math.clamp(x, -32768, 32767)), .big);
+        const v: [4]i16 = .{ boxEdge(@floor(b[0])), boxEdge(@floor(b[1])), boxEdge(@ceil(b[2])), boxEdge(@ceil(b[3])) };
+        for (v, 0..) |x, i| std.mem.writeInt(i16, gl.glyf.items[at + 2 + i * 2 ..][0..2], x, .big);
     }
+}
+
+/// One number of the box of a glyph. The scales of nested components
+/// can put a point past the numbers of 16 bits, and past those of 32
+/// bits. The number takes the nearest end of the 16 bits before the
+/// cast, and 0 when it is not a number.
+fn boxEdge(v: f32) i16 {
+    if (std.math.isNan(v)) return 0;
+    return @intFromFloat(std.math.clamp(v, -32768, 32767));
 }
 
 /// Sets the weight class and the width class of OS/2 from the `wght`
@@ -983,4 +1035,262 @@ test "vary: a changed byte of a font gives an error or a font, and no crash" {
         const out = instance(gpa, buf, &.{.{ .tag = "wght".*, .value = r.float(f32) * 1000 }}) catch continue;
         gpa.free(out);
     }
+}
+
+/// The test font with the largest number of 32 bits at byte `at` of its
+/// gvar table. The caller frees it.
+fn fontWithGvarOffset(gpa: Allocator, at: usize) ![]u8 {
+    const buf = try gpa.dupe(u8, test_font);
+    errdefer gpa.free(buf);
+    const gvar = (try ttf.Face.table(buf, "gvar")).?;
+    std.mem.writeInt(u32, buf[@intFromPtr(gvar.ptr) - @intFromPtr(buf.ptr) + at ..][0..4], 0xffffffff, .big);
+    return buf;
+}
+
+// A sum of the largest offset and a count does not fit in the usize of a
+// 32-bit target, and it is past the table on each target.
+test "vary: the offset of the shared tuples of gvar past the table is a bad font" {
+    const gpa = std.testing.allocator;
+    const buf = try fontWithGvarOffset(gpa, 8);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }}));
+}
+
+test "vary: the offset of the glyph data of gvar past the table is a bad font" {
+    const gpa = std.testing.allocator;
+    const buf = try fontWithGvarOffset(gpa, 16);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }}));
+}
+
+/// The test font with `count` more tables in its directory, each with
+/// the first `len` bytes of the file. The file has `len` bytes or more.
+/// The caller frees it.
+fn fontWithMoreTables(gpa: Allocator, count: usize, len: usize) ![]u8 {
+    const n: usize = try be16(test_font, 4);
+    // The tables of the test font follow its directory. They move to
+    // the end of the new records.
+    const dir = 12 + n * 16;
+    const shift = count * 16;
+    const out = try gpa.alloc(u8, @max(test_font.len + shift, len));
+    @memset(out, 0);
+    @memcpy(out[0..dir], test_font[0..dir]);
+    @memcpy(out[dir + shift ..][0 .. test_font.len - dir], test_font[dir..]);
+    std.mem.writeInt(u16, out[4..6], @intCast(n + count), .big);
+    for (0..n) |i| {
+        const off = out[12 + i * 16 + 8 ..][0..4];
+        std.mem.writeInt(u32, off, std.mem.readInt(u32, off, .big) + @as(u32, @intCast(shift)), .big);
+    }
+    for (0..count) |i| {
+        const rec = out[dir + i * 16 ..][0..16];
+        rec[0..4].* = "more".*;
+        std.mem.writeInt(u32, rec[12..16], @intCast(len), .big);
+    }
+    return out;
+}
+
+/// The count of the tables of the instance of `font` at a weight of 900.
+fn tablesOfInstance(font: []const u8) !u16 {
+    const gpa = std.testing.allocator;
+    const out = try instance(gpa, font, &.{.{ .tag = "wght".*, .value = 900 }});
+    defer gpa.free(out);
+    return be16(out, 4);
+}
+
+test "vary: tables that share their bytes, with more than 4 GiB in all, are a bad font" {
+    const gpa = std.testing.allocator;
+    // The instance of the test font has 10 tables. It keeps each table
+    // that is not a part of the variations.
+    {
+        const buf = try fontWithMoreTables(gpa, 3, 64);
+        defer gpa.free(buf);
+        try std.testing.expectEqual(13, try tablesOfInstance(buf));
+    }
+    // 2,100 tables of 2 MiB each in a file of 2 MiB. An instance has a
+    // copy of each, so it has 4.1 GiB. A font file has offsets of 32
+    // bits, and the sum does not fit in the usize of a 32-bit target.
+    const buf = try fontWithMoreTables(gpa, 2100, 1 << 21);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, tablesOfInstance(buf));
+}
+
+test "vary: an instance of 4,096 tables or more is a bad font" {
+    const gpa = std.testing.allocator;
+    // The directory of a font file has its search range as a number of
+    // 16 bits: 16 times the largest power of two that is not more than
+    // the count of the tables. 4,095 tables have 16 times 2,048. The
+    // instance of the test font has 10 tables.
+    {
+        const buf = try fontWithMoreTables(gpa, 4085, 0);
+        defer gpa.free(buf);
+        const out = try instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }});
+        defer gpa.free(out);
+        try std.testing.expectEqual(4095, try be16(out, 4));
+        try std.testing.expectEqual(16 * 2048, try be16(out, 6));
+    }
+    const buf = try fontWithMoreTables(gpa, 4086, 0);
+    defer gpa.free(buf);
+    try std.testing.expectError(error.BadFont, tablesOfInstance(buf));
+}
+
+/// A font file with one axis, `wght` from 100 to 900, the glyphs of
+/// `glyphs`, and the gvar table `gvar`. Each glyph has an advance of 500.
+/// The caller frees the file.
+fn fontOfGlyphs(gpa: Allocator, glyphs: []const []const u8, gvar: ?[]const u8) ![]u8 {
+    var head: [54]u8 = @splat(0);
+    head[18..20].* = .{ 0x03, 0xe8 }; // 1,000 units for each em
+    head[51] = 1; // loca has offsets of 32 bits
+    var hhea: [36]u8 = @splat(0);
+    hhea[4..8].* = .{ 0x03, 0x20, 0xff, 0x38 }; // an ascent of 800 and a descent of -200
+    hhea[35] = 1; // one advance in hmtx
+    var maxp = [_]u8{ 0, 1, 0, 0, 0, 0 };
+    std.mem.writeInt(u16, maxp[4..6], @intCast(glyphs.len), .big);
+    const hmtx = [_]u8{ 0x01, 0xf4, 0, 0 };
+    // One subtable of format 4 with only the last segment.
+    const cmap = [_]u8{ 0, 0, 0, 1, 0, 3, 0, 1, 0, 0, 0, 12 } ++
+        [_]u8{ 0, 4, 0, 24, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0 } ++
+        [_]u8{ 0xff, 0xff, 0, 0, 0xff, 0xff, 0, 1, 0, 0 };
+    const fvar = [_]u8{ 0, 1, 0, 0, 0, 16, 0, 2, 0, 1, 0, 20, 0, 0, 0, 4 } ++ "wght".* ++
+        [_]u8{ 0, 100, 0, 0, 0x01, 0x90, 0, 0, 0x03, 0x84, 0, 0, 0, 0, 0x01, 0 };
+    var glyf: std.ArrayList(u8) = .empty;
+    defer glyf.deinit(gpa);
+    const loca = try gpa.alloc(u8, (glyphs.len + 1) * 4);
+    defer gpa.free(loca);
+    for (glyphs, 0..) |g, i| {
+        std.mem.writeInt(u32, loca[i * 4 ..][0..4], @intCast(glyf.items.len), .big);
+        try glyf.appendSlice(gpa, g);
+        while (glyf.items.len % 4 != 0) try glyf.append(gpa, 0);
+    }
+    std.mem.writeInt(u32, loca[glyphs.len * 4 ..][0..4], @intCast(glyf.items.len), .big);
+    // The tables are in the order of their tags.
+    var list: [9]Table = undefined;
+    var n: usize = 0;
+    for ([_]Table{
+        .{ .tag = "cmap".*, .data = &cmap },
+        .{ .tag = "fvar".*, .data = &fvar },
+        .{ .tag = "glyf".*, .data = glyf.items },
+        .{ .tag = "gvar".*, .data = gvar orelse "" },
+        .{ .tag = "head".*, .data = &head },
+        .{ .tag = "hhea".*, .data = &hhea },
+        .{ .tag = "hmtx".*, .data = &hmtx },
+        .{ .tag = "loca".*, .data = loca },
+        .{ .tag = "maxp".*, .data = &maxp },
+    }) |t| {
+        if (gvar == null and std.mem.eql(u8, &t.tag, "gvar")) continue;
+        list[n] = t;
+        n += 1;
+    }
+    return writeFont(gpa, list[0..n]);
+}
+
+/// A font of `pairs` pairs of glyphs. The first glyph of a pair has
+/// 16,384 points in 142 bytes, and the second glyph is empty. One block
+/// of gvar with 256 tuples serves the first glyph of each pair. Each
+/// tuple has a delta of zero for each point, in 514 bytes. The caller
+/// frees the file.
+fn fontOfSharedTuples(gpa: Allocator, pairs: usize) ![]u8 {
+    const points = max_points;
+    const tuples = 256;
+    // One contour. Each pair of bytes is a flag and its repeat count:
+    // 256 points on the curve at the place of the point before.
+    var simple: [14 + points / 128]u8 = undefined;
+    simple[0..14].* = [_]u8{ 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 } ++ [_]u8{ 0x3f, 0xff, 0, 0 };
+    for (0..points / 256) |i| simple[14 + i * 2 ..][0..2].* = .{ 0x39, 255 };
+    const glyphs = try gpa.alloc([]const u8, pairs * 2);
+    defer gpa.free(glyphs);
+    for (glyphs, 0..) |*g, i| g.* = if (i % 2 == 0) &simple else "";
+    // The deltas of the points and of the 4 phantom points, for x and
+    // for y: runs of 64 zeros, and one run of 4.
+    var runs: [points / 64 + 1]u8 = @splat(0x80 | 63);
+    runs[points / 64] = 0x80 | 3;
+    const deltas = runs ++ runs;
+    var vd: std.ArrayList(u8) = .empty;
+    defer vd.deinit(gpa);
+    try putU16(&vd, gpa, tuples);
+    try putU16(&vd, gpa, 4 + tuples * 6);
+    // Each tuple has its own peak, which is 0: the tuple applies at
+    // each place of the axis.
+    for (0..tuples) |_| {
+        try putU16(&vd, gpa, deltas.len);
+        try putU16(&vd, gpa, 0x8000);
+        try putU16(&vd, gpa, 0);
+    }
+    for (0..tuples) |_| try vd.appendSlice(gpa, &deltas);
+    var gvar: std.ArrayList(u8) = .empty;
+    defer gvar.deinit(gpa);
+    const data_at: u32 = @intCast(20 + (glyphs.len + 1) * 4);
+    try gvar.appendSlice(gpa, &.{ 0, 1, 0, 0, 0, 1, 0, 0 }); // one axis and no shared tuples
+    var word: [4]u8 = undefined;
+    std.mem.writeInt(u32, &word, data_at, .big);
+    try gvar.appendSlice(gpa, &word);
+    try putU16(&gvar, gpa, @intCast(glyphs.len));
+    try putU16(&gvar, gpa, 1); // offsets of 32 bits
+    try gvar.appendSlice(gpa, &word);
+    // The block is from 0 to its length for the first glyph of each pair.
+    for (0..glyphs.len + 1) |i| {
+        std.mem.writeInt(u32, &word, if (i % 2 == 0) 0 else @intCast(vd.items.len), .big);
+        try gvar.appendSlice(gpa, &word);
+    }
+    try gvar.appendSlice(gpa, vd.items);
+    return fontOfGlyphs(gpa, glyphs, gvar.items);
+}
+
+test "vary: tuples that serve many glyphs of many points are a bad font" {
+    const gpa = std.testing.allocator;
+    // One pair needs 4.2 million point visits: 256 tuples for 16,388
+    // points. The font has 131 KiB, so its limit is 9.6 million.
+    {
+        const buf = try fontOfSharedTuples(gpa, 1);
+        defer gpa.free(buf);
+        try std.testing.expect(@as(u64, 256) * 16388 < Work.init(buf.len).left);
+        const out = try instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }});
+        defer gpa.free(out);
+        const face = try ttf.Face.init(out);
+        const o = try face.outline(gpa, 0);
+        defer o.deinit(gpa);
+        try std.testing.expectEqual(max_points, o.points.len);
+    }
+    // 40 pairs need 168 million point visits, and the font has 6 KiB
+    // more. With no limit, a font of 2.1 MiB with 50 pairs and 4,095
+    // tuples kept the WebAssembly build busy for 30 seconds.
+    const buf = try fontOfSharedTuples(gpa, 40);
+    defer gpa.free(buf);
+    try std.testing.expect(@as(u64, 40) * 256 * 16388 > Work.init(buf.len).left);
+    try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{.{ .tag = "wght".*, .value = 900 }}));
+    try std.testing.expectError(error.BadFont, instance(gpa, buf, &.{}));
+}
+
+test "vary: nested components with a scale that puts a point past 32 bits give a font" {
+    const gpa = std.testing.allocator;
+    // Glyph 1 has one point at -32,768. Each of the 8 glyphs after it is
+    // the glyph before it as a component, with a scale of -2.0 and an
+    // offset of 32,767 or -32,768. The point of the last glyph is past
+    // 2^31, which the cast of a float to 32 bits does not hold.
+    const simple = [_]u8{ 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 } ++ [_]u8{ 0, 0, 0, 0, 0x01 } ++ [_]u8{ 0x80, 0, 0x80, 0 };
+    var nested: [8][26]u8 = undefined;
+    var glyphs: [10][]const u8 = undefined;
+    glyphs[0] = "";
+    glyphs[1] = &simple;
+    for (&nested, 0..) |*g, level| {
+        const off: [2]u8 = if (level % 2 == 0) .{ 0x7f, 0xff } else .{ 0x80, 0 };
+        // The arguments are words and offsets, and a 2 by 2 scale follows.
+        g.* = [_]u8{ 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0 } ++ [_]u8{ 0, 0x83, 0, @intCast(1 + level) } ++ off ++ off ++ [_]u8{ 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0 };
+        glyphs[2 + level] = g;
+    }
+    const buf = try fontOfGlyphs(gpa, &glyphs, null);
+    defer gpa.free(buf);
+    const out = try instance(gpa, buf, &.{});
+    defer gpa.free(out);
+    // The box of the last glyph has the ends of the numbers of 16 bits.
+    const face = try ttf.Face.init(out);
+    const d = try face.glyphData(9);
+    var all_ends = true;
+    for (0..4) |i| {
+        const v = try be16s(d, 2 + i * 2);
+        if (v != -32768 and v != 32767) all_ends = false;
+    }
+    try std.testing.expect(all_ends);
+    try std.testing.expectEqual(0, boxEdge(std.math.nan(f32)));
+    try std.testing.expectEqual(32767, boxEdge(std.math.inf(f32)));
+    try std.testing.expectEqual(-32768, boxEdge(-3.0e38));
 }

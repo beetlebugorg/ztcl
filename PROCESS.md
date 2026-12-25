@@ -37,7 +37,7 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 - Tests each change on its platform before the push: a real window, an emulator, or a simulator.
 - Opens one small PR for each item, at a pace of about one PR in each hour. It stacks a PR on an open PR only when the code needs it.
 - Uses the rest of the hour for tests, docs, pictures, and the review of the PRs of the other workers.
-- Rebases its PRs when the coordinator asks.
+- Merges main into its branch when the coordinator asks, and signs that merge.
 - Does not merge, and does not close an issue.
 
 ## The pace
@@ -75,7 +75,7 @@ A task in an area with a research page starts with a read of the page.
 3. The coordinator merges them on `main` in one test tree and runs the gate of the repository on that tree.
 4. If the gate fails, the coordinator finds the PR that causes the failure, removes it from the tree, and tells its worker.
 5. The coordinator checks that the head of each PR did not move during the test.
-6. Each change lands with `./dev land BRANCH` or a branch `land/NAME`: the lander rebases it on `main`, runs the checks, pushes it, and comments on its issues.
+6. Each change lands with `./dev land BRANCH` or a branch `land/NAME`: the lander merges it into `main`, runs the checks, lets GitHub sign the merge, and comments on its issues.
 7. The workers continue to push during steps 2 to 6. A PR that arrives during a test goes into the next tree.
 8. After the merges, the coordinator reads the CI of `main` and of each other workflow on the new head. While one is red, no other PR merges, except the fix of the red.
 

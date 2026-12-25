@@ -875,7 +875,7 @@ jobs:
           pids=""
           for k in 0 1 2 3; do
             i=$((PART + 2 * k))
-            zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl zig-out/bin/ztcl --shard "$i/8" --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md > "doc-$i.log" 2>&1 &
+            zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl zig-out/bin/ztcl --shard "$i/8" --reference --pages > "doc-$i.log" 2>&1 &
             pids="$pids $!"
           done
           fail=0

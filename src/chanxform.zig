@@ -467,6 +467,15 @@ pub fn ownerGone(c: *Channel, gone: *Interp) void {
     };
 }
 
+/// True for a channel with a `zlib push`. A place in its text is no place
+/// in the file, so it has no position: `tell` gives -1 and `seek` fails,
+/// as in Tcl (ztcl#2641).
+pub fn noPlace(c: *const Channel) bool {
+    var x = c.xform;
+    while (x) |t| : (x = t.under) if (t.zl != null) return true;
+    return false;
+}
+
 /// A seek: each transform runs `flush`, whose result goes, then `clear`.
 pub fn clearAll(it: *Interp, c: *Channel) Error!void {
     var x = c.xform;

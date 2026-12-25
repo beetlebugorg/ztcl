@@ -1,0 +1,2 @@
+- **`seek` on a channel with `zlib push` no longer loses the rest of the data (#2641).** The data of such a channel has no place in the file, so `tell` gives -1 and `seek` gives an error, as in tclsh, and the next `read` goes on. Before, `seek` gave no error, and each read after it was empty. `chan truncate` with no length gives an error too: it cut the file at a wrong place. After `chan pop` the channel has its position again.
+<!-- area: Fixes -->

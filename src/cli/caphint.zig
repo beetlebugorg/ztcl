@@ -175,8 +175,11 @@ pub fn show(line: ?[]const u8) void {
 /// full capability `package` adds, or null. `capabilities` is the set of
 /// the interpreter that gave the error.
 fn packageHint(a: std.mem.Allocator, msg: []const u8, capabilities: u64, from: From) !?[]u8 {
-    if (capabilities & @backingInt(Capability.package) != 0) return null;
     const name = packageOf(msg) orelse return null;
+    if (std.mem.eql(u8, name, "msgcat") and capabilities & @backingInt(Capability.clock) == 0) {
+        return try std.fmt.allocPrint(a, "  the package msgcat needs the capability clock: {s} --allow clock", .{from.verb()});
+    }
+    if (capabilities & @backingInt(Capability.package) != 0) return null;
     for (tcllib.table) |lib| {
         if (std.mem.eql(u8, lib.name, name)) {
             const how = if (from == .built) "build the program" else "turn on the capability";
@@ -265,6 +268,9 @@ test "caphint: a library package that needs the capability package" {
     const on = @backingInt(Capability.package);
     const line = (try packageHint(a, "can't find package http", off, .script)).?;
     try std.testing.expectEqualStrings("  the package http is built in; turn on the capability with --allow package", line);
+    // msgcat comes with the clock, also when `package` is on.
+    try std.testing.expectEqualStrings("  the package msgcat needs the capability clock: start with --allow clock", (try packageHint(a, "can't find package msgcat", on, .script)).?);
+    try std.testing.expect(try packageHint(a, "can't find package msgcat", @backingInt(Capability.clock), .script) == null);
     // The capability is on, or the build has no such package.
     try std.testing.expect(try packageHint(a, "can't find package http", on, .script) == null);
     try std.testing.expect(try packageHint(a, "can't find package no_such_package", off, .script) == null);

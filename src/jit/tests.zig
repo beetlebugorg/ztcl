@@ -26,7 +26,7 @@ const builtin = @import("builtin");
 /// with no stack traces, the memory stays flat.
 const Owned = struct { sa: std.heap.SafeAllocator, it: Interp };
 
-fn newInterp() !*Interp {
+pub fn newInterp() !*Interp {
     const o = try testing.allocator.create(Owned);
     errdefer testing.allocator.destroy(o);
     o.sa = .init(std.heap.page_allocator, .{ .stack_trace_frames = 0, .check_write_after_free = true });
@@ -38,7 +38,7 @@ fn newInterp() !*Interp {
 }
 
 /// Frees an interp of newInterp. A leak of the interp stops the tests.
-fn freeInterp(it: *Interp) void {
+pub fn freeInterp(it: *Interp) void {
     const o: *Owned = @alignCast(@fieldParentPtr("it", it));
     it.deinit();
     const leaks = o.sa.deinit();
@@ -1017,7 +1017,7 @@ fn readRepoFile(a: std.mem.Allocator, path: [*:0]const u8) ![]u8 {
 }
 
 /// Defines the procs of a script and runs no other command.
-fn defineProcs(it: *Interp, text: []const u8) !void {
+pub fn defineProcs(it: *Interp, text: []const u8) !void {
     const s = try it.compile(text);
     for (s.cmds) |*c| {
         if (c.words.len == 4 and c.words[0].kind == .lit and std.mem.eql(u8, try it.str(c.words[0].kind.lit), "proc")) {
@@ -1837,7 +1837,7 @@ test "the helpers run the instruction functions" {
 
 const Outcome = struct {
     text: []u8,
-    fn deinit(o: Outcome) void {
+    pub fn deinit(o: Outcome) void {
         testing.allocator.free(o.text);
     }
 };
@@ -1862,7 +1862,7 @@ fn runModeGc(script: []const u8, on: bool, limit: u64, min_compiled: u64, stress
 }
 
 /// `runModeGc` with the options of the JIT, or null for no JIT.
-fn runModeOpts(script: []const u8, opts: ?jit.Options, limit: u64, min_compiled: u64, stress: u32) !Outcome {
+pub fn runModeOpts(script: []const u8, opts: ?jit.Options, limit: u64, min_compiled: u64, stress: u32) !Outcome {
     const on = opts != null;
     const it = try newInterp();
     defer freeInterp(it);
@@ -2367,7 +2367,7 @@ const tier2 = @import("tier2.zig");
 
 /// The plan of the first loop of proc `name` with the kinds of `entry`
 /// for each slot by name, and `.any` for each other slot.
-fn planOf(it: *Interp, name: []const u8, entry: []const struct { []const u8, tier2.Kind }) !?tier2.LoopPlan {
+pub fn planOf(it: *Interp, name: []const u8, entry: []const struct { []const u8, tier2.Kind }) !?tier2.LoopPlan {
     const code = try procCode(it, name);
     var info = (try verify.verify(testing.allocator, code)) orelse return error.NotVerified;
     defer info.deinit(testing.allocator);

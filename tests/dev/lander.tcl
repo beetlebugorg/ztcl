@@ -12,8 +12,11 @@
 #   issue of the first one gets one comment with the reason;
 # - a branch that waits for a freeze to end gets no comment;
 # - a branch whose commits are on main goes away with a GONE line;
-# - two branches that each add a line to src/tests.zig at the same place
-#   both land (the union of the conflict);
+# - of two branches that each add a line to src/tests.zig at the same place,
+#   the first one lands, and the second one stays until its author rebases;
+# - a commit lands as its author made it, by a fast-forward; one with no
+#   valid signature gets a comment, and a silence of GitHub gives none and
+#   the branch lands later;
 # - with a freeze file, only a land/fix-* branch with a line "Fixes main:"
 #   that names a failure of the freeze lands;
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
@@ -35,6 +38,10 @@ set tmp [file join [expr {[info exists env(TMPDIR)] ? $env(TMPDIR) : "/tmp"}] la
 file delete -force $tmp
 file mkdir $tmp
 set fails 0
+# A monotonic commit date, so `for-each-ref --sort=committerdate` gives the
+# order the branches are made: the lander takes them in that order, one at a
+# time, and a test that lands several of them knows which one lands first.
+set seq 1700000000
 
 # The null device of the host: Windows has NUL, not /dev/null (ztcl#2436).
 set null [expr {$tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
@@ -77,23 +84,60 @@ g $wc push -q origin main
 
 # A branch land/NAME from main with the files `files` (path text ...).
 proc branch {name msg files {link ""}} {
-    global wc
+    global wc seq
     g $wc checkout -q -B work origin/main
     foreach {p t} $files { wfile $wc/$p $t }
     if {$link ne ""} { file link -symbolic $wc/$link README.md }
     g $wc add -A
-    g $wc commit -q -m $msg
+    set d [clock format [incr seq 60] -format %Y-%m-%dT%H:%M:%SZ -gmt 1]
+    exec env GIT_AUTHOR_DATE=$d GIT_COMMITTER_DATE=$d git -C $wc commit -q -m $msg 2>@1
     g $wc push -q -f origin work:refs/heads/$name
 }
 
 set settings [file join $tmp settings.tcl]
 wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\nidentity {Test <test@example.org>}\nagents my-\n"
 set env(DEV_LANDER) $settings
+# The stand-in for the signatures and the merges of GitHub (tools/dev/sign.tcl).
+set env(DEV_LAND_FAKE) 1
 
 proc dev {args} {
     global top
     set rc [catch {exec sh $top/dev {*}$args 2>@1} out]
     return [list $rc $out]
+}
+# The authors bring their commits onto the newest main: a clean rebase of
+# each pending branch, as the fast-forward lander asks for. A branch that
+# conflicts on the rebase stays behind. Gives 1 when a rebase moved a branch.
+proc rebasePending {{repo t}} {
+    global wc
+    g $wc fetch -q origin
+    set did 0
+    foreach b [heads] {
+        g $wc checkout -q -B reb origin/land/$b
+        if {[catch {exec git -C $wc -c rerere.enabled=false rebase origin/main 2>@1}]} {
+            catch {exec git -C $wc rebase --abort 2>@1}
+            continue
+        }
+        if {[g $wc rev-parse reb] ne [g $wc rev-parse origin/land/$b]} {
+            g $wc push -q -f origin reb:refs/heads/land/$b
+            set did 1
+        }
+    }
+    g $wc checkout -q --detach origin/main
+    return $did
+}
+# The lander lands one branch for each pass, so a test that expects several
+# branches to land runs passes: land one, let the authors rebase the rest onto
+# the new main, and go again until nothing lands and no rebase helps. The
+# workflow does the same, a pass that lands a branch starting the next.
+proc passes {{repo t} {n 20}} {
+    for {set i 0} {$i < $n} {incr i} {
+        set before [llength [events LANDED]]
+        lassign [dev lander once $repo] rc out
+        if {[llength [events LANDED]] > $before} continue
+        if {![rebasePending $repo]} { return [list $rc $out] }
+    }
+    return [list 0 ""]
 }
 proc events {kind} {
     global tmp
@@ -119,6 +163,7 @@ branch land/link "Add a link" {} link
 branch land/imp1 "Import one" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\n" src/one.zig "test \"one\" {}\n" changes/one.md "One.\n"]
 branch land/imp2 "Import two" [list src/tests.zig "test \"a\" {}\ntest \"two\" {}\n" src/two.zig "test \"two\" {}\n" changes/two.md "Two.\n"]
 
+set imp1 [g $wc rev-parse origin/land/imp1]
 lassign [dev lander check t origin/main origin/land/notest] rc out
 check "check: exit code of a range with no test" $rc 1
 check "check: the reason" [string match "*no test*" $out] 1
@@ -200,11 +245,18 @@ g $wc commit -q -m "Add a row\n\nNo-test: only the length"
 lassign [dev lander check t origin/hold/size0 work] rc out
 check "size: new row" [list $rc [string match "*the row of src/new.zig in file-size.tsv goes up from 2000 to 2001*" $out]] {1 1}
 
-# A stand-in for gh writes the arguments of each call into a file.
+# A stand-in for gh writes the arguments of each call into a file. For
+# `gh run list` it prints the file ghrun: the state of a run of Docs.
 set ghlog [file join $tmp gh.log]
+set ghrun [file join $tmp gh-run.txt]
 wfile $ghlog ""
+wfile $ghrun ""
 if {$tcl_platform(platform) ne "windows"} {
-    wfile $tmp/bin/gh "#!/bin/sh\necho \"\$@\" >> '$ghlog'\n"
+    wfile $tmp/bin/gh [string map [list LOG $ghlog RUN $ghrun] {#!/bin/sh
+echo "$@" >> 'LOG'
+if [ "$1 $2" = "run list" ]; then cat 'RUN'; fi
+if [ "$1 $2 $3" = "issue view 83" ]; then echo v1.0.0-beta.8; fi
+}]
     file attributes $tmp/bin/gh -permissions 0755
     set env(PATH) $tmp/bin:$env(PATH)
 }
@@ -215,23 +267,43 @@ proc said {n} {
     regexp -all "issue comment $n " $t
 }
 
+# A pass lands one branch, the first that passes, and fast-forwards main to
+# its tip with no merge. The rest are then behind the new main.
+set good [g $wc rev-parse origin/land/good]
 lassign [dev lander once t] rc out
 check "pass 1: exit code" $rc 0
 check "pass 1: good is on main" [onMain src/b.zig] 1
-check "pass 1: both imports are on main" [list [onMain src/one.zig] [onMain src/two.zig]] {1 1}
-check "pass 1: the union of src/tests.zig" [g $wc show origin/main:src/tests.zig] "test \"a\" {}\ntest \"one\" {}\ntest \"two\" {}"
-check "pass 1: the branches that stay" [heads] {link notest}
+check "pass 1: main is the tip of good, with no merge" [list [g $wc rev-parse origin/main] [catch {g $wc rev-parse origin/main^2}]] [list $good 1]
+check "pass 1: only good lands, the imports wait" [list [onMain src/one.zig] [onMain src/two.zig]] {0 0}
+check "pass 1: the branches that stay" [heads] {imp1 imp2 link notest}
 check "pass 1: one LANDED line" [llength [events LANDED]] 1
 check "pass 1: two SKIP lines" [llength [events SKIP]] 2
 
+# The imports are now behind the new main: they do not land, and the lander
+# asks their authors to bring them onto main.
 lassign [dev lander once t] rc out
-check "pass 2: no new SKIP line" [llength [events SKIP]] 2
+check "pass 2: the imports stay behind main" [list [onMain src/one.zig] [heads]] {0 {imp1 imp2 link notest}}
+check "pass 2: a skip says to bring it onto the newest main" [expr {[llength [lsearch -all [events SKIP] *newest\ main*]] >= 1}] 1
 if {$tcl_platform(platform) ne "windows"} {
-    # Two passes give one comment, on the issue that the commit names.
+    # A branch that cannot land gets one comment, on the issue its commit names.
     check "skip: one comment on the issue" [said 77] 1
     set f [open $ghlog]; set t [read $f]; close $f
     check "skip: the comment has the branch and the reason" [string match "*did not land `land/notest` at *no test*" $t] 1
 }
+
+# The author of the first import brings it onto the new main: it lands.
+g $wc fetch -q origin
+g $wc checkout -q -B r origin/land/imp1
+g $wc rebase -q origin/main
+g $wc push -q -f origin r:refs/heads/land/imp1
+lassign [dev lander once t] rc out
+check "rebased: the first import lands" [list [onMain src/one.zig] [heads]] {1 {imp2 link notest}}
+
+# The second import is still behind the new main, so it does not land on its
+# own: its author brings it onto main, or it stays.
+lassign [dev lander once t] rc out
+check "pass 3: the second import stays behind main" [list [onMain src/two.zig] [expr {"imp2" in [heads]}]] {0 1}
+g $wc push -q origin :refs/heads/land/imp2
 
 # 2. A branch with each commit on main already goes away.
 g $wc fetch -q origin
@@ -242,15 +314,90 @@ lassign [dev lander once t] rc out
 check "gone: the branch goes away" [heads] {link notest}
 check "gone: one GONE line" [llength [events GONE]] 1
 
-# 2b. A conflict of src/tests.zig where a side removes a line is no
-# union: the second branch stays.
+# 2a. The signatures. The branch stays while a commit has none, and also
+# while GitHub is silent, and then only the first one gets a comment.
+branch land/sign "Sign me\n\nPart of #79" [list changes/sign.md "S.\n"]
+set tip [g $wc rev-parse origin/land/sign]
+set env(DEV_LAND_FAKE_UNSIGNED) silent
+dev lander once t
+check "silence: no land" [list [onMain changes/sign.md] [said 79]] {0 0}
+set env(DEV_LAND_FAKE_UNSIGNED) [list "Sign me"]
+dev lander once t
+check "no signature: no land, and a comment" [list [onMain changes/sign.md] [expr {$tcl_platform(platform) eq "windows" ? 1 : [said 79]}]] {0 1}
+unset env(DEV_LAND_FAKE_UNSIGNED)
+dev lander once t
+check "signed: it lands as it is, by a fast-forward" [list [onMain changes/sign.md] [g $wc rev-parse origin/main]] [list 1 $tip]
+
+# A branch that is not on the newest main does not land: its author brings
+# its commits onto main. land/behind starts from a commit below the tip.
+g $wc fetch -q origin
+g $wc checkout -q -B behind origin/main~1
+wfile $wc/changes/behind.md "B.\n"
+g $wc add -A
+g $wc commit -q -m "Behind the tip\n\nPart of #84"
+g $wc push -q -f origin behind:refs/heads/land/behind
+dev lander once t
+check "behind: it does not land" [onMain changes/behind.md] 0
+check "behind: a SKIP line says to bring it onto main" [expr {[llength [lsearch -all [events SKIP] *newest\ main*]] >= 1}] 1
+g $wc push -q origin :refs/heads/land/behind
+# A branch that took main in with a merge of its author lands too.
+branch land/later2 "Add more" [list changes/m1.md "M.\n"]
+branch land/before "Add before" [list changes/m2.md "M.\n"]
+g $wc push -q origin origin/land/later2:refs/heads/hold/later2 :refs/heads/land/later2
+dev lander once t
+g $wc fetch -q origin
+g $wc checkout -q -B work origin/hold/later2
+g $wc merge -q --no-edit origin/main
+g $wc push -q origin work:refs/heads/land/later2
+dev lander once t
+check "a branch with a merge of main lands" [list [onMain changes/m1.md] [g $wc rev-parse origin/main]] [list 1 [g $wc rev-parse work]]
+source [file join $top tools dev sign.tcl]
+set far [file join $tmp far]
+exec git init -q $far
+g $far remote add origin https://github.com/OWNER/REPO.git
+if {$tcl_platform(platform) ne "windows"} {
+    # What an error of gh means: no right stops the lander, silence waits.
+    g $far config user.name Test
+    g $far config user.email test@example.org
+    g $far commit -q --allow-empty -m One
+    set one [g $far rev-parse HEAD]
+    g $far commit -q --allow-empty -m Two
+    set was $env(PATH)
+    foreach {text code} {
+        "gh: Resource not accessible by integration (HTTP 403)" {LAND RIGHTS}
+        "gh: Not Found (HTTP 404)" {LAND RIGHTS}
+        "gh: API rate limit exceeded (HTTP 403)" {LAND ASK}
+        "gh: Bad Gateway (HTTP 502)" {LAND ASK}
+        "error connecting to api.github.com" {LAND ASK}
+        "gh: Merge conflict (HTTP 409)" {LAND MERGE}
+    } {
+        wfile $tmp/bad/gh "#!/bin/sh\necho '$text' >&2\nexit 1\n"
+        file attributes $tmp/bad/gh -permissions 0755
+        set env(PATH) $tmp/bad:$was
+        catch {dev::sign::unsigned $far $one HEAD} - o1
+        check "gh says $text" [dict get $o1 -errorcode] $code
+    }
+    set env(PATH) $was
+}
+check "the stand-in works only with a folder as origin" [list [dev::sign::standIn $wc] [dev::sign::standIn $far]] {1 0}
+
+# What a land closes goes into the milestone, and what it only names does not.
+if {$tcl_platform(platform) ne "windows"} {
+    branch land/ms "Close one\n\nCloses #81\nPart of #82\nFixes #83" [list changes/ms.md "M.\n"]
+    passes
+    set f [open $ghlog]; set t [read $f]; close $f
+    check "milestone: the closed issue only" [list [regexp -all {issue edit 81 -R OWNER/REPO --milestone beta} $t] [regexp -all {issue edit 82 } $t]] {1 0}
+    check "milestone: an issue of an old release stays there" [regexp -all {issue edit 83 } $t] 0
+}
+
+# 2b. Two branches that change the same lines: the second one stays.
 branch hold/imp4 "Import four" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\ntest \"two\" {}\ntest \"four\" {}\n" src/four.zig "test \"four\" {}\n" changes/four.md "Four.\n"]
 branch land/rename "Rename two" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\ntest \"2\" {}\n" changes/r.md "R.\n"]
-dev lander once t
+passes
 g $wc fetch -q origin
 g $wc push -q origin origin/hold/imp4:refs/heads/land/imp4
 g $wc push -q origin :refs/heads/hold/imp4
-lassign [dev lander once t] rc out
+passes
 check "removal: the first branch lands" [g $wc show origin/main:src/tests.zig] "test \"a\" {}\ntest \"one\" {}\ntest \"2\" {}"
 check "removal: the second branch stays" [heads] {imp4 link notest}
 g $wc push -q origin :refs/heads/land/imp4
@@ -260,7 +407,7 @@ wfile [file join $tmp work freeze-t] "main is red\n"
 branch land/later "Add d\n\nPart of #78" [list changes/d.md "Add d.\n"]
 branch land/fix-red "Fix the red main\n\nFixes main: main is red" [list changes/e.md "Fix.\n"]
 branch land/fix-other "Add f" [list changes/f.md "F.\n"]
-lassign [dev lander once t] rc out
+passes
 check "freeze: the fix lands" [onMain changes/e.md] 1
 check "freeze: the other branch waits" [onMain changes/d.md] 0
 check "freeze: a fix branch that names no failure waits" [onMain changes/f.md] 0
@@ -277,7 +424,7 @@ set fz [file join $tmp work freeze-t]
 check "github red: a freeze file" [expr {[file exists $fz] && [string match "*(lander,*" [read [set fh [open $fz]]][close $fh]]}] 1
 check "github red: the branch waits" [onMain changes/d.md] 0
 set env(DEV_LAST_FAILS) ""
-lassign [dev lander once t] rc out
+passes
 check "github green: the freeze goes" [file exists $fz] 0
 check "github green: the branch lands" [onMain changes/d.md] 1
 unset env(DEV_LAST_FAILS)
@@ -285,7 +432,7 @@ unset env(DEV_LAST_FAILS)
 # 4. A repository with no workflow Docs needs no Docs proof: a change of
 # README.md lands.
 branch land/readme "Say more in the README" [list README.md "test repo, more\n" changes/readme-note.md "More.\n"]
-lassign [dev lander once t] rc out
+passes
 check "no docs.yml: the change lands" [onMain changes/readme-note.md] 1
 
 # 5. The pictures of a closing comment: only the lines "Shot: PATH" of the
@@ -336,10 +483,13 @@ foreach {why want} {
     "the checks do not load: couldn't read file \"/home/me/x\"" "the checks of tools/dev/checks do not load"
     "the author of 12ab is Me <me@example.org>, not You <you@example.org>" "the author of a commit is not the owner"
     "a new rule: /home/me" "a basic check fails"
+    "src/heap.zig has 2162 lines, more than 2136: split it by concern (docs/dev/architecture.md)" "src/heap.zig has 2162 lines, more than 2136: split it by concern (docs/dev/architecture.md)"
     "frozen: no" ""
     "docs run pending" ""
-    "the rebase failed" ""
-    "conflict" "a conflict with main or with a branch before it in the queue"
+    "the merge failed" ""
+    "GitHub gives no answer" ""
+    "the merge 0123456789 of GitHub has other parents" "the merge 0123456789 of GitHub has other parents"
+    "conflict" "a conflict with main or with a branch before it in the queue: merge main into the branch, and sign that merge"
 } {
     check "public: $why" [dev::lander::publicWhy $why] $want
 }
@@ -395,7 +545,7 @@ branch land/led-bad "Ledger bad\n\nPart of #32" [list changes/led-bad.md "B.\n"]
 ledgerRef land/led-bad "$start a b"
 branch land/led-none "Ledger none" [list changes/led-none.md "N.\n"]
 ledgerRef land/notest "$start m 1 1"
-lassign [dev lander once t] rc out
+passes
 check "ledger: the three branches land" [list [onMain changes/led-good.md] [onMain changes/led-bad.md] [onMain changes/led-none.md]] {1 1 1}
 set fh [open [file join $tmp work ledger.tsv]]; set rows [split [string trim [read $fh]] \n]; close $fh
 set byName [dict create]
@@ -430,7 +580,7 @@ g $wc push -q origin :refs/ledger/land/mk
 # A later commit of main with "Fixes main:" that names a land is rework.
 set goodSha [lindex [dict get $byName land/led-good] 2]
 branch land/fix-led "Fix the ledger land\n\nFixes main: the test of [string range $goodSha 0 9]" [list changes/fix-led.md "F.\n"]
-dev lander once t
+passes
 lassign [dev ledger -json] rc out
 check "rework: one for the land that the fix names" [regexp {"sha":"[0-9a-f]+","branch":"land/led-good"[^\}]*"rework":1} $out] 1
 
@@ -450,7 +600,15 @@ wfile $wc/tools/land-hold.txt "# old branches\n$heldTip land/job-held\n"
 g $wc add -A
 g $wc commit -q -m "Hold a branch"
 g $wc push -q origin hold:main
-set before [g $wc rev-parse origin/main]
+# The hold commit moved main, so the job branches that are not held come onto
+# the new main, as their authors would. The held branch keeps its tip.
+g $wc fetch -q origin
+foreach b {job-good job-notest job-late} {
+    g $wc checkout -q -B rb origin/land/$b
+    g $wc rebase -q origin/main
+    g $wc push -q -f origin rb:refs/heads/land/$b
+}
+g $wc checkout -q --detach origin/main
 g $wc fetch -q origin
 set before [g $wc rev-parse origin/main]
 set v [file join $tmp verdicts.txt]
@@ -473,6 +631,35 @@ check "publish job: the branches that stay" [heads] {job-held job-late job-notes
 check "publish job: a new tip waits" [onMain changes/p.md] 0
 lassign [dev lander once t -check $v -publish $v] rc out
 check "check and publish: refused" $rc 1
+
+# 7. A branch with a change of the docs waits for the run of Docs on
+# check/land/NAME, and lands when the run is done. The lander starts that
+# run with its token, and GitHub starts no workflow_run from a run of the
+# token: the job wake-lander of docs.yml starts Land at the end of the
+# run, also when it failed.
+set f [open $top/.github/workflows/docs.yml]; set dy [read $f]; close $f
+check "docs.yml: the end of a run on check/land starts Land" [regexp {\n  wake-lander:\n.*?\n    if: always\(\) && startsWith\(github\.ref, 'refs/heads/check/land/'\)\n.*?\n      actions: write\n.*?gh workflow run land\.yml} $dy] 1
+if {$tcl_platform(platform) ne "windows"} {
+    foreach b [heads] { g $wc push -q origin :refs/heads/land/$b }
+    g $wc checkout -q -B docsyml origin/main
+    wfile $wc/.github/workflows/docs.yml "jobs:\n  deploy:\n    if: github.ref == 'refs/heads/main'\n"
+    g $wc add -A
+    g $wc commit -q -m "Add Docs"
+    g $wc push -q origin docsyml:main
+    branch land/docs-page "Say more in the docs" [list docs/page.md "A page.\n" changes/page.md "Page.\n"]
+    wfile $ghlog ""
+    wfile $ghrun ""
+    lassign [dev lander once t] rc out
+    set f [open $ghlog]; set t [read $f]; close $f
+    check "docs: the pass starts the run on check/land/docs-page" [string match "*workflow run docs.yml -R OWNER/REPO --ref check/land/docs-page*" $t] 1
+    check "docs: the branch waits for the run" [onMain docs/page.md] 0
+    wfile $ghrun "in_progress \n"
+    lassign [dev lander once t] rc out
+    check "docs: the run is pending, the branch waits" [onMain docs/page.md] 0
+    wfile $ghrun "completed success\n"
+    lassign [dev lander once t] rc out
+    check "docs: the run is done, the branch lands" [onMain docs/page.md] 1
+}
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]

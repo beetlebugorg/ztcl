@@ -165,7 +165,7 @@ pub fn findVarIn(it: *Interp, comptime keep: bool, frame: *Frame, name_in: []con
     if (std.mem.indexOfScalar(u8, name, ':')) |colon| {
         if (std.mem.startsWith(u8, name, "::")) {
             f = &it.global;
-            name = std.mem.trimStart(u8, name, ":");
+            name = try ns_mod.squeeze(it.alloc(), std.mem.trimStart(u8, name, ":"));
             // The full name of a variable of a namespace that ended while
             // it ran finds nothing.
             if (!create and ns_mod.hidesMember(it, name, null)) return null;
@@ -173,6 +173,7 @@ pub fn findVarIn(it: *Interp, comptime keep: bool, frame: *Frame, name_in: []con
             // A relative name with a namespace: first the current
             // namespace, then, in Tcl 8.6, the global namespace.
             f = &it.global;
+            name = try ns_mod.squeeze(it.alloc(), name);
             if (it.ns.len > 0) {
                 const full = try it.qualify(name);
                 if (!ns_mod.unseen(it, full, null)) if (it.liveGlobal(keep, full)) |c| return c;
@@ -520,7 +521,8 @@ pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
 /// relative name is below the current namespace.
 pub fn parentNsExists(it: *Interp, name: []const u8) bool {
     const at = std.mem.lastIndexOf(u8, name, "::") orelse return true;
-    var space = std.mem.trimEnd(u8, name[0..at], ":");
+    // A run of more than two colons is one separator.
+    var space = ns_mod.squeeze(it.alloc(), std.mem.trimEnd(u8, name[0..at], ":")) catch return false;
     if (std.mem.startsWith(u8, name, "::")) {
         space = std.mem.trimStart(u8, space, ":");
         return ns_mod.known(it, "::", space) catch false;

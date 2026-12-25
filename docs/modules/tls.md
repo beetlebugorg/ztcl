@@ -30,7 +30,7 @@ The command connects to `HOST` on `PORT` with TCP and runs the handshake before 
 | `-alpn PROTOCOLS` | none | A list of up to 8 ALPN protocols, such as `{h2 http/1.1}`. |
 | `-cadata PEM` | the store of the system | The trust anchors as PEM text. The store of the system is not used then. |
 | `-verify BOOLEAN` | `1` | With `0`, the chain and the host name are not checked. The signature of the handshake is always checked. Use `0` for tests only. |
-| `-timeout MS` | `0` | The limit of the handshake in milliseconds. A handshake that does not end in time gives the error `ZTCL TLS TIMEOUT` and closes the connection. `0` is no limit. Reads and writes after the handshake have no limit of this option. |
+| `-timeout MS` | `0` | The limit in milliseconds of the name lookup, the TCP connection, and the handshake together. When the time ends first, the command gives the error `ZTCL TLS TIMEOUT` and closes the connection. For `import` it is the limit of the handshake. `0` is no limit. Reads and writes after the handshake have no limit of this option. |
 
 ### Start TLS on an open socket
 

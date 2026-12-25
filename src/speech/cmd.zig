@@ -603,6 +603,7 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
     sh.mode = try gpa.dupe(u8, mode);
     cfg.opts.language = sh.language;
     cfg.opts.mode = sh.mode;
+    cfg.opts.fold = fold.word;
     sh.stream = stream_mod.Stream.open(std.heap.smp_allocator, h.model, cfg) catch return error.OutOfMemory;
     h.refs += 1;
     try device.addPoller(it, .{ .ctx = sh, .poll = pollStream, .close = closeStream });

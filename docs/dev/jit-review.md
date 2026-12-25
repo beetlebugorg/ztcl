@@ -107,4 +107,4 @@ The reviewer runs the acceptance commands of the task again, under the memory ca
 - [ ] The text follows WRITING.md. The words "compute limit" name the limit on steps.
 - [ ] No AI model or vendor is named. No attribution line is in a commit or a file.
 - [ ] No local path and no private data is in the repository.
-- [ ] The commits rebase on `main` with no merge commit.
+- [ ] The branch merges into `main` with no conflict, and each commit has the signature of its author.

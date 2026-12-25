@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A list in a linked variable keeps its value after a loop** (#2631). After a loop such as `while {$i >= [llength $z]} {lappend z 0}`, the JIT gave a wrong value for `$z` when `z` was a link of `upvar`, `global`, `variable`, or `namespace upvar`. `math::bigfloat` of tcllib stopped at its first square root because of it. Only x86-64 had the fault, and `--no-jit` gave the right value.

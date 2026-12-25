@@ -101,9 +101,17 @@ The flags before the file name configure the interpreter. A script from a user o
 ```sh run
 $ ztcl --compute 1000 sum.tcl  # stop after 1,000 units
 sum.tcl:8: compute limit reached
+    while executing
+"for {set i 0} {$i < $n} {incr i} {
+        incr total $i
+    }"
+    (procedure "sum" line 3)
+    invoked from within
+"sum 10000000"
+    (file "sum.tcl" line 8)
 ```
 
-The script stops at the command that used the last unit, and `catch` and `try` cannot catch the limit. The default memory limit of the `ztcl` program is 2 GiB, and `--mem` changes it.
+The script stops at the command that used the last unit, and the lines below the error show where that is. `catch` and `try` cannot catch the limit. The default memory limit of the `ztcl` program is 2 GiB, and `--mem` changes it.
 
 A script also has no access to the host by default: no files, sockets, clock, or processes. The flag `--allow` turns on each capability{^capabilities} by name, and `--root DIR` keeps the file commands inside one folder:
 

@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A variable font with nested components that scale a point past 32 bits gives a font.** Eight nested components with a scale of -2.0 put a point past 2^31. The instance for a PDF cast that number to 32 bits for the box of the glyph, and a build with the safety checks stopped with a panic for a font of 604 bytes, on each target. The box now has the nearest number of 16 bits.

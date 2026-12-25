@@ -3,7 +3,7 @@
 #
 # Runs the examples of the reference pages of the modules.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--jobs N? ?--shard I/N? ?--reference? docs/modules/NAME.md ...
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--jobs N? ?--shard I/N? ?--reference? ?--pages? docs/modules/NAME.md ...
 #
 # --jobs N runs N parts at the same time, each in its own process. 0 is
 # one part for each core.
@@ -49,6 +49,21 @@
 # (tools/docs/reference.tcl). The files of the page (`<!-- file: NAME -->`)
 # are in the folder of the run. `<!-- checkpoint: FLAGS -->` gives FLAGS
 # to the `ztcl` program, for a lesson that needs a capability.
+#
+# `--pages` adds each page of docs/ that has a mark of this tool, and
+# each lesson, so a page with a new example needs no list. The pages of
+# docs/dev/ are for the authors of ztcl and stay out.
+#
+# A ```console block that follows a line `<!-- console -->` or
+# `<!-- console: WORDS -->` shows commands and their output. A line that
+# starts with "$ " is a command, and the lines below it are its output,
+# with stderr. The commands run in order, in one new folder: `ztcl ...`,
+# `./PROGRAM ...`, and `cat FILE`, which writes the lines below it as
+# FILE. Two spaces and `#` start a note of the page. A word of WORDS is
+# the name of a script, such as `sum.tcl`: the last ```tcl block above
+# the console block is that file. Or it is `NAME=`, such as `mem=`: the
+# number after it differs from host to host, so each number is right.
+# A line `...` of the output stands for any lines, or for none.
 #
 # The capability exec starts RUNNER. The parts of a page are found with
 # string searches: a Tcl regular expression with a greedy and a
@@ -167,8 +182,9 @@ proc docex::repr {text} {
 }
 
 # Runs the `ztcl` program with the flags and the script in the folder `cwd`.
-# Gives a dict of `code`, `stdout`, and `stderr`.
-proc docex::run {runner flags script cwd} {
+# Gives a dict of `code`, `stdout`, and `stderr`. With no script, the
+# flags are the whole command. With `join`, stdout has both texts.
+proc docex::run {runner flags script cwd {join 0}} {
     # The pages show the paths of a root with the POSIX rules, such as
     # /docs, so a root on Windows uses those rules too.
     if {$::tcl_platform(platform) eq "windows" && "--root" in $flags && "--root-paths" ni $flags} {
@@ -177,7 +193,9 @@ proc docex::run {runner flags script cwd} {
     set errfile [temp .err]
     set here [pwd]
     cd $cwd
-    set failed [catch {exec -keepnewline $runner {*}$flags $script 2> $errfile} out opts]
+    if {$script ne ""} { lappend flags $script }
+    set to [expr {$join ? "2>@1" : [list 2> $errfile]}]
+    set failed [catch {exec -keepnewline $runner {*}$flags {*}$to} out opts]
     cd $here
     # The runner writes UTF-8, and exec reads in the system encoding,
     # which follows the locale: iso8859-1 with no LANG.
@@ -269,6 +287,91 @@ proc docex::session {runner page text} {
         set before $out
     }
     return [list $count $fail]
+}
+
+# True when the lines `got` are the lines `want`, where a line `...` of
+# `want` stands for any lines, or for none.
+proc docex::same {got want} {
+    set i 0
+    foreach w $want {
+        if {$w eq "..."} {
+            set rest [lrange $want $i+1 end]
+            for {set k $i} {$k <= [llength $got]} {incr k} {
+                if {[same [lrange $got $k end] $rest]} { return 1 }
+            }
+            return 0
+        }
+        if {$i >= [llength $got] || [lindex $got $i] ne $w} { return 0 }
+        incr i
+    }
+    return [expr {$i == [llength $got]}]
+}
+
+# Runs a ```console block with the words of its mark. `above` is the
+# text of the page before the block. Gives the text of the failure, or
+# an empty text.
+proc docex::console {runner words body above} {
+    set cwd [temp .d]
+    file mkdir $cwd
+    set any {}
+    foreach w $words {
+        if {[string index $w end] eq "="} {
+            lappend any $w
+            continue
+        }
+        set at [string last "\n```tcl\n" $above]
+        if {$at < 0} { file delete -force $cwd; return "no tcl block above for $w" }
+        writefile [file join $cwd $w] [lindex [fence $above [expr {$at + 1}] tcl] 0]
+    }
+    set fail ""
+    foreach part [lrange [split [string map [list "\n$ " \x1f] "\n$body"] \x1f] 1 end] {
+        set nl [string first \n $part]
+        if {$nl < 0} { set nl [string length $part] }
+        set command [string range $part 0 $nl-1]
+        set want [string trimright [string range $part $nl+1 end] \n]
+        regsub {\s\s+#.*$} $command {} words
+        set args [lassign [regexp -all -inline {\S+} $words] program]
+        if {$program eq "cat" && [llength $args] == 1} {
+            writefile [file join $cwd [lindex $args 0]] $want\n
+            continue
+        }
+        if {$program eq "ztcl"} {
+            set program $runner
+        } elseif {[string range $program 0 1] eq "./"} {
+            set program [file join $cwd [string range $program 2 end]]
+        } else {
+            set fail "cannot run \"$command\""
+            break
+        }
+        set r [run $program $args {} $cwd 1]
+        set got [string trimright [dict get $r stdout] \n]
+        foreach w $any {
+            foreach v {got want} { set $v [regsub -all "\\m$w\\d+" [set $v] "${w}N"] }
+        }
+        if {![same [split $got \n] [split $want \n]]} {
+            set fail "$ $command\n$got\nwant\n$want"
+            break
+        }
+    }
+    file delete -force $cwd
+    return $fail
+}
+
+# The pages of docs/ with a mark, and the lessons.
+proc docex::marked {{dir docs}} {
+    variable root
+    set out {}
+    foreach path [lsort [glob -nocomplain -directory [file join $root $dir] *]] {
+        set name $dir/[file tail $path]
+        if {[file isdirectory $path]} {
+            if {$name ne "docs/dev"} { lappend out {*}[marked $name] }
+        } elseif {[file extension $name] eq ".md"} {
+            if {$dir eq "docs/learn" || [regexp -line {^<!-- (run|session|console|checkpoint)( -->|: )} [reference::readfile $path]]} {
+                lappend out $name
+            }
+        }
+    }
+    return $out
 }
 
 # The steps of a page in order: a list of {start code} for a code box
@@ -504,7 +607,7 @@ proc docex::parallel {jobs runner rest} {
 proc docex::main {argv} {
     variable root
     if {[llength $argv] < 1} {
-        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--jobs N? ?--shard I/N? ?--reference? PAGE ..."
+        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--jobs N? ?--shard I/N? ?--reference? ?--pages? PAGE ..."
         return 2
     }
     set runner [file normalize [lindex $argv 0]]
@@ -544,6 +647,8 @@ proc docex::main {argv} {
         set pages [lreplace $pages $i $i]
         lassign [reference $runner] count fail
     }
+    set i [lsearch -exact $pages --pages]
+    if {$i >= 0} { set pages [lsort -unique [concat [lreplace $pages $i $i] [marked]]] }
     foreach page $pages {
         set text [string map [list \r\n \n] [reference::readfile $page]]
         if {([string first "<!-- checkpoint" $text] >= 0 || [string first "/learn/" $page] >= 0) && [mine]} {
@@ -614,6 +719,21 @@ proc docex::main {argv} {
     }
     foreach page $pages {
         set text [string map [list \r\n \n] [reference::readfile $page]]
+        set pos 0
+        while {[set at [string first "<!-- console" $text $pos]] >= 0} {
+            set pos [expr {$at + 1}]
+            set c [comment $text $at console]
+            if {![llength $c]} continue
+            set block [fence $text [lindex $c 1] console]
+            if {![llength $block] || ![mine]} continue
+            incr count
+            set words [expr {[lindex $c 0] eq "-none-" ? {} : [regexp -all -inline {\S+} [lindex $c 0]]}]
+            set bad [console $runner $words [lindex $block 0] [string range $text 0 $at-1]]
+            if {$bad ne ""} {
+                puts "FAIL $page:[line_of $text $at]: $bad"
+                set fail 1
+            }
+        }
         if {[string first "<!-- session" $text] < 0 || ![mine]} continue
         lassign [session $runner $page $text] n bad
         incr count $n
