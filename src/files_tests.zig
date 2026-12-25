@@ -126,6 +126,21 @@ test "file copy and file delete still work on a deep tree" {
     try std.testing.expectEqualStrings("1 {error deleting \"/c\": directory not empty}", try it.str(try it.eval("file mkdir /c/d; list [catch {file delete /c} m] $m")));
 }
 
+test "file mkdir looks at the parent first, and its errors stay the same (#2649)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    var it: tcl.Interp = undefined;
+    const root = try fileJail(&it, &name, "parent");
+    defer fileJailEnd(&it, root);
+    const script =
+        \\file mkdir /x/y; close [open /x/f w]; file mkdir /x/y /x/y/z/ /q /x/n/m
+        \\set r [lsort [concat [glob /*] [glob /x/*] [glob /x/n/*] [glob /x/y/*]]]
+        \\foreach p {/x/f /x/f/g /x/f/g/h} {lappend r [catch {file mkdir $p} m] $m}
+        \\set r
+    ;
+    try std.testing.expectEqualStrings("/q /x /x/f /x/n /x/n/m /x/y /x/y/z 1 {can't create directory \"/x/f\": file already exists} 1 {can't create directory \"/x/f/g\": file already exists} 1 {can't create directory \"/x/f/g/h\": file already exists}", try it.str(try it.eval(script)));
+}
+
 test "the tree walk has a depth limit" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;

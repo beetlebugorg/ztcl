@@ -368,8 +368,22 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
     }
 }
 
+/// Makes the folder `rel` and each folder above it that is not there.
+///
+/// Under a root folder each question about a path walks from the root again,
+/// so the loop over all parts costs the square of the depth. Most calls make
+/// one folder in one that is there: a look at the parent, where the loop then
+/// begins, saves it (#2649).
 fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
     var at: usize = 0;
+    if (std.mem.lastIndexOfScalar(u8, rel, '/')) |slash| {
+        if (slash > 0) switch (try fsroot.stat(it, rel[0..slash])) {
+            .ok => |st| if (fsroot.isDir(st.mode)) {
+                at = slash + 1;
+            },
+            .err => {},
+        };
+    }
     while (at <= rel.len) {
         const stop = std.mem.indexOfScalarPos(u8, rel, at, '/') orelse rel.len;
         const part = rel[0..stop];
