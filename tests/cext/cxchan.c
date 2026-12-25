@@ -19,6 +19,9 @@ typedef struct Mem {
     int watch;     /* the last mask of the watch proc */
     int nonblock;  /* the mode of the last call of the block mode proc */
     int empty;     /* input gives EAGAIN at the end of the data */
+    Tcl_Channel tee; /* the output proc writes `side` bytes to it first */
+    Tcl_Channel src; /* the input proc reads `side` bytes of it last */
+    int side;
     Tcl_Channel chan;
 } Mem;
 
@@ -45,12 +48,25 @@ static int MemInput(ClientData cd, char *buf, int n, int *err) {
     if (k < 0) k = 0;
     memcpy(buf, m->data + m->pos, k);
     m->pos += k;
+    if (m->src != NULL) {
+        char *t = ckalloc(m->side);
+        Tcl_Read(m->src, t, m->side);
+        ckfree(t);
+        Tcl_Seek(m->src, 0, SEEK_SET);
+    }
     return k;
 }
 
 static int MemOutput(ClientData cd, const char *buf, int n, int *err) {
     Mem *m = cd;
     (void)err;
+    if (m->tee != NULL) {
+        char *t = ckalloc(m->side);
+        memset(t, '#', m->side);
+        Tcl_Write(m->tee, t, m->side);
+        Tcl_Flush(m->tee);
+        ckfree(t);
+    }
     if (m->pos + n > m->cap) {
         m->cap = (m->pos + n) * 2;
         m->data = ckrealloc(m->data, m->cap);
@@ -205,7 +221,7 @@ static const char *const ops[] = {
     "open", "write", "wbytes", "read", "rbytes", "gets", "getsobj", "flush",
     "seek", "tell", "eof", "blocked", "cfg", "close", "info", "push", "pop",
     "raw", "std", "events", "ungets", "names", "closed", "file", "fd",
-    "error", "same", "notify", NULL
+    "error", "same", "notify", "tee", "src", "loose", "pages", NULL
 };
 
 static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[]) {
@@ -313,7 +329,7 @@ static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const ob
         return TCL_OK;
     }
     if (strcmp(opname, "flush") == 0) {
-        Tcl_SetObjResult(interp, Tcl_NewIntObj(Tcl_Flush(ch)));
+        { int r = Tcl_Flush(ch); Tcl_Obj *e = NULL; Tcl_GetChannelError(ch, &e); if (e) { Tcl_SetObjResult(interp, e); return TCL_ERROR; } Tcl_SetObjResult(interp, Tcl_NewIntObj(r)); }
         return TCL_OK;
     }
     if (strcmp(opname, "seek") == 0) {
@@ -421,6 +437,35 @@ static int Cxchan(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const ob
         int mask;
         if (objc != 4 || Tcl_GetIntFromObj(interp, objv[3], &mask) != TCL_OK) return TCL_ERROR;
         Tcl_NotifyChannel(ch, mask);
+        return TCL_OK;
+    }
+    if (strcmp(opname, "tee") == 0 || strcmp(opname, "src") == 0) {
+        /* The procs of chan use the channel at objv[3] during a call. */
+        Mem *m = Tcl_GetChannelInstanceData(ch);
+        if (objc != 5 || Tcl_GetIntFromObj(interp, objv[4], &m->side) != TCL_OK) return TCL_ERROR;
+        Tcl_Channel other = Tcl_GetChannel(interp, Tcl_GetString(objv[3]), NULL);
+        if (other == NULL) return TCL_ERROR;
+        if (opname[0] == 't') m->tee = other; else m->src = other;
+        return TCL_OK;
+    }
+    if (strcmp(opname, "loose") == 0) {
+        /* A channel that no interp registers, with data in its buffer.
+         * It is open when the interp goes. */
+        Mem *m = (Mem *)ckalloc(sizeof(Mem));
+        memset(m, 0, sizeof *m);
+        m->cap = 16;
+        m->data = ckalloc(m->cap);
+        m->chan = Tcl_CreateChannel(&memType, "loose", m, TCL_READABLE | TCL_WRITABLE);
+        Tcl_SetObjResult(interp, Tcl_NewIntObj(Tcl_WriteChars(m->chan, "data", -1)));
+        return TCL_OK;
+    }
+    if (strcmp(opname, "pages") == 0) {
+        /* The size of the memory of the package in WebAssembly. */
+#ifdef __wasm__
+        Tcl_SetObjResult(interp, Tcl_NewIntObj((int)__builtin_wasm_memory_size(0)));
+#else
+        Tcl_SetObjResult(interp, Tcl_NewIntObj(0));
+#endif
         return TCL_OK;
     }
     if (strcmp(opname, "events") == 0) {
