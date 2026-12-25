@@ -56,6 +56,11 @@ pub fn own(core: u32, service: *const fn () void) void {
 var up: u32 = 1;
 var pool_up: u32 = 1;
 
+/// True when core `core` has a service of its own, and takes no job.
+pub fn owned(core: u32) bool {
+    return own_task[core] != null;
+}
+
 /// The count of the cores 1 to 3 that run.
 pub fn others() u32 {
     return @atomicLoad(u32, &up, .acquire) - 1;

@@ -86,7 +86,7 @@ var asked = std.atomic.Value(?*Job).init(null);
 
 /// Gives JOB to the core. One program runs at a time.
 pub fn start(job: *Job) error{ Busy, NoCore }!void {
-    if (smp.others() < core) return error.NoCore;
+    if (smp.others() < core or smp.owned(core)) return error.NoCore;
     if (asked.cmpxchgStrong(null, job, .acq_rel, .acquire) != null) return error.Busy;
     smp.wake();
 }
