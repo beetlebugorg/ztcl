@@ -184,10 +184,19 @@ pub const LoopPlan = struct {
     /// The `lindex` of the loop whose index is in range (`boundedAccesses`).
     bounded: []const Bound = &.{},
     /// True when the proofs of `proven` and `bounded` need that no variable
-    /// trace is set: the loop calls a helper whose load slow path can run a
-    /// trace script. The entry block exits to tier 1 when one is set. No
-    /// script of the loop can set one (`Builder.scripts`).
+    /// trace is set: the slow path of a load or a store can run a trace
+    /// script. The entry block exits to tier 1 when one is set. No script
+    /// of the loop can set one (`Builder.scripts`).
     untraced: bool = false,
+    /// The slots whose cells the proofs of `proven` and `bounded` read: the
+    /// counter, the bound, and each list.
+    fixed: []const u32 = &.{},
+    /// The slots that a `store` of the loop writes in their cells, when
+    /// `fixed` has slots. Such a slot can reach the cell of a slot of
+    /// `fixed` through a link (`upvar`), and the proofs know only the
+    /// names. The entry block exits to tier 1 when two of them share a
+    /// cell. The loop runs no script, so no link changes in it.
+    stored: []const u32 = &.{},
     /// True when the loop calls a helper that tier 2 has no inline form for.
     calls: bool,
     /// True when a call of the loop can run a script (`Builder.scripts`).
@@ -739,9 +748,23 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
     var exits: std.ArrayList(u32) = .empty;
     const proven = provenIncr(code, &b, head, back);
     const bounded = try boundedAccesses(ar, code, &b, head, back, proven);
+    var fixed: std.ArrayList(u32) = .empty;
+    var stored: std.ArrayList(u32) = .empty;
+    if (proven != null) {
+        const h = code.ins[head];
+        try fixed.append(ar, h.a);
+        if (h.op == .jf_vv) try fixed.append(ar, h.b);
+        for (bounded) |x| if (std.mem.indexOfScalar(u32, fixed.items, x.list) == null) try fixed.append(ar, x.list);
+        for (code.ins[head .. back + 1], 0..) |i, k| {
+            if (!b.seen[k] or (i.op != .store and i.op != .store_pop)) continue;
+            if (b.slots[b.slotIndex(i.a)].entry != .any) continue;
+            if (std.mem.indexOfScalar(u32, stored.items, i.a) == null) try stored.append(ar, i.a);
+        }
+    }
     const starts = try ar.alloc(bool, n);
     @memset(starts, false);
     starts[0] = true;
+    var helped = false;
     for (0..n) |k| {
         const pc: u32 = @intCast(head + k);
         const i = code.ins[pc];
@@ -751,7 +774,10 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
             if (t > head and t <= back) starts[t - head] = true;
             if (k + 1 < n) starts[k + 1] = true;
         };
-        if (b.seen[k] and !noCall(i, b.kinds[k], b.slot_kinds[k], &b) and k + 1 < n) starts[k + 1] = true;
+        if (b.seen[k] and !noCall(i, b.kinds[k], b.slot_kinds[k], &b)) {
+            helped = true;
+            if (k + 1 < n) starts[k + 1] = true;
+        }
     }
     var first: u32 = head;
     var steps: u32 = 0;
@@ -781,7 +807,9 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         .exits = exits.items,
         .proven = proven,
         .bounded = bounded,
-        .untraced = b.calls and (proven != null or bounded.len != 0),
+        .untraced = helped and proven != null,
+        .fixed = fixed.items,
+        .stored = stored.items,
         .calls = b.calls,
         .scripts = b.scripts,
         .sites = try ar.dupe(InlineSite, sites),

@@ -1,0 +1,1 @@
+- **A blob of `sqlite3` stays right after its row**: `db eval`, `db onecolumn`, and the arguments of a `db function` gave bytes in the memory of SQLite, which changed at the next row or at the end of the statement. They are copies now.

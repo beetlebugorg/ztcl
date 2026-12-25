@@ -2641,23 +2641,20 @@ fn cmdConfigure(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
 /// Removes the commands of `register`, msgcat, and the package
 /// msgcat: the capability `clock` goes off (`Interp.deny`).
 pub fn unregister(it: *Interp) std.mem.Allocator.Error!void {
-    // In `apply`, so the loop variables are locals, and the error of the
-    // small `package`, which has no `forget`, sets no `errorInfo`: the
-    // deny leaves no global variable.
+    // In `apply`, so the loop variables are locals: the deny leaves no
+    // global variable.
     _ = it.eval(
         \\apply {{} {
         \\foreach c {::clock ::time ::timerate} {if {[llength [info commands $c]]} {rename $c {}}}
         \\foreach n {::tcl::clock ::msgcat} {if {[namespace exists $n]} {namespace delete $n}}
-        \\set had [list [info exists ::errorInfo] [info exists ::errorCode]]
-        \\if {[llength [info commands package]]} {catch {package forget msgcat}}
-        \\lassign $had i c
-        \\if {!$i} {unset -nocomplain ::errorInfo}
-        \\if {!$c} {unset -nocomplain ::errorCode}
         \\}}
     ) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {},
     };
+    // Not `package forget`: the small `package` of a program with no
+    // capability `package` has no such subcommand.
+    @import("pkg.zig").forget(it, "msgcat");
     it.clock.msgcat = false;
 }
 

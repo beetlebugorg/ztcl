@@ -1,0 +1,87 @@
+//! The account of the memory of a child interpreter: the spans that it took
+//! from the heap of its tree, and the part of them that counts for its limit.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const heap = @import("heap.zig");
+const Heap = heap.Heap;
+const Span = heap.Span;
+const kinds = heap.kinds;
+const class_count = heap.class_count;
+
+/// The pages of each class and kind of one owner: `cur` serves the
+/// allocations, and `partial` has the other pages with free blocks.
+pub const Lists = struct {
+    cur: [kinds * class_count]?*Span = @splat(null),
+    partial: [kinds * class_count]?*Span = @splat(null),
+};
+
+/// The spans of a child interpreter in the heap of its tree (ztcl#2543).
+/// A span belongs to the owner that ran when the heap took it, and a
+/// small block comes only from a page of the running owner, so `bytes`
+/// is the memory of the owner and of its descendants: a span charges its
+/// bytes to its owner and to each ancestor, and its free gives them
+/// back. At the delete of a child, its spans pass to its parent. The
+/// root has no owner: its count is `Heap.bytes`.
+pub const Owner = struct {
+    lists: Lists = .{},
+    bytes: usize = 0,
+    /// The part of `bytes` that only the native stack above the first call
+    /// into the interpreter reaches (`interplimit.strayBytes`). It does not
+    /// count for the limit. Each collection sets it to 0.
+    stray: usize = 0,
+    /// Past these bytes, a charge calls `Heap.over_fn`.
+    limit: usize = std.math.maxInt(usize),
+    parent: ?*Owner = null,
+    next: ?*Owner = null,
+    /// The interpreter is gone (`Heap.dropOwner`).
+    dead: bool = false,
+
+    /// Takes the pages of the lists of `x`, a dead sibling. Each moves
+    /// its bytes from `x` to `o`; their parent counts them already.
+    pub fn adopt(o: *Owner, x: *Owner) void {
+        for (&x.lists.cur, &x.lists.partial, &o.lists.cur, &o.lists.partial) |c, p, *oc, *op| {
+            if (c) |s| o.take(x, s);
+            oc.* = c;
+            var at = p;
+            while (at) |s| : (at = s.next) o.take(x, s);
+            op.* = p;
+        }
+        x.lists = .{};
+    }
+
+    pub fn take(o: *Owner, x: *Owner, s: *Span) void {
+        s.owner = o;
+        x.bytes -|= s.len;
+        o.bytes += s.len;
+    }
+
+    pub fn credit(o: ?*Owner, n: usize) void {
+        var at = o;
+        while (at) |x| : (at = x.parent) x.bytes -|= n;
+    }
+
+    /// The bytes that count for the limit.
+    pub fn held(o: *const Owner) usize {
+        return o.bytes -| o.stray;
+    }
+
+    /// True when the owner is `top` or below it.
+    pub fn below(o: ?*const Owner, top: *const Owner) bool {
+        var at = o;
+        while (at) |x| : (at = x.parent) if (x == top) return true;
+        return false;
+    }
+};
+
+/// The bytes of the spans of `o` and its descendants with no mark, for a
+/// `visit` of `markOnly`.
+pub fn unmarkedBytes(h: *const Heap, o: *const Owner) usize {
+    var n: usize = 0;
+    for (h.spans.items) |s| {
+        if (Owner.below(s.owner, o) and std.mem.allEqual(u64, s.mark, 0)) n += s.len;
+    }
+    return n;
+}

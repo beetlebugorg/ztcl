@@ -190,9 +190,11 @@ pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const name = try it.str(argv[1]);
     const by: Value = if (argv.len == 3) argv[2] else .{ .int = 1 };
     // Tcl reads the variable first, so a missing namespace is an error of
-    // the read.
-    if (std.mem.indexOf(u8, name, "::") != null and !it.parentNsExists(Interp.splitName(name)[0]))
-        return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", Interp.splitName(name)[0] }, "can't read \"{s}\": parent namespace doesn't exist", .{name});
+    // the read. In Tcl 8.6 a relative name also finds a variable below the
+    // global namespace, and then its parent is not below the current one.
+    const base_name = Interp.splitName(name)[0];
+    if (std.mem.indexOf(u8, name, "::") != null and !it.parentNsExists(base_name) and try it.findVar(it.frame, base_name, false) == null)
+        return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", base_name }, "can't read \"{s}\": parent namespace doesn't exist", .{name});
     const cur: Value = (try it.getVarOpt(name)) orelse blk: {
         const base, const elem = Interp.splitName(name);
         if (elem != null) if (try it.findVar(it.frame, base, false)) |c| {
@@ -261,7 +263,7 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     for (argv[1..]) |v| {
         const name = try it.str(v);
         const base = Interp.splitName(name)[0];
-        const space = stripNs(ns.qualifiers(base));
+        const space = std.mem.trimStart(u8, try ns.squeeze(it.alloc(), ns.qualifiers(base)), ":");
         if (!try ns.known(it, "::", space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
         // A qualified name is relative to the global namespace, and not
         // to the namespace of the proc (Tcl_GlobalObjCmd of tclVar.c).
@@ -917,7 +919,9 @@ pub fn makeProc(it: *Interp, params_v: Value, body: Value) Error!*interp.Proc {
         const name = try it.str(parts[0]);
         if (Interp.splitName(name)[1] != null) return it.failCode("TCL OPERATION PROC FORMALARGUMENTFORMAT", "formal parameter \"{s}\" is an array element", .{name});
         if (std.mem.indexOf(u8, name, "::") != null) return it.failCode("TCL OPERATION PROC FORMALARGUMENTFORMAT", "formal parameter \"{s}\" is not a simple name", .{name});
-        if (i == plist.len - 1 and eql(name, "args") and parts.len == 1) {
+        // The last parameter `args` gets the words that are left, also when
+        // it has a default value, which Tcl does not use (ztcl#2636).
+        if (i == plist.len - 1 and eql(name, "args")) {
             has_args = true;
         } else {
             try params.append(a, .{ .name = name, .default = if (parts.len == 2) parts[1] else null });
@@ -2358,17 +2362,17 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return infonames.commands(it, pattern, which == .procs);
     } else if (which == .default) {
         if (argv.len != 5) return it.wrongArgs("info default procname arg varname");
-        const c = it.findCommand(pattern.?);
-        if (c == null or c.?.impl != .proc) return it.fail("\"{s}\" isn't a procedure", .{pattern.?});
+        const p = trace.procNamed(it, pattern.?) orelse return it.fail("\"{s}\" isn't a procedure", .{pattern.?});
         const want = try it.str(argv[3]);
-        for (c.?.impl.proc.params) |prm| {
+        for (p.params) |prm| {
             if (!eql(prm.name, want)) continue;
             try it.setVar(try it.str(argv[4]), prm.default orelse Value.empty);
             return .{ .int = @intFromBool(prm.default != null) };
         }
-        if (c.?.impl.proc.has_args and eql(want, "args")) {
-            try it.setVar(try it.str(argv[4]), Value.empty);
-            return .{ .int = 0 };
+        if (p.has_args and eql(want, "args")) {
+            const d = try it.argsDefault(p);
+            try it.setVar(try it.str(argv[4]), d orelse Value.empty);
+            return .{ .int = @intFromBool(d != null) };
         }
         return it.fail("procedure \"{s}\" doesn't have an argument \"{s}\"", .{ pattern.?, want });
     } else if (which == .object) {
@@ -2379,9 +2383,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return @import("oo.zig").infoClass(it, argv);
     } else if (which == .args or which == .body) {
         if (argv.len != 3) return it.fail("wrong # args: should be \"info {s} procname\"", .{sub});
-        const c = it.findCommand(pattern.?);
-        if (c == null or c.?.impl != .proc) return it.fail("\"{s}\" isn't a procedure", .{pattern.?});
-        const p = c.?.impl.proc;
+        const p = trace.procNamed(it, pattern.?) orelse return it.fail("\"{s}\" isn't a procedure", .{pattern.?});
         if (which == .body) return p.body;
         var out: std.ArrayList(Value) = .empty;
         for (p.params) |prm| try out.append(a, .{ .str = prm.name });

@@ -1180,7 +1180,7 @@ fn threadMain(w: *Worker, st: Start) void {
         topScope(x, runPool, .{ w, x });
     } else {
         const r = if (w.script.len > 0) probe.evalDebug(x, w.script) else topScope(x, waitLoop, .{x});
-        if (r) |_| {} else |e| endError(w, x, e);
+        if (r) |_| {} else |e| endError(w, x, e, w.script.len > 0);
     }
     finish(w, x);
 }
@@ -1227,8 +1227,10 @@ pub fn failStart(w: *Worker, st: Start) void {
     g.ev.signal();
 }
 
-/// Reports the error that ended the script of a thread.
-pub fn endError(w: *Worker, x: *Interp, e: Error) void {
+/// Reports the error that ended the script of a thread. `finished` is
+/// true after `evalTop`, which stored the trace in `errorInfo` already: a
+/// second `finishError` would store the message alone.
+pub fn endError(w: *Worker, x: *Interp, e: Error, finished: bool) void {
     if (w.exiting) return;
     if (w.hasFlag(Flag.stop)) return;
     w.status = 1;
@@ -1236,7 +1238,7 @@ pub fn endError(w: *Worker, x: *Interp, e: Error) void {
     const text: []const u8 = switch (e) {
         error.OutOfMemory => "out of memory",
         error.TclError => blk: {
-            x.finishError() catch {};
+            if (!finished) x.finishError() catch {};
             const info = x.getVarPlain("::errorInfo") catch x.result;
             break :blk x.str(info) catch "error";
         },
@@ -1343,7 +1345,7 @@ pub fn failQueue(w: *Worker) void {
     defer g.alloc().free(items);
     for (items) |m| {
         if (m.kind == .script and m.seq != 0) {
-            replyText(g, m.from, m.seq, 1, "target thread died", "THREAD DIED");
+            replyText(g, m.from, m.seq, 1, "target thread died", "", "THREAD DIED");
         }
         m.destroy(g.alloc());
     }
@@ -1486,8 +1488,8 @@ fn closeWake(w: *Worker) void {
     w.wake_wr.store(-1, .release);
 }
 
-/// Sends an error reply to a sender, when it still runs.
-fn replyText(g: *Group, to: u64, seq: u64, code: i64, text: []const u8, ecode: []const u8) void {
+/// Sends a reply with a text as its result. An empty `info` is the text.
+fn replyText(g: *Group, to: u64, seq: u64, code: i64, text: []const u8, info: []const u8, ecode: []const u8) void {
     const a = g.alloc();
     const m = a.create(Msg) catch return;
     m.* = .{ .kind = .reply, .seq = seq, .code = code };
@@ -1496,7 +1498,7 @@ fn replyText(g: *Group, to: u64, seq: u64, code: i64, text: []const u8, ecode: [
         return;
     } };
     m.ecode = .{ .str = a.dupe(u8, ecode) catch &.{} };
-    m.info = a.dupe(u8, text) catch &.{};
+    m.info = a.dupe(u8, if (info.len > 0) info else text) catch &.{};
     g.lock.lock();
     defer g.lock.unlock();
     if (g.findLive(to)) |t| pushMsg(t, m, false) else if (g.remote) |r| r.deliver(r.ctx, to, m) else m.destroy(a);
@@ -1504,7 +1506,7 @@ fn replyText(g: *Group, to: u64, seq: u64, code: i64, text: []const u8, ecode: [
 
 /// The reply "target thread died" to a send that waits.
 pub fn replyFailed(g: *Group, to: u64, seq: u64) void {
-    replyText(g, to, seq, 1, "target thread died", "THREAD DIED");
+    replyText(g, to, seq, 1, "target thread died", "", "THREAD DIED");
 }
 
 pub const SendError = error{ NoThread, QueueFull, GroupFull, OutOfMemory };
@@ -1738,7 +1740,13 @@ fn runMsg(w: *Worker, it: *Interp, m: *Msg) Error!void {
                 // script. The sender gets the error, and the thread ends.
                 if (m.seq != 0) {
                     const msg = if (e == error.OutOfMemory) "out of memory" else it.str(it.result) catch "error";
-                    replyText(g, m.from, m.seq, 1, msg, "THREAD STOPPED");
+                    // The compute limit leaves a trace, and the memory
+                    // limit has no room for one.
+                    var info: []const u8 = "";
+                    if (e == error.TclError and !it.overLimit()) {
+                        if (it.finishError()) |_| info = it.str(it.last_info) catch "" else |_| {}
+                    }
+                    replyText(g, m.from, m.seq, 1, msg, info, "THREAD STOPPED");
                     w.error_replied = true;
                 }
                 return e;

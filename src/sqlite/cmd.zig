@@ -442,7 +442,8 @@ fn column(d: *Db, s: *c.sqlite3_stmt, i: c_int) Error!Value {
         c.BLOB => blk: {
             const n: usize = @intCast(c.sqlite3_column_bytes(s, i));
             const p: [*]const u8 = @ptrCast(c.sqlite3_column_blob(s, i) orelse break :blk try value_mod.newBytes(it.alloc(), ""));
-            break :blk try value_mod.newBytes(it.alloc(), p[0..n]);
+            // SQLite uses its memory again at the next step.
+            break :blk try value_mod.newBytes(it.alloc(), try it.alloc().dupe(u8, p[0..n]));
         },
         else => blk: {
             const p = c.sqlite3_column_text(s, i) orelse break :blk Value.empty;
@@ -477,20 +478,29 @@ fn runSql(d: *Db, sql: []const u8, mode: Mode, arr: ?[]const u8, body_at: ?usize
         const s = p.stmt orelse continue;
         defer release(d, p);
         try bind(d, s);
-        const ncol = c.sqlite3_column_count(s);
+        // The count and the names of the columns are read after the first
+        // step. A statement that is kept from an earlier call is prepared
+        // anew in that step when the schema changed, such as after ALTER
+        // TABLE, and before it they are those of the old schema (#2657).
+        var ncol: c_int = 0;
         var names: []Value = &.{};
-        if (mode == .body) {
-            names = try a.alloc(Value, @intCast(ncol));
-            for (names, 0..) |*nm, k| nm.* = .{ .str = try a.dupe(u8, std.mem.span(c.sqlite3_column_name(s, @intCast(k)) orelse "")) };
-            if (arr) |an| if (an.len > 0) {
-                const key = try std.fmt.allocPrint(a, "{s}(*)", .{an});
-                try it.setVar(key, try value_mod.newList(a, names));
-            };
-        }
+        var first = true;
         while (true) {
             const rc = c.sqlite3_step(s);
+            if (rc != c.DONE and rc != c.ROW) return dbError(d);
+            if (first) {
+                first = false;
+                ncol = c.sqlite3_column_count(s);
+                if (mode == .body) {
+                    names = try a.alloc(Value, @intCast(ncol));
+                    for (names, 0..) |*nm, k| nm.* = .{ .str = try a.dupe(u8, std.mem.span(c.sqlite3_column_name(s, @intCast(k)) orelse "")) };
+                    if (arr) |an| if (an.len > 0) {
+                        const key = try std.fmt.allocPrint(a, "{s}(*)", .{an});
+                        try it.setVar(key, try value_mod.newList(a, names));
+                    };
+                }
+            }
             if (rc == c.DONE) break;
-            if (rc != c.ROW) return dbError(d);
             switch (mode) {
                 .exists => return .{ .int = 1 },
                 .one => return if (ncol > 0) column(d, s, 0) else Value.empty,
@@ -619,7 +629,7 @@ fn callFnTcl(f: *Fn, ctx: *c.sqlite3_context, args: []?*c.sqlite3_value) Error!v
             c.BLOB => blk: {
                 const len: usize = @intCast(c.sqlite3_value_bytes(v));
                 const p: [*]const u8 = @ptrCast(c.sqlite3_value_blob(v) orelse break :blk try value_mod.newBytes(a, ""));
-                break :blk try value_mod.newBytes(a, p[0..len]);
+                break :blk try value_mod.newBytes(a, try a.dupe(u8, p[0..len]));
             },
             else => blk: {
                 const p = c.sqlite3_value_text(v) orelse break :blk Value.empty;

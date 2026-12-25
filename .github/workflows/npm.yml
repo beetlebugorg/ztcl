@@ -2,8 +2,14 @@ name: npm
 
 # Builds and tests the npm package. On main, the job ends with
 # `npm publish --dry-run`. A pull request does not run it: the job is
-# too slow for the quick checks of a pull request. On a version tag, it publishes
-# the package to npmjs.com. See docs/dev/npm.md.
+# too slow for the quick checks of a pull request. After the publish of a
+# signed release, release.yml starts it with the tag, and it stages the
+# package on npmjs.com. See docs/dev/npm.md.
+#
+# Before the build and before the publish, tools/release/verify.zig checks
+# the files of the release: SHA256SUMS.sig must be a signature of the owner
+# (the key of src/cli/runtime-key.txt) and each file must match SHA256SUMS.
+# A mismatch stops the run.
 #
 # The publish uses npm trusted publishing: GitHub Actions gives npm an
 # OIDC token (id-token: write), and npm adds a provenance statement.
@@ -11,33 +17,27 @@ name: npm
 # again, run the workflow on main with the input tag.
 # The job wasm of ci.yml builds and tests the package on each change of
 # the web build, from the build of the run. This workflow publishes it
-# from a version tag.
+# from a signed release.
 on:
-  push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-alpha"
-      - "v[0-9]+.[0-9]+.[0-9]+-beta"
-      - "v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
   workflow_dispatch:
     inputs:
       tag:
-        description: "A version tag to package and publish again (it must exist)"
+        description: "A version tag to package and publish again (its release must be published and signed)"
         required: false
 
 permissions:
   contents: read
 
-# A publish of a tag (a tag push, or the input tag) has its own group and
+# A publish of a release (the input tag) has its own group and
 # is never cancelled by a push to main.
 concurrency:
   group: npm-${{ inputs.tag || github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.tag }}
+  cancel-in-progress: ${{ !inputs.tag }}
 
 env:
   ZIG_VERSION: "0.17.0"
+  # The tag of the release, or empty for a run on a branch.
+  TAG: ${{ inputs.tag || '' }}
 
 jobs:
   package:
@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ env.TAG || github.ref }}
       # A run by hand for a tag packages the tag with the tests of the
       # commit of the run, so a fix of a test applies to an older tag.
       - if: inputs.tag != ''
@@ -54,14 +54,22 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
+      - name: Check the signature and the files of the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir release-files
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D release-files
+          zig run tools/release/verify.zig -- release-files
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       # The native ztcl makes the bundle of the package tests.
       - run: zig build install wasm wasm-threads wasm-host wasm-shell
       - name: Put the package files in zig-out/npm
-        env:
-          TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
         run: |
           if [ -n "$TAG" ]; then
             node npm/build.mjs --version "$TAG"
@@ -81,7 +89,7 @@ jobs:
       # The budget of the package (ci/bloat.txt). A run for a tag does not
       # check it: the release exists then.
       - name: Check the size of the package
-        if: inputs.tag == '' && github.ref_type != 'tag'
+        if: env.TAG == ''
         run: |
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           mkdir -p "$RUNNER_TEMP/pack"
@@ -95,13 +103,30 @@ jobs:
   publish:
     name: Publish
     needs: package
-    if: github.ref_type == 'tag' || inputs.tag != ''
+    if: inputs.tag != ''
     runs-on: ubuntu-latest
     environment: npm
     permissions:
       contents: read
       id-token: write
     steps:
+      # The gate: the signature of the owner on SHA256SUMS. The checkout is
+      # the tag, so the key and the verifier are the ones of the release.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
+      - name: Check the signature and the files of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir release-files
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D release-files
+          zig run tools/release/verify.zig -- release-files
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-package

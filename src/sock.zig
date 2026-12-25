@@ -687,6 +687,21 @@ pub fn checkHost(it: *Interp, host: []const u8, port: u16) Error!void {
     _ = try allowed(it, host, port, "host");
 }
 
+/// The next connection of a server socket for one event of the loop, or
+/// null. One connection is one event, as in Tcl: the next one waits for
+/// the next pass, so a `vwait` in or after the script can take it
+/// (ztcl#2635), and a port where one always waits does not stop the
+/// timers and the other channels (ztcl#2645). A refused connection runs
+/// no script, so up to 64 of them go in one event.
+pub fn nextConn(it: *Interp, server: *chan.Channel) Error!?sys.Accepted {
+    for (0..64) |_| {
+        const conn = try @import("tape.zig").accept(it, server.fd) orelse return null;
+        if (server.accept.len > 0 and acceptable(it, server, conn)) return conn;
+        sys.close(conn.fd);
+    }
+    return null;
+}
+
 /// Adds a connection that a server accepted. Gives null and closes it
 /// when the policy does not allow the peer.
 pub fn acceptable(it: *Interp, server: *chan.Channel, conn: sys.Accepted) bool {

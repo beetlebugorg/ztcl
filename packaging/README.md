@@ -4,24 +4,24 @@ This folder is how ztcl reaches package managers: Homebrew on macOS and Linux, S
 
 ## How it works
 
-A release runs these scripts by itself. For Homebrew:
+The workflow of a release makes a draft, and publishes it after the owner has signed and approved it. For Homebrew:
 
-1. The workflow `release.yml` builds the archives of a new version.
-2. It runs `homebrew/tap.tcl` with the version and the folder of the archives.
-3. The script computes the SHA-256 of each archive and fills the template `homebrew/ztcl.rb.in`. Words such as `@VERSION@` are the gaps.
-4. The result goes into the separate repository `beetlebugorg/homebrew-tap`. After that, `brew install` finds the new version.
+1. The workflow `release.yml` builds the archives of a new version, and the owner signs them (`tools/release/sign.tcl`).
+2. The owner starts the workflow `update.yml` of the separate repository `beetlebugorg/homebrew-tap`. It checks the signature.
+3. It computes the SHA-256 of each archive and fills its template of the formula. Words such as `@VERSION@` are the gaps.
+4. The result goes into the tap. After that, `brew install` finds the new version.
 
-Scoop and winget work in the same way. The Arch package is different: `arch/ztcl-git/PKGBUILD` builds the newest source on the machine of the user.
+`homebrew/tap.tcl` and `homebrew/ztcl.rb.in` do steps 3 and 4 by hand. The winget manifests are an artifact of the release run, and no job writes a Scoop bucket. The Arch package is different: `arch/ztcl-git/PKGBUILD` builds the newest source on the machine of the user.
 
 ## Where to look
 
 | To change | Open |
 |---|---|
-| The Homebrew formula | `homebrew/ztcl.rb.in` |
+| The Homebrew formula | `templates/ztcl.rb.in` of `beetlebugorg/homebrew-tap` |
 | The Scoop package | `scoop/ztcl.json.in` |
 | The winget texts and the installer | The three `.yaml.in` files in `winget/` |
 | The Arch package | `arch/ztcl-git/PKGBUILD`, and `.SRCINFO` with the same facts |
-| When a package is published | `../.github/workflows/release.yml` |
+| When a release is published | `../tools/release/publish.tcl` ([Release process](../docs/dev/release.md)) |
 | The npm package | `../npm/`; it is not in this folder |
 
 ## What to watch out for

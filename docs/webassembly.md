@@ -312,7 +312,7 @@ offset: 0.000000 -0.007489 -0.017769 -0.031562 ...
 | Option | Description |
 |---|---|
 | `-simd on\|off` | `on` (the default) uses wasm SIMD, two points in each `v128`. `off` makes a module for a runtime with no SIMD. |
-| `-max-mem BYTES` | The size of the memory. The module cannot grow it, so `cap`, the most points for one call, comes from this size. The default is 16 MiB. |
+| `-max-mem BYTES` | The size of the memory, such as `64M` (K, M, and G are units of 1,024). The module cannot grow it, so `cap`, the most points for one call, comes from this size. The default is 16 MiB. |
 | `-features a,b,...` | The names of the feature numbers, in order. |
 | `-manifest FILE` | Writes a JSON fragment for the manifest of a host: the exports, the global of each column, the compute units, `cap`, the memory size, and an empty list of imports. |
 

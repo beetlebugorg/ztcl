@@ -494,7 +494,13 @@ const FakeAvahi = struct {
             };
             if (m.kind != .call) continue;
             var o: bus.Out = .{ .kind = .reply, .dest = m.sender, .reply_serial = m.serial };
-            if (std.mem.eql(u8, m.member, "ServiceBrowserPrepare")) {
+            if (std.mem.eql(u8, m.member, "ServiceBrowserPrepare") and !std.mem.eql(u8, m.interface, "org.freedesktop.Avahi.Server2")) {
+                // As the real daemon: the older interface has no such method.
+                o.kind = .err;
+                o.error_name = "org.freedesktop.DBus.Error.UnknownMethod";
+                o.signature = "s";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = "no such method" }});
+            } else if (std.mem.eql(u8, m.member, "ServiceBrowserPrepare")) {
                 o.signature = "o";
                 _ = try bus.send(&it, &c, o, &.{.{ .str = path }});
             } else if (std.mem.eql(u8, m.member, "Start")) {

@@ -158,7 +158,48 @@ test "sqlite: sqlite3 eval in its three forms, with bound variables" {
     try t.expectEqualStrings("5 1 5", try tcl(&it, "db eval {INSERT INTO t(a) VALUES (5)}; list [db last_insert_rowid] [db changes] [db total_changes]"));
     try t.expectEqualStrings("NULL", try tcl(&it, "db nullvalue NULL; db onecolumn {SELECT b FROM t WHERE a = 5}"));
     try t.expectEqualStrings("3", try tcl(&it, "set blob [binary format c3 {1 2 3}]; db eval {UPDATE t SET d = @blob WHERE a = 1}; string length [db onecolumn {SELECT d FROM t WHERE a = 1}]"));
+    // The bytes of a blob stay after its row, and after the database.
+    try t.expectEqualStrings("{ABAB ABAB} ABABAB ABAB", try tcl(&it,
+        \\sqlite3 b :memory:
+        \\b eval {CREATE TABLE p(k BLOB)}
+        \\set k [binary format H* 41424142]
+        \\b eval {INSERT INTO p VALUES($k); INSERT INTO p VALUES($k)}
+        \\set got [list [b eval {SELECT k FROM p}]]
+        \\proc keep {v} { append ::kept $v; return $v$v }
+        \\b function keep keep
+        \\b eval {SELECT keep(k) AS twice FROM p LIMIT 1} r { set twice $r(twice) }
+        \\b eval {SELECT randomblob(4) FROM p}
+        \\b close
+        \\lappend got [string range $twice 0 5] $kept
+    ));
     try t.expectEqualStrings("1", try tcl(&it, "db close; expr {[info commands db] eq {}}"));
+}
+
+test "sqlite: a question that ran before ALTER TABLE has the new column after it" {
+    var it: Interp = undefined;
+    try sqlInterp(&it);
+    defer it.deinit();
+    // The same text of each question runs before and after the change, so the
+    // statement of before is the one that is used again.
+    _ = try tcl(&it,
+        \\sqlite3 db :memory:
+        \\db eval {CREATE TABLE t(a); INSERT INTO t VALUES(1)}
+        \\proc names {} { db eval {SELECT * FROM t} r { return [lsort [array names r]] } }
+        \\proc star {} { db eval {SELECT * FROM t} r { return $r(*) } }
+        \\proc vars {} { set b none; db eval {SELECT * FROM t} { return "$a $b" } }
+        \\proc all {} { db eval {SELECT * FROM t} }
+        \\proc one {} { db onecolumn {SELECT * FROM t} }
+        \\proc none {} { db eval {SELECT * FROM t WHERE 0} r {}; set r(*) }
+    );
+    try t.expectEqualStrings("{* a} a {1 none} 1 1 a", try tcl(&it, "list [names] [star] [vars] [all] [one] [none]"));
+    _ = try tcl(&it, "db eval {ALTER TABLE t ADD COLUMN b DEFAULT 2}");
+    try t.expectEqualStrings("{* a b} {a b} {1 2} {1 2} 1 {a b}", try tcl(&it, "list [names] [star] [vars] [all] [one] [none]"));
+    // A column that went: the question of before has it no more.
+    _ = try tcl(&it, "db eval {ALTER TABLE t DROP COLUMN a}");
+    try t.expectEqualStrings("{* b} b 2 2 b", try tcl(&it, "list [names] [star] [all] [one] [none]"));
+    // The type of a column comes with each row, so it is the new one too.
+    _ = try tcl(&it, "db eval {CREATE TABLE u(x); INSERT INTO u VALUES(7)}; proc kind {} { db eval {SELECT * FROM u} }; kind; db eval {ALTER TABLE u ADD COLUMN y DEFAULT 'text'}");
+    try t.expectEqualStrings("7 text", try tcl(&it, "kind"));
 }
 
 test "sqlite: transaction, function, errors, and the compute limit" {

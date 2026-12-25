@@ -1,0 +1,2 @@
+- **The commands on the pages of the docs run in the checks**: a console block with a mark runs, and its output must equal the page. The check also finds each page with a marked example by itself: 22 pages with examples were not in its list.
+- **Corrections in the docs**: the line of the compute limit, the compute units of the examples, and what is on by default. The clock and the event loop are on in `ztcl` and in a program of `ztcl build`, so msgcat works with no flag. The file example of the quick start runs in an empty folder.
