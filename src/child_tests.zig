@@ -321,6 +321,25 @@ test "a child pays for no value that only a released slot of its word stack has 
     }
 }
 
+test "a count of bytes that equals the address of a block does not keep the block (#2659)" {
+    // On wasm32 a count of some MB is an address of the heap. Here a test
+    // stores the address in the fields of the counts.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const h = it.heap;
+    const at = @intFromPtr((try it.alloc().alloc(u8, 100_000)).ptr);
+    const held = @intFromPtr((try it.alloc().alloc(u8, 100_000)).ptr);
+    h.par_min_live = at;
+    h.keep_min = at;
+    it.cmd_saved = at;
+    it.result = .{ .str = @as([*]const u8, @ptrFromInt(held))[0..1] };
+    it.collect();
+    const isFree = @import("heap.zig").isFree;
+    try std.testing.expect(isFree(h, at));
+    try std.testing.expect(!isFree(h, held));
+}
+
 test "a collection at each allocation frees no value of a nested interp eval (#2624)" {
     // In a precise build a child collects while the frames of `interp eval`
     // run, so each value that only such a frame holds needs a pin.

@@ -232,31 +232,50 @@ fn markLevels(h: *Heap, first: ?*interp.Level) void {
     while (lv) |l| : (lv = l.next) heap_mod.markRange(h, @intFromPtr(l), @sizeOf(interp.Level));
 }
 
+/// The fields of `Interp` that hold no address of a heap block, or one that
+/// must not keep the block. `tails` says where an `append` can go on: its
+/// `base` kept the last 4 strings of `append` (ztcl#2630). The others are
+/// counts of bytes and of compute units. On wasm32 a heap starts near the
+/// address 0, so a count of some MB is the address of a large block, and
+/// kept it after the script dropped it (ztcl#2659).
+const interp_numbers = [_][]const u8{ "tails", "counter", "mem_limit", "compute_limit", "lim_hold", "cmd_base", "cmd_saved" };
+
+/// The same for `Heap`. The lowest block starts at `lo`. The blocks of
+/// `spare_large` are free.
+const heap_numbers = [_][]const u8{
+    "lo",           "hi",          "bytes",       "extra",     "dropped",       "grown",
+    "stats",        "alloc_base",  "live_bytes",  "threshold", "max_threshold", "keep_min",
+    "par_min_live", "collections", "spare_large",
+};
+
 /// Marks the words of the struct `it` and of the struct of its own heap,
-/// except the bounds `lo` and `hi` of that heap. The lowest block of the
-/// heap starts at `lo`, so a scan of that word keeps the block alive
-/// with no reference to it. `Interp.tails` is not read too: it says where
-/// an `append` can go on, and must not keep the string. Its `base` did, so
-/// the last 4 strings of `append` were never freed (ztcl#2630).
+/// except the fields that are numbers.
 fn markInterpWords(it: *const Interp, h: *Heap) void {
-    const at = @intFromPtr(it);
-    const tails = @intFromPtr(&it.tails);
-    const after = tails + @sizeOf(@TypeOf(it.tails));
-    heap_mod.markRange(h, at, tails - at);
-    heap_mod.markRange(h, after, at + @sizeOf(Interp) - after);
+    markFields(Interp, it, h, &interp_numbers);
     if (it.caches.fixed) |f| heap_mod.markRange(h, @intFromPtr(f), @sizeOf(@TypeOf(f.*)));
     if (it.caches.list) |c| heap_mod.markRange(h, @intFromPtr(c), @sizeOf(@TypeOf(c.*)));
-    const own = it.own_heap orelse return;
-    const base = @intFromPtr(own);
-    const end = base + @sizeOf(Heap);
-    const lo = @intFromPtr(&own.lo);
-    const hi = @intFromPtr(&own.hi);
-    const a = @min(lo, hi);
-    const b = @max(lo, hi);
-    const w = @sizeOf(usize);
-    heap_mod.markRange(h, base, a - base);
-    heap_mod.markRange(h, a + w, b - (a + w));
-    heap_mod.markRange(h, b + w, end - (b + w));
+    if (it.own_heap) |own| markFields(Heap, own, h, &heap_numbers);
+}
+
+/// Marks the words of the struct `p` between the fields of `skip`.
+fn markFields(comptime T: type, p: *const T, h: *Heap, comptime skip: []const []const u8) void {
+    const cuts = comptime blk: {
+        @setEvalBranchQuota(10000);
+        var c: [skip.len][2]usize = undefined;
+        for (skip, &c) |n, *x| x.* = .{ @offsetOf(T, n), @offsetOf(T, n) + @sizeOf(@FieldType(T, n)) };
+        std.mem.sort([2]usize, &c, {}, struct {
+            fn less(_: void, x: [2]usize, y: [2]usize) bool {
+                return x[0] < y[0];
+            }
+        }.less);
+        break :blk c;
+    };
+    var at: usize = 0;
+    for (cuts) |c| {
+        heap_mod.markRange(h, @intFromPtr(p) + at, c[0] - at);
+        at = c[1];
+    }
+    heap_mod.markRange(h, @intFromPtr(p) + at, @sizeOf(T) - at);
 }
 
 /// Forgets what an address names. Each cache here compares an address.
