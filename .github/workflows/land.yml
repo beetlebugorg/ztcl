@@ -143,6 +143,8 @@ jobs:
           git config user.email jeremy.collins@beetlebug.org
           printf 'work %s\nrepos {ztcl %s}\nidentity {Jeremy Collins <jeremy.collins@beetlebug.org>}\nagents beetlebug-\nnext {%s}\n' "$PWD/.dev/lander" "$PWD" "${NEXT:-the next release}" > "$RUNNER_TEMP/lander.tcl"
           before=$(git rev-parse origin/main)
+          # The list of this pass only: the cache has the list of the last one.
+          rm -f .dev/lander/waiting-ztcl.txt
           DEV_LANDER="$RUNNER_TEMP/lander.tcl" ./dev lander once ztcl -publish handoff/verdicts.txt
           tail -20 .dev/lander/lander-events.log >> "$GITHUB_STEP_SUMMARY" || true
           git fetch -q origin main
@@ -158,3 +160,15 @@ jobs:
         with:
           path: .dev/lander
           key: ztcl-land-${{ github.run_id }}
+      # A branch that only its author can cure (no test, no docs, a
+      # conflict, behind main) makes the run red, with one line for each in
+      # the summary. The lander also comments once on its issue. A green
+      # run is a run with no such branch; tools/land-hold.txt holds an old
+      # branch that waits for good.
+      - name: The branches that wait for their authors
+        run: |
+          f=.dev/lander/waiting-ztcl.txt
+          [ -s "$f" ] || exit 0
+          while IFS= read -r line; do echo "::error title=Waits for its author::$line"; done < "$f"
+          { echo "### Waits for its author"; sed 's/^/- /' "$f"; } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
