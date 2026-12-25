@@ -156,6 +156,7 @@ src/metercmd.zig meter
 
 # os: channels, files, processes, sockets, serial, events, host APIs.
 src/chan.zig os
+src/chanslot.zig os
 src/enc.zig os
 src/filecmd.zig os
 src/filesync.zig os
