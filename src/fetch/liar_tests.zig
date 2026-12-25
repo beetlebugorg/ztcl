@@ -54,3 +54,19 @@ test "ztcl::fetch get: -timeout and -idle end an https reply of requests for new
 test "ztcl::fetch get: -timeout ends an https reply whose server reads no answer" {
     try tlsLie(.updates_and_data, "-timeout 1500");
 }
+
+test "ztcl::fetch get: a redirect to a URL that no request can have" {
+    try kit.run(false, kit.net_caps,
+        \\put $top/f old
+        \\set out {}
+        \\foreach to [list http://127.0.0.1:99999/ http://:80/ "/a b" /%zz "/a\0b" file:///etc/passwd data:,x] {
+        \\    say /r "302 Found" "" "Location: $to"
+        \\    set c [code {ztcl::fetch get $u/r $top/f}]
+        \\    lappend out [lrange $c 0 2] [llength $c]
+        \\}
+        \\# Two servers in one header are one bad URL.
+        \\say /two "302 Found" "" "Location: /a" "Location: /b"
+        \\lappend out [lrange [code {ztcl::fetch get $u/two $top/f}] 0 2]
+        \\list [lsort -unique $out] [slurp $top/f] [names]
+    , "{4 {ZTCL FETCH URL}} old f");
+}

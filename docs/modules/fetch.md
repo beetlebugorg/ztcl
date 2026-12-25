@@ -83,7 +83,7 @@ The archive and its data are in memory during the call, so the memory limit of t
 | `ZTCL FETCH HASH WANTED GOT` | The SHA-256 is not the one of `-sha256`. |
 | `ZTCL FETCH STATUS CODE` | The last reply has a status other than 200. |
 | `ZTCL FETCH REDIRECT` | Too many redirects, or a redirect from `https` to `http`. |
-| `ZTCL FETCH URL URL` | The URL, or the URL of a redirect, is not `http` or `https`. |
+| `ZTCL FETCH URL URL` | The URL, or the URL of a redirect, is not `http` or `https`, or it has a part that no request can have, such as the port 99999. |
 | `ZTCL FETCH CUT` | The connection closed before the end of the reply. |
 | `ZTCL FETCH CONNECT` | The server refused the connection, or the connection failed. |
 | `ZTCL FETCH REPLY` | The reply has a bad length, a bad chunk, an unknown `Transfer-Encoding`, or too many header lines. |

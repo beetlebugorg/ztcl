@@ -171,6 +171,9 @@ proc ::ztcl::fetch::Request {url ch headers max timeout idle} {
     set ::http::openLimit 0
     if {$failed} {
         if {[lrange [dict get $opts -errorcode] 0 2] eq "ZTCL TLS TIMEOUT"} {Late $url}
+        # http checks the parts of the URL, such as its port, before it opens
+        # a socket, and these errors have no code.
+        if {[dict get $opts -errorcode] eq "NONE"} {Fail [list URL $url] "bad URL \"$url\": $token"}
         return -options $opts $token
     }
     if {$idle > 0} {
