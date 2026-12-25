@@ -1160,8 +1160,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     it.making_obj_ns = false;
     if (name_in == null) key = try ns;
     o.* = .{ .name = key, .ns = try ns, .class = class, .id = id };
-    // The namespace of an object finds the helpers (`callback`, `link`, ...
-    // of Tcl 9.1, and the procs of a script) through its namespace path.
+    // Its namespace path finds the helpers of Tcl 9.1 and the procs of a script.
     const path = try a.alloc([]const u8, 1);
     path[0] = try it.internNs("oo::Helpers");
     try it.spaces.index.pathSet(it, path);
