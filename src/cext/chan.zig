@@ -699,6 +699,17 @@ fn flushOut(st: *State) c_int {
     return OK;
 }
 
+/// Gives back the input that the channel read ahead, before a write: the
+/// driver of a channel that can seek then writes at the place of the
+/// reader, as in Tcl.
+fn dropReadAhead(st: *State) void {
+    const ahead = st.rbuf.items.len - st.rpos;
+    if (ahead == 0 or !canSeek(st.top.type)) return;
+    _ = driverSeek(st.top, -@as(i64, @intCast(ahead)), 1);
+    st.rbuf.items.len = 0;
+    st.rpos = 0;
+}
+
 /// Puts bytes in the output buffer with the translation of line ends.
 /// Gives the count of bytes after the translation.
 fn put(st: *State, bytes: []const u8) usize {
@@ -748,6 +759,7 @@ fn encode(st: *const State, t: []const u8, out: *std.ArrayList(u8)) void {
 
 fn writeBytes(st: *State, bytes: []const u8) c_int {
     if (!canWrite(st)) return -1;
+    if (bytes.len > 0) dropReadAhead(st);
     const n = put(st, bytes);
     if (afterWrite(st, bytes) != OK) return -1;
     return @intCast(n);
