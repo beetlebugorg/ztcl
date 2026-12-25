@@ -1731,8 +1731,8 @@ fn closeFds(it: *Interp, c: *Channel) void {
     }
     if (c.mem) return;
     if (c.dns_job) |j| {
-        // The thread of the lookup ends with no one to read it.
-        @as(*@import("dnsjob.zig").Job, @ptrCast(@alignCast(j))).release();
+        // A thread of the lookup ends with no one to read it.
+        @as(*@import("dnsjob.zig").Job, @ptrCast(@alignCast(j))).abandon();
         c.dns_job = null;
     }
     serial.closing(c.fd, &c.tty);

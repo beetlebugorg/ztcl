@@ -167,6 +167,7 @@ pub const release = @import("cli/release.zig");
 pub const runtimes = @import("cli/runtimes.zig");
 pub const runtimecmd = @import("cli/runtimecmd.zig");
 pub const sdkcmd = @import("cli/sdkcmd.zig");
+pub const doccmd = @import("cli/doccmd.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
 pub const bugcmd = @import("cli/bugcmd.zig");
@@ -300,6 +301,8 @@ test {
     _ = @import("proctmpl_tests.zig");
     _ = @import("chancompat_tests.zig");
     _ = @import("linux_tests.zig");
+    _ = @import("service.zig");
+    _ = @import("service_tests.zig");
     _ = @import("screen/tests.zig");
     _ = @import("udp_tests.zig");
     _ = @import("screen/png.zig");
@@ -443,6 +446,7 @@ test {
     _ = release;
     _ = runtimecmd;
     _ = sdkcmd;
+    _ = doccmd;
     _ = project;
     _ = initcmd;
     _ = runcmd;

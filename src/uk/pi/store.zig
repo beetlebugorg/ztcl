@@ -24,7 +24,9 @@
 //!   the file that it reads.
 //! - **Write.** A new record goes after the last one: its data and name
 //!   first, its head in the first sector last, so that a record is valid
-//!   only when it is whole.
+//!   only when it is whole. Before it, a record of this epoch that starts
+//!   right behind the new one gets blank: it is from before a damaged end
+//!   of the log, and would come back at the next mount.
 //! - **Compaction.** When a record does not fit, the live records go to
 //!   the other half, then its head with the next epoch. A reset during
 //!   the copy leaves the old half live. A file whose body is damaged
@@ -140,10 +142,25 @@ pub const Store = struct {
             if (s.next + need > s.halfEnd(s.half)) return error.NoSpace;
         }
         const lba = s.next;
+        try s.endAfter(lba + need);
         s.seq += 1;
         try writeRecord(s.dev, lba, s.epoch, s.seq, kind, name, data);
         s.next += need;
         try s.note(kind, name, lba, @intCast(data.len));
+    }
+
+    /// Makes the log end at LBA, where the next record will end. When a mount
+    /// ended the log before a damaged record, older records of the same epoch
+    /// can stand behind it, and one that starts at LBA would be the newest
+    /// one for the next mount.
+    fn endAfter(s: *Store, lba: u32) Error!void {
+        if (lba >= s.halfEnd(s.half)) return;
+        var buf: [ss]u8 = undefined;
+        try s.dev.rd(lba, &buf);
+        const h = std.mem.bytesToValue(RecHead, buf[0..@sizeOf(RecHead)]);
+        if (!headOk(&h, s.epoch)) return;
+        @memset(&buf, 0);
+        try s.dev.wr(lba, &buf);
     }
 
     fn note(s: *Store, kind: Kind, name: []const u8, lba: u32, len: u32) Error!void {
@@ -479,6 +496,43 @@ test "a power cut in a write keeps the files before it" {
     var s2 = try open(gpa, m.dev(), 0, 100);
     defer s2.deinit();
     try testing.expectEqual(@as(?u32, 5), s2.size("c"));
+}
+
+test "a record behind a damaged one does not come back" {
+    const gpa = testing.allocator;
+    const bytes = try gpa.alloc(u8, 100 * ss);
+    defer gpa.free(bytes);
+    @memset(bytes, 0);
+    var m: Mem = .{ .bytes = bytes };
+    {
+        var s = try open(gpa, m.dev(), 0, 100);
+        defer s.deinit();
+        const a = s.next;
+        try s.put("a", "one");
+        try s.put("a", "two");
+        try s.put("b", "old");
+        // The head of the second record is damaged, so the next mount ends
+        // the log before it, and "b" stands behind that end.
+        bytes[(@as(usize, a) + 1) * ss] ^= 1;
+    }
+    {
+        var s = try open(gpa, m.dev(), 0, 100);
+        defer s.deinit();
+        try testing.expectEqual(@as(u32, 1), s.index.count());
+        try s.put("a", "new");
+    }
+    var out: [8]u8 = undefined;
+    {
+        var s = try open(gpa, m.dev(), 0, 100);
+        defer s.deinit();
+        try testing.expectEqual(@as(?u32, null), s.size("b"));
+        try testing.expectEqualStrings("new", out[0..try s.read("a", &out)]);
+        try s.put("b", "now");
+    }
+    var s = try open(gpa, m.dev(), 0, 100);
+    defer s.deinit();
+    try testing.expectEqualStrings("now", out[0..try s.read("b", &out)]);
+    try testing.expectEqual(@as(u32, 2), s.index.count());
 }
 
 test "a mount reads one sector of each record, and the bodies of the last ones" {

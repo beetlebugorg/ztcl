@@ -70,7 +70,7 @@ A command that reaches the host, such as `open` or `socket`, exists only after t
 | Processes and terminals | `proc.zig` | `proc.zig`, `proc_common.zig`, `proc_windows.zig`, `pty*.zig` |
 | Events and time | `event.zig` | `event.zig`, `clock.zig`, `clockfree.zig`, `hostclock.zig`, `timecmd.zig`, `msgcat.tcl`, `tzdata.zig`, `winzone.zig` |
 | System calls | `sys.zig` | `sys.zig`, `sys_*.zig`, `procio.zig`, `hostplatform.zig`, `envshare.zig`, `winthread.zig` |
-| Desktop and system commands | `launch.zig` | `launch.zig`, `notify*.zig`, `sysinfo*.zig`, `linux.zig`, `dbus*.zig`, `mac.zig`, `dde.zig`, `wincred.zig`, `winfolder.zig`, `winreg.zig` |
+| Desktop and system commands | `launch.zig` | `launch.zig`, `notify*.zig`, `sysinfo*.zig`, `linux.zig`, `service.zig`, `dbus*.zig`, `mac.zig`, `dde.zig`, `wincred.zig`, `winfolder.zig`, `winreg.zig` |
 | Phone and device commands | `device.zig` | `device.zig`, `device_fake.zig`, `services.zig`, `dnssd_*.zig`, `location.zig`, `motion.zig`, `audio.zig` |
 | Threads | `thread.zig` | `thread.zig`, `threadcmd.zig`, `thread_share.zig`, `tpool.zig`, `tsv.zig`, `tsync.zig`, `tchan.zig`, `limitflags.zig` |
 | Isolated threads | `isothread.zig` | `isothread.zig`, `isoproto.zig`, `isobroker.zig`, `isovm.zig`, `isouk.zig`, `isolate_*.zig` |

@@ -8,7 +8,7 @@ strip: building the runtime (regexp,oo,coroutine,binary,clock,...)
 strip: runtime 6564464 bytes, stripped 3340432 bytes (3224032 bytes less)
 strip: kept (on by default): jit
 strip: dropped (not used): regexp oo coroutine binary zlib
-strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter linux screen notify device location motion audio mic tui sysinfo signal watch appdata filesync registry credential folder keychain defaults
+strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter linux screen service notify device location motion audio mic tui sysinfo signal watch appdata filesync registry credential folder keychain defaults
 strip: dropped (no package require): hello json csv vt probe disasm tls agent ai code fetch wasmrt text crypto markdown html typeset tensor speech template search udp dns avr c64
 hello: 3340689 bytes (x86_64-linux runtime: 3340432 bytes, payload: 257 bytes)
 ```

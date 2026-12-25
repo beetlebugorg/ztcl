@@ -868,9 +868,11 @@ fn passwdHome(it: *Interp, key: []const u8, at: usize) Error!?[]const u8 {
 /// and the rest of the path joins it. Another path stays as it is.
 fn tildeExpand(it: *Interp, path: []const u8) Error![]const u8 {
     if (path.len == 0 or path[0] != '~') return path;
-    const slash = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
+    // On Windows `\` ends the name of the user too: `~\foo` and
+    // `~user\bar`, as in Tcl (fCmd-32.15 and 32.16).
+    const slash = std.mem.indexOfAny(u8, path, seps) orelse path.len;
     const home = try homeOf(it, path[1..slash]);
-    const rest = std.mem.trimStart(u8, path[slash..], "/");
+    const rest = std.mem.trimStart(u8, path[slash..], seps);
     if (rest.len == 0) return home;
     if (std.mem.endsWith(u8, home, "/")) return std.fmt.allocPrint(it.alloc(), "{s}{s}", .{ home, rest });
     return std.fmt.allocPrint(it.alloc(), "{s}/{s}", .{ home, rest });

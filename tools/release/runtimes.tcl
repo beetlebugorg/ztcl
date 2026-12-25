@@ -22,9 +22,11 @@
 #   tclsh tools/release/runtimes.tcl runtime OUT TARGET PROGRAM
 #       copies the ztcl program PROGRAM of the zig target TARGET into
 #       OUT/NAME/ztcl (ztcl.exe on Windows).
+#   zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/release/docs.tcl OUT/docs
+#       writes the doc pack of `ztcl doc` into OUT/docs/ (ztcl#568).
 #   tclsh tools/release/runtimes.tcl pack VERSION RUNTIMES DIST
 #       writes DIST/ztcl-runtime-VERSION-NAME.gz for each folder of
-#       RUNTIMES (for an SDK, of a zip of the folder), and the manifest
+#       RUNTIMES (for an SDK or the doc pack, of a zip of the folder), and the manifest
 #       DIST/ztcl-runtimes-VERSION.json in the form of
 #       src/cli/release.zig. It writes no signature: the owner signs the
 #       manifest with tools/release/sign.tcl.
@@ -157,8 +159,8 @@ Libs: -L\${libdir} -lztcl-speech
         set entries {}
         foreach d $dirs {
             set t [file tail $d]
-            if {[file isfile $d/ztcl.pc] || [file isfile $d/ztcl-speech.pc]} {
-                # An SDK is one zip of its folder (src/cli/release.zig).
+            if {[file isfile $d/ztcl.pc] || [file isfile $d/ztcl-speech.pc] || [file isfile $d/index.txt]} {
+                # An SDK, and the doc pack, is one zip of its folder (src/cli/release.zig).
                 file delete -force $rt/.sdk.zip $d/sdk.zip
                 set old [pwd]
                 cd $d

@@ -103,6 +103,7 @@ docs/modules/template.md modules/template/ ztcl::template
 group Modules/System
 docs/modules/open.md modules/open/ ztcl::open
 docs/modules/notify.md modules/notify/ ztcl::notify
+docs/modules/service.md modules/service/ ztcl::service
 docs/modules/watch.md modules/watch/ ztcl::watch
 docs/modules/appdata.md modules/appdata/ ztcl::appdata
 docs/modules/file.md modules/file/ ztcl::file

@@ -25,6 +25,10 @@ The steps of the build add the generated files to each module of `src/` (`addGen
 | The sizes of `ztcl.wasm` and of the `ztcl` program on the front page of the site | `tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json PROGRAM`. The plugin of the site puts each size in its `<span data-size="FILE gzip">` of `docs/site/index.html`. The number in git shows only when the build has no `sizes.json`. |
 | The command tables of the module pages and of `docs/extensions.md` | `tools/refdoc.tcl tables zig-out/fm/tables.json`. The plugin of the site puts each table between its marker lines. |
 
+## Made by the release
+
+`tools/release/docs.tcl` writes the doc pack of `ztcl doc` from `docs/reference/` and `docs/modules/`: a text file for each command, subcommand, and module, and `index.txt` with the names. The release has it as `ztcl-runtime-VERSION-docs.gz`. The check `doc-pack` writes it too.
+
 ## Made by a tool on request
 
 `tools/cext/coverage.tcl` prints the coverage table of the stubs tables. The table was in `docs/dev/cext.md`.

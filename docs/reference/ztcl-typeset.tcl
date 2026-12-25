@@ -431,12 +431,12 @@ bbb
     }
 
     subcommand epub {
-        synopsis {ztcl::typeset epub CHAPTERS ?-front FRONT?}
+        synopsis {ztcl::typeset epub CHAPTERS ?-front FRONT? ?-fonts FONTS?}
         summary {Writes a list of Markdown chapters as the bytes of an EPUB 3 archive.}
         description {
             Reads CHAPTERS, a list in the form of `book`: each chapter is a list of a name, a number, the Markdown text, and an optional dict of the path of each figure and the bytes of its file. Each block becomes an element of XHTML: a heading with its id, a paragraph, a code block in `pre`, a list, an aside with the class of its kind, a figure with its caption, and a table. A cross reference `[](#id)` is a link to the target, with the text of the target.
 
-            The archive has the entry `mimetype` first and stored, `META-INF/container.xml`, the package file `OEBPS/content.opf`, the navigation document `OEBPS/nav.xhtml` with each chapter and each heading of level 2 that has an id, one file `OEBPS/text/chN.xhtml` for each chapter, a style sheet, and the figures in `OEBPS/images/`. A cross reference to another chapter names its file. The same chapters give the same bytes.
+            The archive has the entry `mimetype` first and stored, `META-INF/container.xml`, the package file `OEBPS/content.opf`, the navigation document `OEBPS/nav.xhtml` with each chapter and each heading of level 2 that has an id, one file `OEBPS/text/chN.xhtml` for each chapter, a style sheet, the figures in `OEBPS/images/`, and the fonts of `-fonts` in `OEBPS/fonts/`. A cross reference to another chapter names its file. The same chapters give the same bytes.
         }
         returns {The bytes of the archive.}
         see {{ztcl::typeset book} {ztcl::typeset html}}
@@ -445,8 +445,21 @@ bbb
             summary {A list of chapters: {name number text ?images? ?kind?}.}
         }
         example {string range [ztcl::typeset epub {{One 1 "# One\n\nText."}}] 30 37} mimetype
-        error {ztcl::typeset epub} {wrong # args: should be "ztcl::typeset epub chapters ?-front dict?"} {TCL WRONGARGS}
+        error {ztcl::typeset epub} {wrong # args: should be "ztcl::typeset epub chapters ?-front dict? ?-fonts dict?"} {TCL WRONGARGS}
         error {ztcl::typeset epub {} -front {x 1}} {unknown front key "x"} {TCL LOOKUP INDEX {front key} x}
+        option -fonts {
+            value FONTS
+            type dict
+            summary {The font files of the faces, which go in the archive.}
+            description {
+                A dict from a face to the bytes of a font file: TrueType, OpenType, WOFF, or WOFF2. The faces are `serif`, `italic`, `bold`, and `bolditalic` for the text, `sans` and `sansbold` for headings, and `mono` and `monobold` for code. Each one is optional. With no font for the text, the headings, or the code, the reading program chooses one.
+
+                Each file goes in the archive whole and as it is, so use fonts whose license allows that.
+            }
+            example {string match "*url(fonts/serif.otf)*" [ztcl::typeset epub {{One 1 "Text."}} -fonts {serif OTTO}]} 1
+            error {ztcl::typeset epub {} -fonts {serif abc}} {the font of the face serif is no TrueType, OpenType, WOFF, or WOFF2 file} {ZTCL TYPESET VALUE}
+            error {ztcl::typeset epub {} -fonts {title x}} {unknown face "title": must be serif, italic, bold, bolditalic, sans, sansbold, mono, or monobold} {TCL LOOKUP INDEX face title}
+        }
         option -front {
             value FRONT
             type dict
@@ -530,7 +543,7 @@ bbb
             type dict
             summary {Changes the size of the page, the margins, and the sizes of the text.}
             description {
-                A dict with any of these keys, in points where a key is a size: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page, from 4 to 200), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `first_folio`, and `chapter_word`.
+                A dict with any of these keys, in points where a key is a size: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page, from 4 to 200), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `expansion` (the share of its width that a word of the text font can get wider or narrower to fill a line, 0 by default and at most 0.1; 0.02 is a good value), `first_folio`, and `chapter_word`.
             }
             example {dict get [ztcl::typeset markdown $doc "Hi" -fonts $fonts -style {size 12}] pages} 1
             error {ztcl::typeset markdown $doc "Hi" -fonts $fonts -style {bogus 1}} {unknown style key "bogus"} {TCL LOOKUP INDEX {style key} bogus}
