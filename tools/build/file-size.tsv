@@ -10,7 +10,7 @@ src/avr/enc_golden.zig	2607
 src/cext/chan.zig	2060
 src/chan.zig	3700
 src/cli/main.zig	2625
-src/clock.zig	2684
+src/clock.zig	2001
 src/cmds.zig	2730
 src/heap.zig	2136
 src/html/builder.zig	2611
