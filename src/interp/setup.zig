@@ -274,9 +274,12 @@ fn fsCopy(a: Allocator, fs: @import("../fsroot.zig").State) Allocator.Error!@imp
 pub fn start(it: *Interp) Allocator.Error!void {
     // The caches are in no heap of the interpreter, so the caller, which
     // drops the heap after an error, does not free them.
+    // The pin list of a precise build is outside the heap too: the first
+    // script pins its code, and a later allocation can fail (ztcl#2597).
     errdefer {
         it.freeCaches();
         it.dropFixedCaches();
+        it.gc.pins.clearAndFree(it.heap.backing);
     }
     it.frame = &it.global;
     try cmds.register(it);
