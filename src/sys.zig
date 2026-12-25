@@ -469,8 +469,22 @@ pub fn failOf(e: Errno) Fail {
         .NOTDIR => .{ .name = "ENOTDIR", .text = "not a directory" },
         .MFILE, .NFILE => .{ .name = "EMFILE", .text = "too many open files" },
         .NOMEM => .{ .name = "ENOMEM", .text = "not enough memory" },
-        else => .{ .name = "EIO", .text = "I/O error" },
+        else => rareFail(e),
     };
+}
+
+/// The errors that not each system has in its list.
+fn rareFail(e: Errno) Fail {
+    const rare = [_]struct { []const u8, Fail }{
+        .{ "NOSPC", .{ .name = "ENOSPC", .text = "no space left on device" } },
+        .{ "DQUOT", .{ .name = "EDQUOT", .text = "disk quota exceeded" } },
+        .{ "FBIG", .{ .name = "EFBIG", .text = "file too large" } },
+        .{ "ROFS", .{ .name = "EROFS", .text = "read-only file system" } },
+        .{ "NETUNREACH", .{ .name = "ENETUNREACH", .text = "network is unreachable" } },
+        .{ "HOSTUNREACH", .{ .name = "EHOSTUNREACH", .text = "host is unreachable" } },
+    };
+    inline for (rare) |r| if (comptime @hasField(Errno, r[0])) if (e == @field(Errno, r[0])) return r[1];
+    return .{ .name = "EIO", .text = "I/O error" };
 }
 
 pub const IoResult = union(enum) {
