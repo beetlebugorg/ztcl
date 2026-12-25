@@ -129,10 +129,7 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // Inside any other entry of the tree, the frames above this one
     // can hold values. This call then adds no scan range.
     const outer = it.heap.scopes == 0;
-    if (outer) try it.startTop(switch (body) {
-        .script => |s| @intFromPtr(s),
-        .words => |w| @intFromPtr(w.ptr),
-    });
+    if (outer) try it.startTop(bodyWord(body));
     it.heap.scopes += 1;
     defer it.heap.scopes -= 1;
     if (outer) {
@@ -176,6 +173,13 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // count of its live pages (ztcl#2569).
     const lim = @import("../interplimit.zig");
     const own_heap = it.parent != null and it.isRoot();
+    // The scan of a heap of its own ends a margin above this frame, and the
+    // caller keeps the script in its frame: on Windows x86-64 `body` comes as
+    // a pointer to a copy there. So the script stays pinned while it runs.
+    if (own_heap) try it.gc.pins.append(it.heap.backing, bodyWord(body));
+    defer if (own_heap) {
+        it.gc.pins.items.len -= 1;
+    };
     if (own_heap and lim.memOver(it)) it.collect();
     // A child on the heap of its parent collects in `memPointBody`: with no
     // collection, the values that it dropped in an earlier run stopped it
@@ -200,6 +204,14 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
             try it.finishError();
         }
         return e;
+    };
+}
+
+/// The word of `body` that keeps its script or its words.
+fn bodyWord(body: TopBody) usize {
+    return switch (body) {
+        .script => |s| @intFromPtr(s),
+        .words => |w| @intFromPtr(w.ptr),
     };
 }
 
