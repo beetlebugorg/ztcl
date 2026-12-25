@@ -543,7 +543,7 @@ bbb
             type dict
             summary {Changes the size of the page, the margins, and the sizes of the text.}
             description {
-                A dict with any of these keys, in points where a key is a size: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page, from 4 to 200), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `first_folio`, and `chapter_word`.
+                A dict with any of these keys, in points where a key is a size: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page, from 4 to 200), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `expansion` (the share of its width that a word of the text font can get wider or narrower to fill a line, 0 by default and at most 0.1; 0.02 is a good value), `first_folio`, and `chapter_word`.
             }
             example {dict get [ztcl::typeset markdown $doc "Hi" -fonts $fonts -style {size 12}] pages} 1
             error {ztcl::typeset markdown $doc "Hi" -fonts $fonts -style {bogus 1}} {unknown style key "bogus"} {TCL LOOKUP INDEX {style key} bogus}

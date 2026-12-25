@@ -1484,7 +1484,7 @@ fn runBlock(ctx: *anyopaque, a: std.mem.Allocator, lang: []const u8, code: []con
     return a.dupe(u8, try it.str(r));
 }
 
-const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top", "leading", "size", "indent", "code_size", "code_leading", "code_pad", "mono_scale", "h1_size", "h2_size", "h3_size", "head_size", "tolerance", "hyphen_penalty" };
+const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top", "leading", "size", "indent", "code_size", "code_leading", "code_pad", "mono_scale", "h1_size", "h2_size", "h3_size", "head_size", "tolerance", "hyphen_penalty", "expansion" };
 
 /// The style keys of a color, as "#rrggbb", and of a flag, 0 or 1.
 const color_fields = [_][]const u8{ "text", "gray", "link", "code_bg", "aside_bg", "aside_bar", "rule" };
