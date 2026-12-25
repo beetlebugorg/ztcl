@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const t = std.testing;
-const cmd = @import("cmd.zig");
+const cmd = @import("cmd_tests.zig");
 const Interp = @import("../interp/interp.zig").Interp;
 const outcome = cmd.outcome;
 const testInterp = cmd.testInterp;
