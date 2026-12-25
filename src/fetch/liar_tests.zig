@@ -196,3 +196,31 @@ test "ztcl::fetch extract: 200,000 empty folders, and two files with one name" {
         \\lappend out [ztcl::fetch extract $top/b.tar $top/y] [slurp $top/y/f] [names y/]
     , "1 {ZTCL FETCH LIMIT} a.tgz {files 2 links 0 bytes 4} two {y/f y/g y/g/h}");
 }
+
+test "ztcl::fetch get: an error text has no control character of the server" {
+    try kit.run(false, kit.net_caps,
+        \\set reply(/title) "HTTP/1.1 404 \x1b\]0;x\x07\x9b2J\r\nContent-Length: 0\r\n\r\n"
+        \\set reply(/to) "HTTP/1.1 302 Found\r\nLocation: file:///\x1b\[2J\r\n\r\n"
+        \\set reply(/size) "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nz\x1b\[2J\r\n"
+        \\set reply(/coding) "HTTP/1.1 200 OK\r\nTransfer-Encoding: x\x1b\[2J\r\n\r\n"
+        \\set out {}
+        \\foreach path {/title /to /size /coding} {
+        \\    catch {ztcl::fetch get $u$path $top/f} m o
+        \\    set all $m[dict get $o -errorinfo]
+        \\    lappend out [regexp {[\x00-\x09\x0b-\x1f\x7f-\x9f]} $all] [regexp {\\x1b} $m]
+        \\}
+        \\set out
+    , "0 1 0 1 0 1 0 1");
+}
+
+test "ztcl::fetch extract: an error text has no control character of the archive" {
+    try kit.run(false, kit.file_caps | @backingInt(Cap.package),
+        \\set out {}
+        \\foreach bad [list [entry ../\x1b\[2J 0 x] [entry \x1b\[2J 3] [entry \x1b\[2J 0 x][entry \x1b\[2J/f 0 x]] {
+        \\    put $top/a.tar [archive $bad]
+        \\    catch {ztcl::fetch extract $top/a.tar $top/x} m o
+        \\    lappend out [regexp {[\x00-\x1f\x7f-\x9f]} $m] [regexp {\\x1b\[2J} $m]
+        \\}
+        \\lappend out [names]
+    , "0 1 0 1 0 1 a.tar");
+}

@@ -35,6 +35,19 @@ namespace eval ::ztcl::fetch {
     array set over {}
     variable timer
     array set timer {}
+    # Each control character and its form in an error text (Shown).
+    variable controls {}
+    for {set i 0} {$i < 160} {incr i} {
+        if {$i < 32 || $i > 126} {lappend controls [format %c $i] [format {\x%02x} $i]}
+    }
+    unset i
+}
+
+# A text of a server for an error text. A terminal runs control characters,
+# so each one is \xNN here.
+proc ::ztcl::fetch::Shown {text} {
+    variable controls
+    return [string map $controls $text]
 }
 
 proc ::ztcl::fetch::Fail {code msg} {
@@ -109,6 +122,7 @@ proc ::ztcl::fetch::get {args} {
         set size [file size $tmp]
         Move $tmp $file
     } on error {msg eopts} {
+        set msg [Shown $msg]
         catch {close $ch}
         catch {file delete -- $tmp}
         return -options [dict replace $eopts -level 1 -errorinfo $msg] $msg

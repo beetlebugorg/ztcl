@@ -57,7 +57,30 @@ fn install(it: *Interp) Error!void {
 }
 
 fn posix(it: *Interp, e: sys.Errno, comptime what: []const u8, path: []const u8) Error {
-    return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), what ++ " \"{s}\": ", .{path}));
+    return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), what ++ " \"{s}\": ", .{try shown(it.alloc(), path)}));
+}
+
+/// A name of an archive for an error text. A terminal runs control
+/// characters, so each one is `\xNN` here, and so is each byte that is no
+/// UTF-8.
+fn shown(a: std.mem.Allocator, name: []const u8) error{OutOfMemory}![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    var i: usize = 0;
+    while (i < name.len) {
+        const n = std.unicode.utf8ByteSequenceLength(name[i]) catch 0;
+        const whole = n > 0 and i + n <= name.len and std.unicode.utf8ValidateSlice(name[i..][0..n]);
+        if (!whole) {
+            try out.print(a, "\\x{x:0>2}", .{name[i]});
+            i += 1;
+            continue;
+        }
+        const part = name[i..][0..n];
+        i += n;
+        const c = std.unicode.utf8Decode(part) catch unreachable;
+        if (c < 0x20 or (c >= 0x7f and c < 0xa0)) try out.print(a, "\\x{x:0>2}", .{c}) else try out.appendSlice(a, part);
+    }
+    return out.toOwnedSlice(a);
 }
 
 /// Opens a file to read it. A folder or a device is an error.
@@ -155,7 +178,7 @@ fn windowsNames(path: []const u8) bool {
 
 /// The words of an error of one entry: the code and the name of it.
 fn refuse(it: *Interp, code: []const u8, name: []const u8, comptime why: []const u8) Error {
-    return it.failWords(&.{ "ZTCL", "FETCH", code, name }, "refused the archive entry \"{s}\": " ++ why, .{name});
+    return it.failWords(&.{ "ZTCL", "FETCH", code, name }, "refused the archive entry \"{s}\": " ++ why, .{try shown(it.alloc(), name)});
 }
 
 fn tooLarge(it: *Interp) Error {
@@ -451,6 +474,19 @@ const Writer = struct {
         }
     }
 };
+
+test "shown: control characters and bytes that are no UTF-8" {
+    const a = std.testing.allocator;
+    for ([_][2][]const u8{
+        .{ "a b/\u{e9}\u{4e2d}.txt", "a b/\u{e9}\u{4e2d}.txt" },
+        .{ "\x1b[2J\n\x7f\x00", "\\x1b[2J\\x0a\\x7f\\x00" },
+        .{ "\u{9b}x\x9by\xff\xc3(\xc3", "\\x9bx\\x9by\\xff\\xc3(\\xc3" },
+    }) |c| {
+        const got = try shown(a, c[0]);
+        defer a.free(got);
+        try std.testing.expectEqualStrings(c[1], got);
+    }
+}
 
 test "windowsNames: streams, devices, and names that Windows changes" {
     for ([_][]const u8{ "a", "a/b.txt", "console", "com", "com10", "a.b/c d", ".git" }) |p| try std.testing.expect(windowsNames(p));
