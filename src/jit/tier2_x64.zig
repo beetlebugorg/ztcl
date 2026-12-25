@@ -1781,8 +1781,12 @@ const Emitter = struct {
         if (h + 1 > e.p.back or e.targets[1] or !e.p.seen[1]) return false;
         if (!e.p.noCallAt(e.code, h) or e.needsFix(pc, h) or e.needsFix(h, h + 1)) return false;
         for (e.p.parts) |pt| if (pt.first <= h and h <= pt.last and checkAt(e.code, pt) == h and pt.steps > 0) return false;
-        const y = if (i.op == .jf_vv) e.slotReg(i.b).? else try e.lit(i.b, .rcx);
-        try e.s.aluRR(.cmp, e.slotReg(i.a).?, y);
+        // A place of the compare may be spilled: the plain code loads it
+        // for the compare. The rotation reads the registers at the jump
+        // back, so it holds only when both places are in registers.
+        const a = e.slotReg(i.a) orelse return false;
+        const y = if (i.op == .jf_vv) e.slotReg(i.b) orelse return false else try e.lit(i.b, .rcx);
+        try e.s.aluRR(.cmp, a, y);
         try e.s.jcc(compareCond(@fromBackingInt(@intCast(i.x))), e.labels[1]);
         try e.s.jmp(e.labels[0]);
         return true;
