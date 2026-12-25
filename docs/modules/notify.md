@@ -61,13 +61,13 @@ helper::watch build title sub body
 
 The notifier is the first of these that exists:
 
-1. `Interp.notify_host` of the embedder. It gets each notification (`notify.Note`: the title, the subtitle, and the body) and gives false on a failure. An app in a macOS app bundle shows it with `UNUserNotificationCenter`, and the tests record the calls.
+1. `Interp.hosts.notify` of the embedder. It gets each notification (`notify.Note`: the title, the subtitle, and the body) and gives false on a failure. An app in a macOS app bundle shows it with `UNUserNotificationCenter`, and the tests record the calls.
 2. The system notifier of the platform.
 
 | Platform | System notifier |
 |---|---|
-| macOS | `/usr/bin/osascript` with `display notification`. The notification shows under the name of Script Editor. A program in an app bundle uses `notify_host` to show it under the name of the app. |
-| Windows | A toast of the notification center, through `Windows.UI.Notifications` of WinRT: a `ToastGeneric` toast with the title, the subtitle, and the body as its texts. The toast shows under the name `ztcl`. An unpackaged program needs an app user model ID for a toast, so the first notification writes the key `HKCU\Software\Classes\AppUserModelId\ztcl.ztcl` with its `DisplayName`, and a program in a package or a ztk app can give `notify_host`. |
+| macOS | `/usr/bin/osascript` with `display notification`. The notification shows under the name of Script Editor. A program in an app bundle uses `hosts.notify` to show it under the name of the app. |
+| Windows | A toast of the notification center, through `Windows.UI.Notifications` of WinRT: a `ToastGeneric` toast with the title, the subtitle, and the body as its texts. The toast shows under the name `ztcl`. An unpackaged program needs an app user model ID for a toast, so the first notification writes the key `HKCU\Software\Classes\AppUserModelId\ztcl.ztcl` with its `DisplayName`, and a program in a package or a ztk app can give `hosts.notify`. |
 | Linux | `Notify` of `org.freedesktop.Notifications` on the D-Bus session bus (the Desktop Notifications Specification), under the name `ztcl`, with the time of the server. The service has no subtitle, so the subtitle is the first line of the body. A server with the capability `body-markup` reads the body as markup, so `&`, `<`, and `>` go to it as `&amp;`, `&lt;`, and `&gt;`. The bus is `DBUS_SESSION_BUS_ADDRESS`, else `$XDG_RUNTIME_DIR/bus`, and each call waits at most 5 seconds. With no bus or no service, the command gives `ZTCL NOTIFY UNAVAILABLE`. |
 | WASI, the web | The command needs a host. |
 
@@ -104,4 +104,4 @@ if {[catch {ztcl::notify Done -body "Saved."} msg]} {
 
 - The capability shows text of the script in the user interface of the system, outside the windows of the program. A script can show a notification that looks like one of another app, so give `notify` only to a script that you trust with that.
 - The texts never become code: `osascript` gets them as arguments of a fixed script.
-- The command does not limit how often it shows a notification. The system can limit it, and an embedder can limit it in `notify_host`.
+- The command does not limit how often it shows a notification. The system can limit it, and an embedder can limit it in `hosts.notify`.

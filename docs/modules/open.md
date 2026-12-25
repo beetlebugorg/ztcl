@@ -38,7 +38,7 @@ Each command links to its page in the command reference, with each option, the e
 
 The command does not exist without `launch`. A file needs `file` because its path goes through the file commands: in host mode it is a path of the host, and with `--root DIR` it is a path in the root folder, and `..` and links cannot leave the root.
 
-An embedder can give `Interp.launch_host`, a function that gets each target (the URL, or the full host path of a file) in place of the system, and gives false for a failure. The checks of this page run before it, so it gets only the targets that pass them.
+An embedder can give `Interp.hosts.launch`, a function that gets each target (the URL, or the full host path of a file) in place of the system, and gives false for a failure. The checks of this page run before it, so it gets only the targets that pass them.
 
 The browser cannot start an app, so the commands of this helper do not run in the page. The helper shows how `ztcl::open` reads a target: a URL or a path, the capabilities that it needs, and the refusal of a scheme other than `http`, `https`, and `mailto`.
 

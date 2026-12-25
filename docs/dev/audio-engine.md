@@ -29,7 +29,7 @@ The design is the iOS session's; the Windows session reviewed the Android part a
 ## 1. The parts
 
 - The **engine** (`src/audio/`, pure Zig, each platform): a bank of samples, a pool of voices, the sequencer, the synth voices, and the mixer. It runs in the callback of the audio thread of the host, or in `render` with no device.
-- The **host** (`Interp.device_host`): a stream of output, the audio session, and the decoders of the OS. ztk fills it on iOS, macOS, and Android; the `ztcl` program fills it on the desktops (section 8).
+- The **host** (`Interp.hosts.device`): a stream of output, the audio session, and the decoders of the OS. ztk fills it on iOS, macOS, and Android; the `ztcl` program fills it on the desktops (section 8).
 - The **Tcl surface** (`ztcl::audio`, capability `audio`): the commands of section 4, on the same handles and event loop as the other device APIs.
 
 ## 2. Threads, with no lock and no allocation
