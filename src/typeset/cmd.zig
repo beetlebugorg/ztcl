@@ -1675,14 +1675,15 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
     return value.wrapList(it.alloc(), out.items);
 }
 
-/// `epub chapters ?-front dict?` gives the bytes of an EPUB 3 archive,
+/// `epub chapters ?-front dict? ?-fonts dict?` gives the bytes of an EPUB 3 archive,
 /// and `html chapters ?-front dict?` one XHTML document. The chapters
 /// have the form of `book`; the front keys title and author and the key
 /// lang fill the metadata.
 fn cmdEpub(it: *Interp, argv: []const Value, comptime is_epub: bool) Error!Value {
-    const usage = if (is_epub) "ztcl::typeset epub chapters ?-front dict?" else "ztcl::typeset html chapters ?-front dict?";
+    const usage = if (is_epub) "ztcl::typeset epub chapters ?-front dict? ?-fonts dict?" else "ztcl::typeset html chapters ?-front dict?";
     if (argv.len < 3) return it.wrongArgs(usage);
-    const o = try options(it, argv[3..], &.{"-front"}, usage);
+    const names: []const []const u8 = if (is_epub) &.{ "-front", "-fonts" } else &.{"-front"};
+    const o = try options(it, argv[3..], names, usage);
     var m: epubw.Meta = .{};
     if (o[0]) |fv| {
         const fi = try it.list(fv);
@@ -1704,6 +1705,21 @@ fn cmdEpub(it: *Interp, argv: []const Value, comptime is_epub: bool) Error!Value
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
+    if (is_epub) if (o[1]) |fv| {
+        const fi = try it.list(fv);
+        if (fi.len % 2 != 0) return badValue(it, "the -fonts value is not a dict", .{});
+        var k: usize = 0;
+        while (k < fi.len) : (k += 2) {
+            const face = try it.str(fi[k]);
+            const n = for (epubw.faces, 0..) |f, n| {
+                if (std.mem.eql(u8, f, face)) break n;
+            } else return it.failWord("TCL LOOKUP INDEX face", face, "unknown face \"{s}\": must be serif, italic, bold, bolditalic, sans, sansbold, mono, or monobold", .{face});
+            const bytes = try bytesArg(it, fi[k + 1]);
+            try charge(it, bytes.len / 1024);
+            if (epubw.fontKind(bytes) == null) return badValue(it, "the font of the face {s} is no TrueType, OpenType, WOFF, or WOFF2 file", .{face});
+            m.fonts[n] = try a.dupe(u8, bytes);
+        }
+    };
     const citems = try it.list(argv[2]);
     const chapters = try a.alloc(epubw.Chapter, citems.len);
     for (citems, chapters) |cv, *ch| {
@@ -1941,4 +1957,6 @@ test "ztcl::typeset: epub and html write a book (#1563)" {
         \\expr {[string first "<p>A &amp; b.</p>" $h] > 0}
     ));
     try t.expectEqualStrings("unknown front key \"x\" | TCL LOOKUP INDEX {front key} x", try outcome(&it, "ztcl::typeset html {} -front {x 1}"));
+    try t.expectEqualStrings("1", try outcome(&it, "expr {[string first \"url(fonts/serif.otf)\" [ztcl::typeset epub {} -fonts {serif OTTO}]] > 0}"));
+    try t.expectEqualStrings("unknown option \"-fonts\": the options are -front | TCL LOOKUP INDEX option -fonts", try outcome(&it, "ztcl::typeset html {} -fonts {}"));
 }

@@ -131,6 +131,13 @@ check typeset docs {
     }
     metric terminal-columns $wide
     expect $wide <= 48 "the text of the terminal is too wide"
+    # epubcheck of the W3C is a tool of the test host, and no part of ztcl.
+    step "examples/typeset/epub.tcl"
+    sh [shellQuote $z] --allow channels,file --tclsh examples/typeset/epub.tcl $d/book.epub
+    artifact $d/book.epub book.epub
+    if {[auto_execok epubcheck] ne ""} {
+        sh epubcheck --failonwarnings $d/book.epub
+    } else {step "no epubcheck on the PATH: the archive is not checked"}
     step "the hyphenation of the pattern files"
     foreach {file word want} {
         hyph-de-1996 Silbentrennung Sil-ben-tren-nung
