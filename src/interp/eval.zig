@@ -135,8 +135,14 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     });
     it.heap.scopes += 1;
     defer it.heap.scopes -= 1;
+    // A child with a heap of its own can run inside a call of its parent.
+    // The frames of the parent then hold values of both heaps: the words of
+    // `interp eval`, or the items of a `lsort -command` that called the
+    // child. So the child keeps the end of the scan that `child.enter` gave
+    // it, and so does a call back into the parent (ztcl#2569).
+    const scope = it.gc.scope;
     if (outer) {
-        it.native_base = @frameAddress() + host_margin;
+        if (scope == 0) it.native_base = @frameAddress() + host_margin;
         scrubBase(it);
         it.gc.scope = 1;
         if (gc.precise) {
@@ -153,7 +159,7 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
         }
     }
     defer if (outer) {
-        it.gc.scope = 0;
+        it.gc.scope = scope;
         if (gc.precise) it.gc.token = false;
         it.rootCounter().setOverStart(false);
     };

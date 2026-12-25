@@ -81,6 +81,8 @@ const Saved = struct {
     /// The forms of a number and of a list in the release of the caller.
     octal_zero: bool,
     list_join_halves: bool,
+    /// The interpreter whose roots a collection of the heap of `to` marked.
+    roots: *anyopaque,
 };
 
 const ns = @import("ns.zig");
@@ -135,7 +137,7 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
     if (from.coro) |c| c.held += 1;
-    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real, .octal_zero = value.octal_zero, .list_join_halves = value.list_join_halves };
+    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real, .octal_zero = value.octal_zero, .list_join_halves = value.list_join_halves, .roots = to.heap.roots_ctx };
     // An alias or an event runs in `to` with no `evalTop` of it, and `to`
     // can follow another release of Tcl.
     value.octal_zero = !to.tcl9();
@@ -201,7 +203,9 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.max_native = s.native;
     to.mem_limit = s.limit;
     to.gc.scope = s.scope;
-    to.heap.roots_ctx = from;
+    // A child with a heap of its own keeps its roots: with the roots of
+    // `from`, the next collection of that heap frees all of it (ztcl#2569).
+    to.heap.roots_ctx = if (to.heap == from.heap) from else s.roots;
     if (to.heap == from.heap) to.heap.setOwner(ownOf(from));
     value.precision = @import("trace.zig").currentPrecision(from);
     value.octal_zero = s.octal_zero;
@@ -301,8 +305,25 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
     };
     child.parent = it;
     child.child_own_heap = own_heap;
+    // The stress mode of the tests reaches each heap.
+    if (own_heap) child.setGcStress(it.heap.stress);
     // An error of the setup below frees the child.
     errdefer release(child);
+    // The library of the child runs inside this function, and the frames of
+    // this function hold tables of the heap of the child. So the setup is
+    // one entry of that heap, as on the heap of the parent: a scan reads
+    // the frames, and a precise build, which reads none, does not collect.
+    if (own_heap) {
+        child.nest = it.nest + 1;
+        child.native_base = it.native_base;
+        child.gc.scope = it.gc.scope;
+        child.heap.scopes = 1;
+    }
+    defer if (own_heap) {
+        child.nest = 0;
+        child.gc.scope = 0;
+        child.heap.scopes = 0;
+    };
     child.is_safe = safe or it.is_safe;
     child.safe_strict = strict or it.safe_strict;
     // A safe interp has no standard channel: `interp share` gives one.
