@@ -125,6 +125,9 @@ pub const Channel = struct {
     /// `flushOut` drops them when they are half of the buffer, so a long
     /// queue moves each byte about one time. `waiting` gives the rest.
     wpos: usize = 0,
+    /// The close runs: an error of the last write is only its reason, as in
+    /// Tcl ("no space left on device"), with no "error writing" before it.
+    closing: bool = false,
     /// The bytes that a layer writes now, while its handler runs.
     in_write: []const u8 = "",
     at_eof: bool = false,
@@ -1741,6 +1744,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     // The close writes the output that waits.
     const waited = if (c.drv) |d| d.waits else false;
     if (waited) c.drv.?.waits = false;
+    c.closing = true;
     const w = flushOut(it, c);
     if (waited) if (c.drv) |d| d.vt.rewatch(d, it) catch {};
     if (r) |_| {

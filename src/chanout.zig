@@ -163,7 +163,7 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     }
     if (c.fail != null) {
         dropOut(c);
-        return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
+        return sysError(it, notConn(it), try whatOf(it, c));
     }
     if (c.kind == .udp) {
         defer dropOut(c);
@@ -189,11 +189,16 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
             },
             .err => |f| {
                 dropOut(c);
-                return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
+                return sysError(it, f, try whatOf(it, c));
             },
         }
     }
     dropOut(c);
+}
+
+/// The words before the reason of a failed write.
+fn whatOf(it: *Interp, c: *const Channel) Error![]const u8 {
+    return if (c.closing) "" else std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name});
 }
 
 /// Takes the bytes that the descriptor has out of the output buffer.
