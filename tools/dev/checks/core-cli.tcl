@@ -576,7 +576,7 @@ check cli-table core {
     set r [prog {*}$none $z doc lsort]
     want "ztcl doc in a script, status" [dict get $r code] 0
     match "ztcl doc in a script prints the short text" [dict get $r out] "lsort \\?OPTION*-dictionary*"
-    match "ztcl doc in a script names the commands" [dict get $r err] {*no doc pack on this computer. Run `ztcl runtime install docs`, or give --yes*}
+    match "ztcl doc in a script names the commands" [dict get $r err] {*this is the short text. For the full page, run `ztcl runtime install docs` one time, or give --yes.*}
     want "ztcl doc in a script does not try the network" [string match "*download failed*" [dict get $r err]] 0
     set r [prog {*}$none $z doc --yes lsort]
     match "ztcl doc --yes with no network" [dict get $r err] "*the download failed*ztcl runtime install docs*With no network here*"
