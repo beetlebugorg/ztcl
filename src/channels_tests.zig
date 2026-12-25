@@ -594,3 +594,163 @@ test "the names of a full disk and of a network that is away" {
         if (comptime @hasField(E, c[0]) and @import("builtin").os.tag != .windows) try std.testing.expectEqualStrings(c[1], tcl.sys.failOf(@field(E, c[0])).name);
     }
 }
+
+// Tests of the faults io-1..io-49 of the comparison with tclsh (#2599).
+// Each script is the one of docs/dev/tclsh-faults.md, and its `puts`
+// output is the output of tclsh.
+
+/// Runs `script` in a fresh interpreter of a temp root with channels and
+/// files, at level 8.6 (or 9.1 with `tcl9`), and compares the output of
+/// `puts` with `want`.
+fn expectFault(tcl9: bool, script: []const u8, want: []const u8) !void {
+    if (!tcl.fsroot.supported or !tcl.sys.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const rc = if (@import("builtin").os.tag == .macos)
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+    else
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    if (tcl9) try it.setTclVersion(.v9_1);
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    it.output = .{ .ctx = &out, .write = collect };
+    _ = try it.eval(script);
+    try std.testing.expectEqualStrings(want, out.items);
+}
+
+test "a CR LF split by a read gives one newline with iso8859-1 (io-2)" {
+    try expectFault(false,
+        \\lassign [chan pipe] a b
+        \\fconfigure $a -blocking 0 -encoding iso8859-1
+        \\fconfigure $b -translation binary -buffering none
+        \\puts -nonewline $b x\r
+        \\set r [split [read $a] \n]
+        \\puts -nonewline $b \ny
+        \\lappend r [split [read $a] \n]
+        \\puts $r
+    , "x {} y\n");
+}
+
+test "a nonblocking crlf read holds a CR whose LF has not come (io-27)" {
+    try expectFault(false,
+        \\lassign [chan pipe] a b
+        \\fconfigure $a -blocking 0 -translation crlf
+        \\fconfigure $b -translation binary
+        \\puts -nonewline $b x\r
+        \\flush $b
+        \\set r [list [read $a]]
+        \\puts -nonewline $b \ny
+        \\flush $b
+        \\lappend r [read $a]
+        \\puts [string map {\r R \n N} $r]
+    , "x {Ny}\n");
+}
+
+test "fblocked is 1 after a nonblocking read that took all the data (io-49)" {
+    try expectFault(false,
+        \\lassign [chan pipe] a b
+        \\fconfigure $a -blocking 0
+        \\puts -nonewline $b abc
+        \\flush $b
+        \\read $a
+        \\puts [fblocked $a]
+    , "1\n");
+}
+
+test "a read of a CR LF by count leaves the LF: tell and seek current agree (io-26)" {
+    try expectFault(false,
+        \\set f [open zz wb]
+        \\puts -nonewline $f a\r\nb
+        \\close $f
+        \\set f [open zz]
+        \\read $f 2
+        \\puts [tell $f]
+        \\seek $f 0 current
+        \\puts [string length [read $f]]
+    , "2\n2\n");
+}
+
+test "chan truncate drops the read-ahead so gets sees the cut file (io-28)" {
+    try expectFault(false,
+        \\set f [open zz wb]
+        \\puts -nonewline $f abc\ndefghi\njkl\n
+        \\close $f
+        \\set f [open zz r+]
+        \\gets $f
+        \\chan truncate $f 5
+        \\puts [gets $f]
+    , "d\n");
+}
+
+test "chan copy counts the characters of a text input, not its bytes (io-12)" {
+    try expectFault(false,
+        \\set f [open a wb]
+        \\puts -nonewline $f abc\ndef\r\nghi
+        \\close $f
+        \\set i [open a]
+        \\set o [open b w]
+        \\puts [chan copy $i $o]
+    , "11\n");
+}
+
+test "chan copy at 8.6 writes the UTF-8 bytes of a text to a binary channel (io-13)" {
+    try expectFault(false,
+        \\set f [open u wb]
+        \\puts -nonewline $f \xe3\x81\x82
+        \\close $f
+        \\set i [open u]
+        \\fconfigure $i -encoding utf-8
+        \\set o [open b w]
+        \\fconfigure $o -translation binary
+        \\chan copy $i $o
+        \\close $o
+        \\set f [open b rb]
+        \\puts [binary encode hex [read $f]]
+    , "e38182\n");
+}
+
+test "chan copy writes the text before an invalid byte at 9.1 (io-14)" {
+    try expectFault(true,
+        \\set f [open u wb]
+        \\puts -nonewline $f ab\xff!
+        \\close $f
+        \\set i [open u]
+        \\fconfigure $i -encoding utf-8
+        \\set o [open b w]
+        \\catch {chan copy $i $o}
+        \\close $o
+        \\puts [file size b]
+    , "2\n");
+}
+
+test "a line end of UTF-16 that comes in two parts ends no program (#2599)" {
+    if (tcl.sys.pipe() == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v8_6);
+    // The CR is whole, and the LF has only its first byte. Before, the place
+    // of the script went past the end of the buffer, and the next read ended
+    // with an integer overflow. U+010A has the byte of a LF and is none.
+    try std.testing.expectEqualStrings("1 a 1 b 3 \u{10a}cd", try it.str(try it.eval(
+        \\lassign [chan pipe] a b
+        \\fconfigure $a -blocking 0 -encoding unicode -translation auto
+        \\fconfigure $b -translation binary -buffering none
+        \\puts -nonewline $b a\0\r\0\n
+        \\set r [list [gets $a l] $l]
+        \\puts -nonewline $b \0b\0\r\0
+        \\lappend r [gets $a l] $l
+        \\puts -nonewline $b \n\1c\0d\0\n\0
+        \\lappend r [gets $a l] $l
+        \\set r
+    )));
+}

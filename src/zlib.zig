@@ -239,10 +239,10 @@ pub fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// The bytes of a value: a byte array as it is, or a string with one
-/// byte for each character below 256.
+/// byte for each character below 256. Tcl 9.1 refuses a character above
+/// U+00FF, as Tcl_GetBytesFromObj does (io-30).
 fn bytesOf(it: *Interp, v: Value) Error![]const u8 {
-    if (v == .bytes) return v.bytes.data;
-    return moremod.toBytes(it, try it.str(v));
+    return moremod.bytesStrict(it, v);
 }
 
 fn out(it: *Interp, data: []const u8) Error!Value {
@@ -658,6 +658,25 @@ test "zlib: crc32 and adler32 of known values" {
     // A start value continues a checksum.
     try std.testing.expectEqual(crc32(0, "abcdef"), crc32(crc32(0, "abc"), "def"));
     try std.testing.expectEqual(adler32(1, "abcdef"), adler32(adler32(1, "abc"), "def"));
+}
+
+test "zlib: Tcl 9.1 refuses a character above U+00FF, 8.6 keeps its low byte (io-30)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings(
+        "1 {expected code point values below 0xff but value at byte offset 1 was 0x100} {TCL VALUE BYTES}",
+        try it.str(try it.eval(
+            \\set c [catch {zlib crc32 a\u0100} e o]
+            \\list $c $e [dict get $o -errorcode]
+        )),
+    );
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("1027557401", try it.str(try it.eval(
+        \\catch {zlib crc32 a\u0100} e
+        \\set e
+    )));
 }
 
 fn evalOk(script: []const u8) ![]const u8 {

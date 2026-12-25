@@ -578,6 +578,8 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
         return e;
     };
     c.kind = .socket;
+    // A new socket writes crlf, as in Tcl (io-17).
+    c.output = .crlf;
     c.connecting = true;
     c.dns_job = started.job;
     c.peer_host = try it.alloc().dupe(u8, host);
@@ -877,6 +879,8 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         const c = try chan.adopt(it, "sock", fd, true, true);
         c.kind = .socket;
+        // A new socket writes crlf, as in Tcl (io-17).
+        c.output = .crlf;
         c.connecting = is_async;
         if (is_async) {
             try keepLater(it, c, targets[k + 1 ..], p, mine, my_addr != null);
