@@ -309,8 +309,7 @@ fn paired(script: []const u8, expect: []const u8) !void {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    testkit.clock = 0;
-    testkit.fakeEvents(&it);
+    testkit.trueEvents(&it);
     _ = try it.eval(pair);
     try std.testing.expectEqualStrings(expect, try evalStr(&it, script));
 }
@@ -343,4 +342,38 @@ test "socket: no writable event comes while output waits" {
         \\vwait done
         \\list $n $done $got [expr {$most <= 1048576}]
     , "24 all 25165824 1");
+}
+
+test "socket: output with no flush stays in the buffer, as in Tcl" {
+    try paired(
+        \\fconfigure $s -buffering full
+        \\fileevent $s readable {set y 1}
+        \\set got {}; fileevent $c readable {append got [read $c]}
+        \\proc wait {} {after 50 {set ::go 1}; vwait ::go}
+        \\puts -nonewline $s abc; wait
+        \\set out [list $got [chan pending output $s]]
+        \\# The clock of the test moves only while the loop sleeps.
+        \\set w 0; fileevent $s writable {if {[incr w] == 5} {set ::go 1}}; vwait ::go
+        \\lappend out $got $w
+        \\fileevent $s writable {}; wait
+        \\lappend out $got [chan pending output $s]
+        \\flush $s; wait
+        \\lappend out $got [chan pending output $s]
+    , "{} 3 {} 5 {} 3 abc 0");
+}
+
+test "socket: a small write after a flush that could not end leaves no flushed byte behind" {
+    // Pieces go out until the two sockets are full and a part of a piece
+    // waits. The reader makes room with no event loop in between, so the write
+    // of `y` sends the whole buffers itself. tclsh 8.6.16 gives the same.
+    try paired(
+        \\fconfigure $s -buffering full
+        \\set all 0; set n 0
+        \\while {[chan pending output $s] < 5000} {puts -nonewline $s [string repeat x 65999]; flush $s; incr all 65999}
+        \\while {[set k [string length [read $c 1000000]]] > 0} {incr n $k}
+        \\puts -nonewline $s y; incr all
+        \\fileevent $c readable {if {[incr n [string length [read $c]]] == $all} {set go all}}
+        \\after 5000 {set go late}; vwait go
+        \\list $go [expr {$all - $n}] [chan pending output $s]
+    , "all 0 0");
 }

@@ -1327,11 +1327,12 @@ pub fn build(b: *std.Build) void {
     const tclos_fb_test = b.option(bool, "tclos-fb-test", "Draw the test pattern of the framebuffer after the script of the Tcl OS") orelse false;
     const tclos_sd_test = b.option(bool, "tclos-sd-test", "Attach, read, and detach the SD card three times after the script of the Tcl OS") orelse false;
     const tclos_linux_test = b.option(bool, "tclos-linux-test", "Run tests/tclos/program.zig on core 2 after the script of the Tcl OS") orelse false;
+    const tclos_boot_test = b.option(bool, "tclos-boot-test", "Start each device of an app on the Tcl OS, draw the test pattern, and write the time of each stage") orelse false;
     const tclos_step = b.step("tclos", "Build the Tcl OS image for a Raspberry Pi: zig build tclos -Dboard=pizero2w");
     if (!std.mem.eql(u8, tclos_board, "pizero2w")) {
         tclos_step.dependOn(&b.addFail(b.fmt("no board {s}: the boards are pizero2w", .{tclos_board})).step);
     } else {
-        const tclos = addTclos(b, size_plant, b.path(tclos_script), tclos_exit, tclos_fb_test, tclos_sd_test, tclos_linux_test, ztcl_version);
+        const tclos = addTclos(b, size_plant, b.path(tclos_script), tclos_exit, tclos_fb_test, tclos_sd_test, tclos_linux_test, tclos_boot_test, ztcl_version);
         const dir = b.fmt("tclos/{s}", .{tclos_board});
         const img = b.addObjCopy(tclos.getEmittedBin(), .{ .format = .binary });
         tclos_step.dependOn(&b.addInstallFile(img.getOutput(), b.fmt("{s}/kernel8.img", .{dir})).step);
@@ -2365,7 +2366,7 @@ fn addUnikernel(b: *std.Build, size_plant: usize, host: std.Build.ResolvedTarget
 /// The Tcl OS (src/tclos.zig): the AArch64 unikernel for the Cortex-A53
 /// of the BCM2710, at the address of src/uk/pi/link.ld, with
 /// no JIT and no module.
-fn addTclos(b: *std.Build, size_plant: usize, script: std.Build.LazyPath, qemu_exit: bool, fb_test: bool, sd_test: bool, linux_test: bool, version: []const u8) *std.Build.Step.Compile {
+fn addTclos(b: *std.Build, size_plant: usize, script: std.Build.LazyPath, qemu_exit: bool, fb_test: bool, sd_test: bool, linux_test: bool, boot_test: bool, version: []const u8) *std.Build.Step.Compile {
     const query: std.Target.Query = .{
         .cpu_arch = .aarch64,
         .os_tag = .freestanding,
@@ -2414,6 +2415,7 @@ fn addTclos(b: *std.Build, size_plant: usize, script: std.Build.LazyPath, qemu_e
     opts.addOption(bool, "tclos_fb_test", fb_test);
     opts.addOption(bool, "tclos_sd_test", sd_test);
     opts.addOption(bool, "tclos_linux_test", linux_test);
+    opts.addOption(bool, "tclos_boot_test", boot_test);
     opts.addOption([]const u8, "version", version);
     const off: [all_modules.len]bool = @splat(false);
     addModuleOptions(b, opts, off);

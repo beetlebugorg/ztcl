@@ -11,7 +11,7 @@ command ztcl::motion {
     description {
         The accelerometer, the gyroscope, the rotation, and the heading of a phone. The command is not a package: it exists when the embedder turns on the capability `sensors`, and a child interp has it only when its parent has it.
 
-        The services come from `Interp.device_host` of the embedder, which ztk fills on iOS and Android. A host with no service for a sensor, as the `ztcl` program on a desktop, gives the error `ZTCL MOTION UNAVAILABLE`.
+        The services come from `Interp.hosts.device` of the embedder, which ztk fills on iOS and Android. A host with no service for a sensor, as the `ztcl` program on a desktop, gives the error `ZTCL MOTION UNAVAILABLE`.
 
         The examples of this page run with `--allow sensors` and no host.
     }

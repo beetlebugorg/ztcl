@@ -570,3 +570,27 @@ test "open with NONBLOCK of a named pipe with no writer returns at once (#2535)"
     , .{ path, path });
     try std.testing.expectEqualStrings("fifo", try it.str(try it.eval(script)));
 }
+
+test "a close that cannot write says only the reason, and flush says what it did" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    // tclsh 8.6.16 gives the same.
+    try std.testing.expectEqualStrings("1 {broken pipe} {POSIX EPIPE {broken pipe}} 1 {error flushing \"X\": broken pipe}", try testkit.evalStr(&it,
+        \\lassign [chan pipe] r w; close $r; puts $w x
+        \\set out [list [catch {close $w} m o] $m [dict get $o -errorcode]]
+        \\lassign [chan pipe] r w; close $r; puts $w x
+        \\lappend out [catch {flush $w} m] [string map [list $w X] $m]
+        \\catch {close $w}
+        \\set out
+    ));
+}
+
+test "the names of a full disk and of a network that is away" {
+    const E = tcl.sys.Errno;
+    inline for (.{ .{ "NOSPC", "ENOSPC" }, .{ "FBIG", "EFBIG" }, .{ "ROFS", "EROFS" }, .{ "NETUNREACH", "ENETUNREACH" }, .{ "HOSTUNREACH", "EHOSTUNREACH" }, .{ "IO", "EIO" } }) |c| {
+        if (comptime @hasField(E, c[0]) and @import("builtin").os.tag != .windows) try std.testing.expectEqualStrings(c[1], tcl.sys.failOf(@field(E, c[0])).name);
+    }
+}
