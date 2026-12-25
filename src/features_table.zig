@@ -23,6 +23,9 @@ pub const Kind = enum {
     module,
     /// A part of the runtime that no command name shows, such as the JIT.
     engine,
+    /// A table that a program can need with no word for it in a script.
+    /// `ztcl build --strip` keeps it, unless `--drop-module` names it.
+    data,
 };
 
 pub const Feature = struct {
@@ -78,6 +81,9 @@ pub const table = [_]Feature{
     .{ .name = "keychain", .kind = .capability, .capability = "keychain", .commands = &.{"ztcl::mac::keychain"} },
     .{ .name = "defaults", .kind = .capability, .capability = "defaults", .commands = &.{"ztcl::mac::defaults"} },
     .{ .name = "jit", .kind = .engine },
+    // The locale of the host can name one of the tables, for the output of
+    // a program with no command `encoding`.
+    .{ .name = "encodings", .kind = .data },
     .{ .name = "hello", .kind = .module, .commands = &.{ "ztcl::hello", "ztcl::hello::", "hello" }, .packages = &.{ "ztcl::hello", "hello", "ztcl::hellonet" } },
     .{ .name = "json", .kind = .module, .commands = &.{ "ztcl::json", "ztcl::json::", "json::" }, .packages = &.{ "ztcl::json", "json", "json::write" } },
     .{ .name = "csv", .kind = .module, .commands = &.{ "ztcl::csv", "ztcl::csv::", "csv::" }, .packages = &.{ "ztcl::csv", "csv" } },
