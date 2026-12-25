@@ -650,14 +650,15 @@ fn getLine(st: *State, out: *std.ArrayList(u8)) Line {
     }
 }
 
-/// Starts a read: clears the flags of the last one.
-fn startRead(st: *State) void {
+/// Starts a read. A channel that can seek writes the output that waits first (ztcl#2618).
+fn startRead(st: *State) bool {
     st.blocked = false;
     st.eof = false;
     if (st.rpos >= st.rbuf.items.len) {
         st.rbuf.items.len = 0;
         st.rpos = 0;
     }
+    return !canSeek(st.top.type) or flushOut(st) == OK;
 }
 
 fn canRead(st: *State) bool {
@@ -1104,10 +1105,9 @@ pub fn Tcl_Read(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size {
         @memcpy(buf[0..k], b[0..k]);
         return @intCast(k);
     }
-    startRead(st);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
-    if (!readBytes(st, &out, @intCast(len))) return -1;
+    if (!startRead(st) or !readBytes(st, &out, @intCast(len))) return -1;
     @memcpy(buf[0..out.items.len], out.items);
     return @intCast(out.items.len);
 }
@@ -1129,7 +1129,7 @@ pub fn Tcl_ReadChars(c: *Channel, o: *Obj, n: abi.Size, append: c_int) callconv(
         if (append == 0) obj.setText(o, t) else obj.appendText(o, t);
         return @intCast(obj.charCount(t));
     }
-    startRead(st);
+    if (!startRead(st)) return -1;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     const got = readChars(st, &out, if (n < 0) null else @intCast(n)) orelse return -1;
@@ -1158,7 +1158,7 @@ fn gets(c: *Channel, out: *std.ArrayList(u8)) c_int {
         if (count >= 0) out.appendSlice(gpa, obj.text(items[1])) catch oom();
         return @intCast(count);
     }
-    startRead(st);
+    if (!startRead(st)) return -1;
     var raw: std.ArrayList(u8) = .empty;
     defer raw.deinit(gpa);
     switch (getLine(st, &raw)) {
