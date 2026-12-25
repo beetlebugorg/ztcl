@@ -186,7 +186,12 @@ fn regexEnd(s: []const u8, i: usize) ?usize {
     var j = i + 1;
     var set = false;
     while (j < s.len and s[j] != '\n') : (j += 1) switch (s[j]) {
-        '\\' => j += 1,
+        // A regular expression ends on its line, also after a backslash.
+        // The caller skips the rest of the line when there is no end.
+        '\\' => {
+            if (j + 1 < s.len and s[j + 1] == '\n') return null;
+            j += 1;
+        },
         '[' => set = true,
         ']' => set = false,
         '/' => if (!set) {
@@ -372,7 +377,7 @@ fn dollars(s: []const u8, from: usize, to: usize, out: []Class) void {
         if (s[i] == '\\') {
             i += 2;
         } else if (s[i] == '$') {
-            const e = @min(dollarEnd(s, i), to);
+            const e = dollarEnd(s[0..to], i);
             // The quote that ends the string is no variable.
             const v = if (e == to and e > i and s[e - 1] == '"') e - 1 else e;
             if (v > i + 1) @memset(out[i..v], .variable);

@@ -853,6 +853,17 @@ test "highlight: the work is linear in the text" {
         text[n - 1] = '$';
         for (&langs.table) |*l| l.scan(l, text, out);
     }
+    // A backslash before the end of a line in a regular expression, and an
+    // open `${` in each of many strings.
+    const big = try a.alloc(u8, 1 << 20);
+    defer a.free(big);
+    const classes = try a.alloc(scan.Class, big.len);
+    defer a.free(classes);
+    for ([_][2][]const u8{ .{ "javascript", "/[\\\n" }, .{ "typescript", "/[\\\n" }, .{ "sh", "\"${\"" } }) |c| {
+        for (big, 0..) |*b, i| b.* = c[1][i % c[1].len];
+        const l = langs.byName(c[0]).?;
+        l.scan(l, big, classes);
+    }
 }
 
 test "highlight: the language of a file" {
