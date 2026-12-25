@@ -479,6 +479,7 @@ pub fn isBodyCommand(f: interp.NativeFn) bool {
     if (f == &cmdCatch or f == &cmdTry or f == &cmdEval or f == &cmdUplevel or f == &cmdApply or
         f == &cmdFor or f == &cmdWhile or f == &cmdForeach or f == &cmdLfilter or f == &cmdIf or f == &cmdSwitch or
         f == &@import("dict.zig").cmdDict or f == &more.cmdLsort or
+        f == &@import("child.zig").cmdInterp or f == &@import("child.zig").childCmd or
         f == &ns.cmdNamespace or ((comptime features.on("oo")) and f == &@import("oo.zig").objCmd)) return true;
     if ((comptime @import("sys.zig").channels) and f == &@import("chan.zig").cmdSource) return true;
     for (more_body) |m| if (m == f) return true;

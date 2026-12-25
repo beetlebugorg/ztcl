@@ -211,7 +211,7 @@ fn zlibDecode(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error![
         return r.bytes;
     }
     if (data.len - end < 4) return cutFail(it);
-    if (std.mem.readInt(u32, data[end..][0..4], .big) != adler32(1, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
+    if (std.mem.readInt(u32, data[end..][0..4], .big) != sumOf(.zlib, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
     used_now = end + 4;
     return r.bytes;
 }
@@ -441,8 +441,13 @@ fn writeTail(ww: *std.Io.Writer, container: flate.Container, sum: u32, len: usiz
 }
 
 /// The state of a stream decode that ends inside the data: `set` is true,
-/// and `part` holds the bytes that decode before the end.
-const More = struct { set: bool = false, part: []const u8 = "" };
+/// and `part` holds the bytes that decode before the end. `full` is true
+/// when the decode stopped at a full step and the input holds more blocks.
+const More = struct { set: bool = false, full: bool = false, part: []const u8 = "" };
+
+/// The output of one step of a stream decode. A stream gives a step to
+/// the script before it decodes the next one (#2660).
+const stream_step = 256 * 1024;
 
 /// The preset dictionary of the stream at work (`Stream.dict`): the
 /// header of the zlib form names it, and a decode starts with it as the
@@ -450,41 +455,56 @@ const More = struct { set: bool = false, part: []const u8 = "" };
 threadlocal var dict_now: []const u8 = "";
 
 /// The decompress stream at work: `unpack` goes on from its mark in
-/// place of a decode of all of its input (#2533).
+/// place of a decode of all of its input (#2533). The checksum and the
+/// length of the trailer count from it too, so no decode of another
+/// value may run while `pump` has it set.
 threadlocal var stream_now: ?*Stream = null;
 
 /// `unpack` for a stream: the decode goes on from the mark of the
-/// stream, so each block of its input decodes one time. `data` starts at
-/// the same byte of the input on each call, and only grows.
+/// stream, so each block of its input decodes one time. `data` starts
+/// with the first byte of the input that no earlier call dropped, and
+/// only grows. A call decodes one step of output.
 fn unpackStream(it: *Interp, s: *Stream, data: []const u8, more: *More) Error!Unpacked {
     const a = it.alloc();
-    const d = dict_now;
+    s.body = @intFromPtr(data.ptr) - @intFromPtr(s.input.items.ptr);
     if (s.dec.items.len == 0 and s.mark.n == 0) {
+        const d = dict_now;
         try s.dec.appendSlice(a, d);
         s.mark.n = d.len;
+        s.keep = d.len;
         s.dec_dict = d;
     }
-    try charge(it, data.len -| s.mark.pos);
+    if (!s.full) try charge(it, data.len -| s.mark.pos);
+    const stop = s.mark.n + stream_step;
     while (true) {
-        if (s.dec.capacity < s.mark.n + 1024) try s.dec.ensureTotalCapacity(a, @max(2 * s.dec.capacity, s.mark.n + @max(data.len * 4, 1024)));
+        if (s.dec.capacity < s.mark.n + 1024) try s.dec.ensureTotalCapacity(a, @max(2 * s.dec.capacity, s.mark.n + std.math.clamp(data.len * 4, 1024, stream_step)));
         const room = s.dec.allocatedSlice();
-        const r = inflate.inflateResume(room, data, &s.mark);
+        const r = inflate.inflateResume(room, data, &s.mark, stop);
         s.dec.items.len = r.n;
-        const e = r.err orelse return .{ .bytes = s.dec.items[d.len..], .used = r.used };
+        const e = r.err orelse return .{ .bytes = s.dec.items[s.keep..], .used = r.used };
         switch (e) {
             error.TooLong => {
                 try charge(it, s.dec.capacity);
                 s.dec.items.len = s.mark.n;
                 try s.dec.ensureTotalCapacity(a, 2 * s.dec.capacity);
             },
-            error.Truncated => {
+            error.Truncated, error.Full => {
+                if (e == error.Full) try charge(it, stream_step);
                 more.set = true;
-                more.part = s.dec.items[d.len..];
+                more.full = e == error.Full;
+                more.part = s.dec.items[s.keep..];
                 return .{ .bytes = more.part, .used = 0 };
             },
             error.BadData => return it.failCode(data_code, "{s}", .{if (it.tcl9()) inflate.msg else "invalid compressed data"}),
         }
     }
+}
+
+/// The checksum of all the output of a decode that ends with `bytes`: a
+/// stream dropped the output before them, and has its checksum.
+fn sumOf(comptime form: enum { gzip, zlib }, bytes: []const u8) u32 {
+    const start: u32 = if (stream_now) |s| s.run else @intFromBool(form == .zlib);
+    return if (form == .gzip) crc32(start, bytes) else adler32(start, bytes);
 }
 
 /// The bytes that the raw deflate `data` gives before it ends. Tcl gives
@@ -594,6 +614,10 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
         }
         return cutFail(it);
     }
+    // As in Tcl, a stream has its header from the first decode on.
+    if (stream_now) |s| if (s.head_value.isEmpty()) {
+        s.head_value = try headOf(it, data, name, comment, 0, null);
+    };
     const r = try unpack(it, data[p..], null, more);
     if (more) |m| if (m.set) return .{ .bytes = m.part, .head = Value.empty };
     const end = p + r.used;
@@ -603,22 +627,29 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
     }
     if (data.len - end < 4) return cutFail(it);
     const crc = std.mem.readInt(u32, data[end..][0..4], .little);
-    if (crc != crc32(0, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
+    if (crc != sumOf(.gzip, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
     if (data.len - end < 8) return cutFail(it);
-    if (std.mem.readInt(u32, data[end + 4 ..][0..4], .little) != @as(u32, @truncate(r.bytes.len))) return it.failCode(data_code, "incorrect length check", .{});
+    const size = r.bytes.len + if (stream_now) |s| s.gone else 0;
+    if (std.mem.readInt(u32, data[end + 4 ..][0..4], .little) != @as(u32, @truncate(size))) return it.failCode(data_code, "incorrect length check", .{});
     used_now = end + 8;
+    return .{ .bytes = r.bytes, .head = try headOf(it, data, name, comment, crc, size) };
+}
+
+/// The dict of a gzip header. `data` is the input, which a stream frees
+/// before the script is done with the dict, so the texts are copies.
+fn headOf(it: *Interp, data: []const u8, name: ?[]const u8, comment: ?[]const u8, crc: u32, size: ?usize) Error!Value {
     const a = it.alloc();
     var items: std.ArrayList(Value) = .empty;
     try items.appendSlice(a, &.{ .{ .str = "crc" }, .{ .int = crc } });
-    if (comment) |c| try items.appendSlice(a, &.{ .{ .str = "comment" }, try value.newBytes(a, c) });
-    if (name) |n| try items.appendSlice(a, &.{ .{ .str = "filename" }, try value.newBytes(a, n) });
+    if (comment) |c| try items.appendSlice(a, &.{ .{ .str = "comment" }, try value.newBytes(a, try a.dupe(u8, c)) });
+    if (name) |n| try items.appendSlice(a, &.{ .{ .str = "filename" }, try value.newBytes(a, try a.dupe(u8, n)) });
+    try items.appendSlice(a, &.{ .{ .str = "os" }, .{ .int = data[9] } });
+    if (size) |n| try items.appendSlice(a, &.{ .{ .str = "size" }, .{ .int = @intCast(n) } });
     try items.appendSlice(a, &.{
-        .{ .str = "os" },   .{ .int = data[9] },
-        .{ .str = "size" }, .{ .int = @intCast(r.bytes.len) },
         .{ .str = "time" }, .{ .int = std.mem.readInt(u32, data[4..8], .little) },
         .{ .str = "type" }, .{ .str = "binary" },
     });
-    return .{ .bytes = r.bytes, .head = try value.newList(a, items.items) };
+    return value.newList(a, items.items);
 }
 
 test "zlib: crc32 and adler32 of known values" {
@@ -767,8 +798,9 @@ test "zlib: the compressor gives the bytes of zlib" {
 pub const Mode = enum { compress, decompress, deflate, gunzip, gzip, inflate };
 
 /// One `zlib stream`. A compress stream holds the data that no block has
-/// taken yet. A decompress stream holds all the input, and decodes it
-/// when the data is whole.
+/// taken yet. A decompress stream decodes a step when the script asks for
+/// more than it has queued. It drops the input of each whole block, and all
+/// but the last 32 KB of the output that it gave (#2660).
 pub const Stream = struct {
     mode: Mode,
     level: u4 = 6,
@@ -798,6 +830,17 @@ pub const Stream = struct {
     /// dictionary, and the place where the decode goes on (#2533).
     dec: std.ArrayList(u8) = .empty,
     mark: inflate.Mark = .{},
+    /// The count of the bytes at the start of `dec` that are only there
+    /// for the data to copy from: the dictionary, or the output of the
+    /// blocks before.
+    keep: usize = 0,
+    /// The count and the checksum of the output that `dec` holds no more.
+    gone: usize = 0,
+    run: u32,
+    /// The place of the deflate data in `input`, after the header.
+    body: usize = 0,
+    /// The last decode stopped at a full step: `input` has more blocks.
+    full: bool = false,
     /// The dictionary at the start of `dec`. A `-dictionary` that a
     /// script gives after the start changes only `dict`.
     dec_dict: []const u8 = "",
@@ -806,6 +849,42 @@ pub const Stream = struct {
     /// when no decode started.
     fn decodeDict(s: *const Stream) []const u8 {
         return if (s.dec.items.len == 0 and s.mark.n == 0) s.dict else s.dec_dict;
+    }
+
+    /// Drops the input and the output of whole blocks that no later
+    /// block needs. A drop moves the rest, so it waits until it drops as
+    /// much as it moves.
+    fn dropDecoded(s: *Stream) void {
+        const whole = s.mark.n - s.keep;
+        const from = s.mark.n -| std.compress.flate.max_window_len / 2;
+        if (from >= s.dec.items.len - from) {
+            const bytes = s.dec.items[s.keep..s.mark.n];
+            switch (s.mode) {
+                .gunzip => s.run = crc32(s.run, bytes),
+                .decompress => s.run = adler32(s.run, bytes),
+                else => {},
+            }
+            s.gone += whole;
+            s.emitted -= whole;
+            s.dec.replaceRangeAssumeCapacity(0, from, "");
+            s.mark.n -= from;
+            s.keep = s.mark.n;
+        }
+        if (s.mark.pos > 0 and s.mark.pos >= s.input.items.len - s.body - s.mark.pos) {
+            s.input.replaceRangeAssumeCapacity(s.body, s.mark.pos, "");
+            s.seen -= s.mark.pos;
+            s.mark.pos = 0;
+        }
+    }
+
+    /// The checksum of a decompress stream is the one of the bytes that
+    /// it gave, as in Tcl.
+    fn addSum(s: *Stream, bytes: []const u8) void {
+        switch (s.mode) {
+            .gunzip => s.sum = crc32(s.sum, bytes),
+            .decompress => s.sum = adler32(s.sum, bytes),
+            else => {},
+        }
     }
 
     fn dropDeflate(s: *Stream) void {
@@ -859,7 +938,7 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
     };
     const a = it.alloc();
     const s = try a.create(Stream);
-    s.* = .{ .mode = mode, .sum = Stream.initSum(mode) };
+    s.* = .{ .mode = mode, .sum = Stream.initSum(mode), .run = Stream.initSum(mode) };
     // As in Tcl, each name is checked before a value, and the level before
     // the other values. The last value of an option counts.
     var level: ?Value = null;
@@ -952,8 +1031,12 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         s.done = false;
         s.emitted = 0;
         s.seen = 0;
-        s.dec.clearRetainingCapacity();
+        s.dec.clearAndFree(it.alloc());
         s.mark = .{};
+        s.keep = 0;
+        s.gone = 0;
+        s.run = s.sum;
+        s.full = false;
         s.head_value = Value.empty;
         return Value.empty;
     }
@@ -966,7 +1049,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const c = try it.cInt(args[0]);
             if (c >= 0) most = @intCast(c) else if (c < -1 and s.compressing() and !it.tcl9()) most = 0;
         }
-        try pump(it, s);
+        try pump(it, s, most);
         return getOut(it, s, most);
     }
     var flush: Flush = .none;
@@ -1012,17 +1095,20 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try feed(it, s, flush, payload);
     if (sub[0] != 'a') return Value.empty;
     // add is put and then get.
-    try pump(it, s);
+    try pump(it, s, most);
     return getOut(it, s, most);
 }
 
 /// The next bytes of the output of `s`, at most `most` of them.
 fn getOut(it: *Interp, s: *Stream, most: usize) Error!Value {
     const n = @min(s.output.items.len - s.opos, most);
-    const r = try value.newBytes(it.alloc(), try it.alloc().dupe(u8, s.output.items[s.opos..][0..n]));
+    const bytes = try it.alloc().dupe(u8, s.output.items[s.opos..][0..n]);
+    const r = try value.newBytes(it.alloc(), bytes);
+    s.addSum(bytes);
     s.opos += n;
     if (s.opos == s.output.items.len) {
-        s.output.clearRetainingCapacity();
+        // One block of deflate can give many MB.
+        if (s.output.capacity > 2 * stream_step) s.output.clearAndFree(it.alloc()) else s.output.clearRetainingCapacity();
         s.opos = 0;
     }
     return r;
@@ -1096,7 +1182,8 @@ pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!vo
     try s.input.appendSlice(a, payload);
 }
 
-/// Decodes the input of a decompress stream and queues the new output.
+/// Decodes the input of a decompress stream and queues the new output,
+/// until more than `want` bytes are in the queue or the input ends.
 /// Input that ends inside the data gives the part that decodes, with no
 /// error. Each other error goes up at once, a limit or memory error too.
 /// A data error says "data error", as in Tcl.
@@ -1108,28 +1195,45 @@ threadlocal var chan_mode: bool = false;
 /// stream used.
 var used_now: usize = 0;
 
-pub fn pump(it: *Interp, s: *Stream) Error!void {
-    if (s.done or s.compressing() or s.input.items.len == s.seen) return;
+pub fn pump(it: *Interp, s: *Stream, want: usize) Error!void {
+    if (s.done or s.compressing()) return;
     const before = dict_now;
     dict_now = s.decodeDict();
     defer dict_now = before;
-    var more: More = .{};
-    used_now = s.input.items.len;
     const was = stream_now;
     stream_now = s;
     defer stream_now = was;
-    const r = decodeStream(it, s, &more) catch |e| {
-        if (e == error.TclError and !chan_mode and it.err.code == .str and std.mem.eql(u8, it.err.code.str, data_code))
-            it.result = .{ .str = "data error" };
-        return e;
-    };
-    if (r.len > s.emitted) try s.output.appendSlice(it.alloc(), r[s.emitted..]);
-    s.emitted = r.len;
-    s.seen = s.input.items.len;
-    if (more.set) return;
-    s.sum = if (s.mode == .gunzip) crc32(0, r) else if (s.mode == .decompress) adler32(1, r) else 1;
-    s.used = used_now;
-    s.done = true;
+    // One byte more than `want`, so `eof` is right after a `get` of the
+    // last bytes.
+    while (s.output.items.len - s.opos <= want) {
+        if (!s.full and s.input.items.len == s.seen) return;
+        var more: More = .{};
+        used_now = s.input.items.len;
+        const r = decodeStream(it, s, &more) catch |e| {
+            if (e == error.TclError and !chan_mode and it.err.code == .str and std.mem.eql(u8, it.err.code.str, data_code))
+                it.result = .{ .str = "data error" };
+            return e;
+        };
+        if (s.opos > 0) {
+            s.output.replaceRangeAssumeCapacity(0, s.opos, "");
+            s.opos = 0;
+        }
+        if (r.len > s.emitted) try s.output.appendSlice(it.alloc(), r[s.emitted..]);
+        s.emitted = r.len;
+        s.seen = s.input.items.len;
+        s.full = more.full;
+        if (more.set) {
+            s.dropDecoded();
+            continue;
+        }
+        // Only the bytes after the stream stay, for `chan pop`.
+        s.input.replaceRangeAssumeCapacity(0, used_now, "");
+        s.used = 0;
+        s.done = true;
+        if (s.input.items.len == 0) s.input.clearAndFree(it.alloc());
+        s.dec.clearAndFree(it.alloc());
+        return;
+    }
 }
 
 fn decodeStream(it: *Interp, s: *Stream, more: *More) Error![]const u8 {
@@ -1175,7 +1279,7 @@ pub const Push = struct {
                 try feed(it, s, .none, data.?);
                 chan_mode = true;
                 defer chan_mode = false;
-                try pump(it, s);
+                try pump(it, s, std.math.maxInt(usize));
             }
             return take(it, s);
         }
@@ -1186,7 +1290,7 @@ pub const Push = struct {
         if (is(u8, method, "drain")) {
             chan_mode = true;
             defer chan_mode = false;
-            try pump(it, &z.rd);
+            try pump(it, &z.rd, std.math.maxInt(usize));
             return take(it, &z.rd);
         }
         return "";
@@ -1214,6 +1318,7 @@ pub const Push = struct {
 
 fn take(it: *Interp, s: *Stream) Error![]const u8 {
     const r = try it.alloc().dupe(u8, s.output.items[s.opos..]);
+    s.addSum(r);
     s.output.clearRetainingCapacity();
     s.opos = 0;
     return r;
@@ -1239,7 +1344,7 @@ fn pushCmd(it: *Interp, args: []const Value) Error!Value {
     };
     const a = it.alloc();
     const z = try a.create(Push);
-    z.* = .{ .wr = .{ .mode = wm, .sum = Stream.initSum(wm), .push = true }, .rd = .{ .mode = rm, .sum = Stream.initSum(rm) } };
+    z.* = .{ .wr = .{ .mode = wm, .sum = Stream.initSum(wm), .run = Stream.initSum(wm), .push = true }, .rd = .{ .mode = rm, .sum = Stream.initSum(rm), .run = Stream.initSum(rm) } };
     var head_value: ?Value = null;
     var i: usize = 2;
     while (i < args.len) : (i += 2) {
@@ -1497,4 +1602,54 @@ test "zlib: a decompress stream gives the bytes of one decode at any split of it
     );
     defer std.testing.allocator.free(got);
     try std.testing.expectEqualStrings("1", got);
+}
+
+test "zlib: a decompress stream drops what it gave (#2660)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\set ok {}
+        \\foreach pack {gzip compress deflate} mode {gunzip decompress inflate} {
+        \\    set s [zlib stream $pack]
+        \\    set sum 0
+        \\    for {set i 0} {$i < 200} {incr i} {
+        \\        set part [string repeat "$i abcdefgh [expr {$i * 7919}]\n" 2000]
+        \\        set sum [zlib crc32 $part $sum]
+        \\        $s put $part
+        \\    }
+        \\    $s finalize
+        \\    set z [$s get]
+        \\    $s close
+        \\    set $mode [zlib stream $mode]
+        \\    [set $mode] put $z
+        \\    set got 0
+        \\    while {[set b [[set $mode] get 10000]] ne ""} { set got [zlib crc32 $b $got] }
+        \\    lappend ok [expr {$got == $sum}] [[set $mode] eof]
+        \\    if {$mode eq "gunzip"} { lappend ok [expr {[$gunzip checksum] == $sum}] }
+        \\}
+        \\set ok
+    );
+    try std.testing.expectEqualStrings("1 1 1 1 1 1 1", try it.str(got));
+    for ([_][]const u8{ "gunzip", "decompress", "inflate" }) |name| {
+        const command = it.findCommand(try it.str(try it.getVar(name))) orelse return error.NoStream;
+        const s: *Stream = @ptrCast(@alignCast(command.ctx.?));
+        // Each stream gave about 10 MB.
+        try std.testing.expect(s.output.capacity + s.dec.capacity + s.input.capacity <= 2 * stream_step);
+    }
+}
+
+test "zlib: the header, the checksum, and eof of a stream that has more to give (#2660)" {
+    // The same as tclsh 8.6.14, but for `comment` and for `crc` and `size` at the end.
+    const got = try evalOk(
+        \\set data {}
+        \\for {set i 0} {$i < 200000} {incr i} { append data [expr {$i * 7919 % 100003}] }
+        \\set s [zlib stream gunzip]
+        \\$s put [zlib gzip $data -header {filename a.txt comment hi time 1000000000}]
+        \\set r [list [string length [$s get 10]] [expr {[$s checksum] == [zlib crc32 [string range $data 0 9]]}] [$s eof] [$s header]]
+        \\set rest [expr {[string length $data] - 10}]
+        \\lappend r [expr {[string length [$s get $rest]] == $rest}] [expr {[$s checksum] == [zlib crc32 $data]}] [$s eof] [expr {[dict get [$s header] size] - $rest}] [string length [$s get]]
+    );
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("10 1 0 {crc 0 comment hi filename a.txt os 0 time 1000000000 type binary} 1 1 1 10 0", got);
 }

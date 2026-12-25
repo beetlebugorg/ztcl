@@ -48,6 +48,17 @@ pub const Value = union(enum) {
 
     pub const empty: Value = .{ .str = "" };
 
+    /// The address of the block of the value, or 0 for a number: the word
+    /// that keeps the value in the pin list of the collector (gc.zig).
+    pub fn addressOf(v: Value) usize {
+        return switch (v) {
+            .int, .double => 0,
+            .str => |t| @intFromPtr(t.ptr),
+            .list => |l| @intFromPtr(l.obj),
+            inline .tensor, .bytes, .series => |p| @intFromPtr(p),
+        };
+    }
+
     /// The string form. An int, a double, or a list allocates in `a`.
     pub inline fn toStr(v: Value, a: Allocator) Allocator.Error![]const u8 {
         if (v == .str) return v.str;
