@@ -57,8 +57,8 @@ const max_tables = 4095;
 /// The work that an instance can do, as a count of point visits: one
 /// for each point of a glyph, and one for each point that a tuple of
 /// gvar or a component moves. The counts of a font file are no limit on
-/// this work: 65,535 glyphs of 16,384 points can share 142 bytes of glyf,
-/// and 4,095 tuples of one block of gvar can serve each of them. A real
+/// this work: a glyph of 16,384 points has 142 bytes in glyf, and 4,095
+/// tuples of one block of gvar can serve each glyph. A real
 /// font of 900 KiB with two axes has 0.3 visits for each byte of its
 /// file. The limit is `per_byte` visits for each byte, with `floor` more
 /// for a small font. This keeps the time of an instance in proportion to
@@ -813,6 +813,33 @@ fn checksum(d: []const u8) u32 {
     return sum;
 }
 
+/// The tables of `data` that the instance takes over as they are. Each
+/// entry of the directory is one search through the directory, so the
+/// count is looked at first. The tables of a damaged font can share their
+/// bytes, and the instance has a copy of each. A good font shares no
+/// table, or few, so all of them together are not much longer than the
+/// file.
+fn keptTables(gpa: Allocator, data: []const u8) !std.ArrayList(Table) {
+    const n_tables = try be16(data, 4);
+    if (n_tables > max_tables + drop_tables.len) return error.BadFont;
+    if (12 + @as(usize, n_tables) * 16 > data.len) return error.BadFont;
+    var tables: std.ArrayList(Table) = .empty;
+    errdefer tables.deinit(gpa);
+    var bytes: u64 = 0;
+    for (0..n_tables) |i| {
+        const tag = data[12 + i * 16 ..][0..4];
+        const skip = for (drop_tables ++ new_tables) |t| {
+            if (std.mem.eql(u8, t, tag)) break true;
+        } else false;
+        if (skip) continue;
+        const t = (try ttf.Face.table(data, tag)) orelse continue;
+        bytes += t.len;
+        if (bytes > 2 * @as(u64, data.len)) return error.BadFont;
+        try tables.append(gpa, .{ .tag = tag.*, .data = t });
+    }
+    return tables;
+}
+
 /// The font of the instance at `want`, as the bytes of a TrueType file
 /// that the caller frees. A font with no fvar gives a copy of its bytes.
 pub fn instance(gpa: Allocator, data: []const u8, want: []const Axis) Error![]u8 {
@@ -831,19 +858,8 @@ pub fn instance(gpa: Allocator, data: []const u8, want: []const Axis) Error![]u8
     defer gl.deinit(gpa);
     const count: usize = face.glyph_count;
 
-    var tables: std.ArrayList(Table) = .empty;
+    var tables = try keptTables(gpa, data);
     defer tables.deinit(gpa);
-    const n_tables = try be16(data, 4);
-    if (12 + @as(usize, n_tables) * 16 > data.len) return error.BadFont;
-    for (0..n_tables) |i| {
-        const tag = data[12 + i * 16 ..][0..4];
-        const skip = for (drop_tables ++ new_tables) |t| {
-            if (std.mem.eql(u8, t, tag)) break true;
-        } else false;
-        if (skip) continue;
-        const t = (try ttf.Face.table(data, tag)) orelse continue;
-        try tables.append(gpa, .{ .tag = tag.*, .data = t });
-    }
 
     var loca = try gpa.alloc(u8, (count + 1) * 4);
     defer gpa.free(loca);
@@ -1181,6 +1197,44 @@ fn fontOfGlyphs(gpa: Allocator, glyphs: []const []const u8, gvar: ?[]const u8) !
         n += 1;
     }
     return writeFont(gpa, list[0..n]);
+}
+
+/// A file with a directory of `n` tables and one block of `len` bytes that
+/// all of them share. The caller frees the file.
+fn fontOfSharedBlock(gpa: Allocator, n: u16, len: u32) ![]u8 {
+    const at: u32 = 12 + @as(u32, n) * 16;
+    const data = try gpa.alloc(u8, at + len);
+    @memset(data, 0);
+    std.mem.writeInt(u32, data[0..4], 0x00010000, .big);
+    std.mem.writeInt(u16, data[4..6], n, .big);
+    for (0..n) |i| {
+        const r = data[12 + i * 16 ..][0..16];
+        _ = std.fmt.bufPrint(r[0..4], "{x:0>4}", .{i}) catch unreachable;
+        std.mem.writeInt(u32, r[8..12], at, .big);
+        std.mem.writeInt(u32, r[12..16], len, .big);
+    }
+    return data;
+}
+
+test "a directory with too many tables is a bad font before the first search" {
+    const gpa = std.testing.allocator;
+    const data = try fontOfSharedBlock(gpa, max_tables + drop_tables.len + 1, 4);
+    defer gpa.free(data);
+    // It asks for no memory, so it did not look at one table.
+    try std.testing.expectError(error.BadFont, keptTables(std.testing.failing_allocator, data));
+}
+
+test "tables that share their bytes are a bad font when they are longer than the file" {
+    const gpa = std.testing.allocator;
+    const many = try fontOfSharedBlock(gpa, 40, 4096);
+    defer gpa.free(many);
+    try std.testing.expectError(error.BadFont, keptTables(gpa, many));
+    // Two tables with the same bytes are good.
+    const two = try fontOfSharedBlock(gpa, 2, 4096);
+    defer gpa.free(two);
+    var tables = try keptTables(gpa, two);
+    defer tables.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 2), tables.items.len);
 }
 
 /// A font of `pairs` pairs of glyphs. The first glyph of a pair has

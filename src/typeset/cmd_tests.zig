@@ -375,7 +375,7 @@ const t = std.testing;
 
 /// The result of `script`, or the message and the `-errorcode` of its
 /// error as `message | code`.
-fn outcome(it: *Interp, script: []const u8) ![]const u8 {
+pub fn outcome(it: *Interp, script: []const u8) ![]const u8 {
     try it.setVar("script", .{ .str = script });
     return it.str(try it.eval("if {[catch $script m o]} {set m \"$m | [dict get $o -errorcode]\"}; set m"));
 }
@@ -383,7 +383,7 @@ fn outcome(it: *Interp, script: []const u8) ![]const u8 {
 /// An interpreter with both modules, the files of the host for a font of
 /// the book, a document `$d`, and the font as `$font` and as `$f` of the
 /// document.
-fn testInterp(it: *Interp) !void {
+pub fn testInterp(it: *Interp) !void {
     try it.init(t.allocator);
     errdefer it.deinit();
     try it.allow(@backingInt(interp.Capability.channels) | @backingInt(interp.Capability.file));
@@ -473,158 +473,24 @@ test "ztcl::typeset: font metrics and break -font give the digits of a 32-bit nu
     ));
 }
 
-test "ztcl::typeset: book sets a table and a table of contents with roman folios and links (#1562)" {
+test "ztcl::typeset: no line of break is wider than -width, in each alignment" {
     var it: Interp = undefined;
     try testInterp(&it);
     defer it.deinit();
-    // One page of contents before the 2 pages of the text: 3 pages.
-    try t.expectEqualStrings("3", try outcome(&it,
-        \\set one "# One\n\n## Part\n\n| A | B |\n| :-- | --: |\n| x | 1 |\n| y | 2 |\n"
-        \\set two "# Two\n\nText."
-        \\dict get [ztcl::typeset book $d [list [list one 1 $one] [list two 2 $two]] -fonts [list serif $f] -style {toc 2 toc_title Inhalt}] pages
-    ));
-    const bytes = try outcome(&it, "ztcl::pdf bytes $d");
-    try t.expect(std.mem.indexOf(u8, bytes, "/S /r /St 1") != null);
-    try t.expect(std.mem.indexOf(u8, bytes, "/S /D /St 1") != null);
-    // One link for each entry: two chapters and one section.
-    try t.expectEqual(@as(usize, 3), std.mem.count(u8, bytes, "/Subtype /Link"));
-    // A table wider than the measure is a message; a long entry of the
-    // contents ends with an ellipsis.
-    try t.expectEqualStrings("1", try outcome(&it,
-        \\set w [string repeat x 60]
-        \\set r [ztcl::typeset book $d [list [list w 1 "# [string repeat Long 30]\n\n| $w | $w |\n| - | - |\n| a | b |\n"]] -fonts [list serif $f] -style {toc 1}]
-        \\llength [lsearch -all [dict get $r messages] {*a table is*}]
-    ));
-    try t.expectEqualStrings("toc is from 0 to 3 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {toc 4}"));
-}
-
-test "ztcl::typeset: book takes the keys of the look of a manual: colors, flags, and folios" {
-    var it: Interp = undefined;
-    try testInterp(&it);
-    defer it.deinit();
-    // A ruled table with its label, a framed code block, numbered headings
-    // in capitals with a rule, and folios such as "Page 1-1".
-    try t.expectEqualStrings("1", try outcome(&it,
-        \\set one "# One\n\n## Part\n\n| A | B |\n| :-- | --: |\n| x | 1 |\n\n```\ncode\n```\n"
-        \\set st {head_upper 1 head_bold 1 number_inline 1 head_rule 1 table_grid 1 table_label 1 code_frame 1 folio_chapter 1 opener_lines 6 folio_word {Page } accent #9e2a1b text #1e1c18 gray #575146 link #9e2a1b code_bg #f5f2ea aside_bg #f5f2ea aside_bar #9e2a1b rule #8a836f}
-        \\dict get [ztcl::typeset book $d [list [list one 1 $one]] -fonts [list serif $f] -style $st] pages
-    ));
-    try t.expectEqualStrings("a color is #rrggbb: \"red\" | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {accent red}"));
-    try t.expectEqualStrings("a color is #rrggbb: \"#12345g\" | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {rule #12345g}"));
-    try t.expectEqualStrings("opener_lines is from 5 to 20 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {opener_lines 4}"));
-    try t.expectEqualStrings("table_grid is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {table_grid 2}"));
-}
-
-test "ztcl::typeset: book sets front matter, parts, and chapters on right-hand pages (#1591)" {
-    var it: Interp = undefined;
-    try testInterp(&it);
-    defer it.deinit();
-    // With no recto: 4 pages of front matter, 1 of contents, the part
-    // page, and the 2 chapters.
-    try t.expectEqualStrings("8", try outcome(&it,
-        \\set ch [list [list p 0 Start {} part] [list a 1 "# One\n\nText."] [list b 2 "# Two\n\nText."]]
-        \\set front {title Book subtitle {A test} author Someone publisher Press notice "Line one.\nLine two."}
-        \\dict get [ztcl::typeset book $d $ch -fonts [list serif $f] -style {toc 1} -front $front] pages
-    ));
-    // With recto: a blank page after the contents, and a blank page
-    // before each chapter that would start on an even folio: the part
-    // is folio 1, the chapters 3 and 5.
-    try t.expectEqualStrings("11", try outcome(&it,
-        \\dict get [ztcl::typeset book $d $ch -fonts [list serif $f] -style {toc 1 recto 1} -front $front] pages
-    ));
-    const bytes = try outcome(&it, "ztcl::pdf bytes $d");
-    try t.expect(std.mem.indexOf(u8, bytes, "/S /r /St 1") != null);
-    try t.expect(std.mem.indexOf(u8, bytes, "/S /D /St 1") != null);
-    try t.expectEqualStrings("the kind of a chapter is chapter or part | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {{x 0 T {} volume}} -fonts [list serif $f]"));
-    try t.expectEqualStrings("unknown front key \"isbn\" | TCL LOOKUP INDEX {front key} isbn", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -front {isbn 1}"));
-    try t.expectEqualStrings("recto is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {recto 2}"));
-}
-
-test "ztcl::typeset: book wraps long code lines and splits a long table row and code across pages (#1577)" {
-    var it: Interp = undefined;
-    try testInterp(&it);
-    defer it.deinit();
-    // A code line of 200 columns wraps, with a comment after it and a shell
-    // command with ` \`: nothing goes past the margin.
-    try t.expectEqualStrings("0 0", try outcome(&it,
-        \\set long "set x \[list [string repeat {alpha::beta } 18]\] ;# [string repeat {note } 20]"
-        \\set sh "\$ ztcl [string repeat {--allow file } 15]"
-        \\set r [ztcl::typeset book $d [list [list c 1 "# C\n\n```tcl\n$long\n```\n\n```sh\n$sh\n```\n"]] -fonts [list serif $f]]
-        \\list [dict get $r code_wide] [dict get $r overfull]
-    ));
-    // A table of many rows of several lines goes across pages with no page
-    // that ends short, and its columns fit in the measure.
-    try t.expectEqualStrings("0 0", try outcome(&it,
-        \\set rows "| Name | Text |\n| - | - |\n"
-        \\for {set i 0} {$i < 30} {incr i} { append rows "| row $i | [string repeat {word } 40] |\n" }
-        \\set r [ztcl::typeset book $d [list [list t 1 "# T\n\n$rows"]] -fonts [list serif $f]]
-        \\list [dict get $r short_pages] [dict get $r overfull]
-    ));
-}
-
-test "ztcl::typeset: book keeps a heading with the lines after it (#1600)" {
-    var it: Interp = undefined;
-    try testInterp(&it);
-    defer it.deinit();
-    // A heading at the foot of a page goes to the next page with the two
-    // lines of the list after it.
-    try t.expectEqualStrings("0", try outcome(&it,
-        \\set src "# H\n\n[string repeat {Line of text. } 300]\n\n## Last\n\n- one\n- two\n"
-        \\set bad 0
-        \\for {set n 12} {$n < 40} {incr n} {
-        \\    set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
-        \\    ztcl::typeset book $x [list [list h 1 $src]] -fonts [list serif $fx] -style [list lines $n]
-        \\    set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
-        \\    set head [lindex [regexp -all -inline {/Dest \[(\d+) 0 R /XYZ 0 } $b] end]
-        \\    set last 0
-        \\    foreach {- p} [regexp -all -inline {(\d+) 0 obj\s*<< /Type /Page } $b] { set last [expr {max($last, $p)}] }
-        \\    if {$head != $last} { incr bad }
+    // The lines of a ragged paragraph and the last line of a justified one were
+    // up to a third of a space for each gap too wide.
+    try t.expectEqualStrings("0 0 0 0", try outcome(&it,
+        \\lmap align {justify left right center} {
+        \\    set over 0
+        \\    for {set w 120} {$w <= 320} {incr w} {
+        \\        foreach line [ztcl::typeset break "A boat on a bright track through a channel, inside the ring of a compass. The blank pages are gone, and 196 are left." -width $w -font $font -size 9.4 -align $align] {
+        \\            set words [dict get $line words]
+        \\            set end [expr {[lindex $words end-1] + [ztcl::typeset font measure $font 9.4 [lindex $words end]]}]
+        \\            if {$end > $w + 0.01 || [dict get $line width] > $w + 0.01 || [lindex $words 0] < -0.01} {incr over}
+        \\        }
+        \\    }
+        \\    set over
         \\}
-        \\set bad
-    ));
-}
-
-test "ztcl::typeset: book sets inline HTML (#1598)" {
-    var it: Interp = undefined;
-    try testInterp(&it);
-    defer it.deinit();
-    // Inline HTML: a key, a superscript, and a break set with no message;
-    // another tag is a message, and its text stays.
-    try t.expectEqualStrings("{{the HTML tag <span> is not in the book: its text stays}}", try outcome(&it,
-        \\set r [ztcl::typeset book $d [list [list k 1 "# K\n\nPress <kbd>Ctrl</kbd>, x<sup>2</sup><br>and <span>this</span>."]] -fonts [list serif $f]]
-        \\list [dict get $r messages]
-    ));
-}
-
-test "ztcl::typeset: book links to chapters and headings with their pages (#1599)" {
-    var it: Interp = undefined;
-    try testInterp(&it);
-    defer it.deinit();
-    // A link to another chapter and to a heading of it goes to its place
-    // in the book; a link to a file that is not in the book is a message.
-    try t.expectEqualStrings("1 {{unknown link target \"gone.md\"}}", try outcome(&it,
-        \\set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
-        \\set one "# One\n\nSee \[two\](two.md), \[its part\](two.md#the-part), and \[gone\](gone.md)."
-        \\set two "# Two\n\n## The part\n\nText."
-        \\set r [ztcl::typeset book $x [list [list docs/one.md 1 $one] [list docs/two.md 2 $two]] -fonts [list serif $fx]]
-        \\set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
-        \\list [expr {[regexp -all {/Subtype /Link[^>]*/Dest} $b] >= 2}] [dict get $r messages]
-    ));
-}
-
-test "ztcl::typeset: book links to a heading by the anchor of GitHub and of the site (#2444)" {
-    var it: Interp = undefined;
-    try testInterp(&it);
-    defer it.deinit();
-    // "One & Two" has the anchor one--two on GitHub and one-two in the
-    // HTML of ztcl::markdown: a link of either form goes to the heading.
-    try t.expectEqualStrings("1 {}", try outcome(&it,
-        \\set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
-        \\set a "# A\n\n## One & Two\n\nText."
-        \\set b "# B\n\nSee \[one\](../README.md#one-two) and \[two\](../README.md#one--two)."
-        \\set r [ztcl::typeset book $x [list [list README.md 1 $a] [list docs/b.md 2 $b]] -fonts [list serif $fx]]
-        \\set p [ztcl::pdf bytes $x]; ztcl::pdf delete $x
-        \\list [expr {[regexp -all {/Subtype /Link[^>]*/Dest} $p] >= 2}] [dict get $r messages]
     ));
 }
 
@@ -645,6 +511,22 @@ test "ztcl::pdf: readDocument gives the document of a handle to a host in Zig (z
     try std.testing.expectError(error.TclError, readDocument(&it, .{ .str = "pdf9" }));
 }
 
+test "ztcl::pdf display charges the outline programs of the fonts (#2587)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    const data = try reader.display.testHeavyFontPdf(it.alloc(), 3, 10_000);
+    try it.setVar("data", .{ .str = data });
+    _ = try it.eval("set r [ztcl::pdf open $data]");
+    it.compute_limit = 100_000;
+    try std.testing.expectEqualStrings("3", try it.str(try it.eval("llength [dict get [ztcl::pdf display $r 1] items]")));
+    // 60,004 operators are 937 units.
+    try std.testing.expect(100_000 - it.compute_limit >= 937);
+    it.compute_limit = 500;
+    try std.testing.expectError(error.TclError, it.eval("ztcl::pdf display $r 1"));
+    try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+}
+
 test "ztcl::typeset: epub and html write a book (#1563)" {
     var it: Interp = undefined;
     try testInterp(&it);
@@ -658,4 +540,6 @@ test "ztcl::typeset: epub and html write a book (#1563)" {
         \\expr {[string first "<p>A &amp; b.</p>" $h] > 0}
     ));
     try t.expectEqualStrings("unknown front key \"x\" | TCL LOOKUP INDEX {front key} x", try outcome(&it, "ztcl::typeset html {} -front {x 1}"));
+    try t.expectEqualStrings("1", try outcome(&it, "expr {[string first \"url(fonts/serif.otf)\" [ztcl::typeset epub {} -fonts {serif OTTO}]] > 0}"));
+    try t.expectEqualStrings("unknown option \"-fonts\": the options are -front | TCL LOOKUP INDEX option -fonts", try outcome(&it, "ztcl::typeset html {} -fonts {}"));
 }

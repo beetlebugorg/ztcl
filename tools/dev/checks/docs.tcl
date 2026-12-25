@@ -38,6 +38,28 @@ check module-tables docs {
     sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables -check
 }
 
+# The doc pack of `ztcl doc` (tools/release/docs.tcl): the names of the
+# commands, the subcommands, and the modules, and text with no mark of a
+# link or of a directive.
+check doc-pack docs {
+    set d [tmp doc-pack]
+    set z [runner]
+    sh [shellQuote $z] --allow interp,file,channels,exec --tclsh tools/release/docs.tcl [shellQuote $d/docs]
+    set index [dev::read $d/docs/index.txt]
+    foreach row {{lsort ref/lsort.txt} {{string range} ref/string.range.txt} {tsv::set ref/tsv.set.txt} {ztcl::avr modules/avr.txt} {ztcl::json {ref/ztcl-json.txt modules/json.txt}}} {
+        lassign $row name files
+        want "the files of $name" [string match "*\n$name\t$files\n*" $index] 1
+    }
+    metric names [llength [split $index \n]]
+    match "the page of lsort" [dev::read $d/docs/ref/lsort.txt] "lsort \\?OPTION*DESCRIPTION*OPTIONS*-dictionary*EXAMPLES*ERRORS*"
+    match "the page of ztcl::json has the commands" [dev::read $d/docs/modules/json.txt] "*ztcl::json parse \\?-null VALUE*Errors*ZT JSON SYNTAX*"
+    set marks {}
+    foreach f [concat [glob $d/docs/ref/*.txt] [glob $d/docs/modules/*.txt]] {
+        if {[regexp -line {\]\(cmd:|^<!--|^\[//\]} [dev::read $f]]} {lappend marks [file tail $f]}
+    }
+    want "no page has a mark of a link or a directive" $marks {}
+}
+
 # docs/sdks.md names each file of a release: the list at the top of
 # .github/workflows/release.yml, with each {A,B} part as each choice.
 # A file of the libztcl SDK is on the page as libztcl-VERSION-TARGET,
@@ -131,6 +153,13 @@ check typeset docs {
     }
     metric terminal-columns $wide
     expect $wide <= 48 "the text of the terminal is too wide"
+    # epubcheck of the W3C is a tool of the test host, and no part of ztcl.
+    step "examples/typeset/epub.tcl"
+    sh [shellQuote $z] --allow channels,file --tclsh examples/typeset/epub.tcl $d/book.epub
+    artifact $d/book.epub book.epub
+    if {[auto_execok epubcheck] ne ""} {
+        sh epubcheck --failonwarnings $d/book.epub
+    } else {step "no epubcheck on the PATH: the archive is not checked"}
     step "the hyphenation of the pattern files"
     foreach {file word want} {
         hyph-de-1996 Silbentrennung Sil-ben-tren-nung

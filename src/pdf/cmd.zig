@@ -13,6 +13,7 @@ const interp = @import("../interp/interp.zig");
 const value = @import("../value.zig");
 const more = @import("../more.zig");
 const regex = @import("../regex.zig");
+const limits = @import("../interp/limits.zig");
 
 const Interp = interp.Interp;
 const Value = value.Value;
@@ -953,11 +954,19 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     var cache: FontCache = .empty;
-    const dl = pdf.display.page(d, arena.allocator(), index, &cache, annots) catch |e| return switch (e) {
+    // The work of the outline programs is one unit for 64 operators, and
+    // the page ends when it needs more than the units that are left.
+    var meter: pdf.display.Meter = .{ .left = (it.compute_limit +| it.lim_hold) *| 64 };
+    const dl = pdf.display.pageMetered(d, arena.allocator(), index, &cache, annots, &meter) catch |e| return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
+        error.Limit => {
+            try it.spendUnits(meter.used / 64 + 1);
+            return limits.limitFail(it);
+        },
         error.TooLarge => it.failCode("ZTCL PDF SIZE", "the content of the page is larger than the limit", .{}),
     };
     try charge(it, (dl.items.len + dl.clips.len + dl.groups.len) * 256);
+    try it.spendUnits(meter.used / 64);
     const rule = struct {
         fn of(eo: bool) Value {
             return .{ .str = if (eo) "evenodd" else "nonzero" };

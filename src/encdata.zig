@@ -22,7 +22,7 @@ const tzdata = @import("tzdata.zig");
 
 /// A build that does not say leaves the tables out of WebAssembly, as
 /// build.zig does.
-pub const on = if (@hasDecl(options, "enc_tables")) options.enc_tables else !@import("builtin").cpu.arch.isWasm();
+pub const on = (if (@hasDecl(options, "enc_tables")) options.enc_tables else !@import("builtin").cpu.arch.isWasm()) and @import("features.zig").on("encodings");
 pub const data: []const u8 = if (on) @embedFile("encdata/encodings.bin") else "";
 
 /// The names of the tables of the build, in byte order, in a list in

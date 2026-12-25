@@ -24,7 +24,7 @@
 //! for any dynamic site of a command name or a script, unless `trust`
 //! is on: then a literal word anywhere in the scripts that names one of
 //! its commands keeps it. A module stays when a `package require` names
-//! it or one of its commands is used, and each module stays for a
+//! it or one of its commands or options is used, and each module stays for a
 //! `package require` of a computed name.
 //!
 //! Copyright (c) 2026 Jeremy Collins
@@ -83,6 +83,24 @@ pub const Scan = struct {
         s.file = file;
         s.base = 0;
         try s.walkText(it, text, 0, true);
+    }
+
+    /// Scans the script of each package that the scripts require: a package of
+    /// `tcllib.zig`, or a module. A program with `http` needs `fileevent` and
+    /// `ztcl::tls`, and its own scripts show neither (#2620).
+    pub fn libraries(s: *Scan, it: *Interp) Allocator.Error!void {
+        var i: usize = 0;
+        while (i < s.packages.count()) : (i += 1) {
+            const name = s.packages.keys()[i];
+            for (@import("../tcllib.zig").table) |l| if (std.mem.eql(u8, l.name, name)) try s.script(it, name, l.script);
+            for (@import("../modules.zig").table) |m| {
+                const alias = for (m.aliases) |x| {
+                    if (std.mem.eql(u8, x.name, name)) break x.script;
+                } else if (std.mem.eql(u8, m.name, name)) "" else continue;
+                try s.script(it, name, m.script);
+                try s.script(it, name, alias);
+            }
+        }
     }
 
     /// Gives the count of the dynamic sites of the kind `k`.
@@ -371,6 +389,15 @@ fn pairUsed(f: ft.Feature, s: *const Scan) bool {
     return false;
 }
 
+/// Whether `words` has a word of the data feature `f`, or its start.
+fn wordUsed(f: ft.Feature, words: *const Set) bool {
+    for (words.keys()) |k| {
+        if (k.len < 2) continue;
+        for (f.words) |w| if (std.mem.startsWith(u8, w, k)) return true;
+    }
+    return false;
+}
+
 fn keepHas(list: []const u8, f: ft.Feature) bool {
     if (ft.listHas(list, f.name)) return true;
     var parts = std.mem.splitScalar(u8, list, ',');
@@ -401,10 +428,12 @@ pub fn planFor(comptime tbl: []const ft.Feature, s: *const Scan, o: Options) Pla
             if (keepHas(o.keep, f)) break :blk .{ true, "kept by --keep" };
             if (ft.listHas(o.drop, f.name)) break :blk .{ false, "left out by --drop-module" };
             switch (f.kind) {
+                .data => if (wordUsed(f, &s.words)) break :blk .{ true, "a word of the scripts names it" },
                 .engine => break :blk if (o.jit) .{ true, "on by default" } else .{ false, "--no-jit" },
                 .module => {
                     for (f.packages) |n| if (s.packages.contains(n)) break :blk .{ true, "package require" };
                     if (usedIn(f, &s.commands)) break :blk .{ true, "a command is used" };
+                    if (pairUsed(f, s)) break :blk .{ true, "an option is used" };
                     if (dyn_pkg) break :blk .{ true, "kept for a package require of a computed name" };
                     break :blk .{ false, "no package require" };
                 },
@@ -477,4 +506,55 @@ test "a capability feature needs the capability" {
     try std.testing.expect(!p.on[ft.index("exec").?]);
     try std.testing.expect(!plan(&s, .{ .allow = "clock", .drop = "clock" }).on[ft.index("clock").?]);
     try std.testing.expect(plan(&s, .{ .keep = "regsub" }).on[ft.index("regexp").?]);
+}
+
+test "the tables of the encodings stay for a word of a script (#2620)" {
+    for ([_]struct { []const u8, bool }{
+        .{ "puts hello", false },
+        .{ "chan configure stdout -translation lf", false },
+        .{ "encoding convertto shiftjis a", true },
+        .{ "chan configure stdout -encoding cp1251", true },
+        .{ "chan configure stdout -enc cp1251", true },
+        .{ "set o {-encoding cp1251}; chan configure stdout {*}$o", true },
+        .{ "proc f {} {if 1 {set x [exec -encoding cp1251 ls]}}", true },
+        .{ "set k encoding; chan configure stdout -$k cp1251", true },
+        .{ "package require http", true },
+        .{ "eval $x", true },
+    }) |c| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        var s = Scan.init(arena.allocator());
+        try s.script(&it, "a.tcl", c[0]);
+        try s.libraries(&it);
+        const p = plan(&s, .{ .allow = "event,socket,exec,channels" });
+        try std.testing.expectEqual(c[1], p.on[ft.index("encodings").?]);
+    }
+}
+
+test "a module stays for a package of the library and for an option (#2620)" {
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ "package require http", "tls", true },
+        .{ "package require http", "event", true },
+        .{ "package require http", "typeset", false },
+        .{ "package require ztcl::text", "tls", false },
+        .{ "package require ztcl::browser", "crypto", true },
+        .{ "package require ztcl::speech", "tensor", true },
+        .{ "puts [string length -grapheme x]", "text", true },
+        .{ "puts [string length x]", "text", false },
+        .{ "package require $p", "avr", true },
+    }) |c| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        var s = Scan.init(arena.allocator());
+        try s.script(&it, "a.tcl", c[0]);
+        try s.libraries(&it);
+        const p = plan(&s, .{ .allow = "event,socket" });
+        try std.testing.expectEqual(c[2], p.on[ft.index(c[1]).?]);
+    }
 }

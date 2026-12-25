@@ -642,7 +642,25 @@ const macdb = struct {
         if (getpwnam_r(n.ptr, &p, &buf, buf.len, &out) != 0) return null;
         return (out orelse return null).uid;
     }
+
+    /// The home folder of the user `n`, or null.
+    fn home(n: [:0]const u8) ?[]const u8 {
+        var p: Passwd = undefined;
+        var out: ?*Passwd = null;
+        if (getpwnam_r(n.ptr, &p, &buf, buf.len, &out) != 0) return null;
+        const r = out orelse return null;
+        return std.mem.span(r.dir orelse return null);
+    }
 };
+
+/// The home folder of the user `user` from the user list of macOS, or null.
+/// `/etc/passwd` has only the users of the system there.
+pub fn macHome(it: *Interp, user: []const u8) Error!?[]const u8 {
+    if (comptime !@import("builtin").os.tag.isDarwin()) return null;
+    if (std.mem.indexOfScalar(u8, user, 0) != null) return null;
+    const h = macdb.home(try it.alloc().dupeSentinel(u8, user, 0)) orelse return null;
+    return try it.alloc().dupe(u8, h);
+}
 
 /// Field `want` of the first line of the file `db` whose field `at` is
 /// `key`, with `:` between the fields.
@@ -713,6 +731,26 @@ const win_attr_bits = [_]u32{ 0x20, 0x2, 0, 0x1, 0, 0x4 };
 /// The flags that a change keeps: read-only, hidden, system, archive,
 /// temporary, offline, and not content indexed.
 const win_attr_keep: u32 = 0x1 | 0x2 | 0x4 | 0x20 | 0x100 | 0x1000 | 0x2000;
+
+/// True when the file `name` has the hidden flag of Windows, for `glob
+/// -types hidden` (filename-12.1.4 of Tcl 9.1). A file that cannot be
+/// read has no flag.
+pub fn hiddenWin(it: *Interp, name: []const u8) Error!bool {
+    if (comptime !on_windows) return false;
+    const rel = try fsroot.need(it, name);
+    const b = if (!it.fs.host and rel.len == 0) win.rootBasic(it) else blk: {
+        const p = switch (try fsroot.parentOf(it, rel)) {
+            .ok => |x| x,
+            .err => return false,
+        };
+        defer sys.close(p.fd);
+        break :blk win.basicAt(p, null);
+    };
+    return switch (b) {
+        .ok => |x| x.attributes & 0x2 != 0,
+        .err => false,
+    };
+}
 
 /// `file attributes NAME ?OPTION? ?OPTION VALUE ...?` on Windows.
 /// `-longname` gives NAME. `-shortname` gives NAME with the 8.3 name of

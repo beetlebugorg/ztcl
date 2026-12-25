@@ -165,6 +165,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
+    if (comptime @import("build_options").mod_keys) @import("../keys/cmd.zig").closeAll(it);
     if (comptime features.on("tui")) @import("../tui/cmd.zig").closeAll(it);
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);
@@ -274,9 +275,12 @@ fn fsCopy(a: Allocator, fs: @import("../fsroot.zig").State) Allocator.Error!@imp
 pub fn start(it: *Interp) Allocator.Error!void {
     // The caches are in no heap of the interpreter, so the caller, which
     // drops the heap after an error, does not free them.
+    // The pin list of a precise build is outside the heap too: the first
+    // script pins its code, and a later allocation can fail (ztcl#2597).
     errdefer {
         it.freeCaches();
         it.dropFixedCaches();
+        it.gc.pins.clearAndFree(it.heap.backing);
     }
     it.frame = &it.global;
     try cmds.register(it);
@@ -495,6 +499,12 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         // auto_path, the pkgIndex.tcl search, auto_load, and history.
         _ = it.eval(@embedFile("../library.tcl")) catch {};
     }
+    // An empty auto_path starts with the folders of TCLLIBPATH, as in
+    // init.tcl of Tcl. The value comes from the host, so it needs `env`.
+    const lib_bits = env_bit | @backingInt(Capability.package);
+    if (new & lib_bits != 0 and it.capabilities & lib_bits == lib_bits) {
+        _ = it.eval("if {$::auto_path eq {} && [info exists ::env(TCLLIBPATH)]} {set ::auto_path [list {*}$::env(TCLLIBPATH)]}") catch {};
+    }
     if ((comptime features.on("interp")) and (new & @backingInt(Capability.interp) != 0)) try it.register("interp", @import("../child.zig").cmdInterp);
     if ((comptime features.on("clock")) and (new & @backingInt(Capability.clock) != 0)) try @import("../clock.zig").register(it);
     if ((comptime features.on("event")) and (new & @backingInt(Capability.event) != 0)) try @import("../event.zig").register(it);
@@ -506,6 +516,7 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
     if ((comptime features.on("defaults")) and (new & @backingInt(Capability.defaults) != 0)) try @import("../mac.zig").registerDefaults(it);
     if ((comptime features.on("linux")) and (new & @backingInt(Capability.linux) != 0)) try @import("../linux.zig").register(it);
     if ((comptime features.on("screen")) and (new & @backingInt(Capability.screen) != 0)) try @import("../screen/cmd.zig").register(it);
+    if ((comptime features.on("service")) and (new & @backingInt(Capability.service) != 0)) try @import("../service.zig").register(it);
     if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("../notify.zig").register(it);
     if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("../device.zig").register(it);
     if ((comptime features.on("tui")) and (new & @backingInt(Capability.tui) != 0)) try @import("../tui/cmd.zig").register(it);
@@ -604,6 +615,7 @@ pub fn deinit(it: *Interp) void {
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
+    if (comptime @import("build_options").mod_keys) @import("../keys/cmd.zig").closeAll(it);
     if (comptime features.on("tui")) @import("../tui/cmd.zig").closeAll(it);
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);

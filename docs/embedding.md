@@ -26,7 +26,7 @@ const v = try it.eval("expr {6 * 7}");
 const text = try it.str(v);
 ```
 
-On `error.TclError`, `it.result` holds the message and `it.error_line` holds the line.
+On `error.TclError`, `it.result` holds the message and `it.err.line` holds the line.
 
 | Field or function | Use |
 |---|---|
@@ -37,7 +37,7 @@ On `error.TclError`, `it.result` holds the message and `it.error_line` holds the
 | `user` | A pointer for the embedder. |
 | `register(name, fn)` | Adds a native command. |
 | `reset()` | Frees the heap and makes the interpreter new. The limits, output, seed, and `user` stay. |
-| `hold(v)`, `release(v)` | `hold` keeps a value and each block that it reaches until `release`. A value from `eval` is valid until the next call into the interpreter. Hold it for longer. `compact` ends each hold. |
+| `hold(v)`, `release(v)` | `hold` keeps a value and each block that it reaches until `release`. A value from `eval` is valid until the next call into the interpreter. An allocation with `it.alloc()` is such a call: `hold` the value first, or copy it with an allocator of your own. `release` it when you do not need it. `compact` ends each hold. |
 | `addRoot(bytes)`, `removeRoot(bytes)` | Registers a range of memory of the embedder that holds values. The collector reads each aligned word of the range as a possible pointer. |
 | `collect()` | Runs a collection now. Between evaluations, only the roots keep a value. |
 | `enterHost()`, `leaveHost()` | Let the collector run during host calls of `evalCmd`, `call`, or `callWords`, and scan the frame of the calling function. With no `enterHost`, these calls run with no collection, and the memory limit stops a long script. `eval` needs neither call. |
@@ -123,29 +123,30 @@ The default interpreter has no host access. `Interp.allow` turns on optional com
 ```zig
 const cap = ztcl.interp.Capability;
 try it.allow(@intFromEnum(cap.channels) | @intFromEnum(cap.event) | @intFromEnum(cap.socket));
-it.event_host = .{ .now = myTicks, .sleep = mySleep }; // the clock of the event loop
-it.net = (try ztcl.sock.parsePolicy(gpa, "allow=10.0.0.0/8:443,build.example:8080")).?;
+it.hosts.event = .{ .now = myTicks, .sleep = mySleep }; // the clock of the event loop
+it.hosts.net = (try ztcl.sock.parsePolicy(gpa, "allow=10.0.0.0/8:443,build.example:8080")).?;
 ztcl.sys.ignorePipeSignal(); // a write to a closed peer is an error, with no signal
 ```
 
 | Capability | Data of the embedder |
 |---|---|
-| `clock` | `Interp.clock_host`: the time, the zone data of a name, and the zone of the system (`local`). With no `local`, the local zone is UTC. `clock` is on in a new interpreter. When the embedder sets no host, it has the clock and the zoneinfo of the system, with UTC as the local zone. `Host.precision` rounds the times down, such as 1000 for multiples of 1 ms (`ztcl_set_clock_precision` in C). `it.deny(@backingInt(ztcl.interp.Capability.clock))` turns it off. |
+| `clock` | `Interp.hosts.clock`: the time, the zone data of a name, and the zone of the system (`local`). With no `local`, the local zone is UTC. `clock` is on in a new interpreter. When the embedder sets no host, it has the clock and the zoneinfo of the system, with UTC as the local zone. `Host.precision` rounds the times down, such as 1000 for multiples of 1 ms (`ztcl_set_clock_precision` in C). `it.deny(@backingInt(ztcl.interp.Capability.clock))` turns it off. |
 | `channels`, `file` | `ztcl.fsroot.setRoot`: the one root folder. On Windows its paths follow the rules of Windows, as in tclsh: the root is the drive of the real root folder (`C:/`), and another drive, a share, or a device path is outside it. `ztcl.fsroot.setWindowsPaths(it, false)` after `setRoot` gives it the paths of POSIX. Or `ztcl.fsroot.setHost`: the real paths of the host, as in tclsh. Or `ztcl.fsroot.setReadOnly`: a list of host folders for reading only, and `ztcl.fsroot.setFolders`: that list and a list of host folders for reading and writing ([Limits](limits.md#read-only-folders)). Or `ztcl.memfs.mount`: a root folder in memory ([A root folder in memory](#a-root-folder-in-memory)). |
-| `event` | `Interp.event_host`: a clock that does not go back, and a sleep. |
-| `socket` | `Interp.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. `Interp.net_ask`, with `net_ask_ctx`, is called when the policy refuses a connection of the root interpreter, or its DNS lookup, with the host and the port: an app can ask its user. When it returns true it has changed `Interp.net`, and the check runs once again. |
-| `exec` | `Interp.exec_host`: the program list, the list of files below the root, the time limit, and the environment. |
-| `launch` | `Interp.launch_host`: an opener for `ztcl::open` in place of the system. It gets the URL or the full host path of the file. |
-| `registry` | `Interp.registry_allow`: the registry keys that a script reaches, with the keys below them. |
-| `credential` | `Interp.credential_allow`: the services of the credentials that a script reaches. |
-| `keychain` | `Interp.keychain_allow`: the keychain services that `ztcl::mac::keychain` reaches. |
-| `defaults` | `Interp.defaults_allow`: the defaults domains that `ztcl::mac::defaults` reaches. |
-| `notify` | `Interp.notify_host`: a notifier for `ztcl::notify` in place of the system. It gets the title, the subtitle, and the body. An app in a macOS bundle can show them with `UNUserNotificationCenter`. |
-| `device` | `Interp.device_host`: the services of `ztcl::device`, a table of `battery`, `network`, `vibrate`, `haptic`, `watch`, and `stop`, each one optional. `watch` gets a `Sink`, and the host calls `Sink.post` with each reading, from any thread. |
-| `location` | `Interp.device_host`: `location_status` and `locate` for `ztcl::location`, with `stop`. `locate` gets a `Sink`, and the host posts a position, a permission, or a failure. |
-| `sensors` | `Interp.device_host`: `motion_has` and `motion` for `ztcl::motion`, with `stop`. `motion` gets a `Sink`, and the host posts each reading in the units of `docs/modules/motion.md`. |
-| `audio` | `Interp.device_host`: `session`, `play`, and `volume` for `ztcl::audio`, with `stop`. `play` gets the bytes of a sound and a `Sink`, and the host posts the end of the sound as a `sound` reading, from any thread. |
-| `vm` | `Interp.vm_host`: the most CPUs and memory of one guest, and the most guests at once. The program needs the entitlement `com.apple.security.virtualization` on macOS. |
+| `event` | `Interp.hosts.event`: a clock that does not go back, and a sleep. |
+| `socket` | `Interp.hosts.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. `Interp.hosts.net_ask`, with `net_ask_ctx`, is called when the policy refuses a connection of the root interpreter, or its DNS lookup, with the host and the port: an app can ask its user. When it returns true it has changed `Interp.hosts.net`, and the check runs once again. |
+| `exec` | `Interp.hosts.exec`: the program list, the list of files below the root, the time limit, and the environment. |
+| `launch` | `Interp.hosts.launch`: an opener for `ztcl::open` in place of the system. It gets the URL or the full host path of the file. |
+| `registry` | `Interp.hosts.registry_allow`: the registry keys that a script reaches, with the keys below them. |
+| `credential` | `Interp.hosts.credential_allow`: the services of the credentials that a script reaches. |
+| `keychain` | `Interp.hosts.keychain_allow`: the keychain services that `ztcl::mac::keychain` reaches. |
+| `defaults` | `Interp.hosts.defaults_allow`: the defaults domains that `ztcl::mac::defaults` reaches. |
+| `notify` | `Interp.hosts.notify`: a notifier for `ztcl::notify` in place of the system. It gets the title, the subtitle, and the body. An app in a macOS bundle can show them with `UNUserNotificationCenter`. |
+| `service` | `Interp.hosts.env`: `ztcl::service` reads `NOTIFY_SOCKET`, `WATCHDOG_USEC`, and `WATCHDOG_PID` there. An embedder with no environment gives a script no service manager. |
+| `device` | `Interp.hosts.device`: the services of `ztcl::device`, a table of `battery`, `network`, `vibrate`, `haptic`, `watch`, and `stop`, each one optional. `watch` gets a `Sink`, and the host calls `Sink.post` with each reading, from any thread. |
+| `location` | `Interp.hosts.device`: `location_status` and `locate` for `ztcl::location`, with `stop`. `locate` gets a `Sink`, and the host posts a position, a permission, or a failure. |
+| `sensors` | `Interp.hosts.device`: `motion_has` and `motion` for `ztcl::motion`, with `stop`. `motion` gets a `Sink`, and the host posts each reading in the units of `docs/modules/motion.md`. |
+| `audio` | `Interp.hosts.device`: `session`, `play`, and `volume` for `ztcl::audio`, with `stop`. `play` gets the bytes of a sound and a `Sink`, and the host posts the end of the sound as a `sound` reading, from any thread. |
+| `vm` | `Interp.hosts.vm`: the most CPUs and memory of one guest, and the most guests at once. The program needs the entitlement `com.apple.security.virtualization` on macOS. |
 
 `exec` is not sandboxed. A process that a script starts has the full power of the user. Give a program list and a time limit, and turn `exec` on only for scripts that you trust. An entry of `allow` is a bare name or a full host path. The `PATH` of `env` must have only full paths. A file below the root folder runs only when `allow_root` lists it. See [the rules of `exec`](../SECURITY.md#the-rules-of-exec).
 
@@ -163,7 +164,7 @@ The kinds are `created`, `modified`, `deleted`, `moved`, and `overflow` (more th
 
 ### Programs on a pseudo-terminal
 
-With `exec`, a script also has `ztcl::pty`. It starts a program on a pseudo-terminal (PTY) and gives the other side as a binary channel. The program list, the environment, and the time limit of `exec_host` apply. `TERM=xterm-256color` is added when `env` has no `TERM`. The reads and writes need the `channels` capability, and `fileevent` needs the event loop.
+With `exec`, a script also has `ztcl::pty`. It starts a program on a pseudo-terminal (PTY) and gives the other side as a binary channel. The program list, the environment, and the time limit of `hosts.exec` apply. `TERM=xterm-256color` is added when `env` has no `TERM`. The reads and writes need the `channels` capability, and `fileevent` needs the event loop.
 
 ```tcl
 set t [ztcl::pty spawn -size {80 24} /bin/sh]
@@ -331,3 +332,35 @@ bindgen writes `include/ztcl.h` and both bindings from the model of the API, `sr
 The result pointer is valid until the next `ztcl_eval`. The build reclaims memory while a script runs. A long loop in a native command other than `catch`, `try`, `eval`, `uplevel`, `apply`, `namespace eval`, or a method, for example the body of `lmap`, holds its garbage until that command ends. The memory limit still stops it.
 
 [WebAssembly](webassembly.md) has the JS module `web/ztcl.mjs` and examples for the browser and Node.js. `tests/web/wasm-smoke.tcl` is a minimal example of the raw exports in a browser. `tests/web/wasm-mem.mjs` checks the memory in Node.js or in a browser.
+
+### Run modules in Zig, with no script
+
+A program that needs no Tcl takes the engine alone. It is the module `wasm` of the package, and it brings no file system, no WASI, and no script commands: the program gives each import itself.
+
+```zig
+// build.zig
+const dep = b.dependency("ztcl", .{ .target = target, .optimize = optimize, .@"engine-only" = true });
+exe.root_module.addImport("wasm", dep.module("wasm"));
+```
+
+With `engine-only` the build does not fetch the terminal library that the module `ztcl` needs.
+
+```zig
+const wasm = @import("wasm");
+
+var diag: wasm.Diag = .{};
+const m = try wasm.decode(gpa, bytes, &diag); // the text of an error is in diag.msg
+defer m.deinit();
+var store: wasm.Store = .init(gpa);
+store.fixUnits();
+defer store.deinit();
+const log = try store.addHost(m.types[m.imports[0].desc.func], .{ .ctx = null, .call = hostLog });
+const inst = try store.instantiate(m, &.{.{ .func = log }});
+var result: [1]u64 = undefined; // one slot of 64 bits for each value
+try store.invoke(inst.exportOf("run").?.func, &.{7}, &result);
+```
+
+- **The memory:** `Store.grow_hook` gets a function that is asked before each new memory or table and before each growth of a memory, a table, or the stack. It gets the bytes that come on top, so the program keeps the sum. With `false`, `memory.grow` gives -1. The bytes of a memory with guard pages do not come from the allocator: set `GrowHook.charge` too, which counts them.
+- **The decode:** `decode` asks no hook. Give it an allocator with a limit, and check the length of the file before, when the module is not your own.
+- **A module that does not come back:** `Store.more_units` gets a function that gives the next part of the compute units, or 0 to end the call with `error.ComputeLimit`. Set `Store.units.*` to 0 first, so that the first call asks too. The function can read a flag that another thread sets, so a loop that calls nothing ends as well, and so does `memory.atomic.wait32` or `wait64`, which asks each 50 ms. A store with `more_units` interprets, and does not use the JIT.
+- **Threads:** one thread at a time uses a store and its instances.

@@ -428,7 +428,7 @@ pub fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]
         const pend = try prepare(it, host, p, what);
         var root = it;
         while (root.parent) |pa| root = pa;
-        const r = if (cached(root, host, &pend, &found)) |hit| hit else try runLookup(root, a, host, &pend, root.hosts.dns_timeout_ms, &found);
+        const r = if (cached(root, host, &pend, &found)) |hit| hit else try runLookup(it, root, a, host, &pend, root.hosts.dns_timeout_ms, &found);
         if (r.result == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
         if (r.name) |n| name = try a.dupe(u8, n.slice());
         from_dns = true;
@@ -504,9 +504,9 @@ fn source(it: *Interp, host: []const u8, p: u16) ?dnsjob.Source {
 pub fn sourceOf(it: *Interp, host: []const u8, filter: ?dns.Filter, only: ?u16) ?dnsjob.Source {
     var root = it;
     while (root.parent) |pa| root = pa;
-    // Windows, macOS, and iOS: the resolver of the system, unless the
-    // embedder gives the servers (as the tests do).
-    if ((comptime builtin.os.tag == .windows or builtin.os.tag.isDarwin()) and root.hosts.dns_servers == null) {
+    // Windows, macOS, iOS, and Android: the resolver of the system,
+    // unless the embedder gives the servers (as the tests do).
+    if ((comptime builtin.os.tag == .windows or dns.libc_resolver) and root.hosts.dns_servers == null) {
         if (filter) |f| if (!f.ok(f.ctx, host)) return null;
         return .{ .system = only };
     }
@@ -545,14 +545,25 @@ fn keep(root: *Interp, host: []const u8, plan: *const dns.Plan, r: dns.Searched,
 
 /// The query of a prepared lookup, and the cache of `root` for an
 /// answer of the DNS client.
-fn runLookup(root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
-    const r = try dnsjob.look(a, src, host, timeout_ms, found);
+fn runLookup(it: *Interp, root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
+    const r = try dnsjob.look(lookupOwner(it), a, src, host, timeout_ms, found);
     const cl = switch (src.*) {
         .client => |*x| x,
         .system => return .{ .result = r.result },
     };
     keep(root, host, &cl.plan, r, found.items);
     return .{ .result = r.result, .name = if (r.result == .found and found.items.len > 0) r.name else null };
+}
+
+/// The owner of a lookup of `it` (`dnsjob.Queue`): the root interpreter, or
+/// the child of the root that `it` is or is in.
+pub fn lookupOwner(it: *Interp) usize {
+    var o = it;
+    while (o.parent) |p| {
+        if (p.parent == null) break;
+        o = p;
+    }
+    return @intFromPtr(o);
 }
 
 /// `socket -async` for a name that needs a resolver: the checks of the
@@ -571,13 +582,17 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
     // An answer in the cache needs no thread: the caller connects.
     var hit: std.ArrayList(sys.Addr) = .empty;
     if (cached(root, host, &src, &hit) != null) return null;
-    const started = dnsjob.start(host, src, root.hosts.dns_timeout_ms, p, local, my_addr) orelse return null;
+    const job = dnsjob.start(lookupOwner(it), host, src, root.hosts.dns_timeout_ms, p, local, my_addr) catch
+        return sysError(it, .{ .name = "EMFILE", .text = "too many open files" }, "couldn't open socket: ");
+    const started = job orelse return null;
     const c = chan.adopt(it, "sock", started.fd, true, true) catch |e| {
         sys.close(started.fd);
-        started.job.release();
+        started.job.abandon();
         return e;
     };
     c.kind = .socket;
+    // A new socket writes crlf, as in Tcl (io-17).
+    c.output = .crlf;
     c.connecting = true;
     c.dns_job = started.job;
     c.peer_host = try it.alloc().dupe(u8, host);
@@ -877,6 +892,8 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         const c = try chan.adopt(it, "sock", fd, true, true);
         c.kind = .socket;
+        // A new socket writes crlf, as in Tcl (io-17).
+        c.output = .crlf;
         c.connecting = is_async;
         if (is_async) {
             try keepLater(it, c, targets[k + 1 ..], p, mine, my_addr != null);

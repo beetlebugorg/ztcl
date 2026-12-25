@@ -453,7 +453,7 @@ fn joinWords(it: *Interp, args: []const Value) Error!?[]const Value {
     var n: usize = 0;
     for (args) |v| n += switch (v) {
         .list => |l| l.len,
-        .int, .double => 1,
+        .int, .double, .big => 1,
         .str, .tensor, .bytes, .series => return null,
     };
     if (n == 0) return null;
@@ -479,6 +479,7 @@ pub fn isBodyCommand(f: interp.NativeFn) bool {
     if (f == &cmdCatch or f == &cmdTry or f == &cmdEval or f == &cmdUplevel or f == &cmdApply or
         f == &cmdFor or f == &cmdWhile or f == &cmdForeach or f == &cmdLfilter or f == &cmdIf or f == &cmdSwitch or
         f == &@import("dict.zig").cmdDict or f == &more.cmdLsort or
+        f == &@import("child.zig").cmdInterp or f == &@import("child.zig").childCmd or
         f == &ns.cmdNamespace or ((comptime features.on("oo")) and f == &@import("oo.zig").objCmd)) return true;
     if ((comptime @import("sys.zig").channels) and f == &@import("chan.zig").cmdSource) return true;
     for (more_body) |m| if (m == f) return true;
@@ -1107,6 +1108,7 @@ fn sameValue(a: Value, b: Value) bool {
         .tensor => |x| b == .tensor and b.tensor == x,
         .bytes => |x| b == .bytes and b.bytes == x,
         .series => |x| b == .series and b.series == x,
+        .big => |x| b == .big and b.big == x,
     };
 }
 

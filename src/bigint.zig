@@ -1,12 +1,14 @@
 //! Integers above 64 bits.
 //!
-//! A big integer has no value kind of its own. It is a string with the
-//! canonical decimal text, and a script cannot see a difference. An
-//! integer that fits in 64 bits is always an `int`, so the fast paths
-//! of the interpreter stay as they were. Only an overflow comes here.
+//! A big integer of up to 1,024 bits has no value kind of its own. It is a
+//! string with the canonical decimal text. A longer result is a
+//! `value.Bigint`, which makes its text when something reads it (#2643). A
+//! script cannot see a difference. An integer that fits in 64 bits is
+//! always an `int`, so the fast paths of the interpreter stay as they
+//! were. Only an overflow comes here.
 //!
 //! Each operation reads the operands into `std.math.big.int.Managed`,
-//! computes the result, and writes the text. The memory of the
+//! computes the result, and makes its value. The memory of the
 //! operation goes through the counter of the interpreter and is free
 //! at the end. An operation uses steps in proportion to the square of
 //! the operand size, and a result has at most `max_bits` bits.
@@ -200,16 +202,41 @@ fn isCanonical(s: []const u8) bool {
 fn load(it: *Interp, v: Value) Error!Big {
     switch (v) {
         .int => |i| return Big.initSet(gpa(it), i) catch |e| return mem(e),
+        .big => |b| return unpack(gpa(it), b),
         // A list or a byte array can have the text of an integer.
         else => return (try parse(it, try it.str(v))) orelse it.fail(too_large, .{}),
     }
 }
 
-/// The value of a result: an `int` when it fits, or else the text.
+/// A copy of the limbs of `b` in `a`, which the caller frees.
+fn unpack(a: std.mem.Allocator, b: *const value.Bigint) std.mem.Allocator.Error!Big {
+    var m = try Big.initCapacity(a, b.limbs.len);
+    @memcpy(m.limbs[0..b.limbs.len], b.limbs);
+    m.setMetadata(b.positive, b.limbs.len);
+    return m;
+}
+
+/// The decimal text of `b`, in `a`.
+pub fn textOf(a: std.mem.Allocator, b: *const value.Bigint) std.mem.Allocator.Error![]const u8 {
+    var m = try unpack(a, b);
+    defer m.deinit();
+    return decimal(a, &m) catch return error.OutOfMemory;
+}
+
+/// The value of a result: an `int` when it fits, or else the text, or the
+/// binary form of a long one. The binary form pays the steps of its text
+/// here, because `Interp.str` cannot stop a script.
 fn finish(it: *Interp, b: *Big) Error!Value {
     if (b.fits(i64)) return .{ .int = b.toInt(i64) catch unreachable };
     if (b.bitCountAbs() > max_bits) return it.fail(too_large, .{});
     try charge(it, b.len());
+    if (b.bitCountAbs() > value.Bigint.min_bits) {
+        const n = try it.alloc().create(value.Bigint);
+        n.* = .{ .limbs = &.{}, .positive = b.isPositive(), .heap = it.alloc() };
+        const bytes = try it.alloc().dupe(u8, std.mem.sliceAsBytes(b.toConst().limbs));
+        n.limbs = std.mem.bytesAsSlice(std.math.big.Limb, bytes);
+        return .{ .big = n };
+    }
     return .{ .str = decimal(it.alloc(), b) catch |e| return mem(e) };
 }
 
@@ -309,6 +336,7 @@ test "decimal text equals the text of the standard library" {
 
 fn isNegative(it: *Interp, v: Value) Error!bool {
     if (v == .int) return v.int < 0;
+    if (v == .big) return !v.big.positive;
     const s = value.trimSpace(try it.str(v));
     return s.len > 0 and s[0] == '-';
 }
@@ -484,7 +512,7 @@ pub fn low64(it: *Interp, v: Value) Error!i64 {
 /// Null for another value.
 pub fn wide86(it: *Interp, v: Value) Error!?i64 {
     if (v.asInt()) |n| return n;
-    if (v == .double or !isIntegerText(try it.str(v))) return null;
+    if (v == .double or v == .big or !isIntegerText(try it.str(v))) return null;
     const hi = try compare(it, v, .{ .str = "18446744073709551615" });
     const lo = try compare(it, v, .{ .str = "-18446744073709551615" });
     if (hi == .gt or lo == .lt) return null;

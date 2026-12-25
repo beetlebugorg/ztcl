@@ -21,7 +21,7 @@ pub const main =
     \\       ztcl help [COMMAND]                           the usage, or the usage of a command
     \\       ztcl init [--library] NAME|PATH               write a new project
     \\       ztcl run [options] [--] [ARG...]              run the project of this folder
-    \\       ztcl test [FILE...]                           run the tests of the project of this folder
+    \\       ztcl test [--allow LIST] [FILE...]            run the tests of the project of this folder
     \\       ztcl env [-json | NAME ...]                   the settings of the host and of the build
     \\       ztcl code [SCRIPT | COMMAND ARG ...]          the tools of ztcl::code with short output
     \\       ztcl debug [options] script.tcl               run with probes and write a report
@@ -35,7 +35,7 @@ pub const main =
     \\       ztcl firmware [FILE.hex] [-port DEVICE]       upload to a board, or save its flash with -read
     \\       ztcl bench [options] [FILE ...]               run benchmarks
     \\       ztcl top [--json] PID|ADDRESS                 the threads of a program with --observe
-    \\       ztcl doc NAME | -all                          the synopsis and the options of a command
+    \\       ztcl doc NAME | -all                          the page of a command or of a module
     \\       ztcl bug [--print]                            start a bug report
     \\A subcommand prints its own usage: ztcl SUBCOMMAND --help
     \\

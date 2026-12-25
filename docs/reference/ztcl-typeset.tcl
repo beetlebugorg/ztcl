@@ -112,16 +112,16 @@ whole paragraph.
             type boolean
             default 1
             summary {Lets the breaker break a word at a hyphen of the patterns.}
-            description {The value `0` turns hyphenation off. The option does not read the other false values of Tcl: `no` keeps hyphenation on.}
-            example {lmap l [ztcl::typeset break "the typesetting program" -width 10 -hyphenate 0] {dict get $l text}} {the {typesetting program}}
-            noerrors {Each value other than 0 keeps hyphenation on.}
+            description {A false value, such as `0` or `no`, turns hyphenation off.}
+            example {lmap l [ztcl::typeset break "the typesetting program" -width 10 -hyphenate no] {dict get $l text}} {the {typesetting program}}
+            error {ztcl::typeset break "a" -width 9 -hyphenate maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
         }
         option -indent {
             value W
             type number
             default 0
             summary {The indent of the first line.}
-            description {The first line is shorter by W. Its `width` counts the indent, and the x positions of its words start at 0.}
+            description {The first line is shorter by W. Its `width` counts the indent, and the first word is at the x position W.}
             example {lmap l [ztcl::typeset break "aaa bbb" -width 9 -indent 3] {dict get $l text}} {aaa bbb}
             error {ztcl::typeset break "a" -width 9 -indent x} {expected number but got "x"} NONE
         }
@@ -245,6 +245,7 @@ bbb
 }
         error {ztcl::typeset svg "Hello world" -width 200} {svg needs -font} {ZTCL TYPESET VALUE}
         error {ztcl::typeset svg "Hello world" -width 200 -font nofont} {can not find font "nofont"} {ZTCL TYPESET HANDLE}
+        error {ztcl::typeset svg "a" -width 9 -font $font -bogus 1} {unknown option "-bogus": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang, -patterns, -leading, -family} {TCL LOOKUP INDEX option -bogus}
         error {ztcl::typeset svg "a" -width 0 -font $font} {-width must be more than 0} {ZTCL TYPESET VALUE}
         option -leading {
             value POINTS
@@ -430,12 +431,12 @@ bbb
     }
 
     subcommand epub {
-        synopsis {ztcl::typeset epub CHAPTERS ?-front FRONT?}
+        synopsis {ztcl::typeset epub CHAPTERS ?-front FRONT? ?-fonts FONTS?}
         summary {Writes a list of Markdown chapters as the bytes of an EPUB 3 archive.}
         description {
             Reads CHAPTERS, a list in the form of `book`: each chapter is a list of a name, a number, the Markdown text, and an optional dict of the path of each figure and the bytes of its file. Each block becomes an element of XHTML: a heading with its id, a paragraph, a code block in `pre`, a list, an aside with the class of its kind, a figure with its caption, and a table. A cross reference `[](#id)` is a link to the target, with the text of the target.
 
-            The archive has the entry `mimetype` first and stored, `META-INF/container.xml`, the package file `OEBPS/content.opf`, the navigation document `OEBPS/nav.xhtml` with each chapter and each heading of level 2 that has an id, one file `OEBPS/text/chN.xhtml` for each chapter, a style sheet, and the figures in `OEBPS/images/`. A cross reference to another chapter names its file. The same chapters give the same bytes.
+            The archive has the entry `mimetype` first and stored, `META-INF/container.xml`, the package file `OEBPS/content.opf`, the navigation document `OEBPS/nav.xhtml` with each chapter and each heading of level 2 that has an id, one file `OEBPS/text/chN.xhtml` for each chapter, a style sheet, the figures in `OEBPS/images/`, and the fonts of `-fonts` in `OEBPS/fonts/`. A cross reference to another chapter names its file. The same chapters give the same bytes.
         }
         returns {The bytes of the archive.}
         see {{ztcl::typeset book} {ztcl::typeset html}}
@@ -444,8 +445,21 @@ bbb
             summary {A list of chapters: {name number text ?images? ?kind?}.}
         }
         example {string range [ztcl::typeset epub {{One 1 "# One\n\nText."}}] 30 37} mimetype
-        error {ztcl::typeset epub} {wrong # args: should be "ztcl::typeset epub chapters ?-front dict?"} {TCL WRONGARGS}
+        error {ztcl::typeset epub} {wrong # args: should be "ztcl::typeset epub chapters ?-front dict? ?-fonts dict?"} {TCL WRONGARGS}
         error {ztcl::typeset epub {} -front {x 1}} {unknown front key "x"} {TCL LOOKUP INDEX {front key} x}
+        option -fonts {
+            value FONTS
+            type dict
+            summary {The font files of the faces, which go in the archive.}
+            description {
+                A dict from a face to the bytes of a font file: TrueType, OpenType, WOFF, or WOFF2. The faces are `serif`, `italic`, `bold`, and `bolditalic` for the text, `sans` and `sansbold` for headings, and `mono` and `monobold` for code. Each one is optional. With no font for the text, the headings, or the code, the reading program chooses one.
+
+                Each file goes in the archive whole and as it is, so use fonts whose license allows that.
+            }
+            example {string match "*url(fonts/serif.otf)*" [ztcl::typeset epub {{One 1 "Text."}} -fonts {serif OTTO}]} 1
+            error {ztcl::typeset epub {} -fonts {serif abc}} {the font of the face serif is no TrueType, OpenType, WOFF, or WOFF2 file} {ZTCL TYPESET VALUE}
+            error {ztcl::typeset epub {} -fonts {title x}} {unknown face "title": must be serif, italic, bold, bolditalic, sans, sansbold, mono, or monobold} {TCL LOOKUP INDEX face title}
+        }
         option -front {
             value FRONT
             type dict
@@ -529,7 +543,7 @@ bbb
             type dict
             summary {Changes the size of the page, the margins, and the sizes of the text.}
             description {
-                A dict with any of these keys, in points where a key is a size: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page, from 4 to 200), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `first_folio`, and `chapter_word`.
+                A dict with any of these keys, in points where a key is a size: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page, from 4 to 200), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `expansion` (the share of its width that a word of the text font can get wider or narrower to fill a line, 0 by default and at most 0.1; 0.02 is a good value), `first_folio`, and `chapter_word`.
             }
             example {dict get [ztcl::typeset markdown $doc "Hi" -fonts $fonts -style {size 12}] pages} 1
             error {ztcl::typeset markdown $doc "Hi" -fonts $fonts -style {bogus 1}} {unknown style key "bogus"} {TCL LOOKUP INDEX {style key} bogus}
@@ -553,7 +567,7 @@ bbb
         synopsis {ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT? ?-pdfa LEVEL?}
         summary {Lays out a list of Markdown chapters into new pages of a PDF document.}
         description {
-            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images? ?kind?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fifth element, `kind`, is `chapter` (the default) or `part`. A part is one page with "PART" and its number in roman numerals, and its text is the title of the part. The chapters after it are inside the part in the contents and in the bookmarks. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, and `g`. A figure with no file is a message. Each chapter starts on a new page, and the cross references work across the chapters. A link to the file of another chapter, such as `[text](two.md)`, or to a heading of it, `two.md#slug` or `#id`, goes to its place in the book with "(page N)" after its text. A link to nothing in the book is a message. A link outside the book shows its URL after its text when the text is not the URL. A heading never ends a page: it stays with the first lines after it. An unknown cross reference goes in `messages`.
+            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images? ?kind?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fifth element, `kind`, is `chapter` (the default) or `part`. A part is one page with "PART" and its number in roman numerals, and its text is the title of the part. The chapters after it are inside the part in the contents and in the bookmarks. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, `g`, and an `image` with a PNG or a JPEG in a `data:` address. A `style` sheet has rules for a tag or for one class, such as `.name { fill: #fff }`, and a `clip-path` takes the same shapes. A tag, an attribute, a color, or a rule that the page does not show is a message with the line, the file, and its name. A figure with no file is a message too. Each chapter starts on a new page, and the cross references work across the chapters. A link to the file of another chapter, such as `[text](two.md)`, or to a heading of it, `two.md#slug` or `#id`, goes to its place in the book with "(page N)" after its text. A link to nothing in the book is a message. A link outside the book shows its URL after its text when the text is not the URL. A heading never ends a page: it stays with the first lines after it. An unknown cross reference goes in `messages`.
 
             The options are the ones of `markdown`, `-front`, and `-pdfa`. `-front` is a dict with the keys `title`, `subtitle`, `author`, `publisher`, `edition`, and `notice`. With it, the book starts with 4 pages: the half title, a blank page, the title page, and the copyright page with the lines of `notice` at its foot. The style key `recto 1` starts each part and each chapter on a right-hand page (an odd folio), with a blank page before it when necessary. The book of ztcl (`book/build.tcl`) is made with this command.
         }

@@ -638,6 +638,17 @@ fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, shown: ?[]c
         .arr => |m| {
             if (interp.elemOrDefault(m, i)) |v| return v;
             if (shown) |l| return it.readFail(.lookup, l, "can't read \"{s}\": no such variable", .{l});
+            if (t.env != null) {
+                // The names of the environment of Windows have no case, so
+                // env(windir) finds WINDIR there, as in Tcl (cmdAH-25.3.1).
+                if (comptime @import("builtin").os.tag == .windows) {
+                    var iter = m.iterator();
+                    while (iter.next()) |kv| if (std.ascii.eqlIgnoreCase(kv.key_ptr.*, i)) return kv.value_ptr.*;
+                }
+                // A name that the environment does not have is no variable,
+                // as the trace of `env` says in Tcl (env-11.0).
+                return it.readFail(.read, name, "can't read \"{s}({s})\": no such variable", .{ name, i });
+            }
             return it.readFail(.read, name, "can't read \"{s}({s})\": no such element in array", .{ name, i });
         },
         .val => return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": variable isn't array", .{ name, i }),
@@ -698,10 +709,16 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
             .arr => {},
             .val => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}({s})\": variable isn't array", .{ name, i }),
         }
-        const gop = try t.inner.arr.getOrPut(it.alloc(), i);
-        if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, i);
-        gop.value_ptr.* = v;
-        if (t.env) |fam| try @import("envshare.zig").wrote(it, fam, i, v);
+        try interp.setElem(t.inner.arr, it.alloc(), i, v);
+        if (t.env) |fam| {
+            // Windows keeps no variable with an empty name or an empty
+            // value, so such a write unsets the element, as in Tcl there
+            // (env-5.5, env-11.0).
+            const windows = comptime @import("builtin").os.tag == .windows;
+            if (windows and (i.len == 0 or (try it.str(v)).len == 0)) {
+                _ = try unsetElem(it, t, name, i, false);
+            } else try @import("envshare.zig").wrote(it, fam, i, v);
+        }
     } else {
         if (t.inner == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{name});
         const old = t.inner;
@@ -1080,7 +1097,7 @@ fn varInfo(it: *Interp, name: []const u8, old_form: bool) Error!Value {
         // As in Tcl 8.6, `trace vinfo` shows each trace, also one from
         // `trace add`, with the letters of its operations.
         const ops: Value = if (old_form) .{ .str = try oldLetters(it, tr.ops) } else try opsList(it, tr.ops);
-        try out.append(a, try value.newList(a, &.{ ops, tr.cmd }));
+        try out.append(a, try value.newList(a, &.{ ops, .{ .str = try it.str(tr.cmd) } }));
     }
     return value.wrapList(a, out.items);
 }
@@ -1641,7 +1658,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         var out: std.ArrayList(Value) = .empty;
         for (if (k == .command) t.cmds.items else t.execs.items) |tr| {
             if (tr.target != null) continue;
-            try out.append(a, try value.newList(a, &.{ try cmdOpsList(it, tr.ops, k == .execution), tr.cmd }));
+            try out.append(a, try value.newList(a, &.{ try cmdOpsList(it, tr.ops, k == .execution), .{ .str = try it.str(tr.cmd) } }));
         }
         return value.wrapList(a, out.items);
     }

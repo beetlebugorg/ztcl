@@ -47,6 +47,7 @@ const bin_pages = 64;
 const bin_limit = (8 << 20) / page;
 var top: usize = 0;
 var end: usize = 0;
+var first: usize = 0;
 /// The bytes that the heap gave out and did not get back, and the most.
 pub var used: usize = 0;
 pub var peak: usize = 0;
@@ -71,6 +72,12 @@ fn leave(locked: bool) void {
 pub fn init(start: usize, stop: usize) void {
     top = std.mem.alignForward(usize, start, page);
     end = stop & ~(page - 1);
+    first = top;
+}
+
+/// The bytes that no block has. They can be in many pieces.
+pub fn left() usize {
+    return (end - first) -| used;
 }
 
 /// The highest address that the heap used.
@@ -116,9 +123,16 @@ fn takeRun(n: usize) ?usize {
         }
         return at;
     }
-    if (end - top < n * page) return null;
-    const at = top;
-    top += n * page;
+    // The last run can go on into the memory that no run used yet.
+    var last: ?*?*Run = null;
+    prev = &runs;
+    while (prev.*) |r| : (prev = &r.next) if (r.next == null and @intFromPtr(r) + r.pages * page == top) {
+        last = prev;
+    };
+    const at = if (last) |l| @intFromPtr(l.*.?) else top;
+    if (end - at < n * page) return null;
+    if (last) |l| l.* = null;
+    top = at + n * page;
     return at;
 }
 
@@ -300,9 +314,17 @@ fn allocRaw(_: *anyopaque, len: usize, a: Alignment, _: usize) ?[*]u8 {
         peak = @max(peak, used);
         return @ptrCast(f);
     }
-    if (a.toByteUnits() > page) return null;
     const n = pagesOf(len);
-    const at = takePages(n) orelse return null;
+    const at = if (a.toByteUnits() <= page) takePages(n) orelse return null else blk: {
+        // The pages before and after the aligned block go back at once.
+        const more = a.toByteUnits() / page - 1;
+        const from = takePages(n + more) orelse return null;
+        const to = a.forward(from);
+        const before = (to - from) / page;
+        if (before > 0) putPages(from, before);
+        if (before < more) putPages(to + n * page, more - before);
+        break :blk to;
+    };
     used += n * page;
     peak = @max(peak, used);
     return @ptrFromInt(at);
@@ -386,8 +408,17 @@ test "the page runs never overlap, and all of them join again" {
         }
     }
     for (held) |h| if (h) |b| allocator.free(b);
+    // Blocks aligned to more than a page
+    var wide: [3][]align(256 << 10) u8 = undefined;
+    for (&wide) |*w| w.* = try allocator.alignedAlloc(u8, .fromByteUnits(256 << 10), 256 << 10);
+    for (wide, 0..) |w, i| @memset(w, @intCast(i));
+    for (wide, 0..) |w, i| {
+        try std.testing.expect(@intFromPtr(w.ptr) % (256 << 10) == 0 and w[0] == i and w[w.len - 1] == i);
+    }
+    for (wide) |w| allocator.free(w);
     try std.testing.expectEqual(@as(usize, 0), used);
     // The whole memory is free again: one block of nearly all of it fits.
+    try std.testing.expectEqual(size, left());
     const all = try allocator.alloc(u8, size - page);
     allocator.free(all);
 }

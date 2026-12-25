@@ -168,6 +168,47 @@ test "a link to a variable of a deleted namespace or array fails a write, as in 
     try std.testing.expectEqualStrings("1 {can't set \"foo\": upvar refers to variable in deleted namespace} {1 {can't set \"y\": upvar refers to element in deleted array}} y 1", try it.str(got));
 }
 
+test "an unset traced variable leaves no entry, unless its trace set it again" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set warm 1; trace add variable warm write list; unset warm");
+    const before = it.global.vars.items.len;
+    _ = try it.eval(
+        \\for {set i 0} {$i < 200} {incr i} {
+        \\    set ::t$i 1
+        \\    trace add variable ::t$i {write unset} list
+        \\    unset ::t$i
+        \\}
+        \\unset i
+    );
+    try std.testing.expectEqual(before, it.global.vars.items.len);
+    const again = try it.eval(
+        \\proc back args {set ::x 5}
+        \\set x 1; trace add variable x unset back; unset x
+        \\proc link {} {upvar #0 z l; trace add variable ::z write list; unset ::z; set l 9; set ::z}
+        \\set z 1; list $x [link]
+    );
+    try std.testing.expectEqualStrings("5 9", try it.str(again));
+}
+
+test "a write trace that unsets its own variable, and sets it again, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\set x 1; trace add variable x write {apply {args {unset ::x; for {set i 0} {$i < 9} {incr i} {set ::n$i v}}}}
+        \\lappend r [set x 2] [info exists x] [set x 3] [trace info variable x]
+        \\set y 1; trace add variable y write {apply {args {unset ::y; set ::y 7}}}
+        \\lappend r [set y 2] $y
+        \\proc t args {unset ::z; set ::z 8; trace add variable ::z write u}
+        \\proc u args {lappend ::log $args}
+        \\set z 1; trace add variable z write t
+        \\lappend r [set z 2] [set z 5] $log
+    );
+    try std.testing.expectEqualStrings("{} 0 3 {} 7 7 8 5 {{z {} write}}", try it.str(got));
+}
+
 test "an unset global variable leaves no entry, unless a link or a declaration names it (ztcl#2460)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -209,6 +250,40 @@ test "an unset global variable leaves no entry, unless a link or a declaration n
         \\set ::t::e 1; lappend r [ex]
         \\coroutine co apply {{} { upvar #0 ::t::c v; yield; set v 1 }}
         \\set ::t::c 0; unset ::t::c; co; lappend r $::t::c
+    )));
+}
+
+test "an unset through a link, and of an array with a link to an element, leaves no entry (ztcl#2627)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval(
+        \\proc up {n} { upvar #0 $n d; set d(x) 1; unset d }
+        \\proc gl {n} { global $n; set ${n}(x) 1; unset $n }
+        \\proc sc {n} { upvar #0 $n d; set d 1; unset d }
+        \\proc el {n} { upvar #0 ${n}(x) e; set e 1; unset ::$n }
+        \\proc en {n} { upvar #0 ${n}(x) e; set e 1 }
+        \\namespace eval ::t { variable declared }
+        \\up w1; gl w2; sc w3; el w4; en w5; unset w5
+    );
+    const before = it.global.vars.items.len;
+    // Each kind leaves up to half of the entries until the next sweep.
+    _ = try it.eval(
+        \\foreach p {up gl sc el} { for {set i 0} {$i < 400} {incr i} { $p ::t::$p$i } }
+        \\for {set i 0} {$i < 400} {incr i} { en ::t::en$i; unset ::t::en$i }
+    );
+    try std.testing.expect(it.global.vars.items.len < before + 2 * 128);
+    // A link that lives keeps its variable through a sweep, and so does a
+    // declaration.
+    try std.testing.expectEqualStrings("7 7 1 {} 0", try it.str(try it.eval(
+        \\proc live {} {
+        \\    upvar #0 ::t::kept k ::t::arr(x) e
+        \\    set k 1; set e 1; unset k
+        \\    for {set i 0} {$i < 2000} {incr i} { up ::t::z$i }
+        \\    set k 7; set e 7
+        \\    list [set ::t::kept] [set ::t::arr(x)]
+        \\}
+        \\list {*}[live] [llength [info vars ::t::declared]] [info vars ::t::z*] [info exists ::t::declared]
     )));
 }
 

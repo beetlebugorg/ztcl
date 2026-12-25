@@ -143,6 +143,18 @@ var flush_each = false;
 /// checks the list in CI).
 extern "kernel32" fn SetDefaultDllDirectories(flags: u32) callconv(.winapi) i32;
 
+/// The runtime of `ztcl build --strip` writes a panic as one line with no
+/// stack trace. It is stripped, so a trace has no names, and the code that
+/// reads the debug information is about 150 KB (ztcl#1389).
+pub const panic = std.debug.FullPanic(if (tcl.app_only) shortPanic else std.debug.defaultPanic);
+
+fn shortPanic(msg: []const u8, _: ?usize) noreturn {
+    @branchHint(.cold);
+    const w = &std.debug.lockStderr(&.{}).file_writer.interface;
+    w.print("panic: {s}\n", .{msg}) catch {};
+    std.process.abort();
+}
+
 pub fn main(init: std.process.Init) !void {
     if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
     if (comptime tcl.app_only) return appMain(init);
@@ -199,7 +211,7 @@ fn appMain(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     host_io = init.io;
     host_preopens = init.preopens;
-    _ = tcl.wasmGuardPages();
+    _ = tcl.wasmGuardPagesAtFirstUse();
     const args = try init.minimal.args.toSlice(arena);
     if (tcl.buildnative.payloadRange()) |r| return runApp(init, args, r.off, r.len);
     std.debug.print("{s}: this runtime runs only the program that ztcl build puts in it\n", .{if (args.len > 0) args[0] else "ztcl"});
@@ -837,7 +849,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
                 if (comptime chan_ok) {
                     _ = tcl.sys.write(2, msg);
                     _ = tcl.sys.write(2, "\n");
-                    tcl.caphint.show(tcl.caphint.lineFor(a, host.gpa, msg, it.capabilities, .tclsh));
+                    tcl.caphint.show(tcl.caphint.lineOf(it, a, host.gpa, msg, .tclsh));
                 }
                 traceOut(it, file.?, msg);
                 leave(it, 1);
@@ -959,6 +971,10 @@ fn mainStack(it: *tcl.Interp) void {
     };
 }
 
+/// The capabilities that reach files. With one of them and no root folder,
+/// `ztcl` and a program of `ztcl build` use the paths of the host.
+const host_file_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
+
 pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !void {
     host = h;
     const arena = h.arena;
@@ -990,7 +1006,14 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     };
     const z = &it.vfs.mounts.items[0].z;
     const m_entry = z.find(bn.manifest_name) orelse return error.NoManifest;
-    const m = try bn.Manifest.parse(arena, try z.extract(arena, m_entry));
+    const m = bn.Manifest.parse(arena, try z.extract(arena, m_entry)) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadManifest => {
+            try out.print("{s}: the manifest of the program is not valid\n", .{exe});
+            out.flush() catch {};
+            h.exit(70);
+        },
+    };
     const bits = (tcl.interp.Capability.parse(m.allow) orelse 0) | @backingInt(tcl.interp.Capability.embedded);
     it.hosts.clock = h.clock;
     it.hosts.event = h.event;
@@ -1014,23 +1037,19 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
             };
         } else if (m.root) |r| {
             try tcl.fsroot.setRoot(&it, r);
-        } else if (bits & @backingInt(tcl.interp.Capability.file) != 0) {
+        } else if (bits & host_file_bits != 0) {
             // A program gets host mode (#122), as the `ztcl` program does.
             tcl.fsroot.setHost(&it) catch {};
         }
     }
     try it.setTclVersion(m.tcl);
-    // The environment of each program of `exec` (the key exec_env of a
-    // project), as --exec-env gives one: the variables of the list, and
-    // no other (ztcl#1372). It goes in before `exec` does.
-    if (comptime @hasField(@TypeOf(it.hosts.exec), "env_given")) if (m.exec_env) |names| {
-        it.hosts.exec.env = try bn.listedEnv(arena, h.env_pairs, names);
-        it.hosts.exec.env_given = true;
-    };
+    // The keys exec_timeout and exec_env of a project (ztcl#1370,
+    // ztcl#1372), before the capability exec.
+    try tcl.runcmd.applyExec(&it, arena, m.exec_timeout, m.exec_env, h.env_pairs);
     try it.allow(bits);
     // The commands in Rust or Go that `ztcl build` linked in (ztcl#2379).
     if (comptime tcl.native_ext.on) try tcl.native_ext.register(&it);
-    // The network policy of the key `net` of a project (`ztcl run`).
+    // The network policy of the key `net` of a project.
     if (m.net.len > 0) it.hosts.net = (try tcl.sock.parsePolicy(arena, m.net)) orelse {
         try out.print("{s}: a bad net line in the manifest: \"{s}\"\n", .{ exe, m.net });
         out.flush() catch {};
@@ -1078,7 +1097,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
         _ = it.eval(try it.str(cmd)) catch |e| {
             // The capability that the program was built without (caphint.zig).
             const msg = if (e == error.TclError) it.str(it.result) catch "" else "";
-            tclshError(&it, e, tcl.caphint.lineFor(a, h.gpa, msg, it.capabilities, .built));
+            tclshError(&it, e, tcl.caphint.lineOf(&it, a, h.gpa, msg, .built));
         };
     }
     leave(&it, 0);
@@ -1106,6 +1125,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "firmware", @import("firmware.zig").usage },
         .{ "runtime", tcl.runtimecmd.usage },
         .{ "sdk", tcl.sdkcmd.usage },
+        .{ "doc", tcl.doccmd.usage },
         .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
         .{ "bench", tcl.benchcmd.usage },
         .{ "top", tcl.topcmd.usage },
@@ -1152,7 +1172,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     host_io = io;
     // The program, not the library, turns on the guard pages of the
     // memories of WebAssembly: they install a signal handler.
-    _ = tcl.wasmGuardPages();
+    _ = tcl.wasmGuardPagesAtFirstUse();
     var args = try init.minimal.args.toSlice(arena);
     host_preopens = init.preopens;
     // A program with the name ztclsh looks, so that the `ztcl` program
@@ -1360,7 +1380,8 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         return runPayload(&h, "ztcl run", p.payload);
     }
     // `ztcl test` runs the test files of the project of this folder, each
-    // in a new interpreter with no capability (`testcmd.zig`).
+    // in a new interpreter with the capabilities of `test_allow` and of
+    // `--allow`, and with none by default (`testcmd.zig`).
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "test")) {
         var out_buf: [1 << 16]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
@@ -1368,7 +1389,12 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
         const words = try arena.alloc([]const u8, args.len - 2);
         for (args[2..], words) |w, *d| d.* = w;
-        const status = try tcl.testcmd.run(io, init.gpa, arena, Io.Dir.cwd(), words, &out_w.interface, &err_w.interface);
+        var in_buf: [4096]u8 = undefined;
+        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        const h = nativeHost(init, words, &out_w.interface, &in_r.interface);
+        var q = asker(&h, io, &err_w.interface, arena);
+        q.cmd = "ztcl test";
+        const status = try tcl.testcmd.run(io, init.gpa, arena, Io.Dir.cwd(), words, &out_w.interface, &err_w.interface, q, .{ .ctx = &h, .allow = testCaps, .env = h.env_pairs });
         out_w.interface.flush() catch {};
         err_w.interface.flush() catch {};
         if (status != 0) std.process.exit(status);
@@ -1410,35 +1436,13 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         return;
     }
     // `ztcl version -m FILE` gives the manifest of a program of `ztcl
-    // build`: its Tcl release, its capabilities, and its scripts.
+    // build` (`buildcmd.versionCmd`).
     if (setup == null and args.len >= 2 and std.mem.eql(u8, args[1], "version")) {
         var out_buf: [4096]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
-        const out = &out_w.interface;
-        defer out.flush() catch {};
-        if (args.len != 4 or !std.mem.eql(u8, args[2], "-m")) {
-            try out.print("usage: ztcl version ?-m FILE?\n", .{});
-            out.flush() catch {};
-            std.process.exit(64);
-        }
-        const path: []const u8 = args[3];
-        // At most 4 GiB, or the largest size of a 32-bit target.
-        const bin = Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(std.math.cast(usize, 4 << 30) orelse std.math.maxInt(usize))) catch |e| {
-            try out.print("{s}: cannot read the file: {s}\n", .{ path, @errorName(e) });
-            out.flush() catch {};
-            std.process.exit(1);
-        };
-        const text = tcl.buildnative.describeProgram(arena, bin) catch |e| {
-            const why = switch (e) {
-                error.NotProgram => "the file is not a program of ztcl build",
-                error.BadPayload => "the payload of the program has no manifest that ztcl reads",
-                error.OutOfMemory => "out of memory",
-            };
-            try out.print("{s}: {s}\n", .{ path, why });
-            out.flush() catch {};
-            std.process.exit(1);
-        };
-        try out.print("{s}: a program of ztcl build\n{s}", .{ path, text });
+        const status = try @import("buildcmd.zig").versionCmd(io, arena, args[2..], &out_w.interface);
+        out_w.interface.flush() catch {};
+        if (status != 0) std.process.exit(status);
         return;
     }
     // `ztcl lsp`: a language server on stdin and stdout. It never runs a file.
@@ -1454,32 +1458,17 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         const code = try tcl.lsp.serve(init.gpa, io, &in_r.interface, &out_w.interface);
         std.process.exit(code);
     }
-    // `ztcl doc NAME` prints the reference of a command from the table in
-    // the program, and `ztcl doc -all` lists each command.
+    // `ztcl doc NAME` prints the page of a command or of a module, and
+    // `ztcl doc -all` lists the names (doccmd.zig).
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "doc")) {
         var out_buf: [8192]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
-        const out = &out_w.interface;
-        const reference = "https://beetlebug.org/ztcl/reference/";
-        if (args.len != 3 or (args[2].len > 0 and args[2][0] == '-' and !std.mem.eql(u8, args[2], "-all"))) {
-            try out.print("usage: ztcl doc NAME | -all\n", .{});
-            out.flush() catch {};
-            // --help and -h are a request for the usage (ztcl#2391).
-            std.process.exit(if (args.len == 3 and tcl.usage.isHelp(args[2])) 0 else 64);
-        }
-        if (std.mem.eql(u8, args[2], "-all")) {
-            for (try tcl.reftable.allNames(arena)) |n| try out.print("{s}\n", .{n});
-            out.flush() catch {};
-            return;
-        }
-        const text = try tcl.reftable.page(arena, args[2]) orelse {
-            try out.print("ztcl doc: no entry for {s}. ztcl doc -all lists each command.\n", .{args[2]});
-            out.flush() catch {};
-            std.process.exit(1);
-        };
-        try out.print("{s}\nThe full page with the description and the examples: {s}\n", .{ text, reference });
-        out.flush() catch {};
-        return;
+        var err_buf: [1024]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        const code = try tcl.doccmd.run(io, arena, init.environ_map, args[2..], &out_w.interface, &err_w.interface);
+        out_w.interface.flush() catch {};
+        err_w.interface.flush() catch {};
+        std.process.exit(code);
     }
     if (args.len > 1 and std.mem.eql(u8, args[1], "compile") and isPointCompile(args[2..])) {
         var out_buf: [4096]u8 = undefined;
@@ -2321,7 +2310,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 try out.print("{s}:{d}: {s}\n", .{ arg, fileLine(&it, e), msg });
                 // A command of a capability that is off: the flag that
                 // turns it on (caphint.zig).
-                if (e == error.TclError) if (tcl.caphint.lineFor(arena, h.gpa, msg, it.capabilities, .script)) |line| {
+                if (e == error.TclError) if (tcl.caphint.lineOf(&it, arena, h.gpa, msg, .script)) |line| {
                     try out.print("{s}\n", .{line});
                 };
                 out.flush() catch {};
@@ -2433,9 +2422,20 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, asked: u64, root: ?[]const u8) !vo
     }
     // The files of the host, as in tclsh, unless --root came first. A
     // --root after this turns the jail on.
-    const fs_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
-    if (root == null and bits & fs_bits != 0 and !it.fs.host and it.fs.ro.len == 0) tcl.fsroot.setHost(it) catch {};
+    if (root == null and bits & host_file_bits != 0 and !it.fs.host and it.fs.ro.len == 0) tcl.fsroot.setHost(it) catch {};
     if (it.fs.host) hostInfo(it, h);
+}
+
+/// Turns on the capabilities `bits` of a test file of `ztcl test`
+/// (`testcmd.Grants`), as `--allow` does. The command `clock` is on by
+/// default: with no capability `clock` in `bits` it keeps the clock of the
+/// library (`hostclock.zig`), with no local zone.
+fn testCaps(ctx: *const anyopaque, it: *tcl.Interp, bits: u64) anyerror!void {
+    const h: *const Host = @ptrCast(@alignCast(ctx));
+    it.hosts.env = h.env_pairs;
+    const before = it.hosts.clock;
+    try allowCaps(it, h, bits, null);
+    if (bits & @backingInt(tcl.interp.Capability.clock) == 0) it.hosts.clock = before;
 }
 
 /// Host mode gives the real path of the `ztcl` program and the real values of

@@ -171,6 +171,16 @@ check tclos-sd core -needs {qemu-system-aarch64} {
     ztcl tools/tclos/qemu-sd.tcl [file join $out tclos pizero2w kernel8.img]
 }
 
+# A program for Linux on core 2 of the Tcl OS gets its memory, and gives it
+# back, in QEMU raspi3ap (tools/tclos/qemu-linux.tcl, 60 seconds at most).
+check tclos-linux core -needs {qemu-system-aarch64} {
+    set out [dev::path .dev out tclos-linux]
+    step "build the image"
+    zig build tclos -Dtclos-linux-test=true -Dtclos-qemu-exit=true -p $out
+    step "run the program in it"
+    ztcl tools/tclos/qemu-linux.tcl [file join $out tclos pizero2w kernel8.img]
+}
+
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {
@@ -239,6 +249,27 @@ check unit-tclsh core {
 # The unit tests with the precise GC.
 check unit-gc core {
     zigTests [zig build test -Dgc-precise=true --summary all]
+}
+
+# A getOrPut makes an entry with an undefined value. A `try` before the value is
+# set leaves that entry in the table when the memory ends, and a later walk reads
+# it (ztcl#2613). The tables of the files in `gone` are dropped with the error.
+check getorput core {
+    set gone {compact.zig markdown/block.zig search/read.zig search/segment.zig}
+    foreach f [split [exec git ls-files src] \n] {
+        if {![string match *.zig $f] || [string range $f 4 end] in $gone} continue
+        set lines [split [dev::read $f] \n]
+        for {set i 0} {$i < [llength $lines]} {incr i} {
+            if {![regexp {const (\w+) = .*getOrPut\w*\(} [lindex $lines $i] - g]} continue
+            for {set k [expr {$i + 1}]} {$k < $i + 12} {incr k} {
+                set l [lindex $lines $k]
+                if {[regexp {\m(errdefer|catch|test|t\.expect|testing)\M} $l]} break
+                if {[regexp {\mtry\M} $l]} {case $f:[expr {$k + 1}] fail "a try before the value of $g is set"; break}
+                if {[string match "*$g.value_ptr.\\* =*" $l]} break
+            }
+        }
+    }
+    case "each getOrPut" ok
 }
 
 # The unit tests in a build with no JIT.

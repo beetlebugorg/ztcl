@@ -3,7 +3,7 @@
 #
 # The basic checks of a branch, with no compile (ztcl#2408). The lander
 # runs them on the range BASE..TIP after the merge of the branch into main;
-# the hourly gate compiles and tests main.
+# the full run of CI each night compiles and tests main.
 #
 # Each check is a row of a table: its name, the repositories that it
 # applies to (* for each), and a body that gets the dict `c` (repo, dir,
@@ -264,9 +264,40 @@ dev::lander::rule zigfmt * {
     return [expr {$bad ? "zig fmt" : ""}]
 }
 
+# True when the range adds a line of code inside a test block of a Zig
+# file of src/: a new check in a test that is already there. A blank
+# line and a comment do not count.
+proc dev::lander::changesTestBlock {c} {
+    foreach f [files $c AM] {
+        if {![regexp {^src/.*\.zig$} $f]} continue
+        # The numbers of the added lines in the file of the tip.
+        set rows [dict create]
+        foreach l [split [git $c diff -U0 [dict get $c base] [dict get $c tip] -- $f] \n] {
+            if {![regexp {^@@ -\S+ \+(\d+)(?:,(\d+))? @@} $l -> start n]} continue
+            if {$n eq ""} { set n 1 }
+            for {set i $start} {$i < $start + $n} {incr i} { dict set rows $i 1 }
+        }
+        if {![dict size $rows]} continue
+        # A block `test ... {` ends at the line "}" with its indent.
+        set end ""
+        set i 0
+        foreach l [split [git $c show [dict get $c tip]:$f] \n] {
+            incr i
+            if {$end eq ""} {
+                if {[regexp {^(\s*)test\M[^\{]*\{\s*$} $l -> indent]} { set end "$indent\}" }
+                continue
+            }
+            if {[string trimright $l] eq $end} { set end ""; continue }
+            set t [string trim $l]
+            if {[dict exists $rows $i] && $t ne "" && ![string match //* $t]} { return 1 }
+        }
+    }
+    return 0
+}
+
 dev::lander::rule test * {
     # A change of src/ comes with a test: a test file, a new test block,
-    # or a line "No-test: REASON".
+    # a new line of code in a test block, or a line "No-test: REASON".
     if {![needsTestAndDocs $c]} { return "" }
     if {[hasLine $c No-test]} { return "" }
     foreach f [files $c] {
@@ -275,6 +306,7 @@ dev::lander::rule test * {
     foreach l [added $c {src/*.zig} {src/**/*.zig}] {
         if {[regexp {^\s*test "} $l]} { return "" }
     }
+    if {[changesTestBlock $c]} { return "" }
     return "no test"
 }
 

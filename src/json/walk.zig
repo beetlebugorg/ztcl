@@ -132,11 +132,11 @@ pub fn Walk(comptime kind: build.Kind, comptime Self: type) type {
             if (kind == .validate and !p.s.isScalar()) return Value.empty;
             if (p.s.plainString(at)) |end| {
                 if (kind == .validate) return Value.empty;
-                return .{ .str = in[start..end] };
+                return p.piece(in[start..end]);
             }
             var i = findQuoteOrBackslash(in, start);
             if (i >= in.len) return p.err(in.len, "unclosed string");
-            if (in[i] == '"') return .{ .str = in[start..i] };
+            if (in[i] == '"') return if (kind == .validate) Value.empty else p.piece(in[start..i]);
             // A string with escapes.
             var out: std.ArrayList(u8) = .empty;
             const a = p.it.alloc();
@@ -243,7 +243,7 @@ pub fn Walk(comptime kind: build.Kind, comptime Self: type) type {
             }
             if (kind == .validate) return Value.empty;
             const text = in[at..i];
-            if (p.opts.number_text or p.opts.typed) return .{ .str = text };
+            if (p.opts.number_text or p.opts.typed) return p.piece(text);
             if (!float) {
                 if (int_digits <= 19) {
                     if (neg) {
@@ -251,7 +251,7 @@ pub fn Walk(comptime kind: build.Kind, comptime Self: type) type {
                     } else if (mant <= std.math.maxInt(i64)) return .{ .int = @intCast(mant) };
                 }
                 // A big integer: the decimal text, which is canonical.
-                return .{ .str = text };
+                return p.piece(text);
             }
             const e10 = exp - @as(i64, @intCast(frac));
             if (digits <= 19 and mant <= (1 << 53) and e10 >= -22 and e10 <= 22) {

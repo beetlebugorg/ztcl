@@ -102,7 +102,7 @@ $ ./look
 |---|---|
 | `--allow LIST` | The capabilities of the program, with the names of `ztcl --allow` (see [Limits and capabilities](limits.md)). `embedded` is always on. |
 | `--read-only A,B` | The host folders that `file` and channels read at run time, and nothing else: each write and each other path gives "permission denied" ([Limits](limits.md#read-only-folders)). Linux and macOS. |
-| `--root PATH` | The root folder of `file` and channels at run time, a jail that `..` and symlinks cannot leave. Without it, a program with `file` uses the real paths of the host, as the `ztcl` program does. |
+| `--root PATH` | The root folder of `file` and channels at run time, a jail that `..` and symlinks cannot leave. Without it, a program with `file` or `channels` uses the real paths of the host, as the `ztcl` program does. |
 | `--threads N` and the other limit flags of threads | The limits of the threads of the program, with the meaning of the flags of `ztcl` (see [Threads](threads.md)). They go into the manifest as one `limits` line, and the program starts with them. |
 | `--no-jit` | Turns the JIT off. The JIT is on by default on a target with a JIT. |
 | `--aot` | Compiles the procs to machine code in the runtime, with the JIT off for the rest (see [Compiled code](#compiled-code)). |
@@ -114,7 +114,7 @@ $ ./look
 
 ## Compiled code
 
-`--aot` compiles the procs of the program to machine code at build time. The code goes into the code region of the runtime, a part of its text segment, so the program needs no executable memory at run time: it has no page that is writable and executable, and on macOS no `MAP_JIT`. The runtime must be a build of `zig build -Daot-region` for the CPU and the system of the computer that runs `ztcl build`. The `ztcl` of such a build is its own runtime:
+`--aot` compiles the procs of the program to machine code at build time. The code goes into the code region of the runtime, a part of its text segment, so the program needs no executable memory at run time: it has no page that is writable and executable, and on macOS no `MAP_JIT`, until it loads a WebAssembly module: the engine of `ztcl::wasm` reserves its region for JIT code with the first module, and not at the start of the program. The runtime must be a build of `zig build -Daot-region` for the CPU and the system of the computer that runs `ztcl build`. The `ztcl` of such a build is its own runtime:
 
 `fib.tcl`:
 

@@ -33,6 +33,16 @@ const testing = std.testing;
 
 pub const std_options: std.Options = .{ .logFn = log };
 
+/// True when the allocator of the tests keeps the call stack of each
+/// allocation, which a leak or a double free prints. On macOS Zig walks a
+/// stack with the DWARF data of the program, and that was most of the time
+/// of the tests, so it keeps none there. ZTCL_TEST_STACKS=1 brings them
+/// back. A test that fails names its line in both cases.
+fn keepsStacks(environ: std.process.Environ) bool {
+    if (!builtin.os.tag.isDarwin()) return std.debug.sys_can_stack_trace and builtin.mode == .debug;
+    return environ.getPosix("ZTCL_TEST_STACKS") != null;
+}
+
 var log_err_count: usize = 0;
 var fba_buffer: [8192]u8 = undefined;
 var fba: std.heap.FixedBufferAllocator = .init(&fba_buffer);
@@ -136,6 +146,12 @@ const slow = [_]struct { []const u8, u32 }{
     .{ "jit.tests.test.jit: compiled code with a collection at each allocation", 2815 },
     .{ "jit.tests.test.the compute limit bounds the CPU time of each step: scripts 9 to 16", 2360 },
     .{ "audio.cmd.test.audio pattern: each beat at 120 BPM is a multiple of 24,000 frames after 10 minutes", 2147 },
+    .{ "fetch.tests.test.ztcl::fetch get: the lines of a reply that are no data have a limit", 2090 },
+    .{ "fetch.tests.test.ztcl::fetch get: -timeout and -idle end a request to a server that sends nothing", 1770 },
+    .{ "exec_tests.test.ztcl::process wait: the end and the peak memory of a background process", 1710 },
+    .{ "fetch.tests.test.ztcl::fetch get: -timeout and -idle end the handshake of https", 1000 },
+    .{ "fetch.liar_tests.test.ztcl::fetch get: a reply with no end stops at a limit", 5000 },
+    .{ "fetch.liar_tests.test.ztcl::fetch extract: 200,000 empty folders, and two files with one name", 4000 },
     .{ "tests.test.the memory limit stops a script at the same point when the allocator grows a block in place or copies it", 2044 },
     .{ "audio.cmd.test.audio pattern: a tempo change at a frame keeps the position, and the beats stay exact", 1960 },
     .{ "tests.test.the pages of a ztcl::vt terminal count toward the memory limit", 1705 },
@@ -190,6 +206,7 @@ fn begin(init: std.process.Init.Minimal) void {
     testing.allocator_instance = .init(std.heap.page_allocator, .{
         .canary = 0xc3a701ba,
         .check_write_after_free = true,
+        .stack_trace_frames = if (keepsStacks(init.environ)) 7 else 0,
     });
     testing.io_instance = .init(testing.allocator, .{
         .argv0 = .init(init.args),

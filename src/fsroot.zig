@@ -250,7 +250,7 @@ fn heldPath(a: std.mem.Allocator, fd: i32) ?[]const u8 {
     }
     var link: [40]u8 = undefined;
     const l = std.fmt.bufPrintSentinel(&link, "/proc/self/fd/{d}", .{fd}, 0) catch return null;
-    const n = linux.readlink(l, &buf, buf.len);
+    const n = sys.calls.readlink(l, &buf, buf.len);
     if (linux.errno(n) != .SUCCESS or n == 0 or buf[0] != '/') return null;
     return a.dupe(u8, buf[0..n]) catch null;
 }
@@ -661,8 +661,8 @@ fn macDiskName(it: *Interp, dir: []const u8, name: []const u8) Error!?[]const u8
 }
 
 pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {
-    if (it.fs.host) return rel;
     if (isNone(rel)) return "";
+    if (it.fs.host) return rel;
     // With the path rules of Windows the root is the drive of the real
     // root folder: `C:/rel`.
     if (it.fs.win_paths and it.fs.drive != 0) return std.fmt.allocPrint(it.alloc(), "{c}:/{s}", .{ it.fs.drive, rel });
@@ -852,9 +852,9 @@ pub fn posixError(it: *Interp, e: sys.Errno, what: []const u8) Error {
     return it.failCode(code, "{s}{s}", .{ what, text });
 }
 
-/// The normal form of the empty path in the jail. The empty path names
-/// no file, as in Tcl, while the empty normal form is the root. No name
-/// holds a NUL, so no other path has this form.
+/// The normal form of the empty path, in the jail and in host mode. The
+/// empty path names no file, as in Tcl, while the empty normal form is the
+/// root. No name holds a NUL, so no other path has this form.
 pub const none: []const u8 = "\x00";
 
 pub fn isNone(rel: []const u8) bool {
@@ -991,7 +991,7 @@ pub fn normalClamp(it: *Interp, path0: []const u8, clamp: bool) Error!?[]const u
         syncCwd(it);
         const path = path0;
         // An empty path names no file, as in Tcl: it is not the current folder.
-        if (path.len == 0) return "";
+        if (path.len == 0) return none;
         const p = try homeOf(it, path);
         if (comptime on_win) return try joinWindows(a, it.fs.cwd, p);
         return try hostPath(it, p);

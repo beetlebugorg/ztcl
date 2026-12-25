@@ -6,7 +6,8 @@
 //! type. The type section of WebAssembly 3.0 has rec groups: each type
 //! of a group gets the canonical bytes of the whole group, where a type
 //! of the same group is its place in the group and an earlier type is
-//! the bytes of its own group. Two types are the same when they have the
+//! the key of its own group: its bytes, or a hash of them when they are
+//! long. Two types are the same when they have the
 //! same bytes and the same place, in one module or in two
 //! (iso-recursive equivalence). A sub type names one super type, which
 //! must be open and match it field by field.
@@ -268,8 +269,12 @@ pub fn readRecGroup(s: *Reader, a: Allocator, types: *std.ArrayList(FuncType), m
     var key: std.ArrayList(u8) = .empty;
     try keyU32(a, &key, gl);
     for (types.items[gs..]) |t| try keyType(a, &key, types.items, gs, gl, t);
-    for (types.items) |*t| t.owner = types.items;
-    for (types.items[gs..]) |*t| t.key = key.items;
+    // The earlier types get a new list only when it moved: a module of
+    // many groups would set each type once for each group.
+    const moved = gs > 0 and types.items[0].owner.ptr != types.items.ptr;
+    for (types.items[if (moved) 0 else gs..]) |*t| t.owner = types.items;
+    const short = try shortKey(a, key.items);
+    for (types.items[gs..]) |*t| t.key = short;
     for (types.items[gs..]) |*t| if (t.kind == .cont and types.items[t.cont_fn].kind != .func) {
         s.diag.* = .{ .msg = "non-function type", .offset = s.base + s.pos };
         return error.Invalid;
@@ -392,6 +397,21 @@ fn fieldMatches(types: []const FuncType, x: Field, y: Field) bool {
     if (x.pack != 0) return true;
     if (x.mutable) return valSub(types, x.val, y.val) and valSub(types, y.val, x.val);
     return valSub(types, x.val, y.val);
+}
+
+/// The key of a rec group from its canonical bytes: the bytes, or their
+/// SHA-256 when they are longer than that. A type that names an earlier
+/// type has the key of its group in its own bytes, so each key is short.
+fn shortKey(a: Allocator, bytes: []const u8) Allocator.Error![]const u8 {
+    const Sha = std.crypto.hash.sha2.Sha256;
+    // The bytes start with the count of the types, which is 1,000,000 at
+    // most, so no key of bytes starts as a hash does.
+    const mark = [4]u8{ 0xff, 0xff, 0xff, 0xff };
+    if (bytes.len <= mark.len + Sha.digest_length) return bytes;
+    const out = try a.alloc(u8, mark.len + Sha.digest_length);
+    out[0..mark.len].* = mark;
+    Sha.hash(bytes, out[mark.len..][0..Sha.digest_length], .{});
+    return out;
 }
 
 fn keyU32(a: Allocator, out: *std.ArrayList(u8), v: u32) Allocator.Error!void {

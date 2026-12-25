@@ -373,6 +373,176 @@ test "package tls: http::geturl of https on a non-blocking TLS channel, with -ti
     try std.testing.expectEqualStrings("ok 200 1 ok 200 1 ok 40000 timeout ok 1", try eval(&it, script));
 }
 
+/// An HTTPS server on a thread of its own that sends records with no data.
+/// It answers one request with the head of a reply, and then it sends such
+/// records with no pause for as long as the client listens. A guard closes
+/// the connection after `ms`, so a client that never comes back to its event
+/// loop fails the test and does not stop the run.
+pub const Quiet = struct {
+    lie: enum {
+        /// Records of application data with no byte in them.
+        empty,
+        /// Tickets for a later session.
+        tickets,
+        /// Requests for a new key, and no read of the answers.
+        updates,
+        /// The same, with one byte of the body after each request.
+        updates_and_data,
+        /// A change of the cipher after the handshake.
+        ciphers,
+        /// The same after the ServerHello, in place of the rest of the
+        /// handshake.
+        ciphers_in_handshake,
+    },
+    ms: i64 = 5000,
+    listener: std.Io.net.Server = undefined,
+    thread: std.Thread = undefined,
+    stream: ?std.Io.net.Stream = null,
+    done: std.atomic.Value(bool) = .init(false),
+
+    pub fn start(t: *Quiet) !u16 {
+        const io = std.testing.io;
+        t.listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{});
+        errdefer t.listener.deinit(io);
+        // A small buffer, so the answers that the server does not read fill
+        // the connection soon. The connection has the size of its listener.
+        const size: c_int = 4096;
+        // std.posix has no setsockopt for Windows, and the sockets of std.Io
+        // are no sockets of Winsock there, so Windows keeps its own size.
+        if (@import("builtin").os.tag != .windows)
+            try std.posix.setsockopt(t.listener.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.RCVBUF, std.mem.asBytes(&size));
+        t.thread = try std.Thread.spawn(.{}, run, .{t});
+        return t.listener.socket.address.getPort();
+    }
+
+    pub fn stop(t: *Quiet) void {
+        const io = std.testing.io;
+        if (t.listener.socket.address.connect(io, .{ .mode = .stream })) |s| s.close(io) else |_| {}
+        t.thread.join();
+        t.listener.deinit(io);
+    }
+
+    fn run(t: *Quiet) void {
+        const io = std.testing.io;
+        const s = t.listener.accept(io) catch return;
+        defer s.close(io);
+        t.stream = s;
+        const g = std.Thread.spawn(.{}, guard, .{t}) catch return;
+        defer g.join();
+        defer t.done.store(true, .release);
+        t.serve(s) catch {};
+    }
+
+    /// Ends the connection at the end of `ms`, also while `serve` waits in
+    /// a write.
+    fn guard(t: *Quiet) void {
+        const end = tcl.proc.nowMs() + t.ms;
+        while (!t.done.load(.acquire)) {
+            if (tcl.proc.nowMs() >= end) {
+                t.stream.?.shutdown(std.testing.io, .both) catch {};
+                return;
+            }
+            tcl.proc.sleepMs(10);
+        }
+    }
+
+    fn serve(t: *Quiet, stream: std.Io.net.Stream) !void {
+        const io = std.testing.io;
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var blocks = pem.Iterator.init(@embedFile("tls/testdata/server/p256.pem"));
+        const cert = (try blocks.next(a)).?;
+        const key = try pem.privateKey((try blocks.next(a)).?);
+        const chain = [_][]const u8{cert.der};
+        var sr = stream.reader(io, try a.alloc(u8, record.max_record));
+        var sw = stream.writer(io, try a.alloc(u8, 1 << 14));
+        const r = &sr.interface;
+        const w = &sw.interface;
+        const s = try a.create(server.Server);
+        var ent: server.Entropy = undefined;
+        io.random(std.mem.asBytes(&ent));
+        s.init(.{ .chain = &chain, .key = key }, ent);
+        var got: std.ArrayList(u8) = .empty;
+        const ccs = "\x14\x03\x03\x00\x01\x01";
+        if (t.lie == .ciphers_in_handshake) {
+            var flight: std.Io.Writer.Allocating = .init(a);
+            _ = try s.handleRecord(&flight.writer, try client.readRecord(r));
+            const all = flight.written();
+            try w.writeAll(all[0 .. record.header_len + std.mem.readInt(u16, all[3..5], .big)]);
+            while (true) try w.writeAll(ccs);
+        }
+        while (std.mem.find(u8, got.items, "\r\n\r\n") == null) {
+            switch (try s.handleRecord(w, try client.readRecord(r))) {
+                .data => |d| try got.appendSlice(a, d),
+                .closed => return,
+                else => {},
+            }
+            try w.flush();
+        }
+        try s.write(w, "HTTP/1.1 200 OK\r\nContent-Length: 1000000000\r\n\r\n");
+        var out: [record.max_record]u8 = undefined;
+        while (true) {
+            const p = try s.sealer(w);
+            switch (t.lie) {
+                .empty => try w.writeAll(try p.seal(&out, .application_data, "", 0)),
+                // The type new_session_ticket (4), and a ticket of one byte.
+                .tickets => try w.writeAll(try p.seal(&out, .handshake, &.{ 4, 0, 0, 14, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0xaa, 0, 0 }, 0)),
+                .ciphers => try w.writeAll(ccs),
+                else => {
+                    // The type key_update (24), and update_requested (1).
+                    try w.writeAll(try p.seal(&out, .handshake, &.{ 24, 0, 0, 1, 1 }, 0));
+                    p.update();
+                    if (t.lie == .updates_and_data) try w.writeAll(try p.seal(&out, .application_data, "x", 0));
+                },
+            }
+        }
+    }
+};
+
+/// Runs `script` against a server that sends records with no data. The
+/// result has 1 when the script ends in 3 s, before the server does.
+fn quiet(lie: @FieldType(Quiet, "lie"), script: []const u8, expect: []const u8) !void {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    var q: Quiet = .{ .lie = lie };
+    const port = try q.start();
+    defer q.stop();
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.event));
+    it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+    var port_buf: [8]u8 = undefined;
+    try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{port}) });
+    _ = try eval(&it,
+        \\package require http
+        \\package require ztcl::tls
+        \\http::register https 443 [list apply {{args} {
+        \\    ztcl::tls socket -verify 0 {*}[lrange $args end-1 end]
+        \\}}]
+        \\proc status {} {
+        \\    set t [http::geturl https://127.0.0.1:$::port/ -timeout 500]
+        \\    set s [http::status $t]
+        \\    http::cleanup $t
+        \\    return $s
+        \\}
+        \\set t0 [clock milliseconds]
+    );
+    _ = try it.eval(script);
+    try std.testing.expectEqualStrings(expect, try eval(&it, "list $out [expr {[clock milliseconds] - $t0 < 3000}]"));
+}
+
+test "package tls: -timeout of http ends an https reply of records with no data" {
+    for ([_]@FieldType(Quiet, "lie"){ .empty, .tickets, .updates }) |lie| try quiet(lie, "set out [status]", "timeout 1");
+    // A change of the cipher after the handshake is an error (RFC 8446,
+    // section 5).
+    try quiet(.ciphers, "set out [catch status]", "1 1");
+}
+
+test "ztcl::tls: -timeout ends a handshake of changes of the cipher" {
+    try quiet(.ciphers_in_handshake, "catch {ztcl::tls socket -verify 0 -timeout 300 127.0.0.1 $port} m o; set out [dict get $o -errorcode]", "{ZTCL TLS TIMEOUT} 1");
+}
+
 test "package tls: http does not give a late record of one https reply to the next request" {
     if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
     const io = std.testing.io;

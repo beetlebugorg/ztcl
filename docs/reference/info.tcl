@@ -366,6 +366,7 @@ command info {
         difference {A script that runs a second time is bytecode, and then the commands of it that ztcl compiles into its code add no level, also where Tcl adds one, such as `foreach` outside a proc.}
         difference {The body of a method of TclOO has the type `proc` with lines from 1 in the body, where Tcl gives the type `source` with the lines of the file.}
         difference {`interp debug` and its option `-frame` are not in ztcl.}
+        difference {In a safe interpreter no level has the type `source`, a `file`, or a line of a file. The type is `proc` or `eval`, and the lines count from 1 in the body or the script. The text of a safe child often stands in a file of its parent, and Tcl gives the child the path of that file.}
     }
 
     subcommand complete {

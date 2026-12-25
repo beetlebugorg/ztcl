@@ -112,9 +112,17 @@ fn splitPath(it: *Interp, p: []const u8) Error![]Value {
         // Tcl 8.6 gives a name that starts with `~`, after the first
         // part, as `./~name`: alone, `~name` would be a home folder.
         const tilde = !it.tcl9() and out.items.len > 0 and w[0] == '~';
-        try out.append(a, .{ .str = if (tilde) try std.mem.concat(a, u8, &.{ "./", w }) else w });
+        // On Windows a name such as `c:d` after the first part is `./c:d`,
+        // as in Tcl: alone, `c:d` would be a path on the drive `c:`.
+        const drive = out.items.len > 0 and driveLen(w) > 0;
+        try out.append(a, .{ .str = if (tilde or drive) try std.mem.concat(a, u8, &.{ "./", w }) else w });
     }
     return out.items;
+}
+
+/// A name `./c:d` from `file split` on Windows (see `splitPath`).
+fn dotDrive(s: []const u8) bool {
+    return std.mem.startsWith(u8, s, "./") and driveLen(s[2..]) > 0;
 }
 
 fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
@@ -126,18 +134,25 @@ fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
         // `./~name` from `file split` needs no `./` after another part.
         const dot_tilde = out.items.len > 0 and !it.tcl9() and std.mem.startsWith(u8, s, "./~");
         if (dot_tilde) s = s[2..];
+        // `./c:d` needs no `./` after another part either. Its split
+        // starts with the `.`, which is dropped below.
+        const dot_drive = out.items.len > 0 and dotDrive(s);
         // A part from the top starts again: `/a`, and in host mode on
         // Windows a drive or a share, such as `C:/a`.
         // In Tcl 8.6 a part `~` or `~user` is a home folder: from the top too.
         if (s[0] == '/' or (s[0] == '~' and !it.tcl9() and !dot_tilde) or fsroot.hostPrefix(it, s) != null) out.clearRetainingCapacity();
-        for (try splitPath(it, s)) |w| {
+        for (try splitPath(it, s), 0..) |w, i| {
+            if (dot_drive and i == 0) continue;
             var t = try it.str(w);
-            if (out.items.len > 0 and std.mem.startsWith(u8, t, "./~")) t = t[2..];
+            if (out.items.len > 0 and (std.mem.startsWith(u8, t, "./~") or dotDrive(t))) t = t[2..];
             if (eql(t, "/") or eql(t, vfs.root)) {
                 try out.appendSlice(a, t);
                 continue;
             }
-            if (out.items.len > 0 and out.items[out.items.len - 1] != '/') try out.append(a, '/');
+            // After a drive with no separator, such as `c:`, a name is relative
+            // to the folder of that drive: `c:d`, as in Tcl.
+            const drive_only = out.items.len == 2 and driveLen(out.items) == 2;
+            if (out.items.len > 0 and out.items[out.items.len - 1] != '/' and !drive_only) try out.append(a, '/');
             try out.appendSlice(a, t);
         }
     }
@@ -368,8 +383,22 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
     }
 }
 
+/// Makes the folder `rel` and each folder above it that is not there.
+///
+/// Under a root folder each question about a path walks from the root again,
+/// so the loop over all parts costs the square of the depth. Most calls make
+/// one folder in one that is there: a look at the parent, where the loop then
+/// begins, saves it (#2649).
 fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
     var at: usize = 0;
+    if (std.mem.lastIndexOfScalar(u8, rel, '/')) |slash| {
+        if (slash > 0) switch (try fsroot.stat(it, rel[0..slash])) {
+            .ok => |st| if (fsroot.isDir(st.mode)) {
+                at = slash + 1;
+            },
+            .err => {},
+        };
+    }
     while (at <= rel.len) {
         const stop = std.mem.indexOfScalarPos(u8, rel, at, '/') orelse rel.len;
         const part = rel[0..stop];
@@ -640,13 +669,16 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         const srel = if (hit) |h| h.full else try fsroot.need(it, src);
         if (hit) |h| {
             if (vfs.kind(it, h) == .none) return it.failCode("POSIX ENOENT {no such file or directory}", "error {s} \"{s}\": no such file or directory", .{ verb, src });
-        } else switch (try fsroot.stat(it, srel)) {
+        } else switch (try fsroot.lstat(it, srel)) {
+            // A link is a source also when its target is missing, as in tclsh.
             .ok => {},
             .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error {s} \"{s}\": ", .{ verb, src })),
         }
         var drel = trel;
         if (into_dir and tailOf(srel).len > 0) drel = if (trel.len == 0) tailOf(srel) else try std.fmt.allocPrint(a, "{s}/{s}", .{ trel, tailOf(srel) });
-        const dinfo: ?fsroot.Info = switch (try fsroot.stat(it, drel)) {
+        // A link at the destination is there also when its target is
+        // missing, and it counts as a file, as in tclsh.
+        const dinfo: ?fsroot.Info = switch (try fsroot.lstat(it, drel)) {
             .ok => |x| x,
             .err => null,
         };
@@ -661,7 +693,7 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         if (is_rename and hit == null and srel.len == 0) return it.failCode("POSIX EINVAL {invalid argument}", "error renaming \"{s}\" to \"{s}\": trying to rename a volume or move a directory into itself", .{ src, shown });
         // A folder over a file, or a file over a folder, as tclsh words it.
         if (dinfo) |d| if (hit == null) {
-            const sdir = switch (try fsroot.stat(it, srel)) {
+            const sdir = switch (try fsroot.lstat(it, srel)) {
                 .ok => |x| fsroot.isDir(x.mode),
                 .err => false,
             };
@@ -687,6 +719,9 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
                 };
                 if (!up_ok) return it.failCode("POSIX ENOENT {no such file or directory}", "error copying \"{s}\" to \"{s}\": no such file or directory", .{ src, shown });
             }
+            // With -force the copy takes the place of a link, and the
+            // target of the link stays as it is.
+            if (dinfo) |d| if (fsroot.isLink(d.mode)) try removeName(it, drel, false, true, src);
             try copyTree(it, srel, drel, src, target);
             continue;
         }
@@ -750,8 +785,9 @@ const file_subs9 = [_][]const u8{ "atime", "attributes", "channels", "copy", "de
 
 /// The home folder of `user`, or of the current user for an empty name,
 /// as `file home` of Tcl 9 gives it. In host mode the current user has
-/// `$env(HOME)` and another user has the folder of `/etc/passwd`. In the
-/// root folder the home folder of the current user is `/`.
+/// `$env(HOME)` and another user has the folder of `/etc/passwd`, or of
+/// the user list of macOS. In the root folder the home folder of the
+/// current user is `/`.
 fn homeOf(it: *Interp, user: []const u8) Error![]const u8 {
     if (user.len == 0) {
         if (!it.fs.host) {
@@ -787,6 +823,7 @@ fn homeOf(it: *Interp, user: []const u8) Error![]const u8 {
     }
     if (it.fs.host and !on_win) {
         if (try passwdHome(it, user, 0)) |h| return h;
+        if (try fileattr.macHome(it, user)) |h| return h;
     }
     return it.failCode("TCL VALUE PATH NOUSER", "user \"{s}\" doesn't exist", .{user});
 }
@@ -831,9 +868,11 @@ fn passwdHome(it: *Interp, key: []const u8, at: usize) Error!?[]const u8 {
 /// and the rest of the path joins it. Another path stays as it is.
 fn tildeExpand(it: *Interp, path: []const u8) Error![]const u8 {
     if (path.len == 0 or path[0] != '~') return path;
-    const slash = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
+    // On Windows `\` ends the name of the user too: `~\foo` and
+    // `~user\bar`, as in Tcl (fCmd-32.15 and 32.16).
+    const slash = std.mem.indexOfAny(u8, path, seps) orelse path.len;
     const home = try homeOf(it, path[1..slash]);
-    const rest = std.mem.trimStart(u8, path[slash..], "/");
+    const rest = std.mem.trimStart(u8, path[slash..], seps);
     if (rest.len == 0) return home;
     if (std.mem.endsWith(u8, home, "/")) return std.fmt.allocPrint(it.alloc(), "{s}{s}", .{ home, rest });
     return std.fmt.allocPrint(it.alloc(), "{s}/{s}", .{ home, rest });
@@ -1114,6 +1153,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
         }
         const rel = try fsroot.needClamp(it, raw);
+        if (fsroot.isNone(rel)) return .{ .str = "" };
         // In host mode `physical` builds the path again from `raw`: on
         // macOS the case of the disk comes after it.
         if (it.fs.host and comptime builtin.os.tag.isDarwin()) return .{ .str = try fsroot.diskCase(it, try fsroot.physical(it, raw, rel)) };
@@ -1502,7 +1542,9 @@ const GlobTypes = struct {
     /// link that names no file. As `NativeMatchType` of `tclUnixFile.c`:
     /// the type `l` matches a symbolic link itself, and each other type
     /// matches the file that the link names.
-    fn ok(t: GlobTypes, mode_of: ?u32, link: bool, name: []const u8, mac: ?macattr.Attrs) bool {
+    /// `win_hidden` is the hidden flag of the file on Windows, and null
+    /// elsewhere, where a name with a dot first is hidden.
+    fn ok(t: GlobTypes, mode_of: ?u32, link: bool, name: []const u8, mac: ?macattr.Attrs, win_hidden: ?bool) bool {
         if (t.mac) {
             // A folder has no type and no creator.
             const at = mac orelse return false;
@@ -1511,7 +1553,9 @@ const GlobTypes = struct {
             if (t.mac_creator) |x| if (!eql(x, at.creatorOf())) return false;
         }
         const flagged = if (mac) |at| at.hidden() else false;
-        if (t.hidden and (name.len == 0 or name[0] != '.') and !flagged) return false;
+        if (win_hidden) |h| {
+            if (t.hidden and !h) return false;
+        } else if (t.hidden and (name.len == 0 or name[0] != '.') and !flagged) return false;
         const perms = t.read or t.write or t.exec or t.readonly;
         if (perms and mode_of == null) return false;
         const mode = mode_of orelse 0;
@@ -1777,7 +1821,8 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const st = try statInfo(it, r);
             const link = if (try statInfoOf(it, r, false)) |l| l.mode & 0o170000 == 0o120000 else false;
             const mac = if (comptime macattr.on) (if (types.mac or types.hidden) try macAttrs(it, r) else null) else null;
-            if (!types.ok(if (st) |x| x.mode else null, link, tailOf(r), mac)) continue;
+            const win_hidden: ?bool = if (types.hidden and fsroot.winSyntax(it)) try fileattr.hiddenWin(it, r) else null;
+            if (!types.ok(if (st) |x| x.mode else null, link, tailOf(r), mac, win_hidden)) continue;
         }
         var shown = r;
         if (tails) {

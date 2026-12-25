@@ -205,7 +205,7 @@ pub fn apply(it: *Interp) std.mem.Allocator.Error!void {
             }
         }
     }
-    try @import("oo.zig").applyVersion(it);
+    if (comptime @import("features.zig").on("oo")) try @import("oo.zig").applyVersion(it);
     for (commands) |c| {
         const have = it.commands.get(c.name);
         if (it.tcl9()) {

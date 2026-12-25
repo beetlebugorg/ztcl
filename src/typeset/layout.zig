@@ -23,9 +23,13 @@
 //!
 //! A paragraph runs through up to four passes of the line breaker: no
 //! hyphens and tolerance 100, then hyphens and tolerance 200, then extra
-//! stretch, then any break. Each line uses margin kerning: a period, a
-//! comma, a hyphen, or a quote at the end of a line goes a part of its
-//! width into the margin, so the edge of the text looks straight.
+//! stretch, then any break. The breaker sees two kinds of
+//! microtypography, so the breaks take them into account. Margin
+//! kerning: a period, a comma, a hyphen, or a quote at the end of a line
+//! goes a part of its width into the margin, so the edge of the text
+//! looks straight. Font expansion: each word of the text font can get
+//! `expansion` (none by default, 2% is a good share) wider or narrower with the spaces of its
+//! line, and never more, so the spaces vary less.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -33,6 +37,12 @@
 const std = @import("std");
 const pdf = @import("pdf.zig");
 const svg = @import("svg.zig");
+const book_words = @import("words.zig");
+const roman = book_words.roman;
+const upper = book_words.upper;
+const sameOutput = book_words.sameOutput;
+const globMatch = book_words.globMatch;
+const normPath = book_words.normPath;
 const md = @import("md.zig");
 const mdhtml = @import("../markdown/html.zig");
 const knuth = @import("knuth.zig");
@@ -75,6 +85,9 @@ pub const Style = struct {
     head_size: f32 = 7.5,
     tolerance: f32 = 200,
     hyphen_penalty: f32 = 50,
+    /// The most that the letters of a word get wider or narrower to fill
+    /// a line, as a share of their width (font expansion), at most 0.1. 0 is none.
+    expansion: f32 = 0,
     first_folio: u32 = 1,
     text: Rgb = .{ 0.08, 0.08, 0.08 },
     gray: Rgb = .{ 0.42, 0.42, 0.42 },
@@ -95,6 +108,8 @@ pub const Style = struct {
     opener_lines: u32 = 8,
     /// The number of a heading goes before its text, not in the margin.
     number_inline: bool = false,
+    /// An empty line of the grid between a list and the paragraph after it.
+    list_space: bool = false,
     /// A rule above each heading of level 2.
     head_rule: bool = false,
     /// A table has a rule around each cell, as a form does.
@@ -257,6 +272,8 @@ const VItem = struct {
     ref: u32,
     k: u32,
     k_top: u32,
+    /// The empty lines in `k` that stand above the item (spaceBefore).
+    above: u32 = 0,
     no_break_before: bool = false,
     page_break: bool = false,
     float: bool = false,
@@ -463,6 +480,9 @@ pub const Ctx = struct {
                     inf.rise = rise;
                     // The frame of a key is part of its width.
                     if (inf.kbd) item.width += 2 * kbdPad(inf.size);
+                    // With no mono font in `-fonts`, mono is the serif font.
+                    const mono = font != c.f.serif and (font == c.f.mono or font == c.f.mono_bold);
+                    if (!(sp.style.code or sp.style.kbd or mono)) c.microtype(item, inf.*);
                 };
                 if (pending_index.items.len > 0) {
                     infos.items[infos.items.len - 1].index = try pending_index.toOwnedSlice(c.a);
@@ -577,7 +597,7 @@ pub const Ctx = struct {
 
     fn addHyphen(c: *Ctx, items: *std.ArrayList(knuth.Item), infos: *std.ArrayList(BoxInfo), font: u32, size: f32, width: bool, penalty: f32) !void {
         const hw = if (width) c.widthOf(try c.shape(font, size, "-", false)) else 0;
-        try items.append(c.a, .{ .kind = .penalty, .width = hw, .penalty = penalty, .flagged = true });
+        try items.append(c.a, .{ .kind = .penalty, .width = hw, .penalty = penalty, .flagged = true, .protrude = hw * 0.5 });
         try infos.append(c.a, .{ .font = font, .size = size });
     }
 
@@ -849,12 +869,31 @@ pub const Ctx = struct {
         }
     }
 
+    /// Gives block `bi`, whose items start at `from`, an empty line of the
+    /// grid above it when the block before it needs one. The box of an aside
+    /// goes below its last line, into the next line of the grid: a paragraph
+    /// there touches it. The line falls away at the top of a page (`k_top`).
+    /// A heading has its own space, and so has an aside.
+    fn spaceBefore(c: *Ctx, blocks: []const md.Block, bi: usize, from: usize) void {
+        if (bi == 0 or from >= c.items.items.len) return;
+        const add = switch (blocks[bi].kind) {
+            .heading, .aside => false,
+            .para => blocks[bi - 1].kind == .aside or (c.st.list_space and blocks[bi - 1].kind == .item),
+            else => blocks[bi - 1].kind == .aside,
+        };
+        if (add) {
+            c.items.items[from].k += 1;
+            c.items.items[from].above = 1;
+        }
+    }
+
     fn addBlocks(c: *Ctx, blocks: []const md.Block, chapter: u32, x: f32, width: f32) !void {
         var after_break = true;
         // The lines that still go with the last heading on its page.
         var keep: u32 = 0;
         for (blocks, 0..) |*b, bi| {
             const before = c.items.items.len;
+            defer c.spaceBefore(blocks, bi, before);
             defer if (b.kind == .heading) {
                 keep = 2;
             } else c.keepWithHeading(before, &keep);
@@ -1578,11 +1617,13 @@ pub const Ctx = struct {
         const u = c.units.items[c.items.items[i].ref];
         const n = u.code_to - u.code_from;
         if (n < 4) return false;
+        const above = c.items.items[i].above;
+        const over = if (at_top) 0 else above;
         var a = u;
         var m: u32 = n - 2;
         while (m >= 2) : (m -= 1) {
             a.code_to = u.code_from + m;
-            if (c.linesFor(c.codeUnitHeight(a), c.codeGap(), at_top) <= room) break;
+            if (c.linesFor(c.codeUnitHeight(a), c.codeGap(), at_top) + over <= room) break;
         }
         if (m < 2) return false;
         a.code_to = u.code_from + m;
@@ -1592,7 +1633,7 @@ pub const Ctx = struct {
         b.height = c.codeUnitHeight(b);
         c.units.items[c.items.items[i].ref] = a;
         const it = c.items.items[i];
-        c.items.items[i].k = c.linesFor(a.height, c.codeGap(), false);
+        c.items.items[i].k = c.linesFor(a.height, c.codeGap(), false) + above;
         c.items.items[i].k_top = c.linesFor(a.height, c.codeGap(), true);
         const id: u32 = @intCast(c.units.items.len);
         try c.units.append(c.gpa, b);
@@ -1768,6 +1809,19 @@ pub const Ctx = struct {
         return b;
     }
 
+    /// Sets the font expansion and the margin kerning of the box of a
+    /// word of the text font.
+    fn microtype(c: *Ctx, item: *knuth.Item, inf: BoxInfo) void {
+        if (item.kind != .box or inf.glyphs.len == 0) return;
+        const e = std.math.clamp(c.st.expansion, 0, 0.1);
+        item.stretch = item.width * e;
+        item.shrink = item.width * e;
+        const last = lastCp(inf.text);
+        item.protrude = protrusion(last) * charWidth(c, inf, last);
+        const first = firstCp(inf.text);
+        if (first == '\u{201c}' or first == '\u{2018}') item.protrude_left = protrusion(first) * charWidth(c, inf, first);
+    }
+
     fn protrusion(cp: u21) f32 {
         return switch (cp) {
             '.', ',' => 0.6,
@@ -1802,24 +1856,21 @@ pub const Ctx = struct {
         const end = l.to;
         // Sums of the line, for the ratio with margin kerning.
         var w: f32 = 0;
-        var y_s: f32 = 0;
+        var box_y: f32 = 0;
+        var glue_y: f32 = 0;
         var z_s: f32 = 0;
-        var last_box: ?u32 = null;
-        var first_box: ?u32 = null;
         var k = start;
         while (k < end) : (k += 1) {
             const it = p.items[k];
             switch (it.kind) {
                 .box => {
                     w += it.width;
-                    if (p.infos[k].glyphs.len > 0) {
-                        last_box = k;
-                        if (first_box == null) first_box = k;
-                    }
+                    box_y += it.stretch;
+                    z_s += it.shrink;
                 },
                 .glue => {
                     w += it.width;
-                    y_s += it.stretch;
+                    glue_y += it.stretch;
                     z_s += it.shrink;
                 },
                 .penalty => {},
@@ -1828,25 +1879,16 @@ pub const Ctx = struct {
         const brk = p.items[end];
         const hyphen = brk.kind == .penalty and brk.width > 0;
         if (hyphen) w += brk.width;
-        var pr: f32 = 0;
-        var pl: f32 = 0;
-        if (hyphen) {
-            pr = brk.width * 0.5;
-        } else if (last_box) |lb| {
-            const inf = p.infos[lb];
-            const cp = lastCp(inf.text);
-            if (inf.font != c.f.mono and inf.font != c.f.mono_bold) pr = protrusion(cp) * c.doc.font(inf.font).unitsPerEm() * 0 + protrusion(cp) * charWidth(c, inf, cp);
-        }
-        if (first_box) |fb| {
-            const inf = p.infos[fb];
-            const cp = firstCp(inf.text);
-            if (cp == '\u{201c}' or cp == '\u{2018}') pl = protrusion(cp) * charWidth(c, inf, cp);
-        }
+        // The same margin kerning as the breaker used.
+        const pr = knuth.protrudeRight(p.items, end);
+        const pl = knuth.protrudeLeft(p.items, start);
         const last_line = brk.kind == .penalty and brk.penalty <= -knuth.inf_penalty;
         const target = l.width + pr + pl;
         var r: f32 = 0;
         if (w < target) {
-            r = if (y_s > 0) (target - w) / y_s else 0;
+            // A line that has no space and is too short for its letters
+            // keeps its natural width.
+            if (glue_y > 0 or target - w <= box_y) r = knuth.stretchRatio(target - w, box_y, glue_y);
         } else if (w > target) {
             r = if (z_s > 0) (target - w) / z_s else 0;
             if (r < -1) r = -1;
@@ -1883,8 +1925,13 @@ pub const Ctx = struct {
                         try c.doc.line(c.cur_page, x1k, bot, x1k, bot + h, lw, c.st.rule);
                         gx += pad;
                     }
+                    // Font expansion: the box gets the share of the ratio
+                    // of its stretch or shrink, and its letters a scale.
+                    // Past a ratio of 1 only the spaces grow.
+                    const dw = if (r >= 0) @min(r, 1) * it.stretch else r * it.shrink;
                     if (inf.glyphs.len > 0) {
-                        try c.doc.glyphRun(c.cur_page, inf.font, inf.size, gx, y + inf.rise, inf.glyphs, inf.text, inf.color);
+                        const hscale = if (it.width > 0) 1 + dw / it.width else 1;
+                        try c.doc.glyphRunScaled(c.cur_page, inf.font, inf.size, gx, y + inf.rise, inf.glyphs, inf.text, inf.color, hscale);
                         for (inf.index) |term| try c.index.append(c.a, .{ .term = term, .page = c.cur_folio });
                     }
                     if (inf.link.len > 0) {
@@ -1894,7 +1941,7 @@ pub const Ctx = struct {
                             link_url = inf.link;
                         }
                     } else try c.flushLink(&link_from, link_url, x, y);
-                    x += it.width;
+                    x += it.width + dw;
                 },
                 .glue => {
                     x += it.width + (if (r >= 0) r * it.stretch else r * it.shrink);
@@ -2124,10 +2171,12 @@ pub const Ctx = struct {
                 if (u.image) |img| {
                     try c.doc.image(page, img, cx, ctop - u.img_h, u.img_w, u.img_h);
                 } else if (u.svg_src.len > 0) {
-                    svg.draw(c.a, c.doc, page, u.svg_src, .{ .sans = c.f.sans, .sans_bold = c.f.sans_bold, .mono = c.f.mono, .mono_bold = c.f.mono_bold }, cx, ctop, u.img_w) catch |e| switch (e) {
+                    var missed: std.ArrayList([]const u8) = .empty;
+                    svg.draw(c.a, c.doc, page, u.svg_src, .{ .sans = c.f.sans, .sans_bold = c.f.sans_bold, .mono = c.f.mono, .mono_bold = c.f.mono_bold }, cx, ctop, u.img_w, &missed) catch |e| switch (e) {
                         error.OutOfMemory => return error.OutOfMemory,
                         else => c.msg("the figure {s} has SVG that the reader cannot draw", .{u.block.text}),
                     };
+                    if (missed.items.len > 0) c.msg("line {d}: the figure {s} has parts that the page does not show: {s}", .{ u.block.line, u.block.text, try std.mem.join(c.a, ", ", missed.items) });
                 } else {
                     try c.doc.rect(page, x0, box_bot, c.measure(), box_top - box_bot, c.st.code_bg);
                 }
@@ -2472,57 +2521,10 @@ fn asideLabel(kind: []const u8) []const u8 {
     return "";
 }
 
-/// `n` in roman numerals in capitals, as on a part page.
-fn roman(a: Allocator, n: u32) ![]u8 {
-    const vals = [_]u32{ 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
-    const syms = [_][]const u8{ "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
-    var out: std.ArrayList(u8) = .empty;
-    var rest = n;
-    for (vals, syms) |v, sym| {
-        while (rest >= v) : (rest -= v) try out.appendSlice(a, sym);
-    }
-    return out.toOwnedSlice(a);
-}
-
-fn upper(a: Allocator, s: []const u8) ![]u8 {
-    const out = try a.dupe(u8, s);
-    for (out) |*ch| ch.* = std.ascii.toUpper(ch.*);
-    return out;
-}
-
 fn plainText(a: Allocator, spans: []const md.Span) ![]const u8 {
     var s: std.ArrayList(u8) = .empty;
     for (spans) |sp| if (sp.kind == .text) try s.appendSlice(a, sp.text);
     return s.toOwnedSlice(a);
-}
-
-/// Compares the output of a run with the expected text, line by line,
-/// with the trailing spaces of each line and the last newlines removed.
-/// With `glob`, `*` in an expected line matches any text.
-fn sameOutput(got: []const u8, want: []const u8, glob: bool) bool {
-    var g = std.mem.splitScalar(u8, std.mem.trimEnd(u8, got, "\n"), '\n');
-    var w = std.mem.splitScalar(u8, std.mem.trimEnd(u8, want, "\n"), '\n');
-    while (true) {
-        const a = g.next();
-        const b = w.next();
-        if (a == null and b == null) return true;
-        if (a == null or b == null) return false;
-        const x = std.mem.trimEnd(u8, a.?, " \t\r");
-        const y = std.mem.trimEnd(u8, b.?, " \t\r");
-        if (glob) {
-            if (!globMatch(y, x)) return false;
-        } else if (!std.mem.eql(u8, x, y)) return false;
-    }
-}
-
-fn globMatch(p: []const u8, s: []const u8) bool {
-    if (p.len == 0) return s.len == 0;
-    if (p[0] == '*') {
-        var i: usize = 0;
-        while (i <= s.len) : (i += 1) if (globMatch(p[1..], s[i..])) return true;
-        return false;
-    }
-    return s.len > 0 and s[0] == p[0] and globMatch(p[1..], s[1..]);
 }
 
 /// Runs the code blocks with the flag `run` and compares the output.
@@ -2576,26 +2578,6 @@ fn slugOf(a: Allocator, title: []const u8) ![]const u8 {
         } else if (ch == ' ') try out.append(a, '-');
     }
     return out.toOwnedSlice(a);
-}
-
-/// `path` relative to the folder `dir`, with each `.` and `..` resolved.
-fn normPath(a: Allocator, dir: []const u8, path: []const u8) ![]const u8 {
-    var parts: std.ArrayList([]const u8) = .empty;
-    if (path.len == 0 or path[0] != '/') {
-        var it = std.mem.tokenizeScalar(u8, dir, '/');
-        while (it.next()) |x| try parts.append(a, x);
-    }
-    var it = std.mem.tokenizeScalar(u8, path, '/');
-    while (it.next()) |x| {
-        if (std.mem.eql(u8, x, ".")) continue;
-        if (std.mem.eql(u8, x, "..")) {
-            if (parts.items.len > 0) _ = parts.pop();
-            continue;
-        }
-        try parts.append(a, x);
-    }
-    const j = try std.mem.join(a, "/", parts.items);
-    return if (path.len > 0 and path[path.len - 1] == '/') try std.fmt.allocPrint(a, "{s}/", .{j}) else j;
 }
 
 /// Numbers the headings and records the targets of the cross references.

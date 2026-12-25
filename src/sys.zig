@@ -25,6 +25,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 pub const os = if (builtin.os.tag.isDarwin()) darwin else std.os.linux;
+/// open, poll, and the other calls whose old forms Android refuses on
+/// x86_64: the forms that every Linux has (`linux_calls.zig`).
+pub const calls = if (builtin.os.tag.isDarwin()) darwin else @import("linux_calls.zig");
 
 /// The largest page of the system, for `std_options.page_size_max` of
 /// each root: null keeps the value of std. std has 4 KiB for x86-64, and
@@ -238,8 +241,10 @@ const darwin = struct {
         return ret(c.kill(pid, sig));
     }
 
-    pub fn wait4(pid: i32, status: *i32, options: anytype, _: ?*anyopaque) usize {
-        return ret(c.waitpid(pid, @ptrCast(status), @intCast(options)));
+    pub const rusage = c.rusage;
+
+    pub fn wait4(pid: i32, status: *i32, options: anytype, usage: ?*rusage) usize {
+        return ret(c.wait4(pid, @ptrCast(status), @intCast(options), usage));
     }
 
     /// macOS has no pipe2. Each spawn closes all other descriptors
@@ -469,8 +474,22 @@ pub fn failOf(e: Errno) Fail {
         .NOTDIR => .{ .name = "ENOTDIR", .text = "not a directory" },
         .MFILE, .NFILE => .{ .name = "EMFILE", .text = "too many open files" },
         .NOMEM => .{ .name = "ENOMEM", .text = "not enough memory" },
-        else => .{ .name = "EIO", .text = "I/O error" },
+        else => rareFail(e),
     };
+}
+
+/// The errors that not each system has in its list.
+fn rareFail(e: Errno) Fail {
+    const rare = [_]struct { []const u8, Fail }{
+        .{ "NOSPC", .{ .name = "ENOSPC", .text = "no space left on device" } },
+        .{ "DQUOT", .{ .name = "EDQUOT", .text = "disk quota exceeded" } },
+        .{ "FBIG", .{ .name = "EFBIG", .text = "file too large" } },
+        .{ "ROFS", .{ .name = "EROFS", .text = "read-only file system" } },
+        .{ "NETUNREACH", .{ .name = "ENETUNREACH", .text = "network is unreachable" } },
+        .{ "HOSTUNREACH", .{ .name = "EHOSTUNREACH", .text = "host is unreachable" } },
+    };
+    inline for (rare) |r| if (comptime @hasField(Errno, r[0])) if (e == @field(Errno, r[0])) return r[1];
+    return .{ .name = "EIO", .text = "I/O error" };
 }
 
 pub const IoResult = union(enum) {
@@ -522,7 +541,8 @@ pub fn readFile(fd: Fd, buf: []u8) FileRead {
 /// Writes a file for a caller that reports the host error itself.
 pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
     if (memfs.isMem(fd)) return memfs.writeFile(fd, buf);
-    if (comptime is_free) return .{ .err = .NOSYS };
+    // The library of the VBS enclave has the target UEFI.
+    if (comptime is_free or builtin.os.tag == .uefi) return .{ .err = .NOSYS };
     if (comptime is_win) return win.writeFile(fd, buf);
     if (comptime is_wasi) return wasi.writeFile(fd, buf);
     while (true) {
@@ -675,7 +695,7 @@ fn pollHost(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
         if (w.write) ev |= os.POLL.OUT;
         p.* = .{ .fd = w.fd, .events = ev, .revents = 0 };
     }
-    const rc = os.poll(fds.ptr, fds.len, timeout_ms);
+    const rc = calls.poll(fds.ptr, fds.len, timeout_ms);
     if (os.errno(rc) != .SUCCESS) return;
     for (wants, fds) |*w, p| {
         const bad = p.revents & (os.POLL.ERR | os.POLL.HUP | os.POLL.NVAL) != 0;
@@ -958,7 +978,7 @@ pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)
         return;
     }
     // The hosts file: an address, then names, on each line.
-    const rc = os.open("/etc/hosts", .{ .CLOEXEC = true }, 0);
+    const rc = calls.open("/etc/hosts", .{ .CLOEXEC = true }, 0);
     if (os.errno(rc) != .SUCCESS) return;
     const fd: Fd = @intCast(rc);
     defer close(fd);
@@ -1248,7 +1268,7 @@ pub const Accepted = struct { fd: Fd, peer: Addr };
 /// that the tape accepted (`tape.accept`).
 pub fn nullFd() ?Fd {
     if (comptime is_free or is_win or is_wasi) return null;
-    const rc = os.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+    const rc = calls.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
     if (os.errno(rc) != .SUCCESS) return null;
     return @intCast(rc);
 }

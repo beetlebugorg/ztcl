@@ -1,0 +1,2 @@
+- **`ztcl run` and `ztcl test` stop at a symbolic link in a path of the project** (#1370). A `main`, or a path of `files`, `data`, or `tests`, that is a link or has a link in one of its folders is an error. Before, a link to a folder outside the project put the files of that folder into the payload, and the code of the project read them with no capability and no question. `ztk run` has this rule already.
+<!-- area: Tools -->

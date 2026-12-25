@@ -731,7 +731,7 @@ Gives the count of characters of a value, not of bytes.
 int main(int argc, char **argv) {
     Tcl_FindExecutable(argv[0]);
     Tcl_Interp *it = Tcl_CreateInterp();
-    Tcl_Obj *v = Tcl_NewStringObj("\xe2\x82\xac10", -1);
+    Tcl_Obj *v = Tcl_NewStringObj("\xe2\x82\xac" "10", -1);
     Tcl_IncrRefCount(v);
     printf("%d\n", (int)Tcl_GetCharLength(v));
     Tcl_DecrRefCount(v);

@@ -451,7 +451,7 @@
 8.6	{scan a\0b} {} {}	1 {wrong # args: should be "scan string format ?varName ...?"} {TCL WRONGARGS}	same
 8.6	{scan ::no_such_var} {} {}	1 {wrong # args: should be "scan string format ?varName ...?"} {TCL WRONGARGS}	same
 8.6	{scan -no_such_option} {} {}	1 {wrong # args: should be "scan string format ?varName ...?"} {TCL WRONGARGS}	same
-8.6	{scan a b c d e f g h} {} {}	1 {variable is not assigned by any conversion specifiers} NONE	differs
+8.6	{scan a b c d e f g h} {} {}	1 {variable is not assigned by any conversion specifiers} {TCL FORMAT UNASSIGNED}	same
 8.6	split {} {}	1 {wrong # args: should be "split string ?splitChars?"} {TCL WRONGARGS}	same
 8.6	{split x} {} {}	0 x {}	same
 8.6	{split 1x} {} {}	0 1x {}	same
@@ -1416,120 +1416,120 @@
 8.6	{zlib a b c d e f g h} {} {}	1 {bad command "a": must be adler32, compress, crc32, decompress, deflate, gunzip, gzip, inflate, push, or stream} {TCL LOOKUP INDEX command}	differs
 8.6	{zlib compress} {} {}	1 {wrong # args: should be "zlib compress data ?level?"} {TCL WRONGARGS}	same
 8.6	{zlib compress {}} {} {}	0 x\0\0\0\0 {}	same
-8.6	{zlib compress {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress x} {} {}	0 x«\0\0\0y\0y {}	same
-8.6	{zlib compress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress 1x} {} {}	0 x3¬\0\0\0Ü\0ª {}	same
-8.6	{zlib compress 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 8.6	{zlib compress 99999999999999999999} {} {}	0 x³´Ä\0.Öu {}	same
-8.6	{zlib compress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress 1.5} {} {}	0 x3Ô3\0'\0 {}	same
-8.6	{zlib compress 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
+8.6	{zlib compress 1.5 -1} {} {}	1 {level must be 0 to 9} {TCL VALUE COMPRESSIONLEVEL}	same
 8.6	{zlib compress -1} {} {}	0 xÓ5\0\0\0_ {}	same
-8.6	{zlib compress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress end-1} {} {}	0 xKÍKÑ5\0m {}	same
-8.6	{zlib compress end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 xKTH\0©ad© {}	same
-8.6	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress {{a {b c}} {d {e {f}}}}} {} {}	0 x«NT¨NRH®­U¨NQ¨NU¨N«­­\0R\\]Î {}	same
-8.6	{zlib compress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress {a 1 b 2}} {} {}	0 xKT0THR0\0\\{ {}	same
-8.6	{zlib compress {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress hé中😀} {} {}	0 xËx©Ë\0\0¹ {}	differs
-8.6	{zlib compress hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress a\0b} {} {}	0 xKdH\0\0Ä {}	same
-8.6	{zlib compress a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress ::no_such_var} {} {}	0 {x³²ÊË/.MÎ/K,\0!U} {}	same
-8.6	{zlib compress ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE INTEGER}	same
 8.6	{zlib compress -no_such_option} {} {}	0 xÓÍË/.MÎÏ/(ÉÌÏ\0.Å {}	same
-8.6	{zlib compress -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE NUMBER}	differs
+8.6	{zlib compress -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress} {} {}	1 {wrong # args: should be "zlib decompress data ?bufferSize?"} {TCL WRONGARGS}	same
 8.6	{zlib decompress {}} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-8.6	{zlib decompress {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress x} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress 1x} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 8.6	{zlib decompress 99999999999999999999} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress 1.5} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} NONE	differs
+8.6	{zlib decompress 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} {TCL VALUE BUFFERSIZE}	same
 8.6	{zlib decompress -1} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress end-1} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress {{a {b c}} {d {e {f}}}}} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress {a 1 b 2}} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress hé中😀} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress a\0b} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress ::no_such_var} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE INTEGER}	same
 8.6	{zlib decompress -no_such_option} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib decompress -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE NUMBER}	differs
+8.6	{zlib decompress -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate} {} {}	1 {wrong # args: should be "zlib deflate data ?level?"} {TCL WRONGARGS}	same
 8.6	{zlib deflate {}} {} {}	0 \0 {}	same
-8.6	{zlib deflate {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate x} {} {}	0 «\0\0 {}	same
-8.6	{zlib deflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate 1x} {} {}	0 3¬\0\0 {}	same
-8.6	{zlib deflate 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 8.6	{zlib deflate 99999999999999999999} {} {}	0 ³´Ä\0 {}	same
-8.6	{zlib deflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate 1.5} {} {}	0 3Ô3\0 {}	same
-8.6	{zlib deflate 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
+8.6	{zlib deflate 1.5 -1} {} {}	1 {level must be 0 to 9} {TCL VALUE COMPRESSIONLEVEL}	same
 8.6	{zlib deflate -1} {} {}	0 Ó5\0 {}	same
-8.6	{zlib deflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate end-1} {} {}	0 KÍKÑ5\0 {}	same
-8.6	{zlib deflate end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 KTH\0 {}	same
-8.6	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate {{a {b c}} {d {e {f}}}}} {} {}	0 «NT¨NRH®­U¨NQ¨NU¨N«­­\0 {}	same
-8.6	{zlib deflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate {a 1 b 2}} {} {}	0 KT0THR0\0 {}	same
-8.6	{zlib deflate {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate hé中😀} {} {}	0 Ëx©Ë\0\0 {}	differs
-8.6	{zlib deflate hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate a\0b} {} {}	0 KdH\0 {}	same
-8.6	{zlib deflate a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate ::no_such_var} {} {}	0 ³²ÊË/.MÎ/K,\0 {}	same
-8.6	{zlib deflate ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE INTEGER}	same
 8.6	{zlib deflate -no_such_option} {} {}	0 ÓÍË/.MÎÏ/(ÉÌÏ\0 {}	same
-8.6	{zlib deflate -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE NUMBER}	differs
+8.6	{zlib deflate -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate} {} {}	1 {wrong # args: should be "zlib inflate data ?bufferSize?"} {TCL WRONGARGS}	same
 8.6	{zlib inflate {}} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-8.6	{zlib inflate {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate {} x} {} {}	1 {expected integer but got "x"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate x} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-8.6	{zlib inflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate 1x} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-8.6	{zlib inflate 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 8.6	{zlib inflate 99999999999999999999} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate 1.5} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-8.6	{zlib inflate 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} NONE	differs
+8.6	{zlib inflate 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} {TCL VALUE BUFFERSIZE}	same
 8.6	{zlib inflate -1} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-8.6	{zlib inflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate end-1} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate {{a {b c}} {d {e {f}}}}} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate {a 1 b 2}} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate hé中😀} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate a\0b} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-8.6	{zlib inflate a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate ::no_such_var} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate ::no_such_var -no_such_option} {} {}	1 {expected integer but got "-no_such_option"} {TCL VALUE INTEGER}	same
 8.6	{zlib inflate -no_such_option} {} {}	1 {data error} {TCL ZLIB DATA}	same
-8.6	{zlib inflate -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE NUMBER}	differs
+8.6	{zlib inflate -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE INTEGER}	same
 8.6	{zlib gzip} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
 8.6	{zlib gzip {}} {} {}	0 \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0 {}	same
 8.6	{zlib gzip {} x} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
@@ -1590,7 +1590,7 @@
 8.6	{zlib gunzip -no_such_option {}} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	same
 8.6	{zlib push} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
 8.6	{zlib push {}} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
-8.6	{zlib push {} x} {} {}	1 {bad mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	differs
+8.6	{zlib push {} x} {} {}	1 {ambiguous mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	same
 8.6	{zlib push x} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
 8.6	{zlib push x 1x} {} {}	1 {bad mode "x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode x}	same
 8.6	{zlib push 1x} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
@@ -1617,35 +1617,35 @@
 8.6	{zlib push ::no_such_var -no_such_option} {} {}	1 {bad mode "::no_such_var": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode ::no_such_var}	same
 8.6	{zlib push -no_such_option} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
 8.6	{zlib push -no_such_option {}} {} {}	1 {bad mode "-no_such_option": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -no_such_option}	same
-8.6	{zlib stream} {} {}	1 {wrong # args: should be "zlib stream mode ?options?"} {TCL WRONGARGS}	differs
-8.6	{zlib stream {}} {} {}	1 {bad mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	differs
-8.6	{zlib stream {} x} {} {}	1 {bad mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	differs
+8.6	{zlib stream} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
+8.6	{zlib stream {}} {} {}	1 {ambiguous mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	same
+8.6	{zlib stream {} x} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream x} {} {}	1 {bad mode "x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode x}	same
-8.6	{zlib stream x 1x} {} {}	1 {bad mode "x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode x}	differs
+8.6	{zlib stream x 1x} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream 1x} {} {}	1 {bad mode "1x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1x}	same
-8.6	{zlib stream 1x 99999999999999999999} {} {}	1 {bad mode "1x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1x}	differs
+8.6	{zlib stream 1x 99999999999999999999} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream 99999999999999999999} {} {}	1 {bad mode "99999999999999999999": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 99999999999999999999}	same
-8.6	{zlib stream 99999999999999999999 1.5} {} {}	1 {bad mode "99999999999999999999": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 99999999999999999999}	differs
+8.6	{zlib stream 99999999999999999999 1.5} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream 1.5} {} {}	1 {bad mode "1.5": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1.5}	same
-8.6	{zlib stream 1.5 -1} {} {}	1 {bad mode "1.5": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1.5}	differs
+8.6	{zlib stream 1.5 -1} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream -1} {} {}	1 {bad mode "-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -1}	same
-8.6	{zlib stream -1 end-1} {} {}	1 {bad mode "-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -1}	differs
+8.6	{zlib stream -1 end-1} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream end-1} {} {}	1 {bad mode "end-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode end-1}	same
-8.6	{zlib stream end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {bad mode "end-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode end-1}	differs
+8.6	{zlib stream end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {bad mode "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}}	same
-8.6	{zlib stream {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {bad mode "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}}	differs
+8.6	{zlib stream {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream {{a {b c}} {d {e {f}}}}} {} {}	1 {bad mode "{a {b c}} {d {e {f}}}": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {{a {b c}} {d {e {f}}}}}	same
-8.6	{zlib stream {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {bad mode "{a {b c}} {d {e {f}}}": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {{a {b c}} {d {e {f}}}}}	differs
+8.6	{zlib stream {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream {a 1 b 2}} {} {}	1 {bad mode "a 1 b 2": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a 1 b 2}}	same
-8.6	{zlib stream {a 1 b 2} hé中😀} {} {}	1 {bad mode "a 1 b 2": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a 1 b 2}}	differs
+8.6	{zlib stream {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream hé中😀} {} {}	1 {bad mode "hé中😀": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode hé中😀}	same
-8.6	{zlib stream hé中😀 a\0b} {} {}	1 {bad mode "hé中😀": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode hé中😀}	differs
+8.6	{zlib stream hé中😀 a\0b} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream a\0b} {} {}	1 {bad mode "a\0b": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode a\0b}	same
-8.6	{zlib stream a\0b ::no_such_var} {} {}	1 {bad mode "a\0b": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode a\0b}	differs
+8.6	{zlib stream a\0b ::no_such_var} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream ::no_such_var} {} {}	1 {bad mode "::no_such_var": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode ::no_such_var}	same
-8.6	{zlib stream ::no_such_var -no_such_option} {} {}	1 {bad mode "::no_such_var": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode ::no_such_var}	differs
+8.6	{zlib stream ::no_such_var -no_such_option} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	{zlib stream -no_such_option} {} {}	1 {bad mode "-no_such_option": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -no_such_option}	same
-8.6	{zlib stream -no_such_option {}} {} {}	1 {bad mode "-no_such_option": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -no_such_option}	differs
+8.6	{zlib stream -no_such_option {}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 8.6	lappend {} {}	1 {wrong # args: should be "lappend varName ?value ...?"} {TCL WRONGARGS}	same
 8.6	{lappend x} {} {}	0 {} {}	same
 8.6	{lappend 1x} {} {}	0 {} {}	same
@@ -3723,40 +3723,40 @@
 8.6	{namespace export hé中😀} {} {}	0 {} {}	same
 8.6	{namespace export hé中😀 a\0b} {} {}	0 {} {}	same
 8.6	{namespace export a\0b} {} {}	0 {} {}	same
-8.6	{namespace export a\0b ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} NONE	differs
-8.6	{namespace export ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} NONE	differs
-8.6	{namespace export ::no_such_var -no_such_option} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} NONE	differs
+8.6	{namespace export a\0b ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} {TCL EXPORT INVALID}	same
+8.6	{namespace export ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} {TCL EXPORT INVALID}	same
+8.6	{namespace export ::no_such_var -no_such_option} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} {TCL EXPORT INVALID}	same
 8.6	{namespace export -no_such_option} {} {}	0 {} {}	same
 8.6	{namespace export -no_such_option {}} {} {}	0 {} {}	same
 8.6	{namespace import} {} {}	0 {} {}	same
-8.6	{namespace import {}} {} {}	1 {empty import pattern} NONE	differs
-8.6	{namespace import {} x} {} {}	1 {empty import pattern} NONE	differs
-8.6	{namespace import x} {} {}	1 {unknown namespace in import pattern "x"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import x 1x} {} {}	1 {unknown namespace in import pattern "x"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import 1x} {} {}	1 {unknown namespace in import pattern "1x"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import 1x 99999999999999999999} {} {}	1 {unknown namespace in import pattern "1x"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import 99999999999999999999} {} {}	1 {unknown namespace in import pattern "99999999999999999999"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import 99999999999999999999 1.5} {} {}	1 {unknown namespace in import pattern "99999999999999999999"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import 1.5} {} {}	1 {unknown namespace in import pattern "1.5"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import 1.5 -1} {} {}	1 {unknown namespace in import pattern "1.5"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import -1} {} {}	1 {unknown namespace in import pattern "-1"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import -1 end-1} {} {}	1 {unknown namespace in import pattern "-1"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import end-1} {} {}	1 {unknown namespace in import pattern "end-1"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {unknown namespace in import pattern "end-1"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {unknown namespace in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {unknown namespace in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import {{a {b c}} {d {e {f}}}}} {} {}	1 {unknown namespace in import pattern "{a {b c}} {d {e {f}}}"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {unknown namespace in import pattern "{a {b c}} {d {e {f}}}"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import {a 1 b 2}} {} {}	1 {unknown namespace in import pattern "a 1 b 2"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import {a 1 b 2} hé中😀} {} {}	1 {unknown namespace in import pattern "a 1 b 2"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import hé中😀} {} {}	1 {unknown namespace in import pattern "hé中😀"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import hé中😀 a\0b} {} {}	1 {unknown namespace in import pattern "hé中😀"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import a\0b} {} {}	1 {unknown namespace in import pattern "a\0b"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import a\0b ::no_such_var} {} {}	1 {unknown namespace in import pattern "a\0b"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import ::no_such_var} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} NONE	differs
-8.6	{namespace import ::no_such_var -no_such_option} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} NONE	differs
-8.6	{namespace import -no_such_option} {} {}	1 {unknown namespace in import pattern "-no_such_option"} {TCL LOOKUP NAMESPACE}	differs
-8.6	{namespace import -no_such_option {}} {} {}	1 {unknown namespace in import pattern "-no_such_option"} {TCL LOOKUP NAMESPACE}	differs
+8.6	{namespace import {}} {} {}	1 {empty import pattern} {TCL IMPORT EMPTY}	same
+8.6	{namespace import {} x} {} {}	1 {empty import pattern} {TCL IMPORT EMPTY}	same
+8.6	{namespace import x} {} {}	1 {no namespace specified in import pattern "x"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import x 1x} {} {}	1 {no namespace specified in import pattern "x"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import 1x} {} {}	1 {no namespace specified in import pattern "1x"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import 1x 99999999999999999999} {} {}	1 {no namespace specified in import pattern "1x"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import 99999999999999999999} {} {}	1 {no namespace specified in import pattern "99999999999999999999"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import 99999999999999999999 1.5} {} {}	1 {no namespace specified in import pattern "99999999999999999999"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import 1.5} {} {}	1 {no namespace specified in import pattern "1.5"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import 1.5 -1} {} {}	1 {no namespace specified in import pattern "1.5"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import -1} {} {}	1 {no namespace specified in import pattern "-1"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import -1 end-1} {} {}	1 {no namespace specified in import pattern "-1"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import end-1} {} {}	1 {no namespace specified in import pattern "end-1"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {no namespace specified in import pattern "end-1"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {no namespace specified in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {no namespace specified in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import {{a {b c}} {d {e {f}}}}} {} {}	1 {no namespace specified in import pattern "{a {b c}} {d {e {f}}}"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {no namespace specified in import pattern "{a {b c}} {d {e {f}}}"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import {a 1 b 2}} {} {}	1 {no namespace specified in import pattern "a 1 b 2"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import {a 1 b 2} hé中😀} {} {}	1 {no namespace specified in import pattern "a 1 b 2"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import hé中😀} {} {}	1 {no namespace specified in import pattern "hé中😀"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import hé中😀 a\0b} {} {}	1 {no namespace specified in import pattern "hé中😀"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import a\0b} {} {}	1 {no namespace specified in import pattern "a\0b"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import a\0b ::no_such_var} {} {}	1 {no namespace specified in import pattern "a\0b"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import ::no_such_var} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} {TCL IMPORT SELF}	same
+8.6	{namespace import ::no_such_var -no_such_option} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} {TCL IMPORT SELF}	same
+8.6	{namespace import -no_such_option} {} {}	1 {no namespace specified in import pattern "-no_such_option"} {TCL IMPORT ORIGIN}	same
+8.6	{namespace import -no_such_option {}} {} {}	1 {no namespace specified in import pattern "-no_such_option"} {TCL IMPORT ORIGIN}	same
 8.6	{namespace forget} {} {}	0 {} {}	same
 8.6	{namespace forget {}} {} {}	0 {} {}	same
 8.6	{namespace forget {} x} {} {}	0 {} {}	same
@@ -5469,7 +5469,7 @@
 9.1	{binary scan {a 1 b 2}} {} {}	1 {wrong # args: should be "binary scan value formatString ?varName ...?"} {TCL WRONGARGS}	same
 9.1	{binary scan {a 1 b 2} hé中😀} {} {}	1 {not enough arguments for all format specifiers} NONE	same
 9.1	{binary scan hé中😀} {} {}	1 {wrong # args: should be "binary scan value formatString ?varName ...?"} {TCL WRONGARGS}	same
-9.1	{binary scan hé中😀 a\0b} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} NONE	differs
+9.1	{binary scan hé中😀 a\0b} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} {TCL VALUE BYTES}	same
 9.1	{binary scan a\0b} {} {}	1 {wrong # args: should be "binary scan value formatString ?varName ...?"} {TCL WRONGARGS}	same
 9.1	{binary scan a\0b ::no_such_var} {} {}	1 {bad field specifier ":"} NONE	same
 9.1	{binary scan ::no_such_var} {} {}	1 {wrong # args: should be "binary scan value formatString ?varName ...?"} {TCL WRONGARGS}	same
@@ -5841,7 +5841,7 @@
 9.1	{scan a\0b} {} {}	1 {wrong # args: should be "scan string format ?varName ...?"} {TCL WRONGARGS}	same
 9.1	{scan ::no_such_var} {} {}	1 {wrong # args: should be "scan string format ?varName ...?"} {TCL WRONGARGS}	same
 9.1	{scan -no_such_option} {} {}	1 {wrong # args: should be "scan string format ?varName ...?"} {TCL WRONGARGS}	same
-9.1	{scan a b c d e f g h} {} {}	1 {variable is not assigned by any conversion specifiers} NONE	differs
+9.1	{scan a b c d e f g h} {} {}	1 {variable is not assigned by any conversion specifiers} {TCL FORMAT UNASSIGNED}	same
 9.1	split {} {}	1 {wrong # args: should be "split string ?splitChars?"} {TCL WRONGARGS}	same
 9.1	{split x} {} {}	0 x {}	same
 9.1	{split 1x} {} {}	0 1x {}	same
@@ -6810,11 +6810,11 @@
 9.1	{zlib compress x} {} {}	0 x«\0\0\0y\0y {}	same
 9.1	{zlib compress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	same
 9.1	{zlib compress 1x} {} {}	0 x3¬\0\0\0Ü\0ª {}	same
-9.1	{zlib compress 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+9.1	{zlib compress 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 9.1	{zlib compress 99999999999999999999} {} {}	0 x³´Ä\0.Öu {}	same
 9.1	{zlib compress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	same
 9.1	{zlib compress 1.5} {} {}	0 x3Ô3\0'\0 {}	same
-9.1	{zlib compress 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
+9.1	{zlib compress 1.5 -1} {} {}	1 {level must be 0 to 9} {TCL VALUE COMPRESSIONLEVEL}	same
 9.1	{zlib compress -1} {} {}	0 xÓ5\0\0\0_ {}	same
 9.1	{zlib compress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	same
 9.1	{zlib compress end-1} {} {}	0 xKÍKÑ5\0m {}	same
@@ -6839,11 +6839,11 @@
 9.1	{zlib decompress x} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib decompress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	same
 9.1	{zlib decompress 1x} {} {}	1 {data error} {TCL ZLIB DATA}	same
-9.1	{zlib decompress 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+9.1	{zlib decompress 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 9.1	{zlib decompress 99999999999999999999} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib decompress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	same
 9.1	{zlib decompress 1.5} {} {}	1 {data error} {TCL ZLIB DATA}	same
-9.1	{zlib decompress 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} NONE	differs
+9.1	{zlib decompress 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} {TCL VALUE BUFFERSIZE}	same
 9.1	{zlib decompress -1} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib decompress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	same
 9.1	{zlib decompress end-1} {} {}	1 {data error} {TCL ZLIB DATA}	same
@@ -6868,11 +6868,11 @@
 9.1	{zlib deflate x} {} {}	0 «\0\0 {}	same
 9.1	{zlib deflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate 1x} {} {}	0 3¬\0\0 {}	same
-9.1	{zlib deflate 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+9.1	{zlib deflate 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 9.1	{zlib deflate 99999999999999999999} {} {}	0 ³´Ä\0 {}	same
 9.1	{zlib deflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate 1.5} {} {}	0 3Ô3\0 {}	same
-9.1	{zlib deflate 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
+9.1	{zlib deflate 1.5 -1} {} {}	1 {level must be 0 to 9} {TCL VALUE COMPRESSIONLEVEL}	same
 9.1	{zlib deflate -1} {} {}	0 Ó5\0 {}	same
 9.1	{zlib deflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate end-1} {} {}	0 KÍKÑ5\0 {}	same
@@ -6897,11 +6897,11 @@
 9.1	{zlib inflate x} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
 9.1	{zlib inflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	same
 9.1	{zlib inflate 1x} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-9.1	{zlib inflate 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
+9.1	{zlib inflate 1x 99999999999999999999} {} {}	1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}	same
 9.1	{zlib inflate 99999999999999999999} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib inflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	same
 9.1	{zlib inflate 1.5} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
-9.1	{zlib inflate 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} NONE	differs
+9.1	{zlib inflate 1.5 -1} {} {}	1 {buffer size must be 16 to 65536} {TCL VALUE BUFFERSIZE}	same
 9.1	{zlib inflate -1} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
 9.1	{zlib inflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	same
 9.1	{zlib inflate end-1} {} {}	1 {data error} {TCL ZLIB DATA}	same
@@ -6980,7 +6980,7 @@
 9.1	{zlib gunzip -no_such_option {}} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	differs
 9.1	{zlib push} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
 9.1	{zlib push {}} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
-9.1	{zlib push {} x} {} {}	1 {bad mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	differs
+9.1	{zlib push {} x} {} {}	1 {ambiguous mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	same
 9.1	{zlib push x} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
 9.1	{zlib push x 1x} {} {}	1 {bad mode "x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode x}	same
 9.1	{zlib push 1x} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
@@ -7007,35 +7007,35 @@
 9.1	{zlib push ::no_such_var -no_such_option} {} {}	1 {bad mode "::no_such_var": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode ::no_such_var}	same
 9.1	{zlib push -no_such_option} {} {}	1 {wrong # args: should be "zlib push mode channel ?options...?"} {TCL WRONGARGS}	same
 9.1	{zlib push -no_such_option {}} {} {}	1 {bad mode "-no_such_option": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -no_such_option}	same
-9.1	{zlib stream} {} {}	1 {wrong # args: should be "zlib stream mode ?options?"} {TCL WRONGARGS}	differs
-9.1	{zlib stream {}} {} {}	1 {bad mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	differs
-9.1	{zlib stream {} x} {} {}	1 {bad mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	differs
+9.1	{zlib stream} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
+9.1	{zlib stream {}} {} {}	1 {ambiguous mode "": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {}}	same
+9.1	{zlib stream {} x} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream x} {} {}	1 {bad mode "x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode x}	same
-9.1	{zlib stream x 1x} {} {}	1 {bad mode "x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode x}	differs
+9.1	{zlib stream x 1x} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream 1x} {} {}	1 {bad mode "1x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1x}	same
-9.1	{zlib stream 1x 99999999999999999999} {} {}	1 {bad mode "1x": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1x}	differs
+9.1	{zlib stream 1x 99999999999999999999} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream 99999999999999999999} {} {}	1 {bad mode "99999999999999999999": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 99999999999999999999}	same
-9.1	{zlib stream 99999999999999999999 1.5} {} {}	1 {bad mode "99999999999999999999": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 99999999999999999999}	differs
+9.1	{zlib stream 99999999999999999999 1.5} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream 1.5} {} {}	1 {bad mode "1.5": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1.5}	same
-9.1	{zlib stream 1.5 -1} {} {}	1 {bad mode "1.5": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode 1.5}	differs
+9.1	{zlib stream 1.5 -1} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream -1} {} {}	1 {bad mode "-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -1}	same
-9.1	{zlib stream -1 end-1} {} {}	1 {bad mode "-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -1}	differs
+9.1	{zlib stream -1 end-1} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream end-1} {} {}	1 {bad mode "end-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode end-1}	same
-9.1	{zlib stream end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {bad mode "end-1": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode end-1}	differs
+9.1	{zlib stream end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {bad mode "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}}	same
-9.1	{zlib stream {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {bad mode "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}}	differs
+9.1	{zlib stream {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream {{a {b c}} {d {e {f}}}}} {} {}	1 {bad mode "{a {b c}} {d {e {f}}}": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {{a {b c}} {d {e {f}}}}}	same
-9.1	{zlib stream {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {bad mode "{a {b c}} {d {e {f}}}": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {{a {b c}} {d {e {f}}}}}	differs
+9.1	{zlib stream {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream {a 1 b 2}} {} {}	1 {bad mode "a 1 b 2": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a 1 b 2}}	same
-9.1	{zlib stream {a 1 b 2} hé中😀} {} {}	1 {bad mode "a 1 b 2": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode {a 1 b 2}}	differs
+9.1	{zlib stream {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream hé中😀} {} {}	1 {bad mode "hé中😀": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode hé中😀}	same
-9.1	{zlib stream hé中😀 a\0b} {} {}	1 {bad mode "hé中😀": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode hé中😀}	differs
+9.1	{zlib stream hé中😀 a\0b} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream a\0b} {} {}	1 {bad mode "a\0b": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode a\0b}	same
-9.1	{zlib stream a\0b ::no_such_var} {} {}	1 {bad mode "a\0b": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode a\0b}	differs
+9.1	{zlib stream a\0b ::no_such_var} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream ::no_such_var} {} {}	1 {bad mode "::no_such_var": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode ::no_such_var}	same
-9.1	{zlib stream ::no_such_var -no_such_option} {} {}	1 {bad mode "::no_such_var": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode ::no_such_var}	differs
+9.1	{zlib stream ::no_such_var -no_such_option} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	{zlib stream -no_such_option} {} {}	1 {bad mode "-no_such_option": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -no_such_option}	same
-9.1	{zlib stream -no_such_option {}} {} {}	1 {bad mode "-no_such_option": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode -no_such_option}	differs
+9.1	{zlib stream -no_such_option {}} {} {}	1 {wrong # args: should be "zlib stream mode ?-option value...?"} {TCL WRONGARGS}	same
 9.1	lappend {} {}	1 {wrong # args: should be "lappend varName ?value ...?"} {TCL WRONGARGS}	same
 9.1	{lappend x} {} {}	0 {} {}	same
 9.1	{lappend 1x} {} {}	0 {} {}	same
@@ -9113,40 +9113,40 @@
 9.1	{namespace export hé中😀} {} {}	0 {} {}	same
 9.1	{namespace export hé中😀 a\0b} {} {}	0 {} {}	same
 9.1	{namespace export a\0b} {} {}	0 {} {}	same
-9.1	{namespace export a\0b ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} NONE	differs
-9.1	{namespace export ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} NONE	differs
-9.1	{namespace export ::no_such_var -no_such_option} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} NONE	differs
+9.1	{namespace export a\0b ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} {TCL EXPORT INVALID}	same
+9.1	{namespace export ::no_such_var} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} {TCL EXPORT INVALID}	same
+9.1	{namespace export ::no_such_var -no_such_option} {} {}	1 {invalid export pattern "::no_such_var": pattern can't specify a namespace} {TCL EXPORT INVALID}	same
 9.1	{namespace export -no_such_option} {} {}	0 {} {}	same
 9.1	{namespace export -no_such_option {}} {} {}	0 {} {}	same
 9.1	{namespace import} {} {}	0 {} {}	same
-9.1	{namespace import {}} {} {}	1 {empty import pattern} NONE	differs
-9.1	{namespace import {} x} {} {}	1 {empty import pattern} NONE	differs
-9.1	{namespace import x} {} {}	1 {unknown namespace in import pattern "x"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import x 1x} {} {}	1 {unknown namespace in import pattern "x"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import 1x} {} {}	1 {unknown namespace in import pattern "1x"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import 1x 99999999999999999999} {} {}	1 {unknown namespace in import pattern "1x"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import 99999999999999999999} {} {}	1 {unknown namespace in import pattern "99999999999999999999"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import 99999999999999999999 1.5} {} {}	1 {unknown namespace in import pattern "99999999999999999999"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import 1.5} {} {}	1 {unknown namespace in import pattern "1.5"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import 1.5 -1} {} {}	1 {unknown namespace in import pattern "1.5"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import -1} {} {}	1 {unknown namespace in import pattern "-1"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import -1 end-1} {} {}	1 {unknown namespace in import pattern "-1"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import end-1} {} {}	1 {unknown namespace in import pattern "end-1"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {unknown namespace in import pattern "end-1"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {unknown namespace in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {unknown namespace in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import {{a {b c}} {d {e {f}}}}} {} {}	1 {unknown namespace in import pattern "{a {b c}} {d {e {f}}}"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {unknown namespace in import pattern "{a {b c}} {d {e {f}}}"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import {a 1 b 2}} {} {}	1 {unknown namespace in import pattern "a 1 b 2"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import {a 1 b 2} hé中😀} {} {}	1 {unknown namespace in import pattern "a 1 b 2"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import hé中😀} {} {}	1 {unknown namespace in import pattern "hé中😀"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import hé中😀 a\0b} {} {}	1 {unknown namespace in import pattern "hé中😀"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import a\0b} {} {}	1 {unknown namespace in import pattern "a\0b"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import a\0b ::no_such_var} {} {}	1 {unknown namespace in import pattern "a\0b"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import ::no_such_var} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} NONE	differs
-9.1	{namespace import ::no_such_var -no_such_option} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} NONE	differs
-9.1	{namespace import -no_such_option} {} {}	1 {unknown namespace in import pattern "-no_such_option"} {TCL LOOKUP NAMESPACE}	differs
-9.1	{namespace import -no_such_option {}} {} {}	1 {unknown namespace in import pattern "-no_such_option"} {TCL LOOKUP NAMESPACE}	differs
+9.1	{namespace import {}} {} {}	1 {empty import pattern} {TCL IMPORT EMPTY}	same
+9.1	{namespace import {} x} {} {}	1 {empty import pattern} {TCL IMPORT EMPTY}	same
+9.1	{namespace import x} {} {}	1 {no namespace specified in import pattern "x"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import x 1x} {} {}	1 {no namespace specified in import pattern "x"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import 1x} {} {}	1 {no namespace specified in import pattern "1x"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import 1x 99999999999999999999} {} {}	1 {no namespace specified in import pattern "1x"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import 99999999999999999999} {} {}	1 {no namespace specified in import pattern "99999999999999999999"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import 99999999999999999999 1.5} {} {}	1 {no namespace specified in import pattern "99999999999999999999"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import 1.5} {} {}	1 {no namespace specified in import pattern "1.5"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import 1.5 -1} {} {}	1 {no namespace specified in import pattern "1.5"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import -1} {} {}	1 {no namespace specified in import pattern "-1"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import -1 end-1} {} {}	1 {no namespace specified in import pattern "-1"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import end-1} {} {}	1 {no namespace specified in import pattern "end-1"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {no namespace specified in import pattern "end-1"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {no namespace specified in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {no namespace specified in import pattern "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import {{a {b c}} {d {e {f}}}}} {} {}	1 {no namespace specified in import pattern "{a {b c}} {d {e {f}}}"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {no namespace specified in import pattern "{a {b c}} {d {e {f}}}"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import {a 1 b 2}} {} {}	1 {no namespace specified in import pattern "a 1 b 2"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import {a 1 b 2} hé中😀} {} {}	1 {no namespace specified in import pattern "a 1 b 2"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import hé中😀} {} {}	1 {no namespace specified in import pattern "hé中😀"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import hé中😀 a\0b} {} {}	1 {no namespace specified in import pattern "hé中😀"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import a\0b} {} {}	1 {no namespace specified in import pattern "a\0b"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import a\0b ::no_such_var} {} {}	1 {no namespace specified in import pattern "a\0b"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import ::no_such_var} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} {TCL IMPORT SELF}	same
+9.1	{namespace import ::no_such_var -no_such_option} {} {}	1 {import pattern "::no_such_var" tries to import from namespace "" into itself} {TCL IMPORT SELF}	same
+9.1	{namespace import -no_such_option} {} {}	1 {no namespace specified in import pattern "-no_such_option"} {TCL IMPORT ORIGIN}	same
+9.1	{namespace import -no_such_option {}} {} {}	1 {no namespace specified in import pattern "-no_such_option"} {TCL IMPORT ORIGIN}	same
 9.1	{namespace forget} {} {}	0 {} {}	same
 9.1	{namespace forget {}} {} {}	0 {} {}	same
 9.1	{namespace forget {} x} {} {}	0 {} {}	same

@@ -7,10 +7,10 @@
 # check `filesize` of the lander holds the rows since then.
 src/audio/cmd.zig	2226
 src/avr/enc_golden.zig	2607
-src/cext/chan.zig	2129
-src/chan.zig	3841
+src/cext/chan.zig	2060
+src/chan.zig	3528
 src/cli/main.zig	2625
-src/clock.zig	2684
+src/clock.zig	2001
 src/cmds.zig	2730
 src/heap.zig	2136
 src/html/builder.zig	2611
@@ -24,7 +24,7 @@ src/lsp.zig	2176
 src/m6502/gen.zig	2815
 src/markdown/entities.zig	2174
 src/microvm.zig	4477
-src/oo.zig	3912
+src/oo.zig	3675
 src/regex.zig	3461
 src/tensor/cmd.zig	3521
 src/typeset/layout.zig	2747

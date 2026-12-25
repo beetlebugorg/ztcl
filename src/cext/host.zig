@@ -178,7 +178,7 @@ pub const Op = enum(u32) {
     /// {name option value}: sets an option of the ensemble `name`.
     ens_set = 36,
     /// {name ?n?}: `read` of the channel `name` of ztcl
-    /// (`chan.slotRead`), all the data with no `n`.
+    /// (`chanslot.slotRead`), all the data with no `n`.
     chan_read = 37,
     /// {name text}: `puts -nonewline`.
     chan_write = 38,
@@ -200,7 +200,7 @@ pub const Op = enum(u32) {
     chan_pending = 46,
     /// {name ?option? ?value ...?}: `fconfigure`.
     chan_configure = 47,
-    /// {name}: the list {failed input output} (`chan.slotState`).
+    /// {name}: the list {failed input output} (`chanslot.slotState`).
     chan_state = 48,
     /// {?pattern?}: `chan names`.
     chan_names = 49,
@@ -211,7 +211,7 @@ pub const Op = enum(u32) {
     /// {word ...}: `socket` with these words.
     chan_socket = 52,
     /// {name text atEnd}: puts the bytes of `text` (one character each)
-    /// back into the input of the channel (`chan.slotUngets`).
+    /// back into the input of the channel (`chanslot.slotUngets`).
     chan_ungets = 53,
     /// {value endMs cmdGran timeGran fn ctx}: the limits of the interp on
     /// itself (`interplimit.setSelf`); an empty value or end is no
@@ -474,7 +474,7 @@ pub fn Tcl_NRCreateCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, 
     return createCommand(ip, name, proc, nre, cd, delete);
 }
 
-/// True at the end of the process: `forget` runs no delete proc.
+/// True at the end of the process: no delete proc of an interp runs.
 pub threadlocal var no_delete = false;
 
 /// Runs the delete proc of a command once. No script can call the command

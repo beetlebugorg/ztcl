@@ -476,7 +476,7 @@ pub fn Tcl_DeleteAssocData(ip: *Interp, name: [*:0]const u8) callconv(.c) void {
 
 /// Calls the delete proc of each assoc data entry of `ip` and frees the
 /// list. A proc can add an entry, so the loop runs until the list is
-/// empty.
+/// empty. At the end of the process no proc runs.
 pub fn dropAssoc(ip: *Interp) void {
     while (ip.assoc) |p| {
         const a: *Assoc = @ptrCast(@alignCast(p));
@@ -485,7 +485,7 @@ pub fn dropAssoc(ip: *Interp) void {
         const data = a.data;
         gpa.free(a.name);
         gpa.destroy(a);
-        if (proc) |f| f(data, ip);
+        if (proc) |f| if (!@import("host.zig").no_delete) f(data, ip);
     }
 }
 

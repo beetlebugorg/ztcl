@@ -61,6 +61,7 @@ const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const expr = @import("expr.zig");
 const fsroot = @import("fsroot.zig");
+const features = @import("features.zig");
 const oo = @import("oo.zig");
 const ns = @import("ns.zig");
 const Value = value.Value;
@@ -716,11 +717,22 @@ fn procName(it: *Interp, p: *const Proc) ?[]const u8 {
     return other;
 }
 
+/// The place of the level `i` for a safe interpreter: the line counts in
+/// the script or the body itself, and no file has a name. The text of a
+/// child can stand in a file of its parent, whose path a script that
+/// nobody trusts must not learn. Tcl gives the path.
+fn inside(es: []Entry, i: usize) Loc {
+    const l = locate(es, i);
+    if (l.kind != .source) return l;
+    const lv = es[i].lv;
+    return .{ .kind = if (lv.proc != null and lv.kind != .script) .proc else .eval };
+}
+
 /// The dict of the level `i`.
 fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
     const a = it.alloc();
     const lv = es[i].lv;
-    const l = locate(es, i);
+    const l = if (it.is_safe) inside(es, i) else locate(es, i);
     var out: std.ArrayList(Value) = .empty;
     const cmd = es[i].cmd;
     var line = l.base;
@@ -757,7 +769,7 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
                 try out.appendSlice(a, &.{ .{ .str = "proc" }, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{name}) } });
             },
             .lambda => if (f.argv.len > 1) try out.appendSlice(a, &.{ .{ .str = "lambda" }, f.argv[1] }),
-            .method => if (f.lv.method) |m| try oo.frameInfo(it, m, &out),
+            .method => if (comptime features.on("oo")) if (f.lv.method) |m| try oo.frameInfo(it, m, &out),
             .script, .words => {},
         };
     }

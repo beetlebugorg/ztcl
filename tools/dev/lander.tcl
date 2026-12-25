@@ -3,8 +3,8 @@
 #
 # ./dev lander: the fast lander of the land/* branches (ztcl#2408). It
 # lands each branch that passes the basic checks, with no compile; the
-# hourly gate compiles and tests main, and a red main lands only
-# land/fix-* branches.
+# full run of CI each night compiles and tests main, and a red main lands
+# only land/fix-* branches.
 #
 #   ./dev lander once REPO        one pass on a repository
 #   ./dev lander once REPO -dry   the pass with no push, comment, or log
@@ -40,6 +40,14 @@ dev::sub lander once {
     set mode [expr {$check ne "" ? "check" : $publish ne "" ? "publish" : ""}]
     set got [dev::lander::pass $repo $dry $mode [expr {$check ne "" ? $check : $publish}]]
     if {!$dry} { puts "lander: [llength $got] landed on $repo" }
+    # The branches that only their authors can cure: the workflow Land goes
+    # red on them (dev::lander::logSkips).
+    set w [dev::lander::workFile waiting-$repo.txt]
+    if {!$dry && $mode ne "check" && [file exists $w]} {
+        foreach l [split [string trim [dev::read $w]] \n] {
+            if {$l ne ""} { puts "lander: waits for its author: $l" }
+        }
+    }
 }
 
 dev::sub lander check {
@@ -54,7 +62,12 @@ dev::sub lander check {
     set d [expr {$dir ne "" ? [file normalize $dir] : [dev::lander::checkout $repo]}]
     set c [dict create repo $repo dir $d base $base tip $tip]
     set why [dev::lander::basic $c]
-    if {$why ne ""} { dev::fail "lander check: $why" }
+    if {$why ne ""} {
+        # The text of a comment, when it says more: what cures the reason.
+        set text [dev::lander::publicWhy $why]
+        if {[string first "$why: " $text] == 0} { set why $text }
+        dev::fail "lander check: $why"
+    }
     puts "lander check: ok"
 }
 

@@ -47,7 +47,8 @@ foreach p $progs {
 set code \[ztcl::wasm run $work/$p.wasm -args {a b} -env {WHO me} -stdin \"in line\\n\" -dirs {. $work/dir-$p}\]
 puts \"exit \$code\"
 "
-    set got [string cat [lindex [run::go $ztcl --allow file,channels $p.tcl] 1] \n]
+    # A Go program of TinyGo 0.45 asks for random bytes at its start.
+    set got [string cat [lindex [run::go $ztcl --allow file,channels,random $p.tcl] 1] \n]
     put $p.got $got
     if {$got ne [run::readBinary $here/$p.out]} {
         catch {exec diff -u $here/$p.out $p.got} d

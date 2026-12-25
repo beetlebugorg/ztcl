@@ -83,6 +83,7 @@ pub fn dropLink(it: *Interp, target: *Var) void {
     if (n.* == 0) return;
     n.* -= 1;
     if (n.* != 0) return;
+    if (target.v == .undef) it.var_link_strays +|= 1;
     // The entry stays with the count 0, so the next link of the same
     // cell, as at each call of a method or a proc with `global`, finds
     // it. A remove at each end of a call left a tombstone, and the
@@ -117,6 +118,7 @@ pub noinline fn frameLinksGone(it: *Interp, f: *Frame) void {
 pub fn countLinks(it: *Interp) Allocator.Error!void {
     it.var_links = .empty;
     it.var_link_zeros = 0;
+    it.var_link_strays = 0;
     it.global.links = false;
     for (it.global.vars.items) |e| if (e.cell.v == .link) try it.noteLink(&it.global, e.cell.v.link);
     for (it.elem_list.items) |e| try it.noteLink(null, e.array);
@@ -144,6 +146,27 @@ pub fn dropGlobal(it: *Interp, name: []const u8, cell: *Var) Allocator.Error!voi
     it.global_drops +%= 1;
 }
 
+/// Removes the entries of the global variables with no value that no link and
+/// no declaration names. `unset data` after `upvar #0 $name data` cannot
+/// remove the entry of `$name`: the link still names it, and it ends later
+/// (ztcl#2627). The next unset does it here, when the count of such links is
+/// at least half of the entries, so the walk costs constant time for each.
+fn sweepGlobals(it: *Interp) void {
+    if (it.var_links_lost or it.var_link_strays < 64) return;
+    const g = &it.global;
+    if (it.var_link_strays < g.vars.items.len / 2) return;
+    it.var_link_strays = 0;
+    var i = g.vars.items.len;
+    while (i > 0) {
+        i -= 1;
+        const e = g.vars.items[i];
+        if (e.cell.v != .undef or it.linked(e.cell) or it.declared.contains(e.name)) continue;
+        it.spaces.index.varGone(e.name);
+        it.removeGlobalAt(i);
+        it.global_drops +%= 1;
+    }
+}
+
 /// Removes the entry `i` of the global frame: the last entry takes
 /// its place.
 pub fn removeGlobalAt(it: *Interp, i: usize) void {
@@ -168,7 +191,16 @@ pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
     it.dropElem();
     const name, const idx = splitName(full);
     const cell = try it.findVar(it.frame, name, false) orelse return false;
-    if (cell.v == .traced) return trace.unset(it, cell, name, idx);
+    if (cell.v == .traced) {
+        // A trace that runs on the variable can unset it, and the command
+        // that started the trace uses the cell after it.
+        const busy = cell.v.traced.busy != null;
+        const existed = try trace.unset(it, cell, name, idx);
+        // The entry goes too, but not when an unset trace set the variable
+        // again or put a trace on it.
+        if (idx == null and !busy and cell.v == .undef) try forget(it, name, cell);
+        return existed;
+    }
     if (cell.v == .elem) {
         const e = cell.v.elem;
         if (e.array.v == .traced) {
@@ -185,11 +217,17 @@ pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
     if (cell.v == .undef) return false;
     if (cell.v == .arr) it.arrayGone(cell);
     cell.v = .undef;
-    // A declared variable that `unset` removes is no longer declared.
+    try forget(it, name, cell);
+    return true;
+}
+
+/// A declared variable that `unset` removes is no longer declared, and its
+/// entry goes (`dropGlobal`).
+fn forget(it: *Interp, name: []const u8, cell: *Var) Error!void {
     _ = it.declared.swapRemove(name);
     if (it.ns.len > 0) _ = it.declared.swapRemove(try it.qualify(name));
     try it.dropGlobal(name, cell);
-    return true;
+    sweepGlobals(it);
 }
 
 pub fn elemValue(it: *Interp, e: *ElemLink) Error!?Value {
@@ -231,9 +269,7 @@ pub fn writeElemLink(it: *Interp, e: *ElemLink, v: Value, local: []const u8) Err
         cell.v = .{ .arr = m };
     }
     if (cell.v != .arr) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", e.name }, "can't set \"{s}({s})\": variable isn't array", .{ e.name, e.index });
-    const gop = try cell.v.arr.getOrPut(it.alloc(), e.index);
-    if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, e.index);
-    gop.value_ptr.* = v;
+    try I.setElem(cell.v.arr, it.alloc(), e.index, v);
 }
 
 /// Marks dead each link to an element of the array `cell`, which
@@ -248,6 +284,8 @@ pub fn arrayGone(it: *Interp, cell: *Var) void {
         }
         e.dead = true;
         _ = it.elem_list.swapRemove(k);
+        // A dead link does not use the cell again.
+        it.dropLink(cell);
     }
 }
 
@@ -269,6 +307,7 @@ pub fn elemLinksGone(it: *Interp, f: *Frame) void {
         it.epoch += 1;
         const at = std.mem.indexOfScalar(*ElemLink, it.elem_list.items, link) orelse continue;
         _ = it.elem_list.swapRemove(at);
+        it.dropLink(link.array);
     }
 }
 
@@ -285,7 +324,8 @@ pub fn elemCell(it: *Interp, array: *Var, name: []const u8, index: []const u8) A
     }
     const e = try it.alloc().create(ElemLink);
     e.* = .{ .array = array, .name = try it.alloc().dupe(u8, name), .index = try it.alloc().dupe(u8, index), .owner = if (it.frame == &it.global or it.frame.ns != null) null else it.frame };
-    // An element link is never taken out of the count.
+    // The link leaves the count with its place in `elem_list`: at the end of
+    // its frame, or of the array.
     try it.noteLink(null, array);
     const c = try it.newCell();
     c.v = .{ .elem = e };

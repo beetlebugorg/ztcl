@@ -1,0 +1,2 @@
+<!-- area: Batteries -->
+- **Add margin kerning and font expansion to the line breaker of `ztcl::typeset`** (#1564). The breaks count the part of a period, a comma, a hyphen, or a quote that goes into the margin. The new style key `expansion` lets each word of the text font get a share wider or narrower, such as 0.02 for 2%, so the spaces of the lines vary less. It is 0 by default. The breaks of a paragraph can differ from before.

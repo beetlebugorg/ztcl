@@ -569,3 +569,102 @@ test "clock add takes weekdays and unit prefixes in 9.1, and the exact unit in 8
     try it.setTclVersion(.v8_6);
     try std.testing.expectEqualStrings("{unknown unit \"Days\", must be  years, months, weeks, days, hours, minutes or seconds} {CLOCK badUnit Days}", try it.str(try it.eval("catch {clock add 0 1 Days -gmt 1} m; list $m $::errorCode")));
 }
+
+test "clock scan of Tcl 9.1: %p with no hour field adds no 12 hours (io-40)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("157852800", try ev(&it, "clock scan {1975-01-02 PM} -format {%Y-%m-%d %p} -gmt 1"));
+}
+
+test "clock scan of Tcl 9.1: 0 in the 12-hour field with a meridian (io-41)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("45600", try ev(&it, "clock scan {0:40 PM} -format {%I:%M %p} -gmt 1 -base 0"));
+}
+
+test "clock scan of Tcl 9.1: a year keeps the month and day of the base (io-36)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("168307200", try ev(&it, "clock scan 1975 -format %Y -base 200000000 -gmt 1"));
+}
+
+test "clock of Tcl 9.1: a legacy zone name is valid for -timezone (io-42)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("17:46:40", try ev(&it, "clock format 1000000000 -timezone PST -format %H:%M:%S"));
+    try t.expectEqualStrings("21:46:40", try ev(&it, "clock format 1000000000 -timezone EDT -format %H:%M:%S"));
+    try t.expectEqualStrings("02:46:40", try ev(&it, "clock format 1000000000 -timezone BST -format %H:%M:%S"));
+    try t.expectEqualStrings("03:46:40", try ev(&it, "clock format 1000000000 -timezone CEST -format %H:%M:%S"));
+    // CET is also a zone of the folder, so July keeps its summer hour.
+    try t.expectEqualStrings("02:00:00", try ev(&it, "clock format 993945600 -timezone CET -format %H:%M:%S"));
+}
+
+test "clock scan: a unique start of AM or PM at each level (io-45)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        try it.setTclVersion(v);
+        try t.expectEqualStrings("43200", try ev(&it, "clock scan {12 P} -format {%I %p} -gmt 1 -base 0"));
+    }
+}
+
+test "clock scan of each level: a short %Y and a short offset fail (io-43)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        try it.setTclVersion(v);
+        try t.expectEqualStrings("input string does not match supplied format", try ev(&it, "catch {clock scan 100 -format %Y -gmt 1} m; set m"));
+        try t.expectEqualStrings("input string does not match supplied format", try ev(&it, "catch {clock scan {05:00 +5} -format {%H:%M %z} -gmt 1} m; set m"));
+    }
+}
+
+test "clock scan of Tcl 8.6: a run of numeric fields splits the digits (io-44)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v8_6);
+    try t.expectEqualStrings("199958526", try ev(&it, "clock scan 0826 -format %H%M%S -base 200000000 -gmt 1"));
+    try t.expectEqualStrings("157852800", try ev(&it, "clock scan 197512 -format %Y%m%d -base 200000000 -gmt 1"));
+}
+
+test "clock scan of Tcl 8.6: the blanks, %n, %t, and an offset, as tclsh 8.6.16 (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v8_6);
+    const cases = [_][3][]const u8{
+        // A run of blanks takes one blank or more, and the ends may have some.
+        .{ "{ 10  20 }", "{%H   %M}", "37200" },  .{ "{1020}", "{%H %M}", "no" },
+        .{ "{ 10 20}", "{ %H %M}", "37200" },     .{ "{10 20}", "{ %H %M}", "no" },
+        // Each %n and %t is a character of its own, also after blanks.
+        .{ "\"10 \t20\"", "{%H %t%M}", "37200" }, .{ "\"10\t\"", "{%H %t}", "no" },
+        .{ "\"10 \t\"", "{%H %t}", "36000" },     .{ "\"10\n\n20\"", "{%H%n%n%M}", "37200" },
+        .{ "{10 20}", "{%H%n%M}", "no" },
+        // An offset has pairs of digits, as many as the rest of the format allows.
+                .{ "+0500:2", "%z:%d", "68400" },
+        .{ "+05:00:24", "%z:%d", "1969200" },     .{ "+050024", "%z", "-18024" },
+        .{ "+050012", "%z%H", "25200" },          .{ "+050", "%z", "no" },
+    };
+    for (cases) |c| {
+        const got = try ev(&it, try std.fmt.allocPrint(it.alloc(), "if {{[catch {{clock scan {s} -format {s} -gmt 1 -base 0}} m]}} {{set m no}}; set m", .{ c[0], c[1] }));
+        try t.expectEqualStrings(c[2], got);
+    }
+}

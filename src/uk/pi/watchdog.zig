@@ -7,7 +7,9 @@
 //! the Wi-Fi turns it on when the chip answers, and calls `tick` in its
 //! loops. It sets the timer again only while core 0 calls `beat`, so a
 //! hang of core 0 also resets the board. A board with no Wi-Fi chip, and
-//! the emulator, never turn it on.
+//! the emulator, never turn it on. A new image that came over the Wi-Fi
+//! gets a timer that runs (`handOver`), and one with no firmware of the
+//! Wi-Fi stops it, as it has no core that calls `tick`.
 //!
 //! A register takes the password 0x5a in the top byte of each write. The
 //! timer counts down at 65,536 Hz, with 20 bits: 15 s here.
@@ -126,4 +128,16 @@ test "the watchdog sets its timer only while core 0 beats" {
     try std.testing.expectEqual(password | count(seconds), bus.fake.regs.get(W).?);
     stop();
     try std.testing.expectEqual(@as(u32, 0), bus.fake.regs.get(pm.base + RSTC).? & config_mask);
+}
+
+test "a stop ends the timer that the image before started (#2655)" {
+    bus.fake.reset();
+    defer bus.fake.reset();
+    const RST = pm.base + RSTC;
+    bus.fake.set(RST, full_reset);
+    try std.testing.expect(!running());
+    handOver();
+    try std.testing.expectEqual(password | count(seconds), bus.fake.regs.get(pm.base + WDOG).?);
+    stop();
+    try std.testing.expectEqual(@as(u32, 0), bus.fake.regs.get(RST).? & config_mask);
 }

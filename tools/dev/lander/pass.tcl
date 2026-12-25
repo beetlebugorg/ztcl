@@ -355,24 +355,32 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
     }
 }
 
-# Logs each skip once for each branch and tip, not at each pass.
+# Logs each skip once for each branch and tip (no line at each pass), and
+# writes the file waiting-REPO.txt: a line "NAME: REASON" for each branch
+# of this pass that only its author can cure (a reason that publicWhy
+# gives as text). The workflow Land goes red on a line there, so a branch
+# with no test does not wait in silence. A tip in tools/land-hold.txt
+# never gets there.
 proc dev::lander::logSkips {c repo skipped} {
     set seen [workFile skipped-$repo]
     set known [expr {[file exists $seen] ? [split [dev::read $seen] \n] : {}}]
+    set waiting {}
     foreach s $skipped {
         lassign $s name why
+        set text [publicWhy $why]
+        if {$text ne ""} { lappend waiting "$name: [string map {\n { } \r { }} $text]" }
         set key "$name@[git $c rev-parse --short origin/$name] $why"
         # The full hash: git can make the short one longer.
         set at "$name@[git $c rev-parse origin/$name]"
         if {$key in $known} continue
         dev::write $seen $key\n a
         event SKIP $repo "$name ($why)"
-        set text [publicWhy $why]
         if {$text eq "" || "said $at" in $known} continue
         dev::write $seen "said $at\n" a
         lappend known "said $at"
         catch {saySkip $c $repo $name $text}
     }
+    dev::write [workFile waiting-$repo.txt] [join [lmap w $waiting {string cat $w \n}] ""]
 }
 
 # The text of the reason WHY for a public comment. A reason can hold the
@@ -396,13 +404,14 @@ proc dev::lander::publicWhy {why} {
         "docs run *" ""
         "push of check/*" ""
         conflict "a conflict with main or with a branch before it in the queue: merge main into the branch, and sign that merge"
+        "`*` is not on the newest main: *" *
         "zig fmt" "a file fails `zig fmt --check`"
         "the author of *" "the author of a commit is not the owner"
         "the committer of *" "the committer of a commit is not the owner"
         "fails tools/check-repo.tcl:*" "the check tools/check-repo.tcl fails"
         "the checks do not load:*" "the checks of tools/dev/checks do not load"
-        "no test" *
-        "no docs or changes/ entry" *
+        "no test" "no test: add one, or a line `No-test: REASON` in the message of a commit"
+        "no docs or changes/ entry" "no docs or changes/ entry: add a file in docs/, changes/, or book/"
         "no entry in docs/reference/ for *" *
         "no copyright line before the SPDX line: *" *
         "src/* has * lines, more than *" *

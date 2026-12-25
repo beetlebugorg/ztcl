@@ -5,12 +5,12 @@
 ```console
 $ ztcl build --strip -o hello hello.tcl
 strip: building the runtime (regexp,oo,coroutine,binary,clock,...)
-strip: runtime 3086624 bytes, stripped 1236016 bytes (1850608 bytes less)
+strip: runtime 6564464 bytes, stripped 3340432 bytes (3224032 bytes less)
 strip: kept (on by default): jit
-strip: dropped (not used): regexp oo coroutine binary
-strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter notify watch filesync registry credential folder keychain defaults
-strip: dropped (no package require): hello json vt probe disasm tls
-hello: 1236273 bytes (x86_64-linux runtime: 1236016 bytes, payload: 257 bytes)
+strip: dropped (not used): regexp oo coroutine binary zlib
+strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter linux screen service notify device location motion audio mic tui sysinfo signal watch appdata filesync registry credential folder keychain defaults
+strip: dropped (no package require): hello json csv vt probe disasm tls agent ai code fetch wasmrt text crypto markdown html typeset tensor speech template search udp dns avr c64
+hello: 3340689 bytes (x86_64-linux runtime: 3340432 bytes, payload: 257 bytes)
 ```
 
 The strip mode needs the source of ztcl and Zig 0.17.0. The build looks for the source in the folder of `--src DIR`, then in the folder of the environment variable `ZTCL_SRC`, then two folders above the `ztcl` program (the `zig-out/bin/ztcl` of a build from source). Zig is the program of the environment variable `ZIG`, or `zig` on the `PATH`.
@@ -26,15 +26,21 @@ A feature is a group of commands, a capability, a built-in module, or the JIT. `
 | `coroutine` | commands | `coroutine`, `yield`, `yieldto` |
 | `binary` | commands | `binary` |
 | `clock`, `interp`, `event`, `launch`, `exec`, `socket`, `thread`, `vm`, `meter`, `notify`, `watch`, `filesync`, `registry`, `credential`, `folder`, `keychain`, `defaults` | capability | The commands of the capability |
-| `hello`, `json`, `vt`, `probe`, `disasm`, `tls` | module | The commands of the module |
+| Each module, such as `json`, `tls`, `typeset`, `tensor`, and `c64` | module | The commands of the module |
+| `http`, `cookiejar`, `opt`, `safe`, `websocket`, `cdp`, `browser` | module | The packages in Tcl that come with ztcl. The first four are packages of Tcl, and the others are the `ztcl::` packages of the same name |
 | `jit` | engine | The JIT compiler |
+| `encodings` | data | The tables of the encodings, such as `shiftjis` and `cp932`: 416 KB |
 
 The rules:
 
 - A feature of the capability kind goes when the capability is not in `--allow`. The program cannot turn on a capability at run time, so it can never call the commands.
 - A feature of the commands kind or the capability kind stays when the scan sees one of its commands or options.
 - A module stays when a `package require` names it or an alias of it, or when the scan sees one of its commands.
+- The scan reads the script of each package that comes with ztcl and that a script requires, such as `http`. So a program with `http` keeps `event`, `socket`, and `tls`.
+- `http`, `websocket`, `cdp`, and `browser` are in the runtime only when `socket` is in it too, and `safe` only when `interp` is.
 - The JIT stays, unless `--no-jit` is on.
+- The tables of the encodings stay when a script has the word `encoding`: the command, or the option `-encoding` of `chan`, `exec`, and `source`. With no tables, `encoding convertto shiftjis` is an error. A built program does not read the locale and writes UTF-8.
+- The table of the time zones goes with `clock`.
 - A feature that a feature in the build needs stays too: `tls` needs `socket`.
 
 ## Dynamic sites
@@ -143,7 +149,7 @@ It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it
 
 ## Sizes and start times
 
-The numbers of this section and of the first example are from 2026-11-27. A build of today is larger: hello world with 1.0.0-beta.26 is 6,564,721 bytes.
+The numbers of this section are from 2026-11-27. On 2026-12-25, hello world is 2,686,442 bytes, and a program that reads a page with `http` is 4,104,637 bytes.
 
 The native sizes are of x86-64 Linux, with the runtime of `zig build app-runtime` (ReleaseSmall, stripped). The full runtime is the same build with no `-Ddrop`: 3,086,624 bytes. With each feature dropped, the runtime is 1,101,480 bytes. The start time is the mean of 300 runs of `perf stat -r 300`, on a computer with other work on it.
 

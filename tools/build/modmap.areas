@@ -52,12 +52,19 @@ src/wasm_out.zig stdlib
 src/wasm_link.zig stdlib
 # stdcmd: the commands of the batteries, on stdlib.
 src/json/ stdcmd
+src/highlight/ stdlib
+src/highlight/cmd.zig stdcmd
+src/highlight/tests.zig tests
+src/highlight/cmd_tests.zig tests
 src/search/ stdlib
 src/search/cmd.zig stdcmd
 # The Markdown reader (i1198) folds the case of a label with the case
 # table of ucd.zig (core), so it is stdcmd, as json is.
 src/markdown/ stdcmd
 src/markdown/tests.zig tests
+src/keys/ stdlib
+src/keys/cmd.zig stdcmd
+src/keys/cmd_tests.zig tests
 src/tensor/cmd.zig stdcmd
 src/crypto/cmd.zig stdcmd
 src/crypto/tests.zig tests
@@ -141,6 +148,7 @@ src/regex_cmds.zig cmds
 src/regex_names.zig cmds
 src/math9.zig cmds
 src/oo.zig cmds
+src/oo_prelude.zig cmds
 src/pkg.zig cmds
 src/tcl9.zig cmds
 src/hello.zig cmds
@@ -155,6 +163,7 @@ src/metercmd.zig meter
 
 # os: channels, files, processes, sockets, serial, events, host APIs.
 src/chan.zig os
+src/chanslot.zig os
 src/enc.zig os
 src/filecmd.zig os
 src/filesync.zig os
@@ -184,6 +193,8 @@ src/winfolder.zig os
 src/dbus.zig os
 src/vfs.zig os
 src/cloud/ os
+src/fetch/ os
+src/fetch/tests.zig tests
 
 # thread: the capability `thread`.
 src/thread.zig thread

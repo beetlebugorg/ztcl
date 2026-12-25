@@ -941,10 +941,12 @@ fn cmdFont(it: *Interp, argv: []const Value) Error!Value {
     return it.wrongArgs(usage);
 }
 
-const break_opts = [_][]const u8{ "-width", "-font", "-size", "-method", "-hyphenate", "-indent", "-tolerance", "-align", "-lang", "-patterns" };
+const break_opts: []const []const u8 = &.{ "-width", "-font", "-size", "-method", "-hyphenate", "-indent", "-tolerance", "-align", "-lang", "-patterns" };
 
-fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!para.Options {
-    const o = try options(it, argv, &break_opts, usage);
+/// The options of a paragraph. The error of an unknown one also names
+/// `others`, the options that the caller took out of `argv`.
+fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8, comptime others: []const []const u8) Error!para.Options {
+    const o = try options(it, argv, break_opts ++ others, usage);
     var po: para.Options = .{ .width = if (o[0]) |v| try num(it, v) else return badValue(it, "-width is needed", .{}) };
     if (po.width <= 0) return badValue(it, "-width must be more than 0", .{});
     if (o[1]) |v| po.font = try fontLookup(it, v);
@@ -955,7 +957,7 @@ fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Err
         const m = try it.str(v);
         po.method = std.meta.stringToEnum(para.Method, m) orelse return it.failWord("TCL LOOKUP INDEX method", m, "unknown method \"{s}\": must be total or greedy", .{m});
     }
-    if (o[4]) |v| po.hyphenate = (v.asInt() orelse 1) != 0;
+    if (o[4]) |v| po.hyphenate = try boolean(it, v);
     if (o[5]) |v| po.indent = try num(it, v);
     if (o[6]) |v| po.tolerance = try num(it, v);
     if (o[7]) |v| {
@@ -985,7 +987,7 @@ fn runBreak(it: *Interp, a: std.mem.Allocator, text: []const u8, po: para.Option
 fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang language? ?-patterns text?";
     if (argv.len < 5) return it.wrongArgs(usage);
-    const po = try paraOptions(it, argv[3..], usage);
+    const po = try paraOptions(it, argv[3..], usage, &.{});
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
     defer arena.deinit();
     const r = try runBreak(it, arena.allocator(), try it.str(argv[2]), po);
@@ -1016,7 +1018,7 @@ fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
 fn cmdJustify(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset justify text -width columns ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-align justify|left|right|center?";
     if (argv.len < 5) return it.wrongArgs(usage);
-    var po = try paraOptions(it, argv[3..], usage);
+    var po = try paraOptions(it, argv[3..], usage, &.{});
     if (po.font != null) return badValue(it, "justify works on a grid of characters: give no -font", .{});
     po.width = @floor(po.width);
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
@@ -1068,7 +1070,7 @@ fn cmdSvg(it: *Interp, argv: []const Value) Error!Value {
             try rest.append(it.alloc(), argv[i + 1]);
         }
     }
-    const po = try paraOptions(it, rest.items, usage);
+    const po = try paraOptions(it, rest.items, usage, &.{ "-leading", "-family" });
     const f = po.font orelse return badValue(it, "svg needs -font", .{});
     if (family.len == 0) family = f.face.family();
     const lead = leading orelse po.size * 1.35;
@@ -1169,11 +1171,11 @@ fn runBlock(ctx: *anyopaque, a: std.mem.Allocator, lang: []const u8, code: []con
     return a.dupe(u8, try it.str(r));
 }
 
-const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top", "leading", "size", "indent", "code_size", "code_leading", "code_pad", "mono_scale", "h1_size", "h2_size", "h3_size", "head_size", "tolerance", "hyphen_penalty" };
+const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top", "leading", "size", "indent", "code_size", "code_leading", "code_pad", "mono_scale", "h1_size", "h2_size", "h3_size", "head_size", "tolerance", "hyphen_penalty", "expansion" };
 
 /// The style keys of a color, as "#rrggbb", and of a flag, 0 or 1.
 const color_fields = [_][]const u8{ "text", "gray", "link", "code_bg", "aside_bg", "aside_bar", "rule" };
-const flag_fields = [_][]const u8{ "head_upper", "head_bold", "number_inline", "head_rule", "table_grid", "table_label", "code_frame", "folio_chapter" };
+const flag_fields = [_][]const u8{ "head_upper", "head_bold", "number_inline", "list_space", "head_rule", "table_grid", "table_label", "code_frame", "folio_chapter" };
 
 fn colorField(key: []const u8) ?[]const u8 {
     for (color_fields) |f| if (std.mem.eql(u8, key, f)) return f;
@@ -1362,14 +1364,15 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
     return value.wrapList(it.alloc(), out.items);
 }
 
-/// `epub chapters ?-front dict?` gives the bytes of an EPUB 3 archive,
+/// `epub chapters ?-front dict? ?-fonts dict?` gives the bytes of an EPUB 3 archive,
 /// and `html chapters ?-front dict?` one XHTML document. The chapters
 /// have the form of `book`; the front keys title and author and the key
 /// lang fill the metadata.
 fn cmdEpub(it: *Interp, argv: []const Value, comptime is_epub: bool) Error!Value {
-    const usage = if (is_epub) "ztcl::typeset epub chapters ?-front dict?" else "ztcl::typeset html chapters ?-front dict?";
+    const usage = if (is_epub) "ztcl::typeset epub chapters ?-front dict? ?-fonts dict?" else "ztcl::typeset html chapters ?-front dict?";
     if (argv.len < 3) return it.wrongArgs(usage);
-    const o = try options(it, argv[3..], &.{"-front"}, usage);
+    const names: []const []const u8 = if (is_epub) &.{ "-front", "-fonts" } else &.{"-front"};
+    const o = try options(it, argv[3..], names, usage);
     var m: epubw.Meta = .{};
     if (o[0]) |fv| {
         const fi = try it.list(fv);
@@ -1391,6 +1394,21 @@ fn cmdEpub(it: *Interp, argv: []const Value, comptime is_epub: bool) Error!Value
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
+    if (is_epub) if (o[1]) |fv| {
+        const fi = try it.list(fv);
+        if (fi.len % 2 != 0) return badValue(it, "the -fonts value is not a dict", .{});
+        var k: usize = 0;
+        while (k < fi.len) : (k += 2) {
+            const face = try it.str(fi[k]);
+            const n = for (epubw.faces, 0..) |f, n| {
+                if (std.mem.eql(u8, f, face)) break n;
+            } else return it.failWord("TCL LOOKUP INDEX face", face, "unknown face \"{s}\": must be serif, italic, bold, bolditalic, sans, sansbold, mono, or monobold", .{face});
+            const bytes = try bytesArg(it, fi[k + 1]);
+            try charge(it, bytes.len / 1024);
+            if (epubw.fontKind(bytes) == null) return badValue(it, "the font of the face {s} is no TrueType, OpenType, WOFF, or WOFF2 file", .{face});
+            m.fonts[n] = try a.dupe(u8, bytes);
+        }
+    };
     const citems = try it.list(argv[2]);
     const chapters = try a.alloc(epubw.Chapter, citems.len);
     for (citems, chapters) |cv, *ch| {

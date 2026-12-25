@@ -17,7 +17,7 @@ name: release
 #   libztcl8.6-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
 #   libztcl-VERSION-x86_64-linux-gnu.symbols.tar.gz
 #   libztcl8.6-VERSION-x86_64-linux-gnu.symbols.tar.gz
-#   ztcl-runtime-VERSION-TARGET.gz (each runtime, SDK, and speech SDK of src/cli/runtimes.zig)
+#   ztcl-runtime-VERSION-TARGET.gz (each runtime, SDK, and speech SDK, and the doc pack, of src/cli/runtimes.zig)
 #   ztcl-runtimes-VERSION.json
 #   ztcl-runtimes-VERSION.json.sig (added by the owner, tools/release/sign.tcl)
 #   SHA256SUMS
@@ -272,6 +272,15 @@ jobs:
           name: dist-wasm
           path: dist/*
           if-no-files-found: error
+      # The pages of `ztcl doc` (ztcl#568). The job publish packs and
+      # signs them with the runtimes.
+      - name: Doc pack
+        run: zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/release/docs.tcl rt/docs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rt-docs
+          path: rt/
+          if-no-files-found: error
 
   # The runner of the Linux archive, as a user gets it: a script, a
   # program of ztcl compile --wasm, a program of ztcl build --aot that
@@ -348,10 +357,11 @@ jobs:
           # 5 runners, 2 debug files of the Linux runners, 6 SDKs of
           # libztcl (Tcl 9.1 and Tcl 8.6 for each of 3 targets), the
           # 2 debug files of the Linux SDKs, the wasm library, 5
-          # runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), and the manifest.
+          # runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), the doc pack
+          # (ztcl#568), and the manifest.
           n=$(ls dist | wc -l)
           ls dist
-          test "$n" -eq 32
+          test "$n" -eq 33
           # Each file is in its budget (ci/bloat.txt, ztcl#188).
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           tclsh tools/bloat.tcl size "${TAG#v}" dist

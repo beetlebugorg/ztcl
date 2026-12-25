@@ -95,7 +95,9 @@ docs/modules/crypto.md modules/crypto/ ztcl::crypto
 docs/modules/sqlite.md modules/sqlite/ sqlite3
 group "Modules/Text and PDF"
 docs/modules/text.md modules/text/ ztcl::text
+docs/modules/keys.md modules/keys/ ztcl::keys
 docs/modules/markdown.md modules/markdown/ ztcl::markdown
+docs/modules/highlight.md modules/highlight/ ztcl::highlight
 docs/modules/html.md modules/html/ ztcl::html
 docs/modules/typeset.md modules/typeset/ ztcl::typeset
 docs/modules/pdf.md modules/pdf/ ztcl::pdf
@@ -103,13 +105,16 @@ docs/modules/template.md modules/template/ ztcl::template
 group Modules/System
 docs/modules/open.md modules/open/ ztcl::open
 docs/modules/notify.md modules/notify/ ztcl::notify
+docs/modules/service.md modules/service/ ztcl::service
 docs/modules/watch.md modules/watch/ ztcl::watch
 docs/modules/appdata.md modules/appdata/ ztcl::appdata
 docs/modules/file.md modules/file/ ztcl::file
 docs/modules/tui.md modules/tui/ ztcl::tui
+docs/modules/process.md modules/process/ ztcl::process
 docs/modules/pty.md modules/pty/ ztcl::pty
 docs/modules/vt.md modules/vt/ ztcl::vt
 docs/modules/tls.md modules/tls/ ztcl::tls
+docs/modules/fetch.md modules/fetch/ ztcl::fetch
 docs/modules/websocket.md modules/websocket/ ztcl::websocket
 docs/modules/cdp.md modules/cdp/ ztcl::cdp
 docs/modules/browser.md modules/browser/ ztcl::browser

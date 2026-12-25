@@ -173,8 +173,9 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         // over the limit, so it runs again after the parent raises it.
         .{ "catch {c eval {set y 1}} m; set m", "memory limit exceeded" },
         .{ "c limit memory -value 20000000; c eval {unset s; string length [string repeat x 1000]}", "1000" },
-        // The callback runs in the parent and raises the limit.
-        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {string length [string repeat x 4000000]}] $n", "4000000 1" },
+        // The callback runs in the parent and raises the limit. The child holds
+        // the string: a precise build counts no string that it dropped (ztcl#2659).
+        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {set s [string repeat x 4000000]; string length $s}] $n", "4000000 1" },
         // A nested child gets no more than the room of its parent.
         .{ "interp create e; e limit memory -value 2000000; interp create {e g}; e eval {interp limit g memory -value 50000000}; list [catch {e eval {g eval {set s x; while 1 {append s $s}}}} m] $m [interp limit {e g} memory -value]", "1 {memory limit exceeded} 50000000" },
         // The count is the memory of the child: a large value of its
@@ -293,6 +294,80 @@ test "the memory limit of a child does not count the values of a call that ended
     }
 }
 
+test "a child pays for no value that only a released slot of its word stack has (#2659)" {
+    // The mark of a precise build reads the word stack in full. A slot above
+    // its top kept the last string of an ended run.
+    if (!@import("gc.zig").precise) return error.SkipZigTest;
+    const rounds = [_][]const u8{
+        "set s [string repeat x 7000000]; set d [dict create a 1]; dict set d c 3; unset s d",
+        "set s [string repeat x 7000000]; append s y; unset s",
+        "set s [string repeat x 7000000]; append s y; set d [dict create a 1]; dict set d c $s; unset s d",
+    };
+    for (rounds) |round| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        _ = try it.eval("interp create c");
+        const c = try @import("child.zig").resolve(&it, .{ .str = "c" });
+        for (0..4) |_| {
+            _ = try it.eval("interp limit c memory -value 64000000");
+            _ = try it.eval(try std.fmt.allocPrint(it.alloc(), "interp eval c {{{s}}}", .{round}));
+            // Over this limit, the child collects before its next script.
+            _ = try it.eval("interp limit c memory -value 1000000");
+            try expectCase(&it, "interp eval c {set b 2}", "2");
+            try std.testing.expect(c.mem_own.?.bytes < 1000000);
+        }
+    }
+}
+
+test "a count of bytes that equals the address of a block does not keep the block (#2659)" {
+    // On wasm32 a count of some MB is an address of the heap. Here a test
+    // stores the address in the fields of the counts.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const h = it.heap;
+    const at = @intFromPtr((try it.alloc().alloc(u8, 100_000)).ptr);
+    const held = @intFromPtr((try it.alloc().alloc(u8, 100_000)).ptr);
+    h.par_min_live = at;
+    h.keep_min = at;
+    it.cmd_saved = at;
+    it.result = .{ .str = @as([*]const u8, @ptrFromInt(held))[0..1] };
+    it.collect();
+    const isFree = @import("heap.zig").isFree;
+    try std.testing.expect(isFree(h, at));
+    try std.testing.expect(!isFree(h, held));
+}
+
+test "a collection at each allocation frees no value of a nested interp eval (#2624)" {
+    // In a precise build a child collects while the frames of `interp eval`
+    // run, so each value that only such a frame holds needs a pin.
+    const script =
+        \\interp create a; interp create {a b}; interp create -safe k
+        \\proc up {args} {set l {}; foreach x $args {lappend l [string toupper $x]}; join $l -}
+        \\k alias up up
+        \\a eval {proc mk n {set l {}; for {set i 0} {$i < $n} {incr i} {lappend l [string repeat [format %c [expr {65 + $i}]] $i]}; return $l}}
+        \\set out {}
+        \\foreach r {1 2} {
+        \\    lappend out [a eval {set x [mk 5]; b eval [list set y $x]; b eval {set z [lreverse $y]; join $z ,}}]
+        \\    lappend out [interp eval k {set v [up foo [string repeat z 3]]; dict get [dict create a [list 1 $v]] a}]
+        \\    lappend out [catch {a eval {set q [mk 3]; error "boom [lindex $q 2]" "" [list A $q]}} m o] $m [dict get $o -errorcode]
+        \\    lappend out [a eval [list mk 4]]
+        \\}
+        \\set out
+    ;
+    const once = "EEEE,DDD,CC,B, {1 FOO-ZZZ} 1 {boom CC} {A {{} B CC}} {{} B CC DDD}";
+    for ([_]u32{ 0, 1 }) |stress| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        it.setGcStress(stress);
+        try std.testing.expectEqualStrings(once ++ " " ++ once, try it.str(try it.eval(script)));
+    }
+}
+
 test "two small children share the 4 KB carriers of their sub-pages, each with its own count (#2534)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -355,11 +430,18 @@ test "a child with its own heap stops at the same step whatever garbage the pare
 }
 
 test "a child with its own heap runs aliases, results, and errors across the heaps (#2569)" {
+    // The stress mode reaches the heap of the child, and a collection at
+    // each allocation frees no value that the child or a call back needs.
+    for ([_]u32{ 0, 1, 7 }) |stress| try ownHeapCalls(stress);
+}
+
+fn ownHeapCalls(stress: u32) !void {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     it.child_own_heap = true;
+    it.setGcStress(stress);
     _ = try it.eval("interp create -safe c; proc up {args} {return [string toupper [join $args -]]}; c alias up up; c alias low string tolower");
     const c = try @import("child.zig").resolve(&it, .{ .str = "c" });
     try std.testing.expect(c.isRoot());
@@ -371,9 +453,121 @@ test "a child with its own heap runs aliases, results, and errors across the hea
         try std.testing.expectEqualStrings("xy", try it.str(try it.eval("c eval {low XY}")));
         try std.testing.expectEqualStrings("boom", try it.str(try it.eval("catch {c eval {error boom}} m; set m")));
         try std.testing.expectEqualStrings("3", try it.str(try it.eval("c eval {set v [list 1 2 3]; llength $v}")));
+        // A call back into the parent that enters the child again.
+        try std.testing.expectEqualStrings("<7 q>", try it.str(try it.eval("proc back x {c eval [list set ::w $x]; return <$x>}; c alias back back; c eval {proc p x {set y [list $x q]; back $y}; p 7}")));
+        try std.testing.expectEqualStrings("7 q", try it.str(try it.eval("c eval {set w}")));
+        // A command of one list, with no script.
+        try std.testing.expectEqualStrings("a {b c}", try it.str(try it.eval("c eval [list list a {b c}]")));
     }
     try std.testing.expect(it.counter.used >= c.counter.used);
     _ = try it.eval("interp delete c");
+}
+
+/// The start of a script of `ownHeapWays`.
+const ways_start =
+    \\interp create c
+    \\proc junk {} {set l {}; for {set i 0} {$i < $::n} {incr i} {lappend l [string repeat x $::size]$i}; llength $l}
+    \\proc items {} {set l {}; for {set i 0} {$i < 200} {incr i} {lappend l item[expr {($i * 7919) % 200 + 1000}]}; return $l}
+    \\set want [lsort [items]]
+    \\# A sort of the parent keeps its items on the native stack only, and `body`
+    \\# runs in the middle of it.
+    \\proc try {name body} {
+    \\    set ::k 0
+    \\    proc cmp {a b} "if {\[incr ::k\] % 50 == 1} {$body}; string compare \$a \$b"
+    \\    lappend ::out $name [expr {[lsort -command cmp [items]] eq $::want}]
+    \\}
+    \\c alias junk1 junk
+    \\c eval [list set n $n]; c eval [list set size $size]
+    \\c eval [list proc items {} [info body items]]
+    \\c eval {
+    \\    proc junk n {set l {}; for {set i 0} {$i < $n} {incr i} {lappend l [string repeat z $::size]$i}; llength $l}
+    \\    proc cmp {a b} {if {[incr ::k] % 50 == 1} $::body; string compare $a $b}
+    \\    proc try b {set ::k 0; set ::body $b; expr {[lsort -command cmp [items]] eq [lsort [items]]}}
+    \\}
+;
+
+/// Runs `script` with children that have heaps of their own. The garbage is
+/// `n` strings of `size` bytes: 2 MB start a collection in the normal mode.
+fn ownHeapWays(script: []const u8, n: usize, size: usize, stress: u32, expect: []const u8) !void {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.child_own_heap = true;
+    it.setGcStress(stress);
+    try it.setVar("n", .{ .int = @intCast(n) });
+    try it.setVar("size", .{ .int = @intCast(size) });
+    _ = try it.eval(ways_start);
+    _ = try it.eval(script);
+    try std.testing.expectEqualStrings(expect, try it.str(try it.eval("set out")));
+}
+
+test "a call between two heaps keeps the values of each caller on the native stack (#2569)" {
+    const script =
+        \\try alias {c eval junk1}
+        \\c alias setv set ::v
+        \\trace add variable ::v write {apply {args junk}}
+        \\try trace {c eval {setv 1}}
+        \\c eval {trace add variable w write {apply {args {junk1; junk $::n}}}}
+        \\try childtrace {c eval {set w 1}}
+        \\c eval {trace add execution junk enter {apply {args junk1}}}
+        \\try exectrace {c eval {junk 5}}
+        \\c eval {trace remove execution junk enter {apply {args junk1}}}
+        \\c hide junk
+        \\try hidden {c invokehidden junk $::n; junk}
+        \\c expose junk
+        \\interp limit c commands -command {junk; interp limit c commands -value {}} -granularity 1
+        \\try limit {interp limit c commands -value [expr {[c eval {info cmdcount}] + 20}]; c eval {junk 60}}
+        \\interp limit c commands -command {}
+        \\# A child in a child: the inner one calls the outer one, and that the parent.
+        \\interp create {c d}
+        \\c eval {proc mid {} {set a [list [string repeat m 50] [junk1]]; junk $::n; lindex $a 1}; interp alias d up {} mid}
+        \\try nested {interp eval {c d} {set b [list [string repeat q 30] [up]]}; c eval {interp eval d up}}
+        \\lappend out outer [c eval {try {interp eval d up}}]
+    ;
+    const expect = "alias 1 trace 1 childtrace 1 exectrace 1 hidden 1 limit 1 nested 1 outer 1";
+    try ownHeapWays(script, 40, 50000, 0, expect);
+    try ownHeapWays(script, 3, 100, 13, expect);
+}
+
+test "a coroutine between two heaps keeps the values on the stack that it left (#2569)" {
+    const script =
+        \\# The child calls back from a coroutine of its own.
+        \\c eval {proc gen {} {yield; while 1 {junk1; yield [junk $::n]}}; coroutine g gen}
+        \\try child {c eval g}
+        \\# The parent calls the child from a coroutine, while the child runs further up.
+        \\proc pgen {} {yield; while 1 {c eval {junk $::n}; yield}}
+        \\coroutine pg pgen
+        \\c alias up pg
+        \\lappend out parent [c eval {try up}]
+    ;
+    try ownHeapWays(script, 40, 50000, 0, "child 1 parent 1");
+    try ownHeapWays(script, 3, 100, 13, "child 1 parent 1");
+}
+
+test "an interp create that runs out of memory frees a child with its own heap one time (#2569)" {
+    var made: usize = 0;
+    var failed: usize = 0;
+    // The testing allocator finds a write after the free, and a leak.
+    for ([_][]const u8{ "interp create c", "interp create -safe c" }) |script| {
+        var room: usize = 500;
+        while (room < 40_000) : (room += 500) {
+            var it: tcl.Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            try it.allow(@backingInt(tcl.interp.Capability.interp));
+            it.child_own_heap = true;
+            it.mem_limit = it.counter.used + room;
+            if (it.eval(script)) |_| {
+                made += 1;
+            } else |_| {
+                failed += 1;
+                it.mem_limit = std.math.maxInt(usize);
+                try std.testing.expectEqualStrings("", try it.str(try it.eval("interp children")));
+            }
+        }
+    }
+    try std.testing.expect(made > 10 and failed > 10);
 }
 
 test "the parent counts the bytes of a child with its own heap, and gets them back at its delete (#2569)" {
@@ -722,6 +916,24 @@ test "a failed allocation of interp create keeps no child in the table (ztcl#259
     }
 }
 
+test "a failed allocation leaves no element with no value in an array (#2613)" {
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        var fa = std.testing.FailingAllocator.init(arena.allocator(), .{ .fail_index = n });
+        var m: tcl.interp.ArrayMap = .empty;
+        const done: i64 = for ([_][]const u8{ "a", "b", "c", "d" }, 0..) |name, i| {
+            tcl.interp.setElem(&m, fa.allocator(), name, .{ .int = @intCast(i) }) catch break @intCast(i);
+        } else 4;
+        // The elements before the failed step are there, with their values, and no other one.
+        try std.testing.expectEqual(@as(usize, @intCast(done)), m.count());
+        for (m.values(), 0..) |v, i| try std.testing.expectEqual(@as(i64, @intCast(i)), v.int);
+        if (done == 4) break;
+    }
+    try std.testing.expect(n >= 4);
+}
+
 test "a failed allocation of a frame leaves the depth as it was (ztcl#2613)" {
     // The unset trace of a local runs when its proc ends, and drops its
     // error. Each level of `q` is one more than in the run before, so the
@@ -947,6 +1159,122 @@ test "interp create whose name a delete trace takes or whose parent it deletes (
             \\list [catch {interp create {p c}} m] $m [interp exists p]
         , "1 {could not find interpreter \"c\"} 0");
     }
+}
+
+/// An interpreter with files, packages, and children in a temp folder.
+fn pkgInterp(it: *tcl.Interp, tmp: *std.testing.TmpDir, buf: []u8) !void {
+    try it.init(std.testing.allocator);
+    errdefer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.file) | @backingInt(C.channels) | @backingInt(C.package));
+    try tcl.fsroot.setRoot(it, try std.fmt.bufPrint(buf, ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+}
+
+test "package require reads the index files as tclPkgUnknown of Tcl does (#2625)" {
+    if (comptime !tcl.interp.chan_supported) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    var buf: [256]u8 = undefined;
+    try pkgInterp(&it, &tmp, &buf);
+    defer it.deinit();
+    // An index file adds its folder to auto_path: the first call finds
+    // the package of a folder below it.
+    try std.testing.expectEqualStrings("1.0 1.0", try it.str(try it.eval(
+        \\proc index {dir text} {file mkdir $dir; set f [open [file join $dir pkgIndex.tcl] w]; puts $f $text; close $f}
+        \\set root [file join [pwd] search]
+        \\index [file join $root lib] {if {[lsearch -exact $::auto_path $dir] == -1} {lappend ::auto_path $dir}}
+        \\index [file join $root lib demo] {package ifneeded demo 1.0 {package provide demo 1.0}}
+        \\lappend auto_path $root
+        \\list [package require demo] [package require demo]
+    )));
+    // Two folders of auto_path have the same version: the first one wins.
+    try std.testing.expectEqualStrings("first", try it.str(try it.eval(
+        \\set root [file join [pwd] two]
+        \\foreach name {first second} {
+        \\    index [file join $root $name] "package ifneeded dup 1.0 {set ::from $name; package provide dup 1.0}"
+        \\}
+        \\lappend auto_path [file join $root first] [file join $root second]
+        \\package require dup
+        \\set ::from
+    )));
+    // A folder and a folder below it: the file of the folder itself is
+    // read last, so it wins.
+    try std.testing.expectEqualStrings("top", try it.str(try it.eval(
+        \\set root [file join [pwd] below]
+        \\index $root "package ifneeded dup2 1.0 {set ::from top; package provide dup2 1.0}"
+        \\index [file join $root sub] "package ifneeded dup2 1.0 {set ::from below; package provide dup2 1.0}"
+        \\lappend auto_path $root
+        \\package require dup2
+        \\set ::from
+    )));
+    // A folder in auto_path that is also below another folder of it: one
+    // search reads its file one time.
+    try std.testing.expectEqualStrings("1.0 1", try it.str(try it.eval(
+        \\set root [file join [pwd] twice]
+        \\set ::reads 0
+        \\index [file join $root sub] {incr ::reads; package ifneeded demo2 1.0 {package provide demo2 1.0}}
+        \\lappend auto_path $root [file join $root sub]
+        \\list [package require demo2] $::reads
+    )));
+    // package forget, then package require: each call reads the files again.
+    try std.testing.expectEqualStrings("1.0 1.0", try it.str(try it.eval(
+        \\set root [file join [pwd] again]
+        \\index [file join $root demo3] {package ifneeded demo3 1.0 {package provide demo3 1.0}}
+        \\lappend auto_path $root
+        \\set out [package require demo3]
+        \\package forget demo3
+        \\lappend out [package require demo3]
+    )));
+}
+
+test "info script in a file that a safe child sources is the name that source got (#2632)" {
+    if (comptime !tcl.interp.chan_supported) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    var buf: [256]u8 = undefined;
+    try pkgInterp(&it, &tmp, &buf);
+    defer it.deinit();
+    // The name has the token of the folder, not the real path, and it is
+    // the name of before again after the file.
+    try std.testing.expectEqualStrings("0 loaded 1 0 1", try it.str(try it.eval(
+        \\set d [file join [pwd] safedemo]
+        \\file mkdir $d
+        \\set f [open $d/a.tcl w]; puts $f {set a loaded}; close $f
+        \\set f [open $d/b.tcl w]
+        \\puts $f {set me [info script]; source [file join [file dirname [info script]] a.tcl]}
+        \\close $f
+        \\set i [::safe::interpCreate]
+        \\set t [::safe::interpAddToAccessPath $i $d]
+        \\set out [list [catch {interp eval $i [list source $t/b.tcl]} r] $r]
+        \\set me [interp eval $i {set me}]
+        \\lappend out [expr {$me eq "$t/b.tcl"}] [string match *safedemo* $me] [expr {[interp eval $i {info script}] eq ""}]
+    )));
+}
+
+test "a safe child that has the package msgcat has its commands (#2634)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.package) | @backingInt(C.clock));
+    try std.testing.expectEqualStrings("0 0 hello 1", try it.str(try it.eval(
+        \\set i [interp create -safe]
+        \\list [catch {interp eval $i {package require msgcat}}] [catch {interp eval $i {msgcat::mc hello}} r] $r [expr {[llength [interp eval $i {info commands ::msgcat::mc*}]] > 0}]
+    )));
+    // msgcat gives the child no command that reaches the host, and the
+    // child has no capability more than before.
+    try std.testing.expectEqualStrings("1 1 1 0", try it.str(try it.eval(
+        \\list [catch {interp eval $i {open /etc/passwd}}] [catch {interp eval $i {msgcat::mcload /etc}}] [catch {interp eval $i {exec true}}] [llength [interp eval $i {info commands ::tcl::clock::SetMsg}]]
+    )));
+    // A strict safe child hides the commands, and does not say that it has
+    // the package.
+    it.safe_strict = true;
+    try std.testing.expectEqualStrings("0 {}", try it.str(try it.eval(
+        \\set s [interp create -safe]
+        \\list [llength [interp eval $s {info commands ::msgcat::*}]] [interp eval $s {package provide msgcat}]
+    )));
 }
 
 test "an alias and an event read a number in the release of the interpreter that runs" {

@@ -166,6 +166,18 @@ pub const ArrayBox = struct {
     default: ?Value = null,
 };
 
+/// Sets the element `name` of `m`. A new element owns a copy of its name. When
+/// there is no memory for the copy, the element leaves the table again, as a
+/// later walk of the array would read its undefined value (#2613).
+pub fn setElem(m: *ArrayMap, a: Allocator, name: []const u8, v: Value) Allocator.Error!void {
+    const gop = try m.getOrPut(a, name);
+    if (!gop.found_existing) {
+        errdefer _ = m.pop();
+        gop.key_ptr.* = try a.dupe(u8, name);
+    }
+    gop.value_ptr.* = v;
+}
+
 /// A new empty array in a box.
 pub fn newArray(a: Allocator) error{OutOfMemory}!*ArrayMap {
     const b = try a.create(ArrayBox);
@@ -368,6 +380,7 @@ pub const Holds = struct {
             .tensor => |t| .{ .tag = 4, .a = @intFromPtr(t), .b = 0 },
             .bytes => |b| .{ .tag = 5, .a = @intFromPtr(b), .b = 0 },
             .series => |s| .{ .tag = 6, .a = @intFromPtr(s), .b = 0 },
+            .big => |b| .{ .tag = 7, .a = @intFromPtr(b), .b = 0 },
         };
     }
 
@@ -687,11 +700,7 @@ pub const Spaces = struct {
     /// The members of each namespace, for the fast path of `namespace
     /// delete` (`ns.NsIndex`).
     index: ns_mod.NsIndex = .{},
-    /// For each deleted namespace, the count of `namespace delete` at its
-    /// last delete. `yieldto` in a namespace deleted after the start of
-    /// its coroutine is an error, as in Tcl, even when a new namespace of
-    /// the same name exists.
-    gone: std.StringHashMapUnmanaged(u64) = .empty,
+    /// The count of `namespace delete`.
     deletes: u64 = 0,
     /// Set for one lookup: the call of the target of an alias, which
     /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).
@@ -772,6 +781,10 @@ pub const Interp = struct {
     var_links_lost: bool = false,
     /// The entries of `var_links` with the count 0 (`dropLink`).
     var_link_zeros: u32 = 0,
+    /// The links that ended on a cell with no value since the last sweep:
+    /// each can leave an entry of the global frame that nothing names
+    /// (`links.sweepGlobals`). A count can be too high.
+    var_link_strays: u32 = 0,
     /// The frames that calls can use again, linked by `next_free`.
     free_frames: ?*Frame = null,
     /// The level of the frame of the last `scrubCall`. `scrubMark` sets it
@@ -1170,6 +1183,8 @@ pub const Interp = struct {
     dyn_names: [dyn_names_len]DynName = @splat(.{}),
     /// The terminals of the module `ztcl::vt` (`vt.State`).
     vt_state: ?*anyopaque = null,
+    /// The decoders of the module `ztcl::keys` (`keys/cmd.zig`), or null.
+    keys_state: ?*anyopaque = null,
     /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
     tui_state: ?*anyopaque = null,
     /// The connections of `sqlite3` (src/sqlite/cmd.zig).

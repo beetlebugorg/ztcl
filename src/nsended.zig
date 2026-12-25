@@ -122,6 +122,17 @@ pub fn forgetHolders(it: *Interp, space: []const u8) void {
     };
 }
 
+/// True when the script that runs now is in a deleted namespace, also when
+/// a new namespace has the same name: the address of the name tells them
+/// apart.
+pub fn inEnded(it: *const Interp) bool {
+    for (it.spaces.dying.items) |d| {
+        if (d.name.ptr == it.ns.ptr) return true;
+        for (d.names) |n| if (n.ptr == it.ns.ptr) return true;
+    }
+    return false;
+}
+
 /// The frame of the code of a level.
 pub fn frameOf(lv: *interp.Level) ?*const interp.Frame {
     return switch (lv.kind) {
@@ -188,22 +199,41 @@ test "each ended namespace that a coroutine holds costs one look for each switch
     try std.testing.expectEqual(0, it.spaces.dying.items.len);
 }
 
+test "yieldto fails in a deleted namespace, and not in a new one of the same name" {
+    if (!coro.supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\namespace eval A {proc g {} {namespace delete ::A; namespace eval ::A {}; yieldto string cat x}}
+        \\lappend r [catch {coroutine c A::g} e] $e
+        \\proc h {} {yield; namespace eval ::A {yieldto string cat x}}
+        \\coroutine d h; namespace delete A; namespace eval A {}
+        \\lappend r [catch d e] $e
+    );
+    try std.testing.expectEqualStrings("1 {yieldto called in deleted namespace} 0 x", try it.str(got));
+}
+
 test "an ended namespace costs no walk while the frame that holds it runs (ztcl#2599)" {
     if (comptime !@import("features.zig").on("oo")) return error.SkipZigTest;
     var it: Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
     walks = 0;
-    // Each method ends its object and calls a method of a new one, so 200
+    // Each method ends its object and calls a method of a new one, so 60
     // ended objects wait for their frames. A check of each one at each
-    // return needs 20,000 walks.
+    // return needs 1,800 walks, and the list needs 5 for each object. The
+    // depth is 60, because a level has about 43 KB of native stack in a Debug
+    // build with no JIT: 200 levels went over `max_native` (5 MB) there, and
+    // the script failed with "too many nested evaluations".
+    const n = 60;
     const left = try it.eval(
         \\oo::class create A {method nest {k n} {my destroy; if {$k < $n} {[A new] nest [expr {$k + 1}] $n}; set y 1}}
-        \\[A new] nest 1 200
+        \\[A new] nest 1 60
         \\llength [info class instances A]
     );
     try std.testing.expectEqualStrings("0", try it.str(left));
-    try std.testing.expect(walks >= 200 and walks < 10 * 200);
+    try std.testing.expect(walks >= n and walks < 10 * n);
     try std.testing.expectEqual(0, it.spaces.dying.items.len);
 }
 
