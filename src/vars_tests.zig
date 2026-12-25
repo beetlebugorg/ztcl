@@ -168,6 +168,47 @@ test "a link to a variable of a deleted namespace or array fails a write, as in 
     try std.testing.expectEqualStrings("1 {can't set \"foo\": upvar refers to variable in deleted namespace} {1 {can't set \"y\": upvar refers to element in deleted array}} y 1", try it.str(got));
 }
 
+test "an unset traced variable leaves no entry, unless its trace set it again" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set warm 1; trace add variable warm write list; unset warm");
+    const before = it.global.vars.items.len;
+    _ = try it.eval(
+        \\for {set i 0} {$i < 200} {incr i} {
+        \\    set ::t$i 1
+        \\    trace add variable ::t$i {write unset} list
+        \\    unset ::t$i
+        \\}
+        \\unset i
+    );
+    try std.testing.expectEqual(before, it.global.vars.items.len);
+    const again = try it.eval(
+        \\proc back args {set ::x 5}
+        \\set x 1; trace add variable x unset back; unset x
+        \\proc link {} {upvar #0 z l; trace add variable ::z write list; unset ::z; set l 9; set ::z}
+        \\set z 1; list $x [link]
+    );
+    try std.testing.expectEqualStrings("5 9", try it.str(again));
+}
+
+test "a write trace that unsets its own variable, and sets it again, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\set x 1; trace add variable x write {apply {args {unset ::x; for {set i 0} {$i < 9} {incr i} {set ::n$i v}}}}
+        \\lappend r [set x 2] [info exists x] [set x 3] [trace info variable x]
+        \\set y 1; trace add variable y write {apply {args {unset ::y; set ::y 7}}}
+        \\lappend r [set y 2] $y
+        \\proc t args {unset ::z; set ::z 8; trace add variable ::z write u}
+        \\proc u args {lappend ::log $args}
+        \\set z 1; trace add variable z write t
+        \\lappend r [set z 2] [set z 5] $log
+    );
+    try std.testing.expectEqualStrings("{} 0 3 {} 7 7 8 5 {{z {} write}}", try it.str(got));
+}
+
 test "an unset global variable leaves no entry, unless a link or a declaration names it (ztcl#2460)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

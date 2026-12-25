@@ -33,6 +33,12 @@
 const std = @import("std");
 const pdf = @import("pdf.zig");
 const svg = @import("svg.zig");
+const book_words = @import("words.zig");
+const roman = book_words.roman;
+const upper = book_words.upper;
+const sameOutput = book_words.sameOutput;
+const globMatch = book_words.globMatch;
+const normPath = book_words.normPath;
 const md = @import("md.zig");
 const mdhtml = @import("../markdown/html.zig");
 const knuth = @import("knuth.zig");
@@ -95,6 +101,8 @@ pub const Style = struct {
     opener_lines: u32 = 8,
     /// The number of a heading goes before its text, not in the margin.
     number_inline: bool = false,
+    /// An empty line of the grid between a list and the paragraph after it.
+    list_space: bool = false,
     /// A rule above each heading of level 2.
     head_rule: bool = false,
     /// A table has a rule around each cell, as a form does.
@@ -257,6 +265,8 @@ const VItem = struct {
     ref: u32,
     k: u32,
     k_top: u32,
+    /// The empty lines in `k` that stand above the item (spaceBefore).
+    above: u32 = 0,
     no_break_before: bool = false,
     page_break: bool = false,
     float: bool = false,
@@ -849,12 +859,31 @@ pub const Ctx = struct {
         }
     }
 
+    /// Gives block `bi`, whose items start at `from`, an empty line of the
+    /// grid above it when the block before it needs one. The box of an aside
+    /// goes below its last line, into the next line of the grid: a paragraph
+    /// there touches it. The line falls away at the top of a page (`k_top`).
+    /// A heading has its own space, and so has an aside.
+    fn spaceBefore(c: *Ctx, blocks: []const md.Block, bi: usize, from: usize) void {
+        if (bi == 0 or from >= c.items.items.len) return;
+        const add = switch (blocks[bi].kind) {
+            .heading, .aside => false,
+            .para => blocks[bi - 1].kind == .aside or (c.st.list_space and blocks[bi - 1].kind == .item),
+            else => blocks[bi - 1].kind == .aside,
+        };
+        if (add) {
+            c.items.items[from].k += 1;
+            c.items.items[from].above = 1;
+        }
+    }
+
     fn addBlocks(c: *Ctx, blocks: []const md.Block, chapter: u32, x: f32, width: f32) !void {
         var after_break = true;
         // The lines that still go with the last heading on its page.
         var keep: u32 = 0;
         for (blocks, 0..) |*b, bi| {
             const before = c.items.items.len;
+            defer c.spaceBefore(blocks, bi, before);
             defer if (b.kind == .heading) {
                 keep = 2;
             } else c.keepWithHeading(before, &keep);
@@ -1578,11 +1607,13 @@ pub const Ctx = struct {
         const u = c.units.items[c.items.items[i].ref];
         const n = u.code_to - u.code_from;
         if (n < 4) return false;
+        const above = c.items.items[i].above;
+        const over = if (at_top) 0 else above;
         var a = u;
         var m: u32 = n - 2;
         while (m >= 2) : (m -= 1) {
             a.code_to = u.code_from + m;
-            if (c.linesFor(c.codeUnitHeight(a), c.codeGap(), at_top) <= room) break;
+            if (c.linesFor(c.codeUnitHeight(a), c.codeGap(), at_top) + over <= room) break;
         }
         if (m < 2) return false;
         a.code_to = u.code_from + m;
@@ -1592,7 +1623,7 @@ pub const Ctx = struct {
         b.height = c.codeUnitHeight(b);
         c.units.items[c.items.items[i].ref] = a;
         const it = c.items.items[i];
-        c.items.items[i].k = c.linesFor(a.height, c.codeGap(), false);
+        c.items.items[i].k = c.linesFor(a.height, c.codeGap(), false) + above;
         c.items.items[i].k_top = c.linesFor(a.height, c.codeGap(), true);
         const id: u32 = @intCast(c.units.items.len);
         try c.units.append(c.gpa, b);
@@ -2472,57 +2503,10 @@ fn asideLabel(kind: []const u8) []const u8 {
     return "";
 }
 
-/// `n` in roman numerals in capitals, as on a part page.
-fn roman(a: Allocator, n: u32) ![]u8 {
-    const vals = [_]u32{ 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
-    const syms = [_][]const u8{ "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
-    var out: std.ArrayList(u8) = .empty;
-    var rest = n;
-    for (vals, syms) |v, sym| {
-        while (rest >= v) : (rest -= v) try out.appendSlice(a, sym);
-    }
-    return out.toOwnedSlice(a);
-}
-
-fn upper(a: Allocator, s: []const u8) ![]u8 {
-    const out = try a.dupe(u8, s);
-    for (out) |*ch| ch.* = std.ascii.toUpper(ch.*);
-    return out;
-}
-
 fn plainText(a: Allocator, spans: []const md.Span) ![]const u8 {
     var s: std.ArrayList(u8) = .empty;
     for (spans) |sp| if (sp.kind == .text) try s.appendSlice(a, sp.text);
     return s.toOwnedSlice(a);
-}
-
-/// Compares the output of a run with the expected text, line by line,
-/// with the trailing spaces of each line and the last newlines removed.
-/// With `glob`, `*` in an expected line matches any text.
-fn sameOutput(got: []const u8, want: []const u8, glob: bool) bool {
-    var g = std.mem.splitScalar(u8, std.mem.trimEnd(u8, got, "\n"), '\n');
-    var w = std.mem.splitScalar(u8, std.mem.trimEnd(u8, want, "\n"), '\n');
-    while (true) {
-        const a = g.next();
-        const b = w.next();
-        if (a == null and b == null) return true;
-        if (a == null or b == null) return false;
-        const x = std.mem.trimEnd(u8, a.?, " \t\r");
-        const y = std.mem.trimEnd(u8, b.?, " \t\r");
-        if (glob) {
-            if (!globMatch(y, x)) return false;
-        } else if (!std.mem.eql(u8, x, y)) return false;
-    }
-}
-
-fn globMatch(p: []const u8, s: []const u8) bool {
-    if (p.len == 0) return s.len == 0;
-    if (p[0] == '*') {
-        var i: usize = 0;
-        while (i <= s.len) : (i += 1) if (globMatch(p[1..], s[i..])) return true;
-        return false;
-    }
-    return s.len > 0 and s[0] == p[0] and globMatch(p[1..], s[1..]);
 }
 
 /// Runs the code blocks with the flag `run` and compares the output.
@@ -2576,26 +2560,6 @@ fn slugOf(a: Allocator, title: []const u8) ![]const u8 {
         } else if (ch == ' ') try out.append(a, '-');
     }
     return out.toOwnedSlice(a);
-}
-
-/// `path` relative to the folder `dir`, with each `.` and `..` resolved.
-fn normPath(a: Allocator, dir: []const u8, path: []const u8) ![]const u8 {
-    var parts: std.ArrayList([]const u8) = .empty;
-    if (path.len == 0 or path[0] != '/') {
-        var it = std.mem.tokenizeScalar(u8, dir, '/');
-        while (it.next()) |x| try parts.append(a, x);
-    }
-    var it = std.mem.tokenizeScalar(u8, path, '/');
-    while (it.next()) |x| {
-        if (std.mem.eql(u8, x, ".")) continue;
-        if (std.mem.eql(u8, x, "..")) {
-            if (parts.items.len > 0) _ = parts.pop();
-            continue;
-        }
-        try parts.append(a, x);
-    }
-    const j = try std.mem.join(a, "/", parts.items);
-    return if (path.len > 0 and path[path.len - 1] == '/') try std.fmt.allocPrint(a, "{s}/", .{j}) else j;
 }
 
 /// Numbers the headings and records the targets of the cross references.

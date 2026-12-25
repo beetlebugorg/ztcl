@@ -1130,7 +1130,6 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
             p.* = r.*.path;
         }
         it.spaces.deletes += 1;
-        for (drop.items) |i| try it.spaces.gone.put(a, try a.dupe(u8, it.spaces.names.keys()[i]), it.spaces.deletes);
         // The record of each namespace, with its exports, its path, and
         // its unknown handler, goes with it.
         for (drop.items) |i| it.setNsPath(it.spaces.names.values()[i], null);
@@ -1283,7 +1282,6 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     }
     try cmds.chargeEntries(it, 1 +| names.len +| n_own);
     it.spaces.deletes += 1;
-    try it.spaces.gone.put(a, try a.dupe(u8, key), it.spaces.deletes);
     it.setNsPath(it.spaces.names.values()[at], null);
     it.spaces.names.swapRemoveAt(at);
     if (std.mem.lastIndexOf(u8, space, "::")) |i| {

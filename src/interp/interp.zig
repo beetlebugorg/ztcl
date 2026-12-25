@@ -687,11 +687,7 @@ pub const Spaces = struct {
     /// The members of each namespace, for the fast path of `namespace
     /// delete` (`ns.NsIndex`).
     index: ns_mod.NsIndex = .{},
-    /// For each deleted namespace, the count of `namespace delete` at its
-    /// last delete. `yieldto` in a namespace deleted after the start of
-    /// its coroutine is an error, as in Tcl, even when a new namespace of
-    /// the same name exists.
-    gone: std.StringHashMapUnmanaged(u64) = .empty,
+    /// The count of `namespace delete`.
     deletes: u64 = 0,
     /// Set for one lookup: the call of the target of an alias, which
     /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).

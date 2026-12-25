@@ -217,6 +217,8 @@ A pass does these steps:
 
 A skip goes to the events log once for each branch and tip. When the branch needs a change, such as a missing test or a conflict, each issue that its commits name gets one comment with the reason. A branch that waits for a freeze to end or for a Docs run gets no comment.
 
+Each pass writes `WORK/waiting-REPO.txt`, one line `NAME: REASON` for each branch that only its author can cure: no test, no docs, a conflict, a branch behind main. `./dev lander once` prints each line, and on GitHub the publish job goes red on them, with one line for each in the summary. A green run of Land has no such branch. A tip in `tools/land-hold.txt` is not on the list.
+
 ### The lander on GitHub
 
 The workflow Land (`.github/workflows/land.yml`) runs a pass each 5 minutes on GitHub, in two jobs. The checks run tools of the branch, such as `tools/check-repo.tcl`, so the job that runs them has no rights:
@@ -236,7 +238,7 @@ The basic checks are a table. Each row has a name, the repositories of the row, 
 | `reference` | adds a command with no entry in `docs/reference/` (ztcl); a line `No-ref: REASON` skips it |
 | `sitemenu` | adds a page of `docs/modules/` or `docs/commands/` that is not in `docs/site/fm/pages.fm` |
 | `zigfmt` | changes `src/` with Zig files that fail `zig fmt --check` |
-| `test` | changes `src/` with no test; a line `No-test: REASON` skips it |
+| `test` | changes `src/` with no test file, no new test block, and no new line of code in a test block; a line `No-test: REASON` skips it |
 | `docs` | changes `src/` with no change of `docs/`, `changes/`, or `book/` |
 | `filesize` | makes a file of `src/` longer than 2,000 lines, or than its row in `tools/build/file-size.tsv` on `main`, or raises a row; a file past its limit can get shorter |
 

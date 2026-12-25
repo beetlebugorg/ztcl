@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A variable font with a directory of too many tables, or with tables that share their bytes, is a bad font at once.** A file of 1 MB with 65,000 table records kept `ztcl::pdf font` busy for 62 seconds before the error, and a file of 2 MB whose 2,040 tables share the same bytes gave a font of 4 GB. The count of the records is looked at first now, and all tables together are at most two times as long as the file.

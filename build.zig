@@ -240,6 +240,18 @@ pub fn build(b: *std.Build) void {
     });
     ztcl.addOptions("build_options", gc_options);
     addVt(b, ztcl, target, optimize);
+
+    // The WebAssembly engine alone, for a Zig program that runs modules.
+    const wasm_engine = b.addModule("wasm", .{
+        .root_source_file = b.path("src/wasm_engine.zig"),
+        .target = target,
+        .optimize = optimize,
+        .sanitize_thread = tsan,
+        .link_libc = libc,
+    });
+    wasm_engine.addOptions("build_options", gc_options);
+    const wasm_engine_test = b.step("wasm-engine-test", "Run the test of the module wasm for Zig programs");
+    wasm_engine_test.dependOn(&b.addRunArtifact(addTest(b, .{ .name = "wasm-engine-test", .root_module = wasm_engine })).step);
     if (aot_region) addAotRegion(b, ztcl, target);
 
     // The unit tests use the test runner of tools/build/test_runner.zig, which runs
@@ -260,6 +272,7 @@ pub fn build(b: *std.Build) void {
     }
     if (target.result.abi.isAndroid()) androidPages(tests);
     const test_step = b.step("test", "Run the tests of the interpreter and the shell");
+    test_step.dependOn(wasm_engine_test);
     // Files of std code only with long tests: each is the root of its own
     // test binary, so a change of the interpreter does not rebuild or run
     // them again. The unit tests of src/ztcl.zig leave them out.

@@ -12,28 +12,43 @@
 if {![info exists ::auto_path]} {set ::auto_path {}}
 if {![info exists ::tcl_library]} {set ::tcl_library {}}
 if {![info exists ::tcl_pkgPath]} {set ::tcl_pkgPath {}}
-namespace eval ::tcl {
-    variable pkgScanned {}
-}
 
-# Sources the pkgIndex.tcl file of each folder of auto_path and of each
-# folder in it that the earlier calls did not read. A pkgIndex.tcl file
-# runs with the variable dir set to its folder.
+# Sources the pkgIndex.tcl files of auto_path, with the rules of tclPkgUnknown
+# of Tcl (library/package.tcl). It reads the folders of auto_path from the
+# last one to the first one, so the first folder wins for a package that two
+# folders have in the same version. In a folder it reads the files of the
+# folders below it first, and the file of the folder itself last. When a file
+# adds a folder to auto_path, that folder is read next, in the same call. Each
+# call reads each file again: the list of the folders that it read is local.
+# A pkgIndex.tcl file runs with the variable dir set to its folder.
 proc ::tclPkgUnknown {name args} {
     if {[info commands ::file] eq ""} return
-    set dirs {}
-    foreach d $::auto_path {
-        lappend dirs $d
-        catch {lappend dirs {*}[glob -nocomplain -types d -directory $d *]}
-    }
-    foreach d $dirs {
-        set f [file join $d pkgIndex.tcl]
-        # A safe interpreter has no file readable: its source fails
-        # for a missing file, as in Tcl.
-        if {$f in $::tcl::pkgScanned} continue
-        if {![::tcl::IsSafe] && ![file readable $f]} continue
-        lappend ::tcl::pkgScanned $f
-        ::tcl::SourceIndex $d $f
+    if {![info exists ::auto_path]} return
+    set todo $::auto_path
+    set seen {}
+    set read {}
+    while {[llength $todo]} {
+        set d [lindex $todo end]
+        set todo [lrange $todo 0 end-1]
+        if {[dict exists $seen $d]} continue
+        dict set seen $d 1
+        set before $::auto_path
+        set below {}
+        catch {set below [glob -nocomplain -types d -directory $d *]}
+        foreach sub [list {*}$below $d] {
+            # A folder can be in auto_path and below another folder of it.
+            if {[dict exists $read $sub]} continue
+            dict set read $sub 1
+            set f [file join $sub pkgIndex.tcl]
+            # A safe interpreter has no file readable: its source fails
+            # for a missing file, as in Tcl.
+            if {![::tcl::IsSafe] && ![file readable $f]} continue
+            ::tcl::SourceIndex $sub $f
+        }
+        if {![info exists ::auto_path] || $::auto_path eq $before} continue
+        foreach new $::auto_path {
+            if {$new ni $before && ![dict exists $seen $new]} {lappend todo $new}
+        }
     }
 }
 
@@ -340,7 +355,6 @@ proc ::auto_reset {} {
     variable ::auto_index
     array unset auto_index
     ::tcl::LibraryIndex
-    set ::tcl::pkgScanned {}
     unset -nocomplain ::tcl::autoIndexPath
 }
 
