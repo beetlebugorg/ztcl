@@ -642,7 +642,25 @@ const macdb = struct {
         if (getpwnam_r(n.ptr, &p, &buf, buf.len, &out) != 0) return null;
         return (out orelse return null).uid;
     }
+
+    /// The home folder of the user `n`, or null.
+    fn home(n: [:0]const u8) ?[]const u8 {
+        var p: Passwd = undefined;
+        var out: ?*Passwd = null;
+        if (getpwnam_r(n.ptr, &p, &buf, buf.len, &out) != 0) return null;
+        const r = out orelse return null;
+        return std.mem.span(r.dir orelse return null);
+    }
 };
+
+/// The home folder of the user `user` from the user list of macOS, or null.
+/// `/etc/passwd` has only the users of the system there.
+pub fn macHome(it: *Interp, user: []const u8) Error!?[]const u8 {
+    if (comptime !@import("builtin").os.tag.isDarwin()) return null;
+    if (std.mem.indexOfScalar(u8, user, 0) != null) return null;
+    const h = macdb.home(try it.alloc().dupeSentinel(u8, user, 0)) orelse return null;
+    return try it.alloc().dupe(u8, h);
+}
 
 /// Field `want` of the first line of the file `db` whose field `at` is
 /// `key`, with `:` between the fields.
