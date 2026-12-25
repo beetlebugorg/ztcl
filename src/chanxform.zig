@@ -137,10 +137,11 @@ pub const Xform = struct {
         if (x.c.writable) try x.writeBelow(it, out);
     }
 
-    /// `drain` at the close of a channel that reads, before `flush`: its
-    /// result goes.
+    /// `drain` at the close of a channel, before `flush`: its result
+    /// goes. tclsh calls it for each transform that has it, also on a
+    /// channel that does not read (the result goes to no read buffer).
     fn drainAtClose(x: *Xform, it: *Interp) void {
-        if (x.drained or x.finalized or !x.c.readable or !x.has(.drain)) return;
+        if (x.drained or x.finalized or !x.has(.drain)) return;
         x.drained = true;
         _ = x.call(it, .drain, null) catch {};
     }
@@ -372,13 +373,19 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
         x.finalized = true;
         return .{ .str = "Owner lost" };
     }
+    // tclsh calls `drain` before `flush`, and for each transform that
+    // has it, also on a channel that does not read.
+    if (!x.drained and x.has(.drain)) {
+        x.drained = true;
+        const d = try x.call(it, .drain, null);
+        if (c.readable) try c.rbuf.appendSlice(it.alloc(), d);
+    }
     try chan.flushChannel(it, c);
     try x.flushLayer(it);
     if (c.readable) {
         // The bytes of the transform go to the read buffer, after the
         // bytes that the channel read through it before.
         try c.rbuf.appendSlice(it.alloc(), x.pending.items[x.ppos..]);
-        if (!x.drained and x.has(.drain)) try c.rbuf.appendSlice(it.alloc(), try x.call(it, .drain, null));
         // The bytes after the end of a stream of zlib push are data of
         // the channel: they are read again after the pop (zlib-13.2).
         if (x.zl) |z| if (z.rd.done and z.rd.used < z.rd.input.items.len) {

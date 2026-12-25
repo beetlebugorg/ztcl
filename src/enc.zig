@@ -71,8 +71,8 @@ pub fn need(it: *Interp, name: []const u8) Error!void {
     if (eql(name, "binary") or hidden(it, name) or (!known(name) and try lookup(it, name) == null)) {
         // A file that is no encoding file: LoadEncodingFile in tclEncoding.c.
         if (!eql(name, "binary") and !hidden(it, name) and validName(name) and try findFile(it, name) != null)
-            return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "invalid encoding file \"{s}\"", .{name});
-        return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
+            return it.failWord("TCL LOOKUP ENCODING", name, "invalid encoding file \"{s}\"", .{name});
+        return it.failWord("TCL LOOKUP ENCODING", name, "unknown encoding \"{s}\"", .{name});
     }
 }
 
@@ -376,9 +376,11 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
                     }
                     bytes.at = at;
                 }
-                // A byte that starts no form is its character of cp1252.
+                // A byte that starts no form is its own character in
+                // Tcl 8.6, and the character of the byte in cp1252 in
+                // Tcl 9 (encoding-24.17 of Tcl 9.1).
                 if (bytes.at - start == 1 and cp >= 0x80) {
-                    try put(a, &out, encuni.tcl8Byte(raw.items[start]));
+                    try put(a, &out, if (it.tcl9()) encuni.tcl8Byte(raw.items[start]) else raw.items[start]);
                     continue;
                 }
                 try put(a, &out, cp);
@@ -916,7 +918,7 @@ pub fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
         .table => |t| s.table = t,
         .escape, .utf16 => {},
     };
-    return s.table orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{s.name}), "unknown encoding \"{s}\"", .{s.name});
+    return s.table orelse it.failWord("TCL LOOKUP ENCODING", s.name, "unknown encoding \"{s}\"", .{s.name});
 }
 
 /// The encoding `name` for a channel. It is null for an encoding that

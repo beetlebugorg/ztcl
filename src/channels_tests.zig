@@ -211,6 +211,65 @@ test "chan truncate, chan isbinary, and the messages of chan (#690, #692)" {
     }
 }
 
+test "fconfigure reads -blocking, -buffering, and -encoding as tclsh 8.6.16 (#2599)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const rc = linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    // -blocking takes the words 0 and 1, and the words true/false/yes/no/
+    // on/off with their unique prefixes, and no other number: a number
+    // such as 2 or 0x1 is TCL VALUE BOOLEAN. -buffering takes a unique
+    // prefix of full, line, and none. A name of an encoding is quoted as
+    // one element of the errorcode.
+    try std.testing.expectEqualStrings(
+        "{1 {} -} {1 {} -} {1 {} -} {1 {} -} {1 {} -}" ++
+            " {0 {expected boolean value but got \"2\"} {TCL VALUE BOOLEAN}}" ++
+            " {0 {expected boolean value but got \"0x1\"} {TCL VALUE BOOLEAN}}" ++
+            " {0 {expected boolean value but got \"1.0\"} {TCL VALUE BOOLEAN}}" ++
+            " {0 {expected boolean value but got \" 1\"} {TCL VALUE BOOLEAN}}" ++
+            " {1 {}} {1 {}} {1 {}} {1 {}} {1 {}} {1 {}} {1 {}}" ++
+            " {0 {bad value for -buffering: must be one of full, line, or none}}" ++
+            " {{unknown encoding \"5 6 7\"} {TCL LOOKUP ENCODING {5 6 7}}}",
+        try it.str(try it.eval(
+            \\set ::f [open t.txt w]
+            \\proc t {v} {catch {fconfigure $::f -blocking $v} m o; list [expr {$m eq ""}] $m [expr {$m ne "" ? [dict get $o -errorcode] : "-"}]}
+            \\proc b {v} {catch {fconfigure $::f -buffering $v} m; list [expr {$m eq ""}] $m}
+            \\proc e {v} {catch {fconfigure $::f -encoding $v} m o; list $m [dict get $o -errorcode]}
+            \\set r {}
+            \\lappend r [t 0] [t 1] [t true] [t off] [t t] [t 2] [t 0x1] [t 1.0] [t " 1"]
+            \\lappend r [b f] [b fu] [b full] [b l] [b n] [b non] [b none] [b x]
+            \\lappend r [e "5 6 7"]
+            \\close $::f
+            \\set r
+        )),
+    );
+}
+
+test "seek on a pipe says invalid seek, as tclsh 8.6.16 (#2599)" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings(
+        "POSIX ESPIPE {invalid seek}",
+        try it.str(try it.eval(
+            \\lassign [chan pipe] a b
+            \\catch {seek $a 0} m o
+            \\close $a
+            \\close $b
+            \\dict get $o -errorcode
+        )),
+    );
+}
+
 test "gets and read after the end of a file find the lines that a writer appended" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;

@@ -285,3 +285,36 @@ test "raw text: each byte that starts no whole sequence is one character (ztcl#2
     // A whole sequence is one character in raw text too.
     try std.testing.expectEqual(@as(usize, 3), cmds.charCountOf(&it, "\xe2\x82\xac\x80!"));
 }
+
+test "string repeat: a NaN count is an integer too large to represent in Tcl 8.6" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    // cInt reads a NaN double as an overflow, as tclsh 8.6 does, for
+    // string repeat, lrepeat, format %c, and a width.
+    try std.testing.expectEqualStrings(
+        \\ARITH IOVERFLOW {integer value too large to represent}|integer value too large to represent|ARITH IOVERFLOW {integer value too large to represent}|integer value too large to represent|ARITH IOVERFLOW {integer value too large to represent}|integer value too large to represent|ARITH IOVERFLOW {integer value too large to represent}|integer value too large to represent|ARITH IOVERFLOW {integer value too large to represent}|integer value too large to represent
+    , try evalStr(&it,
+        \\set r {}
+        \\foreach c {nan -nan NaN} {
+        \\    catch {string repeat a $c} m o
+        \\    lappend r [dict get $o -errorcode] $m
+        \\}
+        \\catch {format %c nan} m o
+        \\lappend r [dict get $o -errorcode] $m
+        \\catch {format %*d nan 5} m o
+        \\lappend r [dict get $o -errorcode] $m
+        \\join $r |
+    ));
+}
+
+test "string is: an empty class is ambiguous, not bad" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings(
+        \\ambiguous class "": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit|TCL LOOKUP INDEX class {}
+    , try evalStr(&it, "catch {string is {} x} m o; join [list $m [dict get $o -errorcode]] |"));
+}

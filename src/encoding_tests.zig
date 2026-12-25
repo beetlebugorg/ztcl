@@ -234,6 +234,27 @@ test "Tcl 9 writes a character with no byte in a table encoding as a strict erro
     )));
 }
 
+test "encoding convertfrom utf-8: a lone byte 0x80..0x9F stays its own code point in Tcl 8.6" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    const script =
+        \\set r {}
+        \\foreach b {0x80 0x85 0x9e 0x9f 0xa0 0xff} {
+        \\    lappend r [scan [encoding convertfrom utf-8 [binary format c $b]] %c]
+        \\}
+        \\join $r ,
+    ;
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("128,133,158,159,160,255", try it.str(try it.eval(script)));
+    // Tcl 9.1 stays as before: strict by default, and cp1252 with tcl8.
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("382", try it.str(try it.eval(
+        \\scan [encoding convertfrom -profile tcl8 utf-8 [binary format c 0x9e]] %c
+    )));
+}
+
 test "unicode tonfc names a bad option word as Tcl 9.1 does" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

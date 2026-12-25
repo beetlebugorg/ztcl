@@ -83,7 +83,7 @@ pub fn failInt(it: *Interp, v: Value) Error {
     if (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))
         return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
     const code = if (v == .double) "TCL VALUE INTEGER" else "TCL VALUE NUMBER";
-    return it.failCode(code, "expected integer but got {s}", .{try it.gotText(v)});
+    return it.failCode(code, "expected integer but got {s}", .{try gotTextNumber(it, v)});
 }
 
 /// `failCode` with an `-errorcode` of the words of `code`, as a list,
@@ -140,6 +140,22 @@ pub fn gotText(it: *Interp, v: Value) Allocator.Error![]const u8 {
         }
     }
     return std.fmt.allocPrint(it.alloc(), "\"{s}\"", .{try it.str(v)});
+}
+
+/// The value in quotes for a message of a number parser. Tcl 8.6 shows
+/// at most 50 bytes of it, and stops at a character boundary: `format %d`
+/// of 60 a shows 50, of 60 é shows 25, of 60 中 shows 16. The messages of
+/// the C-int reader (`cInt`) do not cut, and use `gotText`.
+pub fn gotTextNumber(it: *Interp, v: Value) Allocator.Error![]const u8 {
+    if (it.tcl9()) return gotText(it, v);
+    const t = try it.str(v);
+    var end: usize = 0;
+    while (end < t.len and end < 50) {
+        const n = std.unicode.utf8ByteSequenceLength(t[end]) catch 1;
+        if (end + n > 50 or end + n > t.len) break;
+        end += n;
+    }
+    return std.fmt.allocPrint(it.alloc(), "\"{s}\"", .{t[0..end]});
 }
 
 pub fn wrongArgs(it: *Interp, comptime usage: []const u8) Error {

@@ -1382,6 +1382,7 @@ pub const Interp = struct {
     pub const failWords = errors_part.failWords;
     pub const readFail = errors_part.readFail;
     pub const gotText = errors_part.gotText;
+    pub const gotTextNumber = errors_part.gotTextNumber;
     pub const wrongArgs = errors_part.wrongArgs;
     pub const channelWord = errors_part.channelWord;
     pub const unexpectedCode = errors_part.unexpectedCode;

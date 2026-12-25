@@ -1055,7 +1055,8 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
             hits = 1;
             break;
         }
-        if (word.len > 0 and std.mem.startsWith(u8, c, word)) {
+        // An empty word is a prefix of every class, so it is ambiguous.
+        if (std.mem.startsWith(u8, c, word)) {
             class = c;
             hits += 1;
         }
@@ -1187,7 +1188,7 @@ fn listFaultStart(s: []const u8) usize {
 /// True when `s` is a boolean word of the class. Tcl accepts a unique
 /// prefix of the words, in any case.
 fn boolWordOf(s: []const u8, class: []const u8) bool {
-    const b = if (eql(s, "0") or eql(s, "1")) s[0] == '1' else scalar.boolWord(s) orelse return false;
+    const b = scalar.booleanWord(s) orelse return false;
     if (eql(class, "boolean")) return true;
     return b == eql(class, "true");
 }

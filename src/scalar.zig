@@ -144,6 +144,16 @@ pub fn boolWord(s: []const u8) ?bool {
     return null;
 }
 
+/// A strict boolean, as in tclsh: the words `0` and `1`, or a boolean
+/// word such as `true` or `off`, or a unique prefix of one. A number
+/// such as `2` or `0x1` is no boolean, and neither is `08`. This is not
+/// the truth of `truthOf`, which takes each number.
+pub fn booleanWord(s: []const u8) ?bool {
+    if (std.mem.eql(u8, s, "0")) return false;
+    if (std.mem.eql(u8, s, "1")) return true;
+    return boolWord(s);
+}
+
 /// The truth of `v`, as `Tcl_GetBooleanFromObj` gives it: a number is
 /// true when it is not zero, and a boolean word gives its value. An
 /// integer beyond 64 bits is true. A NaN has no truth.

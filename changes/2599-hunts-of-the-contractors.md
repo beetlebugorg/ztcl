@@ -8,3 +8,5 @@
   - The handler of `interp bgerror` gets the result and the line of the event. `interp cancel` on its own interpreter stops at the command itself. `interp` checks its count of words before the path.
   - `info object` and `info class` count their words before they look for the object, and `info object methods` takes `-localprivate` and a prefix of an option. `oo::copy` and `oo::class new` give the errors of Tcl.
   - `info level 0` in a coroutine shows the word as written. `namespace eval ::` has a level of its own. `info vars a::*` in a namespace looks only below that namespace.
+  - `fconfigure -blocking` takes `0`, `1`, and the boolean words, and no other number, and `-buffering` takes a prefix. `chan pop` and `close` call `drain` of a transform before `flush`. `seek` on a pipe says `invalid seek`.
+  - `format`, `string is`, `encoding convertfrom utf-8`, and the messages of a bad number agree with Tcl for an empty word, a NaN, a long text, and a byte that starts no character.
