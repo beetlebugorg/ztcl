@@ -2601,14 +2601,11 @@ test "tier 2: a body with upvar stays a call (#2449)" {
     , 1);
 }
 
-test "tier 2: a while loop whose compare reads a spilled place" {
+test "tier 2: a while loop that compares two doubles" {
     if (!jit.built or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
-    // The loop head is `jump_false` after a compare of two doubles. The
-    // rotation of the rule `tier2-rotate` fuses the compare into the jump
-    // back and reads the places from their registers. A place of the
-    // compare may be spilled: the rotation must leave the loop to the
-    // plain code instead of reading the register that the place has none
-    // of. The test of tcllib `simulation::random` runs such a loop
+    // The rule `tier2-rotate` puts the compare of the loop into the jump
+    // back, for integers in general registers. A place that holds a
+    // double has none, so the loop keeps its plain code. The test of tcllib `simulation::random` runs such a loop
     // (`prng_Poisson`), in Tcl 9.1, which the interp of `runMode` does not
     // use, so this test builds its own interp.
     const script =
