@@ -999,3 +999,21 @@ test "a declared variable that the body does not name links at the first lookup 
     );
     try std.testing.expectEqualStrings("1 2 30 4 2 {a b c d} {} 1 w 2 5", try it.str(got));
 }
+
+test "the call by a full name of a coroutine ends with its part, and not with the main program (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("proc p {} {yield 1; return 2}");
+    for ([_][]const u8{ "coroutine c1 p", "coroutine c2 p", "c1", "coroutine c3 p", "c3", "c2" }) |s| {
+        _ = try it.eval(s);
+        try std.testing.expect(it.word_call == null);
+    }
+    // Two coroutines that live at one time, each on the method of its own object.
+    try std.testing.expectEqualStrings("a b a b a b", try it.str(try it.eval(
+        \\oo::class create C {constructor n {variable name $n}; method m {} {variable name; while 1 {yield $name}}}
+        \\C create a a; C create b b
+        \\set r [list [coroutine x a m] [coroutine y b m]]
+        \\lappend r [x] [y] [x] [y]
+    )));
+}
