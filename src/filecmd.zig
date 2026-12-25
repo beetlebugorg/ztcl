@@ -368,7 +368,34 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
     }
 }
 
+/// Makes the folder `rel` and each folder above it that is not there.
+/// Below a root folder one walk down (`fsroot.Descent`) looks at the
+/// folders, and each new folder opens its parent from the root again.
 fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
+    var w = (try fsroot.descend(it, rel)) orelse return mkdirParts(it, rel, shown);
+    defer w.close();
+    // The folders above a writable folder, and that folder itself.
+    if (w.start > 0) try mkdirParts(it, rel[0 .. w.start - 1], shown);
+    while (true) {
+        switch (try w.stat()) {
+            .ok => |st| if (!fsroot.isDir(st.mode)) return failExists(it, "can't create directory \"{s}\": ", .{shown}),
+            .err => |e| {
+                // No folder below a name that gives EACCES can be reached.
+                if (e == .ACCES and !w.last()) return mkdirError(it, e, shown);
+                if (try w.mkdir()) |me| if (me != .EXIST) return mkdirError(it, me, shown);
+            },
+        }
+        if (w.last()) return;
+        if (w.enter()) |e| return mkdirError(it, e, shown);
+    }
+}
+
+fn mkdirError(it: *Interp, e: sys.Errno, shown: []const u8) Error {
+    return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "can't create directory \"{s}\": ", .{shown}));
+}
+
+/// `mkdirAll` with a question for each folder by its whole path.
+fn mkdirParts(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
     var at: usize = 0;
     while (at <= rel.len) {
         const stop = std.mem.indexOfScalarPos(u8, rel, at, '/') orelse rel.len;

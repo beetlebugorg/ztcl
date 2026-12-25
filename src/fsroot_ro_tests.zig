@@ -150,6 +150,27 @@ test "fsroot writable folder: writes below it, reads beside it, no way out" {
         }
     }
     try testing.expectEqualStrings("hi", try eval(&it, "set f [open $t/a.txt]; set x [read $f]; close $f; set x"));
+    // `file mkdir` goes down from the writable folder: a path above it, a
+    // link in it, and the folder beside it get no new folder (#2649).
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("..", base, "tree/out/dir")));
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("/tmp", base, "tree/out/abs")));
+    try testing.expectEqualStrings("1 1", try eval(&it, "file mkdir $o/m/n/k; file mkdir $o/m/n $o; list [file isdirectory $o/m/n/k] [file isdirectory $o]"));
+    for ([_][2][]const u8{
+        .{ "$o/../made", "permission denied" },    .{ "$o/m/../../made", "permission denied" },   .{ "$t/made/x", "permission denied" },
+        .{ "$t/../made", "permission denied" },    .{ "/made", "permission denied" },             .{ "$o/dir", "file already exists" },
+        .{ "$o/dir/made", "file already exists" }, .{ "$o/dir/out/made", "file already exists" }, .{ "$o/abs/ztcl-made", "file already exists" },
+        .{ "$o/up", "file already exists" },       .{ "$o/up/made", "file already exists" },      .{ "$o/new.d/../../made", "permission denied" },
+    }) |case| {
+        var script: [128]u8 = undefined;
+        const msg = try failure(&it, try std.fmt.bufPrint(&script, "file mkdir {s}", .{case[0]}));
+        if (std.mem.indexOf(u8, msg, case[1]) == null) {
+            std.debug.print("file mkdir {s}: {s}\n", .{ case[0], msg });
+            return error.TestUnexpectedResult;
+        }
+    }
+    for ([_][*:0]const u8{ "made", "tree/made", "tree/out/made" }) |gone| {
+        try testing.expectEqual(linux.E.NOENT, linux.errno(linux.openat(base, gone, .{}, 0)));
+    }
     // A child interp keeps the writable folder.
     try testing.expectEqualStrings("1", try eval(&it, "interp create c; c eval [list set o $o]; c eval {close [open $o/c.txt w]; file exists $o/c.txt}"));
 }

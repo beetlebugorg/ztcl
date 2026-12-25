@@ -126,6 +126,40 @@ test "file copy and file delete still work on a deep tree" {
     try std.testing.expectEqualStrings("1 {error deleting \"/c\": directory not empty}", try it.str(try it.eval("file mkdir /c/d; list [catch {file delete /c} m] $m")));
 }
 
+test "file mkdir in a root folder walks down its path once (#2649)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows or @import("builtin").os.tag == .wasi) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    var it: tcl.Interp = undefined;
+    const root = try fileJail(&it, &name, "once");
+    defer fileJailEnd(&it, root);
+    // One new folder below 300 others, and a path that is there: each
+    // command opens each folder above its last name one time. With an open
+    // from the root for each folder of the path, these two commands opened
+    // 45,450 and 45,150 names. The first command makes 300 folders: after
+    // the open that fails and the walk down, each new folder opens its
+    // parent from the root, 1 to 299 names.
+    const kernel = @import("builtin").os.tag == .linux and !@import("builtin").abi.isAndroid();
+    _ = try it.eval("set p /a[string repeat /d 299]");
+    for ([_][]const u8{ "file mkdir $p", "file mkdir $p/e", "file mkdir $p/e" }, [_]u64{ 299 + 299 + 299 * 300 / 2, 300, 300 }) |script, want| {
+        const before = tcl.fsroot.names_opened;
+        _ = try it.eval(script);
+        try std.testing.expectEqual(want, tcl.fsroot.names_opened - before);
+    }
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("file isdirectory $p/e")));
+    // The path of a folder that `openat2` does not reach is an error, as
+    // before: no other command could delete a folder below it.
+    if (kernel) {
+        _ = try it.eval("set q /q[string repeat /d 2046]; file mkdir $q; file mkdir $q/last");
+        try std.testing.expectError(error.TclError, it.eval("file mkdir $q/last/x/y"));
+        try std.testing.expectEqualStrings("POSIX ENAMETOOLONG {file name too long}", try it.str(try it.eval("set ::errorCode")));
+        // No command lists `last`, whose path is too long, so the test
+        // removes it before the folders above it.
+        const p = (try tcl.fsroot.parentOf(&it, try it.str(try it.eval("string range $q/last 1 end")))).ok;
+        defer tcl.sys.close(p.fd);
+        try std.testing.expectEqual(null, tcl.fsroot.removeAt(p, true));
+    }
+}
+
 test "the tree walk has a depth limit" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;

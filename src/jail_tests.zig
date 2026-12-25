@@ -138,6 +138,287 @@ test "a folder swapped for a symlink during an open stays in the root" {
     try std.testing.expect(opened > 0);
 }
 
+/// A folder `root` with links that leave it, beside the folder `outside`
+/// with the file `f`, and an interpreter with `file` in `root`.
+const LinkJail = struct {
+    tmp: std.testing.TmpDir,
+    it: tcl.Interp,
+
+    fn init(j: *LinkJail) !void {
+        const linux = tcl.sys.os;
+        j.tmp = std.testing.tmpDir(.{});
+        errdefer j.tmp.cleanup();
+        const base: i32 = j.tmp.dir.handle;
+        for ([_][*:0]const u8{ "outside", "outside/sub", "root", "root/sub", "root/sub/in", "root/sub/sub" }) |d| {
+            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, d, 0o777)));
+        }
+        for ([_][*:0]const u8{ "outside/f", "root/plain" }) |f| {
+            const rc = linux.openat(base, f, .{ .ACCMODE = .WRONLY, .CREAT = true }, 0o666);
+            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+            _ = linux.close(@intCast(rc));
+        }
+        for ([_][2][*:0]const u8{
+            .{ "../outside", "root/out" },
+            .{ "../..", "root/sub/up" },
+            .{ "/tmp", "root/abs" },
+            .{ "../outside/new", "root/dangling" },
+            .{ "sub", "root/inner" },
+            .{ "loop", "root/loop" },
+        }) |l| try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat(l[0], base, l[1])));
+        try j.it.init(std.testing.allocator);
+        errdefer j.it.deinit();
+        try j.it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+        const rc = if (@import("builtin").os.tag == .macos)
+            linux.openat(base, "root", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+        else
+            linux.openat(base, "root", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+        j.it.fs.fd = @intCast(rc);
+    }
+
+    fn deinit(j: *LinkJail) void {
+        j.it.deinit();
+        j.tmp.cleanup();
+    }
+
+    /// `outside` has its first two names only, and `made` is in no
+    /// folder above the root.
+    fn untouched(j: *LinkJail) !void {
+        const linux = tcl.sys.os;
+        const base: i32 = j.tmp.dir.handle;
+        for ([_][*:0]const u8{ "made", "outside/made", "outside/new", "outside/sub/made", "outside/in", "outside/deep" }) |gone| {
+            try std.testing.expectEqual(linux.E.NOENT, linux.errno(linux.openat(base, gone, .{}, 0)));
+        }
+    }
+};
+
+test "file mkdir makes no folder outside the root (#2649)" {
+    const os = @import("builtin").os.tag;
+    if (!tcl.fsroot.supported or os == .windows or os == .wasi) return error.SkipZigTest;
+    var j: LinkJail = undefined;
+    try j.init();
+    defer j.deinit();
+    const denied = "POSIX EACCES {permission denied}";
+    const exists = "POSIX EEXIST {file already exists}";
+    for ([_][2][]const u8{
+        // `..` above the root.
+        .{ "..", denied },
+        .{ "../made", denied },
+        .{ "/../made", denied },
+        .{ "sub/../../made", denied },
+        .{ "out/../../made", denied },
+        // A link as the last name, and a link above it: to a folder
+        // outside, to `..`, with an absolute path, and to no file.
+        .{ "out", exists },
+        .{ "out/made", exists },
+        .{ "out/sub/made", exists },
+        .{ "sub/up", exists },
+        .{ "sub/up/made", exists },
+        .{ "sub/up/outside/made", exists },
+        .{ "abs/ztcl-made", exists },
+        .{ "dangling", exists },
+        .{ "dangling/made", exists },
+        // The walk follows no link, also one that stays in the root.
+        .{ "inner", exists },
+        .{ "inner/made", exists },
+        .{ "loop/made", exists },
+        // A file, and the null device, are no folder.
+        .{ "plain", exists },
+        .{ "plain/made", exists },
+        .{ "/dev/null", exists },
+        .{ "/dev/null/made", exists },
+    }) |case| {
+        try j.it.setVar("p", .{ .str = case[0] });
+        errdefer std.debug.print("file mkdir {s}\n", .{case[0]});
+        try std.testing.expectError(error.TclError, j.it.eval("file mkdir $p"));
+        try std.testing.expectEqualStrings(case[1], try j.it.str(try j.it.eval("set ::errorCode")));
+    }
+    try j.untouched();
+    try std.testing.expectEqualStrings("0 0", try j.it.str(try j.it.eval("list [file exists sub/made] [file exists /made]")));
+    // `out/..` is the root as text, so this folder is in the root.
+    try std.testing.expectEqualStrings("1", try j.it.str(try j.it.eval("file mkdir out/../made; file isdirectory /made")));
+    try j.untouched();
+}
+
+test "a link that takes the place of a folder stops the walk of file mkdir (#2649)" {
+    const os = @import("builtin").os.tag;
+    if (!tcl.fsroot.supported or os == .windows or os == .wasi) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    const E = tcl.sys.Errno;
+    var j: LinkJail = undefined;
+    try j.init();
+    defer j.deinit();
+    const base: i32 = j.tmp.dir.handle;
+    const isRefused = struct {
+        fn f(e: ?E) !void {
+            // Linux gives ELOOP. macOS gives ELOOP or ENOTDIR.
+            try std.testing.expect(e != null and (e.? == .LOOP or e.? == .NOTDIR));
+        }
+    }.f;
+    const swap = struct {
+        fn f(dir: i32) !void {
+            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.renameat(dir, "root/sub", dir, "root/kept")));
+            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("../outside", dir, "root/sub")));
+        }
+        fn back(dir: i32) !void {
+            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.unlinkat(dir, "root/sub", 0)));
+            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.renameat(dir, "root/kept", dir, "root/sub")));
+        }
+    };
+    // Between the look at a folder and its open: the open is the check.
+    {
+        var w = tcl.fsroot.byName(&j.it, "sub/made", 0, j.it.fs.fd);
+        defer w.close();
+        try std.testing.expect(tcl.fsroot.isDir((try w.stat()).ok.mode));
+        try swap.f(base);
+        try isRefused(w.enter());
+        // A walk that goes on after the error is still in the root.
+        try std.testing.expectEqual(w.base, w.dir);
+        try swap.back(base);
+    }
+    // Between the open and the new folder: `mkdir` opens the parent from
+    // the root again, and finds the link.
+    {
+        var w = tcl.fsroot.byName(&j.it, "sub/made", 0, j.it.fs.fd);
+        defer w.close();
+        try std.testing.expectEqual(null, w.enter());
+        try swap.f(base);
+        try isRefused(try w.mkdir());
+        try swap.back(base);
+        try std.testing.expectEqualStrings("0", try j.it.str(try j.it.eval("file exists sub/made")));
+    }
+    // A folder that goes out of the root while the walk holds it gets no
+    // new folder.
+    {
+        var w = tcl.fsroot.byName(&j.it, "sub/in/made", 0, j.it.fs.fd);
+        defer w.close();
+        try std.testing.expectEqual(null, w.enter());
+        try std.testing.expectEqual(null, w.enter());
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.renameat(base, "root/sub", base, "outside/moved")));
+        try std.testing.expectEqual(E.NOENT, (try w.mkdir()).?);
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.renameat(base, "outside/moved", base, "root/sub")));
+        try std.testing.expectEqualStrings("0", try j.it.str(try j.it.eval("file exists sub/in/made")));
+    }
+    // The walk that `file mkdir` uses opens `sub/in` from the root first. A
+    // link in its place later does not count: the new folder goes into the
+    // open folder. A link that is there before gives a walk by names, which
+    // stops at the link.
+    {
+        var w = (try tcl.fsroot.descend(&j.it, "sub/in/made")).?;
+        defer w.close();
+        try std.testing.expect(w.last() and w.fresh);
+        try swap.f(base);
+        try std.testing.expectEqual(null, try w.mkdir());
+        var again = (try tcl.fsroot.descend(&j.it, "sub/in/made")).?;
+        defer again.close();
+        try std.testing.expect(!again.last());
+        try std.testing.expect(tcl.fsroot.isLink((try again.stat()).ok.mode));
+        try isRefused(again.enter());
+        try swap.back(base);
+        try std.testing.expectEqualStrings("1", try j.it.str(try j.it.eval("set r [file isdirectory sub/in/made]; file delete sub/in/made; set r")));
+    }
+    // A link that comes at the name of a folder that is not there yet:
+    // `mkdir` does not follow it, and its open is refused.
+    {
+        var w = tcl.fsroot.byName(&j.it, "fresh/made", 0, j.it.fs.fd);
+        defer w.close();
+        try std.testing.expectEqual(E.NOENT, (try w.stat()).err);
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("../outside", base, "root/fresh")));
+        try std.testing.expectEqual(E.EXIST, (try w.mkdir()).?);
+        try isRefused(w.enter());
+    }
+    // The same for a link to no file: `mkdir` does not make its target.
+    {
+        var w = tcl.fsroot.byName(&j.it, "dangling/made", 0, j.it.fs.fd);
+        defer w.close();
+        try std.testing.expectEqual(E.EXIST, (try w.mkdir()).?);
+        try isRefused(w.enter());
+    }
+    // A name that is no plain entry of a folder gets to no system call,
+    // also when a caller gives a path that is not normal.
+    for ([_][]const u8{ "..", "../made", ".", "./made", "/made", "a\x00b", "a\x00b/made" }) |rel| {
+        var w = tcl.fsroot.byName(&j.it, rel, 0, j.it.fs.fd);
+        defer w.close();
+        try std.testing.expectEqual(E.ACCES, (try w.stat()).err);
+        try std.testing.expectEqual(E.ACCES, (try w.mkdir()).?);
+        try std.testing.expectEqual(E.ACCES, w.enter().?);
+    }
+    {
+        var w = tcl.fsroot.byName(&j.it, "sub/../../made", 0, j.it.fs.fd);
+        defer w.close();
+        try std.testing.expectEqual(null, w.enter());
+        try std.testing.expectEqual(E.ACCES, w.enter().?);
+    }
+    try j.untouched();
+}
+
+test "file mkdir stays in the root while links and folders change places (#2649)" {
+    const os = @import("builtin").os.tag;
+    if (!tcl.fsroot.supported or os == .windows or os == .wasi) return error.SkipZigTest;
+    var j: LinkJail = undefined;
+    try j.init();
+    defer j.deinit();
+    const Swap = struct {
+        fn run(dir: i32, stop: *std.atomic.Value(bool)) void {
+            const linux = tcl.sys.os;
+            while (!stop.load(.monotonic)) {
+                _ = linux.renameat(dir, "root/sub", dir, "root/kept");
+                _ = linux.renameat(dir, "root/out", dir, "root/sub");
+                _ = linux.renameat(dir, "root/sub", dir, "root/out");
+                _ = linux.renameat(dir, "root/kept", dir, "root/sub");
+            }
+        }
+    };
+    var stop = std.atomic.Value(bool).init(false);
+    const t = try std.Thread.spawn(.{}, Swap.run, .{ j.tmp.dir.handle, &stop });
+    // `sub/in` is in the root only, so its new folders are the walk by
+    // names. `sub/sub` is a folder of both sides, so an open of the whole
+    // path that follows the link makes `outside/sub/made`.
+    const got = j.it.eval(
+        \\set made 0; set refused 0
+        \\for {set i 0} {$i < 4000 || (($made == 0 || $refused == 0) && $i < 400000)} {incr i} {
+        \\    if {[catch {file mkdir sub/in/deep/made}]} {incr refused} else {incr made}
+        \\    catch {file delete -force sub/in/deep}
+        \\    if {[catch {file mkdir sub/sub/made}]} {incr refused} else {incr made}
+        \\    catch {file delete -force sub/sub/made}
+        \\}
+        \\list [expr {$made > 0}] [expr {$refused > 0}]
+    );
+    stop.store(true, .monotonic);
+    t.join();
+    try std.testing.expectEqualStrings("1 1", try j.it.str(try got));
+    // No new folder is in `outside`: no walk went through the link.
+    try j.untouched();
+}
+
+test "file mkdir follows no magic link of /proc (#2649)" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setRoot(&it, "/proc");
+    const pid = tcl.sys.os.getpid();
+    var buf: [128]u8 = undefined;
+    // `self` is a symlink. `PID/root` and `PID/cwd` are magic links: the
+    // kernel goes to their target with no look at a path.
+    for ([_][]const u8{ "self/made", "{d}/root/tmp/ztcl-made", "{d}/cwd/ztcl-made", "{d}/root" }) |form| {
+        const at = std.mem.indexOf(u8, form, "{d}");
+        const path = if (at == null) form else try std.fmt.bufPrint(&buf, "{d}{s}", .{ pid, form[3..] });
+        try it.setVar("p", .{ .str = path });
+        errdefer std.debug.print("file mkdir {s}\n", .{path});
+        try std.testing.expectError(error.TclError, it.eval("file mkdir $p"));
+        try std.testing.expectEqualStrings("POSIX EEXIST {file already exists}", try it.str(try it.eval("set ::errorCode")));
+    }
+    // The open of the walk refuses them too, with no look before it.
+    var w = tcl.fsroot.byName(&it, try std.fmt.bufPrint(&buf, "{d}/root/tmp", .{pid}), 0, it.fs.fd);
+    defer w.close();
+    try std.testing.expectEqual(null, w.enter());
+    const e = w.enter() orelse return error.TestUnexpectedResult;
+    try std.testing.expect(e == .LOOP or e == .NOTDIR);
+}
+
 test "the Windows jail gives an error for each escape" {
     const builtin = @import("builtin");
     if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;

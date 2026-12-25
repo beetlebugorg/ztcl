@@ -19,6 +19,17 @@
 //! last name, with no symlink followed. `fsroot_windows.zig` has the
 //! Windows form.
 //!
+//! `file mkdir` looks at each folder of its path (`Descent`, ztcl#2649).
+//! It first opens the folder above the last name from the root. When that
+//! fails, for example because two folders are not there, it goes down from
+//! the root one name at a time and holds the folder that it is in. Each
+//! step opens one name with the rules of an open of a whole path, so a
+//! symlink gives an error at each step, also when it takes the place of a
+//! folder during the walk. This walk only looks. Each new folder goes into
+//! a parent that was opened from the root right before, with at most the
+//! look at the new name in between, so the time of the limit above does not
+//! grow with the walk.
+//!
 //! Read-only folders (`setReadOnly`, `--read-only` of the `ztcl` program): the
 //! jail has no root, and a list of host folders, such as /proc and /sys,
 //! keeps the host paths. Each folder is a descriptor. A path below one
@@ -1179,6 +1190,7 @@ pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Er
     // With no jail for this target, each open is an error.
     if (comptime !supported) return it.fail("the file system is not available on this target", .{});
     if (it.fs.fd < 0) return it.fail("the embedder gave no root folder", .{});
+    if (comptime builtin.is_test) names_opened += std.mem.count(u8, rel, "/") + 1;
     if (comptime on_mac or on_android) return switch (walk(it.fs.fd, rel, flags, mode)) {
         .fd => |fd| .{ .fd = fd },
         .err => |e| .{ .err = e },
@@ -1263,6 +1275,164 @@ pub fn parentOf(it: *Interp, rel: []const u8) Error!ParentResult {
         .fd => |fd| return .{ .ok = .{ .fd = fd, .base = try it.alloc().dupeSentinel(u8, base, 0) } },
         .err => |e| return .{ .err = e },
     }
+}
+
+/// For the tests: the names of the paths that `openRel` and
+/// `Descent.enter` opened below the root in this thread.
+pub threadlocal var names_opened: if (builtin.is_test) u64 else void = if (builtin.is_test) 0 else {};
+
+/// One walk down a normal path from the root folder, or from a writable
+/// folder of the list, for `file mkdir`. The walk is at one name. `stat`
+/// looks at this name in the folder that the walk holds, `mkdir` makes it,
+/// and `enter` opens it and goes to the next name. No call follows a
+/// symlink.
+pub const Descent = struct {
+    it: *Interp,
+    /// The whole normal path.
+    rel: []const u8,
+    /// The offset in `rel` of the first name below `base`.
+    start: usize,
+    /// The root or the writable folder. It belongs to `it.fs`.
+    base: i32,
+    /// The folder of the current name: `base`, or a descriptor of the walk.
+    dir: i32,
+    /// The current name is `rel[at..end]`.
+    at: usize,
+    end: usize,
+    /// True when `dir` was opened from the root in one call, and false
+    /// when the walk went down to it.
+    fresh: bool = false,
+    buf: [1025]u8 = undefined,
+
+    /// True at the last name of the path.
+    pub fn last(w: *const Descent) bool {
+        return w.end == w.rel.len;
+    }
+
+    /// The current name, or the error of a name that no open gets.
+    fn name(w: *Descent) union(enum) { z: [:0]const u8, err: sys.Errno } {
+        const s = w.rel[w.at..w.end];
+        if (badName(s)) return .{ .err = .ACCES };
+        if (s.len >= w.buf.len) return .{ .err = .NAMETOOLONG };
+        // `openat2` takes no path of 4096 bytes or more (PATH_MAX). The
+        // walk keeps this limit, else it makes folders that no other
+        // command reaches or deletes.
+        if (comptime !on_mac and !on_android) if (w.at - w.start > 4096) return .{ .err = .NAMETOOLONG };
+        @memcpy(w.buf[0..s.len], s);
+        w.buf[s.len] = 0;
+        return .{ .z = w.buf[0..s.len :0] };
+    }
+
+    /// The data of the current name. A symlink is reported as a symlink.
+    pub fn stat(w: *Descent) Error!StatResult {
+        if (comptime !ro_ok) unreachable;
+        if (nullDevice(w.it, w.rel[0..w.end])) return statHost(w.it, w.rel[0..w.end]);
+        const z = switch (w.name()) {
+            .z => |x| x,
+            .err => |e| return .{ .err = e },
+        };
+        if (comptime on_mac) {
+            var st: std.c.Stat = undefined;
+            const e = linux.errno(linux.statAt(w.dir, z, &st));
+            return if (e == .SUCCESS) .{ .ok = macInfo(st) } else .{ .err = e };
+        }
+        var st: linux.Statx = undefined;
+        const e = linux.errno(linux.statx(w.dir, z, 0x100, statx_mask, &st));
+        return if (e == .SUCCESS) .{ .ok = statxInfo(st) } else .{ .err = e };
+    }
+
+    /// Makes a folder with the current name. Gives null or the error. The
+    /// parent opens from the root again when the walk went down to it: a
+    /// process outside can move the held folder out of the root while the
+    /// walk goes on.
+    pub fn mkdir(w: *Descent) Error!?sys.Errno {
+        if (w.at > w.start and !w.fresh) switch (try openRel(w.it, w.rel[0 .. w.at - 1], .{ .directory = true, .path_only = true }, 0)) {
+            .fd => |fd| {
+                w.close();
+                w.dir = fd;
+                w.fresh = true;
+            },
+            .err => |e| return e,
+        };
+        return switch (w.name()) {
+            .z => |z| mkdirAt(.{ .fd = w.dir, .base = z }),
+            .err => |e| e,
+        };
+    }
+
+    /// Opens the folder with the current name, and goes to the next name.
+    /// Gives null or the error: a symlink and a file are errors.
+    pub fn enter(w: *Descent) ?sys.Errno {
+        if (comptime !ro_ok) unreachable;
+        const z = switch (w.name()) {
+            .z => |x| x,
+            .err => |e| return e,
+        };
+        if (comptime builtin.is_test) names_opened += 1;
+        const flags: sys.OpenFlags = .{ .directory = true, .path_only = true };
+        const fd: i32 = if (comptime on_mac or on_android) switch (walk(w.dir, z, flags, 0)) {
+            .fd => |x| x,
+            .err => |e| return e,
+        } else blk: {
+            var how: OpenHow = .{ .flags = @as(u32, @bitCast(hostFlags(flags))), .mode = 0, .resolve = resolve_flags };
+            const rc = linux.syscall4(.openat2, @as(usize, @bitCast(@as(isize, w.dir))), @intFromPtr(z.ptr), @intFromPtr(&how), @sizeOf(OpenHow));
+            const e = linux.errno(rc);
+            if (e != .SUCCESS) return e;
+            break :blk @intCast(rc);
+        };
+        w.close();
+        w.dir = fd;
+        w.fresh = false;
+        w.at = w.end + 1;
+        w.end = std.mem.indexOfScalarPos(u8, w.rel, w.at, '/') orelse w.rel.len;
+        return null;
+    }
+
+    /// Closes the folder that the walk holds. The root stays open.
+    pub fn close(w: *Descent) void {
+        if (w.dir != w.base) sys.close(w.dir);
+        w.dir = w.base;
+    }
+};
+
+/// A walk down `rel` from the root or from its writable folder. It is at
+/// the first name, or at the last one when the folder above that opened
+/// from the root. Null where a caller asks for each folder by its whole
+/// path: in host mode, on Windows and WASI, in a root in memory, for a
+/// path that is not below a writable folder, and with a tape, which has
+/// one entry for each `stat` of a path.
+pub fn descend(it: *Interp, rel: []const u8) Error!?Descent {
+    if (comptime !ro_ok) return null;
+    if (it.fs.host or inMem(it) or isNone(rel) or rel.len == 0) return null;
+    if (@import("tape.zig").enabled and it.traces.tape != null) return null;
+    // The resource fork of a file has its own open (`forkAt`).
+    if (comptime on_mac) if (std.mem.indexOf(u8, rel, "..namedfork") != null) return null;
+    var base = it.fs.fd;
+    var start: usize = 0;
+    if (it.fs.ro.len > 0) {
+        const m = mountOf(it, rel) orelse return null;
+        if (!m.write or m.rest.len == 0) return null;
+        base = m.fd;
+        start = rel.len - m.rest.len;
+    }
+    if (base < 0) return null;
+    // An open of the folder above the last name that follows no link shows
+    // that each name above is a folder, so the walk is at its last name.
+    // `/dev/null` is no folder, also when the root has one of that name.
+    if (std.mem.lastIndexOfScalar(u8, rel, '/')) |cut| {
+        if (cut > start and !std.mem.startsWith(u8, rel, "dev/null/")) switch (try openRel(it, rel[0..cut], .{ .directory = true, .path_only = true }, 0)) {
+            .fd => |fd| return .{ .it = it, .rel = rel, .start = start, .base = base, .dir = fd, .at = cut + 1, .end = rel.len, .fresh = true },
+            .err => {},
+        };
+    }
+    return byName(it, rel, start, base);
+}
+
+/// A walk down `rel` that opens each name below `base` by itself. The
+/// first name is at `start`. `pub` for the tests.
+pub fn byName(it: *Interp, rel: []const u8, start: usize, base: i32) Descent {
+    const end = std.mem.indexOfScalarPos(u8, rel, start, '/') orelse rel.len;
+    return .{ .it = it, .rel = rel, .start = start, .base = base, .dir = base, .at = start, .end = end };
 }
 
 pub const Info = struct {
