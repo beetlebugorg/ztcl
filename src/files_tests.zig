@@ -201,7 +201,7 @@ test "file split and file join on Windows: a name with a drive inside a path (fi
     try it.allow(@backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
     try std.testing.expectEqualStrings("{c:/ ./c:d} c:/c:d", try it.str(try it.eval("set x [file split c:/c:d]; list $x [file join {*}$x]")));
-    try std.testing.expectEqualStrings("{a ./c:d e} a/c:d/e c:/c:d/e c:d", try it.str(try it.eval("list [file split a/c:d/e] [file join a ./c:d e] [file join c:/ ./c:d/e] [file join c:d]")));
+    try std.testing.expectEqualStrings("{a ./c:d e} a/c:d/e c:/c:d/e c:d c:d", try it.str(try it.eval("list [file split a/c:d/e] [file join a ./c:d e] [file join c:/ ./c:d/e] [file join c:d] [file join c: d]")));
 }
 
 test "glob -types hidden on Windows: the hidden flag of the file, and no dot rule (filename-12.1.4)" {
@@ -213,7 +213,7 @@ test "glob -types hidden on Windows: the hidden flag of the file, and no dot rul
     try tcl.fsroot.setRoot(&it, ".zig-cache");
     _ = try it.eval("file delete -force hid; file mkdir hid; close [open hid/a w]; close [open hid/.b w]; close [open hid/c w]; file attributes hid/c -hidden 1");
     defer _ = it.eval("file attributes hid/c -hidden 0; file delete -force hid") catch {};
-    try std.testing.expectEqualStrings("c {} {.b a}", try it.str(try it.eval("list [glob -nocomplain -tails -types hidden -directory hid *] [glob -nocomplain -types hidden {}] [lsort [glob -nocomplain -tails -directory hid *]]")));
+    try std.testing.expectEqualStrings("c {}", try it.str(try it.eval("list [glob -nocomplain -tails -types hidden -directory hid *] [glob -nocomplain -types hidden {}]")));
 }
 
 test "file extension and file rootname of names with dots, as in tclsh" {

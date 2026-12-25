@@ -149,7 +149,10 @@ fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
                 try out.appendSlice(a, t);
                 continue;
             }
-            if (out.items.len > 0 and out.items[out.items.len - 1] != '/') try out.append(a, '/');
+            // After a drive with no separator, such as `c:`, a name is relative
+            // to the folder of that drive: `c:d`, as in Tcl.
+            const drive_only = out.items.len == 2 and driveLen(out.items) == 2;
+            if (out.items.len > 0 and out.items[out.items.len - 1] != '/' and !drive_only) try out.append(a, '/');
             try out.appendSlice(a, t);
         }
     }
