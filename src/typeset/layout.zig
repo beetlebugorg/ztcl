@@ -33,6 +33,12 @@
 const std = @import("std");
 const pdf = @import("pdf.zig");
 const svg = @import("svg.zig");
+const book_words = @import("words.zig");
+const roman = book_words.roman;
+const upper = book_words.upper;
+const sameOutput = book_words.sameOutput;
+const globMatch = book_words.globMatch;
+const normPath = book_words.normPath;
 const md = @import("md.zig");
 const mdhtml = @import("../markdown/html.zig");
 const knuth = @import("knuth.zig");
@@ -2497,57 +2503,10 @@ fn asideLabel(kind: []const u8) []const u8 {
     return "";
 }
 
-/// `n` in roman numerals in capitals, as on a part page.
-fn roman(a: Allocator, n: u32) ![]u8 {
-    const vals = [_]u32{ 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
-    const syms = [_][]const u8{ "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
-    var out: std.ArrayList(u8) = .empty;
-    var rest = n;
-    for (vals, syms) |v, sym| {
-        while (rest >= v) : (rest -= v) try out.appendSlice(a, sym);
-    }
-    return out.toOwnedSlice(a);
-}
-
-fn upper(a: Allocator, s: []const u8) ![]u8 {
-    const out = try a.dupe(u8, s);
-    for (out) |*ch| ch.* = std.ascii.toUpper(ch.*);
-    return out;
-}
-
 fn plainText(a: Allocator, spans: []const md.Span) ![]const u8 {
     var s: std.ArrayList(u8) = .empty;
     for (spans) |sp| if (sp.kind == .text) try s.appendSlice(a, sp.text);
     return s.toOwnedSlice(a);
-}
-
-/// Compares the output of a run with the expected text, line by line,
-/// with the trailing spaces of each line and the last newlines removed.
-/// With `glob`, `*` in an expected line matches any text.
-fn sameOutput(got: []const u8, want: []const u8, glob: bool) bool {
-    var g = std.mem.splitScalar(u8, std.mem.trimEnd(u8, got, "\n"), '\n');
-    var w = std.mem.splitScalar(u8, std.mem.trimEnd(u8, want, "\n"), '\n');
-    while (true) {
-        const a = g.next();
-        const b = w.next();
-        if (a == null and b == null) return true;
-        if (a == null or b == null) return false;
-        const x = std.mem.trimEnd(u8, a.?, " \t\r");
-        const y = std.mem.trimEnd(u8, b.?, " \t\r");
-        if (glob) {
-            if (!globMatch(y, x)) return false;
-        } else if (!std.mem.eql(u8, x, y)) return false;
-    }
-}
-
-fn globMatch(p: []const u8, s: []const u8) bool {
-    if (p.len == 0) return s.len == 0;
-    if (p[0] == '*') {
-        var i: usize = 0;
-        while (i <= s.len) : (i += 1) if (globMatch(p[1..], s[i..])) return true;
-        return false;
-    }
-    return s.len > 0 and s[0] == p[0] and globMatch(p[1..], s[1..]);
 }
 
 /// Runs the code blocks with the flag `run` and compares the output.
@@ -2601,26 +2560,6 @@ fn slugOf(a: Allocator, title: []const u8) ![]const u8 {
         } else if (ch == ' ') try out.append(a, '-');
     }
     return out.toOwnedSlice(a);
-}
-
-/// `path` relative to the folder `dir`, with each `.` and `..` resolved.
-fn normPath(a: Allocator, dir: []const u8, path: []const u8) ![]const u8 {
-    var parts: std.ArrayList([]const u8) = .empty;
-    if (path.len == 0 or path[0] != '/') {
-        var it = std.mem.tokenizeScalar(u8, dir, '/');
-        while (it.next()) |x| try parts.append(a, x);
-    }
-    var it = std.mem.tokenizeScalar(u8, path, '/');
-    while (it.next()) |x| {
-        if (std.mem.eql(u8, x, ".")) continue;
-        if (std.mem.eql(u8, x, "..")) {
-            if (parts.items.len > 0) _ = parts.pop();
-            continue;
-        }
-        try parts.append(a, x);
-    }
-    const j = try std.mem.join(a, "/", parts.items);
-    return if (path.len > 0 and path[path.len - 1] == '/') try std.fmt.allocPrint(a, "{s}/", .{j}) else j;
 }
 
 /// Numbers the headings and records the targets of the cross references.
