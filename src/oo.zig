@@ -31,10 +31,10 @@ const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const cmds = @import("cmds.zig");
 const ns_mod = @import("ns.zig");
-const Value = value.Value;
-const Interp = interp.Interp;
+pub const Value = value.Value;
+pub const Interp = interp.Interp;
 const Cmd = interp.Cmd;
-const Error = interp.Error;
+pub const Error = interp.Error;
 
 const Native = *const fn (it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value;
 
@@ -75,7 +75,7 @@ const Method = struct {
     owner: *Object,
 };
 
-const Methods = std.StringArrayHashMapUnmanaged(*Method);
+pub const Methods = std.StringArrayHashMapUnmanaged(*Method);
 
 const Class = struct {
     supers: std.ArrayList(*Object) = .empty,
@@ -176,7 +176,7 @@ pub const Object = struct {
     cells: []LinkCell = &.{},
 
     /// The own definitions of the object, or the empty ones.
-    fn rd(o: *const Object) *const ObjMore {
+    pub fn rd(o: *const Object) *const ObjMore {
         return o.more orelse &no_more;
     }
 
@@ -314,9 +314,9 @@ const LinkCell = struct { name: []const u8, cell: *interp.Var };
 
 /// A method in a chain. For a filter, `by` is the object or the class with
 /// the name of the method in its list of filters.
-const Link = struct { m: *Method, by: ?*Object = null };
+pub const Link = struct { m: *Method, by: ?*Object = null };
 
-const Filter = struct { name: []const u8, by: *Object };
+pub const Filter = struct { name: []const u8, by: *Object };
 
 const Call = struct {
     obj: *Object,
@@ -376,7 +376,7 @@ const Def = struct {
     level: ?u32 = null,
 };
 
-fn eql(a: []const u8, b: []const u8) bool {
+pub fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
@@ -386,12 +386,12 @@ fn sameName(a: []const u8, b: []const u8) bool {
 
 /// The name of an object with the leading `::`. An object whose command is
 /// gone has an empty name, as in Tcl.
-fn full(it: *Interp, o: *const Object) Error![]const u8 {
+pub fn full(it: *Interp, o: *const Object) Error![]const u8 {
     if (o.gone) return "";
     return std.mem.concat(it.alloc(), u8, &.{ "::", o.name });
 }
 
-fn fullV(it: *Interp, o: *const Object) Error!Value {
+pub fn fullV(it: *Interp, o: *const Object) Error!Value {
     return .{ .str = try full(it, o) };
 }
 
@@ -416,7 +416,7 @@ fn drop(list: *std.ArrayList(*Object), o: *const Object) void {
 
 // ---- The state and the objects ----
 
-fn state(it: *Interp) Error!*State {
+pub fn state(it: *Interp) Error!*State {
     if (it.oo) |s| return @ptrCast(@alignCast(s));
     const a = it.alloc();
     const st = try a.create(State);
@@ -758,14 +758,14 @@ fn addProps(a: std.mem.Allocator, items: []const []const u8, out: *std.ArrayList
     }
 }
 
-fn lessStr(_: void, x: []const u8, y: []const u8) bool {
+pub fn lessStr(_: void, x: []const u8, y: []const u8) bool {
     return std.mem.order(u8, x, y) == .lt;
 }
 
 /// `info class properties` and `info object properties` (TIP 558): the
 /// sorted readable properties, or with `-writable` the writable ones.
 /// `-all` adds those of the classes and the mixins.
-fn infoProps(it: *Interp, o: *Object, on_object: bool, opts: []const Value) Error!Value {
+pub fn infoProps(it: *Interp, o: *Object, on_object: bool, opts: []const Value) Error!Value {
     const a = it.alloc();
     var all = false;
     var writable = false;
@@ -815,7 +815,7 @@ fn native(it: *Interp, map: *Methods, owner: *Object, name: []const u8, f: Nativ
 }
 
 /// The object of a command name, or null.
-fn lookup(it: *Interp, word: []const u8) ?*Object {
+pub fn lookup(it: *Interp, word: []const u8) ?*Object {
     const c = it.findCommand(word) orelse return null;
     if (c.impl != .native or c.impl.native != objCmd) return null;
     const o: *Object = @ptrCast(@alignCast(c.ctx.?));
@@ -824,12 +824,12 @@ fn lookup(it: *Interp, word: []const u8) ?*Object {
 
 /// True when WORD names the command of an object, also one in its
 /// destroy.
-fn hasObjCmd(it: *Interp, word: []const u8) bool {
+pub fn hasObjCmd(it: *Interp, word: []const u8) bool {
     const c = it.findCommand(word) orelse return false;
     return c.impl == .native and c.impl.native == objCmd;
 }
 
-fn need(it: *Interp, v: Value) Error!*Object {
+pub fn need(it: *Interp, v: Value) Error!*Object {
     const word = try it.str(v);
     return lookup(it, word) orelse it.failCode(try lookupCode(it, "OBJECT", word), "{s} does not refer to an object", .{word});
 }
@@ -854,7 +854,7 @@ fn findObject(it: *Interp, word: []const u8) Error!?*Object {
     return found;
 }
 
-fn needClass(it: *Interp, v: Value) Error!*Object {
+pub fn needClass(it: *Interp, v: Value) Error!*Object {
     const word = try it.str(v);
     const found = try findObject(it, word);
     // As Tcl, a name with no object is the error of an object.
@@ -864,7 +864,7 @@ fn needClass(it: *Interp, v: Value) Error!*Object {
 }
 
 /// True when `c` is `top` or has it as an ancestor.
-fn inherits(c: *const Object, top: *const Object) bool {
+pub fn inherits(c: *const Object, top: *const Object) bool {
     if (c == top) return true;
     const cls = c.cls orelse return false;
     for (cls.supers.items) |s| if (inherits(s, top)) return true;
@@ -872,12 +872,12 @@ fn inherits(c: *const Object, top: *const Object) bool {
     return false;
 }
 
-fn isA(o: *const Object, c: *const Object) bool {
+pub fn isA(o: *const Object, c: *const Object) bool {
     return inherits(o.class, c) or isMixed(o, c);
 }
 
 /// The class `c` is a mixin of the object itself, or an ancestor of one.
-fn isMixed(o: *const Object, c: *const Object) bool {
+pub fn isMixed(o: *const Object, c: *const Object) bool {
     for (o.rd().mixins.items) |m| if (inherits(m, c)) return true;
     return false;
 }
@@ -1192,7 +1192,7 @@ fn removeCommand(it: *Interp, o: *Object, f: interp.NativeFn) Error!void {
 /// The type of a method in `self call`, `info object call`, and `info
 /// class methodtype`. At the level of Tcl 8.6, `<cloned>` of oo::object is
 /// a method with a body.
-fn implName(it: *Interp, m: *const Method) Error![]const u8 {
+pub fn implName(it: *Interp, m: *const Method) Error![]const u8 {
     return switch (m.kind) {
         .proc => "method",
         .forward => "forward",
@@ -1275,7 +1275,7 @@ const View = struct {
     /// An entry of this way was exported, or the call sees each method.
     known: bool = false,
 
-    const all: View = .{ .public = false, .known = true };
+    pub const all: View = .{ .public = false, .known = true };
 
     /// The view after the entry `m`, or null when `m` ends the way.
     fn past(v: View, m: *const Method) ?View {
@@ -1305,7 +1305,7 @@ fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.Arra
 
 /// The links of a class for its instances: the mixins of the class and of
 /// its ancestors first.
-fn instanceLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, view: View) Error!void {
+pub fn instanceLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, view: View) Error!void {
     try classLinks(a, c, name, out, by, 0, 1, view);
     try classLinks(a, c, name, out, by, 0, 2, view);
 }
@@ -1321,6 +1321,12 @@ fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.A
 
 fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, given: View) Error!void {
     const a = it.alloc();
+    // Tcl 8.6 keeps `new` for the instances of oo::class but not for the
+    // class of classes itself.
+    if (eql(name, "new") and !it.tcl9()) {
+        const st = try state(it);
+        if (o == st.class_class) return;
+    }
     const own = o.rd().methods.get(name);
     var view = given;
     var hidden = false;
@@ -1344,7 +1350,7 @@ fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Li
 
 /// The names of the filters of a class, each name one time. `seen` has
 /// the names of the classes before it.
-fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u8), out: *std.ArrayList(Filter), depth: u32, part: u8) Error!void {
+pub fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u8), out: *std.ArrayList(Filter), depth: u32, part: u8) Error!void {
     const cls = c.cls orelse return;
     if (depth > 64) return;
     if (part != 2) for (cls.mixins.items) |m| try classFilters(a, m, seen, out, depth + 1, 0);
@@ -1362,7 +1368,7 @@ fn classFilters(a: std.mem.Allocator, c: *Object, seen: *std.ArrayList([]const u
 /// The chain of a method call: the filters, then the methods. With
 /// `public`, it has only the methods that a call of the object command
 /// can see.
-fn chainOf(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), public: bool) Error!void {
+pub fn chainOf(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), public: bool) Error!void {
     const a = it.alloc();
     var filters: std.ArrayList(Filter) = .empty;
     if (!o.filtering) {
@@ -1399,24 +1405,24 @@ fn special(a: std.mem.Allocator, o: *Object, out: *std.ArrayList(Link), kind: @F
 
 /// The default of a new method: public when its name starts with a
 /// lower-case letter.
-fn byName(name: []const u8) bool {
+pub fn byName(name: []const u8) bool {
     return name.len > 0 and std.ascii.isLower(name[0]);
 }
 
 /// The names of the methods of a list, in the order of the search. The
 /// first entry of a name gives its export state, also over a mixin that
 /// is callable, as in Tcl. A name is real when an entry has a body.
-const NameSet = struct {
+pub const NameSet = struct {
     map: std.StringArrayHashMapUnmanaged(struct { public: bool, real: bool }) = .empty,
 
-    fn add(set: *NameSet, a: std.mem.Allocator, m: *const Method) Error!void {
+    pub fn add(set: *NameSet, a: std.mem.Allocator, m: *const Method) Error!void {
         if (m.private) return;
         const e = try set.map.getOrPut(a, m.name);
         if (!e.found_existing) e.value_ptr.* = .{ .public = isExported(m), .real = false };
         if (m.kind != .none) e.value_ptr.real = true;
     }
 
-    fn addClass(set: *NameSet, a: std.mem.Allocator, c: *Object, depth: u32) Error!void {
+    pub fn addClass(set: *NameSet, a: std.mem.Allocator, c: *Object, depth: u32) Error!void {
         const cls = c.cls orelse return;
         if (depth > 64) return;
         for (cls.mixins.items) |m| try set.addClass(a, m, depth + 1);
@@ -1426,7 +1432,7 @@ const NameSet = struct {
 
     /// The names of the real methods. `private` adds the names that are
     /// not exported.
-    fn list(set: *const NameSet, a: std.mem.Allocator, private: bool) Error![][]const u8 {
+    pub fn list(set: *const NameSet, a: std.mem.Allocator, private: bool) Error![][]const u8 {
         var out: std.ArrayList([]const u8) = .empty;
         for (set.map.keys(), set.map.values()) |k, v| {
             if (v.real and (private or v.public)) try out.append(a, k);
@@ -1437,7 +1443,7 @@ const NameSet = struct {
 
 /// The method names of an object, sorted. `private` adds the names
 /// that are not exported.
-fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]const []const u8 {
+pub fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]const []const u8 {
     const a = it.alloc();
     var set: NameSet = .{};
     for (o.rd().methods.values()) |m| try set.add(a, m);
@@ -1452,6 +1458,19 @@ fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]const 
     }
     const out = try set.list(a, private);
     std.mem.sort([]const u8, out, {}, lessStr);
+    // Tcl 8.6 keeps `new` for the instances of oo::class but not for the
+    // class of classes itself.
+    if (!it.tcl9()) {
+        const st = try state(it);
+        if (o == st.class_class) {
+            var n: usize = 0;
+            for (out) |s| if (!eql(s, "new")) {
+                out[n] = s;
+                n += 1;
+            };
+            return out[0..n];
+        }
+    }
     return out;
 }
 
@@ -2047,7 +2066,7 @@ fn cmdSelf(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.newList(a, &.{ try callList(it, c.obj, c.chain, c.name, eql(c.name, "unknown") and c.skip < 2), .{ .int = @intCast(c.at) } });
 }
 
-fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unknown: bool) Error!Value {
+pub fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unknown: bool) Error!Value {
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
     for (chain) |l| {
@@ -2284,7 +2303,7 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
 
 /// The error code of a search that found nothing: the kind and the word
 /// as an element of a list.
-fn lookupCode(it: *Interp, comptime kind: []const u8, word: []const u8) Error![]const u8 {
+pub fn lookupCode(it: *Interp, comptime kind: []const u8, word: []const u8) Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(it.alloc(), "TCL LOOKUP " ++ kind ++ " ");
     try value.appendElement(it.alloc(), &out, word, false);
@@ -2394,7 +2413,7 @@ fn mCloned(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value
 }
 
 /// The names of the variables of a namespace that have a value.
-fn nsVars(it: *Interp, space: []const u8) Error![]const Value {
+pub fn nsVars(it: *Interp, space: []const u8) Error![]const Value {
     const a = it.alloc();
     const prefix = try std.fmt.allocPrint(a, "{s}::", .{space});
     var out: std.ArrayList(Value) = .empty;
@@ -2567,7 +2586,7 @@ fn defineNamespace(it: *Interp, st: *State, argv: []const Value) Error!Value {
 }
 
 /// The kind of a definition namespace: a prefix of -class or -instance.
-fn defKind(it: *Interp, v: Value) Error!bool {
+pub fn defKind(it: *Interp, v: Value) Error!bool {
     const w = try it.str(v);
     if (w.len > 0 and std.mem.startsWith(u8, "-class", w)) return false;
     if (w.len > 0 and std.mem.startsWith(u8, "-instance", w)) return true;
@@ -3067,7 +3086,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         // `self` with words defines on the class as an object. `info level
         // -1` of a definition command gives the words of `self`, with the
         // full name when `oo::define` got them as its arguments, as in Tcl.
-        if (args.len == 0) return fullV(it, o);
+        if (args.len == 0) return if (it.tcl9()) fullV(it, o) else it.failCode("TCL WRONGARGS", "wrong # args: should be \"self arg ?arg ...?\"", .{});
         try st.defs.append(a, .{ .obj = o, .on_object = true, .private = def.private });
         defer _ = st.defs.pop();
         const words = try a.dupe(Value, argv);
@@ -3125,13 +3144,13 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2 or argv.len > 4) return it.wrongArgs("oo::copy sourceName ?targetName? ?targetNamespace?");
     const a = it.alloc();
     const src = try need(it, argv[1]);
-    if (src == st.object_class or src == st.class_class) return it.failCode("TCL OO BAD_COPY", "may not clone the class of {s}", .{if (src == st.class_class) "classes" else "objects"});
+    if (src == st.class_class) return it.failCode("TCL OO CLONING_CLASS", "may not clone the class of classes", .{});
     var name: ?[]const u8 = null;
     if (argv.len >= 3 and (try it.str(argv[2])).len > 0) name = try it.str(argv[2]);
     var space: ?[]const u8 = null;
     if (argv.len == 4 and (try it.str(argv[3])).len > 0) {
         space = try it.str(argv[3]);
-        if (it.spaces.names.contains(std.mem.trimStart(u8, try it.qualify(space.?), ":"))) return it.failCode("TCL OO NAMESPACE_EXISTS", "{s} refers to an existing namespace", .{space.?});
+        if (it.spaces.names.contains(std.mem.trimStart(u8, try it.qualify(space.?), ":"))) return it.fail("{s} refers to an existing namespace", .{space.?});
     }
     const o = try newObject(it, st, src.class, name, if (space) |sp| try it.qualify(sp) else null);
     o.no_dtor = src.in_dtor or src.no_dtor;
@@ -3186,317 +3205,8 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return fullV(it, o);
 }
 
-// ---- info object and info class ----
-
-fn objNames(it: *Interp, list: []const *Object) Error!Value {
-    var out: std.ArrayList(Value) = .empty;
-    for (list) |o| try out.append(it.alloc(), try fullV(it, o));
-    return value.wrapList(it.alloc(), out.items);
-}
-
-fn strings(it: *Interp, list: []const []const u8) Error!Value {
-    var out: std.ArrayList(Value) = .empty;
-    for (list) |s| try out.append(it.alloc(), .{ .str = s });
-    return value.wrapList(it.alloc(), out.items);
-}
-
-fn pick(it: *Interp, word: []const u8, table: []const []const u8) Error![]const u8 {
-    for (table) |s| {
-        if (eql(s, word)) return s;
-    }
-    var hit: ?[]const u8 = null;
-    var count: usize = 0;
-    for (table) |s| {
-        if (word.len > 0 and std.mem.startsWith(u8, s, word)) {
-            hit = s;
-            count += 1;
-        }
-    }
-    if (count == 1) return hit.?;
-    const a = it.alloc();
-    var out: std.ArrayList(u8) = .empty;
-    try out.print(a, "unknown or ambiguous subcommand \"{s}\": must be ", .{word});
-    for (table, 0..) |s, i| {
-        if (i > 0) try out.appendSlice(a, ", ");
-        if (i == table.len - 1) try out.appendSlice(a, "or ");
-        try out.appendSlice(a, s);
-    }
-    return it.failWord("TCL LOOKUP SUBCOMMAND", word, "{s}", .{out.items});
-}
-
-fn methodInfo(it: *Interp, map: *const Methods, what: []const u8, name: []const u8, usage_text: []const u8, args: []const Value) Error!Value {
-    const a = it.alloc();
-    if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage_text});
-    const m = map.get(name);
-    if (m == null or m.?.kind == .none) return it.failCode(try lookupCode(it, "METHOD", name), "unknown method \"{s}\"", .{name});
-    if (eql(what, "methodtype")) return .{ .str = try implName(it, m.?) };
-    if (eql(what, "definition")) {
-        if (m.?.kind != .proc) return it.failCode(try lookupCode(it, "METHOD", name), "definition not available for this kind of method", .{});
-        return value.newList(a, &.{ m.?.params, m.?.body });
-    }
-    if (m.?.kind != .forward) return it.failCode(try lookupCode(it, "METHOD", name), "prefix argument list not available for this kind of method", .{});
-    return value.newList(a, m.?.forward);
-}
-
-/// The option of `info class variables` and `info object variables`:
-/// `-private` gives the private variables of TIP 500.
-const VarsOption = struct {
-    private: bool,
-    fn pick(self: VarsOption, plain: []const []const u8, private: []const []const u8) []const []const u8 {
-        return if (self.private) private else plain;
-    }
-};
-
-fn varsOption(it: *Interp, args: []const Value, use: []const u8) Error!VarsOption {
-    if (args.len < 2) return .{ .private = false };
-    // Tcl 8.6 has no option.
-    if (!it.tcl9()) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{use[0..std.mem.indexOf(u8, use, " ?").?]});
-    if (args.len > 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{use});
-    const w = try it.str(args[1]);
-    if (!eql(w, "-private")) return it.failCode("TCL OO BAD_ARG", "option \"{s}\" is not exactly \"-private\"", .{w});
-    return .{ .private = true };
-}
-
-/// `-scope SCOPE` of `info class methods` (TIP 500): the methods of the
-/// class or the object itself that are public, unexported, or private.
-fn scopeList(it: *Interp, map: *const Methods, scope: []const u8) Error!Value {
-    const a = it.alloc();
-    const names = [_][]const u8{ "private", "public", "unexported" };
-    var hit: ?usize = null;
-    for (names, 0..) |n, i| {
-        if (scope.len > 0 and std.mem.startsWith(u8, n, scope)) hit = i;
-    }
-    const k = hit orelse return it.failWord("TCL LOOKUP INDEX scope", scope, "bad scope \"{s}\": must be private, public, or unexported", .{scope});
-    var out: std.ArrayList([]const u8) = .empty;
-    for (map.keys(), map.values()) |name, m| {
-        if (m.kind == .none) continue;
-        const want = if (m.private) k == 0 else if (m.exported orelse byName(name)) k == 1 else k == 2;
-        if (want) try out.append(a, name);
-    }
-    return strings(it, out.items);
-}
-
-fn methodList(it: *Interp, o: *Object, map: *const Methods, class_side: bool, opts: []const Value) Error!Value {
-    const a = it.alloc();
-    var all = false;
-    var private = false;
-    var local = false;
-    var scope: ?[]const u8 = null;
-    var i: usize = 0;
-    while (i < opts.len) : (i += 1) {
-        const w = try it.str(opts[i]);
-        if (!it.tcl9()) {
-            if (eql(w, "-all")) {
-                all = true;
-            } else if (eql(w, "-private")) {
-                private = true;
-            } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -all or -private", .{w});
-            continue;
-        }
-        const names = [_][]const u8{ "-all", "-localprivate", "-private", "-scope" };
-        var hit: ?usize = null;
-        var count: usize = 0;
-        for (names, 0..) |n, j| {
-            if (eql(n, w)) {
-                hit = j;
-                count = 1;
-                break;
-            }
-            if (w.len > 0 and std.mem.startsWith(u8, n, w)) {
-                hit = j;
-                count += 1;
-            }
-        }
-        if (count != 1) return it.failWord("TCL LOOKUP INDEX option", w, "{s} option \"{s}\": must be -all, -localprivate, -private, or -scope", .{ if (count == 0) "bad" else "ambiguous", w });
-        switch (hit.?) {
-            0 => all = true,
-            1 => local = true,
-            2 => private = true,
-            else => {
-                i += 1;
-                if (i >= opts.len) return it.failCode("TCL ARGUMENT MISSING", "missing option for -scope", .{});
-                scope = try it.str(opts[i]);
-            },
-        }
-    }
-    if (scope) |sc| return scopeList(it, map, sc);
-    // `-localprivate` with no `-all` gives the private methods that the
-    // caller sees, and a script outside each method sees none.
-    if (local and !all) return Value.empty;
-    if (local) private = true;
-    if (class_side) {
-        var set: NameSet = .{};
-        if (all) try set.addClass(a, o, 0) else for (map.values()) |m| try set.add(a, m);
-        const out = try set.list(a, private);
-        // With -all the names are sorted, as in Tcl.
-        if (all) std.mem.sort([]const u8, out, {}, lessStr);
-        return strings(it, out);
-    }
-    return strings(it, try methodNames(it, o, all, private));
-}
-
-pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
-    const st = try state(it);
-    const a = it.alloc();
-    if (argv.len < 3) return it.wrongArgs("info object subcommand ?arg ...?");
-    const subs86 = [_][]const u8{ "call", "class", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "variables", "vars" };
-    const subs91 = [_][]const u8{ "call", "class", "creationid", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "properties", "variables", "vars" };
-    const s = try pick(it, try it.str(argv[2]), if (it.tcl9()) &subs91 else &subs86);
-    const args = argv[3..];
-    if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info object {s} objName{s}\"", .{ s, if (eql(s, "call")) " methodName" else if (eql(s, "properties")) " ?options...?" else if (eql(s, "creationid")) "" else " ?arg ...?" });
-    if (eql(s, "properties")) return infoProps(it, try need(it, args[0]), true, args[1..]);
-    if (eql(s, "creationid")) {
-        if (args.len != 1) return it.wrongArgs("info object creationid objName");
-        return .{ .int = @intCast((try need(it, args[0])).id) };
-    }
-    if (eql(s, "isa")) {
-        if (args.len < 2) return it.wrongArgs("info object isa category objName ?arg ...?");
-        const cats = [_][]const u8{ "class", "metaclass", "mixin", "object", "typeof" };
-        const cat = try pick(it, try it.str(args[0]), &cats);
-        const o = lookup(it, try it.str(args[1]));
-        if (eql(cat, "object")) {
-            if (args.len != 2) return it.wrongArgs("info object isa object objName");
-            // An object in its destroy is still an object while its
-            // command is there: the unset traces of its namespace see it,
-            // as in Tcl (oo-11.8).
-            return .{ .int = @intFromBool(o != null or hasObjCmd(it, try it.str(args[1]))) };
-        }
-        if (eql(cat, "class") or eql(cat, "metaclass")) {
-            if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info object isa {s} objName\"", .{cat});
-            const x = o orelse return .{ .int = 0 };
-            if (eql(cat, "class")) return .{ .int = @intFromBool(x.cls != null) };
-            return .{ .int = @intFromBool(x.cls != null and inherits(x, st.class_class)) };
-        }
-        if (args.len != 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info object isa {s} objName className\"", .{cat});
-        const x = o orelse return .{ .int = 0 };
-        const c = lookup(it, try it.str(args[2])) orelse return .{ .int = 0 };
-        if (c.cls == null) return .{ .int = 0 };
-        if (eql(cat, "mixin")) return .{ .int = @intFromBool(isMixed(x, c)) };
-        return .{ .int = @intFromBool(inherits(x.class, c)) };
-    }
-    if (eql(s, "call") and args.len != 2) return it.wrongArgs("info object call objName methodName");
-    const o = try need(it, args[0]);
-    if (eql(s, "class")) {
-        if (args.len == 1) return fullV(it, o.class);
-        if (args.len != 2) return it.wrongArgs("info object class objName ?className?");
-        const c = try needClass(it, args[1]);
-        return .{ .int = @intFromBool(isA(o, c)) };
-    }
-    if (eql(s, "namespace")) return .{ .str = try std.mem.concat(a, u8, &.{ "::", o.ns }) };
-    if (eql(s, "mixins")) return objNames(it, o.rd().mixins.items);
-    if (eql(s, "filters")) return strings(it, o.rd().filters.items);
-    if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info object variables objName ?-private?")).pick(o.rd().vars.items, o.rd().pvars.items));
-    if (eql(s, "methods")) return methodList(it, o, &o.rd().methods, false, args[1..]);
-    if (eql(s, "vars")) {
-        const pat: []const u8 = if (args.len > 1) try it.str(args[1]) else "*";
-        var out: std.ArrayList(Value) = .empty;
-        for (try nsVars(it, o.ns)) |v| {
-            if (cmds.globMatch(pat, v.str, false)) try out.append(a, v);
-        }
-        return value.wrapList(a, out.items);
-    }
-    if (eql(s, "call")) {
-        var chain: std.ArrayList(Link) = .empty;
-        var name = try it.str(args[1]);
-        try chainOf(it, o, name, &chain, true);
-        var real = false;
-        for (chain.items) |l| {
-            if (l.by == null) real = true;
-        }
-        if (!real) {
-            chain = .empty;
-            try chainOf(it, o, "unknown", &chain, false);
-            name = "unknown";
-        }
-        return callList(it, o, chain.items, name, !real);
-    }
-    const name: []const u8 = if (args.len > 1) try it.str(args[1]) else "";
-    return methodInfo(it, &o.rd().methods, s, name, try std.fmt.allocPrint(a, "info object {s} objName methodName", .{s}), args);
-}
-
-pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
-    _ = try state(it);
-    const a = it.alloc();
-    if (argv.len < 3) return it.wrongArgs("info class subcommand ?arg ...?");
-    const subs86 = [_][]const u8{ "call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables" };
-    const subs91 = [_][]const u8{ "call", "constructor", "definition", "definitionnamespace", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "properties", "subclasses", "superclasses", "variables" };
-    const subs: []const []const u8 = if (it.tcl9()) &subs91 else &subs86;
-    // The words after the class name of each subcommand, for its usage.
-    const tails = [_][]const u8{ " methodName", "", " methodName", " ?kind?", "", "", " methodName", " ?pattern?", " ?-option value ...?", " methodName", "", " ?options...?", " ?pattern?", "", "" };
-    const s = try pick(it, try it.str(argv[2]), subs);
-    const args = argv[3..];
-    const two = eql(s, "call") or eql(s, "definition") or eql(s, "methodtype") or eql(s, "forward");
-    const upto2 = eql(s, "definitionnamespace");
-    if (args.len == 0 or (two and args.len != 2) or (upto2 and args.len > 2)) {
-        for (subs91, tails) |n, t| if (eql(n, s)) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info class {s} className{s}\"", .{ s, t });
-    }
-    const o = lookup(it, try it.str(args[0])) orelse return it.failCode(try lookupCode(it, "OBJECT", try it.str(args[0])), "{s} does not refer to an object", .{try it.str(args[0])});
-    const cls = o.cls orelse return it.failCode(try lookupCode(it, "CLASS", try it.str(args[0])), "\"{s}\" is not a class", .{try it.str(args[0])});
-    if (eql(s, "superclasses")) return objNames(it, cls.supers.items);
-    if (eql(s, "properties")) return infoProps(it, o, false, args[1..]);
-    if (eql(s, "definitionnamespace")) {
-        const inst = if (args.len == 2) try defKind(it, args[1]) else false;
-        const space = (if (inst) cls.def_inst else cls.def_class) orelse return Value.empty;
-        return .{ .str = try std.fmt.allocPrint(a, "::{s}", .{space}) };
-    }
-    if (eql(s, "mixins")) return objNames(it, cls.mixins.items);
-    if (eql(s, "filters")) return strings(it, cls.filters.items);
-    if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info class variables className ?-private?")).pick(cls.vars.items, cls.pvars.items));
-    if (eql(s, "subclasses") or eql(s, "instances")) {
-        // The objects and the classes that mix the class in are users too:
-        // an object by the time of its mixin, a class after the subclasses.
-        var list: std.ArrayList(*const Object) = .empty;
-        if (eql(s, "instances")) {
-            var k: usize = 0;
-            for (cls.instances.slots.items) |slot| {
-                const x = slot orelse continue;
-                while (k < cls.mixed.items.len and cls.mixed.items[k].before <= x.id) : (k += 1) try list.append(a, cls.mixed.items[k].obj);
-                try list.append(a, x);
-            }
-            for (cls.mixed.items[k..]) |e| try list.append(a, e.obj);
-        } else {
-            for (cls.subs.items) |x| try list.append(a, x);
-            for (cls.mixed_subs.items) |x| try list.append(a, x);
-        }
-        var out: std.ArrayList(Value) = .empty;
-        for (list.items) |x| {
-            if (x.dead) continue;
-            const n = try full(it, x);
-            if (args.len > 1 and !cmds.globMatch(try it.str(args[1]), n, false)) continue;
-            try out.append(a, .{ .str = n });
-        }
-        return value.wrapList(a, out.items);
-    }
-    if (eql(s, "methods")) return methodList(it, o, &cls.methods, true, args[1..]);
-    if (eql(s, "constructor")) {
-        const m = cls.ctor orelse return Value.empty;
-        if (m.kind != .proc) return it.failCode("TCL OO METHOD_TYPE", "definition not available for this kind of method", .{});
-        return value.newList(a, &.{ m.params, m.body });
-    }
-    if (eql(s, "destructor")) {
-        const m = cls.dtor orelse return Value.empty;
-        return value.newList(a, &.{ Value.empty, m.body });
-    }
-    if (eql(s, "call")) {
-        if (args.len != 2) return it.wrongArgs("info class call className methodName");
-        var chain: std.ArrayList(Link) = .empty;
-        const name = try it.str(args[1]);
-        var filters: std.ArrayList(Filter) = .empty;
-        var seen: std.ArrayList([]const u8) = .empty;
-        try classFilters(a, o, &seen, &filters, 0, 1);
-        try classFilters(a, o, &seen, &filters, 0, 2);
-        for (filters.items) |f| try instanceLinks(a, o, f.name, &chain, f.by, .all);
-        const before = chain.items.len;
-        try instanceLinks(a, o, name, &chain, null, .{ .public = true });
-        if (chain.items.len == before) {
-            try instanceLinks(a, o, "unknown", &chain, null, .all);
-            return callList(it, o, chain.items, "unknown", true);
-        }
-        return callList(it, o, chain.items, name, false);
-    }
-    const name: []const u8 = if (args.len > 1) try it.str(args[1]) else "";
-    return methodInfo(it, &cls.methods, s, name, try std.fmt.allocPrint(a, "info class {s} className methodName", .{s}), args);
-}
+const ooinfo = @import("ooinfo.zig");
+const strings = ooinfo.strings;
 
 /// The first use of an object command makes the state.
 fn rootCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {

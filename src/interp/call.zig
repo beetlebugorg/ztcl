@@ -169,6 +169,23 @@ pub fn callWords(it: *Interp, argv: []const Value) Error!Value {
     return it.call(command, argv, null);
 }
 
+/// `callWords` that resolves the command with `lookup`, a qualified name
+/// of the first word, while the frame keeps `argv`, so `info level 0`
+/// reports the word as it was written. The first call of a coroutine
+/// needs this: its command resolves in the namespace of `coroutine`, but
+/// the frame must show the original word (ztcl#2599).
+pub fn callWordsLookup(it: *Interp, lookup: Value, argv: []const Value) Error!Value {
+    if (argv.len == 0) return Value.empty;
+    if (it.compute_limit == 0) try it.limitOut();
+    it.compute_limit -= 1;
+    const command = it.wordCommand(lookup, try it.str(lookup)) orelse &it.missing;
+    const saved = it.word_call;
+    it.word_call = .{ .cmd = command, .argv = argv.ptr };
+    defer it.word_call = saved;
+    if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null);
+    return it.call(command, argv, null);
+}
+
 /// Precise builds: `callWords` as a direct call, as `invoke` of the
 /// bytecode makes it, for a command of `beginBodies` that pins each
 /// value of its frame and `argv`.

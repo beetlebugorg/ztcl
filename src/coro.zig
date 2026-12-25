@@ -86,6 +86,10 @@ pub const Coro = struct {
     /// coroutine count from it, and each resume can have its own.
     base: u32 = 0,
     words: []const Value,
+    /// The qualified name of the first word, for the lookup of the first
+    /// command only. The frame keeps the word as it was written, so
+    /// `info level 0` shows it unchanged (ztcl#2599).
+    lookup: Value = Value.empty,
     /// A value that goes in or out at a switch.
     transfer: Value = Value.empty,
     /// The end of the body.
@@ -295,7 +299,7 @@ fn entry(c: *Coro) callconv(.c) noreturn {
     const it = c.it;
     // Each end of the command goes to the resumer with its code, as
     // `return -level 0 -code return` does.
-    if (it.callWords(c.words)) |v| {
+    if (it.callWordsLookup(c.lookup, c.words)) |v| {
         c.transfer = v;
     } else |e| {
         c.failure = e;
@@ -684,8 +688,9 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         slots[6] = if (supported) @intFromPtr(&ztcl_coro_start) else 0;
         c.sp = top - 56;
     }
-    // The command resolves in the namespace of `coroutine`.
-    @constCast(c.words)[0] = try qualified(it, c.words[0]);
+    // The command resolves in the namespace of `coroutine`, but the frame
+    // keeps the word as it was written.
+    c.lookup = try qualified(it, c.words[0]);
     const command = try a.create(interp.Command);
     command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c, .on_delete = commandGone };
     // A new key changes the epoch only when a cached lookup can change

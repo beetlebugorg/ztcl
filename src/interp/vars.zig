@@ -193,7 +193,7 @@ pub fn findVarIn(it: *Interp, comptime keep: bool, frame: *Frame, name_in: []con
         // A frame of `namespace eval`: the variable of the namespace,
         // then, in Tcl 8.6, the global variable.
         // The global namespace has the plain name.
-        const full = try std.mem.concat(it.alloc(), u8, &.{ space, "::", name });
+        const full = if (space.len == 0) name else try std.mem.concat(it.alloc(), u8, &.{ space, "::", name });
         var target = it.liveGlobal(keep, full);
         if (target == null and !it.tcl9()) target = it.liveGlobal(keep, name);
         if (target == null and !create) return null;

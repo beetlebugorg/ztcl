@@ -92,8 +92,10 @@ pub fn vars(it: *Interp, pattern: ?[]const u8) Error!Value {
         if (std.mem.startsWith(u8, p, "::")) {
             space = std.mem.trim(u8, q, ":");
         } else if (it.ns.len > 0) {
+            // A relative qualifier names a namespace of the current one:
+            // "a::*" inside "::b" is "::b::a::*", and finds nothing when
+            // ::b::a does not exist, as in tclsh.
             space = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ it.ns, q });
-            if (!it.spaces.names.contains(space)) space = q;
         } else space = q;
         // From outside, no name finds a variable of an ended namespace.
         const inside = !std.mem.startsWith(u8, p, "::") and it.ns.len > 0;
@@ -312,4 +314,21 @@ test "a relative pattern looks in the current namespace only, as in tclsh" {
         try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
     };
     try std.testing.expectEqualStrings("::b::g", try it.str(try it.eval("info commands b::g")));
+}
+
+test "info vars with a relative qualified pattern uses the current namespace" {
+    const tcl = @import("ztcl.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("namespace eval ::a {variable v 1}; namespace eval ::b {variable v 1}");
+    // Outside ::b, "a::*" names ::a.
+    try std.testing.expectEqualStrings("::a::v", try it.str(try it.eval("info vars a::*")));
+    // Inside ::b, "a::*" names ::b::a, which exists but has no variable.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("namespace eval ::b {info vars a::*}")));
+    // A variable of the global ::a is never reached from inside ::b.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("namespace eval ::b {info vars ::a::missing*}")));
+    // Once ::b::a exists, that is what "a::*" names inside ::b.
+    _ = try it.eval("namespace eval ::b::a {variable w 2}");
+    try std.testing.expectEqualStrings("::b::a::w", try it.str(try it.eval("namespace eval ::b {info vars a::*}")));
 }

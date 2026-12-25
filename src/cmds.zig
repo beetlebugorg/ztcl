@@ -2381,10 +2381,10 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return it.fail("procedure \"{s}\" doesn't have an argument \"{s}\"", .{ pattern.?, want });
     } else if (which == .object) {
         if (comptime !features.on("oo")) return features.fail(it, "oo", "info object");
-        return @import("oo.zig").infoObject(it, argv);
+        return @import("ooinfo.zig").infoObject(it, argv);
     } else if (which == .class) {
         if (comptime !features.on("oo")) return features.fail(it, "oo", "info class");
-        return @import("oo.zig").infoClass(it, argv);
+        return @import("ooinfo.zig").infoClass(it, argv);
     } else if (which == .args or which == .body) {
         if (argv.len != 3) return it.fail("wrong # args: should be \"info {s} procname\"", .{sub});
         const p = trace.procNamed(it, pattern.?) orelse return it.failWord("TCL LOOKUP PROCEDURE", pattern.?, "\"{s}\" isn't a procedure", .{pattern.?});

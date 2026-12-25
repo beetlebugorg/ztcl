@@ -377,6 +377,122 @@ test "oo: info object isa typeof and isa mixin (#2599)" {
     });
 }
 
+test "oo: info class and info object check the word count before the name (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try expectCase(&it, "oo::class create KC", "::KC");
+    try expectCase(&it, "oo::class create KO; KO create ko", "::ko");
+    const cases = [_][2][]const u8{
+        .{ "catch {info class superclasses KC J} m; set m", "wrong # args: should be \"info class superclasses className\"" },
+        .{ "catch {info class mixins KC J} m; set m", "wrong # args: should be \"info class mixins className\"" },
+        .{ "catch {info class filters KC J} m; set m", "wrong # args: should be \"info class filters className\"" },
+        .{ "catch {info class constructor KC J} m; set m", "wrong # args: should be \"info class constructor className\"" },
+        .{ "catch {info class destructor KC J} m; set m", "wrong # args: should be \"info class destructor className\"" },
+        .{ "catch {info class variables KC J} m; set m", "wrong # args: should be \"info class variables className\"" },
+        .{ "catch {info class instances KC a b} m; set m", "wrong # args: should be \"info class instances className ?pattern?\"" },
+        .{ "catch {info class subclasses KC a b} m; set m", "wrong # args: should be \"info class subclasses className ?pattern?\"" },
+        // A bad word count wins over a name that is not an object.
+        .{ "catch {info class mixins NoSuch x} m; set m", "wrong # args: should be \"info class mixins className\"" },
+        .{ "catch {info object namespace ko J} m; set m", "wrong # args: should be \"info object namespace objName\"" },
+        .{ "catch {info object filters ko J} m; set m", "wrong # args: should be \"info object filters objName\"" },
+        .{ "catch {info object mixins ko J} m; set m", "wrong # args: should be \"info object mixins objName\"" },
+        .{ "catch {info object variables ko J} m; set m", "wrong # args: should be \"info object variables objName\"" },
+        .{ "catch {info object vars ko a b} m; set m", "wrong # args: should be \"info object vars objName ?pattern?\"" },
+        .{ "catch {info object class} m; set m", "wrong # args: should be \"info object class objName ?className?\"" },
+        .{ "catch {info object filters} m; set m", "wrong # args: should be \"info object filters objName\"" },
+        .{ "catch {info object namespace} m; set m", "wrong # args: should be \"info object namespace objName\"" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "oo: info object isa names the category in its error (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try expectCase(&it, "oo::class create IC; IC create io", "::io");
+    const cases = [_][2][]const u8{
+        .{ "list [catch {info object isa cls io} m] $m", "1 {bad category \"cls\": must be class, metaclass, mixin, object, or typeof}" },
+        .{ "list [catch {info object isa m io} m] $m", "1 {ambiguous category \"m\": must be class, metaclass, mixin, object, or typeof}" },
+        .{ "list [catch {info object isa \"\" io} m] $m", "1 {ambiguous category \"\": must be class, metaclass, mixin, object, or typeof}" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "oo: info class destructor gives the body (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try expectCase(&it, "oo::class create DC {destructor {return abc}}", "::DC");
+    const cases = [_][2][]const u8{
+        .{ "info class destructor DC", "return abc" },
+        .{ "oo::class create D2; info class destructor D2", "" },
+        .{ "oo::class create D3 {constructor {a b} {set a}}; info class constructor D3", "{a b} {set a}" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "oo: oo::copy of the root classes (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    const cases = [_][2][]const u8{
+        .{ "set x [oo::copy oo::object]; list [info object isa class $x] [llength [info object methods $x]]", "1 0" },
+        .{ "oo::class create K; set y [oo::copy K]; info object class $y", "::oo::class" },
+        .{ "catch {oo::copy oo::class} m o; list $m [dict get $o -errorcode]", "{may not clone the class of classes} {TCL OO CLONING_CLASS}" },
+        .{ "namespace eval ::nx {}; catch {oo::copy K kc ::nx} m o; list $m [dict get $o -errorcode]", "{::nx refers to an existing namespace} NONE" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "oo: the words of self and the class of classes (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try expectCase(&it, "oo::class create C", "::C");
+    const cases = [_][2][]const u8{
+        .{ "oo::define C self method m {} {return 7}; C m", "7" },
+        .{ "catch {oo::class new} m; set m", "unknown method \"new\": must be create or destroy" },
+        .{ "catch {oo::define C self oo::class x y} m; set m", "unknown method \"x\": must be create or destroy" },
+        .{ "catch {oo::define C self nosuchword x} m; set m", "invalid command name \"nosuchword\"" },
+        .{ "catch {oo::define C self method} m; set m", "wrong # args: should be \"method name args body\"" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "oo: info class and info object methods take -localprivate at 8.6 (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try expectCase(&it, "oo::class create MC; MC create mo", "::mo");
+    const cases = [_][2][]const u8{
+        .{ "list [catch {info object methods mo -localprivate} m] $m", "0 {}" },
+        .{ "list [catch {info class methods MC -al} m] $m", "0 destroy" },
+        .{ "catch {info class methods MC -bogus} m; set m", "bad option \"-bogus\": must be -all, -localprivate, or -private" },
+        .{ "catch {info class methods MC \"\"} m; set m", "ambiguous option \"\": must be -all, -localprivate, or -private" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "oo: oo::define C self with no word is an error at 8.6 (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try expectCase(&it, "oo::class create SC", "::SC");
+    const cases = [_][2][]const u8{
+        .{ "catch {oo::define SC self} m; set m", "wrong # args: should be \"self arg ?arg ...?\"" },
+        .{ "catch {oo::define SC self} m o; dict get $o -errorcode", "TCL WRONGARGS" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
 test "oo: a code of a destructor goes to the background handler (#2599)" {
     try checkOo(&.{
         .{ "proc bgerror m {lappend ::r $m}; oo::class create A {destructor {return -code break R}}; A create a; oo::class create B {destructor {return -code 5 R}}; B create b; oo::class create C {destructor {continue}}; C create c; set r {}; rename a {}; rename b {}; namespace delete [info object namespace c]; update; set r", "{invoked \"break\" outside of a loop} {command returned bad code: 5} {invoked \"continue\" outside of a loop}", null },

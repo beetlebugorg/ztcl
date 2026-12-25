@@ -107,6 +107,7 @@ pub fn selfCommand(it: *Interp, argv: []const Value) Error!?*Command {
 }
 
 pub fn siteCommand(it: *Interp, c: ?*Cmd, argv: []const Value) ?*Command {
+    if (it.word_call) |d| if (d.argv == argv.ptr) return d.cmd;
     const s = c orelse return null;
     if (argv.len == 0 or argv[0] != .str) return null;
     const name = argv[0].str;

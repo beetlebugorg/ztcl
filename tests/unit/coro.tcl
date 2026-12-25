@@ -20,6 +20,11 @@ test {coroutines and tail calls/9} {proc f {a b} {catch yield; return 1}; corout
 test {coroutines and tail calls/10} {proc f {a b} {catch yield m; return $m}; catch {coroutine c lsort -command f {a b}} m; set m} {-compare command returned non-integer result} -needs coro
 test {coroutines and tail calls/11} {set r {}; foreach k {0 1 2 3 4 5} {lappend r [catch {coroutine c return -level 0 -code $k}]}; set r} {0 1 2 3 4 5} -needs coro
 test {coroutines and tail calls/12} {proc a {} {return global}; namespace eval b {proc a {} {return local}}; namespace eval b {coroutine c a}} local -needs coro
+# info level 0 shows the first word as it was written, not the qualified
+# name that resolves it (ztcl#2599).
+test {info level 0 of a coroutine shows the word as written} {proc g {} {info level 0}; coroutine c g} g -needs coro
+test {info level 0 of a coroutine shows the word as written/2} {namespace eval ns {proc h {} {info level 0}}; coroutine c ns::h} ns::h -needs coro
+test {info level 0 of a coroutine shows the word as written/3} {namespace eval ns {proc h {} {info level 0}; coroutine c h}} h -needs coro
 test {coroutines and tail calls/13} {proc a {} {info coroutine}; proc b {} {rename [info coroutine] {}; a}; coroutine c b} {} -needs coro
 test {coroutines and tail calls/14} {namespace eval q {}; proc q::b {} {yield 1; yieldto ::return -level 0 2}; coroutine c q::b; namespace delete q; namespace eval q {}; catch c m; set m} {yieldto called in deleted namespace} -needs coro
 test {coroutines and tail calls/15} {proc b {} {yield 1; yieldto ::return -level 0 2}; coroutine c b; c} 2 -needs coro

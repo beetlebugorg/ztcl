@@ -844,13 +844,9 @@ pub fn evalIn(it: *Interp, space: []const u8, script: *interp.Script, argv: []co
     const saved_ns = it.ns;
     it.setNs(try it.internNs(space));
     defer it.setNs(saved_ns);
-    if (space.len == 0) {
-        const saved = it.frame;
-        it.frame = &it.global;
-        defer it.frame = saved;
-        it.next_frame = &it.global;
-        return it.evalBody(script, argv, &.{ @intFromPtr(saved), @intFromPtr(saved_ns.ptr) });
-    }
+    // The global namespace gets a frame of its own too, so `info level`
+    // and `uplevel` see a level for `namespace eval ::` and `namespace
+    // inscope ::`; its variables resolve in the global namespace.
     const f = try it.pushFrame(argv);
     defer it.popFrame();
     f.ns = it.ns;
