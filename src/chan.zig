@@ -25,10 +25,10 @@ const value = @import("value.zig");
 const fsroot = @import("fsroot.zig");
 const vfs = @import("vfs.zig");
 const cmds = @import("cmds.zig");
-const Value = value.Value;
-const Interp = interp.Interp;
-const Cmd = interp.Cmd;
-const Error = interp.Error;
+pub const Value = value.Value;
+pub const Interp = interp.Interp;
+pub const Cmd = interp.Cmd;
+pub const Error = interp.Error;
 const sys = @import("sys.zig");
 const serial = @import("serial.zig");
 const builtin = @import("builtin");
@@ -38,7 +38,7 @@ const ProcJob = if (proc_ok and @hasDecl(proc_mod, "Job")) proc_mod.Job else voi
 const event = @import("event.zig");
 const chanout = @import("chanout.zig");
 const flushFull = chanout.flushFull;
-const flushOut = chanout.flushOut;
+pub const flushOut = chanout.flushOut;
 const flushes = chanout.flushes;
 const flushForRead = chanout.flushForRead;
 const writeWaiting = chanout.writeWaiting;
@@ -461,7 +461,7 @@ pub const Link = struct {
 };
 
 /// Makes the record `c` of `it` the one with the state.
-fn sync(it: *Interp, c: *Channel) Error!void {
+pub fn sync(it: *Interp, c: *Channel) Error!void {
     const l = c.link orelse return;
     if (l.cur == c) return;
     if (l.cur.calls > 0) return it.fail("channel \"{s}\" is busy", .{c.name});
@@ -517,7 +517,7 @@ fn endLink(it: *Interp, c: *Channel) void {
 }
 
 /// True when an `fcopy` reads (`in`) or writes the channel.
-fn copying(c: *const Channel, in: bool) bool {
+pub fn copying(c: *const Channel, in: bool) bool {
     const l = c.link orelse return if (in) c.copy_in != null else c.copy_out != null;
     for (l.list.items) |h| if (if (in) h.c.copy_in != null else h.c.copy_out != null) return true;
     return false;
@@ -537,7 +537,7 @@ noinline fn busyError(it: *Interp, c: *const Channel, what: []const u8) Error {
 }
 
 /// An `fcopy` no longer uses the record `c`.
-fn copyEnd(c: *Channel, in: bool) void {
+pub fn copyEnd(c: *Channel, in: bool) void {
     if (in) c.copy_in = null else c.copy_out = null;
     if (!c.idle or c.maker != null or c.copy_in != null or c.copy_out != null) return;
     c.idle = false;
@@ -1051,7 +1051,7 @@ fn clearEof(c: *Channel) void {
 
 /// Reads more bytes. Gives false at the end of the file and when a
 /// channel that does not block has no data.
-fn fill(it: *Interp, c: *Channel) Error!bool {
+pub fn fill(it: *Interp, c: *Channel) Error!bool {
     switch (try fillMore(it, c)) {
         .data => return true,
         .eof => return false,
@@ -1065,14 +1065,14 @@ fn fill(it: *Interp, c: *Channel) Error!bool {
 /// The text of input bytes after the translation and the encoding.
 /// `last` is true when no byte of the input follows `raw`: a character
 /// that `raw` cuts is then invalid.
-fn decode(it: *Interp, c: *Channel, raw: []const u8, last: bool) Error![]const u8 {
+pub fn decode(it: *Interp, c: *Channel, raw: []const u8, last: bool) Error![]const u8 {
     if (c.enc) |e| return (try decodeTable(it, c, e, raw, true, std.math.maxInt(usize))).text;
     return translate(it, c, raw, c.binary, last);
 }
 
 /// The text of input bytes in a table encoding, at most `limit`
 /// characters. `used` is the count of bytes of the text.
-fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: bool, limit: usize) Error!struct { text: []const u8, used: usize } {
+pub fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: bool, limit: usize) Error!struct { text: []const u8, used: usize } {
     var out: std.ArrayList(u8) = .empty;
     // Tcl 9 decodes with the profile of the channel (TIP 656): with
     // strict, a byte with no character is an error of the read, and the
@@ -1323,7 +1323,7 @@ fn dropReadAhead(it: *Interp, c: *Channel) Error!void {
     c.eof_drop = 0;
 }
 
-fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
+pub fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{c.name});
     try dropReadAhead(it, c);
     if (c.lazy_enc) try settleEncoding(it, c);
@@ -1372,14 +1372,14 @@ fn writeData(it: *Interp, c: *Channel, v: Value, newline: bool) Error!void {
 
 /// True when the output of `c` is its bytes with no conversion: a channel
 /// with `-translation binary`.
-fn rawOut(it: *Interp, c: *Channel) Error!bool {
+pub fn rawOut(it: *Interp, c: *Channel) Error!bool {
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{c.name});
     if (c.lazy_enc) try settleEncoding(it, c);
     return c.enc == null and c.binary and c.output == .lf;
 }
 
 /// Writes bytes to a channel with `rawOut`.
-fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!void {
+pub fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!void {
     try dropReadAhead(it, c);
     try c.wbuf.appendSlice(it.alloc(), data);
     if (newline) try c.wbuf.append(it.alloc(), '\n');
@@ -1396,9 +1396,9 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
     // Tcl 9 writes a character above U+00FF to a channel with
     // -translation binary as an
     // error of the profile strict (tclIO.c: WriteChars, TIP 656).
-    // A file in iso8859-1 by the system encoding keeps the question mark
-    // unless the script set -profile strict.
-    const strict9 = c.binary and (c.enc_name.len == 0 or c.profile != null) and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict;
+    // A channel in iso8859-1, by the system encoding or an explicit
+    // -encoding, has the default profile strict too (io-15).
+    const strict9 = c.binary and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict;
     while (i < text.len) : (i += 1) {
         var ch = text[i];
         if (strict9 and ch >= 0xC4) {
@@ -1411,11 +1411,35 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
                 }
             }
         }
+        // Tcl 9 refuses a lone surrogate of a utf-8 channel with the
+        // profile strict, and writes U+FFFD with replace (io-19).
+        if (it.tcl9() and !c.binary and (c.enc_name.len == 0 or eql(c.enc_name, "utf-8")) and ch >= 0xED) {
+            const n = std.unicode.utf8ByteSequenceLength(ch) catch 1;
+            if (n == 3 and i + n <= text.len) {
+                if (std.unicode.wtf8Decode(text[i .. i + n])) |cp| {
+                    if (cp >= 0xD800 and cp < 0xE000) switch (c.profile orelse enc.defaultProfile(it)) {
+                        .strict => {
+                            const msg = "invalid or incomplete multibyte or wide character";
+                            return it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error writing \"{s}\": " ++ msg, .{c.name});
+                        },
+                        .replace => {
+                            try c.wbuf.appendSlice(a, "\xEF\xBF\xBD");
+                            i += n - 1;
+                            continue;
+                        },
+                        .tcl8 => {},
+                    };
+                } else |_| {}
+            }
+        }
         if (c.binary and ch >= 0xC0) {
             // The low byte of the character, as in Tcl.
             const n = std.unicode.utf8ByteSequenceLength(ch) catch 1;
             // iso8859-1 writes a character above U+00FF as a question mark.
-            if (n >= 2 and i + n <= text.len and eql(c.enc_name, "iso8859-1")) {
+            // Tcl 9 gives the same for a channel in binary translation,
+            // whose encoding stays iso8859-1 (io-25).
+            const iso = eql(c.enc_name, "iso8859-1") or (it.tcl9() and c.enc_name.len == 0);
+            if (n >= 2 and i + n <= text.len and iso) {
                 if (std.unicode.utf8Decode(text[i .. i + n])) |cp| {
                     try c.wbuf.append(a, if (cp > 0xff) '?' else @intCast(cp));
                     i += n - 1;
@@ -1963,7 +1987,11 @@ pub fn useStdio(it: *Interp) Error!void {
         // A standard channel on a socket is a socket channel, with
         // -peername and -sockname, as in Tcl (unixInit.test 1.2).
         if (comptime @import("builtin").os.tag != .windows) {
-            if (sys.sockName(sp[1]) != null) c.kind = .socket;
+            if (sys.sockName(sp[1]) != null) {
+                c.kind = .socket;
+                // A socket writes crlf, as in Tcl (io-17).
+                c.output = .crlf;
+            }
         }
         try it.chans.table.put(a, sp[0], c);
     }
@@ -2076,6 +2104,8 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
         const conn = try @import("sock.zig").nextConn(it, c) orelse return false;
         const n = try adopt(it, "sock", conn.fd, true, true);
         n.kind = .socket;
+        // A new socket writes crlf, as in Tcl (io-17).
+        n.output = .crlf;
         var text: std.ArrayList(u8) = .empty;
         try text.appendSlice(it.alloc(), c.accept);
         try text.print(it.alloc(), " {s} {s} {d}", .{ n.name, try @import("sock.zig").addrText(it, conn.peer), conn.peer.port });
@@ -2269,9 +2299,17 @@ const Line = struct { line: []const u8, got_any: bool };
 /// Drops the LF after a CR that ended the last line of `gets` in the
 /// mode auto, when the LF came in a later read of the channel.
 fn dropAutoLf(c: *Channel, unit: usize) void {
-    if (!c.auto_cr or c.rpos >= c.rbuf.items.len) return;
+    // A half unit of UTF-16 waits for its second byte.
+    if (!c.auto_cr or c.rpos + unit > c.rbuf.items.len) return;
     c.auto_cr = false;
-    if (c.input == .auto and c.rbuf.items[c.rpos] == '\n') c.rpos += unit;
+    if (c.input == .auto and unitAt(c, c.rpos, unit, '\n')) c.rpos += unit;
+}
+
+/// True when the whole unit at `at` is in the read buffer and is `ch`. In
+/// UTF-16 a unit has two bytes, and U+010A is no line end.
+fn unitAt(c: *const Channel, at: usize, unit: usize, ch: u8) bool {
+    const b = c.rbuf.items;
+    return at + unit <= b.len and b[at] == ch and (unit == 1 or b[at + 1] == 0);
 }
 
 fn readLine(it: *Interp, c: *Channel) Error!Line {
@@ -2298,7 +2336,7 @@ fn readLine(it: *Interp, c: *Channel) Error!Line {
                 end = k;
                 break;
             }
-            if (ch == '\r' and c.input == .crlf and k + unit < c.rbuf.items.len and c.rbuf.items[k + unit] == '\n') {
+            if (ch == '\r' and c.input == .crlf and unitAt(c, k + unit, unit, '\n')) {
                 end = k;
                 break;
             }
@@ -2319,8 +2357,8 @@ fn readLine(it: *Interp, c: *Channel) Error!Line {
     if (end) |e| {
         line = try decode(it, c, c.rbuf.items[c.rpos..e], true);
         var next = e + unit;
-        if (c.rbuf.items[e] == '\r' and next < c.rbuf.items.len and c.rbuf.items[next] == '\n' and c.input != .cr) next += unit;
-        c.auto_cr = c.input == .auto and c.rbuf.items[e] == '\r' and next >= c.rbuf.items.len and !c.at_eof;
+        if (c.rbuf.items[e] == '\r' and c.input != .cr and unitAt(c, next, unit, '\n')) next += unit;
+        c.auto_cr = c.input == .auto and c.rbuf.items[e] == '\r' and next == e + unit and !c.at_eof;
         c.rpos = next;
     } else if (c.blocked) {
         // A partial line stays in the buffer for the next call. A bad
@@ -2365,14 +2403,20 @@ fn partialTail(raw: []const u8) usize {
 /// no end (`at_eof` false): the next byte decides what the CR is.
 const CharSpan = struct { end: usize, chars: usize, more: bool };
 
-fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan {
+pub fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan {
     var i: usize = 0;
     var k: usize = 0;
     while (i < raw.len and k < n) : (k += 1) {
         const b = raw[i];
         if (b == '\r' and (c.input == .auto or c.input == .crlf)) {
             if (i + 1 == raw.len and !at_eof) return .{ .end = i, .chars = k, .more = true };
-            i += if (i + 1 < raw.len and raw[i + 1] == '\n') 2 else 1;
+            // A CR is one character; the LF after it belongs to the same end
+            // of line and takes no count. In auto translation, when the count
+            // ends on the CR, the LF waits for the next read, so that tell and
+            // a seek to the current place agree with Tcl (io-26); auto_cr then
+            // drops it. In crlf translation the CR LF is always one character.
+            i += 1;
+            if (i < raw.len and raw[i] == '\n' and (c.input == .crlf or k + 1 < n)) i += 1;
             continue;
         }
         if (c.binary or b < 0x80) {
@@ -2450,14 +2494,22 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         want = @intCast(n);
     }
     if (want == null and c.blocking) try reserveRest(it, c);
-    while (want == null or readShort(c, want.?)) {
+    // The LF of a CR LF that the last read cut goes first: it is no character
+    // of this read, so the count must not see it.
+    const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
+    while (true) {
+        dropAutoLf(c, unit);
+        if (want) |n| if (!readShort(c, n)) break;
         if (!try fill(it, c)) break;
         // A channel that does not block stops at a short read, as Tcl
         // does: a read that left free space in the buffer. The end of
         // the file shows at the next read.
         if (!c.blocking and c.rbuf.items.len < c.rbuf.capacity) break;
     }
-    dropAutoLf(c, if (c.enc != null and c.enc.? == .utf16) 2 else 1);
+    // A nonblocking read that stopped before its count or before the end
+    // of the input says that it would block, as Tcl does (io-49).
+    if (!c.blocking and !c.hit_eof and (want == null or readShort(c, want.?))) c.blocked = true;
+    dropAutoLf(c, unit);
     if (c.enc) |e| return readTable(it, c, e, want, nonl);
     var raw = c.rbuf.items[c.rpos..];
     if (want) |n| {
@@ -2481,12 +2533,18 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (cut > 0) {
             raw = raw[0 .. raw.len - cut];
             c.blocked = true;
+        } else if (c.input == .crlf and raw.len > 0 and raw[raw.len - 1] == '\r') {
+            // In crlf a CR alone is no line end: it waits for its LF (io-27).
+            raw = raw[0 .. raw.len - 1];
+            c.blocked = true;
         }
     }
     if (c.binary and c.input == .lf) return readData(it, c, raw, nonl);
     const at = c.rpos;
     c.rpos += raw.len;
-    c.auto_cr = c.input == .auto and !c.binary and raw.len > 0 and raw[raw.len - 1] == '\r' and c.rpos >= c.rbuf.items.len;
+    // A CR that ended the data in auto mode may be the CR of a CR LF that a
+    // later byte completes, so the next read drops the LF (io-2, io-26).
+    c.auto_cr = c.input == .auto and raw.len > 0 and raw[raw.len - 1] == '\r';
     // The slice ends at a character, or at the end of the input: a
     // partial character at its end waits in the buffer above, so a cut
     // sequence in it is invalid.
@@ -2609,6 +2667,12 @@ fn readTable(it: *Interp, c: *Channel, e: enc.Encoding, want: ?usize, nonl: bool
     c.rpos += r.used;
     if (c.rpos >= c.rbuf.items.len) c.at_eof = c.hit_eof;
     if (r.used < raw.len and !c.hit_eof and want == null) c.blocked = true;
+    // A CR that ended the decoded bytes in auto mode may lead a CR LF that a
+    // later read completes: the next read drops the LF (io-2).
+    if (c.input == .auto and r.used > 0) {
+        const u: usize = if (e == .utf16) 2 else 1;
+        if (r.used >= u and unitAt(c, c.rpos - u, u, '\r')) c.auto_cr = true;
+    }
     var text = r.text;
     if (nonl and text.len > 0 and text[text.len - 1] == '\n') text = text[0 .. text.len - 1];
     return .{ .str = text };
@@ -2657,6 +2721,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         c.at_eof = false;
         c.hit_eof = false;
         c.eof_drop = 0;
+        c.auto_cr = false;
         return Value.empty;
     }
     if (c.mem) return memSeek(it, c, off, whence);
@@ -2674,6 +2739,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     c.at_eof = false;
     c.hit_eof = false;
     c.eof_drop = 0;
+    c.auto_cr = false;
     return Value.empty;
 }
 
@@ -2693,6 +2759,7 @@ fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
     if (to < 0) return badSeek(it, c);
     c.rpos = @intCast(@min(to, len));
     c.at_eof = false;
+    c.auto_cr = false;
     return Value.empty;
 }
 
@@ -2982,7 +3049,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// Sets the blocking mode of a channel that has no reflected driver: of
 /// its layer and of its descriptors.
-fn applyBlocking(c: *Channel, b: bool) void {
+pub fn applyBlocking(c: *Channel, b: bool) void {
     if (c.xform == null) if (c.filter) |f| {
         f.blocking = b;
     };
@@ -2994,265 +3061,9 @@ fn applyBlocking(c: *Channel, b: bool) void {
     }
 }
 
-fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 3 or argv.len > 7 or argv.len % 2 == 0) return it.wrongArgs("fcopy input output ?-size size? ?-command callback?");
-    const from = try find(it, argv[1]);
-    const to = try find(it, argv[2]);
-    if (copying(from, true)) return it.fail("channel \"{s}\" is busy", .{from.name});
-    if (copying(to, false)) return it.fail("channel \"{s}\" is busy", .{to.name});
-    if (!from.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{from.name});
-    if (!to.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{to.name});
-    var limit: ?usize = null;
-    var command: ?Value = null;
-    var i: usize = 3;
-    while (i + 1 < argv.len) : (i += 2) {
-        // A unique start of an option names it, as in Tcl: -s is -size.
-        const o = try it.str(argv[i]);
-        const size = std.mem.startsWith(u8, "-size", o);
-        const cmd = std.mem.startsWith(u8, "-command", o);
-        if (size and cmd) return it.failWord("TCL LOOKUP INDEX option", o, "ambiguous option \"{s}\": must be -size or -command", .{o});
-        if (size) {
-            const n = try it.int(argv[i + 1]);
-            if (n >= 0) limit = @intCast(n);
-        } else if (cmd) {
-            command = argv[i + 1];
-        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -size or -command", .{o});
-    }
-    if (command) |cb| {
-        // A background copy: each step copies the data that is ready
-        // and does not block, then the callback runs with the count.
-        const task = try it.alloc().create(Fcopy);
-        task.* = .{ .from = from, .to = to, .limit = limit, .command = cb };
-        from.copy_in = task;
-        to.copy_out = task;
-        try event.later(it, 0, fcopyStep, task);
-        return Value.empty;
-    }
-    // Both channels are busy for another `fcopy` of a script that runs
-    // during the copy: a handler of `chan create` or `chan push`.
-    const task = try it.alloc().create(Fcopy);
-    task.* = .{ .from = from, .to = to, .limit = limit, .command = Value.empty };
-    from.copy_in = task;
-    to.copy_out = task;
-    defer {
-        if (from.copy_in == task) copyEnd(from, true);
-        if (to.copy_out == task) copyEnd(to, false);
-    }
-    // A copy with no -command blocks until it ends (fcopy.n): a
-    // nonblocking input blocks for the copy, so a short read is no end.
-    const unblock = !from.blocking and from.drv == null;
-    if (unblock) applyBlocking(from, true);
-    defer if (unblock) applyBlocking(from, false);
-    var total: usize = 0;
-    var read_side = false;
-    copyData(it, from, to, limit, &total, &read_side) catch |e| {
-        if (to.drv != null and !read_side) return copyFail(it, e, to, "writing");
-        return e;
-    };
-    // The copy ends with the output written, as in Tcl.
-    flushOut(it, to) catch |e| {
-        if (to.drv != null) return copyFail(it, e, to, "writing");
-        return e;
-    };
-    return .{ .int = @intCast(total) };
-}
-
-/// Reads more bytes for a copy. A reflected channel that has no data yet
-/// is read again when the copy blocks, so a blocked read is not the end.
-fn fillCopy(it: *Interp, from: *Channel, read_side: *bool) Error!bool {
-    read_side.* = true;
-    const r = try fillCopyIn(it, from);
-    read_side.* = false;
-    return r;
-}
-
-fn fillCopyIn(it: *Interp, from: *Channel) Error!bool {
-    while (true) {
-        if (from.drv != null) {
-            const got = fill(it, from) catch |e| return copyFail(it, e, from, "reading");
-            if (got) return true;
-        } else if (try fill(it, from)) return true;
-        if (from.drv == null or !from.blocked or !from.blocking) return false;
-        from.blocked = false;
-    }
-}
-
-/// A script error of a reflected driver ends a copy with the error of the
-/// channel and EINVAL, as in Tcl: the message of the driver is lost.
-/// This follows TclCopyChannel and CopyData in generic/tclIO.c of Tcl 8.6.
-fn copyFail(it: *Interp, e: Error, c: *Channel, what: []const u8) Error {
-    if (e != error.TclError or it.uncatchable()) return e;
-    const f: sys.Fail = .{ .name = "EINVAL", .text = "invalid argument" };
-    return sysError(it, f, std.fmt.allocPrint(it.alloc(), "error {s} \"{s}\": ", .{ what, c.name }) catch return error.OutOfMemory);
-}
-
-/// Copies input to output until the end of the input, `limit` bytes,
-/// or no data without a block. The bytes count as read before the write:
-/// a write to a file drops its read buffer, so for one channel as input
-/// and output, or for an output whose script reads the input, the write
-/// changes the place in the read buffer.
-fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *usize, read_side: *bool) Error!void {
-    while (limit == null or total.* < limit.?) {
-        if (from.rpos >= from.rbuf.items.len) {
-            // The output of a copy is unbuffered, as in Tcl
-            // (TclCopyChannel, tclIO.c): the bytes go out before the
-            // next read, which can wait for the other side to answer
-            // them (io-53.12.1).
-            try flushOut(it, to);
-            if (!try fillCopy(it, from, read_side)) break;
-        }
-        var chunk = from.rbuf.items[from.rpos..];
-        // The write empties the read buffer of a channel that is also the
-        // output, and the script of a layer can close the input: the copy
-        // keeps bytes of its own, as `fillMore` does.
-        const tmp = it.heap.eagerAllocator();
-        const pins = it.gc.pins.items.len;
-        const own: ?[]u8 = if (from == to or to.drv != null or to.xform != null) try tmp.dupe(u8, chunk) else null;
-        defer if (own) |b| {
-            it.gc.pins.items.len = pins;
-            tmp.free(b);
-        };
-        if (own) |b| {
-            if (comptime @import("gc.zig").precise) try it.pin(@intFromPtr(b.ptr));
-            chunk = b;
-        }
-        const all = chunk;
-        if (limit) |n| chunk = chunk[0..@min(chunk.len, n - total.*)];
-        if (from.enc) |e| {
-            const r = try decodeTable(it, from, e, chunk, from.hit_eof, std.math.maxInt(usize));
-            // A binary output takes the UTF-8 bytes of the text as they are.
-            // Tcl 9 checks the text against the profile of a binary output.
-            from.rpos += r.used;
-            if (!it.tcl9() and try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
-            total.* += r.used;
-            // The first bytes of a character wait for the rest.
-            if (r.used < chunk.len and !from.hit_eof and !try fillCopy(it, from, read_side)) break;
-            continue;
-        }
-        // Binary input to binary output: the bytes, with no conversion.
-        if (from.binary and from.input == .lf and try rawOut(it, to)) {
-            from.rpos += chunk.len;
-            try writeRaw(it, to, chunk, false);
-            total.* += chunk.len;
-        } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf and it.tcl9()) {
-            // Tcl 9: each byte of a binary input is the character of its
-            // code, 0 to 255, for an output with an encoding, so the profile
-            // of the output checks it (io-52.11).
-            var text: std.ArrayList(u8) = .empty;
-            for (chunk) |b| {
-                var buf: [2]u8 = undefined;
-                const n = std.unicode.utf8Encode(b, &buf) catch unreachable;
-                try text.appendSlice(it.alloc(), buf[0..n]);
-            }
-            from.rpos += chunk.len;
-            try writeText(it, to, text.items);
-            total.* += chunk.len;
-        } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf) {
-            // Binary input is UTF-8 text for an output with an encoding.
-            // The bytes of an unfinished character wait for the rest.
-            // At the size limit they do not wait: Tcl counts bytes here.
-            // This follows CopyData and WriteChars in generic/tclIO.c of
-            // Tcl 8.6: binary input goes to the output as characters.
-            var n = chunk.len;
-            const at_limit = limit != null and total.* + chunk.len >= limit.?;
-            if (!from.hit_eof and !at_limit) {
-                var k: usize = 0;
-                while (k < 3 and k < n) : (k += 1) {
-                    const b = chunk[n - 1 - k];
-                    if (b & 0xC0 == 0x80) continue;
-                    const need: usize = if (b >= 0xF0) 4 else if (b >= 0xE0) 3 else if (b >= 0xC0) 2 else 1;
-                    if (need > k + 1) n -= k + 1;
-                    break;
-                }
-            }
-            if (n == 0) {
-                // At the end of the input, the next pass writes the bytes.
-                if (!try fillCopy(it, from, read_side) and !from.hit_eof) break;
-                continue;
-            }
-            from.rpos += n;
-            try writeText(it, to, chunk[0..n]);
-            total.* += n;
-            continue;
-        } else if (limit != null and it.tcl9() and !from.binary) {
-            // Tcl 9 counts the -size of a text input in characters
-            // (io-52.24): a character that the buffer cuts waits for the
-            // rest.
-            const r = charSpan(from, all, limit.? - total.*, from.hit_eof);
-            if (r.end == 0) {
-                if (!try fillCopy(it, from, read_side)) break;
-                continue;
-            }
-            const text = try decode(it, from, all[0..r.end], false);
-            from.rpos += r.end;
-            try writeText(it, to, text);
-            total.* += r.chars;
-            continue;
-        } else {
-            const text = try decode(it, from, chunk, false);
-            from.rpos += chunk.len;
-            try writeText(it, to, text);
-            total.* += chunk.len;
-        }
-    }
-    if (from.hit_eof and from.rpos >= from.rbuf.items.len) from.at_eof = true;
-}
-
-/// An `fcopy`: the record of a background one lives to its end.
-const Fcopy = struct {
-    from: *Channel,
-    to: *Channel,
-    limit: ?usize,
-    command: Value,
-    total: usize = 0,
-};
-
-fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
-    const task: *Fcopy = @ptrCast(@alignCast(ctx));
-    const a = it.alloc();
-    // The records are the ones of the copy, whichever interpreter holds
-    // the channels now. The close of a channel ends the copy with no
-    // callback.
-    const from = task.from;
-    const to = task.to;
-    if (from.copy_in != task or to.copy_out != task) {
-        if (from.copy_in == task) copyEnd(from, true);
-        if (to.copy_out == task) copyEnd(to, false);
-        return;
-    }
-    for ([_]*Channel{ from, to }) |c| sync(it, c) catch |e| {
-        if (e != error.TclError or it.uncatchable()) return e;
-        // A handler of the channel runs now.
-        it.err.active = false;
-        it.result = Value.empty;
-        return event.later(it, 5, fcopyStep, task);
-    };
-    var err: ?[]const u8 = null;
-    // The step reads only the data that is ready.
-    const was = from.blocking;
-    if (was and !from.mem) sys.setBlocking(from.fd, false);
-    from.blocking = false;
-    var rs = false;
-    copyData(it, from, to, task.limit, &task.total, &rs) catch |e| {
-        if (e != error.TclError or it.uncatchable()) return e;
-        err = try it.str(it.result);
-    };
-    from.blocking = was;
-    if (was and !from.mem) sys.setBlocking(from.fd, true);
-    const done = err != null or from.at_eof or (task.limit != null and task.total >= task.limit.?);
-    if (!done) {
-        from.blocked = false;
-        return event.later(it, 5, fcopyStep, task);
-    }
-    flushOut(it, to) catch {};
-    copyEnd(from, true);
-    copyEnd(to, false);
-    var words: std.ArrayList(Value) = .empty;
-    try words.appendSlice(a, try it.list(task.command));
-    try words.append(a, .{ .int = @intCast(task.total) });
-    if (err) |m| try words.append(a, .{ .str = m });
-    try event.runEvent(it, it, try it.str(try value.wrapList(a, words.items)));
-}
+const chancopy = @import("chancopy.zig");
+const cmdFcopy = chancopy.cmdFcopy;
+const Fcopy = chancopy.Fcopy;
 
 pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 4) return it.wrongArgs("source ?-encoding name? fileName");
@@ -3518,6 +3329,10 @@ fn chanTruncate(it: *Interp, argv: []const Value) Error!Value {
     const prefix = try std.fmt.allocPrint(it.alloc(), "error during truncate on \"{s}\": ", .{c.name});
     if (c.mem or c.kind != .file) return fsroot.posixError(it, .INVAL, prefix);
     try flushOut(it, c);
+    // The read-ahead goes back to the place of the script before the file is
+    // cut, so a `gets` after the cut sees the cut file and not old bytes
+    // (io-28).
+    try dropReadAhead(it, c);
     if (argv.len == 3 and xform_mod.noPlace(c)) return it.failCode("POSIX EINVAL {invalid argument}", "could not determine current location in \"{s}\": invalid argument", .{c.name});
     if (argv.len == 3) len = (try cmdTell(it, &.{ .{ .str = "tell" }, argv[2] }, null)).int;
     return switch (sys.truncate(c.fd, len)) {
@@ -3561,6 +3376,25 @@ test "latin1ToUtf8 gives the UTF-8 of each byte at each length and offset" {
         }
         try std.testing.expectEqualSlices(u8, want.items, got);
     }
+}
+
+test "gets does not drop a blank line after a complete CR LF (io-1)" {
+    if (sys.pipe() == null) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(interp.Capability.channels));
+    const got = try it.str(try it.eval(
+        "lassign [chan pipe] a b\n" ++
+            "fconfigure $a -blocking 0 -encoding utf-8\n" ++
+            "fconfigure $b -translation binary -buffering none\n" ++
+            "puts -nonewline $b x\\r\\n\n" ++
+            "set r [gets $a]\n" ++
+            "puts -nonewline $b \\ny\\n\n" ++
+            "lappend r [gets $a] [gets $a]\n" ++
+            "set r",
+    ));
+    try std.testing.expectEqualStrings("x {} y", got);
 }
 
 // ---- Typed functions for the channel slots of the Tcl C API ----

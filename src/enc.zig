@@ -944,25 +944,51 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
     var i: usize = 0;
     var n: usize = 0;
     switch (e) {
-        .utf16 => while (i + 1 < src.len and n < limit) : (n += 1) {
-            var cp: u21 = @as(u21, src[i]) | (@as(u21, src[i + 1]) << 8);
-            if (cp >= 0xD800 and cp < 0xDC00) {
-                // The second half of a pair is not here yet.
-                if (i + 3 >= src.len and !end) break;
-                if (i + 3 < src.len) {
-                    const lo: u21 = @as(u21, src[i + 2]) | (@as(u21, src[i + 3]) << 8);
-                    if (lo >= 0xDC00 and lo < 0xE000) {
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        i += 2;
+        .utf16 => {
+            while (i + 1 < src.len and n < limit) : (n += 1) {
+                var cp: u21 = @as(u21, src[i]) | (@as(u21, src[i + 1]) << 8);
+                if (cp >= 0xD800 and cp < 0xDC00) {
+                    // The second half of a pair is not here yet.
+                    if (i + 3 >= src.len and !end) break;
+                    if (i + 3 < src.len) {
+                        const lo: u21 = @as(u21, src[i + 2]) | (@as(u21, src[i + 3]) << 8);
+                        if (lo >= 0xDC00 and lo < 0xE000) {
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                            i += 2;
+                        } else if (st.profile == .strict) {
+                            // A high half with no low half (io-20).
+                            st.fail = i;
+                            break;
+                        } else if (st.profile == .replace) cp = 0xFFFD;
+                    } else {
+                        // The end of the input cuts the pair.
+                        if (st.profile == .strict) {
+                            st.fail = i;
+                            break;
+                        }
+                        if (st.profile == .replace) cp = 0xFFFD;
                     }
+                } else if (cp >= 0xDC00 and cp < 0xE000) {
+                    // A low half that opens no pair (io-20).
+                    if (st.profile == .strict) {
+                        st.fail = i;
+                        break;
+                    }
+                    if (st.profile == .replace) cp = 0xFFFD;
+                }
+                try put(a, out, cp);
+                i += 2;
+            }
+            // One byte is left: the end of the input cuts a unit (io-20).
+            if (end and i + 1 >= src.len and i < src.len and n < limit) {
+                if (st.profile == .strict) {
+                    st.fail = i;
+                } else {
+                    try put(a, out, 0xFFFD);
+                    i += 1;
+                    n += 1;
                 }
             }
-            try put(a, out, cp);
-            i += 2;
-        } else if (end and i < src.len and n < limit) {
-            try put(a, out, 0xFFFD);
-            i += 1;
-            n += 1;
         },
         .table => |t| while (i < src.len and n < limit) : (n += 1) {
             const b = src[i];
@@ -1088,7 +1114,18 @@ pub fn fromUtf(it: *Interp, e: Encoding, st: *State, text: []const u8, end: bool
     var chars: Chars = .{ .text = text };
     var nchar: usize = 0;
     switch (e) {
-        .utf16 => while (chars.next()) |cp| {
+        .utf16 => while (chars.next()) |cp_in| : (nchar += 1) {
+            // Tcl 9 refuses a lone surrogate with the profile strict, and
+            // writes U+FFFD with replace (io-19).
+            var cp = cp_in;
+            if (cp >= 0xD800 and cp < 0xE000) switch (st.profile) {
+                .strict => {
+                    st.fail = nchar;
+                    break;
+                },
+                .replace => cp = 0xFFFD,
+                .tcl8 => {},
+            };
             if (cp >= 0x10000) {
                 const v = cp - 0x10000;
                 const hi: u21 = 0xD800 + (v >> 10);
