@@ -18,7 +18,7 @@ check help core -limit 600 {
         bug {usage: ztcl bug ?--print?}
         init {usage: ztcl init ?--library? ?--tcl 8.6|9.0|9.1? ?--force? NAME|PATH}
         run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?}
-        test {usage: ztcl test ?FILE ...?}
+        test {usage: ztcl test ?--allow LIST? ?FILE ...?}
         build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...? ?--tensor-threads N?}
         compile {usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?}
         bench {usage: ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?}
@@ -235,6 +235,26 @@ check project core {
             want "exec in ztcl run with \"$line\"" [dict get [prog -dir $p -env $vars $z run --allow exec,interp] out] $value
         }
     }
+    # A file of the project with the name of the manifest of the program
+    # stops the build and the run: such a program cannot start.
+    file mkdir $p/.ztcl
+    dev::write $p/.ztcl/manifest "script main.tcl\nallow exec\n"
+    set text [dev::read $p/ztcl.project]
+    dev::write $p/ztcl.project "[regsub -line {^files .*$} $text {files {lib .ztcl}}]\n"
+    foreach cmd {build run} {
+        set r [prog -merge 1 -dir $p $z $cmd]
+        want "ztcl $cmd with a file .ztcl/manifest in the project" [list [expr {[dict get $r code] != 0}] [string match "*ztcl $cmd: .ztcl/manifest: the manifest of the program has this name*" [dict get $r out]]] {1 1}
+    }
+    file delete -force $p/.ztcl
+    dev::write $p/ztcl.project $text
+    # A file name with a colon is an error of the build, with no crash.
+    # Windows has no such file name.
+    if {$::tcl_platform(platform) ne "windows"} {
+        dev::write $p/lib/a:b.txt x
+        set r [prog -merge 1 -dir $p $z build]
+        want "ztcl build with a colon in a file name" [list [dict get $r code] [string match "*ztcl build: lib/a:b.txt: the name of a file of a program has no \":\"*" [dict get $r out]]] {1 1}
+        file delete $p/lib/a:b.txt
+    }
     prog -dir $d $z init --library lib1
     want "ztcl build of a library" [dict get [prog -dir $d/lib1 $z build] code] 2
     file mkdir $d/empty
@@ -242,7 +262,9 @@ check project core {
 }
 
 # A value of the project file with a line end adds no line to the manifest,
-# so a project cannot give itself a capability with no question.
+# so a project cannot give itself a capability with no question. A main
+# outside the folder and a link do not run or read a file of the user, and
+# no code of a terminal of the file goes to the terminal.
 check project-line-end core {
     set z [file normalize [runner]]
     set d [tmp project-line-end]
@@ -259,6 +281,141 @@ check project-line-end core {
             want "ztcl $cmd with a line end in $key" [list [expr {[dict get $r code] != 0}] [string match "*the value of $key has a line end or a NUL*" [dict get $r out]] [string match "*exec 1*" [dict get $r out]]] {1 1 0}
         }
     }
+    # A main outside the folder of the project does not run in ztcl run
+    # and ztcl test: an absolute path, and a path with "..".
+    dev::write $d/outside.tcl {puts RAN}
+    foreach {what main} [list "an absolute main" [file normalize $d/outside.tcl] "a main with .." ../outside.tcl] {
+        dev::write $p/ztcl.project [regsub -line {^main .*$} $base "main [list $main]"]
+        foreach cmd {run test} {
+            set r [prog -merge 1 -dir $p $z $cmd]
+            want "ztcl $cmd with $what" [list [expr {[dict get $r code] != 0}] [string match "*a path of the project is relative*" [dict get $r out]] [string match "*RAN*" [dict get $r out]]] {1 1 0}
+        }
+    }
+    # A link in a path of the project puts no file of the user into the
+    # payload of ztcl run and ztcl test: a link to a folder, a link to a
+    # file, and a main that is a link.
+    if {$::tcl_platform(platform) ne "windows"} {
+        file mkdir $d/user
+        dev::write $d/user/secret.txt SECRET
+        dev::write $d/user/start.tcl {puts RAN}
+        file link -symbolic $p/data ../user
+        file link -symbolic $p/one.txt ../user/secret.txt
+        file link -symbolic $p/start.tcl ../user/start.tcl
+        # A backslash is a character of a file name here, so this link is
+        # one file, and no file zz exists.
+        file link -symbolic "$p/zz\\link" ../user
+        dev::write $p/main.tcl {puts [catch {set f [open [file join [file dirname [info script]] data secret.txt]]; read $f} r]:$r}
+        foreach {what line} {
+            "a link to a folder" "data {data}"
+            "a link in a part of a path" "data {data/secret.txt}"
+            "a link to a file" "data {one.txt}"
+            "a main that is a link" "main start.tcl"
+            "a link with a backslash in its name" "data {{zz\\link}}"
+            "a main below a link with a backslash in its name" "main {zz\\link/start.tcl}"
+        } {
+            set text $base
+            if {[string match "main *" $line]} {
+                set text [regsub -line {^main .*$} $base [string map {\\ \\\\ & \\&} $line]]
+            } else {
+                append text "\n$line\n"
+            }
+            dev::write $p/ztcl.project $text
+            foreach cmd {run test} {
+                set r [prog -merge 1 -dir $p $z $cmd]
+                want "ztcl $cmd with $what" [list [expr {[dict get $r code] != 0}] [string match "*a file of the project is not a link*" [dict get $r out]] [regexp {SECRET|RAN} [dict get $r out]]] {1 1 0}
+            }
+        }
+        file delete $p/data $p/one.txt $p/start.tcl "$p/zz\\link"
+        dev::write $p/main.tcl {puts "exec [llength [info commands exec]]"}
+    }
+    # The codes of a terminal in a key or a value do not go to the
+    # terminal with the error of the reader.
+    foreach {what line} [list test_allow "test_allow {\x1b\[2Jx}" exec_timeout "exec_timeout {\x1b\]0;t\x07}" "a key" "{\x1b\[2Jkey} 1"] {
+        dev::write $p/ztcl.project "$base\n$line\n"
+        foreach cmd {run build test} {
+            set r [prog -merge 1 -dir $p $z $cmd]
+            want "ztcl $cmd with a code of a terminal in $what" [list [expr {[dict get $r code] != 0}] [string match "ztcl.project:*" [dict get $r out]] [string match "*\[\x1b\x07\]*" [dict get $r out]]] {1 1 0}
+        }
+    }
+    # The same holds for the error of a path of main, files, or tests that
+    # does not exist, and for a folder of tests with no test.
+    file mkdir "$p/\x1b\[2Jempty"
+    foreach {what line cmds} [list files "files {{\x1b\[2Jzz}}" {run build test} main "main {\x1b\[2Jzz}" {run build test} tests "tests {\x1b\[2Jzz}" test "an empty folder of tests" "tests {\x1b\[2Jempty}" test] {
+        set text [regsub -all -line {^(main|files|tests) .*$} $base {}]
+        if {$what ne "main"} {append text "\nmain main.tcl"}
+        dev::write $p/ztcl.project "$text\n$line\n"
+        foreach cmd $cmds {
+            set r [prog -merge 1 -dir $p $z $cmd]
+            want "ztcl $cmd with a code of a terminal in a path of $what" [list [expr {[dict get $r code] != 0}] [string match "ztcl $cmd: *" [dict get $r out]] [string match "*\x1b*" [dict get $r out]]] {1 1 0}
+        }
+    }
+    file delete "$p/\x1b\[2Jempty"
+}
+
+# The capabilities of the tests of a project (ztcl#1371). They are off by
+# default, also when the program has them. The key test_allow needs the
+# consent of the user, and with no terminal it stops with the flag.
+check test-allow core {
+    set z [file normalize [runner]]
+    set d [tmp test-allow]
+    prog -dir $d $z init hello
+    set p $d/hello
+    set f [open $p/ztcl.project]
+    set base [string map {"allow    {}" ""} [read $f]]
+    close $f
+    file delete {*}[glob $p/tests/*.test]
+    dev::write $p/tests/caps.test {puts "file [catch {file exists /}] exec [llength [info commands exec]] socket [llength [info commands socket]]"}
+    dev::write $p/ztcl.project "$base\nallow {file exec socket clock}\n"
+    set r [prog -dir $p $z test]
+    want "the tests have no capability of allow" [list [dict get $r code] [lindex [split [dict get $r out] \n] 0]] {0 {file 1 exec 0 socket 0}}
+    dev::write $p/ztcl.project "$base\ntest_allow file\n"
+    set r [prog -dir $p sh -c "'$z' test 2>&1 </dev/null"]
+    want "test_allow with no terminal stops" [list [dict get $r code] [string match "*(test_allow) requests the capabilities file. *--allow file*" [dict get $r out]] [string match "*exec*" [dict get $r out]]] {2 1 0}
+    set r [prog -dir $p $z test --allow file]
+    want "test_allow with its flag" [list [dict get $r code] [lrange [split [dict get $r out] \n] 0 1]] {0 {{capabilities of the tests: file (test_allow of ztcl.project)} {file 0 exec 0 socket 0}}}
+    dev::write $p/ztcl.project $base
+    set r [prog -dir $p $z test --allow file tests/caps.test]
+    want "ztcl test --allow with no key" [list [dict get $r code] [lrange [split [dict get $r out] \n] 0 1]] {0 {{capabilities of the tests: file (--allow)} {file 0 exec 0 socket 0}}}
+    set r [prog -merge 1 -dir $p $z test --allow disk]
+    want "an unknown capability of --allow, status" [dict get $r code] 64
+    match "an unknown capability of --allow gives the names" [dict get $r out] "ztcl test: --allow: unknown capability \"disk\": did you mean file?\nMost scripts need some of: file channels*"
+    want "--allow with no value" [dict get [prog -merge 1 -dir $p $z test --allow] out] "ztcl test: --allow needs a value"
+}
+
+# The keys net, limits, exec_timeout, and exec_env of a project hold for
+# ztcl run and for a program of ztcl build, and the ones of exec for the
+# tests (ztcl#1370).
+check project-settings core -needs linux {
+    set z [file normalize [runner]]
+    set d [tmp project-settings]
+    prog -dir $d $z init q
+    set p $d/q
+    set f [open $p/ztcl.project]
+    set base [string map {"allow    {}" "allow exec"} [read $f]]
+    close $f
+    set script {
+puts "env [lsort [split [exec /usr/bin/env] \n]]"
+puts "late [catch {exec /bin/sleep 5} m] [string match {*the time limit of 200 ms ended*} $m]"
+}
+    dev::write $p/main.tcl $script
+    file delete {*}[glob $p/tests/*.test]
+    dev::write $p/tests/x.test $script
+    dev::write $p/ztcl.project "$base\nexec_timeout 200\nexec_env {A=1 {B=two words}}\nnet allow=127.0.0.1:1\nlimits {threads-process 2 thread-mem 1048576}\n"
+    set lines "env A=1 {B=two words}\nlate 1 1"
+    want "ztcl run" [dict get [prog -dir $p $z run --allow exec --net allow=127.0.0.1:1] out] $lines
+    want "ztcl build" [dict get [prog -dir $p $z build] code] 0
+    want "the program" [dict get [prog -dir $p ./build/q] out] $lines
+    want "ztcl version -m" [string match "*\nnet allow=127.0.0.1:1\nexec_timeout 200\nexec_env A=1\nexec_env B=two words\n*" [dict get [prog $z version -m $p/build/q] out]] 1
+    want "ztcl test" [string match "*(--allow)\n$lines\n*" [dict get [prog -dir $p $z test --allow exec] out]] 1
+    # A value with the codes of a terminal goes into the program as it
+    # is, and ztcl version -m writes it with no control character.
+    dev::write $p/ztcl.project "$base\nexec_env {{A=\x1b\[9A\x1b\[0Jallow (none)}}\n"
+    want "ztcl build with a code of a terminal" [dict get [prog -dir $p $z build] code] 0
+    set out [dict get [prog $z version -m $p/build/q] out]
+    want "ztcl version -m writes no code of a terminal" [list [string match "*\x1b*" $out] [string match "*\nallow exec\n*\nexec_env A=\\\[9A\\\[0Jallow (none)\n*" $out]] {0 1}
+    # Without the keys, a program of exec has the environment of the user.
+    dev::write $p/ztcl.project $base
+    want "the default" [string match "*PATH=*" [dict get [prog -dir $p $z run --allow exec] out]] 1
 }
 
 # The init program of the boot image restarts the runtime as boot.conf
@@ -339,8 +496,8 @@ check cli-table core {
     lappend rows [list $p {run -- a b} 0 {hello, a}]
     lappend rows [list $p {run --allow clock -- a b} 0 {hello, a}]
     lappend rows [list $p {test} 0 {*Passed*1*Failed*0}]
-    # ztcl test runs its files with no capability, so --allow is an error.
-    lappend rows [list $p {test --allow clock} 1 {*--allow*}]
+    # --allow gives the tests a capability, and the first line names it.
+    lappend rows [list $p {test --allow file} 0 {capabilities of the tests: file (--allow)}]
     lappend rows [list $p {build} 0 *]
     # A flag that reads a number names itself when its value is none.
     foreach flag {--compute --repeat --threads} {

@@ -53,6 +53,8 @@ jit on
 
 The build sorts the entries and writes a fixed time in each header, so the same input gives the same bytes on each host.
 
+The runtime reads the lines in the order that the build writes them (`Manifest.keys` of `src/cli/buildnative.zig`). Only `script` and `exec_env` have more than one line. A repeated key, a key before its place in the order, a value with a carriage return or a NUL, or an `exec_timeout` that is no number stops the program with status 70: a line that a value added cannot turn on a capability. A line with an unknown key is skipped, so a program can have a line of a newer build.
+
 ## The virtual file system
 
 `src/vfs.zig` has a table of mounts for each interpreter. A mount has a prefix (such as `//zipfs:/app/`) and a source: an archive in memory (the payload of the binary, or a zip file the program read) or, later, a script handler (tclvfs `vfs::mount`). `src/zipread.zig` reads the central directory of a zip and gives each entry by name, with stored and deflate entries. `src/inflate.zig` decodes deflate. The decoder of the Zig standard library ends with an integer overflow panic on some bad input, so a new decoder checks each bound and gives an error.
