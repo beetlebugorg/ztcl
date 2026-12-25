@@ -16,6 +16,7 @@ const obj = @import("obj.zig");
 const cchan = @import("chan.zig");
 
 const gpa = std.heap.c_allocator;
+const can_seek = @import("chanops.zig").can_seek;
 
 /// Sets the hooks of `chan.zig`. The library has no descriptors, so a
 /// channel of a descriptor stays the package's own.
@@ -42,10 +43,17 @@ fn num(buf: []u8, n: anytype) []const u8 {
     return std.fmt.bufPrint(buf, "{d}", .{n}) catch unreachable;
 }
 
+/// The events that the layer can have, and `can_seek` when its type has
+/// a seek proc: a read of ztcl then flushes the output first.
+fn maskOf(c: *cchan.Channel) i64 {
+    const seeks = c.type.seek != null or (cchan.versionOf(c.type) >= 3 and c.type.wide_seek != null);
+    return @as(i64, c.mask) | if (seeks) @as(i64, can_seek) else 0;
+}
+
 fn make(handle: u32, op: host.Op, name: []const u8, c: *cchan.Channel) ?[]const u8 {
     var b1: [24]u8 = undefined;
     var b2: [24]u8 = undefined;
-    if (host.callHandle(handle, op, &.{ name, num(&b1, @intFromPtr(c)), num(&b2, c.mask) }) != 0) return null;
+    if (host.callHandle(handle, op, &.{ name, num(&b1, @intFromPtr(c)), num(&b2, maskOf(c)) }) != 0) return null;
     return replyText();
 }
 

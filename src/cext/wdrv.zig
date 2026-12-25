@@ -27,6 +27,8 @@ const Error = interp_mod.Error;
 const TCL_READABLE: i64 = 1 << 1;
 const TCL_WRITABLE: i64 = 1 << 2;
 
+const can_seek = ops.can_seek;
+
 /// The call of an op of package `pkg` with `args`. Gives the code, with
 /// the reply in `reply.*`.
 pub var call: *const fn (pkg: u32, id: u32, args: []const Arg) i32 = undefined;
@@ -41,16 +43,12 @@ pub const WDrv = struct {
     layer: u32,
     /// The events of the last call of the watch proc.
     watching: i64 = 0,
-    /// The bytes at the end of the last write that the output proc did
-    /// not take because it failed with `EAGAIN`.
-    wleft: usize = 0,
     closed: bool = false,
 };
 
 const vtable: zchan.Driver.VTable = .{
     .copy = dCopy,
     .rewatch = dRewatch,
-    .left = dLeft,
     .seek = dSeek,
     .blocking = dBlocking,
     .cget = dCget,
@@ -121,23 +119,23 @@ fn fRead(f: *zchan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
 
 fn fWrite(f: *zchan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const d = of(f);
-    const had = d.wleft;
-    d.wleft = 0;
     d.zc.calls += 1;
     defer d.zc.calls -= 1;
-    var at: usize = 0;
-    while (at < data.len) {
-        const rest = data[at..];
+    var w: zchan.Direct = .init(d.zc, data);
+    while (w.rest()) |rest| {
         const rc = run(d, .output, &.{bytes(rest)});
         if (rc == ops.again) {
-            d.wleft = rest.len;
+            w.wait(&d.drv);
             try rewatch(d);
             return;
         }
         if (rc != 0) return failed(it, "error writing", d.zc.name);
-        at += @intCast(replyInt());
+        w.took(std.math.cast(usize, replyInt()) orelse return it.fail("error writing \"{s}\": a bad count", .{d.zc.name}));
+        if (d.drv.waits) {
+            d.drv.waits = false;
+            try rewatch(d);
+        }
     }
-    if (had > 0) try rewatch(d);
 }
 
 fn fCloseWrite(f: *zchan.Filter, _: *Interp, _: i32) void {
@@ -154,13 +152,14 @@ fn fDeinit(f: *zchan.Filter, it: *Interp) void {
 }
 
 /// Makes the channel of ztcl named `name` for the layer at `layer` of
-/// package `pkg`, readable and writable as `mask` says.
+/// package `pkg`, readable, writable, and with a seek proc as `mask` says.
 pub fn create(it: *Interp, pkg: u32, layer: u32, mask: i64, name: []const u8) Error!*zchan.Channel {
     const a = it.alloc();
     const zc = try a.create(zchan.Channel);
     zc.* = .{ .name = try a.dupe(u8, name), .fd = -1, .readable = mask & TCL_READABLE != 0, .writable = mask & TCL_WRITABLE != 0, .mem = true };
     const d = try a.create(WDrv);
     d.* = .{ .zc = zc, .pkg = pkg, .layer = layer };
+    d.drv.seeks = mask & can_seek != 0;
     zc.drv = &d.drv;
     zc.filter = &d.filter;
     try zchan.install(it, zc);
@@ -176,7 +175,7 @@ pub fn notify(d: *WDrv, mask: i64) void {
 pub fn rewatch(d: *WDrv) Error!void {
     const c = d.zc;
     var now: i64 = @as(i64, c.wants()) << 1;
-    if (d.wleft > 0) now |= TCL_WRITABLE;
+    if (d.drv.waits) now |= TCL_WRITABLE;
     if (now == d.watching) return;
     d.watching = now;
     _ = run(d, .watch, &.{int(now)});
@@ -191,11 +190,6 @@ fn dCopy(x: *zchan.Driver, it: *Interp, c: *zchan.Channel) Error!zchan.Layer {
 
 fn dRewatch(x: *zchan.Driver, _: *Interp) Error!void {
     return rewatch(ofD(x));
-}
-
-fn dLeft(x: *const zchan.Driver) usize {
-    const d: *const WDrv = @alignCast(@fieldParentPtr("drv", x));
-    return d.wleft;
 }
 
 fn dSeek(x: *zchan.Driver, it: *Interp, off: i64, whence: usize) Error!?i64 {

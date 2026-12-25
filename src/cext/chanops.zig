@@ -39,6 +39,10 @@ pub const base: u32 = 0xffff_0000;
 /// The code of a proc that failed with `EAGAIN`: no data or no room yet.
 pub const again: i32 = 5;
 
+/// The bit in the mask of a new layer (`host.Op.link_create` and
+/// `link_stack`) that says that its type can seek. No event of Tcl has it.
+pub const can_seek: i64 = 1 << 16;
+
 pub const Op = enum(u32) { input, output, seek, block, watch, cget, configure, closewrite, close };
 
 const TCL_CLOSE_WRITE: c_int = 1 << 2;
