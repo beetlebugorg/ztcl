@@ -84,6 +84,8 @@ size ztcl-runtime-speech-x86_64-windows.gz 981695
 size ztcl-runtime-x86_64-linux.gz 7160149
 size ztcl-runtime-x86_64-macos.gz 7574235
 size ztcl-runtime-x86_64-windows.gz 7215966
+# The doc pack has the size of the pages of 2026-12-25: 1.0.0-beta.29 has none.
+size ztcl-runtime-docs.gz 1278530
 size beetlebug-ztcl.tgz 8086392
 # tools/bench/size-report.tcl has the budget of ztcl.wasm.
 nosize ztcl-wasm.tar.gz

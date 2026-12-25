@@ -167,6 +167,7 @@ pub const release = @import("cli/release.zig");
 pub const runtimes = @import("cli/runtimes.zig");
 pub const runtimecmd = @import("cli/runtimecmd.zig");
 pub const sdkcmd = @import("cli/sdkcmd.zig");
+pub const doccmd = @import("cli/doccmd.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
 pub const bugcmd = @import("cli/bugcmd.zig");
@@ -443,6 +444,7 @@ test {
     _ = release;
     _ = runtimecmd;
     _ = sdkcmd;
+    _ = doccmd;
     _ = project;
     _ = initcmd;
     _ = runcmd;

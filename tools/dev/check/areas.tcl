@@ -36,7 +36,7 @@ namespace eval dev::check {
         -globs {docs/** *.md changes/** examples/** tools/build/reftable.zig
                 tools/*.py tools/*.tcl tools/bench/*.tcl tools/docs/* tools/fetch/*.tcl tools/fuzz/*.tcl
                 tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl tools/tsan/*.tcl
-                tools/wasm/*.tcl tools/doc-* tools/site-*
+                tools/wasm/*.tcl tools/doc-* tools/site-* tools/release/docs.tcl
                 tests/site.tcl} \
         -skip {docs/site/** docs/references/** docs/dev/** tools/build-docs.py tools/gen/html-entities.tcl tools/docs/docs-* tools/docs/site-* tools/site-*
                tools/doc-style.tcl tests/site.tcl}
