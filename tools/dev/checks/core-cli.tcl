@@ -383,7 +383,7 @@ check cli-table core {
         [list $z --tclsh exit.tcl] 3 "" \
         [list $z env.tcl] 1 "*\n  env needs the capability env: start with --allow env\n*" \
         [list $z --allow env env.tcl] 0 "" \
-        [list ./closed$x] 1 "*\n  a file outside the program needs the capability channels: build the program with --allow file,channels" \
+        [list ./closed$x] 1 "*\n  a file outside the program needs the capability channels: build the program with --allow channels" \
         [list ./opened$x] 0 "" \
     ] {
         set r [prog -dir $d {*}$words]
