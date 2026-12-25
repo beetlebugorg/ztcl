@@ -259,6 +259,8 @@ const VItem = struct {
     ref: u32,
     k: u32,
     k_top: u32,
+    /// The empty lines in `k` that stand above the item (spaceBefore).
+    above: u32 = 0,
     no_break_before: bool = false,
     page_break: bool = false,
     float: bool = false,
@@ -863,7 +865,10 @@ pub const Ctx = struct {
             .para => blocks[bi - 1].kind == .aside or (c.st.list_space and blocks[bi - 1].kind == .item),
             else => blocks[bi - 1].kind == .aside,
         };
-        if (add) c.items.items[from].k += 1;
+        if (add) {
+            c.items.items[from].k += 1;
+            c.items.items[from].above = 1;
+        }
     }
 
     fn addBlocks(c: *Ctx, blocks: []const md.Block, chapter: u32, x: f32, width: f32) !void {
@@ -1596,11 +1601,13 @@ pub const Ctx = struct {
         const u = c.units.items[c.items.items[i].ref];
         const n = u.code_to - u.code_from;
         if (n < 4) return false;
+        const above = c.items.items[i].above;
+        const over = if (at_top) 0 else above;
         var a = u;
         var m: u32 = n - 2;
         while (m >= 2) : (m -= 1) {
             a.code_to = u.code_from + m;
-            if (c.linesFor(c.codeUnitHeight(a), c.codeGap(), at_top) <= room) break;
+            if (c.linesFor(c.codeUnitHeight(a), c.codeGap(), at_top) + over <= room) break;
         }
         if (m < 2) return false;
         a.code_to = u.code_from + m;
@@ -1610,7 +1617,7 @@ pub const Ctx = struct {
         b.height = c.codeUnitHeight(b);
         c.units.items[c.items.items[i].ref] = a;
         const it = c.items.items[i];
-        c.items.items[i].k = c.linesFor(a.height, c.codeGap(), false);
+        c.items.items[i].k = c.linesFor(a.height, c.codeGap(), false) + above;
         c.items.items[i].k_top = c.linesFor(a.height, c.codeGap(), true);
         const id: u32 = @intCast(c.units.items.len);
         try c.units.append(c.gpa, b);
