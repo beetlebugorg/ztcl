@@ -65,7 +65,8 @@ const Queue = struct {
     last: ?*Job = null,
 
     fn hold(q: *Queue) void {
-        while (!q.lock.tryLock()) std.Thread.yield() catch {};
+        // A target with no threads has no other owner of the lock and no `yield`.
+        while (!q.lock.tryLock()) if (comptime threads) std.Thread.yield() catch {} else std.atomic.spinLoopHint();
     }
 
     fn countOf(q: *const Queue, owner: usize) usize {

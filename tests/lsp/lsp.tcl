@@ -3,7 +3,7 @@
 #
 # Starts `ztcl lsp` through a pipe and sends it the messages of a short
 # editor session: initialize, didOpen, documentSymbol, definition, hover,
-# diagnostics, references, call hierarchy, implementation, workspace/symbol,
+# completion, signature help, diagnostics, references, call hierarchy, implementation, workspace/symbol,
 # shutdown, and exit. It checks each answer. It also runs the Claude Code
 # wrapper tools/claude/plugins/ztcl-lsp/bin/ztcl-lsp.
 #
@@ -105,6 +105,12 @@ set r [request textDocument/hover {{"textDocument":{"uri":"file:///t/a.tcl"},"po
 check hover-proc [expr {[string match {*proc add {a b}*} $r] && [string match {*Adds two numbers.*} $r]}] $r
 set r [request textDocument/hover {{"textDocument":{"uri":"file:///t/a.tcl"},"position":{"line":8,"character":1}}}]
 check hover-builtin [string match {*puts*} $r] $r
+
+# Line 5 is `    proc run {} { add 1 2 }`.
+set r [request textDocument/completion {{"textDocument":{"uri":"file:///t/a.tcl"},"position":{"line":5,"character":20}}}]
+check completion [string match {*"label":"add","kind":3,"detail":"proc add {a b}"*} $r] $r
+set r [request textDocument/signatureHelp {{"textDocument":{"uri":"file:///t/a.tcl"},"position":{"line":5,"character":24}}}]
+check signature-help [string match {*"label":"add a b"*"activeParameter":1*} $r] $r
 
 set r [request workspace/symbol {{"query":"ru"}}]
 check workspace-symbol [string match {*"name":"util::run"*} $r] $r

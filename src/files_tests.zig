@@ -434,7 +434,9 @@ test "a permission string can end with a who and no operator (#2599)" {
         try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
-        try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+        const dir = try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path});
+        try ownGroup(dir);
+        try tcl.fsroot.setRoot(&it, dir);
         try it.setTclVersion(v);
         try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
     }
