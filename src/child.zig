@@ -327,7 +327,10 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
     child.is_safe = safe or it.is_safe;
     child.safe_strict = strict or it.safe_strict;
     // A safe interp has no standard channel: `interp share` gives one.
-    if (child.is_safe) stdClosed(child);
+    if (child.is_safe) {
+        stdClosed(child);
+        if (comptime @hasField(@TypeOf(child.chans), "limit")) child.chans.limit = @import("chanlimit.zig").default;
+    }
     child.mem_limit = it.mem_limit;
     // A child starts with the recursion limit of its parent, as in Tcl.
     child.max_depth = it.max_depth;
