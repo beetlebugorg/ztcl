@@ -176,9 +176,10 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // The scan of a heap of its own ends a margin above this frame, and the
     // caller keeps the script in its frame: on Windows x86-64 `body` comes as
     // a pointer to a copy there. So the script stays pinned while it runs.
+    const pin_mark = it.gc.pins.items.len;
     if (own_heap) try it.gc.pins.append(it.heap.backing, bodyWord(body));
     defer if (own_heap) {
-        it.gc.pins.items.len -= 1;
+        it.gc.pins.items.len = pin_mark;
     };
     if (own_heap and lim.memOver(it)) it.collect();
     // A child on the heap of its parent collects in `memPointBody`: with no

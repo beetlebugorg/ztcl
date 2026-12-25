@@ -338,3 +338,69 @@ test "one connection of a server socket is one event of the loop (ztcl#2635, ztc
         \\set late
     ));
 }
+
+test "a write after a read goes to the place of the reader on a channel of chan create that can seek" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels));
+    _ = try ev(&it,
+        \\namespace eval mem {
+        \\    proc initialize {ch mode} { expr {$::seek ? {initialize finalize watch read write seek} : {initialize finalize watch read write}} }
+        \\    proc finalize ch {}
+        \\    proc watch {ch events} {}
+        \\    proc read {ch n} {
+        \\        set r [string range $::d $::p [expr {$::p + $n - 1}]]
+        \\        incr ::p [string length $r]
+        \\        return $r
+        \\    }
+        \\    proc write {ch b} {
+        \\        set n [string length $b]
+        \\        set ::d [string range $::d 0 [expr {$::p - 1}]]$b[string range $::d [expr {$::p + $n}] end]
+        \\        incr ::p $n
+        \\        return $n
+        \\    }
+        \\    proc seek {ch off base} {
+        \\        if {$::seek == 2 && $base eq "current" && $off} {error "no way back"}
+        \\        set ::p [expr {$off + [dict get [list start 0 current $::p end [string length $::d]] $base]}]
+        \\    }
+        \\    namespace export *
+        \\    namespace ensemble create
+        \\}
+        \\namespace eval same {
+        \\    proc initialize {ch mode} { return {initialize finalize read write} }
+        \\    proc finalize ch {}
+        \\    proc read {ch b} { return $b }
+        \\    proc write {ch b} { return $b }
+        \\    namespace export *
+        \\    namespace ensemble create
+        \\}
+        \\proc go {how args} {
+        \\    set ::d abc\ndefghijklmnop
+        \\    set ::p 0
+        \\    set ::seek $how
+        \\    set c [chan create {read write} mem]
+        \\    fconfigure $c -translation lf -buffersize 8
+        \\    set out {}
+        \\    foreach step $args { lappend out [string map [list \n / $c C] [eval [string map [list C $c] $step]]] }
+        \\    close $c
+        \\    lappend out [string map {\n /} $::d]
+        \\}
+    );
+    // Each expected value is of tclsh 8.6.14. The handler of the
+    // last case has no `seek`: its reads and its writes are two ways.
+    for ([_][2][]const u8{
+        .{ "1 {read C 1} {puts -nonewline C XY} {tell C} {read C 2} {tell C}", "a {} 3 /d 5 aXY/defghijklmnop" },
+        .{ "1 {gets C} {puts -nonewline C XY} {gets C}", "abc {} fghijklmnop abc/XYfghijklmnop" },
+        .{ "1 {gets C} {puts -nonewline C X} {read C 1} {puts -nonewline C Y} {read C 1} {tell C}", "abc {} e {} g 8 abc/XeYghijklmnop" },
+        .{ "1 {read C} {puts -nonewline C XY} {read C}", "abc/defghijklmnop {} {} abc/defghijklmnopXY" },
+        .{ "1 {read C 1} {puts -nonewline C {}} {read C 1}", "a {} b abc/defghijklmnop" },
+        .{ "1 {chan push C same} {read C 1} {puts -nonewline C XY} {read C 2}", "C a {} /d aXY/defghijklmnop" },
+        .{ "0 {read C 1} {puts -nonewline C XY} {read C 2}", "a {} bc abc/defgXYjklmnop" },
+    }) |c| {
+        const script = try std.fmt.allocPrint(t.allocator, "go {s}", .{c[0]});
+        defer t.allocator.free(script);
+        try t.expectEqualStrings(c[1], try ev(&it, script));
+    }
+}

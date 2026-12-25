@@ -31,6 +31,15 @@ const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
+const chanztcl = @import("chanztcl.zig");
+const run = chanztcl.run;
+const replyText = chanztcl.replyText;
+const replyInt = chanztcl.replyInt;
+const bytesOfText = chanztcl.bytesOfText;
+const textOfBytes = chanztcl.textOfBytes;
+const ztcl_type = chanztcl.ztcl_type;
+const ztclInput = chanztcl.ztclInput;
+const ztclOutput = chanztcl.ztclOutput;
 const Interp = obj.Interp;
 const Obj = obj.Obj;
 const DString = obj.DString;
@@ -51,9 +60,9 @@ const TCL_STDERR: c_int = 1 << 3;
 const TCL_CLOSE_WRITE: c_int = 1 << 2;
 const TCL_MODE_BLOCKING: c_int = 0;
 const TCL_MODE_NONBLOCKING: c_int = 1;
-const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else if (builtin.os.tag == .wasi) 6 else 11;
+pub const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else if (builtin.os.tag == .wasi) 6 else 11;
 pub const EINVAL: c_int = if (builtin.os.tag == .wasi) 28 else 22;
-const EIO: c_int = if (builtin.os.tag == .wasi) 29 else 5;
+pub const EIO: c_int = if (builtin.os.tag == .wasi) 29 else 5;
 const EACCES: c_int = if (builtin.os.tag == .wasi) 2 else 13;
 
 /// The largest value of `-buffersize`.
@@ -182,7 +191,7 @@ pub const State = struct {
 };
 
 /// A channel of ztcl: its name in the interp of ztcl `handle`.
-const Link = struct { handle: u32, name: [:0]u8 };
+pub const Link = struct { handle: u32, name: [:0]u8 };
 
 /// The state of the channels of one interp of a package.
 const PerInterp = struct {
@@ -239,7 +248,7 @@ pub const Hooks = struct {
 
 pub var hooks: ?Hooks = null;
 
-fn oom() noreturn {
+pub fn oom() noreturn {
     panicText("out of memory");
 }
 
@@ -290,114 +299,6 @@ fn linkOf(c: *Channel) ?*Link {
     return if (c.type == &ztcl_type) @ptrCast(@alignCast(c.data)) else c.link;
 }
 
-/// Runs the channel operation `o` of ztcl (`chan.zig`) in the interp of
-/// ztcl `handle` with the typed call, with no script. Gives the code,
-/// with the result in `host.reply`.
-fn run(handle: u32, o: host.Op, words: []const []const u8) c_int {
-    return host.callHandle(handle, o, words);
-}
-
-/// The text of the reply of the last call to ztcl, in C memory.
-fn replyText() []u8 {
-    const o = host.objOf(host.reply);
-    obj.incr(o);
-    defer obj.decr(o);
-    return gpa.dupe(u8, obj.text(o)) catch oom();
-}
-
-fn replyInt() i64 {
-    const t = replyText();
-    defer gpa.free(t);
-    return std.fmt.parseInt(i64, t, 10) catch -1;
-}
-
-/// The bytes of text where each character is one byte (`binary`).
-fn bytesOfText(t: []const u8) []u8 {
-    const out = gpa.alloc(u8, t.len) catch oom();
-    var n: usize = 0;
-    var i: usize = 0;
-    while (i < t.len) {
-        const cp = decodeOne(t[i..]);
-        out[n] = @truncate(cp.cp);
-        n += 1;
-        i += cp.len;
-    }
-    return out[0..n];
-}
-
-/// The text with one character for each byte.
-fn textOfBytes(b: []const u8) std.ArrayList(u8) {
-    var out: std.ArrayList(u8) = .empty;
-    out.ensureTotalCapacity(gpa, b.len * 2) catch oom();
-    for (b) |x| appendCp(&out, x);
-    return out;
-}
-
-fn ztclInput(d: ?*anyopaque, buf: [*]u8, n: c_int, err: *c_int) callconv(.c) c_int {
-    const l: *Link = @ptrCast(@alignCast(d));
-    var nb: [24]u8 = undefined;
-    const ns = std.fmt.bufPrint(&nb, "{d}", .{n}) catch unreachable;
-    if (run(l.handle, .chan_read, &.{ l.name, ns }) != OK) {
-        err.* = EIO;
-        return -1;
-    }
-    const t = replyText();
-    defer gpa.free(t);
-    const b = bytesOfText(t);
-    defer gpa.free(b);
-    @memcpy(buf[0..b.len], b);
-    if (b.len == 0 and run(l.handle, .chan_blocked, &.{l.name}) == OK and replyInt() == 1) {
-        err.* = EAGAIN;
-        return -1;
-    }
-    return @intCast(b.len);
-}
-
-fn ztclOutput(d: ?*anyopaque, buf: [*]const u8, n: c_int, err: *c_int) callconv(.c) c_int {
-    const l: *Link = @ptrCast(@alignCast(d));
-    var t = textOfBytes(buf[0..@intCast(n)]);
-    defer t.deinit(gpa);
-    if (run(l.handle, .chan_write, &.{ l.name, t.items }) != OK) {
-        err.* = EIO;
-        return -1;
-    }
-    return n;
-}
-
-fn ztclClose(d: ?*anyopaque, _: ?*Interp) callconv(.c) c_int {
-    const l: *Link = @ptrCast(@alignCast(d));
-    const rc = run(l.handle, .chan_close, &.{l.name});
-    gpa.free(l.name);
-    gpa.destroy(l);
-    return rc;
-}
-
-fn ztclBlock(_: ?*anyopaque, _: c_int) callconv(.c) c_int {
-    return 0;
-}
-
-/// The type of a channel of ztcl. Its name is the name of the type of a
-/// file channel of Tcl.
-const ztcl_type: ChannelType = .{
-    .name = "file",
-    .version = @ptrFromInt(5),
-    .close = &ztclClose,
-    .input = &ztclInput,
-    .output = &ztclOutput,
-    .seek = null,
-    .set_option = null,
-    .get_option = null,
-    .watch = null,
-    .get_handle = null,
-    .close2 = null,
-    .block_mode = &ztclBlock,
-    .flush = null,
-    .handler = null,
-    .wide_seek = null,
-    .thread_action = null,
-    .truncate = null,
-};
-
 /// The channel of the package for channel `name` of ztcl. Each name has
 /// one record, so two lookups give the same channel.
 fn ztclChannel(handle: u32, name: []const u8, mask: c_int) *Channel {
@@ -423,7 +324,7 @@ const Cp = struct { cp: u21, len: usize };
 
 /// The first character of `s`. A byte that starts no valid sequence is
 /// the character of the same number, as in Tcl. C0 80 is U+0000.
-fn decodeOne(s: []const u8) Cp {
+pub fn decodeOne(s: []const u8) Cp {
     const b = s[0];
     if (b < 0x80) return .{ .cp = b, .len = 1 };
     const n = std.unicode.utf8ByteSequenceLength(b) catch return .{ .cp = b, .len = 1 };
@@ -434,7 +335,7 @@ fn decodeOne(s: []const u8) Cp {
 }
 
 /// Appends character `cp` in modified UTF-8.
-fn appendCp(out: *std.ArrayList(u8), cp: u21) void {
+pub fn appendCp(out: *std.ArrayList(u8), cp: u21) void {
     if (cp == 0) {
         out.appendSlice(gpa, "\xC0\x80") catch oom();
         return;
@@ -650,14 +551,15 @@ fn getLine(st: *State, out: *std.ArrayList(u8)) Line {
     }
 }
 
-/// Starts a read: clears the flags of the last one.
-fn startRead(st: *State) void {
+/// Starts a read. A channel that can seek writes the output that waits first (ztcl#2618).
+fn startRead(st: *State) bool {
     st.blocked = false;
     st.eof = false;
     if (st.rpos >= st.rbuf.items.len) {
         st.rbuf.items.len = 0;
         st.rpos = 0;
     }
+    return !canSeek(st.top.type) or flushOut(st) == OK;
 }
 
 fn canRead(st: *State) bool {
@@ -696,6 +598,17 @@ fn flushOut(st: *State) c_int {
     }
     st.wbuf.items.len = 0;
     return OK;
+}
+
+/// Gives back the input that the channel read ahead, before a write: the
+/// driver of a channel that can seek then writes at the place of the
+/// reader, as in Tcl.
+fn dropReadAhead(st: *State) void {
+    const ahead = st.rbuf.items.len - st.rpos;
+    if (ahead == 0 or !canSeek(st.top.type)) return;
+    _ = driverSeek(st.top, -@as(i64, @intCast(ahead)), 1);
+    st.rbuf.items.len = 0;
+    st.rpos = 0;
 }
 
 /// Puts bytes in the output buffer with the translation of line ends.
@@ -747,6 +660,7 @@ fn encode(st: *const State, t: []const u8, out: *std.ArrayList(u8)) void {
 
 fn writeBytes(st: *State, bytes: []const u8) c_int {
     if (!canWrite(st)) return -1;
+    if (bytes.len > 0) dropReadAhead(st);
     const n = put(st, bytes);
     if (afterWrite(st, bytes) != OK) return -1;
     return @intCast(n);
@@ -1104,10 +1018,9 @@ pub fn Tcl_Read(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size {
         @memcpy(buf[0..k], b[0..k]);
         return @intCast(k);
     }
-    startRead(st);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
-    if (!readBytes(st, &out, @intCast(len))) return -1;
+    if (!startRead(st) or !readBytes(st, &out, @intCast(len))) return -1;
     @memcpy(buf[0..out.items.len], out.items);
     return @intCast(out.items.len);
 }
@@ -1129,7 +1042,7 @@ pub fn Tcl_ReadChars(c: *Channel, o: *Obj, n: abi.Size, append: c_int) callconv(
         if (append == 0) obj.setText(o, t) else obj.appendText(o, t);
         return @intCast(obj.charCount(t));
     }
-    startRead(st);
+    if (!startRead(st)) return -1;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     const got = readChars(st, &out, if (n < 0) null else @intCast(n)) orelse return -1;
@@ -1158,7 +1071,7 @@ fn gets(c: *Channel, out: *std.ArrayList(u8)) c_int {
         if (count >= 0) out.appendSlice(gpa, obj.text(items[1])) catch oom();
         return @intCast(count);
     }
-    startRead(st);
+    if (!startRead(st)) return -1;
     var raw: std.ArrayList(u8) = .empty;
     defer raw.deinit(gpa);
     switch (getLine(st, &raw)) {
