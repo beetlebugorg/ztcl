@@ -1183,6 +1183,8 @@ pub const Interp = struct {
     dyn_names: [dyn_names_len]DynName = @splat(.{}),
     /// The terminals of the module `ztcl::vt` (`vt.State`).
     vt_state: ?*anyopaque = null,
+    /// The decoders of the module `ztcl::keys` (`keys/cmd.zig`), or null.
+    keys_state: ?*anyopaque = null,
     /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
     tui_state: ?*anyopaque = null,
     /// The connections of `sqlite3` (src/sqlite/cmd.zig).

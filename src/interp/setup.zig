@@ -165,6 +165,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
+    if (comptime @import("build_options").mod_keys) @import("../keys/cmd.zig").closeAll(it);
     if (comptime features.on("tui")) @import("../tui/cmd.zig").closeAll(it);
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);
@@ -614,6 +615,7 @@ pub fn deinit(it: *Interp) void {
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
+    if (comptime @import("build_options").mod_keys) @import("../keys/cmd.zig").closeAll(it);
     if (comptime features.on("tui")) @import("../tui/cmd.zig").closeAll(it);
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);
