@@ -1,0 +1,2 @@
+- **`Interp.reset` keeps the root folder** (#1392). After a reset, the names of the root folder, of the folders of `--read-only` and `--write`, and of the current folder pointed into freed memory. They stay valid now, and the current folder goes back to the folder before the first `cd`. A reset also keeps the wait limit, the GPU memory limit, the thread count of `ztcl::tensor`, and the heap rule of the children, and it frees the templates of `ztcl::template` and the DNS cache.
+<!-- area: Core -->

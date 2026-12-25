@@ -18,6 +18,7 @@
 const std = @import("std");
 const setup_part = @import("setup.zig");
 const limits_part = @import("limits.zig");
+pub const mem_message = limits_part.mem_message;
 const errors_part = @import("errors.zig");
 const convert_part = @import("convert.zig");
 const scripts_part = @import("scripts.zig");

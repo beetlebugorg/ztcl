@@ -248,6 +248,7 @@ src/ztcl.zig api
 src/wasm.zig api
 src/capi.zig api
 src/api/ api
+src/edge/ api
 src/enclave_core.zig api
 src/tclos.zig api
 src/unikernel.zig api

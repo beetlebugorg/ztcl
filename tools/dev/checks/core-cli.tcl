@@ -19,6 +19,7 @@ check help core -limit 600 {
         init {usage: ztcl init ?--library? ?--tcl 8.6|9.0|9.1? ?--force? NAME|PATH}
         run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?}
         test {usage: ztcl test ?--allow LIST? ?FILE ...?}
+        serve {usage: ztcl serve ?--listen ADDR:PORT? ?--net POLICY? ?--allow LIST? ?--root DIR? ?--workers N?}
         build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...? ?--tensor-threads N?}
         compile {usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?}
         bench {usage: ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?}
@@ -490,7 +491,7 @@ check cli-table core {
     prog -dir $d $z init p
     set p $d/p
     set rows {}
-    foreach sub {avr bench bug build c64 code compile debug doc env firmware init lsp nes run runtime sdk test top version} {
+    foreach sub {avr bench bug build c64 code compile debug doc env firmware init lsp nes run runtime sdk serve test top version} {
         lappend rows [list $d [list $sub --help] 0 "*ztcl $sub*"]
         lappend rows [list $d [list help $sub] 0 "*ztcl $sub*"]
     }
