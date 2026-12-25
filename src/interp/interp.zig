@@ -31,6 +31,7 @@ const commands_mod = @import("commands.zig");
 pub const Commands = commands_mod.Commands;
 pub const ShadowSeen = commands_mod.ShadowSeen;
 pub const Output = commands_mod.Output;
+pub const Above = commands_mod.Above;
 const counting_mod = @import("counting.zig");
 pub const Counting = counting_mod.Counting;
 const state_mod = @import("state.zig");
@@ -1187,6 +1188,8 @@ pub const Interp = struct {
     keys_state: ?*anyopaque = null,
     /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
     tui_state: ?*anyopaque = null,
+    /// The input line that is on the terminal now, or null.
+    above: ?Above = null,
     /// The connections of `sqlite3` (src/sqlite/cmd.zig).
     sqlite_state: ?*anyopaque = null,
     /// The store of `ztcl::wasm` (`wasmrt/cmd.zig`), or null.

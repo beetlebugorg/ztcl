@@ -81,6 +81,14 @@ src/avr/ avr
 src/uk/ uk
 src/subset/ subset
 src/shell/ cli
+# The parts of the shell with no Tcl in them, which src/tui/ uses too.
+src/shell/editor.zig stdlib
+src/shell/history.zig stdlib
+src/shell/text.zig stdlib
+src/shell/highlight.zig stdlib
+src/shell/render.zig stdlib
+src/shell/term.zig stdlib
+src/shell/term_web.zig stdlib
 src/shell_tests.zig cli
 src/tui/ tui
 src/cext/ cext
