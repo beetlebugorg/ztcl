@@ -410,7 +410,7 @@ const Tls = struct {
     }
 };
 
-const usage = "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port";
+const usage = "ztcl::tls socket ?-async? ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port";
 const import_usage = "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms?";
 
 /// The options of `socket` and `import`.
@@ -480,7 +480,29 @@ fn newTls(it: *Interp, o: Opts, host_word: []const u8) Error!*Tls {
     return t;
 }
 
-fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+/// `argv` with no `-async` where the name of an option can stand.
+/// `http::geturl` gives it to each command that opens a socket for a request
+/// with `-timeout`. The handshake runs before `socket` returns, so it has no
+/// effect here.
+fn dropAsync(it: *Interp, argv: []const Value) Error![]const Value {
+    var out: std.ArrayList(Value) = .empty;
+    const a = it.alloc();
+    var i: usize = 0;
+    while (i < argv.len) {
+        const pair = i > 0 and i + 2 < argv.len;
+        if (pair and eql(try it.str(argv[i]), "-async")) {
+            i += 1;
+            continue;
+        }
+        const n: usize = if (pair and i + 3 < argv.len) 2 else 1;
+        try out.appendSlice(a, argv[i..][0..n]);
+        i += n;
+    }
+    return out.items;
+}
+
+fn cmdSocket(it: *Interp, words: []const Value, _: ?*Cmd) Error!Value {
+    const argv = try dropAsync(it, words);
     if (argv.len < 3 or argv.len % 2 != 1) return it.wrongArgs(usage);
     const o = try parseOpts(it, argv[1 .. argv.len - 2]);
     const t = try newTls(it, o, try it.str(argv[argv.len - 2]));

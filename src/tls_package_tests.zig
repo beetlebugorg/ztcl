@@ -201,6 +201,33 @@ test "ztcl::tls: -timeout ends the handshake with a peer that does not answer (#
     ));
 }
 
+test "package tls: ztcl::tls socket as the https command of http, with -timeout" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    const modes = [_]Https.Mode{.answer};
+    var h: Https = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .modes = &modes };
+    defer h.listener.deinit(io);
+    const th = try std.Thread.spawn(.{}, Https.run, .{&h});
+    defer th.join();
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.event));
+    it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+    var port_buf: [8]u8 = undefined;
+    try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{h.listener.socket.address.getPort()}) });
+    const script =
+        \\package require http
+        \\package require ztcl::tls
+        \\http::register https 443 {ztcl::tls socket -verify 0}
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 20000]
+        \\list [http::status $t] [http::ncode $t]
+    ;
+    try std.testing.expectEqualStrings("ok 200", try eval(&it, script));
+    // A value stays a value.
+    try std.testing.expectEqualStrings("bad option \"-x\": must be -alpn, -cadata, -servername, -timeout, or -verify", try eval(&it, "catch {ztcl::tls socket -servername -async -x 1 127.0.0.1 1} m; set m"));
+}
+
 test "package tls: the options that ztcl::tls cannot keep" {
     if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
