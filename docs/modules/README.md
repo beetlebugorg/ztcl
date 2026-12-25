@@ -44,6 +44,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::dns`](dns.md) | Gives the addresses of a host name, with no connection. | `socket` | Linux, macOS, x86-64 Windows |
 | [`ztcl::screen`](screen.md) | Takes a picture of the screen, of one display, or of one window, as a PNG. | `screen` | Linux, Windows; the other platforms are planned |
 | [`ztcl::notify`](notify.md) | Shows a notification of the system. | `notify` | macOS, Windows, Linux; the others with a host callback |
+| [`ztcl::service`](service.md) | Reports to systemd that a service is ready and alive. | `service` | Linux; the others have no service manager, and it gives 0 |
 | [`ztcl::location`](location.md) | Gives the position of a phone. | `location` | with a host callback: ztk on iOS and macOS |
 | [`ztcl::motion`](motion.md) | Gives the readings of the accelerometer, the gyroscope, the rotation, and the heading of a phone. | `sensors` | with a host callback: ztk on iOS and Android |
 | [`ztcl::audio`](audio.md) | Plays sounds on a phone, and sets its audio session. | `audio`; `channels` for a file | with a host callback: ztk on Android and iOS |
