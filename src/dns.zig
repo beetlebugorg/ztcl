@@ -467,7 +467,7 @@ fn put(b: *NameBuf, text: []const u8) void {
 pub fn systemConfig(out: *Config) void {
     if (comptime builtin.os.tag == .windows) return windowsServers(&out.servers);
     if (comptime builtin.os.tag != .linux and !builtin.os.tag.isDarwin()) return;
-    const rc = sys.os.open("/etc/resolv.conf", .{ .CLOEXEC = true }, 0);
+    const rc = sys.calls.open("/etc/resolv.conf", .{ .CLOEXEC = true }, 0);
     if (sys.os.errno(rc) != .SUCCESS) return;
     const fd: sys.Fd = @intCast(rc);
     defer sys.close(fd);
