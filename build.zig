@@ -2254,6 +2254,9 @@ fn jsonIndex(b: *std.Build, t: std.Build.ResolvedTarget, kt: std.Build.ResolvedT
 const runtime_targets = [_][]const u8{ "x86_64-linux", "aarch64-linux", "x86_64-macos", "aarch64-macos", "x86_64-windows", "aarch64-windows" };
 
 fn moduleFlags(b: *std.Build, batteries: Batteries, drop: []const u8) [all_modules.len]bool {
+    // `ztcl build --strip` can leave out only what has a row in the table of the
+    // features. A new module with no row would stay in each program (#2620).
+    comptime for (all_modules) |m| if (m.std and features_table.index(m.name) == null) @compileError("the module " ++ m.name ++ " has no row in src/features_table.zig");
     var on: [all_modules.len]bool = undefined;
     for (all_modules, 0..) |m, i| {
         on[i] = switch (batteries) {
