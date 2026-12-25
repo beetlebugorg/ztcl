@@ -331,7 +331,9 @@ test "file attributes reads each form of a mode (#2599)" {
 
 test "open keeps the set-user-ID and sticky bits only in host mode (#2599)" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
-    for ([_]bool{ true, false }, [_][]const u8{ "4700 1600", "700 600" }) |host, want| {
+    // An `open` of macOS drops both bits, and Tcl gives 700 and 600 there too.
+    const kept = if (@import("builtin").os.tag.isDarwin()) "700 600" else "4700 1600";
+    for ([_]bool{ true, false }, [_][]const u8{ kept, "700 600" }) |host, want| {
         var it: tcl.Interp = undefined;
         try it.init(std.testing.allocator);
         defer it.deinit();
