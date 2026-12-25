@@ -107,9 +107,11 @@ docs/modules/watch.md modules/watch/ ztcl::watch
 docs/modules/appdata.md modules/appdata/ ztcl::appdata
 docs/modules/file.md modules/file/ ztcl::file
 docs/modules/tui.md modules/tui/ ztcl::tui
+docs/modules/process.md modules/process/ ztcl::process
 docs/modules/pty.md modules/pty/ ztcl::pty
 docs/modules/vt.md modules/vt/ ztcl::vt
 docs/modules/tls.md modules/tls/ ztcl::tls
+docs/modules/fetch.md modules/fetch/ ztcl::fetch
 docs/modules/websocket.md modules/websocket/ ztcl::websocket
 docs/modules/cdp.md modules/cdp/ ztcl::cdp
 docs/modules/browser.md modules/browser/ ztcl::browser

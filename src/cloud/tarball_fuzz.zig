@@ -2,7 +2,7 @@
 //!
 //! Each round starts from a valid archive and changes bytes, cuts the
 //! input, or copies a run. Some rounds use random bytes. The archive
-//! goes to `unpack` with small limits. A result is freed, and an error
+//! goes to `unpack` with small limits, and again with `strict`. A result is freed, and an error
 //! is ignored. The test runs 10,000 inputs from a fixed seed, so a
 //! failure reproduces.
 //!
@@ -15,10 +15,16 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const tarball = @import("tarball.zig");
 
-const limits = tarball.Limits{ .max_bytes = 1 << 20, .max_entries = 128 };
+const limits = [_]tarball.Limits{
+    .{ .max_bytes = 1 << 20, .max_entries = 128 },
+    .{ .max_bytes = 1 << 20, .max_entries = 128, .strict = true },
+};
 
 fn freeResult(a: Allocator, r: tarball.Result) void {
-    for (r.entries) |e| a.free(e.path);
+    for (r.entries) |e| {
+        a.free(e.path);
+        if (e.kind == .link) a.free(e.target);
+    }
     a.free(r.entries);
     for (r.skipped) |p| a.free(p);
     a.free(r.skipped);
@@ -59,9 +65,11 @@ fn round(r: std.Random, a: Allocator, buf: []u8, valid: []const u8) void {
         @memcpy(buf[0..valid.len], valid);
         n = mutate(r, buf, valid.len);
     }
-    if (tarball.unpack(a, buf[0..n], limits)) |res| {
-        freeResult(a, res);
-    } else |_| {}
+    for (limits) |lim| {
+        if (tarball.unpack(a, buf[0..n], lim)) |res| {
+            freeResult(a, res);
+        } else |_| {}
+    }
 }
 
 fn run(a: Allocator, count: usize, seed: u64) !void {
