@@ -131,15 +131,21 @@ pub const Source = union(enum) {
 };
 
 /// Runs the queries of `src` for `host`, and adds the addresses to `out`.
-pub fn look(a: std.mem.Allocator, src: *const Source, host: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!dns.Searched {
+/// `owner` (`sock.lookupOwner`) is for the threads of the resolver of macOS.
+pub fn look(owner: usize, a: std.mem.Allocator, src: *const Source, host: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!dns.Searched {
     switch (src.*) {
         .client => |*cl| return dns.run(a, &cl.conf, &cl.plan, timeout_ms, out) catch |e| switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.BadName => .{ .result = .no_name },
         },
         .system => |only| {
-            const os = if (comptime builtin.os.tag == .windows) sys.win else if (comptime builtin.os.tag.isDarwin()) @import("sys_darwin_dns.zig") else return .{ .result = .no_server };
-            const r = try os.systemLookup(a, host, timeout_ms, if (only) |k| k == dns.type_aaaa else null, out);
+            const v6: ?bool = if (only) |k| k == dns.type_aaaa else null;
+            const r = if (comptime builtin.os.tag == .windows)
+                try sys.win.systemLookup(a, host, timeout_ms, v6, out)
+            else if (comptime builtin.os.tag.isDarwin())
+                try @import("sys_darwin_dns.zig").systemLookup(owner, a, host, timeout_ms, v6, out)
+            else
+                return .{ .result = .no_server };
             return .{ .result = switch (r) {
                 .found => .found,
                 .no_name => .no_name,
@@ -200,7 +206,7 @@ pub const Job = struct {
         if (j.owners.load(.acquire) == 1) return j.finish(&.{});
         var out: std.ArrayList(sys.Addr) = .empty;
         defer out.deinit(a);
-        if (look(a, &j.source, j.host.slice(), j.timeout_ms, &out)) |r| {
+        if (look(j.owner, a, &j.source, j.host.slice(), j.timeout_ms, &out)) |r| {
             j.result = r.result;
             j.name = r.name;
             j.ttl = r.ttl;

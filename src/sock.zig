@@ -428,7 +428,7 @@ pub fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]
         const pend = try prepare(it, host, p, what);
         var root = it;
         while (root.parent) |pa| root = pa;
-        const r = if (cached(root, host, &pend, &found)) |hit| hit else try runLookup(root, a, host, &pend, root.hosts.dns_timeout_ms, &found);
+        const r = if (cached(root, host, &pend, &found)) |hit| hit else try runLookup(it, root, a, host, &pend, root.hosts.dns_timeout_ms, &found);
         if (r.result == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
         if (r.name) |n| name = try a.dupe(u8, n.slice());
         from_dns = true;
@@ -545,8 +545,8 @@ fn keep(root: *Interp, host: []const u8, plan: *const dns.Plan, r: dns.Searched,
 
 /// The query of a prepared lookup, and the cache of `root` for an
 /// answer of the DNS client.
-fn runLookup(root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
-    const r = try dnsjob.look(a, src, host, timeout_ms, found);
+fn runLookup(it: *Interp, root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
+    const r = try dnsjob.look(lookupOwner(it), a, src, host, timeout_ms, found);
     const cl = switch (src.*) {
         .client => |*x| x,
         .system => return .{ .result = r.result },
