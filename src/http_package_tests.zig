@@ -644,9 +644,13 @@ test "http: the limits of the headers of a reply" {
         \\    if {$sent > 4000000 || [catch {puts -nonewline $s $part; flush $s}]} {catch {close $s}; return}
         \\    after 1 [list more $s $part [expr {$sent + [string length $part]}]]
         \\}
+        \\# No -timeout: 1 MiB of empty lines is 524,288 calls of gets, which
+        \\# took more than 20 s on a busy computer. The server ends each
+        \\# reply after 4 MB, so a request with no limit ends too, with
+        \\# another status or error.
         \\proc get {head part} {
         \\    set srv [listen [list accept $head $part]]
-        \\    set t [http::geturl $::url -timeout 20000 -command {set ::done}]
+        \\    set t [http::geturl $::url -command {set ::done}]
         \\    vwait ::done
         \\    lappend ::out [http::status $t] [lindex [http::error $t] 0]
         \\    http::cleanup $t

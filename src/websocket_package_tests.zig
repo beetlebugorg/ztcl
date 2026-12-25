@@ -81,6 +81,38 @@ const prelude =
     \\
 ;
 
+/// Tcl code for a test that moves much data. `recv` gives up after 10 s and
+/// `close` after 1 s, and a busy computer needs longer for the work between.
+/// Here a timer gives up only when no connection read its socket since the
+/// timer started. A pass of the event loop runs the ready sockets before the
+/// timers, so data that waits always counts first.
+const patient =
+    \\set reads 0
+    \\trace add execution ::ztcl::websocket::Readable enter {apply {args {incr ::reads}}}
+    \\proc take {tok} {
+    \\    while 1 {
+    \\        set n $::reads
+    \\        if {![catch {ztcl::websocket recv $tok} m o]} {return $m}
+    \\        if {$::reads == $n} {return -options $o $m}
+    \\    }
+    \\}
+    \\proc ::ztcl::websocket::after {ms args} {
+    \\    if {$ms ne "1000"} {return [::after $ms {*}$args]}
+    \\    return [::after 1000 [list ::again $::reads {*}$args]]
+    \\}
+    \\proc again {n script} {
+    \\    if {![info exists [lindex $script 1]]} return
+    \\    if {$::reads == $n} {uplevel #0 $script} else {::after 1000 [list ::again $::reads $script]}
+    \\}
+    \\# Waits until the queue of TOK stops the reader, or has N messages.
+    \\proc full {tok n} {
+    \\    upvar #0 $tok s
+    \\    while {!$s(paused) && [llength $s(queue)] < $n} {vwait ${tok}(queue)}
+    \\    if {!$s(paused)} {error "the reader did not stop"}
+    \\}
+    \\
+;
+
 fn run(script: []const u8, expect: []const u8) !void {
     if (modules.find("ztcl::crypto") == null or modules.find("ztcl::json") == null) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
@@ -627,8 +659,7 @@ test "websocket: close of a token that recv or close waits for" {
 }
 
 test "websocket: a full queue of recv stops the reader and loses no message" {
-    try run(
-        \\proc wait {ms} {after $ms {set ::go 1}; vwait ::go}
+    try run(patient ++
         \\set srv [ztcl::websocket server 0 {set ::peer} -maxmessage 100000]
         \\set url ws://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/
         \\proc pair {{n 40}} {
@@ -636,21 +667,21 @@ test "websocket: a full queue of recv stops the reader and loses no message" {
         \\    if {![info exists ::peer]} {vwait ::peer}
         \\    # 40 messages of 50,000 bytes: 20 times the limit.
         \\    for {set i 0} {$i < $n} {incr i} {ztcl::websocket send $::c $i:[string repeat x 50000]}
-        \\    wait 300
+        \\    full $::peer $n
         \\}
         \\pair
         \\set got {}
         \\for {set i 0} {$i < 40} {incr i} {
-        \\    lassign [ztcl::websocket recv $peer] type data
+        \\    lassign [take $peer] type data
         \\    lappend got [lindex [split $data :] 0] [string length $data]
         \\}
         \\set want {}
         \\for {set i 0} {$i < 40} {incr i} {lappend want $i [expr {50001 + [string length $i]}]}
         \\lappend out [expr {$got eq $want}]
         \\ztcl::websocket send $c last
-        \\lappend out [ztcl::websocket recv $peer]
+        \\lappend out [take $peer]
         \\ztcl::websocket close $c
-        \\lappend out [ztcl::websocket recv $peer]
+        \\lappend out [take $peer]
         \\ztcl::websocket close $peer
         \\unset peer
         \\# A script of onmessage takes the queue and starts the reader.
@@ -663,14 +694,12 @@ test "websocket: a full queue of recv stops the reader and loses no message" {
         \\ztcl::websocket close $peer
         \\unset peer
         \\# close of a full token gets the close frame of the peer. When it
-        \\# gives up after a second, it does not call `Closed`. With 8
-        \\# messages the queue is full, and a slow machine reads the rest
-        \\# in time.
+        \\# gives up, it does not call `Closed`.
         \\pair 8
         \\set ends {}
         \\trace add execution ::ztcl::websocket::Closed enter {apply {{cmd op} {lappend ::ends [lindex $cmd 1]}}}
         \\ztcl::websocket close $peer
-        \\lappend out [expr {$peer in $ends}] [ztcl::websocket recv $c]
+        \\lappend out [expr {$peer in $ends}] [take $c]
         \\ztcl::websocket close $c
         \\close $srv
         \\set out
@@ -678,7 +707,7 @@ test "websocket: a full queue of recv stops the reader and loses no message" {
 }
 
 test "websocket: a peer cannot send much more than recv takes" {
-    try run(
+    try run(patient ++
         \\# Sends 48 messages of 1 MiB as fast as the socket takes them.
         \\proc flood {ch} {
         \\    fconfigure $ch -blocking 0 -buffering none
@@ -692,18 +721,21 @@ test "websocket: a peer cannot send much more than recv takes" {
         \\}
         \\rawsrv flood
         \\set c [ztcl::websocket connect ws://127.0.0.1:$port/ -maxmessage 2000000]
-        \\# Until the server sends no more for 300 ms.
-        \\set last -1
-        \\while {$sent != $last} {
-        \\    set last $sent
-        \\    after 300 {set ::go 1}
-        \\    vwait ::go
+        \\# The client holds its limit, the message that went over it, and the
+        \\# rest of one read at most. The count of messages that the server
+        \\# sent says less: the buffers of the two sockets hold 5 to 13 of them
+        \\# on one computer, and up to 36 MB with the limits of its kernel.
+        \\full $c 40
+        \\set held {}
+        \\foreach i {1 2} {
+        \\    update
+        \\    lappend held [expr {[set ${c}(queued)] + [string length [set ${c}(buf)]]}]
         \\}
-        \\# The buffers of the two sockets have some MiB too.
-        \\set out [expr {$sent < 40}]
+        \\lassign $held a b
+        \\set out [expr {$a == $b && $a <= 2000000 + 1048640 + 262144}]
         \\set n 0
         \\while {$n < 48} {
-        \\    lassign [ztcl::websocket recv $c] type data
+        \\    lassign [take $c] type data
         \\    if {$type ne "binary" || [string length $data] != 1048576} break
         \\    incr n
         \\}
