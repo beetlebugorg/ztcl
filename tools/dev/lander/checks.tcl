@@ -121,6 +121,46 @@ dev::lander::rule identity * {
     return ""
 }
 
+# A title in which code speaks (Jeremy, 2026-12-25: "AI speak in commits.
+# Let's make sure this never happens. Code doesn't speak."). The same list
+# is in keys/commit-title of beetlebugorg-agent, the commit-msg hook of each
+# agent: a change here goes there too.
+namespace eval dev::lander {
+    variable titleFirst {say tell speak ask answer give let know want promise}
+    variable titleVerbs {says tells speaks knows wants thinks decides}
+    # A commit written before this day passes: it is signed, and nobody
+    # writes it anew, so the branches that waited on the day of the rule land.
+    variable titleSince 2026-12-26
+}
+
+# Why TITLE makes the code speak, or "" when it does not. A merge passes.
+proc dev::lander::titleFault {title} {
+    variable titleFirst
+    variable titleVerbs
+    if {[regexp {^Merge( |$)} $title]} { return "" }
+    set first [lindex [split [string trim $title]] 0]
+    if {[string tolower $first] in $titleFirst} { return "it begins with \"$first\"" }
+    set words [regexp -all -inline {[a-z]+} [string tolower $title]]
+    foreach w $titleVerbs {
+        if {$w in $words} { return "a program \"$w\" in it" }
+    }
+    return ""
+}
+
+dev::lander::rule title * {
+    variable titleSince
+    set since [clock scan $titleSince -format %Y-%m-%d -timezone :UTC]
+    foreach l [split [git $c log --no-merges "--format=%h%x09%at%x09%s" [range $c]] \n] {
+        lassign [split $l \t] sha at title
+        if {$sha eq "" || $at < $since} continue
+        set why [titleFault $title]
+        if {$why ne ""} {
+            return "the title of $sha makes the code speak: $why. Begin with Fix, Add, Remove, Show, Mark, Speed up, Move, Test, or Document, and write what a person meets"
+        }
+    }
+    return ""
+}
+
 dev::lander::rule cache * {
     foreach f [files $c AM] {
         if {[regexp {(^|/)(\.zig-cache|zig-cache|zig-out|\.zig-global-cache)(/|$)} $f]} { return "adds a cache or zig-out" }
