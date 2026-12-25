@@ -108,9 +108,9 @@ fn gone(it: *Interp, c: *interp.Command) void {
 }
 
 fn decoderCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    const name = try it.str(argv[0]);
-    const self = it.findCommand(name) orelse return it.fail("invalid command name \"{s}\"", .{name});
-    const d: *Decoder = @ptrCast(@alignCast(self.ctx orelse return it.fail("invalid command name \"{s}\"", .{name})));
+    const self = try it.selfCommand(argv);
+    const ctx = if (self) |c| c.ctx else null;
+    const d: *Decoder = @ptrCast(@alignCast(ctx orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])})));
     if (argv.len < 2) return it.wrongArgs("DECODER feed|flush|delete ?bytes?");
     const sub = try it.str(argv[1]);
     if (std.mem.eql(u8, sub, "feed")) {
