@@ -522,6 +522,7 @@ foreach {why want} {
     "src/heap.zig has 2162 lines, more than 2136: split it by concern (docs/dev/architecture.md)" "src/heap.zig has 2162 lines, more than 2136: split it by concern (docs/dev/architecture.md)"
     "frozen: no" ""
     "docs run pending" ""
+    "docs run failed twice on check/x: no new run until a new tip of x" "docs run failed twice on check/x: no new run until a new tip of x"
     "the merge failed" ""
     "GitHub gives no answer" ""
     "the merge 0123456789 of GitHub has other parents" "the merge 0123456789 of GitHub has other parents"

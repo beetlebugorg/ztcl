@@ -400,6 +400,7 @@ proc dev::lander::publicWhy {why} {
         "the merge * of GitHub has *" *
         "a commit has no valid signature: *" *
         "zig fmt did not run" ""
+        "docs run failed twice on *" *
         "docs run failed on *" *
         "docs run *" ""
         "push of check/*" ""
