@@ -196,6 +196,11 @@ fn begin(init: std.process.Init.Minimal) void {
     testing.allocator_instance = .init(std.heap.page_allocator, .{
         .canary = 0xc3a701ba,
         .check_write_after_free = true,
+        // Each allocation keeps the call stack, for the report of a leak. On
+        // macOS Zig finds the frames with the DWARF data of the program, and
+        // the tests take minutes more (#2652). A leak still fails the test
+        // there. Run the test on Linux to see the place.
+        .stack_trace_frames = if (builtin.os.tag.isDarwin()) 0 else 7,
     });
     testing.io_instance = .init(testing.allocator, .{
         .argv0 = .init(init.args),
