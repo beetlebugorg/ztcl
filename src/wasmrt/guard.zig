@@ -1,6 +1,9 @@
 //! Guard pages for the linear memories of WebAssembly. The embedder
-//! turns them on for the process with `enable`. They are off by default:
-//! a library installs no signal handler unless its embedder asks.
+//! turns them on for the process with `enable`, or with `want` at the
+//! first memory that can have them. They are off by default: a library
+//! installs no signal handler unless its embedder asks. A program that
+//! only wants them has no handler and no region for the code of the wasm
+//! JIT before it makes such a memory.
 //!
 //! With guard pages on, a memory of 32-bit addresses and pages of 64 KiB
 //! is the start of a reservation of 8 GiB (`span`). Only the pages of
@@ -44,6 +47,7 @@ pub const supported = jit.supported and (os == .linux or (os == .macos and arch 
 pub const span: usize = 8 << 30;
 
 var on = std.atomic.Value(bool).init(false);
+var wanted = std.atomic.Value(bool).init(false);
 var enable_lock: std.atomic.Mutex = .unlocked;
 var code_lo: usize = 0;
 var code_hi: usize = 0;
@@ -54,6 +58,25 @@ var old_bus: posix.Sigaction = undefined;
 pub fn active() bool {
     if (comptime !supported) return false;
     return on.load(.acquire);
+}
+
+/// Turns on guard pages later: at the first memory that can have them.
+pub fn want() void {
+    if (comptime !supported) return;
+    wanted.store(true, .release);
+}
+
+/// True when a new memory gets guard pages. After `want`, the first call
+/// turns them on. When the system refuses, no later call asks again, and
+/// each memory gets bounds checks.
+pub fn ready() bool {
+    if (comptime !supported) return false;
+    if (on.load(.acquire)) return true;
+    // Another thread can have turned them on between the two looks.
+    if (!wanted.load(.acquire)) return on.load(.acquire);
+    const ok = enable();
+    wanted.store(false, .release);
+    return ok;
 }
 
 /// Turns on guard pages for the process: installs the fault handler.

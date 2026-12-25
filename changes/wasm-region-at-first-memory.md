@@ -1,0 +1,2 @@
+<!-- area: Security -->
+- **A program has no region for the code of WebAssembly before it uses WebAssembly.** The `ztcl` program and each program of `ztcl build` reserved 1 GiB of addresses at the start, for guard pages. On arm64 macOS this was a `MAP_JIT` region, also in a program of `--aot`, which has none by its documentation. Now the first memory of WebAssembly turns the guard pages on. `wasmGuardPagesLater` does the same for an embedder in Zig.
