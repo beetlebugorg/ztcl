@@ -40,6 +40,7 @@
 .sidebar details.cmd-area details.cmd-ns li > a { padding-left: 50px; }
 .sidebar details.cmd-ns details.cmd-ns > summary { padding-left: 50px; }
 .sidebar details.cmd-area details.cmd-ns details.cmd-ns li > a { padding-left: 64px; }
+
 /* The colors of code: the classes that Flight Manual gives to the parts of
    a code block. */
 :root {
@@ -48,7 +49,7 @@
   --tok-k: #a5350d;
   --tok-n: #8a4b00;
   --tok-v: #6b3a6e;
-  --tok-p: #1f4f8f;
+  --tok-p: #7a3b1f;
   --tok-f: #1f4f8f;
   --tok-t: #0f5f5c;
   --tok-a: #2f6318;
@@ -61,7 +62,7 @@
     --tok-k: #f59e6c;
     --tok-n: #e8bc74;
     --tok-v: #d6a8d8;
-    --tok-p: #9dc1f2;
+    --tok-p: #e3b39a;
     --tok-f: #9dc1f2;
     --tok-t: #86cfc6;
     --tok-a: #a3d184;
@@ -74,7 +75,7 @@
   --tok-k: #f59e6c;
   --tok-n: #e8bc74;
   --tok-v: #d6a8d8;
-  --tok-p: #9dc1f2;
+  --tok-p: #e3b39a;
   --tok-f: #9dc1f2;
   --tok-t: #86cfc6;
   --tok-a: #a3d184;
@@ -90,3 +91,5 @@
 .tok-t { color: var(--tok-t); }
 .tok-a { color: var(--tok-a); }
 .tok-d { color: var(--tok-d); }
+/* The prompt of a session: soft, and not in a copy of the commands. */
+.tok-q { color: var(--tok-c); -webkit-user-select: none; user-select: none; }
