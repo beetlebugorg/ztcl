@@ -377,6 +377,8 @@ check cli-table core {
     dev::write $d/open.tcl {close [open open.tcl]}
     prog -dir $d $z build -o $d/closed open.tcl
     prog -dir $d $z build --allow file,channels -o $d/opened open.tcl
+    prog -dir $d $z build --allow channels -o $d/half open.tcl
+    prog -dir $d $z build --allow channels --root . -o $d/rooted open.tcl
     set x [expr {[file exists $d/closed.exe] ? ".exe" : ""}]
     foreach {words code pattern} [list \
         [list $z exit.tcl] 1 "*\n  exit needs the option --tclsh *" \
@@ -385,6 +387,8 @@ check cli-table core {
         [list $z --allow env env.tcl] 0 "" \
         [list ./closed$x] 1 "*\n  a file outside the program needs the capability channels: build the program with --allow file,channels" \
         [list ./opened$x] 0 "" \
+        [list ./half$x] 1 "the embedder gave no root folder*\n  a file outside the program needs the capability file: build the program with --allow file,channels" \
+        [list ./rooted$x] 0 "" \
     ] {
         set r [prog -dir $d {*}$words]
         set text [string trim "[dict get $r out]\n[dict get $r err]"]
