@@ -300,6 +300,8 @@ test {
     _ = @import("proctmpl_tests.zig");
     _ = @import("chancompat_tests.zig");
     _ = @import("linux_tests.zig");
+    _ = @import("service.zig");
+    _ = @import("service_tests.zig");
     _ = @import("screen/tests.zig");
     _ = @import("udp_tests.zig");
     _ = @import("screen/png.zig");

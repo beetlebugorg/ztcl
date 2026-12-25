@@ -128,6 +128,8 @@ The servers of the client are the `nameserver` lines of `/etc/resolv.conf` (the 
 
 `linux` adds `ztcl::linux::dbus call`, `ztcl::linux::settings read`, and `ztcl::linux::screenshot` on Linux: calls on the D-Bus session bus and the system bus, and the Settings and Screenshot portals of the desktop, with no library of the host. A call reaches each service of the bus, so an embedder gives `linux` only to a script that it trusts with them. See [`ztcl::linux`](modules/linux.md).
 
+`service` adds `ztcl::service notify` and `ztcl::service watchdog`: messages of a service to systemd, such as `READY=1`, on the one socket that systemd gave to the process. See [`ztcl::service`](modules/service.md).
+
 `coroutine`, `yield`, `yieldto`, and `tailcall` are core commands. `coroutine` needs a stack switch, which exists for x86-64 Linux, arm64 macOS, and x86-64 Windows. On other targets, including WebAssembly, it gives an error.
 
 ## Differences from Tcl
