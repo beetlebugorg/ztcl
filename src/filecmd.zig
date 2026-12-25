@@ -640,13 +640,16 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         const srel = if (hit) |h| h.full else try fsroot.need(it, src);
         if (hit) |h| {
             if (vfs.kind(it, h) == .none) return it.failCode("POSIX ENOENT {no such file or directory}", "error {s} \"{s}\": no such file or directory", .{ verb, src });
-        } else switch (try fsroot.stat(it, srel)) {
+        } else switch (try fsroot.lstat(it, srel)) {
+            // A link is a source also when its target is missing, as in tclsh.
             .ok => {},
             .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error {s} \"{s}\": ", .{ verb, src })),
         }
         var drel = trel;
         if (into_dir and tailOf(srel).len > 0) drel = if (trel.len == 0) tailOf(srel) else try std.fmt.allocPrint(a, "{s}/{s}", .{ trel, tailOf(srel) });
-        const dinfo: ?fsroot.Info = switch (try fsroot.stat(it, drel)) {
+        // A link at the destination is there also when its target is
+        // missing, and it counts as a file, as in tclsh.
+        const dinfo: ?fsroot.Info = switch (try fsroot.lstat(it, drel)) {
             .ok => |x| x,
             .err => null,
         };
@@ -661,7 +664,7 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         if (is_rename and hit == null and srel.len == 0) return it.failCode("POSIX EINVAL {invalid argument}", "error renaming \"{s}\" to \"{s}\": trying to rename a volume or move a directory into itself", .{ src, shown });
         // A folder over a file, or a file over a folder, as tclsh words it.
         if (dinfo) |d| if (hit == null) {
-            const sdir = switch (try fsroot.stat(it, srel)) {
+            const sdir = switch (try fsroot.lstat(it, srel)) {
                 .ok => |x| fsroot.isDir(x.mode),
                 .err => false,
             };
@@ -687,6 +690,9 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
                 };
                 if (!up_ok) return it.failCode("POSIX ENOENT {no such file or directory}", "error copying \"{s}\" to \"{s}\": no such file or directory", .{ src, shown });
             }
+            // With -force the copy takes the place of a link, and the
+            // target of the link stays as it is.
+            if (dinfo) |d| if (fsroot.isLink(d.mode)) try removeName(it, drel, false, true, src);
             try copyTree(it, srel, drel, src, target);
             continue;
         }
@@ -750,8 +756,9 @@ const file_subs9 = [_][]const u8{ "atime", "attributes", "channels", "copy", "de
 
 /// The home folder of `user`, or of the current user for an empty name,
 /// as `file home` of Tcl 9 gives it. In host mode the current user has
-/// `$env(HOME)` and another user has the folder of `/etc/passwd`. In the
-/// root folder the home folder of the current user is `/`.
+/// `$env(HOME)` and another user has the folder of `/etc/passwd`, or of
+/// the user list of macOS. In the root folder the home folder of the
+/// current user is `/`.
 fn homeOf(it: *Interp, user: []const u8) Error![]const u8 {
     if (user.len == 0) {
         if (!it.fs.host) {
@@ -787,6 +794,7 @@ fn homeOf(it: *Interp, user: []const u8) Error![]const u8 {
     }
     if (it.fs.host and !on_win) {
         if (try passwdHome(it, user, 0)) |h| return h;
+        if (try fileattr.macHome(it, user)) |h| return h;
     }
     return it.failCode("TCL VALUE PATH NOUSER", "user \"{s}\" doesn't exist", .{user});
 }
