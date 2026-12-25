@@ -212,6 +212,38 @@ test "an unset global variable leaves no entry, unless a link or a declaration n
     )));
 }
 
+test "an unset traced global variable leaves no entry, unless a trace of it runs" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set ::t 0; set ::i 0; set ::log 0; set ::warm 1; unset ::warm");
+    const before = it.global.vars.items.len;
+    // A new name each time: a scalar and an array, a trace of each kind,
+    // and an unset from the top level and from a proc.
+    _ = try it.eval(
+        \\proc cb {args} { incr ::log }
+        \\proc mk {i} { set ::p$i 1; trace add variable ::p$i {read write unset} cb; unset ::p$i }
+        \\for {set i 0} {$i < 300} {incr i} {
+        \\    set g$i 1; trace add variable g$i write cb; unset g$i
+        \\    set a${i}(x) 1; trace add variable a$i {write unset} cb; unset a$i
+        \\    mk $i
+        \\}
+    );
+    try std.testing.expectEqualStrings("600", try it.str(try it.eval("set ::log")));
+    try std.testing.expect(it.global.vars.items.len <= before);
+    try std.testing.expectEqual(@as(usize, 0), it.traces.vars);
+    // A trace that unsets its variable and sets it again: the command that
+    // wrote gives the new value. An unset trace can set the variable again.
+    // A link keeps the variable.
+    try std.testing.expectEqualStrings("5 5 back 7", try it.str(try it.eval(
+        \\set x 0; trace add variable x write {unset x; set x 5;#}
+        \\set r [list [set x 1] $x]
+        \\set u 1; trace add variable u unset {set u back;#}; unset u; lappend r $u
+        \\proc up {} { upvar #0 l v; unset ::l; set v 7; set ::l }
+        \\set l 1; trace add variable l write cb; lappend r [up]
+    )));
+}
+
 test "an unset of a traced array kills the links to its elements (#2383)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

@@ -79,6 +79,16 @@ pub fn runs(it: *Interp, d: Generation, now: []const u8, entry: ?*ns.Dying) bool
     return false;
 }
 
+/// True when `space`, the namespace of a frame, is an ended one. The address
+/// of the name tells it from a new namespace of the same name.
+pub fn isEnded(it: *const Interp, space: []const u8) bool {
+    for (it.spaces.dying.items) |d| {
+        if (d.name.ptr == space.ptr) return true;
+        for (d.names) |n| if (n.ptr == space.ptr) return true;
+    }
+    return false;
+}
+
 /// The count of the waiting coroutines that `runs` looked at, for a test.
 threadlocal var looks: usize = 0;
 

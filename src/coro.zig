@@ -102,8 +102,6 @@ pub const Coro = struct {
     /// the coroutine and cannot be left, such as the compare command of
     /// `lsort`. `yield` in one of them is an error, as in Tcl.
     held: u32 = 0,
-    /// `Interp.spaces.deletes` at the start.
-    deletes_at_start: u64 = 0,
     /// The command that suspended the coroutine: `yield` or `yieldto`.
     suspended_by: []const u8 = "yield",
     /// The commands of `coroinject`, last first. Each runs at the next
@@ -642,7 +640,6 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .it = it,
         .words = try a.dupe(Value, argv[2..]),
         .site = cmd,
-        .deletes_at_start = it.spaces.deletes,
         .saved = .{
             .frame = &it.global,
             .ns = "",
@@ -814,9 +811,7 @@ fn cmdYield(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdYieldTo(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("yieldto command ?arg ...?");
     const c = it.coro orelse return it.failCode("TCL COROUTINE ILLEGAL_YIELD", "yieldto can only be called in a coroutine", .{});
-    if (it.spaces.gone.get(it.ns)) |at| {
-        if (at > c.deletes_at_start) return it.fail("yieldto called in deleted namespace", .{});
-    }
+    if (@import("nsended.zig").isEnded(it, it.ns)) return it.fail("yieldto called in deleted namespace", .{});
     try canSuspend(it, c);
     const words = try it.alloc().dupe(Value, argv[1..]);
     words[0] = try qualified(it, words[0]);

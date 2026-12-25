@@ -883,3 +883,27 @@ test "a declared variable that the body does not name links at the first lookup 
     );
     try std.testing.expectEqualStrings("1 2 30 4 2 {a b c d} {} 1 w 2 5", try it.str(got));
 }
+
+test "a destroyed object leaves no memory in the interpreter" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A plain object, one with a variable, and one with a command in its
+    // namespace, which takes the general path of `namespace delete`.
+    _ = try it.eval(
+        \\oo::class create C { method m {} {} }
+        \\oo::class create V { variable v; constructor {} { set v 1 } }
+        \\oo::class create P { constructor {} { proc [self namespace]::p {} {} } }
+        \\proc round {} { for {set i 0} {$i < 700} {incr i} { [C new] destroy; [V new] destroy; [P new] destroy } }
+    );
+    // The live bytes after 1 and after 5 rounds. One kept name for each
+    // object is more than 200,000 bytes.
+    var used: [5]usize = undefined;
+    for (&used) |*u| {
+        _ = try it.eval("round");
+        scrubStack();
+        it.collect();
+        u.* = it.memUsed();
+    }
+    try std.testing.expect(used[4] < used[0] + 100_000);
+}

@@ -1130,7 +1130,6 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
             p.* = r.*.path;
         }
         it.spaces.deletes += 1;
-        for (drop.items) |i| try it.spaces.gone.put(a, try a.dupe(u8, it.spaces.names.keys()[i]), it.spaces.deletes);
         // The record of each namespace, with its exports, its path, and
         // its unknown handler, goes with it.
         for (drop.items) |i| it.setNsPath(it.spaces.names.values()[i], null);
@@ -1283,7 +1282,6 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     }
     try cmds.chargeEntries(it, 1 +| names.len +| n_own);
     it.spaces.deletes += 1;
-    try it.spaces.gone.put(a, try a.dupe(u8, key), it.spaces.deletes);
     it.setNsPath(it.spaces.names.values()[at], null);
     it.spaces.names.swapRemoveAt(at);
     if (std.mem.lastIndexOf(u8, space, "::")) |i| {
@@ -1923,4 +1921,21 @@ test "the deletes of objects with variables keep the index of the global frame s
     const room = g.index.capacity() - g.index.count();
     try std.testing.expect(g.removed <= room / 2);
     try std.testing.expect(g.index.capacity() < 4096);
+}
+
+test "a deleted namespace leaves no memory, also while a coroutine lives" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("proc round {n} {for {set i 0} {$i < 2000} {incr i} {namespace eval ::s$n.$i {}; namespace delete ::s$n.$i}}; proc w {} {yield; yield}");
+    if (@import("coro.zig").supported) _ = try it.eval("coroutine live w");
+    // The live bytes after 1 and after 5 rounds of new names. One kept name
+    // for each namespace is more than 200,000 bytes.
+    var used: [5]usize = undefined;
+    for (&used, 0..) |*u, n| {
+        _ = try it.eval(try std.fmt.allocPrint(it.alloc(), "round {d}", .{n}));
+        it.collect();
+        u.* = it.memUsed();
+    }
+    try std.testing.expect(used[4] < used[0] + 100_000);
 }

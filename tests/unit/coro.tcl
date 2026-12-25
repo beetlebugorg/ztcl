@@ -22,6 +22,9 @@ test {coroutines and tail calls/11} {set r {}; foreach k {0 1 2 3 4 5} {lappend 
 test {coroutines and tail calls/12} {proc a {} {return global}; namespace eval b {proc a {} {return local}}; namespace eval b {coroutine c a}} local -needs coro
 test {coroutines and tail calls/13} {proc a {} {info coroutine}; proc b {} {rename [info coroutine] {}; a}; coroutine c b} {} -needs coro
 test {coroutines and tail calls/14} {namespace eval q {}; proc q::b {} {yield 1; yieldto ::return -level 0 2}; coroutine c q::b; namespace delete q; namespace eval q {}; catch c m; set m} {yieldto called in deleted namespace} -needs coro
+# A name deleted and made again after the start of the coroutine: the new
+# namespace is not deleted, so yieldto runs in it, as in tclsh 8.6.14.
+test {yieldto runs in a new namespace with the name of a deleted one} {namespace eval b {}; proc q {} {yield; ::b::r}; coroutine c q; namespace delete b; namespace eval b {proc r {} {yieldto string cat fine}}; list [catch c m] $m} {0 fine} -needs coro
 test {coroutines and tail calls/15} {proc b {} {yield 1; yieldto ::return -level 0 2}; coroutine c b; c} 2 -needs coro
 test {coroutines and tail calls/16} {coroutine c apply {{} {foreach i {1 2} yield}}; set ::r none; tcl::unsupported::inject c set ::r done; c; set ::r} done -needs coro
 test {coroutines and tail calls/17} {coroutine c eval {yield; yield 1; yieldto string cat 2; ::tcl::unsupported::corotype [info coroutine]}; list [c] [tcl::unsupported::corotype c] [c] [tcl::unsupported::corotype c] [c]} {1 yield 2 yieldto active} -needs coro

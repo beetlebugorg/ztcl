@@ -168,7 +168,15 @@ pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
     it.dropElem();
     const name, const idx = splitName(full);
     const cell = try it.findVar(it.frame, name, false) orelse return false;
-    if (cell.v == .traced) return trace.unset(it, cell, name, idx);
+    if (cell.v == .traced) {
+        // An event that runs on the variable now still uses its cell, so
+        // the entry stays: a set in the trace after the unset must reach it.
+        const idle = idx == null and cell.v.traced.busy == null;
+        const existed = try trace.unset(it, cell, name, idx);
+        // An unset trace can set the variable again.
+        if (idle and cell.v == .undef) try it.dropGlobal(name, cell);
+        return existed;
+    }
     if (cell.v == .elem) {
         const e = cell.v.elem;
         if (e.array.v == .traced) {
