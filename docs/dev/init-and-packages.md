@@ -380,6 +380,7 @@ The choice is the second form, a superset of the approved dict. The reader uses 
 | `net` | app, tool | The network policy of `socket`, as `--net`. Default `loopback`. |
 | `limits` | app, tool | A dict of `compute`, `mem`, and `threads`, as the flags of the `ztcl` program. |
 | `tests` | each | The folder of the tests. Default `tests`. |
+| `test_allow` | app, tool, library | The capabilities of the tests of `ztcl test`, with the names of `--allow`. Default none. The key `allow` gives the tests no capability. |
 | `icon` | app | A square PNG of 1,024 pixels or less. |
 | `targets` | app, tool | A dict of a platform to a dict of its settings: below. |
 | `requires` | each | A dict of an import path to a version: [dependencies](#3-dependencies). |
@@ -485,7 +486,7 @@ The hash `z1:` is the SHA-256 of a summary, in base64. The summary has one line 
 | `ztcl deps why PATH` | Gives the chain of requirements from the project to the package. |
 | `ztcl deps caps` | Gives each capability that the dependencies declare, with the packages of each one, and the capabilities of `allow` that no dependency and no script of the project uses. |
 | `ztcl run [--ios\|--android] [ARGS]` | Runs `main` of the project with `allow`, `net`, `limits`, `tcl`, and the dependencies of the lock. `ztcl script.tcl` stays as it is today and reads no project file. |
-| `ztcl test [FILE...]` | Runs the files of `tests`, each in a new interpreter with no capability (or with the key `allow` of the tests: [open question 4](#8-open-questions)), with the dependencies of the lock. |
+| `ztcl test [--allow LIST] [FILE...]` | Runs the files of `tests`, each in a new interpreter with the capabilities of the key `test_allow` and of `--allow`, and with none by default ([open question 4](#8-open-questions)), with the dependencies of the lock. |
 
 ### Where fetched code lives
 
@@ -850,7 +851,7 @@ The commit has `ztcl.project` with `requires {github.com/beetlebugorg/ztcl-std/c
 1. **The file name.** `ztcl.project` (recommended), or `ztk.app` for apps and another name for the rest. Recommendation: `ztcl.project` for each kind, and a ztk PR that changes the native UI design.
 2. **The default platforms of `ztk init`.** `macos,windows,linux` (recommended: each host can bundle them and the tests run in CI), or `all`. Recommendation: the three desktops, and `--platforms all` for phones and the web.
 3. **A checksum database.** None at first (recommended), a log run by the project, or a mirror. Recommendation: none until users ask for it. The lock format allows one later.
-4. **The capabilities of tests.** Tests run with no capability (recommended, rule 2 of a good project), or with `allow` of the project. Recommendation: none, with a key `test-allow` for tests that need a capability.
+4. **The capabilities of tests.** Tests run with no capability (recommended, rule 2 of a good project), or with `allow` of the project. Recommendation: none, with a key `test-allow` for tests that need a capability. Decided (ztcl#1371): none by default, and the key `test_allow` and `ztcl test --allow LIST` for tests that need a capability. The key has an underscore, as `read_only` and `exec_env` have.
 5. **`interp alias` in the same interpreter.** Seven of the tested tcllib modules need it, and today it needs the capability `interp`. Recommendation: allow `interp alias {} NAME {} TARGET` with no capability, as a separate ztcl issue, because it reaches no host resource and no child.
 6. **An update of a project to a new template.** No command (recommended), or `ztcl init --upgrade` that writes only the files that do not exist. Recommendation: no command. The `made-by` key allows a later one.
 7. **tcllib in `ztcl-std`.** Options A, B, or C of [section 6](#the-license-of-tcllib). Recommendation: C, with the modules that run today carried as they are, under their license.
