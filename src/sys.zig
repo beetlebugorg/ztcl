@@ -538,7 +538,8 @@ pub fn readFile(fd: Fd, buf: []u8) FileRead {
 /// Writes a file for a caller that reports the host error itself.
 pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
     if (memfs.isMem(fd)) return memfs.writeFile(fd, buf);
-    if (comptime is_free) return .{ .err = .NOSYS };
+    // The library of the VBS enclave has the target UEFI.
+    if (comptime is_free or builtin.os.tag == .uefi) return .{ .err = .NOSYS };
     if (comptime is_win) return win.writeFile(fd, buf);
     if (comptime is_wasi) return wasi.writeFile(fd, buf);
     while (true) {
