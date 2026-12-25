@@ -27,6 +27,7 @@ A feature is a group of commands, a capability, a built-in module, or the JIT. `
 | `binary` | commands | `binary` |
 | `clock`, `interp`, `event`, `launch`, `exec`, `socket`, `thread`, `vm`, `meter`, `notify`, `watch`, `filesync`, `registry`, `credential`, `folder`, `keychain`, `defaults` | capability | The commands of the capability |
 | Each module, such as `json`, `tls`, `typeset`, `tensor`, and `c64` | module | The commands of the module |
+| `http`, `cookiejar`, `opt`, `safe`, `websocket`, `cdp`, `browser` | module | The packages in Tcl that come with ztcl. The first four are packages of Tcl, and the others are the `ztcl::` packages of the same name |
 | `jit` | engine | The JIT compiler |
 
 The rules:
@@ -35,6 +36,7 @@ The rules:
 - A feature of the commands kind or the capability kind stays when the scan sees one of its commands or options.
 - A module stays when a `package require` names it or an alias of it, or when the scan sees one of its commands.
 - The scan reads the script of each package that comes with ztcl and that a script requires, such as `http`. So a program with `http` keeps `event`, `socket`, and `tls`.
+- `http`, `websocket`, `cdp`, and `browser` are in the runtime only when `socket` is in it too, and `safe` only when `interp` is.
 - The JIT stays, unless `--no-jit` is on.
 - A feature that a feature in the build needs stays too: `tls` needs `socket`.
 
@@ -144,7 +146,7 @@ It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it
 
 ## Sizes and start times
 
-The numbers of this section are from 2026-11-27. On 2026-12-25, hello world is 3,340,689 bytes, and a program that reads a page with `http` is 4,104,637 bytes.
+The numbers of this section are from 2026-11-27. On 2026-12-25, hello world is 2,877,898 bytes, and a program that reads a page with `http` is 4,104,637 bytes.
 
 The native sizes are of x86-64 Linux, with the runtime of `zig build app-runtime` (ReleaseSmall, stripped). The full runtime is the same build with no `-Ddrop`: 3,086,624 bytes. With each feature dropped, the runtime is 1,101,480 bytes. The start time is the mean of 300 runs of `perf stat -r 300`, on a computer with other work on it.
 
