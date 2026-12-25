@@ -39,6 +39,7 @@ const event = @import("event.zig");
 const chanout = @import("chanout.zig");
 const flushFull = chanout.flushFull;
 const flushOut = chanout.flushOut;
+const flushes = chanout.flushes;
 const flushForRead = chanout.flushForRead;
 const writeWaiting = chanout.writeWaiting;
 pub const flushChannel = chanout.flushOut;
@@ -125,6 +126,12 @@ pub const Channel = struct {
     /// `flushOut` drops them when they are half of the buffer, so a long
     /// queue moves each byte about one time. `waiting` gives the rest.
     wpos: usize = 0,
+    /// The close runs: an error of the last write is only its reason, as in
+    /// Tcl ("no space left on device"), with no "error writing" before it.
+    closing: bool = false,
+    /// A flush could not write all. The event loop goes on with it. Output
+    /// that is only in the buffer, with no flush, stays there, as in Tcl.
+    stuck: bool = false,
     /// The bytes that a layer writes now, while its handler runs.
     in_write: []const u8 = "",
     at_eof: bool = false,
@@ -1290,14 +1297,24 @@ fn settleEncoding(it: *Interp, c: *Channel) Error!void {
 /// Before a write to a file that has read ahead, the file goes back to
 /// the place of the script and the read buffer empties, as in Tcl: after
 /// `gets` on a file of `r+`, `puts` writes after the line and not at the
-/// end of the bytes read ahead.
-fn dropReadAhead(c: *Channel) void {
-    if (c.kind != .file or c.mem or c.drv != null or c.filter != null or !c.readable) return;
+/// end of the bytes read ahead. A driver that can seek goes back too: a
+/// channel of `chan create`, and one of a C package. A transform of
+/// `chan push` clears what it holds, as with `seek`.
+fn dropReadAhead(it: *Interp, c: *Channel) Error!void {
     const back = c.rbuf.items.len - c.rpos + c.eof_drop;
-    if (back == 0) return;
-    switch (sys.seek(c.fd, -@as(i64, @intCast(back)), 1)) {
-        .at => {},
-        .err => return,
+    if (back == 0 or !c.readable or xform_mod.noPlace(c)) return;
+    if (c.drv) |d| {
+        if (!d.seeks) return;
+        try xform_mod.clearAll(it, c);
+        // The write goes on when the driver cannot go back, as in Tcl.
+        _ = d.vt.seek(d, it, -@as(i64, @intCast(back)), 1) catch |e| if (e != error.TclError) return e;
+    } else {
+        if (c.kind != .file or c.mem or (c.filter != null and c.xform == null)) return;
+        try xform_mod.clearAll(it, c);
+        switch (sys.seek(c.fd, -@as(i64, @intCast(back)), 1)) {
+            .at => {},
+            .err => return,
+        }
     }
     c.rbuf.clearRetainingCapacity();
     c.rpos = 0;
@@ -1308,7 +1325,7 @@ fn dropReadAhead(c: *Channel) void {
 
 fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{c.name});
-    dropReadAhead(c);
+    try dropReadAhead(it, c);
     if (c.lazy_enc) try settleEncoding(it, c);
     const a = it.alloc();
     const before = c.wbuf.items.len;
@@ -1363,7 +1380,7 @@ fn rawOut(it: *Interp, c: *Channel) Error!bool {
 
 /// Writes bytes to a channel with `rawOut`.
 fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!void {
-    dropReadAhead(c);
+    try dropReadAhead(it, c);
     try c.wbuf.appendSlice(it.alloc(), data);
     if (newline) try c.wbuf.append(it.alloc(), '\n');
     const line = eql(c.buffering, "line") and (newline or std.mem.indexOfScalar(u8, data, '\n') != null);
@@ -1741,6 +1758,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     // The close writes the output that waits.
     const waited = if (c.drv) |d| d.waits else false;
     if (waited) c.drv.?.waits = false;
+    c.closing = true;
     const w = flushOut(it, c);
     if (waited) if (c.drv) |d| d.vt.rewatch(d, it) catch {};
     if (r) |_| {
@@ -2032,8 +2050,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     if (c.dns_job != null) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
     const h = c.on(it);
     const r = h.read != null;
-    const pending = c.wbuf.items.len > 0 and !c.blocking;
-    const w = h.write != null or c.connecting or pending;
+    const w = h.write != null or c.connecting or flushes(c);
     if (!r and !w) return null;
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
@@ -2093,7 +2110,7 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             c.fail = .{ .name = "EACCES", .text = "permission denied" };
         }
     }
-    if (can_write and c.wbuf.items.len > 0 and !c.blocking) {
+    if (can_write and flushes(c)) {
         flushOut(it, c) catch {
             // A write after a failed connect: the error of the write.
             if (c.fail != null) c.late = notConn(it);
@@ -2103,12 +2120,12 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             closeChan(it, c) catch {};
             return true;
         }
-        if (c.wbuf.items.len == 0 and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
+        if (!flushes(c) and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
     // While output waits, there is no room for more: a `writable` script
     // that writes at each event would fill the memory.
-    const full = c.wbuf.items.len > 0 and !c.blocking;
+    const full = flushes(c);
     const first = c.on(it).write_first;
     for ([2]bool{ !first, first }) |readable| {
         if (!(if (readable) can_read else can_write and !full)) continue;
@@ -2145,8 +2162,7 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (script.len == 0) {
         try c.setHandler(it, readable, null);
         // The event loop still writes the output that waits.
-        const waits = c.wbuf.items.len > 0 and !c.blocking;
-        if (c.on(it).read == null and c.on(it).write == null and !c.connecting and !waits) event.unwatch(it, c.name);
+        if (c.on(it).read == null and c.on(it).write == null and !c.connecting and !flushes(c)) event.unwatch(it, c.name);
     } else {
         try c.setHandler(it, readable, try it.alloc().dupe(u8, script));
         try event.watch(it, c.name);

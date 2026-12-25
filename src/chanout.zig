@@ -5,7 +5,8 @@
 //! (`flushOut`) writes it. A channel with `-blocking 0` can take only a
 //! part: then `wpos` counts the bytes at the start of `wbuf` that are
 //! written, and the event loop calls `flushOut` again when there is room.
-//! `Channel.waiting` gives the rest, so each reader of the queue leaves out
+//! `stuck` says that a flush could not write all: output with no flush stays
+//! in the buffer, as in Tcl. `Channel.waiting` gives the rest, so each reader of the queue leaves out
 //! the written bytes. They leave the buffer when they are half of it
 //! (`dropWritten`), so a long queue moves each byte about one time. After a
 //! whole write and after an error, `dropOut` empties the two together.
@@ -42,7 +43,14 @@ pub fn flushFull(it: *Interp, c: *Channel) Error!void {
     const len = c.waiting().len;
     // A UDP channel sends its buffer as one datagram at the flush.
     if (len < bs or c.kind == .udp) return;
-    if (c.filter) |f| if (!c.connecting and c.fail == null) return flushLayer(it, c, f, false);
+    // A flush that goes on takes the new bytes too, as in tclsh. Else a write
+    // of the whole buffers would end it, and leave flushed bytes behind.
+    if (c.stuck) return flushOut(it, c);
+    if (c.filter) |f| if (!c.connecting and c.fail == null) {
+        try flushLayer(it, c, f, false);
+        c.stuck = c.wbuf.items.len >= bs;
+        return;
+    };
     const n = c.wpos + len - len % bs;
     const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
     c.wbuf.items.len = n;
@@ -158,18 +166,23 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     settle(it, c);
     if (c.connecting) {
         // The data waits for the end of the connect.
+        c.stuck = true;
         try event.watch(it, c.name);
         return;
     }
     if (c.fail != null) {
         dropOut(c);
-        return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
+        return sysError(it, notConn(it), try whatOf(it, c));
     }
     if (c.kind == .udp) {
         defer dropOut(c);
         return @import("udp.zig").send(it, c, c.waiting());
     }
-    if (c.filter) |f| return flushLayer(it, c, f, true);
+    if (c.filter) |f| {
+        // Also after an error: a handler can have written more.
+        defer c.stuck = c.wbuf.items.len > 0;
+        return flushLayer(it, c, f, true);
+    }
     while (c.wpos < c.wbuf.items.len) {
         switch (sys.write(outFd(c), c.waiting())) {
             .n => |n| {
@@ -181,6 +194,7 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
                     // The rest stays in the buffer. The event loop
                     // writes it when the peer has room.
                     if (c.wpos >= c.wbuf.items.len / 2) dropWritten(c);
+                    c.stuck = true;
                     try event.watch(it, c.name);
                     return;
                 }
@@ -189,11 +203,21 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
             },
             .err => |f| {
                 dropOut(c);
-                return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
+                return sysError(it, f, try whatOf(it, c));
             },
         }
     }
     dropOut(c);
+}
+
+/// The event loop has output of a flush to write.
+pub fn flushes(c: *const Channel) bool {
+    return c.stuck and !c.blocking and c.wbuf.items.len > 0;
+}
+
+/// The words before the reason of a failed write.
+fn whatOf(it: *Interp, c: *const Channel) Error![]const u8 {
+    return if (c.closing) "" else std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name});
 }
 
 /// Takes the bytes that the descriptor has out of the output buffer.
@@ -209,6 +233,7 @@ fn dropWritten(c: *Channel) void {
 fn dropOut(c: *Channel) void {
     c.wbuf.clearRetainingCapacity();
     c.wpos = 0;
+    c.stuck = false;
 }
 
 /// Writes the output before a read of the same channel, when the channel
