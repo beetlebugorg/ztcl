@@ -52,6 +52,8 @@ pub const modules: []const mods.Module = &.{.{
 
 fn install(it: *Interp) Error!void {
     try it.register("ztcl::fetch::sha256", cmdSha256);
+    // Only fetch.tcl calls the next two: the ensemble has no word for them,
+    // so the reference has none.
     try it.register("ztcl::fetch::Move", cmdMove);
     try it.register("ztcl::fetch::Unpack", cmdUnpack);
 }
