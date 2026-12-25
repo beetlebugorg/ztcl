@@ -378,6 +378,8 @@ test {
     if (@import("build_options").mod_html) _ = @import("html/cmd_tests.zig");
     if (@import("build_options").mod_search) _ = @import("search/cmd_tests.zig");
     _ = @import("csv/index.zig");
+    _ = @import("keys/decoder.zig");
+    if (@import("build_options").mod_keys) _ = @import("keys/cmd_tests.zig");
     _ = @import("math9.zig");
     _ = @import("libm/libm.zig");
     _ = @import("wasmweb.zig");

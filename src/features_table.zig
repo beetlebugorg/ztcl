@@ -97,6 +97,7 @@ pub const table = [_]Feature{
     .{ .name = "tensor", .kind = .module, .commands = &.{ "ztcl::tensor", "ztcl::tensor::", "ztcl::train", "ztcl::train::" }, .packages = &.{ "ztcl::tensor", "ztcl::train" } },
     .{ .name = "speech", .kind = .module, .commands = &.{ "ztcl::speech", "ztcl::speech::" }, .packages = &.{"ztcl::speech"}, .needs = &.{"tensor"} },
     .{ .name = "template", .kind = .module, .commands = &.{ "ztcl::template", "ztcl::template::" }, .packages = &.{ "ztcl::template", "ztcl::template::rt" } },
+    .{ .name = "keys", .kind = .module, .commands = &.{ "ztcl::keys", "ztcl::keys::" }, .packages = &.{"ztcl::keys"} },
     .{ .name = "search", .kind = .module, .commands = &.{ "ztcl::search", "ztcl::search::" }, .packages = &.{"ztcl::search"} },
     .{ .name = "udp", .kind = .module, .commands = &.{ "udp_open", "udp_conf" }, .packages = &.{"udp"}, .needs = &.{"socket"} },
     .{ .name = "dns", .kind = .module, .commands = &.{ "ztcl::dns", "ztcl::dns::" }, .packages = &.{"ztcl::dns"}, .needs = &.{"socket"} },

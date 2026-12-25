@@ -6,7 +6,6 @@
 
 test {
     _ = @import("text.zig");
-    _ = @import("keys.zig");
     _ = @import("history.zig");
     _ = @import("editor.zig");
     _ = @import("highlight.zig");
