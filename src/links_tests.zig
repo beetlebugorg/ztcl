@@ -69,7 +69,9 @@ test "host mode follows a symbolic link to a folder in stat and mkdir, and the r
     // folder `out` and its file stay.
     try std.testing.expectEqualStrings("0 1 0", try it.str(try it.eval("file mkdir out tree; close [open out/keep.txt w]; file link -symbolic tree/to-out [file join $d out]; file link -symbolic tree/dangling [file join $d out keep.txt]; file delete -force tree; set r [list [file exists tree] [file exists out/keep.txt]]; file link -symbolic one out; file delete one; lappend r [file exists one]")));
     // The root folder follows no link.
-    _ = try it.eval("cd $d/../..");
+    // By its name, and not with `..`: .zig-cache can be a link to a shared
+    // cache, and a `..` after a link counts from the target (4e8a3485).
+    _ = try it.eval("cd [file dirname [file dirname $d]]");
     try std.testing.expectEqualStrings(top, try it.str(try it.eval("pwd")));
     try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-follow-test"));
     try std.testing.expectEqualStrings("0 link", try it.str(try it.eval("file lstat lnk l; list [file isdirectory lnk] $l(type)")));

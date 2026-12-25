@@ -512,8 +512,12 @@ fn initScript(it: *Interp, child: *Interp) Error!void {
 /// The visible commands of a safe interpreter of Tcl 8.6 that a
 /// capability of ztcl gives (`interp create -safe; info commands`).
 pub const tcl_visible = std.StaticStringMap(void).initComptime(.{
-    .{"chan"},  .{"close"}, .{"eof"}, .{"fblocked"}, .{"fcopy"}, .{"flush"}, .{"gets"},   .{"read"},  .{"seek"},      .{"tell"},
-    .{"clock"}, .{"time"},  .{"pid"}, .{"interp"},   .{"after"}, .{"timer"}, .{"update"}, .{"vwait"}, .{"fileevent"}, .{"package"},
+    .{"chan"},                    .{"close"},                 .{"eof"},              .{"fblocked"},          .{"fcopy"},                   .{"flush"},            .{"gets"},                          .{"read"},           .{"seek"},           .{"tell"},
+    .{"clock"},                   .{"time"},                  .{"pid"},              .{"interp"},            .{"after"},                   .{"timer"},            .{"update"},                        .{"vwait"},          .{"fileevent"},      .{"package"},
+    // The package msgcat, which a safe interpreter of Tcl can load. Its
+    // script is Tcl only, and runs with the commands of the child (ztcl#2634).
+    .{"msgcat::mc"},              .{"msgcat::mcexists"},      .{"msgcat::mcflmset"}, .{"msgcat::mcflset"},   .{"msgcat::mcload"},          .{"msgcat::mclocale"}, .{"msgcat::mcloadedlocales"},       .{"msgcat::mcmax"},  .{"msgcat::mcmset"}, .{"msgcat::mcpackageconfig"},
+    .{"msgcat::mcpackagelocale"}, .{"msgcat::mcpreferences"}, .{"msgcat::mcset"},    .{"msgcat::mcunknown"}, .{"msgcat::mcforgetpackage"}, .{"msgcat::mcn"},      .{"msgcat::mcpackagenamespaceget"}, .{"msgcat::mcutil"},
 });
 
 /// The hidden commands of a safe interpreter of Tcl 8.6
@@ -657,6 +661,11 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64, listed: ?u64) Error!void
         }
         const words = [_]Value{ .{ .str = "rename" }, .{ .str = try std.mem.concat(a, u8, &.{ "::", key }) }, .{ .str = "" } };
         _ = child.callWords(&words) catch |e| try keepGoing(child, e);
+    }
+    // Where the commands of msgcat are hidden (`safe_strict`), the child
+    // does not say that it has the package (ztcl#2634).
+    if (child.commands.get("msgcat::mc") == null) {
+        _ = child.eval("if {[llength [info commands ::package]]} {catch {::package forget msgcat}}") catch |e| try keepGoing(child, e);
     }
     if (!strict) {
         if (child.hidden.get("file")) |f| {
