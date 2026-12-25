@@ -255,6 +255,21 @@ test "msgcat: package require with the small package, and the locale of the envi
     try std.testing.expectEqualStrings("Bonjour {3 files}", try it.str(try it.eval("list [msgcat::mc Hello] [msgcat::mc Files 3]")));
 }
 
+test "msgcat: with no clock there is no package, with the small and the full package" {
+    inline for (.{ 0, @backingInt(tcl.interp.Capability.package) }) |more| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.clock) | more);
+        if (it.findCommand("package") == null) return;
+        try it.deny(@backingInt(tcl.interp.Capability.clock));
+        try std.testing.expectEqualStrings("1 {can't find package msgcat} {}", try it.str(try it.eval("list [catch {package require msgcat} m] $m [package provide msgcat]")));
+        // The clock can come back, and msgcat with it.
+        try it.allow(@backingInt(tcl.interp.Capability.clock));
+        try std.testing.expectEqualStrings("1.6.1 c", try it.str(try it.eval("list [package require msgcat] [msgcat::mclocale]")));
+    }
+}
+
 test "msgcat runs its script at the first call of one of its commands" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

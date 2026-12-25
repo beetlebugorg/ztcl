@@ -11,6 +11,9 @@
 #   link, stay with one SKIP line each, also after a second pass, and the
 #   issue of the first one gets one comment with the reason;
 # - a branch that waits for a freeze to end gets no comment;
+# - the file waiting-REPO.txt names each branch that only its author can
+#   cure (no test, behind main), and no held tip or new tip;
+# - a new line of code in a test block that is there is a test;
 # - a branch whose commits are on main goes away with a GONE line;
 # - of two branches that each add a line to src/tests.zig at the same place,
 #   the first one lands, and the second one stays until its author rebases;
@@ -245,6 +248,27 @@ g $wc commit -q -m "Add a row\n\nNo-test: only the length"
 lassign [dev lander check t origin/hold/size0 work] rc out
 check "size: new row" [list $rc [string match "*the row of src/new.zig in file-size.tsv goes up from 2000 to 2001*" $out]] {1 1}
 
+# 0c. A new line of code in a test block that is already there is a test:
+# a new check. A comment there, or a line after the block, is none.
+g $wc checkout -q -B work origin/main
+wfile $wc/src/q.zig "const std = @import(\"std\");\n\npub fn q() u8 {\n    return 1;\n}\n\ntest \"q\" {\n    try std.testing.expect(q() == 1);\n}\n"
+g $wc add -A
+g $wc commit -q -m "Add q\n\nNo-test: the base of a test"
+g $wc push -q -f origin work:refs/heads/hold/tb0
+foreach {name inTest after rc0} {
+    check "    try std.testing.expect(q() != 0);\n" "" 0
+    comment "    // q is small\n" "" 1
+    after "" "\nconst r = 2;\n" 1
+} {
+    g $wc checkout -q -B work origin/hold/tb0
+    wfile $wc/src/q.zig "const std = @import(\"std\");\n\npub fn q() u8 {\n    return 2;\n}\n\ntest \"q\" {\n    try std.testing.expect(q() == 1);\n$inTest}\n$after"
+    wfile $wc/changes/q.md "Q.\n"
+    g $wc add -A
+    g $wc commit -q -m "Change q"
+    lassign [dev lander check t origin/hold/tb0 work] rc out
+    check "test block: $name" [list $rc [expr {$rc0 ? [string match "*no test*" $out] : 1}]] [list $rc0 1]
+}
+
 # A stand-in for gh writes the arguments of each call into a file. For
 # `gh run list` it prints the file ghrun: the state of a run of Docs.
 set ghlog [file join $tmp gh.log]
@@ -278,12 +302,24 @@ check "pass 1: only good lands, the imports wait" [list [onMain src/one.zig] [on
 check "pass 1: the branches that stay" [heads] {imp1 imp2 link notest}
 check "pass 1: one LANDED line" [llength [events LANDED]] 1
 check "pass 1: two SKIP lines" [llength [events SKIP]] 2
+# The branches that only their authors can cure: the workflow Land goes red
+# on them.
+proc waiting {} {
+    global tmp
+    set f [file join $tmp work waiting-t.txt]
+    if {![file exists $f]} { return - }
+    set fh [open $f]; set t [string trim [read $fh]]; close $fh
+    lsort [lmap l [split $t \n] {lindex [split $l :] 0}]
+}
+check "pass 1: the branches that wait for their authors" [waiting] {land/link land/notest}
+check "pass 1: the pass names them" [string match "*waits for its author: land/notest: no test*" $out] 1
 
 # The imports are now behind the new main: they do not land, and the lander
 # asks their authors to bring them onto main.
 lassign [dev lander once t] rc out
 check "pass 2: the imports stay behind main" [list [onMain src/one.zig] [heads]] {0 {imp1 imp2 link notest}}
 check "pass 2: a skip says to bring it onto the newest main" [expr {[llength [lsearch -all [events SKIP] *newest\ main*]] >= 1}] 1
+check "pass 2: a branch behind main waits for its author" [waiting] {land/imp1 land/imp2 land/link land/notest}
 if {$tcl_platform(platform) ne "windows"} {
     # A branch that cannot land gets one comment, on the issue its commit names.
     check "skip: one comment on the issue" [said 77] 1
@@ -490,6 +526,7 @@ foreach {why want} {
     "GitHub gives no answer" ""
     "the merge 0123456789 of GitHub has other parents" "the merge 0123456789 of GitHub has other parents"
     "conflict" "a conflict with main or with a branch before it in the queue: merge main into the branch, and sign that merge"
+    "`land/x` is not on the newest main: bring it on" "`land/x` is not on the newest main: bring it on"
 } {
     check "public: $why" [dev::lander::publicWhy $why] $want
 }
@@ -629,6 +666,7 @@ check "publish job: exit code" $rc 0
 check "publish job: the good tip lands" [onMain changes/k.md] 1
 check "publish job: the branches that stay" [heads] {job-held job-late job-notest}
 check "publish job: a new tip waits" [onMain changes/p.md] 0
+check "publish job: only the branch with no test waits for its author" [waiting] land/job-notest
 lassign [dev lander once t -check $v -publish $v] rc out
 check "check and publish: refused" $rc 1
 
