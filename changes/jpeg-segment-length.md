@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A JPEG file with a segment length of 65,534 or 65,535 is a bad image.** The reader of `ztcl::pdf image` added 2 to the length in 16 bits, and the sum does not fit. A build with the safety checks stopped with a panic for a file of 8 bytes, on each target. In the WebAssembly library with the shell, the command did not return for the length 65,534. A good JPEG file with a segment of 65,534 bytes now gives its image.

@@ -2,9 +2,9 @@
 //! WebAssembly path: the generic layer of the channels of a package.
 //!
 //! A channel of a package has a `Tcl_ChannelType` of C. This file has
-//! the buffers, the translation of line ends, the encodings `utf-8`,
-//! `iso8859-1`, and `binary`, the options, the stacks of transforms, the
-//! channel handlers, and the close handlers, as in Tcl 8.6. The text of
+//! the names, the stacks of transforms, the channel handlers, and the
+//! close handlers, as in Tcl 8.6; the buffers, the translation of line
+//! ends, the encodings, and the options are those of ztcl. The text of
 //! the slots is in the modified UTF-8 of Tcl, where U+0000 is the two
 //! bytes C0 80.
 //!
@@ -17,11 +17,10 @@
 //! In the native path, each layer of a channel of a package has a
 //! channel of ztcl whose driver calls its procs (`cdrv.zig`), and the
 //! slots go to that channel: its buffers, translations, and encodings
-//! are the ones of ztcl. A channel that a package makes when no interp
-//! exists gets its channel of ztcl at `Tcl_RegisterChannel`, and uses
-//! the buffers of this file until then. The WebAssembly library
-//! (wasm32-freestanding) has no channels of ztcl, so there this file is
-//! the whole channel layer.
+//! are the ones of ztcl. The WebAssembly library does the same through
+//! the host (`wdrv.zig`, #2445). A channel that a package makes when no
+//! interp exists gets its channel of ztcl at its first operation; until
+//! an interp exists, an operation fails with EINVAL.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -51,7 +50,7 @@ const TCL_STDERR: c_int = 1 << 3;
 const TCL_CLOSE_WRITE: c_int = 1 << 2;
 const TCL_MODE_BLOCKING: c_int = 0;
 const TCL_MODE_NONBLOCKING: c_int = 1;
-const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else if (builtin.os.tag == .wasi) 6 else 11;
+pub const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else if (builtin.os.tag == .wasi) 6 else 11;
 pub const EINVAL: c_int = if (builtin.os.tag == .wasi) 28 else 22;
 const EIO: c_int = if (builtin.os.tag == .wasi) 29 else 5;
 const EACCES: c_int = if (builtin.os.tag == .wasi) 2 else 13;
@@ -116,10 +115,6 @@ fn version(t: *const ChannelType) usize {
     return if (v >= 2 and v <= 5) v else 1;
 }
 
-pub const Translation = enum { auto, lf, cr, crlf };
-pub const Encoding = enum { utf8, latin1, binary };
-pub const Buffering = enum { full, line, none };
-
 /// One channel of a stack. `Tcl_Channel` is a pointer to it.
 pub const Channel = struct {
     type: *const ChannelType,
@@ -147,28 +142,7 @@ pub const State = struct {
     top: *Channel,
     mask: c_int,
     refs: c_int = 0,
-    in_tr: Translation = .auto,
-    out_tr: Translation = .lf,
-    enc: Encoding = .utf8,
-    buffering: Buffering = .full,
     buffer_size: c_int = 4096,
-    blocking: bool = true,
-    eof_in: u8 = 0,
-    eof_out: u8 = 0,
-    /// The raw input bytes, read from `rpos`.
-    rbuf: std.ArrayList(u8) = .empty,
-    rpos: usize = 0,
-    /// The output bytes after the translation and the encoding.
-    wbuf: std.ArrayList(u8) = .empty,
-    /// True when the input proc gave the end of the data.
-    hit_eof: bool = false,
-    /// True when the last read ended at the end of the data.
-    eof: bool = false,
-    /// True when the last read found no data in a channel that blocks.
-    blocked: bool = false,
-    /// True after a CR of `-translation auto` that ended the input of a
-    /// read. A LF that comes first in the next input goes.
-    saw_cr: bool = false,
     handlers: std.ArrayList(Handler) = .empty,
     close_handlers: std.ArrayList(CloseHandler) = .empty,
     /// The interps that registered the channel.
@@ -182,7 +156,7 @@ pub const State = struct {
 };
 
 /// A channel of ztcl: its name in the interp of ztcl `handle`.
-const Link = struct { handle: u32, name: [:0]u8 };
+pub const Link = struct { handle: u32, name: [:0]u8 };
 
 /// The state of the channels of one interp of a package.
 const PerInterp = struct {
@@ -214,7 +188,9 @@ pub fn anyInterp() ?*Interp {
 }
 
 /// The hooks of the native path for the channels of the interp of ztcl.
-/// The WebAssembly path has none.
+/// The WebAssembly path has its own (`whooks.zig`). The memory of a name
+/// that a hook gives is not the caller's: the caller copies the name
+/// before the next hook, and does not free it.
 pub const Hooks = struct {
     /// Makes channel `name` of the package a channel of ztcl.
     register: *const fn (handle: u32, name: []const u8, st: *State) ?[]const u8,
@@ -274,8 +250,6 @@ fn freeState(st: *State) void {
     for (&std_set) |*s| if (s.* != null and s.*.?.state == st) {
         s.* = null;
     };
-    st.rbuf.deinit(gpa);
-    st.wbuf.deinit(gpa);
     st.handlers.deinit(gpa);
     st.close_handlers.deinit(gpa);
     st.interps.deinit(gpa);
@@ -414,6 +388,7 @@ fn ztclChannel(handle: u32, name: []const u8, mask: c_int) *Channel {
 /// The link of a channel whose top is a channel of ztcl: its operations
 /// are scripts of ztcl.
 fn direct(st: *State) ?*Link {
+    if (st.top.down == null and st.top.type != &ztcl_type) linkTop(st.top);
     return linkOf(st.top);
 }
 
@@ -447,218 +422,7 @@ fn appendCp(out: *std.ArrayList(u8), cp: u21) void {
     out.appendSlice(gpa, b[0..n]) catch oom();
 }
 
-// ---- Input ----
-
-const Fill = enum { data, eof, again, err };
-
-/// Reads more raw bytes from the top channel: at most the buffer size.
-fn fill(st: *State) Fill {
-    if (st.hit_eof) return .eof;
-    const c = st.top;
-    const input = c.type.input orelse {
-        setErrno(EINVAL);
-        return .err;
-    };
-    const n: usize = @intCast(st.buffer_size);
-    st.rbuf.ensureUnusedCapacity(gpa, n) catch oom();
-    var err: c_int = 0;
-    const got = input(c.data, st.rbuf.unusedCapacitySlice().ptr, @intCast(n), &err);
-    if (got < 0) {
-        if (err == EAGAIN) {
-            st.blocked = true;
-            return .again;
-        }
-        setErrno(err);
-        return .err;
-    }
-    if (got == 0) {
-        st.hit_eof = true;
-        return .eof;
-    }
-    const old = st.rbuf.items.len;
-    st.rbuf.items.len += @intCast(got);
-    if (st.eof_in != 0) {
-        if (std.mem.indexOfScalarPos(u8, st.rbuf.items, old, st.eof_in)) |k| {
-            st.rbuf.items.len = k;
-            st.hit_eof = true;
-            if (k == old) return .eof;
-        }
-    }
-    return .data;
-}
-
-/// Drops the bytes before `rpos`.
-fn compact(st: *State) void {
-    if (st.rpos == 0) return;
-    const rest = st.rbuf.items.len - st.rpos;
-    std.mem.copyForwards(u8, st.rbuf.items[0..rest], st.rbuf.items[st.rpos..]);
-    st.rbuf.items.len = rest;
-    st.rpos = 0;
-}
-
-/// The result of `cook`: a byte, or why there is none.
-const Next = union(enum) { byte: u8, eof, again, err };
-
-/// The next input byte after the translation of line ends.
-fn cook(st: *State) Next {
-    while (true) {
-        if (st.rpos >= st.rbuf.items.len) {
-            switch (fill(st)) {
-                .data => {},
-                .eof => return .eof,
-                .again => return .again,
-                .err => return .err,
-            }
-            continue;
-        }
-        var b = st.rbuf.items[st.rpos];
-        st.rpos += 1;
-        if (st.saw_cr) {
-            st.saw_cr = false;
-            if (b == '\n') continue;
-        }
-        switch (st.in_tr) {
-            .lf => {},
-            .cr => if (b == '\r') {
-                b = '\n';
-            },
-            .crlf => if (b == '\r') {
-                if (st.rpos >= st.rbuf.items.len) _ = fill(st);
-                if (st.rpos < st.rbuf.items.len and st.rbuf.items[st.rpos] == '\n') {
-                    st.rpos += 1;
-                    b = '\n';
-                }
-            },
-            .auto => if (b == '\r') {
-                b = '\n';
-                if (st.rpos < st.rbuf.items.len) {
-                    if (st.rbuf.items[st.rpos] == '\n') st.rpos += 1;
-                } else st.saw_cr = true;
-            },
-        }
-        return .{ .byte = b };
-    }
-}
-
-/// Reads at most `max` bytes after the translation (all for null) into
-/// `out`. Gives false on an error.
-fn readBytes(st: *State, out: *std.ArrayList(u8), max: ?usize) bool {
-    var n: usize = 0;
-    while (max == null or n < max.?) : (n += 1) {
-        switch (cook(st)) {
-            .byte => |b| out.append(gpa, b) catch oom(),
-            .err => return false,
-            .eof => {
-                st.eof = true;
-                return true;
-            },
-            .again => return true,
-        }
-    }
-    return true;
-}
-
-/// The text of input bytes in the encoding of the channel.
-fn decode(st: *const State, raw: []const u8, out: *std.ArrayList(u8)) void {
-    switch (st.enc) {
-        .latin1, .binary => for (raw) |b| appendCp(out, b),
-        .utf8 => {
-            var i: usize = 0;
-            while (i < raw.len) {
-                if (raw[i] != 0 and raw[i] < 0x80) {
-                    out.append(gpa, raw[i]) catch oom();
-                    i += 1;
-                    continue;
-                }
-                const cp = decodeOne(raw[i..]);
-                appendCp(out, cp.cp);
-                i += cp.len;
-            }
-        },
-    }
-}
-
-/// Reads `n` characters (all for null) and appends their text to `out`.
-/// Gives the count of characters, or null on an error.
-fn readChars(st: *State, out: *std.ArrayList(u8), n: ?usize) ?usize {
-    if (st.enc != .utf8) {
-        var raw: std.ArrayList(u8) = .empty;
-        defer raw.deinit(gpa);
-        if (!readBytes(st, &raw, n)) return null;
-        decode(st, raw.items, out);
-        return raw.items.len;
-    }
-    var count: usize = 0;
-    var seq: [4]u8 = undefined;
-    while (n == null or count < n.?) : (count += 1) {
-        const first = switch (cook(st)) {
-            .byte => |b| b,
-            .err => return null,
-            .eof => {
-                st.eof = true;
-                break;
-            },
-            .again => break,
-        };
-        seq[0] = first;
-        var k: usize = 1;
-        const want = std.unicode.utf8ByteSequenceLength(first) catch 1;
-        while (k < want) : (k += 1) {
-            // A byte that is not a continuation stays for the next one.
-            if (st.rpos >= st.rbuf.items.len) {
-                if (fill(st) != .data) break;
-            }
-            const b = st.rbuf.items[st.rpos];
-            if (b & 0xC0 != 0x80) break;
-            seq[k] = b;
-            st.rpos += 1;
-        }
-        decode(st, seq[0..k], out);
-    }
-    return count;
-}
-
-/// What `getLine` found.
-const Line = enum { line, partial, none, err };
-
-/// Reads one line of bytes after the translation into `out`, with no
-/// line end. With no whole line in a channel that blocks, the input
-/// stays for the next read.
-fn getLine(st: *State, out: *std.ArrayList(u8)) Line {
-    compact(st);
-    const pos = st.rpos;
-    const cr = st.saw_cr;
-    const start = out.items.len;
-    while (true) {
-        switch (cook(st)) {
-            .byte => |b| {
-                if (b == '\n') return .line;
-                out.append(gpa, b) catch oom();
-            },
-            .err => return .err,
-            .eof => {
-                st.eof = true;
-                return if (out.items.len > start) .partial else .none;
-            },
-            .again => {
-                st.rpos = pos;
-                st.saw_cr = cr;
-                out.items.len = start;
-                return .none;
-            },
-        }
-    }
-}
-
-/// Starts a read: clears the flags of the last one.
-fn startRead(st: *State) void {
-    st.blocked = false;
-    st.eof = false;
-    if (st.rpos >= st.rbuf.items.len) {
-        st.rbuf.items.len = 0;
-        st.rpos = 0;
-    }
-}
+// ---- Checks ----
 
 fn canRead(st: *State) bool {
     if (st.mask & TCL_READABLE != 0) return true;
@@ -672,86 +436,6 @@ fn canWrite(st: *State) bool {
     return false;
 }
 
-// ---- Output ----
-
-/// Writes the output buffer with the output proc of the top channel.
-fn flushOut(st: *State) c_int {
-    if (st.wbuf.items.len == 0) return OK;
-    const c = st.top;
-    const output = c.type.output orelse {
-        setErrno(EINVAL);
-        return ERROR;
-    };
-    var at: usize = 0;
-    while (at < st.wbuf.items.len) {
-        var err: c_int = 0;
-        const n = output(c.data, st.wbuf.items[at..].ptr, @intCast(st.wbuf.items.len - at), &err);
-        if (n < 0) {
-            st.wbuf.items.len = 0;
-            setErrno(err);
-            return ERROR;
-        }
-        if (n == 0) break;
-        at += @intCast(n);
-    }
-    st.wbuf.items.len = 0;
-    return OK;
-}
-
-/// Puts bytes in the output buffer with the translation of line ends.
-/// Gives the count of bytes after the translation.
-fn put(st: *State, bytes: []const u8) usize {
-    var n: usize = 0;
-    for (bytes) |b| {
-        if (b == '\n') switch (st.out_tr) {
-            .cr => {
-                st.wbuf.append(gpa, '\r') catch oom();
-                n += 1;
-                continue;
-            },
-            .crlf => {
-                st.wbuf.appendSlice(gpa, "\r\n") catch oom();
-                n += 2;
-                continue;
-            },
-            else => {},
-        };
-        st.wbuf.append(gpa, b) catch oom();
-        n += 1;
-    }
-    return n;
-}
-
-/// Flushes after a write as the buffering of the channel asks.
-fn afterWrite(st: *State, bytes: []const u8) c_int {
-    const flush = switch (st.buffering) {
-        .none => true,
-        .line => std.mem.indexOfScalar(u8, bytes, '\n') != null,
-        .full => st.wbuf.items.len >= @as(usize, @intCast(st.buffer_size)),
-    };
-    return if (flush) flushOut(st) else OK;
-}
-
-/// The bytes of text in the encoding of the channel.
-fn encode(st: *const State, t: []const u8, out: *std.ArrayList(u8)) void {
-    var i: usize = 0;
-    while (i < t.len) {
-        const cp = decodeOne(t[i..]);
-        switch (st.enc) {
-            .utf8 => if (cp.cp == 0) out.append(gpa, 0) catch oom() else out.appendSlice(gpa, t[i..][0..cp.len]) catch oom(),
-            .latin1, .binary => out.append(gpa, if (cp.cp < 256) @intCast(cp.cp) else '?') catch oom(),
-        }
-        i += cp.len;
-    }
-}
-
-fn writeBytes(st: *State, bytes: []const u8) c_int {
-    if (!canWrite(st)) return -1;
-    const n = put(st, bytes);
-    if (afterWrite(st, bytes) != OK) return -1;
-    return @intCast(n);
-}
-
 fn writeText(st: *State, t: []const u8) c_int {
     if (!canWrite(st)) return -1;
     if (direct(st)) |l| {
@@ -762,10 +446,14 @@ fn writeText(st: *State, t: []const u8) c_int {
         const n = replyInt();
         return if (n < 0) @intCast(t.len) else @intCast(n);
     }
-    var b: std.ArrayList(u8) = .empty;
-    defer b.deinit(gpa);
-    encode(st, t, &b);
-    return writeBytes(st, b.items);
+    return unlinked();
+}
+
+/// The error of an operation on a channel with no channel of ztcl: the
+/// channel of a package was made where no interp of ztcl could take it.
+fn unlinked() c_int {
+    setErrno(EINVAL);
+    return -1;
 }
 
 fn span(p: [*]const u8, len: abi.Size) []const u8 {
@@ -776,14 +464,20 @@ fn span(p: [*]const u8, len: abi.Size) []const u8 {
 
 pub fn Tcl_CreateChannel(t: *const ChannelType, name: ?[*:0]const u8, data: ?*anyopaque, mask: c_int) callconv(.c) *Channel {
     const c = newState(t, if (name) |p| std.mem.span(p) else "", data, mask);
-    // In the native path the channel of ztcl has the buffers. It has a
-    // hidden name until `Tcl_RegisterChannel`.
-    if (hooks) |h| if (anyInterp()) |ip| {
-        var b: [40]u8 = undefined;
-        const hidden = std.fmt.bufPrint(&b, "\x00cext:{x}", .{@intFromPtr(c)}) catch unreachable;
-        if (h.create(ip.handle, hidden, c)) |n| setLink(c, ip.handle, n);
-    };
+    linkTop(c);
     return c;
+}
+
+/// Gives channel `c` its channel of ztcl, which has the buffers, with a
+/// hidden name until `Tcl_RegisterChannel`. With no interp yet, the
+/// first operation on the channel makes it (`direct`).
+fn linkTop(c: *Channel) void {
+    if (c.link != null) return;
+    const h = hooks orelse return;
+    const ip = anyInterp() orelse return;
+    var b: [40]u8 = undefined;
+    const hidden = std.fmt.bufPrint(&b, "\x00cext:{x}", .{@intFromPtr(c)}) catch unreachable;
+    if (h.create(ip.handle, hidden, c)) |n| setLink(c, ip.handle, n);
 }
 
 /// True for a hidden name of a channel of ztcl: it starts with U+0000,
@@ -815,7 +509,7 @@ fn freeLink(c: *Channel) void {
 /// During `closeAll` it calls the close proc of the layer. A close of
 /// the stack by a script closes the whole stack. Gives the errno of a
 /// failed close proc, or 0.
-pub fn layerClosed(c: *Channel, ip: *Interp) c_int {
+pub fn layerClosed(c: *Channel, ip: ?*Interp) c_int {
     const st = c.state;
     if (st.closing) return 0;
     freeLink(c);
@@ -936,7 +630,7 @@ pub fn Tcl_UnregisterChannel(ip: ?*Interp, c: *Channel) callconv(.c) c_int {
         }
     }
     st.refs -= 1;
-    if (st.refs > 0) return flushOut(st);
+    if (st.refs > 0) return OK;
     return closeAll(ip, st);
 }
 
@@ -959,7 +653,7 @@ fn closeOne(ip: ?*Interp, c: *Channel) c_int {
 
 /// Flushes and closes the whole stack of `st`, and frees it.
 fn closeAll(ip: ?*Interp, st: *State) c_int {
-    var rc = flushOut(st);
+    var rc: c_int = OK;
     const handlers = st.close_handlers.toOwnedSlice(gpa) catch oom();
     defer gpa.free(handlers);
     for (handlers) |h| h.proc(h.cd);
@@ -1015,7 +709,6 @@ pub fn Tcl_Close(ip: ?*Interp, c: ?*Channel) callconv(.c) c_int {
 pub fn Tcl_CloseEx(ip: ?*Interp, c: *Channel, flags: c_int) callconv(.c) c_int {
     if (flags == 0) return Tcl_Close(ip, c);
     const st = c.state;
-    if (flags & TCL_CLOSE_WRITE != 0) _ = flushOut(st);
     const t = st.top.type;
     if (version(t) >= 2) if (t.close2) |f| {
         const rc = f(st.top.data, ip, flags);
@@ -1029,7 +722,7 @@ pub fn Tcl_CloseEx(ip: ?*Interp, c: *Channel, flags: c_int) callconv(.c) c_int {
 pub fn Tcl_Write(c: *Channel, bytes: [*]const u8, len: abi.Size) callconv(.c) abi.Size {
     const st = c.state;
     if (direct(st) != null) return writeText(st, span(bytes, len));
-    return writeBytes(st, span(bytes, len));
+    return unlinked();
 }
 
 pub fn Tcl_WriteChars(c: *Channel, t: [*]const u8, len: abi.Size) callconv(.c) abi.Size {
@@ -1061,13 +754,6 @@ pub fn Tcl_WriteRaw(c: *Channel, bytes: [*]const u8, len: abi.Size) callconv(.c)
 /// Reads bytes with the input proc of channel `c`, below the buffers.
 pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size {
     const st = c.state;
-    // Input in the buffer of the stack goes first, for the top only.
-    if (c == st.top and st.rpos < st.rbuf.items.len) {
-        const k = @min(st.rbuf.items.len - st.rpos, @as(usize, @intCast(len)));
-        @memcpy(buf[0..k], st.rbuf.items[st.rpos..][0..k]);
-        st.rpos += k;
-        return @intCast(k);
-    }
     var err: c_int = 0;
     if (c != st.top) if (c.link) |l| {
         const n = ztclInput(l, buf, @intCast(len), &err);
@@ -1077,7 +763,6 @@ pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size
     const input = c.type.input orelse return -1;
     const n = input(c.data, buf, @intCast(len), &err);
     if (n < 0) {
-        if (err == EAGAIN and c == st.top) st.blocked = true;
         setErrno(err);
     }
     return n;
@@ -1104,12 +789,7 @@ pub fn Tcl_Read(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size {
         @memcpy(buf[0..k], b[0..k]);
         return @intCast(k);
     }
-    startRead(st);
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(gpa);
-    if (!readBytes(st, &out, @intCast(len))) return -1;
-    @memcpy(buf[0..out.items.len], out.items);
-    return @intCast(out.items.len);
+    return unlinked();
 }
 
 pub fn Tcl_ReadChars(c: *Channel, o: *Obj, n: abi.Size, append: c_int) callconv(.c) abi.Size {
@@ -1129,13 +809,7 @@ pub fn Tcl_ReadChars(c: *Channel, o: *Obj, n: abi.Size, append: c_int) callconv(
         if (append == 0) obj.setText(o, t) else obj.appendText(o, t);
         return @intCast(obj.charCount(t));
     }
-    startRead(st);
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(gpa);
-    const got = readChars(st, &out, if (n < 0) null else @intCast(n)) orelse return -1;
-    obj.freeIntRep(o);
-    if (append == 0) obj.setText(o, out.items) else obj.appendText(o, out.items);
-    return @intCast(got);
+    return unlinked();
 }
 
 /// Reads a line into `out`. Gives the count of characters, or -1.
@@ -1158,16 +832,7 @@ fn gets(c: *Channel, out: *std.ArrayList(u8)) c_int {
         if (count >= 0) out.appendSlice(gpa, obj.text(items[1])) catch oom();
         return @intCast(count);
     }
-    startRead(st);
-    var raw: std.ArrayList(u8) = .empty;
-    defer raw.deinit(gpa);
-    switch (getLine(st, &raw)) {
-        .err, .none => return -1,
-        .line, .partial => {},
-    }
-    const start = out.items.len;
-    decode(st, raw.items, out);
-    return @intCast(obj.charCount(out.items[start..]));
+    return unlinked();
 }
 
 pub fn Tcl_Gets(c: *Channel, ds: *DString) callconv(.c) abi.Size {
@@ -1199,11 +864,7 @@ pub fn Tcl_Ungets(c: *Channel, s: [*]const u8, len: abi.Size, at_end: c_int) cal
         if (run(l.handle, .chan_ungets, &.{ l.name, t.items, if (at_end != 0) "1" else "0" }) != OK) return -1;
         return @intCast(b.len);
     }
-    compact(st);
-    if (at_end != 0) st.rbuf.appendSlice(gpa, b) catch oom() else st.rbuf.insertSlice(gpa, 0, b) catch oom();
-    st.eof = false;
-    st.hit_eof = false;
-    return @intCast(b.len);
+    return unlinked();
 }
 
 pub fn Tcl_Flush(c: *Channel) callconv(.c) c_int {
@@ -1211,39 +872,20 @@ pub fn Tcl_Flush(c: *Channel) callconv(.c) c_int {
     if (direct(st)) |l| {
         if (st.mask & TCL_WRITABLE == 0) return OK;
         // A library with no `flush` writes each `puts` at once.
-        _ = run(l.handle, .chan_flush, &.{l.name});
+        if (run(l.handle, .chan_flush, &.{l.name}) != OK) {
+            {
+                const t = replyText();
+                swapErr(&st.err, obj.Tcl_NewStringObj(t.ptr, @intCast(t.len)));
+            }
+            return ERROR;
+        }
         return OK;
     }
     if (!canWrite(st)) return ERROR;
-    const rc = flushOut(st);
-    if (rc == OK and version(st.top.type) >= 2) if (st.top.type.flush) |f| {
+    if (version(st.top.type) >= 2) if (st.top.type.flush) |f| {
         _ = f(st.top.data);
     };
-    return rc;
-}
-
-/// The position of the driver of channel `c`, or -1.
-fn driverSeek(c: *Channel, off: i64, whence: c_int) i64 {
-    const t = c.type;
-    var err: c_int = 0;
-    const r: i64 = if (version(t) >= 3 and t.wide_seek != null)
-        t.wide_seek.?(c.data, off, whence, &err)
-    else if (t.seek) |f| blk: {
-        if (off > std.math.maxInt(c_long) or off < std.math.minInt(c_long)) {
-            err = EINVAL;
-            break :blk -1;
-        }
-        break :blk f(c.data, @intCast(off), whence, &err);
-    } else blk: {
-        err = EINVAL;
-        break :blk -1;
-    };
-    if (r < 0) setErrno(err);
-    return r;
-}
-
-fn canSeek(t: *const ChannelType) bool {
-    return t.seek != null or (version(t) >= 3 and t.wide_seek != null);
+    return OK;
 }
 
 pub fn Tcl_Seek(c: *Channel, off: i64, whence: c_int) callconv(.c) i64 {
@@ -1262,21 +904,7 @@ pub fn Tcl_Seek(c: *Channel, off: i64, whence: c_int) callconv(.c) i64 {
         }
         return Tcl_Tell(c);
     }
-    if (!canSeek(st.top.type)) {
-        setErrno(EINVAL);
-        return -1;
-    }
-    if (flushOut(st) != OK) return -1;
-    var o = off;
-    // The input in the buffer is ahead of the position of the reader.
-    if (whence == 1) o -= @intCast(st.rbuf.items.len - st.rpos);
-    st.rbuf.items.len = 0;
-    st.rpos = 0;
-    st.eof = false;
-    st.hit_eof = false;
-    st.blocked = false;
-    st.saw_cr = false;
-    return driverSeek(st.top, o, whence);
+    return unlinked();
 }
 
 pub fn Tcl_Tell(c: *Channel) callconv(.c) i64 {
@@ -1285,10 +913,7 @@ pub fn Tcl_Tell(c: *Channel) callconv(.c) i64 {
         if (run(l.handle, .chan_tell, &.{l.name}) != OK) return -1;
         return replyInt();
     }
-    if (!canSeek(st.top.type)) return -1;
-    const p = driverSeek(st.top, 0, 1);
-    if (p < 0) return -1;
-    return p - @as(i64, @intCast(st.rbuf.items.len - st.rpos)) + @as(i64, @intCast(st.wbuf.items.len));
+    return unlinked();
 }
 
 pub fn Tcl_SeekOld(c: *Channel, off: c_int, whence: c_int) callconv(.c) c_int {
@@ -1307,22 +932,20 @@ pub fn Tcl_TruncateChannel(c: *Channel, len: i64) callconv(.c) c_int {
         setErrno(EINVAL);
         return ERROR;
     }
-    if (flushOut(st) != OK) return ERROR;
-    st.rbuf.items.len = 0;
-    st.rpos = 0;
+    if (direct(st)) |l| if (run(l.handle, .chan_flush, &.{l.name}) != OK) return ERROR;
     return t.truncate.?(st.top.data, len);
 }
 
 pub fn Tcl_Eof(c: *Channel) callconv(.c) c_int {
     const st = c.state;
     if (direct(st)) |l| return if (run(l.handle, .chan_eof, &.{l.name}) == OK) @intCast(replyInt()) else 0;
-    return @intFromBool(st.eof);
+    return unlinked();
 }
 
 pub fn Tcl_InputBlocked(c: *Channel) callconv(.c) c_int {
     const st = c.state;
     if (direct(st)) |l| return if (run(l.handle, .chan_blocked, &.{l.name}) == OK) @intCast(replyInt()) else 0;
-    return @intFromBool(st.blocked);
+    return unlinked();
 }
 
 fn pending(l: *Link, dir: []const u8) c_int {
@@ -1333,13 +956,13 @@ fn pending(l: *Link, dir: []const u8) c_int {
 pub fn Tcl_InputBuffered(c: *Channel) callconv(.c) c_int {
     const st = c.state;
     if (direct(st)) |l| return pending(l, "input");
-    return @intCast(st.rbuf.items.len - st.rpos);
+    return 0;
 }
 
 pub fn Tcl_OutputBuffered(c: *Channel) callconv(.c) c_int {
     const st = c.state;
     if (direct(st)) |l| return pending(l, "output");
-    return @intCast(st.wbuf.items.len);
+    return 0;
 }
 
 pub fn Tcl_ChannelBuffered(c: *Channel) callconv(.c) c_int {
@@ -1371,59 +994,6 @@ pub fn Tcl_BadChannelOption(ip: ?*Interp, name: [*:0]const u8, extra: ?[*:0]cons
     return ERROR;
 }
 
-fn encName(e: Encoding) [:0]const u8 {
-    return switch (e) {
-        .utf8 => "utf-8",
-        .latin1 => "iso8859-1",
-        .binary => "binary",
-    };
-}
-
-fn eofName(b: u8, out: *[2]u8) [:0]const u8 {
-    if (b == 0) return "";
-    out[0] = b;
-    out[1] = 0;
-    return out[0..1 :0];
-}
-
-fn addValue(ds: *DString, s: [:0]const u8, element: bool) void {
-    if (element) _ = obj.Tcl_DStringAppendElement(ds, s) else obj.dsAppend(ds, s);
-}
-
-/// Appends two values, as a list, or as a sublist for `element`.
-fn addPair(ds: *DString, a: [:0]const u8, b: [:0]const u8, element: bool) void {
-    if (element) obj.Tcl_DStringStartSublist(ds);
-    _ = obj.Tcl_DStringAppendElement(ds, a);
-    _ = obj.Tcl_DStringAppendElement(ds, b);
-    if (element) obj.Tcl_DStringEndSublist(ds);
-}
-
-/// Appends the value of generic option `name` to `ds`. Gives false for
-/// an option that is not generic.
-fn genericOption(st: *State, name: []const u8, ds: *DString, element: bool) bool {
-    var buf: [32]u8 = undefined;
-    const rd = st.mask & TCL_READABLE != 0;
-    const rw = rd and st.mask & TCL_WRITABLE != 0;
-    if (std.mem.eql(u8, name, "-blocking")) {
-        addValue(ds, if (st.blocking) "1" else "0", element);
-    } else if (std.mem.eql(u8, name, "-buffering")) {
-        addValue(ds, @tagName(st.buffering), element);
-    } else if (std.mem.eql(u8, name, "-buffersize")) {
-        addValue(ds, std.fmt.bufPrintSentinel(&buf, "{d}", .{st.buffer_size}, 0) catch unreachable, element);
-    } else if (std.mem.eql(u8, name, "-encoding")) {
-        addValue(ds, encName(st.enc), element);
-    } else if (std.mem.eql(u8, name, "-eofchar")) {
-        var a: [2]u8 = undefined;
-        var b: [2]u8 = undefined;
-        if (rw) addPair(ds, eofName(st.eof_in, &a), eofName(st.eof_out, &b), element) else addValue(ds, eofName(if (rd) st.eof_in else st.eof_out, &a), element);
-    } else if (std.mem.eql(u8, name, "-translation")) {
-        const in: [:0]const u8 = @tagName(st.in_tr);
-        const out: [:0]const u8 = @tagName(st.out_tr);
-        if (rw) addPair(ds, in, out, element) else addValue(ds, if (rd) in else out, element);
-    } else return false;
-    return true;
-}
-
 pub fn Tcl_GetChannelOption(ip: ?*Interp, c: *Channel, name: ?[*:0]const u8, ds: *DString) callconv(.c) c_int {
     const st = c.state;
     if (direct(st)) |l| {
@@ -1437,85 +1007,8 @@ pub fn Tcl_GetChannelOption(ip: ?*Interp, c: *Channel, name: ?[*:0]const u8, ds:
         obj.dsAppend(ds, t);
         return OK;
     }
-    const top = st.top;
-    const get = top.type.get_option;
-    if (name) |n| {
-        if (genericOption(st, std.mem.span(n), ds, false)) return OK;
-        const f = get orelse return Tcl_BadChannelOption(ip, n, null);
-        return f(top.data, ip, n, ds);
-    }
-    for (generic_options) |o| {
-        var nb: [16]u8 = undefined;
-        const opt = std.fmt.bufPrintSentinel(&nb, "-{s}", .{o}, 0) catch unreachable;
-        _ = obj.Tcl_DStringAppendElement(ds, opt);
-        _ = genericOption(st, opt, ds, true);
-    }
-    if (get) |f| return f(top.data, ip, null, ds);
-    return OK;
-}
-
-fn badValue(ip: ?*Interp, comptime msg: []const u8) c_int {
-    if (ip) |i| obj.setResultText(i, msg);
-    setErrno(EINVAL);
+    _ = unlinked();
     return ERROR;
-}
-
-fn parseTr(s: []const u8) ?Translation {
-    if (std.mem.eql(u8, s, "platform")) return .lf;
-    return std.meta.stringToEnum(Translation, s);
-}
-
-/// Splits the list `s` into at most 2 elements. Gives the count, or
-/// null for a list of more. The caller frees the elements.
-fn twoWords(s: [*:0]const u8, out: *[2][]const u8) ?usize {
-    const o = obj.Tcl_NewStringObj(s, -1);
-    obj.incr(o);
-    defer obj.decr(o);
-    var items: [*]*Obj = undefined;
-    var k: abi.Size = 0;
-    if (obj.Tcl_ListObjGetElements(null, o, &k, &items) != OK or k > 2) return null;
-    for (0..@intCast(k)) |i| out[i] = gpa.dupe(u8, obj.text(items[i])) catch oom();
-    return @intCast(k);
-}
-
-fn setTranslation(ip: ?*Interp, st: *State, v: [*:0]const u8) c_int {
-    var w: [2][]const u8 = undefined;
-    const n = twoWords(v, &w) orelse return badValue(ip, "bad value for -translation: must be a one or two element list");
-    defer for (w[0..n]) |x| gpa.free(x);
-    if (n == 0) return OK;
-    const rw = st.mask & TCL_READABLE != 0 and st.mask & TCL_WRITABLE != 0;
-    var tr: [2]Translation = .{ .lf, .lf };
-    var bin: [2]bool = .{ false, false };
-    for (w[0..n], 0..) |x, i| {
-        if (std.mem.eql(u8, x, "binary")) {
-            bin[i] = true;
-        } else tr[i] = parseTr(x) orelse return badValue(ip, "bad value for -translation: must be one of auto, binary, cr, lf, crlf, or platform");
-    }
-    const out_i: usize = if (n == 1 or !rw) 0 else 1;
-    st.in_tr = tr[0];
-    st.saw_cr = false;
-    st.out_tr = if (tr[out_i] == .auto) .lf else tr[out_i];
-    if (bin[0] or bin[out_i]) {
-        st.enc = .binary;
-        st.eof_in = 0;
-        st.eof_out = 0;
-    }
-    return OK;
-}
-
-fn setEofchar(ip: ?*Interp, st: *State, v: [*:0]const u8) c_int {
-    var w: [2][]const u8 = undefined;
-    const n = twoWords(v, &w) orelse return badValue(ip, "bad value for -eofchar: should be a list of zero, one, or two elements");
-    defer for (w[0..n]) |x| gpa.free(x);
-    var ch: [2]u8 = .{ 0, 0 };
-    for (w[0..n], 0..) |x, i| {
-        if (x.len > 1 or (x.len == 1 and x[0] >= 0x80)) return badValue(ip, "bad value for -eofchar: must be non-NUL ASCII character");
-        ch[i] = if (x.len == 1) x[0] else 0;
-    }
-    const rw = st.mask & TCL_READABLE != 0 and st.mask & TCL_WRITABLE != 0;
-    st.eof_in = ch[0];
-    st.eof_out = if (n == 2 and rw) ch[1] else ch[0];
-    return OK;
 }
 
 pub fn Tcl_SetChannelOption(ip: ?*Interp, c: *Channel, name: [*:0]const u8, v: [*:0]const u8) callconv(.c) c_int {
@@ -1528,53 +1021,8 @@ pub fn Tcl_SetChannelOption(ip: ?*Interp, c: *Channel, name: [*:0]const u8, v: [
         }
         return OK;
     }
-    const vs = std.mem.span(v);
-    if (std.mem.eql(u8, n, "-blocking")) {
-        var b: c_int = 0;
-        if (obj.Tcl_GetBoolean(ip, v, &b) != OK) return ERROR;
-        const t = st.top.type;
-        const f: ?BlockModeFn = if (version(t) == 1) @ptrCast(@alignCast(t.version)) else t.block_mode;
-        if (f) |bm| {
-            const e = bm(st.top.data, if (b != 0) TCL_MODE_BLOCKING else TCL_MODE_NONBLOCKING);
-            if (e != 0) {
-                setErrno(e);
-                return ERROR;
-            }
-        }
-        st.blocking = b != 0;
-        return OK;
-    }
-    if (std.mem.eql(u8, n, "-buffering")) {
-        st.buffering = std.meta.stringToEnum(Buffering, vs) orelse return badValue(ip, "bad value for -buffering: must be one of full, line, or none");
-        return OK;
-    }
-    if (std.mem.eql(u8, n, "-buffersize")) {
-        var k: c_int = 0;
-        if (obj.Tcl_GetInt(ip, v, &k) != OK) return ERROR;
-        Tcl_SetChannelBufferSize(c, k);
-        return OK;
-    }
-    if (std.mem.eql(u8, n, "-encoding")) {
-        st.enc = if (vs.len == 0 or std.mem.eql(u8, vs, "binary"))
-            .binary
-        else if (std.mem.eql(u8, vs, "utf-8") or std.mem.eql(u8, vs, "identity"))
-            .utf8
-        else if (std.mem.eql(u8, vs, "iso8859-1"))
-            .latin1
-        else {
-            if (ip) |i| {
-                var b: [300]u8 = undefined;
-                obj.setResultText(i, std.fmt.bufPrint(&b, "unknown encoding \"{s}\"", .{vs[0..@min(vs.len, 200)]}) catch "unknown encoding");
-            }
-            setErrno(EINVAL);
-            return ERROR;
-        };
-        return OK;
-    }
-    if (std.mem.eql(u8, n, "-eofchar")) return setEofchar(ip, st, v);
-    if (std.mem.eql(u8, n, "-translation")) return setTranslation(ip, st, v);
-    const f = st.top.type.set_option orelse return Tcl_BadChannelOption(ip, name, null);
-    return f(st.top.data, ip, name, v);
+    _ = unlinked();
+    return ERROR;
 }
 
 // ---- Stacks ----
@@ -1602,8 +1050,9 @@ pub fn Tcl_StackChannel(ip: ?*Interp, t: *const ChannelType, data: ?*anyopaque, 
             st.in_ztcl = true;
         };
         _ = run(l.handle, .chan_configure, &.{ l.name, "-translation", "binary", "-blocking", "1" });
-    } else if (flushOut(st) != OK) {
+    } else {
         gpa.destroy(c);
+        _ = unlinked();
         return null;
     }
     below.up = c;
@@ -1618,7 +1067,7 @@ pub fn Tcl_UnstackChannel(ip: ?*Interp, c: *Channel) callconv(.c) c_int {
     if (c.link) |l| if (linkOf(below)) |bl| if (hooks) |h| {
         // The channel of ztcl of the layer closes, and the one below
         // takes the name and the options of the stack.
-        var rc = flushOut(st);
+        var rc: c_int = OK;
         st.closing = true;
         h.unstack(l.handle, l.name, bl.name);
         st.closing = false;
@@ -1637,11 +1086,7 @@ pub fn Tcl_UnstackChannel(ip: ?*Interp, c: *Channel) callconv(.c) c_int {
         if (rc == OK) rc = r;
         return rc;
     };
-    var rc = flushOut(st);
-    st.rbuf.items.len = 0;
-    st.rpos = 0;
-    st.eof = false;
-    st.hit_eof = false;
+    var rc: c_int = OK;
     st.top = below;
     below.up = null;
     st.mask = below.mask;

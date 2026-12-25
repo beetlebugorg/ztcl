@@ -25,6 +25,13 @@ const Value = ztcl.Value;
 const gpa = wasm.gpa;
 
 const zside = @import("cext/zside.zig");
+const wdrv = @import("cext/wdrv.zig");
+
+/// The calls of the driver of the channels of packages: an op of a
+/// layer goes out as a command of the package (`cext/chanops.zig`).
+fn chanCall(pkg: u32, id: u32, args: []const Arg) i32 {
+    return glue.call(pkg, id, args.len, args.ptr, 17);
+}
 const Arg = zside.Arg;
 
 const glue = struct {
@@ -107,6 +114,10 @@ const Kid = struct { it: *ztcl.Interp, parent: u32, name: []const u8 };
 var kids: std.ArrayList(Kid) = .empty;
 
 const Handles = struct {
+    /// The package of the running call.
+    pub fn pkg() u32 {
+        return cur_pkg;
+    }
     /// The command value of the C command `id` of the package of the
     /// running call: no name in a namespace.
     pub fn target(it: *ztcl.Interp, id: u32) ztcl.interp.Error!*ztcl.interp.Command {
@@ -172,6 +183,9 @@ fn itOf(h: u32) ?*ztcl.Interp {
 /// Runs operation `op` (`zside.Op`) with the `n` arguments at `args`.
 /// Their text is in the exchange buffer.
 fn ztcl_cext_call(h: u32, op: u32, args: [*]const Arg, n: u32, pkg: u32) callconv(.c) i32 {
+    // The driver of the channels of packages calls out with these.
+    wdrv.call = &chanCall;
+    wdrv.reply = &reply;
     const it = itOf(h) orelse return 1;
     const saved = cur_pkg;
     cur_pkg = pkg;

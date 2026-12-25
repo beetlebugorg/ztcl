@@ -20,6 +20,7 @@ const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const value = @import("../value.zig");
 const obj = @import("obj.zig");
+const chanops = @import("chanops.zig");
 
 const gpa = std.heap.c_allocator;
 
@@ -219,6 +220,22 @@ pub const Op = enum(u32) {
     limit_self = 54,
     /// The `TCL_LIMIT_*` bits of the exceeded limits of the interp.
     limit_out = 55,
+    /// The channels of a package in the WebAssembly library (#2445):
+    /// each layer has a channel of ztcl whose driver calls its procs
+    /// (`wdrv.zig`). A LAYER is the address of the layer in the package.
+    /// {name layer mask}: makes the channel; gives its name.
+    link_create = 56,
+    /// {old new}: 1 when the name changed.
+    link_rename = 57,
+    /// {name}: the channel goes from the interp with no close.
+    link_drop = 58,
+    /// {name layer mask}: the layer goes on top of channel `name`;
+    /// gives the hidden name of the channel below.
+    link_stack = 59,
+    /// {name hidden}
+    link_unstack = 60,
+    /// {name mask}: `Tcl_NotifyChannel`.
+    link_notify = 61,
     _,
 };
 
@@ -620,6 +637,8 @@ pub fn argObj(a: Arg) *Obj {
 /// Runs command `id` with the `argc` arguments of `ztcl_cext_args`.
 /// Gives the code of Tcl, and the result in `reply`.
 pub fn ztcl_cext_dispatch(id: u32, argc: usize) callconv(.c) i32 {
+    // The procs of a channel of the package (`chanops.zig`).
+    if (id >= chanops.base) return chanops.run(id - chanops.base, args_area.items.ptr[0..argc]);
     const c = commands.items[id];
     const ip = c.interp;
     var small: [16]*Obj = undefined;
@@ -660,6 +679,8 @@ pub fn ztcl_cext_interp(handle: u32) callconv(.c) *Interp {
     for (interps.items) |ip| {
         if (ip.handle == handle) return ip;
     }
+    // The channels of the package get channels of ztcl (#2445).
+    @import("whooks.zig").install();
     const ip = gpa.create(Interp) catch panicText("out of memory");
     ip.* = .{ .handle = handle };
     interps.append(gpa, ip) catch panicText("out of memory");

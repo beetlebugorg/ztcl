@@ -160,3 +160,35 @@ try cxchan cfg $r
 try cxchan write $r x
 try cxchan close $r
 try cxchan info nosuch
+# The memory of a package does not grow with the count of the channels
+# that it opened and closed (ztcl#2445).
+set m [cxchan open]
+proc churn {n} {while {[incr n -1] >= 0} {cxchan close [cxchan open]}}
+churn 1000
+set pages [cxchan pages $m]
+churn 20000
+puts "the memory grew by [expr {[cxchan pages $m] - $pages}] pages"
+cxchan close $m
+# An output proc that writes to another channel, and an input proc that
+# reads from another channel (ztcl#2445). The other channel has less
+# data than the buffers of the calls, and then more.
+foreach size {40 300000} {
+    set o [cxchan open]
+    set m [cxchan open]
+    cxchan cfg $o -buffersize 400000
+    cxchan tee $m $o $size
+    cxchan write $m "the data of the outer channel"
+    cxchan flush $m
+    puts "tee $size: [cxchan raw $m], [string length [cxchan raw $o]]"
+    set i [cxchan open]
+    cxchan write $i "the data of the outer channel"
+    cxchan seek $i 0
+    cxchan seek $o 0
+    cxchan src $i $o $size
+    puts "src $size: [cxchan read $i]"
+    foreach c [list $m $i $o] {cxchan close $c}
+}
+# A channel that is open and not registered at the end of the interp
+# (ztcl#2445).
+set m [cxchan open]
+try cxchan loose $m
