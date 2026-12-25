@@ -92,7 +92,7 @@ fn bootTest() noreturn {
     mark("card-state");
     pi.osstore.openAtBoot(pi.heap.allocator);
     mark("card-store");
-    pi.usb.init() catch {};
+    pi.usb.begin() catch {};
     mark("usb");
     pi.v3d.init();
     mark("gpu");
@@ -104,6 +104,9 @@ fn bootTest() noreturn {
     mark("framebuffer");
     drawBars(f);
     mark("draw");
+    // An app polls the port in its loop.
+    while (pi.usb.starting()) pi.usb.step();
+    mark("usb-after");
     pi.stages.report(&uart.write, pi.timer.freq);
     var buf: [96]u8 = undefined;
     printf("tclos: {s}\n", .{pi.usb.status(&buf)});
