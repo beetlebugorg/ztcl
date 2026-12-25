@@ -23,7 +23,7 @@ ztcl build --wasm -o app.wasm main.tcl          # the form of today
 | `--embed PATH` | Adds a file, or each file below a folder, under the mount `//zipfs:/app/`. The option can repeat. |
 | `--runtime FILE` | The runtime binary to use in place of the one that ships with ztcl. |
 | `--allow LIST` | The capabilities of the program, with the names of `ztcl --allow`. The default is `embedded`: the program reads its own files and has no access to the host. |
-| `--root PATH` | Puts `file` and channels in the jail at run time, with `PATH` as the root folder. Without it, a program with `file` is in host mode (#122), as the `ztcl` program is. |
+| `--root PATH` | Puts `file` and channels in the jail at run time, with `PATH` as the root folder. Without it, a program with `file` or `channels` is in host mode (#122), as the `ztcl` program is. |
 | `--jit` | Turns on the JIT in the program, on a target with a JIT. |
 | `--compress` | Stores each file with deflate. The default is stored entries, which the runtime reads with no copy. |
 | `--wasm` | The form of today (`src/cli/buildcmd.zig`), with no change. |

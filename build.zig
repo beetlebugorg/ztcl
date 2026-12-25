@@ -230,17 +230,6 @@ pub fn build(b: *std.Build) void {
     const gen = generatedFiles(b);
     gen_files = gen;
 
-    // The module that other packages import.
-    const ztcl = b.addModule("ztcl", .{
-        .root_source_file = b.path("src/ztcl.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = tsan,
-        .link_libc = libc,
-    });
-    ztcl.addOptions("build_options", gc_options);
-    addVt(b, ztcl, target, optimize);
-
     // The WebAssembly engine alone, for a Zig program that runs modules.
     const wasm_engine = b.addModule("wasm", .{
         .root_source_file = b.path("src/wasm_engine.zig"),
@@ -252,6 +241,21 @@ pub fn build(b: *std.Build) void {
     wasm_engine.addOptions("build_options", gc_options);
     const wasm_engine_test = b.step("wasm-engine-test", "Run the test of the module wasm for Zig programs");
     wasm_engine_test.dependOn(&b.addRunArtifact(addTest(b, .{ .name = "wasm-engine-test", .root_module = wasm_engine })).step);
+    // `-Dengine-only` gives a program that depends on ztcl for the module
+    // `wasm` nothing else: such a build does not fetch libghostty-vt.
+    if (b.option(bool, "engine-only", "Give the module wasm and its test only (docs/embedding.md)") orelse false) return;
+
+    // The module that other packages import.
+    const ztcl = b.addModule("ztcl", .{
+        .root_source_file = b.path("src/ztcl.zig"),
+        .target = target,
+        .optimize = optimize,
+        .sanitize_thread = tsan,
+        .link_libc = libc,
+    });
+    ztcl.addOptions("build_options", gc_options);
+    addVt(b, ztcl, target, optimize);
+
     if (aot_region) addAotRegion(b, ztcl, target);
 
     // The unit tests use the test runner of tools/build/test_runner.zig, which runs
@@ -1909,7 +1913,7 @@ fn addAotRegion(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedT
 fn addVt(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
     addSqlite(b, m, target);
     addCrypto(b, m);
-    const dep = b.dependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false, .@"emit-lib-vt" = true, .@"vt-features" = @as([]const u8, "-kitty_graphics") });
+    const dep = b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false, .@"emit-lib-vt" = true, .@"vt-features" = @as([]const u8, "-kitty_graphics") }) orelse return;
     m.addImport("ghostty-vt", dep.module("ghostty-vt"));
 }
 
