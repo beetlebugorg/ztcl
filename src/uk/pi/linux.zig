@@ -56,6 +56,8 @@ pub const Job = struct {
     /// The name of the file that the program can write, and what it wrote
     out_name: []const u8 = "",
     out: std.ArrayList(u8) = .empty,
+    /// The most that the program can write into its file
+    out_most: usize = 16 << 20,
     /// The memory of the program with its stack, a multiple of 2 MB
     memory: usize = 128 << 20,
 
@@ -100,8 +102,16 @@ pub fn step() void {
     smp.wake();
 }
 
+/// The most that a program writes to its standard output and standard error
+const said_most = 1 << 20;
+
+/// The last line of a job
 fn tell(job: *Job, comptime form: []const u8, args: anytype) void {
     job.said.print(heap.allocator, form, args) catch {};
+}
+/// A line while the program runs. A program can cause it again and again.
+fn note(job: *Job, comptime form: []const u8, args: anytype) void {
+    if (job.said.items.len < said_most) tell(job, form, args);
 }
 
 // ---- The memory ----
@@ -136,13 +146,14 @@ const Mem = struct {
         while (base + i * block < stop) : (i += 1) {
             if (l2[i] != 0) continue;
             const mem = m.new() orelse {
-                tell(now.job, "linux: no memory. The program has {d} MB and wants {d} KB more, and {d} MB are free\n", .{ m.blocks * block >> 20, stop - at >> 10, heap.left() >> 20 });
+                note(now.job, "linux: no memory. The program has {d} MB and wants {d} KB more, and {d} MB are free\n", .{ m.blocks * block >> 20, stop - at >> 10, heap.left() >> 20 });
                 return false;
             };
             m.blocks += 1;
             l2[i] = @intFromPtr(mem) | mmu.l2Entry(0, block) | el0;
             asm volatile ("dsb ishst\n isb" ::: .{ .memory = true });
-            if (at >= stack_top - stack_size) @memset(@as([*]u8, @ptrFromInt(base + i * block))[0..block], 0);
+            // It can have a secret of TclOS from before.
+            @memset(@as([*]u8, @ptrFromInt(base + i * block))[0..block], 0);
         }
         return true;
     }
@@ -232,10 +243,13 @@ fn run(job: *Job) !void {
     const before = use(@intFromPtr(&l1));
     defer _ = use(before);
 
+    // The start of the program reads its headers in its memory: in their own
+    // part, or in the one that has them.
     var table: u64 = 0;
     for (h.heads) |p| {
         if (p.type == .PHDR) table = p.vaddr;
         if (p.type != .LOAD) continue;
+        if (table == 0 and p.offset <= h.at and h.at - p.offset < p.filesz) table = p.vaddr +% (h.at - p.offset);
         if (p.vaddr < base or p.vaddr - base >= m.len or p.memsz > m.len - (p.vaddr - base)) return error.TheProgramIsNotForThisAddress;
         if (!m.need(p.vaddr, p.vaddr + p.memsz)) return error.OutOfMemory;
         const to = m.slice(p.vaddr, p.memsz).?;
@@ -276,7 +290,7 @@ fn fresh(bytes: []const u8) void {
         : .{ .memory = true });
 }
 
-const Head = struct { entry: u64, heads: []align(1) const elf.Elf64.Phdr };
+const Head = struct { entry: u64, at: u64, heads: []align(1) const elf.Elf64.Phdr };
 
 fn head(file: []const u8) error{BadProgram}!Head {
     if (file.len < @sizeOf(elf.Elf64.Ehdr) or !std.mem.eql(u8, file[0..6], "\x7fELF\x02\x01")) return error.BadProgram;
@@ -284,7 +298,7 @@ fn head(file: []const u8) error{BadProgram}!Head {
     const size = @sizeOf(elf.Elf64.Phdr);
     if (h.machine != .AARCH64 or h.type != .EXEC or h.phentsize != size) return error.BadProgram;
     if (h.phoff > file.len or @as(usize, h.phnum) * size > file.len - h.phoff) return error.BadProgram;
-    return .{ .entry = h.entry, .heads = @as([*]align(1) const elf.Elf64.Phdr, @ptrCast(file[h.phoff..].ptr))[0..h.phnum] };
+    return .{ .entry = h.entry, .at = h.phoff, .heads = @as([*]align(1) const elf.Elf64.Phdr, @ptrCast(file[h.phoff..].ptr))[0..h.phnum] };
 }
 
 /// What Linux puts on the stack: the words of the command, no variable, and the
@@ -356,7 +370,17 @@ fn opened(fd: u64) ?*Open {
 fn write(fd: u64, bytes: []const u8) i64 {
     const job = now.job;
     const list = if (fd == 1 or fd == 2) &job.said else if ((opened(fd) orelse return no(.BADF)).out) &job.out else return no(.BADF);
-    list.appendSlice(heap.allocator, bytes) catch return no(.NOSPC);
+    const most = if (list == &job.said) said_most else job.out_most;
+    if (bytes.len > most -| list.items.len) return no(.NOSPC);
+    // The list grows by a half. The app keeps its memory, and has room for two
+    // copies when it takes the bytes over.
+    const len = list.items.len + bytes.len;
+    if (len > list.capacity) {
+        const more = len + len / 2;
+        if (heap.left() < more + 2 * len + for_the_app) return no(.NOSPC);
+        list.ensureTotalCapacityPrecise(heap.allocator, more) catch return no(.NOSPC);
+    }
+    list.appendSliceAssumeCapacity(bytes);
     return @intCast(bytes.len);
 }
 
@@ -377,7 +401,11 @@ fn call(r: *Regs) ?u8 {
 
 fn answer(r: *const Regs) ?i64 {
     const m = &now.mem;
-    switch (@as(Sys, @fromBackingInt(@intCast(r[8])))) {
+    // A number that is in no list must not stop TclOS.
+    switch (std.enums.fromInt(Sys, r[8]) orelse {
+        note(now.job, "linux: no answer for call {d}\n", .{r[8]});
+        return no(.NOSYS);
+    }) {
         .exit, .exit_group => return null,
         .mmap => {
             const fixed = r[3] & 0x10 != 0;
@@ -427,8 +455,8 @@ fn answer(r: *const Regs) ?i64 {
                 .{ .out = true }
             else
                 return no(.ACCES);
-            if (o.out) now.job.out.clearRetainingCapacity();
             for (&now.open, 0..) |*slot, i| if (slot.* == null) {
+                if (o.out) now.job.out.clearRetainingCapacity();
                 slot.* = o;
                 return @intCast(i + 3);
             };
@@ -488,7 +516,7 @@ fn answer(r: *const Regs) ?i64 {
             return 8;
         },
         else => {
-            tell(now.job, "linux: no answer for call {d}\n", .{r[8]});
+            note(now.job, "linux: no answer for call {d}\n", .{r[8]});
             return no(.NOSYS);
         },
     }
