@@ -2155,10 +2155,12 @@ pub const Ctx = struct {
                 if (u.image) |img| {
                     try c.doc.image(page, img, cx, ctop - u.img_h, u.img_w, u.img_h);
                 } else if (u.svg_src.len > 0) {
-                    svg.draw(c.a, c.doc, page, u.svg_src, .{ .sans = c.f.sans, .sans_bold = c.f.sans_bold, .mono = c.f.mono, .mono_bold = c.f.mono_bold }, cx, ctop, u.img_w) catch |e| switch (e) {
+                    var missed: std.ArrayList([]const u8) = .empty;
+                    svg.draw(c.a, c.doc, page, u.svg_src, .{ .sans = c.f.sans, .sans_bold = c.f.sans_bold, .mono = c.f.mono, .mono_bold = c.f.mono_bold }, cx, ctop, u.img_w, &missed) catch |e| switch (e) {
                         error.OutOfMemory => return error.OutOfMemory,
                         else => c.msg("the figure {s} has SVG that the reader cannot draw", .{u.block.text}),
                     };
+                    if (missed.items.len > 0) c.msg("line {d}: the figure {s} has parts that the page does not show: {s}", .{ u.block.line, u.block.text, try std.mem.join(c.a, ", ", missed.items) });
                 } else {
                     try c.doc.rect(page, x0, box_bot, c.measure(), box_top - box_bot, c.st.code_bg);
                 }
