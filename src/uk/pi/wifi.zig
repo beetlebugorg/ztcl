@@ -60,7 +60,10 @@ const chipcommon: u32 = 0x1800_0000;
 
 /// Starts the chip, then, with a firmware, loads it and starts its core.
 /// `fw` is the firmware, `nvram` the text of the board setup of the chip.
+/// Without a firmware nothing here calls `watchdog.tick`, so a watchdog
+/// that the image before handed over stops.
 pub fn init(fw: []const u8, nvram: []const u8) void {
+    if (fw.len == 0) watchdog.stop();
     probe();
     if (chip_id == 0) return;
     if (fw.len == 0) {
