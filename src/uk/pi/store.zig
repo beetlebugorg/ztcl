@@ -27,7 +27,8 @@
 //!   only when it is whole.
 //! - **Compaction.** When a record does not fit, the live records go to
 //!   the other half, then its head with the next epoch. A reset during
-//!   the copy leaves the old half live.
+//!   the copy leaves the old half live. A file whose body is damaged
+//!   stays behind, and is gone after the compaction.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -160,17 +161,29 @@ pub const Store = struct {
         }
     }
 
-    /// Copies the live files to the other half, with the next epoch.
+    /// Copies the live files to the other half, with the next epoch. A file
+    /// whose body is damaged does not go along, and leaves the index: its
+    /// wrong CRC would end the log of the new half at the next mount, and
+    /// take the files after it. The index changes only when the new half
+    /// is live, so a compaction that fails leaves the store as it was.
     fn compact(s: *Store, need: u32) Error!void {
         const to: u1 = s.half ^ 1;
         const epoch = s.epoch + 1;
         var at = s.halfStart(to) + 1;
         var buf: [ss]u8 = undefined;
+        const Move = struct { name: []const u8, lba: ?u32 };
+        var moves: std.ArrayList(Move) = .empty;
+        defer moves.deinit(s.gpa);
+        try moves.ensureTotalCapacity(s.gpa, s.index.count());
         var it = s.index.iterator();
         while (it.next()) |kv| {
             const e = kv.value_ptr.*;
             try s.dev.rd(e.lba, &buf);
             const h = std.mem.bytesToValue(RecHead, buf[0..@sizeOf(RecHead)]);
+            if (!headOk(&h, s.epoch) or h.data_len != e.len or !try bodyOk(s.dev, e.lba, &h)) {
+                moves.appendAssumeCapacity(.{ .name = kv.key_ptr.*, .lba = null });
+                continue;
+            }
             const n = recordSectors(h.name_len, h.data_len);
             if (at + n + need > s.halfEnd(to)) return error.NoSpace;
             // The copy keeps the body and gets a new head.
@@ -186,7 +199,7 @@ pub const Store = struct {
             sealHead(&nh);
             @memcpy(buf[0..@sizeOf(RecHead)], std.mem.asBytes(&nh));
             try s.dev.wr(at, &buf);
-            kv.value_ptr.lba = at;
+            moves.appendAssumeCapacity(.{ .name = kv.key_ptr.*, .lba = at });
             at += n;
         }
         // An end mark: a sector that is no record, so that the mount stops
@@ -197,6 +210,11 @@ pub const Store = struct {
         s.half = to;
         s.epoch = epoch;
         s.next = at;
+        for (moves.items) |m| {
+            if (m.lba) |lba| {
+                s.index.getPtr(m.name).?.lba = lba;
+            } else if (s.index.fetchRemove(m.name)) |kv| s.gpa.free(kv.key);
+        }
     }
 };
 
@@ -257,11 +275,21 @@ fn writeRecord(dev: bootfile.Dev, lba: u32, epoch: u32, seq: u64, kind: Kind, na
     }
 }
 
+/// The most sectors of one read command for the body of a file: 1 MiB.
+/// The host of the card counts the blocks of a command with 16 bits.
+const rest_sectors = 2048;
+
 /// Reads the bytes of the record at LBA from its second sector on into
-/// OUT: the whole sectors with one command, then the last part.
+/// OUT: the whole sectors with commands of `rest_sectors`, then the last
+/// part.
 fn readRest(dev: bootfile.Dev, lba: u32, out: []u8) bootfile.Error!void {
     const whole = out.len / ss * ss;
-    if (whole > 0) try dev.rd(lba + 1, out[0..whole]);
+    var done: usize = 0;
+    while (done < whole) {
+        const n = @min(rest_sectors * ss, whole - done);
+        try dev.rd(lba + 1 + @as(u32, @intCast(done / ss)), out[done..][0..n]);
+        done += n;
+    }
     if (whole == out.len) return;
     var buf: [ss]u8 = undefined;
     try dev.rd(lba + 1 + @as(u32, @intCast(whole / ss)), &buf);
@@ -374,6 +402,8 @@ const Mem = struct {
     cut_after: ?u32 = null,
     writes: u32 = 0,
     reads: u32 = 0,
+    /// The most sectors of one read, as the host of the card has a limit.
+    most: usize = std.math.maxInt(usize),
 
     fn dev(m: *Mem) bootfile.Dev {
         return .{ .ctx = m, .readFn = rd, .writeFn = wr };
@@ -381,6 +411,7 @@ const Mem = struct {
     fn rd(ctx: ?*anyopaque, lba: u32, buf: []u8) bool {
         const m: *Mem = @ptrCast(@alignCast(ctx.?));
         m.reads += 1;
+        if (buf.len / ss > m.most) return false;
         @memcpy(buf, m.bytes[@as(usize, lba) * ss ..][0..buf.len]);
         return true;
     }
@@ -519,4 +550,103 @@ test "a full half compacts into the other, and a mount takes the new one" {
     const n = try s.read("counter", &out);
     try testing.expectEqualStrings("29", out[0..n]);
     try testing.expectEqual(@as(?u32, 1), s.size("keep"));
+}
+
+test "a damaged file does not take a good one with it at a compaction" {
+    const gpa = testing.allocator;
+    const files = 20;
+    const bytes = try gpa.alloc(u8, 200 * ss);
+    defer gpa.free(bytes);
+    var data: [700]u8 = undefined;
+    for (&data, 0..) |*b, i| b.* = @truncate(i * 13);
+    var out: [700]u8 = undefined;
+    // Each file in turn is the damaged one, but not the last `checked`:
+    // the mount ends the log at one of those.
+    for (0..files - checked) |bad| {
+        @memset(bytes, 0);
+        var m: Mem = .{ .bytes = bytes };
+        var lba: [files]u32 = undefined;
+        {
+            var s = try open(gpa, m.dev(), 0, 200);
+            defer s.deinit();
+            for (&lba, 0..) |*l, i| {
+                var name: [8]u8 = undefined;
+                l.* = s.next;
+                try s.put(std.fmt.bufPrint(&name, "f{d}", .{i}) catch unreachable, &data);
+            }
+        }
+        bytes[(@as(usize, lba[bad]) + 1) * ss] ^= 1;
+        {
+            var s = try open(gpa, m.dev(), 0, 200);
+            defer s.deinit();
+            // 99 sectors of a half are for records, and the files have 40.
+            // A file of 25 sectors fits two times, and the third write
+            // compacts the half.
+            var junk: [24 * ss]u8 = @splat(3);
+            for (0..3) |_| try s.put("junk", &junk);
+            try testing.expectEqual(@as(u32, 2), s.epoch);
+            try testing.expectEqual(@as(u32, files), s.index.count());
+        }
+        var s = try open(gpa, m.dev(), 0, 200);
+        defer s.deinit();
+        try testing.expectEqual(@as(u32, files), s.index.count());
+        for (0..files) |i| {
+            var name: [8]u8 = undefined;
+            const n = std.fmt.bufPrint(&name, "f{d}", .{i}) catch unreachable;
+            if (i == bad) {
+                try testing.expectEqual(@as(?u32, null), s.size(n));
+            } else {
+                try testing.expectEqual(data.len, try s.read(n, &out));
+                try testing.expectEqualSlices(u8, &data, &out);
+            }
+        }
+    }
+}
+
+test "a compaction that has no room leaves the store as it was" {
+    const gpa = testing.allocator;
+    const bytes = try gpa.alloc(u8, 40 * ss);
+    defer gpa.free(bytes);
+    @memset(bytes, 0);
+    var m: Mem = .{ .bytes = bytes };
+    var s = try open(gpa, m.dev(), 0, 40);
+    defer s.deinit();
+    var data: [4 * ss]u8 = @splat(5);
+    try s.put("a", &data);
+    try s.put("b", &data);
+    try s.put("c", &data);
+    // 19 sectors for records, 15 are full: 6 more do not fit, also not
+    // after a compaction.
+    var big: [5 * ss]u8 = @splat(6);
+    try testing.expectError(error.NoSpace, s.put("big", &big));
+    try testing.expectEqual(@as(u32, 1), s.epoch);
+    var out: [4 * ss]u8 = undefined;
+    for ([_][]const u8{ "a", "b", "c" }) |name| {
+        try testing.expectEqual(data.len, try s.read(name, &out));
+        try testing.expectEqualSlices(u8, &data, &out);
+    }
+}
+
+test "a large file is read with commands of at most 1 MiB" {
+    const gpa = testing.allocator;
+    const sectors = 2 * (3 * rest_sectors + 8);
+    const bytes = try gpa.alloc(u8, sectors * ss);
+    defer gpa.free(bytes);
+    @memset(bytes, 0);
+    var m: Mem = .{ .bytes = bytes };
+    var s = try open(gpa, m.dev(), 0, sectors);
+    defer s.deinit();
+    // Two commands of 1 MiB, one of 700 sectors, and a part of a sector.
+    const data = try gpa.alloc(u8, (2 * rest_sectors + 700) * ss + 300);
+    defer gpa.free(data);
+    for (data, 0..) |*b, i| b.* = @truncate(i *% 2654435761 >> 13);
+    try s.put("chart.pack", data);
+    const out = try gpa.alloc(u8, data.len);
+    defer gpa.free(out);
+    m.most = rest_sectors;
+    m.reads = 0;
+    try testing.expectEqual(data.len, try s.read("chart.pack", out));
+    try testing.expectEqualSlices(u8, data, out);
+    // The head, three commands for the whole sectors, and the last part.
+    try testing.expectEqual(@as(u32, 5), m.reads);
 }

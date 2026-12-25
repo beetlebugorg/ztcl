@@ -36,6 +36,8 @@ var rca: u32 = 0;
 var high_cap = false;
 var ready = false;
 var held = false;
+/// A transfer has failed since the last start of the card.
+var failed = false;
 
 /// The reason of the last failure.
 pub fn lastError() []const u8 {
@@ -79,8 +81,10 @@ const ready_limit_us = 2_000_000;
 const ready_poll_us = 1000;
 
 /// From now on `detach` does nothing, and an `attach` of a card that is
-/// attached returns at once. Call it at boot before the first window of
-/// the card, with the Wi-Fi off, and `release` after the last one.
+/// attached returns at once. After a transfer that failed, the next
+/// `attach` starts the card again, as a reset can save it for the next
+/// user. Call it at boot before the first window of the card, with the
+/// Wi-Fi off, and `release` after the last one.
 pub fn hold() void {
     held = true;
 }
@@ -95,8 +99,9 @@ pub fn release() void {
 /// Switches the host to the SD card, resets it, and starts the card.
 /// The Wi-Fi must be stopped. False with the reason in `lastError`.
 pub fn attach() bool {
-    if (held and ready) return true;
+    if (held and ready and !failed) return true;
     ready = false;
+    failed = false;
     setFsel(34, 39, 0); // input
     // `detach` leaves the pins of the card on ALT0 (SDHOST). QEMU
     // raspi3b moves the card back to the EMMC host only when the six pins
@@ -176,6 +181,17 @@ fn busy() bool {
 fn xfer(wr: bool, lba: u32, n: u32, buf: []u8) bool {
     if (!ready) return sdio.fail("the SD card is not attached");
     if (n == 0 or buf.len < n * block_size) return sdio.fail("the SD buffer is too short");
+    // The host counts the blocks of a command with 16 bits.
+    if (n > max_blocks) return sdio.fail("the SD transfer has more than 65,535 blocks");
+    if (move(wr, lba, n, buf)) return true;
+    failed = true;
+    return false;
+}
+
+/// The most blocks of one command.
+pub const max_blocks = 0xffff;
+
+fn move(wr: bool, lba: u32, n: u32, buf: []u8) bool {
     if (!busy()) return sdio.fail("the SD data line stayed busy");
     sdio.reg(sdio.BLKSIZECNT).* = (n << 16) | block_size;
     const multi = n > 1;
