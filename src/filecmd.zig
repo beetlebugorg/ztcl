@@ -112,9 +112,17 @@ fn splitPath(it: *Interp, p: []const u8) Error![]Value {
         // Tcl 8.6 gives a name that starts with `~`, after the first
         // part, as `./~name`: alone, `~name` would be a home folder.
         const tilde = !it.tcl9() and out.items.len > 0 and w[0] == '~';
-        try out.append(a, .{ .str = if (tilde) try std.mem.concat(a, u8, &.{ "./", w }) else w });
+        // On Windows a name such as `c:d` after the first part is `./c:d`,
+        // as in Tcl: alone, `c:d` would be a path on the drive `c:`.
+        const drive = out.items.len > 0 and driveLen(w) > 0;
+        try out.append(a, .{ .str = if (tilde or drive) try std.mem.concat(a, u8, &.{ "./", w }) else w });
     }
     return out.items;
+}
+
+/// A name `./c:d` from `file split` on Windows (see `splitPath`).
+fn dotDrive(s: []const u8) bool {
+    return std.mem.startsWith(u8, s, "./") and driveLen(s[2..]) > 0;
 }
 
 fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
@@ -126,13 +134,17 @@ fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
         // `./~name` from `file split` needs no `./` after another part.
         const dot_tilde = out.items.len > 0 and !it.tcl9() and std.mem.startsWith(u8, s, "./~");
         if (dot_tilde) s = s[2..];
+        // `./c:d` needs no `./` after another part either. Its split
+        // starts with the `.`, which is dropped below.
+        const dot_drive = out.items.len > 0 and dotDrive(s);
         // A part from the top starts again: `/a`, and in host mode on
         // Windows a drive or a share, such as `C:/a`.
         // In Tcl 8.6 a part `~` or `~user` is a home folder: from the top too.
         if (s[0] == '/' or (s[0] == '~' and !it.tcl9() and !dot_tilde) or fsroot.hostPrefix(it, s) != null) out.clearRetainingCapacity();
-        for (try splitPath(it, s)) |w| {
+        for (try splitPath(it, s), 0..) |w, i| {
+            if (dot_drive and i == 0) continue;
             var t = try it.str(w);
-            if (out.items.len > 0 and std.mem.startsWith(u8, t, "./~")) t = t[2..];
+            if (out.items.len > 0 and (std.mem.startsWith(u8, t, "./~") or dotDrive(t))) t = t[2..];
             if (eql(t, "/") or eql(t, vfs.root)) {
                 try out.appendSlice(a, t);
                 continue;
@@ -1502,7 +1514,9 @@ const GlobTypes = struct {
     /// link that names no file. As `NativeMatchType` of `tclUnixFile.c`:
     /// the type `l` matches a symbolic link itself, and each other type
     /// matches the file that the link names.
-    fn ok(t: GlobTypes, mode_of: ?u32, link: bool, name: []const u8, mac: ?macattr.Attrs) bool {
+    /// `win_hidden` is the hidden flag of the file on Windows, and null
+    /// elsewhere, where a name with a dot first is hidden.
+    fn ok(t: GlobTypes, mode_of: ?u32, link: bool, name: []const u8, mac: ?macattr.Attrs, win_hidden: ?bool) bool {
         if (t.mac) {
             // A folder has no type and no creator.
             const at = mac orelse return false;
@@ -1511,7 +1525,9 @@ const GlobTypes = struct {
             if (t.mac_creator) |x| if (!eql(x, at.creatorOf())) return false;
         }
         const flagged = if (mac) |at| at.hidden() else false;
-        if (t.hidden and (name.len == 0 or name[0] != '.') and !flagged) return false;
+        if (win_hidden) |h| {
+            if (t.hidden and !h) return false;
+        } else if (t.hidden and (name.len == 0 or name[0] != '.') and !flagged) return false;
         const perms = t.read or t.write or t.exec or t.readonly;
         if (perms and mode_of == null) return false;
         const mode = mode_of orelse 0;
@@ -1777,7 +1793,8 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const st = try statInfo(it, r);
             const link = if (try statInfoOf(it, r, false)) |l| l.mode & 0o170000 == 0o120000 else false;
             const mac = if (comptime macattr.on) (if (types.mac or types.hidden) try macAttrs(it, r) else null) else null;
-            if (!types.ok(if (st) |x| x.mode else null, link, tailOf(r), mac)) continue;
+            const win_hidden: ?bool = if (types.hidden and fsroot.winSyntax(it)) try fileattr.hiddenWin(it, r) else null;
+            if (!types.ok(if (st) |x| x.mode else null, link, tailOf(r), mac, win_hidden)) continue;
         }
         var shown = r;
         if (tails) {

@@ -178,6 +178,29 @@ test "file in host mode on Windows: the separator, the native names, the drives,
     try std.testing.expectEqualStrings("/ / a/b {native root}", try it.str(try it.eval("list [file separator] [file volumes] [file nativename a/b] [file system a]")));
 }
 
+test "file split and file join on Windows: a name with a drive inside a path (fileName-18.1)" {
+    if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    try std.testing.expectEqualStrings("{c:/ ./c:d} c:/c:d", try it.str(try it.eval("set x [file split c:/c:d]; list $x [file join {*}$x]")));
+    try std.testing.expectEqualStrings("{a ./c:d e} a/c:d/e c:/c:d/e c:d", try it.str(try it.eval("list [file split a/c:d/e] [file join a ./c:d e] [file join c:/ ./c:d/e] [file join c:d]")));
+}
+
+test "glob -types hidden on Windows: the hidden flag of the file, and no dot rule (filename-12.1.4)" {
+    if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    _ = try it.eval("file delete -force hid; file mkdir hid; close [open hid/a w]; close [open hid/.b w]; close [open hid/c w]; file attributes hid/c -hidden 1");
+    defer _ = it.eval("file attributes hid/c -hidden 0; file delete -force hid") catch {};
+    try std.testing.expectEqualStrings("c {} {.b a}", try it.str(try it.eval("list [glob -nocomplain -tails -types hidden -directory hid *] [glob -nocomplain -types hidden {}] [lsort [glob -nocomplain -tails -directory hid *]]")));
+}
+
 test "file extension and file rootname of names with dots, as in tclsh" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
