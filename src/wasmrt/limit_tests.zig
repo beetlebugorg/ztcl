@@ -178,3 +178,25 @@ test "a wait with no end asks for more units, so it ends as a loop does" {
         try testing.expectError(error.ComputeLimit, s.invoke(inst.exportOf("run").?.func, &.{}, &.{}));
     }
 }
+
+test "a new object uses units for its bytes" {
+    var m = try begin();
+    defer m.deinit(gpa);
+    // An array type, and a function that makes an array of 1,000,000.
+    try section(&m, 1, 2, no_type ++ "\x5e\x78\x01");
+    try section(&m, 3, 1, "\x00");
+    try section(&m, 7, 1, run_export);
+    try section(&m, 10, 1, "\x0a\x00\x41\xc0\x84\x3d\xfb\x07\x01\x1a\x0b");
+    var diag: module.Diag = .{};
+    const x = try decode(m.items, gpa, &diag);
+    defer x.deinit();
+    var s: exec.Store = .init(gpa);
+    s.fixUnits();
+    defer s.deinit();
+    const inst = try s.instantiate(x, &.{});
+    const f = inst.exportOf("run").?.func;
+    s.units.* = 1000;
+    try testing.expectError(error.ComputeLimit, s.invoke(f, &.{}, &.{}));
+    s.units.* = 3000;
+    try s.invoke(f, &.{}, &.{});
+}
