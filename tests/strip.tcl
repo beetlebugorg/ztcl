@@ -97,6 +97,20 @@ puts [llength [info commands ::ztcl::websocket::connect]]}
 run::go $ztcl build --strip --allow package,socket,event,channels,file,exec,env,clock -o chain chain.tcl
 check "a package that requires others" "1.0\n1" [lindex [run::go $tmp/chain] 1]
 
+# Parts that no word of the scripts shows (ztcl#2620): the zones go with
+# `clock`, the objects with `oo`, and the tables of the encodings only by name.
+put enc.tcl {puts [encoding convertfrom shiftjis \x82\xa0]
+puts [catch {info object class x} e]}
+run::go $ztcl build --strip -o enc enc.tcl
+check "the encodings stay by default" "\u3042\n1" [lindex [run::go $tmp/enc] 1]
+run::go $ztcl build --strip --drop-module encodings -o small hello.tcl
+check "a program with no encodings" "hello, a b" [lindex [run::go $tmp/small a b] 1]
+check "it is 400,000 bytes smaller" 1 [expr {[file size $tmp/hello] - [file size $tmp/small] > 400000}]
+set f [open $tmp/hello rb]
+set bytes [read $f]
+close $f
+check "hello has no zones" 0 [expr {[string first "US/Eastern" $bytes] >= 0}]
+
 # The runtime has no code for a stack trace of a panic (ztcl#1389).
 set f [open $tmp/hello rb]
 set bytes [read $f]

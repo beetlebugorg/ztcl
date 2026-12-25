@@ -419,6 +419,7 @@ pub fn planFor(comptime tbl: []const ft.Feature, s: *const Scan, o: Options) Pla
             if (keepHas(o.keep, f)) break :blk .{ true, "kept by --keep" };
             if (ft.listHas(o.drop, f.name)) break :blk .{ false, "left out by --drop-module" };
             switch (f.kind) {
+                .data => break :blk .{ true, "on by default" },
                 .engine => break :blk if (o.jit) .{ true, "on by default" } else .{ false, "--no-jit" },
                 .module => {
                     for (f.packages) |n| if (s.packages.contains(n)) break :blk .{ true, "package require" };
