@@ -55,7 +55,9 @@ pub const platform_eol: Translation = if (builtin.os.tag == .windows) .crlf else
 
 /// A layer between the buffers of a channel and its descriptor, such as
 /// TLS (`src/tls/cmd.zig`). `read` fills `buf` with data for the channel
-/// and gives 0 at the end. `write` gives all of `data` to the layer.
+/// and gives 0 at the end. `write` gives all of `data` to the layer. With
+/// `blocking` false it can leave the last `left` bytes of `data`, and the
+/// next `write` starts with those bytes.
 /// `closeWrite` ends the output of the layer, and `deinit` frees the
 /// layer before the descriptor closes.
 ///
@@ -73,6 +75,7 @@ pub const Filter = struct {
     buffered: ?*const fn (f: *const Filter) bool = null,
     blocking: bool = true,
     again: bool = false,
+    left: usize = 0,
 };
 
 /// The methods of the driver of a channel with no descriptor. Its

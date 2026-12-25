@@ -11,8 +11,9 @@
 //! (`dropWritten`), so a long queue moves each byte about one time. After a
 //! whole write and after an error, `dropOut` empties the two together.
 //!
-//! A channel with a filter (TLS, a transform, a driver) gives its output to
-//! the filter (`flushLayer`). `Direct` is the place in it for a driver whose
+//! A channel with a transform or a driver gives its output to that filter
+//! (`flushLayer`). TLS with nothing above it takes the output as the
+//! descriptor does (`send`). `Direct` is the place in it for a driver whose
 //! handler can write to the same channel.
 //!
 //! Copyright (c) 2026 Jeremy Collins
@@ -46,7 +47,7 @@ pub fn flushFull(it: *Interp, c: *Channel) Error!void {
     // A flush that goes on takes the new bytes too, as in tclsh. Else a write
     // of the whole buffers would end it, and leave flushed bytes behind.
     if (c.stuck) return flushOut(it, c);
-    if (c.filter) |f| if (!c.connecting and c.fail == null) {
+    if (scripted(c)) |f| if (!c.connecting and c.fail == null) {
         try flushLayer(it, c, f, false);
         c.stuck = c.wbuf.items.len >= bs;
         return;
@@ -56,6 +57,37 @@ pub fn flushFull(it: *Interp, c: *Channel) Error!void {
     c.wbuf.items.len = n;
     try flushOut(it, c);
     try c.wbuf.appendSlice(it.alloc(), keep);
+}
+
+/// The filter of a transform or a driver. TLS with nothing above it is null.
+fn scripted(c: *const Channel) ?*Filter {
+    return if (c.drv != null or c.xform != null) c.filter else null;
+}
+
+/// Writes the output that waits to the descriptor, or to TLS.
+fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
+    const data = c.waiting();
+    const f = c.filter orelse {
+        const r = sys.write(outFd(c), data);
+        if (r == .n) meterIo(it, c, false, r.n);
+        return r;
+    };
+    f.write(f, it, outFd(c), data) catch |e| {
+        dropOut(c);
+        return e;
+    };
+    return if (f.left < data.len) .{ .n = data.len - f.left } else .again;
+}
+
+/// Flushes `c` and waits until TLS has all, for a transform that goes
+/// above it: TLS can have sent a part of a record of the old bytes.
+pub fn flushWhole(it: *Interp, c: *Channel) Error!void {
+    try flushOut(it, c);
+    while (c.filter != null and scripted(c) == null and flushes(c)) {
+        var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
+        sys.poll(it.alloc(), &w, -1);
+        try flushOut(it, c);
+    }
 }
 
 /// Gives the output to the layer `f`, as Tcl does: a script handler gets
@@ -178,17 +210,14 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
         defer dropOut(c);
         return @import("udp.zig").send(it, c, c.waiting());
     }
-    if (c.filter) |f| {
+    if (scripted(c)) |f| {
         // Also after an error: a handler can have written more.
         defer c.stuck = c.wbuf.items.len > 0;
         return flushLayer(it, c, f, true);
     }
     while (c.wpos < c.wbuf.items.len) {
-        switch (sys.write(outFd(c), c.waiting())) {
-            .n => |n| {
-                c.wpos += n;
-                meterIo(it, c, false, n);
-            },
+        switch (try send(it, c)) {
+            .n => |n| c.wpos += n,
             .again => {
                 if (!c.blocking) {
                     // The rest stays in the buffer. The event loop

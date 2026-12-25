@@ -14,8 +14,8 @@
 //! in `raw` until the rest comes; with no plaintext it reports EAGAIN to
 //! the channel (`chan.Filter.again`). `buffered` tells the event loop of
 //! plaintext or a whole record that the filter holds, so `fileevent
-//! readable` runs for it. A write sends all of its records before it
-//! returns, in both modes. The handshake of `socket` and `import` runs
+//! readable` runs for it, and a write leaves what the descriptor does not
+//! take in the buffer of the channel, for the event loop. The handshake of `socket` and `import` runs
 //! before the command returns. The trust anchors are the store of the system
 //! (`roots.zig`), which loads once for each process, or the PEM text of
 //! `-cadata`. The dates of the certificates are checked against the
@@ -94,6 +94,12 @@ const Tls = struct {
     /// Plaintext that did not fit in the read buffer of the channel.
     pending: []const u8 = "",
     out: [2 * record.max_record]u8 = undefined,
+    /// The records that the descriptor does not have yet, from `hold_at`
+    /// to `hold_len`. `sealed` counts the bytes of the channel in them.
+    hold: [2 * record.max_record]u8 = undefined,
+    hold_at: usize = 0,
+    hold_len: usize = 0,
+    sealed: usize = 0,
     /// The memory of the options: the host and the roots of `-cadata`.
     arena: std.heap.ArenaAllocator,
     alpn: [8][]const u8 = undefined,
@@ -144,6 +150,41 @@ const Tls = struct {
                 .err => |f| return ioError(it, "error writing TLS channel: ", f),
             }
         }
+    }
+
+    /// Sends the records of `hold`. Gives false when `wait` is false and
+    /// the descriptor has no room for the rest.
+    fn push(t: *Tls, it: *Interp, fd: i32, wait: bool) Error!bool {
+        while (t.hold_at < t.hold_len) {
+            switch (sys.write(fd, t.hold[t.hold_at..t.hold_len])) {
+                .n => |n| t.hold_at += n,
+                .again => {
+                    if (!wait) return false;
+                    try t.waitFd(it, fd, true);
+                },
+                .err => |f| {
+                    t.hold_at = 0;
+                    t.hold_len = 0;
+                    t.sealed = 0;
+                    return ioError(it, "error writing TLS channel: ", f);
+                },
+            }
+        }
+        t.hold_at = 0;
+        t.hold_len = 0;
+        return true;
+    }
+
+    /// Sends `bytes`, the answer to a record or the end of the output. A
+    /// record in `hold` that is on its way goes first. The answers are an
+    /// alert, so they have room in `hold`.
+    fn answer(t: *Tls, it: *Interp, fd: i32, bytes: []const u8) Error!void {
+        if (bytes.len == 0) return;
+        if (t.hold_len == 0) return t.sendAll(it, fd, bytes);
+        if (bytes.len > t.hold.len - t.hold_len) return;
+        @memcpy(t.hold[t.hold_len..][0..bytes.len], bytes);
+        t.hold_len += bytes.len;
+        _ = try t.push(it, fd, t.filter.blocking);
     }
 
     /// The error of a failed TLS step. The error code is `ZTCL TLS
@@ -207,7 +248,7 @@ const Tls = struct {
                 if (bad) |al| {
                     var w: std.Io.Writer = .fixed(&t.out);
                     t.c.reject(&w, al) catch {};
-                    t.sendAll(it, fd, w.buffered()) catch {};
+                    t.answer(it, fd, w.buffered()) catch {};
                     return t.tlsError(it, if (al == .unexpected_message) error.UnexpectedMessage else error.RecordOverflow);
                 }
                 if (t.raw_len >= record.header_len + len) return .record;
@@ -236,7 +277,7 @@ const Tls = struct {
         const len = record.header_len + std.mem.readInt(u16, t.raw[3..5], .big);
         var w: std.Io.Writer = .fixed(&t.out);
         const ev = t.c.handleRecord(&w, t.raw[0..len]);
-        try t.sendAll(it, fd, w.buffered());
+        try t.answer(it, fd, w.buffered());
         const got = ev catch |e| return t.tlsError(it, e);
         // The data of the event is in the client, so the record bytes
         // can move.
@@ -331,15 +372,24 @@ const Tls = struct {
         return t.pending.len > 0 or t.wholeRecord();
     }
 
+    /// With `-blocking 0`, the bytes of a record count as written when the
+    /// descriptor has the whole record. So the channel keeps them, and its
+    /// next write starts with the same bytes, which `sealed` skips.
     fn write(f: *chan.Filter, it: *Interp, fd: i32, data: []const u8) Error!void {
         const t = of(f);
         var rest = data;
-        while (rest.len > 0) {
+        while (true) {
+            f.left = rest.len;
+            if (!try t.push(it, fd, f.blocking)) return;
+            rest = rest[@min(t.sealed, rest.len)..];
+            f.left = rest.len;
+            t.sealed = 0;
+            if (rest.len == 0) return;
             const n = @min(rest.len, record.max_plaintext);
-            var w: std.Io.Writer = .fixed(&t.out);
+            var w: std.Io.Writer = .fixed(&t.hold);
             t.c.write(&w, rest[0..n]) catch |e| return t.tlsError(it, e);
-            try t.sendAll(it, fd, w.buffered());
-            rest = rest[n..];
+            t.hold_len = w.buffered().len;
+            t.sealed = n;
         }
     }
 
@@ -347,7 +397,10 @@ const Tls = struct {
         const t = of(f);
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.close(&w) catch return;
-        t.sendAll(it, fd, w.buffered()) catch {};
+        // A peer that reads nothing holds the close for a second at most.
+        if (!f.blocking) t.limit(1000);
+        defer t.deadline = null;
+        t.answer(it, fd, w.buffered()) catch {};
     }
 
     fn deinit(f: *chan.Filter, _: *Interp) void {
