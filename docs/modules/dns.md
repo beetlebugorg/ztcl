@@ -42,7 +42,9 @@ NAME can be an address or `localhost`. Both need no rule and no query. For anoth
 
 A lookup does not use the cache of `socket`, and it puts no answer there.
 
-At most 16 lookups run at once on helper threads, and those of `socket -async` count too. Past that, a lookup with `-command` blocks in the call, and its result still comes from the event loop.
+At most 16 lookups run at once on helper threads, and those of `socket -async` count too. The next ones wait in a queue, and no call blocks. The time of `-timeout` begins when the lookup runs.
+
+A child interpreter has 16 of its own, together with all of its children. So a child with many slow names holds up no other interpreter. All interpreters of a process have 128 at once. When these are in use, a free thread goes to the interpreter with the fewest running lookups.
 
 At most 64 lookups of an interpreter wait at once, with `-command`, in a coroutine, or in the event loop of a call with neither. One more is an error at once.
 
