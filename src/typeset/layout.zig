@@ -95,6 +95,8 @@ pub const Style = struct {
     opener_lines: u32 = 8,
     /// The number of a heading goes before its text, not in the margin.
     number_inline: bool = false,
+    /// An empty line of the grid between a list and the paragraph after it.
+    list_space: bool = false,
     /// A rule above each heading of level 2.
     head_rule: bool = false,
     /// A table has a rule around each cell, as a form does.
@@ -849,12 +851,28 @@ pub const Ctx = struct {
         }
     }
 
+    /// Gives block `bi`, whose items start at `from`, an empty line of the
+    /// grid above it when the block before it needs one. The box of an aside
+    /// goes below its last line, into the next line of the grid: a paragraph
+    /// there touches it. The line falls away at the top of a page (`k_top`).
+    /// A heading has its own space, and so has an aside.
+    fn spaceBefore(c: *Ctx, blocks: []const md.Block, bi: usize, from: usize) void {
+        if (bi == 0 or from >= c.items.items.len) return;
+        const add = switch (blocks[bi].kind) {
+            .heading, .aside => false,
+            .para => blocks[bi - 1].kind == .aside or (c.st.list_space and blocks[bi - 1].kind == .item),
+            else => blocks[bi - 1].kind == .aside,
+        };
+        if (add) c.items.items[from].k += 1;
+    }
+
     fn addBlocks(c: *Ctx, blocks: []const md.Block, chapter: u32, x: f32, width: f32) !void {
         var after_break = true;
         // The lines that still go with the last heading on its page.
         var keep: u32 = 0;
         for (blocks, 0..) |*b, bi| {
             const before = c.items.items.len;
+            defer c.spaceBefore(blocks, bi, before);
             defer if (b.kind == .heading) {
                 keep = 2;
             } else c.keepWithHeading(before, &keep);

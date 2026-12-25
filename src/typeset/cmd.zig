@@ -1486,7 +1486,7 @@ const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top",
 
 /// The style keys of a color, as "#rrggbb", and of a flag, 0 or 1.
 const color_fields = [_][]const u8{ "text", "gray", "link", "code_bg", "aside_bg", "aside_bar", "rule" };
-const flag_fields = [_][]const u8{ "head_upper", "head_bold", "number_inline", "head_rule", "table_grid", "table_label", "code_frame", "folio_chapter" };
+const flag_fields = [_][]const u8{ "head_upper", "head_bold", "number_inline", "list_space", "head_rule", "table_grid", "table_label", "code_frame", "folio_chapter" };
 
 fn colorField(key: []const u8) ?[]const u8 {
     for (color_fields) |f| if (std.mem.eql(u8, key, f)) return f;
@@ -1859,6 +1859,30 @@ test "ztcl::typeset: book takes the keys of the look of a manual: colors, flags,
     try t.expectEqualStrings("a color is #rrggbb: \"#12345g\" | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {rule #12345g}"));
     try t.expectEqualStrings("opener_lines is from 5 to 20 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {opener_lines 4}"));
     try t.expectEqualStrings("table_grid is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {table_grid 2}"));
+}
+
+test "ztcl::typeset: book leaves a line of the grid below the box of an aside, and below a list with list_space" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // The lines of 15 points between two texts of the book. The box of an
+    // aside goes into the line below it, so the next text stands one further.
+    _ = try it.eval(
+        \\proc steps {md from to args} {
+        \\    set d [ztcl::pdf create]
+        \\    set f [ztcl::pdf font $d $::bytes]
+        \\    ztcl::typeset book $d [list [list one 1 $md]] -fonts [list serif $f] -style [list size 10.4 leading 15 {*}$args]
+        \\    set r [ztcl::pdf open [ztcl::pdf bytes $d]]
+        \\    lassign [lmap w [list $from $to] {lindex [dict get [lindex [ztcl::pdf search $r $w] 0] boxes] 0 1}] a b
+        \\    ztcl::pdf delete $d; ztcl::pdf delete $r
+        \\    return [expr {round(($a - $b) / 15.0)}]
+        \\}
+        \\set aside "# One\n\nText.\n\n> \[!NOTE]\n> The boxed words.\n\n"
+        \\set list "# One\n\nText.\n\n- first\n- second\n\n"
+    );
+    try t.expectEqualStrings("2 2 2 2", try outcome(&it, "list [steps ${aside}Below. boxed Below] [steps \"${aside}- point\" boxed point] [steps \"${aside}> \\[!NOTE]\\n> Another.\" boxed Another] [steps \"${list}> \\[!NOTE]\\n> Another.\" second Another]"));
+    try t.expectEqualStrings("1 2 1", try outcome(&it, "list [steps ${list}Below. second Below] [steps ${list}Below. second Below list_space 1] [steps $list first second list_space 1]"));
+    try t.expectEqualStrings("list_space is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "steps $list first second list_space 2"));
 }
 
 test "ztcl::typeset: book sets front matter, parts, and chapters on right-hand pages (#1591)" {
