@@ -51,14 +51,15 @@ pub const File = struct { name: []const u8, data: []const u8 };
 pub const Job = struct {
     elf: []const u8,
     args: []const []const u8,
-    /// The files that the program can read
+    /// The files that the program can read. The program and its files stay as
+    /// they are until `done`, as it reads them in place.
     files: []const File = &.{},
     /// The name of the file that the program can write, and what it wrote
     out_name: []const u8 = "",
     out: std.ArrayList(u8) = .empty,
     /// The most that the program can write into its file
     out_most: usize = 16 << 20,
-    /// The memory of the program with its stack, a multiple of 2 MB
+    /// The most memory that the program can ask for, with its stack
     memory: usize = 128 << 20,
 
     /// What the program wrote to its standard output and its standard error
@@ -120,101 +121,374 @@ var l1: [4]u64 align(4096) = @splat(0);
 var l2: [512]u64 align(4096) = @splat(0);
 /// Table bits for the memory of TclOS: EL0 can not read, write, or run it.
 const no_el0: u64 = 1 << 60 | 1 << 61;
-/// Block bits for the memory of the program: EL0 and EL1 read and write.
-const el0: u64 = 1 << 6;
+/// Page bits for the memory of the program: EL0 and EL1 read and write, or
+/// both only read.
+const el0_write: u64 = 1 << 6;
+const el0_read: u64 = 3 << 6;
+/// The 16 pages of a piece are one block of 64 KB for the TLB.
+const joined: u64 = 1 << 52;
+/// A bit that the MMU ignores: the piece is of a file and not of the program.
+const lent: u64 = 1 << 55;
+/// EL1 never runs the memory of the program.
+const no_el1: u64 = 1 << 53;
+const place: u64 = 0x0000_ffff_ffff_f000;
+
+/// The memory comes in pieces: one on the first use of an address in it.
+const piece = 64 << 10;
+const each = piece / page;
+const Pages = *[each]u64;
+const Spare = struct { next: ?*align(piece) Spare };
 
 /// The memory that the app always has beside the program
 pub const for_the_app = 32 << 20;
 
-/// The memory of the program, at the addresses of the program. It is in blocks
-/// from anywhere in the heap, and a block comes when the program needs it. Only
-/// core 2 sees them, while `l1` is its table.
+/// The memory of the program, at the addresses of the program. A call only
+/// keeps the addresses (`claim`). The memory comes when the program touches
+/// them (`need`), in pieces that are cut from blocks of the heap, and `give`
+/// keeps a piece for the next use. The full pieces of a file that the program
+/// only reads are the memory of the file (`lend`). Only core 2 sees the
+/// pages, while `l1` is its table.
 const Mem = struct {
-    /// The length without the stack
-    len: usize,
-    /// A bit for each page that the program has
-    taken: []u64,
+    /// The most pages that the program can keep, with its stack
+    limit: usize,
+    /// A bit for each page that the program keeps
+    taken: []u16,
     /// No page below this one is free.
     low: usize = 0,
+    /// The pages that the program keeps, without the stack and the lent ones
     in_use: usize = 0,
-    /// The blocks that the program has
-    blocks: usize = 0,
+    /// The pieces below the stack with pages that the program keeps, and with
+    /// no memory yet
+    owed: usize = 0,
+    /// The blocks of the heap, the tables, and the pieces that no address has
+    blocks: [stack_top / block - base / block]?*align(block) [block]u8 = @splat(null),
+    count: usize = 0,
+    tables: usize = 0,
+    spare: ?*align(piece) Spare = null,
+    spares: usize = 0,
 
-    /// Gives the program the blocks of the addresses from AT to STOP.
-    fn need(m: *Mem, at: u64, stop: u64) bool {
-        var i = (at - base) / block;
-        while (base + i * block < stop) : (i += 1) {
-            if (l2[i] != 0) continue;
-            const mem = m.new() orelse {
-                note(now.job, "linux: no memory. The program has {d} MB and wants {d} KB more, and {d} MB are free\n", .{ m.blocks * block >> 20, stop - at >> 10, heap.left() >> 20 });
-                return false;
-            };
-            m.blocks += 1;
-            l2[i] = @intFromPtr(mem) | mmu.l2Entry(0, block) | el0;
-            asm volatile ("dsb ishst\n isb" ::: .{ .memory = true });
-            // It can have a secret of TclOS from before.
-            @memset(@as([*]u8, @ptrFromInt(base + i * block))[0..block], 0);
+    /// The pages below the stack, with 2 MB between them where nothing is
+    const pages = (stack_top - stack_size - block - base) / page;
+    const all = (stack_top - base) / page;
+
+    /// The bits of the pages from FIRST to STOP in piece I
+    fn part(first: usize, stop: usize, i: usize) u16 {
+        const from = @max(first, i * each) - i * each;
+        const to = @min(stop, (i + 1) * each) - i * each;
+        return @truncate((@as(u32, 1) << @intCast(to)) - (@as(u32, 1) << @intCast(from)));
+    }
+    /// The 16 entries of piece I, or null when there is no table for them
+    fn entries(m: *Mem, i: usize, make: bool) ?Pages {
+        const e = &l2[i * piece / block];
+        if (e.* == 0) {
+            if (!make) return null;
+            const t = heap.allocator.alignedAlloc(u64, .fromByteUnits(page), page / 8) catch return null;
+            @memset(t, 0);
+            // The MMU sees the zeros before the table.
+            asm volatile ("dsb ishst" ::: .{ .memory = true });
+            e.* = @intFromPtr(t.ptr) | 0b11;
+            m.tables += 1;
+        }
+        const t: [*]u64 = @ptrFromInt(e.* & place);
+        return t[i * each % (page / 8) ..][0..each];
+    }
+    /// The address of piece I in the memory of TclOS, or null
+    fn where(m: *Mem, i: usize) ?struct { at: [*]u8, lent: bool } {
+        const e = m.entries(i, false) orelse return null;
+        if (e[0] == 0) return null;
+        return .{ .at = @ptrFromInt(e[0] & place), .lent = e[0] & lent != 0 };
+    }
+    fn map(e: Pages, at: usize, bits: u64) void {
+        const more = if (at % piece == 0) bits | joined else bits;
+        for (e, 0..) |*x, k| x.* = (at + k * page) | mmu.l2Entry(0, block) | 0b10 | no_el1 | more;
+        asm volatile ("dsb ishst\n isb" ::: .{ .memory = true });
+    }
+    /// The TLB forgets the pages from FIRST to STOP, whose entries are 0.
+    fn forget(first: usize, stop: usize) void {
+        asm volatile ("dsb ishst" ::: .{ .memory = true });
+        if (stop - first > 512) {
+            asm volatile ("tlbi vmalle1" ::: .{ .memory = true });
+        } else for (first..stop) |p| asm volatile ("tlbi vaae1, %[a]"
+            :
+            : [a] "r" ((base + p * page) >> 12),
+            : .{ .memory = true });
+        asm volatile ("dsb nsh\n isb" ::: .{ .memory = true });
+    }
+
+    /// Gets blocks until N pieces have no address. False when the app would
+    /// have too little left.
+    fn gather(m: *Mem, n: usize) bool {
+        while (m.spares < n) {
+            if (heap.left() < block + for_the_app or m.count == m.blocks.len) return false;
+            // `alloc` of Zig writes over the memory in a safe build, and so
+            // does `free`. Each piece gets its zeros later.
+            const b: [*]align(block) u8 = @alignCast(heap.allocator.rawAlloc(block, .fromByteUnits(block), @returnAddress()) orelse return false);
+            m.blocks[m.count] = b[0..block];
+            m.count += 1;
+            var at: usize = block;
+            while (at > 0) {
+                at -= piece;
+                m.keep(@alignCast(b + at));
+            }
         }
         return true;
     }
-    /// A block from the heap, or null when the app would have too little left
-    fn new(_: *const Mem) ?*align(block) [block]u8 {
-        if (heap.left() < block + for_the_app) return null;
-        return (heap.allocator.alignedAlloc(u8, .fromByteUnits(block), block) catch return null)[0..block];
+    /// A piece with any bytes in it, after `gather`
+    fn new(m: *Mem) [*]align(piece) u8 {
+        const s = m.spare.?;
+        m.spare = s.next;
+        m.spares -= 1;
+        return @ptrCast(s);
+    }
+    fn keep(m: *Mem, at: [*]align(piece) u8) void {
+        const s: *align(piece) Spare = @ptrCast(at);
+        s.next = m.spare;
+        m.spare = s;
+        m.spares += 1;
+    }
+    /// Gives memory to the addresses from AT to STOP. It is full of zeros, as
+    /// it can have a secret of TclOS from before. With OVER, the caller writes
+    /// over all of them, and a piece that is only theirs needs no zeros.
+    fn need(m: *Mem, at: u64, stop: u64, over: bool) bool {
+        const first = (at - base) / piece;
+        const end = (stop - base + piece - 1) / piece;
+        // All of the memory or none: no piece without zeros stays behind.
+        var n: usize = 0;
+        for (first..end) |i| {
+            const e = m.entries(i, true) orelse return m.none(stop - at);
+            if (e[0] == 0) n += 1;
+        }
+        if (!m.gather(n)) return m.none(n * piece);
+        for (first..end) |i| {
+            const e = m.entries(i, false).?;
+            if (e[0] != 0) continue;
+            const mem = m.new();
+            if (i < pages / each) m.owed -= 1;
+            const from = base + i * piece;
+            if (!over or at > from or stop < from + piece) @memset(mem[0..piece], 0);
+            map(e, @intFromPtr(mem), el0_write);
+        }
+        return true;
+    }
+    fn none(m: *const Mem, more: usize) bool {
+        note(now.job, "linux: no memory. The program has {d} MB and wants {d} KB more, and {d} MB are free\n", .{ m.count * block >> 20, more >> 10, heap.left() >> 20 });
+        return false;
     }
     /// Gives all blocks back to the heap.
     fn free(m: *Mem) void {
         for (&l2) |*e| if (e.* != 0) {
-            const at: [*]align(block) u8 = @ptrFromInt(e.* & 0x0000_ffff_ffe0_0000);
+            const t: [*]align(page) u64 = @ptrFromInt(e.* & place);
             e.* = 0;
-            heap.allocator.free(at[0..block]);
+            heap.allocator.free(t[0 .. page / 8]);
         };
+        for (m.blocks[0..m.count]) |b| heap.allocator.rawFree(b.?, .fromByteUnits(block), @returnAddress());
         heap.allocator.free(m.taken);
     }
-    fn has(m: *const Mem, p: usize) bool {
-        return m.taken[p / 64] >> @intCast(p % 64) & 1 != 0;
-    }
-    fn mark(m: *Mem, first: usize, n: usize, on: bool) void {
-        for (first..first + n) |p| {
-            if (m.has(p) == on) continue;
-            m.taken[p / 64] ^= @as(u64, 1) << @intCast(p % 64);
-            if (on) m.in_use += 1 else m.in_use -= 1;
+
+    /// True when the program can keep the free pages from FIRST to STOP, of
+    /// which LENT_N pieces are of a file. The memory for all that it keeps must
+    /// be there, also for the pages with no use yet: else NOMEM comes now, and
+    /// not a fault later.
+    fn room(m: *const Mem, first: usize, stop: usize, lent_n: usize) bool {
+        var n = m.owed;
+        for (first / each..(stop + each - 1) / each) |i| {
+            if (m.taken[i] == 0) n += 1;
         }
-        if (!on) m.low = @min(m.low, first);
+        n -|= lent_n;
+        const there = m.spares + (heap.left() -| for_the_app) / block * (block / piece);
+        if (n <= there and m.in_use + (stop - first) - lent_n * each + stack_size / page <= m.limit) return true;
+        return m.none((stop - first) * page);
     }
-    /// The first free place of BYTES, filled with zeros, as an address of the
-    /// program
-    fn take(m: *Mem, bytes: usize) ?usize {
-        const pages = m.len / page;
-        const n = std.math.divCeil(usize, bytes, page) catch return null;
-        while (m.low < pages and m.has(m.low)) m.low += 1;
-        var first = m.low;
+    /// The first of N free pages. A large part begins with a piece.
+    fn find(m: *Mem, n: usize) ?usize {
+        while (m.low < pages and m.taken[m.low / each] >> @intCast(m.low % each) & 1 != 0) m.low += 1;
+        const step_by: usize = if (n >= each) each else 1;
+        var first = std.mem.alignForward(usize, m.low, step_by);
         var p = first;
-        while (p < pages) : (p += 1) {
-            if (m.has(p)) {
-                first = p + 1;
-            } else if (p + 1 - first == n) {
-                const at = base + first * page;
-                if (!m.need(at, at + n * page)) return null;
-                m.mark(first, n, true);
-                @memset(@as([*]u8, @ptrFromInt(at))[0 .. n * page], 0);
-                return at;
-            }
+        while (p < pages) {
+            const i = p / each;
+            const bits = m.taken[i];
+            if (bits == 0) {
+                p = (i + 1) * each;
+            } else if (bits == 0xffff) {
+                p = (i + 1) * each;
+                first = p;
+            } else if (bits >> @intCast(p % each) & 1 != 0) {
+                p += 1;
+                first = std.mem.alignForward(usize, p, step_by);
+                p = first;
+            } else p += 1;
+            if (p >= first + n) return if (first + n <= pages) first else null;
         }
         return null;
     }
+    fn isFree(m: *const Mem, first: usize, stop: usize) bool {
+        if (stop > pages) return false;
+        for (first / each..(stop + each - 1) / each) |i| if (m.taken[i] & part(first, stop, i) != 0) return false;
+        return true;
+    }
+    fn keeps(m: *const Mem, first: usize, stop: usize) bool {
+        for (first / each..(stop + each - 1) / each) |i| if (~m.taken[i] & part(first, stop, i) != 0) return false;
+        return true;
+    }
+    /// Keeps the pages from FIRST to STOP. The ones that have memory from
+    /// before get zeros.
+    fn claim(m: *Mem, first: usize, stop: usize) void {
+        for (first / each..(stop + each - 1) / each) |i| {
+            const mask = part(first, stop, i);
+            const more = mask & ~m.taken[i];
+            if (m.taken[i] == 0 and m.where(i) == null) m.owed += 1;
+            m.taken[i] |= mask;
+            m.in_use += @popCount(more);
+            const w = m.where(i) orelse continue;
+            for (0..each) |k| if (more >> @intCast(k) & 1 != 0) @memset(w.at[k * page ..][0..page], 0);
+        }
+    }
+    /// Takes the pages from FIRST to STOP back, and keeps the pieces that have
+    /// no other page.
+    fn give(m: *Mem, first: usize, stop: usize) bool {
+        const from = first / each;
+        const to = (stop + each - 1) / each;
+        // What stays of a lent piece becomes memory of the program.
+        for ([_]usize{ from, to - 1 }) |i| if (m.taken[i] & ~part(first, stop, i) != 0) {
+            if (!m.own(i)) return false;
+        };
+        for (from..to) |i| {
+            const mask = part(first, stop, i);
+            const w = m.where(i);
+            const before = m.taken[i];
+            if (w == null or !w.?.lent) m.in_use -= @popCount(m.taken[i] & mask);
+            m.taken[i] &= ~mask;
+            if (before == 0 or m.taken[i] != 0) continue;
+            if (w == null) {
+                m.owed -= 1;
+                continue;
+            }
+            @memset(m.entries(i, false).?, 0);
+            if (!w.?.lent) m.keep(@alignCast(w.?.at));
+        }
+        forget(first / each * each, to * each);
+        m.low = @min(m.low, first);
+        return true;
+    }
+    /// Shows the memory of a file at piece I, which the program keeps and only
+    /// reads.
+    fn lend(m: *Mem, i: usize, data: []const u8) bool {
+        const e = m.entries(i, true) orelse return false;
+        if (e[0] != 0) return false;
+        map(e, @intFromPtr(data.ptr), el0_read | lent);
+        m.owed -= 1;
+        m.in_use -= each;
+        return true;
+    }
+    /// Makes a lent piece one of the program, with the same bytes.
+    fn own(m: *Mem, i: usize) bool {
+        const w = m.where(i) orelse return true;
+        if (!w.lent) return true;
+        if (!m.gather(1)) return m.none(piece);
+        const mem = m.new();
+        @memcpy(mem[0..piece], w.at[0..piece]);
+        const e = m.entries(i, false).?;
+        @memset(e, 0);
+        forget(i * each, (i + 1) * each);
+        map(e, @intFromPtr(mem), el0_write);
+        m.in_use += @popCount(m.taken[i]);
+        return true;
+    }
+
+    /// Free addresses for BYTES, which read as zeros
+    fn take(m: *Mem, bytes: usize) ?usize {
+        const n = std.math.divCeil(usize, bytes, page) catch return null;
+        const first = m.find(n) orelse return null;
+        if (!m.room(first, first + n, 0)) return null;
+        m.claim(first, first + n);
+        return base + first * page;
+    }
+    /// Free addresses for BYTES that begin with DATA. A full piece of DATA is
+    /// not copied when the program only reads it.
+    fn takeFile(m: *Mem, bytes: usize, data: []const u8, only_read: bool) ?usize {
+        const n = std.math.divCeil(usize, bytes, page) catch return null;
+        const some = data[0..@min(data.len, bytes)];
+        const whole = if (only_read and @intFromPtr(data.ptr) % page == 0) some.len / piece else 0;
+        const first = m.find(n) orelse return null;
+        if (!m.room(first, first + n, whole)) return null;
+        m.claim(first, first + n);
+        const at = base + first * page;
+        for (0..whole) |k| if (!m.lend(first / each + k, some[k * piece ..][0..piece])) {
+            _ = m.give(first, first + n);
+            return null;
+        };
+        const rest = some[whole * piece ..];
+        if (rest.len > 0) {
+            const to = m.fill(at + whole * piece, rest.len) orelse {
+                _ = m.give(first, first + n);
+                return null;
+            };
+            @memcpy(to, rest);
+        }
+        return at;
+    }
+    /// Makes the part at AT, from OLD to N pages. With MOVE, it can get another
+    /// address. Its pieces go there with no copy.
+    fn grow(m: *Mem, at: u64, old: usize, n: usize, move: bool) ?u64 {
+        const first = (at - base) / page;
+        if (n <= old) return if (n == old or m.give(first + n, first + old)) at else null;
+        if (m.isFree(first + old, first + n)) {
+            if (!m.room(first + old, first + n, 0)) return null;
+            m.claim(first + old, first + n);
+            return at;
+        }
+        // Else the pieces go to another address with no copy, when each of them
+        // is of this part alone.
+        const last = (old - 1) / each;
+        if (!move or first % each != 0 or m.taken[first / each + last] & ~part(first, first + old, first / each + last) != 0) return null;
+        const to = m.find(n) orelse return null;
+        if (to % each != 0 or m.taken[to / each + last] != 0) return null;
+        // The pieces that move are not new.
+        const far = @max(to + old, to + (last + 1) * each);
+        if (!m.room(@min(far, to + n), to + n, 0)) return null;
+        for (0..last + 1) |k| if (m.entries(to / each + k, true) == null) return null;
+        for (0..last + 1) |k| {
+            const i = first / each + k;
+            const j = to / each + k;
+            m.taken[j] = m.taken[i];
+            m.taken[i] = 0;
+            const e = m.entries(i, false) orelse continue;
+            @memcpy(m.entries(j, false).?, e);
+            @memset(e, 0);
+        }
+        forget(first, first + old);
+        m.low = @min(m.low, first);
+        m.claim(to + old, to + n);
+        return base + to * page;
+    }
+
+    /// True when the program keeps all pages of the part, and each has memory:
+    /// to read, or with WRITE to write
+    fn reach(m: *Mem, at: u64, len: u64, write_: bool, over: bool) bool {
+        if (at < base or at > stack_top or len > stack_top - at) return false;
+        if (len == 0) return true;
+        const first = (at - base) / page;
+        const stop = (at - base + len + page - 1) / page;
+        if (!m.keeps(first, stop)) return false;
+        for (first / each..(stop + each - 1) / each) |i| {
+            if (write_) if (m.where(i)) |w| if (w.lent) return false;
+        }
+        return m.need(at, at + len, over);
+    }
     /// The bytes at an address of the program, or null when a part of them is
     /// not in its memory
+    fn look(m: *Mem, at: u64, len: u64) ?[]const u8 {
+        return if (m.reach(at, len, false, false)) @as([*]const u8, @ptrFromInt(at))[0..len] else null;
+    }
+    /// The same for the kernel to write, or null when the program only reads
+    /// a part of them
     fn slice(m: *Mem, at: u64, len: u64) ?[]u8 {
-        const low = stack_top - stack_size;
-        if (at >= low and at <= stack_top and len <= stack_top - at) {
-            if (!m.need(at, at + len)) return null;
-        } else {
-            if (at < base or at - base > m.len or len > m.len - (at - base)) return null;
-            var i = (at - base) / block;
-            while (base + i * block < at + len) : (i += 1) if (l2[i] == 0) return null;
-        }
-        return @as([*]u8, @ptrFromInt(at))[0..len];
+        return if (m.reach(at, len, true, false)) @as([*]u8, @ptrFromInt(at))[0..len] else null;
+    }
+    /// The same when the kernel writes over all of them
+    fn fill(m: *Mem, at: u64, len: u64) ?[]u8 {
+        return if (m.reach(at, len, true, true)) @as([*]u8, @ptrFromInt(at))[0..len] else null;
     }
 };
 
@@ -229,10 +503,10 @@ var now: Now = undefined;
 fn run(job: *Job) !void {
     const gpa = heap.allocator;
     const h = try head(job.elf);
-    const len = std.mem.alignForward(usize, @min(@max(job.memory, stack_size + block), stack_top - base), block) - stack_size;
-    const taken = try gpa.alloc(u64, len / page / 64 + 1);
+    const taken = try gpa.alloc(u16, Mem.all / each);
     @memset(taken, 0);
-    now = .{ .job = job, .mem = .{ .len = len, .taken = taken } };
+    @memset(taken[(Mem.all - stack_size / page) / each ..], 0xffff);
+    now = .{ .job = job, .mem = .{ .limit = @min(@max(job.memory, stack_size + block), stack_top - base) / page, .taken = taken } };
     const m = &now.mem;
     defer m.free();
 
@@ -250,20 +524,32 @@ fn run(job: *Job) !void {
         if (p.type == .PHDR) table = p.vaddr;
         if (p.type != .LOAD) continue;
         if (table == 0 and p.offset <= h.at and h.at - p.offset < p.filesz) table = p.vaddr +% (h.at - p.offset);
-        if (p.vaddr < base or p.vaddr - base >= m.len or p.memsz > m.len - (p.vaddr - base)) return error.TheProgramIsNotForThisAddress;
-        if (!m.need(p.vaddr, p.vaddr + p.memsz)) return error.OutOfMemory;
-        const to = m.slice(p.vaddr, p.memsz).?;
+        const most = Mem.pages * page;
+        if (p.vaddr < base or p.vaddr - base >= most or p.memsz > most - (p.vaddr - base)) return error.TheProgramIsNotForThisAddress;
         if (p.filesz > p.memsz or p.offset > job.elf.len or p.filesz > job.elf.len - p.offset) return error.BadProgram;
-        @memcpy(to[0..p.filesz], job.elf[p.offset..][0..p.filesz]);
-        @memset(to[p.filesz..], 0);
+        if (p.memsz == 0) continue;
         const first = (p.vaddr - base) / page;
-        m.mark(first, (p.vaddr - base + p.memsz + page - 1) / page - first, true);
-        fresh(to);
+        const stop = (p.vaddr - base + p.memsz + page - 1) / page;
+        // A full piece that the program does not write is the one of the file.
+        const file = job.elf[p.offset..][0..p.filesz];
+        const reads = !p.flags.W and (@intFromPtr(file.ptr) -% p.vaddr) % page == 0;
+        const whole = (p.vaddr - base + file.len) / piece -| (p.vaddr - base + piece - 1) / piece;
+        if (!m.room(first, stop, if (reads) whole else 0)) return error.OutOfMemory;
+        m.claim(first, stop);
+        var at: usize = 0;
+        while (at < file.len) {
+            const to = p.vaddr + at;
+            const n = @min(file.len - at, piece - to % piece);
+            if (!(reads and n == piece and m.lend((to - base) / piece, file[at..][0..piece])))
+                @memcpy(m.fill(to, n) orelse return error.OutOfMemory, file[at..][0..n]);
+            at += n;
+        }
+        if (p.flags.X and file.len > 0) fresh(@as([*]const u8, @ptrFromInt(p.vaddr))[0..file.len]);
     }
     asm volatile ("dsb ish\n ic ialluis\n dsb ish\n isb" ::: .{ .memory = true });
     const sp = try startStack(job, h, table);
     tclos_linux_enter(h.entry, sp, @intFromPtr(&l1));
-    job.most = m.blocks * block;
+    job.most = m.count * block + m.tables * page;
 }
 
 /// Changes the table of this core, and gives the one before.
@@ -351,8 +637,8 @@ fn text(at: u64) ?[]const u8 {
     const m = &now.mem;
     var n: usize = 0;
     while (n < 4096) : (n += 1) {
-        const b = m.slice(at + n, 1) orelse return null;
-        if (b[0] == 0) return m.slice(at, n);
+        const b = m.look(at + n, 1) orelse return null;
+        if (b[0] == 0) return m.look(at, n);
     }
     return null;
 }
@@ -392,6 +678,15 @@ fn read(o: *Open, to: []u8, at: u64) usize {
     return n;
 }
 
+/// The first page of a part below the stack, and the page after it
+fn pagesOf(at: u64, bytes: u64) ?[2]usize {
+    const n = std.mem.alignForward(u64, @min(bytes, 1 << 40), page);
+    if (n == 0 or at % page != 0 or at < base or at >= base + Mem.pages * page or n > base + Mem.pages * page - at) return null;
+    return .{ (at - base) / page, (at - base + n) / page };
+}
+
+const prot_write = 2;
+
 const Regs = [32]u64;
 /// The code of an exit, or null while the program runs
 fn call(r: *Regs) ?u8 {
@@ -412,20 +707,32 @@ fn answer(r: *const Regs) ?i64 {
             const no_file = r[3] & 0x20 != 0;
             if (fixed or r[1] == 0) return no(.INVAL);
             const o = if (no_file) null else opened(r[4]) orelse return no(.BADF);
-            const at = m.take(r[1]) orelse return no(.NOMEM);
-            // The program gets a copy of the file.
-            if (o) |f| _ = read(f, m.slice(at, r[1]).?, r[5]);
+            const at = (if (o) |f| blk: {
+                const data = (f.file orelse return no(.ACCES)).data;
+                if (r[5] % page != 0) return no(.INVAL);
+                break :blk m.takeFile(r[1], data[@min(r[5], data.len)..], r[2] & prot_write == 0);
+            } else m.take(r[1])) orelse return no(.NOMEM);
             return @bitCast(at);
         },
         .munmap => {
-            const n = std.mem.alignForward(u64, @min(r[1], 1 << 40), page);
-            if (r[0] % page != 0 or r[0] >= base + m.len or m.slice(r[0], n) == null) return no(.INVAL);
-            m.mark((r[0] - base) / page, n / page, false);
+            const p = pagesOf(r[0], r[1]) orelse return no(.INVAL);
+            return if (m.give(p[0], p[1])) 0 else no(.NOMEM);
+        },
+        .mremap => {
+            const p = pagesOf(r[0], r[1]) orelse return no(.INVAL);
+            const n = std.mem.alignForward(u64, @min(r[2], 1 << 40), page) / page;
+            if (n == 0 or r[3] & ~@as(u64, 1) != 0) return no(.INVAL); // 1 is MREMAP_MAYMOVE
+            if (!m.keeps(p[0], p[1])) return no(.FAULT);
+            // After NOMEM, the program takes new memory and copies.
+            return @bitCast(m.grow(r[0], p[1] - p[0], n, r[3] & 1 != 0) orelse return no(.NOMEM));
+        },
+        .mprotect => {
+            // A piece of a file that the program wants to write becomes its own.
+            const p = pagesOf(r[0], r[1]) orelse return 0;
+            if (r[2] & prot_write != 0) for (p[0] / each..(p[1] + each - 1) / each) |i| if (!m.own(i)) return no(.NOMEM);
             return 0;
         },
-        // The program then takes new memory and copies.
-        .mremap => return no(.NOMEM),
-        .mprotect, .madvise, .rt_sigprocmask, .sigaltstack => return 0,
+        .madvise, .rt_sigprocmask, .sigaltstack => return 0,
         // No signal comes, so the old action is always the default.
         .rt_sigaction => {
             if (r[2] != 0) @memset(m.slice(r[2], 32) orelse return no(.FAULT), 0);
@@ -486,22 +793,23 @@ fn answer(r: *const Regs) ?i64 {
         },
         .read, .pread64 => {
             const o = opened(r[0]) orelse return no(.BADF);
-            const to = m.slice(r[1], r[2]) orelse return no(.FAULT);
-            if (r[8] == @backingInt(Sys.pread64)) return @intCast(read(o, to, r[3]));
-            const n = read(o, to, o.at);
-            o.at += n;
+            const from = if (r[8] == @backingInt(Sys.pread64)) r[3] else o.at;
+            const size = if (o.file) |f| f.data.len else 0;
+            const to = m.fill(r[1], @min(r[2], size - @min(from, size))) orelse return no(.FAULT);
+            const n = read(o, to, from);
+            if (r[8] == @backingInt(Sys.read)) o.at += n;
             return @intCast(n);
         },
-        .write => return write(r[0], m.slice(r[1], r[2]) orelse return no(.FAULT)),
+        .write => return write(r[0], m.look(r[1], r[2]) orelse return no(.FAULT)),
         .writev => {
             if (r[2] > 1024) return no(.INVAL);
-            const parts = m.slice(r[1], r[2] * 16) orelse return no(.FAULT);
+            const parts = m.look(r[1], r[2] * 16) orelse return no(.FAULT);
             var all: i64 = 0;
             for (0..r[2]) |i| {
                 const at = std.mem.readInt(u64, parts[i * 16 ..][0..8], .little);
                 const len = std.mem.readInt(u64, parts[i * 16 + 8 ..][0..8], .little);
                 if (len == 0) continue;
-                const n = write(r[0], m.slice(at, len) orelse return no(.FAULT));
+                const n = write(r[0], m.look(at, len) orelse return no(.FAULT));
                 if (n < 0) return n;
                 all += n;
             }
@@ -529,9 +837,11 @@ export fn tclos_linux_exception(r: *Regs, kind: u64, why: u64, at: u64, address:
         return false;
     }
     const low = stack_top - stack_size;
-    // A new part of the stack: a read or a write (0x24) with no page yet
-    if (kind == 8 and why >> 26 == 0x24 and why & 0x3c == 4 and address >= low and address < stack_top) {
-        if (now.mem.need(address, address + 1)) return true;
+    // The first use of an address that the program keeps: a read or a write
+    // (0x24) with no page yet
+    if (kind == 8 and why >> 26 == 0x24 and why & 0x3c == 4 and address >= base and address < stack_top) {
+        const p = (address - base) / page;
+        if (now.mem.taken[p / each] >> @intCast(p % each) & 1 != 0 and now.mem.need(address, address + 1, false)) return true;
     }
     // A fault of the kernel itself is not one of the program.
     if (kind < 8) @import("pi.zig").tclos_exception(kind, why, at, address);
