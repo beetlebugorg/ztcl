@@ -1122,6 +1122,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
         }
         const rel = try fsroot.needClamp(it, raw);
+        if (fsroot.isNone(rel)) return .{ .str = "" };
         // In host mode `physical` builds the path again from `raw`: on
         // macOS the case of the disk comes after it.
         if (it.fs.host and comptime builtin.os.tag.isDarwin()) return .{ .str = try fsroot.diskCase(it, try fsroot.physical(it, raw, rel)) };

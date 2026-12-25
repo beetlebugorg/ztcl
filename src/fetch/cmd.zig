@@ -413,10 +413,11 @@ const Writer = struct {
             .err => |e| return posix(w.it, e, "couldn't write", w.dir),
         };
         defer w.close(to);
-        // A rename replaces an empty folder on Linux and macOS. On Windows
-        // the folder goes away first. In both, a folder that has a file
-        // by now is an error.
-        if (comptime on_win) if (mode != null) if (fsroot.removeAt(to, true)) |e| return posix(w.it, e, "couldn't write", w.dir);
+        // A rename replaces an empty folder on Linux. On Windows the folder
+        // goes away first, and on macOS too: a rename there replaces no
+        // folder that its owner cannot write into. In all, a folder that
+        // has a file by now is an error.
+        if (comptime on_win or builtin.os.tag.isDarwin()) if (mode != null) if (fsroot.removeAt(to, true)) |e| return posix(w.it, e, "couldn't write", w.dir);
         if (fsroot.renameAt(from, to)) |e| return posix(w.it, e, "couldn't write", w.dir);
         // The files are in place now, so an error here is none of `extract`:
         // the owner then keeps the rights that the folder has already.
