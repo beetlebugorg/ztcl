@@ -168,7 +168,7 @@ fn scanFrom(job: *Job, sp: usize) callconv(.c) void {
         job.ok = false;
         return;
     }
-    heap_mod.markStack(job.h, sp, clip(sp, job.base, job.top) - sp, job.top != no_top);
+    heap_mod.markStack(job.h, sp, clip(job.h, sp, job.base, job.top) - sp, job.top != no_top);
 }
 
 /// True when a collection is safe for the running interpreter `it`.
@@ -206,22 +206,42 @@ fn markInterp(it: *const Interp, h: *Heap, top: usize) bool {
     markLevels(h, it.levels);
     var r = it.coro;
     while (r) |co| : (r = co.prev) markLevels(h, co.saved.levels);
-    if (!native_scan) return true;
-    // The stack of the resumer of each running coroutine.
+    return !native_scan or markResumers(it, h, top);
+}
+
+/// Marks the stack of the resumer of each running coroutine of `it`.
+fn markResumers(it: *const Interp, h: *Heap, top: usize) bool {
     var c = it.coro;
     while (c) |co| : (c = co.prev) {
         const lo = co.caller_sp;
         const hi = co.saved.native_base;
         if (lo == 0 or hi <= lo or hi - lo >= max_stack) return false;
-        heap_mod.markStack(h, lo, clip(lo, hi, top) - lo, top != no_top);
+        heap_mod.markStack(h, lo, clip(h, lo, hi, top) - lo, top != no_top);
     }
     return true;
 }
 
-/// The end of the scan of the stack from `lo` to `hi`: `top` when it is an
-/// address of that part.
-fn clip(lo: usize, hi: usize, top: usize) usize {
-    return if (top > lo and top < hi) top else hi;
+/// The same for each interpreter of the tree under `at` with another heap
+/// than `root`. A call can go through a child with a heap of its own and
+/// back. A coroutine on the way moves the run to its own stack, and the
+/// stack that it left can hold values of the heap of `root` (ztcl#2569).
+fn markOthers(at: *const Interp, root: *const Interp, h: *Heap, top: usize) bool {
+    if (at.heap != root.heap and !markResumers(at, h, top)) return false;
+    var kids = at.children.valueIterator();
+    while (kids.next()) |k| if (!markOthers(k.*.it, root, h, top)) return false;
+    return true;
+}
+
+/// The end of the scan of the stack from `lo` to `hi` for the heap `h`:
+/// `top`, or the first entry into `h`, when it is an address of that part.
+/// An old word of a caller above that entry can look like an address, and
+/// the garbage that it kept moved the step where a memory limit stops.
+fn clip(h: *const Heap, lo: usize, hi: usize, top: usize) usize {
+    var end = hi;
+    for ([_]usize{ h.entry, top }) |at| if (at > lo and at < end) {
+        end = at;
+    };
+    return end;
 }
 
 /// Marks the words of each level of the list from `first`. A linked
@@ -391,6 +411,11 @@ pub fn markBelow(it: *Interp, h: *Heap, top: usize) bool {
     }
     if (!markInterp(root, h, top)) return false;
     for (root.kids.items) |k| if (!markInterp(k, h, top)) return false;
+    if (native_scan) {
+        var first: *const Interp = root;
+        while (first.parent) |p| first = p;
+        if (!markOthers(first, root, h, top)) return false;
+    }
     if (native_scan and it.gc.scope != 0) {
         const base = if (it.host_top != 0 and scanTop(it.native_base) == it.host_top) it.host_top else it.native_base;
         var job: Job = .{ .h = h, .base = base, .top = top, .ok = true };
