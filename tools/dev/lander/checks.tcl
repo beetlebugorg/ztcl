@@ -3,7 +3,8 @@
 #
 # The basic checks of a branch, with no compile (ztcl#2408). The lander
 # runs them on the range BASE..TIP after the merge of the branch into main;
-# the hourly gate compiles and tests main.
+# the gate (./dev gate) and the full run of CI each night compile and test
+# main.
 #
 # Each check is a row of a table: its name, the repositories that it
 # applies to (* for each), and a body that gets the dict `c` (repo, dir,

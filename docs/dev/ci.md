@@ -91,7 +91,7 @@ GitHub CI on a pull request is advisory. It runs only:
 
 The workflows npm and Unikernel do not run on a pull request.
 
-A push to main runs the Linux jobs that its files select. The scheduled run every 6 hours runs the full matrix of each OS. When main goes red, the release agent stops the merges and opens a fix.
+A push to main starts no run of CI: `Main check` builds it and checks the docs. The scheduled run each night runs the full matrix of each OS, when main has a new commit since the run before. Its job `report` opens the issue "CI of main fails" with the failed jobs, and closes it when a run passes them.
 
 ## Job selection (2026-12-04, issue 1509)
 
@@ -113,7 +113,7 @@ GitHub has no fallback from a busy or offline runner to its own runners, and the
 gh variable set CI_SELF_HOSTED -R beetlebugorg/ztcl -b off
 ```
 
-The 6-hourly full run always runs on GitHub, so it also checks main when our runner is offline.
+The nightly full run runs on the machines of GitHub while the variable `CLOUD_CI` is off.
 
 ### The image
 

@@ -5,7 +5,7 @@ name: CI
 # reference and the pages of the commands against that runner). Linux ok
 # is the check of those two.
 #
-# The full set runs each hour on main (schedule), when main has a new
+# The full set runs each night on main (schedule), when main has a new
 # commit since the last scheduled run, and on a manual run. Its job
 # "Report the state of main" opens the issue "CI of main fails" with the
 # failed jobs, or closes it when the run passes. The job plan of the full
@@ -16,14 +16,18 @@ name: CI
 # `zig build` commands as before on that cache: Zig finds each compile
 # step in the cache, so the jobs only run the tests and the tools.
 on:
-  # CI runs only on request: the release agent starts a full run of
-  # main each hour, and a person can start one at any time.
+  # A person can start a run at any time. A push and a pull request start
+  # none: the lander checks a branch, and this run checks main each night.
   workflow_dispatch:
     inputs:
       full:
         description: Run each job (false runs the jobs of the files since the last passed run of main)
         type: boolean
         default: true
+  # The full set, each night on main, on the machines of GitHub while the
+  # variable CLOUD_CI is off.
+  schedule:
+    - cron: "7 5 * * *"
 
 permissions:
   contents: read
@@ -146,7 +150,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-          # The hourly run: no job when the last scheduled run had the same
+          # The nightly run: no job when the last scheduled run had the same
           # commit of main.
           if [ "$EVENT" = schedule ]; then
             last=$(gh run list -R "$GITHUB_REPOSITORY" -w ci.yml -e schedule -L 5 --json databaseId,headSha \

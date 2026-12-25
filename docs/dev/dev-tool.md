@@ -158,7 +158,7 @@ of its fix, and runs again. The command:
 3. Builds the `ztcl` program and runs
    `./dev check run -changed origin/main -land`. `-land` adds `unit`
    always and `wasm-build` for a change of `src/`. It leaves the slow
-   checks of the list `later` of `tools/dev/check.tcl` to the hourly run
+   checks of the list `later` of `tools/dev/check.tcl` to the nightly run
    of main. `-slow` runs them too.
 4. Runs each failed check on main too, at the same commit. When each
    failed check fails on main too, the land goes on, and the comment
@@ -191,7 +191,7 @@ it fails, it comments on the issues of the commit.
 
 ## The fast lander
 
-`./dev lander` lands the `land/*` branches with no compile (ztcl#2408). A branch lands when it passes the basic checks. The hourly gate compiles and tests main. While main is red, only `land/fix-*` branches land.
+`./dev lander` lands the `land/*` branches with no compile (ztcl#2408). A branch lands when it passes the basic checks. The gate (`./dev gate`) and the full run of CI each night compile and test main. While main is red, only `land/fix-*` branches land.
 
 ```sh
 ./dev lander once ztcl -dry                    # what a pass would do
