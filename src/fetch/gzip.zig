@@ -54,7 +54,7 @@ pub fn unpack(a: Allocator, data: []const u8, max: u64) Error![]u8 {
         var mark: inflate.Mark = .{};
         const used = while (true) {
             const room = out.allocatedSlice()[start..@min(out.capacity, top)];
-            const r = inflate.inflateResume(room, rest, &mark);
+            const r = inflate.inflateResume(room, rest, &mark, std.math.maxInt(usize));
             const e = r.err orelse {
                 out.items.len = start + r.n;
                 break r.used;
