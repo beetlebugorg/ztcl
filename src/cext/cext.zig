@@ -99,9 +99,11 @@ pub fn dropCommands(it: *Interp) void {
     @import("interps.zig").dropCommands(&sh.core);
 }
 
-/// The end of the process runs no delete proc of a command, as in Tcl.
-pub fn keepCommands() void {
-    host.no_delete = true;
+/// The end of the process runs no delete proc of an interp that is alive,
+/// as in Tcl: not those of its commands, of `Tcl_CallWhenDeleted`, or of
+/// its assoc data.
+pub fn atProcessEnd(alive: bool) void {
+    host.no_delete = alive;
 }
 
 /// Frees the shadow of `it`. `Interp.deinit` calls it.

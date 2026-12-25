@@ -474,7 +474,7 @@ pub fn Tcl_NRCreateCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, 
     return createCommand(ip, name, proc, nre, cd, delete);
 }
 
-/// True at the end of the process: `forget` runs no delete proc.
+/// True at the end of the process: no delete proc of an interp runs.
 pub threadlocal var no_delete = false;
 
 /// Runs the delete proc of a command once. No script can call the command

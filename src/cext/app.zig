@@ -208,8 +208,12 @@ fn finalize() void {
     grab();
     const all = live.toOwnedSlice(gpa) catch &.{};
     live_lock.unlock();
-    cext.keepCommands();
-    for (all) |it| free(it);
+    for (all) |it| {
+        // An interp that the program deleted, and that a script kept until
+        // now, still gets its delete procs.
+        cext.atProcessEnd(!it.doomed);
+        free(it);
+    }
 }
 
 /// Flushes and drops the channels of the standard streams, so the
