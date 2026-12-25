@@ -40,7 +40,7 @@ const std = @import("std");
 const text = @import("text.zig");
 const seg = @import("../text/seg.zig");
 const bidi = @import("../text/bidi.zig");
-const hl = @import("highlight.zig");
+const hl = @import("../highlight/tcl.zig");
 
 const Allocator = std.mem.Allocator;
 

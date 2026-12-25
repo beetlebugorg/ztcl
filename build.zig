@@ -1565,6 +1565,7 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     // is only in the shell build of the site, which has the live examples.
     if (!shell) mods_on[moduleIndex("probe")] = false;
     if (!shell) mods_on[moduleIndex("disasm")] = false;
+    if (!shell) mods_on[moduleIndex("highlight")] = false;
     // ztcl::typeset and ztcl::pdf are in the shell build only, for the
     // live examples of the site.
     if (!shell) mods_on[moduleIndex("typeset")] = false;
@@ -1610,6 +1611,8 @@ const all_modules = [_]Mod{
     // CSV with a SIMD index (ztcl#1593).
     .{ .name = "csv", .std = true },
     .{ .name = "vt", .std = true },
+    // The highlighter of source code (src/highlight/, ztcl#1377).
+    .{ .name = "highlight", .std = true },
     .{ .name = "probe", .std = true },
     .{ .name = "disasm", .std = true },
     .{ .name = "tls", .std = true },
