@@ -404,7 +404,8 @@ fn option(it: *Interp, pairs: []const Value, key: []const u8) Error!?Value {
 
 /// `::tcl::Bgerror msg options`: the default background error handler.
 /// It calls the command `bgerror` with the message. With no such
-/// command, it writes the error trace to the error output.
+/// command, it writes the error trace to the error output, except in a
+/// safe interpreter.
 fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 3) return it.wrongArgs("::tcl::Bgerror msg options");
     const a = it.alloc();
@@ -463,6 +464,8 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (c.code == 3) return error.TclBreak;
     if (c.code != 1) return Value.empty;
+    // A safe interpreter writes nothing, as in Tcl.
+    if (it.is_safe) return Value.empty;
     if (!tried) {
         errOut(it, try std.fmt.allocPrint(a, "{s}\n", .{try it.str(info)}));
     } else {
