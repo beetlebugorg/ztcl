@@ -11,6 +11,11 @@
 //! A card with CCS set (SDHC or SDXC) takes block addresses. Other cards
 //! take byte addresses, so the driver multiplies the block by 512.
 //!
+//! The waits of the start are the ones that the card asks for: 74 clocks
+//! before CMD0, 8 clocks after a command with no answer, and ACMD41 again
+//! until the card is ready. `hold` keeps the card attached for more than
+//! one user, such as the state of the boot and the store.
+//!
 //! `read` and `write` use CMD17 and CMD24 for one block, and CMD18 and
 //! CMD25 for more. The host stops a multiple transfer with the
 //! automatic CMD12 (bit 2 of CMDTM). The data moves by PIO through the
@@ -30,6 +35,7 @@ pub const block_size = 512;
 var rca: u32 = 0;
 var high_cap = false;
 var ready = false;
+var held = false;
 
 /// The reason of the last failure.
 pub fn lastError() []const u8 {
@@ -63,9 +69,33 @@ fn pullUp(mask1: u32) void {
     sdio.greg(0x9c).* = 0;
 }
 
+/// The time of N clocks at 400 kHz, in microseconds, rounded up.
+fn clocksUs(n: u32) i64 {
+    return @divFloor(@as(i64, n) * 5 + 1, 2);
+}
+
+/// The limit for the start of the card, and the time between two ACMD41.
+const ready_limit_us = 2_000_000;
+const ready_poll_us = 1000;
+
+/// From now on `detach` does nothing, and an `attach` of a card that is
+/// attached returns at once. Call it at boot before the first window of
+/// the card, with the Wi-Fi off, and `release` after the last one.
+pub fn hold() void {
+    held = true;
+}
+
+/// Ends `hold`, and gives the pins back to the Wi-Fi chip.
+pub fn release() void {
+    if (!held) return;
+    held = false;
+    detach();
+}
+
 /// Switches the host to the SD card, resets it, and starts the card.
 /// The Wi-Fi must be stopped. False with the reason in `lastError`.
 pub fn attach() bool {
+    if (held and ready) return true;
     ready = false;
     setFsel(34, 39, 0); // input
     // `detach` leaves the pins of the card on ALT0 (SDHOST). QEMU
@@ -84,30 +114,34 @@ pub fn attach() bool {
     sdio.waitUs(10);
     sdio.reg(sdio.CONTROL0).* = 0xf << 8; // power 3.3 V, bus of 1 bit
     sdio.waitUs(10);
-    if (!sdio.setClock(400_000)) return sdio.fail("the SD clock did not start");
+    if (!sdio.startClock(400_000)) return sdio.fail("the SD clock did not start");
     sdio.reg(sdio.IRPT_EN).* = 0;
     sdio.waitUs(10);
     sdio.reg(sdio.IRPT_MASK).* = 0xffff_ffff;
     sdio.waitUs(10);
     sdio.reg(sdio.INTERRUPT).* = 0xffff_ffff;
-    sdio.waitUs(2000);
+    // SD Physical Layer specification, 6.4.1: 74 clocks before CMD0, and
+    // 4.4: 8 clocks after a command with no answer.
+    sdio.waitUs(clocksUs(74));
 
     _ = sdio.cmd(0, 0, .none) orelse return sdio.fail("CMD0 failed");
-    sdio.waitUs(2000);
+    sdio.waitUs(clocksUs(8));
     // CMD8 gives no answer on a card of version 1: then HCS stays off.
     var hcs: u32 = 0;
     if (sdio.cmd(8, 0x1aa, .r1)) |r7| {
         if (r7 & 0xfff != 0x1aa) return sdio.fail("CMD8 gave a wrong echo");
         hcs = 1 << 30;
     }
-    var tries: u32 = 0;
+    // The card starts in its own time (at most 1 s, 4.2.3): ask it each
+    // millisecond.
+    const t0 = timer.monoNow(null);
     var ocr: u32 = 0;
-    while (true) : (tries += 1) {
+    while (true) {
         _ = sdio.cmd(55, 0, .r1) orelse return sdio.fail("CMD55 failed");
         ocr = sdio.cmd(41, 0x00ff_8000 | hcs, .r4) orelse return sdio.fail("ACMD41 failed");
         if (ocr & (1 << 31) != 0) break;
-        if (tries > 200) return sdio.fail("the SD card did not get ready");
-        sdio.waitUs(10_000);
+        if (timer.monoNow(null) - t0 > ready_limit_us) return sdio.fail("the SD card did not get ready");
+        sdio.waitUs(ready_poll_us);
     }
     high_cap = ocr & (1 << 30) != 0;
     _ = sdio.cmd(2, 0, .r2) orelse return sdio.fail("CMD2 failed");
@@ -118,7 +152,7 @@ pub fn attach() bool {
     _ = sdio.cmd(55, rca, .r1) orelse return sdio.fail("CMD55 failed");
     _ = sdio.cmd(6, 2, .r1) orelse return sdio.fail("ACMD6 failed");
     sdio.reg(sdio.CONTROL0).* = sdio.reg(sdio.CONTROL0).* | (1 << 1);
-    if (!sdio.setClock(25_000_000)) return sdio.fail("the fast SD clock did not start");
+    if (!sdio.startClock(25_000_000)) return sdio.fail("the fast SD clock did not start");
     ready = true;
     return true;
 }
@@ -126,6 +160,7 @@ pub fn attach() bool {
 /// Gives the pins back to the Wi-Fi chip: GPIO 34 to 39 to ALT3, and
 /// GPIO 48 to 53 to ALT0 (the host takes its inputs from these pins).
 pub fn detach() void {
+    if (held) return;
     ready = false;
     setFsel(34, 39, 7);
     pullUp(0x1f << 3);
@@ -189,6 +224,12 @@ pub fn write(lba: u32, buf: []const u8) bool {
     if (buf.len % block_size != 0) return sdio.fail("the SD length is not a block multiple");
     // The port only reads the buffer on a write.
     return xfer(true, lba, @intCast(buf.len / block_size), @constCast(buf));
+}
+
+test "the clocks of the start of the card" {
+    try std.testing.expectEqual(@as(i64, 185), clocksUs(74));
+    try std.testing.expectEqual(@as(i64, 20), clocksUs(8));
+    try std.testing.expectEqual(@as(i64, 3), clocksUs(1));
 }
 
 test "address argument" {

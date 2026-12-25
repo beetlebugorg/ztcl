@@ -88,9 +88,11 @@ fn sdTest() noreturn {
 /// states of the devices. `tests/tclos/start.tcl` has the commands.
 fn bootTest() noreturn {
     const mark = pi.stages.mark;
+    pi.sdcard.hold();
     pi.abboot.atStart();
     mark("card-state");
     pi.osstore.openAtBoot(pi.heap.allocator);
+    pi.sdcard.release();
     mark("card-store");
     pi.usb.begin() catch {};
     mark("usb");

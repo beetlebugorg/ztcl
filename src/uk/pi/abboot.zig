@@ -199,6 +199,7 @@ pub fn atStart() void {
         note = "fallback: NEXT.IMG not read";
         return;
     };
+    sdcard.release();
     sdcard.detach();
     mark().* = .{ .magic = mark_magic, .at = timer.monoNow(null) };
     asm volatile ("dc civac, %[a]\n dsb sy"

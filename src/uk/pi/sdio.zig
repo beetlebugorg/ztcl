@@ -230,6 +230,15 @@ pub fn waitSet(off: usize, bits: u32) bool {
 var gap_us: i64 = 10;
 
 pub fn setClock(hz: u32) bool {
+    if (!startClock(hz)) return false;
+    waitUs(2000);
+    return true;
+}
+
+/// `setClock` with no wait after the clock is on. The host says with bit
+/// 1 of CONTROL1 that its clock is stable, before the clock goes to the
+/// card. A caller waits for the clocks that its card needs.
+pub fn startClock(hz: u32) bool {
     var c = reg(CONTROL1).*;
     c &= ~@as(u32, 1 << 2); // SD clock off
     reg(CONTROL1).* = c;
@@ -242,7 +251,6 @@ pub fn setClock(hz: u32) bool {
     waitUs(10);
     if (!waitSet(CONTROL1, 1 << 1)) return false;
     reg(CONTROL1).* = reg(CONTROL1).* | (1 << 2);
-    waitUs(2000);
     gap_us = if (hz >= 1_000_000) 1 else 10;
     return true;
 }
