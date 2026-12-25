@@ -1166,6 +1166,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     path[0] = try it.internNs("oo::Helpers");
     try it.spaces.index.pathSet(it, path);
     it.setNsPath(it.nsRecord(o.ns).?, path);
+    it.nsRecord(o.ns).?.mark.object = true;
     // A new class can change the chains of the cache. A new object that
     // is no class is in no chain of another object, and its own cache
     // is empty.

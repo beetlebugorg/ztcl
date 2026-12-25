@@ -233,6 +233,7 @@ pub fn globalVar(it: *Interp, full: []const u8) Allocator.Error!*Var {
 /// frame), so the cell of a name stays the same.
 pub fn globalEntry(it: *Interp, full: []const u8) Allocator.Error!*Var {
     if (it.global.find(it.alloc(), full)) |i| return it.global.vars.items[i].cell;
+    try it.spaces.index.early(it);
     const cell = try it.newCell();
     const owned = try it.alloc().dupe(u8, full);
     try it.global.vars.append(it.alloc(), .{ .name = owned, .cell = cell });

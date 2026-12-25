@@ -672,6 +672,7 @@ pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error
     c.* = .{ .name = name, .impl = .{ .native = f } };
     if (builtinens.baseIndex(name)) |i| it.ens_cmd[i] = c;
     try it.commands.put(it.alloc(), name, c);
+    it.spaces.index.commandAdded(it, name);
     it.epoch += 1;
 }
 
@@ -711,6 +712,7 @@ pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error
 /// key does not change them.
 pub fn addCommand(it: *Interp, key: []const u8, c: *Command, fresh_ns: bool) Allocator.Error!void {
     const existed = it.commands.contains(key);
+    try it.spaces.index.early(it);
     try it.commands.put(it.alloc(), key, c);
     if (existed or Commands.shadowOf(key, c) or it.commands.obj_text) {
         it.epoch += 1;

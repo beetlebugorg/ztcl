@@ -677,6 +677,8 @@ pub const default_max_nest: u32 = 2000;
 pub const Spaces = struct {
     /// The record of each namespace but the global one, by full name.
     names: std.StringArrayHashMapUnmanaged(*ns_mod.Namespace) = .empty,
+    /// The count of the namespaces that were made (`Namespace.Mark.order`).
+    made: u63 = 0,
     /// The record of the global namespace, which `names` does not
     /// have (`nsRecord`).
     global: ns_mod.Namespace = .{ .name = "", .parent = null },

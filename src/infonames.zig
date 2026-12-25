@@ -255,12 +255,33 @@ pub fn children(it: *Interp, space: []const u8, given: ?[]const u8) Error!Value 
         break :one one[0..1];
     } else it.spaces.names.keys();
     try chargeEntries(it, keys.len);
+    // The order of creation. A fast delete moves the last entry of the
+    // table (`ns.fastDelete`), so the table alone does not give the order.
+    var orders: std.ArrayList(u63) = .empty;
+    var sorted = true;
     for (keys) |k| {
         if (!eql(ns.qualifiers(k), space)) continue;
         if (space.len == 0 and std.mem.indexOf(u8, k, "::") != null) continue;
         const shown = try ns.display(it, k);
         if (pat) |p| if (!try globSteps(it, p, shown.str, false)) continue;
+        const order = it.spaces.names.get(k).?.mark.order;
+        if (orders.items.len > 0 and orders.items[orders.items.len - 1] > order) sorted = false;
+        try orders.append(a, order);
         try out.append(a, shown);
+    }
+    if (!sorted) {
+        const Both = struct {
+            orders: []u63,
+            out: []Value,
+            pub fn lessThan(b: @This(), i: usize, j: usize) bool {
+                return b.orders[i] < b.orders[j];
+            }
+            pub fn swap(b: @This(), i: usize, j: usize) void {
+                std.mem.swap(u63, &b.orders[i], &b.orders[j]);
+                std.mem.swap(Value, &b.out[i], &b.out[j]);
+            }
+        };
+        std.sort.pdqContext(0, out.items.len, Both{ .orders = orders.items, .out = out.items });
     }
     return value.wrapList(a, out.items);
 }

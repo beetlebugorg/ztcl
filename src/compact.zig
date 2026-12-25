@@ -332,7 +332,7 @@ pub const Copier = struct {
 /// its unknown handler in the new heap, at `rec`, which stays in place
 /// until `Copier.finish`. The caller sets the parent.
 fn copyNsRecord(c: *Copier, a: Allocator, rec: *ns.Namespace, old: *const ns.Namespace) Allocator.Error!void {
-    rec.* = .{ .name = old.name, .parent = null };
+    rec.* = .{ .name = old.name, .parent = null, .mark = old.mark };
     if (old.path) |path| {
         const items = try a.dupe([]const u8, path);
         for (items) |*s| try c.text(s);
