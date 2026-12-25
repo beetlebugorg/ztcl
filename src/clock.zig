@@ -661,7 +661,17 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
             if (it.hosts.clock) |h| if (h.zone) |f| {
                 if (f(h.ctx, spec, a)) |bytes| made = try hostTzif(a, h, bytes);
             };
+            if (made == null) made = try pathZone(it, spec);
         }
+        // Tcl 9.1 takes the legacy zone names of the free scan for a name
+        // that nothing else has (io-42). The zone folder goes first: CET,
+        // EET, MET, and WET have a summer hour there.
+        if (made == null and it.tcl9()) if (@import("clockfree.zig").legacyZone(spec)) |west| {
+            const z = try a.create(Zone);
+            // The table gives the minutes west of UTC.
+            z.* = .{ .offset = -west * 60, .name = try a.dupe(u8, spec) };
+            made = z;
+        };
     }
     const z = made orelse return null;
     try it.clock.zones.put(a, try a.dupe(u8, spec), z);
@@ -1672,6 +1682,15 @@ const Scan = struct {
         return if (p.i == start) null else n;
     }
 
+    /// A field of a width that Tcl fixes: exactly `w` digits. `%Y` and
+    /// `%G` need four (io-43).
+    fn numExact(p: *Scan, w: usize) ?i64 {
+        const st = p.i;
+        const v = p.num(w) orelse return null;
+        if (p.i - st != w) return null;
+        return v;
+    }
+
     /// The longest item of a list that starts here, in any case.
     fn word(p: *Scan, list: Value) Error!?i64 {
         const l = try p.it.list(list);
@@ -1720,6 +1739,54 @@ const Scan = struct {
         return best;
     }
 
+    /// The meridian of a unique start of the text, `am` or `pm`, as the
+    /// index tree of ClockStrIdxTreeSearch of tclClockFmt.c reads them:
+    /// true is pm (io-45). The two levels take a start.
+    fn meridian(p: *Scan, am: []const u8, pm: []const u8) ?bool {
+        var best_len: usize = 0;
+        var best: ?bool = null;
+        var ambiguous = false;
+        var n: usize = 1;
+        while (p.i + n <= p.s.len) : (n += 1) {
+            var found: ?bool = null;
+            var amb = false;
+            for ([_]struct { []const u8, bool }{ .{ am, false }, .{ pm, true } }) |e| {
+                const t = e[0];
+                if (t.len < n or !std.ascii.eqlIgnoreCase(t[0..n], p.s[p.i .. p.i + n])) continue;
+                if (found) |g| {
+                    if (g != e[1]) amb = true;
+                } else found = e[1];
+            }
+            if (found == null) break;
+            best_len = n;
+            best = found;
+            ambiguous = amb;
+        }
+        if (best_len == 0 or ambiguous) return null;
+        p.i += best_len;
+        return best;
+    }
+
+    /// The longest start of the text, of at least `min` letters, that
+    /// starts an item of the list. Tcl 8.6 reads a name of three letters
+    /// or more (io-45).
+    fn wordPrefix(p: *Scan, list: Value, min: usize) Error!?i64 {
+        const l = try p.it.list(list);
+        var best: ?i64 = null;
+        var best_len: usize = 0;
+        for (l, 0..) |v, k| {
+            const t = try p.it.str(v);
+            var n: usize = 0;
+            while (n < t.len and p.i + n < p.s.len and std.ascii.toLower(t[n]) == std.ascii.toLower(p.s[p.i + n])) n += 1;
+            if (n < min or n <= best_len) continue;
+            best_len = n;
+            best = @intCast(k);
+        }
+        if (best == null) return null;
+        p.i += best_len;
+        return best;
+    }
+
     fn numeral(p: *Scan) Error!?i64 {
         return p.word(msg(p.it, p.locale, "LOCALE_NUMERALS"));
     }
@@ -1740,6 +1807,19 @@ const Scan = struct {
                     const last = k + 1 >= fmt.len;
                     if (p.i < p.s.len and !std.ascii.isWhitespace(p.s[p.i])) return false;
                     if (p.i >= p.s.len and last and depth == 0) return false;
+                } else {
+                    // Tcl 8.6 reads a format as a pattern: a run of blanks
+                    // needs one blank or more, and each %n and %t after it
+                    // needs a character of its own (io-43).
+                    while (k + 1 < fmt.len and std.ascii.isWhitespace(fmt[k + 1])) k += 1;
+                    var own: usize = 0;
+                    var j = k + 1;
+                    while (j + 1 < fmt.len and fmt[j] == '%' and (fmt[j + 1] == 'n' or fmt[j + 1] == 't')) : (j += 2) own += 1;
+                    const from = p.i;
+                    p.ws();
+                    if (p.i - from < own + 1) return false;
+                    p.i -= own;
+                    continue;
                 }
                 p.ws();
                 continue;
@@ -1767,10 +1847,14 @@ const Scan = struct {
             }
             p.seq += 1;
             const seq = p.seq;
-            p.ahead = if (p.it.tcl9() and mod == 0 and sizes(c) != null) blk: {
+            // The fields of a run of numeric tokens leave the minimum of
+            // the tokens after them, at both levels: Tcl 8.6 splits the
+            // digits of `0826` over `%H%M%S` as Tcl 9.1 does (io-44).
+            p.ahead = if (mod == 0 and sizes(c) != null) blk: {
                 var la = lookAhead(fmt[k + 1 ..]);
                 la.own = sizes(c).?[0];
-                break :blk la;
+                // At 8.6 only the numeric fields that follow at once count.
+                break :blk if (p.it.tcl9() or la.n > 0) la else null;
             } else null;
             p.rest = fmt[k + 1 ..];
             if (c != 'n' and c != 't' and c != '%') p.ws();
@@ -1817,16 +1901,24 @@ const Scan = struct {
                     if (p.i >= p.s.len or p.s[p.i] != '%') return false;
                     p.i += 1;
                 },
-                'n', 't' => p.ws(),
+                'n', 't' => {
+                    // Tcl 8.6: `%n` is a newline and `%t` a tab of the text
+                    // (io-43). Tcl 9.1 takes a blank.
+                    if (p.it.tcl9()) p.ws() else {
+                        const want: u8 = if (c == 'n') '\n' else '\t';
+                        if (p.i >= p.s.len or p.s[p.i] != want) return false;
+                        p.i += 1;
+                    }
+                },
                 'a', 'A' => {
-                    var w = if (p.it.tcl9()) try p.treeWord(&.{ msg(p.it, L, "DAYS_OF_WEEK_FULL"), msg(p.it, L, "DAYS_OF_WEEK_ABBREV") }) else try p.word(msg(p.it, L, "DAYS_OF_WEEK_FULL"));
-                    if (w == null and !p.it.tcl9()) w = try p.word(msg(p.it, L, "DAYS_OF_WEEK_ABBREV"));
+                    // Tcl 9.1 reads a unique start of a name; Tcl 8.6 a name
+                    // of three letters or more (io-45).
+                    const w = if (p.it.tcl9()) try p.treeWord(&.{ msg(p.it, L, "DAYS_OF_WEEK_FULL"), msg(p.it, L, "DAYS_OF_WEEK_ABBREV") }) else try p.wordPrefix(msg(p.it, L, "DAYS_OF_WEEK_FULL"), 3);
                     f.dow = w orelse return false;
                     f.pos_wk = seq;
                 },
                 'b', 'B', 'h' => {
-                    var w = if (p.it.tcl9()) try p.treeWord(&.{ msg(p.it, L, "MONTHS_FULL"), msg(p.it, L, "MONTHS_ABBREV") }) else try p.word(msg(p.it, L, "MONTHS_FULL"));
-                    if (w == null and !p.it.tcl9()) w = try p.word(msg(p.it, L, "MONTHS_ABBREV"));
+                    const w = if (p.it.tcl9()) try p.treeWord(&.{ msg(p.it, L, "MONTHS_FULL"), msg(p.it, L, "MONTHS_ABBREV") }) else try p.wordPrefix(msg(p.it, L, "MONTHS_FULL"), 3);
                     f.month = (w orelse return false) + 1;
                     f.pos_md = seq;
                 },
@@ -1844,7 +1936,7 @@ const Scan = struct {
                     f.pos_wk = seq;
                 },
                 'G' => {
-                    f.iso_year = p.num(4) orelse return false;
+                    f.iso_year = p.numExact(4) orelse return false;
                     f.pos_wk = seq;
                 },
                 'H', 'k' => f.hour = n orelse (p.num(2) orelse return false),
@@ -1872,13 +1964,7 @@ const Scan = struct {
                 'p', 'P' => {
                     const am = try p.it.str(msg(p.it, L, "AM"));
                     const pm = try p.it.str(msg(p.it, L, "PM"));
-                    if (p.i + pm.len <= p.s.len and std.ascii.eqlIgnoreCase(p.s[p.i .. p.i + pm.len], pm)) {
-                        f.pm = true;
-                        p.i += pm.len;
-                    } else if (p.i + am.len <= p.s.len and std.ascii.eqlIgnoreCase(p.s[p.i .. p.i + am.len], am)) {
-                        f.pm = false;
-                        p.i += am.len;
-                    } else return false;
+                    f.pm = p.meridian(am, pm) orelse return false;
                 },
                 's' => {
                     var neg = false;
@@ -1948,7 +2034,7 @@ const Scan = struct {
                 'Y' => {
                     if (mod == 'E') {
                         if (!try p.apply(try p.it.str(msg(p.it, L, "LOCALE_YEAR_FORMAT")), depth + 1)) return false;
-                    } else f.year = p.num(4) orelse return false;
+                    } else f.year = p.numExact(4) orelse return false;
                 },
                 'x' => if (!try p.apply(try p.it.str(msg(p.it, L, if (mod == 'E') "LOCALE_DATE_FORMAT" else "DATE_FORMAT")), depth + 1)) return false,
                 'X' => if (!try p.apply(try p.it.str(msg(p.it, L, if (mod == 'E') "LOCALE_TIME_FORMAT" else "TIME_FORMAT")), depth + 1)) return false,
@@ -1964,7 +2050,14 @@ const Scan = struct {
                     const st = p.i;
                     if (p.i < p.s.len and (p.s[p.i] == '+' or p.s[p.i] == '-')) {
                         var j = p.i;
-                        if (parseOffset(p.s, &j)) |o| {
+                        const end = if (p.it.tcl9()) p.s.len else offsetEnd(p.s, p.i, fmt[k + 1 ..]);
+                        if (parseOffset(p.s[0..end], &j)) |o| {
+                            // Tcl reads an offset of pairs of digits (io-43).
+                            var nd: usize = 0;
+                            for (p.s[st..j]) |dc| {
+                                if (std.ascii.isDigit(dc)) nd += 1;
+                            }
+                            if (nd % 2 != 0) return false;
                             f.offset = o;
                             p.i = j;
                         } else return false;
@@ -2055,6 +2148,33 @@ fn resolveYear(f: *const Fields, base_year: i64) i64 {
     }
     if (f.bce) y = 1 - y;
     return y;
+}
+
+/// The end of the offset at `from` for Tcl 8.6, which reads a format as a
+/// pattern: one to three pairs of digits, with a colon or none before the
+/// second and the third, and the most of them that let `rest` of the format
+/// go on.
+fn offsetEnd(s: []const u8, from: usize, rest: []const u8) usize {
+    var ends: [3]usize = undefined;
+    var n: usize = 0;
+    var i = from + 1;
+    while (n < 3) : (n += 1) {
+        if (n > 0 and i < s.len and s[i] == ':') i += 1;
+        if (i + 2 > s.len or !std.ascii.isDigit(s[i]) or !std.ascii.isDigit(s[i + 1])) break;
+        i += 2;
+        ends[n] = i;
+    }
+    if (n == 0) return s.len;
+    var k = n;
+    while (k > 1) : (k -= 1) {
+        const e = ends[k - 1];
+        if (rest.len == 0) break;
+        const next: u8 = if (e < s.len) s[e] else 0;
+        if (rest[0] == '%') {
+            if (rest.len < 2 or Scan.sizes(rest[1]) == null or std.ascii.isDigit(next)) break;
+        } else if (rest[0] == next or std.ascii.isWhitespace(rest[0])) break;
+    }
+    return ends[k - 1];
 }
 
 fn subScan(it: *Interp, args: []const Value) Error!Value {
@@ -2156,8 +2276,10 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         } else {
             const any_year = has_year or f.century != null;
             const y = resolveYear(&f, b.year);
-            const m = f.month orelse (if (any_year) @as(i64, 1) else b.month);
-            const d = f.day orelse (if (any_year or f.month != null) @as(i64, 1) else b.day);
+            // Tcl 9.1 takes a month and a day that the format did not read
+            // from the base, not from January 1 (io-36).
+            const m = f.month orelse (if (it.tcl9()) b.month else if (any_year) @as(i64, 1) else b.month);
+            const d = f.day orelse (if (it.tcl9()) b.day else if (any_year or f.month != null) @as(i64, 1) else b.day);
             jd = toJd(y, m, d, change);
         }
     }
@@ -2166,9 +2288,10 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     if (has_time or has_date) {
         var h = f.hour orelse 0;
         if (f.hour12) |x| h = @mod(x, 12);
+        // Tcl 9.1: the meridian changes an hour only when the format
+        // read an hour field (io-40).
         if (f.pm) |pm| {
-            if (f.hour == null and f.hour12 == null) h = 0;
-            h = @mod(h, 12) + (if (pm) @as(i64, 12) else 0);
+            if (f.hour != null or f.hour12 != null) h = @mod(h, 12) + (if (pm) @as(i64, 12) else 0);
         }
         tod = h * 3600 + (f.minute orelse 0) * 60 + (f.second orelse 0);
     } else if (!it.tcl9()) {
@@ -2228,7 +2351,8 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
         const days = if (m >= 1 and m <= 12) hath[@intCast(m - 1)] + @as(i64, @intFromBool(m == 2 and isLeap(y, toJd(y, m, d, change) >= change))) else 31;
         if (d < 1 or d > days) return invalid(it, "invalid day", "day");
     }
-    if (f.hour12) |h| if (h < 1 or h > 12) return invalid(it, "invalid time (hour)", "hour");
+    // Tcl 9.1 takes 0 in the 12-hour field (io-41).
+    if (f.hour12) |h| if (h > 12) return invalid(it, "invalid time (hour)", "hour");
     if (f.hour) |h| {
         if (h > 24 or (f.pm != null and h > 12)) return invalid(it, "invalid time (hour)", "hour");
     }

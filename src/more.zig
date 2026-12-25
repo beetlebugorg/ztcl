@@ -565,6 +565,8 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const items = try it.list(argv[last]);
     if (has_stride) {
         if (items.len % stride != 0) return it.failCode("TCL OPERATION LSORT BADSTRIDE", "list size must be a multiple of the stride length", .{});
+        // An empty list has no group, so the leading index is not checked.
+        if (items.len == 0) return Value.empty;
         // The first index selects the element of the group.
         if (idx.len > 0) {
             const n = try cmds.index(it, idx[0], stride);
@@ -1989,4 +1991,12 @@ test "lsort: a NUL sorts first in Tcl 9, as in cmdIL-1.37" {
         \\set r
     );
     try std.testing.expectEqualStrings("0 127 128 65535", try it.str(v));
+}
+
+test "lsort -stride with an empty list checks no index (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.tcl = .v9_1;
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("lsort -stride 2 -index 2 {}")));
 }

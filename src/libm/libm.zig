@@ -47,6 +47,7 @@ pub const cosh = cosh64;
 pub const sinh = sinh64;
 pub const tanh = std.math.tanh;
 pub const gamma = @import("gamma.zig").gamma;
+pub const lgamma = @import("gamma.zig").lgamma;
 const expo2 = expo2d;
 
 // ---- exp of musl src/math/exp.c and exp_data.c (Arm, 2018) ----
