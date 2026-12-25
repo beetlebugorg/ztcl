@@ -1,0 +1,2 @@
+<!-- area: Speed -->
+- **Speed up `zlib inflate`, `zlib gunzip`, and everything that unpacks**: the decompressor finds a short code with one look into a table, and no more bit by bit. A database file of 17 MB, packed to 2.8 MB, unpacks in 28 ms, and it took 145 ms. The body of an HTTP answer with gzip, the pictures and texts of a PDF, a PNG, and the files of a zip archive use it too. `zlib inflate` also goes on where it was when its output is larger than its first guess, and does not begin again.

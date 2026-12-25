@@ -536,18 +536,28 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
     try charge(it, data.len);
     const a = it.alloc();
     var cap: usize = size orelse @max(data.len * 4, 1024);
+    const d = dict_now;
+    var buf = try a.alloc(u8, d.len + cap);
+    @memcpy(buf[0..d.len], d);
+    // A larger buffer gets the output of the whole blocks, and the decode
+    // goes on after them.
+    var mark: inflate.Mark = .{ .n = d.len };
     while (true) {
-        const d = dict_now;
-        const buf = try a.alloc(u8, d.len + cap);
-        @memcpy(buf[0..d.len], d);
-        const r = inflate.inflateFrom(buf, data, d.len) catch |e| {
+        const r = inflate.inflateResume(buf, data, &mark, std.math.maxInt(usize));
+        if (r.err) |e| {
+            if (e == error.TooLong) {
+                try charge(it, cap);
+                cap *= 2;
+                const more_room = try a.alloc(u8, d.len + cap);
+                @memcpy(more_room[0..mark.n], buf[0..mark.n]);
+                a.free(buf);
+                buf = more_room;
+                continue;
+            }
             a.free(buf);
             switch (e) {
-                error.TooLong => {
-                    try charge(it, cap);
-                    cap *= 2;
-                    continue;
-                },
+                // `TooLong` is above, and no output reaches the stop.
+                error.TooLong, error.Full => unreachable,
                 error.Truncated => {
                     // Tcl: tclZlib.c, ConvertError: Z_BUF_ERROR, and `zlib::inflate` of cut data.
                     if (more) |m| {
@@ -560,8 +570,8 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
                 },
                 error.BadData => return it.failCode(data_code, "{s}", .{if (it.tcl9()) inflate.msg else "invalid compressed data"}),
             }
-        };
-        return .{ .bytes = buf[d.len..r[0]], .used = r[1] };
+        }
+        return .{ .bytes = buf[d.len..r.n], .used = r.used };
     }
 }
 

@@ -12,6 +12,12 @@
 //! goes here, because the decoder of the Zig standard library ends
 //! with an integer overflow panic on some bad input.
 //!
+//! A block with much input and room goes through `State.fast` first. It
+//! finds a symbol of a short code with one look into a table. It stops
+//! before the end of the input and of the output, and at each symbol that
+//! its table does not have, with the state that the decode bit by bit has
+//! there. So each error, and each cut, comes from the decode bit by bit.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -43,6 +49,8 @@ const State = struct {
     bitcnt: u5 = 0,
     out: []u8,
     n: usize = 0,
+    /// Only the decode bit by bit, for the test that compares the two.
+    plain: bool = false,
 
     fn bits(s: *State, need: u5) Error!u32 {
         var val: u32 = s.bitbuf;
@@ -80,7 +88,122 @@ const State = struct {
         s.out[s.n] = b;
         s.n += 1;
     }
+
+    /// Decodes with the tables. True: it stopped before a symbol that has
+    /// no entry. False: the input or the output is near its end.
+    fn fast(s: *State, lits: *const LenTable, dists: *const DistTable) Error!bool {
+        const in = s.in;
+        const out = s.out;
+        var pos = s.pos;
+        var n = s.n;
+        // The low `cnt` bits of `buf` are the next bits of the input. The
+        // bits above them are zero or the bits that follow, so a refill
+        // can write them again.
+        var buf: u64 = s.bitbuf;
+        var cnt: u6 = s.bitcnt;
+        defer {
+            // Whole bytes go back, as `bits` keeps fewer than 8 bits.
+            s.pos = pos - (cnt >> 3);
+            s.bitcnt = @intCast(cnt & 7);
+            s.bitbuf = @intCast(buf & ((@as(u64, 1) << (cnt & 7)) - 1));
+            s.n = n;
+        }
+        // A round takes at most two refills, three literals, and one copy.
+        while (in.len - pos >= 16 and out.len - n >= 3 + 258 + 8) {
+            refill(in, &pos, &buf, &cnt);
+            var e = lits[@as(LenIndex, @truncate(buf))];
+            // Three codes of 11 bits, and one look more: 44 bits of 56.
+            for (0..3) |_| {
+                if (e.kind != .literal) break;
+                out[n] = @truncate(e.base);
+                n += 1;
+                buf >>= e.len;
+                cnt -= e.len;
+                e = lits[@as(LenIndex, @truncate(buf))];
+            }
+            if (e.kind == .literal) continue;
+            if (e.kind == .none) return true;
+            // A length and a distance take at most 11 + 5 + 9 + 13 bits.
+            refill(in, &pos, &buf, &cnt);
+            const after = buf >> e.len;
+            const d = dists[@as(DistIndex, @truncate(after >> e.extra))];
+            if (d.kind == .none) return true;
+            const len = e.base + @as(usize, @as(u32, @truncate(after)) & mask(e.extra));
+            const past = after >> e.extra >> d.len;
+            const dist = d.base + @as(usize, @as(u32, @truncate(past)) & mask(d.extra));
+            buf = past >> d.extra;
+            cnt -= @intCast(@as(u32, e.len) + e.extra + d.len + d.extra);
+            if (dist > n) return bad("invalid distance too far back");
+            if (dist == 1) {
+                @memset(out[n..][0..len], out[n - 1]);
+            } else if (dist >= 8) {
+                // Eight bytes at a time, up to 7 past the end of the copy.
+                var i: usize = 0;
+                while (i < len) : (i += 8) out[n + i ..][0..8].* = out[n + i - dist ..][0..8].*;
+            } else {
+                for (out[n..][0..len], out[n - dist ..][0..len]) |*to, *from| to.* = from.*;
+            }
+            n += len;
+        }
+        return false;
+    }
+
+    inline fn refill(in: []const u8, pos: *usize, buf: *u64, cnt: *u6) void {
+        buf.* |= std.mem.readInt(u64, in[pos.*..][0..8], .little) << cnt.*;
+        pos.* += (63 - cnt.*) >> 3;
+        cnt.* |= 56;
+    }
+
+    inline fn mask(n: u4) u32 {
+        return (@as(u32, 1) << n) - 1;
+    }
 };
+
+/// What a code means: a literal byte in `base`, or a length or a distance
+/// that is `base` and the next `extra` bits. `none` is a code that is too
+/// long for the table, the end of the block, or no code.
+const Entry = packed struct(u32) {
+    base: u16 = 0,
+    len: u4 = 0,
+    extra: u4 = 0,
+    kind: enum(u2) { none, literal, value } = .none,
+    _: u6 = 0,
+};
+const LenIndex = u11;
+const DistIndex = u9;
+const LenTable = [1 << @bitSizeOf(LenIndex)]Entry;
+const DistTable = [1 << @bitSizeOf(DistIndex)]Entry;
+
+/// Fills `table`, whose index is the next bits of the input, from the codes
+/// of `h` that are short enough.
+fn fill(comptime Index: type, table: *[1 << @bitSizeOf(Index)]Entry, h: *const Huffman, comptime of: fn (u16) Entry) void {
+    @memset(table, .{});
+    var code: u32 = 0;
+    var at: usize = 0;
+    for (1..@bitSizeOf(Index) + 1) |len| {
+        code <<= 1;
+        for (0..h.count[len]) |_| {
+            var e = of(h.symbol[at]);
+            e.len = @intCast(len);
+            // A code comes with its first bit first.
+            var i: usize = @bitReverse(@as(Index, @intCast(code))) >> @intCast(@bitSizeOf(Index) - len);
+            while (i < table.len) : (i += @as(usize, 1) << @intCast(len)) table[i] = e;
+            code += 1;
+            at += 1;
+        }
+    }
+}
+
+fn lenEntry(sym: u16) Entry {
+    if (sym < 256) return .{ .base = sym, .kind = .literal };
+    if (sym == 256 or sym - 257 >= 29) return .{};
+    return .{ .base = len_base[sym - 257], .extra = @intCast(len_extra[sym - 257]), .kind = .value };
+}
+
+fn distEntry(sym: u16) Entry {
+    if (sym >= 30) return .{};
+    return .{ .base = dist_base[sym], .extra = @intCast(dist_extra[sym]), .kind = .value };
+}
 
 /// Fills `h` from the code lengths. Gives the count of missing codes
 /// (0 for a complete code). Over-subscribed lengths are an error.
@@ -111,29 +234,42 @@ const len_extra = [29]u5{ 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 
 const dist_base = [30]u16{ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
 const dist_extra = [30]u5{ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 };
 
+/// The least input and output for the tables, which take some time to fill.
+const fast_least = 1024;
+
 fn codes(s: *State, lencode: *const Huffman, distcode: *const Huffman) Error!void {
-    while (true) {
-        const sym = try s.decode(lencode);
-        if (sym < 256) {
-            try s.put(@intCast(sym));
-        } else if (sym == 256) {
-            return;
-        } else {
-            const li = sym - 257;
-            if (li >= 29) return bad("invalid literal/length code");
-            const len = len_base[li] + try s.bits(len_extra[li]);
-            const di = try s.decode(distcode);
-            if (di >= 30) return bad("invalid distance code");
-            const dist = dist_base[di] + try s.bits(dist_extra[di]);
-            if (dist > s.n) return bad("invalid distance too far back");
-            if (s.out.len - s.n < len) return error.TooLong;
-            // The copy can overlap its source, so it goes byte by byte.
-            for (0..len) |_| {
-                s.out[s.n] = s.out[s.n - dist];
-                s.n += 1;
-            }
-        }
+    if (!s.plain and s.in.len - s.pos >= fast_least and s.out.len - s.n >= fast_least) {
+        var lits: LenTable = undefined;
+        var dists: DistTable = undefined;
+        fill(LenIndex, &lits, lencode, lenEntry);
+        fill(DistIndex, &dists, distcode, distEntry);
+        while (try s.fast(&lits, &dists)) if (try one(s, lencode, distcode)) return;
     }
+    while (!try one(s, lencode, distcode)) {}
+}
+
+/// Decodes one literal or one copy, bit by bit. True at the end of the block.
+fn one(s: *State, lencode: *const Huffman, distcode: *const Huffman) Error!bool {
+    const sym = try s.decode(lencode);
+    if (sym < 256) {
+        try s.put(@intCast(sym));
+        return false;
+    }
+    if (sym == 256) return true;
+    const li = sym - 257;
+    if (li >= 29) return bad("invalid literal/length code");
+    const len = len_base[li] + try s.bits(len_extra[li]);
+    const di = try s.decode(distcode);
+    if (di >= 30) return bad("invalid distance code");
+    const dist = dist_base[di] + try s.bits(dist_extra[di]);
+    if (dist > s.n) return bad("invalid distance too far back");
+    if (s.out.len - s.n < len) return error.TooLong;
+    // The copy can overlap its source, so it goes byte by byte.
+    for (0..len) |_| {
+        s.out[s.n] = s.out[s.n - dist];
+        s.n += 1;
+    }
+    return false;
 }
 
 fn stored(s: *State) Error!void {
@@ -438,4 +574,99 @@ test "inflatePartial keeps the output before a cut" {
     try std.testing.expect(cut.err != null);
     try std.testing.expect(cut.n > 0 and cut.n < 17);
     try std.testing.expectEqualStrings("hello hello hello"[0..cut.n], out[0..cut.n]);
+}
+
+test "inflate: the tables give what the decode bit by bit gives" {
+    const Run = struct {
+        state: State,
+        err: ?Error,
+        msg: []const u8,
+
+        fn of(out: []u8, in: []const u8, start: usize, plain: bool) @This() {
+            msg = "";
+            var s: State = .{ .in = in, .out = out, .n = start, .plain = plain };
+            const err: ?Error = while (true) {
+                const last = s.bits(1) catch |e| break e;
+                const kind = s.bits(2) catch |e| break e;
+                (switch (kind) {
+                    0 => stored(&s),
+                    1 => fixed(&s),
+                    2 => dynamic(&s),
+                    else => bad("invalid block type"),
+                }) catch |e| break e;
+                if (last == 1) break null;
+            };
+            return .{ .state = s, .err = err, .msg = msg };
+        }
+    };
+    const a = std.testing.allocator;
+    var prng = std.Random.DefaultPrng.init(17);
+    const r = prng.random();
+    const size = 60_000;
+    const text = try a.alloc(u8, size);
+    defer a.free(text);
+    const outs = [2][]u8{ try a.alloc(u8, size + 300), try a.alloc(u8, size + 300) };
+    defer for (outs) |o| a.free(o);
+    var errors: [4]usize = @splat(0);
+    for (0..60) |round| {
+        // Skewed bytes give codes of up to 15 bits. Runs and repeated parts
+        // give copies with each distance from 1, and random bytes literals.
+        var n: usize = 0;
+        while (n < size) switch ((round + r.uintLessThan(usize, 2)) % 5) {
+            0 => {
+                text[n] = @intCast(@ctz(r.int(u64) | 1 << 40) * 5 + r.uintLessThan(u8, 3));
+                n += 1;
+            },
+            1 => {
+                text[n] = r.int(u8);
+                n += 1;
+            },
+            2 => {
+                const len = @min(size - n, 1 + r.uintLessThan(usize, 400));
+                @memset(text[n..][0..len], r.int(u8));
+                n += len;
+            },
+            else => {
+                const len = @min(size - n, 3 + r.uintLessThan(usize, 300));
+                const back = 1 + r.uintLessThan(usize, if (r.boolean()) 12 else 32_000);
+                for (0..len) |i| text[n + i] = if (n + i >= back) text[n + i - back] else 'a';
+                n += len;
+                if (n < size) text[n] = r.int(u8) % 8 + 'a';
+                n += 1;
+            },
+        };
+        var cw: std.Io.Writer.Allocating = try .initCapacity(a, 1 << 16);
+        defer cw.deinit();
+        var buf: [std.compress.flate.max_window_len]u8 = undefined;
+        var c = try std.compress.flate.Compress.init(&cw.writer, &buf, .raw, if (round % 2 == 0) .default else .fastest);
+        try c.writer.writeAll(text);
+        try c.finish();
+        const z = cw.written();
+        for (0..40) |turn| {
+            // Whole input first, then a cut, a changed byte, or less room.
+            const in = try a.dupe(u8, z[0..if (turn % 4 == 1) r.uintLessThan(usize, z.len) else z.len]);
+            defer a.free(in);
+            if (turn % 4 == 2) in[r.uintLessThan(usize, in.len)] ^= @as(u8, 1) << r.int(u3);
+            const room = if (turn % 4 == 3) r.uintLessThan(usize, size) else size + 300;
+            const start = if (turn == 0) 0 else r.uintLessThan(usize, @min(room, 270) + 1);
+            for (outs) |o| @memset(o[0..start], 'd');
+            const x = Run.of(outs[0][0..room], in, start, true);
+            const y = Run.of(outs[1][0..room], in, start, false);
+            try std.testing.expectEqual(x.err, y.err);
+            try std.testing.expectEqualStrings(x.msg, y.msg);
+            try std.testing.expectEqual(x.state.n, y.state.n);
+            try std.testing.expectEqual(x.state.pos, y.state.pos);
+            try std.testing.expectEqual(x.state.bitcnt, y.state.bitcnt);
+            try std.testing.expectEqual(x.state.bitbuf, y.state.bitbuf);
+            try std.testing.expectEqualSlices(u8, outs[0][0..x.state.n], outs[1][0..y.state.n]);
+            if (turn == 0) try std.testing.expectEqualSlices(u8, text, outs[1][0..y.state.n]);
+            errors[if (x.err) |e| switch (e) {
+                error.BadData => 1,
+                error.TooLong => 2,
+                error.Truncated => 3,
+            } else 0] += 1;
+        }
+    }
+    // Each kind of end came up.
+    for (errors) |n| try std.testing.expect(n > 20);
 }
