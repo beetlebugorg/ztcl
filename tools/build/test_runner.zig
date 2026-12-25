@@ -33,6 +33,16 @@ const testing = std.testing;
 
 pub const std_options: std.Options = .{ .logFn = log };
 
+/// True when the allocator of the tests keeps the call stack of each
+/// allocation, which a leak or a double free prints. On macOS Zig walks a
+/// stack with the DWARF data of the program, and that was most of the time
+/// of the tests, so it keeps none there. ZTCL_TEST_STACKS=1 brings them
+/// back. A test that fails names its line in both cases.
+fn keepsStacks(environ: std.process.Environ) bool {
+    if (!builtin.os.tag.isDarwin()) return std.debug.sys_can_stack_trace and builtin.mode == .debug;
+    return environ.getPosix("ZTCL_TEST_STACKS") != null;
+}
+
 var log_err_count: usize = 0;
 var fba_buffer: [8192]u8 = undefined;
 var fba: std.heap.FixedBufferAllocator = .init(&fba_buffer);
@@ -196,6 +206,7 @@ fn begin(init: std.process.Init.Minimal) void {
     testing.allocator_instance = .init(std.heap.page_allocator, .{
         .canary = 0xc3a701ba,
         .check_write_after_free = true,
+        .stack_trace_frames = if (keepsStacks(init.environ)) 7 else 0,
     });
     testing.io_instance = .init(testing.allocator, .{
         .argv0 = .init(init.args),
