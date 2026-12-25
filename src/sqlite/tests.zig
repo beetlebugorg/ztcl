@@ -175,6 +175,33 @@ test "sqlite: sqlite3 eval in its three forms, with bound variables" {
     try t.expectEqualStrings("1", try tcl(&it, "db close; expr {[info commands db] eq {}}"));
 }
 
+test "sqlite: a question that ran before ALTER TABLE has the new column after it" {
+    var it: Interp = undefined;
+    try sqlInterp(&it);
+    defer it.deinit();
+    // The same text of each question runs before and after the change, so the
+    // statement of before is the one that is used again.
+    _ = try tcl(&it,
+        \\sqlite3 db :memory:
+        \\db eval {CREATE TABLE t(a); INSERT INTO t VALUES(1)}
+        \\proc names {} { db eval {SELECT * FROM t} r { return [lsort [array names r]] } }
+        \\proc star {} { db eval {SELECT * FROM t} r { return $r(*) } }
+        \\proc vars {} { set b none; db eval {SELECT * FROM t} { return "$a $b" } }
+        \\proc all {} { db eval {SELECT * FROM t} }
+        \\proc one {} { db onecolumn {SELECT * FROM t} }
+        \\proc none {} { db eval {SELECT * FROM t WHERE 0} r {}; set r(*) }
+    );
+    try t.expectEqualStrings("{* a} a {1 none} 1 1 a", try tcl(&it, "list [names] [star] [vars] [all] [one] [none]"));
+    _ = try tcl(&it, "db eval {ALTER TABLE t ADD COLUMN b DEFAULT 2}");
+    try t.expectEqualStrings("{* a b} {a b} {1 2} {1 2} 1 {a b}", try tcl(&it, "list [names] [star] [vars] [all] [one] [none]"));
+    // A column that went: the question of before has it no more.
+    _ = try tcl(&it, "db eval {ALTER TABLE t DROP COLUMN a}");
+    try t.expectEqualStrings("{* b} b 2 2 b", try tcl(&it, "list [names] [star] [all] [one] [none]"));
+    // The type of a column comes with each row, so it is the new one too.
+    _ = try tcl(&it, "db eval {CREATE TABLE u(x); INSERT INTO u VALUES(7)}; proc kind {} { db eval {SELECT * FROM u} }; kind; db eval {ALTER TABLE u ADD COLUMN y DEFAULT 'text'}");
+    try t.expectEqualStrings("7 text", try tcl(&it, "kind"));
+}
+
 test "sqlite: transaction, function, errors, and the compute limit" {
     var it: Interp = undefined;
     try sqlInterp(&it);
