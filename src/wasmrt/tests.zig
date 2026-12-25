@@ -197,8 +197,11 @@ test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2
     std.testing.allocator.free(warm);
     const off, const off_used = try runCount(script);
     defer std.testing.allocator.free(off);
-    if (!guard.enable()) return error.SkipZigTest;
+    // As the `ztcl` program asks for them: they come with the first
+    // memory of the next run, and not at the call.
+    if (!guard.enableAtFirstUse()) return error.SkipZigTest;
     const on, const on_used = try runCount(script);
+    if (!guard.active()) return error.SkipZigTest;
     defer std.testing.allocator.free(on);
     try std.testing.expectEqualStrings(off, on);
     try std.testing.expect(std.mem.startsWith(u8, on, "1 "));
