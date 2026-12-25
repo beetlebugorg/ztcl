@@ -135,6 +135,27 @@ pub fn military(c: u8) ?i64 {
     return hour(h) + hour(100);
 }
 
+/// The offset of a zone name of the table of the free scan, in minutes
+/// west of UTC, or null. Tcl 9.1 accepts these names for `-timezone`
+/// (io-42), which the zone folder does not have.
+pub fn legacyZone(name: []const u8) ?i64 {
+    var buf: [24]u8 = undefined;
+    if (name.len == 0 or name.len > buf.len) return null;
+    for (name, 0..) |c, k| buf[k] = std.ascii.toLower(c);
+    const w = buf[0..name.len];
+    if (find(&zones, w)) |t| {
+        // A summer name carries the summer hour, which the table keeps
+        // apart from its zone (io-42).
+        if (t.t == .zone) return t.v;
+        if (t.t == .dayzone) return t.v - 60;
+        return null;
+    }
+    if (name.len == 1 and std.ascii.isAlphabetic(name[0])) {
+        if (military(std.ascii.toLower(name[0]))) |m| return m - 6000;
+    }
+    return null;
+}
+
 fn find(table: []const Word, w: []const u8) ?Tok {
     for (table) |e| if (std.mem.eql(u8, e.name, w)) return .{ .t = e.t, .v = e.v };
     return null;

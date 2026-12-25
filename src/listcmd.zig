@@ -411,9 +411,13 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     };
     const pat_v = argv[argv.len - 1];
     const pat = try it.str(pat_v);
-    const typed = match == .exact or match == .sorted;
-    const want_i: i64 = if (typed and kind == .integer) try it.int(pat_v) else 0;
-    const want_f: f64 = if (typed and kind == .real) try it.real(pat_v) else 0;
+    // Tcl compiles the pattern of -regexp before it looks at the list, so
+    // a bad pattern is an error even with no element to compare.
+    if (match == .regexp) {
+        if (comptime features.on("regexp")) {
+            _ = try regex.compile(it, pat, .{ .nocase = nocase });
+        } else return features.fail(it, "regexp", "lsearch -regexp");
+    }
     var first: usize = 0;
     if (start_v) |sv| {
         const n = try index(it, sv, items.len);
@@ -421,6 +425,13 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // A start in a group starts at the group.
         first -= first % stride;
     }
+    const typed = match == .exact or match == .sorted;
+    // A -start past the end leaves nothing to compare: Tcl returns the
+    // no-match result before it reads the typed pattern. An empty list with
+    // no -start still reads it.
+    const reads = start_v == null or first < items.len;
+    const want_i: i64 = if (typed and kind == .integer and reads) try it.int(pat_v) else 0;
+    const want_f: f64 = if (typed and kind == .real and reads) try it.real(pat_v) else 0;
     // The first exact match needs only equality. A string item of
     // another length fails with one compare.
     if (match == .exact and kind == .ascii and !nocase and path == null and !all and !not and stride == 1) {
@@ -674,4 +685,20 @@ test "the fast words end and end-N give the index of the full parse (#2487)" {
         }
     }
     try std.testing.expect(endIndex("end-0") == null and endIndex("end+1") == null and endIndex("end-1234567890") == null);
+}
+
+test "lsearch compiles the -regexp pattern with no element to compare (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("cannot compile regular expression pattern: parentheses () not balanced", try it.str(try it.eval("catch {lsearch -regexp {} (} m; set m")));
+}
+
+test "lsearch checks a start past the end before the typed pattern (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("-1", try it.str(try it.eval("lsearch -integer -exact -start 5 {1 2} abc")));
 }
