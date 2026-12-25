@@ -169,10 +169,13 @@ pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
     const name, const idx = splitName(full);
     const cell = try it.findVar(it.frame, name, false) orelse return false;
     if (cell.v == .traced) {
+        // A trace that runs on the variable can unset it, and the command
+        // that started the trace uses the cell after it.
+        const busy = cell.v.traced.busy != null;
         const existed = try trace.unset(it, cell, name, idx);
         // The entry goes too, but not when an unset trace set the variable
         // again or put a trace on it.
-        if (idx == null and cell.v == .undef) try forget(it, name, cell);
+        if (idx == null and !busy and cell.v == .undef) try forget(it, name, cell);
         return existed;
     }
     if (cell.v == .elem) {
