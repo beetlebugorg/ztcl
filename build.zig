@@ -1578,7 +1578,8 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     // Link-time optimization: 43,101 bytes less in ztcl.wasm, and no
     // loss of speed (ztcl#1306).
     wasm.lto = .full;
-    // The interpreter can use 5 MiB of native stack (`max_native`).
+    // The interpreter can use 1.5 MiB of native stack (`native_stack` of
+    // src/wasm.zig, and 5 MiB in a thread of the threads module).
     wasm.stack_size = 8 << 20;
     if (threads == .shared) {
         // The host makes the memory and gives it to each instance.

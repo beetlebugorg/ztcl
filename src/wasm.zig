@@ -49,7 +49,26 @@ pub const Handle = struct {
     /// the page: it takes each one with `ztcl_screen_next` and ends it
     /// with `ztcl_screen_done`.
     screen_jobs: std.ArrayList(*screen_job.Job) = .empty,
+    /// The calls of `ztcl_eval` that run now, each one from a callback of
+    /// the one before.
+    entries: usize = 0,
+
+    /// A module has two stacks: its own one in the memory, which `max_native`
+    /// measures, and the one of the browser with the frames of wasm and
+    /// JavaScript, about 1 MB, which nothing here can measure.
+    fn nativeRoom(h: *Handle) void {
+        h.it.max_native = native_stack -| native_entry * (h.entries -| 1);
+    }
 };
+
+/// The limit of `max_native` for a module. In V8 a trace that sets a trace
+/// goes over the stack of the browser at 2.5 MB, and a plain proc runs 443
+/// levels deep with this value.
+const native_stack = 3 << 19;
+
+/// What one more call of `ztcl_eval` takes of it: the frames of JavaScript
+/// between two calls are only in the stack of the browser.
+const native_entry = 16 << 10;
 
 const screen_job = @import("screen/async.zig");
 
@@ -312,6 +331,7 @@ export fn ztcl_new() ?*Handle {
     };
     h.it.output = .{ .ctx = h, .write = write };
     h.it.mem_limit = 2 << 30;
+    h.nativeRoom();
     return h;
 }
 
@@ -383,6 +403,12 @@ export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) i32 {
     // eval that grew the heap by 4 MiB frees the parse.
     const before = h.it.counter.used;
     defer if (h.it.counter.used -| before >= eval_collect_bytes) h.it.collect();
+    h.entries += 1;
+    h.nativeRoom();
+    defer {
+        h.entries -= 1;
+        h.nativeRoom();
+    }
     if (h.it.eval(ptr[0..len])) |v| {
         h.result = h.it.str(v) catch "out of memory";
         return 0;
