@@ -8,6 +8,12 @@ Donald E. Knuth and Michael F. Plass, "Breaking Paragraphs into Lines", *Softwar
 
 **How ztcl uses it:** `src/typeset/knuth.zig` has the total-fit algorithm of the paper: the box, glue, and penalty model, the active list, the adjustment ratio, the badness 100 |r|^3, the demerits (l + b)^2 plus the square of the penalty, the extra demerits for two flagged breaks in a row, and the four fitness classes. The extra stretch of the last pass has the same idea as `\emergencystretch` of TeX; ztcl took the idea from the documentation of TeX, and no code. `src/typeset/para.zig` has the first-fit method for a comparison.
 
+## Microtypography
+
+Hàn Thế Thành, "Micro-typographic extensions to the TeX typesetting system", PhD thesis, Masaryk University Brno, 2000.
+
+**How ztcl uses it:** the thesis describes margin kerning (character protrusion) and font expansion as part of the line breaker: a glyph at the edge of a line may go a share of its width into the margin, and the letters of a line may get a little wider or narrower with its spaces. `src/typeset/knuth.zig` counts both in the adjustment ratio of each line: a box has a stretch and a shrink, and a line has the protrusion of its last and first box as extra room. `src/typeset/layout.zig` gives the shares of the protrusion and draws an expanded word with the horizontal scale of PDF (`Tz`). ztcl took the ideas from the thesis, and no code of pdfTeX.
+
 ## Hyphenation
 
 Franklin Mark Liang, "Word Hy-phen-a-tion by Com-put-er", PhD thesis, Stanford University, 1983 (report STAN-CS-83-977).
