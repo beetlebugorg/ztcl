@@ -426,10 +426,12 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         first -= first % stride;
     }
     const typed = match == .exact or match == .sorted;
-    // A start at or past the end leaves nothing to compare: Tcl returns
-    // the no-match result before it reads the typed pattern.
-    const want_i: i64 = if (typed and kind == .integer and first < items.len) try it.int(pat_v) else 0;
-    const want_f: f64 = if (typed and kind == .real and first < items.len) try it.real(pat_v) else 0;
+    // A -start past the end leaves nothing to compare: Tcl returns the
+    // no-match result before it reads the typed pattern. An empty list with
+    // no -start still reads it.
+    const reads = start_v == null or first < items.len;
+    const want_i: i64 = if (typed and kind == .integer and reads) try it.int(pat_v) else 0;
+    const want_f: f64 = if (typed and kind == .real and reads) try it.real(pat_v) else 0;
     // The first exact match needs only equality. A string item of
     // another length fails with one compare.
     if (match == .exact and kind == .ascii and !nocase and path == null and !all and !not and stride == 1) {

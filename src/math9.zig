@@ -279,10 +279,11 @@ fn remQuo(x: f64, y: f64) ?RemQuo {
 fn cmdLdexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2);
     const x = try float(it, argv[1]);
+    const n = try int32(it, argv[2]);
     // std.math.ldexp gives a number that is not zero for a zero x, so
     // return x itself for 0 and for an infinity (C99: ldexp(0,n) = 0).
     if (x == 0 or std.math.isInf(x)) return result(it, x);
-    return result(it, std.math.ldexp(x, try int32(it, argv[2])));
+    return result(it, std.math.ldexp(x, n));
 }
 
 fn cmdFma(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

@@ -744,4 +744,5 @@ test {lrange in place on a slot/6} {proc f {} {set q {a b c d e}; set w [set q [
 test {lrange in place on a slot/7} {proc f {} {set q "a b   c"; set q [lrange $q 1 end]; lappend q d; set q}; f} {b c d}
 test {lsearch -regexp compiles the pattern with no element to compare} {catch {lsearch -regexp {} (} m; set m} {cannot compile regular expression pattern: parentheses () not balanced} -tcl 9.1
 test {lsearch checks a start past the end before the typed pattern} {lsearch -integer -exact -start 5 {1 2} abc} -1
+test {lsearch reads the typed pattern for an empty list, and not for a start past the end} {list [catch {lsearch -sorted -integer {} abc}] [catch {lsearch -exact -integer {} abc}] [lsearch -sorted -integer -start 0 {} abc]} {1 1 -1}
 test {lsort -stride with an empty list checks no index} {lsort -stride 2 -index 2 {}} {}

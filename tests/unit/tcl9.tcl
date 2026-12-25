@@ -541,5 +541,6 @@ test {a bad number that is a list of one element with white space is a list in t
 
 test {ldexp of zero is zero in Tcl 9.1} {expr {ldexp(0, 100)}} 0.0 -tcl 9.1
 test {ldexp of zero is zero in Tcl 8.6} {expr {ldexp(0, 100)}} -error {invalid command name "tcl::mathfunc::ldexp"} -tcl 8.6
+test {ldexp of zero still checks its second argument} {list [catch {expr {ldexp(0, "abc")}} m] $m [catch {expr {ldexp(0, 1.5)}} m] $m} {1 {expected integer but got "abc"} 1 {expected integer but got "1.5"}} -tcl 9.1
 test {acosh below 1 is a domain error} {expr {acosh(-29152.656918928333)}} -error {domain error: argument not in valid range} -errorcode {ARITH DOMAIN {domain error: argument not in valid range}} -tcl 9.1
 test {lgamma keeps its digits near the roots at 1 and 2} {list [expr {lgamma(1.0000000009241403)}] [expr {lgamma(1.25)}]} {-5.334282684674405e-10 -0.09827183642181316} -tcl 9.1
