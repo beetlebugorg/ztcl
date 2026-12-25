@@ -70,7 +70,7 @@ command fconfigure {
         description {With 1, `gets`, `read`, and `puts` wait until they can finish. With 0, a read gives the data that is there now, `gets` gives -1 for a line that is not full, and `fblocked` tells why. Use 0 with `fileevent` on sockets and pipelines.}
         example {set f [open a.txt]; fconfigure $f -blocking 0; set r [fconfigure $f -blocking]; close $f; set r} 0
         example {set f [open a.txt]; set r [fconfigure $f -blocking]; close $f; set r} 1
-        error {set f [open a.txt]; catch {fconfigure $f -blocking x} m o; close $f; return -options $o $m} {expected boolean value but got "x"} {TCL VALUE NUMBER}
+        error {set f [open a.txt]; catch {fconfigure $f -blocking x} m o; close $f; return -options $o $m} {expected boolean value but got "x"} {TCL VALUE BOOLEAN}
     }
     option -buffering {
         value MODE
