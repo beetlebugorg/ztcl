@@ -1819,6 +1819,27 @@ test "ztcl::typeset: font metrics and break -font give the digits of a 32-bit nu
     ));
 }
 
+test "ztcl::typeset: no line of break is wider than -width, in each alignment" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // The lines of a ragged paragraph and the last line of a justified one were
+    // up to a third of a space for each gap too wide.
+    try t.expectEqualStrings("0 0 0 0", try outcome(&it,
+        \\lmap align {justify left right center} {
+        \\    set over 0
+        \\    for {set w 120} {$w <= 320} {incr w} {
+        \\        foreach line [ztcl::typeset break "A boat on a bright track through a channel, inside the ring of a compass. The blank pages are gone, and 196 are left." -width $w -font $font -size 9.4 -align $align] {
+        \\            set words [dict get $line words]
+        \\            set end [expr {[lindex $words end-1] + [ztcl::typeset font measure $font 9.4 [lindex $words end]]}]
+        \\            if {$end > $w + 0.01 || [dict get $line width] > $w + 0.01 || [lindex $words 0] < -0.01} {incr over}
+        \\        }
+        \\    }
+        \\    set over
+        \\}
+    ));
+}
+
 /// The options of `bytes` that encrypt the file, or null for none.
 fn encryptOptions(it: *Interp, opts: []const Value) Error!?pdf.Encrypt {
     if (opts.len == 0) return null;
