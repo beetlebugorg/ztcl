@@ -1254,10 +1254,12 @@ fn cmdFont(it: *Interp, argv: []const Value) Error!Value {
     return it.wrongArgs(usage);
 }
 
-const break_opts = [_][]const u8{ "-width", "-font", "-size", "-method", "-hyphenate", "-indent", "-tolerance", "-align", "-lang", "-patterns" };
+const break_opts: []const []const u8 = &.{ "-width", "-font", "-size", "-method", "-hyphenate", "-indent", "-tolerance", "-align", "-lang", "-patterns" };
 
-fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!para.Options {
-    const o = try options(it, argv, &break_opts, usage);
+/// The options of a paragraph. The error of an unknown one also names
+/// `others`, the options that the caller took out of `argv`.
+fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8, comptime others: []const []const u8) Error!para.Options {
+    const o = try options(it, argv, break_opts ++ others, usage);
     var po: para.Options = .{ .width = if (o[0]) |v| try num(it, v) else return badValue(it, "-width is needed", .{}) };
     if (po.width <= 0) return badValue(it, "-width must be more than 0", .{});
     if (o[1]) |v| po.font = try fontLookup(it, v);
@@ -1268,7 +1270,7 @@ fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Err
         const m = try it.str(v);
         po.method = std.meta.stringToEnum(para.Method, m) orelse return it.failWord("TCL LOOKUP INDEX method", m, "unknown method \"{s}\": must be total or greedy", .{m});
     }
-    if (o[4]) |v| po.hyphenate = (v.asInt() orelse 1) != 0;
+    if (o[4]) |v| po.hyphenate = try boolean(it, v);
     if (o[5]) |v| po.indent = try num(it, v);
     if (o[6]) |v| po.tolerance = try num(it, v);
     if (o[7]) |v| {
@@ -1298,7 +1300,7 @@ fn runBreak(it: *Interp, a: std.mem.Allocator, text: []const u8, po: para.Option
 fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset break text -width w ?-font font? ?-size points? ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-tolerance n? ?-align justify|left|right|center? ?-lang language? ?-patterns text?";
     if (argv.len < 5) return it.wrongArgs(usage);
-    const po = try paraOptions(it, argv[3..], usage);
+    const po = try paraOptions(it, argv[3..], usage, &.{});
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
     defer arena.deinit();
     const r = try runBreak(it, arena.allocator(), try it.str(argv[2]), po);
@@ -1329,7 +1331,7 @@ fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
 fn cmdJustify(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset justify text -width columns ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-align justify|left|right|center?";
     if (argv.len < 5) return it.wrongArgs(usage);
-    var po = try paraOptions(it, argv[3..], usage);
+    var po = try paraOptions(it, argv[3..], usage, &.{});
     if (po.font != null) return badValue(it, "justify works on a grid of characters: give no -font", .{});
     po.width = @floor(po.width);
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
@@ -1381,7 +1383,7 @@ fn cmdSvg(it: *Interp, argv: []const Value) Error!Value {
             try rest.append(it.alloc(), argv[i + 1]);
         }
     }
-    const po = try paraOptions(it, rest.items, usage);
+    const po = try paraOptions(it, rest.items, usage, &.{ "-leading", "-family" });
     const f = po.font orelse return badValue(it, "svg needs -font", .{});
     if (family.len == 0) family = f.face.family();
     const lead = leading orelse po.size * 1.35;
