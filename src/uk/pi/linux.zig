@@ -149,14 +149,17 @@ pub const for_the_app = 32 << 20;
 /// only reads are the memory of the file (`lend`). Only core 2 sees the
 /// pages, while `l1` is its table.
 const Mem = struct {
-    /// The most pages that the program can keep, with its stack
+    /// The most pages that the program can have, with its stack. A piece
+    /// counts whole when the program keeps one page of it.
     limit: usize,
     /// A bit for each page that the program keeps
     taken: []u16,
     /// No page below this one is free.
     low: usize = 0,
-    /// The pages that the program keeps, without the stack and the lent ones
-    in_use: usize = 0,
+    /// The pieces below the stack with pages that the program keeps, without
+    /// the lent ones. Each has memory or is owed it, so they are the true
+    /// memory of the program.
+    held: usize = 0,
     /// The pieces below the stack with pages that the program keeps, and with
     /// no memory yet
     owed: usize = 0,
@@ -290,13 +293,15 @@ const Mem = struct {
     /// be there, also for the pages with no use yet: else NOMEM comes now, and
     /// not a fault later.
     fn room(m: *const Mem, first: usize, stop: usize, lent_n: usize) bool {
-        var n = m.owed;
+        var more: usize = 0;
         for (first / each..(stop + each - 1) / each) |i| {
-            if (m.taken[i] == 0) n += 1;
+            if (m.taken[i] == 0) more += 1;
         }
-        n -|= lent_n;
+        more -|= lent_n;
         const there = m.spares + (heap.left() -| for_the_app) / block * (block / piece);
-        if (n <= there and m.in_use + (stop - first) - lent_n * each + stack_size / page <= m.limit) return true;
+        // The limit counts pieces and not pages: one page that the program
+        // keeps holds the 64 KB of its piece.
+        if (m.owed + more <= there and (m.held + more) * each + stack_size / page <= m.limit) return true;
         return m.none((stop - first) * page);
     }
     /// The first of N free pages. A large part begins with a piece.
@@ -337,9 +342,11 @@ const Mem = struct {
         for (first / each..(stop + each - 1) / each) |i| {
             const mask = part(first, stop, i);
             const more = mask & ~m.taken[i];
-            if (m.taken[i] == 0 and m.where(i) == null) m.owed += 1;
+            if (m.taken[i] == 0) {
+                m.held += 1;
+                if (m.where(i) == null) m.owed += 1;
+            }
             m.taken[i] |= mask;
-            m.in_use += @popCount(more);
             const w = m.where(i) orelse continue;
             for (0..each) |k| if (more >> @intCast(k) & 1 != 0) @memset(w.at[k * page ..][0..page], 0);
         }
@@ -357,9 +364,9 @@ const Mem = struct {
             const mask = part(first, stop, i);
             const w = m.where(i);
             const before = m.taken[i];
-            if (w == null or !w.?.lent) m.in_use -= @popCount(m.taken[i] & mask);
             m.taken[i] &= ~mask;
             if (before == 0 or m.taken[i] != 0) continue;
+            if (w == null or !w.?.lent) m.held -= 1;
             if (w == null) {
                 m.owed -= 1;
                 continue;
@@ -378,7 +385,7 @@ const Mem = struct {
         if (e[0] != 0) return false;
         map(e, @intFromPtr(data.ptr), el0_read | lent);
         m.owed -= 1;
-        m.in_use -= each;
+        m.held -= 1;
         return true;
     }
     /// Makes a lent piece one of the program, with the same bytes.
@@ -392,7 +399,7 @@ const Mem = struct {
         @memset(e, 0);
         forget(i * each, (i + 1) * each);
         map(e, @intFromPtr(mem), el0_write);
-        m.in_use += @popCount(m.taken[i]);
+        m.held += 1;
         return true;
     }
 

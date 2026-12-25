@@ -165,6 +165,23 @@ fn most(from: usize, to: usize) void {
     check(n >= from and n < to, @src());
 }
 
+/// One page that the program keeps holds the 64 KB of its piece. So the limit
+/// counts the piece, and NOMEM comes after FROM to TO pieces.
+fn sparse(from: usize, to: usize) void {
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        const r = linux.mmap(null, piece, .{ .READ = true, .WRITE = true }, .{ .TYPE = .PRIVATE, .ANONYMOUS = true }, -1, 0);
+        if (linux.errno(r) != .SUCCESS) {
+            check(bad(r, .NOMEM), @src());
+            break;
+        }
+        const b: [*]u8 = @ptrFromInt(r);
+        b[0] = 1;
+        check(linux.munmap(b + page, piece - page) == 0, @src());
+    }
+    check(n >= from and n < to, @src());
+}
+
 pub fn main(init: std.process.Init.Minimal) void {
     var it = init.args.iterate();
     _ = it.next();
@@ -181,6 +198,7 @@ pub fn main(init: std.process.Init.Minimal) void {
     if (std.mem.eql(u8, what, "again")) return again();
     if (std.mem.eql(u8, what, "most")) return most(100, 128);
     if (std.mem.eql(u8, what, "tight")) return most(20, 28);
+    if (std.mem.eql(u8, what, "sparse")) return sparse(1600, 2048);
     if (std.mem.eql(u8, what, "wild")) {
         // An address that was given back is a fault.
         const a = map(piece);

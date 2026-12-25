@@ -122,6 +122,7 @@ fn linuxTest() noreturn {
         .{ "again", 0, "", 4 },
         .{ "most", 0, "linux: no memory", 128 },
         .{ "tight", 0, "linux: no memory", 28 },
+        .{ "sparse", 0, "linux: no memory", 128 },
         .{ "wild", 255, "linux: the program stopped", 4 },
         .{ "write", 255, "linux: the program stopped", 4 },
     };

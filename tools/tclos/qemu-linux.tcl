@@ -31,9 +31,9 @@ if {[catch {exec timeout 60 qemu-system-aarch64 -M raspi3ap -kernel $img \
 }
 set got [string map {\r ""} $got]
 set ok [lsearch -all -inline [split $got \n] "tclos: linux *: ok"]
-if {$code != 0 || [llength $ok] != 8} {
-    puts "FAIL: QEMU exited with $code, and [llength $ok] of 8 tests passed"
+if {$code != 0 || [llength $ok] != 9} {
+    puts "FAIL: QEMU exited with $code, and [llength $ok] of 9 tests passed"
     puts $got
     exit 1
 }
-puts "ok: 8 tests of a program for Linux"
+puts "ok: 9 tests of a program for Linux"
