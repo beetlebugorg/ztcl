@@ -12,3 +12,4 @@
   - `format`, `string is`, `encoding convertfrom utf-8`, and the messages of a bad number agree with Tcl for an empty word, a NaN, a long text, and a byte that starts no character.
   - A text from C with an overlong or too large UTF-8 sequence counts each byte of it as one character, as in Tcl 9.1.
   - An ensemble finds a name of `-subcommands` in its own namespace and then in the global one, and `namespace import n::` imports nothing.
+  - `msgcat::mcset` keeps a translation such as `0x10` as it is, where it gave 16 before.

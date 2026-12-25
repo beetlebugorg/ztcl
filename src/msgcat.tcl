@@ -238,34 +238,27 @@ proc ::msgcat::Set {ns locale src trans} {
     }
 }
 
-proc ::msgcat::mcset {locale src args} {
-    if {[llength $args] > 1} {
-        return -code error "wrong # args: should be \"mcset locale src-string ?translate-string?\""
-    }
-    set trans [expr {[llength $args] ? [lindex $args 0] : $src}]
-    Set [Caller] $locale $src $trans
-    return $trans
+proc ::msgcat::mcset {locale src {dest ""}} {
+    if {[llength [info level 0]] == 3} {set dest $src}
+    Set [Caller] $locale $src $dest
+    return $dest
 }
 
 proc ::msgcat::mcmset {locale pairs} {
     if {[llength $pairs] % 2} {
         return -code error "bad translation list:\
-            should be \"mcmset locale {src dest ...}\""
+            should be \"msgcat::mcmset locale {src dest ...}\""
     }
     set ns [Caller]
     foreach {src trans} $pairs {Set $ns $locale $src $trans}
     return [expr {[llength $pairs] / 2}]
 }
 
-proc ::msgcat::mcflset {src args} {
+proc ::msgcat::mcflset {src {dest ""}} {
     variable FileLocale
-    if {[llength $args] > 1} {
-        return -code error "wrong # args: should be \"mcflset src-string ?translate-string?\""
-    }
-    if {![info level] > 1 && $FileLocale eq ""} {}
-    set trans [expr {[llength $args] ? [lindex $args 0] : $src}]
-    Set [Caller] $FileLocale $src $trans
-    return $trans
+    if {[llength [info level 0]] == 2} {set dest $src}
+    Set [Caller] $FileLocale $src $dest
+    return $dest
 }
 
 proc ::msgcat::mcflmset {pairs} {
@@ -540,17 +533,17 @@ proc ::msgcat::mcpackageconfig {args} {
         return -code error "wrong # args: should be \"mcpackageconfig subcommand option ?value?\""
     }
     lassign $args sub option value
-    if {$sub ni {get isset set unset}} {
-        return -code error "unknown subcommand \"$sub\": must be get, isset, set, or unset"
-    }
     if {$option ni {mcfolder loadcmd changecmd unknowncmd}} {
         return -code error "bad option \"$option\": must be mcfolder, loadcmd, changecmd, or unknowncmd"
     }
+    if {$sub ni {get isset set unset}} {
+        return -code error "unknown subcommand \"$sub\": must be get, isset, set, or unset"
+    }
     if {($sub eq "set") != ([llength $args] == 3)} {
         if {$sub eq "set"} {
-            return -code error "wrong # args: should be \"mcpackageconfig set option value\""
+            return -code error "wrong # args: should be \"[lrange [info level 0] 0 2]\""
         }
-        return -code error "wrong # args: should be \"mcpackageconfig $sub option\""
+        return -code error "wrong # args: should be \"[lrange [info level 0] 0 2] value\""
     }
     set ns [Caller]
     switch -exact -- $sub {
