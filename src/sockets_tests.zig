@@ -361,3 +361,19 @@ test "socket: output with no flush stays in the buffer, as in Tcl" {
         \\lappend out $got [chan pending output $s]
     , "{} 3 {} 5 {} 3 abc 0");
 }
+
+test "socket: a small write after a flush that could not end leaves no flushed byte behind" {
+    // Pieces go out until the two sockets are full and a part of a piece
+    // waits. The reader makes room with no event loop in between, so the write
+    // of `y` sends the whole buffers itself. tclsh 8.6.16 gives the same.
+    try paired(
+        \\fconfigure $s -buffering full
+        \\set all 0; set n 0
+        \\while {[chan pending output $s] < 5000} {puts -nonewline $s [string repeat x 65999]; flush $s; incr all 65999}
+        \\while {[set k [string length [read $c 1000000]]] > 0} {incr n $k}
+        \\puts -nonewline $s y; incr all
+        \\fileevent $c readable {if {[incr n [string length [read $c]]] == $all} {set go all}}
+        \\after 5000 {set go late}; vwait go
+        \\list $go [expr {$all - $n}] [chan pending output $s]
+    , "all 0 0");
+}

@@ -43,6 +43,9 @@ pub fn flushFull(it: *Interp, c: *Channel) Error!void {
     const len = c.waiting().len;
     // A UDP channel sends its buffer as one datagram at the flush.
     if (len < bs or c.kind == .udp) return;
+    // A flush that goes on takes the new bytes too, as in tclsh. Else a write
+    // of the whole buffers would end it, and leave flushed bytes behind.
+    if (c.stuck) return flushOut(it, c);
     if (c.filter) |f| if (!c.connecting and c.fail == null) {
         try flushLayer(it, c, f, false);
         c.stuck = c.wbuf.items.len >= bs;
