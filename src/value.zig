@@ -1618,6 +1618,18 @@ test "a double prints with the shortest digits" {
     }
 }
 
+test "each power of 2 reads back from its text (#2586)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // The gap below a power of 2 is half the gap above it, and Tcl 8.6.16
+    // gives a text for more than 200 of them that reads back to another double.
+    var x: f64 = std.math.floatTrueMin(f64);
+    while (!std.math.isInf(x)) : (x *= 2) try std.testing.expectEqual(x, parseDouble(try formatDouble(a, x)).?);
+    try std.testing.expectEqualStrings("4.656612873077393e-10", try formatDouble(a, 0x1p-31));
+    try std.testing.expectEqualStrings("1.7800590868057611e-307", try formatDouble(a, 0x1p-1019));
+}
+
 test "a list round-trips through its string form" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
