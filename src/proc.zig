@@ -117,36 +117,48 @@ pub const State = struct {
     procs: std.ArrayList(ProcRec) = .empty,
     /// `tcl::process autopurge`: `exec` drops the ended processes.
     autopurge: bool = true,
+    /// The ended processes that `purge` dropped, for `ztcl::process wait`:
+    /// a ring of the last `ended_max`.
+    ended: std.ArrayList(ProcRec) = .empty,
+    ended_at: usize = 0,
 };
 
-/// A process of `tcl::process`: the wait status (`wait4`) once it ended.
-/// On Windows the status is the exit code, and `handle` is a copy of the
-/// handle of the process, so the code stays after its tree closes.
-pub const ProcRec = struct { pid: i32, status: ?u32 = null, handle: ?*anyopaque = null };
+// The records of the processes, and the helpers of their commands, are
+// the same on each platform.
+pub const ended_max = common.ended_max;
+pub const ProcRec = common.ProcRec;
+pub const signalName = common.signalName;
+const no_child = common.no_child;
+const recordStatus = common.recordStatus;
+const keepEnded = common.keepEnded;
+const findProc = common.findProc;
+const pidArgs = common.pidArgs;
 
 /// The host side of `tcl::process`: `wait4` here, the process handles
 /// of `proc_windows.zig` on Windows.
 const process_ops = if (@import("builtin").os.tag == .windows) @import("proc_windows.zig").process_ops else struct {
     fn now(r: *ProcRec) Reaped {
-        return reapNow(r.pid);
+        return reapNow(r.pid, &r.peak);
     }
     fn wait(it: *Interp, r: *ProcRec) Error!?Reaped {
-        return waitStatus(it, r.pid);
+        return waitStatus(it, r, null);
+    }
+    fn waitUntil(it: *Interp, r: *ProcRec, end: ?i64) Error!?Reaped {
+        return waitStatus(it, r, end);
     }
     fn ended(r: *ProcRec) ?u32 {
-        return waitPid(r.pid, false);
+        const st = waitUse(r.pid, false, &r.peak) orelse return null;
+        r.gone = r.peak == no_child;
+        return st;
+    }
+    fn clock() i64 {
+        return nowMs();
     }
     fn status(it: *Interp, pid: i32, st: u32) Error!Value {
         return statusValue(it, pid, st);
     }
     fn release(_: *ProcRec) void {}
 };
-
-fn recordStatus(it: *Interp, pid: i32, status: u32) void {
-    for (it.execs.procs.items) |*r| {
-        if (r.pid == pid and r.status == null) r.status = status;
-    }
-}
 
 /// One program of a pipeline that runs outside the host: its words, and
 /// true when its error output goes to the next program (`|&`).
@@ -1251,15 +1263,35 @@ fn settle(it: *Interp, tree: Tree, start_ms: i64) Error!void {
 
 /// The wait status of a process, or null while it runs.
 pub fn waitPid(pid: i32, block: bool) ?u32 {
+    var peak: u64 = 0;
+    return waitUse(pid, block, &peak);
+}
+
+/// `waitPid`, and the peak resident set of the ended process in bytes.
+fn waitUse(pid: i32, block: bool, peak: *u64) ?u32 {
     var status: i32 = 0;
+    var use: linux.rusage = undefined;
     while (true) {
-        const rc = linux.wait4(pid, &status, if (block) @as(u32, 0) else @as(u32, linux.W.NOHANG), null);
+        const rc = linux.wait4(pid, &status, if (block) @as(u32, 0) else @as(u32, linux.W.NOHANG), &use);
         switch (linux.errno(rc)) {
-            .SUCCESS => return if (rc == 0) null else @bitCast(status),
+            .SUCCESS => {
+                if (rc == 0) return null;
+                peak.* = peakBytes(&use);
+                return @bitCast(status);
+            },
             .INTR => continue,
-            else => return 0,
+            else => {
+                peak.* = no_child;
+                return 0;
+            },
         }
     }
+}
+
+/// `ru_maxrss` in bytes: macOS counts bytes, and Linux counts KiB.
+fn peakBytes(use: *const linux.rusage) u64 {
+    const n: u64 = @intCast(@max(0, use.maxrss));
+    return if (on_mac) n else n * 1024;
 }
 
 /// The result of one `wait4` of `tcl::process status`. A pid that
@@ -1267,43 +1299,34 @@ pub fn waitPid(pid: i32, block: bool) ?u32 {
 /// no status, and it does not count as an exit of 0.
 pub const Reaped = union(enum) { running, done: u32, gone };
 
-fn reapNow(pid: i32) Reaped {
+fn reapNow(pid: i32, peak: *u64) Reaped {
     var status: i32 = 0;
+    var use: linux.rusage = undefined;
     while (true) {
-        const rc = linux.wait4(pid, &status, linux.W.NOHANG, null);
+        const rc = linux.wait4(pid, &status, linux.W.NOHANG, &use);
         switch (linux.errno(rc)) {
-            .SUCCESS => return if (rc == 0) .running else .{ .done = @bitCast(status) },
+            .SUCCESS => {
+                if (rc == 0) return .running;
+                peak.* = peakBytes(&use);
+                return .{ .done = @bitCast(status) };
+            },
             .INTR => continue,
             else => return .gone,
         }
     }
 }
 
-/// The pids of a list word. A word that is no integer, or that is
-/// outside the range of a pid, gives a Tcl error and no panic.
-fn pidArgs(it: *Interp, word: Value) Error![]i32 {
-    const a = it.alloc();
-    var pids: std.ArrayList(i32) = .empty;
-    for (try it.list(word)) |v| {
-        const n = try @import("expr.zig").intArg(it, v);
-        if (n != .int or n.int < 0 or n.int > std.math.maxInt(i32)) {
-            return it.failCode("TCL VALUE PID", "bad process ID \"{s}\"", .{try it.str(v)});
-        }
-        try pids.append(a, @intCast(n.int));
-    }
-    return pids.items;
-}
-
 /// `status -wait` for one process: polls like the wait loop of `exec`,
 /// and checks the compute limit, a cancel, and the time limit of the
-/// embedder at each turn. Gives null when the time limit ends first.
-fn waitStatus(it: *Interp, pid: i32) Error!?Reaped {
+/// embedder at each turn. Gives null when the time limit, or the time
+/// `end` of the caller, comes first.
+fn waitStatus(it: *Interp, r: *ProcRec, end: ?i64) Error!?Reaped {
     const began = nowMs();
-    const limit = deadline(it, began);
+    const limit = common.earlier(deadline(it, began), end);
     while (true) {
-        switch (reapNow(pid)) {
+        switch (reapNow(r.pid, &r.peak)) {
             .running => {},
-            else => |r| return r,
+            else => |got| return got,
         }
         if (it.compute_limit == 0) try it.limitOut();
         if (try it.takeCanceled(false) != 0) return error.TclError;
@@ -1314,20 +1337,6 @@ fn waitStatus(it: *Interp, pid: i32) Error!?Reaped {
 }
 
 const deadline = common.deadline;
-
-pub fn signalName(sig: u32) struct { []const u8, []const u8 } {
-    return switch (sig) {
-        1 => .{ "SIGHUP", "hangup" },
-        2 => .{ "SIGINT", "interrupt" },
-        3 => .{ "SIGQUIT", "quit signal" },
-        6 => .{ "SIGABRT", "SIGABRT" },
-        9 => .{ "SIGKILL", "kill signal" },
-        11 => .{ "SIGSEGV", "segmentation violation" },
-        13 => .{ "SIGPIPE", "write on pipe with no readers" },
-        15 => .{ "SIGTERM", "software termination signal" },
-        else => .{ "unknown signal", "unknown signal" },
-    };
-}
 
 /// Waits for the processes and builds the error text of Tcl. Gives
 /// true when the pipeline failed. `text` gets the error output.
@@ -1340,20 +1349,24 @@ fn finish(it: *Interp, st: Started, text: *std.ArrayList(u8), ignore_err: bool) 
     var code: ?[]const u8 = null;
     for (st.pids) |pid| {
         var status: ?u32 = null;
+        var peak: u64 = 0;
         while (true) {
-            status = waitPid(pid, limit == null);
+            status = waitUse(pid, limit == null, &peak);
             if (status != null) break;
             if (nowMs() >= limit.?) {
                 timed_out = true;
                 treeKill(&st.tree, st.pids);
-                status = waitPid(pid, true);
+                status = waitUse(pid, true, &peak);
                 break;
             }
             var none: [0]sys.Want = .{};
             sys.poll(a, &none, 2);
         }
-        const s = status.?;
-        recordStatus(it, pid, s);
+        // `ztcl::process wait` or `tcl::process status` on the pid of a
+        // channel has its status, and the record keeps it for `close`.
+        const old = if (peak == no_child) findProc(it, pid) else null;
+        const s = if (old) |r| r.status orelse 0 else status.?;
+        recordStatus(it, pid, s, peak);
         if (s & 0x7f == 0) {
             const exit_code = (s >> 8) & 0xff;
             if (exit_code != 0) {
@@ -1758,7 +1771,8 @@ pub fn sweep(it: *Interp) void {
             // The group stays live while a wait gives no status. A pid
             // that was collected before gives an error, which counts
             // as ended.
-            if (waitPid(p, late)) |st| recordStatus(it, p, st) else live = true;
+            var peak: u64 = 0;
+            if (waitUse(p, late, &peak)) |st| recordStatus(it, p, st, peak) else live = true;
         }
         // A process below the programs keeps the tree live.
         if (!late and treeLive(&g.tree)) live = true;
@@ -1802,6 +1816,7 @@ pub fn purgeEnded(it: *Interp, only: ?[]const i32) void {
         }
         const wanted = if (only) |o| std.mem.indexOfScalar(i32, o, r.pid) != null else true;
         if (r.status != null and wanted) {
+            keepEnded(it, r.*);
             process_ops.release(r);
             _ = l.orderedRemove(i);
         } else i += 1;
@@ -1890,6 +1905,45 @@ pub fn cmdProcess(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
 }
 
+/// `ztcl::process wait ?-timeout MS? PID`: waits for a process of `exec
+/// ... &` or `open "|..."`. Gives a dict with its end and its peak
+/// resident set (`getrusage` on Linux and macOS, the peak working set on
+/// Windows). A process that ended before the last `exec` keeps its record
+/// in `State.ended`, so the order of the ends has no effect.
+pub fn cmdWait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("ztcl::process subcommand ?arg ...?");
+    const Sub = enum { wait };
+    _ = try @import("tcl9.zig").pick(it, Sub, try it.str(argv[1]), .{ .code = "TCL LOOKUP SUBCOMMAND" });
+    const usage = "ztcl::process wait ?-timeout ms? pid";
+    if (argv.len != 3 and argv.len != 5) return it.wrongArgs(usage);
+    var end: ?i64 = null;
+    if (argv.len == 5) {
+        const o = try it.str(argv[2]);
+        if (!eql(o, "-timeout")) return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -timeout", .{o});
+        end = process_ops.clock() +| @max(0, try it.int(argv[3]));
+    }
+    const pids = try pidArgs(it, argv[argv.len - 1]);
+    if (pids.len != 1) return it.wrongArgs(usage);
+    const pid = pids[0];
+    const r = findProc(it, pid) orelse return it.failCode("ZTCL PROCESS PID", "no record of the process {d}: it is no process of `exec ... &` or `open \"|...\"` of this interpreter, or {d} others ended after it", .{ pid, ended_max });
+    if (r.status == null) {
+        if (try process_ops.waitUntil(it, r, end)) |got| switch (got) {
+            .done => |st| r.status = st,
+            .running => {},
+            .gone => r.gone = true,
+        };
+    }
+    if (r.gone) return it.failCode("ZTCL PROCESS PID", "the status of the process {d} is lost: something else waited for it", .{pid});
+    const a = it.alloc();
+    const st = r.status orelse return value.newList(a, &.{ .{ .str = "state" }, .{ .str = "running" } });
+    const killed = supported and st & 0x7f != 0;
+    const how: [4]Value = if (killed)
+        .{ .{ .str = "state" }, .{ .str = "killed" }, .{ .str = "signal" }, .{ .str = signalName(st & 0x7f)[0] } }
+    else
+        .{ .{ .str = "state" }, .{ .str = "exited" }, .{ .str = "code" }, .{ .int = if (supported) (st >> 8) & 0xff else st } };
+    return value.newList(a, &(how ++ [_]Value{ .{ .str = "peak" }, .{ .int = @intCast(r.peak) } }));
+}
+
 fn cmdPid(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len > 2) return it.wrongArgs("pid ?channelId?");
     if (argv.len == 1) return .{ .int = linux.getpid() };
@@ -1929,6 +1983,7 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("exec", @import("tape.zig").command(cmdExec));
     try it.register("pid", @import("tape.zig").command(cmdPid));
+    try it.register("ztcl::process", @import("tape.zig").command(cmdWait));
     if (it.tcl9()) try it.register("tcl::process", cmdProcess);
     try it.register("auto_execok", @import("tape.zig").command(cmdAutoExecok));
 }

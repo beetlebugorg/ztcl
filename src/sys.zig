@@ -238,8 +238,10 @@ const darwin = struct {
         return ret(c.kill(pid, sig));
     }
 
-    pub fn wait4(pid: i32, status: *i32, options: anytype, _: ?*anyopaque) usize {
-        return ret(c.waitpid(pid, @ptrCast(status), @intCast(options)));
+    pub const rusage = c.rusage;
+
+    pub fn wait4(pid: i32, status: *i32, options: anytype, usage: ?*rusage) usize {
+        return ret(c.wait4(pid, @ptrCast(status), @intCast(options), usage));
     }
 
     /// macOS has no pipe2. Each spawn closes all other descriptors

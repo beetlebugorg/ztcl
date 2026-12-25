@@ -4,6 +4,7 @@
  * a list and gives the list as the error message of load.
  * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
+#include <stdio.h>
 #include <string.h>
 #include <tcl.h>
 
@@ -67,9 +68,16 @@ int Cxstr_Init(Tcl_Interp *interp) {
     Put("printf pct", Tcl_ObjPrintf("100%% %s", "done"));
     Put("printf utf", Tcl_ObjPrintf("%.2s|%5s|", "\xc3\xa9t\xc3\xa9", "\xc3\xa9"));
     Put("printf bad", Tcl_ObjPrintf(bad, 1));
-    Put("printf mix", Tcl_ObjPrintf("%d|%5ld|%-6lld|%s|%.*s|%08.3f|%#x|%c|%%", -7, 123456789012L, 9LL, "ab", 2, "xyz", 3.14159, 255, 65));
+    Put("printf mix", Tcl_ObjPrintf("%d|%5ld|%-6lld|%s|%.*s|%08.3f|%#x|%c|%%", -7, 1234567890L, 9LL, "ab", 2, "xyz", 3.14159, 255, 65));
     Put("printf hh", Tcl_ObjPrintf("%hhd", 1));
-    Put("printf unsigned", Tcl_ObjPrintf("%x|%lx|%llx|%lu|%hx|%u", -1, -1L, -1LL, -1L, -1, 7u));
+    Put("printf unsigned", Tcl_ObjPrintf("%x|%llx|%hx|%u", -1, -1LL, -1, 7u));
+    /* A long has 4 bytes in wasm32 and on Windows: the C library of the same
+       platform knows the right text. */
+    snprintf(buf, sizeof buf, "%lx|%lu|%5ld", -1L, -1L, -7L);
+    o = Tcl_ObjPrintf("%lx|%lu|%5ld", -1L, -1L, -7L);
+    Tcl_IncrRefCount(o);
+    PutInt("printf unsigned long", strcmp(Tcl_GetString(o), buf) == 0);
+    Tcl_DecrRefCount(o);
     Put("printf nine", Tcl_ObjPrintf("%zd", (size_t)5));
     Put("printf pointer", Tcl_ObjPrintf("%d|%p", 7, (void *)out));
     Put("printf hexfloat", Tcl_ObjPrintf("%d|%a", 7, 1.5));

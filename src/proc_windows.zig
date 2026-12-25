@@ -222,6 +222,9 @@ pub const State = struct {
     procs: std.ArrayList(@import("proc.zig").ProcRec) = .empty,
     /// `tcl::process autopurge`: `exec` drops the ended processes.
     autopurge: bool = true,
+    /// The ended processes for `ztcl::process wait`, as in `proc.zig`.
+    ended: std.ArrayList(@import("proc.zig").ProcRec) = .empty,
+    ended_at: usize = 0,
 };
 
 /// The job of a program outside the host: a PTY of a guest.
@@ -1377,17 +1380,33 @@ pub const process_ops = struct {
 
     pub fn now(r: *ProcRec) Reaped {
         const h = r.handle orelse return .gone;
-        return if (waitProc(h, 0)) |code| .{ .done = code } else .running;
+        return if (waitProc(h, 0)) |code| done(r, h, code) else .running;
     }
 
     /// `status -wait`: checks the compute limit, a cancel, and the time
     /// limit of the embedder at each turn, as the wait of `exec`. Null
     /// when the time limit ends first.
     pub fn wait(it: *Interp, r: *ProcRec) Error!?Reaped {
+        return waitUntil(it, r, null);
+    }
+
+    /// The end of a process with its peak working set, which the open
+    /// handle still gives.
+    fn done(r: *ProcRec, h: HANDLE, code: u32) Reaped {
+        r.peak = @import("procmem.zig").ofProcess(h).peak;
+        return .{ .done = code };
+    }
+
+    pub fn clock() i64 {
+        return nowMs();
+    }
+
+    /// `wait`, up to the time `end` of the caller.
+    pub fn waitUntil(it: *Interp, r: *ProcRec, end: ?i64) Error!?Reaped {
         const h = r.handle orelse return .gone;
-        const limit = deadline(it, nowMs());
+        const limit = common.earlier(deadline(it, nowMs()), end);
         while (true) {
-            if (waitProc(h, 2)) |code| return .{ .done = code };
+            if (waitProc(h, 2)) |code| return done(r, h, code);
             if (it.compute_limit == 0) try it.limitOut();
             if (try it.takeCanceled(false) != 0) return error.TclError;
             if (limit) |l| if (nowMs() >= l) return null;
@@ -1398,7 +1417,9 @@ pub const process_ops = struct {
     /// counts as ended, so `purge` drops it.
     pub fn ended(r: *ProcRec) ?u32 {
         const h = r.handle orelse return 0;
-        return waitProc(h, 0);
+        const code = waitProc(h, 0) orelse return null;
+        _ = done(r, h, code);
+        return code;
     }
 
     /// `0`, or `1 message errorCode`. An exit code with the high bit,
@@ -1500,6 +1521,7 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("exec", @import("tape.zig").command(cmdExec));
     try it.register("pid", @import("tape.zig").command(cmdPid));
+    try it.register("ztcl::process", @import("tape.zig").command(@import("proc.zig").cmdWait));
     if (it.tcl9()) try it.register("tcl::process", @import("proc.zig").cmdProcess);
     try it.register("auto_execok", @import("tape.zig").command(cmdAutoExecok));
 }
