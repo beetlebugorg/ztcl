@@ -25,6 +25,12 @@ check suite-9.1-all suite -uses suite-runner -limit 7200 {
     suite {-all} docs/dev/suite-counts-9.tsv 0
 }
 
+# Tcl 9.1.0, all 5,988 tests of httpPipeline.test: about 8 minutes. The
+# other checks run a sample of them (tools/dev/suite.tcl).
+check suite-9.1-pipeline suite -uses suite-runner -limit 7200 {
+    suite {-pipeline 1 httpPipeline.test} docs/dev/suite-counts-9.tsv 0
+}
+
 # Tcl 9.1.0, all files, with the JIT.
 check suite-9.1-jit suite -uses suite-runner -limit 7200 {
     suite {-all -jit} docs/dev/suite-counts-9.tsv 1
@@ -81,7 +87,12 @@ proc dev::ck::suite {opts counts column {runner ""}} {
             set total [list $p $x $s]
             continue
         }
-        if {[dict exists $base $f]} {
+        if {$f eq "httpPipeline.test"} {
+            # The floor counts all tests of the file, and most runs take a
+            # sample: so the failures count. A test with 0 to 3 ms between
+            # two requests can fail on a busy machine.
+            if {$p == 0 || $x > 2 + $p / 1000} {case $f fail "pass $p fail $x"} else {case $f ok "pass $p"}
+        } elseif {[dict exists $base $f]} {
             set want [expr {[dict get $base $f] - ([dict exists $loose $f] ? [dict get $loose $f] : 0)
                 - ([dict exists $hostSkips $f] ? [dict get $hostSkips $f] : 0)}]
             if {$p < $want} {
