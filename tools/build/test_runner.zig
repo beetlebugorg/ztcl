@@ -140,6 +140,8 @@ const slow = [_]struct { []const u8, u32 }{
     .{ "fetch.tests.test.ztcl::fetch get: -timeout and -idle end a request to a server that sends nothing", 1770 },
     .{ "exec_tests.test.ztcl::process wait: the end and the peak memory of a background process", 1710 },
     .{ "fetch.tests.test.ztcl::fetch get: -timeout and -idle end the handshake of https", 1000 },
+    .{ "fetch.liar_tests.test.ztcl::fetch get: a reply with no end stops at a limit", 5000 },
+    .{ "fetch.liar_tests.test.ztcl::fetch extract: 200,000 empty folders, and two files with one name", 4000 },
     .{ "tests.test.the memory limit stops a script at the same point when the allocator grows a block in place or copies it", 2044 },
     .{ "audio.cmd.test.audio pattern: a tempo change at a frame keeps the position, and the beats stay exact", 1960 },
     .{ "tests.test.the pages of a ztcl::vt terminal count toward the memory limit", 1705 },
