@@ -122,6 +122,8 @@ pub const pdf_cmd = @import("typeset/cmd.zig");
 pub const notify = @import("notify.zig");
 pub const watch = @import("watch.zig");
 pub const appdata = @import("appdata.zig");
+/// The Linux calls that Android allows on x86_64 too (lookout-marine#133).
+pub const linux_calls = @import("linux_calls.zig");
 pub const filesync = @import("filesync.zig");
 pub const probe = @import("probe.zig");
 pub const debug = @import("debug.zig");
@@ -353,6 +355,7 @@ test {
     _ = @import("pty_windows_tests.zig");
     _ = @import("watch_tests.zig");
     _ = @import("appdata_tests.zig");
+    _ = @import("linux_calls.zig");
     _ = @import("filesync_tests.zig");
     _ = @import("diskcase_tests.zig");
     _ = @import("memfs_tests.zig");

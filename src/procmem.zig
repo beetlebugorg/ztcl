@@ -60,7 +60,7 @@ pub fn ofProcess(process: *anyopaque) Counts {
 
 fn linux() Counts {
     const l = std.os.linux;
-    const fd = l.open("/proc/self/status", .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    const fd = @import("linux_calls.zig").open("/proc/self/status", .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
     if (l.errno(fd) != .SUCCESS) return .{};
     defer _ = l.close(@intCast(fd));
     var buf: [4096]u8 = undefined;

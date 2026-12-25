@@ -165,7 +165,12 @@ pub const Term = struct {
             return n;
         }
         var fds = [1]posix.pollfd{.{ .fd = t.in_fd, .events = posix.POLL.IN, .revents = 0 }};
-        const r = posix.poll(&fds, timeout_ms) catch |err| switch (err) {
+        // poll of std makes the old call on x86_64, which Android refuses.
+        const r = if (comptime builtin.os.tag == .linux) blk: {
+            const rc = @import("../linux_calls.zig").poll(&fds, 1, timeout_ms);
+            if (std.os.linux.errno(rc) != .SUCCESS) return 0;
+            break :blk rc;
+        } else posix.poll(&fds, timeout_ms) catch |err| switch (err) {
             else => return 0,
         };
         if (r == 0) return 0;
@@ -294,7 +299,7 @@ test "term: getAttr and setAttr of a pty write nothing past the termios" {
     if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
     const linux = std.os.linux;
     const flags: linux.O = .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true };
-    const mr = linux.open("/dev/ptmx", flags, 0);
+    const mr = @import("../linux_calls.zig").open("/dev/ptmx", flags, 0);
     if (linux.errno(mr) != .SUCCESS) return error.SkipZigTest;
     const m: posix.fd_t = @intCast(mr);
     defer _ = linux.close(m);
@@ -304,7 +309,7 @@ test "term: getAttr and setAttr of a pty write nothing past the termios" {
     if (linux.errno(linux.ioctl(m, linux.T.IOCGPTN, @intFromPtr(&n))) != .SUCCESS) return error.SkipZigTest;
     var name_buf: [32]u8 = undefined;
     const name = try std.fmt.bufPrintSentinel(&name_buf, "/dev/pts/{d}", .{n}, 0);
-    const sr = linux.open(name, flags, 0);
+    const sr = @import("../linux_calls.zig").open(name, flags, 0);
     if (linux.errno(sr) != .SUCCESS) return error.SkipZigTest;
     const s: posix.fd_t = @intCast(sr);
     defer _ = linux.close(s);

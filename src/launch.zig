@@ -280,7 +280,7 @@ pub const lin = if (on_linux) struct {
         var name: [32]u8 = undefined;
         const link = std.fmt.bufPrintSentinel(&name, "/proc/self/fd/{d}", .{fd}, 0) catch unreachable;
         var buf: [4096]u8 = undefined;
-        const n = linux.readlink(link, &buf, buf.len);
+        const n = sys.calls.readlink(link, &buf, buf.len);
         if (linux.errno(n) != .SUCCESS or n == 0 or n >= buf.len or buf[0] != '/')
             return it.failCode("ZTCL OPEN PATH", "ztcl::open has no host path for \"{s}\"", .{shown});
         return try it.alloc().dupe(u8, buf[0..n]);
@@ -309,23 +309,23 @@ pub const lin = if (on_linux) struct {
     /// output to /dev/null, and gives true for an exit status of 0.
     fn xdgOpen(it: *Interp, target: []const u8) Error!bool {
         const a = it.alloc();
-        if (linux.errno(linux.access(xdg_open, linux.X_OK)) != .SUCCESS)
+        if (linux.errno(sys.calls.access(xdg_open, linux.X_OK)) != .SUCCESS)
             return it.failCode("ZTCL OPEN UNAVAILABLE", "ztcl::open has no OpenURI portal and no " ++ xdg_open, .{});
         const arg = try a.dupeSentinel(u8, target, 0);
         const argv = [_:null]?[*:0]const u8{ xdg_open, arg.ptr };
         const envp = try a.allocSentinel(?[*:0]const u8, it.hosts.env.len, null);
         for (it.hosts.env, 0..) |e, k| envp[k] = e.ptr;
-        const nul = linux.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+        const nul = sys.calls.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
         if (linux.errno(nul) != .SUCCESS) return false;
         defer _ = linux.close(@intCast(nul));
-        const rc = linux.fork();
+        const rc = sys.calls.fork();
         if (linux.errno(rc) != .SUCCESS) return false;
         if (rc == 0) {
             // The child. It uses only system calls from here.
             const n: i32 = @intCast(nul);
-            _ = linux.dup2(n, 0);
-            _ = linux.dup2(n, 1);
-            _ = linux.dup2(n, 2);
+            _ = sys.calls.dup2(n, 0);
+            _ = sys.calls.dup2(n, 1);
+            _ = sys.calls.dup2(n, 2);
             _ = linux.execve(xdg_open, &argv, envp.ptr);
             linux.exit(127);
         }
