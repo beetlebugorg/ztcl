@@ -582,10 +582,12 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
     // An answer in the cache needs no thread: the caller connects.
     var hit: std.ArrayList(sys.Addr) = .empty;
     if (cached(root, host, &src, &hit) != null) return null;
-    const started = dnsjob.start(lookupOwner(it), host, src, root.hosts.dns_timeout_ms, p, local, my_addr) orelse return null;
+    const job = dnsjob.start(lookupOwner(it), host, src, root.hosts.dns_timeout_ms, p, local, my_addr) catch
+        return sysError(it, .{ .name = "EMFILE", .text = "too many open files" }, "couldn't open socket: ");
+    const started = job orelse return null;
     const c = chan.adopt(it, "sock", started.fd, true, true) catch |e| {
         sys.close(started.fd);
-        started.job.release();
+        started.job.abandon();
         return e;
     };
     c.kind = .socket;
