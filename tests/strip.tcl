@@ -76,7 +76,8 @@ check "a program with http" "200 hi" [lindex [run::go $tmp/web] 1]
 
 # A package of ztcl is in a program only with its features (ztcl#1390): not
 # without a `package require` of it, and `http` and `safe` not without the
-# commands that they run on. `safe` goes with the capability `interp`.
+# commands that they run on. `cookiejar` needs `http`, and `safe` needs `opt`,
+# so all four go.
 foreach {bin has} {hello 0 web 1} {
     set f [open $tmp/$bin rb]
     set bytes [read $f]
@@ -86,7 +87,7 @@ foreach {bin has} {hello 0 web 1} {
     }
 }
 put gone.tcl {foreach p {http safe opt} {catch {package require $p} e; puts $e}}
-run::go $ztcl build --strip --allow package --drop-module http,opt -o gone gone.tcl
+run::go $ztcl build --strip --allow package --drop-module http,cookiejar,safe,opt -o gone gone.tcl
 check "a package with no feature" "can't find package http\ncan't find package safe\ncan't find package opt" [lindex [run::go $tmp/gone] 1]
 
 # A package keeps the packages that it requires: browser needs cdp, and cdp
