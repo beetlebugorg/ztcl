@@ -270,12 +270,12 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
         dict set out base $base
         puts "land: [names $items] on main [string range $base 0 9], run $try ($mode)"
         set t0 [clock seconds]
-        lassign [stream $wt "${wrap}zig build"] code lines
+        lassign [streamCached $wt $cache "${wrap}zig build"] code lines
         buildTime $wt [expr {[clock seconds] - $t0}]
         if {$code == 0 && $mode eq "full"} {
             set opts [list -changed origin/main -land]
             if {$slow} {lappend opts -slow}
-            lassign [stream $wt "${wrap}$dev check run $opts"] code lines
+            lassign [streamCached $wt $cache "${wrap}$dev check run $opts"] code lines
         } elseif {$code == 0} {
             set lines [list "ok    build            the compile check of the fast path"]
         } else {
@@ -532,8 +532,8 @@ proc dev::land::checkMain {from o} {
         dropTree $wt
         dev::git worktree add -q --detach $wt $main
         linkCache $wt [cacheDir]
-        lassign [stream $wt "${wrap}zig build"] code lines
-        if {$code == 0} {lassign [stream $wt "${wrap}$dev check run -changed $from -land"] code lines}
+        lassign [streamCached $wt [cacheDir] "${wrap}zig build"] code lines
+        if {$code == 0} {lassign [streamCached $wt [cacheDir] "${wrap}$dev check run -changed $from -land"] code lines}
         set onMain {}
         if {$code != 0} {
             set failed [dict keys [dict filter [states $lines] value fail]]
