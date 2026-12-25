@@ -70,3 +70,15 @@ test "ztcl::fetch get: a redirect to a URL that no request can have" {
         \\list [lsort -unique $out] [slurp $top/f] [names]
     , "{4 {ZTCL FETCH URL}} old f");
 }
+
+test "ztcl::fetch get: a first line of no HTTP server is no status 200" {
+    try kit.run(false, kit.net_caps,
+        \\set out {}
+        \\foreach line {{garbage 200 garbage} {HTTP/1.1 2000 OK} {SSH-2.0-x_200} {<html>200</html>} {HTTP/1.1 20} {HTTP/1.1 200} {HTTP/1.0 200 OK}} {
+        \\    set reply(/s) "$line\r\nContent-Length: 5\r\n\r\nhello"
+        \\    lappend out [lindex [code {ztcl::fetch get $u/s $top/f}] 2]
+        \\    file delete $top/f
+        \\}
+        \\set out
+    , "REPLY REPLY REPLY REPLY REPLY {} {}");
+}

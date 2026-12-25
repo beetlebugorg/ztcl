@@ -203,6 +203,11 @@ proc ::ztcl::fetch::Request {url ch headers max timeout idle} {
         if {[string match "connect failed*" $msg]} {Fail CONNECT "\"$url\": $msg"}
         return -code error -errorcode $ecode $msg
     }
+    # http reads the code from the first three digits of the first line, also
+    # when that line is of no HTTP server.
+    if {$reply(status) eq "ok" && ![regexp {^HTTP/1\.[0-9] [0-9]{3}( |$)} $reply(http)]} {
+        Fail REPLY "\"$url\" gave no status line of HTTP"
+    }
     # http has the status eof for a reply that ends in its header or
     # before its Content-Length.
     if {$reply(status) ne "ok"} {Cut $url}

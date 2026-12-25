@@ -86,7 +86,7 @@ The archive and its data are in memory during the call, so the memory limit of t
 | `ZTCL FETCH URL URL` | The URL, or the URL of a redirect, is not `http` or `https`, or it has a part that no request can have, such as the port 99999. |
 | `ZTCL FETCH CUT` | The connection closed before the end of the reply. |
 | `ZTCL FETCH CONNECT` | The server refused the connection, or the connection failed. |
-| `ZTCL FETCH REPLY` | The reply has a bad length, a bad chunk, an unknown `Transfer-Encoding`, or too many header lines. |
+| `ZTCL FETCH REPLY` | The reply has a bad length, a bad chunk, an unknown `Transfer-Encoding`, too many header lines, or a first line that is no status line of HTTP. |
 | `ZTCL FETCH TIMEOUT` | A request passed `-timeout` or `-idle`. |
 | `ZTCL FETCH CAPABILITY clock` | The call has `-timeout`, and the interpreter has no `clock`. |
 | `ZTCL FETCH LIMIT` | The reply or the archive passes a limit. |
