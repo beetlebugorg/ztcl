@@ -57,6 +57,9 @@ namespace eval ::http {
     # The ms that are left of the -timeout of the request whose socket
     # opens now, for the TLS handshake of TlsSocket. 0: no limit.
     variable tlsLeft 0
+    # A limit in ms for the TLS handshake of each request that starts while
+    # it is above 0, for a request with no -timeout too. ztcl::fetch sets it.
+    variable openLimit 0
     # The persistent sockets by host and port, the request that uses
     # each, and the requests that wait for each.
     variable socketMap
@@ -191,15 +194,20 @@ proc http::TlsSocket {args} {
     return [ztcl::tls socket -servername $host {*}$limit $host $port]
 }
 
-# The ms that are left of the -timeout of the request TOKEN, at least 1,
-# or 0 for a request with no -timeout. With no command clock, as in an
-# embedder that gives no capability clock, it is the whole -timeout.
+# The ms that are left for the TLS handshake of the request TOKEN: those
+# of its -timeout, at least 1, or its openLimit when that is less. 0 for a
+# request with neither. With no command clock, as in an embedder that
+# gives no capability clock, it is the whole -timeout.
 proc http::Left {token} {
     variable $token
     upvar 0 $token state
-    if {$state(-timeout) <= 0} {return 0}
-    if {![info exists state(deadline)]} {return $state(-timeout)}
-    return [expr {max(1, $state(deadline) - [clock milliseconds])}]
+    set most $state(openlimit)
+    if {$state(-timeout) <= 0} {return $most}
+    set left $state(-timeout)
+    if {[info exists state(deadline)]} {
+        set left [expr {max(1, $state(deadline) - [clock milliseconds])}]
+    }
+    return [expr {$most > 0 ? min($most, $left) : $left}]
 }
 
 # Ends the request TOKEN after the error ERR of its socket command. A TLS
@@ -469,6 +477,7 @@ proc http::geturl {url args} {
     }
     set state(url) $url
     set state(charset) $::http::defaultCharset
+    set state(openlimit) $::http::openLimit
 
     # The method and the body of the request.
     if {[info exists state(-querychannel)]} {
@@ -926,7 +935,9 @@ proc http::Event {token {given ""}} {
     }
     set sock $state(sock)
     if {$state(state) eq "header"} {
+        set turns 0
         while {1} {
+            if {([incr turns] & 255) == 0 && [Late $token]} return
             if {[catch {gets $sock line} n]} {
                 Finish $token $n
                 return
@@ -1052,6 +1063,18 @@ proc http::Large {token n} {
     return 1
 }
 
+# 1 when the time of -timeout is over: the request ends with the status
+# timeout. A loop over the data of a fast server does not come back to
+# the event loop, so the timer of -timeout cannot run. Such a loop calls
+# this at each 256th turn.
+proc http::Late {token} {
+    variable $token
+    upvar 0 $token state
+    if {![info exists state(deadline)] || [clock milliseconds] < $state(deadline)} {return 0}
+    reset $token timeout
+    return 1
+}
+
 # 1 when the request has not ended. A callback of the script can reset
 # the request or free its token.
 proc http::Active {token} {
@@ -1137,7 +1160,9 @@ proc http::Chunks {token} {
     variable $token
     upvar 0 $token state
     set sock $state(sock)
+    set turns 0
     while {1} {
+        if {([incr turns] & 255) == 0 && [Late $token]} return
         if {$state(chunk) == -1 || $state(chunk) == -3} {
             set n [gets $sock line]
             if {$n < 0} {

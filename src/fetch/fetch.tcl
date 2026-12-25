@@ -153,9 +153,8 @@ proc ::ztcl::fetch::Follow {url ch opts} {
 
 # One request. Gives the status code, the status line, and the Location.
 # With -command the connect runs in the background, so the timers of
-# -timeout and of Idle run during it. The connect and the handshake of
-# https do not come back to the event loop, so http gives them the limit
-# of openLimit.
+# -timeout and of Idle run during it. The TLS handshake does not come back
+# to the event loop, so http gives it the limit of openLimit.
 proc ::ztcl::fetch::Request {url ch headers max timeout idle} {
     variable uid
     variable over

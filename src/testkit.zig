@@ -1,5 +1,6 @@
 //! Helpers of the unit tests of several files: the result of a script
-//! as text, a fake clock of the event loop, and the folders of a test.
+//! as text, a fake clock of the event loop, the folders of a test, and a
+//! server that sends with no pause.
 //!
 //! A test that makes a folder in `.zig-cache` passes its script or path
 //! through `own`, which adds the pid of the test program to each name
@@ -95,6 +96,61 @@ test "ownIn drops the folder .zig-cache" {
     defer a.free(want);
     try std.testing.expectEqualStrings(want, got);
 }
+
+/// A server on a thread of its own that sends a reply with no pause. A
+/// server in the interpreter of a test cannot do that: it sends only
+/// while the client waits in the event loop. The server accepts one
+/// connection, reads the request, sends `head`, and sends `part` again
+/// and again. `part` has at most 8,192 bytes. The server stops when the
+/// client closes the connection, and after `ms` in each case, so a test
+/// that fails comes to an end.
+pub const Flood = struct {
+    head: []const u8,
+    part: []const u8,
+    ms: i64 = 8000,
+    listener: std.Io.net.Server = undefined,
+    thread: std.Thread = undefined,
+
+    /// Starts the server on 127.0.0.1. Gives its port.
+    pub fn start(f: *Flood) !u16 {
+        const io = std.testing.io;
+        f.listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{});
+        errdefer f.listener.deinit(io);
+        f.thread = try std.Thread.spawn(.{}, run, .{f});
+        return f.listener.socket.address.getPort();
+    }
+
+    /// Waits for the end of the server. A connection of its own ends the
+    /// wait of a server that got no client.
+    pub fn stop(f: *Flood) void {
+        const io = std.testing.io;
+        if (f.listener.socket.address.connect(io, .{ .mode = .stream })) |s| s.close(io) else |_| {}
+        f.thread.join();
+        f.listener.deinit(io);
+    }
+
+    fn run(f: *Flood) void {
+        const io = std.testing.io;
+        const s = f.listener.accept(io) catch return;
+        defer s.close(io);
+        var rbuf: [4096]u8 = undefined;
+        var r = s.reader(io, &rbuf);
+        // The end of the header of the request.
+        var seen: usize = 0;
+        while (seen < 4) {
+            const c = r.interface.takeByte() catch return;
+            seen = if (c == "\r\n\r\n"[seen]) seen + 1 else @intFromBool(c == '\r');
+        }
+        var w = s.writer(io, &.{});
+        w.interface.writeAll(f.head) catch return;
+        // Each write has as many copies of `part` as the block holds.
+        var block: [8192]u8 = undefined;
+        var n: usize = 0;
+        while (n + f.part.len <= block.len) : (n += f.part.len) @memcpy(block[n..][0..f.part.len], f.part);
+        const end = tcl.proc.nowMs() + f.ms;
+        while (tcl.proc.nowMs() < end) w.interface.writeAll(block[0..n]) catch return;
+    }
+};
 
 /// The time of the fake clock, in microseconds.
 pub var clock: i64 = 0;
