@@ -176,12 +176,29 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // count of its live pages (ztcl#2569).
     const lim = @import("../interplimit.zig");
     const own_heap = it.parent != null and it.isRoot();
+    // A precise build collects at the start and at the end too, when each
+    // frame up to here is clean. `collect` alone does nothing there, as no
+    // safe point of `vm.exec` runs, and the garbage counted (ztcl#2569,
+    // ztcl#2624).
+    const clean = gc.precise and it.gc.token;
+    if (gc.precise) it.gc.token = false;
+    if (clean and lim.memOver(it)) try collectTop(it, switch (body) {
+        .script => |s| @intFromPtr(s),
+        .words => |w| @intFromPtr(w.ptr),
+    });
     if (own_heap and lim.memOver(it)) it.collect();
     // A child on the heap of its parent collects in `memPointBody`: with no
     // collection, the values that it dropped in an earlier run stopped it
     // here (ztcl#2630).
-    var r = if (if (!lim.memOver(it)) {} else if (own_heap) it.memCheck() else it.memPointBody(false)) |_| it.evalTopInner(body) else |e| e;
+    var r = if (if (!lim.memOver(it)) {} else if (own_heap) it.memCheck() else it.memPointBody(false)) |_| blk: {
+        if (gc.precise) it.gc.token = clean;
+        defer if (gc.precise) {
+            it.gc.token = false;
+        };
+        break :blk it.evalTopInner(body);
+    } else |e| e;
     if (r) |v| {
+        if (clean and lim.memOver(it)) try collectTop(it, v.addressOf());
         if (own_heap and lim.memOver(it)) it.collect();
         if (lim.memOver(it)) r = if (it.memPointBody(false)) v else |e| e;
     } else |_| {}
@@ -201,6 +218,23 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
         }
         return e;
     };
+}
+
+/// Precise builds: a collection at the start or the end of `evalTopBody`
+/// of a child, for a caller with the token of the clean chain. `keep` is
+/// the one address that only this frame holds.
+fn collectTop(it: *Interp, keep: usize) Allocator.Error!void {
+    if (it.coro != null or it.coro_count != 0) return;
+    try it.pin(keep);
+    const outer = it.gc.clean_nest;
+    it.gc.clean_nest = it.nest;
+    it.gc.vm_point = true;
+    defer {
+        it.gc.vm_point = false;
+        it.gc.clean_nest = outer;
+        it.gc.pins.items.len -= 1;
+    }
+    it.collect();
 }
 
 /// Prepares the memory limit of a top-level eval. A memory error can
@@ -347,16 +381,33 @@ pub fn evalScriptAs(it: *Interp, s: *Script, drop: bool) Error!Value {
         return vm.run(it, s.code.?);
     }
     s.runs = 1;
+    // As in `vm.run`: a caller that sets the token keeps the chain clean. The
+    // first run of a script of `interp eval` comes here, and a proc that it
+    // calls then collects (ztcl#2624). This frame holds only the script and
+    // the result of the last command, which the next command replaces.
+    const clean = gc.precise and it.gc.token;
+    if (gc.precise) it.gc.token = false;
     // Each script in a script is one level: `eval`, a loop body, a
     // command substitution. The limit keeps the native stack safe.
     if (it.nest >= it.max_nest) return it.levelFail();
     it.nest += 1;
     defer it.nest -= 1;
+    const outer_clean = it.gc.clean_nest;
+    const pin_mark = if (gc.precise) it.gc.pins.items.len else 0;
+    defer if (clean) {
+        it.gc.clean_nest = outer_clean;
+        it.gc.pins.items.len = pin_mark;
+    };
+    if (clean) {
+        try it.pin(@intFromPtr(s));
+        it.gc.clean_nest = it.nest;
+    }
     var res: Value = Value.empty;
     const probe = @import("../probe.zig");
     const top = if (probe.enabled) (if (it.traces.probes) |st| st.top == s else false) else false;
     for (s.cmds) |*c| {
         if (probe.enabled and top) probe.fireTop(it, c);
+        if (clean) it.gc.from_exec = true;
         res = try it.evalCmd(c);
     }
     return res;

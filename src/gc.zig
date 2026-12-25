@@ -32,7 +32,8 @@
 //! unless its caller sets a token, so a native command is unclean by
 //! default. A body command (`cmds.isBodyCommand`) pins the values of its
 //! frame and passes the token to its body: `Interp.evalBody` for one
-//! run, `Interp.beginBodies` and `runBody` for a loop. With no token, a
+//! run, `Interp.beginBodies` and `runBody` for a loop. `interp eval` passes
+//! the token to the child (`child.evalIn`). With no token, a
 //! long loop at the top level runs with no collection (ztcl#1310).
 //! Native builds can build this mode with `-Dgc-precise=true`,
 //! so the stress tests run it with safety checks.

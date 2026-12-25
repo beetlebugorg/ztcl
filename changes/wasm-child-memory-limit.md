@@ -1,0 +1,1 @@
+- **The memory limit of a child in the WebAssembly build counts only live memory** (#2569, #2624): `interp limit CHILD memory` stopped a child for values that it no longer had, because the WebAssembly build ran no collection inside `interp eval`. Now a child collects while it runs, as in a native build.

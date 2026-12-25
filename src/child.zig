@@ -915,7 +915,10 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
         const items = words[0].list.items();
         const copy = try a.alloc(Value, items.len);
         for (items, copy) |v, *o| o.* = try carry(it, target, v);
+        const mark = try it.beginBodies(argv, &.{@intFromPtr(copy.ptr)});
+        defer it.endProcBody(mark);
         const s = enter(it, target);
+        target.gc.token = mark != null;
         target.allow_exceptions = true;
         const r = target.evalTopWords(copy);
         target.allow_exceptions = false;
@@ -943,7 +946,15 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
         script.place_cont_src = try a.dupe(u8, pl.cont_src);
         script.place_cont_val = try a.dupe(u8, pl.cont_val);
     }
+    // A direct call of a precise build keeps the clean chain in the child,
+    // so a child on the heap of its parent collects while it runs. With no
+    // collection, the limit of `interp limit memory` counted the values that
+    // the child dropped (ztcl#2624). After the pins, this frame holds no
+    // other value of the heap that it reads again.
+    const mark = try it.beginBodies(argv, &.{@intFromPtr(script)});
+    defer it.endProcBody(mark);
     const s = enter(it, target);
+    target.gc.token = mark != null;
     target.allow_exceptions = true;
     const r = target.evalTop(script);
     target.allow_exceptions = false;

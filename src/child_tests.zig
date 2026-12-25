@@ -293,6 +293,34 @@ test "the memory limit of a child does not count the values of a call that ended
     }
 }
 
+test "a collection at each allocation frees no value of a nested interp eval (#2624)" {
+    // In a precise build a child collects while the frames of `interp eval`
+    // run, so each value that only such a frame holds needs a pin.
+    const script =
+        \\interp create a; interp create {a b}; interp create -safe k
+        \\proc up {args} {set l {}; foreach x $args {lappend l [string toupper $x]}; join $l -}
+        \\k alias up up
+        \\a eval {proc mk n {set l {}; for {set i 0} {$i < $n} {incr i} {lappend l [string repeat [format %c [expr {65 + $i}]] $i]}; return $l}}
+        \\set out {}
+        \\foreach r {1 2} {
+        \\    lappend out [a eval {set x [mk 5]; b eval [list set y $x]; b eval {set z [lreverse $y]; join $z ,}}]
+        \\    lappend out [interp eval k {set v [up foo [string repeat z 3]]; dict get [dict create a [list 1 $v]] a}]
+        \\    lappend out [catch {a eval {set q [mk 3]; error "boom [lindex $q 2]" "" [list A $q]}} m o] $m [dict get $o -errorcode]
+        \\    lappend out [a eval [list mk 4]]
+        \\}
+        \\set out
+    ;
+    const once = "EEEE,DDD,CC,B, {1 FOO-ZZZ} 1 {boom CC} {A {{} B CC}} {{} B CC DDD}";
+    for ([_]u32{ 0, 1 }) |stress| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        it.setGcStress(stress);
+        try std.testing.expectEqualStrings(once ++ " " ++ once, try it.str(try it.eval(script)));
+    }
+}
+
 test "two small children share the 4 KB carriers of their sub-pages, each with its own count (#2534)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
