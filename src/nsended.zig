@@ -122,6 +122,17 @@ pub fn forgetHolders(it: *Interp, space: []const u8) void {
     };
 }
 
+/// True when the script that runs now is in a deleted namespace, also when
+/// a new namespace has the same name: the address of the name tells them
+/// apart.
+pub fn inEnded(it: *const Interp) bool {
+    for (it.spaces.dying.items) |d| {
+        if (d.name.ptr == it.ns.ptr) return true;
+        for (d.names) |n| if (n.ptr == it.ns.ptr) return true;
+    }
+    return false;
+}
+
 /// The frame of the code of a level.
 pub fn frameOf(lv: *interp.Level) ?*const interp.Frame {
     return switch (lv.kind) {
@@ -186,6 +197,21 @@ test "each ended namespace that a coroutine holds costs one look for each switch
     try std.testing.expectEqualStrings("0", try it.str(left));
     try std.testing.expect(looks > 0 and looks < 2 * 40 * 40);
     try std.testing.expectEqual(0, it.spaces.dying.items.len);
+}
+
+test "yieldto fails in a deleted namespace, and not in a new one of the same name" {
+    if (!coro.supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\namespace eval A {proc g {} {namespace delete ::A; namespace eval ::A {}; yieldto string cat x}}
+        \\lappend r [catch {coroutine c A::g} e] $e
+        \\proc h {} {yield; namespace eval ::A {yieldto string cat x}}
+        \\coroutine d h; namespace delete A; namespace eval A {}
+        \\lappend r [catch d e] $e
+    );
+    try std.testing.expectEqualStrings("1 {yieldto called in deleted namespace} 0 x", try it.str(got));
 }
 
 test "an ended namespace costs no walk while the frame that holds it runs (ztcl#2599)" {
