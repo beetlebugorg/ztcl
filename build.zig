@@ -802,6 +802,42 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&p3_install.step);
     } else b.installArtifact(exe);
 
+    // The two steps of `./dev loop` (tools/dev/loop/loop.tcl): the program
+    // and the unit tests with the incremental compile of Zig, on its own
+    // x86-64 backend. No landing and no release uses them.
+    var dev_ready: ?*std.Build.Step = null;
+    const dev = b.step("dev", "Build the program of ./dev loop into zig-out/dev (x86-64 Linux)");
+    const dev_test = b.step("dev-test", "Build the unit tests of ./dev loop into zig-out/dev (x86-64 Linux)");
+    if (t.os.tag == .linux and t.cpu.arch == .x86_64 and runner_optimize == .debug and optimize == .debug) {
+        const to: std.Build.Step.InstallArtifact.Options = .{ .dest_dir = .{ .override = .{ .custom = "dev" } } };
+        const prog = b.addExecutable(.{ .name = "ztcl", .root_module = exe.root_module });
+        prog.incremental = true;
+        const put_prog = b.addInstallArtifact(prog, to);
+        const unit = b.addTest(.{ .name = "ztcl-unit", .root_module = ztcl, .test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server } });
+        unit.incremental = true;
+        const put_unit = b.addInstallArtifact(unit, to);
+        // The server of the loop writes a number into zig-out/dev/ask. Both
+        // compiles wait for its copy, so they read each edit from before it,
+        // and ask-done has it only after both installs.
+        const files = b.addWriteFiles();
+        const ask = files.addCopyFile(b.path("zig-out/dev/ask"), "ask");
+        prog.step.dependOn(&files.step);
+        unit.step.dependOn(&files.step);
+        const seen = b.addInstallFile(ask, "dev/ask-seen");
+        const ready = b.addInstallFile(ask, "dev/ask-done");
+        ready.step.dependOn(&put_prog.step);
+        ready.step.dependOn(&put_unit.step);
+        dev_ready = &ready.step;
+        dev.dependOn(&seen.step);
+        dev.dependOn(&ready.step);
+        dev_test.dependOn(&seen.step);
+        dev_test.dependOn(&ready.step);
+    } else {
+        const fail = b.addFail("./dev loop is for a Debug build of x86-64 Linux");
+        dev.dependOn(&fail.step);
+        dev_test.dependOn(&fail.step);
+    }
+
     // `zig build book`: the PDF of the book, from book/ with the commands
     // ztcl::pdf and ztcl::typeset of this `ztcl` program. The build runs each
     // example with the flag `run` and fails when its output differs.
@@ -1357,6 +1393,8 @@ pub fn build(b: *std.Build) void {
     addShared(b);
     addTestNames(b, test_step);
     addCompileStep(b);
+    // Last: each part above can add an import.
+    if (dev_ready) |ready| copyGenerated(b, exe.root_module, ready);
 }
 
 /// The step `compile`: each compile step that the steps of -Dcompile
@@ -2076,6 +2114,43 @@ const Generated = struct {
 
 var gen_files: ?Generated = null;
 
+/// Copies each generated file that `root` or a module below it imports into
+/// zig-out/dev/gen/, before the step `ready`. The path of such a file in the
+/// cache has a hash of its inputs, and a compiler that stays up does not get
+/// a new path, so the loop compares the copies with the file of the compiler.
+/// Two modules can have imports of one name: the copies are NAME/0, NAME/1.
+fn copyGenerated(b: *std.Build, root: *std.Build.Module, ready: *std.Build.Step) void {
+    var modules: std.array_hash_map.Auto(*std.Build.Module, void) = .empty;
+    var names: std.array_hash_map.String(usize) = .empty;
+    modules.put(b.allocator, root, {}) catch @panic("OOM");
+    var i: usize = 0;
+    while (i < modules.count()) : (i += 1) {
+        const imports = &modules.keys()[i].import_table;
+        for (imports.keys(), imports.values()) |name, m| {
+            if ((modules.getOrPut(b.allocator, m) catch @panic("OOM")).found_existing) continue;
+            const file = m.root_source_file orelse continue;
+            if (file != .generated) continue;
+            const n = names.getOrPutValue(b.allocator, name, 0) catch @panic("OOM");
+            ready.dependOn(&b.addInstallFile(file, b.fmt("dev/gen/{s}/{d}", .{ name, n.value_ptr.* })).step);
+            n.value_ptr.* += 1;
+        }
+    }
+}
+
+/// Makes each file of the folder `dir` an input of `run`, so that the build
+/// of `./dev loop` sees a change of one. A new file needs a new start of the
+/// build, and `./dev loop` does that.
+fn watchFolder(b: *std.Build, run: *std.Build.Step.Run, dir: []const u8) void {
+    const io = b.graph.io;
+    var top = b.root.root_dir.handle.openDir(io, b.root.joinString(b.allocator, dir) catch @panic("OOM"), .{ .iterate = true }) catch return;
+    defer top.close(io);
+    var w = top.walk(b.allocator) catch @panic("OOM");
+    defer w.deinit();
+    while (w.next(io) catch null) |f| {
+        if (f.kind == .file) run.addFileInput(b.path(b.pathJoin(&.{ dir, f.path })));
+    }
+}
+
 /// The steps of the generated files. Each generator reads a folder, and
 /// the cache does not see a new file in a folder, so each one runs in
 /// each build: each takes a few milliseconds, and a compile that embeds
@@ -2089,6 +2164,7 @@ fn generatedFiles(b: *std.Build) Generated {
     const ref_run = b.addRunArtifact(ref_exe);
     const table = ref_run.addOutputFileArg("reference.txt");
     ref_run.addDirectoryArg(b.path("docs/reference"));
+    watchFolder(b, ref_run, "docs/reference");
     ref_run.has_side_effects = true;
     b.step("reftable", "Write zig-out/share/ztcl/reference.txt, the command table of the shell")
         .dependOn(&b.addInstallFileWithDir(table, .{ .custom = "share/ztcl" }, "reference.txt").step);
@@ -2100,6 +2176,7 @@ fn generatedFiles(b: *std.Build) Generated {
     }) });
     const witgen_run = b.addRunArtifact(witgen_exe);
     witgen_run.addDirectoryArg(b.path("wit"));
+    watchFolder(b, witgen_run, "wit");
     witgen_run.addFileArg(b.path("tools/wasm/witgen/needed.txt"));
     const p3 = witgen_run.addOutputFileArg("p3.zig");
     witgen_run.has_side_effects = true;
