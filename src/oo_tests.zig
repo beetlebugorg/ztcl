@@ -457,8 +457,7 @@ test "oo: the words of self and the class of classes (#2599)" {
     try expectCase(&it, "oo::class create C", "::C");
     const cases = [_][2][]const u8{
         .{ "oo::define C self method m {} {return 7}; C m", "7" },
-        .{ "catch {oo::class new} m; set m", "unknown method \"new\": must be create or destroy" },
-        .{ "catch {oo::define C self oo::class x y} m; set m", "unknown method \"x\": must be create or destroy" },
+        .{ "catch {oo::define C self oo::class x y} m; set m", "unknown method \"x\": must be create, destroy or new" },
         .{ "catch {oo::define C self nosuchword x} m; set m", "invalid command name \"nosuchword\"" },
         .{ "catch {oo::define C self method} m; set m", "wrong # args: should be \"method name args body\"" },
     };

@@ -67,8 +67,8 @@ command exec {
     error {exec nosuchprogram_zz} {couldn't execute "nosuchprogram_zz": no such file or directory} {POSIX ENOENT {no such file or directory}}
     error {exec bin/prog} {couldn't execute "bin/prog": a program path must be a full path or a bare name} {ZTCL EXEC DENIED}
     error {exec {*}$sh "echo oops>&2"} oops NONE -note {Text on the error output is an error.}
-    error {exec {*}$sh "echo hi" |} {illegal use of | or |& in command} NONE
-    error {exec {*}$sh "echo hi" >} {can't specify ">" as last word in command} NONE
+    error {exec {*}$sh "echo hi" |} {illegal use of | or |& in command} {TCL OPERATION EXEC PIPESYNTAX}
+    error {exec {*}$sh "echo hi" >} {can't specify ">" as last word in command} {TCL OPERATION EXEC SYNTAX}
 
     option -ignorestderr {
         type flag

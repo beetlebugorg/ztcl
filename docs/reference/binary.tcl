@@ -174,7 +174,7 @@ command binary {
         example {binary encode base64 [encoding convertto utf-8 é]} w6k=
         example {binary encode base64 ""} {}
         error {binary encode bogus x} {unknown or ambiguous subcommand "bogus": must be base64, hex, or uuencode} NONE
-        error {binary encode hex -maxlen 2 x} {wrong # args: should be "binary encode hex data"} NONE
+        error {binary encode hex -maxlen 2 x} {wrong # args: should be "binary encode hex data"} {TCL WRONGARGS}
         error {binary encode base64} {wrong # args: should be "binary encode base64 ?-maxlen len? ?-wrapchar char? data"} {TCL WRONGARGS}
         error {binary encode} {wrong # args: should be "binary encode|decode format ?-option value ...? data"} {TCL WRONGARGS}
         option -maxlen {
@@ -234,7 +234,7 @@ command binary {
         error {binary decode hex zz} {invalid hexadecimal digit "z" at position 0} {TCL BINARY DECODE INVALID} -tcl 8.6
         error {binary decode hex zz} {invalid hexadecimal digit "z" (U+00007A) at position 0} {TCL BINARY DECODE INVALID} -tcl 9.1
         error {binary decode bogus x} {unknown or ambiguous subcommand "bogus": must be base64, hex, or uuencode} NONE
-        error {binary decode base64 -bogus 1 x} {bad option "-bogus": must be -strict} NONE
+        error {binary decode base64 -bogus x} {bad option "-bogus": must be -strict} NONE
         option -strict {
             type flag
             summary {Makes white space and each character of no meaning an error.}

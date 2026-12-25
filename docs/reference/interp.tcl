@@ -27,9 +27,9 @@ command interp {
     example {interp eval $c {set secret 1}; info exists secret} 0 -note {The variables of a child are its own.}
     example {interp children} interp0
     example {interp cr box} box -note {A unique prefix of a subcommand is the subcommand.}
-    error {interp bogus} {bad option "bogus": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer} {TCL LOOKUP INDEX option bogus} -tcl 8.6
+    error {interp bogus} {bad option "bogus": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, share, target, or transfer} {TCL LOOKUP INDEX option bogus} -tcl 8.6
     error {interp bogus} {bad option "bogus": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, set, share, target, or transfer} {TCL LOOKUP INDEX option bogus} -tcl 9.1
-    error {interp c} {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer} {TCL LOOKUP INDEX option c} -note {The prefix c is the start of more than one subcommand.} -tcl 8.6
+    error {interp c} {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, share, target, or transfer} {TCL LOOKUP INDEX option c} -note {The prefix c is the start of more than one subcommand.} -tcl 8.6
     error {interp c} {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, set, share, target, or transfer} {TCL LOOKUP INDEX option c} -note {The prefix c is the start of more than one subcommand.} -tcl 9.1
     error {interp} {wrong # args: should be "interp cmd ?arg ...?"} {TCL WRONGARGS}
 
@@ -244,7 +244,7 @@ command interp {
         example {interp create a; interp create {a b}; interp delete a; interp exists {a b}} 0
         example {interp create x; interp create y; interp delete x y; interp children} {}
         example {interp delete} {}
-        error {interp delete nope} {could not find interpreter "nope"} NONE
+        error {interp delete nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
         error {interp delete {}} {cannot delete the current interpreter} NONE
     }
 
@@ -545,7 +545,7 @@ command interp {
         example {interp limit $c memory} {-command {} -granularity 1 -value 2000000}
         error {interp limit {} commands -value 10} {limits on current interpreter inaccessible} {TCL OPERATION INTERP SELF}
         difference {Tcl has no limit type `memory`. The error of a bad type keeps the text of Tcl, which names only `commands` and `time`.}
-        error {interp limit $c foo} {bad limit type "foo": must be commands or time} {TCL LOOKUP INDEX {limit type}}
+        error {interp limit $c foo} {bad limit type "foo": must be commands or time} {TCL LOOKUP INDEX {limit type} foo}
     }
 
     subcommand marktrusted {
