@@ -14,6 +14,7 @@ fn eval(script: []const u8, want: []const u8) !void {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
     it.compute_limit = 50_000_000;
     _ = try it.eval(
         \\package require ztcl::keys
@@ -81,5 +82,6 @@ test "ztcl::keys: errors, rename, delete, and children" {
     try eval("$d feed \\u4e2d", "!the bytes have a character above U+00FF: read the terminal with -translation binary|ZT KEYS BYTES");
     try eval("rename $d ::k2; ::k2 feed a; ::k2 delete; info commands ::k2", "");
     try eval("$d feed \\x1b; $d delete; list [catch {$d flush}] [info commands $d]", "1 {}");
+    try eval("rename $d ::foo; interp hide {} foo; oo::class create K; K create foo; dict get [lindex [interp invokehidden {} foo feed c] 0] keysym", "c");
     try eval("set e [ztcl::keys new]; namespace delete ::ztcl::keys; info commands $e", "");
 }
