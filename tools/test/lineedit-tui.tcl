@@ -187,6 +187,32 @@ key "plain\r"
 check "and the terminal has its normal mode" [until {[lindex [split [log] \n] end] eq "plain"}]
 stop
 
+# A key while a -complete waits in the event loop: the loop must sleep.
+if {[file exists /proc/self/stat]} {
+    start {
+        proc cpu {} { set f [open /proc/self/stat]; set d [read $f]; close $f; expr {[lindex $d 13] + [lindex $d 14]} }
+        proc comp {text at} {
+            log waits
+            set t [cpu]
+            after 1000 {set ::x 1}
+            vwait ::x
+            log "ticks [expr {[cpu] - $t}]"
+            list 0 $at {{slow text}}
+        }
+        ztcl::lineedit -prompt "> " -async log -complete comp
+        vwait forever
+    }
+    until {[rowOf ">*"] == 0}
+    key "s\t"
+    until {[log] eq "waits"}
+    key "!"
+    until {[string match "*ticks*" [log]]}
+    # One tick is 10 ms.
+    check "a key during a slow -complete takes no CPU time" [expr {[lindex [log] end] < 30}]
+    check "and the key comes after the candidate" [until {[rowOf "> slow text!"] == 0}]
+    stop
+}
+
 # A new size of the window.
 start { ztcl::lineedit -prompt "> " -async log; vwait forever }
 until {[rowOf ">*"] == 0}

@@ -72,7 +72,10 @@ vwait done
 - `ztcl::lineedit -async {}` closes the line with no call.
 - One line at a time is open in a process. A second one gives an error with the code `ZTCL LINEEDIT BUSY`.
 - An error of the command of `-complete` is a background error, and the line stays.
+- The text goes to the terminal, and not through a transform that `chan push` put on the standard output.
 - Output of a program that `exec` starts goes straight to the terminal, not above the line.
+
+The keys that a person types after Enter wait for the next `ztcl::lineedit`. A `gets stdin` does not see them.
 
 ## With no terminal
 

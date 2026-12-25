@@ -143,9 +143,10 @@ pub const State = struct {
 pub const Tty = struct {
     it: *Interp,
     ctx: *anyopaque,
-    /// The descriptor of the input, or null when the loop cannot wait for
-    /// it (the console of Windows). Then `wait` is the time between polls.
-    fd: ?i32,
+    /// The descriptor of the input, or null when the loop must not wait
+    /// for it now: on the console of Windows, and while `run` would read
+    /// nothing. Then `wait` is the time between two calls of `run`.
+    fd: *const fn (ctx: *anyopaque) ?i32,
     /// The most microseconds until the next call of `run`.
     wait: *const fn (ctx: *anyopaque) i64,
     /// Reads the keys that are there, with no wait. True when a script ran
@@ -634,7 +635,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 return false;
             }
             // The terminal comes after the entries that have an owner.
-            const tty_fd: ?i32 = if (tty) |t| t.fd else null;
+            const tty_fd: ?i32 = if (tty) |t| t.fd(t.ctx) else null;
             if (tty_fd) |fd| try wants.append(a, .{ .fd = fd, .read = true });
             if (wants.items.len > 0) {
                 // A message of another thread ends the poll at once.

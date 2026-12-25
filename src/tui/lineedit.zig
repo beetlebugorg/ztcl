@@ -553,6 +553,14 @@ const Line = struct {
 
     // ---- The event loop ----
 
+    /// While a callback runs, no pass reads a key. A key that waits would
+    /// then end each wait of the loop at once.
+    fn waitFd(ctx: *anyopaque) ?i32 {
+        if (comptime is_win) return null;
+        const l: *Line = @ptrCast(@alignCast(ctx));
+        return if (l.depth > 0) null else l.term.in_fd;
+    }
+
     fn waitUs(ctx: *anyopaque) i64 {
         const l: *Line = @ptrCast(@alignCast(ctx));
         if (l.depth > 0) return 250_000;
@@ -703,7 +711,7 @@ pub fn run(it: *Interp, argv: []const Value, in: *Input) Error!Value {
     opened = true;
     errdefer if (in.line == l) l.end();
     if (l.on_accept != null) {
-        try event.setTty(it, .{ .it = it, .ctx = l, .fd = if (is_win) null else l.term.in_fd, .wait = Line.waitUs, .run = Line.pass });
+        try event.setTty(it, .{ .it = it, .ctx = l, .fd = Line.waitFd, .wait = Line.waitUs, .run = Line.pass });
         try l.open();
         return Value.empty;
     }
