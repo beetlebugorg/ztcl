@@ -105,3 +105,14 @@ test "the loader of the embedder takes the place of dlopen (#2563)" {
     try std.testing.expectEqual(@as(usize, 3), Fake.opened);
     try std.testing.expectEqual(@as(usize, 1), Fake.closed);
 }
+
+test "the library of the first open stays loaded, and each later one goes" {
+    setLoader(.{ .open = Fake.open, .sym = Fake.sym, .close = Fake.close });
+    defer setLoader(null);
+    kept.store(false, .release);
+    Fake.opened = 0;
+    Fake.closed = 0;
+    for (0..3) |_| close(open("libasound.so.2").?);
+    try std.testing.expectEqual(3, Fake.opened);
+    try std.testing.expectEqual(2, Fake.closed);
+}
