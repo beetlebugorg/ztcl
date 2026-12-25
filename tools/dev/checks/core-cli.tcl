@@ -499,6 +499,8 @@ check cli-table core {
     lappend rows [list $d {doc set} 0 {set VARNAME*}]
     lappend rows [list $d {doc ztcl::json} 0 {ztcl::json *}]
     lappend rows [list $d {doc nosuch} * {ztcl doc: no entry for nosuch.*}]
+    lappend rows [list $d {doc --offline set} 0 {set VARNAME*}]
+    lappend rows [list $d {doc --nosuch} 64 {ztcl doc: unknown option "--nosuch"}]
     lappend rows [list $d {version} 0 {ztcl *}]
     lappend rows [list $d {env} 0 *]
     lappend rows [list $p {run} 0 {hello, world}]
@@ -567,6 +569,17 @@ check cli-table core {
         set ok [expr {[dict get $r code] == $code && [string match $pattern $text]}]
         want "the hint of [lrange $words 1 end] [file tail [lindex $words 0]]" [expr {$ok ? "ok" : "code [dict get $r code]: $text"}] ok
     }
+    # ztcl doc in a script with no doc pack: no request to the release (a
+    # port with no server), the short text, and the commands that get the
+    # pages (ztcl#568). With consent, the failure says what to do.
+    set none [list -env [list HOME $d/none XDG_CACHE_HOME $d/none LOCALAPPDATA $d/none ZTCL_RUNTIME_URL http://127.0.0.1:1 ZTCL_RUNTIME_DOWNLOAD ""]]
+    set r [prog {*}$none $z doc lsort]
+    want "ztcl doc in a script, status" [dict get $r code] 0
+    match "ztcl doc in a script prints the short text" [dict get $r out] "lsort \\?OPTION*-dictionary*"
+    match "ztcl doc in a script names the commands" [dict get $r err] {*no doc pack on this computer. Run `ztcl runtime install docs`, or give --yes*}
+    want "ztcl doc in a script does not try the network" [string match "*download failed*" [dict get $r err]] 0
+    set r [prog {*}$none $z doc --yes lsort]
+    match "ztcl doc --yes with no network" [dict get $r err] "*the download failed*ztcl runtime install docs*With no network here*"
     # Each subcommand of the usage has rows.
     foreach line [split [dict get [prog $z --help] out] \n] {
         if {[regexp {^(?:usage:|      ) ztcl ([a-z][a-z0-9-]*)} $line - sub] && $sub ni {help}} {
