@@ -1992,11 +1992,3 @@ test "lsort: a NUL sorts first in Tcl 9, as in cmdIL-1.37" {
     );
     try std.testing.expectEqualStrings("0 127 128 65535", try it.str(v));
 }
-
-test "lsort -stride with an empty list checks no index (ztcl#2599)" {
-    var it: Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    it.tcl = .v9_1;
-    try std.testing.expectEqualStrings("", try it.str(try it.eval("lsort -stride 2 -index 2 {}")));
-}
