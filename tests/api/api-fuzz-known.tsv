@@ -4,3 +4,4 @@
 9.1	divmod	tclsh 9.1.0 gives "divmod 8 -1" as "-9 -1", a remainder as large as the divisor; ztcl gives "-8 0".
 8.6	expr	tclsh 8.6.16 shows each byte of a character other than ASCII in the excerpt of an expr error as a character of its own; ztcl keeps the characters.	[^\x00-\x7f]
 9.1	remquo	tclsh 9.1.0 gives "remquo -8 0" as "-NaN" and a quotient from memory; ztcl fails with a domain error.	^remquo \S+ 0$
+8.6	split	tclsh 8.6 can take a character above U+FFFF as two characters, by the way the string was made; ztcl takes it as one.	[\U10000-\U10ffff]

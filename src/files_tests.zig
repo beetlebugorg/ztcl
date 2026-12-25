@@ -14,6 +14,15 @@ const tmp_base = testkit.tmp_base;
 const tmpFolder = testkit.tmpFolder;
 const removeFolder = testkit.removeFolder;
 
+/// Gives `dir` the group of the process on macOS. A new file there takes the
+/// group of its folder, and the system drops the set-ID bits of a file whose
+/// group is not one of the user, as below /private/tmp. `dir` is open with
+/// `iterate`, as a path handle takes no owner.
+fn ownGroup(dir: std.Io.Dir) !void {
+    if (@import("builtin").os.tag != .macos) return;
+    try dir.setOwner(std.testing.io, null, std.c.getegid());
+}
+
 test "EISDIR has the text of the Tcl level (#2570)" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     // The folder `d` of a temp folder of its own: the working folder of
@@ -359,8 +368,9 @@ test "file attributes reads each form of a mode (#2599)" {
         try it.init(std.testing.allocator);
         defer it.deinit();
         try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
-        var tmp = std.testing.tmpDir(.{});
+        var tmp = std.testing.tmpDir(.{ .iterate = true });
         defer tmp.cleanup();
+        try ownGroup(tmp.dir);
         try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
         try it.setTclVersion(v);
         try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
@@ -375,8 +385,9 @@ test "open keeps the set-user-ID and sticky bits only in host mode (#2599)" {
         defer it.deinit();
         try it.setTclVersion(.v9_1);
         try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
-        var tmp = std.testing.tmpDir(.{});
+        var tmp = std.testing.tmpDir(.{ .iterate = true });
         defer tmp.cleanup();
+        try ownGroup(tmp.dir);
         const dir = try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path});
         if (host) try tcl.fsroot.setHost(&it) else try tcl.fsroot.setRoot(&it, dir);
         try it.setVar("d", .{ .str = if (host) dir else "." });
@@ -413,8 +424,9 @@ test "a permission string can end with a who and no operator (#2599)" {
         try it.init(std.testing.allocator);
         defer it.deinit();
         try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
-        var tmp = std.testing.tmpDir(.{});
+        var tmp = std.testing.tmpDir(.{ .iterate = true });
         defer tmp.cleanup();
+        try ownGroup(tmp.dir);
         try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
         try it.setTclVersion(v);
         try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));

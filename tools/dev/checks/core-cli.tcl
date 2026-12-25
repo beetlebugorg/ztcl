@@ -142,7 +142,12 @@ check terminal-reset core {
         vwait done
         catch {close $t}
         set l {}
-        foreach n {before after} {set f [open $n]; lappend l [string trim [read $f]]; close $f}
+        foreach n {before after} {
+            set f [open $n]; set s [string trim [read $f]]; close $f
+            # macOS sets the flag PENDIN itself when a terminal leaves raw input.
+            if {[regexp {^(.*lflag=)([0-9a-f]+)(.*)$} $s - a flags b]} {set s $a[format %x [expr {"0x$flags" & ~0x20000000}]]$b}
+            lappend l $s
+        }
         puts "$done [expr {[lindex $l 0] ne {}}] [expr {[lindex $l 0] eq [lindex $l 1]}]"
     }
     foreach {what script words} {
