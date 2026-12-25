@@ -23,8 +23,8 @@ pub const Kind = enum {
     module,
     /// A part of the runtime that no command name shows, such as the JIT.
     engine,
-    /// A table that a program can need with no word for it in a script.
-    /// `ztcl build --strip` keeps it, unless `--drop-module` names it.
+    /// A table that commands of other features read. It stays when a
+    /// script has one of the words of the feature.
     data,
 };
 
@@ -37,6 +37,9 @@ pub const Feature = struct {
     /// The options of other commands that need the feature, as
     /// "command option" or "command subcommand option".
     options: []const []const u8 = &.{},
+    /// The words of a data feature. A script can write an option with
+    /// fewer letters, so the start of a word counts from two letters on.
+    words: []const []const u8 = &.{},
     /// The features that stay in the build when this feature stays.
     needs: []const []const u8 = &.{},
     /// The names of `package require` of a module feature.
@@ -81,9 +84,9 @@ pub const table = [_]Feature{
     .{ .name = "keychain", .kind = .capability, .capability = "keychain", .commands = &.{"ztcl::mac::keychain"} },
     .{ .name = "defaults", .kind = .capability, .capability = "defaults", .commands = &.{"ztcl::mac::defaults"} },
     .{ .name = "jit", .kind = .engine },
-    // The locale of the host can name one of the tables, for the output of
-    // a program with no command `encoding`.
-    .{ .name = "encodings", .kind = .data },
+    // The command `encoding`, and the option `-encoding` of `chan`,
+    // `exec`, and `source`. A built program does not read the locale.
+    .{ .name = "encodings", .kind = .data, .words = &.{"encoding"} },
     .{ .name = "hello", .kind = .module, .commands = &.{ "ztcl::hello", "ztcl::hello::", "hello" }, .packages = &.{ "ztcl::hello", "hello", "ztcl::hellonet" } },
     .{ .name = "json", .kind = .module, .commands = &.{ "ztcl::json", "ztcl::json::", "json::" }, .packages = &.{ "ztcl::json", "json", "json::write" } },
     .{ .name = "csv", .kind = .module, .commands = &.{ "ztcl::csv", "ztcl::csv::", "csv::" }, .packages = &.{ "ztcl::csv", "csv" } },

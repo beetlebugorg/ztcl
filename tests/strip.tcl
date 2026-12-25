@@ -98,14 +98,17 @@ run::go $ztcl build --strip --allow package,socket,event,channels,file,exec,env,
 check "a package that requires others" "1.0\n1" [lindex [run::go $tmp/chain] 1]
 
 # Parts that no word of the scripts shows (ztcl#2620): the zones go with
-# `clock`, the objects with `oo`, and the tables of the encodings only by name.
+# `clock`, the objects with `oo`, and the tables of the encodings with the
+# word `encoding`. A program does not read the locale.
 put enc.tcl {puts [encoding convertfrom shiftjis \x82\xa0]
 puts [catch {info object class x} e]}
 run::go $ztcl build --strip -o enc enc.tcl
-check "the encodings stay by default" "\u3042\n1" [lindex [run::go $tmp/enc] 1]
-run::go $ztcl build --strip --drop-module encodings -o small hello.tcl
-check "a program with no encodings" "hello, a b" [lindex [run::go $tmp/small a b] 1]
-check "it is 400,000 bytes smaller" 1 [expr {[file size $tmp/hello] - [file size $tmp/small] > 400000}]
+check "the encodings stay for the command" "\u3042\n1" [lindex [run::go $tmp/enc] 1]
+run::go $ztcl build --strip --keep encodings -o large hello.tcl
+check "hello has no encodings" 1 [expr {[file size $tmp/large] - [file size $tmp/hello] > 400000}]
+put loc.tcl {puts [encoding system]; puts \u0436}
+run::go $ztcl build --strip --allow env --drop-module encodings -o loc loc.tcl
+check "a program writes UTF-8 in each locale" "utf-8\n\u0436" [lindex [run::go /usr/bin/env LC_ALL=ru_RU.KOI8-R $tmp/loc] 1]
 set f [open $tmp/hello rb]
 set bytes [read $f]
 close $f

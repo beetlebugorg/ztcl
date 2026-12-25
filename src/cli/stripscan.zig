@@ -389,6 +389,15 @@ fn pairUsed(f: ft.Feature, s: *const Scan) bool {
     return false;
 }
 
+/// Whether `words` has a word of the data feature `f`, or its start.
+fn wordUsed(f: ft.Feature, words: *const Set) bool {
+    for (words.keys()) |k| {
+        if (k.len < 2) continue;
+        for (f.words) |w| if (std.mem.startsWith(u8, w, k)) return true;
+    }
+    return false;
+}
+
 fn keepHas(list: []const u8, f: ft.Feature) bool {
     if (ft.listHas(list, f.name)) return true;
     var parts = std.mem.splitScalar(u8, list, ',');
@@ -419,7 +428,7 @@ pub fn planFor(comptime tbl: []const ft.Feature, s: *const Scan, o: Options) Pla
             if (keepHas(o.keep, f)) break :blk .{ true, "kept by --keep" };
             if (ft.listHas(o.drop, f.name)) break :blk .{ false, "left out by --drop-module" };
             switch (f.kind) {
-                .data => break :blk .{ true, "on by default" },
+                .data => if (wordUsed(f, &s.words)) break :blk .{ true, "a word of the scripts names it" },
                 .engine => break :blk if (o.jit) .{ true, "on by default" } else .{ false, "--no-jit" },
                 .module => {
                     for (f.packages) |n| if (s.packages.contains(n)) break :blk .{ true, "package require" };
@@ -497,6 +506,32 @@ test "a capability feature needs the capability" {
     try std.testing.expect(!p.on[ft.index("exec").?]);
     try std.testing.expect(!plan(&s, .{ .allow = "clock", .drop = "clock" }).on[ft.index("clock").?]);
     try std.testing.expect(plan(&s, .{ .keep = "regsub" }).on[ft.index("regexp").?]);
+}
+
+test "the tables of the encodings stay for a word of a script (#2620)" {
+    for ([_]struct { []const u8, bool }{
+        .{ "puts hello", false },
+        .{ "chan configure stdout -translation lf", false },
+        .{ "encoding convertto shiftjis a", true },
+        .{ "chan configure stdout -encoding cp1251", true },
+        .{ "chan configure stdout -enc cp1251", true },
+        .{ "set o {-encoding cp1251}; chan configure stdout {*}$o", true },
+        .{ "proc f {} {if 1 {set x [exec -encoding cp1251 ls]}}", true },
+        .{ "set k encoding; chan configure stdout -$k cp1251", true },
+        .{ "package require http", true },
+        .{ "eval $x", true },
+    }) |c| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        var s = Scan.init(arena.allocator());
+        try s.script(&it, "a.tcl", c[0]);
+        try s.libraries(&it);
+        const p = plan(&s, .{ .allow = "event,socket,exec,channels" });
+        try std.testing.expectEqual(c[1], p.on[ft.index("encodings").?]);
+    }
 }
 
 test "a module stays for a package of the library and for an option (#2620)" {
