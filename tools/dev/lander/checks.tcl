@@ -128,9 +128,6 @@ dev::lander::rule identity * {
 namespace eval dev::lander {
     variable titleFirst {say tell speak ask answer give let know want promise}
     variable titleVerbs {says tells speaks knows wants thinks decides}
-    # A commit written before this day passes: it is signed, and nobody
-    # writes it anew, so the branches that waited on the day of the rule land.
-    variable titleSince 2026-12-26
 }
 
 # Why TITLE makes the code speak, or "" when it does not. A merge passes.
@@ -147,12 +144,13 @@ proc dev::lander::titleFault {title} {
     return ""
 }
 
+# Each commit that is not on main counts, with any date: a title that
+# speaks costs its author one minute to write anew, and an author sets the
+# date of a commit as it suits.
 dev::lander::rule title * {
-    variable titleSince
-    set since [clock scan $titleSince -format %Y-%m-%d -timezone :UTC]
-    foreach l [split [git $c log --no-merges "--format=%h%x09%at%x09%s" [range $c]] \n] {
-        lassign [split $l \t] sha at title
-        if {$sha eq "" || $at < $since} continue
+    foreach l [split [git $c log --no-merges "--format=%h%x09%s" [range $c]] \n] {
+        lassign [split $l \t] sha title
+        if {$sha eq ""} continue
         set why [titleFault $title]
         if {$why ne ""} {
             return "the title of $sha makes the code speak: $why. Begin with Fix, Add, Remove, Show, Mark, Speed up, Move, Test, or Document, and write what a person meets"
