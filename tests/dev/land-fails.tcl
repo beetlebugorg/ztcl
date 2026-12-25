@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Tests of dev::land::failLines and dev::land::newFails
-# (tools/dev/land/parts.tcl): the failure lines of a check, and the ones
-# that a branch adds to a check that fails on main too.
+# Tests of tools/dev/land/parts.tcl: dev::land::failLines and
+# dev::land::newFails, the failure lines of a check and the ones that a
+# branch adds to a check that fails on main too; and the repair of a Zig
+# cache (#2376), its prune, and the delete of an old h/.
 #
 # - A check with FAIL lines gives those lines.
 # - A check with no FAIL line, such as file-size, gives the lines of its
@@ -12,7 +13,8 @@
 #   not count, nor a time, a size of memory, or a folder named by
 #   numbers, nor the summary lines of a test run.
 #
-# Use: ztcl --allow file,channels --tclsh tests/dev/land-fails.tcl
+# Use: ztcl --allow file,channels,exec --tclsh tests/dev/land-fails.tcl
+# (prune runs du).
 
 set top [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 namespace eval dev::land {}
