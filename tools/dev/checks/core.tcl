@@ -251,6 +251,27 @@ check unit-gc core {
     zigTests [zig build test -Dgc-precise=true --summary all]
 }
 
+# A getOrPut makes an entry with an undefined value. A `try` before the value is
+# set leaves that entry in the table when the memory ends, and a later walk reads
+# it (ztcl#2613). The tables of the files in `gone` are dropped with the error.
+check getorput core {
+    set gone {compact.zig markdown/block.zig search/read.zig search/segment.zig}
+    foreach f [split [exec git ls-files src] \n] {
+        if {![string match *.zig $f] || [string range $f 4 end] in $gone} continue
+        set lines [split [dev::read $f] \n]
+        for {set i 0} {$i < [llength $lines]} {incr i} {
+            if {![regexp {const (\w+) = .*getOrPut\w*\(} [lindex $lines $i] - g]} continue
+            for {set k [expr {$i + 1}]} {$k < $i + 12} {incr k} {
+                set l [lindex $lines $k]
+                if {[regexp {\m(errdefer|catch|test|t\.expect|testing)\M} $l]} break
+                if {[regexp {\mtry\M} $l]} {case $f:[expr {$k + 1}] fail "a try before the value of $g is set"; break}
+                if {[string match "*$g.value_ptr.\\* =*" $l]} break
+            }
+        }
+    }
+    case "each getOrPut" ok
+}
+
 # The unit tests in a build with no JIT.
 check unit-nojit core {
     zigTests [zig build test -Djit=false --summary all]

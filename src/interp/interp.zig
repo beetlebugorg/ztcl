@@ -166,6 +166,18 @@ pub const ArrayBox = struct {
     default: ?Value = null,
 };
 
+/// Sets the element `name` of `m`. A new element owns a copy of its name. When
+/// there is no memory for the copy, the element leaves the table again, as a
+/// later walk of the array would read its undefined value (#2613).
+pub fn setElem(m: *ArrayMap, a: Allocator, name: []const u8, v: Value) Allocator.Error!void {
+    const gop = try m.getOrPut(a, name);
+    if (!gop.found_existing) {
+        errdefer _ = m.pop();
+        gop.key_ptr.* = try a.dupe(u8, name);
+    }
+    gop.value_ptr.* = v;
+}
+
 /// A new empty array in a box.
 pub fn newArray(a: Allocator) error{OutOfMemory}!*ArrayMap {
     const b = try a.create(ArrayBox);
