@@ -195,7 +195,7 @@ command ztcl::fetch {
         option -maxbytes {
             value N
             type integer
-            default 1073741824
+            default 268435456
             summary {Sets the most bytes of the archive and of its files.}
             description {The limit is for the archive, for the archive after gzip, and for the files. The decode stops at the limit, so a small archive cannot fill the memory or the disk.}
             example {ztcl::fetch extract -maxbytes 4096 tool.tgz x6} {files 2 links 0 bytes 7}

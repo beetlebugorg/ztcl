@@ -310,7 +310,7 @@ proc ::ztcl::fetch::Resolve {url location} {
 }
 
 proc ::ztcl::fetch::extract {args} {
-    lassign [Options {-maxbytes 1073741824 -maxfiles 100000 -only {} -strip 0} \
+    lassign [Options {-maxbytes 268435456 -maxfiles 100000 -only {} -strip 0} \
         {-maxbytes -maxfiles -strip} $args] opts words
     if {[llength $words] != 2} {
         return -code error -errorcode {TCL WRONGARGS} \

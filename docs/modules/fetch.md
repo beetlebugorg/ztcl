@@ -52,7 +52,7 @@ The result is a dict: `url` is the last URL, `size` is the count of bytes, and `
 |---|---|---|
 | `-strip` | 0 | The count of folders to remove from the start of each path. An entry with no more folders than that is skipped. |
 | `-only` | all | The path in the archive of the one file or folder to extract. `-strip` applies after it. |
-| `-maxbytes` | 1,073,741,824 | The most bytes of the archive, of the archive after gzip, and of its files. |
+| `-maxbytes` | 268,435,456 | The most bytes of the archive, of the archive after gzip, and of its files. |
 | `-maxfiles` | 100,000 | The most entries of the archive. A folder that only the path of a file names counts too. The headers of long names and of pax do not count: only `-maxbytes` limits them. |
 
 The command checks the whole archive before it writes a file. Each of these is an error:
