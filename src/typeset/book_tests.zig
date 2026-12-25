@@ -247,6 +247,11 @@ test "ztcl::typeset: a figure has the style sheet, the picture, and the clip pat
     try t.expectEqualStrings("1 {}", try outcome(&it,
         \\figure {<clipPath id="r"><circle r="9"/></clipPath><g clip-path="url(#r)"><rect width="5" height="5"/>} { re\nf\nQ\nQ\n}
     ));
+    // The clip in a rule and in the attribute style, for the tag alone: the second
+    // rectangle of the group has none of its own.
+    try t.expectEqualStrings("{2 1} {}", try outcome(&it,
+        \\figure {<style>.k { clip-path: url(#r) }</style><clipPath id="r"><circle r="9"/></clipPath><g class="k"><rect width="5" height="5"/><rect width="6" height="6"/></g><rect style="clip-path:url('#r')" width="7" height="7"/>} {W n\n} { re\nf\nQ\nQ\nq\n}
+    ));
     // The font in one word, and a rule for a dark screen, which paper does not need.
     try t.expectEqualStrings("{} {}", try outcome(&it,
         \\figure {<style>text { font: 600 15px/1.2 Inter, sans-serif } @media (prefers-color-scheme: dark) { text { fill: #fff } }</style><text y="9">a</text>}
@@ -260,7 +265,7 @@ test "ztcl::typeset: a figure with SVG that the page does not show gives a messa
     _ = try it.eval(
         \\proc said {svg} {
         \\    set svg "<svg viewBox=\"0 0 100 100\" role=\"img\" aria-label=\"a > b\">$svg</svg>"
-        \\    set m [dict get [ztcl::typeset book $::d [list [list a 1 "# A\n\n!\[c\](p.svg)\n" [list p.svg $svg]]] -fonts [list serif $::f]] messages]
+        \\    set m [dict get [ztcl::typeset book $::d [list [list a 1 "# A\n\n!\[c\](p.svg)\n" [list p.svg [encoding convertto utf-8 $svg]]]] -fonts [list serif $::f]] messages]
         \\    regsub {^\{line 3: the figure p.svg has parts that the page does not show: (.*)\}$} $m {\1}
         \\}
     );
@@ -273,6 +278,12 @@ test "ztcl::typeset: a figure with SVG that the page does not show gives a messa
         .{ "<image href=\"p.png\"/><image href=\"data:image/png;base64,AAAA\"/>", "<image> with no PNG or JPEG inside" },
         .{ "<rect clip-path=\"url(#gone)\"/>", "clip-path" },
         .{ "<text>a<tspan>b</tspan></text>", "<tspan>" },
+        .{ "<style>.a { clip-path: circle(4px) }</style><rect class=\"a\"/>", "clip-path" },
+        .{ "<clipPath id=\"r\"><rect width=\"9\" height=\"9\" clip-path=\"url(#r)\"/></clipPath><rect clip-path=\"url(#r)\"/>", "clip-path in a clipPath" },
+        .{ "<rect width=\"50%\" height=\"9px\" stroke-width=\"1pt\"/><text x=\"inf\" font-size=\"1.2em\">a</text>", "the length 50%, the length 1pt, the length inf, the length 1.2em" },
+        .{ "<g font-size=\"inherit\"><rect style=\"width: 9px; fill: red\"/></g>", "width in a style, the color red" },
+        // A long name is there one time, and its end is a whole letter.
+        .{ "<rect fill=\"url(#ääääääääääääääääääääääääääääääääääääääää)\"/><rect fill=\"url(#äääääääääääääääääääääääääääääääääääääääää)\"/>", "the color url(#ääääääääääääääääääääää" },
     };
     for (cases) |c| {
         const script = try std.fmt.allocPrint(t.allocator, "said {{{s}}}", .{c[0]});

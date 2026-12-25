@@ -58,6 +58,8 @@ const Style = struct {
     mono: bool = false,
     bold: bool = false,
     anchor: enum { start, middle, end } = .start,
+    /// The value of `clip-path`. It is for the tag alone and not for its children.
+    clip: []const u8 = "",
 };
 
 const Map = struct {
@@ -92,9 +94,22 @@ const Look = struct {
     fn miss(l: *Look, comptime fmt: []const u8, args: anytype) Error!void {
         // Twenty names tell enough.
         if (l.missed.items.len >= 20) return;
-        const what = try std.fmt.allocPrint(l.a, fmt, args);
+        var what = try std.fmt.allocPrint(l.a, fmt, args);
+        if (what.len > 60) {
+            // The cut stands before a letter and not inside it.
+            var n: usize = 60;
+            while (n > 0 and what[n] & 0xc0 == 0x80) n -= 1;
+            what = what[0..n];
+        }
         for (l.missed.items) |m| if (std.mem.eql(u8, m, what)) return;
-        try l.missed.append(l.a, what[0..@min(what.len, 60)]);
+        try l.missed.append(l.a, what);
+    }
+
+    /// The length `v`, or `else_` when the reader does not know its unit.
+    fn length(l: *Look, v: []const u8, else_: f32) Error!f32 {
+        if (num(v)) |n| return n;
+        if (!std.mem.eql(u8, v, "inherit")) try l.miss("the length {s}", .{v});
+        return else_;
     }
 
     fn spend(l: *Look, steps: usize) Error!void {
@@ -164,6 +179,7 @@ const Look = struct {
     /// and its attribute `style`.
     fn style(l: *Look, base: Style, t: Tag) Error!Style {
         var st = base;
+        st.clip = "";
         var it: Attrs = .{ .s = t.text };
         while (it.next()) |at| try l.set(&st, t.name, at.name, at.value);
         const classes = attr(t.text, "class") orelse "";
@@ -185,7 +201,9 @@ const Look = struct {
             const colon = std.mem.indexOfScalar(u8, one, ':') orelse continue;
             var value = std.mem.trim(u8, one[colon + 1 ..], white);
             if (std.mem.endsWith(u8, value, "!important")) value = std.mem.trimEnd(u8, value[0 .. value.len - 10], white);
-            try l.set(st, tag, std.mem.trim(u8, one[0..colon], white), value);
+            const name = std.mem.trim(u8, one[0..colon], white);
+            // A shape reads its place and its size from its attributes alone.
+            if (lengths.has(name) and !std.mem.eql(u8, tag, "svg")) try l.miss("{s} in a style", .{name}) else try l.set(st, tag, name, value);
         }
     }
 
@@ -215,20 +233,21 @@ const Look = struct {
                 }
                 try l.miss("font", .{});
             },
-            .@"stroke-width" => st.stroke_width = num(v) orelse st.stroke_width,
-            .@"font-size" => st.font_size = num(v) orelse st.font_size,
+            .@"stroke-width" => st.stroke_width = try l.length(v, st.stroke_width),
+            .@"font-size" => st.font_size = try l.length(v, st.font_size),
             .@"font-family" => st.mono = std.mem.indexOf(u8, v, "mono") != null or std.mem.indexOf(u8, v, "Menlo") != null or std.mem.indexOf(u8, v, "Consolas") != null,
             .@"font-weight" => st.bold = std.mem.eql(u8, v, "bold") or std.mem.eql(u8, v, "bolder") or (num(v) orelse 400) >= 600,
             .@"text-anchor" => st.anchor = if (std.mem.eql(u8, v, "middle")) .middle else if (std.mem.eql(u8, v, "end")) .end else .start,
-            .@"clip-path" => {},
+            .@"clip-path" => st.clip = v,
+        } else if (lengths.has(name)) {
+            // The figure has the size of the page, so `100%` of the whole picture is no loss.
+            if (!std.mem.eql(u8, tag, "svg")) _ = try l.length(v, 0);
         } else if (!plain_names.has(name) and !std.mem.startsWith(u8, name, "xmlns") and
             !std.mem.startsWith(u8, name, "aria-") and !std.mem.startsWith(u8, name, "data-"))
         {
             // The value that a picture has with no such attribute changes nothing.
             const normal = defaults.get(name) orelse "none";
             if (std.mem.eql(u8, v, normal) or std.mem.eql(u8, v, "none")) return;
-            // A corner has one radius.
-            if (std.mem.eql(u8, name, "ry") and std.mem.eql(u8, tag, "rect")) return;
             try l.miss("{s}", .{name});
         }
     }
@@ -246,7 +265,8 @@ const Look = struct {
             var i: usize = 0;
             while (nextTag(c.body, &i)) |t| {
                 if (t.closes) continue;
-                _ = try l.style(.{}, t);
+                const st = try l.style(.{}, t);
+                if (st.clip.len > 0 and !std.mem.eql(u8, st.clip, "none")) try l.miss("clip-path in a clipPath", .{});
                 if (!try shape(l.a, buf, m, t)) try l.miss("<{s}> in a clipPath", .{t.name});
             }
             // With no shape inside, nothing can be seen.
@@ -343,11 +363,13 @@ const white = " \t\r\n";
 
 /// Attributes that a shape reads by itself, or that nobody sees on paper.
 const plain_names = std.StaticStringMap(void).initComptime(.{
-    .{"x"},           .{"y"},       .{"x1"},         .{"y1"},           .{"x2"},            .{"y2"},        .{"cx"},        .{"cy"},
-    .{"r"},           .{"rx"},      .{"d"},          .{"id"},           .{"class"},         .{"style"},     .{"width"},     .{"height"},
-    .{"href"},        .{"role"},    .{"xlink:href"}, .{"lang"},         .{"xml:lang"},      .{"xml:space"}, .{"target"},    .{"rel"},
-    .{"version"},     .{"viewBox"}, .{"textLength"}, .{"lengthAdjust"}, .{"clipPathUnits"}, .{"tabindex"},  .{"focusable"}, .{"cursor"},
-    .{"baseProfile"},
+    .{"d"},             .{"id"},        .{"class"},     .{"style"},  .{"href"},    .{"role"},    .{"xlink:href"},  .{"lang"},
+    .{"xml:lang"},      .{"xml:space"}, .{"target"},    .{"rel"},    .{"version"}, .{"viewBox"}, .{"baseProfile"}, .{"lengthAdjust"},
+    .{"clipPathUnits"}, .{"tabindex"},  .{"focusable"}, .{"cursor"},
+});
+/// The attributes with the place and the size of a shape. A corner has one radius.
+const lengths = std.StaticStringMap(void).initComptime(.{
+    .{"x"}, .{"y"}, .{"x1"}, .{"y1"}, .{"x2"}, .{"y2"}, .{"cx"}, .{"cy"}, .{"r"}, .{"rx"}, .{"ry"}, .{"width"}, .{"height"}, .{"textLength"},
 });
 /// The value of an attribute that is the same as none.
 const defaults = std.StaticStringMap([]const u8).initComptime(.{
@@ -377,6 +399,7 @@ pub fn draw(a: std.mem.Allocator, doc: *pdf.Doc, pg: u32, src: []const u8, faces
     const Open = struct { st: Style, clipped: bool = false };
     var stack: std.ArrayList(Open) = .empty;
     try stack.append(a, .{ .st = try look.style(.{}, root) });
+    if (stack.items[0].st.clip.len > 0 and !std.mem.eql(u8, stack.items[0].st.clip, "none")) try look.miss("clip-path of the whole picture", .{});
     // A picture that stops on the way leaves no clip for the rest of the page.
     var clips: usize = 0;
     errdefer for (0..clips) |_| doc.raw(pg, "Q\n") catch {};
@@ -401,7 +424,7 @@ pub fn draw(a: std.mem.Allocator, doc: *pdf.Doc, pg: u32, src: []const u8, faces
         const words = if (std.mem.eql(u8, t.name, "text") and !t.empty) inner(src, &i, "text") else "";
         if (group and t.empty) continue;
         var clip: std.ArrayList(u8) = .empty;
-        const clipped = if (attr(t.text, "clip-path")) |c| try look.clip(&clip, m, c) else false;
+        const clipped = if (st.clip.len > 0) try look.clip(&clip, m, st.clip) else false;
         if (clipped) {
             try doc.raw(pg, "q\n");
             clips += 1;
@@ -624,7 +647,8 @@ fn attr(tag: []const u8, name: []const u8) ?[]const u8 {
 fn num(s: []const u8) ?f32 {
     var t = std.mem.trim(u8, s, " ");
     if (std.mem.endsWith(u8, t, "px")) t = t[0 .. t.len - 2];
-    return std.fmt.parseFloat(f32, t) catch null;
+    const n = std.fmt.parseFloat(f32, t) catch return null;
+    return if (std.math.isFinite(n)) n else null;
 }
 
 fn box(tag: []const u8) ?[4]f32 {
