@@ -82,6 +82,23 @@ test "a chain of types that each name the one before two times has short keys" {
     }
 }
 
+test "a count that the section can not hold takes no memory" {
+    for ([_][]const u8{ "\x01", "\x02", "\x03", "\x04", "\x05", "\x06", "\x07", "\x09", "\x0a", "\x0b", "\x0d" }) |id| {
+        // 100,000,000 items, and no byte of one. The section of elements
+        // has it a second time, as the count of its first segment.
+        for ([_][]const u8{ "", "\x01\x00\x80\xc2\xd7\x2f" }, [_]usize{ 100_000_000, 1 }) |body, count| {
+            var m = try begin();
+            defer m.deinit(gpa);
+            try section(&m, id[0], count, body);
+            const room = try gpa.alloc(u8, 256 << 10);
+            defer gpa.free(room);
+            var fixed: std.heap.FixedBufferAllocator = .init(room);
+            var diag: module.Diag = .{};
+            if (decode(m.items, fixed.allocator(), &diag)) |x| x.deinit() else |e| try testing.expect(e != error.OutOfMemory);
+        }
+    }
+}
+
 test "the locals of all functions together have a limit" {
     // Each body states 50,000 locals in 7 bytes.
     const body = "\x06\x01\xd0\x86\x03\x7f\x0b";

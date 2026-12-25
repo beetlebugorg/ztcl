@@ -285,6 +285,18 @@ pub const Reader = struct {
         return error.Malformed;
     }
 
+    /// Memory for the `n` items that follow, of one byte or more each. The
+    /// count is only a number of the file, and 14 bytes can say
+    /// 100,000,000: the list is no longer than the bytes that are left.
+    /// After its loop, `whole` fails when the count was too large.
+    fn list(r: *const Reader, a: Allocator, T: type, n: u32) Allocator.Error![]T {
+        return a.alloc(T, @min(n, r.bytes.len - r.pos));
+    }
+
+    fn whole(r: *Reader, items: anytype, n: u32) DecodeError!void {
+        if (items.len != n) return r.fail("unexpected end");
+    }
+
     fn eof(r: *const Reader) bool {
         return r.pos >= r.bytes.len;
     }
@@ -617,13 +629,14 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 m.mems = mems.items;
                 m.func_types = ftypes.items;
                 const n = try s.u32_();
-                const inits = try a.alloc(ConstExpr, n);
+                const inits = try s.list(a, ConstExpr, n);
                 for (inits) |*e| {
                     const g = try globalType(&s);
                     m.globals = globals.items;
                     e.* = try constExpr(&s, &c, g.val, @intCast(globals.items.len));
                     try globals.append(a, g);
                 }
+                try s.whole(inits, n);
                 m.global_inits = inits;
             },
             7 => {
@@ -632,7 +645,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 m.globals = globals.items;
                 m.func_types = ftypes.items;
                 const n = try s.u32_();
-                const ex = try a.alloc(Export, n);
+                const ex = try s.list(a, Export, n);
                 var names: std.StringHashMapUnmanaged(void) = .empty;
                 defer names.deinit(a);
                 for (ex) |*e| {
@@ -658,6 +671,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                     e.* = .{ .name = nm, .kind = @fromBackingInt(@intCast(kind)), .index = idx };
                     if (kind == 0) try c.markRef(idx, ftypes.items.len);
                 }
+                try s.whole(ex, n);
                 m.exports = ex;
             },
             8 => {
@@ -707,7 +721,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 m.func_types = ftypes.items;
                 const n = try s.u32_();
                 if (c.data_count) |dc| if (dc != n) return s.fail("data count and data section have inconsistent lengths");
-                const ds = try a.alloc(Data, n);
+                const ds = try s.list(a, Data, n);
                 for (ds) |*d| {
                     const flag = try s.u32_();
                     switch (flag) {
@@ -725,6 +739,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                         else => return s.fail("malformed data segment kind"),
                     }
                 }
+                try s.whole(ds, n);
                 m.datas = ds;
             },
             else => unreachable,
@@ -837,7 +852,7 @@ pub fn isOpcode(b: u8) bool {
 fn elemSection(s: *Reader, c: *Ctx) DecodeError![]const Elem {
     const a = c.a;
     const n = try s.u32_();
-    const out = try a.alloc(Elem, n);
+    const out = try s.list(a, Elem, n);
     for (out) |*e| {
         const at = s.base + s.pos;
         const flag = try s.u32_();
@@ -864,7 +879,7 @@ fn elemSection(s: *Reader, c: *Ctx) DecodeError![]const Elem {
             }
         }
         const count = try s.u32_();
-        const init = try a.alloc(ConstExpr, count);
+        const init = try s.list(a, ConstExpr, count);
         for (init) |*x| {
             if (exprs) {
                 x.* = try constExpr(s, c, t, @intCast(c.m.globals.len));
@@ -875,12 +890,14 @@ fn elemSection(s: *Reader, c: *Ctx) DecodeError![]const Elem {
                 x.* = .{ .func = f };
             }
         }
+        try s.whole(init, count);
         if (mode == .active) {
             const tt = c.m.tables[mode.active.table].elem;
             if (!valSub(c.m.types, t, tt)) return c.invalid(at, "type mismatch");
         }
         e.* = .{ .type = t, .mode = mode, .init = init };
     }
+    try s.whole(out, n);
     return out;
 }
 
