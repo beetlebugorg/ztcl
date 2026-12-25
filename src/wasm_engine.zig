@@ -102,3 +102,7 @@ test "a Zig program runs a module, stops its loop from another thread, and limit
     try store.invoke(inst.exportOf("twice").?.func, &.{1}, &result);
     try testing.expectEqual(@as(u64, 4), result[0]);
 }
+
+test {
+    _ = @import("wasmrt/limit_tests.zig");
+}

@@ -698,6 +698,7 @@ pub const Store = struct {
             inst.own_tables[i] = tab;
             inst.made_tables += 1;
             if (t.limits.min > mod.max_table) return error.OutOfMemory;
+            if (!s.fits(@intCast(t.limits.min * 8))) return error.OutOfMemory;
             const fill: u64 = if (t.init) |e| @truncate(try s.evalConst(inst, e)) else 0;
             try tab.refs.appendNTimes(a, fill, @intCast(t.limits.min));
             inst.tables[ti + i] = tab;
@@ -1637,7 +1638,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
         // the width in slots: 2 for a v128.
         op.fd...op.fd + 0x113 => sp = try @import("simd.zig").run(inst, st, sp, ins),
         op.fb...op.fb + 30 => sp = try @import("gc.zig").run(s, inst, st, sp, ins),
-        op.fe...op.fe + 0x4e => sp = try @import("atomics.zig").run(inst, st, sp, ins),
+        op.fe...op.fe + 0x4e => sp = try @import("atomics.zig").run(s, inst, st, sp, ins),
         0xd3 => {
             sp -= 1;
             st[sp - 1] = ofBool(st[sp - 1] == st[sp]);

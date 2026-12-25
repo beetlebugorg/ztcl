@@ -356,6 +356,7 @@ var result: [1]u64 = undefined; // one slot of 64 bits for each value
 try store.invoke(inst.exportOf("run").?.func, &.{7}, &result);
 ```
 
-- **The memory:** `Store.grow_hook` gets a function that is asked before each growth of a memory, a table, or the stack. With `false`, `memory.grow` gives -1.
-- **A module that does not come back:** `Store.more_units` gets a function that gives the next part of the compute units, or 0 to end the call with `error.ComputeLimit`. Set `Store.units.*` to 0 first, so that the first call asks too. The function can read a flag that another thread sets, so a loop that calls nothing ends as well. A store with `more_units` interprets, and does not use the JIT.
+- **The memory:** `Store.grow_hook` gets a function that is asked before each new memory or table and before each growth of a memory, a table, or the stack. It gets the bytes that come on top, so the program keeps the sum. With `false`, `memory.grow` gives -1. The bytes of a memory with guard pages do not come from the allocator: set `GrowHook.charge` too, which counts them.
+- **The decode:** `decode` asks no hook. Give it an allocator with a limit, and check the length of the file before, when the module is not your own.
+- **A module that does not come back:** `Store.more_units` gets a function that gives the next part of the compute units, or 0 to end the call with `error.ComputeLimit`. Set `Store.units.*` to 0 first, so that the first call asks too. The function can read a flag that another thread sets, so a loop that calls nothing ends as well, and so does `memory.atomic.wait32` or `wait64`, which asks each 50 ms. A store with `more_units` interprets, and does not use the JIT.
 - **Threads:** one thread at a time uses a store and its instances.
