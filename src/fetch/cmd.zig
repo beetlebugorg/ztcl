@@ -391,13 +391,16 @@ const Writer = struct {
 
     /// Gives the new folder the mode and the name of the target.
     fn finish(w: *Writer, mode: ?u16) Error!void {
+        const no_fd: sys.Fd = -1;
+        var fd = if (comptime on_win) {} else no_fd;
+        defer if (comptime !on_win) if (fd != no_fd) sys.close(fd);
         if (mode) |m| if (comptime !on_win) {
-            const fd = switch (try fsroot.openRel(w.it, try w.at(""), .{ .directory = true }, 0)) {
+            fd = switch (try fsroot.openRel(w.it, try w.at(""), .{ .directory = true }, 0)) {
                 .fd => |x| x,
                 .err => |e| return posix(w.it, e, "couldn't write", w.dir),
             };
-            defer sys.close(fd);
-            const e = sys.os.errno(sys.os.fchmod(fd, m));
+            // macOS renames no folder that its owner cannot write into.
+            const e = sys.os.errno(sys.os.fchmod(fd, m | 0o700));
             if (e != .SUCCESS) return posix(w.it, e, "couldn't write", w.dir);
         };
         const from = switch (try fsroot.parentOf(w.it, try w.at(""))) {
@@ -415,6 +418,11 @@ const Writer = struct {
         // by now is an error.
         if (comptime on_win) if (mode != null) if (fsroot.removeAt(to, true)) |e| return posix(w.it, e, "couldn't write", w.dir);
         if (fsroot.renameAt(from, to)) |e| return posix(w.it, e, "couldn't write", w.dir);
+        // The files are in place now, so an error here is none of `extract`:
+        // the owner then keeps the rights that the folder has already.
+        if (comptime !on_win) if (mode) |m| if (m & 0o700 != 0o700) {
+            _ = sys.os.fchmod(fd, m);
+        };
     }
 
     /// Deletes each name that `cmdUnpack` can have written. It runs also
