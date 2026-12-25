@@ -234,6 +234,7 @@ proc titled {name msg date {merge 0}} {
 titled hold/titlesay "Say the focus that moved" 2027-01-02T00:00:00Z
 titled hold/titlelet "let two threads open the first chart" 2027-01-02T00:00:00Z
 titled hold/titleknows "Fix the parser so it knows the end" 2027-01-02T00:00:00Z
+titled hold/titlecolon "Say: the focus moved" 2027-01-02T00:00:00Z
 titled hold/titleold "Say the focus that moved" 2026-12-25T12:00:00Z
 titled hold/titlefix "Fix a crash when two threads open the first chart" 2027-01-02T00:00:00Z
 titled hold/titlemerge "Fix a crash in the merge test" 2027-01-02T00:00:00Z 1
@@ -241,6 +242,7 @@ foreach {b rc0 why} {
     titlesay 1 "*the title of * makes the code speak: it begins with \"Say\". Begin with Fix*"
     titlelet 1 "*it begins with \"let\"*"
     titleknows 1 "*a program \"knows\" in it*"
+    titlecolon 1 "*it begins with \"Say:\"*"
     titleold 1 "*it begins with \"Say\"*"
     titlefix 0 *
     titlemerge 0 *

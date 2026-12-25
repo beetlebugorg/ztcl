@@ -135,8 +135,10 @@ proc dev::lander::titleFault {title} {
     variable titleFirst
     variable titleVerbs
     if {[regexp {^Merge( |$)} $title]} { return "" }
+    # Only the letters count, so "Say:" and "Say," begin with "Say".
     set first [lindex [split [string trim $title]] 0]
-    if {[string tolower $first] in $titleFirst} { return "it begins with \"$first\"" }
+    regexp {^[A-Za-z]*} $first word
+    if {[string tolower $word] in $titleFirst} { return "it begins with \"$first\"" }
     set words [regexp -all -inline {[a-z]+} [string tolower $title]]
     foreach w $titleVerbs {
         if {$w in $words} { return "a program \"$w\" in it" }
