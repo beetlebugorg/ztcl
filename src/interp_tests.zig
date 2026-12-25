@@ -574,3 +574,35 @@ test "safe: sync mode, -autoPath, and the library procs of a safe child" {
     _ = try it.eval("safe::interpDelete $c; safe::setSyncMode 1; set c [safe::interpCreate -accessPath {/a /b}]");
     try std.testing.expectEqualStrings("{$p(:0:)} {$p(:1:)} 8", try it.str(try it.eval("list {*}[$c eval set auto_path] [llength [safe::interpConfigure $c]]")));
 }
+
+test "info frame of a safe child names no file of the parent" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    // The text of the child stands in a file of the parent.
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "main.tcl", .data =
+        \\set c [interp create -safe]
+        \\interp eval $c {
+        \\    proc hello {} {
+        \\        info frame 0
+        \\    }
+        \\    proc all {} {set r {}; for {set l 9} {$l > -9} {incr l -1} {if {![catch {info frame $l} f]} {lappend r $f}}; set r}
+        \\}
+        \\set r [list [interp eval $c hello] [interp eval $c {info frame 0}]]
+        \\lappend r [string first main.tcl [interp eval $c {list [all] [apply {{} {all}}] [subst {[all]}]}]]
+        \\# A child that the parent trusts gets the file and its lines.
+        \\interp marktrusted $c
+        \\lappend r [interp eval $c hello]
+        \\
+    });
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.file) | @backingInt(C.channels));
+    try t.expectEqualStrings("{type proc line 2 cmd {info frame 0} proc ::hello level 0} {type eval line 1 cmd {info frame 0} level 0} -1 {type source line 4 file /main.tcl cmd {info frame 0} proc ::hello level 0}", try it.str(try it.eval("source /main.tcl")));
+}
