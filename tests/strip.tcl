@@ -58,6 +58,19 @@ if {[lindex [run::go $ztcl build --strip --drop-module regexp --check -o dropped
     puts "ok: --check finds a dropped command"
 }
 
+# The files of the host in a program: with channels as with file, and never
+# without them or outside --root.
+file mkdir jail
+put note.txt outside
+put jail/note.txt inside
+put read.tcl "if {\[catch {open \[lindex \$argv 0\]} f\]} {puts no} else {puts \[gets \$f\]}\n"
+foreach {name flags want} [list channels {--allow channels} outside none {} no root [list --allow channels --root $tmp/jail] inside] {
+    run::go $ztcl build {*}$flags -o read-$name read.tcl
+    check "a file of the host: $name" $want [lindex [run::go $tmp/read-$name note.txt] 1]
+    if {$name eq "root"} {check "a path above the root" no [lindex [run::go $tmp/read-root ../note.txt] 1]}
+    file delete read-$name
+}
+
 put dyn.tcl "set c \[string cat reg exp\]\nputs \[\$c a+ caab\]\n"
 lassign [run::go $ztcl build --strip --profile -o dyn dyn.tcl] rc log
 if {![string match "*kept (ran in the profile): regexp*" $log]} {

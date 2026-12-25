@@ -310,6 +310,13 @@ const Tls = struct {
                 .closed => t.eof = true,
                 else => {},
             }
+            // A server can send records with no data with no end. A channel
+            // that does not block goes back to the event loop after each
+            // one, so the timers of the script run.
+            if (t.pending.len == 0 and !t.eof and !f.blocking) {
+                f.again = true;
+                return 0;
+            }
         }
         const n = @min(buf.len, t.pending.len);
         @memcpy(buf[0..n], t.pending[0..n]);
