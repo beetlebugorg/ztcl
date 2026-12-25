@@ -609,3 +609,30 @@ test "info frame of a safe child names no file of the parent" {
     try it.allow(@backingInt(C.interp) | @backingInt(C.file) | @backingInt(C.channels));
     try t.expectEqualStrings("{type proc line 2 cmd {info frame 0} proc ::hello level 0} {type eval line 1 cmd {info frame 0} level 0} -1 {type source line 4 file main.tcl cmd {info frame 0} proc ::hello level 0}", try it.str(try it.eval("source /main.tcl")));
 }
+
+test "auto_path starts with TCLLIBPATH when env and package are on (#2626)" {
+    if (!@hasField(@FieldType(@FieldType(tcl.Interp, "hosts"), "exec"), "env")) return error.SkipZigTest;
+    const env = [_][:0]const u8{"TCLLIBPATH=/opt/a {/opt/b c}"};
+    const on = @backingInt(tcl.interp.Capability.env);
+    const pkg = @backingInt(tcl.interp.Capability.package);
+    // Both at one time, and one after the other.
+    for ([_][2]u64{ .{ on | pkg, 0 }, .{ on, pkg }, .{ pkg, on } }) |steps| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.hosts.env = &env;
+        for (steps) |s| if (s != 0) try it.allow(s);
+        try std.testing.expectEqualStrings("/opt/a {/opt/b c}", try it.str(try it.eval("set auto_path")));
+        // A safe child does not see the folders of the host.
+        if (comptime tcl.features.on("interp")) {
+            try it.allow(@backingInt(tcl.interp.Capability.interp));
+            try std.testing.expectEqualStrings("0", try it.str(try it.eval("[interp create -safe] eval {info exists auto_path}")));
+        }
+    }
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.hosts.env = &env;
+    try it.allow(pkg);
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("set auto_path")));
+}
