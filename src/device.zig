@@ -169,7 +169,9 @@ pub const Remote = enum { play, pause, toggle, next, previous };
 /// (`ztcl::audio configure -category`): `playback` plays in Silent mode
 /// and with the screen locked, `ambient` follows Silent mode and mixes
 /// with the sound of other apps, and `playandrecord` keeps the input on.
-pub const AudioCategory = enum { playback, ambient, playandrecord };
+/// The kind of sound of `ztcl::audio configure -category`. `alarm` plays
+/// as `playback` on iOS, and on Android has the volume of alarms (#2668).
+pub const AudioCategory = enum { playback, ambient, playandrecord, alarm };
 
 /// What the lock screen shows: `duration` in seconds, 0 for none.
 pub const NowPlaying = struct { title: []const u8 = "", artist: []const u8 = "", album: []const u8 = "", duration: f64 = 0 };
