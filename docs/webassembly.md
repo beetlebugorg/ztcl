@@ -27,7 +27,7 @@ With no source, `Interp.create` and `WorkerInterp` load the `ztcl.wasm` file nex
 zig build wasm
 ```
 
-The result is `zig-out/lib/ztcl.wasm`. It builds in `ReleaseSmall`. With Zig 0.16.0, the file is 825 KB, and 287 KB with `gzip -9`. The module has no imports.
+The result is `zig-out/lib/ztcl.wasm`. It builds in `ReleaseSmall`. In ztcl 1.0.0-beta.29, the file is 4.4 MB, and 1.5 MB with `gzip -9`. The module has no imports.
 
 ## Load the module
 
