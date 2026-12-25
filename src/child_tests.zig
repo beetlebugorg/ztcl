@@ -161,6 +161,7 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
     const cases = [_][2][]const u8{
         // The type keeps the error of Tcl, which has no memory limit.
         .{ "interp limit {} foo", "!bad limit type \"foo\": must be commands or time" },
+        .{ "list [catch {interp limit {} foo} m o] [dict get $o -errorcode] [catch {interp delete nochild} m o] [dict get $o -errorcode]", "1 {TCL LOOKUP INDEX {limit type} foo} 1 {TCL LOOKUP INTERP nochild}" },
         .{ "interp limit {} memory -value 10", "!limits on current interpreter inaccessible" },
         .{ "interp create c; interp limit c memory", "-command {} -granularity 1 -value {}" },
         .{ "c limit memory -foo", "!bad option \"-foo\": must be -command, -granularity, or -value" },
@@ -1305,4 +1306,39 @@ test "an alias and an event read a number in the release of the interpreter that
             try expectCase(&it, "set x", c[1]);
         }
     }
+}
+
+test "interp subcommand errors name the subcommand, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // `interp slaves` names itself in the wrong-#-args message.
+    try expectCase(&it, "interp slaves a b", "!wrong # args: should be \"interp slaves ?path?\"");
+    // An empty word is a prefix of each subcommand: ambiguous, not bad.
+    try expectCase(&it, "interp {}", "!ambiguous option \"\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, share, target, or transfer");
+    // The options of that message are in the order of Tcl.
+    try expectCase(&it, "interp frob", "!bad option \"frob\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, share, target, or transfer");
+    // The count of the words is checked before the path is looked up.
+    try expectCase(&it, "interp eval nosuch", "!wrong # args: should be \"interp eval path arg ?arg ...?\"");
+    try expectCase(&it, "interp bgerror nosuch a b", "!wrong # args: should be \"interp bgerror path ?cmdPrefix?\"");
+    try expectCase(&it, "interp debug nosuch a b c", "!wrong # args: should be \"interp debug path ?-frame ?bool??\"");
+    try expectCase(&it, "interp expose nosuch a b c", "!wrong # args: should be \"interp expose path hiddenCmdName ?cmdName?\"");
+    try expectCase(&it, "interp hide nosuch a b c", "!wrong # args: should be \"interp hide path cmdName ?hiddenCmdName?\"");
+    try expectCase(&it, "interp limit nosuch", "!wrong # args: should be \"interp limit path limitType ?-option value ...?\"");
+    // The empty word is a list element of the error code.
+    try expectCase(&it, "set c [catch {interp {}} m o]; dict get $o -errorcode", "TCL LOOKUP INDEX option {}");
+}
+
+test "interp cancel of the current interpreter ends the command, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // A catch around `interp cancel` sees the cancel at the command,
+    // with no later check point to deliver it.
+    try expectCase(&it, "proc p {} {set c [catch {interp cancel} m]; return \"c:$c m:$m\"}; p", "c:1 m:eval canceled");
+    try expectCase(&it, "list [catch {interp cancel} m] $m", "1 {eval canceled}");
+    // A path that names the current interpreter gives the same result.
+    try expectCase(&it, "list [catch {interp cancel {}} m] $m", "1 {eval canceled}");
 }

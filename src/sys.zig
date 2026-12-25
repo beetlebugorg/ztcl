@@ -640,6 +640,16 @@ pub fn ignorePipeSignal() void {
     _ = os.sigaction(os.SIG.PIPE, &act, null);
 }
 
+/// A child of `exec` gets the signal of a program that the host started:
+/// a write to a closed pipe ends it, as in tclsh.
+pub fn resetPipeSignal() void {
+    if (comptime is_free) return;
+    // Windows and WASI have no SIGPIPE.
+    if (comptime is_win or is_wasi) return;
+    var act: os.Sigaction = .{ .handler = .{ .handler = os.SIG.DFL }, .mask = std.mem.zeroes(os.sigset_t), .flags = 0 };
+    _ = os.sigaction(os.SIG.PIPE, &act, null);
+}
+
 pub const Want = struct {
     fd: Fd,
     read: bool = false,

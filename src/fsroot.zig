@@ -945,13 +945,16 @@ fn hostPath(it: *Interp, p: []const u8) Error!?[]const u8 {
     const full = if (p.len > 0 and p[0] == '/') p else try std.mem.concat(a, u8, &.{ it.fs.cwd, "/", p });
     var out: std.ArrayList(u8) = .empty;
     var depth: u32 = 0;
-    try hostDots(a, &out, full, &depth);
+    // A dot after a name that is no folder: the path goes to the system
+    // as it is, and the system gives the error, as in tclsh.
+    if (!try hostDots(a, &out, full, &depth)) return full;
     if (out.items.len == 0) return "/";
     return out.items;
 }
 
 /// The names of the absolute path `p` onto `out`, for `hostPath`.
-fn hostDots(a: std.mem.Allocator, out: *std.ArrayList(u8), p: []const u8, depth: *u32) Error!void {
+/// False when a "." or ".." stands after a name that is no folder.
+fn hostDots(a: std.mem.Allocator, out: *std.ArrayList(u8), p: []const u8, depth: *u32) Error!bool {
     var iter = std.mem.tokenizeScalar(u8, p, '/');
     while (iter.next()) |w| {
         const up = std.mem.eql(u8, w, "..");
@@ -959,27 +962,39 @@ fn hostDots(a: std.mem.Allocator, out: *std.ArrayList(u8), p: []const u8, depth:
             try step(a, out, w);
             continue;
         }
-        try hostTarget(a, out, depth);
+        if (!try hostTarget(a, out, depth)) return false;
         if (up) try step(a, out, w);
     }
+    return true;
 }
 
 /// While the path `out` is a symbolic link, its target in its place. A
 /// chain of more than 40 links (a loop) stays where it is, and the
-/// system gives the error.
-fn hostTarget(a: std.mem.Allocator, out: *std.ArrayList(u8), depth: *u32) Error!void {
+/// system gives the error. False when the path is no folder at the end.
+fn hostTarget(a: std.mem.Allocator, out: *std.ArrayList(u8), depth: *u32) Error!bool {
     while (out.items.len > 0 and depth.* < 40) {
-        const z = try a.dupeSentinel(u8, out.items, 0);
+        // The name "x/." of a folder is no link, and it is an error of
+        // another kind when x is a file or is missing.
+        const z = try std.fmt.allocPrintSentinel(a, "{s}/.", .{out.items}, 0);
+        z[out.items.len] = 0;
         var buf: [4096]u8 = undefined;
-        const n = linux.readlinkat(linux.AT.FDCWD, z, &buf, buf.len);
-        if (linux.errno(n) != .SUCCESS or n >= buf.len) return;
+        const n = linux.readlinkat(linux.AT.FDCWD, z[0..out.items.len :0], &buf, buf.len);
+        if (linux.errno(n) != .SUCCESS) {
+            z[out.items.len] = '/';
+            return switch (linux.errno(linux.readlinkat(linux.AT.FDCWD, z, &buf, buf.len))) {
+                .NOENT, .NOTDIR => false,
+                else => true,
+            };
+        }
+        if (n >= buf.len) return true;
         depth.* += 1;
         const target = try a.dupe(u8, buf[0..n]);
         const dir = out.items[0 .. std.mem.lastIndexOfScalar(u8, out.items, '/') orelse 0];
         const full = if (target.len > 0 and target[0] == '/') target else try std.mem.concat(a, u8, &.{ dir, "/", target });
         out.clearRetainingCapacity();
-        try hostDots(a, out, full, depth);
+        if (!try hostDots(a, out, full, depth)) return false;
     }
+    return true;
 }
 
 /// Like `normal`. With `clamp`, an absolute path keeps at the root when

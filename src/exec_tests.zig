@@ -522,3 +522,43 @@ test "exec -vm needs the vm capability, and open |-vm too" {
     try std.testing.expectError(error.TclError, it.eval("exec -bogus true"));
     try std.testing.expectEqualStrings("bad option \"-bogus\": must be -ignorestderr, -keepnewline, or --", try it.str(it.result));
 }
+
+test "exec and open | give the error codes of Tcl for a bad pipeline (#2599)" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.exec) | @backingInt(cap.channels));
+    // Each of these fails at the parse of the pipeline, before a program
+    // starts, so no allowlist is needed.
+    const cases = [_][2][]const u8{
+        .{ "catch {exec echo |} m o; dict get $o -errorcode", "TCL OPERATION EXEC PIPESYNTAX" },
+        .{ "catch {exec echo |&} m o; dict get $o -errorcode", "TCL OPERATION EXEC PIPESYNTAX" },
+        .{ "catch {exec echo x 2>@1 | cat} m o; list $m [dict get $o -errorcode]", "{must specify \"2>@1\" as last word in command} {TCL OPERATION EXEC PIPESYNTAX}" },
+        .{ "exec echo x | cat 2>@1", "x" },
+        .{ "catch {exec echo >} m o; dict get $o -errorcode", "TCL OPERATION EXEC SYNTAX" },
+        .{ "catch {exec echo 2>} m o; dict get $o -errorcode", "TCL OPERATION EXEC SYNTAX" },
+        .{ "catch {open \"|\"} m o; dict get $o -errorcode", "TCL OPERATION EXEC PIPESYNTAX" },
+        .{ "catch {exec echo >@ nosuch} m o; dict get $o -errorcode", "TCL LOOKUP CHANNEL nosuch" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
+test "a child of exec gets the default SIGPIPE, as tclsh (#2599)" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.exec) | @backingInt(cap.channels));
+    it.hosts.exec = .{ .allow = &.{"sh"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    try tcl.fsroot.setHost(&it);
+    // The ztcl program ignores SIGPIPE for its own writes at startup
+    // (`sys.ignorePipeSignal`), so a test of the child must do the same.
+    tcl.sys.ignorePipeSignal();
+    // The child sends SIGPIPE to itself. Without the repair it keeps the
+    // ignored signal of the parent and exits 0. Tcl gives the child the
+    // default signal, so it dies.
+    try std.testing.expectEqualStrings("1 {child killed: write on pipe with no readers}", try it.str(try it.eval("list [catch {exec sh -c {kill -PIPE $$}} m] $m")));
+}

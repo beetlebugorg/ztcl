@@ -825,6 +825,13 @@ fn virtualStd(it: *Interp, name: []const u8) bool {
     return b != 0 and it.chans.table.get(name) == null and it.chans.std_closed & b == 0;
 }
 
+/// The error of `interp share` for a channel that `src` does not have.
+pub fn needChan(it: *Interp, src: *Interp, name: []const u8) Error!void {
+    const b = stdBit(name);
+    if (src.chans.table.contains(name) or (b != 0 and src.chans.std_closed & b == 0)) return;
+    return it.fail("can not find channel named \"{s}\"", .{name});
+}
+
 /// `interp share` and `interp transfer` of a channel: the interp `dst`
 /// gets the channel `name` of `src`. With `move`, `src` loses it. A
 /// standard channel that `src` has no entry for is only a bit.

@@ -1060,7 +1060,21 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // In host mode on Windows the native separator is `\`, as in
         // tclsh, and in a root with the path rules of Windows. In another
         // root the names are the names of a script.
-        if (!fsroot.winSyntax(it)) return .{ .str = p };
+        if (!fsroot.winSyntax(it)) {
+            // One separator for a run of them, and none at the end, as in tclsh.
+            var buf: std.ArrayList(u8) = .empty;
+            var prev = false;
+            for (p) |ch| {
+                if (ch == '/') {
+                    if (prev) continue;
+                    prev = true;
+                } else prev = false;
+                try buf.append(a, ch);
+            }
+            var native: []const u8 = buf.items;
+            if (native.len > 1 and native[native.len - 1] == '/') native = native[0 .. native.len - 1];
+            return .{ .str = native };
+        }
         const native = try a.dupe(u8, p);
         std.mem.replaceScalar(u8, native, '/', '\\');
         return .{ .str = native };
@@ -1102,7 +1116,11 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "system")) {
         if (args.len == 1 and vfs.isOursHere(it, try it.str(args[0]))) return value.newList(a, &.{ .{ .str = "zipfs" }, .{ .str = "zip" } });
         const name = if (args.len > 0) (try fsroot.hostFsName(it, try it.str(args[0]))) else null;
-        return value.newList(a, &.{ .{ .str = "native" }, .{ .str = name orelse "root" } });
+        if (name) |n| return value.newList(a, &.{ .{ .str = "native" }, .{ .str = n } });
+        // On POSIX a path of the host has one name, `native`, as in
+        // tclsh. In a root it has the name of the root.
+        if (it.fs.host) return .{ .str = "native" };
+        return value.newList(a, &.{ .{ .str = "native" }, .{ .str = "root" } });
     }
     if (eql(s, "channels")) {
         if (args.len > 1) return it.wrongArgs("file channels ?pattern?");
@@ -1607,7 +1625,9 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
         const rel = try join(a, base, lit);
         // In host mode the joined path is a host path already.
         const norm = (try fsroot.normal(it, if (it.fs.host) rel else try std.fmt.allocPrint(a, "/{s}", .{rel}))) orelse return;
-        switch (try fsroot.stat(it, norm)) {
+        // The last name of the literal run takes no stat that follows a
+        // link: a dangling symbolic link is a match, as in Tcl (io-32).
+        switch (try fsroot.lstat(it, norm)) {
             .ok => try globWalk(it, norm, try join(a, shown, lit), parts[k..], hidden, out),
             .err => {},
         }
@@ -1709,6 +1729,8 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         words.clearRetainingCapacity();
         try words.append(a, one);
     }
+    // An empty -directory names the current folder, as in Tcl (io-33).
+    const direff: ?[]const u8 = if (dir) |d| (if (d.len == 0) "." else d) else null;
     var results: std.ArrayList([]const u8) = .empty;
     for (words.items) |word| {
         var pats: std.ArrayList([]const u8) = .empty;
@@ -1743,7 +1765,7 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 } else try results.append(a, ".");
                 continue;
             }
-            const whole = if (dir) |d| try std.mem.concat(a, u8, &.{ d, "/", pat }) else pat;
+            const whole = if (direff) |d| try std.mem.concat(a, u8, &.{ d, "/", pat }) else pat;
             if (vfs.isOursHere(it, whole)) {
                 try vfs.glob(it, whole, &results);
             } else {
@@ -1779,7 +1801,7 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 }
                 const absolute = dir == null and !drive_rel and (drive != null or (pat.len > 0 and pat[0] == '/'));
                 const top: []const u8 = if (drive) |l| try std.fmt.allocPrint(a, "{s}/", .{l}) else "/";
-                const from = if (drive_rel) drive.? else if (absolute) top else (dir orelse ".");
+                const from = if (drive_rel) drive.? else if (absolute) top else (direff orelse ".");
                 // With -nocomplain a folder outside the root has no
                 // match, as a drive with no disk has none (winFCmd-17.1).
                 const base = (try fsroot.normal(it, from)) orelse if (nocomplain) continue else return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
@@ -1799,9 +1821,15 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
             if (slash) {
                 // Only folders, for a pattern with a wildcard at its end.
-                const last_meta = hasMeta(pat[(std.mem.lastIndexOfScalar(u8, pat, '/') orelse 0)..]);
+                const last = pat[(std.mem.lastIndexOfScalar(u8, pat, '/') orelse 0)..];
+                const last_meta = hasMeta(last);
+                // With a slash at its end, only a pattern that starts with a
+                // dot gives a hidden folder, also with -types hidden.
+                const dot_pat = last.len > 0 and last[0] == '.';
                 var keep = first;
                 for (results.items[first..]) |r| {
+                    const tail = tailOf(r);
+                    if (!dot_pat and std.mem.startsWith(u8, tail, ".")) continue;
                     if (last_meta) {
                         const st = (try statInfo(it, r)) orelse continue;
                         if (!fsroot.isDir(st.mode)) continue;

@@ -530,7 +530,7 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
         return memCmd(it, target, args[1..]);
     }
     const kind: Kind = switch (pick(&.{ "commands", "time" }, tw) orelse
-        return it.failCode("TCL LOOKUP INDEX {limit type}", "bad limit type \"{s}\": must be commands or time", .{tw})) {
+        return it.failWord("TCL LOOKUP INDEX {limit type}", tw, "bad limit type \"{s}\": must be commands or time", .{tw})) {
         0 => .commands,
         else => .time,
     };
