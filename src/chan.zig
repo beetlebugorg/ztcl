@@ -30,6 +30,7 @@ const Interp = interp.Interp;
 const Cmd = interp.Cmd;
 const Error = interp.Error;
 const sys = @import("sys.zig");
+const chanlimit = @import("chanlimit.zig");
 const serial = @import("serial.zig");
 const builtin = @import("builtin");
 const proc_ok = proc_mod.supported;
@@ -655,6 +656,9 @@ pub const State = struct {
     /// channel of the group has its own name, so a channel can move to
     /// another thread (`tchan.zig`).
     shared: ?*Counters = null,
+    /// The most open descriptors of this interpreter and of those below it
+    /// (`chanlimit.zig`), or null for no limit.
+    limit: ?usize = null,
 
     /// The name of a new channel. As in Tcl_CreateChannel (tclIO.c), a new
     /// channel takes the first empty slot of stdin, stdout, and stderr.
@@ -1790,6 +1794,8 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // A command pipeline needs the capability `exec`.
         if (it.capabilities & @backingInt(interp.Capability.exec) == 0) return it.fail("couldn't open \"{s}\": command pipelines are not available", .{path});
         if (comptime !proc_ok) return it.fail("couldn't open \"{s}\": exec is not available on this target", .{path});
+        // The ends of the channel, and the error output of the programs.
+        try chanlimit.room(it, @as(usize, 1) + @intFromBool(m.read) + @intFromBool(m.write), "couldn't open \"{s}\"", .{path});
         const v = try proc_mod.openPipeline(it, path[1..], m.read, m.write);
         if (m.binary) if (it.chans.table.get(try it.str(v))) |c| setBinary(c);
         return v;
@@ -1806,6 +1812,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try it.chans.table.put(a, name, c);
         return .{ .str = c.name };
     };
+    try chanlimit.room(it, 1, "couldn't open \"{s}\"", .{path});
     var perm: u32 = 0o666;
     // Host mode keeps the bits of set-user-ID, set-group-ID, and sticky, as
     // in Tcl. A script of a root folder makes no file with them.
@@ -2272,6 +2279,11 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
     var ran = false;
     if (c.kind == .server) {
         const conn = try @import("sock.zig").nextConn(it, c) orelse return false;
+        if (!chanlimit.has(it, 1)) {
+            // The peer sees the end of the connection, and the port goes on.
+            sys.close(conn.fd);
+            return false;
+        }
         const n = try adopt(it, "sock", conn.fd, true, true);
         n.kind = .socket;
         var text: std.ArrayList(u8) = .empty;
@@ -3669,7 +3681,12 @@ fn chanSub(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "pipe")) {
         // The space at the end is in the message of Tcl too.
         if (argv.len != 2) return it.wrongArgs("chan pipe ");
-        const fds = sys.pipe() orelse return it.fail("couldn't create pipe: chan pipe is not available on this system", .{});
+        try chanlimit.room(it, 2, "couldn't create pipe", .{});
+        const fds = sys.pipe() orelse {
+            // With pipes on the target, only a descriptor is missing.
+            if (comptime sys.supported and builtin.os.tag != .wasi) return sysError(it, .{ .name = "EMFILE", .text = "too many open files" }, "couldn't create pipe: ");
+            return it.fail("couldn't create pipe: chan pipe is not available on this system", .{});
+        };
         const r = try adopt(it, "file", fds[0], true, false);
         r.kind = .pipe;
         const w = try adopt(it, "file", fds[1], false, true);

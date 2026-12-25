@@ -524,11 +524,15 @@ fn optInt(it: *Interp, v: Value, get_int: bool) Error!?i64 {
 pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []const u8) Error!Value {
     if (args.len < 1) return it.wrongArgs(usage);
     const tw = try it.str(args[0]);
-    // The type `memory` is of ztcl. The error keeps the text of Tcl.
+    // The types `memory` and `channels` are of ztcl. The error keeps the text of Tcl.
     if (tw.len > 0 and std.mem.startsWith(u8, "memory", tw)) {
         if (target == it) return it.failCode("TCL OPERATION INTERP SELF", "limits on current interpreter inaccessible", .{});
         return memCmd(it, target, args[1..]);
     }
+    if (comptime @hasField(@TypeOf(target.chans), "limit")) if (tw.len > 1 and std.mem.startsWith(u8, "channels", tw)) {
+        if (target == it) return it.failCode("TCL OPERATION INTERP SELF", "limits on current interpreter inaccessible", .{});
+        return chanCmd(it, target, args[1..]);
+    };
     const kind: Kind = switch (pick(&.{ "commands", "time" }, tw) orelse
         return it.failCode("TCL LOOKUP INDEX {limit type}", "bad limit type \"{s}\": must be commands or time", .{tw})) {
         0 => .commands,
@@ -679,6 +683,22 @@ fn memCmd(it: *Interp, target: *Interp, opts: []const Value) Error!Value {
     }
     if (gran) |g| l.mem_gran = @intCast(@min(g, std.math.maxInt(u32)));
     if (cb) |s| try setHandler(it, target, &l.mem_cb, s);
+    return Value.empty;
+}
+
+/// `interp limit PATH channels ?-value N?` (`chanlimit.zig`).
+fn chanCmd(it: *Interp, target: *Interp, opts: []const Value) Error!Value {
+    if (opts.len > 0) {
+        const w = try it.str(opts[0]);
+        if (pick(&.{"-value"}, w) == null) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -value", .{w});
+    }
+    const now: Value = if (target.chans.limit) |n| .{ .int = @intCast(n) } else Value.empty;
+    if (opts.len == 0) return value.newList(it.alloc(), &.{ .{ .str = "-value" }, now });
+    if (opts.len == 1) return now;
+    if (opts.len > 2) return it.wrongArgs("interp limit path channels ?-value count?");
+    const n = try optInt(it, opts[1], false);
+    if (n) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "channel limit value must be at least 0", .{});
+    target.chans.limit = if (n) |x| std.math.cast(usize, x) orelse std.math.maxInt(u32) else null;
     return Value.empty;
 }
 

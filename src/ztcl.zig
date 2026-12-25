@@ -302,6 +302,7 @@ test {
     _ = @import("oom_tests.zig");
     _ = @import("typeset/pdf_tests.zig");
     _ = @import("chanheap_tests.zig");
+    _ = @import("chanlimit_tests.zig");
     _ = @import("chanreentry_tests.zig");
     _ = @import("proctmpl_tests.zig");
     _ = @import("chancompat_tests.zig");
