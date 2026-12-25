@@ -10,3 +10,4 @@
   - `info level 0` in a coroutine shows the word as written. `namespace eval ::` has a level of its own. `info vars a::*` in a namespace looks only below that namespace.
   - `fconfigure -blocking` takes `0`, `1`, and the boolean words, and no other number, and `-buffering` takes a prefix. `chan pop` and `close` call `drain` of a transform before `flush`. `seek` on a pipe says `invalid seek`.
   - `format`, `string is`, `encoding convertfrom utf-8`, and the messages of a bad number agree with Tcl for an empty word, a NaN, a long text, and a byte that starts no character.
+  - A text from C with an overlong or too large UTF-8 sequence counts each byte of it as one character, as in Tcl 9.1.
