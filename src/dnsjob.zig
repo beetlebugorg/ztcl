@@ -154,7 +154,8 @@ pub const Source = union(enum) {
 };
 
 /// Runs the queries of `src` for `host`, and adds the addresses to `out`.
-/// `owner` (`sock.lookupOwner`) is for the threads of the resolver of macOS.
+/// `owner` (`sock.lookupOwner`) is for the threads of the resolver of macOS
+/// and Android.
 pub fn look(owner: usize, a: std.mem.Allocator, src: *const Source, host: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!dns.Searched {
     switch (src.*) {
         .client => |*cl| return dns.run(a, &cl.conf, &cl.plan, timeout_ms, out) catch |e| switch (e) {
@@ -165,7 +166,7 @@ pub fn look(owner: usize, a: std.mem.Allocator, src: *const Source, host: []cons
             const v6: ?bool = if (only) |k| k == dns.type_aaaa else null;
             const r = if (comptime builtin.os.tag == .windows)
                 try sys.win.systemLookup(a, host, timeout_ms, v6, out)
-            else if (comptime builtin.os.tag.isDarwin())
+            else if (comptime dns.libc_resolver)
                 try @import("sys_darwin_dns.zig").systemLookup(owner, a, host, timeout_ms, v6, out)
             else
                 return .{ .result = .no_server };

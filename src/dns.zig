@@ -1,6 +1,6 @@
 //! The DNS client of `socket` (ztcl#1279): the A and AAAA records of a
 //! name, from the name servers of the system, over UDP. Linux uses it.
-//! Windows (`sys_windows.systemLookup`), macOS, and iOS
+//! Windows (`sys_windows.systemLookup`), macOS, iOS, and Android
 //! (`sys_darwin_dns.zig`) use the resolver of the system, and this
 //! client only for the servers of the embedder (`Interp.hosts.dns_servers`).
 //!
@@ -53,6 +53,12 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+
+/// True where the lookups of `socket` go to `getaddrinfo` of libc, in
+/// `sys_darwin_dns.zig`: macOS, iOS, and Android with libc. It lives here
+/// so that a check of it on another system leaves that file (and its
+/// tests) out of the build.
+pub const libc_resolver = builtin.os.tag.isDarwin() or (builtin.abi.isAndroid() and builtin.link_libc);
 const sys = @import("sys.zig");
 
 pub const type_a: u16 = 1;
