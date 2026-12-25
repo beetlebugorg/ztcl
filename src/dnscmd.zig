@@ -152,6 +152,8 @@ fn cmdQuery(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
     if (!eql(how, "block") and countWaiting(it) >= max_waiting) return it.failCode("ZTCL LIMIT LOOKUPS", "couldn't resolve \"{s}\": an interpreter has at most {d} lookups that wait", .{ name, max_waiting });
 
+    if (!eql(how, "block")) try @import("chanlimit.zig").room(it, 2, "couldn't resolve \"{s}\"", .{name});
+
     var found: std.ArrayList(sys.Addr) = .empty;
     const src = try plan(it, name, only, &found);
     const host = if (src != null and src.? == .system and it.hosts.net == .allow) try std.fmt.allocPrint(it.alloc(), "{s}.", .{sock.undot(name)}) else name;

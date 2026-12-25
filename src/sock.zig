@@ -24,6 +24,7 @@ const builtin = @import("builtin");
 const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
+const chanlimit = @import("chanlimit.zig");
 const event = @import("event.zig");
 const sys = @import("sys.zig");
 const dns = @import("dns.zig");
@@ -815,6 +816,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try binds.append(a, .{});
             try binds.append(a, .{ .v6 = true });
         }
+        try chanlimit.room(it, binds.items.len, "couldn't open socket", .{});
         var first: ?*chan.Channel = null;
         var failure: ?sys.Fail = null;
         var bound_port = p;
@@ -864,6 +866,8 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         local.port = if (mine) |x| x.port else 0;
         mine = local;
     }
+    // A lookup of -async has a pipe with two ends.
+    try chanlimit.room(it, if (is_async) 2 else 1, "couldn't open socket", .{});
     if (is_async) if (try startAsync(it, host, p, mine, my_addr != null)) |v| return v;
     const targets = try allowed(it, host, p, "host");
     var failure: ?sys.Fail = null;

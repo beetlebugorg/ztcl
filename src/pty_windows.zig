@@ -334,7 +334,11 @@ fn statusValue(it: *Interp, c: *chan.Channel) Error!Value {
 fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(usage);
     const sub = try it.str(argv[1]);
-    if (std.mem.eql(u8, sub, "spawn")) return spawn(it, argv);
+    if (std.mem.eql(u8, sub, "spawn")) {
+        // A pseudo console of Windows has two ends.
+        try @import("chanlimit.zig").room(it, 2, "couldn't open a pty", .{});
+        return spawn(it, argv);
+    }
     if (std.mem.eql(u8, sub, "resize")) {
         if (argv.len != 5) return it.wrongArgs("ztcl::pty resize channel cols rows");
         const c = try ptyChan(it, argv[2]);
