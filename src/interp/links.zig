@@ -168,7 +168,16 @@ pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
     it.dropElem();
     const name, const idx = splitName(full);
     const cell = try it.findVar(it.frame, name, false) orelse return false;
-    if (cell.v == .traced) return trace.unset(it, cell, name, idx);
+    if (cell.v == .traced) {
+        // A trace that runs on the variable can unset it, and the command
+        // that started the trace uses the cell after it.
+        const busy = cell.v.traced.busy != null;
+        const existed = try trace.unset(it, cell, name, idx);
+        // The entry goes too, but not when an unset trace set the variable
+        // again or put a trace on it.
+        if (idx == null and !busy and cell.v == .undef) try forget(it, name, cell);
+        return existed;
+    }
     if (cell.v == .elem) {
         const e = cell.v.elem;
         if (e.array.v == .traced) {
@@ -185,11 +194,16 @@ pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
     if (cell.v == .undef) return false;
     if (cell.v == .arr) it.arrayGone(cell);
     cell.v = .undef;
-    // A declared variable that `unset` removes is no longer declared.
+    try forget(it, name, cell);
+    return true;
+}
+
+/// A declared variable that `unset` removes is no longer declared, and its
+/// entry goes (`dropGlobal`).
+fn forget(it: *Interp, name: []const u8, cell: *Var) Error!void {
     _ = it.declared.swapRemove(name);
     if (it.ns.len > 0) _ = it.declared.swapRemove(try it.qualify(name));
     try it.dropGlobal(name, cell);
-    return true;
 }
 
 pub fn elemValue(it: *Interp, e: *ElemLink) Error!?Value {
