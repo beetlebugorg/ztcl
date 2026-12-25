@@ -31,7 +31,7 @@ ztcl --allow file,channels,package,socket,event,clock script.tcl
 | `-redirects` | 10 | The most redirects. |
 | `-headers` | none | A list of names and values of request headers. |
 | `-idle` | 60,000 | The most milliseconds with no new byte of the reply, and the most milliseconds of the connect and the TLS handshake. 0 is no limit. A line of the header or of a chunk size counts as new bytes only when it is whole. A reply that goes on has no limit of this option. |
-| `-timeout` | 0 | The most milliseconds of each request: the connect, the TLS handshake, and the reply. 0 is no limit. The lookup of a host name for `https` has the limit of the resolver. The option needs the capability `clock`. |
+| `-timeout` | 0 | The most milliseconds of each request: the connect, the TLS handshake, and the reply. 0 is no limit. The lookup of a host name for `https` has the limit of the resolver. The option needs the capability `clock`. With no limit, a server that sends one byte at a time holds the script for as long as it likes: give `-timeout` for a server that you do not control. |
 
 - Each redirect opens its connection under the network policy of the interpreter, as the first request does. A server of the allowlist cannot send the script to another host.
 - A redirect to a URL that is not `http` or `https`, or from `https` to `http`, is an error.
