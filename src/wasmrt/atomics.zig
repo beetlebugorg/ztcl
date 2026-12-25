@@ -117,7 +117,7 @@ fn Uint(comptime n: u8) type {
 
 /// Runs the instruction `ins` of `op.fe` on the stack and gives the new
 /// `sp`.
-pub fn run(inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!usize {
+pub fn run(s: *exec.Store, inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!usize {
     var sp = sp_in;
     const sub = ins.op - op.fe;
     if (sub == 0x03) {
@@ -138,7 +138,7 @@ pub fn run(inst: *exec.Instance, st: [*]u64, sp_in: usize, ins: Ins) exec.Error!
             const p = try at(m, st[sp - 1], ins.b, n);
             if (!m.shared) return error.ExpectedShared;
             const want = if (n == 4) st[sp] & 0xffff_ffff else st[sp];
-            st[sp - 1] = wait(p, n, want, @bitCast(st[sp + 1]));
+            st[sp - 1] = try wait(s, p, n, want, @bitCast(st[sp + 1]));
         },
         inline 0x10...0x4e => |c| {
             const n = comptime width(c);
@@ -201,7 +201,7 @@ var waiters: ?*Waiter = null;
 /// `timeout` nanoseconds, or with no end when it is negative. Gives 0
 /// when a notify woke it, 1 when the value differs, and 2 at the end of
 /// the time.
-fn wait(p: [*]u8, n: u8, want: u64, timeout: i64) u64 {
+fn wait(s: *exec.Store, p: [*]u8, n: u8, want: u64, timeout: i64) exec.Error!u64 {
     lock.lock();
     defer lock.unlock();
     const now: u64 = if (n == 4)
@@ -216,7 +216,13 @@ fn wait(p: [*]u8, n: u8, want: u64, timeout: i64) u64 {
     while (tail.*) |x| tail = &x.next;
     tail.* = &w;
     const end: ?i96 = if (timeout < 0) null else thread.nowNs() + timeout;
+    var stop = false;
     while (!w.woken) {
+        // Asks as a loop does, so the stop of a call reaches a wait too.
+        if (s.more_units) |h| if (h.give(h.ctx) == 0) {
+            stop = true;
+            break;
+        };
         var ns: u64 = thread.slice_ns;
         if (end) |e| {
             const left = e - thread.nowNs();
@@ -232,6 +238,7 @@ fn wait(p: [*]u8, n: u8, want: u64, timeout: i64) u64 {
         link.* = x.next;
         break;
     };
+    if (stop) return error.ComputeLimit;
     return 2;
 }
 

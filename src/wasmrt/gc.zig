@@ -103,6 +103,7 @@ pub fn liveIndex(s: *const Store, w: u64) ?u32 {
 
 pub fn newObj(s: *Store, t: *const FuncType, nslots: usize, len: u32) Error!u64 {
     const bytes = bytesOf(nslots);
+    try s.bulk(bytes);
     if (s.gc_new >= @max(gc_min, s.gc_live)) try collectCharged(s);
     if (s.grow_hook) |h| if (!h.fits(h.ctx, bytes)) {
         try collectCharged(s);

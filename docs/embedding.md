@@ -331,3 +331,32 @@ bindgen writes `include/ztcl.h` and both bindings from the model of the API, `sr
 The result pointer is valid until the next `ztcl_eval`. The build reclaims memory while a script runs. A long loop in a native command other than `catch`, `try`, `eval`, `uplevel`, `apply`, `namespace eval`, or a method, for example the body of `lmap`, holds its garbage until that command ends. The memory limit still stops it.
 
 [WebAssembly](webassembly.md) has the JS module `web/ztcl.mjs` and examples for the browser and Node.js. `tests/web/wasm-smoke.tcl` is a minimal example of the raw exports in a browser. `tests/web/wasm-mem.mjs` checks the memory in Node.js or in a browser.
+
+### Run modules in Zig, with no script
+
+A program that needs no Tcl takes the engine alone. It is the module `wasm` of the package, and it brings no file system, no WASI, and no script commands: the program gives each import itself.
+
+```zig
+// build.zig
+exe.root_module.addImport("wasm", dep.module("wasm"));
+```
+
+```zig
+const wasm = @import("wasm");
+
+var diag: wasm.Diag = .{};
+const m = try wasm.decode(gpa, bytes, &diag); // the text of an error is in diag.msg
+defer m.deinit();
+var store: wasm.Store = .init(gpa);
+store.fixUnits();
+defer store.deinit();
+const log = try store.addHost(m.types[m.imports[0].desc.func], .{ .ctx = null, .call = hostLog });
+const inst = try store.instantiate(m, &.{.{ .func = log }});
+var result: [1]u64 = undefined; // one slot of 64 bits for each value
+try store.invoke(inst.exportOf("run").?.func, &.{7}, &result);
+```
+
+- **The memory:** `Store.grow_hook` gets a function that is asked before each new memory or table and before each growth of a memory, a table, or the stack. It gets the bytes that come on top, so the program keeps the sum. With `false`, `memory.grow` gives -1. The bytes of a memory with guard pages do not come from the allocator: set `GrowHook.charge` too, which counts them.
+- **The decode:** `decode` asks no hook. Give it an allocator with a limit, and check the length of the file before, when the module is not your own.
+- **A module that does not come back:** `Store.more_units` gets a function that gives the next part of the compute units, or 0 to end the call with `error.ComputeLimit`. Set `Store.units.*` to 0 first, so that the first call asks too. The function can read a flag that another thread sets, so a loop that calls nothing ends as well, and so does `memory.atomic.wait32` or `wait64`, which asks each 50 ms. A store with `more_units` interprets, and does not use the JIT.
+- **Threads:** one thread at a time uses a store and its instances.
