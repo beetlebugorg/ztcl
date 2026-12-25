@@ -276,6 +276,14 @@ pub const GrowHook = struct {
     charge: ?*const fn (ctx: ?*anyopaque, len: usize, add: bool) bool = null,
 };
 
+/// Gives a call that runs its compute units in parts. So a program looks from
+/// time to time if the call may go on, also when a loop calls nothing.
+pub const MoreUnits = struct {
+    ctx: ?*anyopaque,
+    /// The next units, or 0 to end the call with `error.ComputeLimit`.
+    give: *const fn (ctx: ?*anyopaque) u64,
+};
+
 pub const Store = struct {
     gpa: Allocator,
     funcs: std.ArrayList(FuncInst) = .empty,
@@ -286,6 +294,9 @@ pub const Store = struct {
     /// The compute units left.
     units: *u64,
     own_units: u64 = std.math.maxInt(u64),
+    /// Asked for more compute units when none are left. Only the interpreter
+    /// asks, so a store with it does not use the JIT.
+    more_units: ?MoreUnits = null,
     grow_hook: ?GrowHook = null,
     exit_code: u32 = 0,
     /// The structs and arrays of the GC types (`gc.zig`).
@@ -484,17 +495,25 @@ pub const Store = struct {
     }
 
     fn tick(s: *Store) Trap!void {
-        if (s.units.* == 0) return error.ComputeLimit;
+        if (s.units.* == 0) try s.moreUnits();
         s.units.* -= 1;
+    }
+
+    fn moreUnits(s: *Store) Trap!void {
+        @branchHint(.cold);
+        const h = s.more_units orelse return error.ComputeLimit;
+        s.units.* = h.give(h.ctx);
+        if (s.units.* == 0) return error.ComputeLimit;
     }
 
     /// Uses one compute unit for each 4,096 items of a bulk instruction.
     pub fn bulk(s: *Store, n: u64) Trap!void {
-        const units = n / 4096;
+        var units = n / 4096;
         if (units == 0) return;
-        if (s.units.* < units) {
+        while (s.units.* < units) {
+            units -= s.units.*;
             s.units.* = 0;
-            return error.ComputeLimit;
+            try s.moreUnits();
         }
         s.units.* -= units;
     }
@@ -1311,7 +1330,7 @@ fn run(s: *Store, addr: u32) Error!void {
         const fi = &s.funcs.items[addr];
         const w = fi.kind.wasm;
         if (w.inst.dead) return error.InstanceDeleted;
-        if (jit.supported and s.jit_on) {
+        if (jit.supported and s.jit_on and s.more_units == null) {
             if (try jitCode(w.inst.module)) |c| if (jit.fits(c, w.inst)) {
                 const idx = (@intFromPtr(w.func) - @intFromPtr(w.inst.module.funcs.ptr)) / @sizeOf(mod.Func);
                 return jit.run(s, c, w.inst, idx);
