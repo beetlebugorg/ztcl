@@ -75,6 +75,7 @@ fn toF(n: Value) f64 {
         .int => |i| @floatFromInt(i),
         .double => |d| d,
         .str => |s| std.fmt.parseFloat(f64, s) catch if (s.len > 0 and s[0] == '-') -std.math.inf(f64) else std.math.inf(f64),
+        .big => |b| b.toDouble(),
         else => unreachable,
     };
 }

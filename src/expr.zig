@@ -579,7 +579,13 @@ pub fn truthy(it: *Interp, v: Value) Error!bool {
     };
 }
 
-/// The number of a value: an `int`, a `double`, or big integer text.
+/// True for a number that `numberOf` gives as an integer above 64 bits:
+/// its text, or its binary form.
+pub fn isBig(n: Value) bool {
+    return n == .str or n == .big;
+}
+
+/// The number of a value: an `int`, a `double`, or a big integer.
 /// Null when the value is not a number.
 pub fn numberOf(it: *Interp, v: Value) Error!?Value {
     var cur = v;
@@ -595,7 +601,7 @@ pub fn numberOf(it: *Interp, v: Value) Error!?Value {
         cur = .{ .str = d };
     }
     switch (cur) {
-        .int, .double => return cur,
+        .int, .double, .big => return cur,
         .str => |s| {
             if (value.parseIntStrict(s)) |i| return .{ .int = i };
             if (bigint.isIntegerText(s)) {
@@ -776,6 +782,7 @@ pub fn toF(v: Value) f64 {
         .int => |i| @floatFromInt(i),
         .double => |d| d,
         .str => |s| std.fmt.parseFloat(f64, s) catch std.math.inf(f64),
+        .big => |b| b.toDouble(),
         else => unreachable,
     };
 }
@@ -1032,7 +1039,7 @@ pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
             var order: std.math.Order = undefined;
             if (nx != null and ny != null) {
                 if (nx.? == .int and ny.? == .int) return intOp(it, op, nx.?.int, ny.?.int);
-                if (nx.? == .str or ny.? == .str) {
+                if (isBig(nx.?) or isBig(ny.?)) {
                     order = try bigint.compare(it, nx.?, ny.?) orelse return b2v(op == .ne);
                 } else {
                     order = floatOrder(nx.?, ny.?) orelse return b2v(op == .ne);
@@ -1094,7 +1101,7 @@ fn toEntier(it: *Interp, x: Value) Error!Value {
 /// The order of two numbers, or null when one is NaN.
 fn orderOf(it: *Interp, x: Value, y: Value) Error!?std.math.Order {
     if (x == .int and y == .int) return std.math.order(x.int, y.int);
-    if (x == .str or y == .str) return bigint.compare(it, x, y);
+    if (isBig(x) or isBig(y)) return bigint.compare(it, x, y);
     return floatOrder(x, y);
 }
 

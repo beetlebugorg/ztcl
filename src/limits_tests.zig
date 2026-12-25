@@ -242,6 +242,41 @@ test "the list parse cache keeps each read correct" {
     try std.testing.expectEqualStrings("y", try evalStr(&it, "lindex $s 59"));
 }
 
+test "a long integer lives through compact, and its memory counts (ztcl#2643)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 100_000_000;
+    // One with its text, and one without it.
+    _ = try it.eval("set a [expr {(1 << 3000) - 1}]; set l [list $a [expr {-$a}]]; string length $a");
+    try it.compact(&.{}, .{});
+    try std.testing.expectEqualStrings("1 0 904 905", try evalStr(&it, "list [expr {$a == (1 << 3000) - 1}] [expr {[lindex $l 0] + [lindex $l 1]}] [string length $a] [string length [lindex $l 1]]"));
+    // A list of them reaches the memory limit.
+    _ = try it.eval("set big [expr {1 << 1000000}]; set r {}");
+    it.mem_limit = it.memUsed() + (4 << 20);
+    try std.testing.expectError(error.TclError, it.eval("for {set i 0} {$i < 1000} {incr i} {lappend r [expr {$big + $i}]}"));
+    it.mem_limit = std.math.maxInt(usize);
+}
+
+test "a list with one long integer many times makes its text once (ztcl#2643)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set b [expr {1 << 200000}]; set l [lrepeat 1000 $b]; set n [list $b [list $b $b]]");
+    const b = (try it.eval("set b")).big;
+    try std.testing.expect(b.str == null);
+    // 1,000 texts of 60,206 digits would take minutes, with no step paid.
+    it.compute_limit = 1_000_000;
+    try std.testing.expectEqualStrings("180618", try evalStr(&it, "string length [string map {\" \" {} \\{ {} \\} {}} $n]"));
+    const text = b.str.?;
+    try std.testing.expectEqualStrings("60206999", try evalStr(&it, "string length $l"));
+    try std.testing.expect(b.str.?.ptr == text.ptr);
+    // `compact` keeps it one integer.
+    try it.compact(&.{}, .{});
+    const l = (try it.eval("set l")).list.items();
+    try std.testing.expect(l[0].big == l[999].big);
+}
+
 test "compact keeps the commands and returns the memory" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
