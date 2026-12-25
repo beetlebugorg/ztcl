@@ -228,3 +228,36 @@ test "regexp: a repeat with no text has no pass, so its groups are unset" {
     )));
     try std.testing.expectEqualStrings("{0 -1} {0 -1} {-1 -1}", try it.str(try it.eval("regexp -indices -inline {^((c?)*)$} {}")));
 }
+
+test "lsearch, switch, regexp, and regsub read their options as tclsh 8.6 (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const must = "must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, or -subindices";
+    const cases = [_][2][]const u8{
+        // lsearch takes a unique prefix, and says ambiguous for more than one.
+        .{ "lsearch -regex {a b} a", "0" },
+        .{ "lsearch -noc {a b} a", "0" },
+        .{ "lsearch -r {a b} a", "ambiguous option \"-r\": " ++ must },
+        .{ "lsearch - {a b} a", "ambiguous option \"-\": " ++ must },
+        // switch too, for an empty prefix.
+        .{ "switch - a a A", "ambiguous option \"-\": must be -exact, -glob, -indexvar, -matchvar, -nocase, -regexp, or --" },
+        // regexp -about wants the pattern and reads no more.
+        .{ "regexp -about {a} a", "0 {}" },
+        .{ "regexp -about {a} a extra", "0 {}" },
+        // regexp and regsub read the index of -start while they read the
+        // options, before the pattern and before the count of the words.
+        .{ "regexp -start 1.5 {(a} aaa", "bad index \"1.5\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "regexp -start 1.5", "bad index \"1.5\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "regsub -start 1.5 {(a} aaa X", "bad index \"1.5\": must be integer?[+-]integer? or end?[+-]integer?" },
+        // lsearch compiles the pattern before it reads the list or -start.
+        .{ "lsearch -regexp -start 9 {a} {(}", "couldn't compile regular expression pattern: parentheses () not balanced" },
+        .{ "lsearch -regexp -start 1.5 {a} {(}", "couldn't compile regular expression pattern: parentheses () not balanced" },
+        .{ "lsearch -regexp -index 1 {a} {(}", "couldn't compile regular expression pattern: parentheses () not balanced" },
+    };
+    for (cases) |c| {
+        var buf: [512]u8 = undefined;
+        const script = try std.fmt.bufPrint(&buf, "catch {{{s}}} r; set r", .{c[0]});
+        try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
+    }
+}

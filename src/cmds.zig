@@ -803,7 +803,7 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const names9 = [_][]const u8{ "-exact", "-glob", "-indexvar", "-integer", "-matchvar", "-nocase", "-regexp" };
         const names: []const []const u8 = if (t9) &names9 else &names8;
         for (names) |n| {
-            if (s.len > 1 and std.mem.startsWith(u8, n, s)) {
+            if (s.len > 0 and std.mem.startsWith(u8, n, s)) {
                 opt = n;
                 hits += 1;
             }

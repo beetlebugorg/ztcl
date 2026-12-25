@@ -158,6 +158,10 @@ pub fn modeValue(it: *Interp, v: Value) Error!Value {
 /// number, with the error of Tcl for any other value.
 pub fn real(it: *Interp, v: Value) Error!f64 {
     const expr = @import("../expr.zig");
-    const n = try expr.numberOf(it, v) orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try it.gotText(v)});
+    const n = try expr.numberOf(it, v) orelse {
+        // tclsh 8.6 adds a hint for a text such as 08.
+        const hint = if (!it.tcl9() and @import("../scalar.zig").looksOctal(value.trimSpace(try it.str(v)))) " (looks like invalid octal number)" else "";
+        return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}{s}", .{ try it.gotText(v), hint });
+    };
     return expr.toF(n);
 }
