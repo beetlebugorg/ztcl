@@ -584,3 +584,40 @@ test "the mark of variable goes with its namespace (ztcl#2644)" {
         .{ "oo::class create D {constructor {} {variable w}}; D create o; set n [info object namespace o]; o destroy; namespace eval $n {}; look ${n}::w; info vars ${n}::w", "" },
     });
 }
+
+// The errorCode of the info and try lookups, and the words of `return`,
+// as tclsh 8.6.16 gives them. Each case fails before the change that
+// added the errorCode (or fixed the result of `return`).
+test "the errorCode of info and try, and the words of return, match Tcl 8.6" {
+    try expectAs(.v8_6, "", &.{
+        .{ "list [catch {info body set} m] $m $::errorCode", "1 {\"set\" isn't a procedure} {TCL LOOKUP PROCEDURE set}" },
+        .{ "list [catch {info args set} m] $m $::errorCode", "1 {\"set\" isn't a procedure} {TCL LOOKUP PROCEDURE set}" },
+        .{ "list [catch {info default set a v} m] $m $::errorCode", "1 {\"set\" isn't a procedure} {TCL LOOKUP PROCEDURE set}" },
+        .{ "list [catch {info level 99} m] $m $::errorCode", "1 {bad level \"99\"} {TCL LOOKUP STACK_LEVEL 99}" },
+        .{ "list [catch {info level -1} m] $m $::errorCode", "1 {bad level \"-1\"} {TCL LOOKUP STACK_LEVEL -1}" },
+        .{ "list [catch {try {expr 1} on error {m}} m] $m $::errorCode", "1 {wrong # args to on clause: must be \"... on code variableList script\"} {TCL OPERATION TRY ON ARGUMENT}" },
+        .{ "list [catch {try {expr 1} trap X} m] $m $::errorCode", "1 {wrong # args to trap clause: must be \"... trap pattern variableList script\"} {TCL OPERATION TRY TRAP ARGUMENT}" },
+        .{ "list [catch {try {expr 1} finally} m] $m $::errorCode", "1 {wrong # args to finally clause: must be \"... finally script\"} {TCL OPERATION TRY FINALLY ARGUMENT}" },
+        // `return` takes the last word as its result when the count of
+        // words is even, and the empty string otherwise.
+        .{ "proc p {} {return a b c}; p", "c" },
+        .{ "proc p {} {return a b c d}; p", "" },
+        .{ "proc p {} {return a b}; p", "" },
+        .{ "proc p {} {return a}; p", "a" },
+        // Tcl reads the clauses of `try` in order: a word that is not
+        // on, trap, or finally is a bad handler type, a finally that is
+        // not last is an error, and a variableList of more than two
+        // words is accepted at 8.6.
+        .{ "list [catch {try {expr 1} garbage} m] $m $::errorCode", "1 {bad handler type \"garbage\": must be finally, on, or trap} {TCL LOOKUP INDEX {handler type} garbage}" },
+        .{ "list [catch {try {expr 1} finally a b} m] $m $::errorCode", "1 {finally clause must be last} {TCL OPERATION TRY FINALLY NONTERMINAL}" },
+        .{ "list [catch {try {expr 1} on error {m} {set m} no} m] $m $::errorCode", "1 {bad handler type \"no\": must be finally, on, or trap} {TCL LOOKUP INDEX {handler type} no}" },
+        .{ "list [catch {try {expr 1} finally {set x} on ok {v} {set v}} m] $m $::errorCode", "1 {finally clause must be last} {TCL OPERATION TRY FINALLY NONTERMINAL}" },
+        .{ "catch {try {error e} on error {a b c} {}} m; set m", "" },
+        // A read of the absent names errorCode and errorInfo, plain or with
+        // a leading ::, is TCL READ VARNAME; any other name is a lookup.
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set errorCode} m] $m $::errorCode", "1 {can't read \"errorCode\": no such variable} {TCL READ VARNAME}" },
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set ::errorInfo} m] $m $::errorCode", "1 {can't read \"::errorInfo\": no such variable} {TCL READ VARNAME}" },
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set ::n::errorCode} m] $m $::errorCode", "1 {can't read \"::n::errorCode\": no such variable} {TCL LOOKUP VARNAME ::n::errorCode}" },
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set errorCodeX} m] $m $::errorCode", "1 {can't read \"errorCodeX\": no such variable} {TCL LOOKUP VARNAME errorCodeX}" },
+    });
+}

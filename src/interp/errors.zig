@@ -101,12 +101,15 @@ pub fn failWords(it: *Interp, code: []const []const u8, comptime fmt: []const u8
 /// of Tcl. Tcl gives `TCL READ VARNAME` for a variable that it found,
 /// and a local variable of a proc is always found. A lookup that
 /// finds no variable gives `TCL LOOKUP VARNAME NAME`, with no NAME
-/// for a local name of a proc.
+/// for a local name of a proc. The names `errorCode` and `errorInfo`,
+/// plain or with a leading `::`, are always found (Tcl 8.6 and 9.1).
 pub fn readFail(it: *Interp, kind: ReadFail, name: []const u8, comptime fmt: []const u8, args: anytype) Error {
     const a = it.alloc();
     const local = it.frame != &it.global and it.frame.ns == null and std.mem.indexOf(u8, name, "::") == null;
+    const bare = if (std.mem.startsWith(u8, name, "::")) name[2..] else name;
+    const special = kind == .lookup and (std.mem.eql(u8, bare, "errorCode") or std.mem.eql(u8, bare, "errorInfo"));
     it.result = .{ .str = try std.fmt.allocPrint(a, fmt, args) };
-    const read = kind == .read or (kind == .lookup and local);
+    const read = kind == .read or (kind == .lookup and (local or special));
     if (read) {
         it.err.code = .{ .str = "TCL READ VARNAME" };
     } else if (local) {

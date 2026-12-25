@@ -954,7 +954,7 @@ fn parseVarOps(it: *Interp, v: Value) Error!u8 {
             ops |= op_unset;
         } else if (eql(s, "array")) {
             ops |= op_array;
-        } else return it.failCode("TCL LOOKUP INDEX operation", "bad operation \"{s}\": must be array, read, unset, or write", .{s});
+        } else return it.failWord("TCL LOOKUP INDEX operation", s, "bad operation \"{s}\": must be array, read, unset, or write", .{s});
     }
     return ops;
 }
@@ -1175,7 +1175,7 @@ fn varAdd(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: ?[]const u8) 
             .traced => |x| x.inner == .val,
             else => false,
         };
-        if (scalar) return it.fail("can't trace \"{s}\": variable isn't array", .{name});
+        if (scalar) return it.failWord("TCL LOOKUP VARNAME", Interp.splitName(name)[0], "can't trace \"{s}\": variable isn't array", .{name});
     }
     const t = try tracedOf(it, target.cell);
     if (target.idx != null and t.inner == .undef) t.inner = .{ .arr = try interp.newArray(it.alloc()) };
@@ -1224,7 +1224,7 @@ pub fn addFlag(it: *Interp, name: []const u8, flag: *Flag) Error!void {
                 .traced => |t| t.inner == .val,
                 else => false,
             };
-            if (scalar) return it.fail("can't trace \"{s}\": variable isn't array", .{name});
+            if (scalar) return it.failWord("TCL LOOKUP VARNAME", base, "can't trace \"{s}\": variable isn't array", .{name});
         }
     }
     const target = (try targetOf(it, name, true)).?;
@@ -1300,7 +1300,7 @@ fn parseCmdOps(it: *Interp, v: Value) Error!u8 {
             ops |= 1;
         } else if (eql(s, "delete")) {
             ops |= 2;
-        } else return it.failCode("TCL LOOKUP INDEX operation", "bad operation \"{s}\": must be delete or rename", .{s});
+        } else return it.failWord("TCL LOOKUP INDEX operation", s, "bad operation \"{s}\": must be delete or rename", .{s});
     }
     return ops;
 }
@@ -1319,7 +1319,7 @@ fn parseExecOps(it: *Interp, v: Value) Error!u8 {
             ops |= 4;
         } else if (eql(s, "leavestep")) {
             ops |= 8;
-        } else return it.failCode("TCL LOOKUP INDEX operation", "bad operation \"{s}\": must be enter, leave, enterstep, or leavestep", .{s});
+        } else return it.failWord("TCL LOOKUP INDEX operation", s, "bad operation \"{s}\": must be enter, leave, enterstep, or leavestep", .{s});
     }
     return ops;
 }
@@ -1623,7 +1623,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (std.mem.startsWith(u8, f_name, type_word)) kind = @fromBackingInt(@intCast(f_value));
         }
     }
-    const k = kind orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be execution, command, or variable", .{type_word});
+    const k = kind orelse return it.failWord("TCL LOOKUP INDEX option", type_word, "bad option \"{s}\": must be execution, command, or variable", .{type_word});
     if (op == .info) {
         if (argv.len != 4) {
             return switch (k) {

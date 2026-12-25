@@ -496,7 +496,7 @@ pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
         return it.failWords(&.{ "TCL", "WRITE", "VARNAME" }, "can't set \"{s}\": upvar refers to {s}", .{ full, what });
     }
     if (cell.v == .elem) {
-        if (idx != null) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full});
+        if (idx != null) return it.readFail(.lookup_elem, name, "can't set \"{s}\": variable isn't array", .{full});
         return it.writeElemLink(cell.v.elem, v, name);
     }
     if (idx) |i| {
@@ -506,7 +506,7 @@ pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
                 cell.v = .{ .arr = m };
             },
             .arr => {},
-            else => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full}),
+            else => return it.readFail(.lookup_elem, name, "can't set \"{s}\": variable isn't array", .{full}),
         }
         return I.setElem(cell.v.arr, it.alloc(), i, v);
     }

@@ -138,6 +138,26 @@ test "vars: uplevel levels, return -options, upvar, unset --, and array set foll
     );
 }
 
+test "the errorCode of a set of an element of a scalar follows tclsh 8.6.16 (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\set z 1
+        \\lappend r [catch {set z(1) 9} m] $m $::errorCode
+        \\proc p {} {set z 1; set z(1) 9}
+        \\lappend r [catch {p} m] $m $::errorCode
+        \\set x 0
+        \\proc q {} {upvar 1 x arr; set arr(k) 9}
+        \\lappend r [catch {q} m] $m $::errorCode
+    ));
+    try std.testing.expectEqualStrings(
+        "1 {can't set \"z(1)\": variable isn't array} {TCL LOOKUP VARNAME z} 1 {can't set \"z(1)\": variable isn't array} {TCL LOOKUP VARNAME} 1 {can't set \"arr(k)\": variable isn't array} {TCL LOOKUP VARNAME}",
+        got,
+    );
+}
+
 test "a name with three leading colons is the global variable without the first colon" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
