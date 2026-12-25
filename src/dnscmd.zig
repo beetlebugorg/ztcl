@@ -158,7 +158,10 @@ fn cmdQuery(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const block = eql(how, "block");
     const started = blk: {
         if (src) |s| {
-            if (!block) if (dnsjob.start(sock.lookupOwner(it), host, s, timeout_ms, 0, null, false)) |x| break :blk x;
+            if (!block) {
+                const x = dnsjob.start(sock.lookupOwner(it), host, s, timeout_ms, 0, null, false) catch break :blk null;
+                if (x) |v| break :blk v;
+            }
             // No thread: the lookup runs in the call.
             const r = try dnsjob.look(sock.lookupOwner(it), it.alloc(), &s, host, timeout_ms, &found);
             if (block) return give(it, try outcome(it, name, r.result, found.items, only));
@@ -171,7 +174,7 @@ fn cmdQuery(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The channel takes the job and the pipe.
     const c = chan.adoptHidden(it, started.fd) catch |e| {
         sys.close(started.fd);
-        started.job.release();
+        started.job.abandon();
         return e;
     };
     c.dns_job = started.job;
