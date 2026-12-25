@@ -189,7 +189,7 @@ dev::sub check run {
     }
     foreach n $run {dev::events::emit plan $n [dict get $::dev::check::checks $n area]}
     if {[llength $later]} {
-        dev::events::emit note "" "later: the hourly run of main runs [join $later {, }]"
+        dev::events::emit note "" "later: the nightly run of main runs [join $later {, }]"
     }
     set capWords ""
     if {$cap ne "none" && $::tcl_platform(os) eq "Linux"} {
