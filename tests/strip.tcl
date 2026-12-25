@@ -50,7 +50,7 @@ put dropped.tcl "catch {regexp a a} e\nputs \$e\nputs \$::errorCode\ncatch {cloc
 run::go $ztcl build --strip --drop-module regexp -o dropped dropped.tcl
 check "a dropped command" {command "regexp" is not in this build: the build left out the feature regexp (rebuild with --keep regexp)
 ZTCL STRIPPED regexp regexp
-invalid command name "clock"} [lindex [run::go $tmp/dropped] 1]
+command "clock" is not in this build: the build left out the feature clock (rebuild with --keep clock)} [lindex [run::go $tmp/dropped] 1]
 if {[lindex [run::go $ztcl build --strip --drop-module regexp --check -o dropped dropped.tcl] 0] == 0} {
     puts "FAIL: --check passed with a dropped command"
     set fail 1

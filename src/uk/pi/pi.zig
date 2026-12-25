@@ -46,6 +46,7 @@ pub const mmu = @import("../a64/mmu.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
 pub const heap = @import("../heap.zig");
+pub const stages = @import("stages.zig");
 
 pub const class = @import("../class.zig");
 
@@ -127,7 +128,9 @@ pub export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv
 pub fn init(banner: []const u8) void {
     uart.init();
     uart.write(banner);
+    stages.mark("uart");
     mmu.enable(board.peri_base, board.local_base);
+    stages.mark("mmu");
     // The firmware gives the end of the RAM of the ARM. Without an
     // answer, the end of the board table holds.
     var end: usize = board.ram_end;
@@ -146,5 +149,7 @@ pub fn init(banner: []const u8) void {
     timer.init();
     watchdog.handOver();
     board.routeTimer();
+    stages.mark("memory");
     arm_hz = mailbox.armClockMax();
+    stages.mark("clock");
 }

@@ -132,6 +132,9 @@ pub fn detach() void {
     setFsel(48, 53, 4);
 }
 
+/// The most blocks of one command.
+pub const max_blocks = 0xffff;
+
 fn busy() bool {
     return sdio.waitClear(sdio.STATUS, 3);
 }
@@ -141,6 +144,8 @@ fn busy() bool {
 fn xfer(wr: bool, lba: u32, n: u32, buf: []u8) bool {
     if (!ready) return sdio.fail("the SD card is not attached");
     if (n == 0 or buf.len < n * block_size) return sdio.fail("the SD buffer is too short");
+    // The host counts the blocks of a command with 16 bits.
+    if (n > max_blocks) return sdio.fail("the SD transfer has more than 65,535 blocks");
     if (!busy()) return sdio.fail("the SD data line stayed busy");
     sdio.reg(sdio.BLKSIZECNT).* = (n << 16) | block_size;
     const multi = n > 1;

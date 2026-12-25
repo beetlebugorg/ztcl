@@ -579,7 +579,7 @@ dev::sub land "" {
     -every   60    "the seconds between two looks of -watch"
     -dry     flag  "check only: push and comment nothing"
     -full    flag  "run the checks for each ref: no fast path"
-    -slow    flag  "also run the slow checks that the hourly run of main runs"
+    -slow    flag  "also run the slow checks that the nightly run of main runs"
     -wrap    ""    "a command before each heavy step, such as a build slot"
     -tries   3     "the most runs of the checks when main moves"
     -keep    flag  "keep the worktree at the end"

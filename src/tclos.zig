@@ -45,9 +45,11 @@ fn write(_: ?*anyopaque, bytes: []const u8) void {
     uart.write(bytes);
 }
 
-export fn tclos_main() callconv(.c) noreturn {
+export fn tclos_main(first: u64, bss: u64) callconv(.c) noreturn {
+    pi.stages.begin(first, bss);
     pi.qemu_exit = build_options.tclos_qemu_exit;
     pi.init("tclos: ztcl " ++ build_options.version ++ " on " ++ @tagName(pi.board.board) ++ "\n");
+    if (build_options.tclos_boot_test) bootTest();
     const code = run();
     if (build_options.tclos_sd_test) sdTest();
     if (build_options.tclos_fb_test) fbTest();
@@ -78,6 +80,43 @@ fn sdTest() noreturn {
     halt(0);
 }
 
+/// The test of `-Dtclos-boot-test=true` (ztcl#2440): the start of an app
+/// with each device of the board, in the order that the drivers ask for:
+/// the state of the last boot and the store on the card, the USB port, the
+/// GPU, the interpreter, the script, and the first screen. It writes the
+/// time of each stage (`uk/pi/stages.zig`) after the first screen, and the
+/// states of the devices. `tests/tclos/start.tcl` has the commands.
+fn bootTest() noreturn {
+    const mark = pi.stages.mark;
+    pi.abboot.atStart();
+    mark("card-state");
+    pi.osstore.openAtBoot(pi.heap.allocator);
+    mark("card-store");
+    pi.usb.begin() catch {};
+    mark("usb");
+    pi.v3d.init();
+    mark("gpu");
+    const code = run();
+    const f = fb.open(fb.default_width, fb.default_height) orelse {
+        uart.write("tclos: no framebuffer\n");
+        halt(72);
+    };
+    mark("framebuffer");
+    drawBars(f);
+    mark("draw");
+    // An app polls the port in its loop.
+    while (pi.usb.starting()) pi.usb.step();
+    mark("usb-after");
+    pi.stages.report(&uart.write, pi.timer.freq);
+    var buf: [96]u8 = undefined;
+    printf("tclos: {s}\n", .{pi.usb.status(&buf)});
+
+    printf("tclos: card: {s}, store: {s}, {d} files\n", .{ pi.abboot.note, pi.osstore.status, if (pi.osstore.main) |*s| s.index.count() else 0 });
+    printf("tclos: gpu: {s}\n", .{pi.v3d.status});
+    printf("tclos: fb {d}x{d} {s} ready, code {d}\n", .{ f.width, f.height, @tagName(f.format), code });
+    while (true) asm volatile ("wfe");
+}
+
 /// The block that `sdTest` reads: past the first MiB, so a wrong unit of
 /// the address gives another block.
 const sd_test_block = 2049;
@@ -91,6 +130,13 @@ fn fbTest() noreturn {
         uart.write("tclos: no framebuffer\n");
         halt(72);
     };
+    drawBars(f);
+    printf("tclos: fb {d}x{d} {s} ready\n", .{ f.width, f.height, @tagName(f.format) });
+    while (true) asm volatile ("wfe");
+}
+
+/// Eight vertical bars.
+fn drawBars(f: fb.Framebuffer) void {
     const bars = [8][3]u32{
         .{ 255, 255, 255 }, .{ 255, 255, 0 }, .{ 0, 255, 255 }, .{ 0, 255, 0 },
         .{ 255, 0, 255 },   .{ 255, 0, 0 },   .{ 0, 0, 255 },   .{ 0, 0, 0 },
@@ -105,8 +151,6 @@ fn fbTest() noreturn {
             };
         }
     }
-    printf("tclos: fb {d}x{d} {s} ready\n", .{ f.width, f.height, @tagName(f.format) });
-    while (true) asm volatile ("wfe");
 }
 
 /// The test of `-Dtclos-linux-test=true`: runs `tests/tclos/program.zig` on
@@ -171,6 +215,8 @@ fn run() u32 {
         uart.write("tclos: no memory for the capabilities\n");
         return 1;
     };
+    pi.stages.mark("interpreter");
+    defer pi.stages.mark("script");
     _ = it.eval(script) catch |e| {
         const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
         printf("tclos: error: {s}\n", .{msg});

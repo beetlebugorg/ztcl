@@ -12,7 +12,9 @@
 //!    SCTLR_EL1 to its reset value with the MMU off, and returns to EL1h
 //!    with the interrupts masked.
 //! 4. At EL1, sets the stack, clears the BSS, turns on the FP and SIMD
-//!    unit (CPACR_EL1.FPEN), sets VBAR_EL1, and calls `tclos_main`.
+//!    unit (CPACR_EL1.FPEN), sets VBAR_EL1, and calls `tclos_main` with
+//!    two counts of the timer: at the first instruction, and now
+//!    (`pi/stages.zig`). A `tclos_main` with no parameter ignores them.
 //!
 //! The vector table has 16 entries of 128 bytes at a 2 KB boundary
 //! (Arm Architecture Reference Manual, D1, the exception vectors). Each
@@ -35,6 +37,7 @@ comptime {
         \\  wfe
         \\  b 1b
         \\2:
+        \\  mrs x19, cntpct_el0
         \\  mrs x0, CurrentEL
         \\  ubfx x0, x0, #2, #2
         \\  cmp x0, #3
@@ -90,6 +93,8 @@ comptime {
         \\  add x1, x1, :lo12:tclos_vectors
         \\  msr vbar_el1, x1
         \\  isb
+        \\  mov x0, x19
+        \\  mrs x1, cntpct_el0
         \\  bl tclos_main
         \\7:
         \\  wfe

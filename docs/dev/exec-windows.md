@@ -4,7 +4,7 @@
 
 ## Programs and the allowlist
 
-- A word with no `/` or `\` is a bare name. `resolve` looks for it in each folder of the `PATH` of `exec_host.env`, with each extension of its `PATHEXT` (the default is `.COM;.EXE`). Each entry of `PATH` must be a full path, as on Linux.
+- A word with no `/` or `\` is a bare name. `resolve` looks for it in each folder of the `PATH` of `hosts.exec.env`, with each extension of its `PATHEXT` (the default is `.COM;.EXE`). Each entry of `PATH` must be a full path, as on Linux.
 - The full path goes through `GetFinalPathNameByHandleW` of an open of the file, so each link and junction is resolved. The allowlist compares that path with no regard to case, and the child runs only that path.
 - A `.bat` or `.cmd` file runs through `cmd.exe`, and `cmd.exe` reads the arguments with its own rules, so a script can inject a command through an argument. `resolve` refuses a `.bat` and a `.cmd` file. A script that needs one runs `cmd.exe /c` itself, and the allowlist names `cmd.exe`.
 - A file below the root folder runs only when `allow_root` names it, as on Linux.
@@ -13,13 +13,13 @@
 
 - The command line of each program follows the rules of the C runtime of Microsoft (`CommandLineToArgvW`): an argument with a space, a tab, or a quote goes in quotes, each quote gets a backslash, and the backslashes before a quote double. A program that reads its command line with other rules gets the words that those rules give.
 - `CreateProcessW` with `CREATE_SUSPENDED`, `CREATE_UNICODE_ENVIRONMENT`, `EXTENDED_STARTUPINFO_PRESENT`, and `CREATE_NO_WINDOW`. `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` lists the three handles of the child, so the child inherits no other handle.
-- The environment block is `exec_host.env` in UTF-16, sorted with no regard to case, as Windows wants.
+- The environment block is `hosts.exec.env` in UTF-16, sorted with no regard to case, as Windows wants.
 - The working folder is the current folder of `file`: in host mode its path, and in the jail the final path of the folder handle below the root.
 - The pipes between the programs come from `CreatePipe`. The text of `<<` and the error output go through a temporary file with `FILE_FLAG_DELETE_ON_CLOSE`.
 
 ## The process tree
 
-Each pipeline is one Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Each child joins the job before `ResumeThread`, so each process that it starts is in the job too. The kill of a tree is `TerminateJobObject`, and `abandonAll` closes each job, which ends each process that still runs. `timeout_ms` of `exec_host` waits on the processes and then ends the job.
+Each pipeline is one Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Each child joins the job before `ResumeThread`, so each process that it starts is in the job too. The kill of a tree is `TerminateJobObject`, and `abandonAll` closes each job, which ends each process that still runs. `timeout_ms` of `hosts.exec` waits on the processes and then ends the job.
 
 ## Status and errors
 
