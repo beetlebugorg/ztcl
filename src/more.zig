@@ -573,10 +573,8 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const items = try it.list(argv[last]);
     if (has_stride) {
         if (items.len % stride != 0) return it.failCode("TCL OPERATION LSORT BADSTRIDE", "list size must be a multiple of the stride length", .{});
-        // An empty list has no group, so the leading index is not checked.
-        if (items.len == 0) return Value.empty;
-        // The first index selects the element of the group.
-        if (idx.len > 0) {
+        // The first index selects the element of the group. An empty list has none.
+        if (idx.len > 0 and items.len > 0) {
             const n = try cmds.index(it, idx[0], stride);
             if (n < 0 or n >= stride) return it.failCode("TCL OPERATION LSORT BADINDEX", "when used with \"-stride\", the leading \"-index\" value must be within the group", .{});
         }
