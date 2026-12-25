@@ -322,6 +322,53 @@ test "only its first address keeps the stack of a coroutine, and any address kee
     }
 }
 
+test "the mark reads the stack of a coroutine only from the address in its first word" {
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    const a = h.allocator();
+    var ctx: u8 = 0;
+    h.roots_ctx = &ctx;
+    h.roots_fn = testRoots;
+    defer test_root = 0;
+    const s = try a.alignedAlloc(u8, .@"16", heap.coro_stack_bytes);
+    Heap.setCoroStack(a, s);
+    const words: [*]usize = @ptrCast(@alignCast(s.ptr));
+    const n = s.len / @sizeOf(usize);
+    const base = @intFromPtr(s.ptr);
+    const top = base + s.len;
+    test_root = base;
+    // `low` is a word of a frame that returned, and `high` a live word.
+    const low = n / 4;
+    const high = n - 8;
+    const from = base + (n / 2) * @sizeOf(usize);
+    // The first word, the word that names the block, and if it stays.
+    const Case = struct { usize, usize, bool };
+    for ([_]Case{
+        // A suspended coroutine: live from the middle to the top.
+        .{ from, low, false },
+        .{ from, high, true },
+        .{ from, n / 2, true },
+        // A stack of the pool, and a running coroutine: no word is read.
+        .{ top, low, false },
+        .{ top, high, false },
+        // A precise build keeps a 0: the whole block is read.
+        .{ 0, low, true },
+        // An address that is not of the block reads the whole block.
+        .{ base, low, true },
+        .{ top + 8, low, true },
+    }) |c| {
+        const block = try a.alloc(u8, 64);
+        const at = @intFromPtr(block.ptr);
+        @memset(s, 0);
+        words[c[1]] = at;
+        words[0] = c[0];
+        heap.collect(&h);
+        errdefer std.debug.print("first word {x} of {x}..{x}, word {d}\n", .{ c[0], base, top, c[1] });
+        try std.testing.expectEqual(c[2], !heap.isFree(&h, at));
+        try std.testing.expect(!heap.isFree(&h, base));
+    }
+}
+
 test "allocFill clears the old addresses past the bytes that its caller writes" {
     var h = Heap.init(std.testing.allocator);
     defer h.deinit();

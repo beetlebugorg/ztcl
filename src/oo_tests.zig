@@ -203,6 +203,61 @@ test "coroutine: ended coroutines keep neither a stack nor the locals of a call 
     try std.testing.expect(used[3] < used[0] + (6 << 20));
 }
 
+test "coroutine: a collection keeps what only the stack of a suspended coroutine holds" {
+    if (!tcl.coro.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Each body makes new strings and waits in a native command that
+    // holds them: a loop, a script, a map, or the words of a call. The
+    // mark reads the stack of a suspended coroutine from its saved stack
+    // pointer, and nothing of a stack of the pool (`coro.zig`, `liveFrom`).
+    _ = try it.eval(
+        \\proc fresh {i tag} { return [string cat $tag - [expr {$i * 7919}] - [string repeat $tag$i 20]] }
+        \\proc b1 {i} { set out {}; foreach x [list [fresh $i a] [fresh $i b] [fresh $i c]] { yield; lappend out $x }; return $out }
+        \\proc b2 {i} { return [lmap x [list [fresh $i a] [fresh $i b]] { yield; string cat $x [fresh $i z] }] }
+        \\proc b3 {i} { return [eval [string cat "set v \[fresh $i e\]; yield; " "list \$v \[fresh $i f\]"]] }
+        \\proc b4 {i} { set r {}; dict for {k v} [dict create [fresh $i k] [fresh $i v] [fresh $i k2] [fresh $i v2]] { yield; lappend r $k $v }; return $r }
+        \\proc b5 {i} { return [apply [list {i} "set q \[fresh \$i g\]; yield; string cat \$q \[fresh \$i h\]"] $i] }
+        \\proc b6 {i} { try { set q [fresh $i t]; yield; return [string cat $q [fresh $i u]] } finally { set q {} } }
+        \\proc b7 {i} { return [uplevel 0 [list string cat [fresh $i m] [yield] [fresh $i n]]] }
+        \\proc b8 {i} { return [namespace eval ::n$i [string cat "set w \[fresh $i p\]; yield; " "string cat \$w \[fresh $i r\]"]] }
+        \\proc b9 {i} { return [string map [list [fresh $i a] X] [string cat [fresh $i a] [yield] [fresh $i b]]] }
+        \\proc b10 {i} { return [dict map {k v} [dict create [fresh $i k] [fresh $i v]] { yield; string cat $v [fresh $i w] }] }
+        \\proc b11 {i} { return [lsort [list [fresh $i c] [fresh $i a] [yield] [fresh $i b]]] }
+        \\proc b12 {i} { return [subst "[fresh $i s] \[yield\] \[fresh $i t\]"] }
+        \\set n 48
+        \\# The result of each body with no collection in the way.
+        \\for {set i 0} {$i < $n} {incr i} {
+        \\    coroutine ::w$i b[expr {$i % 12 + 1}] $i
+        \\    while {[llength [info commands ::w$i]]} { set want($i) [::w$i] }
+        \\}
+        \\for {set i 0} {$i < $n} {incr i} { coroutine ::c$i b[expr {$i % 12 + 1}] $i }
+        \\# New blocks take the place of each block that a collection freed.
+        \\proc churn {} { for {set j 0} {$j < 4000} {incr j} { set g [list [string repeat y [expr {$j % 300 + 1}]] $j [string cat g $j]] } }
+        \\set bad {}
+        \\proc round {} {
+        \\    set live 0
+        \\    for {set i 0} {$i < $::n} {incr i} {
+        \\        if {![llength [info commands ::c$i]]} continue
+        \\        incr live
+        \\        set got [::c$i]
+        \\        if {![llength [info commands ::c$i]] && $got ne $::want($i)} { lappend ::bad $i }
+        \\    }
+        \\    return $live
+        \\}
+    );
+    var rounds: usize = 0;
+    while (rounds < 20) : (rounds += 1) {
+        it.collect();
+        _ = try it.eval("churn");
+        it.collect();
+        if (std.mem.eql(u8, try it.str(try it.eval("round")), "0")) break;
+    }
+    try std.testing.expect(rounds > 1 and rounds < 20);
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("set bad")));
+}
+
 /// A case of `checkOo`: the script, the result of Tcl 9.1, and the
 /// result of Tcl 8.6, or null when it is the same.
 const OoCase = struct { []const u8, []const u8, ?[]const u8 };

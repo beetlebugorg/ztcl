@@ -46,6 +46,34 @@ const stack_size: usize = if (builtin.mode == .debug) 16 << 20 else 1 << 20;
 /// The count of stacks that the pool keeps for new coroutines.
 const pool_stacks = 4;
 
+/// True when the mark reads only the live part of the stack of a
+/// coroutine (`liveFrom`). A precise build scans no native stack, and
+/// keeps the way of before: the mark reads the whole block, and a stack
+/// goes into the pool cleared.
+const narrow = @import("gc.zig").native_scan;
+
+/// Tells the mark that the words of `stack` are live from the address
+/// `lo` to its top (`heap.zig`, `markIn`). The first word of the block
+/// holds `lo`. It is the far end of the stack, and no frame reaches it:
+/// the limit of the native depth is half of the stack.
+///
+/// - A suspended coroutine: its saved stack pointer. The switch pushed the
+///   registers above it, and nothing below it is live.
+/// - A running coroutine: the top, so the mark reads nothing of the
+///   block. The collector scans the running stack and the stack of each
+///   resumer itself, from the stack pointer (`gc.zig`).
+/// - An ended coroutine and a stack of the pool: the top. Its old words
+///   are dead, and the mark does not read them, so no clear is needed.
+fn liveFrom(stack: []u8, lo: usize) void {
+    if (stack.len < @sizeOf(usize)) return;
+    // A precise build keeps a 0, which reads the whole block.
+    @as(*usize, @ptrCast(@alignCast(stack.ptr))).* = if (narrow) lo else 0;
+}
+
+fn topOf(stack: []const u8) usize {
+    return @intFromPtr(stack.ptr) + stack.len;
+}
+
 pub const Saved = struct {
     frame: *interp.Frame,
     ns: []const u8,
@@ -415,7 +443,11 @@ fn enter(it: *Interp, c: *Coro) void {
         @import("nsended.zig").released(it, c);
         it.spaces.leaving = true;
     }
+    liveFrom(c.stack, topOf(c.stack));
     swap(&c.caller_sp, c.sp);
+    // No allocation stands between the switch back and this line, so no
+    // collection sees a suspended coroutine as a running one.
+    liveFrom(c.stack, if (c.done) topOf(c.stack) else c.sp);
     exchange(it, &c.saved);
     c.depth = it.depth - outer;
     it.depth = outer;
@@ -447,12 +479,14 @@ fn finish(it: *Interp, c: *Coro) void {
         if (k < it.coro_new.items.len) it.coro_new.items[k].uncounted_at = k;
         c.uncounted_at = null;
     }
-    // The pool keeps a few stacks for the next coroutines. The mark scans
-    // each block that it reaches, and the old words of a stack look like
-    // pointers, so a stack goes into the pool cleared. A stack past the
-    // pool is free at once (ztcl#2403, #2582).
+    // The pool keeps a few stacks for the next coroutines. The old words
+    // of a stack look like pointers, and the mark must not follow them
+    // (ztcl#2403, #2582). The mark reads no word of a stack of the pool
+    // (`liveFrom`), so the stack goes in as it is: a clear of its 1 MB
+    // took 25 microseconds for each coroutine. A precise build clears it.
+    // A stack past the pool is free at once.
     if (it.coro_stacks.items.len < pool_stacks) {
-        @memset(c.stack, 0);
+        if (narrow) liveFrom(c.stack, topOf(c.stack)) else @memset(c.stack, 0);
         it.coro_stacks.append(it.alloc(), c.stack) catch {};
     } else @import("heap.zig").Heap.freeCoroStack(it.alloc(), @alignCast(c.stack));
     c.stack = &.{};
@@ -633,6 +667,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const stack = it.coro_stacks.pop() orelse blk: {
         const s = try a.alignedAlloc(u8, .@"16", stack_size);
         @import("heap.zig").Heap.setCoroStack(a, s);
+        liveFrom(s, topOf(s));
         break :blk s;
     };
     const c = try a.create(Coro);
@@ -687,6 +722,8 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         slots[6] = if (supported) @intFromPtr(&ztcl_coro_start) else 0;
         c.sp = top - 56;
     }
+    // The first frame is live from here on: the words above hold `c`.
+    liveFrom(stack, c.sp);
     // The command resolves in the namespace of `coroutine`.
     @constCast(c.words)[0] = try qualified(it, c.words[0]);
     const command = try a.create(interp.Command);

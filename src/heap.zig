@@ -1452,11 +1452,28 @@ inline fn markIn(comptime parallel: bool, m: *Marker, s: *Span, w: usize) void {
         s.mark[word] |= bit;
     }
     if (s.noscan) return;
-    const start = if (s.large) s.base else s.base + idx * s.size;
+    var start = if (s.large) s.base else s.base + idx * s.size;
+    var len = if (s.large) s.len else s.size;
+    if (s.coro) {
+        // The first word of the stack of a coroutine is the address from
+        // which its words are live (`coro.zig`, `liveFrom`). Below it are
+        // the words of frames that returned, and of the coroutines that
+        // had the stack before. The top means that no word is live here:
+        // the coroutine runs, and the collector scans its stack from the
+        // stack pointer, or it ended. Any other word reads the whole
+        // block: a precise build keeps a 0 there.
+        const end = s.base + s.len;
+        const lo = @as(*const usize, @ptrFromInt(s.base)).*;
+        if (lo > s.base and lo <= end) {
+            if (lo == end) return;
+            start = lo;
+            len = end - lo;
+        }
+    }
     const vals: Heap.Range.Vals = if (s.vals[word] & bit == 0)
         (if (s.vhead[word] & bit != 0) .cell else .none)
     else if (s.vhead[word] & bit != 0) .head else .items;
-    push(parallel, m, .{ .ptr = start, .len = if (s.large) s.len else s.size, .stack = s.coro, .vals = vals });
+    push(parallel, m, .{ .ptr = start, .len = len, .stack = s.coro, .vals = vals });
 }
 
 /// Puts a range on the work list of `m`. In a parallel mark a large range
