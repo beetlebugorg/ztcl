@@ -133,6 +133,8 @@ The servers of the client are the `nameserver` lines of `/etc/resolv.conf` (the 
 ## Differences from Tcl
 
 - A big integer has at most 2^20 bits.
+- A double prints with the shortest digits that read back to the same double, also a power of 2. tclsh 8.6.16 prints other digits for 516 of the 2,098 powers of 2, and more than 200 of these texts read back to another double: `2.0**-1019` gives `1.780059086805761e-307` there and `1.7800590868057611e-307` in ztcl.
+- The last digit of a trigonometric function can differ from tclsh, which takes these functions from the math library of the system. The error is below one unit of the last place.
 - `rand()` takes its seed from the entropy of the host, as tclsh takes one from the clock. `ztcl --seed N` fixes the seed, for tests.
 - `tcl_platform` has the same fixed values on all platforms.
 - `info commands` and `array names` have a fixed order.
