@@ -448,6 +448,7 @@ fn state(it: *Interp) Error!*State {
     try st.all.append(a, cls);
     for ([_]*Object{ obj, cls }) |o| {
         _ = try it.internNs(o.ns);
+        try helperPath(it, o);
         try command(it, o.name, objCmd, o, false);
         try command(it, try std.mem.concat(a, u8, &.{ o.ns, "::my" }), myCmd, o, false);
         if (it.tcl9()) try command(it, try std.mem.concat(a, u8, &.{ o.ns, "::myclass" }), myClassCmd, o, false);
@@ -1142,6 +1143,15 @@ fn isMixed(o: *const Object, c: *const Object) bool {
     return false;
 }
 
+/// Lets the methods of `o` find `self`, `next`, and `nextto`, and in Tcl 9.1
+/// the procs of `oo::Helpers`, through the namespace path of the object.
+fn helperPath(it: *Interp, o: *Object) Error!void {
+    const path = try it.alloc().alloc([]const u8, 1);
+    path[0] = try it.internNs("oo::Helpers");
+    try it.spaces.index.pathSet(it, path);
+    it.setNsPath(it.nsRecord(o.ns).?, path);
+}
+
 fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_in: ?[]const u8) Error!*Object {
     const a = it.alloc();
     const id = st.next_id;
@@ -1162,10 +1172,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     o.* = .{ .name = key, .ns = try ns, .class = class, .id = id };
     // The namespace of an object finds the helpers (`callback`, `link`, ...
     // of Tcl 9.1, and the procs of a script) through its namespace path.
-    const path = try a.alloc([]const u8, 1);
-    path[0] = try it.internNs("oo::Helpers");
-    try it.spaces.index.pathSet(it, path);
-    it.setNsPath(it.nsRecord(o.ns).?, path);
+    try helperPath(it, o);
     // A new class can change the chains of the cache. A new object that
     // is no class is in no chain of another object, and its own cache
     // is empty.
@@ -2742,7 +2749,8 @@ fn mClassCtor(it: *Interp, st: *State, call: *Call, args: []const Value) Error!V
     if (args.len > 1) {
         return wrongCall(it, call, " ?definitionScript?");
     }
-    if (args.len == 1) _ = try defineScript(it, st, call.obj, false, args[0], .{ .argv = call.argv, .i = call.skip, .cmd = null });
+    // TclOO_Class_Constructor calls `::oo::define` with the class.
+    if (args.len == 1) _ = try defineScript(it, st, call.obj, false, &.{ .{ .str = "::oo::define" }, try fullV(it, call.obj), args[0] }, .{ .argv = call.argv, .i = call.skip, .cmd = null });
     return Value.empty;
 }
 
@@ -2831,18 +2839,18 @@ fn defKind(it: *Interp, v: Value) Error!bool {
 /// the place of the script in its file (`Interp.scriptOf`).
 const ScriptSite = struct { argv: []const Value, i: usize, cmd: ?*Cmd };
 
-fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Value, site: ?ScriptSite) Error!Value {
+fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, words: []const Value, site: ScriptSite) Error!Value {
     const a = it.alloc();
     const from = if (std.mem.startsWith(u8, it.ns, "oo::define") or std.mem.startsWith(u8, it.ns, "oo::objdefine") or std.mem.startsWith(u8, it.ns, "oo::Obj")) ns_mod.qualifiers(o.name) else it.ns;
     try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = from, .level = it.frame.level + 1 });
     defer _ = st.defs.pop();
     const space = defineSpace(it, o, on_object);
-    const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, script });
     // A script with a place in a file runs with that place, so a method
     // of it has the file and the line of its body (oo-22.7 of Tcl 9.1).
     const start = o.name;
-    const ran = if (site) |w| @import("ns.zig").evalIn(it, try @import("ns.zig").resolve(it, space), try it.scriptOf(w.argv, w.i, w.cmd), words) else it.callWords(words);
-    return ran catch |e| {
+    // `info level -1` of a definition command gives `words`: the call of
+    // `oo::define`, whose word 1 is the class (ztcl#2633).
+    return ns_mod.evalIn(it, try ns_mod.resolve(it, space), try it.scriptOf(site.argv, site.i, site.cmd), try a.dupe(Value, words)) catch |e| {
         if (e == error.TclError and it.err.active) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o, start) });
         return e;
     };
@@ -2858,7 +2866,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const o = try need(it, argv[1]);
     if (!on_object and o.cls == null) return it.failCode(try lookupCode(it, "CLASS", try it.str(argv[1])), "{s} does not refer to a class", .{try it.str(argv[1])});
     if (argv.len == 3) {
-        return defineScript(it, st, o, on_object, argv[2], .{ .argv = argv, .i = 2, .cmd = cmd });
+        return defineScript(it, st, o, on_object, argv, .{ .argv = argv, .i = 2, .cmd = cmd });
     }
     try st.defs.append(it.alloc(), .{ .obj = o, .on_object = on_object, .from = it.ns });
     defer _ = st.defs.pop();
@@ -2867,11 +2875,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A definition namespace of TIP 524 has its own commands.
     const space = defineSpace(it, o, on_object);
     const custom = !eql(space, if (on_object) "::oo::objdefine" else "::oo::define");
-    var known = false;
-    if (!custom) for (subsFor(it, on_object)) |n| {
-        const w = try it.str(argv[2]);
-        if (w.len > 0 and std.mem.startsWith(u8, n, w)) known = true;
-    };
+    const known = !custom and try knownWord(it, on_object, argv[2]);
     // The usage text of `definitionnamespace` starts with the words of
     // this call, as for a word of the table.
     if (!custom and !on_object and it.tcl9() and eql(try it.str(argv[2]), "definitionnamespace")) {
@@ -2886,16 +2890,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         // command of the namespace names it, as FindCommand of
         // tclOODefineCmds.c finds it.
         if (custom) cmd_words[0] = .{ .str = try prefixIn(it, space, try it.str(argv[2])) };
-        const run_words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, try value.newList(a, cmd_words) });
-        // As in Tcl, the trace starts at this call: the command runs
-        // as a word of oo::define, with no script of its own.
-        return it.callWords(run_words) catch |e| {
-            if (e == error.TclError) {
-                it.err.active = false;
-                it.err.info = .empty;
-            }
-            return e;
-        };
+        return runWords(it, space, cmd_words, argv);
     }
     if (try slotCall(it, st, on_object, try it.str(argv[2]), argv[3..])) |v| return v;
     // The usage text of an error starts with the words of this call.
@@ -2905,6 +2900,31 @@ fn cmdDefine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     st.def_cmd = if (cmd) |c| (if (c.words.len == argv.len) c else null) else null;
     defer st.def_cmd = saved;
     return defineOne(it, st, try it.str(argv[2]), words);
+}
+
+/// True when WORD is a definition command of `oo::define`, or the start of
+/// the name of one.
+fn knownWord(it: *Interp, on_object: bool, word: Value) Error!bool {
+    const w = try it.str(word);
+    if (w.len == 0) return false;
+    for (subsFor(it, on_object)) |n| if (std.mem.startsWith(u8, n, w)) return true;
+    return false;
+}
+
+/// Runs a definition command that a program added to the namespace `space`.
+/// `words` are the words that `info level -1` gives in it. As in Tcl, the
+/// trace of an error starts at the call of `oo::define`: the command has no
+/// script of its own.
+fn runWords(it: *Interp, space: []const u8, cmd_words: []const Value, words: []const Value) Error!Value {
+    const a = it.alloc();
+    const script = try it.scriptOfValue(try value.newList(a, cmd_words), null);
+    return ns_mod.evalIn(it, try ns_mod.resolve(it, space), script, try a.dupe(Value, words)) catch |e| {
+        if (e == error.TclError) {
+            it.err.active = false;
+            it.err.info = .empty;
+        }
+        return e;
+    };
 }
 
 /// The command of the namespace `space` that `word` names: the word
@@ -3305,18 +3325,22 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         return fullV(it, o);
     }
     if (eql(s, "self")) {
-        // `self` with words defines on the class as an object.
+        // `self` with words defines on the class as an object. `info level
+        // -1` of a definition command gives the words of `self`, with the
+        // full name when `oo::define` got them as its arguments, as in Tcl.
         if (args.len == 0) return fullV(it, o);
         try st.defs.append(a, .{ .obj = o, .on_object = true, .private = def.private });
         defer _ = st.defs.pop();
+        const words = try a.dupe(Value, argv);
+        if (std.mem.indexOfScalar(u8, try it.str(words[0]), ' ') != null) words[0] = .{ .str = "::oo::define::self" };
         if (args.len == 1) {
-            const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::oo::objdefine" }, args[0] });
             const start = o.name;
-            return it.callWords(words) catch |e| {
+            return ns_mod.evalIn(it, try ns_mod.resolve(it, "::oo::objdefine"), try it.scriptOf(args, 0, null), words) catch |e| {
                 if (e == error.TclError and it.err.active) retitle(it, "in definition script for class object \"{s}\"", .{try shortName(it, o, start)});
                 return e;
             };
         }
+        if (!try knownWord(it, true, args[0])) return runWords(it, "::oo::objdefine", args, words);
         return defineOne(it, st, try it.str(args[0]), args);
     }
     // class
