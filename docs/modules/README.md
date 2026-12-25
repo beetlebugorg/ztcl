@@ -14,6 +14,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
 | [`sqlite3`](sqlite.md) | Opens SQLite databases and runs SQL, with the Tcl binding of SQLite. | `sqlite` (a file also needs `file`) | each native target, in a build with `-Dmod-sqlite=true` |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
+| [`ztcl::highlight`](highlight.md) | Gives the ranges of source code with their class, such as keyword or string, for 17 languages and for a diff. | none | each native target, and the WebAssembly shell (`ztcl-shell.wasm`) |
 | [`ztcl::search`](search.md) | Builds a full-text index of documents as one byte string, and finds the documents of a query, ranked by BM25. | none | each target, and WebAssembly |
 | [`ztcl::html`](html.md) | Parses HTML as a browser does (the HTML Living Standard) and gives its tree, its HTML, its text, its elements of some names, or its parse errors. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each target, WebAssembly too |
@@ -46,6 +47,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::dns`](dns.md) | Gives the addresses of a host name, with no connection. | `socket` | Linux, macOS, x86-64 Windows |
 | [`ztcl::screen`](screen.md) | Takes a picture of the screen, of one display, or of one window, as a PNG. | `screen` | Linux, Windows; the other platforms are planned |
 | [`ztcl::notify`](notify.md) | Shows a notification of the system. | `notify` | macOS, Windows, Linux; the others with a host callback |
+| [`ztcl::service`](service.md) | Reports to systemd that a service is ready and alive. | `service` | Linux; the others have no service manager, and it gives 0 |
 | [`ztcl::location`](location.md) | Gives the position of a phone. | `location` | with a host callback: ztk on iOS and macOS |
 | [`ztcl::motion`](motion.md) | Gives the readings of the accelerometer, the gyroscope, the rotation, and the heading of a phone. | `sensors` | with a host callback: ztk on iOS and Android |
 | [`ztcl::audio`](audio.md) | Plays sounds on a phone, and sets its audio session. | `audio`; `channels` for a file | with a host callback: ztk on Android and iOS |

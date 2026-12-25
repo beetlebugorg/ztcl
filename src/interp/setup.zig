@@ -516,6 +516,7 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
     if ((comptime features.on("defaults")) and (new & @backingInt(Capability.defaults) != 0)) try @import("../mac.zig").registerDefaults(it);
     if ((comptime features.on("linux")) and (new & @backingInt(Capability.linux) != 0)) try @import("../linux.zig").register(it);
     if ((comptime features.on("screen")) and (new & @backingInt(Capability.screen) != 0)) try @import("../screen/cmd.zig").register(it);
+    if ((comptime features.on("service")) and (new & @backingInt(Capability.service) != 0)) try @import("../service.zig").register(it);
     if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("../notify.zig").register(it);
     if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("../device.zig").register(it);
     if ((comptime features.on("tui")) and (new & @backingInt(Capability.tui) != 0)) try @import("../tui/cmd.zig").register(it);

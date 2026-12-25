@@ -250,7 +250,7 @@ fn heldPath(a: std.mem.Allocator, fd: i32) ?[]const u8 {
     }
     var link: [40]u8 = undefined;
     const l = std.fmt.bufPrintSentinel(&link, "/proc/self/fd/{d}", .{fd}, 0) catch return null;
-    const n = linux.readlink(l, &buf, buf.len);
+    const n = sys.calls.readlink(l, &buf, buf.len);
     if (linux.errno(n) != .SUCCESS or n == 0 or buf[0] != '/') return null;
     return a.dupe(u8, buf[0..n]) catch null;
 }

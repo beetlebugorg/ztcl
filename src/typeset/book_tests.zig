@@ -296,3 +296,37 @@ test "ztcl::typeset: a figure with SVG that the page does not show gives a messa
         \\list [said "<style>$rules</style>[string repeat {<rect class="a"/>} 3000]"]
     ));
 }
+
+test "ztcl::typeset: markdown gives no letter more than the font expansion on a narrow measure (#1564)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // By default no letter gets a scale.
+    try t.expectEqualStrings("0", try outcome(&it,
+        \\set u [ztcl::pdf create -compress 0]
+        \\ztcl::typeset markdown $u "Some words of a text, and more of them, that go over a few lines of a narrow measure." -fonts [list serif [ztcl::pdf font $u $bytes]] -style {inner 167 outer 167}
+        \\regexp -all { Tz\n} [ztcl::pdf bytes $u]
+    ));
+    // Long words on a measure of 170 points: the spaces of some lines get
+    // much more than their stretch. The scale of each word stays in 98 to
+    // 102, and one line has all of its stretch. It is the same with a mono
+    // font and with none, where the mono font is the serif font.
+    try t.expectEqualStrings("0 102.0 0 102.0", try outcome(&it,
+        \\set text "Counterrevolutionaries misunderstood internationalization, and characteristically overcompensated; the misrepresentation of straightforward responsibilities notwithstanding, telecommunications infrastructure disproportionately disenfranchised underrepresented constituencies."
+        \\set out {}
+        \\foreach mono {1 0} {
+        \\    set u [ztcl::pdf create -compress 0]
+        \\    set fonts [list serif [ztcl::pdf font $u $bytes]]
+        \\    if {$mono} {lappend fonts mono [ztcl::pdf font $u $bytes]}
+        \\    ztcl::typeset markdown $u $text -fonts $fonts -style {inner 167 outer 167 expansion 0.02}
+        \\    set far 0
+        \\    set most 0
+        \\    foreach {- z} [regexp -all -inline {([\d.]+) Tz\n\[} [ztcl::pdf bytes $u]] {
+        \\        if {$z < 97.99 || $z > 102.01} {incr far}
+        \\        if {$z > $most} {set most $z}
+        \\    }
+        \\    lappend out $far [format %.1f $most]
+        \\}
+        \\set out
+    ));
+}

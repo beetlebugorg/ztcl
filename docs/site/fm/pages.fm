@@ -98,6 +98,7 @@ docs/modules/text.md modules/text/ ztcl::text
 docs/modules/keys.md modules/keys/ ztcl::keys
 docs/modules/lineedit.md modules/lineedit/ ztcl::lineedit
 docs/modules/markdown.md modules/markdown/ ztcl::markdown
+docs/modules/highlight.md modules/highlight/ ztcl::highlight
 docs/modules/html.md modules/html/ ztcl::html
 docs/modules/typeset.md modules/typeset/ ztcl::typeset
 docs/modules/pdf.md modules/pdf/ ztcl::pdf
@@ -105,6 +106,7 @@ docs/modules/template.md modules/template/ ztcl::template
 group Modules/System
 docs/modules/open.md modules/open/ ztcl::open
 docs/modules/notify.md modules/notify/ ztcl::notify
+docs/modules/service.md modules/service/ ztcl::service
 docs/modules/watch.md modules/watch/ ztcl::watch
 docs/modules/appdata.md modules/appdata/ ztcl::appdata
 docs/modules/file.md modules/file/ ztcl::file

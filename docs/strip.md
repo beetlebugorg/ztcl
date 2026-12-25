@@ -8,7 +8,7 @@ strip: building the runtime (regexp,oo,coroutine,binary,clock,...)
 strip: runtime 6564464 bytes, stripped 3340432 bytes (3224032 bytes less)
 strip: kept (on by default): jit
 strip: dropped (not used): regexp oo coroutine binary zlib
-strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter linux screen notify device location motion audio mic tui sysinfo signal watch appdata filesync registry credential folder keychain defaults
+strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter linux screen service notify device location motion audio mic tui sysinfo signal watch appdata filesync registry credential folder keychain defaults
 strip: dropped (no package require): hello json csv vt probe disasm tls agent ai code fetch wasmrt text crypto markdown html typeset tensor speech template search udp dns avr c64
 hello: 3340689 bytes (x86_64-linux runtime: 3340432 bytes, payload: 257 bytes)
 ```
@@ -27,7 +27,9 @@ A feature is a group of commands, a capability, a built-in module, or the JIT. `
 | `binary` | commands | `binary` |
 | `clock`, `interp`, `event`, `launch`, `exec`, `socket`, `thread`, `vm`, `meter`, `notify`, `watch`, `filesync`, `registry`, `credential`, `folder`, `keychain`, `defaults` | capability | The commands of the capability |
 | Each module, such as `json`, `tls`, `typeset`, `tensor`, and `c64` | module | The commands of the module |
+| `http`, `cookiejar`, `opt`, `safe`, `websocket`, `cdp`, `browser` | module | The packages in Tcl that come with ztcl. The first four are packages of Tcl, and the others are the `ztcl::` packages of the same name |
 | `jit` | engine | The JIT compiler |
+| `encodings` | data | The tables of the encodings, such as `shiftjis` and `cp932`: 416 KB |
 
 The rules:
 
@@ -35,7 +37,10 @@ The rules:
 - A feature of the commands kind or the capability kind stays when the scan sees one of its commands or options.
 - A module stays when a `package require` names it or an alias of it, or when the scan sees one of its commands.
 - The scan reads the script of each package that comes with ztcl and that a script requires, such as `http`. So a program with `http` keeps `event`, `socket`, and `tls`.
+- `http`, `websocket`, `cdp`, and `browser` are in the runtime only when `socket` is in it too, and `safe` only when `interp` is.
 - The JIT stays, unless `--no-jit` is on.
+- The tables of the encodings stay, unless `--drop-module encodings` is on. The locale of a user can name one of them for the output of the program, and no word of a script shows it. With no tables, `encoding convertto shiftjis` is an error, and a program in such a locale writes UTF-8.
+- The table of the time zones goes with `clock`.
 - A feature that a feature in the build needs stays too: `tls` needs `socket`.
 
 ## Dynamic sites
@@ -144,7 +149,7 @@ It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it
 
 ## Sizes and start times
 
-The numbers of this section are from 2026-11-27. On 2026-12-25, hello world is 3,340,689 bytes, and a program that reads a page with `http` is 4,104,637 bytes.
+The numbers of this section are from 2026-11-27. On 2026-12-25, hello world is 2,686,442 bytes, and a program that reads a page with `http` is 4,104,637 bytes.
 
 The native sizes are of x86-64 Linux, with the runtime of `zig build app-runtime` (ReleaseSmall, stripped). The full runtime is the same build with no `-Ddrop`: 3,086,624 bytes. With each feature dropped, the runtime is 1,101,480 bytes. The start time is the mean of 300 runs of `perf stat -r 300`, on a computer with other work on it.
 

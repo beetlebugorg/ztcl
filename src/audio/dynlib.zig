@@ -32,7 +32,7 @@ var loader: ?Loader = null;
 pub const can_dlopen = builtin.link_libc and !(builtin.abi.isMusl() and builtin.link_mode == .static);
 
 /// The error text of a program that cannot load the library `name`.
-pub const missing = "this static program cannot load libasound.so.2: use the linux-gnu release of ztcl, or an embedder loader (tcl.dynlib)";
+pub const missing = "this static program cannot load libasound.so.2: use ztk, or an embedder loader (tcl.dynlib)";
 
 /// Sets the loader of the embedder; null goes back to `dlopen`.
 pub fn setLoader(l: ?Loader) void {

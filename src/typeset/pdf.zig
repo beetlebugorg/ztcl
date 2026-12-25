@@ -325,13 +325,22 @@ pub const Doc = struct {
     /// baseline, in points from the lower-left corner. `text` is the input
     /// of the shaper. The extra space after each space glyph is `word`.
     pub fn glyphRun(d: *Doc, pg: u32, f: u32, size: f32, x: f32, y: f32, glyphs: []const Glyph, src: []const u8, color: Rgb) Error!void {
+        return d.glyphRunScaled(pg, f, size, x, y, glyphs, src, color, 1);
+    }
+
+    /// Shows glyphs with a horizontal scale (the operator Tz): `hscale`
+    /// 1.02 sets them 2% wider, for font expansion.
+    pub fn glyphRunScaled(d: *Doc, pg: u32, f: u32, size: f32, x: f32, y: f32, glyphs: []const Glyph, src: []const u8, color: Rgb, hscale: f32) Error!void {
         if (glyphs.len == 0) return;
+        const scaled = @abs(hscale - 1) > 0.0005;
         const p = try d.page(pg);
         try d.useFont(p, f);
         try d.markGlyphs(f, glyphs, src);
         const ft = &d.fonts.items[f].font;
         const upem = ft.unitsPerEm();
-        try d.out(p, "BT\n{d:.3} {d:.3} {d:.3} rg\n/{s}F{d} {d:.2} Tf\n{d:.3} {d:.3} Td\n[<", .{ color[0], color[1], color[2], d.prefix, f, size, x, y });
+        try d.out(p, "BT\n{d:.3} {d:.3} {d:.3} rg\n/{s}F{d} {d:.2} Tf\n{d:.3} {d:.3} Td\n", .{ color[0], color[1], color[2], d.prefix, f, size, x, y });
+        if (scaled) try d.out(p, "{d:.2} Tz\n", .{hscale * 100});
+        try p.content.appendSlice(d.gpa, "[<");
         for (glyphs, 0..) |g, i| {
             try d.out(p, "{x:0>4}", .{g.id});
             const natural: i32 = ft.face.advance(g.id);
@@ -341,7 +350,10 @@ pub const Doc = struct {
                 try d.out(p, "> {d:.1} <", .{adj});
             }
         }
-        try p.content.appendSlice(d.gpa, ">] TJ\nET\n");
+        try p.content.appendSlice(d.gpa, ">] TJ\n");
+        // Tz is part of the graphics state, so it goes back to 100.
+        if (scaled) try p.content.appendSlice(d.gpa, "100 Tz\n");
+        try p.content.appendSlice(d.gpa, "ET\n");
     }
 
     /// Shapes and shows `text` with the kerning and ligatures of the font.

@@ -466,7 +466,7 @@ fn callNative(it: *Interp, comptime name: []const u8, args: []const Value) Error
 /// embedder until its packages have channels of ztcl (#2445).
 fn chanMod() type {
     const sys = @import("../sys.zig");
-    return if (sys.channels and !sys.cext_wasm) @import("../chan.zig") else NoChan;
+    return if (sys.channels and !sys.cext_wasm) @import("../chanslot.zig") else NoChan;
 }
 
 /// The channel functions of a build with no channels: each one calls

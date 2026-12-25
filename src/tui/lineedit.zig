@@ -32,7 +32,7 @@ const event = @import("../event.zig");
 const sys = @import("../sys.zig");
 const keys = @import("../keys/decoder.zig");
 const text = @import("../shell/text.zig");
-const hl = @import("../shell/highlight.zig");
+const hl = @import("../highlight/tcl.zig");
 const render = @import("../shell/render.zig");
 const Editor = @import("../shell/editor.zig").Editor;
 const History = @import("../shell/history.zig").History;
@@ -696,7 +696,7 @@ pub fn run(it: *Interp, argv: []const Value, in: *Input) Error!Value {
     errdefer if (!opened) busy.store(false, .release);
     if (comptime sys.channels) {
         // The text of `puts` before the call comes first.
-        if (it.chans.table.contains("stdout")) try @import("../chan.zig").slotFlush(it, "stdout");
+        if (it.chans.table.contains("stdout")) try @import("../chanslot.zig").slotFlush(it, "stdout");
     }
     if (!onTerminal(l)) {
         if (l.on_accept != null) return it.failCode("ZTCL LINEEDIT NOTTY", "-async needs a terminal on the standard input and output", .{});
@@ -762,7 +762,7 @@ fn plainLine(it: *Interp) Error!?[]const u8 {
     if (comptime sys.channels) {
         // The channel can hold bytes that `gets` read after its line.
         if (it.chans.table.contains("stdin")) {
-            const g = try it.list(try @import("../chan.zig").slotGets(it, "stdin"));
+            const g = try it.list(try @import("../chanslot.zig").slotGets(it, "stdin"));
             return if (try it.int(g[0]) < 0) null else try it.str(g[1]);
         }
     }

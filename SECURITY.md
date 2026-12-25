@@ -57,6 +57,7 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 | `keychain` | `ztcl::mac::keychain`, for the services of a list only. | Off |
 | `defaults` | `ztcl::mac::defaults`, for the domains of a list only. | Off |
 | `notify` | `ztcl::notify`: a notification of the system. | Off |
+| `service` | `ztcl::service`: messages to the service manager of the process, on the socket of `NOTIFY_SOCKET` only. | Off |
 | `device` | `ztcl::device`: the vibration, the haptics, the battery, and the network state of a phone, from the host of the embedder. | Off |
 | `location` | `ztcl::location`: the position of a phone, from the host of the embedder. The user's permission of the OS comes first. | Off |
 | `sensors` | `ztcl::motion`: the accelerometer, the gyroscope, the rotation, and the heading of a phone, from the host of the embedder. | Off |

@@ -777,3 +777,47 @@ test "dns: net_ask asks the embedder at a refusal, and the new policy is checked
     try t.expectEqual(@as(u32, 4), f.asks);
     try t.expectEqualStrings("127.0.0.1", f.host[0..f.host_len]);
 }
+
+/// The two least free descriptors of the process.
+fn freeFds() ![2]usize {
+    const p = sys.pipe() orelse return error.TooManyFiles;
+    sys.close(p[0]);
+    sys.close(p[1]);
+    return .{ @intCast(p[0]), @intCast(p[1]) };
+}
+
+test "dns: a closed socket -async that waits for its lookup leaves no descriptor (#2600)" {
+    if (!on or !tcl.dnsjob.supported) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "allow=*.example.test,127.0.0.1");
+    defer it.deinit();
+    const before = (try freeFds())[1];
+    _ = try ev(&it, "for {set i 0} {$i < 300} {incr i} {close [socket -async slow.example.test 80]}");
+    // Each running lookup has the write end of its pipe and a socket or
+    // two. A closed channel left the read end as the least one.
+    try t.expect((try freeFds())[1] < before + 4 * tcl.dnsjob.max_jobs);
+}
+
+test "dns: socket -async with no free descriptor fails at once (#2600)" {
+    if (!on or !tcl.dnsjob.supported) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "allow=*.example.test,127.0.0.1");
+    defer it.deinit();
+    it.hosts.event = .{ .now = evNow, .sleep = evSleep };
+    const all = try std.posix.getrlimit(.NOFILE);
+    try std.posix.setrlimit(.NOFILE, .{ .cur = @intCast((try freeFds())[0]), .max = all.max });
+    const begin = tcl.proc.nowMs();
+    const got = ev(&it, "list [catch {socket -async slow.example.test 80} m o] $m [dict get $o -errorcode]");
+    const took = tcl.proc.nowMs() - begin;
+    try std.posix.setrlimit(.NOFILE, all);
+    try t.expectEqualStrings("1 {couldn't open socket: too many open files} {POSIX EMFILE {too many open files}}", try got);
+    try t.expect(took < 1000);
+}

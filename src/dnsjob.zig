@@ -30,7 +30,9 @@
 //! job of the owner with the fewest running ones. An owner is a root
 //! interpreter, or a child of it with all of its own children, so a script
 //! gets no more threads with more interpreters. The time of a lookup
-//! begins when it runs.
+//! begins when it runs. A channel that closes takes its waiting job out of
+//! the queue (`Job.abandon`), so the queue holds no descriptors that no
+//! channel has.
 //!
 //! `ready` gives a job that has its result already, with the byte in its
 //! pipe, so that `dnscmd.zig` has one way from an answer to its script.
@@ -63,7 +65,8 @@ const Queue = struct {
     last: ?*Job = null,
 
     fn hold(q: *Queue) void {
-        while (!q.lock.tryLock()) std.Thread.yield() catch {};
+        // A target with no threads has no other owner of the lock and no `yield`.
+        while (!q.lock.tryLock()) if (comptime threads) std.Thread.yield() catch {} else std.atomic.spinLoopHint();
     }
 
     fn countOf(q: *const Queue, owner: usize) usize {
@@ -81,6 +84,28 @@ const Queue = struct {
     fn push(q: *Queue, j: *Job) void {
         if (q.last) |l| l.next = j else q.first = j;
         q.last = j;
+        j.queued = true;
+    }
+
+    /// Takes `j` out of the queue. `before` is the job in front of it.
+    fn unlink(q: *Queue, j: *Job, before: ?*Job) void {
+        if (before) |p| p.next = j.next else q.first = j.next;
+        if (q.last == j) q.last = before;
+        j.next = null;
+        j.queued = false;
+    }
+
+    /// Takes `j` out of the queue, or gives false when it is not there.
+    fn remove(q: *Queue, j: *Job) bool {
+        if (!j.queued) return false;
+        var before: ?*Job = null;
+        var at = q.first;
+        while (at != j) {
+            before = at;
+            at = at.?.next;
+        }
+        q.unlink(j, before);
+        return true;
     }
 
     /// Ends a running job of `owner`.
@@ -111,9 +136,7 @@ const Queue = struct {
             if (n == 0) break;
         }
         const b = best orelse return null;
-        if (b.before) |p| p.next = b.j.next else q.first = b.j.next;
-        if (q.last == b.j) q.last = b.before;
-        b.j.next = null;
+        q.unlink(b.j, b.before);
         std.debug.assert(q.admit(b.j));
         return b.j;
     }
@@ -162,6 +185,8 @@ pub const Job = struct {
     owner: usize = 0,
     /// The next job of the queue.
     next: ?*Job = null,
+    /// The job waits in the queue. The lock of the queue guards it.
+    queued: bool = false,
     /// The write end of the pipe, which the thread closes.
     write_fd: sys.Fd,
     host: dns.NameBuf = .{},
@@ -184,6 +209,23 @@ pub const Job = struct {
 
     pub fn release(j: *Job) void {
         if (j.owners.fetchSub(1, .acq_rel) != 1) return;
+        std.heap.page_allocator.destroy(j);
+    }
+
+    /// The channel closes before the answer. A job that waits ends here,
+    /// and a running one stays with its thread.
+    pub fn abandon(j: *Job) void {
+        const waits = blk: {
+            queue.hold();
+            defer queue.lock.unlock();
+            break :blk queue.remove(j);
+        };
+        // Out of the queue, the job has no other owner.
+        if (waits) j.discard() else j.release();
+    }
+
+    fn discard(j: *Job) void {
+        sys.close(j.write_fd);
         std.heap.page_allocator.destroy(j);
     }
 
@@ -257,11 +299,13 @@ pub fn ready(only: ?u16, result: dns.Lookup, addrs: []const sys.Addr) ?Started {
 
 /// Starts the lookup of `host` for `owner` on a helper thread, or puts it
 /// into the queue. Gives the job and the read end of its pipe, or null when
-/// no thread can run it: the caller then looks up in the call.
-pub fn start(owner: usize, host: []const u8, source: Source, timeout_ms: u32, port: u16, local: ?sys.Addr, my_addr: bool) ?Started {
+/// no thread can run it: the caller then looks up in the call. With no
+/// descriptor it is an error, as a lookup in the call would stop the event
+/// loop and need a descriptor too.
+pub fn start(owner: usize, host: []const u8, source: Source, timeout_ms: u32, port: u16, local: ?sys.Addr, my_addr: bool) error{TooManyFiles}!?Started {
     if (comptime !threads) return null;
     if (host.len > 255) return null;
-    const s = make(source) orelse return null;
+    const s = make(source) orelse return error.TooManyFiles;
     const j = s.job;
     j.owner = owner;
     j.timeout_ms = timeout_ms;
@@ -280,8 +324,7 @@ pub fn start(owner: usize, host: []const u8, source: Source, timeout_ms: u32, po
     const th = std.Thread.spawn(.{ .stack_size = sys.small_stack }, Job.runAll, .{j}) catch {
         queue.leave(owner);
         sys.close(s.fd);
-        sys.close(j.write_fd);
-        std.heap.page_allocator.destroy(j);
+        j.discard();
         return null;
     };
     th.detach();
@@ -320,4 +363,14 @@ test "dnsjob: the queue gives each owner its share, and the oldest job first" {
     q.leave(1);
     try std.testing.expectEqual(null, q.next());
     try std.testing.expect(q.first == null and q.last == null);
+    // A job leaves from the front, the middle, and the end of the queue.
+    const wait = jobs[0..5];
+    for (wait) |*j| q.push(j);
+    for ([_]usize{ 0, 2, 4 }) |i| {
+        try std.testing.expect(q.remove(&wait[i]));
+        try std.testing.expect(!q.remove(&wait[i]));
+    }
+    try std.testing.expect(q.first == &wait[1] and wait[1].next == &wait[3] and q.last == &wait[3]);
+    try std.testing.expect(q.remove(&wait[3]) and q.last == &wait[1]);
+    try std.testing.expect(q.remove(&wait[1]) and q.first == null and q.last == null);
 }

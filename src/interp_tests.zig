@@ -56,7 +56,7 @@ test "the optional commands are absent by default" {
     defer it.deinit();
     // A build with modules has the small `package` by default.
     try std.testing.expect((it.findCommand("package") == null) == (modules.table.len == 0));
-    for ([_][]const u8{ "tui::frame", "ztcl::sysinfo", "ztcl::sysinfo::sample", "ztcl::sysinfo::signal", "ztcl::sysinfo::nice", "interp", "file", "open", "socket", "exec", "pid", "ztcl::process", "auto_execok", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder", "ztcl::crypto::random" }) |name| {
+    for ([_][]const u8{ "tui::frame", "ztcl::sysinfo", "ztcl::sysinfo::sample", "ztcl::sysinfo::signal", "ztcl::sysinfo::nice", "interp", "file", "open", "socket", "exec", "pid", "ztcl::process", "auto_execok", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::service", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder", "ztcl::crypto::random" }) |name| {
         try std.testing.expect(it.findCommand(name) == null);
     }
     try std.testing.expectEqualStrings("1 {invalid command name \"pid\"}", try it.str(try it.eval("list [catch {pid} m] $m")));
@@ -262,6 +262,30 @@ test "a child with env shares the array env of its parent, as in Tcl" {
         // The parent goes on after the child goes.
         .{ "interp create d; interp delete c; set env(F) 6; d eval {set env(F)}", "6" },
         .{ "interp delete d; set env(G) 7", "7" },
+        // A name that the environment does not have is no variable (env-11.0).
+        .{ "catch {set env(ZTCL_NONE)} m; set m", "can't read \"env(ZTCL_NONE)\": no such variable" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
+test "env on Windows keeps no empty name and no empty value, as in Tcl there" {
+    if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.hosts.env = &env_1179;
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.env) | @backingInt(cap.interp));
+    const cases = [_][2][]const u8{
+        // env-5.5: the write of an empty name leaves no element.
+        .{ "set env() a; info exists env()", "0" },
+        .{ "catch {set env()}", "1" },
+        // env-11.0: an empty value unsets the element, also in the family.
+        .{ "set env(H) foo; interp create c; c eval {set env(H)}", "foo" },
+        .{ "list [set env(H) {}] [info exists env(H)] [c eval {info exists env(H)}]", "{} 0 0" },
+        .{ "set env(H) bar; c eval {set env(H)}", "bar" },
+        // cmdAH-25.3.1: a name of the environment has no case on Windows.
+        .{ "set env(ZTCL_Case) v; set env(ztcl_case)", "v" },
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
