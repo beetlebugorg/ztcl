@@ -2494,7 +2494,12 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         want = @intCast(n);
     }
     if (want == null and c.blocking) try reserveRest(it, c);
-    while (want == null or readShort(c, want.?)) {
+    // The LF of a CR LF that the last read cut goes first: it is no character
+    // of this read, so the count must not see it.
+    const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
+    while (true) {
+        dropAutoLf(c, unit);
+        if (want) |n| if (!readShort(c, n)) break;
         if (!try fill(it, c)) break;
         // A channel that does not block stops at a short read, as Tcl
         // does: a read that left free space in the buffer. The end of
@@ -2504,7 +2509,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A nonblocking read that stopped before its count or before the end
     // of the input says that it would block, as Tcl does (io-49).
     if (!c.blocking and !c.hit_eof and (want == null or readShort(c, want.?))) c.blocked = true;
-    dropAutoLf(c, if (c.enc != null and c.enc.? == .utf16) 2 else 1);
+    dropAutoLf(c, unit);
     if (c.enc) |e| return readTable(it, c, e, want, nonl);
     var raw = c.rbuf.items[c.rpos..];
     if (want) |n| {

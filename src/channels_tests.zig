@@ -754,3 +754,26 @@ test "a line end of UTF-16 that comes in two parts ends no program (#2599)" {
         \\set r
     )));
 }
+
+test "a read after a CR LF that the count before it cut has its full length (#2599)" {
+    if (tcl.sys.pipe() == null) return error.SkipZigTest;
+    // As in tclsh 8.6.16, also for a channel that blocks, and the end of the
+    // input comes with the read that takes the last character.
+    for ([_][]const u8{ "0", "1" }) |blocking| for ([_][]const u8{ "utf-8", "iso8859-1", "unicode" }) |name| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.channels));
+        try it.setTclVersion(.v8_6);
+        try it.setVar("blocking", .{ .str = blocking });
+        try it.setVar("name", .{ .str = name });
+        try std.testing.expectEqualStrings("{OK\n} b ody {} 1", try it.str(try it.eval(
+            \\lassign [chan pipe] a b
+            \\fconfigure $a -blocking $blocking -encoding $name
+            \\fconfigure $b -encoding $name -translation lf
+            \\puts -nonewline $b OK\r\nbody
+            \\close $b
+            \\list [read $a 3] [read $a 1] [read $a 3] [read $a] [eof $a]
+        )));
+    };
+}
