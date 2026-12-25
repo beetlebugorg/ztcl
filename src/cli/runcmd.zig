@@ -473,7 +473,7 @@ test "run: a library, requires, a bad net, and bad limits are errors" {
         .{ .text = "format 1\nkind tool\nname a\nmain /etc/hostname\n", .err = "/etc/hostname: a path of the project is relative, with no \"..\"" },
         .{ .text = "format 1\nkind tool\nname a\nmain lib/../../m.tcl\n", .err = "lib/../../m.tcl: a path of the project is relative, with no \"..\"" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {mem 64M}\n", .err = "ztcl run does not yet apply the key mem of limits: only the limits of the threads" },
-        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {thread-mem 64M}\n", .err = "thread-mem of limits in ztcl.project needs a number: \"64M\"" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {thread-mem 64Q}\n", .err = "thread-mem of limits in ztcl.project needs a number: \"64Q\"" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {tensor-threads 0}\n", .err = "tensor-threads of limits in ztcl.project needs a number of 1 or more: \"0\"" },
     };
     for (cases) |c| {
