@@ -365,6 +365,25 @@ test "isolate on Linux: a creator in host mode needs -files host" {
     try t.expectEqualStrings("0", try ev(&h, "thread::join $t"));
 }
 
+test "isolate on Linux: no exec in a process thread while the creator has rules for exec" {
+    if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
+    const C = tcl.interp.Capability;
+    const bare = [_][]const u8{"true"};
+    const env = [_][:0]const u8{"A=1"};
+    for ([_]tcl.interp.ProcHost{ .{ .allow = &bare }, .{ .timeout_ms = 300 }, .{ .env = &env }, .{ .env_given = true } }) |rules| {
+        var h: tcl.Interp = undefined;
+        try hostInterp(&h);
+        defer h.deinit();
+        h.hosts.exec = rules;
+        // The answer comes before the start of a child, so no runner is needed.
+        h.iso_runner = "/nowhere/ztcl";
+        try h.allow(@backingInt(C.thread) | @backingInt(C.exec) | @backingInt(C.file) | @backingInt(C.channels));
+        // With `-caps`, and with the capabilities of the creator.
+        try t.expectEqualStrings("ZTCL ISOLATION EXEC", try ev(&h, "catch {thread::create -isolation process -files host -caps {exec channels file} {}}; set ::errorCode"));
+        try t.expectEqualStrings("ZTCL ISOLATION EXEC", try ev(&h, "catch {thread::create -isolation process -files host {}}; set ::errorCode"));
+    }
+}
+
 test "isolate on Linux: a process thread starts with clock, channels, and socket beside the files of the creator" {
     if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
     var h: tcl.Interp = undefined;
