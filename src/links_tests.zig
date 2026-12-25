@@ -543,3 +543,117 @@ test "glob -types l matches a symbolic link, also one that names no file, as tcl
     // that names no file matches only `l`.
     try std.testing.expectEqualStrings("{dangling ld lf} {d dangling ld lf} {d ld} {f lf} {dangling f ld lf} {d f ld lf} 1 {user \"nouser\" doesn't exist}", got);
 }
+
+test "an empty path names no file in host mode, as tclsh (#2617)" {
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "empty2617");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setHost(&it);
+    try it.setVar("dir", .{ .str = root });
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    const got = try it.str(try it.eval(
+        \\cd $dir
+        \\set r {}
+        \\foreach s {{file stat "" a} {file mtime ""} {file type ""} {file copy "" zz} {file rename "" zz} {cd ""}} {
+        \\    lappend r [catch $s m] $m [lrange $::errorCode 0 1]
+        \\}
+        \\lappend r [catch {file delete ""} m] $m [file exists ""] [file normalize ""]
+    ));
+    // The values of tclsh 8.6.14.
+    const no = "no such file or directory";
+    const code = "{POSIX ENOENT}";
+    const read = "1 {could not read \"\": " ++ no ++ "} " ++ code ++ " ";
+    try std.testing.expectEqualStrings(read ++ read ++ read ++
+        "1 {error copying \"\": " ++ no ++ "} " ++ code ++ " 1 {error renaming \"\": " ++ no ++ "} " ++ code ++
+        " 1 {couldn't change working directory to \"\": " ++ no ++ "} " ++ code ++ " 0 {} 0 {}", got);
+}
+
+test "file rename and file copy take a link itself, also one with no target, as tclsh (#2617)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "broken2617");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setHost(&it);
+    try it.setVar("dir", .{ .str = root });
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    const got = try it.str(try it.eval(
+        \\cd $dir
+        \\proc broken name { file mkdir gone; file link -symbolic $name gone; file delete gone }
+        \\proc text {name args} { set c [open $name {*}[expr {[llength $args] ? "w" : "r"}]]; if {[llength $args]} { puts -nonewline $c [lindex $args 0] } else { set args [list [read $c]] }; close $c; lindex $args 0 }
+        \\set r {}
+        \\broken l
+        \\file rename l b
+        \\file copy b c
+        \\lappend r [file type b] [file type c] [file readlink c] [catch {file type l}]
+        \\# A link with no target is there: only -force takes its place.
+        \\text f new
+        \\lappend r [catch {file rename f b} m] $m [catch {file copy f b} m] $m [file exists gone]
+        \\file copy -force f b
+        \\file rename -force f c
+        \\lappend r [file type b] [file type c] [text b] [text c]
+        \\# A copy over a link leaves the target of the link as it was.
+        \\text t old
+        \\file link -symbolic lt t
+        \\file copy -force b lt
+        \\lappend r [file type lt] [text t] [text lt]
+        \\# A link to a folder is a name and no folder.
+        \\file mkdir d
+        \\file link -symbolic ld d
+        \\file rename -force ld t
+        \\lappend r [file type t] [file readlink t] [file isdirectory d]
+    ));
+    // The values of tclsh 8.6.14.
+    try std.testing.expectEqualStrings("link link gone 1 1 {error renaming \"f\" to \"b\": file already exists} 1 {error copying \"f\" to \"b\": file already exists} 0 file file new new file old new link d 1", got);
+}
+
+test "file copy and file rename do not leave the root folder through a link (#2617)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "leave2617");
+    defer removeFolder(root);
+    const linux = tcl.sys.os;
+    const dir: i32 = @intCast(linux.open(root, .{ .DIRECTORY = true }, 0));
+    defer _ = linux.close(dir);
+    // `jail` is the root folder, and `secret` stands beside it.
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(dir, "jail", 0o755)));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("../secret", dir, "jail/out")));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("../missing", dir, "jail/none")));
+    var path: [96]u8 = undefined;
+    const cap = tcl.interp.Capability;
+    const caps = @backingInt(cap.channels) | @backingInt(cap.file);
+    var host: tcl.Interp = undefined;
+    try host.init(std.testing.allocator);
+    defer host.deinit();
+    try tcl.fsroot.setHost(&host);
+    try host.setVar("dir", .{ .str = root });
+    try host.allow(caps);
+    _ = try host.eval("set c [open $dir/secret w]; puts -nonewline $c hidden; close $c");
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setRoot(&it, try std.fmt.bufPrint(&path, "{s}/jail", .{root}));
+    try it.allow(caps);
+    const got = try it.str(try it.eval(
+        \\set c [open f w]; puts -nonewline $c mine; close $c
+        \\set r {}
+        \\lappend r [catch {file copy out x} m] $m [file exists x]
+        \\lappend r [catch {file copy f out} m] $m
+        \\file rename none moved
+        \\file copy -force f out
+        \\lappend r [file type moved] [file type out] [file size out]
+    ));
+    try std.testing.expectEqualStrings("1 {error copying \"out\": permission denied} 0 1 {error copying \"f\" to \"out\": file already exists} link file 4", got);
+    try std.testing.expectEqualStrings("hidden 0", try host.str(try host.eval("set c [open $dir/secret]; set r [list [read $c] [file exists $dir/missing]]; close $c; set r")));
+}

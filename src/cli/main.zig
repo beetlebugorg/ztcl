@@ -837,7 +837,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
                 if (comptime chan_ok) {
                     _ = tcl.sys.write(2, msg);
                     _ = tcl.sys.write(2, "\n");
-                    tcl.caphint.show(tcl.caphint.lineFor(a, host.gpa, msg, it.capabilities, .tclsh));
+                    tcl.caphint.show(tcl.caphint.lineOf(it, a, host.gpa, msg, .tclsh));
                 }
                 traceOut(it, file.?, msg);
                 leave(it, 1);
@@ -1085,7 +1085,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
         _ = it.eval(try it.str(cmd)) catch |e| {
             // The capability that the program was built without (caphint.zig).
             const msg = if (e == error.TclError) it.str(it.result) catch "" else "";
-            tclshError(&it, e, tcl.caphint.lineFor(a, h.gpa, msg, it.capabilities, .built));
+            tclshError(&it, e, tcl.caphint.lineOf(&it, a, h.gpa, msg, .built));
         };
     }
     leave(&it, 0);
@@ -2312,7 +2312,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 try out.print("{s}:{d}: {s}\n", .{ arg, fileLine(&it, e), msg });
                 // A command of a capability that is off: the flag that
                 // turns it on (caphint.zig).
-                if (e == error.TclError) if (tcl.caphint.lineFor(arena, h.gpa, msg, it.capabilities, .script)) |line| {
+                if (e == error.TclError) if (tcl.caphint.lineOf(&it, arena, h.gpa, msg, .script)) |line| {
                     try out.print("{s}\n", .{line});
                 };
                 out.flush() catch {};

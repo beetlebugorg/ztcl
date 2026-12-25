@@ -45,6 +45,10 @@ pub const Value = union(enum) {
     /// A long arithmetic series of `lseq`, kept as its start, step, and
     /// count (#2519). It comes last for the same reason.
     series: *Series,
+    /// An integer of more than 1,024 bits, the result of an operation, in
+    /// its binary form (#2643). Shorter ones above 64 bits are text. It
+    /// comes last for the same reason.
+    big: *Bigint,
 
     pub const empty: Value = .{ .str = "" };
 
@@ -55,7 +59,7 @@ pub const Value = union(enum) {
             .int, .double => 0,
             .str => |t| @intFromPtr(t.ptr),
             .list => |l| @intFromPtr(l.obj),
-            inline .tensor, .bytes, .series => |p| @intFromPtr(p),
+            inline .tensor, .bytes, .series, .big => |p| @intFromPtr(p),
         };
     }
 
@@ -80,6 +84,7 @@ pub const Value = union(enum) {
             .tensor => |t| t.text(a),
             .bytes => |b| b.text(a),
             .series => |s| (Value{ .list = try s.expand(a) }).toStrSlow(a),
+            .big => |b| b.text(),
         };
     }
 
@@ -90,7 +95,7 @@ pub const Value = union(enum) {
             .double => null,
             .str => |s| parseInt(s),
             .list => |l| if (l.len == 1) l.items()[0].asInt() else null,
-            .tensor, .series => null,
+            .tensor, .series, .big => null,
             // A byte of 0x80 or more is not part of a number, in the
             // bytes and in their UTF-8 text.
             .bytes => |b| parseInt(b.data),
@@ -105,7 +110,7 @@ pub const Value = union(enum) {
             .str => |s| parseIntStrict(s),
             .bytes => |b| parseIntStrict(b.data),
             .list => |l| if (l.len == 1) l.items()[0].asIntStrict() else null,
-            .int, .double, .tensor, .series => v.asInt(),
+            .int, .double, .tensor, .series, .big => v.asInt(),
         };
     }
 
@@ -121,6 +126,7 @@ pub const Value = union(enum) {
             .list => |l| return if (l.len == 1) l.items()[0].asNumber() else null,
             .tensor, .series => return null,
             .bytes => |b| return (Value{ .str = b.data }).asNumber(),
+            .big => |b| return .{ .double = b.toDouble() },
         }
     }
 
@@ -128,7 +134,7 @@ pub const Value = union(enum) {
     pub fn asList(v: Value, a: Allocator) ListError![]const Value {
         switch (v) {
             .list => |l| return l.items(),
-            .int, .double => {
+            .int, .double, .big => {
                 const one = try a.alloc(Value, 1);
                 one[0] = v;
                 return one;
@@ -394,6 +400,34 @@ pub const List = struct {
         buf[l.len] = v;
         n.obj.used = l.len + 1;
         return .{ .obj = n.obj, .len = l.len + 1 };
+    }
+};
+
+/// An integer of more than `min_bits` bits, in its binary form (#2643). A
+/// loop on such integers does not read and write the digits at each step.
+/// The value never changes. `bigint.zig` makes it and reads it.
+pub const Bigint = struct {
+    /// The magnitude, the low limb first. The bytes have no alignment, so
+    /// the heap keeps them in a block that the collector does not scan.
+    limbs: []align(1) const std.math.big.Limb,
+    positive: bool,
+    /// The decimal text. `text` makes it at the first read.
+    str: ?[]const u8 = null,
+    /// The heap of the value, which keeps the text.
+    heap: Allocator,
+
+    /// Above this size, the nearest double is infinite.
+    pub const min_bits = 1024;
+
+    /// The decimal text. The value keeps it, so that a list with the same
+    /// integer many times makes it once: the steps are paid once too.
+    pub fn text(b: *Bigint) Allocator.Error![]const u8 {
+        if (b.str == null) b.str = try @import("bigint.zig").textOf(b.heap, b);
+        return b.str.?;
+    }
+
+    pub fn toDouble(b: *const Bigint) f64 {
+        return if (b.positive) std.math.inf(f64) else -std.math.inf(f64);
     }
 };
 
@@ -1484,7 +1518,7 @@ pub fn listToString(a: Allocator, items: []const Value) Allocator.Error![]const 
             .str => |s| try appendElement(a, &out, s, n == 0),
             .tensor => |t| try appendElement(a, &out, try t.text(a), n == 0),
             .bytes => |b| try appendElement(a, &out, try b.text(a), n == 0),
-            .series => try appendElement(a, &out, try it.toStr(a), n == 0),
+            .series, .big => try appendElement(a, &out, try it.toStr(a), n == 0),
             .list => unreachable,
         }
     }
@@ -1518,6 +1552,7 @@ fn nestedToString(a: Allocator, items: []const Value) Allocator.Error![]const u8
             .tensor => |t| try appendElement(a, &cur.out, try t.text(a), cur.n == 0),
             .bytes => |b| try appendElement(a, &cur.out, try b.text(a), cur.n == 0),
             .series => |sr| try appendElement(a, &cur.out, try (Value{ .series = sr }).toStr(a), cur.n == 0),
+            .big => |b| try appendElement(a, &cur.out, try (Value{ .big = b }).toStr(a), cur.n == 0),
             .list => |l| {
                 // A list that has its string uses it, as `toStr` does:
                 // the text of a script stays as it was (#284).
@@ -1616,6 +1651,18 @@ test "a double prints with the shortest digits" {
     for (cases) |c| {
         try std.testing.expectEqualStrings(c[1], try formatDouble(a, c[0]));
     }
+}
+
+test "each power of 2 reads back from its text (#2586)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // The gap below a power of 2 is half the gap above it, and Tcl 8.6.16
+    // gives a text for more than 200 of them that reads back to another double.
+    var x: f64 = std.math.floatTrueMin(f64);
+    while (!std.math.isInf(x)) : (x *= 2) try std.testing.expectEqual(x, parseDouble(try formatDouble(a, x)).?);
+    try std.testing.expectEqualStrings("4.656612873077393e-10", try formatDouble(a, 0x1p-31));
+    try std.testing.expectEqualStrings("1.7800590868057611e-307", try formatDouble(a, 0x1p-1019));
 }
 
 test "a list round-trips through its string form" {

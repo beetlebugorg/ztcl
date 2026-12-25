@@ -21,7 +21,11 @@ if {![info exists ::tcl_pkgPath]} {set ::tcl_pkgPath {}}
 # adds a folder to auto_path, that folder is read next, in the same call. Each
 # call reads each file again: the list of the folders that it read is local.
 # A pkgIndex.tcl file runs with the variable dir set to its folder.
+# With no command source (the capability channels is off) no file runs: the
+# search keeps the first one in ::tcl::unreadIndex, and the ztcl program
+# names the capability after the error (src/cli/caphint.zig).
 proc ::tclPkgUnknown {name args} {
+    unset -nocomplain ::tcl::unreadIndex
     if {[info commands ::file] eq ""} return
     if {![info exists ::auto_path]} return
     set todo $::auto_path
@@ -43,6 +47,10 @@ proc ::tclPkgUnknown {name args} {
             # A safe interpreter has no file readable: its source fails
             # for a missing file, as in Tcl.
             if {![::tcl::IsSafe] && ![file readable $f]} continue
+            if {[info commands ::source] eq ""} {
+                set ::tcl::unreadIndex $f
+                return
+            }
             ::tcl::SourceIndex $sub $f
         }
         if {![info exists ::auto_path] || $::auto_path eq $before} continue

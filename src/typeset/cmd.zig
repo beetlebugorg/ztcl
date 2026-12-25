@@ -1910,6 +1910,22 @@ test "ztcl::pdf: readDocument gives the document of a handle to a host in Zig (z
     try std.testing.expectError(error.TclError, readDocument(&it, .{ .str = "pdf9" }));
 }
 
+test "ztcl::pdf display charges the outline programs of the fonts (#2587)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    const data = try reader.display.testHeavyFontPdf(it.alloc(), 3, 10_000);
+    try it.setVar("data", .{ .str = data });
+    _ = try it.eval("set r [ztcl::pdf open $data]");
+    it.compute_limit = 100_000;
+    try std.testing.expectEqualStrings("3", try it.str(try it.eval("llength [dict get [ztcl::pdf display $r 1] items]")));
+    // 60,004 operators are 937 units.
+    try std.testing.expect(100_000 - it.compute_limit >= 937);
+    it.compute_limit = 500;
+    try std.testing.expectError(error.TclError, it.eval("ztcl::pdf display $r 1"));
+    try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+}
+
 test "ztcl::typeset: epub and html write a book (#1563)" {
     var it: Interp = undefined;
     try testInterp(&it);

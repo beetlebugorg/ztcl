@@ -79,15 +79,34 @@ pub const table = [_]Feature{
     .{ .name = "jit", .kind = .engine },
     .{ .name = "hello", .kind = .module, .commands = &.{ "ztcl::hello", "ztcl::hello::", "hello" }, .packages = &.{ "ztcl::hello", "hello", "ztcl::hellonet" } },
     .{ .name = "json", .kind = .module, .commands = &.{ "ztcl::json", "ztcl::json::", "json::" }, .packages = &.{ "ztcl::json", "json", "json::write" } },
+    .{ .name = "csv", .kind = .module, .commands = &.{ "ztcl::csv", "ztcl::csv::", "csv::" }, .packages = &.{ "ztcl::csv", "csv" } },
     .{ .name = "vt", .kind = .module, .commands = &.{"ztcl::vt"}, .packages = &.{"ztcl::vt"} },
     .{ .name = "probe", .kind = .module, .commands = &.{ "ztcl::probe", "ztcl::probe::" }, .packages = &.{"ztcl::probe"} },
     .{ .name = "disasm", .kind = .module, .commands = &.{ "ztcl::disasm", "ztcl::disasm::" }, .packages = &.{"ztcl::disasm"} },
     .{ .name = "tls", .kind = .module, .commands = &.{"ztcl::tls::"}, .packages = &.{"ztcl::tls"}, .needs = &.{"socket"} },
+    .{ .name = "agent", .kind = .module, .commands = &.{ "ztcl::agent", "ztcl::agent::" }, .packages = &.{"ztcl::agent"} },
+    .{ .name = "ai", .kind = .module, .commands = &.{ "ztcl::ai", "ztcl::ai::" }, .packages = &.{"ztcl::ai"} },
+    .{ .name = "code", .kind = .module, .commands = &.{ "ztcl::code", "ztcl::code::" }, .packages = &.{ "ztcl::code", "ztcl::code::claude" } },
+    .{ .name = "fetch", .kind = .module, .commands = &.{ "ztcl::fetch", "ztcl::fetch::" }, .packages = &.{"ztcl::fetch"} },
+    .{ .name = "wasmrt", .kind = .module, .commands = &.{ "ztcl::wasm", "ztcl::wasm::" }, .packages = &.{ "ztcl::wasm", "ztcl::wasm::host" } },
+    .{ .name = "text", .kind = .module, .commands = &.{ "ztcl::text", "ztcl::text::" }, .packages = &.{"ztcl::text"}, .options = &.{ "string -grapheme", "split -grapheme" } },
+    .{ .name = "crypto", .kind = .module, .commands = &.{ "ztcl::crypto", "ztcl::crypto::" }, .packages = &.{"ztcl::crypto"} },
+    .{ .name = "markdown", .kind = .module, .commands = &.{ "ztcl::markdown", "ztcl::markdown::" }, .packages = &.{"ztcl::markdown"} },
+    .{ .name = "html", .kind = .module, .commands = &.{ "ztcl::html", "ztcl::html::" }, .packages = &.{"ztcl::html"} },
+    .{ .name = "typeset", .kind = .module, .commands = &.{ "ztcl::typeset", "ztcl::typeset::", "ztcl::pdf", "ztcl::pdf::" }, .packages = &.{ "ztcl::typeset", "ztcl::pdf" } },
+    .{ .name = "tensor", .kind = .module, .commands = &.{ "ztcl::tensor", "ztcl::tensor::", "ztcl::train", "ztcl::train::" }, .packages = &.{ "ztcl::tensor", "ztcl::train" } },
+    .{ .name = "speech", .kind = .module, .commands = &.{ "ztcl::speech", "ztcl::speech::" }, .packages = &.{"ztcl::speech"}, .needs = &.{"tensor"} },
+    .{ .name = "template", .kind = .module, .commands = &.{ "ztcl::template", "ztcl::template::" }, .packages = &.{ "ztcl::template", "ztcl::template::rt" } },
+    .{ .name = "search", .kind = .module, .commands = &.{ "ztcl::search", "ztcl::search::" }, .packages = &.{"ztcl::search"} },
+    .{ .name = "udp", .kind = .module, .commands = &.{ "udp_open", "udp_conf" }, .packages = &.{"udp"}, .needs = &.{"socket"} },
+    .{ .name = "dns", .kind = .module, .commands = &.{ "ztcl::dns", "ztcl::dns::" }, .packages = &.{"ztcl::dns"}, .needs = &.{"socket"} },
+    .{ .name = "avr", .kind = .module, .commands = &.{ "ztcl::avr", "ztcl::avr::" }, .packages = &.{"ztcl::avr"} },
+    .{ .name = "c64", .kind = .module, .commands = &.{ "ztcl::c64", "ztcl::c64::", "ztcl::nes", "ztcl::nes::" }, .packages = &.{ "ztcl::c64", "ztcl::nes" } },
 };
 
 /// The index of the feature `name`, or null.
 pub fn index(name: []const u8) ?usize {
-    @setEvalBranchQuota(10_000);
+    @setEvalBranchQuota(100_000);
     for (table, 0..) |f, i| {
         if (eql(f.name, name)) return i;
     }
