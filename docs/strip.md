@@ -39,7 +39,7 @@ The rules:
 - The scan reads the script of each package that comes with ztcl and that a script requires, such as `http`. So a program with `http` keeps `event`, `socket`, and `tls`.
 - `http`, `websocket`, `cdp`, and `browser` are in the runtime only when `socket` is in it too, and `safe` only when `interp` is.
 - The JIT stays, unless `--no-jit` is on.
-- The tables of the encodings stay, unless `--drop-module encodings` is on. The locale of a user can name one of them for the output of the program, and no word of a script shows it. With no tables, `encoding convertto shiftjis` is an error, and a program in such a locale writes UTF-8.
+- The tables of the encodings stay when a script has the word `encoding`: the command, or the option `-encoding` of `chan`, `exec`, and `source`. With no tables, `encoding convertto shiftjis` is an error. A built program does not read the locale and writes UTF-8.
 - The table of the time zones goes with `clock`.
 - A feature that a feature in the build needs stays too: `tls` needs `socket`.
 

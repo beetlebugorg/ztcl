@@ -1,2 +1,2 @@
 <!-- area: Speed -->
-- **Remove the object system and the time zones from a stripped program that does not use them** (#2620): `ztcl build --strip` left both in each program. `--drop-module encodings` also leaves out the tables of the encodings, 416 KB.
+- **Remove the object system, the time zones, and the tables of the encodings from a stripped program that does not use them** (#2620): `ztcl build --strip` left all three in each program. Hello world is 2.27 MB.
