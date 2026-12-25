@@ -119,7 +119,9 @@ test "ztcl::fetch get: a chunk of 2^63 bytes, and a coding that grows a thousand
 }
 
 /// A server that sends `part` with no end after `head`, against `get` with
-/// the options `opts`. `want` is the error, and it comes in 4 s.
+/// the options `opts`. `want` is the error. The server ends by itself after 8 s,
+/// so with no limit another error comes. Only `TIMEOUT` is a question of the
+/// clock: a busy computer needs 7 s for the 80,000 lines of a header.
 fn endless(head: []const u8, part: []const u8, opts: []const u8, want: []const u8) !void {
     if (modules.find("ztcl::fetch") == null) return error.SkipZigTest;
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |release| {
@@ -131,8 +133,8 @@ fn endless(head: []const u8, part: []const u8, opts: []const u8, want: []const u
         try kit.runIn(release, false, kit.net_caps, try std.fmt.bufPrint(&buf,
             \\set t0 [clock milliseconds]
             \\set c [code {{ztcl::fetch get {s} http://127.0.0.1:{d}/ $top/f}}]
-            \\list $c [expr {{[clock milliseconds] - $t0 < 4000}}] [names]
-        , .{ opts, port }), try std.fmt.bufPrint(&expect, "{{ZTCL FETCH {s}}} 1 {{}}", .{want}));
+            \\list $c [expr {{[clock milliseconds] - $t0 < {d}}}] [names]
+        , .{ opts, port, @as(u32, if (std.mem.eql(u8, want, "TIMEOUT")) 4000 else 60_000) }), try std.fmt.bufPrint(&expect, "{{ZTCL FETCH {s}}} 1 {{}}", .{want}));
     }
 }
 
