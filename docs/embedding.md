@@ -37,7 +37,7 @@ On `error.TclError`, `it.result` holds the message and `it.err.line` holds the l
 | `user` | A pointer for the embedder. |
 | `register(name, fn)` | Adds a native command. |
 | `reset()` | Frees the heap and makes the interpreter new. The limits, output, seed, and `user` stay. |
-| `hold(v)`, `release(v)` | `hold` keeps a value and each block that it reaches until `release`. A value from `eval` is valid until the next call into the interpreter. Hold it for longer. `compact` ends each hold. |
+| `hold(v)`, `release(v)` | `hold` keeps a value and each block that it reaches until `release`. A value from `eval` is valid until the next call into the interpreter. An allocation with `it.alloc()` is such a call: `hold` the value first, or copy it with an allocator of your own. `release` it when you do not need it. `compact` ends each hold. |
 | `addRoot(bytes)`, `removeRoot(bytes)` | Registers a range of memory of the embedder that holds values. The collector reads each aligned word of the range as a possible pointer. |
 | `collect()` | Runs a collection now. Between evaluations, only the roots keep a value. |
 | `enterHost()`, `leaveHost()` | Let the collector run during host calls of `evalCmd`, `call`, or `callWords`, and scan the frame of the calling function. With no `enterHost`, these calls run with no collection, and the memory limit stops a long script. `eval` needs neither call. |
