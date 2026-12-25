@@ -200,7 +200,7 @@ fn lgamma(x: f64) f64 {
     // Near the roots at 1 and 2, std.math.lgamma loses digits, since it
     // is the log of a double gamma. The double-double gamma of libm
     // keeps them for x in [0.5, 128); an integer x is exact already.
-    if (x >= 0.5 and x < 128 and x != @trunc(x)) return libm.lgamma(x);
+    if (x >= 0.5 and x < 128 and x != @trunc(x)) return @import("libm/gamma.zig").lgamma(x);
     return std.math.lgamma(f64, x);
 }
 fn logb(x: f64) f64 {
