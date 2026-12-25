@@ -441,7 +441,8 @@ const Writer = struct {
             .err => return,
         };
         defer w.close(p);
-        _ = if (dir) fsroot.removeAt(p, true) else fsroot.removeLinkAt(p);
+        // This follows no link. `removeLinkAt` leaves a file on Windows.
+        _ = fsroot.removeAt(p, dir);
     }
 
     fn file(w: *Writer, e: tarball.Entry) Error!void {
