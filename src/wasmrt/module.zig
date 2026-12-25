@@ -261,6 +261,10 @@ pub const Diag = struct {
 /// The limits of the engine, below the limits of the specification.
 pub const max_funcs = 1_000_000;
 pub const max_locals = 50_000;
+/// The most locals of all functions of a module together. A function
+/// states 50,000 locals in 5 bytes, and the module keeps the type of each
+/// one for the JIT: 40 MB at most.
+pub const max_locals_all = 10_000_000;
 pub const max_pages = 65536;
 /// The most pages of a memory of memory64: 2^48, the 2^64 bytes of its
 /// addresses.
@@ -426,6 +430,12 @@ pub const Ctx = struct {
     refs: std.DynamicBitSetUnmanaged = .{},
     data_count: ?u32 = null,
     v128s: std.ArrayList(u128) = .empty,
+    /// The locals of the function that compiles now: each function uses
+    /// the same memory again.
+    locals: std.ArrayList(ValType) = .empty,
+    local_slot: std.ArrayList(u32) = .empty,
+    inited: std.ArrayList(bool) = .empty,
+    locals_all: u64 = 0,
 
     pub fn invalid(c: *Ctx, offset: usize, msg: []const u8) DecodeError {
         c.diag.* = .{ .msg = msg, .offset = offset };
@@ -623,7 +633,9 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                 m.func_types = ftypes.items;
                 const n = try s.u32_();
                 const ex = try a.alloc(Export, n);
-                for (ex, 0..) |*e, i| {
+                var names: std.StringHashMapUnmanaged(void) = .empty;
+                defer names.deinit(a);
+                for (ex) |*e| {
                     const nm = try s.name();
                     const kind = try s.byte();
                     if (kind > 4) return s.fail("malformed export kind");
@@ -642,7 +654,7 @@ pub fn decode(gpa: Allocator, input: []const u8, diag: *Diag) DecodeError!*Modul
                         3 => "unknown global",
                         else => "unknown tag",
                     });
-                    for (ex[0..i]) |prev| if (std.mem.eql(u8, prev.name, nm)) return c.invalid(start + s.pos, "duplicate export name");
+                    if ((try names.getOrPut(a, nm)).found_existing) return c.invalid(start + s.pos, "duplicate export name");
                     e.* = .{ .name = nm, .kind = @fromBackingInt(@intCast(kind)), .index = idx };
                     if (kind == 0) try c.markRef(idx, ftypes.items.len);
                 }
@@ -1182,7 +1194,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
     const a = c.a;
     const ft = c.m.types[f.type];
     // The locals.
-    var locals: std.ArrayList(ValType) = .empty;
+    const locals = &c.locals;
+    locals.clearRetainingCapacity();
     try locals.appendSlice(a, ft.params);
     const groups = try r.u32_();
     var total: u64 = ft.params.len;
@@ -1195,14 +1208,16 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
         if (total > max_locals) too_many = true;
         if (!too_many) try locals.appendNTimes(a, t, n);
     }
-    if (too_many) return c.invalid(r.base + r.pos, "too many locals for the engine");
+    c.locals_all += total;
+    if (too_many or c.locals_all > max_locals_all) return c.invalid(r.base + r.pos, "too many locals for the engine");
     for (locals.items) |t| if (t == .v128) {
         c.m.features.simd = true;
     };
     for (ft.results) |t| if (t == .v128) {
         c.m.features.simd = true;
     };
-    const local_slot = try a.alloc(u32, locals.items.len);
+    try c.local_slot.resize(a, locals.items.len);
+    const local_slot = c.local_slot.items;
     var nslots: u32 = 0;
     for (locals.items, local_slot) |t, *o| {
         o.* = nslots;
@@ -1211,7 +1226,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
     var k: Compiler = .{ .c = c, .r = r, .f = f, .locals = locals.items, .local_slot = local_slot, .nslots = nslots };
     // A param is set; a declared local with no default is not, until a
     // local.set or local.tee.
-    k.inited = try a.alloc(bool, locals.items.len);
+    try c.inited.resize(a, locals.items.len);
+    k.inited = c.inited.items;
     for (k.inited, locals.items, 0..) |*x, t, i| x.* = i < ft.params.len or t.defaultable();
     f.nlocals = nslots;
     f.nparams = slots(ft.params);
@@ -1651,7 +1667,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
     }
     if (!r.eof()) return r.fail("section size mismatch");
     f.code = k.code.items;
-    f.local_types = locals.items;
+    f.local_types = try a.dupe(ValType, locals.items);
     f.targets = k.targets.items;
     f.heights = k.heights.items;
     f.handlers = k.handlers.items;
