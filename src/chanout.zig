@@ -179,9 +179,9 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
         return @import("udp.zig").send(it, c, c.waiting());
     }
     if (c.filter) |f| {
-        try flushLayer(it, c, f, true);
-        c.stuck = c.wbuf.items.len > 0;
-        return;
+        // Also after an error: a handler can have written more.
+        defer c.stuck = c.wbuf.items.len > 0;
+        return flushLayer(it, c, f, true);
     }
     while (c.wpos < c.wbuf.items.len) {
         switch (sys.write(outFd(c), c.waiting())) {
@@ -208,6 +208,11 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
         }
     }
     dropOut(c);
+}
+
+/// The event loop has output of a flush to write.
+pub fn flushes(c: *const Channel) bool {
+    return c.stuck and !c.blocking and c.wbuf.items.len > 0;
 }
 
 /// The words before the reason of a failed write.

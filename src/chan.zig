@@ -39,6 +39,7 @@ const event = @import("event.zig");
 const chanout = @import("chanout.zig");
 const flushFull = chanout.flushFull;
 const flushOut = chanout.flushOut;
+const flushes = chanout.flushes;
 const flushForRead = chanout.flushForRead;
 const writeWaiting = chanout.writeWaiting;
 pub const flushChannel = chanout.flushOut;
@@ -262,11 +263,6 @@ pub const Channel = struct {
     /// The output that the descriptor does not have yet.
     pub fn waiting(c: *const Channel) []u8 {
         return c.wbuf.items[c.wpos..];
-    }
-
-    /// The event loop has output of a flush to write.
-    fn flushes(c: *const Channel) bool {
-        return c.stuck and !c.blocking and c.wbuf.items.len > 0;
     }
 
     /// The record with the state of the channel.
@@ -2054,7 +2050,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     if (c.dns_job != null) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
     const h = c.on(it);
     const r = h.read != null;
-    const w = h.write != null or c.connecting or c.flushes();
+    const w = h.write != null or c.connecting or flushes(c);
     if (!r and !w) return null;
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
@@ -2114,7 +2110,7 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             c.fail = .{ .name = "EACCES", .text = "permission denied" };
         }
     }
-    if (can_write and c.flushes()) {
+    if (can_write and flushes(c)) {
         flushOut(it, c) catch {
             // A write after a failed connect: the error of the write.
             if (c.fail != null) c.late = notConn(it);
@@ -2124,12 +2120,12 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             closeChan(it, c) catch {};
             return true;
         }
-        if (!c.flushes() and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
+        if (!flushes(c) and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
     // While output waits, there is no room for more: a `writable` script
     // that writes at each event would fill the memory.
-    const full = c.flushes();
+    const full = flushes(c);
     const first = c.on(it).write_first;
     for ([2]bool{ !first, first }) |readable| {
         if (!(if (readable) can_read else can_write and !full)) continue;
@@ -2166,7 +2162,7 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (script.len == 0) {
         try c.setHandler(it, readable, null);
         // The event loop still writes the output that waits.
-        if (c.on(it).read == null and c.on(it).write == null and !c.connecting and !c.flushes()) event.unwatch(it, c.name);
+        if (c.on(it).read == null and c.on(it).write == null and !c.connecting and !flushes(c)) event.unwatch(it, c.name);
     } else {
         try c.setHandler(it, readable, try it.alloc().dupe(u8, script));
         try event.watch(it, c.name);
