@@ -2,7 +2,7 @@
 //! over D-Bus on the system bus, with the client of `dbus_linux.zig`.
 //! `fill` puts the three functions in a host table (`device.Host`).
 //!
-//! A browse calls `ServiceBrowserPrepare` of `org.freedesktop.Avahi.Server`
+//! A browse calls `ServiceBrowserPrepare` of `org.freedesktop.Avahi.Server2`
 //! with the type and the domain, adds a match rule for the signals of the
 //! browser object that it gives, and calls `Start` on it, so no signal
 //! comes before the rule. `ItemNew` is a `found`, `ItemRemove` a `lost`,
@@ -41,6 +41,8 @@ const max_ops = 32;
 
 const dest = "org.freedesktop.Avahi";
 const server = "org.freedesktop.Avahi.Server";
+/// Only this one has the methods that end in `Prepare` (Avahi 0.8).
+const server2 = "org.freedesktop.Avahi.Server2";
 const browser = "org.freedesktop.Avahi.ServiceBrowser";
 
 /// The bus of the daemon: the system bus, or a private bus of a test.
@@ -81,7 +83,7 @@ const Op = struct {
         var c = bus.connect(it, op.address, bus.deadlineIn(connect_ms)) catch return error.NoDaemon;
         defer c.close(a);
         if (op.browse) {
-            const prep = try bus.call(it, &c, .{ .dest = dest, .path = "/", .interface = server, .member = "ServiceBrowserPrepare", .signature = "iissu" }, &.{
+            const prep = try bus.call(it, &c, .{ .dest = dest, .path = "/", .interface = server2, .member = "ServiceBrowserPrepare", .signature = "iissu" }, &.{
                 .{ .int = -1 }, .{ .int = -1 }, .{ .str = op.kind }, .{ .str = op.domain }, .{ .int = 0 },
             });
             const path = try answer(&prep, why) orelse return error.Avahi;
