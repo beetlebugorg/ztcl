@@ -487,6 +487,7 @@ const Run = struct {
         var i: usize = 0;
         while (i < cs.len and !r.done) {
             r.ops += 1;
+            r.p.ops += 1;
             if (r.ops > max_ops) return error.BadFont;
             const b = cs[i];
             i += 1;
@@ -739,7 +740,7 @@ pub fn testCff(a: std.mem.Allocator) ![]u8 {
 }
 
 /// `testCff` with the charstring `glyph` for glyph 1.
-fn testCffOf(a: std.mem.Allocator, glyph: []const u8) ![]u8 {
+pub fn testCffOf(a: std.mem.Allocator, glyph: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     const T = struct {
         fn int29(l: *std.ArrayList(u8), al: std.mem.Allocator, v: i32) !void {
