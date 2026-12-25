@@ -296,6 +296,30 @@ test "booleans take the words of Tcl" {
     try testing.expectEqualStrings("expected boolean value but got \"o\"", std.mem.span(Tcl_GetStringResult(&ip)));
 }
 
+test "Tcl_GetBoolean takes no number but 0 and 1 (#2647)" {
+    var ip: Interp = .{};
+    defer Tcl_ResetResult(&ip);
+    var b: c_int = 7;
+    // The results of Tcl 8.6.16.
+    for ([_][*:0]const u8{ "1", "ye", "tR", "on" }) |s| {
+        b = 7;
+        try testing.expectEqual(OK, obj.Tcl_GetBoolean(&ip, s, &b));
+        try testing.expectEqual(1, b);
+    }
+    for ([_][*:0]const u8{ "0", "of", "n" }) |s| {
+        b = 7;
+        try testing.expectEqual(OK, obj.Tcl_GetBoolean(&ip, s, &b));
+        try testing.expectEqual(0, b);
+    }
+    for ([_][*:0]const u8{ "2", "-1", "00", "01", "0x1", "1.0", " 1", "1 ", "o", "" }) |s| {
+        b = 7;
+        try testing.expectEqual(ERROR, obj.Tcl_GetBoolean(&ip, s, &b));
+        try testing.expectEqual(7, b);
+    }
+    try testing.expectEqual(ERROR, obj.Tcl_GetBoolean(&ip, "1.0", &b));
+    try testing.expectEqualStrings("expected boolean value but got \"1.0\"", std.mem.span(Tcl_GetStringResult(&ip)));
+}
+
 test "lists have the quoting of the list command" {
     var ip: Interp = .{};
     defer Tcl_ResetResult(&ip);

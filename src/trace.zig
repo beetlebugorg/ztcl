@@ -1080,7 +1080,7 @@ fn varInfo(it: *Interp, name: []const u8, old_form: bool) Error!Value {
         // As in Tcl 8.6, `trace vinfo` shows each trace, also one from
         // `trace add`, with the letters of its operations.
         const ops: Value = if (old_form) .{ .str = try oldLetters(it, tr.ops) } else try opsList(it, tr.ops);
-        try out.append(a, try value.newList(a, &.{ ops, tr.cmd }));
+        try out.append(a, try value.newList(a, &.{ ops, .{ .str = try it.str(tr.cmd) } }));
     }
     return value.wrapList(a, out.items);
 }
@@ -1641,7 +1641,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         var out: std.ArrayList(Value) = .empty;
         for (if (k == .command) t.cmds.items else t.execs.items) |tr| {
             if (tr.target != null) continue;
-            try out.append(a, try value.newList(a, &.{ try cmdOpsList(it, tr.ops, k == .execution), tr.cmd }));
+            try out.append(a, try value.newList(a, &.{ try cmdOpsList(it, tr.ops, k == .execution), .{ .str = try it.str(tr.cmd) } }));
         }
         return value.wrapList(a, out.items);
     }
