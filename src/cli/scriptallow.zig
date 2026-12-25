@@ -204,6 +204,14 @@ pub fn clean(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     }
 }
 
+/// The text of `clean`, in the memory of `a`: for a message that has a
+/// value of a file of another person.
+pub fn cleaned(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error![]const u8 {
+    var w: std.Io.Writer.Allocating = .init(a);
+    clean(&w.writer, text) catch return error.OutOfMemory;
+    return w.written();
+}
+
 /// The words that a person types for a capability, with its name.
 const other_words = [_][2][]const u8{
     .{ "network", "socket" },  .{ "net", "socket" }, .{ "fs", "file" },
@@ -450,6 +458,14 @@ pub fn storeLine(a: std.mem.Allocator, key: []const u8, bits: u64, confine: []co
 /// text, so the two kinds of key do not meet.
 pub fn projectKey(folder: []const u8) [64]u8 {
     return hash("ztcl.project", folder);
+}
+
+/// The key of the tests of a project in the store, for the capabilities
+/// of `test_allow` (`ztcl test`). An answer for the program gives the
+/// tests no capability, and an answer for the tests gives the program
+/// none.
+pub fn testsKey(folder: []const u8) [64]u8 {
+    return hash("ztcl.project test_allow", folder);
 }
 
 /// The stored answer "always" of a project: its capabilities, and the

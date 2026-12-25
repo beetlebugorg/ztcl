@@ -11,7 +11,7 @@ command ztcl::audio {
     description {
         Plays sounds and sets the audio session of a phone. The command is not a package: it exists when the embedder turns on the capability `audio`, and a child interp has it only when its parent has it.
 
-        The services come from `Interp.device_host` of the embedder, which ztk fills on each system. A host with no service for a subcommand, as the `ztcl` program for `session`, gives the error `ZTCL AUDIO UNAVAILABLE`. `play FILE` plays on the audio engine when the host has a sound output and no player of its own.
+        The services come from `Interp.hosts.device` of the embedder, which ztk fills on each system. A host with no service for a subcommand, as the `ztcl` program for `session`, gives the error `ZTCL AUDIO UNAVAILABLE`. `play FILE` plays on the audio engine when the host has a sound output and no player of its own.
 
         The audio engine (docs/dev/audio-engine.md) mixes sounds in ztcl with its own clock of frames: `configure`, `cget`, `load`, `unload`, `play` of a sound, `pattern`, `tempo`, `stop` of a voice or a pattern, `position`, `render`, and `info`. Its ids behave as the ids of `after`: `sound1`, `voice2`, `pattern3`. Its device `offline` needs no host, and `render` gives the bytes of the sound, the same on each platform.
 

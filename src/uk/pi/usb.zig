@@ -12,7 +12,15 @@
 //! the port, wait for a device, reset the port, and read the speed
 //! (note 6). The enumeration (note 9) uses channel 0 for control
 //! transfers: GET_DESCRIPTOR, SET_ADDRESS, SET_CONFIGURATION,
-//! SET_PROTOCOL(boot), and SET_IDLE. A channel runs one transfer in DMA
+//! SET_PROTOCOL(boot), and SET_IDLE.
+//!
+//! The waits of the start are 195 ms in all, and 2 s with no device. So
+//! `begin` does only the part before the first long wait, and each `step`
+//! does the next part when its wait ended. `poll` and `pollReports` call
+//! `step`, so an app draws its first screen first. `init` does all steps
+//! and returns at the end.
+//!
+//! A channel runs one transfer in DMA
 //! mode and ends with the CHH bit of HCINT (note 7.3). Channel 1 polls
 //! the interrupt IN endpoint for the 8-byte boot report (note 7.4).
 //!
@@ -240,8 +248,18 @@ const data_max = 256;
 
 pub const Error = error{ NoCore, PowerFailed, Timeout, NoDevice, Stall, Nak, Xact, BadDescriptor, NoKeyboard };
 
-const State = enum { off, no_device, enumerating, ready, failed };
+const State = enum(u8) { off, starting, no_device, enumerating, ready, failed };
 var state: State = .off;
+
+/// The state, for a core that did not do the start: with `ready`, it also
+/// sees what the start wrote before (`setState`).
+fn getState() State {
+    return @atomicLoad(State, &state, .acquire);
+}
+
+fn setState(s: State) void {
+    @atomicStore(State, &state, s, .release);
+}
 var last_err: []const u8 = "";
 var speed: u2 = 1; // PSPD: 0 high, 1 full, 2 low
 var dev_addr: u8 = 0;
@@ -313,9 +331,12 @@ fn coreInit() Error!void {
     // be needed; it stays 0 here (guess).
     regs.write(GAHBCFG, (1 << 5) | (3 << 1));
     // Note 4 step 12: force host mode, wait 25 ms (T7), wait for CMOD.
+    // `step` waits.
     regs.write(GUSBCFG, (regs.read(GUSBCFG) & ~@as(u32, 1 << 30)) | (1 << 29));
-    bus.sleepUs(25_000);
-    if (!waitUntil(GINTSTS, 1, 1, 100_000)) return error.Timeout;
+}
+
+/// The part of the start of the core after the change to host mode.
+fn hostInit() void {
     regs.write(HCFG, 0); // note 4 step 13: FSLSS = 0; note 6: FSLSPCS = 0 for UTMI+
     // Note 5: the FIFO sizes. The depth is GHWCFG3 bits 31:16 (guess: that is the
     // field of GHWCFG3 that the Pi 4 dump shows as 4080 words); 8 channels.
@@ -326,20 +347,68 @@ fn coreInit() Error!void {
     regs.write(GDFIFOCFG, (f.top << 16) | f.top);
     // OPEN ITEM T8: no write to USB_VBUS_DRV (0x088) or the GOTGCTL
     // overrides. The board test must show whether the port needs them.
-}
-
-fn portUp() Error!void {
     // Note 4 step 15 and note 6 step 3: clear the W1C bits, then VBUS on.
     regs.write(HPRT, regs.read(HPRT) & ~hprt_w1c | PPWR);
-    // Note 6 step 4: wait for a device. The limit is 2 s.
-    if (!waitUntil(HPRT, PCSTS, PCSTS, 2_000_000)) return error.NoDevice;
-    bus.sleepUs(100_000); // note 6: TATTDB, 100 ms debounce
-    // Note 6 steps 5 to 8: reset for 50 ms (TDRSTR), then wait for PENA.
-    hprtSet(PRST, 0);
-    bus.sleepUs(50_000);
-    hprtSet(0, PRST);
-    if (!waitUntil(HPRT, PENA, PENA, 200_000)) return error.Timeout;
-    bus.sleepUs(10_000); // note 6: TRSTRCY, 10 ms
+}
+
+/// What the start waits for.
+const Phase = enum { host_mode, device, debounce, reset, enable, recovery, address };
+var phase: Phase = .host_mode;
+/// The time of the start of the phase.
+var phase_us: i64 = 0;
+/// The core that does a step: the app and the loop of the Wi-Fi core can
+/// both poll.
+var stepping = std.atomic.Value(bool).init(false);
+
+fn enter(p: Phase) void {
+    phase = p;
+    phase_us = bus.nowUs();
+}
+
+/// Does the next part of the start when its wait ended. True while the
+/// start goes on. Only a control transfer waits in here.
+fn next() Error!bool {
+    const t = bus.nowUs() - phase_us;
+    switch (phase) {
+        // S7 p.1400: the mode changes at least 25 ms after FHMOD.
+        .host_mode => if (t >= 25_000) {
+            if (regs.read(GINTSTS) & 1 != 0) {
+                hostInit();
+                enter(.device);
+            } else if (t >= 125_000) return error.Timeout;
+        },
+        // Note 6 step 4: the limit for a device is 2 s.
+        .device => if (regs.read(HPRT) & PCSTS != 0) enter(.debounce) else if (t >= 2_000_000) return error.NoDevice,
+        // Note 6: TATTDB, 100 ms with the device on the port. A device that
+        // goes away in this time starts it again (USB 2.0, 7.1.7.3).
+        .debounce => if (regs.read(HPRT) & PCSTS == 0) enter(.device) else if (t >= 100_000) {
+            hprtSet(PRST, 0);
+            enter(.reset);
+        },
+        // Note 6 steps 5 to 8: the reset lasts at least 50 ms (TDRSTR).
+        .reset => if (t >= 50_000) {
+            hprtSet(0, PRST);
+            enter(.enable);
+        },
+        .enable => if (regs.read(HPRT) & PENA != 0) enter(.recovery) else if (t >= 200_000) return error.Timeout,
+        // Note 6: TRSTRCY, 10 ms.
+        .recovery => if (t >= 10_000) {
+            setSpeed();
+            setState(.enumerating);
+            try address();
+            enter(.address);
+        },
+        // The device has 2 ms after SET_ADDRESS (USB 2.0, 9.2.6.3). The
+        // 10 ms are older than this start: they delay no screen.
+        .address => if (t >= 10_000) {
+            try configure();
+            return false;
+        },
+    }
+    return true;
+}
+
+fn setSpeed() void {
     speed = @intCast(regs.read(HPRT) >> 17 & 3); // PSPD
     // Note 6 step 10: HFIR. With the UTMI+ PHY the PHY clock is 60 MHz.
     // GUESS (open item, note 6): 1000 * 60 - 1 for FS and LS, 125 * 60 - 1
@@ -445,7 +514,8 @@ pub fn descText(buf: []u8) []const u8 {
     return w.buffered();
 }
 
-fn enumerate() Error!void {
+/// The first part of the enumeration: the address of the device.
+fn address() Error!void {
     ep0_mps = 8;
     dev_addr = 0;
     // Note 9 step 2: the first 8 bytes of the device descriptor give bMaxPacketSize0.
@@ -454,7 +524,10 @@ fn enumerate() Error!void {
     if (ep0_mps < 8) return error.BadDescriptor;
     _ = try control(request(0x00, 5, 1, 0, 0), 0); // SET_ADDRESS(1)
     dev_addr = 1;
-    bus.sleepUs(10_000); // note 6: the device needs 2 ms; this is more
+}
+
+/// The second part: the descriptors and the configuration.
+fn configure() Error!void {
     if (try getDescriptor(1, 18) < 18) return error.BadDescriptor;
     @memcpy(&last_device, dma[data_off..][0..18]);
     if (try getDescriptor(2, 9) < 9) return error.BadDescriptor;
@@ -554,14 +627,15 @@ fn publish(r: []const u8) void {
 /// newest report waits for the reader (`takeReport`).
 pub fn pollReports() void {
     report_calls +%= 1;
-    if (state != .ready or kb.boot) return;
+    if (starting()) return step();
+    if (getState() != .ready or kb.boot) return;
     if (regs.read(HPRT) & PCSTS == 0) return;
     pollIntr();
 }
 
 /// True when the device is ready and is not a boot keyboard.
 pub fn isReportDevice() bool {
-    return state == .ready and !kb.boot;
+    return getState() == .ready and !kb.boot;
 }
 
 /// The last raw report in hex, its count, and the report descriptor.
@@ -645,22 +719,58 @@ fn pollIntr() void {
 // ---------------------------------------------------------------- public API
 
 /// Starts the core, finds the keyboard on the root port, and sets it up.
-/// On an error, `status` gives the state and the reason.
+/// It returns at the end of the start: 195 ms with a device, and 2 s with
+/// none. On an error, `status` gives the state and the reason.
 pub fn init() Error!void {
-    state = .off;
-    initSteps() catch |e| {
-        state = if (e == error.NoDevice) .no_device else .failed;
-        last_err = @errorName(e);
-        return e;
-    };
+    try begin();
+    while (starting()) step();
+    if (start_err) |e| return e;
 }
 
-fn initSteps() Error!void {
+/// The error that ended the last start.
+var start_err: ?Error = null;
+
+fn failed(e: Error) void {
+    start_err = e;
+    last_err = @errorName(e);
+    setState(if (e == error.NoDevice) .no_device else .failed);
+}
+
+/// Starts the core and returns before the first long wait. The calls of
+/// `poll` or `pollReports` do the rest of the start.
+pub fn begin() Error!void {
+    // A step of another core ends first, when this is a second start.
+    while (stepping.swap(true, .acquire)) std.atomic.spinLoopHint();
+    defer stepping.store(false, .release);
+    setState(.off);
+    start_err = null;
+    beginSteps() catch |e| {
+        failed(e);
+        return e;
+    };
+    enter(.host_mode);
+    setState(.starting);
+}
+
+fn beginSteps() Error!void {
     try powerOn();
     try coreInit();
-    try portUp();
-    state = .enumerating;
-    try enumerate();
+}
+
+/// True while the start goes on.
+pub fn starting() bool {
+    const s = getState();
+    return s == .starting or s == .enumerating;
+}
+
+/// Does the next part of the start, when its time came. An error ends the
+/// start, and `status` gives it.
+pub fn step() void {
+    if (!starting() or stepping.swap(true, .acquire)) return;
+    defer stepping.store(false, .release);
+    if (!starting()) return;
+    const more = next() catch |e| return failed(e);
+    if (more) return;
     q_head = 0;
     q_len = 0;
     prev_report = @splat(0);
@@ -668,14 +778,15 @@ fn initSteps() Error!void {
     toggle = 0;
     next_start = 0;
     last_err = "";
-    state = .ready;
+    setState(.ready);
 }
 
 /// The next key event, or null. It never blocks: call it in a loop.
 pub fn poll() ?KeyEvent {
-    if (state != .ready) return null;
+    if (starting()) step();
+    if (getState() != .ready) return null;
     if (regs.read(HPRT) & PCSTS == 0) { // the device went away
-        state = .no_device;
+        setState(.no_device);
         return null;
     }
     pollIntr();
@@ -745,6 +856,54 @@ test "parseConfig takes another HID device, such as a mouse, as not boot, and re
     const bad = [_]u8{ 9, 2, 20, 0, 1, 1, 0, 0xa0, 50, 9, 4, 0, 0, 1, 3, 1, 1, 0, 0, 5 };
     try testing.expect(parseConfig(&bad) == null);
     try testing.expect(parseConfig(&[_]u8{ 9, 2 }) == null);
+}
+
+test "the start waits for each phase, and a step before its time does nothing" {
+    const f = &bus.fake;
+    f.reset();
+    defer f.reset();
+    defer state = .off;
+    const hprt = regs.base + HPRT;
+    const Step = struct {
+        fn after(us: i64) Phase {
+            bus.fake.now = phase_us + us;
+            step();
+            return phase;
+        }
+    };
+    f.set(regs.base + GINTSTS, 1);
+    f.set(regs.base + GHWCFG3, 4080 << 16);
+    state = .starting;
+    enter(.host_mode);
+    try testing.expectEqual(Phase.host_mode, Step.after(24_999));
+    try testing.expectEqual(Phase.device, Step.after(25_000));
+    try testing.expectEqual(PPWR, f.regs.get(hprt).? & PPWR);
+    // No device for 1 s, then one that goes away in the debounce.
+    f.set(hprt, PPWR);
+    try testing.expectEqual(Phase.device, Step.after(1_000_000));
+    f.set(hprt, PPWR | PCSTS);
+    try testing.expectEqual(Phase.debounce, Step.after(1_100_000));
+    f.set(hprt, PPWR);
+    try testing.expectEqual(Phase.device, Step.after(50_000));
+    f.set(hprt, PPWR | PCSTS);
+    try testing.expectEqual(Phase.debounce, Step.after(1));
+    try testing.expectEqual(Phase.debounce, Step.after(99_000));
+    try testing.expectEqual(Phase.reset, Step.after(100_000));
+    try testing.expect(f.regs.get(hprt).? & PRST != 0);
+    try testing.expectEqual(Phase.reset, Step.after(49_000));
+    try testing.expectEqual(Phase.enable, Step.after(50_000));
+    try testing.expect(f.regs.get(hprt).? & PRST == 0);
+    // The port does not come up in 200 ms.
+    try testing.expectEqual(Phase.enable, Step.after(199_000));
+    _ = Step.after(200_000);
+    try testing.expectEqual(State.failed, state);
+    try testing.expectEqual(@as(?Error, error.Timeout), start_err);
+    // No device in 2 s.
+    f.set(hprt, PPWR);
+    state = .starting;
+    enter(.device);
+    _ = Step.after(2_000_000);
+    try testing.expectEqual(State.no_device, state);
 }
 
 test "usageToAscii maps the US layout" {

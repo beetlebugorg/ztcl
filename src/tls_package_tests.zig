@@ -400,19 +400,22 @@ pub const Quiet = struct {
     stream: ?std.Io.net.Stream = null,
     done: std.atomic.Value(bool) = .init(false),
 
-    fn start(t: *Quiet) !u16 {
+    pub fn start(t: *Quiet) !u16 {
         const io = std.testing.io;
         t.listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{});
         errdefer t.listener.deinit(io);
         // A small buffer, so the answers that the server does not read fill
         // the connection soon. The connection has the size of its listener.
         const size: c_int = 4096;
-        try std.posix.setsockopt(t.listener.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.RCVBUF, std.mem.asBytes(&size));
+        // std.posix has no setsockopt for Windows, and the sockets of std.Io
+        // are no sockets of Winsock there, so Windows keeps its own size.
+        if (@import("builtin").os.tag != .windows)
+            try std.posix.setsockopt(t.listener.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.RCVBUF, std.mem.asBytes(&size));
         t.thread = try std.Thread.spawn(.{}, run, .{t});
         return t.listener.socket.address.getPort();
     }
 
-    fn stop(t: *Quiet) void {
+    pub fn stop(t: *Quiet) void {
         const io = std.testing.io;
         if (t.listener.socket.address.connect(io, .{ .mode = .stream })) |s| s.close(io) else |_| {}
         t.thread.join();

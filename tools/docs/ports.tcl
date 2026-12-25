@@ -50,7 +50,7 @@ namespace eval ports {
     # not have (docs/webassembly.md): the coroutines, and the modules that
     # the build leaves out. An entry that runs one has no JavaScript port.
     variable wasm_missing {coroutine yield yieldto coroinject coroprobe
-        tcl::unsupported::corotype tcl::unsupported::inject ztcl::crypto ztcl::probe}
+        tcl::unsupported::corotype tcl::unsupported::inject ztcl::crypto ztcl::disasm ztcl::probe}
 }
 
 # TEXT as a string literal of C, Zig, Go, and Rust: the four languages
@@ -169,8 +169,9 @@ proc ports::group_zig {g} {
     }
     if {[set c [dict get $g caps]] ne ""} {
         if {[regexp {(^|,)(clock|event)(,|$)} $c]} {
-            append b "        it.clock_host = .\{ .now = realNow \};\n        it.event_host = .\{ .now = awakeNow, .sleep = sleepMicros \};\n"
+            append b "        it.hosts.clock = .\{ .now = realNow \};\n        it.hosts.event = .\{ .now = awakeNow, .sleep = sleepMicros \};\n"
         }
+        if {"random" in [split $c ,]} { append b "        it.hosts.random = .\{ .fill = entropy \};\n" }
         append b "        try it.allow(ztcl.interp.Capability.parse([lit $c]).?);\n"
         if {"channels" in [split $c ,]} { append b "        try ztcl.chan.useStdio(it);\n" }
         if {![dict get $g root] && [regexp {(^|,)(file|channels)(,|$)} $c]} { append b "        try ztcl.fsroot.setHost(it);\n" }
@@ -277,11 +278,14 @@ proc ports::program_zig {bodies} {
     append p "fn realNow(_: ?*anyopaque) i64 \{\n    return @intCast(@divFloor(std.Io.Clock.real.now(host_io).toNanoseconds(), 1000));\n\}\n\n"
     append p "fn awakeNow(_: ?*anyopaque) i64 \{\n    return @intCast(@divFloor(std.Io.Clock.awake.now(host_io).toNanoseconds(), 1000));\n\}\n\n"
     append p "fn sleepMicros(_: ?*anyopaque, micros: i64) void \{\n    std.Io.sleep(host_io, .fromNanoseconds(micros * 1000), .awake) catch \{\};\n\}\n\n"
+    if {[string match {*.fill = entropy*} $bodies]} {
+        append p "// The bytes of `ztcl::crypto random`, from the system.\nfn entropy(_: ?*anyopaque, buf: \[\]u8) bool \{\n    host_io.randomSecure(buf) catch return false;\n    return true;\n\}\n\n"
+    }
     append p "// Runs a script and prints its result, or the message of its error.\n"
     append p "fn run(it: *ztcl.Interp, w: *std.Io.Writer, script: \[\]const u8) !void \{\n    if (it.eval(script)) |v| \{\n        try w.print(\"\{s\}\\n\", .\{try it.str(v)\});\n    \} else |e| \{\n        if (e != error.TclError) return e;\n        try w.print(\"error: \{s\}\\n\", .\{try it.str(it.result)\});\n    \}\n\}\n\n"
     if {[string match *runc(* $bodies]} {
         append p "// Runs a script, writes what waits in the buffer of the channel stdout,\n// and prints the result, or the message of the error.\n"
-        append p "fn runc(it: *ztcl.Interp, w: *std.Io.Writer, script: \[\]const u8) !void \{\n    const a = it.alloc();\n    var bad = false;\n    const text = if (it.eval(script)) |v| try a.dupe(u8, try it.str(v)) else |e| blk: \{\n        if (e != error.TclError) return e;\n        bad = true;\n        break :blk try a.dupe(u8, try it.str(it.result));\n    \};\n    defer a.free(text);\n    _ = it.eval(\"flush stdout\") catch \{\};\n    try w.print(\"\{s\}\{s\}\\n\", .\{ if (bad) \"error: \" else \"\", text \});\n\}\n\n"
+        append p "fn runc(it: *ztcl.Interp, w: *std.Io.Writer, script: \[\]const u8) !void \{\n    // Not it.alloc(): that can free the value before the copy.\n    const a = std.heap.page_allocator;\n    var bad = false;\n    const text = if (it.eval(script)) |v| try a.dupe(u8, try it.str(v)) else |e| blk: \{\n        if (e != error.TclError) return e;\n        bad = true;\n        break :blk try a.dupe(u8, try it.str(it.result));\n    \};\n    defer a.free(text);\n    _ = it.eval(\"flush stdout\") catch \{\};\n    try w.print(\"\{s\}\{s\}\\n\", .\{ if (bad) \"error: \" else \"\", text \});\n\}\n\n"
     }
     if {[llength $bodies] > 2} {
         append p "// Goes to a new folder for the next entry, as each page runs in its own.\nvar inside = false;\n\n"
@@ -349,9 +353,17 @@ proc ports::main {out} {
     set njs 0
     set nports 0
     set nskip 0
+    set nweb 0
     set skips ""
     foreach e [refdoc::loadall] {
         set name [refdoc::get $e name]
+        # The commands of a page (ztcl-host.wasm) are not in the C API, so
+        # they do not wait for a port.
+        if {[string match web::* $name]} {
+            lappend json $name [refdoc::jobj skip [refdoc::jstr "runs only in a page of the web"]]
+            incr nweb
+            continue
+        }
         if {[catch {groups $e} groups]} {
             lappend json $name [refdoc::jobj skip [refdoc::jstr $groups]]
             append skips $name \t $groups \n
@@ -391,7 +403,7 @@ proc ports::main {out} {
     write [file join $out expected.txt] $expected
     write [file join $out expected-js.txt] $expected_js
     write [file join $out skips.tsv] $skips
-    puts "ports: $nports entries with ports, $njs of them in JavaScript, $nskip with none, in $out"
+    puts "ports: $nports entries with ports, $njs of them in JavaScript, $nskip with none, $nweb of the web only, in $out"
 }
 
 if {[info exists argv0] && [file normalize $argv0] eq [file normalize [info script]]} {

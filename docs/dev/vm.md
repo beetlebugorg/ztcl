@@ -84,7 +84,7 @@ ztcl::vm delete $vm
 
 - Each path (`-kernel`, `-initrd`, `-disk`, `-share`) also needs `file`, and each is a path below the root folder of the file jail (`fsroot.zig`). ztcl opens the path in the jail and gives the framework the final path of the open descriptor (`F_GETPATH` on macOS), so a link that a script makes cannot point the guest outside the root folder. The framework opens the path again, so a script that swaps the file between the two opens can give the guest another file below the root folder, and none outside it. The attachment of the framework for an open descriptor (`VZDiskBlockDeviceStorageDeviceAttachment`) is for block devices, so a disk image goes by its path.
 - The guest is apart from the host: it reaches only its shares, its disks, and the vsock ports that the host connects to. The guest has no network in the first steps.
-- The embedder sets the limits in `Interp.vm_host`: the most CPUs and memory of one guest, and the most guests at once. The default is 4 CPUs, 2,048 MB, and 4 guests.
+- The embedder sets the limits in `Interp.hosts.vm`: the most CPUs and memory of one guest, and the most guests at once. The default is 4 CPUs, 2,048 MB, and 4 guests.
 - The memory of a guest is outside the memory limit of the interpreter, as the memory of a process of `exec` is.
 
 WARNING: a share with `rw` lets the guest change the files of the host in that folder. A `rw` disk lets the guest change the file of the disk.
@@ -314,6 +314,6 @@ These are the defaults of this plan. Each can change in review.
 2. The guest has no network in the first steps. A later `-net nat` uses `VZNATNetworkDeviceAttachment` on macOS. Default: no network.
 3. The base image downloads on the first use into the cache of ztcl. Another choice is a separate download that the user runs. Default: on the first use, with a check of the signature.
 4. virtio-9p first on Linux, and virtio-fs later. Default: 9p first.
-5. The limits of `Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests. Default as written.
+5. The limits of `Interp.hosts.vm`: 4 CPUs, 2,048 MB, and 4 guests. Default as written.
 6. A warm guest (`create -warm 1`) is off by default, because a paused guest keeps a process and memory. Default: off, and dockyard turns it on.
 7. The guest has no entropy device by default, for 1 ms to 8 ms less at boot. Default: none, and `-entropy 1` adds it.

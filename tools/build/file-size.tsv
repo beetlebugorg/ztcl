@@ -7,8 +7,8 @@
 # check `filesize` of the lander holds the rows since then.
 src/audio/cmd.zig	2226
 src/avr/enc_golden.zig	2607
-src/cext/chan.zig	2129
-src/chan.zig	3841
+src/cext/chan.zig	2060
+src/chan.zig	3700
 src/cli/main.zig	2625
 src/clock.zig	2684
 src/cmds.zig	2730

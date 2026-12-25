@@ -83,11 +83,11 @@ The private half of the test key is in the repository, so anyone can sign with i
 
 ## The keys of an embedder
 
-A program that embeds ztcl can sign images of its own, such as a guest with its own tools disk. It gives its public keys in `Interp.vm_host.image_keys`, and ztcl trusts them with its own keys:
+A program that embeds ztcl can sign images of its own, such as a guest with its own tools disk. It gives its public keys in `Interp.hosts.vm.image_keys`, and ztcl trusts them with its own keys:
 
 ```zig
 const vmimage = ztcl.vmimage;
-it.vm_host.image_keys = &.{
+it.hosts.vm.image_keys = &.{
     .{ .name = "myapp-test", .test_only = true, .key = comptime vmimage.sshKey("AAAAC3NzaC1lZDI1NTE5AAAA...") },
 };
 ```
@@ -143,7 +143,7 @@ The agent mounts cgroup2 at `/sys/fs/cgroup` and securityfs at `/sys/kernel/secu
 
 ## A release on GitHub
 
-The publisher puts the files of a signed image on the GitHub release `vm-image-vVERSION` of ztcl, with flat names (`manifest.json`, `manifest.json.sig`, `arm64-Image`, `arm64-root.img`, `x86_64-bzImage`, `x86_64-root.img`), and moves the release `vm-image-latest` to the same files. `ztcl::vm image fetch` reads `.../releases/download/vm-image-latest/` by default. The download goes through a hook of the embedder (`Interp.vm_host.fetch`); the runner gives one on `std.http.Client`, which moves to the TLS 1.3 of `src/tls` when that lands. A file of a download counts only after the checks of the signed manifest, so neither the hook nor the server needs trust.
+The publisher puts the files of a signed image on the GitHub release `vm-image-vVERSION` of ztcl, with flat names (`manifest.json`, `manifest.json.sig`, `arm64-Image`, `arm64-root.img`, `x86_64-bzImage`, `x86_64-root.img`), and moves the release `vm-image-latest` to the same files. `ztcl::vm image fetch` reads `.../releases/download/vm-image-latest/` by default. The download goes through a hook of the embedder (`Interp.hosts.vm.fetch`); the runner gives one on `std.http.Client`, which moves to the TLS 1.3 of `src/tls` when that lands. A file of a download counts only after the checks of the signed manifest, so neither the hook nor the server needs trust.
 
 ## A rotation
 

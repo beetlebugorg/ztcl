@@ -219,9 +219,10 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
     if (it.cancel_flags.load(.acquire) != 0) try it.cancelPoint();
     const hroot = it.heapRoot();
     const c = &hroot.counter;
-    var want = c.used >= c.gc_at or it.counter.used > it.mem_limit or @import("../interplimit.zig").memOver(it);
     const stress = h.stress != 0;
-    if (stress) want = (!gc.precise or vm_point) and h.stressDue() or it.counter.used > it.mem_limit;
+    // Garbage counts to no limit, so a limit collects in the stress mode too.
+    const want = it.counter.used > it.mem_limit or @import("../interplimit.zig").memOver(it) or
+        if (stress) (!gc.precise or vm_point) and h.stressDue() else c.used >= c.gc_at;
     var next = c.used +| (1 << 20);
     var collected = false;
     if (want) {

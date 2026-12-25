@@ -22,6 +22,7 @@ pub const fb = @import("fb.zig");
 pub const v3d = @import("v3d.zig");
 pub const qpu = @import("../../qpu/enc.zig");
 pub const smp = @import("smp.zig");
+pub const linux = @import("linux.zig");
 pub const pool = @import("../pool.zig");
 pub const sdio = @import("sdio.zig");
 pub const wifi = @import("wifi.zig");
@@ -45,6 +46,7 @@ pub const mmu = @import("../a64/mmu.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
 pub const heap = @import("../heap.zig");
+pub const stages = @import("stages.zig");
 
 pub const class = @import("../class.zig");
 
@@ -115,7 +117,7 @@ pub fn halt(code: u32) noreturn {
     while (true) asm volatile ("wfe");
 }
 
-export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
+pub export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
     uart.direct();
     printf("tclos: {s} exception from {s}: ESR 0x{x} ELR 0x{x} FAR 0x{x}\n", .{ boot.kinds[index & 3], boot.groups[(index >> 2) & 3], esr, elr, far });
     halt(71);
@@ -126,7 +128,9 @@ export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c)
 pub fn init(banner: []const u8) void {
     uart.init();
     uart.write(banner);
+    stages.mark("uart");
     mmu.enable(board.peri_base, board.local_base);
+    stages.mark("mmu");
     // The firmware gives the end of the RAM of the ARM. Without an
     // answer, the end of the board table holds.
     var end: usize = board.ram_end;
@@ -145,5 +149,7 @@ pub fn init(banner: []const u8) void {
     timer.init();
     watchdog.handOver();
     board.routeTimer();
+    stages.mark("memory");
     arm_hz = mailbox.armClockMax();
+    stages.mark("clock");
 }

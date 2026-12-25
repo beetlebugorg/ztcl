@@ -129,14 +129,19 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // Inside any other entry of the tree, the frames above this one
     // can hold values. This call then adds no scan range.
     const outer = it.heap.scopes == 0;
-    if (outer) try it.startTop(switch (body) {
-        .script => |s| @intFromPtr(s),
-        .words => |w| @intFromPtr(w.ptr),
-    });
+    if (it.heap.entry == @TypeOf(it.heap.*).entry_next) it.heap.entry = @frameAddress() + host_margin;
+    if (outer) try it.startTop(bodyWord(body));
     it.heap.scopes += 1;
     defer it.heap.scopes -= 1;
+    // A child with a heap of its own can run inside a call of its parent.
+    // The end of the scan stays the one of the parent, which `child.enter`
+    // gave it, and a call back gives it on: a `lsort -command` of the parent
+    // that called the child has its items above this frame (ztcl#2569). For
+    // the values of the child, an `interp eval` ends the scan here
+    // (`Heap.entry`).
+    const scope = it.gc.scope;
     if (outer) {
-        it.native_base = @frameAddress() + host_margin;
+        if (scope == 0) it.native_base = @frameAddress() + host_margin;
         scrubBase(it);
         it.gc.scope = 1;
         if (gc.precise) {
@@ -153,7 +158,7 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
         }
     }
     defer if (outer) {
-        it.gc.scope = 0;
+        it.gc.scope = scope;
         if (gc.precise) it.gc.token = false;
         it.rootCounter().setOverStart(false);
     };
@@ -182,10 +187,15 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // ztcl#2624).
     const clean = gc.precise and it.gc.token;
     if (gc.precise) it.gc.token = false;
-    if (clean and lim.memOver(it)) try collectTop(it, switch (body) {
-        .script => |s| @intFromPtr(s),
-        .words => |w| @intFromPtr(w.ptr),
-    });
+    if (clean and lim.memOver(it)) try collectTop(it, bodyWord(body));
+    // The scan of a heap of its own ends a margin above this frame, and the
+    // caller keeps the script in its frame: on Windows x86-64 `body` comes as
+    // a pointer to a copy there. So the script stays pinned while it runs.
+    const pin_mark = it.gc.pins.items.len;
+    if (own_heap) try it.gc.pins.append(it.heap.backing, bodyWord(body));
+    defer if (own_heap) {
+        it.gc.pins.items.len = pin_mark;
+    };
     if (own_heap and lim.memOver(it)) it.collect();
     // A child on the heap of its parent collects in `memPointBody`: with no
     // collection, the values that it dropped in an earlier run stopped it
@@ -235,6 +245,14 @@ fn collectTop(it: *Interp, keep: usize) Allocator.Error!void {
         it.gc.pins.items.len -= 1;
     }
     it.collect();
+}
+
+/// The word of `body` that keeps its script or its words.
+fn bodyWord(body: TopBody) usize {
+    return switch (body) {
+        .script => |s| @intFromPtr(s),
+        .words => |w| @intFromPtr(w.ptr),
+    };
 }
 
 /// Prepares the memory limit of a top-level eval. A memory error can

@@ -215,6 +215,10 @@ pub const Project = struct {
     /// null for this folder. The question names its project file, and
     /// the answer is stored for it (ztcl#2393).
     folder: ?[]const u8 = null,
+    /// The request is for the tests of the project: `allow` has the
+    /// capabilities of its key `test_allow` (`ztcl test`, ztcl#1371). The
+    /// question names that key, and the store has a line for it alone.
+    tests: bool = false,
 };
 
 /// The answer in advance of the command line: `--allow LIST` and
@@ -261,7 +265,7 @@ pub fn askProject(q: Asker, p: Project, given: Given) !Outcome {
         if (need == 0 and policy == null) return .run;
         return stop(q, try std.fmt.allocPrint(a, "{s}: the real path of this folder cannot be read\n", .{q.cmd}));
     };
-    const key = sa.projectKey(folder);
+    const key = if (p.tests) sa.testsKey(folder) else sa.projectKey(folder);
     const net_key = sa.netKey(folder);
     const confine = sa.confinement(null);
     const store = readStore(q);
@@ -280,7 +284,8 @@ pub fn askProject(q: Asker, p: Project, given: Given) !Outcome {
     if (show & @backingInt(Capability.exec) != 0) show &= ~@backingInt(Capability.env);
     const net = if (policy) |n| (if (sa.netStored(store.text, &net_key, n, &p.code)) null else n) else null;
     if (show == 0 and net == null) return .run;
-    const shown = try std.fs.path.join(a, &.{ folder, "ztcl.project" });
+    const file = try std.fs.path.join(a, &.{ folder, "ztcl.project" });
+    const shown = if (p.tests) try std.fmt.allocPrint(a, "{s} (test_allow)", .{file}) else file;
     return try ask(q, .{
         .shown = shown,
         .key = key,
