@@ -171,6 +171,16 @@ check tclos-sd core -needs {qemu-system-aarch64} {
     ztcl tools/tclos/qemu-sd.tcl [file join $out tclos pizero2w kernel8.img]
 }
 
+# A program for Linux on core 2 of the Tcl OS gets its memory, and gives it
+# back, in QEMU raspi3ap (tools/tclos/qemu-linux.tcl, 60 seconds at most).
+check tclos-linux core -needs {qemu-system-aarch64} {
+    set out [dev::path .dev out tclos-linux]
+    step "build the image"
+    zig build tclos -Dtclos-linux-test=true -Dtclos-qemu-exit=true -p $out
+    step "run the program in it"
+    ztcl tools/tclos/qemu-linux.tcl [file join $out tclos pizero2w kernel8.img]
+}
+
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {

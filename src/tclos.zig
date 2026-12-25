@@ -51,6 +51,7 @@ export fn tclos_main() callconv(.c) noreturn {
     const code = run();
     if (build_options.tclos_sd_test) sdTest();
     if (build_options.tclos_fb_test) fbTest();
+    if (build_options.tclos_linux_test) linuxTest();
     halt(code);
 }
 
@@ -106,6 +107,52 @@ fn fbTest() noreturn {
     }
     printf("tclos: fb {d}x{d} {s} ready\n", .{ f.width, f.height, @tagName(f.format) });
     while (true) asm volatile ("wfe");
+}
+
+/// The test of `-Dtclos-linux-test=true`: runs `tests/tclos/program.zig` on
+/// core 2 one time for each test of the memory of `uk/pi/linux.zig`, and prints
+/// a line for each. A test has the exit code of the program, a part of what it
+/// says, and the most memory in MB.
+fn linuxTest() noreturn {
+    const program = @embedFile("tclos_program");
+    const tests = [_]struct { []const u8, u8, []const u8, usize }{
+        .{ "zeros", 0, "", 12 },
+        .{ "remap", 0, "", 4 },
+        .{ "file", 0, "", 4 },
+        .{ "again", 0, "", 4 },
+        .{ "most", 0, "linux: no memory", 128 },
+        .{ "tight", 0, "linux: no memory", 28 },
+        .{ "sparse", 0, "linux: no memory", 128 },
+        .{ "wild", 255, "linux: the program stopped", 4 },
+        .{ "write", 255, "linux: the program stopped", 4 },
+    };
+    const gpa = pi.heap.allocator;
+    _ = pi.smp.start();
+    const elf = gpa.dupe(u8, program) catch halt(1);
+    const file = gpa.alloc(u8, 270_001) catch halt(1);
+    for (file, 0..) |*b, i| b.* = @truncate(i *% 31 +% i / 256);
+    const used = pi.heap.used;
+    var bad: u32 = 0;
+    for (tests) |t| {
+        var job: pi.linux.Job = .{ .elf = elf, .args = &.{ "program", t[0], "bytes" }, .files = &.{.{ .name = "bytes", .data = file }} };
+        // The app leaves 27.5 MB for the program in the test `tight`.
+        const app: ?[]u8 = if (std.mem.eql(u8, t[0], "tight")) gpa.alloc(u8, pi.heap.left() - pi.linux.for_the_app - (55 << 19)) catch halt(1) else null;
+        pi.linux.start(&job) catch halt(1);
+        while (!job.done()) asm volatile ("wfe");
+        if (app) |b| gpa.free(b);
+        const said = job.said.items;
+        const ok = job.code == t[1] and std.mem.startsWith(u8, said, t[2]) and (t[2].len > 0 or said.len == 0) and job.most <= t[3] << 20;
+        printf("tclos: linux {s}: {s}\n", .{ t[0], if (ok) "ok" else "FAIL" });
+        if (!ok) printf("  code {d}, {d} KB: {s}\n", .{ job.code, job.most >> 10, said[0..@min(said.len, 300)] });
+        job.free();
+        // The heap has all of the memory again, and the file is as before.
+        const back = pi.heap.used == used and for (file, 0..) |b, i| {
+            if (b != @as(u8, @truncate(i *% 31 +% i / 256))) break false;
+        } else true;
+        if (!back) printf("tclos: linux {s}: FAIL: the memory of TclOS changed\n", .{t[0]});
+        if (!ok or !back) bad += 1;
+    }
+    halt(bad);
 }
 
 /// Runs the script. Gives 0, or 1 after an error.
