@@ -1009,6 +1009,13 @@ pub fn build(b: *std.Build) void {
     const bench_run = b.addRunArtifact(bench_exe);
     bench_run.addPassthruArgs();
     b.step("bench", "Run the benchmark of the point procs").dependOn(&bench_run.step);
+    // The cost of a fresh interpreter (tools/bench/why-numbers.tcl).
+    b.step("interp-cost", "Print the time and the memory of a fresh interpreter").dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "interp-cost", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/interp_cost.zig"),
+        .target = target,
+        .optimize = .fast,
+        .imports = &.{.{ .name = "ztcl", .module = fast }},
+    }) })).step);
 
     // The full compile of an app (tools/bench/compile-bench.zig).
     const cbench_exe = b.addExecutable(.{ .name = "compile-bench", .root_module = b.createModule(.{

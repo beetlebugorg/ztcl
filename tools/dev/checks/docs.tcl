@@ -21,6 +21,12 @@ check doc-examples docs {
     if {[regexp {(\d+) examples} $out - n]} {metric examples $n "" -better high}
 }
 
+# The pages of docs/why/ have their form, and the proof of each claim
+# names a file, and a text in it, that exist (docs/dev/pages.md).
+check why-pages docs {
+    sh -cases [shellQuote [runner]] --allow file,channels --tclsh tests/why-pages.tcl
+}
+
 # Each page of docs/ is in the list of the site, or says why not.
 check doc-coverage docs {
     ztcl tools/docs/doc-coverage.tcl [runner]

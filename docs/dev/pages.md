@@ -13,6 +13,7 @@ fails when the page and the source differ.
 | Module page | `docs/modules/NAME.md` | a person, with generated tables |
 | Guide | `docs/*.md` | a person |
 | Course lesson | `docs/learn/` | a person |
+| Why page | `docs/why/` | a person, with generated tables |
 
 ## The command reference
 
@@ -59,3 +60,27 @@ together, and a complete example. It has these parts, in this order:
 A module page has no section for each command, such as `### parse`: the
 options, the arguments, and the errors of a command go in its entry of
 the reference.
+
+## A why page
+
+A page of `docs/why/` gives one reason to choose ztcl. It has these
+parts, in this order:
+
+1. The heading `# Why ztcl: CASE` and one sentence with the reason.
+2. `## Who has this problem`: at most 5 sentences.
+3. `## What people use today`: the common tools, by name. A number of a
+   tool comes only from `tools/bench/why-numbers.tcl`, with its version.
+4. `## What ztcl gives`: a table `Claim | Proof`. A proof is a link to a
+   test, a check, a page, or a table of `tools/bench/why-numbers.tcl`.
+   A name of a test after `LINK: ` is a text of the linked file.
+5. `## Example`: an example that runs, with its output.
+6. `## The numbers`, when the page has them: the tables between the lines
+   `[//]: # (numbers TABLE)` and `[//]: # (end numbers)`.
+7. `## The limits of this claim`: what the claim does not say.
+8. `## Next`: at most 5 links.
+
+A why page copies no example and no table from a use-case page. It
+links to that page for the long program. A claim about the sandbox says
+no more than `SECURITY.md`. The page `guis.md` has the parts 1, 2, 7,
+and 8 only, because ztcl has no GUI. The check `why-pages` checks the
+form (`tests/why-pages.tcl`), and `doc-examples` runs the examples.
