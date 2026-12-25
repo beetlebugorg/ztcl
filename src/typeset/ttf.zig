@@ -54,6 +54,12 @@ pub fn be32(d: []const u8, o: usize) Err!u32 {
     return std.mem.readInt(u32, d[o..][0..4], .big);
 }
 
+/// The sum of a position and an offset of 32 bits of the file. The sum
+/// of a damaged offset does not fit in the usize of a 32-bit target.
+pub fn offset(at: usize, by: usize) Err!usize {
+    return std.math.add(usize, at, by) catch error.BadFont;
+}
+
 fn u8at(d: []const u8, o: usize) Err!u8 {
     if (o >= d.len) return error.BadFont;
     return d[o];
@@ -403,7 +409,9 @@ pub const Face = struct {
             var hi: usize = groups;
             while (lo < hi) {
                 const mid = lo + (hi - lo) / 2;
-                const rec = 16 + mid * 12;
+                // The count of the file can be more than the table holds.
+                // The place of such a group needs more than 32 bits.
+                const rec = std.math.cast(usize, 16 + @as(u64, mid) * 12) orelse return error.BadFont;
                 const start = try be32(c, rec);
                 const end = try be32(c, rec + 4);
                 if (cp < start) {
@@ -430,7 +438,9 @@ pub const Face = struct {
 
     fn findKern(f: *Face) Err!void {
         const g = f.gpos;
-        // Each offset is a usize, so a sum of two offsets of the file cannot overflow.
+        // Each offset of 16 bits is a usize, so a sum of such offsets cannot
+        // overflow. The offset of an extension subtable has 32 bits, and
+        // `offset` adds it.
         const script_list: usize = try be16(g, 4);
         const feature_list: usize = try be16(g, 6);
         const lookup_list: usize = try be16(g, 8);
@@ -489,7 +499,7 @@ pub const Face = struct {
                 var t = ltype;
                 if (t == 9) {
                     t = try be16(g, sub + 2);
-                    sub += try be32(g, sub + 4);
+                    sub = try offset(sub, try be32(g, sub + 4));
                 }
                 if (t != 2) continue;
                 if (f.kern_count == max_kern) return;
@@ -569,11 +579,13 @@ pub const Face = struct {
         return @as(usize, @popCount(fmt)) * 2;
     }
 
-    /// The x advance in a value record, or 0.
-    fn xAdvance(g: []const u8, off: usize, fmt: u16) Err!i16 {
+    /// The x advance in a value record, or 0. The place of a record of
+    /// format 2 comes from two classes and two counts of the file, so it
+    /// can need more than 32 bits.
+    fn xAdvance(g: []const u8, off: u64, fmt: u16) Err!i16 {
         if (fmt & 4 == 0) return 0;
         const idx = @popCount(fmt & 3);
-        return be16s(g, off + @as(usize, idx) * 2);
+        return be16s(g, std.math.cast(usize, off + @as(usize, idx) * 2) orelse return error.BadFont);
     }
 
     /// The result of one pair subtable: null when it does not match the pair.
@@ -610,8 +622,7 @@ pub const Face = struct {
             const c1 = try classOf(g, cd1, left);
             const c2 = try classOf(g, cd2, right);
             if (c1 >= n1 or c2 >= n2) return error.BadFont;
-            const rec = sub + 16 + (@as(usize, c1) * n2 + c2) * (s1 + s2);
-            return try xAdvance(g, rec, fmt1);
+            return try xAdvance(g, sub + 16 + (@as(u64, c1) * n2 + c2) * (s1 + s2), fmt1);
         }
         return error.BadFont;
     }

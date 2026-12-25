@@ -61,6 +61,12 @@ pub fn noteSource(it: *Interp, path: []const u8) Error!void {
     try p.files.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, path) });
 }
 
+/// `package forget NAME`.
+pub fn forget(it: *Interp, name: []const u8) void {
+    _ = it.pkg.table.orderedRemove(name);
+    if (modules.find(name)) |f| it.pkg.forgotten |= @as(u64, 1) << @intCast(f.ordinal);
+}
+
 /// The built-in module of a name, unless `package forget` hid the name.
 fn builtin(it: *Interp, name: []const u8) ?modules.Found {
     const f = modules.find(name) orelse return null;
@@ -407,11 +413,7 @@ pub fn cmdPackage(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return value.newList(a, p.files.items);
     }
     if (eql(sub, "forget")) {
-        for (args) |v| {
-            const name = try it.str(v);
-            _ = st.table.orderedRemove(name);
-            if (modules.find(name)) |f| st.forgotten |= @as(u64, 1) << @intCast(f.ordinal);
-        }
+        for (args) |v| forget(it, try it.str(v));
         return Value.empty;
     }
     if (eql(sub, "ifneeded")) {

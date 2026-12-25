@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A variable font that needs much more work than its size is a bad font.** The glyphs of a damaged font can share their bytes, and one block of `gvar` can serve many glyphs, so a font of 2.1 MiB kept `ztcl::pdf font` busy for 30 to 95 seconds in the WebAssembly library with the shell. The instance for a PDF now counts each point that it visits, and stops with the error of a font that is not valid at 64 visits for each byte of the file, plus 1,048,576. A real variable font of 900 KiB has 0.3 visits for each byte.
