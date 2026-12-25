@@ -474,6 +474,17 @@ test "on Windows glob ignores case and file normalize gives the case on the disk
     }
 }
 
+test "file tildeexpand on Windows: a backslash ends the name of the user (fCmd-32.15)" {
+    if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    try std.testing.expectEqualStrings("C:/a C:/a", try it.str(try it.eval("list [file tildeexpand {~\\a}] [file tildeexpand ~/a]")));
+}
+
 test "file home, file tildeexpand, and file tempdir of Tcl 9.1 in the root folder" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
