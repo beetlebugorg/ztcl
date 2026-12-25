@@ -734,10 +734,60 @@ pub fn writeFd(c: *const Channel) i32 {
     return outFd(c);
 }
 
+/// Waits until the descriptor of `w` is ready. An interpreter with a time
+/// limit waits no longer than to the end of it: then the check of the
+/// limit runs, as in a sleep of `after`, and the wait ends with the error
+/// of the limit. So a child cannot hold its parent with a read from a
+/// peer that sends nothing. With no time limit the wait has no end, as
+/// before.
+///
+/// The command of a limit is a script: it can close the channel, and the
+/// wait then ends with an error, so the caller reads no closed descriptor.
+pub fn waitIo(it: *Interp, c: *Channel, w: *[1]sys.Want) Error!void {
+    const limit = @import("interplimit.zig");
+    while (true) {
+        const left = limit.timeLeftUs(it) orelse return sys.poll(it.alloc(), w, -1);
+        // At most one second at a time, so a limit that a script sets
+        // lower in a handler of another interpreter is seen.
+        const ms: i32 = @intCast(std.math.clamp(@divFloor(left +| 999, 1000), 1, 1000));
+        sys.poll(it.alloc(), w, if (left == 0) 0 else ms);
+        if (w[0].can_read or w[0].can_write) return;
+        if (limit.fire(it)) try it.limitOut();
+        if (it.chans.table.get(c.name) != c or c.fd < 0) return it.fail("can not find channel named \"{s}\"", .{c.name});
+        // The command of the limit gave more time, or took the limit away.
+        if (left == 0) if (limit.timeLeftUs(it)) |now| if (now == 0) sys.poll(it.alloc(), w, 1);
+    }
+}
+
+/// The wait of a channel that blocks, before a read of its descriptor
+/// that would block in the system. Only with a time limit, and only for a
+/// socket or a pipe: the read of a file does not wait.
+fn waitRead(it: *Interp, c: *Channel) Error!void {
+    if (comptime !sys.supported) return;
+    if (!c.blocking or c.fd < 0 or c.mem or c.kind == .file or c.kind == .server) return;
+    if (@import("interplimit.zig").timeLeftUs(it) == null) return;
+    var w = [_]sys.Want{.{ .fd = c.fd, .read = true }};
+    try waitIo(it, c, &w);
+}
+
+/// The wait for the end of a background connect, before a read of a
+/// channel that blocks, with a time limit. `settle` waits with no end.
+fn waitConnect(it: *Interp, c: *Channel) Error!void {
+    if (comptime !sys.supported) return;
+    if (!c.connecting or !c.blocking) return;
+    while (c.connecting) {
+        if (@import("interplimit.zig").timeLeftUs(it) == null) return;
+        var w = [_]sys.Want{if (c.dns_job != null) .{ .fd = c.fd, .read = true } else .{ .fd = c.fd, .write = true }};
+        try waitIo(it, c, &w);
+        progress(it, c);
+    }
+}
+
 /// Reads the descriptor of `c` with no filter, for a transform. A
 /// channel that does not block waits here for data.
 pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
     while (true) {
+        try waitRead(it, c);
         if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
         switch (try @import("tape.zig").read(it, c.fd, buf)) {
             .n => |n| {
@@ -1104,9 +1154,17 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
         c.rbuf.items.len = rest;
         c.rpos = 0;
     }
+    try waitConnect(it, c);
     settle(it, c);
     if (c.connecting) return .again;
     if (c.fail != null) return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
+    // A layer waits in its own read (`rawRead`), and a TLS filter can
+    // hold data that the descriptor does not show. The wait stands before
+    // the room is made: the command of a limit can read the channel.
+    if (c.drv == null and c.xform == null and c.filter == null) {
+        try waitRead(it, c);
+        if (c.hit_eof) return .eof;
+    }
     // A UDP read takes one datagram, so the room holds the largest.
     try c.rbuf.ensureUnusedCapacity(it.alloc(), if (c.kind == .udp) @import("udp.zig").max_recv else 16384);
     // A handler of a layer can read the channel, which changes the read

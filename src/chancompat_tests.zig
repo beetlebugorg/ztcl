@@ -338,3 +338,62 @@ test "one connection of a server socket is one event of the loop (ztcl#2635, ztc
         \\set late
     ));
 }
+
+test "the time limit of an interpreter ends a read that blocks" {
+    if (!tcl.sys.supported or !tcl.fsroot.supported) return error.SkipZigTest;
+    const clock = struct {
+        fn now(_: ?*anyopaque) i64 {
+            return @intCast(@divFloor(std.Io.Clock.real.now(t.io).toNanoseconds(), 1000));
+        }
+        fn sleep(_: ?*anyopaque, us: i64) void {
+            t.io.sleep(.fromMicroseconds(us), .awake) catch {};
+        }
+    };
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket) | @backingInt(cap.interp) | @backingInt(cap.clock) | @backingInt(cap.file));
+    it.hosts.clock = .{ .now = clock.now };
+    it.hosts.event = .{ .now = clock.now, .sleep = clock.sleep };
+    // A child gets its channel commands with the files of its parent.
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    // A server that takes the connection and sends nothing. The child
+    // reads from it with a channel that blocks, and has 300 ms.
+    try t.expectEqualStrings("{1 {time limit exceeded}} {0 early} {1 {time limit exceeded}} 1", try ev(&it,
+        \\proc pair {} {
+        \\    set ::keep {}
+        \\    set l [socket -server {apply {{s a p} {set ::keep $s}}} -myaddr 127.0.0.1 0]
+        \\    set c [socket 127.0.0.1 [lindex [fconfigure $l -sockname] 2]]
+        \\    vwait ::keep
+        \\    close $l
+        \\    catch {interp delete k}
+        \\    interp create k
+        \\    interp transfer {} $c k
+        \\    return $c
+        \\}
+        \\proc lim {ms} {
+        \\    set end [expr {[clock milliseconds] + $ms}]
+        \\    interp limit k time -seconds [expr {$end / 1000}] -milliseconds [expr {$end % 1000}]
+        \\}
+        \\set t0 [clock milliseconds]
+        \\set c [pair]; lim 300
+        \\lappend out [list [catch {k eval [list gets $c]} m] $m]
+        \\close $::keep
+        \\# A line that is there is read, with the limit.
+        \\set c [pair]; lim 3000
+        \\puts $::keep early; flush $::keep
+        \\lappend out [list [catch {k eval [list gets $c]} m] $m]
+        \\close $::keep
+        \\# The command of the limit gives more time once: the wait goes on.
+        \\set c [pair]; lim 200; set n 0
+        \\interp limit k time -command {if {[incr ::n] == 1} {lim 200}}
+        \\lappend out [list [catch {k eval [list gets $c]} m] $m]
+        \\close $::keep
+        \\interp delete k
+        \\lappend out [expr {$n >= 2 && [clock milliseconds] - $t0 < 5000}]
+    ));
+}
