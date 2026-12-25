@@ -121,7 +121,7 @@ whole paragraph.
             type number
             default 0
             summary {The indent of the first line.}
-            description {The first line is shorter by W. Its `width` counts the indent, and the x positions of its words start at 0.}
+            description {The first line is shorter by W. Its `width` counts the indent, and the first word is at the x position W.}
             example {lmap l [ztcl::typeset break "aaa bbb" -width 9 -indent 3] {dict get $l text}} {aaa bbb}
             error {ztcl::typeset break "a" -width 9 -indent x} {expected number but got "x"} NONE
         }
