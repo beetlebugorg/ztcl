@@ -907,12 +907,13 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// `after cancel` and `timer cancel`. Only `after cancel` matches a
-/// script, and it matches first, as in Tcl (tclTimer.c, TimerCancelDo).
+/// script, and it matches the newest, as in tclsh 8.6.16: Tcl keeps one
+/// list of handlers, newest first, and takes the first match.
 fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
     var hit: ?*Timer = null;
     if (by_script) inline for (.{ &s.timers, &s.idles }) |l| {
         for (l.items) |t| {
-            if (hit == null and t.it == it and t.bg == null and t.step == null and eql(t.script, text)) hit = t;
+            if (t.it == it and t.bg == null and t.step == null and eql(t.script, text) and (hit == null or t.id > hit.?.id)) hit = t;
         }
     };
     if (hit == null) hit = findById(s, it, text);
@@ -924,15 +925,18 @@ fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
 fn timerInfo(it: *Interp, s: *State, argv: []const Value, is_after: bool) Error!Value {
     const a = it.alloc();
     if (argv.len == 2) {
-        var out: std.ArrayList(Value) = .empty;
-        inline for (.{ &s.idles, &s.timers }) |l| {
-            var k = l.items.len;
-            while (k > 0) {
-                k -= 1;
-                const t = l.items[k];
-                if (t.it == it and t.bg == null and t.step == null) try out.append(a, .{ .str = try idText(a, t.id) });
+        // tclsh 8.6.16 keeps one list of handlers, newest first, and `info`
+        // gives their ids in that order. ztcl holds the timers and the
+        // idles apart, so join them and order by id.
+        var ids: std.ArrayList(u64) = .empty;
+        inline for (.{ &s.timers, &s.idles }) |l| {
+            for (l.items) |t| {
+                if (t.it == it and t.bg == null and t.step == null) try ids.append(a, t.id);
             }
         }
+        std.mem.sort(u64, ids.items, {}, std.sort.desc(u64));
+        var out: std.ArrayList(Value) = .empty;
+        for (ids.items) |id| try out.append(a, .{ .str = try idText(a, id) });
         return value.wrapList(a, out.items);
     }
     const id = try it.str(argv[2]);

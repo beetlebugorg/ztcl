@@ -375,6 +375,15 @@ pub fn readRef(it: *Interp, r: *const VarRef) Error!Value {
         .arr => return it.readFail(.read, r.name, "can't read \"{s}\": variable is array", .{r.name}),
         .traced => return trace.read(it, c, r.name, null),
         .elem => |e| return it.readElemLink(e, r.name),
+        // A cell with no value is a variable that `variable` declared, or
+        // one that a link names: Tcl found it, so the read gives TCL READ
+        // VARNAME (as in tclsh: `namespace eval n {variable v}; set n::v`).
+        // A cell that an `unset` left behind is not found: a lookup.
+        .undef => {
+            if (it.declared.contains(try it.qualify(r.name)) or it.linked(c)) {
+                return it.readFail(.read, r.name, "can't read \"{s}\": no such variable", .{r.name});
+            }
+        },
         else => {},
     };
     return it.readFail(.lookup, r.name, "can't read \"{s}\": no such variable", .{r.name});

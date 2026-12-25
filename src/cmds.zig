@@ -182,6 +182,20 @@ fn unsetFail(it: *Interp, full: []const u8) Error {
         if (val) return it.failCode(lookup, "can't unset \"{s}\": variable isn't array", .{full});
     };
     if (local and idx == null) return it.failCode("TCL UNSET VARNAME", "can't unset \"{s}\": no such variable", .{full});
+    // A cell with no value is a variable that `variable` declared, or one
+    // that a link names: Tcl found it, so the unset gives TCL UNSET VARNAME
+    // and removes it (as in tclsh: `namespace eval n {variable v}; unset
+    // n::v`, where a later read is then a lookup). A cell that an `unset`
+    // left behind is not found: a lookup.
+    if (idx == null) if (try it.findVar(it.frame, name, false)) |cell| {
+        const full_q = try it.qualify(name);
+        if (it.declared.contains(full_q) or it.linked(cell)) {
+            _ = it.declared.swapRemove(name);
+            _ = it.declared.swapRemove(full_q);
+            try it.dropGlobal(name, cell);
+            return it.failCode("TCL UNSET VARNAME", "can't unset \"{s}\": no such variable", .{full});
+        }
+    };
     return it.failCode(lookup, "can't unset \"{s}\": no such variable", .{full});
 }
 

@@ -333,3 +333,31 @@ test "append: a write trace runs once for each value (ztcl#2490)" {
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
+
+test "read and unset of a variable that `variable` declared: found, as in tclsh" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A variable with no value that `variable` declared is found: a read is
+    // TCL READ VARNAME, and an unset is TCL UNSET VARNAME and removes it.
+    // One that a `set` then `unset` left behind is not found: a lookup.
+    // The output of tclsh 8.6.16 for the same script.
+    const got = try it.str(try it.eval(
+        \\proc ec {script} {
+        \\    set c [catch {uplevel 1 $script} m o]
+        \\    list $c [expr {[dict exists $o -errorcode] ? [dict get $o -errorcode] : {}}] $m
+        \\}
+        \\list \
+        \\  [ec {namespace eval n {variable v}; set n::v}] \
+        \\  [ec {unset n::v}] \
+        \\  [info vars n::*] \
+        \\  [ec {set n::v}] \
+        \\  [ec {set n::v 1; unset n::v; set n::v}] \
+        \\  [ec {variable gv; unset gv}] \
+        \\  [info vars gv] \
+        \\  [ec {set gv}]
+    ));
+    try std.testing.expectEqualStrings(
+        \\{1 {TCL READ VARNAME} {can't read "n::v": no such variable}} {1 {TCL UNSET VARNAME} {can't unset "n::v": no such variable}} {} {1 {TCL LOOKUP VARNAME n::v} {can't read "n::v": no such variable}} {1 {TCL LOOKUP VARNAME n::v} {can't read "n::v": no such variable}} {1 {TCL UNSET VARNAME} {can't unset "gv": no such variable}} {} {1 {TCL LOOKUP VARNAME gv} {can't read "gv": no such variable}}
+    , got);
+}

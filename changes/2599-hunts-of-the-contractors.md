@@ -13,3 +13,4 @@
   - A text from C with an overlong or too large UTF-8 sequence counts each byte of it as one character, as in Tcl 9.1.
   - An ensemble finds a name of `-subcommands` in its own namespace and then in the global one, and `namespace import n::` imports nothing.
   - `msgcat::mcset` keeps a translation such as `0x10` as it is, where it gave 16 before.
+  - `after cancel SCRIPT` takes the newest handler with that script, and `after info` gives the newest first. An `unset` of a variable that `variable` declared removes its name.

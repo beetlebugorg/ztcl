@@ -241,6 +241,31 @@ test "a background error with a code that is not ok keeps the result and the lin
     );
 }
 
+test "after cancel by script removes the newest match, and after info orders by id (tclsh 8.6.16)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // Tcl keeps one list of handlers, newest first, so cancel takes the
+    // newest match and info gives the ids in that order.
+    try std.testing.expectEqualStrings(
+        "{after#2 after#1 after#0} {after#2 after#0} after#0",
+        try it.str(try it.eval(
+            \\set a [after idle {set s 1}]
+            \\set b [after 100000 {set s 1}]
+            \\set c [after 100000 {set s 2}]
+            \\set before [after info]
+            \\after cancel {set s 1}
+            \\set after1 [after info]
+            \\after cancel {set s 2}
+            \\set after2 [after info]
+            \\list $before $after1 $after2
+        )),
+    );
+}
+
 test "vwait returns after each handler that sets its variable, as Tcl_DoOneEvent" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;
