@@ -1321,12 +1321,6 @@ fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.A
 
 fn methodLinks(it: *Interp, o: *Object, name: []const u8, out: *std.ArrayList(Link), by: ?*Object, given: View) Error!void {
     const a = it.alloc();
-    // Tcl 8.6 keeps `new` for the instances of oo::class but not for the
-    // class of classes itself.
-    if (eql(name, "new") and !it.tcl9()) {
-        const st = try state(it);
-        if (o == st.class_class) return;
-    }
     const own = o.rd().methods.get(name);
     var view = given;
     var hidden = false;
@@ -1458,19 +1452,6 @@ pub fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]co
     }
     const out = try set.list(a, private);
     std.mem.sort([]const u8, out, {}, lessStr);
-    // Tcl 8.6 keeps `new` for the instances of oo::class but not for the
-    // class of classes itself.
-    if (!it.tcl9()) {
-        const st = try state(it);
-        if (o == st.class_class) {
-            var n: usize = 0;
-            for (out) |s| if (!eql(s, "new")) {
-                out[n] = s;
-                n += 1;
-            };
-            return out[0..n];
-        }
-    }
     return out;
 }
 

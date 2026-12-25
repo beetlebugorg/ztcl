@@ -65,6 +65,8 @@ pub const Saved = struct {
     /// The held call of the coroutine (`it.traces.keep`), swapped in the
     /// same way.
     keep: usize = 0,
+    /// The call by a full name of the coroutine (`it.word_call`).
+    word_call: @FieldType(Interp, "word_call") = null,
 };
 
 pub const Coro = struct {
@@ -324,6 +326,7 @@ fn exchange(it: *Interp, s: *Saved) void {
     std.mem.swap(?*interp.Level, &it.levels, &s.levels);
     std.mem.swap(std.ArrayList(*anyopaque), &it.oo_calls, &s.oo_calls);
     std.mem.swap(usize, &it.traces.keep, &s.keep);
+    std.mem.swap(@FieldType(Interp, "word_call"), &it.word_call, &s.word_call);
 }
 
 /// The depth of `it` from the base of the running coroutine: a resume
