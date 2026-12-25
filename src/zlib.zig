@@ -455,7 +455,9 @@ const stream_step = 256 * 1024;
 threadlocal var dict_now: []const u8 = "";
 
 /// The decompress stream at work: `unpack` goes on from its mark in
-/// place of a decode of all of its input (#2533).
+/// place of a decode of all of its input (#2533). The checksum and the
+/// length of the trailer count from it too, so no decode of another
+/// value may run while `pump` has it set.
 threadlocal var stream_now: ?*Stream = null;
 
 /// `unpack` for a stream: the decode goes on from the mark of the
