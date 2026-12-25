@@ -768,6 +768,10 @@ pub const Interp = struct {
     var_links_lost: bool = false,
     /// The entries of `var_links` with the count 0 (`dropLink`).
     var_link_zeros: u32 = 0,
+    /// The links that ended on a cell with no value since the last sweep:
+    /// each can leave an entry of the global frame that nothing names
+    /// (`links.sweepGlobals`). A count can be too high.
+    var_link_strays: u32 = 0,
     /// The frames that calls can use again, linked by `next_free`.
     free_frames: ?*Frame = null,
     /// The level of the frame of the last `scrubCall`. `scrubMark` sets it
