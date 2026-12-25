@@ -338,8 +338,11 @@ A program that needs no Tcl takes the engine alone. It is the module `wasm` of t
 
 ```zig
 // build.zig
+const dep = b.dependency("ztcl", .{ .target = target, .optimize = optimize, .@"engine-only" = true });
 exe.root_module.addImport("wasm", dep.module("wasm"));
 ```
+
+With `engine-only` the build does not fetch the terminal library that the module `ztcl` needs.
 
 ```zig
 const wasm = @import("wasm");
