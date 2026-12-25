@@ -60,7 +60,7 @@ const web = builtin.os.tag == .freestanding;
 const tcl = @import("../ztcl.zig");
 const keys = @import("../keys/decoder.zig");
 const text = @import("text.zig");
-const hl = @import("highlight.zig");
+const hl = @import("../highlight/tcl.zig");
 const reftable = @import("reftable.zig");
 const usage = @import("usage.zig");
 pub const render = @import("render.zig");

@@ -377,6 +377,9 @@ test {
     if (@import("build_options").mod_markdown) _ = @import("markdown/cmd_tests.zig");
     if (@import("build_options").mod_html) _ = @import("html/cmd_tests.zig");
     if (@import("build_options").mod_search) _ = @import("search/cmd_tests.zig");
+    _ = @import("highlight/tcl.zig");
+    _ = @import("highlight/tests.zig");
+    if (@import("build_options").mod_highlight) _ = @import("highlight/cmd_tests.zig");
     _ = @import("csv/index.zig");
     _ = @import("keys/decoder.zig");
     if (@import("build_options").mod_keys) _ = @import("keys/cmd_tests.zig");

@@ -8,7 +8,6 @@ test {
     _ = @import("text.zig");
     _ = @import("history.zig");
     _ = @import("editor.zig");
-    _ = @import("highlight.zig");
     _ = @import("render.zig");
     _ = @import("reftable.zig");
     _ = @import("usage.zig");
