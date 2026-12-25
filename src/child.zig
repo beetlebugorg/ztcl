@@ -927,6 +927,16 @@ pub fn destroyAll(it: *Interp) void {
     }
 }
 
+/// Lets the scan of the heap of `to` end at the `evalTop` that comes next.
+/// `evalIn` holds nothing of that heap but the script or the words of the
+/// call, and `evalTopBody` pins them for the owner of a heap. True for the
+/// first entry into a heap by its owner.
+fn markEntry(from: *Interp, to: *Interp) bool {
+    if (to.heap == from.heap or !to.isRoot() or to.heap.scopes != 0) return false;
+    to.heap.entry = @TypeOf(to.heap.*).entry_next;
+    return true;
+}
+
 fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Value, site: ?*Cmd) Error!Value {
     const a = target.alloc();
     // A pure list is one command: its items go to the child as words,
@@ -937,9 +947,11 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
         const copy = try a.alloc(Value, items.len);
         for (items, copy) |v, *o| o.* = try carry(it, target, v);
         const s = enter(it, target);
+        const first = markEntry(it, target);
         target.allow_exceptions = true;
         const r = target.evalTopWords(copy);
         target.allow_exceptions = false;
+        if (first) target.heap.entry = 0;
         const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
         leave(it, target, s);
         return out;
@@ -965,9 +977,11 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
         script.place_cont_val = try a.dupe(u8, pl.cont_val);
     }
     const s = enter(it, target);
+    const first = markEntry(it, target);
     target.allow_exceptions = true;
     const r = target.evalTop(script);
     target.allow_exceptions = false;
+    if (first) target.heap.entry = 0;
     if (r) |_| {} else |e| if (e == error.TclError) try evalContext(target);
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
     leave(it, target, s);

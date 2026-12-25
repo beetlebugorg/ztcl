@@ -129,14 +129,16 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // Inside any other entry of the tree, the frames above this one
     // can hold values. This call then adds no scan range.
     const outer = it.heap.scopes == 0;
+    if (it.heap.entry == @TypeOf(it.heap.*).entry_next) it.heap.entry = @frameAddress() + host_margin;
     if (outer) try it.startTop(bodyWord(body));
     it.heap.scopes += 1;
     defer it.heap.scopes -= 1;
     // A child with a heap of its own can run inside a call of its parent.
-    // The frames of the parent then hold values of both heaps: the words of
-    // `interp eval`, or the items of a `lsort -command` that called the
-    // child. So the child keeps the end of the scan that `child.enter` gave
-    // it, and so does a call back into the parent (ztcl#2569).
+    // The end of the scan stays the one of the parent, which `child.enter`
+    // gave it, and a call back gives it on: a `lsort -command` of the parent
+    // that called the child has its items above this frame (ztcl#2569). For
+    // the values of the child, an `interp eval` ends the scan here
+    // (`Heap.entry`).
     const scope = it.gc.scope;
     if (outer) {
         if (scope == 0) it.native_base = @frameAddress() + host_margin;

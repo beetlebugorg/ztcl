@@ -168,7 +168,7 @@ fn scanFrom(job: *Job, sp: usize) callconv(.c) void {
         job.ok = false;
         return;
     }
-    heap_mod.markStack(job.h, sp, clip(sp, job.base, job.top) - sp, job.top != no_top);
+    heap_mod.markStack(job.h, sp, clip(job.h, sp, job.base, job.top) - sp, job.top != no_top);
 }
 
 /// True when a collection is safe for the running interpreter `it`.
@@ -216,7 +216,7 @@ fn markResumers(it: *const Interp, h: *Heap, top: usize) bool {
         const lo = co.caller_sp;
         const hi = co.saved.native_base;
         if (lo == 0 or hi <= lo or hi - lo >= max_stack) return false;
-        heap_mod.markStack(h, lo, clip(lo, hi, top) - lo, top != no_top);
+        heap_mod.markStack(h, lo, clip(h, lo, hi, top) - lo, top != no_top);
     }
     return true;
 }
@@ -232,10 +232,16 @@ fn markOthers(at: *const Interp, root: *const Interp, h: *Heap, top: usize) bool
     return true;
 }
 
-/// The end of the scan of the stack from `lo` to `hi`: `top` when it is an
-/// address of that part.
-fn clip(lo: usize, hi: usize, top: usize) usize {
-    return if (top > lo and top < hi) top else hi;
+/// The end of the scan of the stack from `lo` to `hi` for the heap `h`:
+/// `top`, or the first entry into `h`, when it is an address of that part.
+/// An old word of a caller above that entry can look like an address, and
+/// the garbage that it kept moved the step where a memory limit stops.
+fn clip(h: *const Heap, lo: usize, hi: usize, top: usize) usize {
+    var end = hi;
+    for ([_]usize{ h.entry, top }) |at| if (at > lo and at < end) {
+        end = at;
+    };
+    return end;
 }
 
 /// Marks the words of each level of the list from `first`. A linked
