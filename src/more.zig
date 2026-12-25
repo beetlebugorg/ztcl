@@ -162,6 +162,14 @@ pub fn cmdLset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return it.setVarResult(name, try lsetRec(it, old, idxs, argv[argv.len - 1]));
 }
 
+/// The list `old` with the element at the indexes of `args` set to the last
+/// word of `args`, as `lset` does for the value of a variable.
+pub fn lsetValue(it: *Interp, old: Value, args: []const Value) Error!Value {
+    var idxs = args[0 .. args.len - 1];
+    if (idxs.len == 1) idxs = try listcmd.indexWords(it, idxs[0]);
+    return lsetRec(it, old, idxs, args[args.len - 1]);
+}
+
 // ---- lsort ----
 
 const Mode = enum { ascii, integer, real, nocase, dictionary, command };

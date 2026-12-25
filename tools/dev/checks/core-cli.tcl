@@ -541,6 +541,11 @@ check cli-table core {
     # ztcl build gets the option of the build.
     dev::write $d/exit.tcl {exit 3}
     dev::write $d/env.tcl {set x $env(PATH)}
+    dev::write $d/autopath.tcl {puts $auto_path}
+    file mkdir $d/lib/demo
+    dev::write $d/lib/demo/pkgIndex.tcl {package ifneeded demo 1.0 {package provide demo 1.0}}
+    dev::write $d/demo.tcl {lappend auto_path [file join [pwd] lib]; package require demo}
+    dev::write $d/none.tcl {package require demo}
     dev::write $d/open.tcl {close [open open.tcl]}
     prog -dir $d $z build -o $d/closed open.tcl
     prog -dir $d $z build --allow file,channels -o $d/opened open.tcl
@@ -550,6 +555,10 @@ check cli-table core {
         [list $z --tclsh exit.tcl] 3 "" \
         [list $z env.tcl] 1 "*\n  env needs the capability env: start with --allow env\n*" \
         [list $z --allow env env.tcl] 0 "" \
+        [list $z autopath.tcl] 1 "*\n  auto_path needs the capability package: start with --allow package\n*" \
+        [list $z --allow file,package demo.tcl] 1 "demo.tcl:1: can't find package demo\n  the search for pkgIndex.tcl files needs the capability channels: start with --allow channels\n*" \
+        [list $z --allow file,package,channels demo.tcl] 0 "" \
+        [list $z --allow file,package none.tcl] 1 "none.tcl:1: can't find package demo\n    while executing*" \
         [list ./closed$x] 1 "*\n  a file outside the program needs the capability channels: build the program with --allow channels" \
         [list ./opened$x] 0 "" \
     ] {

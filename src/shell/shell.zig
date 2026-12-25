@@ -1427,7 +1427,7 @@ pub const Shell = struct {
             if (!web and e == error.TclError) {
                 var arena = std.heap.ArenaAllocator.init(a);
                 defer arena.deinit();
-                if (tcl.caphint.lineFor(arena.allocator(), a, msg, it.capabilities, .shell)) |line| {
+                if (tcl.caphint.lineOf(it, arena.allocator(), a, msg, .shell)) |line| {
                     try s.color(&out, .hint);
                     try out.appendSlice(a, line);
                     try s.color(&out, .plain);

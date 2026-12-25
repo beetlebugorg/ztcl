@@ -498,6 +498,12 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         // auto_path, the pkgIndex.tcl search, auto_load, and history.
         _ = it.eval(@embedFile("../library.tcl")) catch {};
     }
+    // An empty auto_path starts with the folders of TCLLIBPATH, as in
+    // init.tcl of Tcl. The value comes from the host, so it needs `env`.
+    const lib_bits = env_bit | @backingInt(Capability.package);
+    if (new & lib_bits != 0 and it.capabilities & lib_bits == lib_bits) {
+        _ = it.eval("if {$::auto_path eq {} && [info exists ::env(TCLLIBPATH)]} {set ::auto_path [list {*}$::env(TCLLIBPATH)]}") catch {};
+    }
     if ((comptime features.on("interp")) and (new & @backingInt(Capability.interp) != 0)) try it.register("interp", @import("../child.zig").cmdInterp);
     if ((comptime features.on("clock")) and (new & @backingInt(Capability.clock) != 0)) try @import("../clock.zig").register(it);
     if ((comptime features.on("event")) and (new & @backingInt(Capability.event) != 0)) try @import("../event.zig").register(it);

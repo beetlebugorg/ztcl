@@ -22,6 +22,13 @@
 //!     invalid command name "exit"
 //!       exit needs the option --tclsh before the script; return ends a script without it
 //!
+//! The variable `auto_path` gets the capability `package`. A package that
+//! is not found gets the capability of `source`, when the search saw a
+//! pkgIndex.tcl file that it could not run (ztcl#2628):
+//!
+//!     can't find package demo
+//!       the search for pkgIndex.tcl files needs the capability channels: start with --allow channels
+//!
 //! No capability has `exit`: `--tclsh` and `ztcl build` register it.
 //!
 //! A program of `ztcl build` gets the line after its trace, with the
@@ -129,6 +136,13 @@ fn readsEnv(msg: []const u8) bool {
     return std.mem.startsWith(u8, name, "env(") or std.mem.startsWith(u8, name, "::env(");
 }
 
+/// Whether the message is the error of a read of `auto_path` when there is
+/// no such variable.
+fn readsAutoPath(msg: []const u8) bool {
+    return std.mem.eql(u8, msg, "can't read \"auto_path\": no such variable") or
+        std.mem.eql(u8, msg, "can't read \"::auto_path\": no such variable");
+}
+
 /// The program that asks for a hint. In a script of `ztcl` with no
 /// `--tclsh`, an unknown `exit` gets the option. The shell has its own
 /// `exit`, and with `--tclsh` only a child interp has none.
@@ -144,6 +158,18 @@ pub const From = enum {
     }
 };
 
+/// `lineFor` for the error `msg` of `it`. It also knows whether the last
+/// search for a package saw an index file that it could not run
+/// (`tclPkgUnknown` of library.tcl).
+pub fn lineOf(it: *tcl.Interp, a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, from: From) ?[]const u8 {
+    if (packageOf(msg) != null and it.capabilities & @backingInt(Capability.channels) == 0) {
+        if (it.getVarQuiet("::tcl::unreadIndex") catch null) |_| {
+            return std.fmt.allocPrint(a, "  the search for pkgIndex.tcl files needs the capability channels: {s} --allow channels", .{from.verb()}) catch null;
+        }
+    }
+    return lineFor(a, gpa, msg, it.capabilities, from);
+}
+
 /// The one line of a hint for the error message `msg`, or null.
 /// `capabilities` is the set of the interpreter that gave the error.
 pub fn lineFor(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, capabilities: u64, from: From) ?[]const u8 {
@@ -152,6 +178,9 @@ pub fn lineFor(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, ca
     };
     if (capabilities & @backingInt(Capability.env) == 0 and readsEnv(msg)) {
         return std.fmt.allocPrint(a, "  env needs the capability env: {s} --allow env", .{from.verb()}) catch null;
+    }
+    if (capabilities & @backingInt(Capability.package) == 0 and readsAutoPath(msg)) {
+        return std.fmt.allocPrint(a, "  auto_path needs the capability package: {s} --allow package", .{from.verb()}) catch null;
     }
     if (from == .built) if (outsideOf(msg, capabilities)) |cap| {
         return std.fmt.allocPrint(a, "  a file outside the program needs the capability {s}: build the program with --allow {s}", .{ cap, cap }) catch null;
@@ -286,6 +315,10 @@ test "caphint: the array env and the command exit" {
     try std.testing.expect(lineFor(a, gpa, "can't read \"env(HOME)\": no such variable", on, .script) == null);
     try std.testing.expect(lineFor(a, gpa, "can't read \"env(HOME)\": no such element in array", 0, .script) == null);
     try std.testing.expect(lineFor(a, gpa, "can't read \"envoy(x)\": no such variable", 0, .script) == null);
+    const auto_path = "can't read \"auto_path\": no such variable";
+    try std.testing.expectEqualStrings("  auto_path needs the capability package: start with --allow package", lineFor(a, gpa, auto_path, 0, .script).?);
+    try std.testing.expect(lineFor(a, gpa, auto_path, @backingInt(Capability.package), .script) == null);
+    try std.testing.expect(lineFor(a, gpa, "can't read \"auto_pathx\": no such variable", 0, .script) == null);
     const exit = "invalid command name \"exit\"";
     try std.testing.expect(std.mem.indexOf(u8, lineFor(a, gpa, exit, 0, .script).?, "--tclsh") != null);
     try std.testing.expect(lineFor(a, gpa, exit, 0, .tclsh) == null);
