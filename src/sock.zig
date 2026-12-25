@@ -504,9 +504,9 @@ fn source(it: *Interp, host: []const u8, p: u16) ?dnsjob.Source {
 pub fn sourceOf(it: *Interp, host: []const u8, filter: ?dns.Filter, only: ?u16) ?dnsjob.Source {
     var root = it;
     while (root.parent) |pa| root = pa;
-    // Windows, macOS, and iOS: the resolver of the system, unless the
-    // embedder gives the servers (as the tests do).
-    if ((comptime builtin.os.tag == .windows or builtin.os.tag.isDarwin()) and root.hosts.dns_servers == null) {
+    // Windows, macOS, iOS, and Android: the resolver of the system,
+    // unless the embedder gives the servers (as the tests do).
+    if ((comptime builtin.os.tag == .windows or dns.libc_resolver) and root.hosts.dns_servers == null) {
         if (filter) |f| if (!f.ok(f.ctx, host)) return null;
         return .{ .system = only };
     }
