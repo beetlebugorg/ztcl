@@ -20,10 +20,17 @@
 //! The job has a count of 2 owners, and the last one frees it, so a
 //! channel that closes before the answer leaves the job to the thread.
 //! The thread allocates only from the page allocator, never from an
-//! interpreter. At most `max_jobs` lookups run at once; past that, and
-//! on a target with no threads or no pipes, the lookup blocks in the
-//! call as before. On Windows `socket -async` blocks too, and only
+//! interpreter. On a target with no threads or no pipes, the lookup
+//! blocks in the call. On Windows `socket -async` blocks too, and only
 //! `ztcl::dns resolve` (`dnscmd.zig`) runs a job.
+//!
+//! At most `max_jobs` lookups of one owner run at once, and `max_all` of
+//! the process; the next ones wait in a queue, and no call blocks
+//! (ztcl#2600). A thread that ends its job takes the next one: the oldest
+//! job of the owner with the fewest running ones. An owner is a root
+//! interpreter, or a child of it with all of its own children, so a script
+//! gets no more threads with more interpreters. The time of a lookup
+//! begins when it runs.
 //!
 //! `ready` gives a job that has its result already, with the byte in its
 //! pipe, so that `dnscmd.zig` has one way from an answer to its script.
@@ -41,10 +48,78 @@ pub const supported = threads and builtin.os.tag != .windows;
 /// The targets of `start`.
 const threads = !builtin.single_threaded and (builtin.os.tag == .linux or builtin.os.tag.isDarwin() or builtin.os.tag == .windows) and sys.supported;
 
-/// The most lookups that run at once on helper threads.
+/// The most lookups of one owner that run at once on helper threads.
 pub const max_jobs = 16;
+/// The most lookups of the process that run at once.
+pub const max_all = 128;
 
-var running: std.atomic.Value(u32) = .init(0);
+/// The jobs that run and that wait, for the whole process.
+const Queue = struct {
+    lock: std.atomic.Mutex = .unlocked,
+    /// The owner of each running job.
+    owners: [max_all]usize = undefined,
+    running: usize = 0,
+    first: ?*Job = null,
+    last: ?*Job = null,
+
+    fn hold(q: *Queue) void {
+        while (!q.lock.tryLock()) std.Thread.yield() catch {};
+    }
+
+    fn countOf(q: *const Queue, owner: usize) usize {
+        return std.mem.countScalar(usize, q.owners[0..q.running], owner);
+    }
+
+    /// Counts `j` as running, or gives false with no place for it.
+    fn admit(q: *Queue, j: *const Job) bool {
+        if (q.running == max_all or q.countOf(j.owner) >= max_jobs) return false;
+        q.owners[q.running] = j.owner;
+        q.running += 1;
+        return true;
+    }
+
+    fn push(q: *Queue, j: *Job) void {
+        if (q.last) |l| l.next = j else q.first = j;
+        q.last = j;
+    }
+
+    /// Ends a running job of `owner`.
+    fn leave(q: *Queue, owner: usize) void {
+        const at = std.mem.findScalar(usize, q.owners[0..q.running], owner).?;
+        q.running -= 1;
+        q.owners[at] = q.owners[q.running];
+    }
+
+    /// Takes the next job out of the queue and counts it as running.
+    fn next(q: *Queue) ?*Job {
+        var best: ?struct { j: *Job, before: ?*Job, n: usize } = null;
+        var before: ?*Job = null;
+        var at = q.first;
+        // The jobs of one owner often stand side by side.
+        var owner: usize = 0;
+        var n: usize = max_jobs;
+        while (at) |j| : ({
+            before = j;
+            at = j.next;
+        }) {
+            if (j.owner != owner) {
+                owner = j.owner;
+                n = q.countOf(owner);
+            }
+            if (n >= if (best) |b| b.n else max_jobs) continue;
+            best = .{ .j = j, .before = before, .n = n };
+            if (n == 0) break;
+        }
+        const b = best orelse return null;
+        if (b.before) |p| p.next = b.j.next else q.first = b.j.next;
+        if (q.last == b.j) q.last = b.before;
+        b.j.next = null;
+        std.debug.assert(q.admit(b.j));
+        return b.j;
+    }
+};
+
+var queue: Queue = .{};
 
 /// What the thread runs.
 pub const Source = union(enum) {
@@ -56,15 +131,21 @@ pub const Source = union(enum) {
 };
 
 /// Runs the queries of `src` for `host`, and adds the addresses to `out`.
-pub fn look(a: std.mem.Allocator, src: *const Source, host: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!dns.Searched {
+/// `owner` (`sock.lookupOwner`) is for the threads of the resolver of macOS.
+pub fn look(owner: usize, a: std.mem.Allocator, src: *const Source, host: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!dns.Searched {
     switch (src.*) {
         .client => |*cl| return dns.run(a, &cl.conf, &cl.plan, timeout_ms, out) catch |e| switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.BadName => .{ .result = .no_name },
         },
         .system => |only| {
-            const os = if (comptime builtin.os.tag == .windows) sys.win else if (comptime builtin.os.tag.isDarwin()) @import("sys_darwin_dns.zig") else return .{ .result = .no_server };
-            const r = try os.systemLookup(a, host, timeout_ms, if (only) |k| k == dns.type_aaaa else null, out);
+            const v6: ?bool = if (only) |k| k == dns.type_aaaa else null;
+            const r = if (comptime builtin.os.tag == .windows)
+                try sys.win.systemLookup(a, host, timeout_ms, v6, out)
+            else if (comptime builtin.os.tag.isDarwin())
+                try @import("sys_darwin_dns.zig").systemLookup(owner, a, host, timeout_ms, v6, out)
+            else
+                return .{ .result = .no_server };
             return .{ .result = switch (r) {
                 .found => .found,
                 .no_name => .no_name,
@@ -77,6 +158,10 @@ pub fn look(a: std.mem.Allocator, src: *const Source, host: []const u8, timeout_
 
 pub const Job = struct {
     owners: std.atomic.Value(u8) = .init(2),
+    /// Who asked, for the shares of `Queue`. It is only compared.
+    owner: usize = 0,
+    /// The next job of the queue.
+    next: ?*Job = null,
     /// The write end of the pipe, which the thread closes.
     write_fd: sys.Fd,
     host: dns.NameBuf = .{},
@@ -102,16 +187,30 @@ pub const Job = struct {
         std.heap.page_allocator.destroy(j);
     }
 
+    /// The thread: `j`, and then each job that the queue gives it.
+    fn runAll(first: *Job) void {
+        var j = first;
+        while (true) {
+            const owner = j.owner;
+            j.run();
+            queue.hold();
+            defer queue.lock.unlock();
+            queue.leave(owner);
+            j = queue.next() orelse return;
+        }
+    }
+
     fn run(j: *Job) void {
         const a = std.heap.page_allocator;
+        // Nobody waits for the answer: the channel closed.
+        if (j.owners.load(.acquire) == 1) return j.finish(&.{});
         var out: std.ArrayList(sys.Addr) = .empty;
         defer out.deinit(a);
-        if (look(a, &j.source, j.host.slice(), j.timeout_ms, &out)) |r| {
+        if (look(j.owner, a, &j.source, j.host.slice(), j.timeout_ms, &out)) |r| {
             j.result = r.result;
             j.name = r.name;
             j.ttl = r.ttl;
         } else |_| {}
-        _ = running.fetchSub(1, .release);
         j.finish(out.items);
     }
 
@@ -156,34 +255,69 @@ pub fn ready(only: ?u16, result: dns.Lookup, addrs: []const sys.Addr) ?Started {
     return s;
 }
 
-/// Starts the lookup of `host` on a helper thread. Gives the job and the
-/// read end of its pipe, or null when no thread can run it: the caller
-/// then looks up in the call.
-pub fn start(host: []const u8, source: Source, timeout_ms: u32, port: u16, local: ?sys.Addr, my_addr: bool) ?Started {
+/// Starts the lookup of `host` for `owner` on a helper thread, or puts it
+/// into the queue. Gives the job and the read end of its pipe, or null when
+/// no thread can run it: the caller then looks up in the call.
+pub fn start(owner: usize, host: []const u8, source: Source, timeout_ms: u32, port: u16, local: ?sys.Addr, my_addr: bool) ?Started {
     if (comptime !threads) return null;
     if (host.len > 255) return null;
-    if (running.fetchAdd(1, .acq_rel) >= max_jobs) {
-        _ = running.fetchSub(1, .release);
-        return null;
-    }
-    const s = make(source) orelse {
-        _ = running.fetchSub(1, .release);
-        return null;
-    };
+    const s = make(source) orelse return null;
     const j = s.job;
+    j.owner = owner;
     j.timeout_ms = timeout_ms;
     j.port = port;
     j.local = local;
     j.my_addr = my_addr;
     @memcpy(j.host.buf[0..host.len], host);
     j.host.len = host.len;
-    const th = std.Thread.spawn(.{ .stack_size = sys.small_stack }, Job.run, .{j}) catch {
+    queue.hold();
+    defer queue.lock.unlock();
+    if (!queue.admit(j)) {
+        // A running thread takes it.
+        queue.push(j);
+        return s;
+    }
+    const th = std.Thread.spawn(.{ .stack_size = sys.small_stack }, Job.runAll, .{j}) catch {
+        queue.leave(owner);
         sys.close(s.fd);
         sys.close(j.write_fd);
         std.heap.page_allocator.destroy(j);
-        _ = running.fetchSub(1, .release);
         return null;
     };
     th.detach();
     return s;
+}
+
+test "dnsjob: the queue gives each owner its share, and the oldest job first" {
+    var q: Queue = .{};
+    const blank: Job = .{ .write_fd = undefined, .source = .{ .system = null }, .timeout_ms = 0, .port = 0, .local = null, .my_addr = false };
+    var jobs: [max_all + 40]Job = @splat(blank);
+    // Eight owners fill the process, and no owner gets more than its share.
+    for (jobs[0..max_all], 0..) |*j, i| {
+        j.owner = 1 + i / max_jobs;
+        try std.testing.expect(q.admit(j));
+    }
+    for (jobs[max_all..], 0..) |*j, i| {
+        // Owner 1 waits with 38 jobs, and then two others come.
+        j.owner = if (i < 38) 1 else 100 + i;
+        try std.testing.expect(!q.admit(j));
+        q.push(j);
+    }
+    // The next free thread goes to the owners with no running job.
+    q.leave(2);
+    try std.testing.expectEqual(138, q.next().?.owner);
+    q.leave(2);
+    try std.testing.expectEqual(139, q.next().?.owner);
+    // Owner 1 has its share, so a thread of another one takes none.
+    q.leave(2);
+    try std.testing.expectEqual(null, q.next());
+    q.leave(1);
+    try std.testing.expectEqual(&jobs[max_all], q.next().?);
+    for (1..38) |i| {
+        q.leave(1);
+        try std.testing.expectEqual(&jobs[max_all + i], q.next().?);
+    }
+    q.leave(1);
+    try std.testing.expectEqual(null, q.next());
+    try std.testing.expect(q.first == null and q.last == null);
 }

@@ -337,6 +337,20 @@ test "open reads a mode with a leading 0 as octal (#2599)" {
     }
 }
 
+/// Gives a folder of a test the group of the user. macOS gives a new file
+/// the group of its folder, such as `wheel` below /private/tmp, and drops
+/// the set-group-ID bit of a file whose group the user is not in.
+fn ownGroup(dir: []const u8) !void {
+    if (comptime !@import("builtin").os.tag.isDarwin()) return;
+    const c = struct {
+        extern "c" fn chown(path: [*:0]const u8, uid: u32, gid: u32) c_int;
+        extern "c" fn getegid() u32;
+    };
+    var name: [256]u8 = undefined;
+    const z = try std.fmt.bufPrintSentinel(&name, "{s}", .{dir}, 0);
+    try std.testing.expectEqual(0, c.chown(z.ptr, std.math.maxInt(u32), c.getegid()));
+}
+
 test "file attributes reads each form of a mode (#2599)" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const script =
@@ -361,7 +375,9 @@ test "file attributes reads each form of a mode (#2599)" {
         try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
-        try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+        const dir = try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path});
+        try ownGroup(dir);
+        try tcl.fsroot.setRoot(&it, dir);
         try it.setTclVersion(v);
         try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
     }
@@ -380,6 +396,7 @@ test "open keeps the set-user-ID and sticky bits only in host mode (#2599)" {
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
         const dir = try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path});
+        try ownGroup(dir);
         if (host) try tcl.fsroot.setHost(&it) else try tcl.fsroot.setRoot(&it, dir);
         try it.setVar("d", .{ .str = if (host) dir else "." });
         try std.testing.expectEqualStrings(want, try it.str(try it.eval(

@@ -111,8 +111,10 @@ set used 0
 set region 0
 set most 0
 foreach path $paths {
-    incr files
     set flags [flagsOf $path]
+    # A built program has no test commands.
+    if {"--test-commands" in $flags} continue
+    incr files
     set allow {}
     set i [lsearch $flags --allow]
     if {$i >= 0} {set allow [list --allow [lindex $flags $i+1]]}

@@ -212,3 +212,87 @@ test "ztcl::typeset: book links to a heading by the anchor of GitHub and of the 
         \\list [expr {[regexp -all {/Subtype /Link[^>]*/Dest} $p] >= 2}] [dict get $r messages]
     ));
 }
+
+test "ztcl::typeset: a figure has the style sheet, the picture, and the clip path of its SVG (#2658)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // Returns the operators of the page that hold each PATTERN, and the messages.
+    _ = try it.eval(
+        \\proc figure {svg args} {
+        \\    set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $::bytes]
+        \\    set svg "<svg viewBox=\"0 0 100 100\" width=\"100\" height=\"100\">$svg</svg>"
+        \\    set r [ztcl::typeset book $x [list [list a 1 "# A\n\n!\[c\](p.svg)\n" [list p.svg [encoding convertto utf-8 $svg]]]] -fonts [list serif $fx]]
+        \\    set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
+        \\    list [lmap p $args {regexp -all -- $p $b}] [dict get $r messages]
+        \\}
+        \\set png [binary decode base64 iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==]
+    );
+    // A rule for a tag, a class, and the attribute style, each over the one before.
+    try t.expectEqualStrings("{1 1 1 0} {}", try outcome(&it,
+        \\figure {<style>/* a */ circle, .b { fill: #00f } .a { fill: #0f0; }</style>
+        \\  <circle r="9" fill="#ff0"/><circle r="9" class="x a"/><circle r="9" class="a" style="fill:#f00"/>} \
+        \\  {\n0.000 0.000 1.000 rg\n} {\n0.000 1.000 0.000 rg\n} {\n1.000 0.000 0.000 rg\n} {\n1.000 1.000 0.000 rg\n}
+    ));
+    // The picture and its mask are in the file, and it stands on the page
+    // inside of the clip.
+    try t.expectEqualStrings("{1 2} {}", try outcome(&it,
+        \\figure "<defs><clipPath id=\"r\"><rect width=\"50\" height=\"50\" rx=\"9\"/></clipPath></defs><image width=\"50\" height=\"50\" clip-path=\"url(#r)\" href=\"data:image/png;base64,[binary encode base64 $png]\"/>" \
+        \\  { c\nh\nW n\nq [0-9. ]+ cm /[A-Za-z]*Im0 Do Q\nQ\n} {/Subtype /Image}
+    ));
+    // A group keeps its clip until it ends, also in a picture that was cut off.
+    try t.expectEqualStrings("{1 1} {}", try outcome(&it,
+        \\figure {<clipPath id="r"><circle r="9"/></clipPath><g clip-path="url(#r)"><rect width="5" height="5"/></g><rect width="6" height="6"/>} { re\nf\nQ\nQ\nq\n} {W n\n}
+    ));
+    try t.expectEqualStrings("1 {}", try outcome(&it,
+        \\figure {<clipPath id="r"><circle r="9"/></clipPath><g clip-path="url(#r)"><rect width="5" height="5"/>} { re\nf\nQ\nQ\n}
+    ));
+    // The clip in a rule and in the attribute style, for the tag alone: the second
+    // rectangle of the group has none of its own.
+    try t.expectEqualStrings("{2 1} {}", try outcome(&it,
+        \\figure {<style>.k { clip-path: url(#r) }</style><clipPath id="r"><circle r="9"/></clipPath><g class="k"><rect width="5" height="5"/><rect width="6" height="6"/></g><rect style="clip-path:url('#r')" width="7" height="7"/>} {W n\n} { re\nf\nQ\nQ\nq\n}
+    ));
+    // The font in one word, and a rule for a dark screen, which paper does not need.
+    try t.expectEqualStrings("{} {}", try outcome(&it,
+        \\figure {<style>text { font: 600 15px/1.2 Inter, sans-serif } @media (prefers-color-scheme: dark) { text { fill: #fff } }</style><text y="9">a</text>}
+    ));
+}
+
+test "ztcl::typeset: a figure with SVG that the page does not show gives a message (#2658)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    _ = try it.eval(
+        \\proc said {svg} {
+        \\    set svg "<svg viewBox=\"0 0 100 100\" role=\"img\" aria-label=\"a > b\">$svg</svg>"
+        \\    set m [dict get [ztcl::typeset book $::d [list [list a 1 "# A\n\n!\[c\](p.svg)\n" [list p.svg [encoding convertto utf-8 $svg]]]] -fonts [list serif $::f]] messages]
+        \\    regsub {^\{line 3: the figure p.svg has parts that the page does not show: (.*)\}$} $m {\1}
+        \\}
+    );
+    const cases = [_][2][]const u8{
+        .{ "<title>a</title><rect width=\"9\" height=\"9\" rx=\"2\" ry=\"2\" opacity=\"1\" stroke-dasharray=\"none\" id=\"a\" data-x=\"1\"/>", "" },
+        .{ "<ellipse rx=\"9\" ry=\"2\"/><ellipse/>", "<ellipse>" },
+        .{ "<g transform=\"scale(2)\"><path d=\"M0 0\" stroke-linecap=\"round\"/></g>", "transform, stroke-linecap" },
+        .{ "<rect width=\"9\" height=\"9\" fill=\"url(#sky)\" stroke=\"tomato\"/>", "the color url(#sky), the color tomato" },
+        .{ "<style>g > rect { fill: red } @import \"a.css\"; .a { opacity: 0.5 }</style><rect class=\"a\"/>", "the rule g > rect, @import, opacity" },
+        .{ "<image href=\"p.png\"/><image href=\"data:image/png;base64,AAAA\"/>", "<image> with no PNG or JPEG inside" },
+        .{ "<rect clip-path=\"url(#gone)\"/>", "clip-path" },
+        .{ "<text>a<tspan>b</tspan></text>", "<tspan>" },
+        .{ "<style>.a { clip-path: circle(4px) }</style><rect class=\"a\"/>", "clip-path" },
+        .{ "<clipPath id=\"r\"><rect width=\"9\" height=\"9\" clip-path=\"url(#r)\"/></clipPath><rect clip-path=\"url(#r)\"/>", "clip-path in a clipPath" },
+        .{ "<rect width=\"50%\" height=\"9px\" stroke-width=\"1pt\"/><text x=\"inf\" font-size=\"1.2em\">a</text>", "the length 50%, the length 1pt, the length inf, the length 1.2em" },
+        .{ "<g font-size=\"inherit\"><rect style=\"width: 9px; fill: red\"/></g>", "width in a style, the color red" },
+        // A long name is there one time, and its end is a whole letter.
+        .{ "<rect fill=\"url(#ääääääääääääääääääääääääääääääääääääääää)\"/><rect fill=\"url(#äääääääääääääääääääääääääääääääääääääääää)\"/>", "the color url(#ääääääääääääääääääääää" },
+    };
+    for (cases) |c| {
+        const script = try std.fmt.allocPrint(t.allocator, "said {{{s}}}", .{c[0]});
+        defer t.allocator.free(script);
+        try t.expectEqualStrings(c[1], try outcome(&it, script));
+    }
+    // A small file that asks for much work ends with a message.
+    try t.expectEqualStrings("{{the figure p.svg has SVG that the reader cannot draw}}", try outcome(&it,
+        \\set rules ""; for {set i 0} {$i < 3000} {incr i} {append rules ".c$i{fill:red}"}
+        \\list [said "<style>$rules</style>[string repeat {<rect class="a"/>} 3000]"]
+    ));
+}

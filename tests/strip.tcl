@@ -46,6 +46,34 @@ if {![string match "*check: the tests passed*" $log]} {
     set fail 1
 }
 
+# Hello world has no code of a module: each one is in the line of the dropped
+# modules, and none in a line of the kept features (ztcl#2620).
+set gone [regexp -line -inline {^strip: dropped \(no package require\): (.*)$} $log]
+foreach m {tls typeset speech wasmrt tensor c64 avr markdown template html crypto} {
+    if {$m ni [lindex $gone 1]} {
+        puts "FAIL: hello has the module $m"
+        set fail 1
+    }
+}
+
+# A package keeps what its own script needs: http reads with fileevent.
+put web.tcl {package require http
+proc serve {s args} {
+    fconfigure $s -translation crlf -blocking 0
+    fileevent $s readable [list answer $s]
+}
+proc answer s {
+    while {[gets $s line] > 0} {}
+    if {[fblocked $s]} return
+    puts -nonewline $s "HTTP/1.0 200 OK\nContent-Length: 2\n\nhi"
+    close $s
+}
+set srv [socket -server serve -myaddr 127.0.0.1 0]
+set t [http::geturl http://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]/ -timeout 20000]
+puts "[http::ncode $t] [http::data $t]"}
+run::go $ztcl build --strip --allow package,channels,socket,event,clock -o web web.tcl
+check "a program with http" "200 hi" [lindex [run::go $tmp/web] 1]
+
 put dropped.tcl "catch {regexp a a} e\nputs \$e\nputs \$::errorCode\ncatch {clock seconds} e\nputs \$e\n"
 run::go $ztcl build --strip --drop-module regexp -o dropped dropped.tcl
 check "a dropped command" {command "regexp" is not in this build: the build left out the feature regexp (rebuild with --keep regexp)
