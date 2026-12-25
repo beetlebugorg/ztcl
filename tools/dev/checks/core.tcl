@@ -449,6 +449,7 @@ foreach {name tool allow} {
     observe-tui observe-tui.tcl file,channels,exec,event,clock
     shell-tui shell-tui.tcl exec,channels,file,clock,env,event
     allow-tui allow-tui.tcl exec,channels,file,clock,env,event
+    lineedit-tui lineedit-tui.tcl exec,channels,file,clock,env,event
 } {
     check $name core -about "The $name tool drives the program on a pseudo-terminal and checks the screens." [string map [list @TOOL@ $tool @ALLOW@ $allow] {
         set z [file normalize [runner]]
