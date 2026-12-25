@@ -93,7 +93,7 @@ const patient =
     \\    while 1 {
     \\        set n $::reads
     \\        if {![catch {ztcl::websocket recv $tok} m o]} {return $m}
-    \\        if {$::reads == $n} {return -options $o $m}
+    \\        if {$::reads == $n || [dict get $o -errorcode] ne "ZTCL WEBSOCKET TIMEOUT"} {return -options $o $m}
     \\    }
     \\}
     \\proc ::ztcl::websocket::after {ms args} {
@@ -104,12 +104,20 @@ const patient =
     \\    if {![info exists [lindex $script 1]]} return
     \\    if {$::reads == $n} {uplevel #0 $script} else {::after 1000 [list ::again $::reads $script]}
     \\}
-    \\# Waits until the queue of TOK stops the reader, or has N messages.
+    \\# Waits until the queue of TOK stops the reader, or has N messages. It
+    \\# gives up when no socket was read for 10 s: a message was lost then.
     \\proc full {tok n} {
     \\    upvar #0 $tok s
-    \\    while {!$s(paused) && [llength $s(queue)] < $n} {vwait ${tok}(queue)}
+    \\    while {!$s(paused) && [llength $s(queue)] < $n} {
+    \\        set ::late 0; set seen $::reads
+    \\        set id [::after 10000 [list wake $tok]]
+    \\        vwait ${tok}(queue)
+    \\        ::after cancel $id
+    \\        if {$::late && $::reads == $seen} {error "no message came for 10 s"}
+    \\    }
     \\    if {!$s(paused)} {error "the reader did not stop"}
     \\}
+    \\proc wake {tok} {upvar #0 $tok s; set ::late 1; set s(queue) $s(queue)}
     \\
 ;
 
