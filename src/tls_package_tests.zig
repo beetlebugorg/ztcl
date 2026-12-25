@@ -444,7 +444,7 @@ test "package tls: https through a proxy runs TLS inside a CONNECT tunnel" {
                 \\
                 \\rename ::ztcl::tls ::realtls
                 \\proc ::ztcl::tls {args} {
-                \\    lappend ::calls [lindex $args 0] [lrange $args 2 end]
+                \\    lappend ::calls [lindex $args 0] [regsub { -timeout [1-9][0-9]*$} [lrange $args 2 end] { -timeout N}]
                 \\    realtls {*}$args -verify 0
                 \\}
                 \\http::config -proxyhost 127.0.0.1 -proxyport $port -useragent u -accept a
@@ -458,7 +458,10 @@ test "package tls: https through a proxy runs TLS inside a CONNECT tunnel" {
                 \\set calls
             });
             defer std.testing.allocator.free(script);
-            try std.testing.expectEqualStrings("import {-servername localhost.test} ok", try eval(&it, script));
+            // The handshake of http::TlsSocket gets what is left of -timeout
+            // (#2646); tls::socket has no such option.
+            const want = if (case[1].len == 0) "import {-servername localhost.test -timeout N} ok" else "import {-servername localhost.test} ok";
+            try std.testing.expectEqualStrings(want, try eval(&it, script));
         }
         // The proxy gets its credentials, and the server does not.
         const heads = "CONNECT localhost.test:443 HTTP/1.1\r\nHost: localhost.test:443\r\nUser-Agent: u\r\nProxy-Authorization: p\r\n\r\n" ++

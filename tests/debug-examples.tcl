@@ -50,6 +50,7 @@ has "explain: the change of n" $o "  n: 1 -> 0 (line 6 to 8)"
 # ---- over-limit.tcl: docs/debug/limits.md ----
 set o [out $ztcl --compute 1000000 --report examples/debug/over-limit.tcl]
 has "limit: the error" $o "examples/debug/over-limit.tcl:19: compute limit reached"
+has "limit: the loop" $o "    (procedure \"countWords\" line 4)"
 hasre "limit: the report" $o {report compute=1000000 mem=[0-9]+ peak=[0-9]+}
 set o [out $ztcl debug --compute 1000000 --last 3 -p "-proc countWords -line 6 -capture {i line}" examples/debug/over-limit.tcl]
 has "limit: the probe" $o "  p2 line countWords line 6: 166665 hits, 166665 records, 0 dropped, 0 errors"

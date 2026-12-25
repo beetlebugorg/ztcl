@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The basic checks of a branch, with no compile (ztcl#2408). The lander
-# runs them on the range BASE..TIP after the rebase of the branch on main;
+# runs them on the range BASE..TIP after the merge of the branch into main;
 # the hourly gate compiles and tests main.
 #
 # Each check is a row of a table: its name, the repositories that it
@@ -32,7 +32,9 @@ proc dev::lander::gitOrFail {c args} {
     exec git -C [dict get $c dir] {*}$args 2>@1
 }
 
-proc dev::lander::range {c} { return "[dict get $c base]..[dict get $c tip]" }
+# The commits of the branch, with no merge of the lander: `own` is the tip of
+# the branch itself, when the tip of the check is such a merge.
+proc dev::lander::range {c} { return "[dict get $c base]..[dict get $c [expr {[dict exists $c own] ? "own" : "tip"}]]" }
 
 # The files that the range changes, with a filter of git diff (AM, A).
 proc dev::lander::files {c {filter ""}} {

@@ -274,19 +274,32 @@ pub fn noteLine(it: *Interp, c: *Cmd, raw: Error) Error {
         it.err.proc_line = c.line;
         it.err.log_cmd = c;
     }
-    // The end of the compute limit leaves no trace: the unwind stays cheap.
-    if (it.compute_limit != 0 and !it.overLimit()) it.addErrorInfo(c) catch {};
+    // The memory limit leaves no trace, as there is no room for one. The
+    // compute limit leaves one: each entry is one call that paid a unit.
+    if (!it.overLimit()) it.addErrorInfo(c) catch {};
     return e;
 }
 
 /// The line in the script of `c` of the last command of the unwind.
-/// A command in a literal body word of `c` has its line in that body.
+/// A command in a literal body word of `c` has its line in that body. A
+/// command in a literal expression has the line of the place of its text
+/// in that word: its own `line` is the one of the first token there.
 pub fn outerLine(it: *Interp, c: *const Cmd) u32 {
     const inner = it.err.log_cmd orelse return c.line;
     const at = @intFromPtr(inner);
     for (c.caches(), 0..) |slot, k| {
+        if (k >= c.words.len) continue;
+        if (slot.getExpr() != null) {
+            const w = c.words[k];
+            if (w.kind != .lit or w.kind.lit != .str) continue;
+            const text = w.kind.lit.str;
+            const at_word = @intFromPtr(inner.text.ptr) -% @intFromPtr(text.ptr);
+            if (at_word >= text.len) continue;
+            const before: u32 = @intCast(std.mem.count(u8, text[0..at_word], "\n"));
+            return w.line + before + (it.err.proc_line -| inner.line);
+        }
         const sc = slot.getScript() orelse continue;
-        if (k >= c.words.len or sc.cmds.len == 0) continue;
+        if (sc.cmds.len == 0) continue;
         const lo = @intFromPtr(sc.cmds.ptr);
         if (at >= lo and at < lo + sc.cmds.len * @sizeOf(Cmd)) return c.words[k].line + it.err.proc_line -| 1;
     }
@@ -339,7 +352,8 @@ pub fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
         return;
     }
     if (!it.err.active) {
-        if (@import("../probe.zig").enabled and it.traces.probes != null) @import("../probe.zig").fireError(it, text);
+        // After the compute limit, the script of a probe has no unit left.
+        if (@import("../probe.zig").enabled and it.compute_limit != 0 and it.traces.probes != null) @import("../probe.zig").fireError(it, text);
         it.err.active = true;
         it.err.info = .empty;
         const msg = try it.str(it.result);

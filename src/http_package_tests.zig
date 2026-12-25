@@ -849,3 +849,118 @@ test "http: a request that waits for a socket always gets its turn (#2614)" {
         \\join $out |
     , "a=ok b=ok c=ok close=ok d=ok|a=ok b=reset c=ok close=ok|a=ok b=eof c=eof never=timeout|a=ok b=ok never=reset| A B C D E F|1");
 }
+
+test "http: -timeout ends the TLS handshake with a server that never answers (#2646)" {
+    try run(
+        \\# The server accepts each connection and sends no byte.
+        \\set taken {}
+        \\set srv [listen {apply {{s a p} {lappend ::taken $s}}}]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set t0 [clock milliseconds]
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 300]
+        \\lappend out [http::status $t] [expr {[clock milliseconds] - $t0 < 3000}]
+        \\http::cleanup $t
+        \\# With -command the command runs once, with the status timeout.
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 300 -command {lappend ::done}]
+        \\if {![info exists ::done]} {vwait ::done}
+        \\lappend out [http::status $t] [llength $::done]
+        \\http::cleanup $t
+        \\# With no command clock, as in an embedder with no capability
+        \\# clock, a request with -timeout still works, and the handshake
+        \\# gets the whole -timeout.
+        \\rename ::clock ::realClock
+        \\set t [http::geturl http://127.0.0.1:$port/ -timeout 300]
+        \\lappend out [http::status $t]
+        \\http::cleanup $t
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 300]
+        \\lappend out [http::status $t] [expr {[realClock milliseconds] - $t0 < 6000}]
+        \\http::cleanup $t
+        \\rename ::realClock ::clock
+        \\foreach s $taken {close $s}
+        \\close $srv
+        \\join $out " "
+    , "timeout 1 timeout 1 timeout timeout 1");
+}
+
+/// A port of 127.0.0.1 whose queue of connections is full, and nobody
+/// takes one from it. The system drops the next connect with no answer, so
+/// it is as an address that drops each packet, with no network.
+const FullPort = struct {
+    fds: [64]tcl.sys.Fd = undefined,
+    n: usize = 0,
+    port: u16 = 0,
+
+    fn open(f: *FullPort) !void {
+        const sys = tcl.sys;
+        const backlog = sys.listen_backlog;
+        sys.listen_backlog = 0;
+        defer sys.listen_backlog = backlog;
+        var addr: sys.Addr = .{ .bytes = .{ 127, 0, 0, 1 } ++ @as([12]u8, @splat(0)) };
+        f.fds[0] = switch (sys.listenAt(addr, false)) {
+            .fd => |fd| fd,
+            .err => return error.SkipZigTest,
+        };
+        f.n = 1;
+        errdefer f.close();
+        addr.port = sys.sockName(f.fds[0]).?.port;
+        f.port = addr.port;
+        while (f.n < f.fds.len) {
+            f.fds[f.n] = switch (sys.connectTo(addr, null, false)) {
+                .fd => |fd| fd,
+                .err => return error.SkipZigTest,
+            };
+            f.n += 1;
+            var w = [_]sys.Want{.{ .fd = f.fds[f.n - 1], .write = true }};
+            sys.poll(std.testing.allocator, &w, 100);
+            if (!w[0].can_write) return;
+            // Windows refuses a connect to a full queue.
+            if (sys.connectError(w[0].fd) != null) return error.SkipZigTest;
+        }
+        return error.SkipZigTest;
+    }
+
+    fn close(f: *FullPort) void {
+        for (f.fds[0..f.n]) |fd| tcl.sys.close(fd);
+    }
+};
+
+test "http: -timeout ends a connect that gets no answer, and timers run in that time (#2646)" {
+    var full: FullPort = .{};
+    try full.open();
+    defer full.close();
+    const gpa = std.testing.allocator;
+    var buf: [32]u8 = undefined;
+    const set = try std.fmt.bufPrint(&buf, "set port {d}\n", .{full.port});
+    const script = try std.mem.concat(gpa, u8, &.{
+        set,
+        \\proc tick {} {incr ::ticks; after 20 tick}
+        \\tick
+        \\set t0 [clock milliseconds]
+        \\foreach proto {http https} {
+        \\    foreach o {{} {-command {lappend ::done}}} {
+        \\        set ::ticks 0
+        \\        set t [http::geturl $proto://127.0.0.1:$port/ -timeout 300 {*}$o]
+        \\        if {$o ne ""} {vwait ::done}
+        \\        lappend out [http::status $t] [expr {$::ticks > 2}]
+        \\        http::cleanup $t
+        \\    }
+        \\}
+        \\lappend out [llength $done]
+        \\# The command that http does not use for this has the limit too.
+        \\package require ztcl::tls
+        \\set r [catch {ztcl::tls socket -verify 0 -timeout 200 127.0.0.1 $port} m o]
+        \\lappend out $r [dict get $o -errorcode] $m
+        \\lappend out [expr {[clock milliseconds] - $t0 < 6000}] [llength [chan names sock*]]
+        \\# With no command clock.
+        \\rename ::clock ::realClock
+        \\foreach proto {http https} {
+        \\    set t [http::geturl $proto://127.0.0.1:$port/ -timeout 300]
+        \\    lappend out [http::status $t]
+        \\    http::cleanup $t
+        \\}
+        \\rename ::realClock ::clock
+        \\set out
+    });
+    defer gpa.free(script);
+    try run(script, "timeout 1 timeout 1 timeout 1 timeout 1 2 1 {ZTCL TLS TIMEOUT} {couldn't open socket: the connection timed out after 200 ms} 1 0 timeout timeout");
+}

@@ -29,7 +29,7 @@ proc check {name got want} {
     }
 }
 
-# The state: the tip of the branch, the rebased commit q, the result of
+# The state: the tip of the branch, the merge q, the result of
 # the runs, and the count of started runs.
 set tip t1
 set q q1

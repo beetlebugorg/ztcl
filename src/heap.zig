@@ -42,6 +42,10 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
+const owner_mod = @import("heapowner.zig");
+pub const Lists = owner_mod.Lists;
+pub const Owner = owner_mod.Owner;
+pub const unmarkedBytes = owner_mod.unmarkedBytes;
 const pagepool = @import("pagepool.zig");
 
 /// The bytes of a page. A small heap uses pages of 4 KiB and at least
@@ -96,7 +100,7 @@ const max_small_align = 16;
 const chunk_shift = 12;
 const span_align: Alignment = .fromByteUnits(1 << chunk_shift);
 pub const class_count = 32;
-const kinds = 2;
+pub const kinds = 2;
 
 /// The layout of a block of values (#2526). A list sets the bit `vals`
 /// of the block of its items (`markValues`), and the mark then reads the
@@ -218,54 +222,10 @@ pub fn recipOf(size: usize) u64 {
     return (@as(u64, 1) << recip_shift) / size + 1;
 }
 
-/// The pages of each class and kind of one owner: `cur` serves the
-/// allocations, and `partial` has the other pages with free blocks.
-pub const Lists = struct {
-    cur: [kinds * class_count]?*Span = @splat(null),
-    partial: [kinds * class_count]?*Span = @splat(null),
-};
-
-/// The spans of a child interpreter in the heap of its tree (ztcl#2543).
-/// A span belongs to the owner that ran when the heap took it, and a
-/// small block comes only from a page of the running owner, so `bytes`
-/// is the memory of the owner and of its descendants: a span charges its
-/// bytes to its owner and to each ancestor, and its free gives them
-/// back. At the delete of a child, its spans pass to its parent. The
-/// root has no owner: its count is `Heap.bytes`.
-pub const Owner = struct {
-    lists: Lists = .{},
-    bytes: usize = 0,
-    /// Past these bytes, a charge calls `Heap.over_fn`.
-    limit: usize = std.math.maxInt(usize),
-    parent: ?*Owner = null,
-    next: ?*Owner = null,
-    /// The interpreter is gone (`Heap.dropOwner`).
-    dead: bool = false,
-
-    /// Takes the pages of the lists of `x`, a dead sibling. Each moves
-    /// its bytes from `x` to `o`; their parent counts them already.
-    fn adopt(o: *Owner, x: *Owner) void {
-        for (&x.lists.cur, &x.lists.partial, &o.lists.cur, &o.lists.partial) |c, p, *oc, *op| {
-            if (c) |s| o.take(x, s);
-            oc.* = c;
-            var at = p;
-            while (at) |s| : (at = s.next) o.take(x, s);
-            op.* = p;
-        }
-        x.lists = .{};
-    }
-
-    fn take(o: *Owner, x: *Owner, s: *Span) void {
-        s.owner = o;
-        x.bytes -|= s.len;
-        o.bytes += s.len;
-    }
-
-    fn credit(o: ?*Owner, n: usize) void {
-        var at = o;
-        while (at) |x| : (at = x.parent) x.bytes -|= n;
-    }
-};
+/// The bytes of a child with a memory limit between two calls of
+/// `Heap.grow_fn`. Each call costs one write of zeros on the native stack at
+/// the end of the command that ran.
+const grow_step: usize = 1 << 20;
 
 pub const Heap = struct {
     backing: Allocator,
@@ -280,6 +240,12 @@ pub const Heap = struct {
     /// Called when a charge takes an owner past its `limit`, so that the
     /// interpreter checks its limits at its next safe point.
     over_fn: ?*const fn (ctx: *anyopaque) void = null,
+    /// Called with `roots_ctx` each time that owners with a limit took
+    /// `grow_step` bytes: the stack of the calls that made the values has
+    /// old pointers to them (`Interp.scrubMark`).
+    grow_fn: ?*const fn (ctx: *anyopaque) void = null,
+    /// The bytes since the last call of `grow_fn`.
+    grown: usize = 0,
     /// The owner of a child with a heap of its own (ztcl#2569), in
     /// `owners`. Its parent is an owner of the heap of the parent, so the
     /// limit of each ancestor counts the pages of this heap too.
@@ -366,8 +332,9 @@ pub const Heap = struct {
     last: ?*Span = null,
     /// The span of a recent address of `resize`, for each slot of a hash
     /// of its 4 KiB chunk. A slot is good while its `gen` is `find_gen`.
-    /// A free of a span record increments `find_gen`, so no slot keeps a
-    /// freed span.
+    /// A free of a span record increments `find_gen`, so `resize` uses no
+    /// slot of a freed span. The slot still has the address, and the mark
+    /// empties it (`dropAddresses`).
     find_cache: [find_slots]FindSlot = @splat(.{}),
     find_gen: u32 = 1,
     /// Large blocks with no address in them (`noscan`) that a sweep
@@ -411,7 +378,11 @@ pub const Heap = struct {
     /// string, and the mark reads the words of the heap struct, so the
     /// mark calls this first: else the last 4 strings that a script
     /// measured stayed live through the collection (ztcl#2582).
-    pub fn dropStringCaches(h: *Heap) void {
+    /// `find_cache` goes too. A slot can have the address of a freed span
+    /// record, and a large block can get the memory of that record: the
+    /// slot then kept the block (ztcl#2630).
+    pub fn dropAddresses(h: *Heap) void {
+        h.find_cache = @splat(.{});
         h.counts = @splat(.{});
         h.hints = @splat(.{});
         h.bytes_of = @splat(.{});
@@ -1057,10 +1028,19 @@ pub const Heap = struct {
 
     fn chargeOwner(h: *Heap, o: ?*Owner, n: usize) void {
         var over = false;
+        var limited = false;
         var at = o;
         while (at) |x| : (at = x.parent) {
             x.bytes += n;
-            if (x.bytes > x.limit) over = true;
+            if (x.held() > x.limit) over = true;
+            if (x.limit != std.math.maxInt(usize)) limited = true;
+        }
+        if (limited) {
+            h.grown +|= n;
+            if (h.grown >= grow_step) {
+                h.grown = 0;
+                if (h.grow_fn) |f| f(h.roots_ctx);
+            }
         }
         if (over) if (h.over_fn) |f| f(h.over_ctx);
     }
@@ -1587,10 +1567,12 @@ pub const coro_stack_bytes: usize = if (builtin.mode == .debug) 16 << 20 else 1 
 const stack_margin: usize = 64;
 
 /// Reads each aligned word of a native stack as a possible pointer, with
-/// the margin for a pointer just outside a block.
-pub fn markStack(h: *Heap, ptr: usize, len: usize) void {
+/// the margin for a pointer just outside a block. `count`: the mark is for
+/// a count and frees nothing (`interplimit.strayBytes`), so it has no margin.
+/// With one, a live block kept the dead block that ends where it begins.
+pub fn markStack(h: *Heap, ptr: usize, len: usize, count: bool) void {
     var m = marker(h);
-    scanStack(false, &m, ptr, len);
+    if (count) scan(false, &m, ptr, len) else scanStack(false, &m, ptr, len);
     sync(h, m);
     drain(h);
 }
@@ -1966,7 +1948,11 @@ fn collectOnce(h: *Heap) void {
     }
     drain(h);
     h.work.clearRetainingCapacity();
-    if (h.mark_ok) h.collections += 1;
+    if (h.mark_ok) {
+        h.collections += 1;
+        var o = h.owners;
+        while (o) |x| : (o = x.next) x.stray = 0;
+    }
     const t1 = clock();
     h.stats.mark_ns += t1 -| t0;
     sweep(h);
@@ -2007,7 +1993,7 @@ fn sweep(h: *Heap) void {
     h.partial = @splat(null);
     h.clearOwners();
     h.last = null;
-    h.dropStringCaches();
+    h.dropAddresses();
     // The stress mode poisons in each build, so a suite run in
     // ReleaseFast also shows a use of a freed block.
     const poison = fill_dead or h.stress != 0;

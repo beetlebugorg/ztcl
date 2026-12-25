@@ -17,7 +17,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 | `bigint.zig` | Integers above 64 bits. |
 | `compact.zig` | The reset that keeps the commands. |
 | `more.zig` | `lset`, `lsort`, `binary`, and `scan`. |
-| `regex.zig` | The regular expressions: `regexp`, `regsub`, and the matcher. |
+| `regex.zig`, `regex_cmds.zig` | The regular expressions: the matcher, and the commands `regexp` and `regsub`. |
 | `ns.zig` | The `namespace` command, ensembles, and the unknown handler. |
 | `nsended.zig` | The namespaces that end while a script runs in them. |
 | `mathns.zig` | The commands of `tcl::mathop` and `tcl::mathfunc`. |

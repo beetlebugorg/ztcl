@@ -74,6 +74,7 @@ pub fn initBare(it: *Interp, gpa: Allocator) Allocator.Error!void {
     it.own_heap = h;
     it.heap = h;
     h.over_fn = Counting.ownerOver;
+    h.grow_fn = Interp.scrubMark;
     h.over_ctx = &it.counter;
     it.setRoots();
     try it.start();
@@ -135,6 +136,7 @@ pub fn initChildOwn(it: *Interp, parent: *Interp) Allocator.Error!void {
     it.own_heap = h;
     it.heap = h;
     h.over_fn = Counting.ownerOver;
+    h.grow_fn = Interp.scrubMark;
     h.over_ctx = &it.counter;
     it.counter.up = &parent.heapRoot().counter;
     errdefer it.counter.detach();

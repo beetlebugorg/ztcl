@@ -14,13 +14,10 @@ check ref-coverage docs {
     if {[regexp {(\d+) commands} $out - n]} {metric commands $n "" -better high}
 }
 
-# The examples of the command reference and of the pages that have
-# examples to run give the output that the page shows.
+# The examples of the command reference and of each page with a mark
+# (`run`, `session`, `console`) give the output that the page shows.
 check doc-examples docs {
-    set pages [concat {docs/modules/vt.md docs/modules/watch.md docs/modules/device.md
-        docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md} \
-        [lsort [glob docs/learn/*.md]]]
-    set out [ztcl tools/docs/doc-examples.tcl [runner] --jobs 0 --reference {*}$pages]
+    set out [ztcl tools/docs/doc-examples.tcl [runner] --jobs 0 --reference --pages]
     if {[regexp {(\d+) examples} $out - n]} {metric examples $n "" -better high}
 }
 

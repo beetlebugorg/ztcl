@@ -81,17 +81,21 @@ A binary for Windows has no signature. Sign it after the build with `signtool` o
 
 ## Capabilities
 
-A built program has the sandbox of the interpreter. By default it reads its own files under `//zipfs:/app/` and has no other access to the host:
+A built program has the sandbox of the interpreter. By default it has the clock and the event loop, reads its own files under `//zipfs:/app/`, and has no other access to the host:
 
+<!-- console -->
 ```console
-$ cat when.tcl
-puts [clock format 0 -gmt 1]
-$ ztcl build -o when when.tcl
-$ ./when
-invalid command name "clock"
-$ ztcl build --allow clock -o when when.tcl
-$ ./when
-Thu Jan 01 00:00:00 GMT 1970
+$ cat look.tcl
+puts [file exists look.tcl]
+$ ztcl build -o look look.tcl
+...
+$ ./look
+could not read "look.tcl": permission denied
+  a file outside the program needs the capability file: build the program with --allow file
+$ ztcl build --allow file -o look look.tcl
+...
+$ ./look
+1
 ```
 
 | Option | Description |

@@ -1,0 +1,1 @@
+- **`ztcl::device services browse` on Linux** (#2651): a browse finds the services of a real Avahi daemon. It called a method on the wrong D-Bus interface, so each browse ended with the error `Method "ServiceBrowserPrepare" ... doesn't exist`.

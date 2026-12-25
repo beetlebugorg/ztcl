@@ -49,6 +49,8 @@ g $wc push -q origin main
 set work [file join $tmp work]
 wfile $tmp/settings.tcl "work [list $work]\nrepos [list [list t $wc]]\nsteps {t {{test -f ok}}}\n"
 set env(DEV_LANDER) $tmp/settings.tcl
+# The stand-in for the signatures and the merges of GitHub (tools/dev/sign.tcl).
+set env(DEV_LAND_FAKE) 1
 
 proc dev {args} {
     global top

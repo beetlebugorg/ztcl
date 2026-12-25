@@ -31,7 +31,7 @@ $NDK_BIN/clang --target=aarch64-linux-android29 -I out/aarch64/include app.c \
     -L out/aarch64/lib -ltcl8.6 -o app
 ```
 
-The library has the same sandbox as on each system: no command of `exec`, `file`, `socket`, `clock`, or `env` until the embedder turns its capability on ([Limits](limits.md), [Embedding](embedding.md)). `puts` goes to the output callback of the embedder. An app gives its own folders (`getFilesDir()` and `getCacheDir()` of its `Context`) as the root folder of `file`.
+The library has the same sandbox as on each system: no command of `exec`, `file`, `socket`, or `env` until the embedder turns its capability on ([Limits](limits.md), [Embedding](embedding.md)). `puts` goes to the output callback of the embedder. An app gives its own folders (`getFilesDir()` and `getCacheDir()` of its `Context`) as the root folder of `file`.
 
 ## The JIT
 

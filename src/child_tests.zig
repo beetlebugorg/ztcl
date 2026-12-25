@@ -1064,3 +1064,33 @@ test "a safe child that has the package msgcat has its commands (#2634)" {
         \\list [llength [interp eval $s {info commands ::msgcat::*}]] [interp eval $s {package provide msgcat}]
     )));
 }
+
+test "an alias and an event read a number in the release of the interpreter that runs" {
+    const host = struct {
+        fn now(_: ?*anyopaque) i64 {
+            return 0;
+        }
+        fn sleep(_: ?*anyopaque, _: i64) void {}
+    };
+    // `010` is eight in Tcl 8.6 and ten in Tcl 9.1. The string is no
+    // literal, so that each call reads it.
+    const read = "proc ten {} {expr {[string trim { 010 }] + 0}}\n";
+    inline for (.{ .{ tcl.interp.TclVersion.v9_1, "10", "8.6", "8" }, .{ tcl.interp.TclVersion.v8_6, "8", "9.1", "10" } }) |c| {
+        for ([_]bool{ false, true }) |own| {
+            var it: tcl.Interp = undefined;
+            try it.init(t.allocator);
+            defer it.deinit();
+            it.child_own_heap = own;
+            it.hosts.event = .{ .now = host.now, .sleep = host.sleep };
+            try it.setTclVersion(c[0]);
+            try it.allow(@backingInt(tcl.interp.Capability.interp) | @backingInt(tcl.interp.Capability.event));
+            try expectCase(&it, read ++ "interp create -tcl " ++ c[2] ++ " c; c eval {" ++ read ++ "}; c alias up ten\n" ++
+                "interp alias {} down c ten\nlist [ten] [c eval ten] [ten] [down] [ten] [c eval {list [ten] [up] [ten]}] [ten]", c[1] ++ " " ++ c[3] ++ " " ++ c[1] ++ " " ++ c[3] ++ " " ++ c[1] ++ " {" ++ c[3] ++ " " ++ c[1] ++ " " ++ c[3] ++ "} " ++ c[1]);
+            try expectCase(&it, "c eval {after 0 {set x [ten]}}; after 0 {set x [ten]}; update; list [c eval {set x}] $x", c[3] ++ " " ++ c[1]);
+            // A host runs the loop itself, in no script.
+            _ = try it.eval("set x {}; after 0 {set x [ten]}");
+            for (0..3) |_| _ = try tcl.event.doOne(&it, false, false);
+            try expectCase(&it, "set x", c[1]);
+        }
+    }
+}

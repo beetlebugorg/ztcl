@@ -2213,26 +2213,18 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
     const c = synced(it, name) orelse return false;
     var ran = false;
     if (c.kind == .server) {
-        while (try @import("tape.zig").accept(it, c.fd)) |conn| {
-            if (c.accept.len == 0 or !@import("sock.zig").acceptable(it, c, conn)) {
-                sys.close(conn.fd);
-                continue;
-            }
-            const n = try adopt(it, "sock", conn.fd, true, true);
-            n.kind = .socket;
-            var text: std.ArrayList(u8) = .empty;
-            try text.appendSlice(it.alloc(), c.accept);
-            try text.print(it.alloc(), " {s} {s} {d}", .{ n.name, try @import("sock.zig").addrText(it, conn.peer), conn.peer.port });
-            ran = true;
-            switch (try event.runHandler(cur, it, text.items)) {
-                .ok => {},
-                .gone => return true,
-                // A failed accept command closes the connection.
-                .failed => if (it.chans.table.get(n.name) == n) closeChan(it, n) catch {},
-            }
-            if (heldOrServer(it, name) != c) break;
+        const conn = try @import("sock.zig").nextConn(it, c) orelse return false;
+        const n = try adopt(it, "sock", conn.fd, true, true);
+        n.kind = .socket;
+        var text: std.ArrayList(u8) = .empty;
+        try text.appendSlice(it.alloc(), c.accept);
+        try text.print(it.alloc(), " {s} {s} {d}", .{ n.name, try @import("sock.zig").addrText(it, conn.peer), conn.peer.port });
+        switch (try event.runHandler(cur, it, text.items)) {
+            .ok, .gone => {},
+            // A failed accept command closes the connection.
+            .failed => if (it.chans.table.get(n.name) == n) closeChan(it, n) catch {},
         }
-        return ran;
+        return true;
     }
     if (c.dns_job != null) {
         if (c.kind != .socket) {
@@ -2790,6 +2782,7 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
     }
     try notCopying(it, c, true, true, "during seek on");
+    if (xform_mod.noPlace(c)) return badSeek(it, c);
     if (c.drv) |d| {
         try flushOut(it, c);
         try xform_mod.clearAll(it, c);
@@ -2842,7 +2835,7 @@ fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
 fn cmdTell(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("tell channelId");
     const c = try find(it, argv[1]);
-    if (copying(c, true) or copying(c, false)) return .{ .int = -1 };
+    if (copying(c, true) or copying(c, false) or xform_mod.noPlace(c)) return .{ .int = -1 };
     if (c.drv) |d| {
         const at = try d.vt.seek(d, it, 0, 1) orelse return .{ .int = -1 };
         return .{ .int = at -| @as(i64, @intCast(c.rbuf.items.len - c.rpos)) +| @as(i64, @intCast(c.wbuf.items.len)) };
@@ -3661,6 +3654,7 @@ fn chanTruncate(it: *Interp, argv: []const Value) Error!Value {
     const prefix = try std.fmt.allocPrint(it.alloc(), "error during truncate on \"{s}\": ", .{c.name});
     if (c.mem or c.kind != .file) return fsroot.posixError(it, .INVAL, prefix);
     try flushOut(it, c);
+    if (argv.len == 3 and xform_mod.noPlace(c)) return it.failCode("POSIX EINVAL {invalid argument}", "could not determine current location in \"{s}\": invalid argument", .{c.name});
     if (argv.len == 3) len = (try cmdTell(it, &.{ .{ .str = "tell" }, argv[2] }, null)).int;
     return switch (sys.truncate(c.fd, len)) {
         .at => Value.empty,

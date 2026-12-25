@@ -77,6 +77,7 @@ const helpers = @import("helpers.zig");
 const tier2 = @import("tier2.zig");
 const lower = @import("tier2_lower.zig");
 const tier1 = @import("tier1_x64.zig");
+const entry_checks = @import("tier2_entry_x64.zig");
 const expr = @import("../expr.zig");
 const jit = @import("../jit.zig");
 const interp = @import("../interp/interp.zig");
@@ -243,7 +244,7 @@ const Emitter = struct {
         return .{ .base = abi.fp, .disp = abi.ctx_slot };
     }
 
-    fn slotReg(e: *const Emitter, slot: u32) ?Reg {
+    pub fn slotReg(e: *const Emitter, slot: u32) ?Reg {
         return e.regs[e.p.index(slot).?];
     }
 
@@ -457,7 +458,7 @@ const Emitter = struct {
 
     /// Loads the cell of a slot in a register into `r`: the cell of the
     /// frame, or the target of its link. Tier 1 follows one link too.
-    fn slotCell(e: *Emitter, slot: u32, r: Reg) Error!void {
+    pub fn slotCell(e: *Emitter, slot: u32, r: Reg) Error!void {
         const s = e.s;
         try e.cellPtr(slot, r);
         const plain = try s.newLabel();
@@ -471,14 +472,17 @@ const Emitter = struct {
     /// slot of the loop may reach the target of the link, else a write
     /// to one slot changes the value of a register of another. A plain
     /// cell of the frame has one slot, so two slots share a cell only
-    /// through a link. The check uses `rcx`.
+    /// through a link. The cells of a named Code are the targets of the
+    /// links already, so each one gets the check. The check uses `rcx`.
     fn linkedCell(e: *Emitter, slot: u32, fail: Label) Error!void {
         const s = e.s;
         try e.cellPtr(slot, .rax);
         const plain = try s.newLabel();
         try s.cmpMI8(.{ .base = .rax, .disp = @intCast(e.l.var_tag) }, @intCast(e.l.var_link));
-        try s.jcc(.ne, plain);
-        try s.movRM(.rax, .{ .base = .rax, .disp = @intCast(e.l.var_payload) });
+        if (!e.code.named) {
+            try s.jcc(.ne, plain);
+            try s.movRM(.rax, .{ .base = .rax, .disp = @intCast(e.l.var_payload) });
+        } else try s.jcc(.e, fail);
         for (e.p.slots) |v| {
             if (v.slot == slot) continue;
             try e.slotCell(v.slot, .rcx);
@@ -489,7 +493,7 @@ const Emitter = struct {
     }
 
     /// Loads the cell of `slot` into `r`, from the frame.
-    fn cellPtr(e: *Emitter, slot: u32, r: Reg) Error!void {
+    pub fn cellPtr(e: *Emitter, slot: u32, r: Reg) Error!void {
         // A named Code has its cells in `EnterCtx.slots` (#629).
         if (e.code.named) {
             try e.s.movRM(r, .{ .base = abi.fp, .disp = abi.ctx_slot });
@@ -511,7 +515,7 @@ const Emitter = struct {
         return dst;
     }
 
-    fn litInt(e: *Emitter, index: u32, dst: Reg) Error!void {
+    pub fn litInt(e: *Emitter, index: u32, dst: Reg) Error!void {
         try tier1.loadLitInt(e.s, &e.l, index, dst);
     }
 
@@ -543,14 +547,15 @@ const Emitter = struct {
             try s.aluMI32(.cmp, itAt(l.it_var_traces), 0);
             try s.jcc(.ne, e.head_exit);
         }
-        try e.boundChecks();
+        try entry_checks.shared(e);
+        try entry_checks.bounds(e);
         try e.loadConsts();
     }
 
     /// The bound of the `lindex` at `pc` when it has no bounds check
     /// (#2450): the plan proves the index, and the counter and the bound
     /// are in registers.
-    fn boundedAt(e: *const Emitter, pc: u32) ?tier2.Bound {
+    pub fn boundedAt(e: *const Emitter, pc: u32) ?tier2.Bound {
         const d = e.depth(pc);
         for (e.p.bounded) |b| if (b.pc == pc) {
             if (e.slotReg(b.counter) == null or (!b.lit and e.slotReg(b.bound) == null)) return null;
@@ -558,30 +563,6 @@ const Emitter = struct {
             return b;
         };
         return null;
-    }
-
-    /// The entry checks of the `lindex` with no bounds check: the list is
-    /// a plain list with `bound` items or more, and the counter is not
-    /// negative. A failed check goes to tier 1.
-    fn boundChecks(e: *Emitter) Error!void {
-        const s = e.s;
-        const l = e.l;
-        for (e.p.bounded) |b| {
-            if (e.boundedAt(b.pc) == null) continue;
-            try e.cellPtr(b.list, .rax);
-            try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
-            try s.jcc(.ne, e.head_exit);
-            try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_payload + l.value_tag) }, @intCast(l.tag_list));
-            try s.jcc(.ne, e.head_exit);
-            const n: Reg = if (b.lit) blk: {
-                try e.litInt(b.bound, .rcx);
-                break :blk .rcx;
-            } else e.slotReg(b.bound).?;
-            try s.aluRM(.cmp, n, .{ .base = .rax, .disp = @intCast(l.var_payload + l.value_len) });
-            try s.jcc(.g, e.head_exit);
-            try s.aluRI(.cmp, e.slotReg(b.counter).?, 0);
-            try s.jcc(.l, e.head_exit);
-        }
     }
 
     /// Writes the result in `rax` of instruction `pc` to stack place

@@ -14,6 +14,7 @@ const value = @import("value.zig");
 const ns = @import("ns.zig");
 const features = @import("features.zig");
 const stringcmd = @import("stringcmd.zig");
+const trace = @import("trace.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
@@ -86,7 +87,7 @@ fn nsVarNames(it: *Interp, space: []const u8, pattern: []const u8, full: bool, o
 pub fn vars(it: *Interp, pattern: ?[]const u8) Error!Value {
     var out: std.ArrayList(Value) = .empty;
     if (pattern) |p| if (std.mem.indexOf(u8, p, "::") != null) {
-        const q = ns.qualifiers(p);
+        const q = try ns.squeeze(it.alloc(), ns.qualifiers(p));
         var space: []const u8 = undefined;
         if (std.mem.startsWith(u8, p, "::")) {
             space = std.mem.trim(u8, q, ":");
@@ -129,7 +130,7 @@ const Listed = struct {
     /// The name of the command `key` in the list, or null when it is not
     /// in the list.
     fn shown(l: Listed, it: *Interp, key: []const u8, c: *const interp.Command) Error!?Value {
-        if (l.only_procs and c.impl != .proc) return null;
+        if (l.only_procs and trace.procOf(c) == null) return null;
         // A qualified pattern does not find a command of a namespace
         // that a script deleted while it ran, as in Tcl.
         if (l.qualified and it.spaces.dying.items.len != 0 and it.inDying(key)) return null;
@@ -167,7 +168,7 @@ pub fn commands(it: *Interp, pattern: ?[]const u8, only_procs: bool) Error!Value
     // A relative pattern such as b::p names a namespace of the current one
     // only, and never a global one.
     const space = if (!qualified) it.ns else blk: {
-        const q = std.mem.trim(u8, ns.qualifiers(pattern.?), ":");
+        const q = std.mem.trim(u8, try ns.squeeze(a, ns.qualifiers(pattern.?)), ":");
         if (it.ns.len == 0 or std.mem.startsWith(u8, pattern.?, "::")) break :blk q;
         break :blk try std.fmt.allocPrint(a, "{s}::{s}", .{ it.ns, q });
     };

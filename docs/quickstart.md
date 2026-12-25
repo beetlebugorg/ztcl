@@ -18,6 +18,7 @@ proc sum {n} {
 puts [sum 10000000]
 ```
 
+<!-- console: sum.tcl -->
 ```console
 $ ztcl sum.tcl                       # with the JIT
 49999995000000
@@ -29,11 +30,22 @@ Run `ztcl` with no file to start the [interactive shell](shell.md).
 
 ## Set limits
 
-A script from a user or from the network can loop forever or fill the memory. Set a compute limit, and a memory limit in bytes. `hog.tcl` is the line `set l {}; while 1 {lappend l [string repeat x 1000]}`.
+A script from a user or from the network can loop forever or fill the memory. Set a compute limit, and a memory limit in bytes.
 
+<!-- console: sum.tcl -->
 ```console
 $ ztcl --compute 1000 sum.tcl
-sum.tcl:3: compute limit reached
+sum.tcl:8: compute limit reached
+    while executing
+"for {set i 0} {$i < $n} {incr i} {
+        incr total $i
+    }"
+    (procedure "sum" line 3)
+    invoked from within
+"sum 10000000"
+    (file "sum.tcl" line 8)
+$ cat hog.tcl
+set l {}; while 1 {lappend l [string repeat x 1000]}
 $ ztcl --mem 67108864 hog.tcl
 hog.tcl:1: the script used too much memory
 ```
@@ -42,20 +54,23 @@ hog.tcl:1: the script used too much memory
 
 ## Turn on host access
 
-A script has no file, socket, clock, or process command by default. Turn on each one with `--allow`. The file commands use the real paths of the host, as in tclsh. `--root DIR` keeps them inside one folder, which a script sees as `/`.
+A script has no file, socket, or process command by default. Turn on each one with `--allow`. The clock and the event loop are on, and `--deny clock,event` turns them off. The file commands use the real paths of the host, as in tclsh. `--root DIR` keeps them inside one folder, which a script sees as `/`.
 
 ```tcl
-set f [open data/hello.txt w]
+set f [open hello.txt w]
 puts $f "hello from ztcl"
 close $f
-set f [open data/hello.txt]
+set f [open hello.txt]
 puts [read -nonewline $f]
 close $f
 ```
 
+<!-- console: files.tcl -->
 ```console
 $ ztcl files.tcl
 files.tcl:1: invalid command name "open"
+  open needs the capability channels or embedded: start with --allow channels
+...
 $ ztcl --allow channels,file --root . files.tcl
 hello from ztcl
 ```
@@ -72,6 +87,7 @@ puts [dict get $d name]
 puts [ztcl::json encode -schema {object {name string stars int}} {name ztcl stars 43}]
 ```
 
+<!-- console: json.tcl -->
 ```console
 $ ztcl json.tcl
 ztcl
