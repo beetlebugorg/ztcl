@@ -556,7 +556,7 @@ pub fn startFresh(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.
     if (r.timeout_ms > 0) j.deadline = proc.nowMs() + r.timeout_ms;
     // Data of the first frames after STARTED.
     for (0..n) |k| takeFrames(j, k);
-    return .{ .ctx = j, .pids = j.pids, .vt = &vtable };
+    return .{ .ctx = j, .pids = j.pids, .vt = &vtable, .owner = if (fresh) |f| f.it else null };
 }
 
 fn dupFd(it: *Interp, fd: i32) Error!i32 {

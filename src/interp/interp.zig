@@ -1333,6 +1333,7 @@ pub const Interp = struct {
     pub const scrub_all = std.math.maxInt(u32);
     pub const memPointBody = limits_part.memPointBody;
     pub const memError = limits_part.memError;
+    pub const stoppedByLimit = limits_part.stoppedByLimit;
     pub const memCheck = limits_part.memCheck;
     pub const markDirect = limits_part.markDirect;
     pub const clearDirect = limits_part.clearDirect;

@@ -111,7 +111,7 @@ pub const State = struct {
     /// The start of a program on a PTY in a new guest (`ztcl::pty spawn
     /// -isolation vm`): the options of `ztcl::vm create`, then the program.
     pty_fresh: ?PtyFreshFn = null,
-    /// The pipelines of `-vm` in the background that can still run.
+    /// The pipelines in a guest in the background that can still run.
     jobs: std.ArrayList(Job) = .empty,
     /// The processes of `exec ... &` for `tcl::process`.
     procs: std.ArrayList(ProcRec) = .empty,
@@ -199,6 +199,10 @@ pub const Job = struct {
     vt: *const VTable,
     /// The operations of a program on a PTY outside the host, or null.
     pty: ?*const PtyOps = null,
+    /// The interpreter that has the guest of the job (`-isolation vm`).
+    /// The free of the job then deletes the guest. Null for `-vm`, where
+    /// the guest belongs to the script.
+    owner: ?*Interp = null,
 
     pub const PtyOps = struct {
         /// Sets the window size, and the program gets SIGWINCH.
@@ -1702,6 +1706,12 @@ fn openRemote(it: *Interp, where: *const Where, plan: *Plan, readable: bool, wri
 fn reapRemote(it: *Interp, c: *chan.Channel, job: Job) Error!void {
     c.job = null;
     if (!c.blocking) {
+        // Nobody else can reach the programs of such a guest (ztcl#1330).
+        if (job.owner != null) {
+            job.vt.kill(job.ctx);
+            job.vt.free(job.ctx);
+            return;
+        }
         try it.execs.jobs.append(it.alloc(), job);
         return;
     }
@@ -1787,6 +1797,7 @@ pub fn sweep(it: *Interp) void {
 
 /// Kills each tree when the interpreter ends.
 pub fn abandonAll(it: *Interp) void {
+    @import("guestend.zig").abandonOwned(it);
     for (it.execs.jobs.items) |j| {
         j.vt.kill(j.ctx);
         j.vt.free(j.ctx);

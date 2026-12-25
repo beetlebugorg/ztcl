@@ -13,6 +13,7 @@ const trace = @import("../trace.zig");
 const infoframe = @import("../infoframe.zig");
 const Heap = @import("../heap.zig").Heap;
 const gc = @import("../gc.zig");
+const proc_mod = if (@import("builtin").os.tag == .windows) @import("../proc_windows.zig") else @import("../proc.zig");
 const check_caches = I.check_caches;
 const Value = I.Value;
 const Error = I.Error;
@@ -214,10 +215,18 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     } else |_| {}
     // A refused request becomes the error of the memory limit, also
     // when a command did not pass the allocation error on.
-    if (it.counter.refused) {
+    const refused = it.counter.refused;
+    if (refused) {
         r = it.memError();
         if (outer) it.rootCounter().clearRefused();
     }
+    // A limit that stops the script of the embedder ends the guests of
+    // `-isolation vm`: no script runs that can close them (ztcl#1330).
+    if (comptime proc_mod.supported) if (outer and it.parent == null) {
+        if (r) |_| {} else |_| {
+            if (refused or it.stoppedByLimit()) @import("../guestend.zig").abandonFresh(it);
+        }
+    };
     return r catch |raw| {
         const e = it.limitError(raw);
         if (e == error.TclError) {

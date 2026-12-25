@@ -583,6 +583,14 @@ pub fn uncatchable(it: *Interp) bool {
     return it.limit_failed or it.overLimit() or it.cancel_unwinding;
 }
 
+/// True when the error at the top of an eval of the embedder is the end of
+/// the compute limit, of the memory, or of a limit of the embedder on the
+/// interpreter. A limit that ended in a child leaves no units here.
+pub fn stoppedByLimit(it: *Interp) bool {
+    if (it.compute_limit == 0 and (it.lim_hold == 0 or it.limit_failed)) return true;
+    return it.overLimit() or @import("../interplimit.zig").selfOut(it) != 0;
+}
+
 /// `compute_limit` is zero: the end of the compute limit, or the floor
 /// of an `interp limit`. Gives back with units to spend, or fails.
 pub fn limitOut(it: *Interp) Error!void {
