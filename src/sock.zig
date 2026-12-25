@@ -555,6 +555,17 @@ fn runLookup(root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const 
     return .{ .result = r.result, .name = if (r.result == .found and found.items.len > 0) r.name else null };
 }
 
+/// The owner of a lookup of `it` (`dnsjob.Queue`): the root interpreter, or
+/// the child of the root that `it` is or is in.
+pub fn lookupOwner(it: *Interp) usize {
+    var o = it;
+    while (o.parent) |p| {
+        if (p.parent == null) break;
+        o = p;
+    }
+    return @intFromPtr(o);
+}
+
 /// `socket -async` for a name that needs a resolver: the checks of the
 /// policy now, then the lookup on a helper thread (`dnsjob.zig`), and a
 /// channel that waits for it. Null when the name needs no resolver or
@@ -571,7 +582,7 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
     // An answer in the cache needs no thread: the caller connects.
     var hit: std.ArrayList(sys.Addr) = .empty;
     if (cached(root, host, &src, &hit) != null) return null;
-    const started = dnsjob.start(host, src, root.hosts.dns_timeout_ms, p, local, my_addr) orelse return null;
+    const started = dnsjob.start(lookupOwner(it), host, src, root.hosts.dns_timeout_ms, p, local, my_addr) orelse return null;
     const c = chan.adopt(it, "sock", started.fd, true, true) catch |e| {
         sys.close(started.fd);
         started.job.release();
