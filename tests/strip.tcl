@@ -89,6 +89,13 @@ put gone.tcl {foreach p {http safe opt} {catch {package require $p} e; puts $e}}
 run::go $ztcl build --strip --allow package --drop-module http,opt -o gone gone.tcl
 check "a package with no feature" "can't find package http\ncan't find package safe\ncan't find package opt" [lindex [run::go $tmp/gone] 1]
 
+# A package keeps the packages that it requires: browser needs cdp, and cdp
+# needs websocket.
+put chain.tcl {puts [package require ztcl::browser]
+puts [llength [info commands ::ztcl::websocket::connect]]}
+run::go $ztcl build --strip --allow package,socket,event,channels,file,exec,env,clock -o chain chain.tcl
+check "a package that requires others" "1.0\n1" [lindex [run::go $tmp/chain] 1]
+
 # The runtime has no code for a stack trace of a panic (ztcl#1389).
 set f [open $tmp/hello rb]
 set bytes [read $f]
