@@ -83,9 +83,7 @@ fn windowsHome(it: *Interp) Allocator.Error!void {
 fn setOwn(it: *Interp, name: []const u8, val: []const u8) Allocator.Error!void {
     const map = try ownMap(it);
     const a = it.alloc();
-    const gop = try map.getOrPut(a, name);
-    if (!gop.found_existing) gop.key_ptr.* = try a.dupe(u8, name);
-    gop.value_ptr.* = .{ .str = try a.dupe(u8, val) };
+    try interp.setElem(map, a, name, .{ .str = try a.dupe(u8, val) });
 }
 
 /// The map of the array `env` of `it`, made when it is missing.
@@ -149,9 +147,7 @@ pub fn wrote(it: *Interp, fam: *Family, name: []const u8, v: Value) interp.Error
         if (m == it) continue;
         const map = memberMap(m, fam) orelse continue;
         const a = m.alloc();
-        const gop = try map.getOrPut(a, name);
-        if (!gop.found_existing) gop.key_ptr.* = try a.dupe(u8, name);
-        gop.value_ptr.* = .{ .str = try a.dupe(u8, text) };
+        try interp.setElem(map, a, name, .{ .str = try a.dupe(u8, text) });
     }
 }
 

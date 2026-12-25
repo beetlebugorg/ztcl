@@ -916,6 +916,24 @@ test "a failed allocation of interp create keeps no child in the table (ztcl#259
     }
 }
 
+test "a failed allocation leaves no element with no value in an array (#2613)" {
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        var fa = std.testing.FailingAllocator.init(arena.allocator(), .{ .fail_index = n });
+        var m: tcl.interp.ArrayMap = .empty;
+        const done: i64 = for ([_][]const u8{ "a", "b", "c", "d" }, 0..) |name, i| {
+            tcl.interp.setElem(&m, fa.allocator(), name, .{ .int = @intCast(i) }) catch break @intCast(i);
+        } else 4;
+        // The elements before the failed step are there, with their values, and no other one.
+        try std.testing.expectEqual(@as(usize, @intCast(done)), m.count());
+        for (m.values(), 0..) |v, i| try std.testing.expectEqual(@as(i64, @intCast(i)), v.int);
+        if (done == 4) break;
+    }
+    try std.testing.expect(n >= 4);
+}
+
 test "a failed allocation of a frame leaves the depth as it was (ztcl#2613)" {
     // The unset trace of a local runs when its proc ends, and drops its
     // error. Each level of `q` is one more than in the run before, so the
