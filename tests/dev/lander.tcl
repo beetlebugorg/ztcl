@@ -170,6 +170,7 @@ set imp1 [g $wc rev-parse origin/land/imp1]
 lassign [dev lander check t origin/main origin/land/notest] rc out
 check "check: exit code of a range with no test" $rc 1
 check "check: the reason" [string match "*no test*" $out] 1
+check "check: the reason says what helps" [string match "*a line `No-test: REASON`*" $out] 1
 # A change of the root test file only is a change of tests: no docs.
 branch hold/roottests "Test more" [list src/tests.zig "test \"a\" {}\ntest \"more\" {}\n"]
 lassign [dev lander check t origin/main origin/hold/roottests] rc out
@@ -514,7 +515,8 @@ eval $proc
 # What a public comment says: the output of a script, a path of the host,
 # and an email never get into it, and a branch that waits gives no comment.
 foreach {why want} {
-    "no test" "no test"
+    "no test" "no test: add one, or a line `No-test: REASON` in the message of a commit"
+    "no docs or changes/ entry" "no docs or changes/ entry: add a file in docs/, changes/, or book/"
     "fails tools/check-repo.tcl: error: /home/me/x" "the check tools/check-repo.tcl fails"
     "the checks do not load: couldn't read file \"/home/me/x\"" "the checks of tools/dev/checks do not load"
     "the author of 12ab is Me <me@example.org>, not You <you@example.org>" "the author of a commit is not the owner"

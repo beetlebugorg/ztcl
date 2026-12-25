@@ -410,8 +410,8 @@ proc dev::lander::publicWhy {why} {
         "the committer of *" "the committer of a commit is not the owner"
         "fails tools/check-repo.tcl:*" "the check tools/check-repo.tcl fails"
         "the checks do not load:*" "the checks of tools/dev/checks do not load"
-        "no test" *
-        "no docs or changes/ entry" *
+        "no test" "no test: add one, or a line `No-test: REASON` in the message of a commit"
+        "no docs or changes/ entry" "no docs or changes/ entry: add a file in docs/, changes/, or book/"
         "no entry in docs/reference/ for *" *
         "no copyright line before the SPDX line: *" *
         "src/* has * lines, more than *" *
