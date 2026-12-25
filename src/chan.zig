@@ -128,6 +128,9 @@ pub const Channel = struct {
     /// The close runs: an error of the last write is only its reason, as in
     /// Tcl ("no space left on device"), with no "error writing" before it.
     closing: bool = false,
+    /// A flush could not write all. The event loop goes on with it. Output
+    /// that is only in the buffer, with no flush, stays there, as in Tcl.
+    stuck: bool = false,
     /// The bytes that a layer writes now, while its handler runs.
     in_write: []const u8 = "",
     at_eof: bool = false,
@@ -259,6 +262,11 @@ pub const Channel = struct {
     /// The output that the descriptor does not have yet.
     pub fn waiting(c: *const Channel) []u8 {
         return c.wbuf.items[c.wpos..];
+    }
+
+    /// The event loop has output of a flush to write.
+    fn flushes(c: *const Channel) bool {
+        return c.stuck and !c.blocking and c.wbuf.items.len > 0;
     }
 
     /// The record with the state of the channel.
@@ -2036,8 +2044,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     if (c.dns_job != null) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
     const h = c.on(it);
     const r = h.read != null;
-    const pending = c.wbuf.items.len > 0 and !c.blocking;
-    const w = h.write != null or c.connecting or pending;
+    const w = h.write != null or c.connecting or c.flushes();
     if (!r and !w) return null;
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
@@ -2097,7 +2104,7 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             c.fail = .{ .name = "EACCES", .text = "permission denied" };
         }
     }
-    if (can_write and c.wbuf.items.len > 0 and !c.blocking) {
+    if (can_write and c.flushes()) {
         flushOut(it, c) catch {
             // A write after a failed connect: the error of the write.
             if (c.fail != null) c.late = notConn(it);
@@ -2107,12 +2114,12 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             closeChan(it, c) catch {};
             return true;
         }
-        if (c.wbuf.items.len == 0 and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
+        if (!c.flushes() and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
     // While output waits, there is no room for more: a `writable` script
     // that writes at each event would fill the memory.
-    const full = c.wbuf.items.len > 0 and !c.blocking;
+    const full = c.flushes();
     const first = c.on(it).write_first;
     for ([2]bool{ !first, first }) |readable| {
         if (!(if (readable) can_read else can_write and !full)) continue;
@@ -2149,8 +2156,7 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (script.len == 0) {
         try c.setHandler(it, readable, null);
         // The event loop still writes the output that waits.
-        const waits = c.wbuf.items.len > 0 and !c.blocking;
-        if (c.on(it).read == null and c.on(it).write == null and !c.connecting and !waits) event.unwatch(it, c.name);
+        if (c.on(it).read == null and c.on(it).write == null and !c.connecting and !c.flushes()) event.unwatch(it, c.name);
     } else {
         try c.setHandler(it, readable, try it.alloc().dupe(u8, script));
         try event.watch(it, c.name);

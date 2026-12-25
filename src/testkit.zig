@@ -112,6 +112,21 @@ pub fn fakeEvents(it: *Interp) void {
     it.hosts.event = .{ .now = now, .sleep = sleep };
 }
 
+/// Gives `it` the true clock. A script that waits for a time while its
+/// sockets are quiet needs it: the fake clock moves only in `sleep`, and the
+/// loop waits in `poll` there.
+pub fn trueEvents(it: *Interp) void {
+    it.hosts.event = .{ .now = trueNow, .sleep = trueSleep };
+}
+
+fn trueNow(_: ?*anyopaque) i64 {
+    return @intCast(@divFloor(std.Io.Clock.awake.now(std.testing.io).toNanoseconds(), 1000));
+}
+
+fn trueSleep(_: ?*anyopaque, micros: i64) void {
+    std.Io.sleep(std.testing.io, .fromNanoseconds(micros * 1000), .awake) catch {};
+}
+
 pub const Case = struct { []const u8, []const u8 };
 
 /// Runs each script in a new interpreter and compares the result. An

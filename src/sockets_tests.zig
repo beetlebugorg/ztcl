@@ -309,8 +309,7 @@ fn paired(script: []const u8, expect: []const u8) !void {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    testkit.clock = 0;
-    testkit.fakeEvents(&it);
+    testkit.trueEvents(&it);
     _ = try it.eval(pair);
     try std.testing.expectEqualStrings(expect, try evalStr(&it, script));
 }
@@ -343,4 +342,22 @@ test "socket: no writable event comes while output waits" {
         \\vwait done
         \\list $n $done $got [expr {$most <= 1048576}]
     , "24 all 25165824 1");
+}
+
+test "socket: output with no flush stays in the buffer, as in Tcl" {
+    try paired(
+        \\fconfigure $s -buffering full
+        \\fileevent $s readable {set y 1}
+        \\set got {}; fileevent $c readable {append got [read $c]}
+        \\proc wait {} {after 50 {set ::go 1}; vwait ::go}
+        \\puts -nonewline $s abc; wait
+        \\set out [list $got [chan pending output $s]]
+        \\# The clock of the test moves only while the loop sleeps.
+        \\set w 0; fileevent $s writable {if {[incr w] == 5} {set ::go 1}}; vwait ::go
+        \\lappend out $got $w
+        \\fileevent $s writable {}; wait
+        \\lappend out $got [chan pending output $s]
+        \\flush $s; wait
+        \\lappend out $got [chan pending output $s]
+    , "{} 3 {} 5 {} 3 abc 0");
 }

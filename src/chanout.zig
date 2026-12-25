@@ -5,7 +5,8 @@
 //! (`flushOut`) writes it. A channel with `-blocking 0` can take only a
 //! part: then `wpos` counts the bytes at the start of `wbuf` that are
 //! written, and the event loop calls `flushOut` again when there is room.
-//! `Channel.waiting` gives the rest, so each reader of the queue leaves out
+//! `stuck` says that a flush could not write all: output with no flush stays
+//! in the buffer, as in Tcl. `Channel.waiting` gives the rest, so each reader of the queue leaves out
 //! the written bytes. They leave the buffer when they are half of it
 //! (`dropWritten`), so a long queue moves each byte about one time. After a
 //! whole write and after an error, `dropOut` empties the two together.
@@ -42,7 +43,11 @@ pub fn flushFull(it: *Interp, c: *Channel) Error!void {
     const len = c.waiting().len;
     // A UDP channel sends its buffer as one datagram at the flush.
     if (len < bs or c.kind == .udp) return;
-    if (c.filter) |f| if (!c.connecting and c.fail == null) return flushLayer(it, c, f, false);
+    if (c.filter) |f| if (!c.connecting and c.fail == null) {
+        try flushLayer(it, c, f, false);
+        c.stuck = c.wbuf.items.len >= bs;
+        return;
+    };
     const n = c.wpos + len - len % bs;
     const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
     c.wbuf.items.len = n;
@@ -158,6 +163,7 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     settle(it, c);
     if (c.connecting) {
         // The data waits for the end of the connect.
+        c.stuck = true;
         try event.watch(it, c.name);
         return;
     }
@@ -169,7 +175,11 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
         defer dropOut(c);
         return @import("udp.zig").send(it, c, c.waiting());
     }
-    if (c.filter) |f| return flushLayer(it, c, f, true);
+    if (c.filter) |f| {
+        try flushLayer(it, c, f, true);
+        c.stuck = c.wbuf.items.len > 0;
+        return;
+    }
     while (c.wpos < c.wbuf.items.len) {
         switch (sys.write(outFd(c), c.waiting())) {
             .n => |n| {
@@ -181,6 +191,7 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
                     // The rest stays in the buffer. The event loop
                     // writes it when the peer has room.
                     if (c.wpos >= c.wbuf.items.len / 2) dropWritten(c);
+                    c.stuck = true;
                     try event.watch(it, c.name);
                     return;
                 }
@@ -214,6 +225,7 @@ fn dropWritten(c: *Channel) void {
 fn dropOut(c: *Channel) void {
     c.wbuf.clearRetainingCapacity();
     c.wpos = 0;
+    c.stuck = false;
 }
 
 /// Writes the output before a read of the same channel, when the channel
