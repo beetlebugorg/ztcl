@@ -113,7 +113,7 @@ GitHub has no fallback from a busy or offline runner to its own runners, and the
 gh variable set CI_SELF_HOSTED -R beetlebugorg/ztcl -b off
 ```
 
-The nightly full run runs on the machines of GitHub while the variable `CLOUD_CI` is off.
+The nightly full run runs on the machines of GitHub unless the variable `CLOUD_CI` is `on`. Each job of `ci.yml` and `npm.yml` runs on our cloud runners only with `on`, so a missing or wrong value costs no money.
 
 ### The image
 

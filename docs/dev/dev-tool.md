@@ -191,7 +191,7 @@ it fails, it comments on the issues of the commit.
 
 ## The fast lander
 
-`./dev lander` lands the `land/*` branches with no compile (ztcl#2408). A branch lands when it passes the basic checks. The gate (`./dev gate`) and the full run of CI each night compile and test main. While main is red, only `land/fix-*` branches land.
+`./dev lander` lands the `land/*` branches with no compile (ztcl#2408). A branch lands when it passes the basic checks. The full run of CI each night compiles and tests main. While main is red, only `land/fix-*` branches land.
 
 ```sh
 ./dev lander once ztcl -dry                    # what a pass would do

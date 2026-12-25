@@ -3,8 +3,8 @@
 #
 # ./dev lander: the fast lander of the land/* branches (ztcl#2408). It
 # lands each branch that passes the basic checks, with no compile; the
-# gate (./dev gate) and the full run of CI each night compile and test
-# main, and a red main lands only land/fix-* branches.
+# full run of CI each night compiles and tests main, and a red main lands
+# only land/fix-* branches.
 #
 #   ./dev lander once REPO        one pass on a repository
 #   ./dev lander once REPO -dry   the pass with no push, comment, or log
