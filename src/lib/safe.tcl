@@ -551,7 +551,12 @@ proc ::safe::AliasSource {child args} {
         Log $child $msg
         return -code error "permission denied"
     }
+    # info script in the file gives the name that source got, with the token
+    # of the folder, as in Tcl: the real path stays hidden (ztcl#2632).
+    set before [interp eval $child {::info script}]
+    interp eval $child [list ::info script $file]
     set code [catch {interp eval $child $text} r o]
+    catch {interp eval $child [list ::info script $before]}
     if {$code == 2} {
         # interp eval took one level off, as source does: the alias
         # passes the rest on, with one more for this proc (safe-8.10).

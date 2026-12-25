@@ -29,10 +29,7 @@
 //! That path is the error "permission denied" when the capability is off:
 //!
 //!     couldn't open "access.log": permission denied
-//!       a file outside the program needs the capability channels: build the program with --allow file,channels
-//!
-//! The line names `file` too: a program gets the paths of the host only
-//! with `file` (`runPayload` of main.zig).
+//!       a file outside the program needs the capability channels: build the program with --allow channels
 //!
 //! `hint` finds the capability with interpreters of its own: one for each
 //! capability, with only that one on, and a look for the command. So the
@@ -157,8 +154,7 @@ pub fn lineFor(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8, ca
         return std.fmt.allocPrint(a, "  env needs the capability env: {s} --allow env", .{from.verb()}) catch null;
     }
     if (from == .built) if (outsideOf(msg, capabilities)) |cap| {
-        const list = if (std.mem.eql(u8, cap, "file")) "file" else "file,channels";
-        return std.fmt.allocPrint(a, "  a file outside the program needs the capability {s}: build the program with --allow {s}", .{ cap, list }) catch null;
+        return std.fmt.allocPrint(a, "  a file outside the program needs the capability {s}: build the program with --allow {s}", .{ cap, cap }) catch null;
     };
     if (hint(a, gpa, msg, from) catch null) |l| return l;
     return packageHint(a, msg, capabilities, from) catch null;
@@ -300,7 +296,7 @@ test "caphint: the array env and the command exit" {
     // A program of ztcl build gets the option of the build.
     try std.testing.expectEqualStrings("  exec needs the capability exec: build the program with --allow exec", lineFor(a, gpa, "invalid command name \"exec\"", 0, .built).?);
     const denied = "couldn't open \"access.log\": permission denied";
-    try std.testing.expectEqualStrings("  a file outside the program needs the capability channels: build the program with --allow file,channels", lineFor(a, gpa, denied, 0, .built).?);
+    try std.testing.expectEqualStrings("  a file outside the program needs the capability channels: build the program with --allow channels", lineFor(a, gpa, denied, 0, .built).?);
     try std.testing.expect(std.mem.endsWith(u8, lineFor(a, gpa, "could not read \"x\": permission denied", 0, .built).?, "--allow file"));
     // The capability is on, so the system gave the error. A script of ztcl has host paths.
     try std.testing.expect(lineFor(a, gpa, denied, @backingInt(Capability.channels), .built) == null);

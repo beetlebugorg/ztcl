@@ -36,6 +36,13 @@ const proc_ok = proc_mod.supported;
 const ProcTree = if (proc_ok) proc_mod.Tree else struct {};
 const ProcJob = if (proc_ok and @hasDecl(proc_mod, "Job")) proc_mod.Job else void;
 const event = @import("event.zig");
+const chanout = @import("chanout.zig");
+const flushFull = chanout.flushFull;
+const flushOut = chanout.flushOut;
+const flushForRead = chanout.flushForRead;
+const writeWaiting = chanout.writeWaiting;
+pub const flushChannel = chanout.flushOut;
+pub const Direct = chanout.Direct;
 const refl_mod = @import("chanrefl.zig");
 const xform_mod = @import("chanxform.zig");
 
@@ -114,6 +121,10 @@ pub const Channel = struct {
     rbuf: std.ArrayList(u8) = .empty,
     rpos: usize = 0,
     wbuf: std.ArrayList(u8) = .empty,
+    /// The count of bytes at the start of `wbuf` that the descriptor has.
+    /// `flushOut` drops them when they are half of the buffer, so a long
+    /// queue moves each byte about one time. `waiting` gives the rest.
+    wpos: usize = 0,
     /// The bytes that a layer writes now, while its handler runs.
     in_write: []const u8 = "",
     at_eof: bool = false,
@@ -241,6 +252,11 @@ pub const Channel = struct {
     /// The count of the methods of a handler that run now. The state
     /// stays in its record until they end.
     calls: u32 = 0,
+
+    /// The output that the descriptor does not have yet.
+    pub fn waiting(c: *const Channel) []u8 {
+        return c.wbuf.items[c.wpos..];
+    }
 
     /// The record with the state of the channel.
     pub fn state(c: *Channel) *Channel {
@@ -378,7 +394,8 @@ pub const Link = struct {
         n.rbuf = .empty;
         try n.rbuf.appendSlice(a, old.rbuf.items);
         n.wbuf = .empty;
-        try n.wbuf.appendSlice(a, old.wbuf.items);
+        try n.wbuf.appendSlice(a, old.waiting());
+        n.wpos = 0;
         n.enc_name = try a.dupe(u8, old.enc_name);
         n.buffering = try a.dupe(u8, old.buffering);
         n.zip_point = try a.dupe(u8, old.zip_point);
@@ -395,6 +412,7 @@ pub const Link = struct {
         old.rbuf = .empty;
         old.wbuf = .empty;
         old.rpos = 0;
+        old.wpos = 0;
         l.cur = c;
     }
 
@@ -853,18 +871,18 @@ pub fn notConn(it: *Interp) sys.Fail {
     return .{ .name = "ENOTCONN", .text = if (it.tcl9()) "transport endpoint is not connected" else "socket is not connected" };
 }
 
-fn sysError(it: *Interp, f0: sys.Fail, what: []const u8) Error {
+pub fn sysError(it: *Interp, f0: sys.Fail, what: []const u8) Error {
     const f = sys.atLevel(f0, it.tcl9());
     const code = try std.fmt.allocPrint(it.alloc(), "POSIX {s} {{{s}}}", .{ f.name, f.text });
     return it.failCode(code, "{s}{s}", .{ what, f.text });
 }
 
-fn outFd(c: *const Channel) i32 {
+pub fn outFd(c: *const Channel) i32 {
     return if (c.wfd >= 0) c.wfd else c.fd;
 }
 
 /// Waits for the end of a background connect.
-fn settle(it: *Interp, c: *Channel) void {
+pub fn settle(it: *Interp, c: *Channel) void {
     if (!c.connecting) return;
     if (!c.blocking) {
         // A non-blocking channel does not wait, but a connect that has
@@ -901,7 +919,7 @@ fn connected(c: *Channel) void {
 }
 
 /// Counts the bytes of a system read or write in the meter of `it`.
-fn meterIo(it: *Interp, c: *Channel, read: bool, n: usize) void {
+pub fn meterIo(it: *Interp, c: *Channel, read: bool, n: usize) void {
     if (n == 0) return;
     const m = @import("meter.zig");
     const kind: m.IoKind = switch (c.kind) {
@@ -916,181 +934,6 @@ fn meterIo(it: *Interp, c: *Channel, read: bool, n: usize) void {
 /// translation: `\r` in the mode cr, else `\n`.
 fn eolByte(c: *const Channel) u8 {
     return if (c.output == .cr) '\r' else '\n';
-}
-
-/// Writes the full buffers of `c`: as in Tcl, each `-buffersize` bytes
-/// of output go out, and the rest waits for the next write or a flush.
-fn flushFull(it: *Interp, c: *Channel) Error!void {
-    const bs: usize = @intCast(@max(c.buffersize, 1));
-    const len = c.wbuf.items.len;
-    // A UDP channel sends its buffer as one datagram at the flush.
-    if (len < bs or c.kind == .udp) return;
-    if (c.filter) |f| if (!c.connecting and c.fail == null) return flushLayer(it, c, f, false);
-    const n = len - len % bs;
-    const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
-    c.wbuf.items.len = n;
-    try flushOut(it, c);
-    try c.wbuf.appendSlice(it.alloc(), keep);
-}
-
-/// Gives the output to the layer `f`, as Tcl does: a script handler gets
-/// at most `-buffersize` bytes in a call. The layer has the bytes in
-/// `in_write`, so a handler can write to its own channel: the new bytes
-/// go to `wbuf`, after them. A flush in the handler goes on with
-/// `in_write`, which writes the bytes of the outer call again
-/// (iortrans-5.11). After `EAGAIN` the rest waits for a write event.
-/// With `whole` false, only full buffers go.
-fn flushLayer(it: *Interp, c: *Channel, f: *Filter, whole: bool) Error!void {
-    const nested = c.in_write.len > 0;
-    const script = c.drv != null or if (c.xform) |x| x.zl == null else false;
-    const size: usize = @intCast(@max(c.buffersize, 1));
-    defer if (!nested) {
-        c.in_write = "";
-    };
-    // The buffer of the first bytes, for the next output.
-    var first: ?std.ArrayList(u8) = null;
-    while (if (c.drv) |d| !d.waits else true) {
-        if (c.in_write.len == 0) {
-            const len = c.wbuf.items.len;
-            const n = if (whole) len else len - len % size;
-            if (n == 0) break;
-            var rest: std.ArrayList(u8) = .empty;
-            try rest.appendSlice(it.alloc(), c.wbuf.items[n..]);
-            c.in_write = c.wbuf.items[0..n];
-            if (first == null) first = c.wbuf;
-            c.wbuf = rest;
-        }
-        const all = c.in_write;
-        const data = if (script) all[0..@min(size, all.len)] else all;
-        // A transform that gives no bytes does not call the driver, so the
-        // count of an earlier `EAGAIN` must not stay.
-        if (c.drv) |d| d.left = 0;
-        f.write(f, it, outFd(c), data) catch |e| {
-            c.in_write = "";
-            return e;
-        };
-        // A handler closed the channel, or took the layer away.
-        if (c.filter != f) {
-            c.in_write = "";
-            return;
-        }
-        // `Direct` moves `in_write` on for a driver with no transform.
-        if (c.drv != null and c.xform == null) continue;
-        const left = if (c.drv) |d| @min(d.left, data.len) else 0;
-        if (c.in_write.ptr == all.ptr and c.in_write.len == all.len) c.in_write = all[data.len - left ..];
-    }
-    if (nested) return;
-    if (c.in_write.len > 0) return c.wbuf.insertSlice(it.alloc(), 0, c.in_write);
-    if (first) |*b| if (b.capacity > c.wbuf.capacity) {
-        b.items.len = c.wbuf.items.len;
-        @memcpy(b.items, c.wbuf.items);
-        c.wbuf = b.*;
-    };
-}
-
-/// The place in `data`, the bytes of one write of a driver. When
-/// `flushLayer` calls the driver with no transform above it, the place is
-/// the one of `in_write`, which a flush in the handler can move.
-pub const Direct = struct {
-    c: ?*Channel,
-    data: []const u8,
-
-    pub fn init(c: *Channel, data: []const u8) Direct {
-        if (c.drv) |d| d.left = 0;
-        return .{ .c = if (c.in_write.len > 0 and c.in_write.ptr == data.ptr) c else null, .data = data };
-    }
-
-    /// The bytes to write now, or null at the end.
-    pub fn rest(w: *const Direct) ?[]const u8 {
-        const c = w.c orelse return if (w.data.len > 0) w.data else null;
-        const at = @intFromPtr(c.in_write.ptr) -% @intFromPtr(w.data.ptr);
-        return if (c.in_write.len == 0 or at >= w.data.len) null else w.data[at..];
-    }
-
-    /// The driver took `n` bytes.
-    pub fn took(w: *Direct, n: usize) void {
-        const now = w.rest() orelse return;
-        const k = @min(n, now.len);
-        if (w.c) |c| c.in_write = c.in_write[k..] else w.data = w.data[k..];
-    }
-
-    /// The driver gave `EAGAIN`.
-    pub fn wait(w: *const Direct, d: *Driver) void {
-        d.waits = true;
-        d.left = if (w.c == null) w.data.len else 0;
-    }
-};
-
-/// Writes the output that waited for a write event of the driver.
-fn writeWaiting(it: *Interp, c: *Channel) Error!void {
-    const d = c.drv orelse return;
-    if (!d.room) return;
-    d.room = false;
-    d.waits = false;
-    flushOut(it, c) catch |e| {
-        if (e != error.TclError or it.uncatchable()) return e;
-        it.err.active = false;
-        it.result = Value.empty;
-    };
-    if (c.drv == d) try d.vt.rewatch(d, it);
-}
-
-fn flushOut(it: *Interp, c: *Channel) Error!void {
-    if (c.wbuf.items.len == 0 and c.in_write.len == 0) return;
-    settle(it, c);
-    if (c.connecting) {
-        // The data waits for the end of the connect.
-        try event.watch(it, c.name);
-        return;
-    }
-    if (c.fail != null) {
-        c.wbuf.clearRetainingCapacity();
-        return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
-    }
-    if (c.kind == .udp) {
-        defer c.wbuf.clearRetainingCapacity();
-        return @import("udp.zig").send(it, c, c.wbuf.items);
-    }
-    if (c.filter) |f| return flushLayer(it, c, f, true);
-    var at: usize = 0;
-    while (at < c.wbuf.items.len) {
-        switch (sys.write(outFd(c), c.wbuf.items[at..])) {
-            .n => |n| {
-                at += n;
-                meterIo(it, c, false, n);
-            },
-            .again => {
-                if (!c.blocking) {
-                    // The rest stays in the buffer. The event loop
-                    // writes it when the peer has room.
-                    std.mem.copyForwards(u8, c.wbuf.items[0 .. c.wbuf.items.len - at], c.wbuf.items[at..]);
-                    c.wbuf.items.len -= at;
-                    try event.watch(it, c.name);
-                    return;
-                }
-                var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-                sys.poll(it.alloc(), &w, -1);
-            },
-            .err => |f| {
-                c.wbuf.clearRetainingCapacity();
-                return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
-            },
-        }
-    }
-    c.wbuf.clearRetainingCapacity();
-}
-
-/// Writes the output before a read of the same channel, when the channel
-/// can seek: its reads and its writes share one place, so the read must see
-/// the output. A pipe, a socket, a serial port, a terminal, and a channel
-/// of a handler with no `seek` have two ways. Their output stays in the
-/// buffer until a flush, as in Tcl (io-36.1.1).
-fn flushForRead(it: *Interp, c: *Channel) Error!void {
-    if (if (c.drv) |d| d.seeks else (c.kind == .file and !c.port) or c.kind == .udp) try flushOut(it, c);
-}
-
-pub fn flushChannel(it: *Interp, c: *Channel) Error!void {
-    return flushOut(it, c);
 }
 
 const Fill = enum { data, eof, again };
@@ -1496,7 +1339,7 @@ fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
     if (eql(c.buffering, "none")) return flushOut(it, c);
     try flushFull(it, c);
     // Line buffering writes the rest when it has a line end.
-    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, eolByte(c)) != null) try flushOut(it, c);
+    if (line and std.mem.indexOfScalar(u8, c.waiting(), eolByte(c)) != null) try flushOut(it, c);
 }
 
 /// `puts` of a byte array. A channel with `-translation binary` gets the
@@ -1527,7 +1370,7 @@ fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!voi
     if (eql(c.buffering, "none")) return flushOut(it, c);
     try flushFull(it, c);
     // Line buffering writes the rest when it has a line end.
-    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, eolByte(c)) != null) try flushOut(it, c);
+    if (line and std.mem.indexOfScalar(u8, c.waiting(), eolByte(c)) != null) try flushOut(it, c);
 }
 
 fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
@@ -2263,9 +2106,12 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
         if (c.wbuf.items.len == 0 and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
+    // While output waits, there is no room for more: a `writable` script
+    // that writes at each event would fill the memory.
+    const full = c.wbuf.items.len > 0 and !c.blocking;
     const first = c.on(it).write_first;
     for ([2]bool{ !first, first }) |readable| {
-        if (!(if (readable) can_read else can_write)) continue;
+        if (!(if (readable) can_read else can_write and !full)) continue;
         const h = c.on(it);
         const script = (if (readable) h.read else h.write) orelse continue;
         ran = true;
@@ -2298,7 +2144,9 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const script = try it.str(argv[3]);
     if (script.len == 0) {
         try c.setHandler(it, readable, null);
-        if (c.on(it).read == null and c.on(it).write == null and !c.connecting) event.unwatch(it, c.name);
+        // The event loop still writes the output that waits.
+        const waits = c.wbuf.items.len > 0 and !c.blocking;
+        if (c.on(it).read == null and c.on(it).write == null and !c.connecting and !waits) event.unwatch(it, c.name);
     } else {
         try c.setHandler(it, readable, try it.alloc().dupe(u8, script));
         try event.watch(it, c.name);
@@ -2838,14 +2686,14 @@ fn cmdTell(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (copying(c, true) or copying(c, false) or xform_mod.noPlace(c)) return .{ .int = -1 };
     if (c.drv) |d| {
         const at = try d.vt.seek(d, it, 0, 1) orelse return .{ .int = -1 };
-        return .{ .int = at -| @as(i64, @intCast(c.rbuf.items.len - c.rpos)) +| @as(i64, @intCast(c.wbuf.items.len)) };
+        return .{ .int = at -| @as(i64, @intCast(c.rbuf.items.len - c.rpos)) +| @as(i64, @intCast(c.waiting().len)) };
     }
     if (c.mem) return .{ .int = @intCast(c.rpos) };
     const at: i64 = switch (sys.seek(c.fd, 0, 1)) {
         .at => |x| x,
         .err => return .{ .int = -1 },
     };
-    return .{ .int = at - @as(i64, @intCast(c.rbuf.items.len - c.rpos + c.eof_drop)) + @as(i64, @intCast(c.wbuf.items.len)) };
+    return .{ .int = at - @as(i64, @intCast(c.rbuf.items.len - c.rpos + c.eof_drop)) + @as(i64, @intCast(c.waiting().len)) };
 }
 
 fn parseTranslation(it: *Interp, v: Value) Error!Translation {
@@ -3605,7 +3453,7 @@ fn chanSub(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const mode = try it.str(argv[2]);
         const c = try find(it, argv[3]);
         if (eql(mode, "input")) return .{ .int = if (c.readable) @intCast(c.rbuf.items.len - c.rpos) else -1 };
-        if (eql(mode, "output")) return .{ .int = if (c.writable) @intCast(c.wbuf.items.len) else -1 };
+        if (eql(mode, "output")) return .{ .int = if (c.writable) @intCast(c.waiting().len) else -1 };
         return it.failCode("TCL LOOKUP INDEX mode", "bad mode \"{s}\": must be input or output", .{mode});
     }
     if (eql(sub, "pipe")) {
