@@ -16,6 +16,11 @@
 //! counter that misses one of them is wrong for good. The count is short,
 //! as a tree with a limit has few channels.
 //!
+//! A child with files has its own descriptor of the root folder and of each
+//! read-only folder. They count for the interpreters above it, so a child
+//! cannot take the descriptors of the process with children of its own. For
+//! the limit of the child itself they do not count: its parent gave them.
+//!
 //! A channel that `interp share` or `interp transfer` gives to a child
 //! counts for the child, but the call never fails: the parent chose it.
 //!
@@ -43,12 +48,26 @@ fn heldBy(c: *const chan.Channel) usize {
     return n;
 }
 
-/// The descriptors of `it` and of the interpreters below it.
+/// The descriptors of the root folder and the read-only folders of `it`.
+fn folders(it: *const Interp) usize {
+    const root = it.fs.fd >= 0 and !@import("memfs.zig").isMem(it.fs.fd);
+    return @intFromBool(root) + it.fs.ro.len;
+}
+
+/// An error of `it` when a new child of `parent` would pass a limit with
+/// its own descriptors of the folders of `parent`.
+pub fn roomForChild(it: *Interp, parent: *Interp) Error!void {
+    const x = over(parent, folders(parent)) orelse return;
+    return full(it, x, "couldn't create interpreter");
+}
+
+/// The descriptors of the channels of `it`, and all those of the
+/// interpreters below it.
 pub fn count(it: *Interp) usize {
     var n: usize = 0;
     for (it.chans.table.values()) |c| n += heldBy(c);
     var kids = it.children.valueIterator();
-    while (kids.next()) |k| n += count(k.*.it);
+    while (kids.next()) |k| n += folders(k.*.it) + count(k.*.it);
     return n;
 }
 
@@ -73,5 +92,9 @@ pub fn has(it: *Interp, more: usize) bool {
 pub fn room(it: *Interp, more: usize, comptime what: []const u8, args: anytype) Error!void {
     const x = over(it, more) orelse return;
     const why = try std.fmt.allocPrint(it.alloc(), what, args);
+    return full(it, x, why);
+}
+
+fn full(it: *Interp, x: *const Interp, why: []const u8) Error {
     return it.failCode("ZTCL LIMIT CHANNELS", "{s}: the interpreter has at most {d} open descriptors", .{ why, x.chans.limit.? });
 }

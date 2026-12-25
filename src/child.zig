@@ -389,6 +389,7 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
     if (!child.is_safe) {
         // A child shares the jail of its parent through its own descriptor.
         if (comptime @import("fsroot.zig").files) {
+            if (comptime @hasField(@TypeOf(it.chans), "limit")) try @import("chanlimit.zig").roomForChild(it, it);
             try @import("fsroot.zig").shareRoot(it, child);
             child.fs.cwd = try child.alloc().dupe(u8, it.fs.cwd);
             child.fs.path = try child.alloc().dupe(u8, it.fs.path);
@@ -614,6 +615,7 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64, listed: ?u64) Error!void
     const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);
     if (comptime @import("fsroot.zig").files) {
         if (bits & file_bits != 0 and parent.fs_ok()) {
+            if (comptime @hasField(@TypeOf(parent.chans), "limit")) try @import("chanlimit.zig").roomForChild(parent, parent);
             try @import("fsroot.zig").shareRoot(parent, child);
             child.fs.cwd = try a.dupe(u8, parent.fs.cwd);
             child.fs.path = try a.dupe(u8, parent.fs.path);
@@ -1816,6 +1818,7 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         // The error goes to `it`, which can be another interpreter than
         // the parent over the limit.
         if (@import("interplimit.zig").memOver(parent)) return it.failCode("TCL LIMIT MEMORY", "memory limit exceeded", .{});
+        if (comptime @hasField(@TypeOf(it.chans), "limit")) if (parent != it) try @import("chanlimit.zig").roomForChild(it, parent);
         return e;
     };
     const own = parent == it;

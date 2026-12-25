@@ -1243,6 +1243,8 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const place = try tempPlace(it, template);
         const ext = if (template.len > 0) extOf(template) else "";
         const base = if (ext.len > 0 and std.mem.endsWith(u8, place.base, ext)) place.base[0 .. place.base.len - ext.len] else place.base;
+        // With no room for the channel, no empty file stays.
+        if (comptime @hasField(@TypeOf(it.chans), "limit")) try @import("chanlimit.zig").room(it, 1, "couldn't create temporary file", .{});
         var n: u32 = 0;
         while (n < 1000) : (n += 1) {
             const name = try tempName(it, place.dir, if (base.len == 0) "tcl" else base, ext);

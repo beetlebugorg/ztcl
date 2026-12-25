@@ -91,9 +91,10 @@ test "chanlimit: each command counts, also in the children of the child" {
     try b.expect("fill c {open f}", "6 {couldn't open \"f\": the interpreter has at most 6 open descriptors} {ZTCL LIMIT CHANNELS}");
     try b.expect("c eval {foreach x [chan names] {close $x}}; fill c {socket -server x -myaddr 127.0.0.1 0}", "6 {couldn't open socket: the interpreter has at most 6 open descriptors} {ZTCL LIMIT CHANNELS}");
     try b.expect("c eval {foreach x [chan names] {close $x}}; fill c \"socket 127.0.0.1 $port\"", "6 {couldn't open socket: the interpreter has at most 6 open descriptors} {ZTCL LIMIT CHANNELS}");
-    // Two children of the child share its 6, and cannot raise them.
-    try b.expect("c eval {foreach x [chan names] {close $x}; interp create a; interp create b; a limit channels -value 500; a eval {chan pipe; chan pipe}; b eval {chan pipe}}; list [lindex [fill c {a eval {chan pipe}}] 0] [lindex [fill c {b eval {chan pipe}}] 0] [lindex [fill c {open f}] 0]", "0 0 0");
-    try b.expect("c eval {interp delete a}; fill c {b eval {chan pipe}}", "2 {couldn't create pipe: the interpreter has at most 6 open descriptors} {ZTCL LIMIT CHANNELS}");
+    // Two children of the child share its 6, and cannot raise them: each
+    // one has a pipe and the descriptor of its root folder.
+    try b.expect("c eval {foreach x [chan names] {close $x}; interp create a; interp create b; a limit channels -value 500; a eval {chan pipe}; b eval {chan pipe}}; list [lindex [fill c {a eval {chan pipe}}] 0] [lindex [fill c {b eval {chan pipe}}] 0] [lindex [fill c {open f}] 0]", "0 0 0");
+    try b.expect("c eval {interp delete a}; fill c {b eval {chan pipe}}", "1 {couldn't create pipe: the interpreter has at most 6 open descriptors} {ZTCL LIMIT CHANNELS}");
 }
 
 test "chanlimit: a server at its limit closes a new connection and goes on" {
@@ -118,4 +119,20 @@ test "chanlimit: interp limit channels, and a shared channel" {
     try b.expect("list [catch {c limit channels -value -1} m] $m [catch {c limit channels -command x} m] $m [catch {interp limit {} channels} m] $m", "1 {channel limit value must be at least 0} 1 {bad option \"-command\": must be -value} 1 {limits on current interpreter inaccessible}");
     // The parent can pass the limit with a channel of its own.
     try b.expect("c limit channels -value 1; foreach x [chan pipe] {interp transfer {} $x c}; list [llength [c eval {chan names}]] [catch {c eval {chan pipe}}]", "2 1");
+}
+
+test "chanlimit: the folder of a child of the child counts" {
+    var b: Bench = undefined;
+    try b.init(false);
+    defer b.deinit();
+    try b.expect(fill, "");
+    // The folder that the parent gives to c itself is free.
+    try b.expect("interp create -safe -capabilities {file channels interp} c; c limit channels -value 6; fill c {interp create -capabilities {file channels}}", "6 {couldn't create interpreter: the interpreter has at most 6 open descriptors} {ZTCL LIMIT CHANNELS}");
+    try b.expect("lindex [fill c {chan pipe}] 0", "0");
+    // A child without files has no folder, and a deleted one makes room.
+    try b.expect("c eval {interp create -capabilities {} x; foreach i [interp children] {interp delete $i}}; lindex [fill c {interp create -capabilities file}] 0", "6");
+    // The parent above gets the error when it makes the child.
+    try b.expect("list [catch {interp create -capabilities file {c z}} m o] $m [dict get $o -errorcode]", "1 {couldn't create interpreter: the interpreter has at most 6 open descriptors} {ZTCL LIMIT CHANNELS}");
+    // `file tempfile` leaves no empty file at the limit.
+    try b.expect("interp create d; d limit channels -value 1; list [lindex [fill d {file tempfile n t.x}] 0] [llength [glob -nocomplain t*]]", "1 1");
 }
