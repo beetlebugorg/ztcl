@@ -214,6 +214,8 @@ fn finalize() void {
         cext.atProcessEnd(!it.doomed);
         free(it);
     }
+    // A program that goes on after `Tcl_Finalize` keeps its delete procs.
+    cext.atProcessEnd(false);
 }
 
 /// Flushes and drops the channels of the standard streams, so the
