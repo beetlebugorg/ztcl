@@ -17,7 +17,11 @@
 //!   live half. The records of the live half are read in order until the
 //!   first that is not valid (the end of the log, or a write that a reset
 //!   cut). The RAM keeps only an index: for each name, the sector and the
-//!   length of its last record. No data stays in RAM.
+//!   length of its last record. No data stays in RAM. The head of a record
+//!   goes to the card after its body, so the mount reads only the heads,
+//!   and the bodies of the last `checked` records: a card that lost its
+//!   power can miss its last writes. `Store.read` checks the body of
+//!   the file that it reads.
 //! - **Write.** A new record goes after the last one: its data and name
 //!   first, its head in the first sector last, so that a record is valid
 //!   only when it is whole.
@@ -102,7 +106,17 @@ pub const Store = struct {
         var sec: [ss]u8 = undefined;
         try s.dev.rd(e.lba, &sec);
         const h = std.mem.bytesToValue(RecHead, sec[0..@sizeOf(RecHead)]);
-        try readBody(s.dev, e.lba, h.name_len, out[0..e.len], h.name_len);
+        if (!headOk(&h, s.epoch) or h.data_len != e.len) return error.IoError;
+        // The name is in the first sector: a head and `max_name` bytes fit.
+        const first = sec[@sizeOf(RecHead)..];
+        const at: usize = h.name_len;
+        const n = @min(e.len, first.len - at);
+        @memcpy(out[0..n], first[at..][0..n]);
+        try readRest(s.dev, e.lba, out[n..e.len]);
+        var crc = Crc.init();
+        crc.update(first[0..at]);
+        crc.update(out[0..e.len]);
+        if (crc.final() != h.body_crc) return error.IoError;
         return e.len;
     }
 
@@ -243,43 +257,48 @@ fn writeRecord(dev: bootfile.Dev, lba: u32, epoch: u32, seq: u64, kind: Kind, na
     }
 }
 
-/// Reads LEN bytes of the body of the record at LBA, from byte SKIP of
-/// the body (after the head), into OUT.
-fn readBody(dev: bootfile.Dev, lba: u32, skip: usize, out: []u8, _: u32) bootfile.Error!void {
+/// Reads the bytes of the record at LBA from its second sector on into
+/// OUT: the whole sectors with one command, then the last part.
+fn readRest(dev: bootfile.Dev, lba: u32, out: []u8) bootfile.Error!void {
+    const whole = out.len / ss * ss;
+    if (whole > 0) try dev.rd(lba + 1, out[0..whole]);
+    if (whole == out.len) return;
     var buf: [ss]u8 = undefined;
-    const start = @sizeOf(RecHead) + skip;
-    var done: usize = 0;
-    var loaded: ?u32 = null;
-    while (done < out.len) {
-        const p = start + done;
-        const sec: u32 = @intCast(p / ss);
-        if (loaded != sec) {
-            try dev.rd(lba + sec, &buf);
-            loaded = sec;
-        }
-        const o = p % ss;
-        const n = @min(ss - o, out.len - done);
-        @memcpy(out[done..][0..n], buf[o..][0..n]);
-        done += n;
-    }
+    try dev.rd(lba + 1 + @as(u32, @intCast(whole / ss)), &buf);
+    @memcpy(out[whole..], buf[0 .. out.len - whole]);
 }
 
-/// The CRC of the body of a record: a check of each record at the mount.
+/// The CRC of the body of a record, read `body_sectors` at a time.
 fn bodyOk(dev: bootfile.Dev, lba: u32, h: *const RecHead) bootfile.Error!bool {
-    var buf: [ss]u8 = undefined;
+    var buf: [body_sectors * ss]u8 = undefined;
     var crc = Crc.init();
-    const total = @as(usize, h.name_len) + h.data_len;
-    var done: usize = 0;
-    var sec: u32 = 0;
-    while (done < total) : (sec += 1) {
-        try dev.rd(lba + sec, &buf);
-        const from: usize = if (sec == 0) @sizeOf(RecHead) else 0;
-        const n = @min(ss - from, total - done);
-        crc.update(buf[from..][0..n]);
-        done += n;
+    const end = @sizeOf(RecHead) + @as(usize, h.name_len) + h.data_len;
+    var at: usize = 0;
+    while (at < end) {
+        const n = @min(buf.len, end - at);
+        try dev.rd(lba + @as(u32, @intCast(at / ss)), buf[0 .. (n + ss - 1) / ss * ss]);
+        crc.update(buf[if (at == 0) @sizeOf(RecHead) else 0..n]);
+        at += n;
     }
     return crc.final() == h.body_crc;
 }
+
+const body_sectors = 32;
+
+/// A record whose head is valid, and whose body has no check yet.
+const Pending = struct {
+    at: u32,
+    head: RecHead,
+    name: [max_name]u8,
+
+    fn note(r: *const Pending, s: *Store) Error!void {
+        try s.note(@fromBackingInt(@intCast(r.head.kind)), r.name[0..r.head.name_len], r.at, r.head.data_len);
+        s.seq = @max(s.seq, r.head.seq);
+    }
+};
+
+/// The records at the end of the log whose bodies the mount checks.
+const checked = 4;
 
 fn writeHalfHead(dev: bootfile.Dev, lba: u32, epoch: u32) bootfile.Error!void {
     var buf: [ss]u8 = @splat(0);
@@ -317,17 +336,31 @@ pub fn open(gpa: std.mem.Allocator, dev: bootfile.Dev, base: u32, sectors: u32) 
     s.epoch = (if (s.half == 1) e1 else e0).?;
     var at = s.halfStart(s.half) + 1;
     var buf: [ss]u8 = undefined;
+    // The last records, a ring: `count` is the number of the records so far.
+    var last: [checked]Pending = undefined;
+    var count: usize = 0;
     while (at < s.halfEnd(s.half)) {
         try dev.rd(at, &buf);
         const h = std.mem.bytesToValue(RecHead, buf[0..@sizeOf(RecHead)]);
         if (!headOk(&h, s.epoch)) break;
         const n = recordSectors(h.name_len, h.data_len);
-        if (at + n > s.halfEnd(s.half) or !try bodyOk(dev, at, &h)) break;
-        var name: [max_name]u8 = undefined;
-        try readBody(dev, at, 0, name[0..h.name_len], 0);
-        try s.note(@fromBackingInt(@intCast(h.kind)), name[0..h.name_len], at, h.data_len);
-        s.seq = @max(s.seq, h.seq);
+        if (at + n > s.halfEnd(s.half)) break;
+        const r = &last[count % checked];
+        if (count >= checked) try r.note(&s);
+        r.at = at;
+        r.head = h;
+        @memcpy(r.name[0..h.name_len], buf[@sizeOf(RecHead)..][0..h.name_len]);
+        count += 1;
         at += n;
+    }
+    for (count -| checked..count) |i| {
+        const r = &last[i % checked];
+        if (!try bodyOk(dev, r.at, &r.head)) {
+            // The log ends before the first record that is not whole.
+            at = r.at;
+            break;
+        }
+        try r.note(&s);
     }
     s.next = at;
     return s;
@@ -340,12 +373,14 @@ const Mem = struct {
     /// Writes fail after this count, as at a power cut.
     cut_after: ?u32 = null,
     writes: u32 = 0,
+    reads: u32 = 0,
 
     fn dev(m: *Mem) bootfile.Dev {
         return .{ .ctx = m, .readFn = rd, .writeFn = wr };
     }
     fn rd(ctx: ?*anyopaque, lba: u32, buf: []u8) bool {
         const m: *Mem = @ptrCast(@alignCast(ctx.?));
+        m.reads += 1;
         @memcpy(buf, m.bytes[@as(usize, lba) * ss ..][0..buf.len]);
         return true;
     }
@@ -413,6 +448,50 @@ test "a power cut in a write keeps the files before it" {
     var s2 = try open(gpa, m.dev(), 0, 100);
     defer s2.deinit();
     try testing.expectEqual(@as(?u32, 5), s2.size("c"));
+}
+
+test "a mount reads one sector of each record, and the bodies of the last ones" {
+    const gpa = testing.allocator;
+    const bytes = try gpa.alloc(u8, 2000 * ss);
+    defer gpa.free(bytes);
+    @memset(bytes, 0);
+    var m: Mem = .{ .bytes = bytes };
+    var data: [10_000]u8 = undefined;
+    for (&data, 0..) |*b, i| b.* = @truncate(i * 7);
+    var lba: [40]u32 = undefined;
+    {
+        var s = try open(gpa, m.dev(), 0, 2000);
+        defer s.deinit();
+        for (&lba, 0..) |*l, i| {
+            var name: [8]u8 = undefined;
+            l.* = s.next;
+            try s.put(std.fmt.bufPrint(&name, "f{d}", .{i}) catch unreachable, &data);
+        }
+    }
+    m.reads = 0;
+    var out: [10_000]u8 = undefined;
+    {
+        var s = try open(gpa, m.dev(), 0, 2000);
+        defer s.deinit();
+        try testing.expectEqual(@as(u32, 40), s.index.count());
+        // Two heads of the halves, 40 heads and the end, and 4 bodies of
+        // 20 sectors.
+        try testing.expectEqual(@as(u32, 2 + 41 + 4), m.reads);
+        try testing.expectEqual(data.len, try s.read("f0", &out));
+        try testing.expectEqualSlices(u8, &data, &out);
+    }
+    // A byte of an old file changed: the other files stay, and a read of
+    // the file is an error.
+    bytes[(@as(usize, lba[3]) + 5) * ss] ^= 1;
+    // The body of the second to last file did not reach the card: the
+    // log ends before it.
+    @memset(bytes[(@as(usize, lba[38]) + 2) * ss ..][0..ss], 0);
+    var s = try open(gpa, m.dev(), 0, 2000);
+    defer s.deinit();
+    try testing.expectEqual(@as(u32, 38), s.index.count());
+    try testing.expectEqual(lba[38], s.next);
+    try testing.expectError(error.IoError, s.read("f3", &out));
+    try testing.expectEqual(data.len, try s.read("f37", &out));
 }
 
 test "a full half compacts into the other, and a mount takes the new one" {
