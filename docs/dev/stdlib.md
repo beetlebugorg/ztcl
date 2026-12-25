@@ -229,7 +229,7 @@ The server needs `socket`, `event`, and `thread`. TLS also needs `random` and a 
 | `time` | `clock` for the current time. Conversions of a given time need none. | |
 | `log` | none. Records go to the output callback of the embedder or to a channel that the script has. | |
 | `sys` | `file` for paths and watch, `exec` for processes, `env` for the environment | |
-| `dns` | `socket` | the policy checks each name before its query; 16 lookups on helper threads at once in the process |
+| `dns` | `socket` | the policy checks each name before its query; 8 lookups on helper threads at once for an interpreter with its children, and 64 in the process |
 | `tmpl` | none | |
 | `aio` | `event` | |
 | `http` client | `socket` and `event` | 64 KiB of headers, 100 headers, the body at most the memory limit, 20 redirects |

@@ -394,7 +394,56 @@ test "dns: past the limit of the threads, -command still gets its result from th
     var b: Bed = .{};
     try b.start("any");
     defer b.end();
-    const n = tcl.dnsjob.max_jobs + 2;
+    const n = tcl.dnsjob.max_owner + 2;
     const script = try std.fmt.allocPrint(b.it.alloc(), "for {{set i 0}} {{$i < {d}}} {{incr i}} {{ztcl::dns resolve -timeout 400 -command [list got $i] slow.example.test}}; set r [llength $got]; while {{[llength $got] < {d}}} {{vwait got}}; list $r [llength [lsort -unique $got]]", .{ n, n });
     try b.expect(try std.fmt.allocPrint(b.it.alloc(), "0 {d}", .{n}), script);
+}
+
+test "dns: a child whose lookups time out does not hold the lookups of the others (#2600)" {
+    if (!on or !tcl.dnsjob.supported) return error.SkipZigTest;
+    var b: Bed = .{};
+    try b.start("any");
+    defer b.end();
+    const meter = @import("meter.zig");
+    // The child and its own child ask for 40 names with no answer. Then the
+    // main interpreter and a second child ask for a name with an answer.
+    _ = try ev(&b.it,
+        \\interp create kid
+        \\kid eval {
+        \\    package require ztcl::dns
+        \\    interp create kid
+        \\    set script {package require ztcl::dns; proc done args {incr ::calls}; set calls 0; for {set i 0} {$i < 20} {incr i} {ztcl::dns resolve -timeout 1500 -command done slow.example.test}}
+        \\    eval $script
+        \\    kid eval $script
+        \\}
+        \\interp create other
+        \\other eval {package require ztcl::dns; proc done args {set ::r $args}}
+    );
+    const begin = meter.monoNs();
+    try b.expect("ok 127.0.0.1", "ztcl::dns resolve -command got here.example.test; vwait got; lindex $got end end");
+    try b.expect("127.0.0.1", "other eval {ztcl::dns resolve -command done here.example.test; vwait r; lindex $r end end}");
+    try t.expect(meter.monoNs() - begin < 1000 * std.time.ns_per_ms);
+    // The lookups that wait run too, 8 at a time, and none is lost.
+    try b.expect("20 20", "kid eval {while {$calls < 20 || [kid eval {set calls}] < 20} {after 20 {set tick 1}; vwait tick}; list $calls [kid eval {set calls}]}");
+    try t.expect(meter.monoNs() - begin > 7000 * std.time.ns_per_ms);
+}
+
+test "dns: a lookup that waits goes away with its interpreter (#2600)" {
+    if (!on or !tcl.dnsjob.supported) return error.SkipZigTest;
+    var b: Bed = .{};
+    try b.start("any");
+    defer b.end();
+    const meter = @import("meter.zig");
+    const begin = meter.monoNs();
+    try b.expect("ok 127.0.0.1",
+        \\for {set i 0} {$i < 60} {incr i} {set c [socket -async slow.example.test 80]; if {$i >= 8} {close $c} else {lappend keep $c}}
+        \\ztcl::dns resolve -command got here.example.test
+        \\vwait got
+        \\foreach c $keep {close $c}
+        \\lindex $got end end
+    );
+    // It waits for one time out of the 8 that run, and for none of the 52
+    // that closed.
+    const took = meter.monoNs() - begin;
+    try t.expect(took < 2 * @as(u64, b.it.hosts.dns_timeout_ms) * std.time.ns_per_ms);
 }

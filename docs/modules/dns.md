@@ -27,7 +27,7 @@ A child interp can load the module only when it has the capability, and it has t
 | Option | Description |
 |---|---|
 | `-type A\|AAAA` | Gives only the IPv4 addresses (`A`) or only the IPv6 addresses (`AAAA`). With no `-type`, the result has both. |
-| `-timeout MS` | The longest time of the lookup in milliseconds, 1 or more. The time of the embedder is the default and the maximum: 5,000 in the `ztcl` program. |
+| `-timeout MS` | The longest time of the lookup in milliseconds, 1 or more. The time of the embedder is the default and the maximum: 5,000 in the `ztcl` program. At most 8 lookups of an interpreter and its children run at once, and the time of a lookup that waits for a place starts with its first query. |
 | `-command PREFIX` | Returns an empty string at once. The event loop then runs PREFIX with two more words, NAME and RESULT. |
 
 With `-command`, RESULT is the list `ok LIST` with the addresses, or `error TEXT`. The script always runs from the event loop, never inside the call. It needs the capability `event`. An error of the script is a background error. When the interpreter ends first, the script does not run.
