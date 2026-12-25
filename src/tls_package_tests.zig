@@ -407,7 +407,10 @@ pub const Quiet = struct {
         // A small buffer, so the answers that the server does not read fill
         // the connection soon. The connection has the size of its listener.
         const size: c_int = 4096;
-        try std.posix.setsockopt(t.listener.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.RCVBUF, std.mem.asBytes(&size));
+        // std.posix has no setsockopt for Windows, and the sockets of std.Io
+        // are no sockets of Winsock there, so Windows keeps its own size.
+        if (@import("builtin").os.tag != .windows)
+            try std.posix.setsockopt(t.listener.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.RCVBUF, std.mem.asBytes(&size));
         t.thread = try std.Thread.spawn(.{}, run, .{t});
         return t.listener.socket.address.getPort();
     }
