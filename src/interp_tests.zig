@@ -593,7 +593,10 @@ test "info frame of a safe child names no file of the parent" {
         \\lappend r [string first main.tcl [interp eval $c {list [all] [apply {{} {all}}] [subst {[all]}]}]]
         \\# A child that the parent trusts gets the file and its lines.
         \\interp marktrusted $c
-        \\lappend r [interp eval $c hello]
+        \\# On Windows the file has a drive letter, so only its name is compared.
+        \\set f [interp eval $c hello]
+        \\dict set f file [file tail [dict get $f file]]
+        \\lappend r $f
         \\
     });
     var it: tcl.Interp = undefined;
@@ -604,5 +607,5 @@ test "info frame of a safe child names no file of the parent" {
     try tcl.fsroot.setRoot(&it, root);
     const C = tcl.interp.Capability;
     try it.allow(@backingInt(C.interp) | @backingInt(C.file) | @backingInt(C.channels));
-    try t.expectEqualStrings("{type proc line 2 cmd {info frame 0} proc ::hello level 0} {type eval line 1 cmd {info frame 0} level 0} -1 {type source line 4 file /main.tcl cmd {info frame 0} proc ::hello level 0}", try it.str(try it.eval("source /main.tcl")));
+    try t.expectEqualStrings("{type proc line 2 cmd {info frame 0} proc ::hello level 0} {type eval line 1 cmd {info frame 0} level 0} -1 {type source line 4 file main.tcl cmd {info frame 0} proc ::hello level 0}", try it.str(try it.eval("source /main.tcl")));
 }
