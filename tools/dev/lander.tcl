@@ -40,6 +40,14 @@ dev::sub lander once {
     set mode [expr {$check ne "" ? "check" : $publish ne "" ? "publish" : ""}]
     set got [dev::lander::pass $repo $dry $mode [expr {$check ne "" ? $check : $publish}]]
     if {!$dry} { puts "lander: [llength $got] landed on $repo" }
+    # The branches that only their authors can cure: the workflow Land goes
+    # red on them (dev::lander::logSkips).
+    set w [dev::lander::workFile waiting-$repo.txt]
+    if {!$dry && $mode ne "check" && [file exists $w]} {
+        foreach l [split [string trim [dev::read $w]] \n] {
+            if {$l ne ""} { puts "lander: waits for its author: $l" }
+        }
+    }
 }
 
 dev::sub lander check {
