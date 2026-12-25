@@ -19,7 +19,7 @@ The command needs the capability `registry` (`--allow registry` in the `ztcl` pr
 
 | Embedder | Runner |
 |---|---|
-| `Interp.registry_allow`: a list of keys | `--registry-allow KEY,KEY` |
+| `Interp.hosts.registry_allow`: a list of keys | `--registry-allow KEY,KEY` |
 
 An empty list reaches no key, also for reads, because a key can hold a secret. A key of the list allows itself and each key below it: `HKCU/Software/MyApp` allows `HKCU/Software/MyApp/Window` and refuses `HKCU/Software/MyAppX`. The check compares the long form of the root and the parts of the path, with no regard to case. A child interp has the list of its parent.
 
@@ -182,7 +182,7 @@ ztcl::win::credential delete SERVICE ACCOUNT
 ztcl --allow credential --credential-allow org.example.notes notes.tcl
 ```
 
-The peer of `ztcl::mac::keychain` (capability `credential`, list `Interp.credential_allow` or `--credential-allow S,S`). An item is a generic credential of the user (`CRED_TYPE_GENERIC`) with the target name `SERVICE/ACCOUNT` and the user name `ACCOUNT`, kept on this computer (`CRED_PERSIST_LOCAL_MACHINE`). The Credential Manager of the control panel shows it under "Windows Credentials".
+The peer of `ztcl::mac::keychain` (capability `credential`, list `Interp.hosts.credential_allow` or `--credential-allow S,S`). An item is a generic credential of the user (`CRED_TYPE_GENERIC`) with the target name `SERVICE/ACCOUNT` and the user name `ACCOUNT`, kept on this computer (`CRED_PERSIST_LOCAL_MACHINE`). The Credential Manager of the control panel shows it under "Windows Credentials".
 
 - `get` gives the secret, and a missing item gives `ZTCL WIN NOTFOUND`.
 - `set` stores the UTF-8 of `SECRET`, at most 2,560 bytes, and replaces an item that exists. It gives an empty string.
@@ -219,7 +219,7 @@ The `dde` command of Tcl, version 1.5.0 of Tcl 9.1, or 1.4.4 with `--tcl 8.6` (c
 
 | Embedder | Runner | Effect |
 |---|---|---|
-| `Interp.dde_allow`: a list of services, or `*` | `--dde-allow S,S` | the services that `execute`, `poke`, `request`, and `eval` reach. An empty list reaches none, and another service gives `ZTCL DDE DENIED`. `eval` needs `TclEval` on the list. |
+| `Interp.hosts.dde_allow`: a list of services, or `*` | `--dde-allow S,S` | the services that `execute`, `poke`, `request`, and `eval` reach. An empty list reaches none, and another service gives `ZTCL DDE DENIED`. `eval` needs `TclEval` on the list. |
 | `Interp.dde_strict` | `--dde-strict` | `dde servername` needs `-handler`, or it gives `ZTCL DDE HANDLER`. |
 
 A child interp has the list and the strict flag of its parent, and the capability only when its parent has it. A safe child gets `load` and `dde` as hidden commands, as in Tcl: `child invokehidden load {} Dde`, then `child invokehidden dde servername -handler P NAME`.

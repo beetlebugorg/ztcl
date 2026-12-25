@@ -35,7 +35,7 @@ Tests: `zig build test` (the test "coroutine..." must run, not skip), and `tools
 - Unchanged: `read`, `write`, `close`, `seek`, `setBlocking`, `ignorePipeSignal`, `poll`, `connectError`, `accept`, `sockName`, `peerName`, `shutdown`, and `failOf`.
 - New: `Addr { v6: bool, bytes: [16]u8, port: u16 }`, `parseAddr(text) ?Addr` (portable, no system call), `resolve(allocator, host, *ArrayList(Addr))`, `listenAt(addr, reuse) SockResult`, and `connectTo(addr, mine: ?Addr, wait) SockResult`.
 
-The network policy is not platform code. It is in `src/sock.zig` and needs no port. `Interp.net` is `loopback` (the default), `allow` (rules: a host name or an address range, plus a port range), or `any`. The `ztcl` program flag is `--net loopback|any|allow=LIST`. `sock.zig` resolves each host, drops each address that the policy refuses, connects or listens, then checks `sys.peerName` of the new connection again. A server checks each accepted peer, and closes one that fails. A child interp gets a copy of the policy of its parent, and no script command changes it.
+The network policy is not platform code. It is in `src/sock.zig` and needs no port. `Interp.hosts.net` is `loopback` (the default), `allow` (rules: a host name or an address range, plus a port range), or `any`. The `ztcl` program flag is `--net loopback|any|allow=LIST`. `sock.zig` resolves each host, drops each address that the policy refuses, connects or listens, then checks `sys.peerName` of the new connection again. A server checks each accepted peer, and closes one that fails. A child interp gets a copy of the policy of its parent, and no script command changes it.
 
 Rules for a port:
 
@@ -75,7 +75,7 @@ Suite on Linux: fCmd.test pass 124, fileName.test pass 50, fileSystem.test pass 
 
 `exec` is not sandboxed on any platform. Say so in the comments.
 
-Contract: programs run from an argument list with NO shell. `Interp.exec_host` gives an allowlist (checked before the first process starts), a time limit, and the whole environment. Each pipeline is one group. The group is killed at the time limit, at a failed start, and when the interpreter ends. A test proves that no process stays.
+Contract: programs run from an argument list with NO shell. `Interp.hosts.exec` gives an allowlist (checked before the first process starts), a time limit, and the whole environment. Each pipeline is one group. The group is killed at the time limit, at a failed start, and when the interpreter ends. A test proves that no process stays.
 
 - **macOS:** `posix_spawn` with a file-actions list (dup2 for 0, 1, 2; POSIX_SPAWN_CLOEXEC_DEFAULT to close all others; POSIX_SPAWN_SETPGROUP), `posix_spawn_file_actions_addfchdir_np` for the working folder, `killpg(SIGKILL)`, and `waitpid`. There is no memfd: use an unlinked temporary file inside the root folder, or a pipe drained by poll, for the error output and for `<<`.
 - **Windows:** CreateProcessW with an explicit command line built by the documented CommandLineToArgvW quoting rules (backslashes before a quote double). Set `lpApplicationName` to the resolved full path, so no search and no cmd.exe happens. Refuse `.bat` and `.cmd` files, because they run through cmd.exe. Use STARTUPINFOEX with PROC_THREAD_ATTRIBUTE_HANDLE_LIST, so only the three standard handles are inherited, an explicit environment block, CREATE_SUSPENDED + AssignProcessToJobObject + ResumeThread, and a Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, so the whole tree ends with TerminateJobObject or when the handle closes.
