@@ -244,6 +244,9 @@ pub const Channel = struct {
     peer_host: []const u8 = "",
     read_closed: bool = false,
     write_closed: bool = false,
+    /// `close CHAN write` came while output of a flush still waited. The
+    /// event loop writes the rest and then ends the write side (`endWrite`).
+    half_closing: bool = false,
     /// The count of bytes that `writeText` gave to the write buffer,
     /// after the encoding and the line ends, for `Tcl_WriteChars`.
     wrote: u64 = 0,
@@ -2165,6 +2168,9 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             closeChan(it, c) catch {};
             return true;
         }
+        // The rest of the output of a half close is written, or the write
+        // failed and the buffer is empty: the write side ends now.
+        if (c.half_closing and c.wbuf.items.len == 0) endWrite(it, c);
         if (!flushes(c) and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
@@ -2244,11 +2250,18 @@ pub fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 if (c.kind == .socket) sys.shutdown(c.fd, 0) else if (c.wfd >= 0) sys.close(c.fd);
             } else {
                 try flushOut(it, c);
-                if (c.filter) |f| f.closeWrite(f, it, outFd(c));
+                // A handler of the flush can have closed the channel.
+                if (it.chans.table.get(c.name) != c) return Value.empty;
                 c.writable = false;
-                c.write_closed = true;
                 c.dropSide(false);
-                if (c.kind == .socket) sys.shutdown(c.fd, 1) else if (c.wfd >= 0) sys.close(c.wfd);
+                // With `-blocking 0` a part of the output can still wait:
+                // the peer reads slowly, or the connect has not ended. The
+                // event loop writes it, and only then the side ends, as in
+                // Tcl. An end at once would cut the rest off.
+                if (flushes(c)) {
+                    c.half_closing = true;
+                    try event.watch(it, c.name);
+                } else endWrite(it, c);
             }
             return Value.empty;
         }
@@ -2263,6 +2276,16 @@ pub fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return error.TclError;
     }
     return Value.empty;
+}
+
+/// Ends the write side of a channel that stays open for reading: the layer
+/// says its end, and the peer reads an end of file.
+fn endWrite(it: *Interp, c: *Channel) void {
+    c.half_closing = false;
+    if (c.write_closed) return;
+    if (c.filter) |f| f.closeWrite(f, it, outFd(c));
+    c.write_closed = true;
+    if (c.kind == .socket) sys.shutdown(c.fd, 1) else if (c.wfd >= 0) sys.close(c.wfd);
 }
 
 pub fn cmdFlush(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -2968,6 +2991,13 @@ pub fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // transform above TLS still blocks.
             if (!b and isTls(c) and (c.xform != null or c.filter.?.buffered == null)) return it.fail("-blocking 0 is not supported on a TLS channel", .{});
             applyBlocking(c, b);
+            // A half close waits for the event loop, which writes no
+            // output of a channel that blocks: the rest goes out now.
+            if (b and c.half_closing) {
+                flushOut(it, c) catch {};
+                if (it.chans.table.get(c.name) != c) return Value.empty;
+                endWrite(it, c);
+            }
         } else if (eql(o, "-buffering")) {
             const b = try it.str(v);
             if (!eql(b, "full") and !eql(b, "line") and !eql(b, "none")) return it.fail("bad value for -buffering: must be one of full, line, or none", .{});
