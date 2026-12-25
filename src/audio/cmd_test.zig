@@ -912,9 +912,21 @@ test "audio engine: -category goes to the host before the output starts, and at 
     try expectEval(&it, "ztcl::audio configure -category playback; ztcl::audio configure -category playback", "");
     try std.testing.expectEqual(@as(usize, 2), f.ncategories);
     try std.testing.expectEqual(device.AudioCategory.playback, f.categories[1]);
-    try expectError(&it, "ztcl::audio configure -category loud", "bad category \"loud\": must be ambient, playandrecord, or playback", "NONE");
+    try expectError(&it, "ztcl::audio configure -category loud", "bad category \"loud\": must be alarm, ambient, playandrecord, or playback", "NONE");
     try expectEval(&it, "catch {ztcl::audio configure -category ambient -interruption later}; ztcl::audio cget -category", "playback");
     try std.testing.expectEqual(@as(usize, 2), f.ncategories);
+}
+
+test "audio engine: -category alarm goes to the host before the output opens (#2668)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    it.hosts.device = f.table();
+    // As Lookout asks for it: in the same configure as the device.
+    try expectEval(&it, "ztcl::audio configure -category alarm -device default; ztcl::audio cget -category", "alarm");
+    try std.testing.expect(f.ncategories >= 1);
+    try std.testing.expectEqual(device.AudioCategory.alarm, f.categories[0]);
 }
 
 test "audio engine: -nowplaying gives the lock screen a title and a duration" {

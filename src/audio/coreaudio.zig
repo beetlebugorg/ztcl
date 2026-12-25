@@ -386,7 +386,7 @@ pub fn sessionFor(want: device.AudioCategory, input: bool) Session {
         .options = default_to_speaker | allow_bluetooth | allow_bluetooth_a2dp,
     };
     return switch (want) {
-        .playback => .{ .category = "AVAudioSessionCategoryPlayback", .options = 0 },
+        .playback, .alarm => .{ .category = "AVAudioSessionCategoryPlayback", .options = 0 },
         .ambient => .{ .category = "AVAudioSessionCategoryAmbient", .options = 0 },
         .playandrecord => unreachable,
     };
@@ -772,10 +772,12 @@ test "coreaudio: the category of the session of iOS for the output and the input
     try std.testing.expectEqualStrings("AVAudioSessionCategoryPlayback", sessionFor(.playback, false).category);
     try std.testing.expectEqual(@as(u64, 0), sessionFor(.playback, false).options);
     try std.testing.expectEqualStrings("AVAudioSessionCategoryAmbient", sessionFor(.ambient, false).category);
+    // An alarm plays in Silent mode and with the screen locked (#2668).
+    try std.testing.expectEqualStrings("AVAudioSessionCategoryPlayback", sessionFor(.alarm, false).category);
     try std.testing.expectEqualStrings(pr, sessionFor(.playandrecord, false).category);
     // An open input keeps PlayAndRecord, with the output on the speaker
     // and on Bluetooth.
-    for ([_]device.AudioCategory{ .playback, .ambient, .playandrecord }) |c| {
+    for ([_]device.AudioCategory{ .playback, .ambient, .playandrecord, .alarm }) |c| {
         const s = sessionFor(c, true);
         try std.testing.expectEqualStrings(pr, s.category);
         try std.testing.expect(s.options & default_to_speaker != 0 and s.options & allow_bluetooth_a2dp != 0);
