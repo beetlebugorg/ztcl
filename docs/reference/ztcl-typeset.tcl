@@ -112,9 +112,9 @@ whole paragraph.
             type boolean
             default 1
             summary {Lets the breaker break a word at a hyphen of the patterns.}
-            description {The value `0` turns hyphenation off. The option does not read the other false values of Tcl: `no` keeps hyphenation on.}
-            example {lmap l [ztcl::typeset break "the typesetting program" -width 10 -hyphenate 0] {dict get $l text}} {the {typesetting program}}
-            noerrors {Each value other than 0 keeps hyphenation on.}
+            description {A false value, such as `0` or `no`, turns hyphenation off.}
+            example {lmap l [ztcl::typeset break "the typesetting program" -width 10 -hyphenate no] {dict get $l text}} {the {typesetting program}}
+            error {ztcl::typeset break "a" -width 9 -hyphenate maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
         }
         option -indent {
             value W
@@ -245,6 +245,7 @@ bbb
 }
         error {ztcl::typeset svg "Hello world" -width 200} {svg needs -font} {ZTCL TYPESET VALUE}
         error {ztcl::typeset svg "Hello world" -width 200 -font nofont} {can not find font "nofont"} {ZTCL TYPESET HANDLE}
+        error {ztcl::typeset svg "a" -width 9 -font $font -bogus 1} {unknown option "-bogus": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang, -patterns, -leading, -family} {TCL LOOKUP INDEX option -bogus}
         error {ztcl::typeset svg "a" -width 0 -font $font} {-width must be more than 0} {ZTCL TYPESET VALUE}
         option -leading {
             value POINTS
@@ -553,7 +554,7 @@ bbb
         synopsis {ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT?}
         summary {Lays out a list of Markdown chapters into new pages of a PDF document.}
         description {
-            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images? ?kind?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fifth element, `kind`, is `chapter` (the default) or `part`. A part is one page with "PART" and its number in roman numerals, and its text is the title of the part. The chapters after it are inside the part in the contents and in the bookmarks. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, and `g`. A figure with no file is a message. Each chapter starts on a new page, and the cross references work across the chapters. A link to the file of another chapter, such as `[text](two.md)`, or to a heading of it, `two.md#slug` or `#id`, goes to its place in the book with "(page N)" after its text. A link to nothing in the book is a message. A link outside the book shows its URL after its text when the text is not the URL. A heading never ends a page: it stays with the first lines after it. An unknown cross reference goes in `messages`.
+            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images? ?kind?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fifth element, `kind`, is `chapter` (the default) or `part`. A part is one page with "PART" and its number in roman numerals, and its text is the title of the part. The chapters after it are inside the part in the contents and in the bookmarks. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, `g`, and an `image` with a PNG or a JPEG in a `data:` address. A `style` sheet has rules for a tag or for one class, such as `.name { fill: #fff }`, and a `clip-path` takes the same shapes. A tag, an attribute, a color, or a rule that the page does not show is a message with the line, the file, and its name. A figure with no file is a message too. Each chapter starts on a new page, and the cross references work across the chapters. A link to the file of another chapter, such as `[text](two.md)`, or to a heading of it, `two.md#slug` or `#id`, goes to its place in the book with "(page N)" after its text. A link to nothing in the book is a message. A link outside the book shows its URL after its text when the text is not the URL. A heading never ends a page: it stays with the first lines after it. An unknown cross reference goes in `messages`.
 
             The options are the ones of `markdown`, and `-front`. `-front` is a dict with the keys `title`, `subtitle`, `author`, `publisher`, `edition`, and `notice`. With it, the book starts with 4 pages: the half title, a blank page, the title page, and the copyright page with the lines of `notice` at its foot. The style key `recto 1` starts each part and each chapter on a right-hand page (an odd folio), with a blank page before it when necessary. The book of ztcl (`book/build.tcl`) is made with this command.
         }

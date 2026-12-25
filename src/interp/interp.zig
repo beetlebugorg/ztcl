@@ -380,6 +380,7 @@ pub const Holds = struct {
             .tensor => |t| .{ .tag = 4, .a = @intFromPtr(t), .b = 0 },
             .bytes => |b| .{ .tag = 5, .a = @intFromPtr(b), .b = 0 },
             .series => |s| .{ .tag = 6, .a = @intFromPtr(s), .b = 0 },
+            .big => |b| .{ .tag = 7, .a = @intFromPtr(b), .b = 0 },
         };
     }
 

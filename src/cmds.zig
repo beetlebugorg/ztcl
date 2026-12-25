@@ -453,7 +453,7 @@ fn joinWords(it: *Interp, args: []const Value) Error!?[]const Value {
     var n: usize = 0;
     for (args) |v| n += switch (v) {
         .list => |l| l.len,
-        .int, .double => 1,
+        .int, .double, .big => 1,
         .str, .tensor, .bytes, .series => return null,
     };
     if (n == 0) return null;
@@ -1108,6 +1108,7 @@ fn sameValue(a: Value, b: Value) bool {
         .tensor => |x| b == .tensor and b.tensor == x,
         .bytes => |x| b == .bytes and b.bytes == x,
         .series => |x| b == .series and b.series == x,
+        .big => |x| b == .big and b.big == x,
     };
 }
 
