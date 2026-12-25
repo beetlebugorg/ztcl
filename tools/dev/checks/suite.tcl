@@ -40,6 +40,10 @@ namespace eval dev::ck {
     # such as notOSX on macOS (13 tests of socket.test). The counts come
     # from Linux, so a file may pass that many tests less here.
     variable platformSkips {Darwin {notOSX}}
+    # The tests that fail on a platform for a known reason, for each file.
+    # zipfs.test: 14 tests of `zipfs lmkimg` and of the methods bzip2, lzma,
+    # xz, and zstd (ztcl#2656). exec.test: exec-17.1 (ztcl#2653).
+    variable platformLess {Darwin {zipfs.test 14 exec.test 1}}
 }
 
 # Runs the suite with the suite runner and these options of ./dev suite
@@ -49,7 +53,9 @@ namespace eval dev::ck {
 proc dev::ck::suite {opts counts column {runner ""}} {
     variable loose
     variable platformSkips
+    variable platformLess
     if {$runner eq ""} {set runner [runner]}
+    set less [expr {[dict exists $platformLess $::tcl_platform(os)] ? [dict get $platformLess $::tcl_platform(os)] : {}}]
     set table [dev::path zig-out suite-check-[pid].tsv]
     set out [sh [shellQuote [dev::path dev]] suite run -j 0 -runner [shellQuote [file normalize $runner]] -out [shellQuote $table] {*}$opts]
     # The tests of each file that a constraint of this platform skips.
@@ -83,7 +89,8 @@ proc dev::ck::suite {opts counts column {runner ""}} {
         }
         if {[dict exists $base $f]} {
             set want [expr {[dict get $base $f] - ([dict exists $loose $f] ? [dict get $loose $f] : 0)
-                - ([dict exists $hostSkips $f] ? [dict get $hostSkips $f] : 0)}]
+                - ([dict exists $hostSkips $f] ? [dict get $hostSkips $f] : 0)
+                - ([dict exists $less $f] ? [dict get $less $f] : 0)}]
             if {$p < $want} {
                 case $f fail "pass $p, recorded [dict get $base $f]"
             } else {

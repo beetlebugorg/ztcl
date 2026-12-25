@@ -142,7 +142,17 @@ check terminal-reset core {
         vwait done
         catch {close $t}
         set l {}
-        foreach n {before after} {set f [open $n]; lappend l [string trim [read $f]]; close $f}
+        # macOS adds PENDIN (0x20000000) to lflag when a terminal goes from
+        # raw to normal input. It is no setting of the user.
+        foreach n {before after} {
+            set f [open $n]
+            set s [string trim [read $f]]
+            close $f
+            if {[regexp -indices {lflag=([0-9a-f]+)} $s - at]} {
+                set s [string replace $s {*}$at [format %x [expr {"0x[string range $s {*}$at]" & ~0x20000000}]]]
+            }
+            lappend l $s
+        }
         puts "$done [expr {[lindex $l 0] ne {}}] [expr {[lindex $l 0] eq [lindex $l 1]}]"
     }
     foreach {what script words} {
