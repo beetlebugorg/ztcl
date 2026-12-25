@@ -176,7 +176,7 @@ pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cm
 /// script takes, so a call that takes little memory pays one test.
 pub inline fn callProcEnd(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
     const r = it.callProcFast(p, argv, site);
-    if (it.scrub_due) it.scrubCall();
+    it.scrubEnd();
     return r;
 }
 
@@ -498,6 +498,23 @@ pub noinline fn procEnd(it: *Interp, e: Error, argv: []const Value, lambda: ?Val
     }
 }
 
+/// The default value of a last parameter `args`, or null. The proc does
+/// not use it, so only the text of the parameters has it.
+pub fn argsDefault(it: *Interp, p: *const Proc) Error!?Value {
+    if (!p.has_args) return null;
+    const plist = try it.list(p.params_text);
+    if (plist.len == 0) return null;
+    const last = try it.list(plist[plist.len - 1]);
+    return if (last.len == 2) last[1] else null;
+}
+
+/// The end of a usage message for the parameter `args`. Tcl shows one with
+/// a default value as any other parameter.
+pub fn restUsage(it: *Interp, p: *const Proc) Error![]const u8 {
+    if (!p.has_args) return "";
+    return if (try it.argsDefault(p) != null) " ?args?" else " ?arg ...?";
+}
+
 pub fn usageOf(it: *Interp, p: *Proc, argv: []const Value, lambda: ?Value) Error {
     if (lambda == null) return it.procUsage(p, argv[0]);
     const a = it.alloc();
@@ -506,7 +523,7 @@ pub fn usageOf(it: *Interp, p: *Proc, argv: []const Value, lambda: ?Value) Error
     for (p.params) |prm| {
         if (prm.default != null) try out.print(a, " ?{s}?", .{prm.name}) else try out.print(a, " {s}", .{prm.name});
     }
-    if (p.has_args) try out.appendSlice(a, " ?arg ...?");
+    try out.appendSlice(a, try it.restUsage(p));
     try out.append(a, '"');
     it.result = .{ .str = out.items };
     it.err.code = .{ .str = "TCL WRONGARGS" };
@@ -521,7 +538,7 @@ pub fn procUsage(it: *Interp, p: *Proc, name: Value) Error {
     for (p.params) |prm| {
         if (prm.default != null) try out.print(a, " ?{s}?", .{prm.name}) else try out.print(a, " {s}", .{prm.name});
     }
-    if (p.has_args) try out.appendSlice(a, " ?arg ...?");
+    try out.appendSlice(a, try it.restUsage(p));
     try out.append(a, '"');
     it.result = .{ .str = out.items };
     it.err.code = .{ .str = "TCL WRONGARGS" };

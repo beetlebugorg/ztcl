@@ -3,7 +3,7 @@
 #
 # ./dev sep: the separation of the work in flight, as air traffic control
 # keeps planes apart. Two branches that change the same code are close;
-# the lander takes them one at a time, so close branches mean rebases,
+# the lander takes them one at a time, so close branches mean merges,
 # conflicts, and skips. The tool gives the distance of each pair of live
 # branches, the pairs closer than a minimum, and an order to land them.
 #
@@ -142,7 +142,7 @@ proc dev::sep::measure {dir base refs} {
 
 # An order to land: the branch with the least closeness to the others
 # first, so that a branch that many others touch lands last and its
-# rebase sees the others.
+# merge sees the others.
 proc dev::sep::order {m min} {
     set close {}
     foreach r [dict keys [dict get $m prints]] { dict set close $r 0.0 }
@@ -209,7 +209,7 @@ dev::sub sep "" {
 
 dev::sub sep order {
     An order to land the live branches: the branch closest to the others
-    goes last, so its rebase sees them.
+    goes last, so its merge sees them.
 } {
     -refs "" "the refs to order, in place of the live branches"
     -base origin/main "the base of each branch"

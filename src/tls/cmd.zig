@@ -98,11 +98,14 @@ const Tls = struct {
     arena: std.heap.ArenaAllocator,
     alpn: [8][]const u8 = undefined,
     eof: bool = false,
-    /// The end of the handshake in ms of the awake clock, with
-    /// `-timeout`, and the length of the limit for the error. Null
-    /// after the handshake: a read or a write waits with no limit.
+    /// The end of the connect and the handshake in ms of the awake
+    /// clock, with `-timeout`, and the length of the limit for the
+    /// error. Null after the handshake: a read or a write waits with no
+    /// limit.
     deadline: ?i64 = null,
     timeout_ms: i64 = 0,
+    /// The step of the text of that error.
+    what: []const u8 = "TLS handshake",
 
     fn of(f: *chan.Filter) *Tls {
         return @alignCast(@fieldParentPtr("filter", f));
@@ -125,7 +128,7 @@ const Tls = struct {
         const d = t.deadline orelse return sys.poll(it.alloc(), &w, -1);
         while (true) {
             const left = d - nowMs();
-            if (left <= 0) return it.failCode("ZTCL TLS TIMEOUT", "TLS handshake timed out after {d} ms", .{t.timeout_ms});
+            if (left <= 0) return it.failCode("ZTCL TLS TIMEOUT", "{s} timed out after {d} ms", .{ t.what, t.timeout_ms });
             sys.poll(it.alloc(), &w, @intCast(@min(left, std.math.maxInt(i32))));
             if (w[0].can_read or w[0].can_write) return;
         }
@@ -242,11 +245,34 @@ const Tls = struct {
         return got;
     }
 
-    fn handshake(t: *Tls, it: *Interp, fd: i32, timeout_ms: i64) Error!void {
-        if (timeout_ms > 0) {
-            t.timeout_ms = timeout_ms;
-            t.deadline = nowMs() + timeout_ms;
+    /// Starts the time of `-timeout`. 0 is no limit.
+    fn limit(t: *Tls, timeout_ms: i64) void {
+        if (timeout_ms <= 0) return;
+        t.timeout_ms = timeout_ms;
+        t.deadline = nowMs() +| timeout_ms;
+    }
+
+    /// The connection of `socket` with `-timeout`: a connect in the
+    /// background, and a wait for the name lookup and for each address of
+    /// the host until the time ends (ztcl#2646).
+    fn connect(t: *Tls, it: *Interp, host: Value, port: Value) Error!*chan.Channel {
+        const tcp = [_]Value{ .{ .str = "socket" }, .{ .str = "-async" }, host, port };
+        const c = chan.lookup(it, try it.str(try sock.cmdSocket(it, &tcp, null))).?;
+        errdefer chan.closeChan(it, c) catch {};
+        t.what = "couldn't open socket: the connection";
+        defer t.what = "TLS handshake";
+        while (c.connecting) {
+            // The descriptor of a lookup is a pipe, which gets readable.
+            try t.waitFd(it, c.fd, c.dns_job == null);
+            chan.progress(it, c);
         }
+        if (c.fail) |f| return sock.sysError(it, f, "couldn't open socket: ");
+        // The second check, as `socket` does it with no `-async`.
+        if (!sock.checkPeer(it, c)) return sock.denied(it, "host", try it.str(host));
+        return c;
+    }
+
+    fn handshake(t: *Tls, it: *Interp, fd: i32) Error!void {
         defer t.deadline = null;
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.hello(&w) catch |e| return t.tlsError(it, e);
@@ -333,7 +359,7 @@ const Opts = struct {
     alpn: []const Value = &.{},
     cadata: ?[]const u8 = null,
     verify: bool = true,
-    /// The limit of the handshake in ms: 0 is no limit.
+    /// The limit of the connect and the handshake in ms: 0 is no limit.
     timeout: i64 = 0,
 };
 
@@ -400,10 +426,12 @@ fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const t = try newTls(it, o, try it.str(argv[argv.len - 2]));
     var owned = true;
     defer if (owned) Tls.deinit(&t.filter, it);
-    const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
-    const name = try it.str(try sock.cmdSocket(it, &tcp, null));
-    const c = chan.lookup(it, name).?;
-    t.handshake(it, c.fd, o.timeout) catch |e| {
+    t.limit(o.timeout);
+    const c = if (t.deadline != null) try t.connect(it, argv[argv.len - 2], argv[argv.len - 1]) else c: {
+        const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
+        break :c chan.lookup(it, try it.str(try sock.cmdSocket(it, &tcp, null))).?;
+    };
+    t.handshake(it, c.fd) catch |e| {
         chan.closeChan(it, c) catch {};
         return e;
     };
@@ -435,7 +463,8 @@ fn cmdImport(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const t = try newTls(it, o, o.servername orelse "");
     var owned = true;
     defer if (owned) Tls.deinit(&t.filter, it);
-    try t.handshake(it, c.fd, o.timeout);
+    t.limit(o.timeout);
+    try t.handshake(it, c.fd);
     c.filter = &t.filter;
     owned = false;
     return .{ .str = c.name };

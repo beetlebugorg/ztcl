@@ -50,7 +50,8 @@ if {![catch {exec git rev-parse -q --verify refs/tags/$tag}]} {
     exit 1
 }
 
-set files {include/ztcl.h bindings/go/ztcl/ztcl.go bindings/rust/ztcl/src/lib.rs}
+source tools/release/bindings.tcl
+set files [releaseBindings]
 run zig build bindgen
 run git checkout -q --detach
 try {

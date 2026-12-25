@@ -47,6 +47,12 @@ check lander core {
     sh [shellQuote [runner]] --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 }
 
+# ./dev start on a test repo with a bare origin: the names of its
+# branches, KIND/NUMBER-WHAT-CHANGES, and the work of an issue it finds.
+check dev-start core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env,clock --tclsh tests/dev/start.tcl
+}
+
 # The Docs proof of the lander: two failed runs of one tip of a branch
 # start no more runs, also when main moves.
 check docs-proof core {
@@ -72,7 +78,7 @@ check say-skip core {
 # The failure lines of a check that fails on main too: a branch that makes
 # the failure worse, such as a file more over its limit, stops the land.
 check land-fails core {
-    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/land-fails.tcl
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/land-fails.tcl
 }
 
 # The dev tool loads: it sources each file of tools/dev/ at its start, so

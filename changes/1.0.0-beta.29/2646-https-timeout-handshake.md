@@ -1,0 +1,2 @@
+- **`http::geturl -timeout` ends the TLS handshake of `https` too (#2646).** The handshake of `http::TlsSocket` had no limit, so a server that took the connection and never answered stopped the call, and the whole program, for good. The handshake now gets what is left of `-timeout`, and when it runs out the request ends with the status `timeout`, as when the timer of `-timeout` ends it, also with `-command` and through a proxy. The handshake still blocks the event loop for that time: a timer of the script runs again after it.
+<!-- area: Modules -->

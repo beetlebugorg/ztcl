@@ -1394,6 +1394,21 @@ fn wrapped(c: *const interp.Command) bool {
     return c.impl == .native and c.impl.native == &execCall;
 }
 
+/// The proc of the command `c`, also under the wrapper of an execution
+/// trace, or null. A trace does not change what `info` says (ztcl#2638).
+pub fn procOf(c: *const interp.Command) ?*interp.Proc {
+    var impl = c.impl;
+    if (wrapped(c)) if (c.traces) |t| if (t.orig) |o| {
+        impl = o;
+    };
+    return if (impl == .proc) impl.proc else null;
+}
+
+/// `procOf` of the command that `name` finds.
+pub fn procNamed(it: *Interp, name: []const u8) ?*interp.Proc {
+    return procOf(it.findCommand(name) orelse return null);
+}
+
 /// Calls the target `command` of an alias with the words `argv`, with the
 /// execution hooks. A command with an execution trace finds itself by
 /// `lname`, which differs from the first word. No state outlives the call.

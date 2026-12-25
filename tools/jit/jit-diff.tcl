@@ -17,8 +17,10 @@
 # script of tests/jit/ has a file `name.out`, the stdout and stderr of
 # mode 1 must equal it. Each `.out` file comes from tclsh 8.6.16. A
 # script with a line `# jit-diff-flags: ...` gets those flags in each
-# mode. A script of tests/mem/ runs with `--tclsh` and a small pass
-# count.
+# mode. With `--gc on` in them, the tool compares only the output and the
+# exit code: the time of a collection, and what the collector takes for an
+# address, can change the counts. A script of tests/mem/ runs with
+# `--tclsh` and a small pass count.
 #
 # It runs tests/jit/stack/ with --test-commands, with and without the
 # JIT: the JIT must use no more native stack.
@@ -115,7 +117,8 @@ proc flagsOf {path} {
 # Runs a script in a mode. It gives a dict of stdout, stderr (the lines
 # that remain), code, compute, and mem.
 proc runOne {path mode {limit {}}} {
-    set args [concat $::runner $::base [flagsOf $path] $mode]
+    set flags [flagsOf $path]
+    set args [concat $::runner $::base $flags $mode]
     if {$limit ne ""} {
         set args [lreplace $args [expr {[lsearch $args --compute] + 1}] [expr {[lsearch $args --compute] + 1}] $limit]
     }
@@ -144,8 +147,9 @@ proc runOne {path mode {limit {}}} {
             dict set fields $k $v
         }
     }
-    set key [dict create stdout [dict get $r out] stderr $rest code [dict get $r code] \
-        compute [expr {[dict exists $fields compute] ? [dict get $fields compute] : ""}]]
+    set key [dict create stdout [dict get $r out] stderr $rest code [dict get $r code]]
+    if {[string match "*--gc on*" $flags]} {return $key}
+    dict set key compute [expr {[dict exists $fields compute] ? [dict get $fields compute] : ""}]
     if {$::compareMem} {
         dict set key mem [expr {[dict exists $fields mem] ? [dict get $fields mem] : ""}]
     }

@@ -212,6 +212,36 @@ test "the compute limit of a thread stops only that thread" {
     try testing.expectEqualStrings("2", try it.str(v));
 }
 
+test "the compute limit of a thread gives its trace to the sender and to the errorproc" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    _ = try it.eval(
+        \\set body {
+        \\    proc sum {n} {
+        \\        while 1 {incr s $n}
+        \\    }
+        \\}
+        \\proc ep {id info} {set ::got $info}
+        \\thread::errorproc ep
+    );
+    try testing.expectEqualStrings("1 {compute limit reached} 1 {THREAD STOPPED}", try it.str(try it.eval(
+        \\set t [thread::create -compute 5000 "$body; thread::wait"]
+        \\set code [catch {thread::send $t {sum 3}} msg opts]
+        \\set in [string match {*while executing*(procedure "sum" line 2)*"sum 3"*} [dict get $opts -errorinfo]]
+        \\list $code $msg $in [dict get $opts -errorcode]
+    )));
+    // The script of `thread::create` has no sender. The error of a script
+    // with no limit has its trace too.
+    inline for (.{ .{ "sum 3", "compute limit reached" }, .{ "error boom", "boom" } }) |c| {
+        _ = try it.eval("set t [thread::create -joinable -compute 5000 \"$body; proc run {} {" ++ c[0] ++ "}; run\"]; thread::join $t");
+        // The thread queued its error before the join came back.
+        _ = try thread.serve(&it, 100);
+        try testing.expectEqualStrings("1", try it.str(try it.eval("string match {" ++ c[1] ++ "*while executing*(procedure \"run\" line 1)*} $got")));
+    }
+}
+
 test "the total steps bound the sum of the steps of the threads" {
     if (!thread.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

@@ -2,46 +2,82 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # ./dev start N: the start of the work on issue N (AGENTS.md). Unfinished
-# work lives only as a branch park/N-NAME of origin, so the next session
-# continues it and does not do it again.
+# work lives only as a branch KIND/N-WHAT-CHANGES of origin, so the next
+# session continues it and does not do it again.
 #
-#   ./dev start 2301                 the worktree for issue 2301
-#   ./dev start 2301 -name zlib      a new branch issue-2301-zlib
+#   ./dev start 2301 -name zlib-reads-gzip-streams
+#                                    a new branch fix/2301-zlib-reads-gzip-streams
+#   ./dev start 2301 -kind speed -name ...   a new branch speed/2301-...
+#   ./dev start 2301                 the worktree of the work on issue 2301
 #
-# It prints the branches of origin for the issue: park/N-*, and each
-# branch land/*, wip/*, or wrapup/* with a commit that names #N. Then it
-# prints the last 3 comments of the issue. When a branch park/N-* exists,
-# it makes the worktree from the newest one, rebased on origin/main.
-# Else it makes the worktree from origin/main. The .zig-cache of the
-# worktree is a link to the shared cache of the repo (./dev land).
+# The name of a branch says what the work changes (Jeremy, 2026-12-23):
+# KIND/NUMBER-WHAT-CHANGES, with KIND one of fix, feature, speed, docs,
+# or tool, then three to six words in small letters, with no name of an
+# agent and no counter at the end. A second try goes on in the same
+# branch. To land, the same commits go to land/KIND-NUMBER-WHAT-CHANGES.
+#
+# It prints the branches of origin for the issue: KIND/N-* of each kind,
+# the older park/N-*, and each branch land/*, wip/*, or wrapup/* with a
+# commit that names #N. Then it prints the last 3 comments of the issue.
+# When a branch KIND/N-* or park/N-* exists, it makes the worktree from
+# the newest one, as it is: a rebase takes the signatures of its commits away.
+# Else it makes the worktree of a new branch from origin/main. The
+# .zig-cache of the worktree is a link to the shared cache of the repo
+# (./dev land).
 
-dev::command start "Start the work on an issue: its parked branch, its other branches, its last comments, and a worktree."
+namespace eval dev::start {
+    # The kinds of a branch, in the order of the help.
+    variable kinds {fix feature speed docs tool}
+}
+
+# Why NAME is no good as the WHAT-CHANGES of a branch, or "".
+proc dev::start::badName {name} {
+    if {![regexp {^[a-z0-9]+(-[a-z0-9]+)*$} $name]} {
+        return "use small letters, digits, and - only"
+    }
+    set words [llength [split $name -]]
+    if {$words < 3 || $words > 6} {
+        return "say what changes in three to six words, such as zlib-reads-gzip-streams ($words now)"
+    }
+    if {[regexp -- {-[0-9]+$} $name]} {
+        return "no counter at the end: a second try goes on in the same branch"
+    }
+    return ""
+}
+
+dev::command start "Start the work on an issue: its branch, its other branches, its last comments, and a worktree."
 
 dev::sub start "" {
     Print the branches and the last comments of issue N, and make its
-    worktree: from the newest branch park/N-* of origin, rebased on
-    origin/main, else from origin/main.
+    worktree: from the newest branch KIND/N-* or park/N-* of origin,
+    as it is, else a new branch KIND/N-NAME from
+    origin/main.
 } {
     n      ""  "the number of the issue"
-    -name  ""  "the name of a new branch: issue-N-NAME (default issue-N)"
+    -name  ""  "what the work changes, in three to six words: the new branch KIND/N-NAME"
+    -kind  fix "the kind of a new branch: fix, feature, speed, docs, or tool"
     -dir   ""  "the folder of the worktree (default: ztcl-N in $DEV_WORKTREES, /data/fx, or beside the main checkout)"
 } {
     if {![string is integer -strict $n]} {dev::fail "give the number of an issue: ./dev start N"}
-    dev::git fetch -q --prune origin +refs/heads/main:refs/remotes/origin/main \
-        +refs/heads/park/*:refs/remotes/origin/park/* +refs/heads/land/*:refs/remotes/origin/land/* \
-        +refs/heads/wip/*:refs/remotes/origin/wip/* +refs/heads/wrapup/*:refs/remotes/origin/wrapup/*
-    set park [split [dev::git for-each-ref --sort=-committerdate --format=%(refname:lstrip=3) refs/remotes/origin/park/$n-*] \n]
+    set kinds $::dev::start::kinds
+    if {$kind ni $kinds} {dev::fail "-kind is one of [join $kinds {, }]"}
+    set specs {}
+    foreach k [list {*}$kinds park land wip wrapup] {lappend specs +refs/heads/$k/*:refs/remotes/origin/$k/*}
+    dev::git fetch -q --prune origin +refs/heads/main:refs/remotes/origin/main {*}$specs
+    # The work on the issue, the newest first.
+    set park [split [dev::git for-each-ref --sort=-committerdate --format=%(refname:lstrip=3) \
+        {*}[lmap k [list {*}$kinds park] {set k refs/remotes/origin/$k/$n-*}]] \n]
     set park [lmap b $park {if {$b eq ""} continue; set b}]
     set other {}
-    foreach kind {land wip wrapup} {
-        foreach b [split [dev::git for-each-ref --format=%(refname:lstrip=3) refs/remotes/origin/$kind] \n] {
+    foreach k {land wip wrapup} {
+        foreach b [split [dev::git for-each-ref --format=%(refname:lstrip=3) refs/remotes/origin/$k] \n] {
             if {$b eq ""} continue
             set text [dev::git log --format=%B origin/main..refs/remotes/origin/$b]
             if {[regexp "(^|\[^\\w/&\])#$n\\M" $text]} {lappend other $b}
         }
     }
     puts "issue #$n"
-    foreach b $park {puts "  park   $b  [dev::git log -1 --format=%cr\ %s refs/remotes/origin/$b]"}
+    foreach b $park {puts "  work   $b  [dev::git log -1 --format=%cr\ %s refs/remotes/origin/$b]"}
     foreach b $other {puts "  other  $b  [dev::git log -1 --format=%cr\ %s refs/remotes/origin/$b]"}
     if {![llength $park] && ![llength $other]} {puts "  no branch names the issue"}
     set jq {"\(.title) (\(.state))\n" + ([.comments[-3:][] | "--- \(.author.login), \(.createdAt):\n\(.body)"] | join("\n"))}
@@ -49,17 +85,18 @@ dev::sub start "" {
     # The worktree, beside the main checkout.
     if {$dir eq ""} {set dir [file join [dev::land::workRoot] ztcl-$n]}
     if {[file exists $dir]} {dev::fail "$dir exists: continue there, or give -dir"}
+    if {![llength $park]} {
+        if {$name eq ""} {dev::fail "no branch of the issue yet: give -name WHAT-CHANGES, such as -name zlib-reads-gzip-streams"}
+        set why [::dev::start::badName $name]
+        if {$why ne ""} {dev::fail "-name $name: $why"}
+    }
     if {[llength $park]} {
         set from [lindex $park 0]
         set branch [string range $from 0 end]
         dev::git worktree add -q -B $branch $dir refs/remotes/origin/$from
-        if {[catch {exec git -C $dir rebase -q origin/main} err]} {
-            catch {exec git -C $dir rebase --abort}
-            puts "start: $from does not rebase on main: rebase it by hand ($err)"
-        }
-        puts "start: $dir on $branch, from the parked work"
+        puts "start: $dir on $branch, from the work of origin"
     } else {
-        set branch issue-$n[expr {$name eq "" ? "" : "-$name"}]
+        set branch $kind/$n-$name
         dev::git worktree add -q -b $branch $dir origin/main
         puts "start: $dir on $branch, from origin/main"
     }
@@ -68,5 +105,5 @@ dev::sub start "" {
     set cache [dev::land::cacheDir]
     file mkdir $cache
     dev::land::linkCache $dir $cache
-    puts "start: park unfinished work as park/$n-NAME with a note on the issue; land with ./dev land $branch"
+    puts "start: push unfinished work to $branch with a note on the issue; to land, push the same commits as land/[string map {/ -} $branch]"
 }

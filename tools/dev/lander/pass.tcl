@@ -8,15 +8,17 @@
 # 2. Take each branch land/* of origin in the order of its last commit
 #    (only land/fix-* with a "Fixes main:" line that names a failure of
 #    WORK/freeze-REPO while it exists: main is red).
-# 3. Rebase it on the stack. The known conflicts resolve: a file of suite
-#    counts takes the copy of main, and a list of test imports
-#    (src/ztcl.zig, src/tests.zig) keeps both sides when each side only
-#    adds lines. Any other conflict skips the branch.
+# 3. Merge it onto main in the worktree, so the checks see the branch on
+#    main. No commit of the branch changes, so it keeps the signature of
+#    its author (../sign.tcl). A conflict skips the branch, and its author
+#    brings their own commits onto the newest main.
 # 4. Run the basic checks (checks.tcl) and, for a change of the Docs
 #    build, the proof: a green Docs run on check/NAME.
-# 5. Push the stack to main, log LANDED, write a row of the ledger for
-#    each branch (tools/dev/ledger.tcl), comment on each issue that a
-#    commit names, and delete the branches.
+# 5. Land the first branch that passes: look at the signatures,
+#    fast-forward main to its tip with no commit of the lander, log LANDED,
+#    write a row of the ledger (tools/dev/ledger.tcl), comment on each
+#    issue that a commit names, and delete the branch. The workflow runs
+#    again for the next.
 #
 # A skip goes to the events log once for each branch and tip, and a branch
 # that needs a change of its author gets a comment with the reason on each
@@ -24,62 +26,8 @@
 
 namespace eval dev::lander {}
 
-# The files of a conflict that resolve, and how.
-proc dev::lander::resolvable {f} {
-    if {[regexp {^docs/dev/(suite-counts|tksuite).*\.tsv$} $f]} { return ours }
-    if {$f in {src/ztcl.zig src/tests.zig}} { return union }
-    return ""
-}
-
-# Keeps both sides of each conflict block of a file, in the diff3 form
-# (git checkout --conflict=diff3): ours, then theirs. Gives 0 and changes
-# nothing when the base part of a block has a line: then a side changed or
-# removed a line of the base, and the conflict is no pair of additions.
-proc dev::lander::union {path} {
-    set out {}
-    set state text
-    foreach l [split [dev::read $path] \n] {
-        switch -glob -- $state,$l {
-            text,<<<<<<<* { set state ours }
-            ours,|||||||* { set state base }
-            base,======= { set state theirs }
-            ours,======= { return 0 }
-            theirs,>>>>>>>* { set state text }
-            base,* { return 0 }
-            default { lappend out $l }
-        }
-    }
-    dev::write $path [join $out \n]
-    return 1
-}
-
-# Rebases the branch `b` on `onto` in the worktree, with the known
-# resolutions. Gives "" when the rebase ends, "conflict", or "the rebase
-# failed" for an error of git with no conflict, such as a full disk.
-proc dev::lander::rebase {c b onto} {
-    git $c checkout -q -B q $b
-    if {![catch {gitOrFail $c rebase -q $onto}]} { return "" }
-    for {set i 0} {$i < 8} {incr i} {
-        set u [lsearch -all -inline -not [split [git $c diff --name-only --diff-filter=U] \n] ""]
-        if {![llength $u]} { return "the rebase failed" }
-        foreach f $u {
-            switch -- [resolvable $f] {
-                ours { gitOrFail $c checkout -q --ours -- $f }
-                union {
-                    gitOrFail $c checkout --conflict=diff3 -- $f
-                    if {![union [file join [dict get $c dir] $f]]} { return conflict }
-                }
-                default { return conflict }
-            }
-            gitOrFail $c add $f
-        }
-        if {![catch {exec env GIT_EDITOR=true git -C [dict get $c dir] rebase --continue 2>@1}]} { return "" }
-    }
-    return conflict
-}
-
 # The proof of a branch that changes the Docs build: a green run of the
-# workflow Docs on check/NAME, the branch rebased on main. Gives "" when
+# workflow Docs on check/NAME, the branch merged into main. Gives "" when
 # the proof is there, else the reason to wait.
 proc dev::lander::proof {c name} {
     if {[dict get $c repo] eq "flight-manual"} { return "" }
@@ -110,7 +58,7 @@ proc dev::lander::proof {c name} {
         "completed success" { return "" }
         completed* {
             # A change on main can fix the failure: when main moved, the
-            # rebased branch is another commit, and it gets a new run. Two
+            # merge is another commit, and it gets a new run. Two
             # failed runs of one tip of the branch stop the runs, so a
             # branch that fails in each run starts no run on each move of
             # main. A new tip of the branch starts again.
@@ -133,6 +81,15 @@ proc dev::lander::proof {c name} {
 proc dev::lander::issuesOf {c from {to HEAD}} {
     set ns {}
     foreach {- n} [regexp -all -nocase -inline {(?:closes|fixes|refs|part of) #([0-9]+)} [git $c log --format=%B $from..$to]] {
+        lappend ns $n
+    }
+    lsort -integer -unique $ns
+}
+
+# The issues of these that a commit of the range closes: they ship with it.
+proc dev::lander::closesOf {c from {to HEAD}} {
+    set ns {}
+    foreach {- n} [regexp -all -nocase -inline {\m(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#([0-9]+)\M} [git $c log --format=%B $from..$to]] {
         lappend ns $n
     }
     lsort -integer -unique $ns
@@ -187,7 +144,7 @@ proc dev::lander::githubFreeze {repo} {
 }
 
 # The lander as a workflow of GitHub (.github/workflows/land.yml) runs a
-# pass in two jobs. The MODE "check" has no rights: it rebases and checks
+# pass in two jobs. The MODE "check" has no rights: it merges and checks
 # each branch, and writes one verdict for each tip to the file HANDOFF,
 # with no push and no comment. The mode "publish" has rights and runs no
 # code of a branch: it takes the tips from its own fetch, lands a tip only
@@ -242,7 +199,7 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
         if {!$dry && $mode ne "check"} { githubFreeze $repo }
         if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
         set ignore [setting ignore]
-        set landed {}; set skipped {}
+        set landed {}; set skipped {}; set items {}; set firstMerge ""
         foreach b [split [git $c for-each-ref --sort=committerdate --format=%(refname:short) $pat] \n] {
             if {$b eq ""} continue
             set name [string range $b [string length origin/] end]
@@ -251,6 +208,7 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             if {$tip in $hold} continue
             set before [git $c rev-parse HEAD]
             dict set c base $before
+            dict set c own $b
             # A branch with no commit, or whose commits are each on main
             # (git cherry marks each one "-"), has nothing to land: delete
             # it. An error of git cherry skips the branch.
@@ -277,7 +235,16 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
                 }
                 continue
             }
-            set why [rebase $c $b $before]
+            git $c checkout -q -B q $before
+            set left [dev::sign::merge $wt $name $tip]
+            set why [expr {$left eq "" ? "" : $left eq "?" ? "the merge failed" : "conflict"}]
+            # The lander fast-forwards main to the tip, so the tip must sit on
+            # the newest main. A branch that only merges is still behind, and
+            # its author brings its commits onto main. This also keeps a behind
+            # branch from taking the one land of the pass.
+            if {$why eq "" && [catch {gitOrFail $c merge-base --is-ancestor $before $tip}]} {
+                set why "`$name` is not on the newest main: bring your own commits onto it, by a rebase or a signed merge of origin/main into the branch, and push it again"
+            }
             if {$why eq "" && $mode eq "publish"} {
                 # The verdict of the check job on this tip. A tip with none
                 # waits for the next pass with no comment.
@@ -289,13 +256,29 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             if {$mode eq "check"} {
                 lappend out [expr {$why eq "" ? "$name $tip ok" : "$name $tip skip [string map {\n { } \t { } \r { }} [string range $why 0 299]]"}]
             } elseif {$why eq ""} {
-                set why [proof $c $name]
+                # Not in the check job, which has no token. Any other error
+                # than the silence of GitHub stops the pass, so that it shows.
+                try {
+                    set odd [dev::sign::unsigned $wt $before $tip]
+                    if {[llength $odd]} { set why [dev::sign::words $odd] }
+                } trap {LAND ASK} text { set why $text }
+                if {$why eq ""} { set why [proof $c $name] }
             }
-            if {$why eq ""} {
+            if {$why eq "" && ($mode eq "check" || ![llength $landed])} {
+                # One branch at a time: in the publish pass only the first
+                # branch that passes lands, and the workflow runs again for
+                # the next. A later branch that passes waits with no comment.
+                # Each branch is checked on main, not on a stack, so HEAD
+                # goes back to the base. The check job writes a verdict for
+                # every tip.
                 git $c checkout -q --detach q
+                set firstMerge [git $c rev-parse HEAD]
                 lappend landed $name
+                lappend items [list $name $tip]
+                git $c checkout -q --detach $before
+            } elseif {$why eq ""} {
+                git $c checkout -q --detach $before
             } else {
-                git $c rebase --abort
                 git $c checkout -q --detach $before
                 lappend skipped [list $name $why]
             }
@@ -310,23 +293,43 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             logSkips $c $repo $skipped
         }
         if {![llength $landed]} { return {} }
+        git $c checkout -q --detach $firstMerge
         set issues [issuesOf $c $base]
         if {$dry} {
             puts "dry: would land [join $landed { }] on $repo; issues [join $issues { }]"
             return $landed
         }
         git $c fetch -q origin main
-        if {[git $c rev-parse origin/main] ne $base && [catch {gitOrFail $c rebase -q origin/main}]} {
-            event SKIP $repo "main moved and the stack does not rebase"
+        if {[git $c rev-parse origin/main] ne $base} {
+            event SKIP $repo "main moved: the next pass"
             logSkips $c $repo $skipped
             return {}
         }
-        gitOrFail $c push -q origin HEAD:refs/heads/main
+        if {[catch {dev::sign::merged $wt $items $base} tip opts]} {
+            # The author hears of a branch that cannot fast-forward. For a
+            # silence of GitHub, the branch waits.
+            switch [dict get $opts -errorcode] {
+                {LAND MERGE} - {LAND ASK} { foreach name $landed { lappend skipped [list $name $tip] } }
+                default { return -options $opts $tip }
+            }
+            logSkips $c $repo $skipped
+            return {}
+        }
+        gitOrFail $c push -q origin $tip:refs/heads/main
+        gitOrFail $c checkout -q --detach $tip
         set sha [git $c rev-parse --short=10 HEAD]
         event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
         if {[llength $issues] && ![catch {slug $repo} slug]} {
+            set next [nextOf $repo]
+            # What a land closes goes into the milestone of the next release, so
+            # the milestone shows what the release has.
+            foreach n [closesOf $c $base] {
+                # An issue of a release that is out stays there.
+                if {![catch {exec gh issue view $n -R $slug --json milestone -q .milestone.title 2>@1} has] && [regexp {^v\d} $has] && $has ne $next} continue
+                if {[catch {exec gh issue edit $n -R $slug --milestone $next 2>@1} err]} { event MILESTONE $repo "#$n does not go into $next: [lindex [split $err \n] 0]" }
+            }
             foreach n $issues {
-                set text "Landed on main in $sha; ships in [nextOf $repo]."
+                set text "Landed on main in $sha; ships in $next."
                 set pics [shots $c $base HEAD $n $slug [git $c rev-parse HEAD]]
                 if {$pics ne ""} { append text "\n\n$pics" }
                 catch {exec gh issue comment $n -R $slug -b $text 2>@1}
@@ -383,12 +386,16 @@ proc dev::lander::publicWhy {why} {
         frozen:* ""
         "git cherry failed" ""
         "no check of this tip yet" ""
-        "the rebase failed" ""
+        "the merge failed" ""
+        "GitHub gives no answer" ""
+        "GitHub made no merge of *" *
+        "the merge * of GitHub has *" *
+        "a commit has no valid signature: *" *
         "zig fmt did not run" ""
         "docs run failed on *" *
         "docs run *" ""
         "push of check/*" ""
-        conflict "a conflict with main or with a branch before it in the queue"
+        conflict "a conflict with main or with a branch before it in the queue: merge main into the branch, and sign that merge"
         "zig fmt" "a file fails `zig fmt --check`"
         "the author of *" "the author of a commit is not the owner"
         "the committer of *" "the committer of a commit is not the owner"
@@ -398,6 +405,8 @@ proc dev::lander::publicWhy {why} {
         "no docs or changes/ entry" *
         "no entry in docs/reference/ for *" *
         "no copyright line before the SPDX line: *" *
+        "src/* has * lines, more than *" *
+        "the row of src/* in file-size.tsv goes up from *" *
         "* is not in docs/site/fm/pages.fm" *
         "adds a symbolic link" *
         "adds a cache or zig-out" *

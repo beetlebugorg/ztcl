@@ -14,7 +14,9 @@
 //! of the span gives the ends where it matches, and a simulation of the
 //! program of the rest, reversed, from the end of the span gives the
 //! starts where the rest matches. The split is the last (or the first)
-//! position in both, so it takes two passes over the span. The compute
+//! position in both, so it takes two passes over the span. The passes of
+//! a `*` with groups are found in the same way (`Matcher.lastPass`), and
+//! one simulation tells if a repeat with no groups matches. The compute
 //! limit bounds each pass, and the compile of a large pattern (`charge`).
 //!
 //! In the program, a back reference is a copy of its group with no
@@ -38,11 +40,10 @@ const bytescan = @import("bytescan");
 const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const ucd = @import("ucd.zig");
-const cmds = @import("cmds.zig");
 const posix = @import("regex_names.zig");
+const commands = @import("regex_cmds.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
-const Cmd = interp.Cmd;
 const Error = interp.Error;
 
 const inf = std.math.maxInt(u32);
@@ -2619,12 +2620,22 @@ pub const Matcher = struct {
 
     /// The program of a part, made on its first use.
     fn partOf(m: *Matcher, items: []const *Node, rev: bool) Error!?*Part {
+        return m.partAt(.{ .items = @intFromPtr(items.ptr), .len = items.len, .rev = rev }, items);
+    }
+
+    /// The program of one node. A list of nodes is never empty, so the
+    /// length 0 keeps its key apart from the key of a list.
+    fn partOfNode(m: *Matcher, n: *const Node, rev: bool) Error!?*Part {
+        const items = [1]*Node{@constCast(n)};
+        return m.partAt(.{ .items = @intFromPtr(n), .len = 0, .rev = rev }, &items);
+    }
+
+    fn partAt(m: *Matcher, key: PartKey, items: []const *Node) Error!?*Part {
         const a = m.it.alloc();
-        const key: PartKey = .{ .items = @intFromPtr(items.ptr), .len = items.len, .rev = rev };
         if (m.re.parts.get(key)) |p| return p;
         // Each allocation comes before the entry, so an error of the
         // memory leaves no entry with a part that is not whole.
-        const part: ?*Part = if (try partProg(a, items, rev, &m.re.part_steps)) |prog| blk: {
+        const part: ?*Part = if (try partProg(a, items, key.rev, &m.re.part_steps)) |prog| blk: {
             const p = try a.create(Part);
             p.* = .{ .prog = prog, .asserts = assertBits(prog) };
             break :blk p;
@@ -3018,16 +3029,71 @@ pub const Matcher = struct {
     }
 
     fn repeat(m: *Matcher, n: *const Node, sub: *const Node, min: u32, max: u32, lo: usize, hi: usize) Error!bool {
-        _ = n;
         if (single(sub)) {
             const count = hi - lo;
             if (count < min or (max != inf and count > max)) return false;
             return (try m.runEnd(sub, lo)) >= hi;
         }
         if (sub.kind == .backref) return m.repeatRef(sub, min, max, lo, hi);
-        if (lo == hi) return try m.dissect(sub, lo, lo) or min == 0;
+        // With no text, a repeat that can have no pass has none, and its
+        // groups stay unset.
+        if (lo == hi) return min == 0 or try m.dissect(sub, lo, lo);
+        if (hi - lo >= split_min and !n.ref) {
+            if (m.quiet != 0 or n.cap_lo == n.cap_hi) {
+                // With no group to set, one pass over the span tells if
+                // the repeat matches it.
+                if (try m.partOfNode(n, false)) |part| {
+                    try m.p_ends.resize(m.it.alloc(), hi - lo + 1);
+                    _ = try m.reach(part, lo, hi, false, m.p_ends.items);
+                    return m.p_ends.items[hi - lo];
+                }
+            } else if (min == 0 and max == inf) {
+                if (try m.lastPass(n, sub, lo, hi)) |found| {
+                    const at = found orelse return false;
+                    m.clearCaps(sub);
+                    if (try m.dissect(sub, at, hi)) return true;
+                }
+            }
+        }
         if (try m.passes(sub, min, max, lo, hi, false)) return true;
         return min > 1 and sub.min_len == 0 and try m.passes(sub, min, max, lo, hi, true);
+    }
+
+    /// The start of the last pass of `n`, a `*` of `sub`, over a span with
+    /// text, or null when it does not match the span. The passes are those
+    /// of `passes`. One scan from the end gives each position from where
+    /// more passes reach the end, so no pass is ever tried again. The outer
+    /// null is for a part with no program.
+    fn lastPass(m: *Matcher, n: *const Node, sub: *const Node, lo: usize, hi: usize) Error!??usize {
+        const body = (try m.partOfNode(sub, false)) orelse return null;
+        const rest = (try m.partOfNode(n, true)) orelse return null;
+        const a = m.it.alloc();
+        try m.p_starts.resize(a, hi - lo + 1);
+        _ = try m.reach(rest, lo, hi, true, m.p_starts.items);
+        if (!m.p_starts.items[0]) return @as(?usize, null);
+        const lazy = sub.pref == .lazy;
+        var pos = lo;
+        while (true) {
+            // Most passes are short, so the span of the scan grows.
+            var len: usize = 32;
+            const e = while (true) : (len *|= 2) {
+                const end = @min(hi, pos +| len);
+                try m.p_ends.resize(a, end - pos + 1);
+                const stop = try m.reach(body, pos, end, false, m.p_ends.items);
+                const whole = stop < end or end == hi;
+                if (!whole and !lazy) continue;
+                var best: ?usize = null;
+                for (pos + 1..stop + 1) |x| {
+                    if (!m.p_ends.items[x - pos] or !m.p_starts.items[x - lo]) continue;
+                    best = x;
+                    if (lazy) break;
+                }
+                if (best != null or whole) break best;
+            };
+            const next = e orelse return null;
+            if (next == hi) return @as(?usize, pos);
+            pos = next;
+        }
     }
 
     /// The repeat of a back reference: each pass has the same length.
@@ -3184,7 +3250,7 @@ pub fn matches(it: *Interp, pat: []const u8, s: []const u8, nocase: bool) Error!
     return m.search(0);
 }
 
-fn eql(a: []const u8, b: []const u8) bool {
+pub fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
@@ -3218,244 +3284,5 @@ pub fn aboutValue(it: *Interp, re: *const Regex) Error!Value {
     return value.newList(a, &.{ .{ .int = @intCast(re.ncap - 1) }, try value.wrapList(a, flags.items) });
 }
 
-const regexp_options = [_][]const u8{ "-all", "-about", "-indices", "-inline", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start" };
-const regsub_options = [_][]const u8{ "-all", "-nocase", "-expanded", "-line", "-linestop", "-lineanchor", "-start", "-command" };
-
-/// The option that a word names, or null.
-fn optionName(word: []const u8, table: []const []const u8) ?[]const u8 {
-    for (table) |n| if (eql(n, word)) return n;
-    return null;
-}
-
-fn applyOption(o: []const u8, opts: *Options) bool {
-    if (eql(o, "-nocase")) {
-        opts.nocase = true;
-    } else if (eql(o, "-expanded")) {
-        opts.expanded = true;
-    } else if (eql(o, "-line")) {
-        opts.linestop = true;
-        opts.lineanchor = true;
-    } else if (eql(o, "-linestop")) {
-        opts.linestop = true;
-    } else if (eql(o, "-lineanchor")) {
-        opts.lineanchor = true;
-    } else return false;
-    return true;
-}
-
-/// The byte offset of the index of `-start`, or null past the text.
-/// `end` is the position after the last character.
-fn startOffset(it: *Interp, v: Value, s: []const u8) Error!?usize {
-    const n = cmds.charCountOf(it, s);
-    const k = try cmds.index(it, v, n + 1);
-    if (k <= 0) return 0;
-    if (k > n) return null;
-    if (k == n) return s.len;
-    return cmds.byteAt(it, s, n, @intCast(k));
-}
-
-pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    var opts: Options = .{};
-    var all = false;
-    var inl = false;
-    var indices = false;
-    var about = false;
-    var start_word: ?Value = null;
-    var i: usize = 1;
-    while (i < argv.len) : (i += 1) {
-        const w = try it.str(argv[i]);
-        if (w.len == 0 or w[0] != '-') break;
-        if (eql(w, "--")) {
-            i += 1;
-            break;
-        }
-        // The compiled `regexp` of Tcl takes a prefix of -nocase.
-        const o = if (w.len > 1 and std.mem.startsWith(u8, "-nocase", w)) "-nocase" else optionName(w, &regexp_options) orelse
-            return it.failCode("TCL LOOKUP INDEX switch", "bad option \"{s}\": must be -all, -about, -indices, -inline, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --", .{w});
-        if (applyOption(o, &opts)) {
-            continue;
-        } else if (eql(o, "-all")) {
-            all = true;
-        } else if (eql(o, "-inline")) {
-            inl = true;
-        } else if (eql(o, "-indices")) {
-            indices = true;
-        } else if (eql(o, "-about")) {
-            about = true;
-        } else {
-            i += 1;
-            if (i >= argv.len) break;
-            start_word = argv[i];
-        }
-    }
-    if (about) {
-        if (argv.len != i + 1) return it.wrongArgs("regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?");
-        return aboutValue(it, try compile(it, try it.str(argv[i]), opts));
-    }
-    if (argv.len < i + 2) return it.wrongArgs("regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?");
-    const vars = argv[i + 2 ..];
-    if (inl and vars.len > 0) return it.fail("regexp match variables not allowed when using -inline", .{});
-    const re = try compile(it, try it.str(argv[i]), opts);
-    const s = try it.str(argv[i + 1]);
-    var m = try Matcher.init(it, re, s);
-    m.want = if (inl) re.ncap else vars.len;
-    var out: std.ArrayList(Value) = .empty;
-    var count: i64 = 0;
-    var at: usize = 0;
-    if (start_word) |w| at = try startOffset(it, w, s) orelse blk: {
-        // Tcl searches from the end of the text for an index after it.
-        const n = cmds.charCount(s);
-        m.past_end = true;
-        m.shift = @intCast(try cmds.index(it, w, n + 1) - @as(i64, @intCast(n)));
-        break :blk s.len;
-    };
-    while (at <= s.len) {
-        if (!try m.search(at)) break;
-        count += 1;
-        if (inl) {
-            for (0..re.ncap) |k| try out.append(it.alloc(), try capValue(it, &m, k, indices));
-        } else for (vars, 0..) |v, k| {
-            try it.setVar(try it.str(v), try capValue(it, &m, k, indices));
-        }
-        if (!all) break;
-        const lo = m.caps[0].?;
-        const hi = m.caps[1].?;
-        at = if (hi == lo) (if (hi < s.len) hi + ucd.next(s, hi).len else hi + 1) else hi;
-        // An empty match at the end of the text does not count again.
-        if (at >= s.len) break;
-    }
-    if (inl) return value.wrapList(it.alloc(), out.items);
-    return .{ .int = count };
-}
-
-pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    var opts: Options = .{};
-    var all = false;
-    var command = false;
-    const nine = it.tcl9();
-    var start_word: ?Value = null;
-    var i: usize = 1;
-    while (i < argv.len) : (i += 1) {
-        const w = try it.str(argv[i]);
-        if (w.len == 0 or w[0] != '-') break;
-        if (eql(w, "--")) {
-            i += 1;
-            break;
-        }
-        // Tcl 9.1 has `-command` (TIP 463). It is the last name of the table.
-        const table: []const []const u8 = if (nine) &regsub_options else regsub_options[0 .. regsub_options.len - 1];
-        const o = optionName(w, table) orelse
-            return it.failCode("TCL LOOKUP INDEX switch", "bad option \"{s}\": must be {s}, or --", .{ w, if (nine) "-all, -command, -expanded, -line, -linestop, -lineanchor, -nocase, -start" else "-all, -nocase, -expanded, -line, -linestop, -lineanchor, -start" });
-        if (applyOption(o, &opts)) {
-            continue;
-        } else if (eql(o, "-all")) {
-            all = true;
-        } else if (eql(o, "-command")) {
-            command = true;
-        } else {
-            i += 1;
-            if (i >= argv.len) break;
-            start_word = argv[i];
-        }
-    }
-    if (argv.len != i + 3 and argv.len != i + 4) return it.wrongArgs("regsub ?-option ...? exp string subSpec ?varName?");
-    const a = it.alloc();
-    const re = try compile(it, try it.str(argv[i]), opts);
-    var s = try it.str(argv[i + 1]);
-    const spec = try it.str(argv[i + 2]);
-    // Tcl_RegsubObjCmd takes a plain string map for `-all` with no
-    // special character in the pattern and the spec. Only the empty
-    // pattern gives another result there: the spec goes before each
-    // character, and not at the end.
-    if (all and !command and (try it.str(argv[i])).len == 0 and std.mem.indexOfAny(u8, spec, "&\\") == null and
-        (if (start_word) |w| (try startOffset(it, w, s)) == 0 else true))
-    {
-        var out: std.ArrayList(u8) = .empty;
-        var count: i64 = 0;
-        var view = std.unicode.Utf8View.initUnchecked(s);
-        var iter = view.iterator();
-        while (iter.nextCodepointSlice()) |ch| {
-            try out.appendSlice(a, spec);
-            try out.appendSlice(a, ch);
-            count += 1;
-        }
-        const res: Value = if (count == 0) argv[i + 1] else .{ .str = out.items };
-        if (argv.len == i + 4) {
-            try it.setVar(try it.str(argv[i + 3]), res);
-            return .{ .int = count };
-        }
-        return res;
-    }
-    // With `-command`, subSpec is a command prefix. Each match runs it
-    // with the match and each group as added words, and the result
-    // replaces the match. The command can change the values of the
-    // string and of the prefix, so the loop uses copies of both.
-    var words: []Value = &.{};
-    var prefix_len: usize = 0;
-    if (command) {
-        const prefix = try it.list(argv[i + 2]);
-        if (prefix.len == 0) return it.failCode("TCL OPERATION REGSUB CMDEMPTY", "command prefix must be a list of at least one element", .{});
-        prefix_len = prefix.len;
-        words = try a.alloc(Value, prefix.len + re.ncap);
-        @memcpy(words[0..prefix.len], prefix);
-        s = try a.dupe(u8, s);
-    }
-    var m = try Matcher.init(it, re, s);
-    var out: std.ArrayList(u8) = .empty;
-    var count: i64 = 0;
-    var at: usize = 0;
-    if (start_word) |w| at = try startOffset(it, w, s) orelse s.len + 1;
-    var copied: usize = 0;
-    while (at <= s.len) {
-        if (!try m.search(at)) break;
-        count += 1;
-        const lo = m.caps[0].?;
-        const hi = m.caps[1].?;
-        try out.appendSlice(a, s[copied..lo]);
-        if (command) {
-            for (0..re.ncap) |g| words[prefix_len + g] = try capValue(it, &m, g, false);
-            try out.appendSlice(a, try it.str(try it.callWords(words)));
-        }
-        var k: usize = if (command) spec.len else 0;
-        while (k < spec.len) : (k += 1) {
-            const c = spec[k];
-            var group: ?usize = null;
-            if (c == '&') {
-                group = 0;
-            } else if (c == '\\' and k + 1 < spec.len) {
-                const nx = spec[k + 1];
-                if (std.ascii.isDigit(nx)) {
-                    group = nx - '0';
-                    k += 1;
-                } else if (nx == '&' or nx == '\\') {
-                    try out.append(a, nx);
-                    k += 1;
-                    continue;
-                }
-            }
-            if (group) |g| {
-                try out.appendSlice(a, try it.str(try capValue(it, &m, g, false)));
-            } else try out.append(a, c);
-        }
-        copied = hi;
-        if (hi == lo) {
-            if (lo < s.len) {
-                const step = ucd.next(s, lo).len;
-                try out.appendSlice(a, s[lo .. lo + step]);
-                copied = lo + step;
-                at = lo + step;
-            } else {
-                copied = s.len;
-                at = s.len + 1;
-            }
-        } else at = hi;
-        if (!all) break;
-    }
-    if (copied < s.len) try out.appendSlice(a, s[copied..]);
-    const res: Value = .{ .str = out.items };
-    if (argv.len == i + 4) {
-        try it.setVar(try it.str(argv[i + 3]), res);
-        return .{ .int = count };
-    }
-    return res;
-}
+pub const cmdRegexp = commands.cmdRegexp;
+pub const cmdRegsub = commands.cmdRegsub;

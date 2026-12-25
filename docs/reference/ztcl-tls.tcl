@@ -145,8 +145,8 @@ command ztcl::tls {
             value MS
             type integer
             default 0
-            summary {Limits the handshake to MS milliseconds.}
-            description {The handshake stops with the error `ZTCL TLS TIMEOUT` when it does not end in MS ms, and the connection closes. 0 is no limit. The limit counts from the first byte of the ClientHello: the TCP connect is not in it. After the handshake, reads and writes have no limit of this option: a non-blocking channel and `fileevent` limit them.}
+            summary {Limits the connection and the handshake to MS milliseconds.}
+            description {The name lookup, the TCP connection, and the handshake have MS ms together. When the time ends first, the command stops with the error `ZTCL TLS TIMEOUT` and closes the connection. 0 is no limit. After the handshake, reads and writes have no limit of this option: a non-blocking channel and `fileevent` limit them.}
             example {
                 thread::send $srv [list set ::reply ""]
                 catch {ztcl::tls socket -verify 0 -timeout 100 127.0.0.1 $port} msg opts
