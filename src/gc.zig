@@ -297,6 +297,17 @@ fn dropEnded(it: *Interp) void {
     }
 }
 
+/// Empties the slots of the word stack above its top. A run gives its slots
+/// back with no write (`Interp.stackRelease`), and the mark reads each chunk
+/// in full. A slot thus kept the last value that a command of an ended run
+/// had there, and the child paid for it until another run wrote the slot
+/// (ztcl#2659). A coroutine that waits keeps its own stack as it is.
+fn dropReleased(it: *Interp) void {
+    if (it.chunk >= it.chunks.items.len) return;
+    @memset(std.mem.sliceAsBytes(it.chunks.items[it.chunk][it.top..]), 0);
+    for (it.chunks.items[it.chunk + 1 ..]) |c| @memset(std.mem.sliceAsBytes(c), 0);
+}
+
 /// Marks the value of each cache entry whose text is live. A compiled
 /// form can hold the text of another entry, so this runs to a fixed point.
 fn markCaches(root: *Interp, h: *Heap) void {
@@ -386,9 +397,11 @@ pub fn markBelow(it: *Interp, h: *Heap, top: usize) bool {
     const root = it.heapRoot();
     dropAddressCaches(root);
     dropEnded(root);
+    if (precise) dropReleased(root);
     for (root.kids.items) |k| {
         dropAddressCaches(k);
         dropEnded(k);
+        if (precise) dropReleased(k);
     }
     if (!markInterp(root, h, top)) return false;
     for (root.kids.items) |k| if (!markInterp(k, h, top)) return false;

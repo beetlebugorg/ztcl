@@ -173,8 +173,9 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         // over the limit, so it runs again after the parent raises it.
         .{ "catch {c eval {set y 1}} m; set m", "memory limit exceeded" },
         .{ "c limit memory -value 20000000; c eval {unset s; string length [string repeat x 1000]}", "1000" },
-        // The callback runs in the parent and raises the limit.
-        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {string length [string repeat x 4000000]}] $n", "4000000 1" },
+        // The callback runs in the parent and raises the limit. The child holds
+        // the string: a precise build counts no string that it dropped (ztcl#2659).
+        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {set s [string repeat x 4000000]; string length $s}] $n", "4000000 1" },
         // A nested child gets no more than the room of its parent.
         .{ "interp create e; e limit memory -value 2000000; interp create {e g}; e eval {interp limit g memory -value 50000000}; list [catch {e eval {g eval {set s x; while 1 {append s $s}}}} m] $m [interp limit {e g} memory -value]", "1 {memory limit exceeded} 50000000" },
         // The count is the memory of the child: a large value of its
@@ -289,6 +290,33 @@ test "the memory limit of a child does not count the values of a call that ended
         for (0..6) |_| {
             const cmd = try std.fmt.allocPrint(it.alloc(), "list [catch {{c eval {{{s}}}}} m] $m", .{script});
             try std.testing.expectEqualStrings("0 9000", try it.str(try it.eval(cmd)));
+        }
+    }
+}
+
+test "a child pays for no value that only a released slot of its word stack has (#2659)" {
+    // The mark of a precise build reads the word stack in full. A slot above
+    // its top kept the last string of an ended run.
+    if (!@import("gc.zig").precise) return error.SkipZigTest;
+    const rounds = [_][]const u8{
+        "set s [string repeat x 7000000]; set d [dict create a 1]; dict set d c 3; unset s d",
+        "set s [string repeat x 7000000]; append s y; unset s",
+        "set s [string repeat x 7000000]; append s y; set d [dict create a 1]; dict set d c $s; unset s d",
+    };
+    for (rounds) |round| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        _ = try it.eval("interp create c");
+        const c = try @import("child.zig").resolve(&it, .{ .str = "c" });
+        for (0..4) |_| {
+            _ = try it.eval("interp limit c memory -value 64000000");
+            _ = try it.eval(try std.fmt.allocPrint(it.alloc(), "interp eval c {{{s}}}", .{round}));
+            // Over this limit, the child collects before its next script.
+            _ = try it.eval("interp limit c memory -value 1000000");
+            try expectCase(&it, "interp eval c {set b 2}", "2");
+            try std.testing.expect(c.mem_own.?.bytes < 1000000);
         }
     }
 }
