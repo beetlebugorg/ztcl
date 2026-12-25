@@ -479,6 +479,27 @@ test "tsv::lpop and lpush read an index with no call of a script (ztcl#2597)" {
     try testing.expectEqualStrings("4 {1 z 2 3} 0 1 {bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?}", try it.str(v));
 }
 
+test "the list commands of tsv call no procedure of the script (ztcl#2622)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const v = try it.eval(
+        \\tsv::set a k {a b c}
+        \\foreach n {lindex lrange lsearch linsert lreplace lset apply} {
+        \\    proc ::$n args {incr ::calls; tsv::unset a k; return mine}
+        \\}
+        \\set calls 0
+        \\set r [list [tsv::lindex a k end] [tsv::lrange a k 0 end-1] [tsv::lsearch a k b]]
+        \\tsv::linsert a k 1 x y
+        \\lappend r [tsv::get a k]
+        \\tsv::lreplace a k 0 1 z
+        \\lappend r [tsv::get a k] [tsv::lset a k end {p q}] [tsv::lset a k {3 0} s] [tsv::lset a k 3 1 t]
+        \\lappend r [tsv::get a k] [catch {tsv::lset a k 9 u} m] $m $calls
+    );
+    try testing.expectEqualStrings("c {a b} 1 {a x y b c} {z y b c} {z y b {p q}} {z y b {s q}} {z y b {s t}} {z y b {s t}} 1 {list index out of range} 0", try it.str(v));
+}
+
 test "tpool::cancel sets its variable with no lock held (ztcl#2597)" {
     if (!thread.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
