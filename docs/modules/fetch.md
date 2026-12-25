@@ -30,14 +30,15 @@ ztcl --allow file,channels,package,socket,event,clock script.tcl
 | `-maxbytes` | 1,073,741,824 | The most bytes of a reply. The download stops when the reply passes it, or when its `Content-Length` does. |
 | `-redirects` | 10 | The most redirects. |
 | `-headers` | none | A list of names and values of request headers. |
-| `-idle` | 60,000 | The most milliseconds with no new byte of the reply, and the most milliseconds of the connect and the TLS handshake. 0 is no limit. A reply that goes on has no limit of this option. |
+| `-idle` | 60,000 | The most milliseconds with no new byte of the reply, and the most milliseconds of the connect and the TLS handshake. 0 is no limit. A line of the header or of a chunk size counts as new bytes only when it is whole. A reply that goes on has no limit of this option. |
 | `-timeout` | 0 | The most milliseconds of each request: the connect, the TLS handshake, and the reply. 0 is no limit. The lookup of a host name for `https` has the limit of the resolver. The option needs the capability `clock`. |
 
 - Each redirect opens its connection under the network policy of the interpreter, as the first request does. A server of the allowlist cannot send the script to another host.
 - A redirect to a URL that is not `http` or `https`, or from `https` to `http`, is an error.
 - The `-headers` go only to the first server: a redirect to another scheme, host, or port gets none of them.
 - A reply that ends in its header, before its `Content-Length`, or before its last chunk is an error, and so is a reply with a bad `Content-Length`.
-- A line of the header of a reply has a limit of 65,536 bytes. All the lines that are no data have a limit of 1 MiB: the header lines, the interim replies, the trailer, and the empty lines of a chunked body.
+- A line of the header of a reply has a limit of 65,536 bytes. All the lines that are no data have a limit of 1 MiB: the header lines, the interim replies, the trailer, and the empty lines of a chunked body. The line with the size of a chunk has the limit of 65,536 bytes and does not count toward the 1 MiB, so a server can send much more than `-maxbytes` over the network. Only `-timeout` ends such a reply early.
+- `-maxbytes`, `-idle`, and `-timeout` are for each request. A download with 10 redirects can take 11 times as long as `-timeout`.
 - A reply with no length and no chunks ends at the end of the connection, so only `-sha256` finds a cut there.
 - The file has the bytes that the server sent. A reply with a `Content-Encoding` is not decoded.
 
@@ -52,7 +53,7 @@ The result is a dict: `url` is the last URL, `size` is the count of bytes, and `
 | `-strip` | 0 | The count of folders to remove from the start of each path. An entry with no more folders than that is skipped. |
 | `-only` | all | The path in the archive of the one file or folder to extract. `-strip` applies after it. |
 | `-maxbytes` | 1,073,741,824 | The most bytes of the archive, of the archive after gzip, and of its files. |
-| `-maxfiles` | 100,000 | The most entries of the archive. A folder that only the path of a file names counts too. |
+| `-maxfiles` | 100,000 | The most entries of the archive. A folder that only the path of a file names counts too. The headers of long names and of pax do not count: only `-maxbytes` limits them. |
 
 The command checks the whole archive before it writes a file. Each of these is an error:
 
@@ -70,7 +71,33 @@ The symbolic links are written after the files, so no file goes through a link o
 
 The files keep only the execute bit of their mode. The owner, the times, and the bits setuid, setgid, and sticky are not used. In a root folder (`--root`) and on Windows, an archive with a symbolic link is an error.
 
-The archive and its data are in memory during the call, so the memory limit of the interpreter applies too. The result is a dict: `files`, `links`, and `bytes`.
+The archive and its data are in memory during the call, so the memory limit of the interpreter applies too. The memory can reach twice `-maxbytes`, also for a small archive with gzip: give a lower `-maxbytes` for an archive from a stranger. The compute limit is checked after the decode of the gzip data. The result is a dict: `files`, `links`, and `bytes`.
+
+## A server or an archive that lies
+
+You often download from a server that you do not control. The tests of the module have a server and archives that lie, and this table has the result of each kind. After each of these errors FILE and FOLDER are as they were.
+
+| The server sends | Result |
+|---|---|
+| less data than its `Content-Length`, or no last chunk | `ZTCL FETCH CUT` |
+| more data than its `Content-Length` | The file has the bytes up to that length. |
+| a length or a chunk size of 2^63 bytes | `ZTCL FETCH REPLY` |
+| a body with no end | `ZTCL FETCH LIMIT` at `-maxbytes`, or `ZTCL FETCH TIMEOUT` at `-timeout` |
+| a header with no end | `ZTCL FETCH REPLY` at the limit of the lines |
+| one byte each second | `ZTCL FETCH TIMEOUT` at `-timeout`. With no `-timeout`, a body can go on up to `-maxbytes`. |
+| nothing, also in the TLS handshake | `ZTCL FETCH TIMEOUT` at `-idle` |
+| TLS records with no data, with no end | `ZTCL FETCH TIMEOUT` at `-timeout` or `-idle` |
+| a redirect in a circle | `ZTCL FETCH REDIRECT` |
+| a redirect to `file:` or to a bad URL | `ZTCL FETCH URL` |
+
+| The archive has | Result |
+|---|---|
+| a path with `..` or with a `/` at its start | `ZTCL FETCH PATH` |
+| a link to a place outside FOLDER | `ZTCL FETCH LINK` |
+| a size that is not the size of the data | `ZTCL FETCH FORMAT`, or `ZTCL FETCH LIMIT` for a size above `-maxbytes` |
+| a million empty folders | `ZTCL FETCH LIMIT` at `-maxfiles` |
+| gzip data that grows a thousand times | `ZTCL FETCH LIMIT` at `-maxbytes` |
+| two files with one path | The later file replaces the earlier one. |
 
 ## Hashes
 
