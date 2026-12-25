@@ -959,6 +959,10 @@ fn mainStack(it: *tcl.Interp) void {
     };
 }
 
+/// The capabilities that reach files. With one of them and no root folder,
+/// `ztcl` and a program of `ztcl build` use the paths of the host.
+const host_file_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
+
 pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !void {
     host = h;
     const arena = h.arena;
@@ -1014,7 +1018,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
             };
         } else if (m.root) |r| {
             try tcl.fsroot.setRoot(&it, r);
-        } else if (bits & @backingInt(tcl.interp.Capability.file) != 0) {
+        } else if (bits & host_file_bits != 0) {
             // A program gets host mode (#122), as the `ztcl` program does.
             tcl.fsroot.setHost(&it) catch {};
         }
@@ -2433,8 +2437,7 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, asked: u64, root: ?[]const u8) !vo
     }
     // The files of the host, as in tclsh, unless --root came first. A
     // --root after this turns the jail on.
-    const fs_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
-    if (root == null and bits & fs_bits != 0 and !it.fs.host and it.fs.ro.len == 0) tcl.fsroot.setHost(it) catch {};
+    if (root == null and bits & host_file_bits != 0 and !it.fs.host and it.fs.ro.len == 0) tcl.fsroot.setHost(it) catch {};
     if (it.fs.host) hostInfo(it, h);
 }
 
