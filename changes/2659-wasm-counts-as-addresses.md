@@ -1,0 +1,1 @@
+- **Fix a count of bytes that kept a dropped string in the WebAssembly build** (#2659): the collector read the memory counters of the interpreter as addresses, and there a count of some MB is the address of a large string.

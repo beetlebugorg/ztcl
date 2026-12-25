@@ -321,7 +321,11 @@ pub fn evalBody(it: *Interp, s: *Script, argv: []const Value, keep: []const usiz
     }
     try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
     try it.gc.pins.appendSlice(it.heap.backing, keep);
-    s.runs = @max(s.runs, 1);
+    // Bytecode has a safe point at each command. The first run of a body in a
+    // child stays on the general path, as in a native build: it counts the
+    // bodies in bodies for "too many nested compilations", and it keeps the
+    // chain clean too (`evalScriptAs`).
+    if (it.parent == null) s.runs = @max(s.runs, 1);
     it.gc.token = true;
     return it.evalScript(s);
 }

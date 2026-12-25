@@ -173,8 +173,9 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         // over the limit, so it runs again after the parent raises it.
         .{ "catch {c eval {set y 1}} m; set m", "memory limit exceeded" },
         .{ "c limit memory -value 20000000; c eval {unset s; string length [string repeat x 1000]}", "1000" },
-        // The callback runs in the parent and raises the limit.
-        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {string length [string repeat x 4000000]}] $n", "4000000 1" },
+        // The callback runs in the parent and raises the limit. The child holds
+        // the string: a precise build counts no string that it dropped (ztcl#2659).
+        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {set s [string repeat x 4000000]; string length $s}] $n", "4000000 1" },
         // A nested child gets no more than the room of its parent.
         .{ "interp create e; e limit memory -value 2000000; interp create {e g}; e eval {interp limit g memory -value 50000000}; list [catch {e eval {g eval {set s x; while 1 {append s $s}}}} m] $m [interp limit {e g} memory -value]", "1 {memory limit exceeded} 50000000" },
         // The count is the memory of the child: a large value of its
@@ -290,6 +291,80 @@ test "the memory limit of a child does not count the values of a call that ended
             const cmd = try std.fmt.allocPrint(it.alloc(), "list [catch {{c eval {{{s}}}}} m] $m", .{script});
             try std.testing.expectEqualStrings("0 9000", try it.str(try it.eval(cmd)));
         }
+    }
+}
+
+test "a child pays for no value that only a released slot of its word stack has (#2659)" {
+    // The mark of a precise build reads the word stack in full. A slot above
+    // its top kept the last string of an ended run.
+    if (!@import("gc.zig").precise) return error.SkipZigTest;
+    const rounds = [_][]const u8{
+        "set s [string repeat x 7000000]; set d [dict create a 1]; dict set d c 3; unset s d",
+        "set s [string repeat x 7000000]; append s y; unset s",
+        "set s [string repeat x 7000000]; append s y; set d [dict create a 1]; dict set d c $s; unset s d",
+    };
+    for (rounds) |round| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        _ = try it.eval("interp create c");
+        const c = try @import("child.zig").resolve(&it, .{ .str = "c" });
+        for (0..4) |_| {
+            _ = try it.eval("interp limit c memory -value 64000000");
+            _ = try it.eval(try std.fmt.allocPrint(it.alloc(), "interp eval c {{{s}}}", .{round}));
+            // Over this limit, the child collects before its next script.
+            _ = try it.eval("interp limit c memory -value 1000000");
+            try expectCase(&it, "interp eval c {set b 2}", "2");
+            try std.testing.expect(c.mem_own.?.bytes < 1000000);
+        }
+    }
+}
+
+test "a count of bytes that equals the address of a block does not keep the block (#2659)" {
+    // On wasm32 a count of some MB is an address of the heap. Here a test
+    // stores the address in the fields of the counts.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const h = it.heap;
+    const at = @intFromPtr((try it.alloc().alloc(u8, 100_000)).ptr);
+    const held = @intFromPtr((try it.alloc().alloc(u8, 100_000)).ptr);
+    h.par_min_live = at;
+    h.keep_min = at;
+    it.cmd_saved = at;
+    it.result = .{ .str = @as([*]const u8, @ptrFromInt(held))[0..1] };
+    it.collect();
+    const isFree = @import("heap.zig").isFree;
+    try std.testing.expect(isFree(h, at));
+    try std.testing.expect(!isFree(h, held));
+}
+
+test "a collection at each allocation frees no value of a nested interp eval (#2624)" {
+    // In a precise build a child collects while the frames of `interp eval`
+    // run, so each value that only such a frame holds needs a pin.
+    const script =
+        \\interp create a; interp create {a b}; interp create -safe k
+        \\proc up {args} {set l {}; foreach x $args {lappend l [string toupper $x]}; join $l -}
+        \\k alias up up
+        \\a eval {proc mk n {set l {}; for {set i 0} {$i < $n} {incr i} {lappend l [string repeat [format %c [expr {65 + $i}]] $i]}; return $l}}
+        \\set out {}
+        \\foreach r {1 2} {
+        \\    lappend out [a eval {set x [mk 5]; b eval [list set y $x]; b eval {set z [lreverse $y]; join $z ,}}]
+        \\    lappend out [interp eval k {set v [up foo [string repeat z 3]]; dict get [dict create a [list 1 $v]] a}]
+        \\    lappend out [catch {a eval {set q [mk 3]; error "boom [lindex $q 2]" "" [list A $q]}} m o] $m [dict get $o -errorcode]
+        \\    lappend out [a eval [list mk 4]]
+        \\}
+        \\set out
+    ;
+    const once = "EEEE,DDD,CC,B, {1 FOO-ZZZ} 1 {boom CC} {A {{} B CC}} {{} B CC DDD}";
+    for ([_]u32{ 0, 1 }) |stress| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        it.setGcStress(stress);
+        try std.testing.expectEqualStrings(once ++ " " ++ once, try it.str(try it.eval(script)));
     }
 }
 
