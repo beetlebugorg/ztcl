@@ -1874,7 +1874,6 @@ jobs:
         run: |
           zig build jit-probe
       - name: Build and test
-        if: runner.os != 'Windows'
         # The tests of ztcl::mac call the keychain and the defaults of the
         # runner. A development Mac leaves the variable unset, because a
         # keychain can ask the user there.
@@ -1884,21 +1883,6 @@ jobs:
           ZTCL_TEST_MAC: "1"
         timeout-minutes: 30
         run: zig build install test --test-timeout 10m
-      # In Git Bash the unit tests stop the whole machine of GitHub: not even the
-      # time limit of the step ends them. In PowerShell, with the output in a
-      # file, they take 9 minutes. The step prints the file and stops a hang.
-      - name: Build and test on Windows
-        if: runner.os == 'Windows'
-        timeout-minutes: 40
-        shell: pwsh
-        run: |
-          $log = "$env:RUNNER_TEMP\unit.txt"
-          $p = Start-Process -FilePath zig -ArgumentList "build","install","test","--test-timeout","10m","--summary","all" -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
-          $null = $p.Handle
-          $ended = $p.WaitForExit(30 * 60 * 1000)
-          Get-Content "$log.out", $log
-          if (-not $ended) { Write-Host "the unit tests did not end in 30 minutes"; taskkill /T /F /PID $p.Id; exit 1 }
-          exit $p.ExitCode
       - name: Run a script
         run: |
           test "$(zig build run -- bench/sum.tcl | tr -d '\r')" = 499999500000
