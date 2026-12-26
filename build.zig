@@ -806,14 +806,43 @@ pub fn build(b: *std.Build) void {
     // and the unit tests with the incremental compile of Zig, on its own
     // x86-64 backend. No landing and no release uses them.
     var dev_ready: ?*std.Build.Step = null;
+    var dev_module: ?*std.Build.Module = null;
+    var dev_root: ?*std.Build.Module = null;
     const dev = b.step("dev", "Build the program of ./dev loop into zig-out/dev (x86-64 Linux)");
     const dev_test = b.step("dev-test", "Build the unit tests of ./dev loop into zig-out/dev (x86-64 Linux)");
     if (t.os.tag == .linux and t.cpu.arch == .x86_64 and runner_optimize == .debug and optimize == .debug) {
         const to: std.Build.Step.InstallArtifact.Options = .{ .dest_dir = .{ .override = .{ .custom = "dev" } } };
-        const prog = b.addExecutable(.{ .name = "ztcl", .root_module = exe.root_module });
+        // The two programs of the loop build with the options of the runner,
+        // with one change: the JIT slots stay out of the .bss
+        // (src/jit/mem.zig). The incremental linker of Zig writes that .bss
+        // into the image, and a 32-bit relocation of the image then
+        // overflows. A copy of the runner options holds jit_space off for
+        // these two steps only; `zig build` keeps the slots.
+        const dev_options = b.addOptions();
+        dev_options.contents.appendSlice(b.allocator, std.mem.replaceOwned(u8, b.allocator, gc_options.contents.items, "jit_space: bool = true;", "jit_space: bool = false;") catch @panic("OOM")) catch @panic("OOM");
+        const dev_lib = b.createModule(.{
+            .root_source_file = b.path("src/ztcl.zig"),
+            .target = target,
+            .optimize = runner_optimize,
+            .sanitize_thread = tsan,
+            .link_libc = libc,
+        });
+        dev_lib.addOptions("build_options", dev_options);
+        addVt(b, dev_lib, target, runner_optimize);
+        if (aot_region) addAotRegion(b, dev_lib, target);
+        dev_module = dev_lib;
+        const prog = b.addExecutable(.{ .name = "ztcl", .root_module = b.createModule(.{
+            .root_source_file = b.path("src/cli/main.zig"),
+            .target = target,
+            .optimize = runner_optimize,
+            .sanitize_thread = tsan,
+            .link_libc = libc,
+            .imports = &.{.{ .name = "ztcl", .module = dev_lib }},
+        }) });
         prog.incremental = true;
+        dev_root = prog.root_module;
         const put_prog = b.addInstallArtifact(prog, to);
-        const unit = b.addTest(.{ .name = "ztcl-unit", .root_module = ztcl, .test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server } });
+        const unit = b.addTest(.{ .name = "ztcl-unit", .root_module = dev_lib, .test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server } });
         unit.incremental = true;
         const put_unit = b.addInstallArtifact(unit, to);
         // The server of the loop writes a number into zig-out/dev/ask. Both
@@ -1318,7 +1347,11 @@ pub fn build(b: *std.Build) void {
     if (t.abi.isAndroid()) androidPages(probe_exe);
     if (t.os.tag != .wasi) b.installArtifact(probe_exe);
 
-    addPointRuntime(b, &(.{ ztcl, fast } ++ rt_mods), fast);
+    var point_mods = std.ArrayList(*std.Build.Module).empty;
+    point_mods.appendSlice(b.allocator, &.{ ztcl, fast }) catch @panic("OOM");
+    point_mods.appendSlice(b.allocator, &rt_mods) catch @panic("OOM");
+    if (dev_module) |m| point_mods.append(b.allocator, m) catch @panic("OOM");
+    addPointRuntime(b, point_mods.items, fast);
 
     // The WebAssembly library: zig-out/lib/ztcl.wasm.
     const wasm = addWasm(b, "ztcl", .none, gc_precise, size_plant, on, false, false);
@@ -1399,7 +1432,7 @@ pub fn build(b: *std.Build) void {
     addTestNames(b, test_step);
     addCompileStep(b);
     // Last: each part above can add an import.
-    if (dev_ready) |ready| copyGenerated(b, exe.root_module, ready);
+    if (dev_ready) |ready| copyGenerated(b, dev_root orelse exe.root_module, ready);
 }
 
 /// The step `compile`: each compile step that the steps of -Dcompile
