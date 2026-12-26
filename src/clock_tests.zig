@@ -9,6 +9,16 @@ const tcl = @import("ztcl.zig");
 const t = std.testing;
 const ev = @import("testkit.zig").eval;
 
+test "clock format of a value that is not an integer: NUMBER for text, INTEGER for a double (tclsh 8.6)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try t.expectEqualStrings("TCL VALUE NUMBER|expected integer but got \"notanumber\"", try ev(&it, "catch {clock format notanumber} m o\nformat %s|%s [dict get $o -errorcode] $m"));
+    try t.expectEqualStrings("TCL VALUE NUMBER|expected integer but got \"1.5\"", try ev(&it, "catch {clock format 1.5} m o\nformat %s|%s [dict get $o -errorcode] $m"));
+    try t.expectEqualStrings("TCL VALUE INTEGER|expected integer but got \"1.0\"", try ev(&it, "catch {clock format [expr {1.0}]} m o\nformat %s|%s [dict get $o -errorcode] $m"));
+}
+
 test "clock configure exists in Tcl 9.1 only and sets the rules of a scan" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);

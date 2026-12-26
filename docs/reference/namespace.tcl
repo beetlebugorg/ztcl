@@ -24,7 +24,7 @@ command namespace {
     example {namespace eval ::cnt {variable n 0; proc bump {} {variable n; incr n}}; cnt::bump} 1
     example {namespace cur} :: -note {A unique prefix of a subcommand is the subcommand.}
     error {namespace} {wrong # args: should be "namespace subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {namespace bogus} {unknown or ambiguous subcommand "bogus": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which} {TCL LOOKUP INDEX subcommand}
+    error {namespace bogus} {unknown or ambiguous subcommand "bogus": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand eval {
         synopsis {namespace eval NS ARG ?ARG ...?}
@@ -296,7 +296,7 @@ command namespace {
         example {namespace ensemble configure jot -namespace} ::jot
         error {jot nope} {unknown or ambiguous subcommand "nope": must be add, or list2} {TCL LOOKUP SUBCOMMAND nope}
         error {jot} {wrong # args: should be "jot subcommand ?arg ...?"} {TCL WRONGARGS}
-        error {namespace ensemble bogus} {bad subcommand "bogus": must be configure, create, or exists} {TCL LOOKUP INDEX subcommand}
+        error {namespace ensemble bogus} {bad subcommand "bogus": must be configure, create, or exists} {TCL LOOKUP INDEX subcommand bogus}
         error {namespace ensemble configure nope} {unknown command "nope"} {TCL LOOKUP COMMAND nope}
         error {namespace ensemble configure jot -bogus} {bad option "-bogus": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown} {TCL LOOKUP INDEX option -bogus}
         error {namespace ensemble exists} {wrong # args: should be "namespace ensemble exists cmdname"} {TCL WRONGARGS}

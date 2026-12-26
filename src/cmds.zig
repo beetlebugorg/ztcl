@@ -2460,8 +2460,8 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (it.file_guard and it.tcl9()) return it.fail("not allowed to invoke subcommand nameofexecutable of info", .{});
         return .{ .str = it.exe_name };
     }
-    if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
-    return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", .{word});
+    if (it.tcl9()) return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
+    return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", .{word});
 }
 
 pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

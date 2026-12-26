@@ -1196,7 +1196,7 @@ fn seconds(it: *Interp, v: Value) Error!i64 {
         if (v.asInt()) |n| return n;
         return it.failCode(try codeWord(it, "CLOCK badOption", t), "bad seconds \"{s}\": must be now or integer", .{t});
     }
-    return v.asInt() orelse it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
+    return v.asInt() orelse it.failInt(v);
 }
 
 fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: bool, allow_base: bool) Error!Opts {
@@ -1835,8 +1835,8 @@ pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
     }
     if (hits != 1) {
-        if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be add, clicks, format, microseconds, milliseconds, monotonic, scan, or seconds", .{word});
-        return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be add, clicks, format, microseconds, milliseconds, scan, or seconds", .{word});
+        if (it.tcl9()) return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be add, clicks, format, microseconds, milliseconds, monotonic, scan, or seconds", .{word});
+        return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be add, clicks, format, microseconds, milliseconds, scan, or seconds", .{word});
     }
     const s = sub.?;
     const args = argv[2..];

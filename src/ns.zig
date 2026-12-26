@@ -466,7 +466,7 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
         it.epoch += 1;
         return Value.empty;
     }
-    if (!eql(sub, "create")) return it.failCode("TCL LOOKUP INDEX subcommand", "bad subcommand \"{s}\": must be configure, create, or exists", .{word});
+    if (!eql(sub, "create")) return it.failWord("TCL LOOKUP INDEX subcommand", word, "bad subcommand \"{s}\": must be configure, create, or exists", .{word});
     if (args.len % 2 != 1) return it.wrongArgs("namespace ensemble create ?option value ...?");
     const e = try a.create(Ensemble);
     e.* = .{ .ns = it.ns };
@@ -1053,7 +1053,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "export")) return exportHere(it, args);
     if (eql(sub, "ensemble")) return ensemble(it, args);
     if (eql(sub, "path")) return nsPath(it, args);
-    return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which", .{word});
+    return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which", .{word});
 }
 
 /// Drops each namespace that is gone from the path of each namespace, as

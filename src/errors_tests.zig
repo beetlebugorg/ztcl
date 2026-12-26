@@ -103,6 +103,43 @@ test "an error in a body of for, while, if, or foreach of the top level of a fil
     }
 }
 
+test "a command whose word failed logs a frame at the top level of a file, and no frame in a body of a condition or a loop" {
+    const cases = [_]struct { script: []const u8, trace: []const u8 }{
+        // The top level of a file and a command substitution: a frame.
+        .{ .script = "proc f {} {error boom}\nset v [f]\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"set v [f]\"" },
+        .{ .script = "proc f {} {error boom}\nputs [f]\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"puts [f]\"" },
+        // A condition of `while`, `if`, or `expr` is a body: no frame.
+        .{ .script = "proc f {} {error boom}\nwhile {[set v [f]]} {}\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"while {[set v [f]]} {}\"" },
+        .{ .script = "proc f {} {error boom}\nif {[set v [f]]} {}\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"if {[set v [f]]} {}\"" },
+        .{ .script = "proc f {} {error boom}\nexpr {[set v [f]]}\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"expr {[set v [f]]}\"" },
+    };
+    for (cases) |c| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try std.testing.expectError(error.TclError, it.evalFile(c.script));
+        try std.testing.expectEqualStrings(c.trace, try it.str(it.last_info));
+    }
+}
+
+test "an error in an arm of a compiled switch gives the line of the arm, not the line of the switch" {
+    const cases = [_]struct { script: []const u8, trace: []const u8 }{
+        // The one list of patterns and bodies: the body is a part of the
+        // one word, and Tcl gives the line of the failing command, with
+        // no "arm" context line (tclsh 8.6).
+        .{ .script = "proc a {} {\nswitch x {\ndefault {\nerror boom\n}\n}\n}\na\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"a\" line 4)\n    invoked from within\n\"a\"" },
+        // A second line of an arm body.
+        .{ .script = "proc c {} {\nswitch x {\ndefault {\nset y 1\nerror boom\n}\n}\n}\nc\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"c\" line 5)\n    invoked from within\n\"c\"" },
+    };
+    for (cases) |c| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try std.testing.expectError(error.TclError, it.evalFile(c.script));
+        try std.testing.expectEqualStrings(c.trace, try it.str(it.last_info));
+    }
+}
+
 test "return -level takes a level above 32 bits" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

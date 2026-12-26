@@ -263,7 +263,7 @@ pub const LoopRange = struct {
     /// The loop of a body that Tcl does not compile outside a proc, with
     /// its command in `loop`. An error that leaves the body gets the
     /// context line of the general command (`cmds.bodyContext`).
-    ctx: enum(u8) { none, foreach, lmap, dict_for, while_body, for_body, for_start, for_next, if_body } = .none,
+    ctx: enum(u8) { none, foreach, lmap, dict_for, while_body, for_body, for_start, for_next, if_body, while_cond, for_cond } = .none,
     loop: ?*Cmd = null,
     /// The word of `loop` with the body, for `if_body`.
     word: u32 = 0,
@@ -1664,10 +1664,26 @@ const Compiler = struct {
             if (w[i].kind != .lit) return false;
             const items = try it.list(w[i].kind.lit);
             if (items.len == 0 or items.len % 2 != 0) return false;
+            const lv = w[i].kind.lit;
+            const lt: ?[]const u8 = if (lv == .str) lv.str else null;
             var k: usize = 0;
             while (k < items.len) : (k += 2) {
                 const body = try it.str(items[k + 1]);
                 const s: ?*interp.Script = if (std.mem.eql(u8, body, "-")) null else try c.textScript(body) orelse return false;
+                // The body of an arm is a part of the one list word, so a
+                // line of the body is a line of the enclosing script: Tcl
+                // gives that line for an error in an arm of a compiled
+                // `switch`, and adds no "arm" line. `textScript` gives each
+                // command the line of the body text, so shift it to the
+                // line in the word.
+                if (s) |sc| if (lt) |text| {
+                    const bp = @intFromPtr(body.ptr);
+                    const sp = @intFromPtr(text.ptr);
+                    if (bp >= sp and bp - sp <= text.len) {
+                        const shift = w[i].line + @as(u32, @intCast(std.mem.count(u8, text[0 .. bp - sp], "\n"))) -| 1;
+                        for (sc.cmds) |*cm| cm.line += shift;
+                    }
+                };
                 try arms.append(c.a, .{ .pat = try it.str(items[k]), .body = s });
             }
         } else {
@@ -1879,6 +1895,7 @@ const Compiler = struct {
         const top = c.here();
         c.label = top;
         const exit = try c.jumpFalse(cond);
+        try c.loopRange(top, c.here(), .{ .ctx = .while_cond, .loop = cmd });
         c.depth = base;
         _ = try c.emit(.{ .op = .step });
         var loop: Loop = .{ .body_depth = base };
@@ -1913,6 +1930,7 @@ const Compiler = struct {
         const top = c.here();
         c.label = top;
         const exit = try c.jumpFalse(cond);
+        try c.loopRange(top, c.here(), .{ .ctx = .for_cond, .loop = cmd });
         c.depth = base;
         _ = try c.emit(.{ .op = .step });
         var loop: Loop = .{ .body_depth = base };
@@ -2630,7 +2648,9 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                     for (code.ranges) |r| {
                         if (pc < r.start or pc >= r.end) continue;
                         if (r.cmd()) |cmd| {
+                            it.err.in_loop_body = @import("interp/errors.zig").inBodyRange(code, pc, cmd);
                             _ = it.noteLine(cmd, err) catch {};
+                            it.err.in_loop_body = false;
                         } else if (r.info().loop) |lc| {
                             const last = lc.words.len - 1;
                             // The result is `err`.
@@ -2644,6 +2664,10 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                                 .for_start => cmds.bodyContext(it, err, lc, 1, false, "(\"for\" initial command)") catch {},
                                 .for_next => cmds.bodyContext(it, err, lc, 3, false, "(\"for\" loop-end command)") catch {},
                                 .if_body => cmds.ifBodyContext(it, lc, r.info().word),
+                                // A condition adds no context line: it is
+                                // a body only for the frame of a command
+                                // in it (`inBodyRange`).
+                                .while_cond, .for_cond => {},
                             }
                         }
                     }
