@@ -10,8 +10,9 @@
 //! `arc4random_buf`, and the open, read, write, stat, and close of a
 //! file on `openat`, `read`, `write`, `pread`, `pwrite`, `fstat`, and
 //! `close`, and the path of the program on `_NSGetExecutablePath` and
-//! `realpath`. Each call blocks the thread. Each other function fails, as in
-//! `failing`. The `main` of an iOS program, such as the `ztk` app, uses
+//! `realpath`. `std.debug.print` and `std.log` write to the standard error
+//! under a lock of one thread. Each call blocks the thread. Each other
+//! function fails, as in `failing`. The `main` of an iOS program, such as the `ztk` app, uses
 //! this `Io` for its files. In ztcl, only `ztcl::tls` reads files through
 //! it (the certificates of the system), and only with `socket` on.
 //!
@@ -95,6 +96,10 @@ const ios_vtable: Io.VTable = v: {
     t.fileLength = fileLength;
     t.fileReadPositional = fileReadPositional;
     t.fileWritePositional = fileWritePositional;
+    // `std.debug.print` ended an iOS app: `puts` of an app that prints with it.
+    t.lockStderr = lockStderr;
+    t.tryLockStderr = tryLockStderr;
+    t.unlockStderr = unlockStderr;
     t.processExecutablePath = processExecutablePath;
     t.processExecutableOpen = processExecutableOpen;
     break :v t;
@@ -260,6 +265,50 @@ fn dirClose(_: ?*anyopaque, dirs: []const Io.Dir) void {
     for (dirs) |d| _ = std.c.close(d.handle);
 }
 
+/// The standard error, for one thread at a time. That thread can lock it more
+/// than once, as in `Io.Threaded`: a panic inside a print has to print too.
+const errout = struct {
+    var mutex: Io.Mutex = .init;
+    var owner: std.atomic.Value(std.Thread.Id) = .init(std.math.maxInt(std.Thread.Id));
+    var depth: usize = 0;
+    var writer: Io.File.Writer = undefined;
+
+    fn mine() bool {
+        return owner.load(.unordered) == std.Thread.getCurrentId();
+    }
+
+    fn enter(mode: ?Io.Terminal.Mode) Io.LockedStderr {
+        if (depth == 0) {
+            owner.store(std.Thread.getCurrentId(), .unordered);
+            writer = .initStreaming(.stderr(), libc_io, &.{});
+        }
+        depth += 1;
+        return .{ .file_writer = &writer, .terminal_mode = mode orelse .no_color };
+    }
+};
+
+fn lockStderr(_: ?*anyopaque, mode: ?Io.Terminal.Mode) Io.Cancelable!Io.LockedStderr {
+    if (!errout.mine()) errout.mutex.lockUncancelable(libc_io);
+    return errout.enter(mode);
+}
+
+fn tryLockStderr(_: ?*anyopaque, mode: ?Io.Terminal.Mode) Io.Cancelable!?Io.LockedStderr {
+    if (!errout.mine() and !errout.mutex.tryLock()) return null;
+    return errout.enter(mode);
+}
+
+fn unlockStderr(_: ?*anyopaque) void {
+    // The buffer belongs to the caller, so nothing stays in it.
+    errout.writer.interface.flush() catch {};
+    errout.writer.interface.end = 0;
+    errout.writer.interface.buffer = &.{};
+    errout.writer.err = null;
+    errout.depth -= 1;
+    if (errout.depth > 0) return;
+    errout.owner.store(std.math.maxInt(std.Thread.Id), .unordered);
+    errout.mutex.unlock(libc_io);
+}
+
 fn fileIsTty(_: ?*anyopaque, file: Io.File) Io.Cancelable!bool {
     return std.c.isatty(file.handle) == 1;
 }
@@ -356,6 +405,56 @@ test "procio: the libc Io answers isTty" {
     defer f.close(libc_io);
     try std.testing.expect(!try f.isTty(libc_io));
     try std.testing.expect(!try f.supportsAnsiEscapeCodes(libc_io));
+}
+
+test "procio: the libc Io prints to the standard error, from many threads" {
+    if (comptime !builtin.os.tag.isDarwin()) return error.SkipZigTest;
+    // The standard error of the test goes to a file and comes back at the end.
+    var z: [64:0]u8 = @splat(0);
+    const name = try std.fmt.bufPrint(&z, "/tmp/procio-err-{d}.txt", .{std.c.getpid()});
+    const fd = std.c.open(&z, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, @as(std.c.mode_t, 0o600));
+    try std.testing.expect(fd >= 0);
+    defer _ = std.c.unlink(&z);
+    const before = std.c.dup(2);
+    try std.testing.expect(before >= 0);
+    _ = std.c.dup2(fd, 2);
+    _ = std.c.close(fd);
+    const each = 200;
+    const Body = struct {
+        fn run(n: usize) void {
+            for (0..each) |_| {
+                var buf: [16]u8 = undefined;
+                const outer = libc_io.lockStderr(&buf, null) catch return;
+                defer libc_io.unlockStderr();
+                outer.file_writer.interface.print("a line of thread {d}, ", .{n}) catch {};
+                outer.file_writer.interface.flush() catch {};
+                // A second lock of the same thread does not wait.
+                const inner = libc_io.lockStderr(&.{}, null) catch return;
+                defer libc_io.unlockStderr();
+                inner.file_writer.interface.print("whole {d}\n", .{n}) catch {};
+            }
+        }
+    };
+    var threads: [4]std.Thread = undefined;
+    var started: usize = 0;
+    for (&threads, 0..) |*t, n| {
+        t.* = std.Thread.spawn(.{}, Body.run, .{n}) catch break;
+        started += 1;
+    }
+    for (threads[0..started]) |t| t.join();
+    _ = std.c.dup2(before, 2);
+    _ = std.c.close(before);
+    try std.testing.expectEqual(threads.len, started);
+    const data = try Io.Dir.cwd().readFileAlloc(libc_io, name, std.testing.allocator, .limited(1 << 20));
+    defer std.testing.allocator.free(data);
+    var lines: usize = 0;
+    var it = std.mem.tokenizeScalar(u8, data, '\n');
+    while (it.next()) |line| : (lines += 1) {
+        const n = line[line.len - 1];
+        var want: [40]u8 = undefined;
+        try std.testing.expectEqualStrings(try std.fmt.bufPrint(&want, "a line of thread {c}, whole {c}", .{ n, n }), line);
+    }
+    try std.testing.expectEqual(threads.len * each, lines);
 }
 
 test "procio: the clock moves forward" {
