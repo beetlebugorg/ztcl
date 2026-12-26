@@ -41,8 +41,10 @@ const Value = value.Value;
 const Error = interp.Error;
 const Allocator = std.mem.Allocator;
 
-/// A page has no terminal of its own.
-pub const supported = !builtin.cpu.arch.isWasm();
+/// A page has no terminal of its own, and a kernel (UEFI, freestanding)
+/// has no termios.
+pub const supported = !builtin.cpu.arch.isWasm() and
+    (builtin.os.tag == .windows or @hasDecl(std.posix.system, "termios"));
 
 const term = if (supported) @import("../shell/term.zig") else @import("../shell/term_web.zig");
 const is_win = builtin.os.tag == .windows;

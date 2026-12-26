@@ -130,7 +130,7 @@ The servers of the client are the `nameserver` lines of `/etc/resolv.conf` (the 
 
 `service` adds `ztcl::service notify` and `ztcl::service watchdog`: messages of a service to systemd, such as `READY=1`, on the one socket that systemd gave to the process. See [`ztcl::service`](modules/service.md).
 
-`coroutine`, `yield`, `yieldto`, and `tailcall` are core commands. `coroutine` needs a stack switch, which exists for x86-64 Linux, arm64 macOS, and x86-64 Windows. On other targets, including WebAssembly, it gives an error.
+`coroutine`, `yield`, `yieldto`, and `tailcall` are core commands. `coroutine` needs a stack switch, which exists for Linux and macOS on x86-64 and arm64, and for x86-64 Windows. On other targets, including WebAssembly, it gives an error.
 
 ## Differences from Tcl
 
