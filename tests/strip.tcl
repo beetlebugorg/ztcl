@@ -164,6 +164,20 @@ put lib/part2.tcl {puts "part 2"}
 run::go $ztcl build --strip --embed lib --drop-module file -o source source.tcl
 check "source with no command file" "part 2\ncommand \"file\" is not in this build: the build left out the feature file (rebuild with --keep file)" [lindex [run::go $tmp/source] 1]
 
+# A program that reads its own files has no way from there to the host.
+put own.tcl "set f \[open \[file join \[file dirname \[info script\]\] lib note.txt\]\]\nputs \[gets \$f\]\nforeach p \$argv {catch {source \$p} e; puts \$e; catch {open \$p} e; puts \$e}\n"
+put lib/note.txt own
+put host.tcl "puts reached"
+foreach strip {{} --strip} {
+    run::go $ztcl build {*}$strip --embed lib -o own own.tcl
+    set paths [list $tmp/host.tcl host.tcl //zipfs:/../..$tmp/host.tcl]
+    set got [split [lindex [run::go $tmp/own {*}$paths] 1] \n]
+    check "a program with a file of its own reads it: $strip" own [lindex $got 0]
+    # Two lines for each path, and each ends with the reason.
+    set why [lmap line [lrange $got 1 end] {string trim [lindex [split $line :] end]}]
+    check "and no path from there to the host: $strip" [concat [lrepeat 4 "permission denied"] [lrepeat 2 "no such file or directory"]] $why
+}
+
 # The files of the host in a program: with channels as with file, and never
 # without them or outside --root.
 file mkdir jail
