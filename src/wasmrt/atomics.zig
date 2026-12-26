@@ -219,7 +219,9 @@ fn wait(s: *exec.Store, p: [*]u8, n: u8, want: u64, timeout: i64) exec.Error!u64
     var stop = false;
     while (!w.woken) {
         // Asks as a loop does, so the stop of a call reaches a wait too.
-        if (s.more_units) |h| if (h.give(h.ctx) == 0) {
+        // Only a `give` that always has units to give is asked: one with
+        // `active` gives a part of counted units, and a wait uses none.
+        if (s.more_units) |h| if (h.active == null and h.give(h.ctx) == 0) {
             stop = true;
             break;
         };

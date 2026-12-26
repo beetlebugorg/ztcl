@@ -282,6 +282,10 @@ pub const MoreUnits = struct {
     ctx: ?*anyopaque,
     /// The next units, or 0 to end the call with `error.ComputeLimit`.
     give: *const fn (ctx: ?*anyopaque) u64,
+    /// False when `give` has no units to give now, so a call can run in the
+    /// JIT, which does not ask and stops when the units are used. Null: `give`
+    /// can always have units.
+    active: ?*const fn (ctx: ?*anyopaque) bool = null,
 };
 
 pub const Store = struct {
@@ -497,6 +501,14 @@ pub const Store = struct {
     fn tick(s: *Store) Trap!void {
         if (s.units.* == 0) try s.moreUnits();
         s.units.* -= 1;
+    }
+
+    /// True when a call has to ask for units while it runs: such a call
+    /// does not run in the JIT.
+    fn asksForUnits(s: *const Store) bool {
+        const h = s.more_units orelse return false;
+        const on = h.active orelse return true;
+        return on(h.ctx);
     }
 
     fn moreUnits(s: *Store) Trap!void {
@@ -1334,7 +1346,7 @@ fn run(s: *Store, addr: u32) Error!void {
         const fi = &s.funcs.items[addr];
         const w = fi.kind.wasm;
         if (w.inst.dead) return error.InstanceDeleted;
-        if (jit.supported and s.jit_on and s.more_units == null) {
+        if (jit.supported and s.jit_on and !s.asksForUnits()) {
             if (try jitCode(w.inst.module)) |c| if (jit.fits(c, w.inst)) {
                 const idx = (@intFromPtr(w.func) - @intFromPtr(w.inst.module.funcs.ptr)) / @sizeOf(mod.Func);
                 return jit.run(s, c, w.inst, idx);

@@ -87,6 +87,64 @@ test "ztcl::wasm: traps and limits" {
     try expect("ztcl::wasm call $w spin", "!compute limit reached");
 }
 
+var limit_clock_us: i64 = 0;
+
+/// A clock for the time limits: each look is 10 ms later.
+fn limitClock(_: ?*anyopaque) i64 {
+    limit_clock_us += 10_000;
+    return limit_clock_us;
+}
+
+/// The units that `it` and its chain can still spend.
+fn unitsLeft(it: *tcl.Interp) u64 {
+    return it.compute_limit + it.lim_hold;
+}
+
+test "ztcl::wasm: a limit of the interpreter stops a module at the limit, and not before (time, commands, and -limit)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.compute_limit = 1_000_000_000;
+    limit_clock_us = 0;
+    it.hosts.clock = .{ .now = limitClock };
+    const Case = struct { []const u8, []const u8 };
+    const in_child = "interp create c; c eval {" ++ setup ++ "}; list";
+    const spin = "list [catch {c eval {ztcl::wasm call $w spin}} m o] $m [dict get $o -errorcode]";
+    const cases = [_]Case{
+        .{ in_child, "" },
+        // A time limit far away: a module that works for long ends well. It
+        // stopped with "compute limit reached" after the first hundred units.
+        .{ "c eval {proc job {} {global w; set n 0; for {set i 0} {$i < 20} {incr i} {incr n [ztcl::wasm call $w sum 0 60000]}; set n}}; set want [c eval job]; expr {$want != 0}", "1" },
+        .{ "c limit time -seconds 100000; expr {[c eval job] == $want}", "1" },
+        // Only a time limit, and a module that never ends: the time stops it.
+        .{ "c limit time -seconds [expr {[clock seconds] + 2}]; " ++ spin, "1 {time limit exceeded} {TCL LIMIT TIME}" },
+        .{ "c limit time -seconds {}; c eval {ztcl::wasm call $w div 6 3}", "2" },
+        // Only a command limit.
+        .{ "c limit commands -value [expr {[c eval {info cmdcount}] + 5000}]; " ++ spin, "1 {command count limit exceeded} {TCL LIMIT COMMANDS}" },
+        .{ "c limit commands -value {}; c eval {ztcl::wasm call $w div 6 3}", "2" },
+        // Both, and the time comes first.
+        .{ "c limit time -seconds [expr {[clock seconds] + 2}]; list [catch {c eval {ztcl::wasm call $w spin -limit 100000000}} m o] $m [dict get $o -errorcode]", "1 {time limit exceeded} {TCL LIMIT TIME}" },
+        // Both, and -limit comes first: the child can catch that one, and goes on.
+        .{ "c limit time -seconds 100000; c eval {list [catch {ztcl::wasm call $w spin -limit 1000} m o] $m [dict get $o -errorcode] [ztcl::wasm call $w div 6 3]}", "1 {wasm trap: compute limit reached} {ZTCL WASM LIMIT} 2" },
+    };
+    for (cases) |c| {
+        errdefer std.debug.print("script: {s}\n", .{c[0]});
+        const out = if (it.eval(c[0])) |v| try it.str(v) else |e| blk: {
+            if (e != error.TclError) return e;
+            break :blk try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)});
+        };
+        try std.testing.expectEqualStrings(c[1], out);
+    }
+    // A -limit above the part of the units that a time limit gives out at a
+    // time: the call stops at its limit, and takes no more units than that.
+    const before = unitsLeft(&it);
+    _ = try it.eval("c eval {catch {ztcl::wasm call $w spin -limit 50000}}");
+    const used = before - unitsLeft(&it);
+    try std.testing.expect(used >= 50_000);
+    try std.testing.expect(used < 50_500);
+}
+
 // (module
 //   (tag $e (param i32))
 //   (tag $f)
