@@ -100,6 +100,8 @@ At the connection limit, a new client takes the place of the oldest idle or slow
 
 The log goes to standard error, or to the file of `--log`. Each request has one line with tabs between the fields: the time, the address of the client, the method, the path, the status, the compute units, the bytes of the body, the milliseconds, and the reason. The path has no query. The lines of `puts` follow with `  | `, and the cause of a failure with `  ! `. The log has no headers and no body of a request, but an error message of your script can have a part of them.
 
+When a handler fails, the log shows the commands that the handler ran. Do not evaluate a list with the headers in it, such as `uplevel #0 [list sub $headers]`: when that call fails, its first 150 characters stand in the log, and a password can be in them.
+
 ## The end
 
 SIGTERM and SIGINT end the server. It takes no new connection, lets each complete request finish, and exits with 0. A second signal ends it at once.
