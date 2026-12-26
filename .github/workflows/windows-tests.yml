@@ -20,19 +20,31 @@ jobs:
       fail-fast: false
       matrix:
         args:
-          - --shard=5/10 --part=0
-          - --shard=5/10 --part=1
-          - --shard=5/10 --part=2
-          - --shard=5/10 --part=3
-          - --shard=5/10 --part=4
-          - --shard=5/10 --part=5
-          - --shard=5/10 --part=6
-          - --shard=5/10 --part=7
-          - --shard=5/10 --part=8
-          - --shard=5/10 --part=9
-          - --filter=isolate_windows_tests
-          - --filter=vm_tests
-          - --filter=audio.cmd_test
+          - --shard=5/10 --part=0 --one=0
+          - --shard=5/10 --part=0 --one=1
+          - --shard=5/10 --part=0 --one=2
+          - --shard=5/10 --part=0 --one=3
+          - --shard=5/10 --part=0 --one=4
+          - --shard=5/10 --part=0 --one=5
+          - --shard=5/10 --part=0 --one=6
+          - --shard=5/10 --part=0 --one=7
+          - --shard=5/10 --part=0 --one=8
+          - --shard=5/10 --part=0 --one=9
+          - --shard=5/10 --part=0 --one=10
+          - --shard=5/10 --part=0 --one=11
+          - --shard=5/10 --part=0 --one=12
+          - --shard=5/10 --part=0 --one=13
+          - --shard=5/10 --part=0 --one=14
+          - --shard=5/10 --part=0 --one=15
+          - --shard=5/10 --part=0 --one=16
+          - --shard=5/10 --part=0 --one=17
+          - --shard=5/10 --part=0 --one=18
+          - --shard=5/10 --part=0 --one=19
+          - --shard=5/10 --part=0 --one=20
+          - --shard=5/10 --part=0 --one=21
+          - --shard=5/10 --part=0 --one=22
+          - --shard=5/10 --part=0 --one=23
+          - --shard=5/10 --part=0 --one=24
     defaults:
       run:
         shell: bash

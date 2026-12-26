@@ -62,6 +62,9 @@ var filter: ?[]const u8 = null;
 /// With `--part=P`, only the tenth P of the tests of the shard.
 var part: ?u32 = null;
 
+/// With `--one=I`, only the test I of the part.
+var single: ?u32 = null;
+
 /// The root file of `--list=ROOT`.
 var list_root: ?[]const u8 = null;
 
@@ -85,6 +88,8 @@ pub fn main(init: std.process.Init.Minimal) void {
             k = std.fmt.parseUnsigned(u32, v[0..slash], 10) catch @panic("bad --shard");
             n = std.fmt.parseUnsigned(u32, v[slash + 1 ..], 10) catch @panic("bad --shard");
             if (n == 0 or k >= n) @panic("bad --shard: K must be below N");
+        } else if (std.mem.startsWith(u8, arg, "--one=")) {
+            single = std.fmt.parseUnsigned(u32, arg["--one=".len..], 10) catch @panic("bad --one");
         } else if (std.mem.startsWith(u8, arg, "--part=")) {
             part = std.fmt.parseUnsigned(u32, arg["--part=".len..], 10) catch @panic("bad --part");
         } else if (std.mem.startsWith(u8, arg, "--cache-dir")) {
@@ -95,6 +100,11 @@ pub fn main(init: std.process.Init.Minimal) void {
     }
     shard = split(std.heap.page_allocator, k, n) catch @panic("out of memory");
     if (part) |p| shard = shard[shard.len * p / 10 .. shard.len * (p + 1) / 10];
+    if (single) |i| {
+        // The names of all, so that a log of a green test names the red one too.
+        for (shard, 0..) |s, j| std.debug.print("one {d}: {s}\n", .{ j, builtin.test_functions[s].name });
+        shard = if (i < shard.len) shard[i..][0..1] else &.{};
+    }
     if (list_root) |root| {
         printNames(root) catch @panic("cannot write the names of the tests");
         return;
