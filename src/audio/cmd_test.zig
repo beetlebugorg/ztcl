@@ -227,7 +227,7 @@ test "audio engine: the errors" {
     try expectError(&it, "ztcl::audio load -wave sine", "no audio device: use ztcl::audio configure -device", "ZTCL AUDIO DEVICE");
     try expectError(&it, "ztcl::audio configure -device default", "the audio device is not available on this platform", "ZTCL AUDIO UNAVAILABLE");
     try expectError(&it, "ztcl::audio configure -device loud", "bad device \"loud\": must be default, none, or offline", "NONE");
-    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, -schedule, or -voices", "NONE");
+    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -audible, -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, -schedule, or -voices", "NONE");
     _ = try it.eval("ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine]");
     try expectError(&it, "ztcl::audio play sound9", "sound \"sound9\" doesn't exist", "TCL LOOKUP AUDIO sound9");
     try expectError(&it, "ztcl::audio cget voice7 -gain", "voice \"voice7\" doesn't exist", "TCL LOOKUP AUDIO voice7");
@@ -587,6 +587,8 @@ const FakeOutput = struct {
     may_resume: bool = true,
     /// The buffers that the output lost (`Host.audio_late`).
     late: u32 = 0,
+    /// What `Host.audio_audible` gives for the category `alarm`.
+    alarm_audible: device.Audible = .yes,
     title: [32]u8 = undefined,
     title_len: usize = 0,
     duration: f64 = 0,
@@ -630,6 +632,12 @@ const FakeOutput = struct {
         return true;
     }
 
+    fn audibleOf(ctx: ?*anyopaque, c: device.AudioCategory) device.Audible {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        // As a phone with the volume of alarms at zero.
+        return if (c == .alarm) f.alarm_audible else .yes;
+    }
+
     fn category(ctx: ?*anyopaque, c: device.AudioCategory) void {
         const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
         f.categories[f.ncategories] = c;
@@ -637,7 +645,7 @@ const FakeOutput = struct {
     }
 
     fn table(f: *FakeOutput) device.Host {
-        return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying, .audio_category = FakeOutput.category, .audio_late = FakeOutput.lateOf };
+        return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying, .audio_category = FakeOutput.category, .audio_audible = FakeOutput.audibleOf, .audio_late = FakeOutput.lateOf };
     }
 
     fn lateOf(ctx: ?*anyopaque) u32 {
@@ -927,6 +935,25 @@ test "audio engine: -category alarm goes to the host before the output opens (#2
     try expectEval(&it, "ztcl::audio configure -category alarm -device default; ztcl::audio cget -category", "alarm");
     try std.testing.expect(f.ncategories >= 1);
     try std.testing.expectEqual(device.AudioCategory.alarm, f.categories[0]);
+}
+
+test "audio engine: cget -audible gives what the host says for the category, and unknown with no host (#2669)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // No host: nobody can tell. It needs no engine.
+    try expectEval(&it, "ztcl::audio cget -audible", "unknown");
+    var f: FakeOutput = .{ .alarm_audible = .no };
+    it.hosts.device = f.table();
+    // The volume of alarms is at zero, and that of the music is not.
+    try expectEval(&it, "ztcl::audio cget -audible", "1");
+    try expectEval(&it, "ztcl::audio configure -category alarm -device default; ztcl::audio cget -audible", "0");
+    f.alarm_audible = .unknown;
+    try expectEval(&it, "ztcl::audio cget -audible", "unknown");
+    f.alarm_audible = .yes;
+    try expectEval(&it, "ztcl::audio cget -audible", "1");
+    try expectEval(&it, "lindex [ztcl::audio configure] 0", "-audible");
+    try expectError(&it, "ztcl::audio configure -audible 1", "option \"-audible\" is read-only", "NONE");
 }
 
 test "audio engine: -nowplaying gives the lock screen a title and a duration" {

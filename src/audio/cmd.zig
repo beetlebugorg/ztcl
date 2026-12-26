@@ -345,9 +345,18 @@ fn engineOption(it: *Interp, s: *State, name: []const u8) Error!Value {
     if (eql(u8, name, "-interruption")) return .{ .str = @tagName(s.interruption) };
     if (eql(u8, name, "-nowplaying")) return .{ .str = s.nowplaying };
     if (eql(u8, name, "-category")) return .{ .str = @tagName(s.category) };
+    if (eql(u8, name, "-audible")) {
+        // Only the host knows the volume of the system and its modes.
+        const f = (if (it.hosts.device) |h| h.audio_audible else null) orelse return .{ .str = "unknown" };
+        return switch (f(it.hosts.device.?.ctx, s.category)) {
+            .no => .{ .int = 0 },
+            .yes => .{ .int = 1 },
+            .unknown => .{ .str = "unknown" },
+        };
+    }
     if (eql(u8, name, "-voices")) return .{ .int = s.nvoices };
     if (eql(u8, name, "-schedule")) return .{ .int = s.schedule };
-    return it.fail("bad option \"{s}\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, -schedule, or -voices", .{name});
+    return it.fail("bad option \"{s}\": must be -audible, -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, -schedule, or -voices", .{name});
 }
 
 /// The render lead in ms: the time from a frame in `render` to the ear.
@@ -358,7 +367,7 @@ fn leadMs(s: *const State) u32 {
     return s.route_lead orelse s.info.latency_ms;
 }
 
-const engine_options = [_][]const u8{ "-category", "-command", "-device", "-interruption", "-latency", "-lead", "-nowplaying", "-rate", "-schedule", "-voices" };
+const engine_options = [_][]const u8{ "-audible", "-category", "-command", "-device", "-interruption", "-latency", "-lead", "-nowplaying", "-rate", "-schedule", "-voices" };
 
 /// The dict of `-nowplaying`: the keys `title`, `artist`, `album`, and
 /// `duration` in seconds. The strings stay in the dict of the script.
@@ -435,8 +444,8 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             if (n < waiting) return it.failCode("ZTCL AUDIO BUSY", "can't make the schedule {d}: {d} notes wait", .{ n, waiting });
             s.schedule = @intCast(n);
             if (s.schedule_cap != 0) if (s.engine) |e| try sizeSchedule(it, s, e);
-        } else if (std.mem.eql(u8, name, "-lead")) {
-            return it.fail("option \"-lead\" is read-only", .{});
+        } else if (std.mem.eql(u8, name, "-lead") or std.mem.eql(u8, name, "-audible")) {
+            return it.fail("option \"{s}\" is read-only", .{name});
         } else _ = try engineOption(it, s, name);
     }
     if (rate != s.rate and s.sounds.count() > 0) return it.failCode("ZTCL AUDIO BUSY", "can't change -rate with sounds loaded: unload them first", .{});
