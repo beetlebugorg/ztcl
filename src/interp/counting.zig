@@ -298,7 +298,11 @@ pub const Counting = struct {
 
     fn resize(ctx: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, ra: usize) bool {
         const c: *Counting = @ptrCast(@alignCast(ctx));
-        if (new_len > memory.len and !c.fitsGrowth(new_len)) return false;
+        // An arena grows its last block with `resize`, or takes a larger new
+        // one. A growth in place works only when the next addresses are free,
+        // so the count, and the step of the limit, changed with the addresses.
+        // A list grows with `remap`, or copies: its count is the same in both.
+        if (new_len > memory.len) return false;
         if (!c.child.rawResize(memory, alignment, new_len, ra)) return false;
         c.used = c.used - memory.len + new_len;
         c.sync();

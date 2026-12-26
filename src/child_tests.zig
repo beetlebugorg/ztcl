@@ -1306,3 +1306,16 @@ test "an alias and an event read a number in the release of the interpreter that
         }
     }
 }
+
+test "no block of the counter grows in place, so the count of an arena is the same at each address" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const a = it.counter.allocator();
+    const used = it.counter.used;
+    const mem = try a.alignedAlloc(u8, .@"16", 288);
+    defer a.free(mem);
+    // The test allocator has room up to 512 bytes, and the counter still refuses.
+    try t.expect(!a.rawResize(mem, .@"16", 432, @returnAddress()));
+    try t.expectEqual(used + 288, it.counter.used);
+}
