@@ -50,6 +50,16 @@ set code [catch {
     file delete $tmp/src/win.zig
     want "a row with no file" 1 "FAIL dead-tests.tsv: src/win.zig matches no file with a test"
     put src/win.zig "test \"windows only\" {\n}\n"
+    # A reason of systems and processors excuses only the other hosts.
+    set os [string map {Darwin macOS {Windows NT} Windows} $tcl_platform(os)]
+    set cpu [string map {x86_64 x86-64 amd64 x86-64 aarch64 arm64} $tcl_platform(machine)]
+    set far [expr {$os eq "Windows" ? "macOS" : "Windows"}]
+    set farcpu [expr {$cpu eq "arm64" ? "x86-64" : "arm64"}]
+    foreach {reason code} [list $far 0 $farcpu 0 "$os $farcpu" 0 "$far, $os $farcpu" 0 "the module x" 0 "$os only with x" 0 \
+        $os 1 $cpu 1 "$os $cpu" 1 "$far, $os" 1 "$far $cpu, $os $cpu" 1] {
+        put tools/build/dead-tests.tsv "src/win.zig\t$reason\n"
+        want "the reason \"$reason\"" $code [expr {$code ? "FAIL src/win.zig: no test program runs" : "each other one has a reason"}]
+    }
     put tools/build/dead-tests.tsv "src/win.zig\n"
     want "a row with no reason" 1 "FAIL dead-tests.tsv: no reason for src/win.zig"
 } message]
