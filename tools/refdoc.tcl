@@ -53,6 +53,9 @@
 # The check gives the examples data folders of their own with env too:
 #   zig-out/bin/ztk --headless --allow interp,exec,env tools/refdoc.tcl check zig-out/bin/ztk
 
+# nameorder: the order of each list of commands.
+source [file join [file dirname [file normalize [info script]]] docs name-order.tcl]
+
 namespace eval refdoc {
     variable root [file dirname [file dirname [file normalize [info script]]]]
     variable folder [file join $root docs reference]
@@ -375,13 +378,17 @@ proc refdoc::loadall {{only {}}} {
     if {[llength $problems]} { error [join $problems "\n"] }
     set areas [dict get [settings] areas]
     set keyed {}
-    foreach e $entries {
+    foreach e [nameorder [concat {*}[lmap e $entries { list [get $e name] $e }]]] {
         set a [lsearch -exact $areas [get $e area]]
-        lappend keyed [list [expr {$a < 0 ? [llength $areas] : $a}] [get $e file] $e]
+        lappend keyed [list [expr {$a < 0 ? [llength $areas] : $a}] $e]
     }
-    set out {}
-    foreach k [lsort -index 0 -integer [lsort -index 1 $keyed]] { lappend out [lindex $k 2] }
-    return $out
+    return [lmap k [lsort -index 0 -integer $keyed] { lindex $k 1 }]
+}
+
+# The subcommands of an entry in the order of the lists of the site. The
+# file keeps its own order, because its examples run in that order.
+proc refdoc::subs {e} {
+    return [nameorder [concat {*}[lmap s [get $e subs] { list [get $s name] $s }]]]
 }
 
 # ---------------------------------------------------------------------------
@@ -1111,7 +1118,7 @@ proc refdoc::pages {} {
     foreach e [loadall] {
         set top "$prefix[slug [get $e name]]/"
         set kind [get $e kind command]
-        foreach t [list $e {*}[get $e subs]] {
+        foreach t [list $e {*}[subs $e]] {
             set sub [expr {$t ne $e}]
             set page [expr {$sub ? "$top[slug [get $t name]]/" : $top}]
             set title [shown [get $t full]]
@@ -1131,7 +1138,7 @@ proc refdoc::pages {} {
                 "<h2 id=\"description\">Description</h2>" [blocks [get $t description]]]
             if {!$sub && [llength [get $e subs]]} {
                 set rows {}
-                foreach x [get $e subs] {
+                foreach x [subs $e] {
                     set tg [etag $x]
                     append rows "<tr><td><a href=\"[slug [get $x name]]/\"><code>[esc [shown [get $x full]]]</code></a></td><td>[inline [get $x summary]][expr {$tg eq "" ? "" : " $tg"}]</td></tr>"
                 }
@@ -1190,7 +1197,7 @@ proc refdoc::legacy {} {
     set out {}
     foreach e [loadall] {
         set subs {}
-        foreach s [get $e subs] {
+        foreach s [subs $e] {
             set tail [expr {[has $s tcl] ? " Tcl [get $s tcl] only." : ""}]
             set first [split [lindex [get $s synopsis] 0]]
             foreach syn [get $s synopsis] {
@@ -1484,6 +1491,15 @@ proc refdoc::selftest {} {
         puts "ok a file of declarations loads"
     }
     file delete $path
+    # The order of the lists of commands (tools/docs/name-order.tcl).
+    set want {string string::is String::x ztcl::wasm ztcl::wasm::host ztcl::Watch}
+    set got [nameorder [concat {*}[lmap n [lreverse $want] { list $n $n }]]]
+    if {$got eq $want} {
+        puts "ok the order of the names"
+    } else {
+        puts "FAIL the order of the names: $got"
+        incr fails
+    }
     return [expr {$fails ? 1 : 0}]
 }
 
@@ -1513,7 +1529,7 @@ proc refdoc::extension_rows {} {
     set rows "| Item | Since | What it does |\n|---|---|---|\n"
     set n 0
     foreach e [loadall] {
-        foreach t [list $e {*}[get $e subs]] {
+        foreach t [list $e {*}[subs $e]] {
             set url $site[slug [get $e name]]/
             if {$t ne $e} { append url [slug [get $t name]]/ }
             if {[has $t ztcl]} {
@@ -1537,7 +1553,7 @@ proc refdoc::table_rows {e n} {
     set site [dict get [settings] site][dict get [settings] prefix]
     set rows "| Command | Description |\n|---|---|\n"
     # A command with no subcommand has one row: the command.
-    set items [get $e subs]
+    set items [subs $e]
     if {![llength $items]} { set items [list $e] }
     foreach t $items {
         set syn [lmap l [get $t synopsis] { string cat "`" [string map {| \\|} $l] "`" }]

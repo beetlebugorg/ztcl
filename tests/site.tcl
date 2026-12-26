@@ -6,6 +6,14 @@
 # the escaped form `&lt;!--` in the HTML. The check reads each page
 # except llms-full.txt, which has the Markdown on purpose.
 #
+# It checks the order of each list of commands (ztcl#1383): the A to Z
+# list of reference/, the groups of reference/, the menu, the tables of
+# subcommands, and the command tables of the pages of the modules. The
+# names compare with no case, and a name comes before a longer name that
+# starts with it. The A to Z list has each name of the entries of
+# docs/reference/ one time, and tools/docs/ref-coverage.tcl checks that
+# each registered command has an entry.
+#
 # It checks that the sub-bar of each page has the links of
 # docs/site/kit/links.tsv, in order. ztk has the same file.
 #
@@ -107,6 +115,85 @@ if {!$barred} {
     finish 1
 }
 puts "ok: the sub-bar of $barred pages has the links of docs/site/kit/links.tsv"
+
+# ---- The order of the lists of commands ----
+
+# The first pair of neighbors of NAMES with a wrong order, or "".
+proc disorder {names} {
+    foreach a [lrange $names 0 end-1] b [lrange $names 1 end] {
+        if {$b ne "" && [string compare -nocase $a $b] > 0} {return "$a before $b"}
+    }
+    return ""
+}
+# The text of each match of the first group of RE in HTML.
+proc texts {re html} {
+    lmap {- t} [regexp -all -inline $re $html] {string map {&lt; < &gt; > &quot; \" &#39; ' &amp; &} $t}
+}
+proc orderFail {msg} {
+    puts "FAIL: the order of the commands: $msg"
+    finish 1
+}
+set index [run::readBinary $site/reference/index.html]
+if {![regexp {<section class="ref-az">.*?</section>} $index az]} {orderFail "reference/ has no list from A to Z"}
+# A long name can break after "::".
+set az [string map {<wbr> {}} $az]
+set names [texts {<li><a href="[^"]*"><code>([^<]*)</code></a></li>} $az]
+if {[set d [disorder $names]] ne ""} {orderFail "the list from A to Z has $d"}
+# Each name of the entries is in the list one time, and nothing else is.
+source $root/tools/docs/reference.tcl
+set want {}
+foreach e [reference::parse] {lappend want {*}[reference::names $e]}
+if {[lsort $names] ne [lsort -unique $want]} {
+    set lost [lmap n [lsort -unique $want] {if {$n in $names} continue; set n}]
+    set twice [lmap n [lsort -unique $names] {if {[llength [lsearch -all -exact $names $n]] < 2} continue; set n}]
+    set extra [lmap n [lsort -unique $names] {if {$n in $want} continue; set n}]
+    orderFail "the list from A to Z has not: $lost; two times: $twice; with no entry: $extra"
+}
+# Each link of the list opens a page, and each letter jumps to its names.
+foreach href [lsort -unique [texts {<li><a href="([^"]*)">} $az]] {
+    if {![file isfile $site/reference/${href}index.html]} {orderFail "a link of the list from A to Z has no page: $href"}
+}
+regexp {<nav class="ref-letters".*?</nav>} $az letters
+set jumps [texts {<a href="#az-([^"]*)">} $letters]
+if {$jumps ne [lsort -unique [lmap n $names {string tolower [string index $n 0]}]]
+        || $jumps ne [texts {<h3 id="az-([^"]*)">} $az]} {orderFail "the letters of the list are $jumps"}
+set lists 1
+# The first quantifier of an expression decides if the match is short.
+foreach {- id rows} [regexp -all -inline {<section class="ref-area"><h2 id="([^"]*?)">.*?<ul class="ref-list">(.*?)</ul>} $index] {
+    incr lists
+    if {[set d [disorder [texts {<a href="[^"]*"><code>([^<]*)</code>} $rows]]] ne ""} {orderFail "the group $id of reference/ has $d"}
+}
+if {$lists < 2} {orderFail "reference/ has no groups"}
+# The menu: data-az is the place of a command from A to Z.
+set rail [lsort -integer -index 0 [lmap {- az rest title} [regexp -all -inline {<a class="cmd" href="[^"]*" data-az="(\d+)"([^>]*)>([^<]*)</a>} \
+    [regsub -all {<a class="cmd" href="([^"]*)" title="([^"]*)" data-az="(\d+)"[^>]*>[^<]*</a>} $index {<a class="cmd" href="\1" data-az="\3">\2</a>}]] {list $az $title}]]
+if {[llength $rail] != [llength [reference::parse]]} {orderFail "the menu has [llength $rail] commands"}
+if {[set d [disorder [lmap r $rail {lindex $r 1}]]] ne ""} {orderFail "the menu from A to Z has $d"}
+# The parts of the group Modules of the menu: the pages of the modules.
+foreach {- ul} [regexp -all -inline {<p class="part">[^<]*?</p>\s*<ul>(.*?)</ul>} $index] {
+    set mods [texts {<a href="\.\./modules/[^"]*"[^>]*>([^<]*)</a>} $ul]
+    if {![llength $mods]} continue
+    incr lists
+    if {[set d [disorder $mods]] ne ""} {orderFail "the modules of the menu have $d"}
+}
+# The commands of each table of subcommands, and of the pages of modules.
+foreach p $pages {
+    set html [run::readBinary $p]
+    set rel [string range $p [string length $site/] end]
+    foreach {- rows} [regexp -all -inline {<table class="ref-subs">(.*?)</table>} $html] {
+        incr lists
+        if {[set d [disorder [texts {<td><a href="[^"]*"><code>([^<]*)</code>} $rows]]] ne ""} {orderFail "$rel has $d"}
+    }
+    if {![string match modules/* $rel]} continue
+    foreach {- rows} [regexp -all -inline {<table[^>]*?>(.*?)</table>} $html] {
+        # A row of a generated table links to the page of its command.
+        set subs [texts {<tr>\s*<td[^>]*><a href="[^"]*/reference/[^"/]*/([^"/]+)/">} $rows]
+        if {[llength $subs] < 2} continue
+        incr lists
+        if {[set d [disorder $subs]] ne ""} {orderFail "$rel has $d"}
+    }
+}
+puts "ok: $lists lists of commands are in order, and the list from A to Z has [llength $names] names"
 
 # ---- The pages in a browser ----
 
