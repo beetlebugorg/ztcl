@@ -502,11 +502,14 @@ lassign [dev lander once t] rc out
 set fz [file join $tmp work freeze-t]
 check "github red: a freeze file" [expr {[file exists $fz] && [string match "*(lander,*" [read [set fh [open $fz]]][close $fh]]}] 1
 check "github red: the branch waits" [onMain changes/d.md] 0
+# On Windows an empty value removes the variable: then the lander asks
+# GitHub, and a repository of this test has no name there, so the answer
+# is the same empty one.
 set env(DEV_LAST_FAILS) ""
 passes
 check "github green: the freeze goes" [file exists $fz] 0
 check "github green: the branch lands" [onMain changes/d.md] 1
-unset env(DEV_LAST_FAILS)
+unset -nocomplain env(DEV_LAST_FAILS)
 
 # 4. A repository with no workflow Docs needs no Docs proof: a change of
 # README.md lands.
@@ -635,7 +638,9 @@ foreach r $rows { set v [split $r \t]; dict set byName [lindex $v 3] $v }
 set good [dict get $byName land/led-good]
 check "ledger: good ref, issue and numbers" [lrange $good 4 5] {31 claude-x-1}
 check "ledger: good ref, calls and tokens" [lrange $good 7 8] {12 3400}
-check "ledger: good ref, the wall time" [expr {[lindex $good 6] >= 3600 && [lindex $good 6] < 3700}] 1
+# The time from the start to the land: an hour and the time of the
+# passes: about 140 s on Windows.
+check "ledger: good ref, the wall time" [expr {[lindex $good 6] >= 3600 && [lindex $good 6] < 4200}] 1
 check "ledger: bad ref, empty fields" [lrange [dict get $byName land/led-bad] 4 8] {32 {} {} {} {}}
 check "ledger: absent ref, empty fields" [lrange [dict get $byName land/led-none] 5 8] {{} {} {} {}}
 check "ledger: no host or user name" [string match *[info hostname]* [join $rows]] 0
