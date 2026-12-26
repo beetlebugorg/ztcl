@@ -55,6 +55,8 @@ pub const usage =
 
 const allowed = [_]Capability{ .clock, .package, .interp, .random, .env, .event, .file, .channels, .sqlite, .socket };
 
+const no_server = "ztcl serve: this system has no server: use Linux or macOS\n";
+
 const Setup = struct {
     net: sock.Policy,
     root: ?[]const u8,
@@ -150,6 +152,12 @@ pub fn start(io: Io, arena: Allocator, args: []const [:0]const u8, env: []const 
     var buf: [1024]u8 = undefined;
     var err: Io.File.Writer = .initStreaming(sys.stdFile(.stderr()), io, &buf);
     defer err.interface.flush() catch {};
+    // A build with one thread, such as WASI, has no server. Its `run` does
+    // not compile: the allocator needs threads, and a limit is over 32 bits.
+    if (comptime @import("builtin").single_threaded) {
+        try err.interface.writeAll(no_server);
+        return 1;
+    }
     const words = try arena.alloc([]const u8, args.len);
     for (args, words) |w, *d| d.* = w;
     return run(io, std.heap.smp_allocator, arena, words, env, &err.interface);
@@ -208,7 +216,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const []const u8, env: 
     const files = @backingInt(Capability.file) | @backingInt(Capability.channels);
     if (o.caps & files != 0 and setup.root == null) return wrong(err, "file and channels need --root DIR", .{});
     if (comptime !serve.supported) {
-        try err.writeAll("ztcl serve: this system has no server: use Linux or macOS\n");
+        try err.writeAll(no_server);
         return 1;
     }
     o.net = setup.net;
