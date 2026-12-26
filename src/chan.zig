@@ -2502,6 +2502,13 @@ fn partialTail(raw: []const u8) usize {
 const CharSpan = struct { end: usize, chars: usize, more: bool };
 
 fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan {
+    // A binary channel has one character per byte unless the line
+    // translation can join CR and LF. The CR mode changes one byte to
+    // one byte, so the count stays the same there too.
+    if (c.binary and c.input != .auto and c.input != .crlf) {
+        const count = @min(n, raw.len);
+        return .{ .end = count, .chars = count, .more = false };
+    }
     var i: usize = 0;
     var k: usize = 0;
     while (i < raw.len and k < n) : (k += 1) {
@@ -2530,6 +2537,27 @@ fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan
         i += if (one) len else 1;
     }
     return .{ .end = i, .chars = k, .more = false };
+}
+
+test "binary reads count bytes except where line translation joins CR LF" {
+    const t = std.testing;
+    var channel: Channel = .{ .name = "test", .fd = -1, .readable = true, .writable = false, .binary = true };
+    const b = "\x00\xff\xc3\xa9\r\n\r";
+    for ([_]Translation{ .lf, .cr, .binary }) |mode| {
+        channel.input = mode;
+        for (0..b.len + 2) |n| {
+            const k = @min(n, b.len);
+            try t.expectEqual(CharSpan{ .end = k, .chars = k, .more = false }, charSpan(&channel, b, n, false));
+        }
+    }
+    for ([_]Translation{ .auto, .crlf }) |mode| {
+        channel.input = mode;
+        try t.expectEqual(CharSpan{ .end = 6, .chars = 5, .more = true }, charSpan(&channel, b, 6, false));
+        try t.expectEqual(CharSpan{ .end = 7, .chars = 6, .more = false }, charSpan(&channel, b, 6, true));
+    }
+    channel.binary = false;
+    channel.input = .lf;
+    try t.expectEqual(CharSpan{ .end = 4, .chars = 3, .more = false }, charSpan(&channel, b, 3, false));
 }
 
 /// The count of bytes of `raw` before its first invalid UTF-8 sequence.
