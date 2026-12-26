@@ -1401,7 +1401,8 @@ jobs:
           restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-arm64-${{ env.ZIG_VERSION }}-
       - name: Build and test
         run: |
-          ulimit -v 6000000
+          # On ARM the test program goes through LLVM, which needs more than 6 GB.
+          ulimit -v 12000000
           zig build
           zig build jit-probe
           zig build test
@@ -1428,7 +1429,7 @@ jobs:
         env:
           FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '120' || '900' }}
         run: |
-          ulimit -v 6000000
+          ulimit -v 12000000
           for f in tests/jit/replay/*.tcl; do zig build jit-fuzz -- --replay "$f"; done
           zig build jit-fuzz -- --seconds "$FUZZ_SECONDS" --mem-runs 4
           zig build jit-fuzz -- --seconds "$FUZZ_SECONDS" --mem-runs 4 --tier2
@@ -1443,7 +1444,7 @@ jobs:
           WASM_TOOLS_SHA256: "6f19389a69e21c7dbd2a4e7ae72f807dc999988b48782c706c4102bad3e44487"
           SPEC_COMMIT: "fffc6e12fa454e475455a7b58d3b5dc343980c10"
         run: |
-          ulimit -v 6000000
+          ulimit -v 12000000
           name=wasm-tools-$WASM_TOOLS_VERSION-aarch64-linux
           curl -sSfLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/$name.tar.gz"
           echo "$WASM_TOOLS_SHA256  $name.tar.gz" | sha256sum -c -
