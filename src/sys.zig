@@ -356,6 +356,7 @@ const is_wasi = builtin.os.tag == .wasi;
 /// A system with no files and no sockets of its own: only the
 /// descriptors of `memfs.zig` work, and each other call fails.
 const is_free = builtin.os.tag == .freestanding;
+const is_mac = builtin.os.tag == .macos;
 /// TclOS on the Pi: freestanding on aarch64. Its embedder gives the
 /// network through `network_service` (the TCP of the board).
 pub const network_service_build = is_free and builtin.cpu.arch == .aarch64;
@@ -652,6 +653,19 @@ pub fn resetPipeSignal() void {
     var act: os.Sigaction = .{ .handler = .{ .handler = os.SIG.DFL }, .mask = std.mem.zeroes(os.sigset_t), .flags = 0 };
     _ = os.sigaction(os.SIG.PIPE, &act, null);
 }
+
+/// The same for a child that macOS starts with `posix_spawn`: the signal
+/// goes into `attr`, and `flags` of the caller needs `spawn_setsigdef`.
+pub fn resetPipeSignalIn(attr: *std.c.posix_spawnattr_t) bool {
+    if (comptime !is_mac) return true;
+    var set: std.c.sigset_t = std.mem.zeroes(std.c.sigset_t);
+    _ = std.c.sigaddset(&set, .PIPE);
+    return posix_spawnattr_setsigdefault(attr, &set) == 0;
+}
+
+/// POSIX_SPAWN_SETSIGDEF of `sys/spawn.h`.
+pub const spawn_setsigdef: c_short = 0x0004;
+extern "c" fn posix_spawnattr_setsigdefault(attr: *std.c.posix_spawnattr_t, set: *const std.c.sigset_t) c_int;
 
 pub const Want = struct {
     fd: Fd,

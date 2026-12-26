@@ -426,7 +426,8 @@ fn spawnMac(path: [:0]const u8, argv: [*:null]const ?[*:0]const u8, envp: [*:nul
         const rc = c.posix_spawn_file_actions_addfchdir_np(&actions, cwd_fd);
         if (rc != 0) return fail(@fromBackingInt(@intCast(rc)));
     }
-    if (c.posix_spawnattr_setflags(&attr, @bitCast(set_pgroup | cloexec_default)) != 0) return fail(.INVAL);
+    if (c.posix_spawnattr_setflags(&attr, @bitCast(set_pgroup | cloexec_default | sys.spawn_setsigdef)) != 0) return fail(.INVAL);
+    if (!sys.resetPipeSignalIn(&attr)) return fail(.INVAL);
     if (posix_spawnattr_setpgroup(&attr, pgid) != 0) return fail(.INVAL);
     var pid: c.pid_t = 0;
     const rc = c.posix_spawn(&pid, path.ptr, &actions, &attr, @ptrCast(argv), @ptrCast(envp));

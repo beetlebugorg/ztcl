@@ -230,6 +230,7 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
         _ = sys.calls.dup2(s0, 1);
         _ = sys.calls.dup2(s0, 2);
         if (cwd_fd >= 0) _ = linux.fchdir(cwd_fd);
+        sys.resetPipeSignal();
         msg = @backingInt(linux.errno(linux.execve(prog.ptr, av.ptr, envp.ptr)));
         _ = linux.write(report[1], std.mem.asBytes(&msg), 4);
         linux.exit(127);
