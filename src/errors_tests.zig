@@ -56,6 +56,7 @@ test "a script file with CR LF line ends: a backslash at the end of a line joins
     try it.init(std.testing.allocator);
     defer it.deinit();
     try std.testing.expectEqualStrings("2 3", try it.str(try it.evalFile("set x [list a \\\r\n b]\r\nset y \"p\rq\"\r\nlist [llength $x] [string length $y]\r\n")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.evalFile("set x 1\n\x1aset x 2\n")));
     try std.testing.expectEqualStrings("a\nb", try tcl.Interp.scriptLines(std.testing.allocator, "a\nb"));
 }
 

@@ -50,7 +50,9 @@ pub fn eval(it: *Interp, text: []const u8) Error!Value {
 /// body of `for`, `while`, or `if` there has the context lines of
 /// that command in its trace.
 pub fn evalFile(it: *Interp, text: []const u8) Error!Value {
-    const s = try it.compile(try it.alloc().dupe(u8, try scriptLines(it.alloc(), text)));
+    // The ^Z character ends a script, as in `source`.
+    const end = std.mem.indexOfScalar(u8, text, 0x1a) orelse text.len;
+    const s = try it.compile(try it.alloc().dupe(u8, try scriptLines(it.alloc(), text[0..end])));
     markFile(s);
     it.err.file_line = 0;
     return it.evalTop(s);
