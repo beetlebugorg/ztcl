@@ -203,6 +203,30 @@ test "coroutine: ended coroutines keep neither a stack nor the locals of a call 
     try std.testing.expect(used[3] < used[0] + (6 << 20));
 }
 
+test "coroutine: a variable that it made keeps no value of its calls (#2679)" {
+    if (!tcl.coro.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The cells of `fill` go into the free list with a value of 20,000
+    // bytes each. The global variable takes one of them, and it stays after
+    // the coroutine. It must not name the others.
+    _ = try it.eval(
+        \\proc fill {} { foreach n {p q r} { set $n [string repeat $n 20000] }; return }
+        \\proc job {n} { fill; upvar #0 made$n v; set v 1; yield }
+        \\proc round {k} { for {set i 0} {$i < 100} {incr i} { coroutine c$k.$i job $k.$i; c$k.$i } }
+        \\round 0
+    );
+    scrubStack();
+    it.collect();
+    const before = it.memUsed();
+    _ = try it.eval("round 1; round 2");
+    scrubStack();
+    it.collect();
+    // With the fault it is 8 MB.
+    try std.testing.expect(it.memUsed() < before + 1_000_000);
+}
+
 /// A case of `checkOo`: the script, the result of Tcl 9.1, and the
 /// result of Tcl 8.6, or null when it is the same.
 const OoCase = struct { []const u8, []const u8, ?[]const u8 };
