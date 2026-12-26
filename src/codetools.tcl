@@ -1508,7 +1508,12 @@ proc ::ztcl::code::Post {url body} {
         if {$chunked} {
             set out ""
             while {1} {
-                set size [expr 0x[string trim [gets $s]]]
+                # The size comes from the network, so it must never be the text
+                # of an expression: expr runs a [command] in its text.
+                if {![regexp {^\s*([0-9A-Fa-f]{1,8})\s*(?:;.*)?$} [gets $s] -> hex]} {
+                    Fail "the model server sent a chunk with no size" LLM
+                }
+                scan $hex %llx size
                 if {$size == 0} {
                     break
                 }
