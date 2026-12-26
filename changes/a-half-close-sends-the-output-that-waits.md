@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **`close CHAN write` with `-blocking 0` sends the output that still waits.** The half close ended the write side at once and dropped what the flush had not written yet, so a peer that read slowly got only the first part, and the command gave no error. Of 7,980,007 bytes over the loopback, 3,919,467 arrived. The event loop now writes the rest and ends the side after it, as Tcl does, for a plain socket and for a TLS channel. A write after the half close fails at once, as before. A change to `-blocking 1` and a full `close` write the rest too.
