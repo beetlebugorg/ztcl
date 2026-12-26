@@ -346,6 +346,7 @@ test {
     _ = @import("edge/handler_tests.zig");
     _ = @import("edge/serve.zig");
     _ = @import("edge/serve_tests.zig");
+    _ = @import("edge/wait_tests.zig");
     _ = @import("cli/servecmd.zig");
     _ = interp;
     _ = chan;

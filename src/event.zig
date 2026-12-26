@@ -844,6 +844,32 @@ fn joined(it: *Interp, words: []const Value) Error![]const u8 {
 /// The longest part of a wait with no look at the cancel and the limit.
 const short_us = 50_000;
 
+/// The most microseconds of a wait of `it`, or 0 for no limit: the least
+/// `Interp.wait_limit` of `it` and the interpreters above it, so a child
+/// does not wait longer than its parent can.
+pub fn waitLimit(it: *const Interp) i64 {
+    var least: i64 = @max(it.wait_limit, 0);
+    var up = it.parent;
+    while (up) |p| : (up = p.parent) {
+        if (p.wait_limit > 0 and (least == 0 or p.wait_limit < least)) least = p.wait_limit;
+    }
+    return least;
+}
+
+/// The error of a cancel of `it`, or of an interpreter above it. The one
+/// above keeps its cancel, and ends when the child has ended.
+pub fn waitCancel(it: *Interp) Error!void {
+    try it.cancelPoint();
+    var up = it.parent;
+    while (up) |p| : (up = p.parent) {
+        const bits = p.cancel_flags.load(.acquire);
+        if (bits == 0) continue;
+        if (bits & Interp.cancel_bits.unwind == 0) return it.failCode("TCL CANCEL ICANCEL {eval canceled}", "eval canceled", .{});
+        it.cancel_unwinding = true;
+        return it.failCode("TCL CANCEL IUNWIND {eval unwound}", "eval unwound", .{});
+    }
+}
+
 /// A sleep under `Interp.wait_limit`: it ends at the limit or a cancel.
 fn sleepShort(it: *Interp, h: Host, us: i64) Error!void {
     var left = us;
@@ -851,7 +877,7 @@ fn sleepShort(it: *Interp, h: Host, us: i64) Error!void {
         const part = @min(left, short_us);
         h.sleep.?(h.ctx, part);
         left -= part;
-        try it.cancelPoint();
+        try waitCancel(it);
         if (left > 0) try waitCheck(it);
     }
 }
@@ -861,16 +887,43 @@ fn sleepShort(it: *Interp, h: Host, us: i64) Error!void {
 /// the system waits, and this does nothing (ztcl#1394). It needs no event
 /// clock: the time is that of the polls.
 pub fn waitFd(it: *Interp, fd: sys.Fd, write: bool) Error!void {
-    var left = it.wait_limit;
-    while (left > 0) {
-        const part = @min(left, short_us);
-        var w = [_]sys.Want{.{ .fd = fd, .read = !write, .write = write }};
-        sys.poll(it.alloc(), &w, @intCast(@divTrunc(part + 999, 1000)));
-        if (w[0].can_read or w[0].can_write) return;
-        left -= part;
-        try it.cancelPoint();
-        if (left <= 0) return waitOver(it);
+    var left = waitLimit(it);
+    return waitLeft(it, fd, write, &left);
+}
+
+/// `waitFd` with one time for more than one wait: it takes the time of the
+/// wait from `left`. With 0 in `left` it does nothing.
+pub fn waitLeft(it: *Interp, fd: sys.Fd, write: bool, left: *i64) Error!void {
+    while (left.* > 0) {
+        // Before the poll, so a peer that always has bytes stops too.
+        try waitCancel(it);
+        const part = @min(left.*, short_us);
+        if (isReady(it, fd, write, part)) return;
+        left.* -= part;
+        if (left.* <= 0) return waitOver(it);
     }
+}
+
+/// `waitFd`, and with no limit a wait of the system with no end.
+pub fn waitOn(it: *Interp, fd: sys.Fd, write: bool) Error!void {
+    if (waitLimit(it) > 0) return waitFd(it, fd, write);
+    var w = [_]sys.Want{.{ .fd = fd, .read = !write, .write = write }};
+    sys.poll(it.alloc(), &w, -1);
+}
+
+/// `waitFd` for a wait whose error nobody sees, as in a close: it takes no
+/// cancel, so the next step of the script gets it. Gives false at the end
+/// of the time.
+pub fn waitQuiet(it: *Interp, fd: sys.Fd, write: bool, us: i64) bool {
+    var left = us;
+    while (left > 0) : (left -= short_us) if (isReady(it, fd, write, @min(left, short_us))) return true;
+    return false;
+}
+
+fn isReady(it: *Interp, fd: sys.Fd, write: bool, us: i64) bool {
+    var w = [_]sys.Want{.{ .fd = fd, .read = !write, .write = write }};
+    sys.poll(it.alloc(), &w, @intCast(@divTrunc(us + 999, 1000)));
+    return w[0].can_read or w[0].can_write;
 }
 
 /// A plain sleep of `us` microseconds. Each second of it uses one step.
@@ -887,7 +940,7 @@ fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
         if (part > 0 and thread.supported and it.worker != null and !it.worker.?.is_main) {
             try thread.nap(it, @intCast(part * 1000));
         } else if (part > 0 and !@import("tape.zig").skipSleep(it)) {
-            if (it.wait_limit > 0) try sleepShort(it, h, part) else h.sleep.?(h.ctx, part);
+            if (it.wait_deadline > 0) try sleepShort(it, h, part) else h.sleep.?(h.ctx, part);
         }
         left -= part;
         if (lim != null and limit.fire(it)) try it.limitOut();
@@ -1117,8 +1170,11 @@ fn limitExceeded(it: *Interp) Error {
 /// `Interp.wait_limit`. Gives true when this call set the deadline, so
 /// it clears it at the end (`waitEnd`).
 fn waitStart(it: *Interp) Error!bool {
-    if (it.wait_limit <= 0 or it.wait_deadline != 0) return false;
-    it.wait_deadline = (try now(it)) + it.wait_limit;
+    const most = waitLimit(it);
+    if (most == 0) return false;
+    try waitCancel(it);
+    if (it.wait_deadline != 0) return false;
+    it.wait_deadline = (try now(it)) + most;
     return true;
 }
 
@@ -1131,7 +1187,7 @@ fn waitCheck(it: *Interp) Error!void {
     if (it.wait_deadline > 0 and try now(it) >= it.wait_deadline) return waitOver(it);
 }
 
-fn waitOver(it: *Interp) Error {
+pub fn waitOver(it: *Interp) Error {
     return it.failCode("TCL LIMIT WAIT", "the wait ran past the wall time limit of the embedder", .{});
 }
 

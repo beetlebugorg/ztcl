@@ -251,6 +251,11 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     it.exec_env_array = keep.exec_env_array;
     it.env_family = keep.env_family;
     it.hosts.net = keep.hosts.net;
+    it.hosts.net_ask = keep.hosts.net_ask;
+    it.hosts.net_ask_ctx = keep.hosts.net_ask_ctx;
+    it.hosts.dns_servers = keep.hosts.dns_servers;
+    it.hosts.dns_timeout_ms = keep.hosts.dns_timeout_ms;
+    it.hosts.mdns_target = keep.hosts.mdns_target;
     it.thread_limits = keep.thread_limits;
     // A meter of the embedder counts on across the reset.
     it.meter = keep.meter;

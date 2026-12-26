@@ -49,7 +49,11 @@ The interpreter resets before each request, also after an error. A variable, a p
 
 ## Capabilities
 
-A handler has no capability by default, also no `clock`. `--allow` turns on `clock`, `package`, `interp`, `random`, `env`, `event`, `file`, `channels`, and `sqlite`. A handler has no `socket` yet: a slow peer could hold a worker. `file` and `channels` need `--root DIR`, the folder of the script.
+A handler has no capability by default, also no `clock`. `--allow` turns on `clock`, `package`, `interp`, `random`, `env`, `event`, `file`, `channels`, `sqlite`, and `socket`. `file` and `channels` need `--root DIR`, the folder of the script.
+
+With `socket`, a handler opens connections that `--net` permits. The default, `loopback`, permits each service of the same machine, such as a database, so do not take the port from the request. `--net any` permits each address, for the script as for the clients.
+
+A handler that waits for a slow peer holds its worker for at most the time of `--time`. This holds for the lookup of a name, a connect, TLS, a read, and a write. The client then gets status 500, and the worker takes the next request.
 
 `--allow env` shows the script the real environment of the server, with each key and password in it. Start the server with a small environment, or do not turn `env` on.
 

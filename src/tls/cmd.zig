@@ -31,6 +31,7 @@ const mods = @import("../modules.zig");
 const chan = @import("../chan.zig");
 const sock = @import("../sock.zig");
 const sys = @import("../sys.zig");
+const event = @import("../event.zig");
 const client = @import("client.zig");
 const record = @import("record.zig");
 const roots = @import("roots.zig");
@@ -112,6 +113,11 @@ const Tls = struct {
     timeout_ms: i64 = 0,
     /// The step of the text of that error.
     what: []const u8 = "TLS handshake",
+    /// The time is that of `Interp.wait_limit`, and not of `-timeout`.
+    host_time: bool = false,
+    /// The bytes on their way end the output or answer a bad record: the
+    /// wait takes no cancel, as its error goes nowhere.
+    quiet: bool = false,
 
     fn of(f: *chan.Filter) *Tls {
         return @alignCast(@fieldParentPtr("filter", f));
@@ -128,23 +134,40 @@ const Tls = struct {
     /// Waits until `fd` can be read, or written with `out`. In the
     /// handshake with `-timeout`, the descriptor blocks, so the wait
     /// runs before each read and each write, and the time that ends
-    /// with no ready descriptor gives the error `ZTCL TLS TIMEOUT`.
+    /// with no ready descriptor gives the error `ZTCL TLS TIMEOUT`. Under
+    /// `Interp.wait_limit` each wait has an end, and a cancel ends it too.
     fn waitFd(t: *Tls, it: *Interp, fd: i32, out: bool) Error!void {
-        var w = [_]sys.Want{.{ .fd = fd, .read = !out, .write = out }};
-        const d = t.deadline orelse return sys.poll(it.alloc(), &w, -1);
+        const limited = event.waitLimit(it) > 0;
+        const d = t.deadline orelse return event.waitOn(it, fd, out);
         while (true) {
             const left = d - nowMs();
-            if (left <= 0) return it.failCode("ZTCL TLS TIMEOUT", "{s} timed out after {d} ms", .{ t.what, t.timeout_ms });
-            sys.poll(it.alloc(), &w, @intCast(@min(left, std.math.maxInt(i32))));
-            if (w[0].can_read or w[0].can_write) return;
+            if (left <= 0) return if (t.host_time)
+                event.waitOver(it)
+            else
+                it.failCode("ZTCL TLS TIMEOUT", "{s} timed out after {d} ms", .{ t.what, t.timeout_ms });
+            if (limited and !t.quiet) try event.waitCancel(it);
+            const part = @min(left, @as(i64, if (limited) 50 else std.math.maxInt(i32)));
+            if (event.waitQuiet(it, fd, out, part * 1000)) return;
         }
+    }
+
+    /// True when a wait must come before each call of the system: the
+    /// descriptor blocks, and the wait has an end.
+    fn mustWait(t: *const Tls, it: *const Interp) bool {
+        return t.deadline != null or (t.filter.blocking and event.waitLimit(it) > 0);
+    }
+
+    /// The most bytes of one write. After a wait, the system takes so many
+    /// with no wait of its own.
+    fn some(t: *const Tls, it: *const Interp, bytes: []const u8) []const u8 {
+        return if (t.mustWait(it)) bytes[0..@min(bytes.len, 4096)] else bytes;
     }
 
     fn sendAll(t: *Tls, it: *Interp, fd: i32, bytes: []const u8) Error!void {
         var at: usize = 0;
         while (at < bytes.len) {
-            if (t.deadline != null) try t.waitFd(it, fd, true);
-            switch (sys.write(fd, bytes[at..])) {
+            if (t.mustWait(it)) try t.waitFd(it, fd, true);
+            switch (sys.write(fd, t.some(it, bytes[at..]))) {
                 .n => |n| at += n,
                 .again => try t.waitFd(it, fd, true),
                 .err => |f| return ioError(it, "error writing TLS channel: ", f),
@@ -156,7 +179,13 @@ const Tls = struct {
     /// the descriptor has no room for the rest.
     fn push(t: *Tls, it: *Interp, fd: i32, wait: bool) Error!bool {
         while (t.hold_at < t.hold_len) {
-            switch (sys.write(fd, t.hold[t.hold_at..t.hold_len])) {
+            // The rest of a record stays in `hold`, so the stream is whole
+            // when the script writes again. Its text is gone with the error.
+            if (t.mustWait(it)) t.waitFd(it, fd, true) catch |e| {
+                t.sealed = 0;
+                return e;
+            };
+            switch (sys.write(fd, t.some(it, t.hold[t.hold_at..t.hold_len]))) {
                 .n => |n| t.hold_at += n,
                 .again => {
                     if (!wait) return false;
@@ -248,12 +277,12 @@ const Tls = struct {
                 if (bad) |al| {
                     var w: std.Io.Writer = .fixed(&t.out);
                     t.c.reject(&w, al) catch {};
-                    t.answer(it, fd, w.buffered()) catch {};
+                    t.last(it, fd, w.buffered());
                     return t.tlsError(it, if (al == .unexpected_message) error.UnexpectedMessage else error.RecordOverflow);
                 }
                 if (t.raw_len >= record.header_len + len) return .record;
             }
-            if (t.deadline != null) try t.waitFd(it, fd, false);
+            if (wait and t.mustWait(it)) try t.waitFd(it, fd, false);
             switch (sys.read(fd, t.raw[t.raw_len..])) {
                 .n => |n| {
                     if (n == 0) return .eof;
@@ -286,11 +315,28 @@ const Tls = struct {
         return got;
     }
 
-    /// Starts the time of `-timeout`. 0 is no limit.
-    fn limit(t: *Tls, timeout_ms: i64) void {
-        if (timeout_ms <= 0) return;
-        t.timeout_ms = timeout_ms;
-        t.deadline = nowMs() +| timeout_ms;
+    /// Starts the time of `-timeout`, or that of `Interp.wait_limit` when
+    /// it is less. 0 is no limit.
+    fn limit(t: *Tls, it: *const Interp, timeout_ms: i64) void {
+        const host = @divFloor(event.waitLimit(it) + 999, 1000);
+        t.host_time = host > 0 and (timeout_ms <= 0 or host < timeout_ms);
+        const ms = if (t.host_time) host else timeout_ms;
+        if (ms <= 0) return;
+        t.timeout_ms = ms;
+        t.deadline = nowMs() +| ms;
+    }
+
+    /// Sends the last bytes of a connection, with no error. A peer that
+    /// reads nothing holds them for a second at most when there is a limit.
+    fn last(t: *Tls, it: *Interp, fd: i32, bytes: []const u8) void {
+        const was = t.deadline;
+        t.quiet = true;
+        if (was == null and t.mustWait(it)) t.limit(it, 1000);
+        defer {
+            t.quiet = false;
+            t.deadline = was;
+        }
+        t.answer(it, fd, bytes) catch {};
     }
 
     /// The connection of `socket` with `-timeout`: a connect in the
@@ -398,9 +444,9 @@ const Tls = struct {
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.close(&w) catch return;
         // A peer that reads nothing holds the close for a second at most.
-        if (!f.blocking) t.limit(1000);
+        if (!f.blocking) t.limit(it, 1000);
         defer t.deadline = null;
-        t.answer(it, fd, w.buffered()) catch {};
+        t.last(it, fd, w.buffered());
     }
 
     fn deinit(f: *chan.Filter, _: *Interp) void {
@@ -508,7 +554,7 @@ fn cmdSocket(it: *Interp, words: []const Value, _: ?*Cmd) Error!Value {
     const t = try newTls(it, o, try it.str(argv[argv.len - 2]));
     var owned = true;
     defer if (owned) Tls.deinit(&t.filter, it);
-    t.limit(o.timeout);
+    t.limit(it, o.timeout);
     const c = if (t.deadline != null) try t.connect(it, argv[argv.len - 2], argv[argv.len - 1]) else c: {
         const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
         break :c chan.lookup(it, try it.str(try sock.cmdSocket(it, &tcp, null))).?;
@@ -545,7 +591,7 @@ fn cmdImport(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const t = try newTls(it, o, o.servername orelse "");
     var owned = true;
     defer if (owned) Tls.deinit(&t.filter, it);
-    t.limit(o.timeout);
+    t.limit(it, o.timeout);
     try t.handshake(it, c.fd);
     c.filter = &t.filter;
     owned = false;

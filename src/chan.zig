@@ -904,7 +904,7 @@ pub fn waits(c: *const Channel) bool {
 }
 
 /// Waits for the end of a background connect.
-pub fn settle(it: *Interp, c: *Channel) void {
+pub fn settle(it: *Interp, c: *Channel) Error!void {
     if (!c.connecting) return;
     if (!c.blocking) {
         // A non-blocking channel does not wait, but a connect that has
@@ -917,15 +917,17 @@ pub fn settle(it: *Interp, c: *Channel) void {
         // A signal can end the wait early (EINTR): the job is done only
         // when its pipe is ready.
         var r = [_]sys.Want{.{ .fd = c.fd, .read = true }};
-        while (!r[0].can_read) sys.poll(it.alloc(), &r, -1);
+        while (!r[0].can_read) {
+            try event.waitFd(it, c.fd, false);
+            sys.poll(it.alloc(), &r, -1);
+        }
         @import("sock.zig").finishLookup(it, c);
         if (!c.connecting) return;
     }
     // A failed address goes on to the next one, so the wait can be
     // for more than one connect.
     while (c.connecting) {
-        var w = [_]sys.Want{.{ .fd = c.fd, .write = true }};
-        sys.poll(it.alloc(), &w, -1);
+        try event.waitOn(it, c.fd, true);
         connected(c);
     }
 }
@@ -969,7 +971,7 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
         c.rbuf.items.len = rest;
         c.rpos = 0;
     }
-    settle(it, c);
+    try settle(it, c);
     if (c.connecting) return .again;
     if (c.fail != null) return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
     // A UDP read takes one datagram, so the room holds the largest.
