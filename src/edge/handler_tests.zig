@@ -399,13 +399,20 @@ test "edge: a channel and the current folder of a request end with it" {
     defer h.deinit();
     try fsroot.setRoot(&h.w.it, root);
     h.w.it.wait_limit = 5;
-    try t.expectEqualStrings("/ top 0 {} {}", (try h.get("/see")).body);
+    // On Windows the root folder shows as the drive of the real folder.
+    var names: [3][32]u8 = undefined;
+    const drive: []const u8 = if (h.w.it.fs.drive != 0) &.{ h.w.it.fs.drive, ':' } else "";
+    const first = try std.fmt.bufPrint(&names[0], "{s}/ top 0 {{}} {{}}", .{drive});
+    const later = try std.fmt.bufPrint(&names[1], "{s}/ top 1 {{}} {{}}", .{drive});
+    const sub = try std.fmt.bufPrint(&names[2], "{s}/sub ", .{drive});
+    try t.expectEqualStrings(first, (try h.get("/see")).body);
     for (0..3) |_| {
         const r = try h.get("/set");
-        try t.expect(std.mem.startsWith(u8, r.body, "/sub file"));
-        const name = r.body["/sub ".len..];
+        try t.expect(std.mem.startsWith(u8, r.body, sub));
+        const name = r.body[sub.len..];
+        try t.expect(std.mem.startsWith(u8, name, "file"));
         try h.expectFail(try h.run(.{ .method = "GET", .path = "/use", .body = name }), .script_error, "F script_error: can not find channel named");
-        try t.expectEqualStrings("/ top 1 {} {}", (try h.get("/see")).body);
+        try t.expectEqualStrings(later, (try h.get("/see")).body);
     }
     try t.expectEqual(@as(i64, 5), h.w.it.wait_limit);
 }

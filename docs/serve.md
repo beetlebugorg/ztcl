@@ -51,6 +51,17 @@ The interpreter resets before each request, also after an error. A variable, a p
 
 A handler has no capability by default, also no `clock`. `--allow` turns on `clock`, `package`, `interp`, `random`, `env`, `event`, `file`, `channels`, `socket`, and `sqlite`. `file` and `channels` need `--root DIR`, the folder of the script.
 
+`--allow env` shows the script the real environment of the server, with each key and password in it. Start the server with a small environment, or do not turn `env` on.
+
+## Random numbers
+
+`rand()` has the same seed at the start of each request, so each request gets the same numbers. `--seed` changes the seed, not this rule. Never make a token, a password, or a file name with `rand()`. Use `ztcl::crypto random`, which needs `--allow random`:
+
+```tcl
+package require ztcl::crypto
+set token [binary encode hex [ztcl::crypto random 16]]
+```
+
 ## Addresses
 
 The server listens on `127.0.0.1:8080`. For another address, give `--listen` and a policy that permits it:
