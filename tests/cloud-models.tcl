@@ -35,7 +35,10 @@ proc put {path text} {
 # Runs the tool and gives a dict: code, out, err.
 proc tool {args} {
     global tool
-    run::split -cwd [pwd] $::ztcl --allow file,channels --tclsh $tool {*}$args
+    set r [run::split -cwd [pwd] $::ztcl --allow file,channels --tclsh $tool {*}$args]
+    # On Windows, stderr has the line ends of the system.
+    dict set r err [string map {\r\n \n} [dict get $r err]]
+    return $r
 }
 proc showdiff {want got} {
     catch {exec diff -u $want $got} d
