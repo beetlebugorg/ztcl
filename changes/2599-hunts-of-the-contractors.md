@@ -15,4 +15,4 @@
   - `msgcat::mcset` keeps a translation such as `0x10` as it is, where it gave 16 before.
   - `after cancel SCRIPT` takes the newest handler with that script, and `after info` gives the newest first. An `unset` of a variable that `variable` declared removes its name.
   - `dict update` unsets the variable of a key that the dict has not, and `dict lappend` with no value keeps the value as it is. `array`, `foreach`, `lmap`, `lsearch`, `source`, and `binary` give the error codes of Tcl.
-  - With Tcl 8.6, the encodings agree with tclsh 8.6 for each byte and each character up to U+FFFF: about 30 of the 85 encodings differed before, at the C1 controls, at 0x7F, and in `cp864`. Only `identity` still differs, for bytes that are no text.
+  - With Tcl 8.6, the encodings agree with tclsh 8.6 for each byte and each character up to U+FFFF: at least 27 of the 85 encodings differed before, at the C1 controls, at 0x7F, and in `cp864`. Only `identity` still differs, for bytes that are no text.
