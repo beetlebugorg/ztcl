@@ -6825,7 +6825,7 @@
 9.1	{zlib compress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
 9.1	{zlib compress {a 1 b 2}} {} {}	0 xKT0THR0\0\\{ {}	same
 9.1	{zlib compress {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	same
-9.1	{zlib compress hé中😀} {} {}	0 xËx©Ë\0\0¹ {}	differs
+9.1	{zlib compress hé中😀} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} {TCL VALUE BYTES}	same
 9.1	{zlib compress hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	same
 9.1	{zlib compress a\0b} {} {}	0 xKdH\0\0Ä {}	same
 9.1	{zlib compress a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	same
@@ -6854,7 +6854,7 @@
 9.1	{zlib decompress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
 9.1	{zlib decompress {a 1 b 2}} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib decompress {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	same
-9.1	{zlib decompress hé中😀} {} {}	1 {data error} {TCL ZLIB DATA}	differs
+9.1	{zlib decompress hé中😀} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} {TCL VALUE BYTES}	same
 9.1	{zlib decompress hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	same
 9.1	{zlib decompress a\0b} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib decompress a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	same
@@ -6883,7 +6883,7 @@
 9.1	{zlib deflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate {a 1 b 2}} {} {}	0 KT0THR0\0 {}	same
 9.1	{zlib deflate {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	same
-9.1	{zlib deflate hé中😀} {} {}	0 Ëx©Ë\0\0 {}	differs
+9.1	{zlib deflate hé中😀} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} {TCL VALUE BYTES}	same
 9.1	{zlib deflate hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate a\0b} {} {}	0 KdH\0 {}	same
 9.1	{zlib deflate a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	same
@@ -6912,7 +6912,7 @@
 9.1	{zlib inflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
 9.1	{zlib inflate {a 1 b 2}} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib inflate {a 1 b 2} hé中😀} {} {}	1 {expected integer but got "hé中😀"} {TCL VALUE NUMBER}	same
-9.1	{zlib inflate hé中😀} {} {}	1 {data error} {TCL ZLIB DATA}	differs
+9.1	{zlib inflate hé中😀} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} {TCL VALUE BYTES}	same
 9.1	{zlib inflate hé中😀 a\0b} {} {}	1 {expected integer but got "a\0b"} {TCL VALUE NUMBER}	same
 9.1	{zlib inflate a\0b} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
 9.1	{zlib inflate a\0b ::no_such_var} {} {}	1 {expected integer but got "::no_such_var"} {TCL VALUE NUMBER}	same
@@ -6941,7 +6941,7 @@
 9.1	{zlib gzip {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
 9.1	{zlib gzip {a 1 b 2}} {} {}	0 \0\0\0\0\0\0KT0THR0\0\\}Ér\0\0\0 {}	same
 9.1	{zlib gzip {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip hé中😀} {} {}	0 \0\0\0\0\0\0Ëx©Ë\0\00±ÏY\0\0\0 {}	differs
+9.1	{zlib gzip hé中😀} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} {TCL VALUE BYTES}	same
 9.1	{zlib gzip hé中😀 a\0b} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
 9.1	{zlib gzip a\0b} {} {}	0 \0\0\0\0\0\0KdH\0qxè\0\0\0 {}	same
 9.1	{zlib gzip a\0b ::no_such_var} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
@@ -6970,7 +6970,7 @@
 9.1	{zlib gunzip {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	differs
 9.1	{zlib gunzip {a 1 b 2}} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib gunzip {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	differs
-9.1	{zlib gunzip hé中😀} {} {}	1 {data error} {TCL ZLIB DATA}	differs
+9.1	{zlib gunzip hé中😀} {} {}	1 {expected code point values below 0xff but value at byte offset 2 was 0x4e2d} {TCL VALUE BYTES}	same
 9.1	{zlib gunzip hé中😀 a\0b} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	differs
 9.1	{zlib gunzip a\0b} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib gunzip a\0b ::no_such_var} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	differs
