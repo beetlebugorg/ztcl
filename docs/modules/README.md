@@ -6,6 +6,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 |---|---|---|---|
 | [`ztcl::json`](json.md) | Parses and writes JSON. | none | each target, and WebAssembly |
 | [`ztcl::csv`](csv.md) | Reads and writes CSV text. | none | each target, and WebAssembly |
+| [`ztcl::uri`](uri.md) | Parses, formats, and resolves URIs, and encodes their parts and queries. | none | each target, and WebAssembly |
 | [`ztcl::vt`](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
 | [`ztcl::keys`](keys.md) | Decodes the bytes of a terminal to events: keys with their modifiers, pastes, mouse reports, the focus, and the size. | none | each native target, and the WebAssembly shell (`ztcl-shell.wasm`) |
 | [`ztcl::tui`](tui.md) | Draws widgets of Tk in a grid of cells: frames, labels, and buttons, the packer, bindings, and the focus, with a test backend. | `tui` | each target |

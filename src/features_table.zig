@@ -90,6 +90,7 @@ pub const table = [_]Feature{
     .{ .name = "hello", .kind = .module, .commands = &.{ "ztcl::hello", "ztcl::hello::", "hello" }, .packages = &.{ "ztcl::hello", "hello", "ztcl::hellonet" } },
     .{ .name = "json", .kind = .module, .commands = &.{ "ztcl::json", "ztcl::json::", "json::" }, .packages = &.{ "ztcl::json", "json", "json::write" } },
     .{ .name = "csv", .kind = .module, .commands = &.{ "ztcl::csv", "ztcl::csv::", "csv::" }, .packages = &.{ "ztcl::csv", "csv" } },
+    .{ .name = "uri", .kind = .module, .commands = &.{ "ztcl::uri", "ztcl::uri::" }, .packages = &.{"ztcl::uri"} },
     .{ .name = "vt", .kind = .module, .commands = &.{"ztcl::vt"}, .packages = &.{"ztcl::vt"} },
     .{ .name = "probe", .kind = .module, .commands = &.{ "ztcl::probe", "ztcl::probe::" }, .packages = &.{"ztcl::probe"} },
     .{ .name = "disasm", .kind = .module, .commands = &.{ "ztcl::disasm", "ztcl::disasm::" }, .packages = &.{"ztcl::disasm"} },

@@ -88,6 +88,7 @@ docs/modules/README.md modules/ "All modules"
 group Modules/Data
 docs/modules/json.md modules/json/ ztcl::json
 docs/modules/csv.md modules/csv/ ztcl::csv
+docs/modules/uri.md modules/uri/ ztcl::uri
 docs/modules/tensor.md modules/tensor/ ztcl::tensor
 docs/modules/train.md modules/train/ ztcl::train
 docs/modules/search.md modules/search/ ztcl::search
