@@ -516,12 +516,10 @@ pub const Vet = struct {
     }
 
     fn hasPackage(v: *Vet, name: []const u8) Allocator.Error!bool {
-        const got = try v.packages.getOrPut(v.a, name);
-        if (!got.found_existing) {
-            const has = if (v.load) |f| try f(v.ctx, v, name) else eql(u8, name, "Tcl");
-            got.value_ptr.* = has;
-        }
-        return got.value_ptr.*;
+        if (v.packages.get(name)) |has| return has;
+        const has = if (v.load) |f| try f(v.ctx, v, name) else eql(u8, name, "Tcl");
+        try v.packages.put(v.a, name, has);
+        return has;
     }
 
     fn defProc(v: *Vet, key: []const u8, ar: Arity) Allocator.Error!void {
