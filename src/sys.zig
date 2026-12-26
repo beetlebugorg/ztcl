@@ -481,6 +481,11 @@ pub fn failOf(e: Errno) Fail {
 /// The errors that not each system has in its list.
 fn rareFail(e: Errno) Fail {
     const rare = [_]struct { []const u8, Fail }{
+        // Linux has one number for both, and Tcl names it ENOTSUP.
+        .{ if (@hasField(Errno, "NOTSUP")) "NOTSUP" else "OPNOTSUPP", .{ .name = "ENOTSUP", .text = "operation not supported" } },
+        .{ "OPNOTSUPP", .{ .name = "EOPNOTSUPP", .text = "operation not supported on socket" } },
+        .{ "NOTTY", .{ .name = "ENOTTY", .text = "inappropriate ioctl for device" } },
+        .{ "STALE", .{ .name = "ESTALE", .text = "stale file handle" } },
         .{ "NOSPC", .{ .name = "ENOSPC", .text = "no space left on device" } },
         .{ "DQUOT", .{ .name = "EDQUOT", .text = "disk quota exceeded" } },
         .{ "FBIG", .{ .name = "EFBIG", .text = "file too large" } },

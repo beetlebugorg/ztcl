@@ -847,7 +847,11 @@ pub fn posixError(it: *Interp, e: sys.Errno, what: []const u8) Error {
         .INVAL => .{ "EINVAL", "invalid argument" },
         .NAMETOOLONG => .{ "ENAMETOOLONG", "file name too long" },
         .NOSYS => .{ "ENOSYS", "function not implemented" },
-        else => .{ "EIO", "input/output error" },
+        else => blk: {
+            // The names that a channel has too, such as EROFS and EDQUOT.
+            const f = sys.failOf(e);
+            break :blk if (std.mem.eql(u8, f.name, "EIO")) .{ "EIO", "input/output error" } else .{ f.name, f.text };
+        },
     };
     const code = try std.fmt.allocPrint(it.alloc(), "POSIX {s} {{{s}}}", .{ name, text });
     return it.failCode(code, "{s}{s}", .{ what, text });
