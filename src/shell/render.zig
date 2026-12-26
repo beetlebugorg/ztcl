@@ -526,11 +526,12 @@ pub const Screen = struct {
             const same = first == r.items.len and first == prev.len and k < old.len;
             if (same) continue;
             if (k >= old.len and k > 0) {
-                // A new row: go down from the last row with a newline,
-                // so the terminal scrolls when it must.
-                try moveRow(out, a, row, @max(old.len, 1) - 1);
-                row = @max(old.len, 1) - 1;
-                while (row < k) : (row += 1) try out.appendSlice(a, "\r\n");
+                // A new row: go down from the row above it with a newline,
+                // so the terminal scrolls when it must. That row is on the
+                // terminal: it is of the last frame, or this loop drew it.
+                try moveRow(out, a, row, k - 1);
+                try out.appendSlice(a, "\r\n");
+                row = k;
             } else {
                 try moveRow(out, a, row, k);
                 row = k;
@@ -606,6 +607,29 @@ test "render: wrap, continuation, cursor, and the update" {
     const h = try build(a, .{ .prompt = "% ", .buf = buf2, .cur = 10, .styles = &st2, .width = 5 });
     try s.update(h, &out);
     try t.expectEqualStrings("\r\x1b[4Cz\x1b[K\r\n\r\x1b[K\r", out.items);
+}
+
+test "render: a line of many rows has one newline for each new row" {
+    const t = std.testing;
+    const a = t.allocator;
+    const buf: [4000]u8 = @splat('Q');
+    const st: [buf.len]hl.Style = @splat(.plain);
+    var s = Screen.init(a);
+    defer s.deinit();
+    s.theme.on = false;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(a);
+    // From nothing, and from a frame of three rows with the cursor at its top.
+    for ([_]usize{ 0, 40 }) |before| {
+        s.forget();
+        if (before > 0) try s.update(try build(a, .{ .prompt = "% ", .buf = buf[0..before], .cur = 0, .styles = st[0..before], .width = 20 }), &out);
+        const had = @max(s.last.rows.items.len, 1);
+        out.clearRetainingCapacity();
+        try s.update(try build(a, .{ .prompt = "% ", .buf = &buf, .cur = buf.len, .styles = &st, .width = 20 }), &out);
+        try t.expectEqual(s.last.rows.items.len - had, std.mem.count(u8, out.items, "\n"));
+        // The text, and some bytes for each row.
+        try t.expect(out.items.len < buf.len + 20 * s.last.rows.items.len);
+    }
 }
 
 test "render: a right-to-left word shows in visual order, and the cursor stays on its letter" {
