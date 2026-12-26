@@ -4,7 +4,7 @@
 
 The module needs no capability: the result depends only on the language and the text.
 
-<!-- run -->
+<!-- run: native -->
 ```tcl
 package require ztcl::highlight
 set text {if (n > 10) return "big"; // done}

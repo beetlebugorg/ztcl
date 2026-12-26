@@ -534,7 +534,14 @@ proc checkOne {page scheme} {
         # focus rings of :focus-visible.
         ztcl::cdp key $p rawKeyDown Tab -code Tab -vk 9
         ztcl::cdp key $p keyUp Tab -code Tab -vk 9
-        lappend found {*}[ztcl::json get -null {} [evalJS "JSON.stringify($A11Y_CHECK)"]]
+        # The page marks a block that scrolls when its fonts are in, so a
+        # page with a fault gets a second look after a pause.
+        set more [ztcl::json get -null {} [evalJS "JSON.stringify($A11Y_CHECK)"]]
+        if {[llength $more]} {
+            pause 500
+            set more [ztcl::json get -null {} [evalJS "JSON.stringify($A11Y_CHECK)"]]
+        }
+        lappend found {*}$more
     }
     foreach f $found {
         set kind [dict get $f kind]
@@ -589,6 +596,7 @@ foreach page $pages {
         # page gets one more try before it is a fault.
         for {set attempt 1} {$attempt <= 2} {incr attempt} {
             if {![catch {checkOne $page $scheme} msg]} break
+            puts stderr "site-a11y: /$page ($scheme), try $attempt: [lindex [split $msg \n] 0]"
             catch {ztcl::cdp call $p Page.navigate {{"url":"about:blank"}}}
             # One line: the first line of the error, with no stack.
             if {$attempt == 2} {note timeout [lindex [split $msg \n] 0] $page $scheme "the page did not answer"}

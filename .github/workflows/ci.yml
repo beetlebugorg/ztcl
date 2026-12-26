@@ -1044,12 +1044,24 @@ jobs:
           [ -s "$RUNNER_TEMP/pages.txt" ] || exit 0
           zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/docs-live.tcl site /usr/bin/google-chrome $(cat "$RUNNER_TEMP/pages.txt")
       # The contrast, the names of the controls, the language, and the
-      # alt texts of each page, in the light and the dark theme.
+      # alt texts of each page, in the light and the dark theme. A page
+      # takes 2 to 3 s, most of it a wait, so four browsers share the pages.
       - if: matrix.check == 'a11y'
         timeout-minutes: 20
         run: |
           [ -s "$RUNNER_TEMP/pages.txt" ] || exit 0
-          zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl site /usr/bin/google-chrome $(cat "$RUNNER_TEMP/pages.txt")
+          for j in 0 1 2 3; do
+            part=$(awk -v j="$j" 'NR % 4 == j' "$RUNNER_TEMP/pages.txt")
+            [ -n "$part" ] || continue
+            zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl site /usr/bin/google-chrome $part > "$RUNNER_TEMP/a11y-$j.txt" 2>&1 &
+            pids="$pids $j:$!"
+          done
+          bad=0
+          for p in $pids; do
+            wait "${p#*:}" || bad=1
+            cat "$RUNNER_TEMP/a11y-${p%%:*}.txt"
+          done
+          exit $bad
       # The menu Language on the reference, the prose, and the search.
       - if: matrix.check == 'lang'
         run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-lang.tcl site /usr/bin/google-chrome
