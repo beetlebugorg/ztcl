@@ -1,0 +1,2 @@
+- **Fix the memory limit of a child interpreter, which did not count the text of a result** (`interp limit PATH memory`). A child could return a list that names one long string many times. Its text was made after the last check, so the call gave no error and the child went far past its limit. The child now stops with `memory limit exceeded`, and the same holds for the message and the code of an error, and for the words of an alias.
+<!-- area: Fixes -->

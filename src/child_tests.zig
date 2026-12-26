@@ -1306,3 +1306,42 @@ test "an alias and an event read a number in the release of the interpreter that
         }
     }
 }
+
+test "the memory limit of a child counts the text of its result" {
+    // The list names one string of 5,000 bytes 4,000 times: 20 MB of text.
+    const big = "[lrepeat 4000 [string repeat y 5000]]";
+    const over = "1 {memory limit exceeded} {TCL LIMIT MEMORY}";
+    for ([_]bool{ false, true }) |own_heap| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        it.child_own_heap = own_heap;
+        _ = try it.eval(
+            \\proc up args {llength $args}
+            \\proc try1 args {
+            \\    interp create -safe c; interp limit c memory -value 1000000; c alias up up
+            \\    set r [list [catch $args m o] $m [dict get [dict merge {-errorcode NONE} $o] -errorcode]]
+            \\    lappend r [catch {c eval {list 5 6}} m] $m
+            \\    interp delete c
+            \\    return $r
+            \\}
+        );
+        inline for (.{
+            "c eval {set x " ++ big ++ "}",
+            "c eval {list a " ++ big ++ "}",
+            "c eval {error " ++ big ++ "}",
+            "c eval {error a b " ++ big ++ "}",
+            "c eval {return -code 5 " ++ big ++ "}",
+            "c eval {up " ++ big ++ "}",
+            "c eval {return -code error " ++ big ++ "}",
+            "c eval {return -code error -errorinfo " ++ big ++ " m}",
+            "c eval {error m " ++ big ++ "}",
+            "c eval {proc f {} {return -code error -errorinfo " ++ big ++ " m}; f}",
+            "c eval {interp alias {} a2 {} up; a2 " ++ big ++ "}",
+        }) |script| try expectCase(&it, "try1 " ++ script, over ++ " 0 {5 6}");
+        // A text that fits still comes back.
+        try expectCase(&it, "try1 c eval {list 7 8}", "0 {7 8} NONE 0 {5 6}");
+        try expectCase(&it, "interp create c; interp limit c memory -value 1000000; string length [c eval {lrepeat 10 [string repeat y 5999]}]", "59999");
+    }
+}

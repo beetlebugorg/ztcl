@@ -1386,6 +1386,7 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// Starts the trace of an error with a given text.
 fn startInfo(it: *Interp, info: Value) Error!void {
+    try @import("interplimit.zig").textCheck(it, info);
     const text = try it.str(info);
     if (text.len == 0) return;
     it.err.active = true;

@@ -118,6 +118,66 @@ pub fn memOver(it: *const Interp) bool {
     return overOf(it) != null;
 }
 
+/// Fails when the text of `v` cannot fit in a memory limit of `it` or of an
+/// ancestor. A list can name one long string many times, so its text can be
+/// much larger than the list. The text of a result comes after the script,
+/// so without this check it went past the limit. The count makes no text and
+/// stops at the limit.
+pub fn textCheck(it: *Interp, v: Value) error{TclError}!void {
+    if (v != .list and v != .series and v != .tensor) return;
+    var x: *const Interp = it;
+    while (x.parent) |p| : (x = p) {
+        if (!memLimited(x)) continue;
+        var left = x.limits.?.mem_value.?;
+        if (textFits(v, &left)) continue;
+        it.result = .{ .str = "memory limit exceeded" };
+        it.err.code = .{ .str = "TCL LIMIT MEMORY" };
+        it.err.active = false;
+        return error.TclError;
+    }
+}
+
+/// The end of a script of a child: makes the text of its result, or fails
+/// when that text or the text of its error cannot fit in the limit.
+pub fn resultText(it: *Interp, r: Error!Value) Error!Value {
+    if (r) |v| {
+        try textCheck(it, v);
+        if (v == .list) _ = try it.str(v);
+        return v;
+    } else |e| {
+        if (e == error.OutOfMemory) return e;
+        try textCheck(it, it.result);
+        try textCheck(it, it.err.code);
+        return e;
+    }
+}
+
+/// Takes the least bytes of the text of `v` from `left`: each item has one
+/// byte or more and a space. False when they do not fit.
+fn textFits(v: Value, left: *u64) bool {
+    const n: u64 = switch (v) {
+        .str => |s| s.len,
+        .series => |s| s.len *| 2 -| 1,
+        .tensor => |x| @as(u64, x.count) *| 2 -| 1,
+        .list => |l| blk: {
+            if (l.obj.own_stamp == 0 and l.obj.str_for == l.len) break :blk l.obj.str.len;
+            for (l.items(), 0..) |x, i| {
+                if (i > 0 and !take(left, 1)) return false;
+                if (!textFits(x, left)) return false;
+            }
+            break :blk 0;
+        },
+        else => 1,
+    };
+    return take(left, n);
+}
+
+fn take(left: *u64, n: u64) bool {
+    if (n > left.*) return false;
+    left.* -= n;
+    return true;
+}
+
 /// Before a memory limit stops `it`: finds the memory that only the frames
 /// of the caller of the child reach, and does not count it (`Owner.stray`).
 ///

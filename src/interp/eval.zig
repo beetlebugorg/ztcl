@@ -207,6 +207,9 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
         };
         break :blk it.evalTopInner(body);
     } else |e| e;
+    // The caller reads the result of a child as text. The child makes that
+    // text here, so the check below counts it.
+    if (it.parent != null) r = lim.resultText(it, r);
     if (r) |v| {
         if (clean and lim.memOver(it)) try collectTop(it, v.addressOf());
         if (own_heap and lim.memOver(it)) it.collect();

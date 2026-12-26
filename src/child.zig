@@ -52,7 +52,14 @@ fn eql(a: []const u8, b: []const u8) bool {
 /// The memory limit sees the shared bytes as a copy: the check of the
 /// hard cap runs on their length, as for an allocation. So a result
 /// above the limit of the caller stops the script, as a copy did.
+/// A text that cannot fit in the memory limit of `from` is an error in both.
 fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
+    limit.textCheck(from, v) catch |e| {
+        to.result = from.result;
+        to.err.code = from.err.code;
+        to.err.active = false;
+        return e;
+    };
     const s = try from.str(v);
     if (from.heap == to.heap and (s.len == 0 or from.heap.find(@intFromPtr(s.ptr)) != null)) {
         const root = to.heapRoot();
@@ -228,11 +235,11 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
 /// Gives the error of `to` to `from`.
 pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
     if (e == error.OutOfMemory) return e;
-    from.result = carry(to, from, to.result) catch return error.OutOfMemory;
-    from.err.code = carry(to, from, to.err.code) catch return error.OutOfMemory;
+    from.result = carry(to, from, to.result) catch |x| return x;
+    from.err.code = carry(to, from, to.err.code) catch |x| return x;
     if (e == error.TclError) {
         const info = to.getVarPlain("::errorInfo") catch to.result;
-        const text = carry(to, from, info) catch return error.OutOfMemory;
+        const text = carry(to, from, info) catch |x| return x;
         from.err.active = true;
         from.err.info = .empty;
         from.err.info.appendSlice(from.alloc(), text.str) catch return error.OutOfMemory;
