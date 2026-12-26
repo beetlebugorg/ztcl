@@ -41,7 +41,7 @@ An import can be a Tcl command. `hostCall` in `cmd.zig` runs it, and that comman
 ## What to watch out for
 
 - The interpreter and the JIT must agree on results, traps, compute units, and the bytes of memory. A change of one needs the same change in the other, in both backends.
-- A call and each pass of a loop use one compute unit. A new instruction that does work of any length must pay for it (`Store.bulk`).
+- A call and each pass of a loop use one compute unit, and so do each 64 instructions with no other unit between them. A new instruction that does work of any length must pay for it (`Store.bulk`).
 - A host function can call into the store again, and the value stack can then move. Do not keep a pointer into the stack or into a linear memory across such a call.
 - With guard pages (`guard.zig`), the machine code has no bounds check on a load. A signal handler turns the fault into a trap. The `ztcl` program turns this on, and a library does not unless its embedder asks.
 - WASI gives a module only what the capabilities of the script permit. Files go through the folder jail of `../fsroot.zig`.

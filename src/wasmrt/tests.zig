@@ -308,6 +308,60 @@ test "ztcl::wasm: multiple memories and memory64 (#2548)" {
 // A memory m of 1 page, and c (to, from, count): one copy inside of m.
 const copy_mod = "0061736d0100000001070160037f7f7f00030201000503010001070902016d0200016300000a0e010c00200020012002fc0a00000b";
 
+test "ztcl::wasm: a copy onto its own source, in both directions" {
+    try expect(
+        \\set m [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex
+    ++ " " ++ copy_mod ++ "]]]\n" ++
+        \\set text ""
+        \\for {set i 0} {$i < 800} {incr i} { append text [format %c [expr {33 + ($i * $i + $i / 7) % 90}]] }
+        \\set bad {}
+        \\foreach n {0 1 3 8 15 16 17 31 33 64 100 255 300} {
+        \\    foreach by {-150 -65 -33 -16 -9 -8 -1 0 1 7 8 15 17 32 63 129 200} {
+        \\        set to [expr {200 + $by}]
+        \\        ztcl::wasm memory $m write 0 $text
+        \\        ztcl::wasm call $m c $to 200 $n
+        \\        set want $text
+        \\        if {$n} { set want [string replace $text $to [expr {$to + $n - 1}] [string range $text 200 [expr {199 + $n}]]] }
+        \\        if {[ztcl::wasm memory $m read 0 800] ne $want} { lappend bad "$n $by" }
+        \\    }
+        \\}
+        \\list $bad [catch {ztcl::wasm call $m c 65000 0 537}] [catch {ztcl::wasm call $m c 0 65536 0}]
+    , "{} 1 0");
+}
+
+test "ztcl::wasm: the work of a loop with a long body counts" {
+    // The function f counts its param down to 0 in a loop, and `body` runs in
+    // each pass. `pad N` is 4 instructions, N times.
+    const m =
+        \\proc u n { set o ""; while 1 { set b [expr {$n & 127}]; set n [expr {$n >> 7}]
+        \\    if {$n} { append o [format %02x [expr {$b | 128}]] } else { return $o[format %02x $b] } } }
+        \\proc sec {i b} { return $i[u [expr {[string length $b] / 2}]]$b }
+        \\proc units {body n} {
+        \\    set code 000340${body}200041016b22000d000b0b
+        \\    set code 01[u [expr {[string length $code] / 2}]]$code
+        \\    set hex 0061736d01000000[sec 01 0160017f00][sec 03 0100][sec 07 0101660000][sec 0a $code]
+        \\    set i [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex $hex]]]
+        \\    set low 0; set high 1000000
+        \\    while {$high - $low > 1} {
+        \\        set mid [expr {($low + $high) / 2}]
+        \\        if {[catch {ztcl::wasm call $i f -limit $mid -- $n}]} { set low $mid } else { set high $mid }
+        \\    }
+        \\    return [expr {double($high) / $n}]
+        \\}
+        \\proc pad n { string repeat 200041076c1a $n }
+        \\
+    ;
+    // A short body is one unit for each pass, as before.
+    try expect(m ++ "set r [units [pad 10] 1000]; expr {$r >= 1 && $r < 1.01}", "1");
+    // 40,000 instructions in a pass.
+    try expect(m ++ "set r [units [pad 10000] 10]; expr {$r > 600 && $r < 640}", "1");
+    // 1,000 blocks of 61 instructions, each with a branch around 8 more.
+    try expect(m ++ "set r [units [string repeat 0240[pad 14]41010d00[pad 2]0b 1000] 10]; expr {$r > 900}", "1");
+    // The same with an `if` that never runs its body, and with an `else`.
+    try expect(m ++ "set r [units [string repeat [pad 14]41000440[pad 2]0b 1000] 10]; expr {$r > 850}", "1");
+    try expect(m ++ "set r [units [string repeat 41010440[pad 14]05[pad 20]0b 1000] 10]; expr {$r > 850}", "1");
+}
+
 // A memory of 3 pages of 1 byte, with the exports mem, size, grow, and
 // load.
 const page1_mod = "0061736d01000000010a026000017f60017f017f030403000101050401080300071c04036d656d02000473697a6500000467726f770001046c6f616400020a150304003f000b0600200040000b070020002d00000b";

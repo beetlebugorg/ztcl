@@ -18,7 +18,8 @@
 //! search. The height of a frame counts the locals first: a slot index
 //! is the index of a local or of an operand, from the start of the frame.
 //! A `loop` gives a `tick` instruction: each pass of a loop and each call
-//! uses one compute unit. A `try_table` gives no instruction either: it
+//! uses one compute unit. So does each 64 instructions with no other
+//! `tick` on the way (`Compiler.work`). A `try_table` gives no instruction either: it
 //! gives a handler, the range of pcs of its body and its catch clauses,
 //! whose targets are branch targets.
 //!
@@ -918,6 +919,10 @@ const Ctrl = struct {
     patch: u32 = none,
     /// The `jz` of an `if`, until its `else`.
     jz: u32 = none,
+    /// The most instructions since a `tick` at a branch to the end, and at
+    /// the branch around the body of an `if` (see `Compiler.work`).
+    work: u32 = 0,
+    jz_work: u32 = 0,
     /// The index of the handler of a `try_table` in `Compiler.handlers`.
     handler: u32 = none,
     /// The length of the log of set locals at the start.
@@ -957,6 +962,12 @@ pub const Compiler = struct {
     catches: std.ArrayList(Catch) = .empty,
     /// The height before the instruction that the loop reads now.
     cur_h: u32 = 0,
+    /// The most instructions since the last `tick`, on each way to this
+    /// place. At `per_unit` a `tick` comes, so a loop with a long body costs
+    /// what its body costs, and a jump goes around no count.
+    work: u32 = 0,
+
+    pub const per_unit = 64;
 
     pub fn err(k: *Compiler, msg: []const u8) DecodeError {
         return k.c.invalid(k.at, msg);
@@ -1047,6 +1058,7 @@ pub const Compiler = struct {
     pub fn emit(k: *Compiler, ins: Ins) DecodeError!void {
         try k.code.append(k.c.a, ins);
         try k.heights.append(k.c.a, k.cur_h);
+        k.work = if (ins.op == op.tick) 0 else k.work + 1;
     }
 
     pub fn pc(k: *const Compiler) u32 {
@@ -1072,6 +1084,7 @@ pub const Compiler = struct {
         if (l.kind == .loop) return .{ .pc = l.start, .arity = arity, .height = h };
         try k.patches.append(k.c.a, .{ .next = l.patch, .at = at, .target = target });
         l.patch = @intCast(k.patches.items.len - 1);
+        l.work = @max(l.work, k.work + 1);
         return .{ .pc = none, .arity = arity, .height = h };
     }
 
@@ -1255,6 +1268,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
         k.at = r.base + r.pos;
         k.cur_h = k.height(k.vals.items.len);
         if (r.eof()) return r.fail("unexpected end of section or function");
+        if (k.work >= Compiler.per_unit) try k.emit(.{ .op = op.tick });
         const b = try r.byte();
         switch (b) {
             0x00 => {
@@ -1275,6 +1289,7 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 try k.pushCtrl(.@"if", bt.params, bt.results);
                 k.ctrls.items[k.ctrls.items.len - 1].jz = k.pc();
                 try k.emit(.{ .op = op.jz });
+                k.ctrls.items[k.ctrls.items.len - 1].jz_work = k.work;
             },
             0x05 => {
                 const top = k.ctrls.items[k.ctrls.items.len - 1];
@@ -1287,6 +1302,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                 fr.patch = @intCast(k.patches.items.len - 1);
                 k.code.items[fr.jz].a = k.pc();
                 fr.jz = none;
+                fr.work = @max(fr.work, k.work);
+                k.work = fr.jz_work;
                 fr.kind = .@"else";
                 fr.unreachable_ = false;
                 fr.height = @intCast(k.vals.items.len);
@@ -1295,7 +1312,9 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
             },
             0x0b => {
                 const fr = try k.popCtrl();
+                k.work = @max(k.work, fr.work);
                 if (fr.kind == .@"if") {
+                    k.work = @max(k.work, fr.jz_work);
                     // An `if` with no `else` passes its params on.
                     if (!std.mem.eql(ValType, fr.params, fr.results)) return k.err("type mismatch");
                     k.code.items[fr.jz].a = k.pc();
@@ -1348,6 +1367,8 @@ fn compileBody(r: *Reader, c: *Ctx, f: *Func) DecodeError!void {
                     const idx: u32 = @intCast(k.targets.items.len);
                     try k.targets.append(a, undefined);
                     k.targets.items[idx] = try k.branchTo(d, idx, true);
+                    // A throw comes from any place of the body.
+                    (try k.label(d)).work = Compiler.per_unit;
                     try k.catches.append(a, .{ .kind = ck, .tag = tg, .target = idx });
                 }
                 try k.pops(bt.params);
