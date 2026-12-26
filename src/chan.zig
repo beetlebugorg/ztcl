@@ -1634,6 +1634,7 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
 pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!bool {
     if (v != .bytes) return putsTo(it, name, try it.str(v), newline);
     const c = it.chans.table.get(name) orelse return false;
+    if (c.in_wait) return waits(it, c);
     try sync(it, c);
     try notCopying(it, c, false, c.writable, "writing");
     try writeData(it, c, v, newline);
@@ -1643,6 +1644,7 @@ pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!b
 /// `puts` on a channel of this module. Gives false for an unknown name.
 pub fn putsTo(it: *Interp, name: []const u8, text: []const u8, newline: bool) Error!bool {
     const c = it.chans.table.get(name) orelse return false;
+    if (c.in_wait) return waits(it, c);
     try sync(it, c);
     try notCopying(it, c, false, c.writable, "writing");
     try writeText(it, c, text);

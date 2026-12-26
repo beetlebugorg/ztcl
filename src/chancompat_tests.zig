@@ -533,19 +533,19 @@ test "the time limit of an interpreter ends a read that blocks" {
     ));
     // The peer reads nothing: a write and the last flush of a deleted child
     // end with the limit, and no script uses the channel in the wait.
-    try t.expectEqualStrings("{1 {time limit exceeded}} {{channel C waits in a read or a write}} 1 1", try ev(&it,
+    try t.expectEqualStrings("{1 {time limit exceeded}} {{1 {channel C waits in a read or a write}}} 1 1", try ev(&it,
         \\set out {}; set seen {}
         \\set big [string repeat x 9000000]
         \\set t0 [clock milliseconds]
-        \\set c [pair]; lim 300
+        \\set c [pair]; interp share k $c {}; lim 300
         \\interp limit k time -command {
-        \\    foreach s {{puts C x} {close C} {read C 1} {fconfigure C -blocking 0}} {
-        \\        catch {interp transfer k $c {}} m
-        \\        lappend seen [string map [list "\"$c\"" C] $m]
+        \\    # The parent holds the socket too, so its script can name it.
+        \\    foreach s {{puts C x} {puts -nonewline C [binary format H* 00ff]} {flush C} {close C} {read C 1} {gets C} {eof C} {fconfigure C -blocking 0} {fileevent C readable {}} {interp transfer k C {}} {interp share {} C k}} {
+        \\        lappend seen [list [catch [string map [list C $c] $s] m] [string map [list "\"$c\"" C] $m]]
         \\    }
         \\}
         \\lappend out [list [catch {k eval [list puts -nonewline $c $big]} m] $m] [lsort -unique $seen]
-        \\interp delete k; close $::keep
+        \\interp delete k; close $::keep; catch {close $c}
         \\lappend out [expr {[clock milliseconds] - $t0 < 5000}]
         \\# The child leaves output with no wait, and the delete ends too.
         \\set c [pair]; lim 1500
