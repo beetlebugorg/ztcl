@@ -631,6 +631,21 @@ proc z::course {p setup files} {
 
 # ---- html
 
+# A page of the reference can have the same command under several options.
+# The second Run link of a command gets "example 2" in its name, and so
+# on, so that no two links of a page have one name for a screen reader.
+proc z::runNames {body} {
+    set out ""
+    set at 0
+    foreach {m name} [regexp -all -inline -indices {aria-label="Run in the shell: ([^"]*)"} $body] {
+        lassign $name s e
+        if {[incr seen([string range $body $s $e])] == 1} { continue }
+        append out [string range $body $at $e] ", example $seen([string range $body $s $e])"
+        set at [expr {$e + 1}]
+    }
+    return $out[string range $body $at end]
+}
+
 proc z::html {page body} {
     variable pg
     variable refNames
@@ -773,8 +788,10 @@ proc z::pdfhead {body root} {
 # web::usb inside it. The namespace ztcl itself is no group: its commands,
 # such as ztcl::json, keep their full names. The full name stays in the
 # title of each link, and a group is open when it has the command of the
-# page. In a group, its own commands come before its namespaces.
-proc z::nestNs {items} {
+# page. In a group, its own commands come before its namespaces. AREA is
+# the area of the commands. It is in the name of each group for a screen
+# reader, as the namespace tcl has a group in several areas.
+proc z::nestNs {items area} {
     set rows {}
     foreach line [split [string trimright $items \n] \n] {
         if {![regexp {^<li><a class="cmd" href="([^"]*)"([^>]*)>(.*)</a></li>$} $line -> href mark title]} {
@@ -783,12 +800,12 @@ proc z::nestNs {items} {
         }
         lappend rows [list [z::unesc $title] $href $mark $line]
     }
-    return [z::nestRows $rows ""]
+    return [z::nestRows $rows "" $area]
 }
 
 # The rows below the namespace NS, in their order. A row is {} LINE for a
 # line that is no command, else NAME HREF MARK LINE.
-proc z::nestRows {rows ns} {
+proc z::nestRows {rows ns area} {
     set out ""
     # In a group, its own commands come first, then its namespaces.
     set subs ""
@@ -817,12 +834,12 @@ proc z::nestRows {rows ns} {
         set group [lrange $rows $i [expr {$j - 1}]]
         set open 0
         foreach r $group { if {[lindex $r 2] ne ""} { set open 1 } }
-        set inner [z::nestRows $group $child]
+        set inner [z::nestRows $group $child $area]
         # The namespace ztcl is the top of most commands: no group.
         if {$child eq "ztcl"} {
-            append out [z::nestRows $group "ztcl:flat"]
+            append out [z::nestRows $group "ztcl:flat" $area]
         } else {
-            append [expr {$ns eq "" ? "out" : "subs"}] "<li><details class=\"cmd-ns\"[expr {$open ? " open" : ""}]><summary>[z::esc [z::nsTail $child $ns]]</summary><ul>\n$inner</ul></details></li>\n"
+            append [expr {$ns eq "" ? "out" : "subs"}] "<li><details class=\"cmd-ns\"[expr {$open ? " open" : ""}]><summary[expr {$area eq "" ? "" : " aria-label=\"[z::esc "$child, $area"]\""}]>[z::esc [z::nsTail $child $ns]]</summary><ul>\n$inner</ul></details></li>\n"
         }
         set i $j
     }
@@ -872,7 +889,7 @@ proc z::nav {page nav} {
     }
     set rail ""
     foreach {area open items} $groups {
-        set items [z::nestNs $items]
+        set items [z::nestNs $items $area]
         if {$area eq ""} { append rail $items; continue }
         append rail "<li><details class=\"cmd-area\"[expr {$open ? " open" : ""}]><summary>[esc $area]</summary><ul>\n$items</ul></details></li>\n"
     }
@@ -1375,6 +1392,7 @@ proc z::sizeText {bytes} {
 # The sub-bar of page.html gets the links of z::links. A page of the
 # page marks the link of its section (z::section).
 proc z::page {page html} {
+    set html [z::runNames $html]
     set root [string repeat ../ [regexp -all / [dict get $page page]]]
     # Each page gets assets/tabs.js: the menu of the programming language,
     # and the language that the search panel reads from <body data-lang>.

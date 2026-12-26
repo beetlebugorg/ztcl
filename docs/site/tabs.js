@@ -200,14 +200,18 @@ if (hasCode) {
   document.documentElement.classList.add("one-lang");
   names = langNames();
   choose(start);
-  // A block can start or stop to scroll when the window changes its width.
-  let wait = 0;
-  window.addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(scrollers, 200); });
 } else {
   scrollers();
 }
 // A block in a <details> gets its place in the tab order when it opens.
 document.addEventListener("toggle", (e) => { if (e.target.open) scrollers(); }, true);
+// A block can start or stop to scroll when its column changes its width: with
+// the window, or when a part beside the text comes or goes.
+const column = document.querySelector("main");
+if (column) {
+  let wait = 0;
+  new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(scrollers, 100); }).observe(column);
+}
 // A web font changes the width of the code, so the check runs again when
 // the fonts are in.
 document.fonts?.ready.then(scrollers);
