@@ -147,3 +147,10 @@ test {a yield in an unset trace of a coroutine that ends is an error} {
     proc g4 {} {yield 1; return 2}
     coroutine co g; rename co {}; set log
 } {{cannot yield: C stack busy} 1 2} -needs coro -setup $setup
+# The bodies of a `try` that waits in a coroutine are open bodies of the
+# coroutine, and no nested bodies of the script that runs on (ztcl#2681).
+test {coroutines that wait in a try nest no body of the script that runs on} {
+    proc g {} [string cat [string repeat "try \{" 20] {yield 1} [string repeat "\} finally {}" 20]]
+    proc loop {} {for {set i 0} {$i < 100} {incr i} {coroutine c$i g}; return $i}
+    loop
+} 100 -needs coro
