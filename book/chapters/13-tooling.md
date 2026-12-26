@@ -227,7 +227,7 @@ The other checks find a brace or a quote with no end, a variable that a proc set
 With no name, the command checks each `*.tcl`, `*.tm`, and `*.test` file below the current folder. Give the files of one program together, because a proc of one file is known in all of them. The status is 1 when there is a finding, so a line in your CI is enough. `-json` prints the findings as a list for an editor or an agent.
 
 > [!NOTE]
-> Tcl can make a command from any text at run time, so the checks stay silent when the code does not show the answer. A package that ztcl does not know can define any name: the check for unknown commands is then off, and a line on stderr says so. `-known NAME,NAME` names the commands that your own program adds.
+> Tcl can make a command from any text at run time, so the checks stay silent when the code does not show the answer. A package that ztcl does not know, or a `source` with its path in a variable, can define any name: the check for unknown commands is then off, and the last line on stderr names the commands that it did not check. When the files are your whole program, `-whole` keeps the check on. `-known NAME,NAME` names the commands that your own program adds.
 
 ## Run benchmarks {#sec:bench}
 

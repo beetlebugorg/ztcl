@@ -245,6 +245,15 @@ fn oneOf(w: []const u8, list: []const []const u8) bool {
     return false;
 }
 
+/// True for a file of tests: `x.test`, `x.test.tcl`, or a file below a
+/// folder `test` or `tests`.
+fn isTest(path: []const u8) bool {
+    if (std.mem.endsWith(u8, path, ".test") or std.mem.endsWith(u8, path, ".test.tcl")) return true;
+    var it = std.mem.tokenizeAny(u8, std.fs.path.dirname(path) orelse "", "/\\");
+    while (it.next()) |d| if (eql(u8, d, "test") or eql(u8, d, "tests")) return true;
+    return false;
+}
+
 fn simpleName(n: []const u8) bool {
     if (n.len == 0) return false;
     for (n) |c| if (!isName(c)) return false;
@@ -345,6 +354,13 @@ pub const Vet = struct {
     packages: std.StringHashMapUnmanaged(bool) = .empty,
     /// The first place that can define names that nobody sees here.
     opaque_at: ?Finding = null,
+    /// The files are the whole program, so nothing else defines a name.
+    whole: bool = false,
+    /// The calls of a name that nobody knows while the check is off, and
+    /// each name once, in the order of the files.
+    unchecked: usize = 0,
+    unchecked_names: std.ArrayList([]const u8) = .empty,
+    unchecked_seen: std.StringHashMapUnmanaged(void) = .empty,
 
     /// The qualified name of each proc.
     procs: std.StringHashMapUnmanaged(Arity) = .empty,
@@ -459,7 +475,7 @@ pub const Vet = struct {
     }
 
     fn opaqueHere(v: *Vet, at: usize, comptime fmt: []const u8, args: anytype) Allocator.Error!void {
-        if (v.opaque_at == null) v.opaque_at = v.finding(v.file, at, .command, try std.fmt.allocPrint(v.a, fmt, args));
+        if (v.opaque_at == null and !v.whole) v.opaque_at = v.finding(v.file, at, .command, try std.fmt.allocPrint(v.a, fmt, args));
     }
 
     fn arityOf(v: *Vet, params: Word) Allocator.Error!?Arity {
@@ -505,13 +521,14 @@ pub const Vet = struct {
 
     /// The proc `name` for a call in this file. The files of a run can be
     /// more than one program, so a global proc of a file in another folder
-    /// gives no counts.
+    /// gives no counts, and a proc of a test can stand in for the true one.
     fn procFor(v: *Vet, name: []const u8) Allocator.Error!?Arity {
         if (v.procs.get(try std.fmt.allocPrint(v.a, "{d} {s}", .{ v.file_no, name }))) |p| return if (v.made.contains(tail(name))) null else p;
         var p = v.procs.get(name) orelse return null;
         const dir = std.fs.path.dirname;
         const same_dir = eql(u8, dir(v.files.items[p.file].path) orelse "", dir(v.file.path) orelse "");
         const global = std.mem.lastIndexOf(u8, name, "::") == 0;
+        if (isTest(v.files.items[p.file].path)) return null;
         if (v.made.contains(tail(name)) or (global and (!same_dir or v.opaque_at != null))) p.same = false;
         return p;
     }
@@ -899,7 +916,9 @@ pub const Vet = struct {
             return;
         }
         if (!try v.known(full)) {
-            if (v.opaque_at == null) try v.report(ws[0].s, .command, "unknown command {s}", .{full});
+            if (v.opaque_at == null) return v.report(ws[0].s, .command, "unknown command {s}", .{full});
+            v.unchecked += 1;
+            if (!(try v.unchecked_seen.getOrPut(v.a, full)).found_existing) try v.unchecked_names.append(v.a, full);
             return;
         }
         if (expands or v.any_name or v.names.contains(tail(full))) return;

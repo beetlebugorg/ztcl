@@ -11,9 +11,23 @@ fn check(a: std.mem.Allocator, files: []const []const u8) ![]const u8 {
     var v: vet.Vet = .{ .a = a };
     for (files, 0..) |src, k| try v.add(try std.fmt.allocPrint(a, "f{d}.tcl", .{k}), src);
     try v.run();
+    return lines(a, &v);
+}
+
+fn lines(a: std.mem.Allocator, v: *vet.Vet) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     for (v.findings.items) |f| try out.print(a, "{s}:{d} {t}\n", .{ f.file, f.line, f.check });
     return out.items;
+}
+
+fn expectAt(want: []const u8, paths: []const []const u8, files: []const []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var v: vet.Vet = .{ .a = a };
+    for (paths, files) |p, src| try v.add(p, src);
+    try v.run();
+    try std.testing.expectEqualStrings(want, try lines(a, &v));
 }
 
 fn expect(want: []const u8, files: []const []const u8) !void {
@@ -65,8 +79,25 @@ test "vet: the names that a file can define" {
     try expect("", &.{"package require Foo\nfoocommand"});
     try expect("", &.{"source other.tcl\nfoocommand"});
     try expect("f0.tcl:2 command\n", &.{ "source f1.tcl\nfoocommand", "proc other {} {}" });
+    // A test can have a stand-in for a command of the program.
+    try expectAt("", &.{ "app/a.tcl", "test/b.tcl" }, &.{ "boat::go 1 2", "proc boat::go {verb} {}\nboat::go 1" });
+    try expectAt("app/a.tcl:1 args\n", &.{ "app/a.tcl", "lib/b.tcl" }, &.{ "boat::go 1 2", "proc boat::go {verb} {}" });
     // Two programs in one run can have a proc of the same name.
     try expect("", &.{ "proc say {a} {list $a}\nsay 1", "proc say {a b} {list $a $b}\nsay 1 2" });
+}
+
+test "vet: the check that is off counts what it leaves out, and whole keeps it on" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_]bool{ false, true }) |whole| {
+        var v: vet.Vet = .{ .a = a, .whole = whole };
+        try v.add("a.tcl", "source $x\nputz a\nputz b\nretrun");
+        try v.run();
+        try std.testing.expectEqual(@as(usize, if (whole) 3 else 0), v.findings.items.len);
+        try std.testing.expectEqual(@as(usize, if (whole) 0 else 3), v.unchecked);
+        try std.testing.expectEqual(@as(usize, if (whole) 0 else 2), v.unchecked_names.items.len);
+    }
 }
 
 test "vet: broken and deep text gives no crash" {

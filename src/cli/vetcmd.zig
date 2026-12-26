@@ -18,10 +18,11 @@ const modules = @import("../modules.zig");
 const lsp = @import("../lsp.zig");
 const vet = @import("../vet.zig");
 const reftable = @import("../shell/reftable.zig");
+const features = @import("../features_table.zig").table;
 const isHelp = @import("usage.zig").isHelp;
 
 pub const usage =
-    \\usage: ztcl vet [-json] [-known NAME,NAME] [FILE|FOLDER ...]
+    \\usage: ztcl vet [-json] [-whole] [-known NAME,NAME] [FILE|FOLDER ...]
     \\
     \\Finds mistakes in Tcl code, and runs none of it. With no FILE it checks the
     \\current folder. In a FOLDER it reads the files *.tcl, *.tm, and *.test.
@@ -36,10 +37,13 @@ pub const usage =
     \\  return   a return in the script of catch, which does not end the proc
     \\
     \\Give the files of one program together: a name that one of them defines is
-    \\known in all. A package that ztcl does not know can define any command, so
-    \\the check `command` is then off, and stderr says so.
+    \\known in all. A package that ztcl does not know, or a `source` with its path
+    \\in a variable, can define any command. The check `command` is then off, and
+    \\the last line on stderr names the commands that it did not check. -whole says
+    \\that the files are the whole program, and keeps the check on.
     \\
     \\  -json             print a list of objects with file, line, column, check, and message
+    \\  -whole            nothing but these files and ztcl defines a command
     \\  -known NAME,NAME  commands that a program in Zig or C adds, or a loader of the files
     \\
     \\The status is 0 with no finding, 1 with a finding, and 2 when a file cannot
@@ -160,6 +164,7 @@ const Names = struct {
 
 pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out: *Io.Writer, err: *Io.Writer) !u8 {
     var json = false;
+    var whole = false;
     var known: std.ArrayList([]const u8) = .empty;
     var words = args;
     while (words.len > 0 and words[0].len > 1 and words[0][0] == '-') : (words = words[1..]) {
@@ -175,6 +180,10 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
             json = true;
             continue;
         }
+        if (std.mem.eql(u8, words[0], "-whole")) {
+            whole = true;
+            continue;
+        }
         if (std.mem.eql(u8, words[0], "-known") and words.len > 1) {
             words = words[1..];
             var it = std.mem.tokenizeScalar(u8, words[0], ',');
@@ -188,8 +197,12 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
     try it.init(gpa);
     defer it.deinit();
     var names: Names = .{ .a = a, .it = &it };
-    var v: vet.Vet = .{ .a = a, .ctx = &names, .load = Names.load };
+    var v: vet.Vet = .{ .a = a, .whole = whole, .ctx = &names, .load = Names.load };
     try names.list(&v);
+    // The interpreter has no capability, so it lacks the commands of them.
+    for (features) |f| if (f.kind == .capability) for (f.commands) |c| {
+        if (std.mem.endsWith(u8, c, "::")) try v.spaces.append(a, c[0 .. c.len - 2]) else try v.extra.put(a, c, {});
+    };
     for (known.items) |w| try v.extra.put(a, w, {});
 
     var r: Reader = .{ .io = io, .a = a, .err = err, .v = &v };
@@ -215,11 +228,19 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
         });
     }
     v.sort();
-    if (v.opaque_at) |o| try err.print("ztcl vet: the check for unknown commands is off: {s}:{d}: {s}\n", .{ o.file, o.line, o.message });
     if (json) {
         try std.json.Stringify.value(v.findings.items, .{ .whitespace = .indent_1 }, out);
         try out.writeByte('\n');
     } else for (v.findings.items) |f| try out.print("{s}:{d}: {s}\n", .{ f.file, f.line, f.message });
+    try out.flush();
+    // After the findings, so that nobody takes the list for a full one.
+    if (v.opaque_at) |o| if (v.unchecked > 0) {
+        try err.print("ztcl vet: NOT CHECKED: {d} call{s} of commands that ztcl does not know:", .{ v.unchecked, if (v.unchecked == 1) "" else "s" });
+        const shown = @min(v.unchecked_names.items.len, 8);
+        for (v.unchecked_names.items[0..shown], 0..) |n, k| try err.print("{s} {s}", .{ if (k > 0) "," else "", n });
+        if (v.unchecked_names.items.len > shown) try err.print(", and {d} more", .{v.unchecked_names.items.len - shown});
+        try err.print("\n  because {s}:{d}: {s}.\n  If these files are the whole program, use -whole.\n", .{ o.file, o.line, o.message });
+    };
     if (r.failed) return 2;
     return if (v.findings.items.len > 0) 1 else 0;
 }
