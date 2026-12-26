@@ -112,6 +112,36 @@ $ ./look
 
 `--strip` builds a runtime with only the parts that the scripts use: the command groups, the capabilities of `--allow`, the modules of `package require`, and the JIT. With 1.0.0-beta.26, a hello world is 6,564,721 bytes on x86-64 Linux, and 19,392,785 bytes with the full runtime. The strip mode needs the source of ztcl and Zig. [Strip a program](strip.md) has the rules, the report, `--check`, and `--profile`.
 
+## The edge runtime
+
+`zig build edge-runtimes` builds small runtimes for programs that answer requests. It needs the source of ztcl and Zig. The runtimes go in `zig-out/lib/ztcl/runtime-edge/`, one folder for each target, and the build prints the size of each one. The Linux archives of a release have the same folder `runtime-edge`.
+
+| Target | Runtime |
+|---|---|
+| `x86_64-linux` | 2,992,248 bytes |
+| `aarch64-linux` | 2,469,232 bytes |
+| `wasm32-wasi` | 2,430,187 bytes |
+
+`ztcl build` uses them with `ZTCL_RUNTIME_DIR` or `--runtime`:
+
+```console
+$ zig build edge-runtimes
+$ ZTCL_RUNTIME_DIR=zig-out/lib/ztcl/runtime-edge ztcl build -o hello --embed greet.tcl --embed data main.tcl
+```
+
+`ztcl build` puts no scripts into the runtime of `wasm32-wasi`.
+
+| Has | Has not |
+|---|---|
+| The Tcl language, with `regexp`, `binary`, and `zlib` | The JIT, TclOO, and coroutines |
+| `ztcl::json` and `ztcl::tls` | The other modules |
+| The capabilities `clock`, `event`, `socket`, `file`, `channels`, `env`, and `package`, each off until `--allow` names it | `interp`, threads, `exec`, `ztcl::vm`, and the capabilities of a desktop or a device |
+| The time zones of the system | The time zones and the encoding tables that the full runtime has in it |
+
+A call of a command that is not in the runtime gives an error that names its feature ([Strip a program](strip.md#the-error-of-a-stripped-command)).
+
+`-Dprofile=edge` gives one build these parts: `zig build -Dprofile=edge` installs the runtime as `zig-out/bin/ztcl`. A flag on the command line wins over the profile. `-Dmod-text=true` adds the module `ztcl::text`, `-Djit=true` adds the JIT, `-Dtzdata=true` adds the time zones, and `-Denc-tables=true` adds the encoding tables. `-Ddrop=LIST` replaces the list of the features that the profile leaves out. The profile cannot have `-Dcext` or `-Daot-region`.
+
 ## Compiled code
 
 `--aot` compiles the procs of the program to machine code at build time. The code goes into the code region of the runtime, a part of its text segment, so the program needs no executable memory at run time: it has no page that is writable and executable, and on macOS no `MAP_JIT`, until it loads a WebAssembly module: the engine of `ztcl::wasm` reserves its region for JIT code with the first module, and not at the start of the program. The runtime must be a build of `zig build -Daot-region` for the CPU and the system of the computer that runs `ztcl build`. The `ztcl` of such a build is its own runtime:
