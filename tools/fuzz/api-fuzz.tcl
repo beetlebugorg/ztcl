@@ -89,6 +89,8 @@ proc apifuzz::worker {path} {
         if {$code == 1 && [dict exists $o -errorcode]} { set ec [dict get $o -errorcode] }
         catch {interp delete $i}
         if {$code == 0 && [lrange $call 0 1] eq {zlib gzip}} { set r [gzipOfLinux $r $::tcl_platform(os)] }
+        # The record has the extension of Linux.
+        if {$code == 0 && $call eq {info sharedlibextension} && $r in {.dylib .dll}} { set r .so }
         puts [list $code [hex $r] [hex $ec]]
     }
     close $f
