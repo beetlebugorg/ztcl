@@ -119,13 +119,14 @@ test "ztcl::fetch get: a chunk of 2^63 bytes, and a coding that grows a thousand
 }
 
 /// A server that sends `part` with no end after `head`, against `get` with
-/// the options `opts`. `want` is the error. The server ends by itself after 8 s,
+/// the options `opts`. `want` is the error. The server ends by itself after 40 s,
 /// so with no limit another error comes. Only `TIMEOUT` is a question of the
-/// clock: a busy computer needs 7 s for the 80,000 lines of a header.
+/// clock: a busy computer needs more than 8 s for the 80,000 lines of a
+/// header.
 fn endless(head: []const u8, part: []const u8, opts: []const u8, want: []const u8) !void {
     if (modules.find("ztcl::fetch") == null) return error.SkipZigTest;
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |release| {
-        var f: testkit.Flood = .{ .head = head, .part = part };
+        var f: testkit.Flood = .{ .head = head, .part = part, .ms = 40_000 };
         const port = try f.start();
         defer f.stop();
         var buf: [512]u8 = undefined;
