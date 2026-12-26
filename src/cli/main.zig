@@ -157,10 +157,7 @@ fn shortPanic(msg: []const u8, _: ?usize) noreturn {
 
 pub fn main(init: std.process.Init) !void {
     if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
-    // The bytes of -Dsize-plant, for the test of the size check.
-    if (comptime tcl.app_plant > 0) std.mem.doNotOptimizeAway(&struct {
-        const plant: [tcl.app_plant]u8 = @splat(0xa5);
-    }.plant);
+    tcl.keepPlant();
     if (comptime tcl.app_only) return appMain(init);
     if (comptime debug_stack) {
         var result: anyerror!void = {};

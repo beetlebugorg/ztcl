@@ -24,6 +24,12 @@ pub const app_only = @hasDecl(@import("build_options"), "app_only") and @import(
 /// The bytes of data of `-Dsize-plant` in an app runtime with no module
 /// hello, for the test of the size check of the edge runtimes.
 pub const app_plant: usize = if (app_only and !@import("build_options").mod_hello) @import("build_options").size_plant else 0;
+/// Keeps the bytes of `app_plant` in the program.
+pub inline fn keepPlant() void {
+    if (comptime app_plant > 0) std.mem.doNotOptimizeAway(&struct {
+        const plant: [app_plant]u8 = @splat(0xa5);
+    }.plant);
+}
 /// The version of ztcl (build.zig.zon), or "unknown" in a build with no
 /// such option, such as the WebAssembly and the enclave builds.
 /// The `std.Io` of the locks and clocks, and on iOS the `Io` of the files.
