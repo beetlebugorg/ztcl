@@ -950,16 +950,21 @@ pub fn build(b: *std.Build) void {
         opts.addOption(bool, "tsan_plant", false);
         opts.addOption([]const u8, "drop", drop);
         opts.addOption(bool, "app_only", true);
-        const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small });
+        const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small, .unwind_tables = .none });
         lib.addOptions("build_options", opts);
         addVt(b, lib, at, .small);
-        const aexe = b.addExecutable(.{ .name = "ztcl", .root_module = b.createModule(.{
-            .root_source_file = b.path("src/cli/main.zig"),
-            .target = at,
-            .optimize = .small,
-            .strip = true,
-            .imports = &.{.{ .name = "ztcl", .module = lib }},
-        }) });
+        const aexe = b.addExecutable(.{
+            .name = "ztcl",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/cli/main.zig"),
+                .target = at,
+                .optimize = .small,
+                .strip = true,
+                // `panic` of main.zig prints no stack trace, so nothing reads them.
+                .unwind_tables = .none,
+                .imports = &.{.{ .name = "ztcl", .module = lib }},
+            }),
+        });
         if (r.os.tag == .macos) aexe.headerpad_size = 0x1000;
         app_step.dependOn(&b.addInstallArtifact(aexe, .{}).step);
 

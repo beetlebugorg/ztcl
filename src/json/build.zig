@@ -52,6 +52,7 @@ const walk = if (@import("builtin").target.cpu.arch.isWasm()) @import("walk_wasm
 const interp = @import("../interp/interp.zig");
 const value = @import("../value.zig");
 const Heap = @import("../heap.zig").Heap;
+const stringcmd = @import("../stringcmd.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 const Value = value.Value;
@@ -249,9 +250,25 @@ pub fn Parser(comptime kind: Kind) type {
         depth: usize = 0,
         /// The hash table of the keys of one large object.
         table: []u32 = &.{},
+        /// The free rest of the block of the last short strings.
+        room: []u8 = &.{},
 
         pub fn init(it: *Interp, input: []const u8, opts: Options) Error!Self {
             return .{ .it = it, .input = input, .s = try Stream.init(it, input, opts.scalar), .opts = opts, .frames = try it.alloc().alloc(Frame, @min(opts.max_depth, input.len + 1)) };
+        }
+
+        /// The value of the part `s` of the input. A part of a long input
+        /// is a copy, so that a script that keeps one string does not keep
+        /// the input (ztcl#2667). Short copies share blocks of 1 KB: the
+        /// parse then needs no allocation for each one.
+        pub fn piece(p: *Self, s: []const u8) Error!Value {
+            if (!stringcmd.sparse(p.input.len, s.len)) return .{ .str = s };
+            if (s.len > 128) return .{ .str = try p.it.alloc().dupe(u8, s) };
+            if (s.len > p.room.len) p.room = try p.it.alloc().alloc(u8, 1024);
+            const out = p.room[0..s.len];
+            p.room = p.room[s.len..];
+            @memcpy(out, s);
+            return .{ .str = out };
         }
 
         pub fn err(p: *Self, at: usize, msg: []const u8) Error {

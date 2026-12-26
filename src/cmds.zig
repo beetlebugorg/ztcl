@@ -2472,6 +2472,11 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (comptime @import("sys.zig").channels) {
         // A `ztcl` program that acts as `tclsh` has real standard channels.
         if (it.chans.table.count() > 0) {
+            if (aboveOf(it)) |ab| if (it.chans.table.contains(std_name)) {
+                const s = try it.str(args[0]);
+                const text = if (newline) try std.mem.concat(it.alloc(), u8, &.{ s, "\n" }) else s;
+                if (ab.write(ab.ctx, text, eql(std_name, "stderr"))) return Value.empty;
+            };
             if (try @import("chan.zig").putsValue(it, std_name, args[0], newline)) return Value.empty;
         }
         // A standard channel that the script closed is gone (interp-15.1).
@@ -2483,6 +2488,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // the line and its newline together.
         const s = try it.str(args[0]);
         const text = if (newline) try std.mem.concat(it.alloc(), u8, &.{ s, "\n" }) else s;
+        if (aboveOf(it)) |ab| if (ab.write(ab.ctx, text, eql(std_name, "stderr"))) return Value.empty;
         if (eql(std_name, "stderr")) if (out.err) |f| {
             f(out.err_ctx, text);
             return Value.empty;
@@ -2490,6 +2496,15 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         out.write(out.ctx, text);
     }
     return Value.empty;
+}
+
+/// The input line of `ztcl::lineedit` of `it`, or of an interpreter above.
+pub fn aboveOf(it: *const Interp) ?interp.Above {
+    var up: ?*const Interp = it;
+    while (up) |u| : (up = u.parent) {
+        if (u.above) |ab| return ab;
+    }
+    return null;
 }
 
 fn cmdNoise3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

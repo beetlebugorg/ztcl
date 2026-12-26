@@ -14,9 +14,10 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::html`](html.md) | Parses HTML as a browser does (the HTML Living Standard) and gives its tree, its HTML, its text, its elements of some names, or its parse errors. | none | each target, and WebAssembly |
 | [`ztcl::json`](json.md) | Parses and writes JSON. | none | each target, and WebAssembly |
 | [`ztcl::keys`](keys.md) | Decodes the bytes of a terminal to events: keys with their modifiers, pastes, mouse reports, the focus, and the size. | none | each native target, and the WebAssembly shell (`ztcl-shell.wasm`) |
+| [`ztcl::lineedit`](lineedit.md) | Asks a person for one input in the terminal, with the line editor of the shell, also while the program prints above it. | `tui` | each native target |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
 | [`ztcl::nes`](nes.md) | Compiles the 6502 subset to NES cartridges (NROM, CNROM, and UxROM), writes `.nes` files, and runs them in a simulator of the NES with the PPU, the controllers, and PNG frames. | none | each target |
-| [`ztcl::pdf`](pdf.md) | Writes PDF files: pages, text in embedded TrueType fonts, images, links, and the outline. | none | each native target |
+| [`ztcl::pdf`](pdf.md) | Writes PDF files: pages, text in embedded TrueType and OpenType fonts, images, links, and the outline. | none | each native target |
 | [`ztcl::probe`](probe.md) | Records the values of a running script at a proc, a line, a command, a variable, or an error, with no change to the script. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |
 | [`ztcl::search`](search.md) | Builds a full-text index of documents as one byte string, and finds the documents of a query, ranked by BM25. | none | each target, and WebAssembly |
 | [`ztcl::speech`](speech.md) | Loads a speech-to-text model (Cohere Transcribe 2 or Whisper) and gives the text of a WAV file or of samples, with native code on the CPU. | none (`load` and a file need `file`; `fetch` needs `socket`) | each native target |

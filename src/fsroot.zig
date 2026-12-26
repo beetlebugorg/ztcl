@@ -836,6 +836,7 @@ pub fn setRoot(it: *Interp, path: []const u8) !void {
 pub fn posixError(it: *Interp, e: sys.Errno, what: []const u8) Error {
     if (comptime !supported and builtin.os.tag != .freestanding) return it.failCode("POSIX EIO {input/output error}", "{s}input/output error", .{what});
     if (comptime @hasField(sys.Errno, "NOSPC")) if (e == .NOSPC) return it.failCode("POSIX ENOSPC {no space left on device}", "{s}no space left on device", .{what});
+    if (comptime @hasField(sys.Errno, "MFILE")) if (e == .MFILE or e == .NFILE) return it.failCode("POSIX EMFILE {too many open files}", "{s}too many open files", .{what});
     const name: []const u8, const text: []const u8 = switch (e) {
         .NOENT => .{ "ENOENT", "no such file or directory" },
         .ACCES, .PERM, .XDEV, .LOOP => .{ "EACCES", "permission denied" },

@@ -23,14 +23,14 @@ command ztcl::tls {
         }]
         set port [thread::send $srv {set ::port}]
     }
-    synopsis {ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT}
+    synopsis {ztcl::tls socket ?-async? ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT}
     summary {Opens a TLS 1.3 connection to a server and gives a channel.}
     description {
         A TLS 1.3 client. `ztcl::tls socket` connects to a server, runs the handshake, checks the certificate chain and the host name, and gives a channel that the script reads and writes with `gets`, `read`, `puts`, and `close`, as a channel of `socket`. The record layer, the handshake, the X.509 checks, and the trust stores are Zig code in the program.
 
         Load the module with `package require ztcl::tls`. It needs the capabilities `socket` and `channels`, and the network policy of the embedder applies as it does to `socket`: the default policy allows loopback addresses only, so a server on the internet also needs `--net any` or a rule for the host. The command is also `ztcl::tls::socket`. WebAssembly builds do not have the module.
 
-        This version has the client only. A read of a TLS channel with `-blocking 0` gives the bytes that are ready and does not wait, but a write sends all of its bytes. A TLS channel cannot move to another thread with `thread::transfer`. The client sends no certificate, and there is no session resumption and no 0-RTT data.
+        This version has the client only. A read of a TLS channel with `-blocking 0` gives the bytes that are ready and does not wait. A write does not wait either: the channel keeps the bytes that the peer has no room for, and the event loop sends them. A TLS channel cannot move to another thread with `thread::transfer`. The client sends no certificate, and there is no session resumption and no 0-RTT data.
 
         The examples of this page run with `--allow socket,channels,thread,event`. The setup starts a plain TCP server on 127.0.0.1 in a thread, so each example gets a fixed reply of a server with no handshake of its own.
     }
@@ -47,7 +47,7 @@ command ztcl::tls {
     error {ztcl::tls} {wrong # args: should be "ztcl::tls subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand socket {
-        synopsis {ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT}
+        synopsis {ztcl::tls socket ?-async? ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT}
         summary {Opens the connection and gives the name of the channel.}
         description {
             Connects to HOST on PORT with TCP and runs the handshake before it returns. A failed handshake closes the connection and gives an error. The client offers the hybrid post-quantum group X25519MLKEM768 first, then X25519, P-384, and P-256 last, for the key exchange. It sends a key share for X25519MLKEM768 and one for X25519, so a server with no post-quantum group needs no HelloRetryRequest. P-256 is for compatibility only ([ztcl#2171](https://github.com/beetlebugorg/ztcl/issues/2171)). The client offers the suites AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305. It checks the chain of the server with the rules of RFC 5280, the host name with the rules of RFC 6125, and the dates against the clock of the host. The trust anchors come from the store of the system, which loads once for each process: the CA bundle file of the distribution on Linux, the keychain on macOS, and the ROOT store on Windows.
@@ -89,7 +89,17 @@ command ztcl::tls {
         } {couldn't open socket: connection refused} {POSIX ECONNREFUSED {connection refused}}
         error {ztcl::tls socket 127.0.0.1 x} {expected integer but got "x"} NONE
         error {ztcl::tls socket 127.0.0.1 99999} {couldn't open socket: port number too high} NONE
-        error {ztcl::tls socket 127.0.0.1} {wrong # args: should be "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port"} {TCL WRONGARGS}
+        error {ztcl::tls socket 127.0.0.1} {wrong # args: should be "ztcl::tls socket ?-async? ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port"} {TCL WRONGARGS}
+        option -async {
+            type flag
+            summary {Has no effect.}
+            description {The handshake ends before the command returns, so the command always waits. It takes the flag because `http::geturl` gives it to the command of `http::register` for a request with `-timeout`.}
+            example {
+                thread::send $srv [list set ::reply [binary decode hex 15030300020228]]
+                catch {ztcl::tls socket -async 127.0.0.1 $port} msg
+                set msg
+            } {TLS error: the server sent the alert handshake_failure (40)}
+        }
         error {ztcl::tls socket -bogus 1 127.0.0.1 1} {bad option "-bogus": must be -alpn, -cadata, -servername, -timeout, or -verify} NONE
         option -servername {
             value NAME
@@ -102,7 +112,7 @@ command ztcl::tls {
                 catch {ztcl::tls socket -servername a.example 127.0.0.1 $port} msg
                 set msg
             } {TLS error: the server sent the alert handshake_failure (40)}
-            error {ztcl::tls socket -servername} {wrong # args: should be "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port"} {TCL WRONGARGS}
+            error {ztcl::tls socket -servername} {wrong # args: should be "ztcl::tls socket ?-async? ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port"} {TCL WRONGARGS}
         }
         option -alpn {
             value PROTOCOLS

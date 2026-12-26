@@ -92,6 +92,9 @@ pub const Editor = struct {
     buf: std.ArrayList(u8) = .empty,
     cur: usize = 0,
     vi: bool = false,
+    /// True for the text of a program: a new line after an open brace has
+    /// 4 spaces more, and a `}` at the start of a line goes back 4.
+    code: bool = true,
     mode: Mode = .emacs,
     host: Host = .{},
     history: ?*History = null,
@@ -474,7 +477,7 @@ pub const Editor = struct {
                     e.deleteRange(e.cur, text.nextCluster(s, e.cur));
                     e.in_insert_group = true;
                 }
-                if (c == '}' and e.mode != .replace) e.dedent();
+                if (c == '}' and e.code and e.mode != .replace) e.dedent();
                 try e.insertCp(c);
             },
             .ctrl => |c| switch (c) {
@@ -603,7 +606,7 @@ pub const Editor = struct {
         pad[0] = '\n';
         var n: usize = @min(ws - start, pad.len - 5);
         @memcpy(pad[1 .. 1 + n], s[start .. start + n]);
-        if (opens > 0) {
+        if (opens > 0 and e.code) {
             @memcpy(pad[1 + n .. 5 + n], "    ");
             n += 4;
         }

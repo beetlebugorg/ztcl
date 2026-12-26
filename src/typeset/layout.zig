@@ -2631,6 +2631,7 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
     var scratch = pdf.Doc.init(gpa);
     defer scratch.deinit();
     scratch.compress = false;
+    scratch.units = doc.units;
     for (doc.fonts.items) |f| _ = try scratch.addFont(f.data);
     var first_arena = std.heap.ArenaAllocator.init(gpa);
     defer first_arena.deinit();

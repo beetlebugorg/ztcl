@@ -114,6 +114,8 @@ const Queued = union(enum) {
     device,
     /// The messages of Windows of a DDE server or call (`dde.zig`).
     dde,
+    /// The keys of the terminal.
+    tty,
 };
 
 pub const State = struct {
@@ -133,7 +135,29 @@ pub const State = struct {
     mask: Mask = .{},
     /// The channels of `vwait -readable` and `-writable`.
     probes: std.ArrayList(Probe) = .empty,
+    /// The reader of the keys of the terminal, or null.
+    tty: ?Tty = null,
 };
+
+/// The reader of the keys of the terminal: `ztcl::lineedit -async`.
+pub const Tty = struct {
+    it: *Interp,
+    ctx: *anyopaque,
+    /// The descriptor of the input, or null when the loop must not wait
+    /// for it now: on the console of Windows, and while `run` would read
+    /// nothing. Then `wait` is the time between two calls of `run`.
+    fd: *const fn (ctx: *anyopaque) ?i32,
+    /// The most microseconds until the next call of `run`.
+    wait: *const fn (ctx: *anyopaque) i64,
+    /// Reads the keys that are there, with no wait. True when a script ran
+    /// or the line changed.
+    run: *const fn (it: *Interp, ctx: *anyopaque) Error!bool,
+};
+
+/// Sets the reader of the terminal, or takes it away with null.
+pub fn setTty(it: *Interp, t: ?Tty) Error!void {
+    (try state(it)).tty = t;
+}
 
 /// The kinds of events that the loop holds back: true holds them.
 pub const Mask = struct { files: bool = false, timers: bool = false, idle: bool = false };
@@ -153,7 +177,7 @@ pub fn hasWatches(it: *Interp) bool {
         while (root.parent) |p| root = p;
         break :blk root.events orelse return false;
     };
-    return s.watches.items.len > 0 or s.probes.items.len > 0 or s.timers.items.len > 0;
+    return s.watches.items.len > 0 or s.probes.items.len > 0 or s.timers.items.len > 0 or s.tty != null;
 }
 
 /// Makes the message queue of the thread of `it` a source of the loop.
@@ -209,6 +233,9 @@ pub fn forget(it: *Interp) void {
     while (i < s.watches.items.len) {
         if (s.watches.items[i].it == it) _ = s.watches.orderedRemove(i) else i += 1;
     }
+    if (s.tty) |t| if (t.it == it) {
+        s.tty = null;
+    };
     it.events = null;
 }
 
@@ -342,6 +369,7 @@ fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!vo
 /// in tclsh (event-7.5): the channel stderr when the interpreter has
 /// channels, else the stderr of the embedder, else its output.
 fn errOut(x: *Interp, text: []const u8) void {
+    if (cmds.aboveOf(x)) |ab| if (ab.write(ab.ctx, text, true)) return;
     if (chan_ok and x.chans.table.get("stderr") != null) {
         if (chan.putsTo(x, "stderr", text, false)) |done| {
             if (done) return;
@@ -583,6 +611,11 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 }
             }
             if (ext_ready.items.len > 0) timeout = 0;
+            const tty: ?Tty = if (s.mask.files) null else s.tty;
+            if (tty) |t| {
+                const w = t.wait(t.ctx);
+                if (timeout < 0 or timeout > w) timeout = w;
+            }
             // The timer of a time limit ends the wait, as in Tcl.
             const lim_us = limit.timeLeftUs(it);
             if (wait) if (lim_us) |l| {
@@ -601,6 +634,9 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 };
                 return false;
             }
+            // The terminal comes after the entries that have an owner.
+            const tty_fd: ?i32 = if (tty) |t| t.fd(t.ctx) else null;
+            if (tty_fd) |fd| try wants.append(a, .{ .fd = fd, .read = true });
             if (wants.items.len > 0) {
                 // A message of another thread ends the poll at once.
                 const wake: i32 = if (src) |x| thread.wakeFd(x) else -1;
@@ -619,6 +655,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                     _ = wants.pop();
                     thread.drainWake(src.?);
                 }
+                if (tty_fd != null) _ = wants.pop();
             } else if (timeout > 0) {
                 if (src) |x| {
                     try thread.block(x, @intCast(@min(timeout, 1 << 40) * 1000));
@@ -664,6 +701,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             if (due.items.len > 0) try s.queue.append(s.a, .{ .timers = try due.toOwnedSlice(s.a) });
             if (device.pending(it) or device.active(it)) try s.queue.append(s.a, .device);
             if (dde_on) try s.queue.append(s.a, .dde);
+            if (tty != null) try s.queue.append(s.a, .tty);
             for (ext_ready.items) |o| try s.queue.append(s.a, .{ .ext = try ownWatch(s, o) });
             if (try serveQueued(it, s)) ran = true;
         }
@@ -700,6 +738,10 @@ fn runStep(x: *Interp, f: *const fn (it: *Interp, ctx: *anyopaque) Error!void, c
     return f(x, ctx);
 }
 
+fn runTty(x: *Interp, t: Tty) Error!bool {
+    return t.run(x, t.ctx);
+}
+
 /// Runs queued events until one of them runs a handler. True when one ran.
 fn serveQueued(it: *Interp, s: *State) Error!bool {
     var at: usize = 0;
@@ -707,7 +749,7 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
         // A kind of event that a `vwait` holds back stays in the queue.
         const held = switch (s.queue.items[at]) {
             .timers => s.mask.timers,
-            .chan, .soft, .ext => s.mask.files,
+            .chan, .soft, .ext, .tty => s.mask.files,
             .device, .dde => false,
         };
         if (held) {
@@ -719,7 +761,7 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
             .timers => |l| s.a.free(l),
             .chan => |c| s.a.free(c.w.name),
             .soft, .ext => |w| s.a.free(w.name),
-            .device, .dde => {},
+            .device, .dde, .tty => {},
         };
         var ran = false;
         switch (q) {
@@ -745,6 +787,9 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
             },
             .dde => if (@import("dde.zig").pump(it)) {
                 ran = true;
+            },
+            .tty => if (s.tty) |t| {
+                if (try within(it, t.it, runTty, .{ t.it, t }) orelse true) ran = true;
             },
             .ext => |o| if (comptime chan_ok) {
                 if (liveWatch(s, o) and try within(it, o.it, chan.extServe, .{ o.it, o.it, o.name }) orelse true) ran = true;

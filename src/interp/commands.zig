@@ -481,3 +481,11 @@ pub const Output = struct {
     err: ?*const fn (ctx: ?*anyopaque, bytes: []const u8) void = null,
     err_ctx: ?*anyopaque = null,
 };
+
+/// The input line of `ztcl::lineedit` at the bottom of the terminal:
+/// `puts` gives its text to `write`, which puts it above the line. With
+/// false the text goes its usual way.
+pub const Above = struct {
+    ctx: *anyopaque,
+    write: *const fn (ctx: *anyopaque, bytes: []const u8, err: bool) bool,
+};

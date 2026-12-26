@@ -404,3 +404,72 @@ test "a write after a read goes to the place of the reader on a channel of chan 
         try t.expectEqualStrings(c[1], try ev(&it, script));
     }
 }
+
+test "a half close with -blocking 0 sends the output that waits, and then the peer reads the end" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
+    @import("testkit.zig").trueEvents(&it);
+    // The reader starts late, so most of the 6,000,000 bytes wait in the
+    // buffer of the writer at the half close. The loopback of Windows takes
+    // all of them at once, so nothing waits there, and only the end counts.
+    const out = try ev(&it,
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    after 300 [list fileevent $s readable [list take $s]]
+        \\}
+        \\proc take s {
+        \\    incr ::got [string length [read $s]]
+        \\    if {[eof $s]} {
+        \\        puts -nonewline $s ok
+        \\        close $s
+        \\        set ::done 1
+        \\    }
+        \\}
+        \\set got 0
+        \\set l [socket -server accept -myaddr 127.0.0.1 0]
+        \\set c [socket 127.0.0.1 [lindex [fconfigure $l -sockname] 2]]
+        \\fconfigure $c -translation binary -blocking 0 -buffering none
+        \\puts -nonewline $c [string repeat x 6000000]
+        \\set waits [expr {[chan pending output $c] > 0}]
+        \\close $c write
+        \\set late [after 20000 {set ::done late}]
+        \\vwait done
+        \\after cancel $late
+        \\fconfigure $c -blocking 1
+        \\set answer [read $c]
+        \\set out "waits $waits got $got eof $done answer $answer"
+        \\close $c; close $l
+        \\set out
+    );
+    const waits = "waits 1 ".len;
+    if (@import("builtin").os.tag != .windows) try t.expectEqualStrings("waits 1 ", out[0..waits]);
+    try t.expectEqualStrings("got 6000000 eof 1 answer ok", out[waits..]);
+    // A write after the half close fails at once, also while the rest
+    // still waits, and a full close then writes the rest.
+    try t.expectEqualStrings("1 got 3000000", try ev(&it,
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    after 200 [list fileevent $s readable [list take $s]]
+        \\}
+        \\proc take s {
+        \\    incr ::got [string length [read $s]]
+        \\    if {[eof $s]} { close $s; set ::done 1 }
+        \\}
+        \\set got 0
+        \\set l [socket -server accept -myaddr 127.0.0.1 0]
+        \\set c [socket 127.0.0.1 [lindex [fconfigure $l -sockname] 2]]
+        \\fconfigure $c -translation binary -blocking 0 -buffering none
+        \\puts -nonewline $c [string repeat y 3000000]
+        \\close $c write
+        \\set bad [catch {puts -nonewline $c more}]
+        \\close $c
+        \\set late [after 20000 {set ::done late}]
+        \\vwait done
+        \\after cancel $late
+        \\close $l
+        \\set out "$bad got $got"
+    ));
+}

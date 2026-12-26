@@ -97,6 +97,7 @@ group "Modules/Text and PDF"
 docs/modules/highlight.md modules/highlight/ ztcl::highlight
 docs/modules/html.md modules/html/ ztcl::html
 docs/modules/keys.md modules/keys/ ztcl::keys
+docs/modules/lineedit.md modules/lineedit/ ztcl::lineedit
 docs/modules/markdown.md modules/markdown/ ztcl::markdown
 docs/modules/pdf.md modules/pdf/ ztcl::pdf
 docs/modules/template.md modules/template/ ztcl::template

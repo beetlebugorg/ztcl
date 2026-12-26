@@ -143,6 +143,18 @@ var flush_each = false;
 /// checks the list in CI).
 extern "kernel32" fn SetDefaultDllDirectories(flags: u32) callconv(.winapi) i32;
 
+/// The runtime of `ztcl build --strip` writes a panic as one line with no
+/// stack trace. It is stripped, so a trace has no names, and the code that
+/// reads the debug information is about 150 KB (ztcl#1389).
+pub const panic = std.debug.FullPanic(if (tcl.app_only) shortPanic else std.debug.defaultPanic);
+
+fn shortPanic(msg: []const u8, _: ?usize) noreturn {
+    @branchHint(.cold);
+    const w = &std.debug.lockStderr(&.{}).file_writer.interface;
+    w.print("panic: {s}\n", .{msg}) catch {};
+    std.process.abort();
+}
+
 pub fn main(init: std.process.Init) !void {
     if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
     if (comptime tcl.app_only) return appMain(init);
