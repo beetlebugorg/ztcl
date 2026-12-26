@@ -404,13 +404,17 @@ test "two small children share the 4 KB carriers of their sub-pages, each with i
 /// The step at which the child `c` stops at its limit of 600 KB while
 /// the parent makes `junk` bytes of garbage at each step.
 fn ownHeapStop(junk: usize, own: bool) !i64 {
+    return ownHeapStopAt(junk, own, 600000);
+}
+
+fn ownHeapStopAt(junk: usize, own: bool, limit: usize) !i64 {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     it.child_own_heap = own;
-    _ = try it.eval("interp create c; interp limit c memory -value 600000; c eval {set l {}; set n 0}");
     var buf: [512]u8 = undefined;
+    _ = try it.eval(try std.fmt.bufPrint(&buf, "interp create c; interp limit c memory -value {d}; c eval {{set l {{}}; set n 0}}", .{limit}));
     const r = try it.eval(try std.fmt.bufPrint(&buf,
         \\set g {d}; set r -1
         \\for {{set i 0}} {{$i < 100000}} {{incr i}} {{
@@ -1303,6 +1307,19 @@ test "an alias and an event read a number in the release of the interpreter that
             _ = try it.eval("set x {}; after 0 {set x [ten]}");
             for (0..3) |_| _ = try tcl.event.doOne(&it, false, false);
             try expectCase(&it, "set x", c[1]);
+        }
+    }
+}
+
+test "PROBE band" {
+    const k = std.testing.random_seed;
+    var i: usize = 0;
+    while (i < 25) : (i += 1) {
+        const lim = 150000 + (k % 100) * 50 + i * 5000;
+        const a = try ownHeapStopAt(0, true, lim);
+        for ([_]usize{ 100, 5000 }) |j| {
+            const b = try ownHeapStopAt(j, true, lim);
+            std.debug.print("PROBE {s} {d} {d} {d} {d}\n", .{ if (a == b) "same" else "DIFF", lim, j, a, b });
         }
     }
 }
