@@ -75,7 +75,7 @@ $ ztcl doc ztcl::json
 $ ztcl doc -all
 ```
 
-The pages are not in the program. They are in the doc pack, one download of about 1.2 MB with the same signature and checks as a runtime. The first `ztcl doc` asks on the terminal before it downloads the pack. In a script it does not download: it prints the synopsis and the options, which are in the program, and stderr names the commands that get the pages. `--yes`, `ZTCL_RUNTIME_DOWNLOAD=1`, or `ztcl runtime install docs` downloads the pack with no question. `--offline` asks no question and makes no request.
+The pages are not in the program. They are in the doc pack, one download of about 1.2 MB with the same signature and checks as a runtime. `ztcl runtime install docs` downloads it, and so does `ztcl doc` with `--yes` or `ZTCL_RUNTIME_DOWNLOAD=1`. Without the pack, `ztcl doc` prints the synopsis and the options, which are in the program, and stderr names the command that gets the pages. For a name with no such text, such as a module, it asks on the terminal for the download. A script gets no question and makes no request. `--offline` asks no question and makes no request.
 
 With the pack in the cache, `ztcl doc` needs no network. For a computer with no network, run `ztcl runtime install docs` on another computer with the same version of ztcl, and copy the folder of the file that it prints to the folder that `ztcl doc --offline` names. A package of a system can have the folder as `lib/ztcl/runtime/docs/` next to `bin/`.
 

@@ -17,8 +17,9 @@
 //! cross reference `#id` becomes a link to the file of the chapter
 //! that has the id. The fonts of the caller go in `fonts/` as they
 //! are, and the style sheet names them. The time of each zip entry is fixed and the
-//! identifier comes from a hash of the text, so the same book gives
-//! the same bytes.
+//! identifier comes from a hash of the text, the metadata, the pictures,
+//! and the fonts, so the same book gives the same bytes, and a new
+//! edition has its own identifier.
 //!
 //! HTML: one document with each chapter in a `section`, where a cross
 //! reference stays `#id` and a picture stays at its path.
@@ -329,6 +330,15 @@ fn mediaType(path: []const u8) []const u8 {
     return "application/octet-stream";
 }
 
+/// Adds a part of the book to its identifier. The length goes in too, so
+/// two parts do not give the hash of two others with the same joined text.
+fn hashPart(h: *std.hash.Wyhash, part: []const u8) void {
+    var len: [8]u8 = undefined;
+    std.mem.writeInt(u64, &len, part.len, .little);
+    h.update(&len);
+    h.update(part);
+}
+
 const FontKind = struct { ext: []const u8, media: []const u8 };
 
 /// The kind of a font file from its first bytes: one of the core font
@@ -398,11 +408,19 @@ pub fn epub(a: Allocator, chapters: []const Chapter, m: Meta) Error![]u8 {
     try nav.appendSlice(a, "<nav epub:type=\"toc\" id=\"toc\"><h1>Contents</h1>\n<ol>\n");
     var spine: Out = .empty;
     var hash = std.hash.Wyhash.init(0);
+    for ([_][]const u8{ m.title, m.author, m.lang, m.modified }) |part| hashPart(&hash, part);
+    for (m.fonts) |part| hashPart(&hash, part);
     // The bytes of each picture by its name in the archive: two chapters
     // with the same picture share one entry.
     var pictures: std.StringHashMapUnmanaged([]const u8) = .empty;
     for (b.parsed, 0..) |bs, n| {
-        hash.update(chapters[n].source);
+        hashPart(&hash, chapters[n].name);
+        hashPart(&hash, chapters[n].source);
+        for (chapters[n].images) |img| {
+            hashPart(&hash, img.path);
+            hashPart(&hash, img.bytes);
+        }
+        hash.update("\n");
         var page: Out = .empty;
         const title = chapters[n].name;
         try head(a, &page, m, title, "../style.css");
@@ -523,6 +541,29 @@ test "epub has the font files, one file for two faces with the same bytes (#1563
     try t.expectEqual(0, std.mem.count(u8, z, "book sans"));
     try t.expectEqual(null, fontKind("GIF89a"));
     try t.expectEqual(null, fontKind(""));
+}
+
+test "epub has an identifier of its own for each edition (#1563)" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const ch: Chapter = .{ .name = "One", .source = "![A](a.png)\n", .images = &.{.{ .path = "a.png", .bytes = "PNG1" }} };
+    var picture = ch;
+    picture.images = &.{.{ .path = "a.png", .bytes = "PNG2" }};
+    var font: Meta = .{ .title = "B" };
+    font.fonts[0] = "OTTO";
+    const books = [_][]const u8{
+        try epub(a, &.{ch}, .{ .title = "B" }),
+        try epub(a, &.{ch}, .{ .title = "C" }),
+        try epub(a, &.{picture}, .{ .title = "B" }),
+        try epub(a, &.{ch}, font),
+    };
+    var ids: [books.len][]const u8 = undefined;
+    for (books, 0..) |z, n| {
+        const at = std.mem.indexOf(u8, z, "urn:ztcl:").?;
+        ids[n] = z[at..][0..25];
+        for (ids[0..n]) |old| try t.expect(!std.mem.eql(u8, old, ids[n]));
+    }
 }
 
 test "epub has one entry for a picture of two chapters, and drops control characters" {

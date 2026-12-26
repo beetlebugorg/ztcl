@@ -10,16 +10,17 @@
 //! the program: 1.2 MB in the release, the runtime `docs` of
 //! `runtimes.zig`. tools/release/docs.tcl writes it, and its file
 //! `index.txt` has a line for each name: the name, a tab, and the files of
-//! its text. The first `ztcl doc` that needs a page gets the pack as
-//! `ztcl build --target` gets a runtime (`release.zig`): it asks on a
-//! terminal, it downloads with no question with `--yes` or
-//! ZTCL_RUNTIME_DOWNLOAD=1, and it checks the signature and the SHA-256.
-//! A script with neither one makes no request to the network.
+//! its text. The pack comes as `ztcl build --target` gets a runtime
+//! (`release.zig`), with the check of the signature and the SHA-256:
+//! with no question with `--yes` or ZTCL_RUNTIME_DOWNLOAD=1, and after a
+//! question on a terminal. A script with neither one makes no request to
+//! the network.
 //!
 //! With no pack, the command prints the short text of the program, and
-//! stderr says how to get the pages. So `ztcl doc` always works with no
-//! network for each command, and only the name of a module that is no
-//! command needs the pack.
+//! one line of stderr says how to get the pages. It asks no question
+//! then: a person who said no, or who has no network, would get it again
+//! at each call. So the question is only for a name that the program
+//! does not know, such as a module that is no command.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -38,9 +39,10 @@ pub const usage =
     \\lists each name.
     \\
     \\The pages are in the doc pack of the release, which is not in the program.
-    \\The first use asks before it downloads the pack, checks its signature, and
+    \\`ztcl runtime install docs` or --yes downloads it, checks its signature, and
     \\keeps it in the cache of the user. After that, no page needs a network.
-    \\Without the pack, the command prints the synopsis and the options.
+    \\Without the pack, the command prints the synopsis and the options. It asks
+    \\for the download only for a name with no such text, such as a module.
     \\
     \\  --yes      download the doc pack with no question when it is missing
     \\  --offline  ask no question and make no request to the network
@@ -94,16 +96,20 @@ fn runFrom(io: Io, a: std.mem.Allocator, env: *const std.process.Environ.Map, sr
     const joined = try std.mem.join(a, " ", words.items);
     const name = if (std.mem.startsWith(u8, joined, "::") and joined.len > 2) joined[2..] else joined;
     const consent: runtimes.Consent = if (offline) .never else runtimes.consentOf(env, yes);
-    const index = try installed(io, a, env, src) orelse runtimes.obtainFrom(io, a, env, src, "docs", consent, err);
+    const short = try reftable.page(a, name);
+    const no_question = consent == .ask and short != null;
+    const index = try installed(io, a, env, src) orelse if (no_question) null else runtimes.obtainFrom(io, a, env, src, "docs", consent, err);
     if (index) |path| {
         if (try pages(io, a, path, name)) |text| {
             try out.writeAll(text);
             return 0;
         }
+    } else if (no_question and src.key != null) {
+        try err.writeAll("ztcl doc: this is the short text. For the full page, run `ztcl runtime install docs` one time, or give --yes.\n");
     } else try advise(io, a, env, src, consent, err);
 
     // The short text of the program.
-    if (try reftable.page(a, name)) |text| {
+    if (short) |text| {
         try out.print("{s}\n", .{text});
         if (index == null) try out.print("The full page with the description and the examples: {s}\n", .{reference});
         return 0;
@@ -155,6 +161,14 @@ fn filesOf(index: []const u8, name: []const u8) ?[]const u8 {
     return null;
 }
 
+/// True for a path of the doc pack: letters, digits, and `. _ - /`, with
+/// no `..` and no `/` at the start. So it has no drive and no backslash.
+fn plainPath(f: []const u8) bool {
+    if (f.len == 0 or f[0] == '/' or std.mem.indexOf(u8, f, "..") != null) return false;
+    for (f) |c| if (!std.ascii.isAlphanumeric(c) and std.mem.indexOfScalar(u8, "._-/", c) == null) return false;
+    return true;
+}
+
 /// The text of `name` from the doc pack with the index at `path`, or null.
 /// A name with two files, such as a module with an entry in the command
 /// reference, has both texts.
@@ -166,7 +180,7 @@ fn pages(io: Io, a: std.mem.Allocator, path: []const u8, name: []const u8) !?[]c
     var text: std.ArrayList(u8) = .empty;
     var it = std.mem.tokenizeScalar(u8, files, ' ');
     while (it.next()) |f| {
-        if (std.mem.indexOf(u8, f, "..") != null or std.fs.path.isAbsolute(f)) return null;
+        if (!plainPath(f)) return null;
         const one = cwd.readFileAlloc(io, try std.fs.path.join(a, &.{ dir, f }), a, .limited(max_page)) catch return null;
         if (text.items.len > 0) try text.appendSlice(a, "\n");
         try text.appendSlice(a, one);
@@ -187,6 +201,11 @@ fn list(io: Io, a: std.mem.Allocator, env: *const std.process.Environ.Map, src: 
         try out.print("{s}\n", .{name});
     }
     return 0;
+}
+
+test "ztcl doc: a path of the pack has no drive, no backslash, and no way up (#568)" {
+    for ([_][]const u8{ "ref/lsort.txt", "modules/web-audio.txt", "ref/string.range.txt", "ref/tcl_x.txt" }) |f| try std.testing.expect(plainPath(f));
+    for ([_][]const u8{ "", "/etc/passwd", "../x", "ref/../../x", "C:x", "C:\\x", "\\x", "ref\\x", "a b", "x\x00" }) |f| try std.testing.expect(!plainPath(f));
 }
 
 test "ztcl doc: the doc pack downloads once with consent, and never with --offline (ztcl#568)" {
@@ -254,6 +273,8 @@ test "ztcl doc: the doc pack downloads once with consent, and never with --offli
         .{ .args = &.{}, .code = 64, .out = "", .err = "usage: ztcl doc", .requests = 0 },
         // A pack with the signature of another key does not install.
         .{ .args = &.{ "--yes", "lsort" }, .out = "lsort ?OPTION ...? LIST\n", .err = "the signature of the manifest", .requests = 2, .src = stranger },
+        // A name that the program knows asks nothing, on a terminal too.
+        .{ .args = &.{"lsort"}, .out = "lsort ?OPTION ...? LIST\n", .err = "ztcl doc: this is the short text.", .requests = 2 },
         // --yes downloads the pack one time.
         .{ .args = &.{ "--yes", "lsort" }, .out = "the full page of lsort\n", .err = "ztcl: downloading the doc pack", .requests = 5 },
         .{ .args = &.{"lsort"}, .out = "the full page of lsort\n", .requests = 5 },
