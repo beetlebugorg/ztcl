@@ -180,6 +180,9 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
+    // A child that does not stop at its limit fails the test, and does not
+    // take the memory of the computer.
+    it.mem_limit = 200 << 20;
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     const cases = [_][2][]const u8{
         // The type keeps the error of Tcl, which has no memory limit.
@@ -212,7 +215,10 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         .{ "c eval {string length [string repeat x 4000000]}", "4000000" },
         .{ "interp delete c; interp create d; d limit memory -value 1000000 -command {interp delete d}; catch {d eval {string repeat x 1500000}} m; list $m [interp exists d]", "{memory limit exceeded} 0" },
     };
-    for (cases) |c| try expectCase(&it, c[0], c[1]);
+    for (cases, 0..) |c, i| {
+        errdefer std.debug.print("case {d}: {s}\n", .{ i, c[0] });
+        try expectCase(&it, c[0], c[1]);
+    }
 }
 
 test "safe children read their plain natives from one table of the parent (#2554)" {
