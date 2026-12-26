@@ -418,6 +418,8 @@ const Start = struct {
     event_host: ?@import("event.zig").Host,
     random_host: ?interp.RandomHost = null,
     net: @import("sock.zig").Policy,
+    /// The settings of `exec` of the creator (`execOf`).
+    exec: interp.ProcHost = .{},
     exe_name: []const u8,
     noise_seed: u32,
     gc_on: bool,
@@ -998,6 +1000,22 @@ fn releasedRunning(g: *Group) bool {
     return false;
 }
 
+/// The settings of `exec` of the interpreter `root` for a new thread:
+/// the list of the programs, the time limit, and a fixed environment
+/// (`--exec-env`, the key `exec_env` of a project). No command of a
+/// script changes them, so a thread has the same rules as its creator.
+/// Without them a thread ran each host program with no time limit. When
+/// the programs of `root` get its array `env`, the thread gets no
+/// environment here: it has an array `env` of its own, and its programs
+/// get that array.
+fn execOf(root: *Interp) interp.ProcHost {
+    var h = root.hosts.exec;
+    if (comptime @hasField(interp.ProcHost, "env")) {
+        if (root.exec_env_array and h.env.ptr == root.hosts.env.ptr) h.env = &.{};
+    }
+    return h;
+}
+
 fn startOf(it: *Interp) Error!Start {
     var root = it;
     while (root.parent) |p| root = p;
@@ -1013,6 +1031,7 @@ fn startOf(it: *Interp) Error!Start {
         .event_host = root.hosts.event,
         .random_host = root.hosts.random,
         .net = root.hosts.net,
+        .exec = execOf(root),
         .exe_name = root.exe_name,
         .noise_seed = root.noise_seed,
         .gc_on = root.gc.on,
@@ -1078,6 +1097,9 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     x.hosts.event = st.event_host;
     x.hosts.random = st.random_host;
     x.hosts.net = st.net;
+    // Before `allow`, which gives the array `env` to the programs of a
+    // thread with no fixed environment.
+    x.hosts.exec = st.exec;
     x.exe_name = st.exe_name;
     x.noise_seed = st.noise_seed;
     x.gc.on = st.gc_on;

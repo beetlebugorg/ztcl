@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A figure of `ztcl::typeset book` shows its SVG as a browser does, or says what is missing** (#2658): an SVG with a style sheet came out black, and one with a picture inside came out empty, with no word about it. The page now has the rules of a `style` sheet for a tag or a class, the attribute `style`, a PNG or a JPEG in a `data:` address, and a `clip-path`. Each tag, attribute, color, length, and rule that the page does not show is in `messages`, with the line and the file.

@@ -57,6 +57,9 @@ namespace eval ::http {
     # The ms that are left of the -timeout of the request whose socket
     # opens now, for the TLS handshake of TlsSocket. 0: no limit.
     variable tlsLeft 0
+    # A limit in ms for the TLS handshake of each request that starts while
+    # it is above 0, for a request with no -timeout too. ztcl::fetch sets it.
+    variable openLimit 0
     # The persistent sockets by host and port, the request that uses
     # each, and the requests that wait for each.
     variable socketMap
@@ -65,6 +68,8 @@ namespace eval ::http {
     array set socketMap {}
     array set socketBusy {}
     array set socketQueue {}
+    # 1 only in httpPipeline.test: see KeepSocket.
+    variable testEof 0
     # sockOwner(sock) is the token of the request that uses the socket.
     variable sockOwner
     array set sockOwner {}
@@ -191,15 +196,20 @@ proc http::TlsSocket {args} {
     return [ztcl::tls socket -servername $host {*}$limit $host $port]
 }
 
-# The ms that are left of the -timeout of the request TOKEN, at least 1,
-# or 0 for a request with no -timeout. With no command clock, as in an
-# embedder that gives no capability clock, it is the whole -timeout.
+# The ms that are left for the TLS handshake of the request TOKEN: those
+# of its -timeout, at least 1, or its openLimit when that is less. 0 for a
+# request with neither. With no command clock, as in an embedder that
+# gives no capability clock, it is the whole -timeout.
 proc http::Left {token} {
     variable $token
     upvar 0 $token state
-    if {$state(-timeout) <= 0} {return 0}
-    if {![info exists state(deadline)]} {return $state(-timeout)}
-    return [expr {max(1, $state(deadline) - [clock milliseconds])}]
+    set most $state(openlimit)
+    if {$state(-timeout) <= 0} {return $most}
+    set left $state(-timeout)
+    if {[info exists state(deadline)]} {
+        set left [expr {max(1, $state(deadline) - [clock milliseconds])}]
+    }
+    return [expr {$most > 0 ? min($most, $left) : $left}]
 }
 
 # Ends the request TOKEN after the error ERR of its socket command. A TLS
@@ -469,6 +479,7 @@ proc http::geturl {url args} {
     }
     set state(url) $url
     set state(charset) $::http::defaultCharset
+    set state(openlimit) $::http::openLimit
 
     # The method and the body of the request.
     if {[info exists state(-querychannel)]} {
@@ -775,7 +786,8 @@ proc http::Connected {token {given ""}} {
     # A request of the queue that ended before its turn.
     if {$state(status) ne ""} return
     set sock $state(sock)
-    if {$state(reusing) && [Stale $sock]} {
+    variable testEof
+    if {$state(reusing) && !$testEof && [Stale $sock]} {
         if {[catch {OpenSocket $token} err opts]} {Failed $token $err $opts}
         return
     }
@@ -926,7 +938,9 @@ proc http::Event {token {given ""}} {
     }
     set sock $state(sock)
     if {$state(state) eq "header"} {
+        set turns 0
         while {1} {
+            if {([incr turns] & 255) == 0 && [Late $token]} return
             if {[catch {gets $sock line} n]} {
                 Finish $token $n
                 return
@@ -1052,6 +1066,18 @@ proc http::Large {token n} {
     return 1
 }
 
+# 1 when the time of -timeout is over: the request ends with the status
+# timeout. A loop over the data of a fast server does not come back to
+# the event loop, so the timer of -timeout cannot run. Such a loop calls
+# this at each 256th turn.
+proc http::Late {token} {
+    variable $token
+    upvar 0 $token state
+    if {![info exists state(deadline)] || [clock milliseconds] < $state(deadline)} {return 0}
+    reset $token timeout
+    return 1
+}
+
 # 1 when the request has not ended. A callback of the script can reset
 # the request or free its token.
 proc http::Active {token} {
@@ -1130,13 +1156,17 @@ proc http::Body {token} {
 }
 
 # Reads chunks: a size line, the data, and the end of the line, until
-# the chunk of size 0 and its trailer.
+# the chunk of size 0 and its trailer. state(chunk) is the count of bytes
+# that are left of the data of a chunk, -1 before a size line, -3 before
+# the line end of the data of a chunk, and -2 in the trailer.
 proc http::Chunks {token} {
     variable $token
     upvar 0 $token state
     set sock $state(sock)
+    set turns 0
     while {1} {
-        if {$state(chunk) == -1} {
+        if {([incr turns] & 255) == 0 && [Late $token]} return
+        if {$state(chunk) == -1 || $state(chunk) == -3} {
             set n [gets $sock line]
             if {$n < 0} {
                 if {[chan pending input $sock] > 65536} {
@@ -1146,7 +1176,14 @@ proc http::Chunks {token} {
                 break
             }
             set line [string trim $line]
-            if {$line eq ""} continue
+            if {$line eq ""} {
+                # One empty line ends the data of a chunk. Each other one
+                # counts as a line of the headers, so a server that sends
+                # only empty lines reaches the limit.
+                if {$state(chunk) == -1 && [Large $token $n]} return
+                set state(chunk) -1
+                continue
+            }
             if {![regexp {^([0-9a-fA-F]{1,15})[ \t]*(?:;.*)?$} $line -> hex] || ![scan $hex %llx size]} {
                 Finish $token "bad chunk size \"$line\""
                 return
@@ -1175,7 +1212,7 @@ proc http::Chunks {token} {
             Store $token $block
             Progress $token
             if {![Active $token]} return
-            if {$state(chunk) == 0} {set state(chunk) -1}
+            if {$state(chunk) == 0} {set state(chunk) -3}
         }
     }
     if {[eof $sock]} {
@@ -1257,7 +1294,9 @@ proc http::Done {token {status ok}} {
     upvar 0 $token state
     if {[catch {
         set body $state(body)
-        switch -- $state(coding) {
+        # An empty body has no coding to undo: the reply to a HEAD, or
+        # a reply with the length 0.
+        switch -- [expr {$body eq "" ? "" : $state(coding)}] {
             gzip - x-gzip {set body [zlib gunzip $body]}
             deflate {
                 if {[catch {zlib decompress $body} d]} {set d [zlib inflate $body]}
@@ -1362,11 +1401,14 @@ proc http::Stale {sock} {
 
 # Keeps the persistent socket for the next request of the queue. With
 # TEST_EOF 0, a readable event on an idle socket closes it, as the
-# server closed it.
+# server closed it. httpPipeline.test sets TEST_EOF 1 here, so that a
+# request goes out on a socket that the server closed (Retry).
 proc http::KeepSocket {token} {
     variable $token
     upvar 0 $token state
+    variable testEof
     set TEST_EOF 0
+    set testEof $TEST_EOF
     set key $state(key)
     set sock $state(sock)
     set next [NextRequest $key]

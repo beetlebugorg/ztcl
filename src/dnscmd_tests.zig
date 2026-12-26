@@ -398,3 +398,30 @@ test "dns: past the limit of the threads, -command still gets its result from th
     const script = try std.fmt.allocPrint(b.it.alloc(), "for {{set i 0}} {{$i < {d}}} {{incr i}} {{ztcl::dns resolve -timeout 400 -command [list got $i] slow.example.test}}; set r [llength $got]; while {{[llength $got] < {d}}} {{vwait got}}; list $r [llength [lsort -unique $got]]", .{ n, n });
     try b.expect(try std.fmt.allocPrint(b.it.alloc(), "0 {d}", .{n}), script);
 }
+
+test "dns: a child with many slow lookups holds up no other interpreter (#2600)" {
+    var b: Bed = .{};
+    try b.start("any");
+    defer b.end();
+    try b.it.allow(@backingInt(tcl.interp.Capability.clock));
+    // The child and its own children ask for 200 names that never answer.
+    // No call blocks, and the parent has its answer long before the first
+    // of them ends.
+    try b.expect("192.0.2.10 1",
+        \\set t0 [clock milliseconds]
+        \\interp create kid
+        \\kid eval {
+        \\    foreach i {a b c d} {
+        \\        interp create $i
+        \\        $i eval {
+        \\            package require ztcl::dns
+        \\            for {set n 0} {$n < 50} {incr n} {ztcl::dns resolve -timeout 1000 -command list slow.example.test}
+        \\        }
+        \\    }
+        \\}
+        \\set r [ztcl::dns resolve -type A a.example.test]
+        \\lappend r [expr {[clock milliseconds] - $t0 < 900}]
+        \\interp delete kid
+        \\set r
+    );
+}

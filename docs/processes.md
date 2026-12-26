@@ -22,7 +22,7 @@ ztcl --allow exec,channels --exec-allow git,sort --exec-env PATH=/usr/bin:/bin -
 
 The commands `exec` and `pid` exist only with the capability `exec`. `open "|cmd"` also needs `channels`. `file` does not turn on `exec`, and a child interp has `exec` only when its parent has it. `exec` includes `env`: the script has the array `env`, and each program gets the environment of the user. A program reads that environment already, so the array adds no power. `env` alone gives the array and starts no program.
 
-As in tclsh, a program gets the array `env` as it is at the time of `exec`, `open "|cmd"`, or `ztcl::pty spawn`: a new element, a changed one, and an unset one reach it, and the search of a bare program name uses `env(PATH)`. The array does not change the environment of the ztcl process. As in Tcl, the interps of one family share the array: a write or an unset of an element in an interp reaches its parent and its children that have `env`, and `unset env` removes the interp from the family. A thread has an array of its own. `--exec-env` of the CLI, or `exec_host.env` of an embedder, gives a fixed environment in place of the array.
+As in tclsh, a program gets the array `env` as it is at the time of `exec`, `open "|cmd"`, or `ztcl::pty spawn`: a new element, a changed one, and an unset one reach it, and the search of a bare program name uses `env(PATH)`. The array does not change the environment of the ztcl process. As in Tcl, the interps of one family share the array: a write or an unset of an element in an interp reaches its parent and its children that have `env`, and `unset env` removes the interp from the family. A thread has an array of its own. `--exec-env` of the CLI, the key [`exec_env`](projects.md#the-settings-of-a-program) of a project, or `hosts.exec.env` of an embedder, gives a fixed environment in place of the array.
 
 ```tcl
 set env(LANG) C
@@ -32,27 +32,30 @@ exec sort data.txt    ;# sort runs with LANG=C and with no TMPDIR
 
 > A script that uses the global name `env` for its own variable, such as `set env [list TERM xterm]`, stops with `can't set "env": variable is array` when it gets `exec` or `env`, as in tclsh. Give the variable another name, or make it local to a proc.
 
-The embedder sets `Interp.exec_host`. The `ztcl` program has a flag for each field:
+The embedder sets `Interp.hosts.exec`. The `ztcl` program has a flag for each field:
 
 | Field | Runner | Meaning |
 |---|---|---|
 | `allow` | `--exec-allow a,b` | The programs that a script can run. An entry with no path separator is a bare name: the word of the script must be that name, and the program is the first match in the `PATH`. Another entry is a full host path, and it matches each word that resolves to the same file. Null (no flag) allows each host program. |
 | `allow_root` | `--exec-allow-root /a,/b` | The files below the root folder that a script can run, by their path in the root. A script with `file` can write these files, so each entry lets the script run its own code. |
 | `timeout_ms` | `--exec-timeout MS` | The longest run time of a pipeline. At the end of it, each process of the tree of the pipeline ends. 0 is no limit. |
-| `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the `ztcl` program gives the environment of the user (`Interp.host_env`). |
+| `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the `ztcl` program gives the environment of the user (`Interp.hosts.env`). |
+
+A child interp has the settings of its parent. A thread of `thread::create` at the level `interp` has the settings of its creator too: the same program list, the same time limit, and the same environment of `--exec-env`. With no `--exec-env`, the programs of a thread get the array `env` of the thread, which is an array of its own. A thread of the level `process` cannot have the capability `exec` while its creator has a program list, a time limit, or a fixed environment for `exec`: give it `-caps` with no `exec`. A thread of the level `vm` never has `exec`.
 
 ### The environment in a built program
 
-A program of `ztcl build` takes no `ztcl` flags. The key `exec_env` of [`ztcl.project`](projects.md#the-project-file) lists the names of the variables that the programs of `exec` get:
+A program of `ztcl build` takes no `ztcl` flags. The key `exec_env` of [`ztcl.project`](projects.md#the-project-file) lists the variables that the programs of `exec` get. A word is the name of a variable of the user, or `NAME=VALUE`:
 
 ```
 allow     {exec channels}
-exec_env  {PATH HOME LANG}
+exec_env  {PATH HOME LANG=C}
 ```
 
 The rule is the rule of `--exec-env`. The list gives the whole environment of each program of `exec`, `open "|cmd"`, and `ztcl::pty spawn`, also in a child interp:
 
-- The value of each name is the value of the user at the start of the program. A name that the user does not have is left out.
+- The value of a word `NAME` is the value of the user at the start of the program. A name that the user does not have is left out. A word `NAME=VALUE` gives the variable that value for each user.
+- A name can be in the list one time.
 - A variable outside the list does not reach a program. A write to the array `env` does not reach one either. `exec env NAME=value cmd` sets a variable for one program on Linux and macOS, and `ztcl::pty spawn` has `-env`.
 - `exec_env {}` gives a program no variable of the user. With no `PATH` in the list, the search of a bare name uses the default path of the system.
 - On Windows the names have no regard to case, and each program also gets `SYSTEMROOT`. `ztcl::pty spawn` gives `TERM` a value when the list has none.
@@ -60,6 +63,16 @@ The rule is the rule of `--exec-env`. The list gives the whole environment of ea
 - With no key `exec_env`, a program gets the array `env`, so it gets each variable of the user.
 
 `ztcl run` applies the same list. The `ztk` program does not read the key. The script itself still reads each variable of the user in the array `env`, and `exec` is not a sandbox: a script can still give a variable to a program, for example as an argument.
+
+### The time limit in a built program
+
+The key `exec_timeout` of [`ztcl.project`](projects.md#the-settings-of-a-program) gives a program the time limit of `--exec-timeout`:
+
+```
+exec_timeout 10000
+```
+
+The value is a count of milliseconds for each pipeline, and 0 is no limit. `ztcl run` applies the same limit, and so do the tests of `ztcl test`.
 
 The output that `exec` reads counts against the memory limit of the interpreter: at the limit, the pipeline ends. The programs themselves count against no limit of the interpreter.
 
@@ -80,7 +93,7 @@ Runs a pipeline and gives the standard output of its last program, with the last
 | `2> FILE`, `2>> FILE`, `2>@ CHAN` | The error output. |
 | `>& FILE`, `>>& FILE`, `>&@ CHAN` | The output and the error output. |
 | `2>@1` | The error output goes with the output. It is the last word. |
-| `&` as the last word | Runs the pipeline in the background and gives the list of its process ids. |
+| `&` as the last word | Runs the pipeline in the background and gives the list of its process ids. [`ztcl::process wait`](modules/process.md) gives the exit code and the peak memory of one. |
 
 With no input redirection, the first program reads the standard input of the application when the `stdin` channel of the interpreter is a file of the host, as in tclsh. Else its input is empty, so an embedder keeps its own input.
 
@@ -117,7 +130,7 @@ With no channel, gives the id of this process. With the channel of a pipeline, g
 Before any process starts, the first word of each program becomes one full host path, and the checks run on that path:
 
 - A word with a path separator must be a full path. It names a host file. A file below the root folder runs only through `allow_root`.
-- A bare name goes through the `PATH` of `exec_host.env`. The search skips an empty or relative entry of that `PATH`, which would depend on the working folder, and looks only in its full entries.
+- A bare name goes through the `PATH` of `hosts.exec.env`. The search skips an empty or relative entry of that `PATH`, which would depend on the working folder, and looks only in its full entries.
 - Links, `.`, and `..` of the path are resolved, the allowlist compares the resolved path, and the child runs only that path. The child does no search of its own.
 
 The details for each system follow.
@@ -199,6 +212,6 @@ puts $msg    ;# couldn't execute "C:/tools/build.bat": a .bat or .cmd file runs 
 
 See [the rules of `exec`](../SECURITY.md#the-rules-of-exec). In short:
 
-- A program has the full power of the user. The program list, the time limit, and the environment of `exec_host` limit what a script starts, and do not limit what a program does.
+- A program has the full power of the user. The program list, the time limit, and the environment of `hosts.exec` limit what a script starts, and do not limit what a program does.
 - Each program is one resolved host path, checked against the list before any process starts.
 - Each pipeline is one process tree, and the time limit, a failed start, and the end of the interpreter end the whole tree. A program can still leave the tree on purpose.

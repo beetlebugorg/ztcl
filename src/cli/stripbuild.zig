@@ -221,6 +221,7 @@ pub fn run(
         try tests.append(a, .{ .kind = .script, .name = std.fs.path.basename(path), .data = data });
     }
     for (entries) |e| if (isScript(e)) try s.script(&it, e.name, e.data);
+    try s.libraries(&it);
 
     var prof: ?std.StringArrayHashMapUnmanaged(void) = null;
     if (f.profile) {

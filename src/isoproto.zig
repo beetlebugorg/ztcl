@@ -776,9 +776,9 @@ pub fn encodeValue(a: Allocator, out: *std.ArrayList(u8), v: Value, depth: u32, 
         },
         .str => |s| try encodeStr(a, out, s),
         .tensor => |t| try encodeTensor(a, out, t.dtype, t.dims(), try value.tensor.hostBytes(t, a)),
-        // The protocol has no byte arrays and no series: the string
-        // form crosses.
-        .bytes, .series => try encodeStr(a, out, try strOf(ctx, v)),
+        // The protocol has no byte arrays, no series, and no big integers:
+        // the string form crosses.
+        .bytes, .series, .big => try encodeStr(a, out, try strOf(ctx, v)),
         .list => |l| {
             if (depth >= max_depth) return encodeStr(a, out, try strOf(ctx, v));
             const items = l.items();

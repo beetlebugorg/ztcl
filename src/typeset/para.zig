@@ -53,8 +53,8 @@ pub const Line = struct {
     /// The adjustment ratio of the glue: 0 is the natural width, 1 is
     /// all of the stretch, -1 all of the shrink.
     ratio: f32,
-    /// The width of the line from the left of the first word to the
-    /// right of the last word.
+    /// The width of the line, with its indent, up to the right of the last
+    /// word.
     width: f32,
 };
 
@@ -152,8 +152,12 @@ pub fn breakText(a: std.mem.Allocator, text: []const u8, o: Options) !Result {
         const hyphen = items.items[b.pos].kind == .penalty and items.items[b.pos].width > 0;
         if (hyphen) nat += hw;
         var r: f32 = 0;
-        if (o.@"align" == .justify and !last) {
-            if (nat < o.width and y > 0) r = (o.width - nat) / y else if (nat > o.width and z > 0) r = @max(-1, (o.width - nat) / z);
+        // The breaker counts on the shrink of the glue, so a line that needs
+        // it gets it: also a ragged line, and the last one of the paragraph.
+        if (nat > o.width and z > 0) {
+            r = @max(-1, (o.width - nat) / z);
+        } else if (o.@"align" == .justify and !last and nat < o.width and y > 0) {
+            r = (o.width - nat) / y;
         }
         const used = if (r >= 0) nat + r * y else nat + r * z;
         // On a grid, each gap gets a whole number of extra characters.
@@ -163,6 +167,12 @@ pub fn breakText(a: std.mem.Allocator, text: []const u8, o: Options) !Result {
             .right => o.width - used,
             .center => (o.width - used) / 2,
         };
+        const left = x;
+        // The indent is a box with no text: the first word starts after it.
+        if (bi == 0 and o.indent > 0) {
+            x += o.indent;
+            start += 1;
+        }
         var out: std.ArrayList(Word) = .empty;
         var cur: ?Word = null;
         var gap_i: usize = 0;
@@ -199,7 +209,7 @@ pub fn breakText(a: std.mem.Allocator, text: []const u8, o: Options) !Result {
         }
         if (cur) |c| try out.append(a, c);
         const ws = try out.toOwnedSlice(a);
-        try lines.append(a, .{ .words = ws, .hyphen = hyphen, .ratio = r, .width = if (ws.len > 0) ws[ws.len - 1].x + ws[ws.len - 1].width - ws[0].x else 0 });
+        try lines.append(a, .{ .words = ws, .hyphen = hyphen, .ratio = r, .width = if (ws.len > 0) ws[ws.len - 1].x + ws[ws.len - 1].width - left else 0 });
         from = b.pos + 1;
     }
     return .{ .lines = try lines.toOwnedSlice(a), .steps = steps };
@@ -281,6 +291,21 @@ pub fn pages(a: std.mem.Allocator, counts: []const u32, per_column: u32, columns
     if (col.items.len > 0) try page.append(a, try col.toOwnedSlice(a));
     if (page.items.len > 0) try out.append(a, try page.toOwnedSlice(a));
     return out.toOwnedSlice(a);
+}
+
+test "para: the first word starts after the indent" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const text = "aaa bbb ccc ddd";
+    for ([_]struct { Align, f32 }{ .{ .left, 4 }, .{ .right, 5 }, .{ .center, 4.5 } }) |c| {
+        const r = try breakText(arena.allocator(), text, .{ .width = 12, .indent = 4, .@"align" = c[0] });
+        try std.testing.expectEqual(@as(usize, 2), r.lines.len);
+        try std.testing.expectEqual(c[1], r.lines[0].words[0].x);
+        try std.testing.expectEqual(c[1] + 4, r.lines[0].words[1].x);
+        // The width counts the indent, and the next line has none.
+        try std.testing.expectEqual(@as(f32, 11), r.lines[0].width);
+        try std.testing.expectEqual(@as(f32, 7), r.lines[1].width);
+    }
 }
 
 test "para: a grid paragraph, total and greedy" {

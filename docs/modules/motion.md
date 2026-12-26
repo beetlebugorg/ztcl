@@ -109,4 +109,4 @@ A WebAssembly module gets the same readings through the import family `motion` (
 
 ## The host
 
-An embedder fills `motion_has` and `motion` of `Interp.device_host`, the table of [`ztcl::device`](device.md). `motion` gets a `Sink`, a handle, the sensor, and the interval, and the host posts each reading with `Sink.post`, from any thread, converted to the units above. `stop` ends the watch.
+An embedder fills `motion_has` and `motion` of `Interp.hosts.device`, the table of [`ztcl::device`](device.md). `motion` gets a `Sink`, a handle, the sensor, and the interval, and the host posts each reading with `Sink.post`, from any thread, converted to the units above. `stop` ends the watch.

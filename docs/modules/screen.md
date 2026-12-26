@@ -52,7 +52,7 @@ ztcl::screen capture -data -command {apply {{r} {
 }}}
 ```
 
-`-command` works on Linux and Windows too: the picture comes first, and the script runs in the event loop. It needs the capability `event`. A host of its own gives the picture through the entry `screenshot` of `Interp.device_host` (`src/device.zig`): it ends the job once, from any thread, with `done` and the bytes of a PNG, or with `failed` and a code. ztk fills it on iOS and Android; `ztcl-host.wasm` fills it for the page, which runs `getDisplayMedia` and draws one frame on a canvas. A page gives its own picture with the option `screen` of `Interp.create`, a function that gives the bytes of a PNG. On the web there is no temp folder: with no `-file` the result is the bytes.
+`-command` works on Linux and Windows too: the picture comes first, and the script runs in the event loop. It needs the capability `event`. A host of its own gives the picture through the entry `screenshot` of `Interp.hosts.device` (`src/device.zig`): it ends the job once, from any thread, with `done` and the bytes of a PNG, or with `failed` and a code. ztk fills it on iOS and Android; `ztcl-host.wasm` fills it for the page, which runs `getDisplayMedia` and draws one frame on a canvas. A page gives its own picture with the option `screen` of `Interp.create`, a function that gives the bytes of a PNG. On the web there is no temp folder: with no `-file` the result is the bytes.
 
 ## Errors
 

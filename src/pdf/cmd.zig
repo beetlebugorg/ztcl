@@ -13,6 +13,7 @@ const interp = @import("../interp/interp.zig");
 const value = @import("../value.zig");
 const more = @import("../more.zig");
 const regex = @import("../regex.zig");
+const limits = @import("../interp/limits.zig");
 
 const Interp = interp.Interp;
 const Value = value.Value;
@@ -953,11 +954,19 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     var cache: FontCache = .empty;
-    const dl = pdf.display.page(d, arena.allocator(), index, &cache, annots) catch |e| return switch (e) {
+    // The work of the outline programs is one unit for 64 operators, and
+    // the page ends when it needs more than the units that are left.
+    var meter: pdf.display.Meter = .{ .left = (it.compute_limit +| it.lim_hold) *| 64 };
+    const dl = pdf.display.pageMetered(d, arena.allocator(), index, &cache, annots, &meter) catch |e| return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
+        error.Limit => {
+            try it.spendUnits(meter.used / 64 + 1);
+            return limits.limitFail(it);
+        },
         error.TooLarge => it.failCode("ZTCL PDF SIZE", "the content of the page is larger than the limit", .{}),
     };
     try charge(it, (dl.items.len + dl.clips.len + dl.groups.len) * 256);
+    try it.spendUnits(meter.used / 64);
     const rule = struct {
         fn of(eo: bool) Value {
             return .{ .str = if (eo) "evenodd" else "nonzero" };
@@ -1460,8 +1469,8 @@ test "ztcl::pdf bytes -encrypt: a file opens with each password and has its perm
     try tt.expectEqualStrings("1", try it.str(try it.eval("string equal [ztcl::pdf bytes $w] $bytes")));
     try tt.expectEqualStrings("bad method \"rc4\": must be aes256 or aes128 | TCL LOOKUP INDEX method rc4", try outcome(&it, "ztcl::pdf bytes $w -encrypt rc4"));
     try tt.expectEqualStrings("bad permission \"read\": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility | TCL LOOKUP INDEX permission read", try outcome(&it, "ztcl::pdf bytes $w -permissions {print read}"));
-    try tt.expectEqualStrings("bad option \"-x\": must be -encrypt, -objectstreams, -ownerpassword, -password, or -permissions | TCL LOOKUP INDEX option -x", try outcome(&it, "ztcl::pdf bytes $w -x 1"));
-    try tt.expectEqualStrings("wrong # args: should be \"ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool?\" | TCL WRONGARGS", try outcome(&it, "ztcl::pdf bytes $w -password"));
+    try tt.expectEqualStrings("bad option \"-x\": must be -encrypt, -objectstreams, -ownerpassword, -password, -pdfa, or -permissions | TCL LOOKUP INDEX option -x", try outcome(&it, "ztcl::pdf bytes $w -x 1"));
+    try tt.expectEqualStrings("wrong # args: should be \"ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool? ?-pdfa level?\" | TCL WRONGARGS", try outcome(&it, "ztcl::pdf bytes $w -password"));
     try tt.expectEqualStrings("bad option \"-pw\": must be -password | TCL LOOKUP INDEX option -pw", try outcome(&it, "ztcl::pdf open $bytes -pw x"));
 }
 

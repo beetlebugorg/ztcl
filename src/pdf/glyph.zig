@@ -156,6 +156,7 @@ pub const TrueType = struct {
             count += 1;
             if (count > max_components or left.* == 0) return error.BadFont;
             left.* -= 1;
+            p.ops += 1;
             const flags = try be16(g, at);
             const sub = try be16(g, at + 2);
             at += 4;
@@ -254,6 +255,7 @@ const Pt = struct { x: f64, y: f64, on: bool };
 fn simple(p: *Pen, g: []const u8, nc: usize) Error!void {
     if (nc == 0) return;
     const a = p.a;
+    p.ops += nc;
     const ends = try a.alloc(u16, nc);
     var prev: i32 = -1;
     for (ends, 0..) |*e, i| {
@@ -263,6 +265,7 @@ fn simple(p: *Pen, g: []const u8, nc: usize) Error!void {
     }
     const n = @as(usize, ends[nc - 1]) + 1;
     if (n > max_points) return error.BadFont;
+    p.ops += n;
     var at = 10 + 2 * nc;
     at += 2 + @as(usize, try be16(g, at));
     const flags = try a.alloc(u8, n);
@@ -364,6 +367,16 @@ pub const Program = struct {
     /// The glyphs of the codes of a simple font, found once: -2 for not
     /// yet, -1 for none.
     simple: [256]i32 = @splat(-2),
+    /// The outline of each glyph that ran, in the space of the glyph, so
+    /// that a page runs the program of a glyph once.
+    drawn: std.AutoHashMapUnmanaged(u32, []const Seg) = .empty,
+    /// The work of all glyphs so far (`Pen.ops`), and its cap: a font
+    /// past it is a bad font, and its other glyphs have no outline.
+    ops: u64 = 0,
+    max_ops: u64,
+
+    const ops_per_byte = 64;
+    const ops_floor = 1 << 20;
 };
 
 /// The program of a font dictionary, or null for none.
@@ -389,7 +402,7 @@ pub fn load(d: *Document, a: std.mem.Allocator, fd: Dict) ?*Program {
         if (s != .stream) continue;
         const data = d.streamDataIn(a, s.stream) catch return null;
         const p = a.create(Program) catch return null;
-        p.* = .{ .kind = undefined, .fm = .{ 0.001, 0, 0, 0.001, 0, 0 }, .cid_to_gid = cid_map };
+        p.* = .{ .kind = undefined, .fm = .{ 0.001, 0, 0, 0.001, 0, 0 }, .cid_to_gid = cid_map, .max_ops = @as(u64, data.len) * Program.ops_per_byte + Program.ops_floor };
         if (std.mem.eql(u8, key, "FontFile")) {
             const len1 = d.resolve(s.stream.dict.get("Length1") orelse Object.null).integer();
             const t = type1.Font.init(a, data, len1) orelse return null;
@@ -513,7 +526,8 @@ fn nameUni(name: []const u8) ?u21 {
 }
 
 /// The outline of a glyph in the space of the page, by the matrix of the
-/// text space to the page; empty for a glyph with no outline.
+/// text space to the page; empty for a glyph with no outline. The work
+/// goes to `p.ops`.
 pub fn outline(p: *Program, a: std.mem.Allocator, k: Key, trm: M) []const Seg {
     var gid: ?u32 = null;
     if (!k.type0 and k.code < 256) {
@@ -524,14 +538,40 @@ pub fn outline(p: *Program, a: std.mem.Allocator, k: Key, trm: M) []const Seg {
         } else if (c >= 0) gid = @intCast(c);
     } else gid = gidOf(p, a, k);
     const g = gid orelse return &.{};
-    var pen: Pen = .{ .a = a, .m = mul(p.fm, trm) };
-    const r = switch (p.kind) {
-        .tt => |*t| t.draw(&pen, g),
-        .cff => |*c| c.draw(&pen, g),
-        .t1 => |*t| t.draw(&pen, g),
+    const shape = p.drawn.get(g) orelse shapeOf(p, a, g);
+    if (shape.len == 0) return &.{};
+    const out = a.alloc(Seg, shape.len) catch return &.{};
+    const pen: Pen = .{ .a = a, .m = mul(p.fm, trm) };
+    for (shape, out) |s, *o| o.* = switch (s) {
+        .move => |q| .{ .move = pen.at(q[0], q[1]) },
+        .line => |q| .{ .line = pen.at(q[0], q[1]) },
+        .curve => |q| .{ .curve = pen.at(q[0], q[1]) ++ pen.at(q[2], q[3]) ++ pen.at(q[4], q[5]) },
+        .close => .close,
     };
-    r catch return &.{};
-    pen.close() catch return &.{};
+    return out;
+}
+
+/// Runs the program of glyph `g` and keeps its outline, in the space of
+/// the glyph. A damaged glyph has an empty outline, and it keeps that too.
+fn shapeOf(p: *Program, a: std.mem.Allocator, g: u32) []const Seg {
+    if (p.ops >= p.max_ops) return &.{};
+    var pen: Pen = .{ .a = a, .m = .{ 1, 0, 0, 1, 0, 0 } };
+    defer p.ops += pen.ops;
+    const shape = drawInto(p, &pen, g) catch |e| switch (e) {
+        error.OutOfMemory => return &.{},
+        error.BadFont => &.{},
+    };
+    p.drawn.put(a, g, shape) catch {};
+    return shape;
+}
+
+fn drawInto(p: *Program, pen: *Pen, g: u32) Error![]const Seg {
+    try switch (p.kind) {
+        .tt => |*t| t.draw(pen, g),
+        .cff => |*c| c.draw(pen, g),
+        .t1 => |*t| t.draw(pen, g),
+    };
+    try pen.close();
     return pen.out.items;
 }
 
@@ -627,7 +667,7 @@ test "TrueType: a simple glyph, a glyph off the curve, a composite, and the (3,0
     defer arena.deinit();
     const a = arena.allocator();
     const data = try testTrueType(a);
-    var p: Program = .{ .kind = .{ .tt = TrueType.init(data).? }, .fm = .{ 0.001, 0, 0, 0.001, 0, 0 } };
+    var p: Program = .{ .kind = .{ .tt = TrueType.init(data).? }, .fm = .{ 0.001, 0, 0, 0.001, 0, 0 }, .max_ops = Program.ops_floor };
     const key: Key = .{ .code = 0x41, .cid = 0x41, .type0 = false, .name = "", .uni = 'A', .builtin = true, .symbolic = true };
     const sq = outline(&p, a, key, .{ 10, 0, 0, 10, 100, 200 });
     try std.testing.expectEqual(@as(usize, 5), sq.len);

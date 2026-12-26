@@ -46,15 +46,21 @@ extern "kernel32" fn GetCurrentProcess() callconv(.winapi) *anyopaque;
 extern "kernel32" fn K32GetProcessMemoryInfo(process: *anyopaque, out: *ProcessMemoryCounters, size: u32) callconv(.winapi) i32;
 
 fn windows() Counts {
+    return ofProcess(GetCurrentProcess());
+}
+
+/// The counts of a process of Windows by its handle. The peak is there
+/// after the end of the process too, while the handle is open.
+pub fn ofProcess(process: *anyopaque) Counts {
     var c: ProcessMemoryCounters = std.mem.zeroes(ProcessMemoryCounters);
     c.cb = @sizeOf(ProcessMemoryCounters);
-    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &c, c.cb) == 0) return .{};
+    if (K32GetProcessMemoryInfo(process, &c, c.cb) == 0) return .{};
     return .{ .rss = c.working_set_size, .peak = c.peak_working_set_size };
 }
 
 fn linux() Counts {
     const l = std.os.linux;
-    const fd = l.open("/proc/self/status", .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    const fd = @import("linux_calls.zig").open("/proc/self/status", .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
     if (l.errno(fd) != .SUCCESS) return .{};
     defer _ = l.close(@intCast(fd));
     var buf: [4096]u8 = undefined;

@@ -21,7 +21,7 @@ command ztcl::pty {
     description {
         Runs a program on a pseudo terminal (PTY): the program sees a terminal on its input and output, and the script reads and writes the other side as a channel. A terminal widget uses it to run a shell or a full-screen program, and `ztcl::vt` reads its output as a screen.
 
-        The command exists only with the capability `exec`, and the reads and writes of its channel need `channels`, as for `open "|cmd"`. The program goes through the checks of `exec`: the `PATH` of `exec_host.env`, the allowlist `exec_host.allow`, and `exec_host.allow_root`, and `exec_host.timeout_ms` ends a program that runs too long. The program runs outside the root folder and outside each limit of the interpreter, with the full power of the user: it is not sandboxed. `ztcl::pty` does not exist on WebAssembly or on arm64 Windows, which have no `exec`.
+        The command exists only with the capability `exec`, and the reads and writes of its channel need `channels`, as for `open "|cmd"`. The program goes through the checks of `exec`: the `PATH` of `hosts.exec.env`, the allowlist `hosts.exec.allow`, and `hosts.exec.allow_root`, and `hosts.exec.timeout_ms` ends a program that runs too long. The program runs outside the root folder and outside each limit of the interpreter, with the full power of the user: it is not sandboxed. `ztcl::pty` does not exist on WebAssembly or on arm64 Windows, which have no `exec`.
 
         On Linux the terminal is `/dev/ptmx` and the program joins the cgroup of `exec`; on macOS it is `posix_openpt` with the process group of `exec`; on Windows it is ConPTY with the Job Object of `exec`. On Windows the console renders the program and sends VT escape sequences, so the output has cursor moves and colors also for plain text. The end of the program gives the end of the file on the channel.
 
@@ -44,7 +44,7 @@ command ztcl::pty {
     subcommand spawn {
         synopsis {ztcl::pty spawn ?-isolation none|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?VM OPTION ...? ?--? PROGRAM ?ARG ...?}
         summary {Starts a program on a new pseudo terminal and gives a channel.}
-        description {Starts PROGRAM with its arguments on a new PTY and gives a channel such as `pty3`. The channel is readable and writable, binary, and has no buffering, and `fileevent` and `fconfigure -blocking 0` work on it as on a pipe. The program runs directly from its argument list, with no shell. Its environment is `exec_host.env`, then the pairs of `-env`, then `TERM=xterm-256color` when no entry sets `TERM`.}
+        description {Starts PROGRAM with its arguments on a new PTY and gives a channel such as `pty3`. The channel is readable and writable, binary, and has no buffering, and `fileevent` and `fconfigure -blocking 0` work on it as on a pipe. The program runs directly from its argument list, with no shell. Its environment is `hosts.exec.env`, then the pairs of `-env`, then `TERM=xterm-256color` when no entry sets `TERM`.}
         returns {The name of the channel.}
         see {{ztcl::pty status} close exec}
         argument PROGRAM {
@@ -107,7 +107,7 @@ command ztcl::pty {
             value {{NAME VALUE ...}}
             type {list of names and values}
             summary {Adds variables to the environment of the program.}
-            description {Pairs added to the environment of `exec_host.env`.}
+            description {Pairs added to the environment of `hosts.exec.env`.}
             example {
                 set t [ztcl::pty spawn -env {CODE 5} $sh]
                 puts -nonewline $t [expr {$sh eq "cmd.exe" ? "exit %CODE%\r" : "exit \$CODE\r"}]

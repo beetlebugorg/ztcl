@@ -63,7 +63,19 @@ const Document = @import("doc.zig").Document;
 const Object = obj.Object;
 const Dict = obj.Dict;
 
-pub const Error = error{ OutOfMemory, TooLarge };
+pub const PageError = error{ OutOfMemory, TooLarge };
+
+/// `Limit`: the glyphs of the page need more work than `Meter.left`.
+pub const Error = PageError || error{Limit};
+
+/// The work of the outline programs of the fonts of a page: the operators
+/// of the charstrings, and the points of the TrueType glyphs. A small
+/// font can ask for much of it, so a caller with a compute limit gives
+/// the most that the page may use, and charges what it used.
+pub const Meter = struct {
+    left: u64 = std.math.maxInt(u64),
+    used: u64 = 0,
+};
 
 /// The most operators of a page, forms included, and the most items and
 /// path segments.
@@ -339,6 +351,7 @@ const Ctx = struct {
     segs: usize = 0,
     font_cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font),
     forms: std.ArrayList(u32) = .empty,
+    meter: *Meter,
 };
 
 fn num(o: Object) f64 {
@@ -1044,7 +1057,8 @@ pub fn imagePixels(d: *Document, a: std.mem.Allocator, ref: obj.Ref, fill: [3]f3
     const im = d.resolve(sd.get("ImageMask") orelse sd.get("IM") orelse Object.null);
     const is_mask = im == .boolean and im.boolean;
     var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
-    var c: Ctx = .{ .d = d, .a = a, .font_cache = &cache };
+    var meter: Meter = .{};
+    var c: Ctx = .{ .d = d, .a = a, .font_cache = &cache, .meter = &meter };
     const sp: Space = if (is_mask) .gray else try space(&c, null, sd.get("ColorSpace") orelse sd.get("CS") orelse Object.null, 0);
     const n: usize = if (is_mask) 1 else sp.count();
     const r = d.streamDecodeIn(a, o.stream) catch |e| return switch (e) {
@@ -1219,7 +1233,7 @@ fn show(c: *Ctx, gs: *Gs, tm: *M, s: []const u8) Error!void {
                 .{ .rgb = gs.stroke, .alpha = gs.stroke_alpha, .blend = gs.blend }
             else
                 .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend };
-            const path = glyphPath(c, f, g, trm);
+            const path = try glyphPath(c, f, g, trm);
             c.segs += path.len;
             if (c.segs > max_segs) return error.TooLarge;
             try add(c, .{ .glyph = .{ .code = g.code, .text = utf.items, .font = f.name, .font_ref = gs.font_ref, .matrix = trm, .mode = gs.mode, .path = path } }, paint, gs.clip);
@@ -1234,7 +1248,7 @@ fn show(c: *Ctx, gs: *Gs, tm: *M, s: []const u8) Error!void {
 }
 
 /// The outline of a glyph from the program of its font, loaded once.
-fn glyphPath(c: *Ctx, f: *fonts.Font, g: fonts.Glyph, trm: M) []const Seg {
+fn glyphPath(c: *Ctx, f: *fonts.Font, g: fonts.Glyph, trm: M) Error![]const Seg {
     if (!f.prog_tried) {
         f.prog_tried = true;
         if (f.dict) |fd| f.prog = glyph.load(c.d, c.a, fd);
@@ -1242,7 +1256,8 @@ fn glyphPath(c: *Ctx, f: *fonts.Font, g: fonts.Glyph, trm: M) []const Seg {
     const p = f.prog orelse return &.{};
     const simple = f.kind != .type0 and g.code < 256;
     const uni: u21 = if (simple and f.uni[g.code].len > 0) f.uni[g.code][0] else if (g.text.len == 1) g.text[0] else 0;
-    return glyph.outline(p, c.a, .{
+    const before = p.ops;
+    const path = glyph.outline(p, c.a, .{
         .code = g.code,
         .cid = g.cid,
         .type0 = f.kind == .type0,
@@ -1251,6 +1266,11 @@ fn glyphPath(c: *Ctx, f: *fonts.Font, g: fonts.Glyph, trm: M) []const Seg {
         .builtin = f.builtin,
         .symbolic = f.symbolic,
     }, trm);
+    const ops = p.ops - before;
+    c.meter.used += ops;
+    if (ops > c.meter.left) return error.Limit;
+    c.meter.left -= ops;
+    return path;
 }
 
 fn pageContent(d: *Document, a: std.mem.Allocator, pd: Dict) Error![]const u8 {
@@ -1337,11 +1357,21 @@ fn annotations(c: *Ctx, pd: Dict) Error!void {
 
 /// The display list of page `index` (from 0). With `annots`, the
 /// appearances of the annotations come after the content.
-pub fn page(d: *Document, a: std.mem.Allocator, index: usize, cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font), annots: bool) Error!List {
+pub fn page(d: *Document, a: std.mem.Allocator, index: usize, cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font), annots: bool) PageError!List {
+    var meter: Meter = .{};
+    return pageMetered(d, a, index, cache, annots, &meter) catch |e| switch (e) {
+        error.Limit => unreachable, // The meter has no end.
+        else => |x| x,
+    };
+}
+
+/// `page` with a limit for the work of the glyphs. `meter.used` is right
+/// after an error too.
+pub fn pageMetered(d: *Document, a: std.mem.Allocator, index: usize, cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font), annots: bool, meter: *Meter) Error!List {
     const pages = d.pageList() catch return .{ .items = &.{}, .clips = &.{} };
     if (index >= pages.len) return .{ .items = &.{}, .clips = &.{} };
     const p = pages[index];
-    var c: Ctx = .{ .d = d, .a = a, .font_cache = cache, .oc = try optional.Config.load(d, a) };
+    var c: Ctx = .{ .d = d, .a = a, .font_cache = cache, .oc = try optional.Config.load(d, a), .meter = meter };
     const data = try pageContent(d, a, p.dict);
     const ro = if (p.resources) |r| d.resolve(r) else Object.null;
     try run(&c, data, if (ro == .dict) ro.dict else null, .{}, 0);
@@ -1523,6 +1553,50 @@ test "the outlines of glyphs of TrueType, CFF, and Type 1 programs (#1993)" {
     try testing.expectEqual([2]f64{ 103, 202 }, t1[2].line);
     // No program: no outline.
     try testing.expectEqual(@as(usize, 0), l.items[3].kind.glyph.path.len);
+}
+
+/// A PDF with one page that shows glyph 1 of a CFF font `shows` times. The
+/// charstring calls a subroutine `calls` times, 6 operators for each.
+pub fn testHeavyFontPdf(a: std.mem.Allocator, shows: usize, calls: usize) ![]u8 {
+    var cs: std.ArrayList(u8) = .empty;
+    try cs.appendSlice(a, &.{ 139, 139, 21 });
+    for (0..calls) |_| try cs.appendSlice(a, &.{ 139 - 107, 10 });
+    try cs.append(a, 14);
+    const text = try a.alloc(u8, shows);
+    @memset(text, 'A');
+    return pdfOf(a, &.{
+        .{ .dict = "<< /Type /Catalog /Pages 2 0 R >>" },
+        .{ .dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        .{ .dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>" },
+        .{ .dict = "", .data = try std.fmt.allocPrint(a, "BT /F1 10 Tf 10 10 Td ({s}) Tj ET", .{text}) },
+        .{ .dict = "<< /Type /Font /Subtype /Type1 /BaseFont /C /Encoding << /Differences [65 /A] >> /FontDescriptor 6 0 R >>" },
+        .{ .dict = "<< /Type /FontDescriptor /Flags 32 /FontFile3 7 0 R >>" },
+        .{ .dict = "/Subtype /Type1C", .data = try @import("cff.zig").testCffOf(a, cs.items) },
+    });
+}
+
+test "the outline programs of the fonts count as work, once for each glyph (#2587)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var used: [2]u64 = undefined;
+    for ([_]usize{ 1, 500 }, &used) |shows, *u| {
+        const d = try Document.open(testing.allocator, try testHeavyFontPdf(a, shows, 5000), .{});
+        defer d.deinit();
+        var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+        var m: Meter = .{};
+        const l = try pageMetered(d, d.arena(), 0, &cache, false, &m);
+        try testing.expectEqual(shows, l.items.len);
+        // A move, a line for each call, and the close.
+        try testing.expectEqual(@as(usize, 5002), l.items[shows - 1].kind.glyph.path.len);
+        u.* = m.used;
+        // A limit below the work ends the page.
+        var small: Meter = .{ .left = m.used - 1 };
+        var cache2: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+        try testing.expectError(error.Limit, pageMetered(d, d.arena(), 0, &cache2, false, &small));
+    }
+    try testing.expectEqual(@as(u64, 5000 * 6 + 4), used[0]);
+    try testing.expectEqual(used[0], used[1]);
 }
 
 test "sh, a fill with a shading pattern, and a tint transform (#1993)" {

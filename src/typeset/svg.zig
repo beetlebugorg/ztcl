@@ -1,13 +1,18 @@
 //! Draws a small subset of SVG as vectors on a page of a PDF document.
 //!
 //! The subset is the one of the pictures of the website: `svg` with
-//! `width`, `height`, and `viewBox`; `g` (its attributes pass to its
-//! children); `rect` (with `rx` and a stroke); `line`; `circle`; `path`
-//! with the path data of `pathdata.zig`; and
-//! `text` with `x`, `y`, `fill`, `font-size`, `font-family`,
-//! `font-weight`, `text-anchor`, and `textLength`. The reader is a scan
-//! of the tags: it does not build a tree, and it skips each tag and
-//! attribute that it does not know, such as `title` and `role`.
+//! `width`, `height`, and `viewBox`; `g` and `a` (their attributes pass to
+//! their children); `rect` (with `rx` and a stroke); `line`; `circle`;
+//! `path` with the path data of `pathdata.zig`; `image` with a PNG or a
+//! JPEG in a `data:` address; and `text` with `x`, `y`, `fill`,
+//! `font-size`, `font-family`, `font-weight`, `text-anchor`, and
+//! `textLength`. A `clip-path` names a `clipPath` of the same shapes. A
+//! `style` sheet has rules for a tag or for one class, and an attribute
+//! `style` comes after them.
+//!
+//! The reader is a scan of the tags: it does not build a tree. Each tag,
+//! attribute, and rule that changes the picture and that it does not draw
+//! goes into a list, and the book gives a message with it.
 //!
 //! Each coordinate maps from the box of the picture (y goes down) to the
 //! page (y goes up) with one scale. A text uses the mono faces of the book
@@ -53,6 +58,8 @@ const Style = struct {
     mono: bool = false,
     bold: bool = false,
     anchor: enum { start, middle, end } = .start,
+    /// The value of `clip-path`. It is for the tag alone and not for its children.
+    clip: []const u8 = "",
 };
 
 const Map = struct {
@@ -69,115 +76,485 @@ const Map = struct {
     }
 };
 
-/// Draws the picture `src` on page `pg` of `doc` in the box with its top
-/// left corner at (`x0`, `top`) and the width `w`. `a` holds the work data.
-pub fn draw(a: std.mem.Allocator, doc: *pdf.Doc, pg: u32, src: []const u8, faces: Faces, x0: f32, top: f32, w: f32) Error!void {
-    const sz = size(src) orelse return error.BadSvg;
-    const start = std.mem.indexOf(u8, src, "<svg") orelse return error.BadSvg;
-    const end = std.mem.indexOfScalarPos(u8, src, start, '>') orelse return error.BadSvg;
-    const vb = box(src[start..end]) orelse [4]f32{ 0, 0, sz[0], sz[1] };
-    const m: Map = .{ .k = w / vb[2], .x0 = x0, .top = top, .vx = vb[0], .vy = vb[1] };
-    var stack: std.ArrayList(Style) = .empty;
-    try stack.append(a, apply(.{}, src[start..end]));
-    var buf: std.ArrayList(u8) = .empty;
-    var i = end + 1;
-    while (std.mem.indexOfScalarPos(u8, src, i, '<')) |lt| {
-        const gt = std.mem.indexOfScalarPos(u8, src, lt, '>') orelse break;
-        var tag = src[lt + 1 .. gt];
-        i = gt + 1;
-        if (tag.len == 0 or tag[0] == '!' or tag[0] == '?') {
-            // A comment can hold '>': skip to its end.
-            if (std.mem.startsWith(u8, src[lt..], "<!--")) {
-                const ce = std.mem.indexOfPos(u8, src, lt, "-->") orelse break;
-                i = ce + 3;
-            }
-            continue;
+/// A rule of a style sheet: the properties `body` for a tag, or for a class.
+const Rule = struct { name: []const u8, class: bool, body: []const u8 };
+const Clip = struct { id: []const u8, body: []const u8 };
+
+/// What the picture says one time for all of its shapes, and the list of
+/// what the reader does not draw.
+const Look = struct {
+    a: std.mem.Allocator,
+    rules: std.ArrayList(Rule) = .empty,
+    clips: std.ArrayList(Clip) = .empty,
+    missed: *std.ArrayList([]const u8),
+    /// The steps that are left: a small file can ask for each rule at each
+    /// shape, and for a long clip path again and again.
+    left: usize = 4_000_000,
+
+    fn miss(l: *Look, comptime fmt: []const u8, args: anytype) Error!void {
+        // Twenty names tell enough.
+        if (l.missed.items.len >= 20) return;
+        var what = try std.fmt.allocPrint(l.a, fmt, args);
+        if (what.len > 60) {
+            // The cut stands before a letter and not inside it.
+            var n: usize = 60;
+            while (n > 0 and what[n] & 0xc0 == 0x80) n -= 1;
+            what = what[0..n];
         }
-        if (tag[0] == '/') {
-            if (std.mem.startsWith(u8, tag, "/g") and stack.items.len > 1) _ = stack.pop();
-            continue;
-        }
-        const self_close = tag[tag.len - 1] == '/';
-        if (self_close) tag = tag[0 .. tag.len - 1];
-        const name_end = std.mem.indexOfAny(u8, tag, " \t\r\n") orelse tag.len;
-        const name = tag[0..name_end];
-        const st = apply(stack.items[stack.items.len - 1], tag);
-        if (std.mem.eql(u8, name, "g")) {
-            if (!self_close) try stack.append(a, st);
-        } else if (std.mem.eql(u8, name, "rect")) {
-            const rx = num(attr(tag, "x") orelse "0") orelse 0;
-            const ry = num(attr(tag, "y") orelse "0") orelse 0;
-            const rw = num(attr(tag, "width") orelse "0") orelse 0;
-            const rh = num(attr(tag, "height") orelse "0") orelse 0;
-            const r = @min(num(attr(tag, "rx") orelse "0") orelse 0, @min(rw, rh) / 2);
-            if (rw <= 0 or rh <= 0) continue;
-            buf.clearRetainingCapacity();
-            if (r > 0) {
-                try roundRect(a, &buf, m, rx, ry, rw, rh, r);
+        for (l.missed.items) |m| if (std.mem.eql(u8, m, what)) return;
+        try l.missed.append(l.a, what);
+    }
+
+    /// The length `v`, or `else_` when the reader does not know its unit.
+    fn length(l: *Look, v: []const u8, else_: f32) Error!f32 {
+        if (num(v)) |n| return n;
+        if (!std.mem.eql(u8, v, "inherit")) try l.miss("the length {s}", .{v});
+        return else_;
+    }
+
+    fn spend(l: *Look, steps: usize) Error!void {
+        if (steps > l.left) return error.BadSvg;
+        l.left -= steps;
+    }
+
+    /// Finds the style sheets and the clip paths, which can stand anywhere.
+    fn read(l: *Look, src: []const u8) Error!void {
+        var i: usize = 0;
+        while (nextTag(src, &i)) |t| {
+            if (t.closes or t.empty) continue;
+            const is_style = std.mem.eql(u8, t.name, "style");
+            if (!is_style and !std.mem.eql(u8, t.name, "clipPath")) continue;
+            const body = inner(src, &i, t.name);
+            if (is_style) {
+                try l.sheet(body);
             } else {
-                try buf.print(a, "{d:.3} {d:.3} {d:.3} {d:.3} re\n", .{ m.x(rx), m.y(ry + rh), rw * m.k, rh * m.k });
+                if (attr(t.text, "clipPathUnits")) |u| if (!std.mem.eql(u8, u, "userSpaceOnUse")) try l.miss("clipPathUnits", .{});
+                try l.clips.append(l.a, .{ .id = attr(t.text, "id") orelse "", .body = body });
             }
-            try paint(a, doc, pg, &buf, st, m);
-        } else if (std.mem.eql(u8, name, "line")) {
-            const x1 = num(attr(tag, "x1") orelse "0") orelse 0;
-            const y1 = num(attr(tag, "y1") orelse "0") orelse 0;
-            const x2 = num(attr(tag, "x2") orelse "0") orelse 0;
-            const y2 = num(attr(tag, "y2") orelse "0") orelse 0;
-            buf.clearRetainingCapacity();
-            try buf.print(a, "{d:.3} {d:.3} m {d:.3} {d:.3} l\n", .{ m.x(x1), m.y(y1), m.x(x2), m.y(y2) });
-            var ls = st;
-            ls.fill = null;
-            try paint(a, doc, pg, &buf, ls, m);
-        } else if (std.mem.eql(u8, name, "circle")) {
-            const cx = num(attr(tag, "cx") orelse "0") orelse 0;
-            const cy = num(attr(tag, "cy") orelse "0") orelse 0;
-            const r = num(attr(tag, "r") orelse "0") orelse 0;
-            if (r <= 0) continue;
-            buf.clearRetainingCapacity();
-            try roundRect(a, &buf, m, cx - r, cy - r, 2 * r, 2 * r, r);
-            try paint(a, doc, pg, &buf, st, m);
-        } else if (std.mem.eql(u8, name, "path")) {
-            buf.clearRetainingCapacity();
-            try pathOps(a, &buf, m, attr(tag, "d") orelse continue);
-            try paint(a, doc, pg, &buf, st, m);
-        } else if (std.mem.eql(u8, name, "text")) {
-            if (self_close) continue;
-            const close = std.mem.indexOfPos(u8, src, i, "</text>") orelse break;
-            const raw_text = src[i..close];
-            i = close + 7;
-            const text = try unescape(a, raw_text);
-            if (text.len == 0 or st.fill == null) continue;
-            const face = if (st.mono) (if (st.bold) faces.mono_bold else faces.mono) else (if (st.bold) faces.sans_bold else faces.sans);
-            const fs = st.font_size * m.k;
-            var tx = num(attr(tag, "x") orelse "0") orelse 0;
-            const ty = num(attr(tag, "y") orelse "0") orelse 0;
-            const natural = try doc.measure(face, fs, text);
-            var scale: f32 = 1;
-            if (attr(tag, "textLength")) |tl| if (num(tl)) |want| if (natural > 0 and want > 0) {
-                scale = want * m.k / natural;
-            };
-            const width = natural * scale;
-            switch (st.anchor) {
-                .start => {},
-                .middle => tx -= width / 2 / m.k,
-                .end => tx -= width / m.k,
-            }
-            if (@abs(scale - 1) > 0.001) {
-                buf.clearRetainingCapacity();
-                try buf.print(a, "q {d:.4} 0 0 1 0 0 cm\n", .{scale});
-                try doc.raw(pg, buf.items);
-                _ = try doc.text(pg, face, fs, m.x(tx) / scale, m.y(ty), text, st.fill.?, false);
-                try doc.raw(pg, "Q\n");
-            } else {
-                _ = try doc.text(pg, face, fs, m.x(tx), m.y(ty), text, st.fill.?, false);
-            }
-        } else if (std.mem.eql(u8, name, "title") or std.mem.eql(u8, name, "desc")) {
-            // Their text is not drawn.
-            const close_tag = if (name[0] == 't') "</title>" else "</desc>";
-            const close = std.mem.indexOfPos(u8, src, i, close_tag) orelse break;
-            i = close + close_tag.len;
         }
     }
+
+    fn sheet(l: *Look, body: []const u8) Error!void {
+        var css: std.ArrayList(u8) = .empty;
+        var i: usize = 0;
+        while (std.mem.indexOfPos(u8, body, i, "/*")) |at| {
+            try css.appendSlice(l.a, body[i..at]);
+            i = if (std.mem.indexOfPos(u8, body, at + 2, "*/")) |e| e + 2 else body.len;
+        }
+        try css.appendSlice(l.a, body[i..]);
+        const s = css.items;
+        i = 0;
+        while (std.mem.indexOfAnyPos(u8, s, i, "{;")) |open| {
+            var names = std.mem.trim(u8, s[i..open], white);
+            if (std.mem.startsWith(u8, names, "<![CDATA[")) names = std.mem.trim(u8, names[9..], white);
+            if (names.len > 0 and names[0] == '@') {
+                // A rule for a dark screen has nothing to say on paper.
+                if (std.mem.indexOf(u8, names, "dark") == null) try l.miss("{s}", .{names[0 .. std.mem.indexOfAny(u8, names, white) orelse names.len]});
+                i = if (s[open] == ';') open + 1 else blockEnd(s, open);
+                continue;
+            }
+            if (s[open] == ';') {
+                i = open + 1;
+                continue;
+            }
+            const close = std.mem.indexOfScalarPos(u8, s, open, '}') orelse s.len;
+            i = @min(close + 1, s.len);
+            var it = std.mem.splitScalar(u8, names, ',');
+            while (it.next()) |raw| {
+                const n = std.mem.trim(u8, raw, white);
+                const class = n.len > 0 and n[0] == '.';
+                const word = if (class) n[1..] else n;
+                const plain = word.len > 0 and for (word) |c| {
+                    if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') break false;
+                } else true;
+                if (!plain) {
+                    try l.miss("the rule {s}", .{n});
+                } else try l.rules.append(l.a, .{ .name = word, .class = class, .body = s[open + 1 .. close] });
+            }
+        }
+    }
+
+    /// The style of a tag over the style `base` of its parent: first its
+    /// attributes, then the rules for the tag, the rules for its classes,
+    /// and its attribute `style`.
+    fn style(l: *Look, base: Style, t: Tag) Error!Style {
+        var st = base;
+        st.clip = "";
+        var it: Attrs = .{ .s = t.text };
+        while (it.next()) |at| try l.set(&st, t.name, at.name, at.value);
+        const classes = attr(t.text, "class") orelse "";
+        try l.spend(l.rules.items.len * (1 + classes.len / 16));
+        for ([_]bool{ false, true }) |class| for (l.rules.items) |r| {
+            if (r.class != class) continue;
+            const fits = if (class) hasWord(classes, r.name) else std.mem.eql(u8, r.name, t.name);
+            if (!fits) continue;
+            try l.spend(r.body.len);
+            try l.properties(&st, t.name, r.body);
+        };
+        if (attr(t.text, "style")) |s| try l.properties(&st, t.name, s);
+        return st;
+    }
+
+    fn properties(l: *Look, st: *Style, tag: []const u8, body: []const u8) Error!void {
+        var it = std.mem.splitScalar(u8, body, ';');
+        while (it.next()) |one| {
+            const colon = std.mem.indexOfScalar(u8, one, ':') orelse continue;
+            var value = std.mem.trim(u8, one[colon + 1 ..], white);
+            if (std.mem.endsWith(u8, value, "!important")) value = std.mem.trimEnd(u8, value[0 .. value.len - 10], white);
+            const name = std.mem.trim(u8, one[0..colon], white);
+            // A shape reads its place and its size from its attributes alone.
+            if (lengths.has(name) and !std.mem.eql(u8, tag, "svg")) try l.miss("{s} in a style", .{name}) else try l.set(st, tag, name, value);
+        }
+    }
+
+    /// Sets the property or attribute `name`. One that the picture needs and
+    /// that is not drawn goes into the list.
+    fn set(l: *Look, st: *Style, tag: []const u8, name: []const u8, v: []const u8) Error!void {
+        const Known = enum { fill, stroke, font, @"stroke-width", @"font-size", @"font-family", @"font-weight", @"text-anchor", @"clip-path" };
+        if (std.meta.stringToEnum(Known, name)) |k| switch (k) {
+            .fill, .stroke => {
+                const c: ?pdf.Rgb = if (std.mem.eql(u8, v, "none") or std.mem.eql(u8, v, "transparent")) null else color(v) orelse unknown: {
+                    try l.miss("the color {s}", .{v});
+                    break :unknown seeThrough(v) orelse .{ 0, 0, 0 };
+                };
+                if (k == .fill) st.fill = c else st.stroke = c;
+            },
+            // `font: 600 15px Inter, sans-serif`: the words before the size,
+            // the size, which can have a line height after it, and the family.
+            .font => {
+                var it = std.mem.tokenizeAny(u8, v, white);
+                while (it.next()) |w| {
+                    const size_word = w[0 .. std.mem.indexOfScalar(u8, w, '/') orelse w.len];
+                    if (std.mem.endsWith(u8, size_word, "px")) {
+                        try l.set(st, tag, "font-size", size_word);
+                        return l.set(st, tag, "font-family", it.rest());
+                    }
+                    if (std.mem.eql(u8, w, "italic") or std.mem.eql(u8, w, "oblique")) try l.miss("font-style", .{}) else try l.set(st, tag, "font-weight", w);
+                }
+                try l.miss("font", .{});
+            },
+            .@"stroke-width" => st.stroke_width = try l.length(v, st.stroke_width),
+            .@"font-size" => st.font_size = try l.length(v, st.font_size),
+            .@"font-family" => st.mono = std.mem.indexOf(u8, v, "mono") != null or std.mem.indexOf(u8, v, "Menlo") != null or std.mem.indexOf(u8, v, "Consolas") != null,
+            .@"font-weight" => st.bold = std.mem.eql(u8, v, "bold") or std.mem.eql(u8, v, "bolder") or (num(v) orelse 400) >= 600,
+            .@"text-anchor" => st.anchor = if (std.mem.eql(u8, v, "middle")) .middle else if (std.mem.eql(u8, v, "end")) .end else .start,
+            .@"clip-path" => st.clip = v,
+        } else if (lengths.has(name)) {
+            // The figure has the size of the page, so `100%` of the whole picture is no loss.
+            if (!std.mem.eql(u8, tag, "svg")) _ = try l.length(v, 0);
+        } else if (!plain_names.has(name) and !std.mem.startsWith(u8, name, "xmlns") and
+            !std.mem.startsWith(u8, name, "aria-") and !std.mem.startsWith(u8, name, "data-"))
+        {
+            // The value that a picture has with no such attribute changes nothing.
+            const normal = defaults.get(name) orelse "none";
+            if (std.mem.eql(u8, v, normal) or std.mem.eql(u8, v, "none")) return;
+            try l.miss("{s}", .{name});
+        }
+    }
+
+    /// The shapes of the clip path that `value` names, as a path in `buf`.
+    /// False when there is none.
+    fn clip(l: *Look, buf: *std.ArrayList(u8), m: Map, value: []const u8) Error!bool {
+        const v = std.mem.trim(u8, value, white);
+        if (std.mem.eql(u8, v, "none")) return false;
+        try l.spend(l.clips.items.len);
+        const id = if (std.mem.startsWith(u8, v, "url(") and v[v.len - 1] == ')') std.mem.trim(u8, v[4 .. v.len - 1], "\"'# ") else "";
+        for (l.clips.items) |c| {
+            if (id.len == 0 or !std.mem.eql(u8, c.id, id)) continue;
+            try l.spend(c.body.len);
+            var i: usize = 0;
+            while (nextTag(c.body, &i)) |t| {
+                if (t.closes) continue;
+                const st = try l.style(.{}, t);
+                if (st.clip.len > 0 and !std.mem.eql(u8, st.clip, "none")) try l.miss("clip-path in a clipPath", .{});
+                if (!try shape(l.a, buf, m, t)) try l.miss("<{s}> in a clipPath", .{t.name});
+            }
+            // With no shape inside, nothing can be seen.
+            try buf.appendSlice(l.a, if (buf.items.len == 0) "0 0 0 0 re W n\n" else "W n\n");
+            return true;
+        }
+        try l.miss("clip-path", .{});
+        return false;
+    }
+
+    /// Draws one shape, picture, or text. `words` is what stands in it.
+    fn element(l: *Look, doc: *pdf.Doc, pg: u32, faces: Faces, m: Map, st: Style, t: Tag, words: []const u8) Error!void {
+        const a = l.a;
+        var buf: std.ArrayList(u8) = .empty;
+        if (std.mem.eql(u8, t.name, "text")) return l.text(doc, pg, faces, m, st, t, words);
+        if (std.mem.eql(u8, t.name, "image")) return l.picture(doc, pg, m, t);
+        _ = try shape(a, &buf, m, t);
+        if (buf.items.len == 0) return;
+        var s = st;
+        if (std.mem.eql(u8, t.name, "line")) s.fill = null;
+        try paint(a, doc, pg, &buf, s, m);
+    }
+
+    fn picture(l: *Look, doc: *pdf.Doc, pg: u32, m: Map, t: Tag) Error!void {
+        const href = attr(t.text, "href") orelse attr(t.text, "xlink:href") orelse "";
+        const comma = std.mem.indexOfScalar(u8, href, ',') orelse 0;
+        if (!std.mem.startsWith(u8, href, "data:image/") or !std.mem.endsWith(u8, href[0..comma], ";base64")) return l.miss("<image> with no PNG or JPEG inside", .{});
+        const b64 = std.base64.standard.decoderWithIgnore(white);
+        const src = href[comma + 1 ..];
+        const bytes = try l.a.alloc(u8, b64.calcSizeUpperBound(src.len));
+        const len = b64.decode(bytes, src) catch return l.miss("<image> with broken data", .{});
+        const img = doc.addImage(bytes[0..len]) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return l.miss("<image> with no PNG or JPEG inside", .{}),
+        };
+        const px = doc.imageSize(img);
+        const iw: f32 = @floatFromInt(@max(px[0], 1));
+        const ih: f32 = @floatFromInt(@max(px[1], 1));
+        const w = len0(t, "width") orelse if (len0(t, "height")) |h| h * iw / ih else iw;
+        const h = len0(t, "height") orelse w * ih / iw;
+        if (w <= 0 or h <= 0) return;
+        // The whole picture in the middle of its box, as SVG has it.
+        const k = @min(w / iw, h / ih);
+        const x = (len0(t, "x") orelse 0) + (w - iw * k) / 2;
+        const y = (len0(t, "y") orelse 0) + (h - ih * k) / 2;
+        try doc.image(pg, img, m.x(x), m.y(y + ih * k), iw * k * m.k, ih * k * m.k);
+    }
+
+    fn text(l: *Look, doc: *pdf.Doc, pg: u32, faces: Faces, m: Map, st: Style, t: Tag, words: []const u8) Error!void {
+        const a = l.a;
+        var plain = words;
+        if (std.mem.indexOfScalar(u8, words, '<') != null) {
+            var out: std.ArrayList(u8) = .empty;
+            var i: usize = 0;
+            while (true) {
+                const at = std.mem.indexOfScalarPos(u8, words, i, '<') orelse words.len;
+                try out.appendSlice(a, words[i..at]);
+                i = at;
+                const in = nextTag(words, &i) orelse break;
+                if (!in.closes) try l.miss("<{s}>", .{in.name});
+            }
+            plain = out.items;
+        }
+        const line = try unescape(a, plain);
+        if (line.len == 0 or st.fill == null) return;
+        const face = if (st.mono) (if (st.bold) faces.mono_bold else faces.mono) else (if (st.bold) faces.sans_bold else faces.sans);
+        const fs = st.font_size * m.k;
+        var tx = len0(t, "x") orelse 0;
+        const ty = len0(t, "y") orelse 0;
+        const natural = try doc.measure(face, fs, line);
+        var scale: f32 = 1;
+        if (len0(t, "textLength")) |want| if (natural > 0 and want > 0) {
+            scale = want * m.k / natural;
+        };
+        const width = natural * scale;
+        switch (st.anchor) {
+            .start => {},
+            .middle => tx -= width / 2 / m.k,
+            .end => tx -= width / m.k,
+        }
+        if (@abs(scale - 1) > 0.001) {
+            var buf: std.ArrayList(u8) = .empty;
+            try buf.print(a, "q {d:.4} 0 0 1 0 0 cm\n", .{scale});
+            try doc.raw(pg, buf.items);
+            _ = try doc.text(pg, face, fs, m.x(tx) / scale, m.y(ty), line, st.fill.?, false);
+            try doc.raw(pg, "Q\n");
+        } else {
+            _ = try doc.text(pg, face, fs, m.x(tx), m.y(ty), line, st.fill.?, false);
+        }
+    }
+};
+
+const white = " \t\r\n";
+
+/// Attributes that a shape reads by itself, or that nobody sees on paper.
+const plain_names = std.StaticStringMap(void).initComptime(.{
+    .{"d"},             .{"id"},        .{"class"},     .{"style"},  .{"href"},    .{"role"},    .{"xlink:href"},  .{"lang"},
+    .{"xml:lang"},      .{"xml:space"}, .{"target"},    .{"rel"},    .{"version"}, .{"viewBox"}, .{"baseProfile"}, .{"lengthAdjust"},
+    .{"clipPathUnits"}, .{"tabindex"},  .{"focusable"}, .{"cursor"},
+});
+/// The attributes with the place and the size of a shape. A corner has one radius.
+const lengths = std.StaticStringMap(void).initComptime(.{
+    .{"x"}, .{"y"}, .{"x1"}, .{"y1"}, .{"x2"}, .{"y2"}, .{"cx"}, .{"cy"}, .{"r"}, .{"rx"}, .{"ry"}, .{"width"}, .{"height"}, .{"textLength"},
+});
+/// The value of an attribute that is the same as none.
+const defaults = std.StaticStringMap([]const u8).initComptime(.{
+    .{ "opacity", "1" },                         .{ "fill-opacity", "1" },      .{ "stroke-opacity", "1" },   .{ "stroke-linecap", "butt" },
+    .{ "stroke-linejoin", "miter" },             .{ "fill-rule", "nonzero" },   .{ "clip-rule", "nonzero" },  .{ "font-style", "normal" },
+    .{ "visibility", "visible" },                .{ "display", "inline" },      .{ "paint-order", "normal" }, .{ "dominant-baseline", "auto" },
+    .{ "preserveAspectRatio", "xMidYMid meet" }, .{ "stroke-miterlimit", "4" },
+});
+const drawn = std.StaticStringMap(void).initComptime(.{ .{"rect"}, .{"line"}, .{"circle"}, .{"path"}, .{"text"}, .{"image"} });
+/// Tags whose content is no part of the picture where it stands.
+const hidden = std.StaticStringMap(void).initComptime(.{
+    .{"title"}, .{"desc"},   .{"metadata"}, .{"defs"},   .{"style"},  .{"clipPath"}, .{"script"}, .{"linearGradient"}, .{"radialGradient"},
+    .{"mask"},  .{"marker"}, .{"pattern"},  .{"filter"}, .{"symbol"},
+});
+
+/// Draws the picture `src` on page `pg` of `doc` in the box with its top
+/// left corner at (`x0`, `top`) and the width `w`. `a` holds the work data,
+/// and the names in `missed` of what the picture has and the page does not.
+pub fn draw(a: std.mem.Allocator, doc: *pdf.Doc, pg: u32, src: []const u8, faces: Faces, x0: f32, top: f32, w: f32, missed: *std.ArrayList([]const u8)) Error!void {
+    const sz = size(src) orelse return error.BadSvg;
+    var i: usize = std.mem.indexOf(u8, src, "<svg") orelse return error.BadSvg;
+    const root = nextTag(src, &i) orelse return error.BadSvg;
+    const vb = box(root.text) orelse [4]f32{ 0, 0, sz[0], sz[1] };
+    const m: Map = .{ .k = w / vb[2], .x0 = x0, .top = top, .vx = vb[0], .vy = vb[1] };
+    var look: Look = .{ .a = a, .missed = missed };
+    try look.read(src[i..]);
+    const Open = struct { st: Style, clipped: bool = false };
+    var stack: std.ArrayList(Open) = .empty;
+    try stack.append(a, .{ .st = try look.style(.{}, root) });
+    if (stack.items[0].st.clip.len > 0 and !std.mem.eql(u8, stack.items[0].st.clip, "none")) try look.miss("clip-path of the whole picture", .{});
+    // A picture that stops on the way leaves no clip for the rest of the page.
+    var clips: usize = 0;
+    errdefer for (0..clips) |_| doc.raw(pg, "Q\n") catch {};
+    while (nextTag(src, &i)) |t| {
+        const group = std.mem.eql(u8, t.name, "g") or std.mem.eql(u8, t.name, "a");
+        if (t.closes) {
+            if (group and stack.items.len > 1) if (stack.pop().?.clipped) {
+                try doc.raw(pg, "Q\n");
+                clips -= 1;
+            };
+            continue;
+        }
+        if (hidden.has(t.name)) {
+            if (!t.empty) _ = inner(src, &i, t.name);
+            continue;
+        }
+        if (!group and !drawn.has(t.name)) {
+            try look.miss("<{s}>", .{t.name});
+            continue;
+        }
+        const st = try look.style(stack.items[stack.items.len - 1].st, t);
+        const words = if (std.mem.eql(u8, t.name, "text") and !t.empty) inner(src, &i, "text") else "";
+        if (group and t.empty) continue;
+        var clip: std.ArrayList(u8) = .empty;
+        const clipped = if (st.clip.len > 0) try look.clip(&clip, m, st.clip) else false;
+        if (clipped) {
+            try doc.raw(pg, "q\n");
+            clips += 1;
+            try doc.raw(pg, clip.items);
+        }
+        if (group) {
+            try stack.append(a, .{ .st = st, .clipped = clipped });
+            continue;
+        }
+        try look.element(doc, pg, faces, m, st, t, words);
+        if (clipped) {
+            try doc.raw(pg, "Q\n");
+            clips -= 1;
+        }
+    }
+    while (clips > 0) : (clips -= 1) try doc.raw(pg, "Q\n");
+}
+
+/// The path of a shape in `buf`: empty when nothing of it can be seen.
+/// False for a tag that is no shape.
+fn shape(a: std.mem.Allocator, buf: *std.ArrayList(u8), m: Map, t: Tag) Error!bool {
+    const Shape = enum { rect, line, circle, path };
+    switch (std.meta.stringToEnum(Shape, t.name) orelse return false) {
+        .rect => {
+            const x = len0(t, "x") orelse 0;
+            const y = len0(t, "y") orelse 0;
+            const w = len0(t, "width") orelse 0;
+            const h = len0(t, "height") orelse 0;
+            if (w <= 0 or h <= 0) return true;
+            const r = @min(len0(t, "rx") orelse len0(t, "ry") orelse 0, @min(w, h) / 2);
+            if (r > 0) {
+                try roundRect(a, buf, m, x, y, w, h, r);
+            } else try buf.print(a, "{d:.3} {d:.3} {d:.3} {d:.3} re\n", .{ m.x(x), m.y(y + h), w * m.k, h * m.k });
+        },
+        .line => try buf.print(a, "{d:.3} {d:.3} m {d:.3} {d:.3} l\n", .{ m.x(len0(t, "x1") orelse 0), m.y(len0(t, "y1") orelse 0), m.x(len0(t, "x2") orelse 0), m.y(len0(t, "y2") orelse 0) }),
+        .circle => {
+            const r = len0(t, "r") orelse 0;
+            if (r > 0) try roundRect(a, buf, m, (len0(t, "cx") orelse 0) - r, (len0(t, "cy") orelse 0) - r, 2 * r, 2 * r, r);
+        },
+        .path => try pathOps(a, buf, m, attr(t.text, "d") orelse return true),
+    }
+    return true;
+}
+
+/// One tag: its name, and its text with the name and no brackets.
+const Tag = struct { name: []const u8, text: []const u8, closes: bool, empty: bool };
+
+/// The next tag of `src` at or after `i`, with no comment and no
+/// declaration, and `i` after it.
+fn nextTag(src: []const u8, i: *usize) ?Tag {
+    while (std.mem.indexOfScalarPos(u8, src, i.*, '<')) |lt| {
+        for ([_][2][]const u8{ .{ "<!--", "-->" }, .{ "<![CDATA[", "]]>" } }) |c| {
+            if (!std.mem.startsWith(u8, src[lt..], c[0])) continue;
+            i.* = (std.mem.indexOfPos(u8, src, lt, c[1]) orelse return null) + 3;
+            break;
+        } else {
+            // A value in quotes can hold '>'.
+            var q: u8 = 0;
+            const gt = for (src[lt..], lt..) |c, at| {
+                if (q != 0) {
+                    if (c == q) q = 0;
+                } else if (c == '"' or c == '\'') {
+                    q = c;
+                } else if (c == '>') break at;
+            } else return null;
+            i.* = gt + 1;
+            var s = src[lt + 1 .. gt];
+            if (s.len == 0 or s[0] == '!' or s[0] == '?') continue;
+            const closes = s[0] == '/';
+            if (closes) s = s[1..];
+            const empty = s.len > 0 and s[s.len - 1] == '/';
+            if (empty) s = s[0 .. s.len - 1];
+            return .{ .name = s[0 .. std.mem.indexOfAny(u8, s, white) orelse s.len], .text = s, .closes = closes, .empty = empty };
+        }
+    }
+    return null;
+}
+
+/// What stands between the tag `name` before `i` and its end, and `i` after it.
+fn inner(src: []const u8, i: *usize, name: []const u8) []const u8 {
+    const start = i.*;
+    var at = start;
+    while (std.mem.indexOfPos(u8, src, at, "</")) |c| {
+        at = c + 2;
+        if (!std.mem.startsWith(u8, src[at..], name)) continue;
+        const after = at + name.len;
+        if (after < src.len and src[after] != '>' and !std.ascii.isWhitespace(src[after])) continue;
+        i.* = if (std.mem.indexOfScalarPos(u8, src, after, '>')) |gt| gt + 1 else src.len;
+        return src[start..c];
+    }
+    i.* = src.len;
+    return src[start..];
+}
+
+/// The end of the block that opens at `open`, with the blocks inside it.
+fn blockEnd(s: []const u8, open: usize) usize {
+    var depth: usize = 0;
+    for (s[open..], open..) |c, i| {
+        if (c == '{') depth += 1;
+        if (c != '}') continue;
+        depth -= 1;
+        if (depth == 0) return i + 1;
+    }
+    return s.len;
+}
+
+fn hasWord(s: []const u8, word: []const u8) bool {
+    var it = std.mem.tokenizeAny(u8, s, white);
+    while (it.next()) |w| if (std.mem.eql(u8, w, word)) return true;
+    return false;
+}
+
+/// The attributes of a tag, one after the other.
+const Attrs = struct {
+    s: []const u8,
+    i: usize = 0,
+    fn next(it: *Attrs) ?struct { name: []const u8, value: []const u8 } {
+        const eq = std.mem.indexOfScalarPos(u8, it.s, it.i, '=') orelse return null;
+        const before = std.mem.trimEnd(u8, it.s[it.i..eq], white);
+        const from = if (std.mem.lastIndexOfAny(u8, before, white)) |w| w + 1 else 0;
+        const q = std.mem.indexOfAnyPos(u8, it.s, eq, "\"'") orelse return null;
+        const close = std.mem.indexOfScalarPos(u8, it.s, q + 1, it.s[q]) orelse return null;
+        it.i = close + 1;
+        return .{ .name = before[from..], .value = it.s[q + 1 .. close] };
+    }
+};
+
+/// The attribute `name` of a tag as a length.
+fn len0(t: Tag, name: []const u8) ?f32 {
+    return num(attr(t.text, name) orelse return null);
 }
 
 /// Fills and strokes the path in `buf` with the style `st`.
@@ -250,19 +627,6 @@ const Num = struct {
     }
 };
 
-/// The style of `tag` over the style `base` of its parent.
-fn apply(base: Style, tag: []const u8) Style {
-    var st = base;
-    if (attr(tag, "fill")) |f| st.fill = color(f);
-    if (attr(tag, "stroke")) |s| st.stroke = color(s);
-    if (attr(tag, "stroke-width")) |w| st.stroke_width = num(w) orelse st.stroke_width;
-    if (attr(tag, "font-size")) |s| st.font_size = num(s) orelse st.font_size;
-    if (attr(tag, "font-family")) |f| st.mono = std.mem.indexOf(u8, f, "mono") != null or std.mem.indexOf(u8, f, "Menlo") != null or std.mem.indexOf(u8, f, "Consolas") != null;
-    if (attr(tag, "font-weight")) |w| st.bold = std.mem.eql(u8, w, "bold") or std.mem.eql(u8, w, "bolder") or (num(w) orelse 400) >= 600;
-    if (attr(tag, "text-anchor")) |t| st.anchor = if (std.mem.eql(u8, t, "middle")) .middle else if (std.mem.eql(u8, t, "end")) .end else .start;
-    return st;
-}
-
 /// The value of the attribute `name` in `tag`, with no quotes.
 fn attr(tag: []const u8, name: []const u8) ?[]const u8 {
     var i: usize = 0;
@@ -283,7 +647,8 @@ fn attr(tag: []const u8, name: []const u8) ?[]const u8 {
 fn num(s: []const u8) ?f32 {
     var t = std.mem.trim(u8, s, " ");
     if (std.mem.endsWith(u8, t, "px")) t = t[0 .. t.len - 2];
-    return std.fmt.parseFloat(f32, t) catch null;
+    const n = std.fmt.parseFloat(f32, t) catch return null;
+    return if (std.math.isFinite(n)) n else null;
 }
 
 fn box(tag: []const u8) ?[4]f32 {
@@ -294,22 +659,31 @@ fn box(tag: []const u8) ?[4]f32 {
     return v;
 }
 
-/// A color of the form #rgb or #rrggbb, a few names, or null for "none".
+/// A color of the form #rgb or #rrggbb, or one of a few names. Null for a
+/// color that the reader does not know.
 fn color(s: []const u8) ?pdf.Rgb {
-    if (std.mem.eql(u8, s, "none") or std.mem.eql(u8, s, "transparent")) return null;
     if (std.mem.eql(u8, s, "white")) return .{ 1, 1, 1 };
-    if (std.mem.eql(u8, s, "black")) return .{ 0, 0, 0 };
+    if (std.mem.eql(u8, s, "black") or std.mem.eql(u8, s, "currentColor")) return .{ 0, 0, 0 };
     if (s.len == 7 and s[0] == '#') {
         var v: [3]f32 = undefined;
-        for (&v, 0..) |*x, k| x.* = @as(f32, @floatFromInt(std.fmt.parseInt(u8, s[1 + 2 * k .. 3 + 2 * k], 16) catch return .{ 0, 0, 0 })) / 255;
+        for (&v, 0..) |*x, k| x.* = @as(f32, @floatFromInt(std.fmt.parseInt(u8, s[1 + 2 * k .. 3 + 2 * k], 16) catch return null)) / 255;
         return v;
     }
     if (s.len == 4 and s[0] == '#') {
         var v: [3]f32 = undefined;
-        for (&v, 0..) |*x, k| x.* = @as(f32, @floatFromInt(std.fmt.parseInt(u8, s[1 + k .. 2 + k], 16) catch return .{ 0, 0, 0 })) / 15;
+        for (&v, 0..) |*x, k| x.* = @as(f32, @floatFromInt(std.fmt.parseInt(u8, s[1 + k .. 2 + k], 16) catch return null)) / 15;
         return v;
     }
-    return .{ 0, 0, 0 };
+    return null;
+}
+
+/// The color #rrggbbaa as it looks on white paper.
+fn seeThrough(s: []const u8) ?pdf.Rgb {
+    if (s.len != 9) return null;
+    var c = color(s[0..7]) orelse return null;
+    const alpha = @as(f32, @floatFromInt(std.fmt.parseInt(u8, s[7..9], 16) catch return null)) / 255;
+    for (&c) |*v| v.* = 1 - (1 - v.*) * alpha;
+    return c;
 }
 
 /// The text with the entities `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;`,
@@ -353,7 +727,7 @@ test "svg: size, colors, attributes, and the numbers of a path" {
     try std.testing.expectEqual([2]f32{ 740, 476 }, size("<svg xmlns=\"x\" viewBox=\"0 0 740 476\" width=\"740\" height=\"476\">").?);
     try std.testing.expectEqual([2]f32{ 10, 20 }, size("<svg viewBox=\"0 0 10 20\">").?);
     try std.testing.expectEqual(pdf.Rgb{ 1, 0, 0 }, color("#ff0000").?);
-    try std.testing.expect(color("none") == null);
+    try std.testing.expect(color("url(#sky)") == null);
     try std.testing.expectEqualStrings("3", attr(" x=\"1\" font-size=\"12\" size=\"3\"", "size") orelse "");
     try std.testing.expectEqualStrings("12", attr(" x=\"1\" font-size=\"12\" size=\"3\"", "font-size") orelse "");
     var n: Num = .{ .s = "142.0 57.0L147.0-62.0" };

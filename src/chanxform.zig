@@ -125,8 +125,17 @@ pub const Xform = struct {
 
     fn writeBelow(x: *Xform, it: *Interp, data: []const u8) Error!void {
         if (data.len == 0) return;
-        if (x.below) |b| return b.write(b, it, chan.writeFd(x.c), data);
-        return chan.rawWrite(it, x.c, data);
+        const b = x.below orelse return chan.rawWrite(it, x.c, data);
+        var rest = data;
+        while (true) {
+            try b.write(b, it, chan.writeFd(x.c), rest);
+            if (b.left == 0) return;
+            // TLS of `-blocking 0` with no room: a transform waits.
+            rest = rest[rest.len - b.left ..];
+            const sys = @import("sys.zig");
+            var w = [_]sys.Want{.{ .fd = chan.writeFd(x.c), .write = true }};
+            sys.poll(it.alloc(), &w, -1);
+        }
     }
 
     /// `flush`, with its result written below, on a channel that can
@@ -280,7 +289,7 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     if (!reads and !writes) return it.fail("chan handler \"{s}\" makes the channel inaccessible", .{text});
 
     // The output so far goes below the new transform.
-    try chan.flushChannel(it, c);
+    try @import("chanout.zig").flushWhole(it, c);
     const x = try it.alloc().create(Xform);
     x.* = .{ .owner = it, .c = c, .name = name, .prefix = prefix, .methods = methods, .below = c.filter, .under = c.xform };
     try takeBuffered(it, c, x);
@@ -306,7 +315,7 @@ pub fn pushNative(it: *Interp, c: *Channel, z: *zlib.Push) Error!Value {
     var methods: u16 = bit(.initialize) | bit(.finalize);
     if (c.readable) methods |= bit(.read) | bit(.drain);
     if (c.writable) methods |= bit(.write) | bit(.flush);
-    try chan.flushChannel(it, c);
+    try @import("chanout.zig").flushWhole(it, c);
     const x = try it.alloc().create(Xform);
     x.* = .{ .owner = it, .c = c, .name = name, .prefix = &.{}, .methods = methods, .below = c.filter, .under = c.xform, .zl = z };
     try takeBuffered(it, c, x);

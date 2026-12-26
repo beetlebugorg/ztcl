@@ -12,7 +12,7 @@ The rules of the owner (2026-12-06):
 plan ──┬── build-linux-GROUP (one job each) ───────┬── test, cli, fuzz, sqlite, docs, site, doc-examples
        │                                           ├── cext, cext-wasm, build-native, size-cliffs, suite
        │                                           ├── wasm, wasm-aot, wasm-point, wasi, device-examples, wasm-engine
-       │                                           └── suite-full, suite-9 (full run)
+       │                                           └── suite-9 (full run)
        ├── build-macos (one job for each config) ── cext-macos, wasm-point-macos, jit-macos (full run)
        ├── modmap, check-targets, android, ios, jit-arm64-linux, html (each compiles for itself)
        └── test-full, build-native-full (full run on macOS and Windows; each compiles for itself)

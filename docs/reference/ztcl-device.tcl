@@ -11,7 +11,7 @@ command ztcl::device {
     description {
         The device services of a phone: a vibration, a haptic feedback, the battery, and the network state, and watches of the battery and the network. The command is not a package: it exists when the embedder turns on the capability `device`, and a child interp has it only when its parent has it.
 
-        The services come from `Interp.device_host` of the embedder, which ztk fills on Android and iOS. A host with no service for a subcommand, as the `ztcl` program on a desktop, gives the error `ZTCL DEVICE UNAVAILABLE`.
+        The services come from `Interp.hosts.device` of the embedder, which ztk fills on Android and iOS. A host with no service for a subcommand, as the `ztcl` program on a desktop, gives the error `ZTCL DEVICE UNAVAILABLE`.
 
         The examples of this page run with `--allow device` and no host, so each one is an error.
     }

@@ -87,6 +87,8 @@ fn shareDepth(a: Allocator, it: *Interp, v: Value, depth: u32) ShareError!Shared
     switch (v) {
         .int => |i| return .{ .int = i },
         .double => |d| return .{ .double = d },
+        // A big integer crosses as its text.
+        .big => return .{ .str = a.dupe(u8, try it.str(v)) catch return error.GroupFull },
         .str => |s| return .{ .str = a.dupe(u8, s) catch return error.GroupFull },
         .bytes => |b| return .{ .bytes = a.dupe(u8, b.data) catch return error.GroupFull },
         .series => unreachable,

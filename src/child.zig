@@ -81,6 +81,8 @@ const Saved = struct {
     /// The forms of a number and of a list in the release of the caller.
     octal_zero: bool,
     list_join_halves: bool,
+    /// The interpreter whose roots a collection of the heap of `to` marked.
+    roots: *anyopaque,
 };
 
 const ns = @import("ns.zig");
@@ -135,7 +137,7 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
     if (from.coro) |c| c.held += 1;
-    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real, .octal_zero = value.octal_zero, .list_join_halves = value.list_join_halves };
+    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real, .octal_zero = value.octal_zero, .list_join_halves = value.list_join_halves, .roots = to.heap.roots_ctx };
     // An alias or an event runs in `to` with no `evalTop` of it, and `to`
     // can follow another release of Tcl.
     value.octal_zero = !to.tcl9();
@@ -201,7 +203,9 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.max_native = s.native;
     to.mem_limit = s.limit;
     to.gc.scope = s.scope;
-    to.heap.roots_ctx = from;
+    // A child with a heap of its own keeps its roots: with the roots of
+    // `from`, the next collection of that heap frees all of it (ztcl#2569).
+    to.heap.roots_ctx = if (to.heap == from.heap) from else s.roots;
     if (to.heap == from.heap) to.heap.setOwner(ownOf(from));
     value.precision = @import("trace.zig").currentPrecision(from);
     value.octal_zero = s.octal_zero;
@@ -301,12 +305,32 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
     };
     child.parent = it;
     child.child_own_heap = own_heap;
+    // The stress mode of the tests reaches each heap.
+    if (own_heap) child.setGcStress(it.heap.stress);
     // An error of the setup below frees the child.
     errdefer release(child);
+    // The library of the child runs inside this function, and the frames of
+    // this function hold tables of the heap of the child. So the setup is
+    // one entry of that heap, as on the heap of the parent: a scan reads
+    // the frames, and a precise build, which reads none, does not collect.
+    if (own_heap) {
+        child.nest = it.nest + 1;
+        child.native_base = it.native_base;
+        child.gc.scope = it.gc.scope;
+        child.heap.scopes = 1;
+    }
+    defer if (own_heap) {
+        child.nest = 0;
+        child.gc.scope = 0;
+        child.heap.scopes = 0;
+    };
     child.is_safe = safe or it.is_safe;
     child.safe_strict = strict or it.safe_strict;
     // A safe interp has no standard channel: `interp share` gives one.
-    if (child.is_safe) stdClosed(child);
+    if (child.is_safe) {
+        stdClosed(child);
+        if (comptime @hasField(@TypeOf(child.chans), "limit")) child.chans.limit = @import("chanlimit.zig").default;
+    }
     child.mem_limit = it.mem_limit;
     // A child starts with the recursion limit of its parent, as in Tcl.
     child.max_depth = it.max_depth;
@@ -365,6 +389,7 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
     if (!child.is_safe) {
         // A child shares the jail of its parent through its own descriptor.
         if (comptime @import("fsroot.zig").files) {
+            if (comptime @hasField(@TypeOf(it.chans), "limit")) try @import("chanlimit.zig").roomForChild(it, it);
             try @import("fsroot.zig").shareRoot(it, child);
             child.fs.cwd = try child.alloc().dupe(u8, it.fs.cwd);
             child.fs.path = try child.alloc().dupe(u8, it.fs.path);
@@ -590,6 +615,7 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64, listed: ?u64) Error!void
     const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);
     if (comptime @import("fsroot.zig").files) {
         if (bits & file_bits != 0 and parent.fs_ok()) {
+            if (comptime @hasField(@TypeOf(parent.chans), "limit")) try @import("chanlimit.zig").roomForChild(parent, parent);
             try @import("fsroot.zig").shareRoot(parent, child);
             child.fs.cwd = try a.dupe(u8, parent.fs.cwd);
             child.fs.path = try a.dupe(u8, parent.fs.path);
@@ -906,6 +932,16 @@ pub fn destroyAll(it: *Interp) void {
     }
 }
 
+/// Lets the scan of the heap of `to` end at the `evalTop` that comes next.
+/// `evalIn` holds nothing of that heap but the script or the words of the
+/// call, and `evalTopBody` pins them for the owner of a heap. True for the
+/// first entry into a heap by its owner.
+fn markEntry(from: *Interp, to: *Interp) bool {
+    if (to.heap == from.heap or !to.isRoot() or to.heap.scopes != 0) return false;
+    to.heap.entry = @TypeOf(to.heap.*).entry_next;
+    return true;
+}
+
 fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Value, site: ?*Cmd) Error!Value {
     const a = target.alloc();
     // A pure list is one command: its items go to the child as words,
@@ -915,10 +951,15 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
         const items = words[0].list.items();
         const copy = try a.alloc(Value, items.len);
         for (items, copy) |v, *o| o.* = try carry(it, target, v);
+        const mark = try it.beginBodies(argv, &.{@intFromPtr(copy.ptr)});
+        defer it.endProcBody(mark);
         const s = enter(it, target);
+        target.gc.token = mark != null;
+        const first = markEntry(it, target);
         target.allow_exceptions = true;
         const r = target.evalTopWords(copy);
         target.allow_exceptions = false;
+        if (first) target.heap.entry = 0;
         const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
         leave(it, target, s);
         return out;
@@ -943,10 +984,20 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
         script.place_cont_src = try a.dupe(u8, pl.cont_src);
         script.place_cont_val = try a.dupe(u8, pl.cont_val);
     }
+    // A direct call of a precise build keeps the clean chain in the child,
+    // so a child on the heap of its parent collects while it runs. With no
+    // collection, the limit of `interp limit memory` counted the values that
+    // the child dropped (ztcl#2624). After the pins, this frame holds no
+    // other value of the heap that it reads again.
+    const mark = try it.beginBodies(argv, &.{@intFromPtr(script)});
+    defer it.endProcBody(mark);
     const s = enter(it, target);
+    target.gc.token = mark != null;
+    const first = markEntry(it, target);
     target.allow_exceptions = true;
     const r = target.evalTop(script);
     target.allow_exceptions = false;
+    if (first) target.heap.entry = 0;
     if (r) |_| {} else |e| if (e == error.TclError) try evalContext(target);
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
     leave(it, target, s);
@@ -1781,6 +1832,7 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         // The error goes to `it`, which can be another interpreter than
         // the parent over the limit.
         if (@import("interplimit.zig").memOver(parent)) return it.failCode("TCL LIMIT MEMORY", "memory limit exceeded", .{});
+        if (comptime @hasField(@TypeOf(it.chans), "limit")) if (parent != it) try @import("chanlimit.zig").roomForChild(it, parent);
         return e;
     };
     const own = parent == it;

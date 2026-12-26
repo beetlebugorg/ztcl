@@ -75,6 +75,7 @@ fn toF(n: Value) f64 {
         .int => |i| @floatFromInt(i),
         .double => |d| d,
         .str => |s| std.fmt.parseFloat(f64, s) catch if (s.len > 0 and s[0] == '-') -std.math.inf(f64) else std.math.inf(f64),
+        .big => |b| b.toDouble(),
         else => unreachable,
     };
 }
@@ -148,6 +149,9 @@ fn test1(comptime f: fn (f64) bool) interp.NativeFn {
 }
 
 fn acosh(x: f64) f64 {
+    // acosh has the domain x >= 1; std.math.acosh gives a value for
+    // x < 1, so return NaN and let the common check give the error.
+    if (x < 1) return std.math.nan(f64);
     return std.math.acosh(x);
 }
 fn asinh(x: f64) f64 {
@@ -194,6 +198,10 @@ fn gamma(x: f64) f64 {
     return libm.gamma(x);
 }
 fn lgamma(x: f64) f64 {
+    // Near the roots at 1 and 2, std.math.lgamma loses digits, since it
+    // is the log of a double gamma. The double-double gamma of libm
+    // keeps them for x in [0.5, 128); an integer x is exact already.
+    if (x >= 0.5 and x < 128 and x != @trunc(x)) return @import("libm/gamma.zig").lgamma(x);
     return std.math.lgamma(f64, x);
 }
 fn logb(x: f64) f64 {
@@ -272,7 +280,11 @@ fn remQuo(x: f64, y: f64) ?RemQuo {
 fn cmdLdexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2);
     const x = try float(it, argv[1]);
-    return result(it, std.math.ldexp(x, try int32(it, argv[2])));
+    const n = try int32(it, argv[2]);
+    // std.math.ldexp gives a number that is not zero for a zero x, so
+    // return x itself for 0 and for an infinity (C99: ldexp(0,n) = 0).
+    if (x == 0 or std.math.isInf(x)) return result(it, x);
+    return result(it, std.math.ldexp(x, n));
 }
 
 fn cmdFma(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -567,4 +579,31 @@ test "erf and erfc give the values of tclsh 9.1" {
     try std.testing.expectEqual(@as(f64, 0.8427007929497149), erf(1));
     try std.testing.expectEqual(@as(f64, 1), erf(std.math.inf(f64)));
     try std.testing.expectEqual(@as(f64, 0), erfc(30));
+}
+
+test "ldexp of zero is zero (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("0.0", try it.str(try it.eval("expr {ldexp(0,100)}")));
+    try std.testing.expectEqualStrings("0.0", try it.str(try it.eval("expr {ldexp(0.0,1085)}")));
+}
+
+test "acosh below 1 is a domain error (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("domain error: argument not in valid range", try it.str(try it.eval("catch {expr {acosh(-29152.656918928333)}} m; set m")));
+    try std.testing.expectEqualStrings("0.0", try it.str(try it.eval("expr {acosh(1)}")));
+}
+
+test "lgamma keeps its digits near the roots at 1 and 2 (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("-5.334282684674405e-10", try it.str(try it.eval("expr {lgamma(1.0000000009241403)}")));
+    try std.testing.expectEqualStrings("-0.09827183642181316", try it.str(try it.eval("expr {lgamma(1.25)}")));
 }

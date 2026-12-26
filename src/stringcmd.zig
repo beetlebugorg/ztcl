@@ -525,6 +525,21 @@ fn walkBack(s: []const u8, from: usize, count: usize) usize {
     return i;
 }
 
+/// Whether a part of `part` bytes is so much shorter than its string of
+/// `whole` bytes that the part gets a copy. Without one, the part holds the
+/// memory of the whole string (ztcl#2667).
+pub inline fn sparse(whole: usize, part: usize) bool {
+    return whole >= 4096 and part <= whole / 8;
+}
+
+/// The value of the part `s` of the string `whole`.
+pub inline fn partOf(it: *Interp, whole: []const u8, s: []const u8) Error!Value {
+    if (!sparse(whole.len, s.len)) return .{ .str = s };
+    if (s.len == 1 and s[0] < 0x80) return .{ .str = value.byteText(s[0]) };
+    if (s.len == 0) return Value.empty;
+    return .{ .str = try it.alloc().dupe(u8, s) };
+}
+
 /// As `byteOf`, for a string of a value: the walk starts at the nearest
 /// of the start, the end, and the last place that an index found in
 /// this string (`Heap.hints`), and the result is the new last place. A
@@ -665,7 +680,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const at = byteAt(it, s, n, @intCast(i));
             // The character runs to the next start: one step by the rule of
             // `charCountTcl`, with no second walk.
-            return .{ .str = s[at..][0..rawStep(s, at)] };
+            return partOf(it, s, s[at..][0..rawStep(s, at)]);
         },
         .range => {
             if (args.len == 4 and try isGrapheme(it, args[0])) return text_cmd.range(it, try it.str(args[1]), args[2], args[3]);
@@ -692,7 +707,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 return .{ .str = s[plainByte(s, r[0], plain)..to] };
             }
             const from = byteAt(it, s, n, r[0]);
-            return .{ .str = s[from..byteAt(it, s, n, r[1] + 1)] };
+            return partOf(it, s, s[from..byteAt(it, s, n, r[1] + 1)]);
         },
         .replace => {
             if (args.len != 3 and args.len != 4) return it.wrongArgs("string replace string first last ?string?");

@@ -34,13 +34,16 @@ pub const Pen = struct {
     /// The current point, in the space of the glyph.
     x: f64 = 0,
     y: f64 = 0,
+    /// The work of the parser: the operators of a charstring, or the
+    /// contours, points, and components of a TrueType glyph.
+    ops: u64 = 0,
 
     fn put(p: *Pen, s: Seg) Error!void {
         if (p.out.items.len >= max_segs) return error.BadFont;
         try p.out.append(p.a, s);
     }
 
-    fn at(p: *const Pen, x: f64, y: f64) [2]f64 {
+    pub fn at(p: *const Pen, x: f64, y: f64) [2]f64 {
         const m = p.m;
         return .{ x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5] };
     }

@@ -63,20 +63,107 @@ test "a read of UTF-8 under a profile in 9.1: bytes that the end of the file cut
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
 
-test "Tcl 9 refuses a wide character in iso8859-1 with -profile strict" {
+test "Tcl 9 refuses a wide character in iso8859-1 with the default profile strict (io-15)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.setTclVersion(.v9_1);
     try it.allow(@backingInt(tcl.interp.Capability.channels));
-    try std.testing.expectEqualStrings("1 0", try it.str(try it.eval(
+    // The default profile of Tcl 9 is strict, so a channel in iso8859-1
+    // refuses a character above U+00FF also with no -profile. The
+    // profiles replace and tcl8 write the question mark.
+    try std.testing.expectEqualStrings("1 1 0 0", try it.str(try it.eval(
         \\lassign [chan pipe] r w
         \\fconfigure $w -encoding iso8859-1
         \\set a [catch {puts -nonewline $w \u2022}]
         \\fconfigure $w -profile strict
-        \\set l [list [catch {puts -nonewline $w \u2022}] $a]
+        \\set b [catch {puts -nonewline $w \u2022}]
+        \\fconfigure $w -profile replace
+        \\set c [catch {puts -nonewline $w \u2022}]
+        \\fconfigure $w -profile tcl8
+        \\set d [catch {puts -nonewline $w \u2022}]
         \\close $w; close $r
-        \\set l
+        \\set l [list $a $b $c $d]
+    )));
+}
+
+test "Tcl 9 writes a wide character to a binary channel as a question mark (io-25)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    // A channel in binary translation keeps the encoding iso8859-1, so a
+    // character above U+00FF writes the question mark, as in Tcl 9.1.
+    try std.testing.expectEqualStrings("613f", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -translation binary -profile replace
+        \\puts -nonewline $w a\u3042
+        \\close $w
+        \\fconfigure $r -translation binary
+        \\binary encode hex [read $r]
+    )));
+}
+
+test "Tcl 9 refuses a lone surrogate of a utf-8 channel, U+FFFD with replace (io-19)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    // The default profile strict fails the write.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -encoding utf-8
+        \\set a [catch {puts -nonewline $w a\ud800b}]
+        \\close $w; close $r
+        \\set a
+    )));
+    // replace writes U+FFFD, and a utf-16 channel keeps its bytes.
+    try std.testing.expectEqualStrings("6162efbfbd", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -encoding utf-8 -profile replace
+        \\puts -nonewline $w ab\ud800
+        \\close $w
+        \\fconfigure $r -translation binary
+        \\set h [binary encode hex [read $r]]
+        \\close $r
+        \\set h
+    )));
+    try std.testing.expectEqualStrings("6100fdff6200", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -encoding utf-16le -profile replace
+        \\puts -nonewline $w a\ud800b
+        \\close $w
+        \\fconfigure $r -translation binary
+        \\set h [binary encode hex [read $r]]
+        \\close $r
+        \\set h
+    )));
+}
+
+test "Tcl 9 refuses an odd byte and a lone surrogate of a utf-16 channel (io-20)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 1", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -translation binary
+        \\puts -nonewline $w "a\0b"
+        \\close $w
+        \\fconfigure $r -encoding utf-16le
+        \\set a [catch {read $r}]
+        \\close $r
+        \\lassign [chan pipe] r2 w2
+        \\fconfigure $w2 -translation binary
+        \\puts -nonewline $w2 "a\0\x3d\xd8"
+        \\close $w2
+        \\fconfigure $r2 -encoding utf-16le
+        \\set b [catch {read $r2}]
+        \\close $r2
+        \\list $a $b
     )));
 }
 

@@ -81,6 +81,7 @@ One file for each block of the chip. A driver reaches the hardware only through 
 | Screen | [`pi/fb.zig`](pi/fb.zig) | The framebuffer that the firmware sends to HDMI |
 | GPU | [`pi/v3d.zig`](pi/v3d.zig) | The VideoCore IV 3D block; see [The GPU](#the-gpu) |
 | Cores | [`pi/smp.zig`](pi/smp.zig) | Cores 1 to 3, and a pool of jobs on them |
+| | [`pi/linux.zig`](pi/linux.zig) | One program for Linux on core 2, in memory of its own |
 | Storage | [`pi/sdcard.zig`](pi/sdcard.zig) | The SD card |
 | | [`pi/bootfile.zig`](pi/bootfile.zig) | One file of the FAT boot partition, with no file system driver |
 | Network | [`pi/sdio.zig`](pi/sdio.zig) | The SDIO host of the Wi-Fi chip |

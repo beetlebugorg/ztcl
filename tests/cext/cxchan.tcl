@@ -154,6 +154,30 @@ try cxchan raw $w
 try cxchan read $w 2
 try cxchan raw $w
 try cxchan close $w
+# A write gives back the input that waits, so it goes to the place of the
+# reader, and each kind of read writes the output first.
+proc both {args} {
+    set w [cxchan open]
+    cxchan cfg $w -buffersize 10
+    cxchan write $w "abcdef\nghijklmnopqrstuvwxyz\n"
+    cxchan flush $w
+    cxchan seek $w 0
+    foreach c $args {
+        puts "$c [catch {cxchan [lindex $c 0] $w {*}[lrange $c 1 end]} msg]:$msg"
+        puts [cxchan raw $w]
+        puts [cxchan info $w]
+    }
+    cxchan close $w
+}
+both {write XY} {rbytes 2} tell
+both {write XY} gets tell
+both {write XY} getsobj tell
+both {read 1} {write XY} {read 1} {read 1} tell {read 12} tell
+both {read 1} {write XY} gets tell gets tell
+both {read 1} {write XY} {rbytes 1} tell {rbytes 12} tell
+both {ungets Q} {write XY} {read 1} {read 2}
+both read {write XY} {read 1} eof
+both {cfg -blocking 0} {write XY} {read 2}
 set r [cxchan open r]
 try cxchan info $r
 try cxchan cfg $r

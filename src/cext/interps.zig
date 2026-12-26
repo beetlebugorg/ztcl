@@ -932,7 +932,7 @@ pub fn dropInterp(ip: *Interp) void {
             continue;
         }
         _ = when_deleted.orderedRemove(i);
-        w.proc(w.cd, ip);
+        if (!host.no_delete) w.proc(w.cd, ip);
     }
     dropExecTraces(ip);
     @import("vars.zig").dropInterp(ip);

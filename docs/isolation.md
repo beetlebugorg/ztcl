@@ -123,6 +123,7 @@ A channel that stays gives an error, and the channel stays open in the sender. A
 |---|---|
 | `ZTCL ISOLATION LEVEL` | The level does not exist on this system, or the system has no feature that the level needs. |
 | `ZTCL ISOLATION HOSTFILES` | A creator in host mode with files asks for a `process` thread with no `-files host`, or `-files host` comes with a root folder or with no `-isolation process`. |
+| `ZTCL ISOLATION EXEC` | A `process` thread asks for `exec`, and its creator has a program list, a time limit, or a fixed environment for `exec`, which the thread would not have. |
 | `ZTCL ISOLATION RUNNER` | The embedder gave no `ztcl` program for the child. |
 | `ZTCL ISOLATION START` | The child did not start. |
 | `ZTCL ISOLATION TRANSFER` | The channel cannot move to or from a `process` thread on this system. See the table of "Move a channel to a thread". |

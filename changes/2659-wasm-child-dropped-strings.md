@@ -1,0 +1,1 @@
+- **Fix a child in the WebAssembly build that paid for strings it had dropped** (#2659): a slot of the word stack that an ended script gave back kept its last value, and `interp limit CHILD memory` counted that value.

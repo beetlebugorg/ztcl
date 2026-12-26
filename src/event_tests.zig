@@ -286,6 +286,31 @@ test "background error with no bgerror goes to the stderr of the embedder (event
     try std.testing.expect(std.mem.startsWith(u8, outs[1].items, "hello\n"));
 }
 
+test "a background error of a safe child writes nothing (#2584)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    var outs: [2]std.ArrayList(u8) = .{ .empty, .empty };
+    defer for (&outs) |*o| o.deinit(std.testing.allocator);
+    const W = struct {
+        fn out(ctx: ?*anyopaque, b: []const u8) void {
+            const l: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
+            l.appendSlice(std.testing.allocator, b) catch {};
+        }
+    };
+    it.output = .{ .ctx = &outs[0], .write = W.out, .err = W.out, .err_ctx = &outs[1] };
+    // No bgerror, and one that fails, as in tclsh 8.6.16.
+    _ = try it.eval("interp create -safe c; c eval {after 0 {error boom}}; update; c eval {proc bgerror m {error worse}; after 0 {error boom}}; update");
+    try std.testing.expectEqualStrings("", outs[1].items);
+    // A child that is not safe still writes.
+    _ = try it.eval("interp create d; d eval {after 0 {error loud}}; update");
+    try std.testing.expect(std.mem.startsWith(u8, outs[1].items, "loud\n"));
+}
+
 test "vwait of 9.1 takes the options of TIP 455" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

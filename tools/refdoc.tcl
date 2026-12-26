@@ -326,11 +326,31 @@ proc refdoc::releases {} {
     return $out
 }
 
+# The name of the subcommand SUB of the entry ID as a script writes it.
+# The commands of a family such as `tsv` are no ensemble: the synopsis of
+# each starts with `tsv::set`, and not with `tsv set`.
+proc refdoc::shown_name {id sub} {
+    set names {}
+    foreach line [get $sub synopsis] { lappend names [string trimleft [lindex [split $line] 0] :] }
+    set name [lindex $names 0]
+    if {[llength [lsort -unique $names]] != 1 || $name eq [get $id name] || ![string match "*::[get $sub name]" $name]} { return [get $sub full] }
+    return $name
+}
+
+# The name that a page shows for the full name FULL of an entry or of a
+# subcommand.
+proc refdoc::shown {full} {
+    variable SHOWN
+    if {[info exists SHOWN($full)]} { return $SHOWN($full) }
+    return $full
+}
+
 # The entries in the order of their area and of their file name. Each
 # subcommand gets `full`, its full name. Errors in the files stop the
 # run with each message.
 proc refdoc::loadall {{only {}}} {
     variable folder
+    variable SHOWN
     set entries {}
     set problems {}
     foreach path [lsort [glob -nocomplain -directory $folder *.tcl]] {
@@ -341,7 +361,10 @@ proc refdoc::loadall {{only {}}} {
         }
         if {[llength $only] && [get $id name] ni $only} continue
         put $id full [get $id name]
-        foreach s [get $id subs] { put $s full "[get $id name] [get $s name]" }
+        foreach s [get $id subs] {
+            put $s full "[get $id name] [get $s name]"
+            set SHOWN([get $s full]) [shown_name $id $s]
+        }
         lappend entries $id
     }
     set names {}
@@ -931,7 +954,7 @@ proc refdoc::options_html {t widget} {
         if {![llength [get $o errors]] && [has $o noerrors]} { append body [blocks [get $o noerrors]] }
         if {[llength [get $o see]]} {
             set links {}
-            foreach s [get $o see] { lappend links "<a href=\"[href cmd:$s]\"><code>[esc $s]</code></a>" }
+            foreach s [get $o see] { lappend links "<a href=\"[href cmd:$s]\"><code>[esc [shown $s]]</code></a>" }
             append body "<p>See also: [join $links {, }].</p>"
         }
         append parts "<section class=\"ref-opt\">$body</section>"
@@ -1091,7 +1114,7 @@ proc refdoc::pages {} {
         foreach t [list $e {*}[get $e subs]] {
             set sub [expr {$t ne $e}]
             set page [expr {$sub ? "$top[slug [get $t name]]/" : $top}]
-            set title [get $t full]
+            set title [shown [get $t full]]
             set desc [plain [get $t summary]]
             set crumbs [list $label $site$index [get $e name] $site$top]
             if {$sub} { lappend crumbs $title $site$page }
@@ -1110,7 +1133,7 @@ proc refdoc::pages {} {
                 set rows {}
                 foreach x [get $e subs] {
                     set tg [etag $x]
-                    append rows "<tr><td><a href=\"[slug [get $x name]]/\"><code>[esc [get $x full]]</code></a></td><td>[inline [get $x summary]][expr {$tg eq "" ? "" : " $tg"}]</td></tr>"
+                    append rows "<tr><td><a href=\"[slug [get $x name]]/\"><code>[esc [shown [get $x full]]]</code></a></td><td>[inline [get $x summary]][expr {$tg eq "" ? "" : " $tg"}]</td></tr>"
                 }
                 set heading [expr {$kind eq "widget" ? "Widget commands" : "Subcommands"}]
                 set col [expr {$kind eq "widget" ? "Command" : "Subcommand"}]
@@ -1141,7 +1164,7 @@ proc refdoc::pages {} {
             }
             if {[llength [get $t see]]} {
                 set lis {}
-                foreach s [get $t see] { append lis "<li><a href=\"[href cmd:$s]\"><code>[esc $s]</code></a></li>" }
+                foreach s [get $t see] { append lis "<li><a href=\"[href cmd:$s]\"><code>[esc [shown $s]]</code></a></li>" }
                 lappend body "<h2 id=\"see-also\">See also</h2><ul class=\"ref-see\">$lis</ul>"
             }
             set parts {}
@@ -1495,13 +1518,13 @@ proc refdoc::extension_rows {} {
             if {$t ne $e} { append url [slug [get $t name]]/ }
             if {[has $t ztcl]} {
                 set sum [join [regexp -all -inline {\S+} [get $t summary]] " "]
-                append rows "| \[`[get $t full]`\]($url) | [get $t ztcl] | [string map {| \\|} $sum] |\n"
+                append rows "| \[`[shown [get $t full]]`\]($url) | [get $t ztcl] | [string map {| \\|} $sum] |\n"
                 incr n
             }
             foreach o [get $t options] {
                 if {![has $o ztcl]} continue
                 set sum [join [regexp -all -inline {\S+} [get $o summary]] " "]
-                append rows "| \[`[get $t full] [get $o name]`\]($url#[get $o name]) | [get $o ztcl] | [string map {| \\|} $sum] |\n"
+                append rows "| \[`[shown [get $t full]] [get $o name]`\]($url#[get $o name]) | [get $o ztcl] | [string map {| \\|} $sum] |\n"
                 incr n
             }
         }

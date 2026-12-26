@@ -301,6 +301,7 @@ const Run = struct {
         var i: usize = 0;
         while (i < cs.len and !r.done) {
             r.ops += 1;
+            r.p.ops += 1;
             if (r.ops > max_ops) return error.BadFont;
             const b = cs[i];
             i += 1;

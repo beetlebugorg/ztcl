@@ -29,6 +29,7 @@ const value = @import("value.zig");
 const thread = @import("thread.zig");
 const cmds = @import("cmds.zig");
 const listcmd = @import("listcmd.zig");
+const more = @import("more.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -474,15 +475,17 @@ fn opLpush(it: *Interp, x: Args) Error!Value {
     return Value.empty;
 }
 
-/// Runs a core list command with the element as its list argument.
-fn core(it: *Interp, name: []const u8, list: Value, before: []const Value, after: []const Value) Error!Value {
+/// Runs a core list command with the element as its list argument. It calls
+/// the function and no command name: a proc of the script with that name
+/// would run while the thread holds the array.
+fn core(it: *Interp, name: []const u8, f: interp.NativeFn, list: Value, before: []const Value, after: []const Value) Error!Value {
     var words: std.ArrayList(Value) = .empty;
     const a = it.alloc();
     try words.append(a, .{ .str = name });
     try words.appendSlice(a, before);
     try words.append(a, list);
     try words.appendSlice(a, after);
-    return it.callWords(words.items);
+    return f(it, words.items, null);
 }
 
 fn element(it: *Interp, h: Held, x: Args) Error!Value {
@@ -502,28 +505,28 @@ fn opLindex(it: *Interp, x: Args) Error!Value {
         }
     }
     const v = try thread.unshare(it, s);
-    return core(it, "::lindex", v, &.{}, x.rest);
+    return core(it, "lindex", listcmd.cmdLindex, v, &.{}, x.rest);
 }
 
 fn opLrange(it: *Interp, x: Args) Error!Value {
     if (x.rest.len != 2) return wrongArgs(it, x);
     const h = try need(it, x.arr);
     defer h.release();
-    return core(it, "::lrange", try element(it, h, x), &.{}, x.rest);
+    return core(it, "lrange", listcmd.cmdLrange, try element(it, h, x), &.{}, x.rest);
 }
 
 fn opLsearch(it: *Interp, x: Args) Error!Value {
     if (x.rest.len < 1) return wrongArgs(it, x);
     const h = try need(it, x.arr);
     defer h.release();
-    return core(it, "::lsearch", try element(it, h, x), x.rest[0 .. x.rest.len - 1], x.rest[x.rest.len - 1 ..]);
+    return core(it, "lsearch", listcmd.cmdLsearch, try element(it, h, x), x.rest[0 .. x.rest.len - 1], x.rest[x.rest.len - 1 ..]);
 }
 
 fn opLinsert(it: *Interp, x: Args) Error!Value {
     if (x.rest.len < 2) return wrongArgs(it, x);
     const h = try need(it, x.arr);
     defer h.release();
-    const r = try core(it, "::linsert", try element(it, h, x), &.{}, x.rest);
+    const r = try core(it, "linsert", listcmd.cmdLinsert, try element(it, h, x), &.{}, x.rest);
     try storeValue(it, h, x.key, r);
     return Value.empty;
 }
@@ -532,7 +535,7 @@ fn opLreplace(it: *Interp, x: Args) Error!Value {
     if (x.rest.len < 2) return wrongArgs(it, x);
     const h = try need(it, x.arr);
     defer h.release();
-    const r = try core(it, "::lreplace", try element(it, h, x), &.{}, x.rest);
+    const r = try core(it, "lreplace", listcmd.cmdLreplace, try element(it, h, x), &.{}, x.rest);
     try storeValue(it, h, x.key, r);
     return Value.empty;
 }
@@ -541,8 +544,7 @@ fn opLset(it: *Interp, x: Args) Error!Value {
     if (x.rest.len < 2) return wrongArgs(it, x);
     const h = try need(it, x.arr);
     defer h.release();
-    const lambda: Value = .{ .str = "{l args} {lset l {*}$args; set l}" };
-    const r = try core(it, "::apply", try element(it, h, x), &.{lambda}, x.rest);
+    const r = try more.lsetValue(it, try element(it, h, x), x.rest);
     try storeValue(it, h, x.key, r);
     return r;
 }

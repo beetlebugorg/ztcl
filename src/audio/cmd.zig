@@ -419,7 +419,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             policy = std.meta.stringToEnum(Policy, t) orelse return it.fail("bad interruption \"{s}\": must be pause or resume", .{t});
         } else if (std.mem.eql(u8, name, "-category")) {
             const t = try it.str(v);
-            category = std.meta.stringToEnum(device.AudioCategory, t) orelse return it.fail("bad category \"{s}\": must be ambient, playandrecord, or playback", .{t});
+            category = std.meta.stringToEnum(device.AudioCategory, t) orelse return it.fail("bad category \"{s}\": must be alarm, ambient, playandrecord, or playback", .{t});
         } else if (std.mem.eql(u8, name, "-nowplaying")) {
             np = try nowPlaying(it, v);
             np_text = try it.str(v);
