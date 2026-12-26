@@ -140,3 +140,21 @@ test "file sync is the same command, and only the whole word" {
     try std.testing.expectEqualStrings("1", try ev(&it, "catch {file syn x}"));
     try std.testing.expectEqualStrings("-1", try ev(&it, "catch {file bogus} m; string first sync $m"));
 }
+
+test "a sync that a drive does not have is no fault of the drive (#2672)" {
+    if (comptime builtin.os.tag == .windows or !@hasField(tcl.sys.Errno, "OPNOTSUPP")) return error.SkipZigTest;
+    // Linux has one number for ENOTSUP and EOPNOTSUPP, and Tcl names it
+    // ENOTSUP. macOS has two.
+    const op = if (@hasField(tcl.sys.Errno, "NOTSUP")) "EOPNOTSUPP" else "ENOTSUP";
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const E = tcl.sys.Errno;
+    for ([_]struct { E, []const u8 }{ .{ .OPNOTSUPP, op }, .{ .NOTTY, "ENOTTY" }, .{ .DQUOT, "EDQUOT" }, .{ .STALE, "ESTALE" }, .{ .ROFS, "EROFS" }, .{ .IO, "EIO" } }) |c| {
+        try std.testing.expectEqual(error.TclError, tcl.fsroot.posixError(&it, c[0], "sync: "));
+        const code = try it.str(it.err.code);
+        try std.testing.expect(std.mem.startsWith(u8, code[6..], c[1]) and code[6 + c[1].len] == ' ');
+        // A channel gives the same name.
+        try std.testing.expectEqualStrings(c[1], tcl.sys.failOf(c[0]).name);
+    }
+}
