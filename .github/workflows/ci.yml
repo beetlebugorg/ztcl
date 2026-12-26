@@ -1281,15 +1281,15 @@ jobs:
         shell: bash
         run: |
           for a in aarch64 x86_64; do
-            for f in out/$a/bin/ztcl out/$a/bin/ztcl-suite out/$a/bin/ztcl-unit out/$a/lib/libtcl8.6.so; do
+            for f in out/$a/bin/ztcl out/$a/bin/ztcl-suite out/$a/bin/ztcl-unit out/$a/lib/libtcl9.1.so; do
               echo "$f: $(file -b "$f" | cut -d, -f1-2)"
               # Each loadable segment has an alignment of 16 KiB or more.
               for al in $(readelf -lW "$f" | awk '$1 == "LOAD" { print $NF }'); do
                 [ $((al)) -ge 16384 ] || { echo "$f: a LOAD segment has the alignment $al"; exit 1; }
               done
             done
-            readelf -dW out/$a/lib/libtcl8.6.so | grep -q 'NEEDED.*libc.so' || { echo "libtcl8.6.so does not link the libc of bionic"; exit 1; }
-            readelf -lW out/$a/lib/libtcl8.6.so | grep -q PHDR || { echo "libtcl8.6.so has no PT_PHDR"; exit 1; }
+            readelf -dW out/$a/lib/libtcl9.1.so | grep -q 'NEEDED.*libc.so' || { echo "libtcl9.1.so does not link the libc of bionic"; exit 1; }
+            readelf -lW out/$a/lib/libtcl9.1.so | grep -q PHDR || { echo "libtcl9.1.so has no PT_PHDR"; exit 1; }
           done
 
   # The C API for iOS: the libraries of `zig build ios`, and their check
@@ -1838,9 +1838,9 @@ jobs:
           name: suite-counts
           path: "*.tsv"
 
-  # The scheduled run of the 37 core files of Tcl 9.1.0 with --tcl 9.1,
-  # without and with the JIT. tools/suite/suite-check.tcl fails the job when the
-  # pass count of a file drops below docs/dev/suite-counts-9.tsv.
+  # The full run of all files of Tcl 9.1.0, without and with the JIT: the
+  # checks of the lander. A check fails when the pass count of a file drops
+  # below docs/dev/suite-counts-9.tsv.
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
 
@@ -1857,18 +1857,9 @@ jobs:
           configs: ${{ needs.plan.outputs.cfg_suite_9 }}
       - name: Run the suite
         run: |
-          ulimit -v 6000000
-          zig build
-          # The table docs/dev/suite-counts-9.tsv is from the suite
-          # runner, with the test commands, as the job suite-full.
-          zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
-          r=$PWD/zig-out/bin/ztcl-suite
+          zig build -Dcext=true
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-tcl.tcl core-9-1-0 > /dev/null
-          ./dev suite run -runner "$r" -tag core-9-1-0 -out files-9.tsv | tail -1 &
-          ./dev suite run -jit -runner "$r" -tag core-9-1-0 -out files-9-jit.tsv | tail -1 &
-          wait
-          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite/suite-check.tcl files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
-          exit "${PIPESTATUS[0]}"
+          ./dev check run -strict suite-9.1-all suite-9.1-jit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
