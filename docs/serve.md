@@ -51,12 +51,13 @@ The interpreter resets before each request, also after an error. A variable, a p
 
 A handler has no capability by default, also no `clock`. `--allow` turns on `clock`, `package`, `interp`, `random`, `env`, `event`, `file`, `channels`, `sqlite`, and `socket`. `file` and `channels` need `--root DIR`, the folder of the script.
 
-A handler opens no connection until you give `--allow socket`. Then `--net` says which addresses it reaches. The default, `loopback`, permits each service of the same machine. Never take the host or the port of a connection from the request: a stranger could then reach a database or an admin page through your server.
+A handler opens no connection until you give `--allow socket,channels`: `socket` connects, and `channels` has `gets`, `puts`, `read`, and `close` for the connection. Then `--net` says which addresses it reaches. The default, `loopback`, permits each service of the same machine. Never take the host or the port of a connection from the request: a stranger could then reach a database or an admin page through your server.
 
-`--net any` permits each address in both directions. A handler with `socket` then also reaches your inner network and the metadata address of a cloud (169.254.169.254). A rule with `in:` permits only the clients, and the handler connects to nothing:
+`--net any` permits each address in both directions. A handler with `socket` then also reaches your inner network and the metadata address of a cloud (169.254.169.254). Give two rules in place of it: `in:` for the clients, and the one service that the handler needs. The handler then connects to nothing else:
 
 ```sh
-ztcl serve --listen 0.0.0.0:8080 --net allow=in:0.0.0.0/0 --allow socket hello.tcl
+ztcl serve --listen 0.0.0.0:8080 --net allow=in:0.0.0.0/0,127.0.0.1:5432 \
+    --root . --allow socket,channels hello.tcl
 ```
 
 A handler that waits for a slow peer holds its worker for at most the time of `--time`. This holds for the lookup of a name, a connect, TLS, a read, and a write. The client then gets status 500, and the worker takes the next request. After a write that ended at the limit, the peer can still get its text.
@@ -92,7 +93,7 @@ A web page in a browser on the same machine can send requests to `127.0.0.1` too
 | Compute units of a request | 10,000,000 | `--compute` |
 | Memory of the interpreter | 32 MiB | `--mem` |
 | Run time of `handle` | 10 s | `--time` |
-| Open descriptors of a request | 64 | |
+| Open files, pipes, and connections of a request | 64 | |
 | Body of a request | 1 MiB | `--body` |
 | Connections | 1,024 | `--max-conns` |
 | Requests that run at one time | 1 | `--workers` |

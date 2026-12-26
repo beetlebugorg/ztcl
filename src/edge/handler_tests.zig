@@ -466,6 +466,25 @@ test "edge: a request has at most 64 open descriptors, with its children" {
     for (0..3) |_| try t.expectEqualStrings("32 ZTCL LIMIT CHANNELS, 0 ZTCL LIMIT CHANNELS", (try h.get("/")).body);
 }
 
+test "edge: the root folder of each child counts in the 64 of a request" {
+    if (comptime !fsroot.supported or builtin.os.tag == .wasi) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [4096]u8 = undefined;
+    const root = buf[0..try tmp.dir.realPath(t.io, &buf)];
+    var h: Host = undefined;
+    try h.init(
+        \\proc handle {req} {
+        \\    set n 0
+        \\    while {$n < 100 && ![catch {interp create} e o]} {incr n}
+        \\    list body "$n [dict get $o -errorcode]"
+        \\}
+    , bits("file,interp"), .{ .mem = 256 << 20 });
+    defer h.deinit();
+    try fsroot.setRoot(&h.w.it, root);
+    for (0..3) |_| try t.expectEqualStrings("64 ZTCL LIMIT CHANNELS", (try h.get("/")).body);
+}
+
 test "edge: a file that a request leaves open has its bytes after the rest" {
     if (comptime !fsroot.supported or builtin.os.tag == .wasi) return error.SkipZigTest;
     var tmp = t.tmpDir(.{});
