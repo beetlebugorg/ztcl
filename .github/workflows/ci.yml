@@ -1864,9 +1864,12 @@ jobs:
         # The tests of ztcl::mac call the keychain and the defaults of the
         # runner. A development Mac leaves the variable unset, because a
         # keychain can ask the user there.
+        # A unit test that runs past 10 minutes stops with its name in the
+        # log, and the step stops after 30, so a hang shows itself.
         env:
           ZTCL_TEST_MAC: "1"
-        run: zig build install test
+        timeout-minutes: 30
+        run: zig build install test --test-timeout 10m
       - name: Run a script
         run: |
           test "$(zig build run -- bench/sum.tcl | tr -d '\r')" = 499999500000
