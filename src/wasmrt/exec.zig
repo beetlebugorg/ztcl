@@ -282,6 +282,11 @@ pub const GrowHook = struct {
 
 /// Gives a call that runs its compute units in parts. So a program looks from
 /// time to time if the call may go on, also when a loop calls nothing.
+/// For the tests: how often the code of the JIT asked for compute units.
+pub const jit_test = struct {
+    pub threadlocal var asks: usize = 0;
+};
+
 pub const MoreUnits = struct {
     ctx: ?*anyopaque,
     /// The next units, or 0 to end the call with `error.ComputeLimit`.
@@ -302,8 +307,9 @@ pub const Store = struct {
     /// The compute units left.
     units: *u64,
     own_units: u64 = std.math.maxInt(u64),
-    /// Asked for more compute units when none are left. Only the interpreter
-    /// asks, so a call does not use the JIT while `asksForUnits` is true.
+    /// Asked for more compute units when none are left. The interpreter
+    /// asks, and the JIT of x86-64. A call does not use the JIT while
+    /// `asksForUnits` is true.
     more_units: ?MoreUnits = null,
     /// True while `more_units.give` runs. A function of the store stands at
     /// a place where it expects no change of the store, so `invoke` and
@@ -511,12 +517,25 @@ pub const Store = struct {
         s.units.* -= 1;
     }
 
-    /// True when a call has to ask for units while it runs: such a call
-    /// does not run in the JIT.
+    /// True when a call has to ask for units while it runs and the JIT
+    /// cannot do that: such a call runs in the interpreter.
     fn asksForUnits(s: *const Store) bool {
         const h = s.more_units orelse return false;
+        // A hook with no `active` can stop a call from another thread. It
+        // makes the count of the store zero, and the code of the JIT has its
+        // count in a register.
         const on = h.active orelse return true;
+        if (jit.asks_for_units) return false;
         return on(h.ctx);
+    }
+
+    /// For the code of the JIT, when its count is used: the new count, or 0
+    /// when the call has to stop.
+    pub fn askUnits(s: *Store) u64 {
+        jit_test.asks += 1;
+        s.units.* = 0;
+        s.moreUnits() catch return 0;
+        return s.units.*;
     }
 
     fn moreUnits(s: *Store) Trap!void {

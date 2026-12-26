@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const tcl = @import("../ztcl.zig");
+const exec = @import("exec.zig");
 
 // (module
 //   (import "env" "cb" (func $cb (param i32) (result i32)))
@@ -87,6 +88,67 @@ test "ztcl::wasm: traps and limits" {
     try expect("ztcl::wasm call $w spin", "!compute limit reached");
 }
 
+// `mix`: a loop with 8 integers and 10 floats that all live over each turn,
+// so the JIT has them in registers where the loop counts its units. Made
+// with `zig build-exe mix.zig -target wasm32-freestanding -O ReleaseSmall
+// -fno-entry --export=mix -fstrip` from:
+//
+// export fn mix(n: i32) i64 {
+//     var a: i64 = 1;
+//     var b: i64 = 2;
+//     var c: i64 = 3;
+//     var d: i64 = 5;
+//     var e: i64 = 7;
+//     var f: i64 = 11;
+//     var g: i64 = 13;
+//     var h: i64 = 17;
+//     var p: f64 = 1.5;
+//     var q: f64 = 2.5;
+//     var r: f64 = 3.5;
+//     var s: f64 = 4.5;
+//     var t: f64 = 5.5;
+//     var u: f64 = 6.5;
+//     var v: f64 = 7.5;
+//     var w: f64 = 8.5;
+//     var x: f64 = 9.5;
+//     var y: f64 = 10.5;
+//     var i: i32 = 0;
+//     while (i < n) : (i += 1) {
+//         a = a *% 3 +% b;
+//         b = b ^ (c +% i);
+//         c = c +% d *% 5;
+//         d = d ^ (e << 1);
+//         e = e +% f;
+//         f = f *% 7 +% g;
+//         g = g ^ h;
+//         h = h +% a;
+//         p = p * 1.0000001 + q * 0.000001;
+//         q = q + r * 0.5;
+//         r = r * 0.999 + s;
+//         s = s - t * 0.25;
+//         t = t + u * 0.125;
+//         u = u * 1.001 - v;
+//         v = v + w * 0.0625;
+//         w = w - x * 0.03125;
+//         x = x + y * 0.015625;
+//         y = y * 0.9999 + p * 0.0001;
+//     }
+//     const fl: i64 = @bitCast(p + q + r + s + t + u + v + w + x + y);
+//     return a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ fl;
+// }
+const mix_mod = "" ++
+    "0061736d0100000001060160017f017e030201000405017001010105030100100609017f01418080c0000b071002066d656d6f72790200036d697800" ++
+    "000ab30401b00407057e0a7c057e017c027e077c037e20004100200041004a1bad210142022102420b2103420d21044211210544000000000000f83f" ++
+    "21064400000000000004402107440000000000000c4021084400000000000012402109440000000000001640210a440000000000001a40210b440000" ++
+    "000000001e40210c440000000000002140210d440000000000002340210e440000000000002540210f42002110420721114205211242032113420121" ++
+    "140240034020012010510d012007448dedb5a0f7c6b03ea2211520042005852116201120037c2117200f44000000000000903fa22118200e44000000" ++
+    "000000a0bfa22119200d44000000000000b03fa2211a200b446abc74931804f03fa2200ca1211b200b44000000000000c03fa2211c200a4400000000" ++
+    "0000d0bfa2211d20092008442b8716d9cef7ef3fa2a0211e2007200844000000000000e03fa2a02107200342077e20047c21032011420186211f2012" ++
+    "42057e2120201020137c2121201442037e20027c221420057c2105201042017c2110200f441ea7e8482effef3fa220152006449bf2d71a0000f03fa2" ++
+    "a02206442d431cebe2361a3fa2a0210f200e2018a0210e200d2019a0210d200c201aa0210c201b210b200a201ca0210a2009201da02109201e210820" ++
+    "162104201721112012201f852112201320207c2113200220218521020c000b0b2005200f200e200d200c200b200a2009200820072006a0a0a0a0a0a0" ++
+    "a0a0a0bd852004852003852011852012852013852002852014850b";
+
 var limit_clock_us: i64 = 0;
 
 /// A clock for the time limits: each look is 10 ms later.
@@ -101,15 +163,25 @@ fn unitsLeft(it: *tcl.Interp) u64 {
 }
 
 test "ztcl::wasm: a limit of the interpreter stops a module at the limit, and not before (time, commands, and -limit)" {
+    // In the JIT where there is one, and in the interpreter of the engine.
+    try limitCases(true);
+    try limitCases(false);
+}
+
+/// The result of `mix 30000` in the JIT and in the interpreter of the engine.
+var mixed: [2]i64 = .{ 0, 0 };
+
+fn limitCases(comptime jit_on: bool) !void {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     it.compute_limit = 1_000_000_000;
+    exec.jit_test.asks = 0;
     limit_clock_us = 0;
     it.hosts.clock = .{ .now = limitClock };
     const Case = struct { []const u8, []const u8 };
-    const in_child = "interp create c; c eval {" ++ setup ++ "}; list";
+    const in_child = "interp create c; c eval {" ++ setup ++ "}; c eval {ztcl::wasm jit " ++ (if (jit_on) "1" else "0") ++ "}; list";
     const spin = "list [catch {c eval {ztcl::wasm call $w spin}} m o] $m [dict get $o -errorcode]";
     const cases = [_]Case{
         .{ in_child, "" },
@@ -135,6 +207,11 @@ test "ztcl::wasm: a limit of the interpreter stops a module at the limit, and no
         // error, and the module goes on to its end.
         .{ "set log {}; c limit time -seconds [expr {[clock seconds] + 1}] -command {c limit time -seconds {}; lappend log [catch {c eval {ztcl::wasm call $w div 6 3}} m o] $m [dict get $o -errorcode]}; list [expr {[c eval job] == $want}] $log", "1 {1 {ztcl::wasm call: a module of this interpreter runs and waits for the callback of a limit} {ZTCL WASM BUSY}}" },
         .{ "c eval {ztcl::wasm call $w div 6 3}", "2" },
+        // Each register of the code lives over the question for units: a
+        // loop with 18 values gives the same result under a time limit, where
+        // it asks at each hundred units, as with no limit.
+        .{ "c eval {set x [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ mix_mod ++ "]]]; set mixed [ztcl::wasm call $x mix 30000]; expr {$mixed != 0}}", "1" },
+        .{ "c limit time -seconds 100000; set r [c eval {expr {[ztcl::wasm call $x mix 30000] == $mixed}}]; c limit time -seconds {}; set r", "1" },
     }) |c| {
         errdefer std.debug.print("script: {s}\n", .{c[0]});
         const out = if (it.eval(c[0])) |v| try it.str(v) else |e| blk: {
@@ -150,6 +227,12 @@ test "ztcl::wasm: a limit of the interpreter stops a module at the limit, and no
     const used = before - unitsLeft(&it);
     try std.testing.expect(used >= 50_000);
     try std.testing.expect(used < 50_500);
+    // Where the JIT can ask for units, the modules ran in it under the
+    // limits, and its code asked for each part.
+    mixed[@intFromBool(jit_on)] = try std.fmt.parseInt(i64, try it.str(try it.eval("c eval {set mixed}")), 10);
+    if (!jit_on) try std.testing.expectEqual(mixed[0], mixed[1]);
+    const jit = @import("jit.zig");
+    if (jit.asks_for_units and jit_on) try std.testing.expect(exec.jit_test.asks > 1000) else try std.testing.expectEqual(@as(usize, 0), exec.jit_test.asks);
 }
 
 // (module
