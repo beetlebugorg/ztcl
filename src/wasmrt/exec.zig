@@ -1281,6 +1281,9 @@ fn jitCode(m: *const Module) Error!?*const jit.Code {
         mm.jit_failed = true;
         return null;
     }
+    // The compiler asks for the guard pages. Their first use takes the
+    // lock below, so they start before it.
+    _ = guard.active();
     jit.lock();
     defer jit.unlock();
     // With no memory for the code, as when the system maps no more
