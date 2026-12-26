@@ -273,7 +273,7 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     const c = try a.create(interp.Command);
     c.* = .{ .name = full, .impl = .{ .native = modelCmd }, .ctx = hp, .on_delete = gone };
-    try it.commands.put(a, full, c);
+    try it.putCommand(a, full, c);
     it.epoch += 1;
     return .{ .str = name };
 }
@@ -617,7 +617,7 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
     const a = it.alloc();
     const c = try a.create(interp.Command);
     c.* = .{ .name = full, .impl = .{ .native = streamCmd }, .ctx = sh, .on_delete = streamGone };
-    try it.commands.put(a, full, c);
+    try it.putCommand(a, full, c);
     it.epoch += 1;
     return .{ .str = name };
 }

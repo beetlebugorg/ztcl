@@ -92,7 +92,7 @@ fn cmdNew(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The table has the names with no `::` at the start.
     const full = name[2..];
     c.* = .{ .name = full, .impl = .{ .native = decoderCmd }, .ctx = d, .on_delete = gone };
-    try it.commands.put(a, full, c);
+    try it.putCommand(a, full, c);
     s.open.appendAssumeCapacity(d);
     it.epoch += 1;
     return .{ .str = name };

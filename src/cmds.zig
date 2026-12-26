@@ -1169,7 +1169,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // put a new command in its place, which stays.
         if (it.commands.get(old)) |now| {
             if (now != c) return Value.empty;
-        } else try it.commands.put(it.alloc(), old, c);
+        } else try it.putCommand(it.alloc(), old, c);
     };
     const kv = it.commands.fetchRemove(old) orelse
         return noRename(it, argv);
@@ -1193,18 +1193,18 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (!it.ens_made and @import("builtinens.zig").wanted(it, new)) try @import("builtinens.zig").make(it);
     if (it.commands.contains(new)) {
-        try it.commands.put(it.alloc(), kv.key, kv.value);
+        try it.putCommand(it.alloc(), kv.key, kv.value);
         return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new_given});
     }
     // An alias must not get a name that makes it call itself.
     if (comptime @import("features.zig").on("interp")) {
         @import("child.zig").checkRename(it, kv.value, new_given) catch |e| {
-            try it.commands.put(it.alloc(), kv.key, kv.value);
+            try it.putCommand(it.alloc(), kv.key, kv.value);
             return e;
         };
     }
     const new_key = try it.alloc().dupe(u8, new);
-    try it.commands.put(it.alloc(), new_key, kv.value);
+    try it.putCommand(it.alloc(), new_key, kv.value);
     // An import shares the command of its origin: a rename of the import
     // changes neither the name nor the namespace of the origin.
     const origin = eql(kv.value.name, old);
@@ -1213,7 +1213,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // The rename traces run while the command has both names, as in
         // Tcl. A trace can delete or rename the command, and the rename
         // then has nothing left to do.
-        try it.commands.put(it.alloc(), kv.key, kv.value);
+        try it.putCommand(it.alloc(), kv.key, kv.value);
         try trace.commandEvent(it, kv.value, old, new, 1);
         const still_old = it.commands.get(kv.key) == kv.value;
         if (still_old) _ = it.commands.remove(kv.key);

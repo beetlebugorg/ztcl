@@ -296,7 +296,7 @@ fn make(it: *Interp, argv: []const Value, kind: app_mod.Kind, comptime usage: []
     const name = try it.alloc().dupe(u8, path);
     const c = try it.alloc().create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .native = widgetCmd } };
-    try it.commands.put(it.alloc(), name, c);
+    try it.putCommand(it.alloc(), name, c);
     it.epoch += 1;
     return .{ .str = name };
 }

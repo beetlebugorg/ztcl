@@ -777,7 +777,7 @@ fn loadMsgcat(it: *Interp) Error!void {
         it.meter_mark = mark;
     }
     _ = try @import("cmds.zig").uplevel(it, &.{ .{ .str = "uplevel" }, .{ .str = "#0" }, .{ .str = msgcat_script } }, null);
-    inline for (msgcat_exports, 0..) |n, i| if (own[i]) |c| try it.commands.put(it.alloc(), "msgcat::" ++ n, c);
+    inline for (msgcat_exports, 0..) |n, i| if (own[i]) |c| try it.putCommand(it.alloc(), "msgcat::" ++ n, c);
 }
 
 const root_keys = [_]struct { []const u8, []const u8 }{
