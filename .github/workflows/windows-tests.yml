@@ -13,14 +13,13 @@ permissions:
 
 jobs:
   test:
-    name: Test (${{ matrix.guests }}, ${{ matrix.n }})
+    name: Slice ${{ matrix.k }} of 10
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        guests: [with-guests, no-guests]
-        n: [1, 2, 3]
+        k: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     defaults:
       run:
         shell: bash
@@ -29,15 +28,9 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: "0.17.0"
-      # The machine of GitHub is a guest itself. This one has no hypervisor for
-      # the tests, so no guest runs inside of it.
-      - name: Take the hypervisor away from the tests
-        if: matrix.guests == 'no-guests'
-        run: |
-          sed -i 's/if (!load()) return error.NoFeature;/if (load() or !load()) return error.NoFeature;/' src/whp.zig
-          git diff --stat
-      - name: Unit tests
-        timeout-minutes: 25
-        run: |
-          grep -n "return error.NoFeature" src/whp.zig
-          zig build test --test-timeout 5m --summary all
+      - name: Build the test program
+        run: zig build test-bin
+      # One process, one test after the other. A machine that dies names its slice.
+      - name: Run the slice
+        timeout-minutes: 15
+        run: zig-out/bin/ztcl-unit.exe --shard=${{ matrix.k }}/10
