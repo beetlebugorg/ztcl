@@ -1823,7 +1823,7 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
             if (slash) {
                 // Only folders, for a pattern with a wildcard at its end.
-                const last = pat[(std.mem.lastIndexOfScalar(u8, pat, '/') orelse 0)..];
+                const last = if (std.mem.lastIndexOfScalar(u8, pat, '/')) |at| pat[at + 1 ..] else pat;
                 const last_meta = hasMeta(last);
                 // With a slash at its end, only a pattern that starts with a
                 // dot gives a hidden folder, also with -types hidden.

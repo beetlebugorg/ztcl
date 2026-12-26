@@ -767,4 +767,7 @@ test "a dot after a name that is no folder fails, and cd keeps a plain path (#25
     // The .hid folder: only a pattern with a dot at its start gives it.
     _ = try it.eval("file mkdir .hid");
     try std.testing.expectEqualStrings("{} .hid/", try it.str(try it.eval("list [glob -nocomplain -types hidden */] [glob -types hidden .h*/]")));
+    // The dot counts at the start of the last name, also after a folder.
+    _ = try it.eval("file mkdir sub/.k sub/d");
+    try std.testing.expectEqualStrings("sub/.k/ sub/.k/ sub/.k/ {sub/.k/ sub/d/} sub/d/", try it.str(try it.eval("lmap p {sub/.k/ sub/.k*/ */.k*/ sub/{.k,d}/ sub/*/} {lsort [glob $p]}")));
 }
