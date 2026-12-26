@@ -3149,8 +3149,10 @@ pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     var e_name: []const u8 = "utf-8";
     if (argv.len == 4) {
         const o = try it.str(argv[1]);
-        if (!eql(o, "-encoding")) return it.fail("bad option \"{s}\": must be -encoding", .{o});
+        if (!eql(o, "-encoding")) return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encoding", .{o});
         e_name = try it.str(argv[2]);
+        // An empty name is the binary encoding, as in tclsh.
+        if (e_name.len == 0) e_name = "binary";
     }
     const path = try it.str(argv[argv.len - 1]);
     if (try vfs.gate(it, path, .channels, "couldn't read file")) |h| return sourceText(it, argv, path, try sourceDecode(it, e_name, try vfs.read(it, h, "couldn't read file", path)));

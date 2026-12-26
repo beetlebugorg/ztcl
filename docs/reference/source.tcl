@@ -58,6 +58,6 @@ command source {
         description {Decodes the bytes of the file with the encoding NAME, one of `encoding names`. The option has no prefix form.}
         example {set f [open l.tcl wb]; puts -nonewline $f "set l \xe9"; close $f; source -encoding iso8859-1 l.tcl; scan $l %c} 233 -note {The byte E9 is é in ISO 8859-1.}
         error {set f [open l.tcl wb]; puts -nonewline $f "set l \xe9"; close $f; source -encoding bogus l.tcl} {unknown encoding "bogus"} {TCL LOOKUP ENCODING bogus}
-        error {source -enc utf-8 l.tcl} {bad option "-enc": must be -encoding} NONE
+        error {source -enc utf-8 l.tcl} {bad option "-enc": must be -encoding} {TCL LOOKUP INDEX option -enc}
     }
 }

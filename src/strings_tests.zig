@@ -363,3 +363,14 @@ test "a short part of a long string does not hold the string (ztcl#2667)" {
         try std.testing.expectEqualStrings("400 1", got);
     }
 }
+
+test "string is names an empty class and an empty option as ambiguous, as tclsh does" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    try std.testing.expectEqualStrings("ambiguous ambiguous ambiguous bad", try evalStr(&it,
+        \\proc w c {catch $c m; lindex [split $m " "] 0}
+        \\list [w {string is {} x}] [w {string is alnum {} x}] [w {string is alnum - x}] [w {string is zzz x}]
+    ));
+}

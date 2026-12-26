@@ -1933,17 +1933,17 @@
 8.6	{array a b c d e f g h} {} {}	1 {wrong # args: should be "array anymore arrayName searchId"} {TCL WRONGARGS}	same
 8.6	{array set} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 8.6	{array set {}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set {} x} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set {} x} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set x} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set x 1x} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set x 1x} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set 1x} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set 1x 99999999999999999999} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set 1x 99999999999999999999} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set 99999999999999999999} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set 99999999999999999999 1.5} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set 99999999999999999999 1.5} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set 1.5} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set 1.5 -1} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set 1.5 -1} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set -1} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set -1 end-1} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set -1 end-1} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set end-1} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 8.6	{array set end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 {} {}	same
 8.6	{array set {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
@@ -1951,13 +1951,13 @@
 8.6	{array set {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 8.6	{array set {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	0 {} {}	same
 8.6	{array set {a 1 b 2}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set {a 1 b 2} hé中😀} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set {a 1 b 2} hé中😀} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set hé中😀} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set hé中😀 a\0b} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set hé中😀 a\0b} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set a\0b} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set a\0b ::no_such_var} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set a\0b ::no_such_var} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set ::no_such_var} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-8.6	{array set ::no_such_var -no_such_option} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+8.6	{array set ::no_such_var -no_such_option} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 8.6	{array set -no_such_option} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 8.6	{array set -no_such_option {}} {} {}	0 {} {}	same
 8.6	{array get} {} {}	1 {wrong # args: should be "array get arrayName ?pattern?"} {TCL WRONGARGS}	same
@@ -2165,33 +2165,33 @@
 8.6	{array default -no_such_option {}} {} {}	1 {unknown or ambiguous subcommand "default": must be anymore, donesearch, exists, get, names, nextelement, set, size, startsearch, statistics, or unset} {TCL LOOKUP SUBCOMMAND default}	same
 8.6	{array statistics} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics {}} {} {}	1 {"" isn't an array} {TCL LOOKUP ARRAY }	differs
-8.6	{array statistics {} x} {} {}	1 {"" isn't an array} {TCL LOOKUP ARRAY }	differs
+8.6	{array statistics {} x} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics x} {} {}	1 {"x" isn't an array} {TCL LOOKUP ARRAY x}	same
-8.6	{array statistics x 1x} {} {}	1 {"x" isn't an array} {TCL LOOKUP ARRAY x}	differs
+8.6	{array statistics x 1x} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics 1x} {} {}	1 {"1x" isn't an array} {TCL LOOKUP ARRAY 1x}	same
-8.6	{array statistics 1x 99999999999999999999} {} {}	1 {"1x" isn't an array} {TCL LOOKUP ARRAY 1x}	differs
+8.6	{array statistics 1x 99999999999999999999} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics 99999999999999999999} {} {}	1 {"99999999999999999999" isn't an array} {TCL LOOKUP ARRAY 99999999999999999999}	same
-8.6	{array statistics 99999999999999999999 1.5} {} {}	1 {"99999999999999999999" isn't an array} {TCL LOOKUP ARRAY 99999999999999999999}	differs
+8.6	{array statistics 99999999999999999999 1.5} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics 1.5} {} {}	1 {"1.5" isn't an array} {TCL LOOKUP ARRAY 1.5}	same
-8.6	{array statistics 1.5 -1} {} {}	1 {"1.5" isn't an array} {TCL LOOKUP ARRAY 1.5}	differs
+8.6	{array statistics 1.5 -1} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics -1} {} {}	1 {"-1" isn't an array} {TCL LOOKUP ARRAY -1}	same
-8.6	{array statistics -1 end-1} {} {}	1 {"-1" isn't an array} {TCL LOOKUP ARRAY -1}	differs
+8.6	{array statistics -1 end-1} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics end-1} {} {}	1 {"end-1" isn't an array} {TCL LOOKUP ARRAY end-1}	same
-8.6	{array statistics end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {"end-1" isn't an array} {TCL LOOKUP ARRAY end-1}	differs
+8.6	{array statistics end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {"a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a" isn't an array} {TCL LOOKUP ARRAY a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}	differs
-8.6	{array statistics {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {"a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a" isn't an array} {TCL LOOKUP ARRAY a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}	differs
+8.6	{array statistics {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics {{a {b c}} {d {e {f}}}}} {} {}	1 {"{a {b c}} {d {e {f}}}" isn't an array} {TCL LOOKUP ARRAY {a {b c}} {d {e {f}}}}	differs
-8.6	{array statistics {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {"{a {b c}} {d {e {f}}}" isn't an array} {TCL LOOKUP ARRAY {a {b c}} {d {e {f}}}}	differs
+8.6	{array statistics {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics {a 1 b 2}} {} {}	1 {"a 1 b 2" isn't an array} {TCL LOOKUP ARRAY a 1 b 2}	differs
-8.6	{array statistics {a 1 b 2} hé中😀} {} {}	1 {"a 1 b 2" isn't an array} {TCL LOOKUP ARRAY a 1 b 2}	differs
+8.6	{array statistics {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics hé中😀} {} {}	1 {"hé中😀" isn't an array} {TCL LOOKUP ARRAY hé中😀}	same
-8.6	{array statistics hé中😀 a\0b} {} {}	1 {"hé中😀" isn't an array} {TCL LOOKUP ARRAY hé中😀}	differs
+8.6	{array statistics hé中😀 a\0b} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics a\0b} {} {}	1 {"a\0b" isn't an array} {TCL LOOKUP ARRAY a\0b}	same
-8.6	{array statistics a\0b ::no_such_var} {} {}	1 {"a\0b" isn't an array} {TCL LOOKUP ARRAY a\0b}	differs
+8.6	{array statistics a\0b ::no_such_var} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics ::no_such_var} {} {}	1 {"::no_such_var" isn't an array} {TCL LOOKUP ARRAY ::no_such_var}	same
-8.6	{array statistics ::no_such_var -no_such_option} {} {}	1 {"::no_such_var" isn't an array} {TCL LOOKUP ARRAY ::no_such_var}	differs
+8.6	{array statistics ::no_such_var -no_such_option} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array statistics -no_such_option} {} {}	1 {"-no_such_option" isn't an array} {TCL LOOKUP ARRAY -no_such_option}	same
-8.6	{array statistics -no_such_option {}} {} {}	1 {"-no_such_option" isn't an array} {TCL LOOKUP ARRAY -no_such_option}	differs
+8.6	{array statistics -no_such_option {}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 8.6	{array startsearch} {} {}	1 {wrong # args: should be "array startsearch arrayName"} {TCL WRONGARGS}	same
 8.6	{array startsearch {}} {} {}	1 {"" isn't an array} {TCL LOOKUP ARRAY }	differs
 8.6	{array startsearch {} x} {} {}	1 {wrong # args: should be "array startsearch arrayName"} {TCL WRONGARGS}	same
@@ -7323,17 +7323,17 @@
 9.1	{array a b c d e f g h} {} {}	1 {wrong # args: should be "array anymore arrayName searchId"} {TCL WRONGARGS}	same
 9.1	{array set} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 9.1	{array set {}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set {} x} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set {} x} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set x} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set x 1x} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set x 1x} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set 1x} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set 1x 99999999999999999999} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set 1x 99999999999999999999} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set 99999999999999999999} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set 99999999999999999999 1.5} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set 99999999999999999999 1.5} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set 1.5} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set 1.5 -1} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set 1.5 -1} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set -1} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set -1 end-1} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set -1 end-1} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set end-1} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 9.1	{array set end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 {} {}	same
 9.1	{array set {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
@@ -7341,13 +7341,13 @@
 9.1	{array set {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 9.1	{array set {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	0 {} {}	same
 9.1	{array set {a 1 b 2}} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set {a 1 b 2} hé中😀} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set {a 1 b 2} hé中😀} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set hé中😀} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set hé中😀 a\0b} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set hé中😀 a\0b} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set a\0b} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set a\0b ::no_such_var} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set a\0b ::no_such_var} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set ::no_such_var} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
-9.1	{array set ::no_such_var -no_such_option} {} {}	1 {list must have an even number of elements} {TCL WRONGARGS}	differs
+9.1	{array set ::no_such_var -no_such_option} {} {}	1 {list must have an even number of elements} {TCL ARGUMENT FORMAT}	same
 9.1	{array set -no_such_option} {} {}	1 {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}	same
 9.1	{array set -no_such_option {}} {} {}	0 {} {}	same
 9.1	{array get} {} {}	1 {wrong # args: should be "array get arrayName ?pattern?"} {TCL WRONGARGS}	same
@@ -7555,33 +7555,33 @@
 9.1	{array default -no_such_option {}} {} {}	1 {bad option "-no_such_option": must be get, set, exists, or unset} {TCL LOOKUP INDEX option}	differs
 9.1	{array statistics} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics {}} {} {}	1 {"" isn't an array} {TCL LOOKUP ARRAY }	differs
-9.1	{array statistics {} x} {} {}	1 {"" isn't an array} {TCL LOOKUP ARRAY }	differs
+9.1	{array statistics {} x} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics x} {} {}	1 {"x" isn't an array} {TCL LOOKUP ARRAY x}	same
-9.1	{array statistics x 1x} {} {}	1 {"x" isn't an array} {TCL LOOKUP ARRAY x}	differs
+9.1	{array statistics x 1x} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics 1x} {} {}	1 {"1x" isn't an array} {TCL LOOKUP ARRAY 1x}	same
-9.1	{array statistics 1x 99999999999999999999} {} {}	1 {"1x" isn't an array} {TCL LOOKUP ARRAY 1x}	differs
+9.1	{array statistics 1x 99999999999999999999} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics 99999999999999999999} {} {}	1 {"99999999999999999999" isn't an array} {TCL LOOKUP ARRAY 99999999999999999999}	same
-9.1	{array statistics 99999999999999999999 1.5} {} {}	1 {"99999999999999999999" isn't an array} {TCL LOOKUP ARRAY 99999999999999999999}	differs
+9.1	{array statistics 99999999999999999999 1.5} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics 1.5} {} {}	1 {"1.5" isn't an array} {TCL LOOKUP ARRAY 1.5}	same
-9.1	{array statistics 1.5 -1} {} {}	1 {"1.5" isn't an array} {TCL LOOKUP ARRAY 1.5}	differs
+9.1	{array statistics 1.5 -1} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics -1} {} {}	1 {"-1" isn't an array} {TCL LOOKUP ARRAY -1}	same
-9.1	{array statistics -1 end-1} {} {}	1 {"-1" isn't an array} {TCL LOOKUP ARRAY -1}	differs
+9.1	{array statistics -1 end-1} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics end-1} {} {}	1 {"end-1" isn't an array} {TCL LOOKUP ARRAY end-1}	same
-9.1	{array statistics end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {"end-1" isn't an array} {TCL LOOKUP ARRAY end-1}	differs
+9.1	{array statistics end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {"a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a" isn't an array} {TCL LOOKUP ARRAY a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}	differs
-9.1	{array statistics {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {"a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a" isn't an array} {TCL LOOKUP ARRAY a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}	differs
+9.1	{array statistics {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics {{a {b c}} {d {e {f}}}}} {} {}	1 {"{a {b c}} {d {e {f}}}" isn't an array} {TCL LOOKUP ARRAY {a {b c}} {d {e {f}}}}	differs
-9.1	{array statistics {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {"{a {b c}} {d {e {f}}}" isn't an array} {TCL LOOKUP ARRAY {a {b c}} {d {e {f}}}}	differs
+9.1	{array statistics {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics {a 1 b 2}} {} {}	1 {"a 1 b 2" isn't an array} {TCL LOOKUP ARRAY a 1 b 2}	differs
-9.1	{array statistics {a 1 b 2} hé中😀} {} {}	1 {"a 1 b 2" isn't an array} {TCL LOOKUP ARRAY a 1 b 2}	differs
+9.1	{array statistics {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics hé中😀} {} {}	1 {"hé中😀" isn't an array} {TCL LOOKUP ARRAY hé中😀}	same
-9.1	{array statistics hé中😀 a\0b} {} {}	1 {"hé中😀" isn't an array} {TCL LOOKUP ARRAY hé中😀}	differs
+9.1	{array statistics hé中😀 a\0b} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics a\0b} {} {}	1 {"a\0b" isn't an array} {TCL LOOKUP ARRAY a\0b}	same
-9.1	{array statistics a\0b ::no_such_var} {} {}	1 {"a\0b" isn't an array} {TCL LOOKUP ARRAY a\0b}	differs
+9.1	{array statistics a\0b ::no_such_var} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics ::no_such_var} {} {}	1 {"::no_such_var" isn't an array} {TCL LOOKUP ARRAY ::no_such_var}	same
-9.1	{array statistics ::no_such_var -no_such_option} {} {}	1 {"::no_such_var" isn't an array} {TCL LOOKUP ARRAY ::no_such_var}	differs
+9.1	{array statistics ::no_such_var -no_such_option} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array statistics -no_such_option} {} {}	1 {"-no_such_option" isn't an array} {TCL LOOKUP ARRAY -no_such_option}	same
-9.1	{array statistics -no_such_option {}} {} {}	1 {"-no_such_option" isn't an array} {TCL LOOKUP ARRAY -no_such_option}	differs
+9.1	{array statistics -no_such_option {}} {} {}	1 {wrong # args: should be "array statistics arrayName"} {TCL WRONGARGS}	same
 9.1	{array startsearch} {} {}	1 {wrong # args: should be "array startsearch arrayName"} {TCL WRONGARGS}	same
 9.1	{array startsearch {}} {} {}	1 {"" isn't an array} {TCL LOOKUP ARRAY }	differs
 9.1	{array startsearch {} x} {} {}	1 {wrong # args: should be "array startsearch arrayName"} {TCL WRONGARGS}	same

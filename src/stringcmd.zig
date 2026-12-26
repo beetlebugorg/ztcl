@@ -1126,9 +1126,13 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
     var oi: usize = 1;
     while (oi < args.len - 1) : (oi += 1) {
         const o = try it.str(args[oi]);
-        if (o.len >= 2 and std.mem.startsWith(u8, "-strict", o)) {
+        const strict_p = std.mem.startsWith(u8, "-strict", o);
+        const fail_p = std.mem.startsWith(u8, "-failindex", o);
+        if (strict_p and fail_p) {
+            return it.failWord("TCL LOOKUP INDEX option", o, "ambiguous option \"{s}\": must be -strict or -failindex", .{o});
+        } else if (strict_p) {
             strict = true;
-        } else if (o.len >= 2 and std.mem.startsWith(u8, "-failindex", o)) {
+        } else if (fail_p) {
             if (oi + 2 >= args.len) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"string is {s} ?-strict? ?-failindex var? str\"", .{cl});
             oi += 1;
             fail_var = args[oi];

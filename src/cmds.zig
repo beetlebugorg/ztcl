@@ -1734,7 +1734,7 @@ noinline fn tryCheck(it: *Interp, argv: []const Value) Error!TryParse {
             }
             h += 4;
         } else {
-            return it.failWord("TCL LOOKUP INDEX {handler type}", kind, "bad handler type \"{s}\": must be finally, on, or trap", .{kind});
+            return it.failWord("TCL LOOKUP INDEX {handler type}", kind, "{s} handler type \"{s}\": must be finally, on, or trap", .{ if (kind.len == 0) "ambiguous" else "bad", kind });
         }
     }
     const end = if (finally) |f| f - 1 else argv.len;
