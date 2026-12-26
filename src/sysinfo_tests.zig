@@ -387,3 +387,37 @@ test "sysinfo signal linux: TERM ends a child, and nice changes the priority" {
         try eval(&it, try std.fmt.bufPrint(&buf2, "catch {{ztcl::sysinfo signal {d} TERM}} m; list $m $::errorCode", .{child})),
     );
 }
+
+test "sysinfo on Linux: more mounts than places, and one that never answers (#2680)" {
+    if (comptime !on_linux) return error.SkipZigTest;
+    const fake = struct {
+        var open: std.atomic.Value(bool) = .init(false);
+        var calls: std.atomic.Value(u32) = .init(0);
+        fn call(path: [*:0]const u8, sf: *lx.Statfs) bool {
+            _ = calls.fetchAdd(1, .acq_rel);
+            const away = std.mem.eql(u8, std.mem.span(path), "/away");
+            while (away and !open.load(.acquire)) testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+            sf.blocks = path[2];
+            return true;
+        }
+    };
+    var points: [41][]const u8 = @splat("/a");
+    points[7] = "/away";
+    points[40] = "/z";
+    var answers: [41]lx.Answer = undefined;
+    for (0..2) |round| {
+        lx.askAll(&points, &answers, 300, fake.call);
+        for (answers, 0..) |r, i| {
+            if (i != 7) try testing.expect(r == .room);
+        }
+        try testing.expect(if (round == 0) answers[7] == .late else answers[7] == .waits);
+    }
+    try testing.expectEqual(@as(u32, 81), fake.calls.load(.acquire));
+    // The answer that comes late gives its place back.
+    fake.open.store(true, .release);
+    for (0..500) |_| {
+        lx.askAll(points[7..8], answers[7..8], 300, fake.call);
+        if (answers[7] == .room) break;
+        try testing.io.sleep(.fromMilliseconds(1), .awake);
+    } else return error.NoAnswer;
+}
