@@ -339,6 +339,9 @@ pub const Store = struct {
     /// The `exnref` of the exception that unwinds now, or of the last
     /// one that left the store with `error.Exception`.
     pending: u64 = 0,
+    /// The shared memories that the instances hold: how many times, and the
+    /// bytes of each that count in the memory count of the store.
+    shared: std.AutoHashMapUnmanaged(*Memory, struct { holds: usize, bytes: usize }) = .empty,
 
     pub fn init(gpa: Allocator) Store {
         var s: Store = .{ .gpa = gpa, .units = undefined };
@@ -357,6 +360,7 @@ pub const Store = struct {
             s.gpa.destroy(inst);
         }
         s.instances.deinit(s.gpa);
+        s.shared.deinit(s.gpa);
         s.funcs.deinit(s.gpa);
         for (s.tags.items) |t| {
             s.gpa.free(t.params);
@@ -378,11 +382,11 @@ pub const Store = struct {
             t.refs.deinit(s.gpa);
             s.gpa.destroy(t);
         }
-        for (inst.shared_imports.items) |m| shared_mem.release(m);
+        for (inst.shared_imports.items) |m| s.dropShared(m);
         inst.shared_imports.deinit(s.gpa);
         for (inst.own_mems[0..inst.made_mems]) |m| {
             if (m.shared) {
-                shared_mem.release(m);
+                s.dropShared(m);
                 continue;
             }
             s.freeBytes(m);
@@ -477,6 +481,42 @@ pub const Store = struct {
         return f(h.ctx, len, add);
     }
 
+    /// Counts a shared memory of an instance, one time for the store.
+    fn holdShared(s: *Store, m: *Memory) Allocator.Error!void {
+        const e = try s.shared.getOrPut(s.gpa, m);
+        if (!e.found_existing) {
+            const n = m.bytes.len;
+            if (!s.charge(n, true)) {
+                _ = s.shared.remove(m);
+                return error.OutOfMemory;
+            }
+            e.value_ptr.* = .{ .holds = 0, .bytes = n };
+        }
+        e.value_ptr.holds += 1;
+    }
+
+    fn dropShared(s: *Store, m: *Memory) void {
+        if (s.shared.getPtr(m)) |h| {
+            h.holds -= 1;
+            if (h.holds == 0) {
+                _ = s.charge(h.bytes, false);
+                _ = s.shared.remove(m);
+            }
+        }
+        shared_mem.release(m);
+    }
+
+    /// Grows a shared memory. The bytes that this store adds count in it.
+    fn growShared(s: *Store, m: *Memory, bytes: usize, more: usize) bool {
+        if (!s.charge(more, true)) return false;
+        if (!shared_mem.grow(m, bytes)) {
+            _ = s.charge(more, false);
+            return false;
+        }
+        if (s.shared.getPtr(m)) |h| h.bytes += more else _ = s.charge(more, false);
+        return true;
+    }
+
     /// Frees the bytes of the memory `m` of the store.
     fn freeBytes(s: *Store, m: *Memory) void {
         if (m.guarded) {
@@ -543,7 +583,7 @@ pub const Store = struct {
         if (!s.fits(bytes - m.bytes.len)) return null;
         // The room of a shared memory has the maximum: its bytes are
         // zero already.
-        if (m.shared) return if (shared_mem.grow(m, bytes)) old else null;
+        if (m.shared) return if (s.growShared(m, bytes, bytes - m.bytes.len)) old else null;
         if (m.guarded) {
             if (!s.charge(bytes - m.bytes.len, true)) return null;
             if (!guard.grow(m.bytes.ptr, m.bytes.len, bytes)) {
@@ -660,6 +700,10 @@ pub const Store = struct {
                 if (x.shared) {
                     try inst.shared_imports.ensureUnusedCapacity(s.gpa, 1);
                     if (!shared_mem.attach(x, s.room())) return error.OutOfMemory;
+                    s.holdShared(x) catch |err| {
+                        shared_mem.release(x);
+                        return err;
+                    };
                     inst.shared_imports.appendAssumeCapacity(x);
                 }
                 inst.mems[mi] = x;
@@ -718,6 +762,10 @@ pub const Store = struct {
                 if (max > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
                 if (!s.fits(@intCast(l.min << l.page_log2))) return error.OutOfMemory;
                 const sm = try shared_mem.create(l, max, s.room());
+                s.holdShared(sm) catch |e| {
+                    shared_mem.release(sm);
+                    return e;
+                };
                 inst.own_mems[i] = sm;
                 inst.made_mems += 1;
                 inst.mems[mi + i] = sm;
