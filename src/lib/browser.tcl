@@ -1071,6 +1071,7 @@ proc ::ztcl::browser::parallel {args} {
         lappend out $r
     }
     unset st
+    unset -nocomplain ::ztcl::browser::sig($key)
     if {$err ne ""} {
         lassign $err r o
         return -options [dict remove $o -level] $r

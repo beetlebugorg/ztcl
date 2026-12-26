@@ -131,6 +131,7 @@ try {
     check parallel-time [expr {$ms < 5000}] $ms
     # The old form of parallel still gives the results of its scripts.
     check parallel-old [expr {[browser parallel {expr 1} {expr 2}] eq {1 2}}]
+    check parallel-leaves-nothing [expr {![llength [info vars ::ztcl::browser::par*]] && ![llength [array names ::ztcl::browser::sig par*]]}]
 
     # A violation of the Content-Security-Policy is a console message.
     set csp {}

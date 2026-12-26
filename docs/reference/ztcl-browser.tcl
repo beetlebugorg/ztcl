@@ -635,7 +635,7 @@ command ztcl::browser {
         description {
             Runs each script as the body of a procedure with no arguments in the global namespace, each in its own coroutine. A wait of the package in a script lets the other scripts run, so K scripts that each open a page and wait take about the time of one when the pool has K browsers. The command waits in the event loop until each script ends.
 
-            At most N scripts run at one time. The other scripts are in a queue, in order, and the next one starts when a script ends. N is `-poolmax` by default. It is never more than `-poolmax` less the pages that are open at the call, so a script that has one page open at a time does not wait for a browser. A smaller N uses less memory, because each page has its own browser.
+            At most N scripts run at one time. The other scripts are in a queue, in order, and the next one starts when a script ends. N is `-poolmax` by default. It is never more than `-poolmax` less the pages that are open at the call, so a script that has one page open at a time does not wait for a browser. When the open pages hold the whole pool at the call, one script runs, and its `open` waits at most `-starttimeout` for a `close`. A smaller N uses less memory, because each page has its own browser.
 
             The result is the list of the results of the scripts, in order. When a script fails, the command waits for the other scripts, and then gives the error of the first script in order that failed.
 

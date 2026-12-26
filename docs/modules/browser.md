@@ -220,7 +220,7 @@ puts [ztcl::browser parallel {check /a} {check /b} {check /c}]
 
 Each script runs as the body of a procedure, so its variables are its own.
 
-At most `-poolmax` scripts run at one time, and `-max N` gives a smaller count. The other scripts wait in a queue, and the next one starts when a script ends. So a list of 80 pages needs no groups. Each open page has its own browser process, and the script holds the messages of each open page, so a smaller `-max` uses less memory.
+At most `-poolmax` scripts run at one time, and `-max N` gives a smaller count. The other scripts wait in a queue, and the next one starts when a script ends. So a list of 80 pages needs no groups. When your own open pages hold the whole pool, one script runs, and its `open` fails after `-starttimeout` if no page closes. Each open page has its own browser process, and the script holds the messages of each open page, so a smaller `-max` uses less memory.
 
 ## Errors
 
