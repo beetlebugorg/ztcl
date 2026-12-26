@@ -912,11 +912,11 @@ pub const Interp = struct {
     /// words of that call: a native command with data finds itself
     /// here, because its name finds the visible command (#2451).
     hidden_call: ?struct { cmd: *Command, argv: [*]const Value } = null,
-    /// The command of a call of words with no site (`callWordsLookup`),
+    /// The full name of the command of a call of words (`callWordsLookup`),
     /// with the words of that call: a native command with data, such as
     /// `my` of an object, finds itself here when the first word of a
     /// coroutine resolves in another namespace than the frame (ztcl#2599).
-    word_call: ?struct { cmd: *Command, argv: [*]const Value } = null,
+    word_call: ?struct { name: []const u8, argv: [*]const Value } = null,
     /// The native stack that nested scripts can use, in bytes. A frame
     /// of the bytecode loop is large in a debug build, so the count of
     /// `max_nest` alone does not keep the stack safe.

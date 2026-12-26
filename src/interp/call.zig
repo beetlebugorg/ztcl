@@ -178,12 +178,13 @@ pub fn callWordsLookup(it: *Interp, lookup: Value, argv: []const Value) Error!Va
     if (argv.len == 0) return Value.empty;
     if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
-    const command = it.wordCommand(lookup, try it.str(lookup)) orelse &it.missing;
+    const name = try it.str(lookup);
+    const command = it.wordCommand(lookup, name) orelse &it.missing;
     const saved = it.word_call;
-    it.word_call = .{ .cmd = command, .argv = argv.ptr };
+    // The name and not the command: a trace can put another one there.
+    it.word_call = .{ .name = name, .argv = argv.ptr };
     defer it.word_call = saved;
-    if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null);
-    return it.call(command, argv, null);
+    return trace.callNamed(it, command, name, argv, null);
 }
 
 /// Precise builds: `callWords` as a direct call, as `invoke` of the

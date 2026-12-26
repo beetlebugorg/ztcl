@@ -999,6 +999,28 @@ test "a declared variable that the body does not name links at the first lookup 
     try std.testing.expectEqualStrings("1 2 30 4 2 {a b c d} {} 1 w 2 5", try it.str(got));
 }
 
+test "a coroutine runs the ensemble, the object, or the coroutine of its namespace and not the global one (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("in-ensemble got {A ::n::ob} {A ::n::ob} {{ob hi} {ob hi}} {B ::ob}", try it.str(try it.eval(
+        \\foreach n {sub cor} { proc $n args { return global } }
+        \\oo::class create A {method hi {} {return "A [self]"}}
+        \\oo::class create B {method hi {} {return "B [self]"}}
+        \\A create ::n::ob; B create ::ob
+        \\proc log args {lappend ::log [lindex $args 0]}
+        \\namespace eval n {
+        \\    namespace ensemble create -command ::n::sub -map {x {::list in-ensemble}}
+        \\    set r [list [coroutine c1 sub x]]
+        \\    coroutine ::n::cor apply {{} {yield; yield got}}
+        \\    lappend r [coroutine c2 cor] [coroutine c3 ob hi]
+        \\    trace add execution ::n::ob {enter leave} ::log
+        \\    lappend r [coroutine c4 ob hi]
+        \\}
+        \\lappend n::r $log [ob hi]
+    )));
+}
+
 test "the call by a full name of a coroutine ends with its part, and not with the main program (#2599)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
