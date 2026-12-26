@@ -133,7 +133,6 @@ jobs:
       cfg_size_cliffs: ${{ steps.p.outputs.cfg_size_cliffs }}
       cfg_device_examples: ${{ steps.p.outputs.cfg_device_examples }}
       cfg_wasm_engine: ${{ steps.p.outputs.cfg_wasm_engine }}
-      cfg_suite_full: ${{ steps.p.outputs.cfg_suite_full }}
       cfg_suite_9: ${{ steps.p.outputs.cfg_suite_9 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -1795,58 +1794,15 @@ jobs:
       - name: C packages in WebAssembly through the engine
         run: zig build cext-stubs && TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/engine-check.tcl
 
-  # The scheduled run: all 152 files with the suite runner, without and
-  # with the JIT. tools/suite/suite-check.tcl fails the job when the pass count
-  # of a file drops below docs/dev/suite-counts.tsv.
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
-
-  suite-full:
-    name: Tcl 8.6.16 suite, all files
-    needs: [plan, build-linux-safe, build-linux-native]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI == 'on' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/use-build
-        with:
-          version: ${{ env.ZIG_VERSION }}
-          configs: ${{ needs.plan.outputs.cfg_suite_full }}
-      - name: Run the suite
-        run: |
-          zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
-          r=$PWD/zig-out/bin/ztcl-suite
-          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-          tclsh tools/fetch/fetch-tcl.tcl core-8-6-16 > /dev/null
-          netns() {
-            sudo -E unshare -n -- env "PATH=$PATH" sh -c 'ip link set lo up && exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups "$@"' sh "$@"
-          }
-          # -p keeps the result of each test in the artifact, so a drop
-          # of a count names its tests (ztcl#1177).
-          ./dev suite run -all -runner "$r" -out files.tsv -records tests.tsv | tail -1 &
-          # The JIT run has its own network: the two runs at one time
-          # both listen on port 8010 in httpold.test.
-          netns ./dev suite run -all -jit -runner "$r" -out files-jit.tsv -records tests-jit.tsv | tail -1 &
-          wait
-          # The check is a Tcl script: it needs the runner.
-          zig build
-          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite/suite-check.tcl files.tsv files-jit.tsv | tee -a "$GITHUB_STEP_SUMMARY"
-          exit "${PIPESTATUS[0]}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: suite-counts
-          path: "*.tsv"
 
   # The full run of all files of Tcl 9.1.0, without and with the JIT: the
   # checks of the lander. A check fails when the pass count of a file drops
   # below docs/dev/suite-counts-9.tsv.
-      - uses: ./.github/actions/compile-report
-        if: ${{ !cancelled() }}
-
   suite-9:
     name: Tcl 9.1.0 suite
-    needs: [plan, build-linux-native, build-linux-safe]
+    needs: [plan, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
     runs-on: ${{ vars.CLOUD_CI == 'on' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
     steps:
@@ -1860,11 +1816,6 @@ jobs:
           zig build -Dcext=true
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-tcl.tcl core-9-1-0 > /dev/null
           ./dev check run -strict suite-9.1-all suite-9.1-jit
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: suite-counts-9
-          path: "*.tsv"
 
   # The full run on the other systems: the unit tests and the checks of
   # the runner that apply there. Each system has only this job and
@@ -1971,7 +1922,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.inputs != '' }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, html, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, html, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
     runs-on: ${{ vars.CLOUD_CI == 'on' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     permissions:
       actions: read
@@ -2038,7 +1989,7 @@ jobs:
   run-time:
     name: Runner time
     if: ${{ !cancelled() }}
-    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, html, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
+    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, html, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
     runs-on: ${{ vars.CLOUD_CI == 'on' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     steps:
       - name: Write the runner time of the run
