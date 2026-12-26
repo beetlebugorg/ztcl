@@ -621,3 +621,46 @@ test "the errorCode of info and try, and the words of return, match Tcl 8.6" {
         .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set errorCodeX} m] $m $::errorCode", "1 {can't read \"errorCodeX\": no such variable} {TCL LOOKUP VARNAME errorCodeX}" },
     });
 }
+
+test "array errors name the option or the search id in the error code, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Tcl appends the bad word to TCL LOOKUP INDEX and to TCL LOOKUP
+    // ARRAYSEARCH, and array set with an odd list uses TCL ARGUMENT FORMAT.
+    try std.testing.expectEqualStrings("{list must have an even number of elements} {TCL ARGUMENT FORMAT}", try evalStr(&it, "catch {array set A {a 1 b}} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{bad option \"-bogus\": must be -exact, -glob, or -regexp} {TCL LOOKUP INDEX option -bogus}", try evalStr(&it, "catch {array names A -bogus x} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{illegal search identifier \"bogus\"} {TCL LOOKUP ARRAYSEARCH bogus}", try evalStr(&it, "array set A {a 1}; catch {array nextelement A bogus} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{search identifier \"s-9-B\" isn't for variable \"A\"} {TCL LOOKUP ARRAYSEARCH s-9-B}", try evalStr(&it, "array set A {a 1}; catch {array nextelement A s-9-B} m o; list $m [dict get $o -errorcode]"));
+}
+
+test "array statistics checks its argument count first, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Tcl reads the one arrayName before it looks the variable up, so an
+    // extra word is wrong # args, also for a name that is no array.
+    try std.testing.expectEqualStrings("{wrong # args: should be \"array statistics arrayName\"} {TCL WRONGARGS}", try evalStr(&it, "array set A {a 1}; catch {array statistics A x} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{wrong # args: should be \"array statistics arrayName\"} {TCL WRONGARGS}", try evalStr(&it, "set B s; catch {array statistics B x} m o; list $m [dict get $o -errorcode]"));
+}
+
+test "foreach and lmap read the varlist of a pair before its list, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The word \{ is the value "{", an open brace that a list cannot
+    // parse; the empty varlist of the pair is still the error first.
+    try std.testing.expectEqualStrings("{foreach varlist is empty} {TCL OPERATION FOREACH NEEDVARS}", try evalStr(&it, "catch {foreach {} \\{ b \\{ {}} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{lmap varlist is empty} {TCL OPERATION LMAP NEEDVARS}", try evalStr(&it, "catch {lmap {a} {a} {} \\{ {}} m o; list $m [dict get $o -errorcode]"));
+}
+
+test "an integer argument error cuts the value to 50 bytes, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Tcl cuts the value of "expected integer but got ..." to 50 bytes,
+    // back to the end of a character: 24 of the 2-byte characters after
+    // one ASCII byte fill the 49 bytes that end on a boundary.
+    try std.testing.expectEqualStrings("{expected integer but got \"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\"} {TCL VALUE NUMBER}", try evalStr(&it, "catch {format %d [string repeat k 150]} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{expected integer but got \"a\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\"} {TCL VALUE NUMBER}", try evalStr(&it, "catch {format %d a[string repeat \\u00e9 59]} m o; list $m [dict get $o -errorcode]"));
+}

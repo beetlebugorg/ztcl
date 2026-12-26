@@ -694,12 +694,14 @@ fn loop(it: *Interp, argv: []const Value, cmd: ?*Cmd, mode: enum { each, map, fi
     var passes: usize = 0;
     for (0..n) |k| {
         names[k] = try it.list(argv[1 + 2 * k]);
-        lists[k] = try it.list(argv[2 + 2 * k]);
+        // Tcl reads the varlist of a pair before its list, so an empty
+        // varlist is an error even when the list does not parse.
         if (names[k].len == 0) return switch (mode) {
             .each => it.failCode("TCL OPERATION FOREACH NEEDVARS", "foreach varlist is empty", .{}),
             .map => it.failCode("TCL OPERATION LMAP NEEDVARS", "lmap varlist is empty", .{}),
             .filter => it.failCode("TCL OPERATION LFILTER NEEDVARS", "lfilter varlist is empty", .{}),
         };
+        lists[k] = try it.list(argv[2 + 2 * k]);
         passes = @max(passes, (lists[k].len + names[k].len - 1) / names[k].len);
     }
     const body = try it.scriptOf(argv, argv.len - 1, cmd);
