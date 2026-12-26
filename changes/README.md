@@ -11,6 +11,10 @@ file, so their entries never conflict.
 - Add a line `<!-- area: NAME -->` to put the entry in the area NAME of the
   website. The line is invisible in Markdown. Without it, the first
   `ztcl::NAME` in the bold start gives Modules, then keywords give Docs, Compatibility, JIT, Web, Platforms, or Tools, else Core.
+- An entry about the work of the project and not about ztcl, such as a
+  tool of the lander or the list of vouched people, gets a line
+  `<!-- notes: no -->`. The tool and the website leave it out, and a
+  release moves its file with the others.
 - A pull request with no change for users has no file.
 
 `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl` shows the entries in order. At a release,
