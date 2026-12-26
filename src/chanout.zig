@@ -66,8 +66,17 @@ fn scripted(c: *const Channel) ?*Filter {
 
 /// Writes the output that waits to the descriptor, or to TLS.
 fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
-    const data = c.waiting();
+    var data = c.waiting();
     const f = c.filter orelse {
+        // With a limit of the wait: a write of so many bytes does not wait
+        // when a poll says that there is room.
+        if (it.wait_limit > 0 and c.blocking and chan.waits(c)) {
+            data = data[0..@min(data.len, 4096)];
+            event.waitFd(it, outFd(c), true) catch |e| {
+                dropOut(c);
+                return e;
+            };
+        }
         const r = sys.write(outFd(c), data);
         if (r == .n) meterIo(it, c, false, r.n);
         return r;

@@ -906,6 +906,11 @@ pub fn outFd(c: *const Channel) i32 {
     return if (c.wfd >= 0) c.wfd else c.fd;
 }
 
+/// True for a channel whose reads and writes can wait for a peer.
+pub fn waits(c: *const Channel) bool {
+    return c.kind == .pipe or c.kind == .socket;
+}
+
 /// Waits for the end of a background connect.
 pub fn settle(it: *Interp, c: *Channel) void {
     if (!c.connecting) return;
@@ -994,6 +999,7 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     if (comptime @import("gc.zig").precise) if (own) |b| try it.pin(@intFromPtr(b.ptr));
     const room = own orelse c.rbuf.unusedCapacitySlice();
     if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
+    if (c.blocking and c.filter == null and waits(c)) try event.waitFd(it, c.fd, false);
     const got: sys.IoResult = if (c.kind == .udp) try @import("udp.zig").read(it, c, room) else if (c.filter) |f| .{ .n = try f.read(f, it, c.fd, room) } else try @import("tape.zig").read(it, c.fd, room);
     switch (got) {
         .n => |n| {

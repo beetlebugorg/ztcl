@@ -1015,6 +1015,16 @@ pub fn build(b: *std.Build) void {
     bench_run.addPassthruArgs();
     b.step("bench", "Run the benchmark of the point procs").dependOn(&bench_run.step);
 
+    // The load client of `ztcl serve` (#1394).
+    if (target.result.os.tag == .linux or target.result.os.tag == .macos) {
+        b.step("serve-load", "Install zig-out/bin/serve-load, the load client of ztcl serve").dependOn(&b.addInstallArtifact(b.addExecutable(.{ .name = "serve-load", .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/test/serve-load.zig"),
+            .target = target,
+            .optimize = .fast,
+            .imports = &.{.{ .name = "aio", .module = b.createModule(.{ .root_source_file = b.path("src/aio/aio.zig"), .target = target, .optimize = .fast }) }},
+        }) }), .{}).step);
+    }
+
     // The full compile of an app (tools/bench/compile-bench.zig).
     const cbench_exe = b.addExecutable(.{ .name = "compile-bench", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/bench/compile-bench.zig"),

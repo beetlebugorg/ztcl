@@ -1409,6 +1409,7 @@ fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     };
     if (!fsroot.isDir(st.mode)) return fsroot.posixError(it, .NOTDIR, try std.fmt.allocPrint(it.alloc(), "couldn't change working directory to \"{s}\": ", .{p}));
     if (it.fs.host and it.fs.process) try fsroot.chdirProcess(it, rel);
+    if (it.fs.start == null) it.fs.start = it.fs.cwd;
     it.fs.cwd = rel;
     it.vfs.cwd = null;
     return Value.empty;

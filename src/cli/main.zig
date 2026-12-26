@@ -1118,6 +1118,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "init", tcl.initcmd.usage },
         .{ "run", tcl.runcmd.usage },
         .{ "test", tcl.testcmd.usage },
+        .{ "serve", tcl.servecmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
         .{ "avr", @import("avr.zig").usage },
         .{ "c64", @import("c64.zig").usage },
@@ -1231,7 +1232,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (setup == null and (args.len == 2 or args.len == 3) and std.mem.eql(u8, args[1], "help") and
         if (Io.Dir.cwd().access(io, "help", .{})) |_| false else |_| true)
     {
-        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, nes, run, runtime, sdk, test, top, or version";
+        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, nes, run, runtime, sdk, serve, test, top, or version";
         if (args.len == 3) {
             var found = false;
             var it = std.mem.splitSequence(u8, known, ", ");
@@ -1400,6 +1401,9 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         if (status != 0) std.process.exit(status);
         return;
     }
+    // `ztcl serve` answers HTTP requests with a script.
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "serve"))
+        std.process.exit(try tcl.servecmd.start(io, arena, args[2..], envPairs(arena, init.environ_map) catch &.{}));
     // `ztcl bug` opens a new issue with the settings of `ztcl env`.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bug")) {
         var out_buf: [8192]u8 = undefined;

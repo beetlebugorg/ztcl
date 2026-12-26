@@ -867,9 +867,43 @@ fn joined(it: *Interp, words: []const Value) Error![]const u8 {
     return cmds.concat(it, words);
 }
 
+/// The longest part of a wait with no look at the cancel and the limit.
+const short_us = 50_000;
+
+/// A sleep under `Interp.wait_limit`: it ends at the limit or a cancel.
+fn sleepShort(it: *Interp, h: Host, us: i64) Error!void {
+    var left = us;
+    while (left > 0) {
+        const part = @min(left, short_us);
+        h.sleep.?(h.ctx, part);
+        left -= part;
+        try it.cancelPoint();
+        if (left > 0) try waitCheck(it);
+    }
+}
+
+/// Waits until a read or a write of the descriptor of a pipe or a socket
+/// does not wait, at most `Interp.wait_limit`. With no limit, the call of
+/// the system waits, and this does nothing (ztcl#1394). It needs no event
+/// clock: the time is that of the polls.
+pub fn waitFd(it: *Interp, fd: sys.Fd, write: bool) Error!void {
+    var left = it.wait_limit;
+    while (left > 0) {
+        const part = @min(left, short_us);
+        var w = [_]sys.Want{.{ .fd = fd, .read = !write, .write = write }};
+        sys.poll(it.alloc(), &w, @intCast(@divTrunc(part + 999, 1000)));
+        if (w[0].can_read or w[0].can_write) return;
+        left -= part;
+        try it.cancelPoint();
+        if (left <= 0) return waitOver(it);
+    }
+}
+
 /// A plain sleep of `us` microseconds. Each second of it uses one step.
 fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
     var left = us;
+    const own = try waitStart(it);
+    defer waitEnd(it, own);
     while (left > 0) {
         var part = @min(left, 1_000_000);
         // A time limit ends the sleep, and its check runs (tclTimer.c,
@@ -878,7 +912,9 @@ fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
         if (lim) |l| part = @min(part, l);
         if (part > 0 and thread.supported and it.worker != null and !it.worker.?.is_main) {
             try thread.nap(it, @intCast(part * 1000));
-        } else if (part > 0 and !@import("tape.zig").skipSleep(it)) h.sleep.?(h.ctx, part);
+        } else if (part > 0 and !@import("tape.zig").skipSleep(it)) {
+            if (it.wait_limit > 0) try sleepShort(it, h, part) else h.sleep.?(h.ctx, part);
+        }
         left -= part;
         if (lim != null and limit.fire(it)) try it.limitOut();
         if (it.compute_limit == 0) try it.limitOut();
@@ -1107,7 +1143,7 @@ fn limitExceeded(it: *Interp) Error {
     return it.failCode("TCL EVENT LIMIT", "limit exceeded", .{});
 }
 
-/// Starts the wall time of the outermost `vwait` or `update` under
+/// Starts the wall time of the outermost `vwait`, `update`, or `after` under
 /// `Interp.wait_limit`. Gives true when this call set the deadline, so
 /// it clears it at the end (`waitEnd`).
 fn waitStart(it: *Interp) Error!bool {
@@ -1122,8 +1158,11 @@ fn waitEnd(it: *Interp, own: bool) void {
 
 /// The error of a wait that ran past `Interp.wait_limit`.
 fn waitCheck(it: *Interp) Error!void {
-    if (it.wait_deadline > 0 and try now(it) >= it.wait_deadline)
-        return it.failCode("TCL LIMIT WAIT", "the wait ran past the wall time limit of the embedder", .{});
+    if (it.wait_deadline > 0 and try now(it) >= it.wait_deadline) return waitOver(it);
+}
+
+fn waitOver(it: *Interp) Error {
+    return it.failCode("TCL LIMIT WAIT", "the wait ran past the wall time limit of the embedder", .{});
 }
 
 fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
