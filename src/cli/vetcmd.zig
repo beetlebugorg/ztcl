@@ -16,6 +16,7 @@ const Allocator = std.mem.Allocator;
 const interp = @import("../interp/interp.zig");
 const modules = @import("../modules.zig");
 const lsp = @import("../lsp.zig");
+const sys = @import("../sys.zig");
 const vet = @import("../vet.zig");
 const reftable = @import("../shell/reftable.zig");
 const features = @import("../features_table.zig").table;
@@ -203,6 +204,18 @@ const Names = struct {
         return n.listed(v);
     }
 };
+
+/// The start from the program: `args` are the words after `vet`. Gives
+/// the exit code.
+pub fn start(io: Io, gpa: Allocator, arena: Allocator, args: []const [:0]const u8) !u8 {
+    var out_buf: [8192]u8 = undefined;
+    var out: Io.File.Writer = .initStreaming(sys.stdFile(.stdout()), io, &out_buf);
+    defer out.interface.flush() catch {};
+    var err_buf: [1024]u8 = undefined;
+    var err: Io.File.Writer = .initStreaming(sys.stdFile(.stderr()), io, &err_buf);
+    defer err.interface.flush() catch {};
+    return run(io, gpa, arena, args, &out.interface, &err.interface);
+}
 
 pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out: *Io.Writer, err: *Io.Writer) !u8 {
     var json = false;

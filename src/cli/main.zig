@@ -1416,14 +1416,8 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     }
     // `ztcl version -m FILE` gives the manifest of a program of `ztcl
     // build` (`buildcmd.versionCmd`).
-    if (setup == null and args.len >= 2 and std.mem.eql(u8, args[1], "version")) {
-        var out_buf: [4096]u8 = undefined;
-        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
-        const status = try @import("buildcmd.zig").versionCmd(io, arena, args[2..], &out_w.interface);
-        out_w.interface.flush() catch {};
-        if (status != 0) std.process.exit(status);
-        return;
-    }
+    if (setup == null and args.len >= 2 and std.mem.eql(u8, args[1], "version"))
+        std.process.exit(try @import("buildcmd.zig").versionStart(io, arena, args[2..]));
     // `ztcl lsp`: a language server on stdin and stdout. It never runs a file.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "lsp")) {
         if (args.len != 2) {
@@ -1438,16 +1432,8 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         std.process.exit(code);
     }
     // `ztcl vet` checks files and runs none of them (vetcmd.zig).
-    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "vet")) {
-        var out_buf: [8192]u8 = undefined;
-        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
-        var err_buf: [1024]u8 = undefined;
-        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
-        const code = try tcl.vetcmd.run(io, init.gpa, arena, args[2..], &out_w.interface, &err_w.interface);
-        out_w.interface.flush() catch {};
-        err_w.interface.flush() catch {};
-        std.process.exit(code);
-    }
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "vet"))
+        std.process.exit(try tcl.vetcmd.start(io, init.gpa, arena, args[2..]));
     // `ztcl doc NAME` prints the page of a command or of a module, and
     // `ztcl doc -all` lists the names (doccmd.zig).
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "doc")) {
