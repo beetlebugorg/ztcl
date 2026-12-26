@@ -413,6 +413,11 @@ fn failCode(e: u32) Fail {
         336 => .{ .name = "EISDIR", .text = "illegal operation on a directory" },
         4, 10024 => .{ .name = "EMFILE", .text = "too many open files" },
         8, 14, 10055 => .{ .name = "ENOMEM", .text = "not enough memory" },
+        39, 112 => .{ .name = "ENOSPC", .text = "no space left on device" },
+        1295 => .{ .name = "EDQUOT", .text = "disk quota exceeded" },
+        19 => .{ .name = "EROFS", .text = "read-only file system" },
+        1231, 10051 => .{ .name = "ENETUNREACH", .text = "network is unreachable" },
+        1232, 10065 => .{ .name = "EHOSTUNREACH", .text = "host is unreachable" },
         else => .{ .name = "EIO", .text = "I/O error" },
     };
 }

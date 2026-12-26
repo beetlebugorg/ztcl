@@ -47,7 +47,9 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 
 /// A target of a release: its name, the file of its runtime (a folder
 /// for a name that ends with `.zip`), and the kind of system, for a list.
-pub const Target = struct { name: []const u8, file: []const u8, kind: []const u8 };
+/// `label` is the words of a message for a target that is no runtime, such
+/// as "doc pack"; empty gives "runtime of NAME".
+pub const Target = struct { name: []const u8, file: []const u8, kind: []const u8, label: []const u8 = "" };
 
 /// The program of a release.
 pub const Config = struct {
@@ -445,9 +447,16 @@ pub fn Release(comptime cfg: Config) type {
             return std.fmt.allocPrint(a, "{s}.from", .{t.name});
         }
 
+        /// The words of a target in a message: `runtime of NAME`, or its label.
+        fn wordsOf(name: []const u8) struct { []const u8, []const u8 } {
+            if (find(name)) |t| if (t.label.len > 0) return .{ t.label, "" };
+            return .{ "runtime of ", name };
+        }
+
         /// The note of a runtime of another release.
         fn noteOther(err: *Io.Writer, src: Source, name: []const u8, other: []const u8) void {
-            err.print(msg("ZTK: ZTK {s} has no release: this uses the runtime of {s} of ZTK {s}.\n"), .{ src.version, name, other }) catch {};
+            const w = wordsOf(name);
+            err.print(msg("ZTK: ZTK {s} has no release: this uses the {s}{s} of ZTK {s}.\n"), .{ src.version, w[0], w[1], other }) catch {};
         }
 
         /// `obtain` from `src`.
@@ -462,18 +471,19 @@ pub fn Release(comptime cfg: Config) type {
             };
             if (src.key == null or consent == .never) return null;
             const other = otherVersion(io, a, env, t) catch null;
+            const w = wordsOf(name);
             if (consent == .ask) {
                 const tty = Io.File.stdin().isTty(io) catch false;
                 if (!tty) {
                     if (other) |o| {
-                        err.print(msg("ZTK: the runtime of {s} on this computer is for ZTK {s}, and this is ZTK {s}. Run `ZTK runtime update`, or give --yes or ZTK_RUNTIME_DOWNLOAD=1 to download it.\n"), .{ name, o.version, src.version }) catch {};
+                        err.print(msg("ZTK: the {s}{s} on this computer is for ZTK {s}, and this is ZTK {s}. Run `ZTK runtime update`, or give --yes or ZTK_RUNTIME_DOWNLOAD=1 to download it.\n"), .{ w[0], w[1], o.version, src.version }) catch {};
                     } else {
-                        err.print(msg("ZTK: no runtime of {s} on this computer. Run `ZTK runtime install {s}`, or give --yes or ZTK_RUNTIME_DOWNLOAD=1 to download it.\n"), .{ name, name }) catch {};
+                        err.print(msg("ZTK: no {s}{s} on this computer. Run `ZTK runtime install {s}`, or give --yes or ZTK_RUNTIME_DOWNLOAD=1 to download it.\n"), .{ w[0], w[1], name }) catch {};
                     }
                     return null;
                 }
                 // The question comes before any request to the network.
-                if (other) |o| err.print(msg("ZTK: the runtime of {s} on this computer is for ZTK {s}.\n"), .{ name, o.version }) catch {};
+                if (other) |o| err.print(msg("ZTK: the {s}{s} on this computer is for ZTK {s}.\n"), .{ w[0], w[1], o.version }) catch {};
                 if (!ask(io, name, err)) return null;
             }
             // The release of this version, else for `web` the newest release of
@@ -490,22 +500,22 @@ pub fn Release(comptime cfg: Config) type {
                         return target_path;
                     }
                     if (fetchFrom(io, a, src, v)) |m2| break :blk m2 else |e2| {
-                        err.print(msg("ZTK: no runtime of {s} on this computer, and the download failed: {s}.\n"), .{ name, describe(e2) }) catch {};
+                        err.print(msg("ZTK: no {s}{s} on this computer, and the download failed: {s}.\n"), .{ w[0], w[1], describe(e2) }) catch {};
                         return null;
                     }
                 };
-                err.print(msg("ZTK: no runtime of {s} on this computer, and the download failed: {s}.\n"), .{ name, describe(e) }) catch {};
+                err.print(msg("ZTK: no {s}{s} on this computer, and the download failed: {s}.\n"), .{ w[0], w[1], describe(e) }) catch {};
                 return null;
             };
             const e = m.entry(name) orelse {
-                err.print(msg("ZTK: the release of ZTK {s} has no runtime of {s}.\n"), .{ rel, name }) catch {};
+                err.print(msg("ZTK: the release of ZTK {s} has no {s}{s}.\n"), .{ rel, w[0], w[1] }) catch {};
                 return null;
             };
-            err.print(msg("ZTK: downloading the runtime of {s} ({d:.1} MB)\n"), .{ name, @as(f64, @floatFromInt(e.size)) / 1e6 }) catch {};
+            err.print(msg("ZTK: downloading the {s}{s} ({d:.1} MB)\n"), .{ w[0], w[1], @as(f64, @floatFromInt(e.size)) / 1e6 }) catch {};
             err.flush() catch {};
             const folder = folderOf(a, src, rel) catch return null;
             installFrom(io, a, folder, e, target_path) catch |x| {
-                err.print(msg("ZTK: the download of the runtime of {s} failed: {s}.\n"), .{ name, describe(x) }) catch {};
+                err.print(msg("ZTK: the download of the {s}{s} failed: {s}.\n"), .{ w[0], w[1], describe(x) }) catch {};
                 return null;
             };
             if (target_path.ptr != dest.ptr) writeFrom(io, a, base, src, t, rel);
@@ -524,7 +534,8 @@ pub fn Release(comptime cfg: Config) type {
 
         /// Asks on the terminal before a download. True for y or yes.
         fn ask(io: Io, name: []const u8, err: *Io.Writer) bool {
-            err.print(msg("ZTK: the runtime of {s} for ZTK {s} is not on this computer.\nDownload it from the release of ZTK on GitHub? [y/N] "), .{ name, version }) catch {};
+            const w = wordsOf(name);
+            err.print(msg("ZTK: the {s}{s} for ZTK {s} is not on this computer.\nDownload it from the release of ZTK on GitHub? [y/N] "), .{ w[0], w[1], version }) catch {};
             err.flush() catch {};
             var buf: [64]u8 = undefined;
             var r = Io.File.stdin().readerStreaming(io, &buf);
@@ -651,13 +662,13 @@ test "runtimes: the zip of the web runtime replaces its folder (ztk#1370)" {
 /// A release server of the tests on 127.0.0.1: it gives the body of each
 /// path of `routes`, and 404 for any other path. It counts the requests,
 /// and stops at the first connection after `stop`.
-const TestRelease = struct {
+pub const TestRelease = struct {
     server: Io.net.Server,
     routes: []const [2][]const u8 = &.{},
     requests: std.atomic.Value(u32) = .init(0),
     stop: std.atomic.Value(bool) = .init(false),
 
-    fn run(t: *TestRelease) void {
+    pub fn run(t: *TestRelease) void {
         const io = std.testing.io;
         while (true) {
             const s = t.server.accept(io) catch return;
@@ -693,7 +704,7 @@ const TestRelease = struct {
         }
     }
 
-    fn finish(t: *TestRelease, th: std.Thread) void {
+    pub fn finish(t: *TestRelease, th: std.Thread) void {
         const io = std.testing.io;
         t.stop.store(true, .release);
         if (t.server.socket.address.connect(io, .{ .mode = .stream })) |s| s.close(io) else |_| {}
@@ -703,7 +714,7 @@ const TestRelease = struct {
 };
 
 /// A gzip file of `data` in one stored block.
-fn testGzip(a: std.mem.Allocator, data: []const u8) ![]u8 {
+pub fn testGzip(a: std.mem.Allocator, data: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, &.{ 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff, 1 });
     const n: u16 = @intCast(data.len);

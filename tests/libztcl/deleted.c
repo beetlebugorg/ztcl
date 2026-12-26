@@ -47,6 +47,7 @@ typedef struct { int type, i; double d; long long w; } Tcl_Value;
 extern void Tcl_CreateMathFunc(Tcl_Interp *interp, const char *name, int n, int *types, int (*proc)(void *cd, Tcl_Interp *interp, Tcl_Value *args, Tcl_Value *res), void *cd);
 #endif
 extern void Tcl_Finalize(void);
+extern void Tcl_SetAssocData(Tcl_Interp *interp, const char *name, InterpDeleteProc *proc, void *cd);
 #endif
 
 /* A command: its name, a command that its delete proc deletes, and a
@@ -176,6 +177,12 @@ static int killRelease(void *cd, Tcl_Interp *in, int objc, Tcl_Obj *const objv[]
     return 0;
 }
 
+static void assocGone(void *cd, Tcl_Interp *in) {
+    (void)cd;
+    (void)in;
+    note("assoc gone");
+}
+
 static void own(void) {
     char buf[256], line[32] = "";
     Tcl_Interp *in = make();
@@ -192,6 +199,10 @@ static void own(void) {
     /* Tcl ends the process here. ztcl keeps the interp to the end of the
      * process, and its channels flush then. */
     const char *file = "deleted-test.txt";
+    /* An interp that is alive at the end of the process: none of its
+     * delete procs runs, as in Tcl (ztcl#2605). */
+    Tcl_Interp *live = make();
+    Tcl_SetAssocData(live, "x", assocGone, 0);
     in = make();
     Tcl_CreateObjCommand(in, "kill", killRelease, 0, 0);
     Tcl_Preserve(in);

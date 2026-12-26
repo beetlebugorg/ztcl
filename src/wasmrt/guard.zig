@@ -44,16 +44,32 @@ pub const supported = jit.supported and (os == .linux or (os == .macos and arch 
 pub const span: usize = 8 << 30;
 
 var on = std.atomic.Value(bool).init(false);
+/// True after `enableAtFirstUse`, until `enable` ran.
+var wanted = std.atomic.Value(bool).init(false);
 var enable_lock: std.atomic.Mutex = .unlocked;
 var code_lo: usize = 0;
 var code_hi: usize = 0;
 var old_segv: posix.Sigaction = undefined;
 var old_bus: posix.Sigaction = undefined;
 
-/// True after a successful `enable`.
+/// True after a successful `enable`. After `enableAtFirstUse`, the first
+/// call turns the guard pages on: the engine asks here before it makes
+/// its first memory and before it compiles its first module.
 pub fn active() bool {
     if (comptime !supported) return false;
-    return on.load(.acquire);
+    if (on.load(.acquire)) return true;
+    if (!wanted.load(.acquire)) return false;
+    return enable();
+}
+
+/// Asks for guard pages from the first use of the engine on, and does
+/// nothing now. A program that runs no WebAssembly then has no region for
+/// JIT code and no handler for faults. Gives false when the system has no
+/// form of guard pages here.
+pub fn enableAtFirstUse() bool {
+    if (comptime !supported) return false;
+    if (!on.load(.acquire)) wanted.store(true, .release);
+    return true;
 }
 
 /// Turns on guard pages for the process: installs the fault handler.
@@ -65,6 +81,8 @@ pub fn enable() bool {
     while (!enable_lock.tryLock()) {}
     defer enable_lock.unlock();
     if (on.load(.acquire)) return true;
+    // One try: a system with no region does not ask again at each module.
+    wanted.store(false, .release);
     rt.lock();
     const r = rt.region();
     rt.unlock();

@@ -1288,8 +1288,12 @@ pub fn Tcl_GetDouble(ip: ?*Interp, s: [*:0]const u8, out: *f64) callconv(.c) c_i
     return withText(s, Tcl_GetDoubleFromObj, ip, out);
 }
 
+/// Unlike `Tcl_GetBooleanFromObj`, it takes no number but 0 and 1.
 pub fn Tcl_GetBoolean(ip: ?*Interp, s: [*:0]const u8, out: *c_int) callconv(.c) c_int {
-    return withText(s, Tcl_GetBooleanFromObj, ip, out);
+    const word_text = std.mem.span(s);
+    const word = if (std.mem.eql(u8, word_text, "0")) false else if (std.mem.eql(u8, word_text, "1")) true else scalar.boolWord(word_text);
+    out.* = @intFromBool(word orelse return wrap.fail(ip, scalar.message(error.NotBoolean, word_text)));
+    return OK;
 }
 
 /// The table is an array of string pointers that ends with null.

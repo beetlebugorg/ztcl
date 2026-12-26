@@ -83,7 +83,7 @@ pub const Listener = struct {
             .{ .fd = l.fd, .events = os.POLL.IN, .revents = 0 },
             .{ .fd = l.wake_fds[0], .events = os.POLL.IN, .revents = 0 },
         };
-        const n = os.poll(&pfd, 2, ms);
+        const n = sys.calls.poll(&pfd, 2, ms);
         if (!ok(n) or n == 0 or pfd[1].revents != 0 or pfd[0].revents == 0) return null;
         var sa: os.sockaddr = undefined;
         var len: os.socklen_t = @sizeOf(os.sockaddr);
@@ -138,7 +138,7 @@ pub const Conn = struct {
     /// True when a read does not block: data or the end came in `ms`.
     pub fn wait(c: *Conn, ms: i32) bool {
         var pfd = [1]os.pollfd{.{ .fd = c.fd, .events = os.POLL.IN, .revents = 0 }};
-        const n = os.poll(&pfd, 1, ms);
+        const n = sys.calls.poll(&pfd, 1, ms);
         return ok(n) and n > 0;
     }
 

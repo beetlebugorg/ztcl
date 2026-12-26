@@ -45,7 +45,9 @@ int main(void) {
     check(h, "dict get [dict create a 1 b 2] b", 0, "2");
     check(h, "regsub -all {o} foo 0", 0, "f00");
     check(h, "error boom", 1, "boom");
-    static const char *host[] = {"clock seconds", "open /etc/hosts", "file exists /", "socket localhost 80", "exec true", "set ::env(HOME)", "after 1", "load x"};
+    /* The clock is the one part of the host that is on by default. */
+    check(h, "expr {[clock seconds] > 1700000000}", 0, "1");
+    static const char *host[] = {"open /etc/hosts", "file exists /", "socket localhost 80", "exec true", "set ::env(HOME)", "after 1", "load x"};
     for (size_t i = 0; i < sizeof host / sizeof host[0]; i++) check(h, host[i], 1, NULL);
     /* The files of one folder: the temporary folder of the process. */
     const char *tmp = getenv("TMPDIR");

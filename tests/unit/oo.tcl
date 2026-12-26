@@ -127,3 +127,12 @@ test {the fast path of a method call (ztcl#2469)/2} {oo::class create Fr2469 {me
 test {the fast path of a method call (ztcl#2469)/3} {oo::class create Fv2469 {variable sum; constructor {} {set sum 0}; method add {x y} {incr sum [expr {$x + $y}]; return $sum}}; set o [Fv2469 new]; set r [list [$o add 1 2] [$o add 3 4] [$o add 5 6]]; Fv2469 destroy; set r} {3 10 21}
 test {the fast path of a method call (ztcl#2469)/4} {oo::class create Fi2469 {method m {a} {dict get [info frame 0] method}}; set o [Fi2469 new]; set r [list [$o m x] [$o m y]]; Fi2469 destroy; set r} {m m}
 test {the fast path of a method call (ztcl#2469)/5} {oo::class create Fe2469 {method m {a} {error boom$a}}; set o [Fe2469 new]; catch {$o m 1}; catch {$o m 2} msg; set r [list $msg [string match {*method "m" line 1*} $::errorInfo]]; Fe2469 destroy; set r} {boom2 1}
+
+# A definition command of the program asks for its class (ztcl#2633). The
+# expected words are from tclsh 8.6.14.
+test {info level -1 of a definition command of the program gives the call of oo::define (ztcl#2633)/1} {set seen {}; oo::class create C {mine 1}; oo::define C mine 2; oo::define C {mine 3}; set seen} {{::oo::define ::C {mine 1}} {oo::define C mine 2} {oo::define C {mine 3}}} -setup {proc ::oo::define::mine args {lappend ::seen [info level -1]}}
+test {info level -1 of a definition command of the program gives the call of oo::define (ztcl#2633)/2} {set seen {}; oo::class create C; oo::define C self {mine 4}; oo::define C self mine 5; oo::define C {self {mine 6}; self mine 7}; oo::objdefine C mine 8; oo::objdefine C {mine 9}; set seen} {{::oo::define::self {mine 4}} {::oo::define::self mine 5} {self {mine 6}} {self mine 7} {oo::objdefine C mine 8} {oo::objdefine C {mine 9}}} -setup {proc ::oo::objdefine::mine args {lappend ::seen [info level -1]}}
+
+# The root classes had no path to `next` (ztcl#2640).
+test {next in a mixin of oo::class and of oo::object reaches the built-in method (ztcl#2640)/1} {oo::define oo::class self mixin W; set r [oo::class create Foo {method hi {} {return hi}}]; lappend r [[Foo new] hi]} {::Foo hi} -setup {oo::class create W {method create {name args} {next $name {*}$args}}}
+test {next in a mixin of oo::class and of oo::object reaches the built-in method (ztcl#2640)/2} {oo::objdefine oo::object mixin N; list [string match ::oo::Obj* [oo::object new]] [set ::n]} {1 1} -setup {oo::class create N {method new args {incr ::n; next {*}$args}}}

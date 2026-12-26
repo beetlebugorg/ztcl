@@ -11,7 +11,7 @@ command ztcl::location {
     description {
         The position of a phone: the permission of the OS, one reading, or a reading at each move. The command is not a package: it exists when the embedder turns on the capability `location`, and a child interp has it only when its parent has it.
 
-        The services come from `Interp.device_host` of the embedder, which ztk fills on iOS and macOS with CoreLocation, and on Android. A host with no location service, as the `ztcl` program on a desktop, gives the error `ZTCL LOCATION UNAVAILABLE`. With no permission of the user, the command gives no position: the script gets `{error denied}`.
+        The services come from `Interp.hosts.device` of the embedder, which ztk fills on iOS and macOS with CoreLocation, and on Android. A host with no location service, as the `ztcl` program on a desktop, gives the error `ZTCL LOCATION UNAVAILABLE`. With no permission of the user, the command gives no position: the script gets `{error denied}`.
 
         The examples of this page run with `--allow location` and no host, so each one is an error.
     }

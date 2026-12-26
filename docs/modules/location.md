@@ -134,4 +134,4 @@ A WebAssembly module gets the same positions through the import family `location
 
 ## The host
 
-An embedder fills `location_status` and `locate` of `Interp.device_host`, the table of [`ztcl::device`](device.md). `locate` gets a `Sink`, a handle, and what to start: `request`, `get`, or `watch`, with the accuracy, the distance, and the interval. The host posts a `location`, a `permission`, or a `failure` with `Sink.post`, from any thread, and `stop` ends the handle. ztcl ends a handle of `get` at its first position, a handle of `request` at its answer, and each handle at a failure or at the deadline of `-timeout`.
+An embedder fills `location_status` and `locate` of `Interp.hosts.device`, the table of [`ztcl::device`](device.md). `locate` gets a `Sink`, a handle, and what to start: `request`, `get`, or `watch`, with the accuracy, the distance, and the interval. The host posts a `location`, a `permission`, or a `failure` with `Sink.post`, from any thread, and `stop` ends the handle. ztcl ends a handle of `get` at its first position, a handle of `request` at its answer, and each handle at a failure or at the deadline of `-timeout`.

@@ -1,5 +1,6 @@
 //! Tests of `exec`: the allowlist, the search in PATH, the time limit,
-//! and the options.
+//! the options, and the commands `tcl::process` and `ztcl::process wait`
+//! for its background processes.
 //!
 //! proc_windows_tests.zig has the start of a program on Windows.
 //! launch_tests.zig has `ztcl::open`.
@@ -28,6 +29,84 @@ test "tcl::process of Tcl 9.1: list, status, purge, autopurge" {
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("set pid [exec /bin/sh -c {exit 3} &]; string match {1 {child process exited abnormally} {CHILDSTATUS * 3}} [lindex [tcl::process status -wait $pid] 1]")));
     try std.testing.expectEqualStrings("{wrong # args: should be \"tcl::process subcommand ?arg ...?\"}", try it.str(try it.eval("list [catch {tcl::process} m; set m]")));
     try std.testing.expectEqualStrings("1 1 1", try it.str(try it.eval("list [catch {tcl::process purge 99999999999}] [catch {tcl::process status {1 99999999999999999999}}] [catch {tcl::process status -1}]")));
+}
+
+test "ztcl::process wait: the end and the peak memory of a background process" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("exited 3 1", try testkit.eval(&it,
+        \\set p [exec /bin/sh -c {exit 3} &]
+        \\set d [ztcl::process wait $p]
+        \\list [dict get $d state] [dict get $d code] [expr {[dict get $d peak] > 65536}]
+    ));
+    // The process ends before the next `exec`, which drops it from
+    // `tcl::process`. The record stays for `wait`.
+    try std.testing.expectEqualStrings("7 7 0", try testkit.eval(&it,
+        \\set p [exec /bin/sh -c {exit 7} &]
+        \\set a [dict get [ztcl::process wait $p] code]
+        \\exec /bin/sh -c {exit 0}
+        \\list $a [dict get [ztcl::process wait $p] code] [llength [tcl::process list]]
+    ));
+    // On Linux the peak of a program starts at the memory of this test
+    // program, which the program with no work gives. So the other program
+    // reads one block that is 64 MiB larger than that.
+    try std.testing.expectEqualStrings("1", try testkit.eval(&it,
+        \\set small [dict get [ztcl::process wait [exec /bin/sh -c {:} &]] peak]
+        \\set n [expr {$small + 67108864}]
+        \\set ok 1
+        \\if {$n < 1073741824} {
+        \\    set large [dict get [ztcl::process wait [exec /bin/sh -c "exec dd if=/dev/zero of=/dev/null bs=$n count=1 2>/dev/null" &]] peak]
+        \\    set ok [expr {$large >= $n}]
+        \\}
+        \\set ok
+    ));
+    try std.testing.expectEqualStrings("{state running} {killed SIGKILL}", try testkit.eval(&it,
+        \\set p [exec /bin/sh -c {exec sleep 30} &]
+        \\set a [ztcl::process wait -timeout 20 $p]
+        \\exec /bin/sh -c "kill -9 $p"
+        \\set d [ztcl::process wait $p]
+        \\list $a [list [dict get $d state] [dict get $d signal]]
+    ));
+    // The wait and the close of a channel give the same end, in each order.
+    try std.testing.expectEqualStrings("9 {1 9} 9 {1 9} 9", try testkit.eval(&it,
+        \\proc start {} {set c [open "|/bin/sh -c {echo hi; exit 9}"]; read $c; return $c}
+        \\proc end {c} {list [catch {close $c} m o] [lindex [dict get $o -errorcode] 2]}
+        \\set c [start]; set p [pid $c]
+        \\set out [list [dict get [ztcl::process wait $p] code] [end $c]]
+        \\set c [start]; set p [pid $c]
+        \\lappend out [lindex [tcl::process status -wait $p] 1 2 2] [end $c] [dict get [ztcl::process wait $p] code]
+    ));
+    // Another wait took the status of the process: before the wait of the
+    // script, and before the `exec` that drops the process from
+    // `tcl::process`.
+    for ([_][]const u8{ "", "exec /bin/sh -c {exit 0}" }) |between| {
+        const pid = try std.fmt.parseInt(i32, try testkit.eval(&it, "set p [exec /bin/sh -c {exit 3} &]"), 10);
+        _ = tcl.proc.waitPid(pid, true);
+        _ = try testkit.eval(&it, between);
+        try std.testing.expectEqualStrings("1 {ZTCL PROCESS PID} 1", try testkit.eval(&it,
+            \\list [catch {ztcl::process wait $p} m o] [dict get $o -errorcode] [string match {the status of the process * is lost*} $m]
+        ));
+    }
+    // A record is lost after 256 others.
+    try std.testing.expectEqualStrings("0 {ZTCL PROCESS PID} 1", try testkit.eval(&it,
+        \\set all {}
+        \\for {set i 0} {$i < 260} {incr i} {
+        \\    lappend all [set p [exec /bin/sh -c {exit 0} &]]
+        \\    ztcl::process wait $p
+        \\}
+        \\exec /bin/sh -c {exit 0}
+        \\list [dict get [ztcl::process wait [lindex $all end]] code] \
+        \\    [expr {[catch {ztcl::process wait [lindex $all 0]} m o] ? [dict get $o -errorcode] : {}}] [string match {no record of the process *256 others*} $m]
+    ));
+    try std.testing.expectEqualStrings("{ZTCL PROCESS PID} {TCL LOOKUP INDEX option -x} {TCL VALUE PID}", try testkit.eval(&it,
+        \\set out {}
+        \\foreach c {{wait 1} {wait -x 1 2} {wait -1}} {catch {ztcl::process {*}$c} m o; lappend out [dict get $o -errorcode]}
+        \\set out
+    ));
 }
 
 test "exec -ignorestderr: the error output of the program goes where puts stderr writes" {

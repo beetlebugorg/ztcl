@@ -21,10 +21,14 @@ test {
     _ = md;
     _ = para;
     _ = vary;
+    _ = @import("book_tests.zig");
     _ = @import("font_tests.zig");
     _ = @import("svg.zig");
     _ = @import("epub.zig");
     _ = @import("pathdata.zig");
     _ = @import("cmd.zig");
+    _ = @import("cmd_tests.zig");
+    _ = @import("cff_tests.zig");
+    _ = @import("pdfa_tests.zig");
     _ = @import("../pdf/cmd.zig");
 }

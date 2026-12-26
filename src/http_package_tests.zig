@@ -9,6 +9,8 @@
 
 const std = @import("std");
 const tcl = @import("ztcl.zig");
+const modules = @import("modules.zig");
+const testkit = @import("testkit.zig");
 const Cap = tcl.interp.Capability;
 
 fn now(_: ?*anyopaque) i64 {
@@ -40,26 +42,30 @@ const prelude =
     \\
 ;
 
+const versions = [_]tcl.interp.TclVersion{ .v9_1, .v8_6 };
+
 fn run(script: []const u8, expect: []const u8) !void {
+    for (versions) |version| try runIn(version, script, expect);
+}
+
+fn runIn(version: tcl.interp.TclVersion, script: []const u8, expect: []const u8) !void {
     const gpa = std.testing.allocator;
     const full = try std.mem.concat(gpa, u8, &.{ prelude, script });
     defer gpa.free(full);
-    for ([_]tcl.interp.TclVersion{ .v9_1, .v8_6 }) |version| {
-        var it: tcl.Interp = undefined;
-        try it.init(gpa);
-        defer it.deinit();
-        try it.setTclVersion(version);
-        try it.allow(@backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels) |
-            @backingInt(Cap.event) | @backingInt(Cap.clock));
-        // The sockets are real, so the event loop runs in real time.
-        it.hosts.event = .{ .now = now, .sleep = sleep };
-        it.hosts.clock = .{ .now = now };
-        const v = it.eval(full) catch |e| {
-            std.debug.print("error: {s}\n", .{it.str(it.result) catch "?"});
-            return e;
-        };
-        try std.testing.expectEqualStrings(expect, try it.str(v));
-    }
+    var it: tcl.Interp = undefined;
+    try it.init(gpa);
+    defer it.deinit();
+    try it.setTclVersion(version);
+    try it.allow(@backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels) |
+        @backingInt(Cap.event) | @backingInt(Cap.clock));
+    // The sockets are real, so the event loop runs in real time.
+    it.hosts.event = .{ .now = now, .sleep = sleep };
+    it.hosts.clock = .{ .now = now };
+    const v = it.eval(full) catch |e| {
+        std.debug.print("error: {s}\n", .{it.str(it.result) catch "?"});
+        return e;
+    };
+    try std.testing.expectEqualStrings(expect, try it.str(v));
 }
 
 test "http: a persistent socket serves one protocol" {
@@ -644,9 +650,13 @@ test "http: the limits of the headers of a reply" {
         \\    if {$sent > 4000000 || [catch {puts -nonewline $s $part; flush $s}]} {catch {close $s}; return}
         \\    after 1 [list more $s $part [expr {$sent + [string length $part]}]]
         \\}
+        \\# No -timeout: 1 MiB of empty lines is 524,288 calls of gets, which
+        \\# took more than 20 s on a busy computer. The server ends each
+        \\# reply after 4 MB, so a request with no limit ends too, with
+        \\# another status or error.
         \\proc get {head part} {
         \\    set srv [listen [list accept $head $part]]
-        \\    set t [http::geturl $::url -timeout 20000 -command {set ::done}]
+        \\    set t [http::geturl $::url -command {set ::done}]
         \\    vwait ::done
         \\    lappend ::out [http::status $t] [lindex [http::error $t] 0]
         \\    http::cleanup $t
@@ -661,6 +671,11 @@ test "http: the limits of the headers of a reply" {
         \\get "" [string repeat "\r\n" 25000]
         \\get "${c}2;" [string repeat x 50000]
         \\get "${c}0\r\n" [string repeat "X: [string repeat y 996]\r\n" 50]
+        \\# The empty lines of a chunked body count. This header ends 500
+        \\# bytes below the limit of all lines.
+        \\set near "${h}Transfer-Encoding: chunked\r\n[string repeat "X: [string repeat y 59995]\r\n" 17]"
+        \\append near "X: [string repeat y [expr {1048576 - 500 - [string length $near] - 7}]]\r\n\r\n"
+        \\get $near [string repeat "\r\n" 300]
         \\# Below the limits.
         \\foreach n {65500 70000} {
         \\    set srv [serve "${h}X: [string repeat y $n]\r\nContent-Length: 0\r\n\r\n"]
@@ -669,8 +684,17 @@ test "http: the limits of the headers of a reply" {
         \\    lappend out [http::status $t]
         \\    close $srv
         \\}
-        \\set r [list [lsort -unique [lrange $out 0 13]] {*}[lrange $out 14 end]]
-    , "{error {header too large}} ok error");
+        \\# The one empty line at the end of each chunk does not count.
+        \\# A close with the request not read cuts the reply.
+        \\proc once {reply s a p} {fconfigure $s -translation binary -blocking 0; fileevent $s readable [list send $reply $s]}
+        \\proc send {reply s} {read $s; puts -nonewline $s $reply; close $s}
+        \\set srv [listen [list once "$near[string repeat "1\r\nx\r\n" 300]0\r\n\r\n"]]
+        \\set t [http::geturl $url -command {set ::done}]
+        \\vwait ::done
+        \\lappend out [http::status $t] [string length [http::data $t]]
+        \\close $srv
+        \\set r [list [lsort -unique [lrange $out 0 15]] {*}[lrange $out 16 end]]
+    , "{error {header too large}} ok error ok 300");
 }
 
 test "http: a letter outside ASCII in the path of a URL" {
@@ -882,6 +906,21 @@ test "http: -timeout ends the TLS handshake with a server that never answers (#2
     , "timeout 1 timeout 1 timeout timeout 1");
 }
 
+test "http: a reply with a coding and no body is no error" {
+    try run(
+        \\set h "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n"
+        \\foreach {reply opts} [list "${h}Content-Length: 1234\r\n\r\n" {-validate 1} "${h}Content-Length: 0\r\n\r\n" {} \
+        \\        "HTTP/1.1 304 Not Modified\r\nContent-Encoding: gzip\r\n\r\n" {} "${h}Content-Length: 3\r\n\r\nabc" {}] {
+        \\    set srv [serve $reply]
+        \\    set t [http::geturl $url {*}$opts -command {set ::done}]
+        \\    vwait ::done
+        \\    close $srv
+        \\    lappend out [http::status $t] [http::ncode $t] [lindex [http::error $t] 0]
+        \\}
+        \\set out
+    , "ok 200 {} ok 200 {} ok 304 {} error 200 {data error}");
+}
+
 /// A port of 127.0.0.1 whose queue of connections is full, and nobody
 /// takes one from it. The system drops the next connect with no answer, so
 /// it is as an address that drops each packet, with no network.
@@ -963,4 +1002,46 @@ test "http: -timeout ends a connect that gets no answer, and timers run in that 
     });
     defer gpa.free(script);
     try run(script, "timeout 1 timeout 1 timeout 1 timeout 1 2 1 {ZTCL TLS TIMEOUT} {couldn't open socket: the connection timed out after 200 ms} 1 0 timeout timeout");
+}
+
+test "http: -timeout ends a reply that comes with no pause" {
+    // The client never reads all the chunks that wait, so the read loop
+    // does not come back to the event loop, and the timer cannot run.
+    for (versions) |version| {
+        var f: testkit.Flood = .{ .head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", .part = "1\r\nx\r\n" };
+        const port = try f.start();
+        defer f.stop();
+        var buf: [512]u8 = undefined;
+        try runIn(version, try std.fmt.bufPrint(&buf,
+            \\set t0 [clock milliseconds]
+            \\set t [http::geturl http://127.0.0.1:{d}/ -timeout 300 -command {{set ::done}}]
+            \\vwait ::done
+            \\list [http::status $t] [expr {{[clock milliseconds] - $t0 < 4000}}]
+        , .{port}), "timeout 1");
+    }
+}
+
+test "http: openLimit ends the TLS handshake, with -timeout and without" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    try run(
+        \\# The system completes the connect, and no one answers the handshake.
+        \\proc quiet {s a p} {lappend ::keep $s}
+        \\set srv [listen quiet]
+        \\set url [string map {http: https:} $url]
+        \\set t0 [clock milliseconds]
+        \\set http::openLimit 100
+        \\foreach o {{} {-command {set ::done}} {-timeout 60000}} {
+        \\    set t [http::geturl $url {*}$o]
+        \\    if {[http::status $t] eq ""} {vwait ::done}
+        \\    lappend out [http::status $t]
+        \\    http::cleanup $t
+        \\}
+        \\# The -timeout is the limit when it is less.
+        \\set http::openLimit 60000
+        \\set t [http::geturl $url -timeout 100]
+        \\lappend out [http::status $t]
+        \\http::cleanup $t
+        \\set http::openLimit 0
+        \\lappend out [expr {[clock milliseconds] - $t0 < 10000}]
+    , "timeout timeout timeout timeout 1");
 }

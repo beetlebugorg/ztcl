@@ -10,7 +10,8 @@
 //! coroutine runs, so the parser and `expr` have room below the check.
 //! The stacks come from the arena, so the memory limit counts them.
 //!
-//! The switch exists for x86-64 Linux, arm64 macOS, and x86-64 Windows.
+//! The switch exists for Linux and macOS on x86-64 and arm64, and for
+//! x86-64 Windows.
 //! On other targets, including WebAssembly, `coroutine` gives an error.
 //!
 //! On Windows, the thread block names the bounds of the current stack,
@@ -37,7 +38,7 @@ const Cmd = interp.Cmd;
 const Error = interp.Error;
 
 const on_arm = builtin.cpu.arch == .aarch64 and (builtin.os.tag == .macos or builtin.os.tag == .linux);
-const on_x86 = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+const on_x86 = builtin.cpu.arch == .x86_64 and (builtin.os.tag == .macos or builtin.os.tag == .linux);
 const on_win = builtin.cpu.arch == .x86_64 and builtin.os.tag == .windows;
 pub const supported = on_arm or on_x86 or on_win;
 

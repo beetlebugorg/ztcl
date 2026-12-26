@@ -123,7 +123,7 @@ fn cEnv(it: *Interp, name: []const u8) Error!?[]const u8 {
 /// holds the `NAME=VALUE` strings of the process, with a NUL after each.
 fn linuxEnv(it: *Interp, name: []const u8) Error!?[]const u8 {
     if (comptime builtin.link_libc) return cEnv(it, name);
-    const fd = std.os.linux.open("/proc/self/environ", .{ .ACCMODE = .RDONLY }, 0);
+    const fd = @import("linux_calls.zig").open("/proc/self/environ", .{ .ACCMODE = .RDONLY }, 0);
     if (std.os.linux.errno(fd) != .SUCCESS) return null;
     defer _ = std.os.linux.close(@intCast(fd));
     var text: std.ArrayList(u8) = .empty;

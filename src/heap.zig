@@ -228,6 +228,7 @@ pub fn recipOf(size: usize) u64 {
 const grow_step: usize = 1 << 20;
 
 pub const Heap = struct {
+    pub const entry_next = 1;
     backing: Allocator,
     /// The owner that runs: its pages are in `cur` and `partial`. Null:
     /// the root, with its pages in `root_lists` while a child runs.
@@ -320,6 +321,11 @@ pub const Heap = struct {
     /// The count of host entries that run in this interpreter tree. Only
     /// the first entry can make the native stack scannable.
     scopes: u32 = 0,
+    /// The frame of the first `interp eval` into this heap from an
+    /// interpreter with another heap, or 0. The frames above it hold no
+    /// value of this heap that has no pin, so its scan of the native stack
+    /// ends here (gc.zig). `entry_next`: the next `evalTopBody` sets it.
+    entry: usize = 0,
     /// True when the stress mode also collects inside an allocation.
     /// This needs a scan of the native stack.
     stress_alloc: bool = false,

@@ -41,7 +41,7 @@ set subs {
     code    {The tools of `ztcl::code` for a coding agent. See [`ztcl::code`](modules/code.md).}
     bench   {Run the bench procs of `*_bench.tcl` files.}
     top     {Show the interpreters and the threads of a program that runs with `--observe`. See [Observe a running program](observe.md).}
-    doc     {Print the synopsis, the subcommands, and the options of a command.}
+    doc     {Print the page of a command, a subcommand, or a module.}
     env     {Print the settings of the host and of the build.}
     bug     {Start a bug report with the output of `ztcl env`.}
     version {Print the version, the Tcl release, the target, and the build mode.}

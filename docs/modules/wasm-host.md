@@ -84,7 +84,7 @@ The options of the grant of `vm`:
 | `-snapshots DIR` | The folder of `snapshot` and `restore`. A name is letters, digits, `.`, `_`, and `-`, so it stays in the folder. With no folder, the two give `denied`. | none |
 | `-max-bytes N` | The most bytes of `stdin` and of a list of words. | 67,108,864 |
 
-The imports call `ztcl::vm` in the interpreter of the host. So a guest of a module counts toward the limits of `Interp.vm_host` (the count of guests, the CPUs, and the memory) with the guests of the host script, and a path of `-fixed` follows the root folder of `file`. An error code of `ztcl::vm` gives a code of the family: `ZTCL VM UNAVAILABLE` gives `unavailable`, `ZTCL VM LIMIT` gives `limit`, `ZTCL VM TIMEOUT` gives `timeout`, and `ZTCL VM STATE` gives `state`. On a host with no hypervisor for `ztcl::vm`, `create` gives `unavailable`, and `last_error` has the text of `ztcl::vm`.
+The imports call `ztcl::vm` in the interpreter of the host. So a guest of a module counts toward the limits of `Interp.hosts.vm` (the count of guests, the CPUs, and the memory) with the guests of the host script, and a path of `-fixed` follows the root folder of `file`. An error code of `ztcl::vm` gives a code of the family: `ZTCL VM UNAVAILABLE` gives `unavailable`, `ZTCL VM LIMIT` gives `limit`, `ZTCL VM TIMEOUT` gives `timeout`, and `ZTCL VM STATE` gives `state`. On a host with no hypervisor for `ztcl::vm`, `create` gives `unavailable`, and `last_error` has the text of `ztcl::vm`.
 
 ### A wait in exec
 

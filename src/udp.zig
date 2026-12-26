@@ -393,6 +393,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         bind.port = my_port;
     }
     if (countOpen(it) >= max_channels) return it.failCode("ZTCL LIMIT SOCKETS", "couldn't open socket: an interpreter has at most {d} UDP sockets", .{max_channels});
+    try @import("chanlimit.zig").room(it, 1, "couldn't open socket", .{});
     const fd = switch (sys.udpOpen(bind, reuse)) {
         .fd => |x| x,
         .err => |f| return sock.sysError(it, f, "couldn't open socket: "),

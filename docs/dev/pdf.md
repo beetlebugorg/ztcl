@@ -69,7 +69,7 @@ A tagged PDF has a structure tree: headings, paragraphs, lists, tables, figures 
 
 - Writing: `ztcl::pdf` gets a structure tree, marked content, alternate text, the language, and the role map. `ztcl::typeset` tags each heading, paragraph, list, table, figure, link, and note, and the canvas export tags a canvas as a figure with alternate text. The output follows PDF/UA-2 and passes the checks of the Matterhorn Protocol that a program can test.
 - Reading: the structure tree gives the reading order of the text for extraction, and the viewer of ztk gives a screen reader the tree as the accessibility tree of the page (the a11y layer of ztk, ztk#320).
-- PDF/A: PDF/A-2b (ztcl#1560), then PDF/A-2a and PDF/A-4 with the tags.
+- PDF/A: PDF/A-2a and PDF/A-4 with the tags. PDF/A-2b is done (ztcl#1560, `src/pdf/pdfa.zig`).
 
 ## The Tcl API
 

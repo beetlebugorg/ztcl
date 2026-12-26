@@ -27,8 +27,10 @@
 //! builds the project of `ztcl.project` (runcmd.zig reads it): `main` is
 //! the script, each path of `files` and `data` is an `--embed`, `allow`
 //! and `tcl` are the defaults of `--allow` and `--tcl`, and the program
-//! is `build/NAME` (`build/NAME.exe` for Windows). So the program has the
-//! files that `ztcl run` gives the same script.
+//! is `build/NAME` (`build/NAME.exe` for Windows). The keys `net`,
+//! `limits`, `exec_timeout`, and `exec_env` go into the manifest of the
+//! program. So the program has the files and the settings that `ztcl run`
+//! gives the same script.
 //!
 //! `--aot` adds the tier 1 machine code of the procs of the scripts, and
 //! of the embedded files with the extension .tcl, to the code region of
@@ -38,6 +40,9 @@
 //! --jit-layout`, or from the file of `--aot-layout` (the record in
 //! hex). With `--aot` the JIT is off for the other code of the program,
 //! so the program maps no executable memory.
+//!
+//! `ztcl version -m FILE` prints the manifest of a program that this
+//! command made (`versionCmd`).
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -116,7 +121,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             nat.limits = if (nat.limits.len == 0) try std.fmt.allocPrint(a, "{s} {s}", .{ arg, args[i] }) else try std.fmt.allocPrint(a, "{s} {s} {s}", .{ nat.limits, arg, args[i] });
         } else if (std.mem.eql(u8, arg, "--tensor-threads") and has_value) {
             i += 1;
-            nat.tensor_threads = tensorThreads(args[i]) orelse {
+            nat.tensor_threads = runcmd.tensorThreads(args[i]) orelse {
                 try out.print("ztcl build: --tensor-threads needs a number of 1 or more: \"{s}\"\n", .{args[i]});
                 return 1;
             };
@@ -191,39 +196,26 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                 try out.writeAll("ztcl build: ztcl.project has no key main\n");
                 return 2;
             };
-            if (proj.requires.len > 0 or proj.net != null) {
-                try out.writeAll("ztcl build: ztcl build does not yet apply the keys requires and net\n");
+            if (proj.requires.len > 0) {
+                try out.writeAll("ztcl build: ztcl build does not yet apply the key requires\n");
                 return 2;
             }
-            // The limits of the threads go into the program, as the
-            // limit flags of the command line do. A flag of the command
-            // line comes after them, so it wins.
-            var from_project: std.ArrayList(u8) = .empty;
-            for (proj.limits) |l| {
-                if (std.mem.eql(u8, l.key, project.tensor_threads_key)) {
-                    const n = tensorThreads(l.value) orelse {
-                        try out.print("ztcl build: tensor-threads of limits in ztcl.project needs a number of 1 or more: \"{s}\"\n", .{l.value});
-                        return 2;
-                    };
-                    // A flag of the command line wins.
-                    if (nat.tensor_threads == 0) nat.tensor_threads = n;
-                    continue;
-                }
-                if (!project.isThreadLimit(l.key)) {
-                    try out.print("ztcl build: ztcl build does not yet apply the key {s} of limits: only the limits of the threads\n", .{l.key});
+            // The network policy, the limits of the threads, and the
+            // settings of exec go into the program (ztcl#1370). A limit
+            // flag of the command line comes after the limits of the
+            // project, so it wins.
+            const set = switch (try runcmd.settingsOf(a, "ztcl build", proj)) {
+                .ok => |v| v,
+                .err => |m| {
+                    try out.print("ztcl build: {s}\n", .{m});
                     return 2;
-                }
-                if (from_project.items.len > 0) try from_project.append(a, ' ');
-                try from_project.print(a, "--{s} {s}", .{ l.key, l.value });
-            }
-            if (from_project.items.len > 0) {
-                var check: tcl.limitflags.Limits = .{};
-                tcl.limitflags.parseText(&check, from_project.items) catch {
-                    try out.print("ztcl build: a bad value in limits of ztcl.project: \"{s}\"\n", .{from_project.items});
-                    return 2;
-                };
-                nat.limits = if (nat.limits.len == 0) from_project.items else try std.fmt.allocPrint(a, "{s} {s}", .{ from_project.items, nat.limits });
-            }
+                },
+            };
+            nat.net = set.net;
+            nat.exec_timeout = set.exec_timeout;
+            nat.exec_env = set.exec_env;
+            if (nat.tensor_threads == 0) nat.tensor_threads = set.tensor_threads;
+            if (set.limits.len > 0) nat.limits = if (nat.limits.len == 0) set.limits else try std.fmt.allocPrint(a, "{s} {s}", .{ set.limits, nat.limits });
             // The commands in Rust and Go of the project (ztcl#2379):
             // their modules and the script that loads them come first.
             const exts = try tcl.extensions.plan(io, a, cwd0, proj);
@@ -240,7 +232,6 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             try scripts.append(a, main);
             for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);
             if (nat.allow.len == 0) nat.allow = try project.joinCapabilities(a, proj.allow);
-            if (proj.exec_env) |names| nat.exec_env = try std.mem.join(a, " ", names);
             if (nat.read_only.len == 0 and nat.write.len == 0 and (proj.read_only.len > 0 or proj.write.len > 0)) {
                 // A relative folder is below the folder of the project
                 // at the time of the build.
@@ -292,7 +283,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     try entries.appendSlice(a, ext_entries);
     for (scripts.items) |path| {
         const data = cwd.readFileAlloc(io, path, a, .limited(64 << 20)) catch |e| {
-            try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e) });
+            try runcmd.pathError(out, "ztcl build", path, e);
             return 1;
         };
         const name = try clean(a, path) orelse std.fs.path.basename(path);
@@ -300,20 +291,20 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     }
     for (embeds.items) |path| {
         const name = try clean(a, path) orelse {
-            try out.print("ztcl build: {s}: use a relative path with no \"..\"\n", .{path});
+            try out.print("ztcl build: {s}: use a relative path with no \"..\"\n", .{try tcl.scriptallow.cleaned(a, path)});
             return 1;
         };
         var dir = cwd.openDir(io, path, .{ .iterate = true }) catch |e| switch (e) {
             error.NotDir => {
                 const data = cwd.readFileAlloc(io, path, a, .limited(64 << 20)) catch |e2| {
-                    try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e2) });
+                    try runcmd.pathError(out, "ztcl build", path, e2);
                     return 1;
                 };
                 try entries.append(a, .{ .kind = .file, .name = name, .data = data });
                 continue;
             },
             else => {
-                try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e) });
+                try runcmd.pathError(out, "ztcl build", path, e);
                 return 1;
             },
         };
@@ -330,7 +321,13 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
         for (files.items) |rel| {
             const data = try dir.readFileAlloc(io, rel, a, .limited(64 << 20));
             const full = if (name.len == 0) rel else try std.fmt.allocPrint(a, "{s}/{s}", .{ name, rel });
-            try entries.append(a, .{ .kind = .file, .name = (try clean(a, full)).?, .data = data });
+            // `clean` takes no name with a colon. Windows has no such
+            // file name, and Linux and macOS have.
+            const entry_name = try clean(a, full) orelse {
+                try out.print("ztcl build: {s}: the name of a file of a program has no \":\"\n", .{try tcl.scriptallow.cleaned(a, full)});
+                return 1;
+            };
+            try entries.append(a, .{ .kind = .file, .name = entry_name, .data = data });
         }
     }
 
@@ -369,6 +366,34 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
         return 1;
     };
     try out.print("{s}: {d} bytes ({s}: {d} bytes, bundle: {d} bytes)\n", .{ output.?, module.len, std.fs.path.basename(base_path_s), base_final.len, payload.len });
+    return 0;
+}
+
+/// `ztcl version -m FILE`: writes the manifest of the program FILE to
+/// `out` (`buildnative.describeProgram`), or the reason that the file
+/// has none. `words` are the words after `version`. Gives the exit
+/// status: 64 for other words, with the usage. `a` is an arena.
+pub fn versionCmd(io: Io, a: std.mem.Allocator, words: []const [:0]const u8, out: *Io.Writer) !u8 {
+    if (words.len != 2 or !std.mem.eql(u8, words[0], "-m")) {
+        try out.writeAll("usage: ztcl version ?-m FILE?\n");
+        return 64;
+    }
+    const path: []const u8 = words[1];
+    // At most 4 GiB, or the largest size of a 32-bit target.
+    const bin = Io.Dir.cwd().readFileAlloc(io, path, a, .limited(std.math.cast(usize, 4 << 30) orelse std.math.maxInt(usize))) catch |e| {
+        try out.print("{s}: cannot read the file: {s}\n", .{ path, @errorName(e) });
+        return 1;
+    };
+    const text = tcl.buildnative.describeProgram(a, bin) catch |e| {
+        const why = switch (e) {
+            error.NotProgram => "the file is not a program of ztcl build",
+            error.BadPayload => "the payload of the program has no manifest that ztcl reads",
+            error.OutOfMemory => "out of memory",
+        };
+        try out.print("{s}: {s}\n", .{ path, why });
+        return 1;
+    };
+    try out.print("{s}: a program of ztcl build\n{s}", .{ path, text });
     return 0;
 }
 
@@ -473,16 +498,11 @@ const Native = struct {
     limits: []const u8 = "",
     /// `--tensor-threads N` or the key `tensor-threads` of `limits`.
     tensor_threads: u32 = 0,
-    /// The key `exec_env` of a project (`Manifest.exec_env`).
-    exec_env: ?[]const u8 = null,
+    /// The keys `net`, `exec_timeout`, and `exec_env` of a project.
+    net: []const u8 = "",
+    exec_timeout: u32 = 0,
+    exec_env: ?[]const []const u8 = null,
 };
-
-/// The count of `--tensor-threads` or of the key of a project: a number
-/// of 1 or more, or null.
-fn tensorThreads(text: []const u8) ?u32 {
-    const n = std.fmt.parseInt(u32, text, 10) catch return null;
-    return if (n >= 1) n else null;
-}
 
 /// The zip archive of the entries and the manifest. Gives null after a
 /// message.
@@ -494,10 +514,16 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
             try out.print("ztcl build: {s} is in the input twice\n", .{e.name});
             return null;
         };
+        // A second file with the name of the manifest gives a program
+        // that cannot start.
+        if (std.mem.eql(u8, e.name, bn.manifest_name)) {
+            try out.writeAll("ztcl build: " ++ bn.taken_name ++ "\n");
+            return null;
+        }
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads, .exec_env = nat.exec_env };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits, .tensor_threads = nat.tensor_threads, .net = nat.net, .exec_timeout = nat.exec_timeout, .exec_env = nat.exec_env };
     try zips.append(a, .{ .name = bn.manifest_name, .data = manifest.write(a) catch |e| switch (e) {
         error.BadName => {
             try out.writeAll("ztcl build: the name of a script, a folder, or a setting of the program has a line end or a NUL\n");
@@ -508,6 +534,16 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});
         return null;
+    };
+    // The program reads the payload with `zipread.zig`. A payload that
+    // the reader does not take gives a program that cannot start, so the
+    // build stops here.
+    _ = tcl.zipread.Archive.parse(a, payload) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            try out.print("ztcl build: the payload: {s}: the program cannot read it\n", .{@errorName(e)});
+            return null;
+        },
     };
     return payload;
 }

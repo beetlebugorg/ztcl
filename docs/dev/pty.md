@@ -14,8 +14,8 @@ close $t
 ```
 
 - `spawn` gives a channel. It is readable and writable, and its translation is binary. `fileevent` and `fconfigure -blocking 0` work on it as on a pipe.
-- The program runs directly from its argument list. There is no shell. The first word goes through the same path resolution and the same allowlist check as `exec` (`Interp.exec_host`): the `PATH` of `env`, `allow`, and `allow_root`.
-- The environment is `exec_host.env`, then the pairs of `-env`. `TERM=xterm-256color` is added when no entry sets `TERM`.
+- The program runs directly from its argument list. There is no shell. The first word goes through the same path resolution and the same allowlist check as `exec` (`Interp.hosts.exec`): the `PATH` of `env`, `allow`, and `allow_root`.
+- The environment is `hosts.exec.env`, then the pairs of `-env`. `TERM=xterm-256color` is added when no entry sets `TERM`.
 - The size is 80 by 24 unless `-size` gives it.
 - The working folder is the current folder of `file`, as for `exec`. `-cwd` names a folder below the root folder, and it needs the `file` capability.
 - `resize` sets the window size of the PTY. The kernel sends SIGWINCH to the foreground process group.
@@ -30,7 +30,7 @@ When the program ends and its last descriptor of the PTY closes, a read gives th
 
 WARNING: a program on a PTY is outside the root folder and outside each limit of the interpreter, as with `exec`. It has the full power of the user. It is not sandboxed.
 
-The process tree uses the same code as `exec`: the cgroup on Linux when the embedder can make one, the process group otherwise. `abandonAll` and `timeout_ms` of `exec_host` apply to a PTY process too.
+The process tree uses the same code as `exec`: the cgroup on Linux when the embedder can make one, the process group otherwise. `abandonAll` and `timeout_ms` of `hosts.exec` apply to a PTY process too.
 
 ## Platforms
 
@@ -62,7 +62,7 @@ The tests use `/bin/sh` and small programs from the standard system (`stty`, `ca
 5. `fileevent readable` fires for the output of the program, and `vwait` ends.
 6. `status` gives `{exit 3}` after `sh -c {exit 3}`, and `{signal KILL}` after `kill $t KILL`.
 7. `close` of a channel with `sh -c {trap {} HUP; sleep 30}` returns in less than 2 s, and no process of the tree runs after it.
-8. The allowlist of `exec_host` stops a program that it does not list, before a process starts.
+8. The allowlist of `hosts.exec` stops a program that it does not list, before a process starts.
 9. On a platform with `exec` and no PTY: `spawn` gives the error `ZTCL PTY UNAVAILABLE`.
 
 ## Steps

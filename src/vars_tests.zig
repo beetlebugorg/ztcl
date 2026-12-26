@@ -253,6 +253,40 @@ test "an unset global variable leaves no entry, unless a link or a declaration n
     )));
 }
 
+test "an unset through a link, and of an array with a link to an element, leaves no entry (ztcl#2627)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval(
+        \\proc up {n} { upvar #0 $n d; set d(x) 1; unset d }
+        \\proc gl {n} { global $n; set ${n}(x) 1; unset $n }
+        \\proc sc {n} { upvar #0 $n d; set d 1; unset d }
+        \\proc el {n} { upvar #0 ${n}(x) e; set e 1; unset ::$n }
+        \\proc en {n} { upvar #0 ${n}(x) e; set e 1 }
+        \\namespace eval ::t { variable declared }
+        \\up w1; gl w2; sc w3; el w4; en w5; unset w5
+    );
+    const before = it.global.vars.items.len;
+    // Each kind leaves up to half of the entries until the next sweep.
+    _ = try it.eval(
+        \\foreach p {up gl sc el} { for {set i 0} {$i < 400} {incr i} { $p ::t::$p$i } }
+        \\for {set i 0} {$i < 400} {incr i} { en ::t::en$i; unset ::t::en$i }
+    );
+    try std.testing.expect(it.global.vars.items.len < before + 2 * 128);
+    // A link that lives keeps its variable through a sweep, and so does a
+    // declaration.
+    try std.testing.expectEqualStrings("7 7 1 {} 0", try it.str(try it.eval(
+        \\proc live {} {
+        \\    upvar #0 ::t::kept k ::t::arr(x) e
+        \\    set k 1; set e 1; unset k
+        \\    for {set i 0} {$i < 2000} {incr i} { up ::t::z$i }
+        \\    set k 7; set e 7
+        \\    list [set ::t::kept] [set ::t::arr(x)]
+        \\}
+        \\list {*}[live] [llength [info vars ::t::declared]] [info vars ::t::z*] [info exists ::t::declared]
+    )));
+}
+
 test "an unset of a traced array kills the links to its elements (#2383)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

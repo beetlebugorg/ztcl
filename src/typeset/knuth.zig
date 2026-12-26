@@ -21,6 +21,20 @@
 //! pass with `emergency` stretch, which gives each line more stretch
 //! (TeX has the same idea as \emergencystretch).
 //!
+//! Microtypography is part of the breaks, not a step after them. A box
+//! can have a stretch and a shrink: font expansion, where the letters
+//! of a line get a little wider or narrower with the spaces. The sums
+//! of a line count them as glue up to a ratio of 1. The letters get no
+//! wider than their stretch, so past a ratio of 1 only the spaces grow,
+//! and the ratio is that of the spaces (`stretchRatio`). An item can also protrude into the
+//! margin: `protrude` is the width of the end of a box (or of the hyphen
+//! of a penalty) that goes past the right edge when a line ends there,
+//! and `protrude_left` the width of the start of a box that goes past
+//! the left edge when a line starts with it. A line with a protrusion
+//! has that much more room. This follows the description of Hàn Thế
+//! Thành ("Micro-typographic extensions to the TeX typesetting system",
+//! 2000), in our own form.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -35,7 +49,43 @@ pub const Item = struct {
     shrink: f32 = 0,
     penalty: f32 = 0,
     flagged: bool = false,
+    /// The width past the right edge when a line ends after this box,
+    /// or with the hyphen of this penalty.
+    protrude: f32 = 0,
+    /// The width past the left edge when a line starts with this box.
+    protrude_left: f32 = 0,
 };
+
+/// The width that a line ending at break `b` puts into the right margin.
+pub fn protrudeRight(items: []const Item, b: usize) f32 {
+    const it = items[b];
+    if (it.kind == .penalty and it.width > 0) return it.protrude;
+    if (b > 0 and items[b - 1].kind == .box) return items[b - 1].protrude;
+    return 0;
+}
+
+/// The width that a line starting at item `from` puts into the left
+/// margin: the `protrude_left` of its first box, after the glue and
+/// penalties at its start.
+pub fn protrudeLeft(items: []const Item, from: usize) f32 {
+    var i = from;
+    while (i < items.len) : (i += 1) switch (items[i].kind) {
+        .box => return items[i].protrude_left,
+        .penalty => if (items[i].penalty <= -inf_penalty) return 0,
+        .glue => {},
+    };
+    return 0;
+}
+
+/// The ratio of a line that is `short` narrower than its width.
+/// `box_y` is the stretch of its boxes and `glue_y` that of its spaces.
+/// Up to 1, both stretch by the ratio. Past 1, the boxes stay at their
+/// full stretch, and the ratio is the part of its stretch that each
+/// space needs for the rest. With no stretch left the ratio is 10000.
+pub fn stretchRatio(short: f32, box_y: f32, glue_y: f32) f32 {
+    if (short <= box_y + glue_y) return if (short > 0) short / (box_y + glue_y) else 0;
+    return if (glue_y > 0) (short - box_y) / glue_y else 10000;
+}
 
 pub const Params = struct {
     /// The most badness of a line: 100 |r|^3 for the ratio r.
@@ -61,6 +111,8 @@ const Node = struct {
     fitness: u2,
     width: f32,
     stretch: f32,
+    /// The part of the stretch that is in boxes.
+    box_stretch: f32,
     shrink: f32,
     demerits: f64,
     prev: ?u32,
@@ -68,6 +120,8 @@ const Node = struct {
     /// The node of the break before this one, for the result.
     link: ?u32,
     ratio: f32,
+    /// The protrusion into the left margin of the line after this break.
+    left: f32 = 0,
 };
 
 pub const Error = error{ OutOfMemory, TooMuchWork };
@@ -78,10 +132,11 @@ pub const Error = error{ OutOfMemory, TooMuchWork };
 pub fn breakLines(gpa: std.mem.Allocator, items: []const Item, widths: []const f32, p: Params, steps: *usize) Error!?[]Break {
     var nodes: std.ArrayList(Node) = .empty;
     defer nodes.deinit(gpa);
-    try nodes.append(gpa, .{ .pos = 0, .line = 0, .fitness = 1, .width = 0, .stretch = 0, .shrink = 0, .demerits = 0, .prev = null, .next = null, .link = null, .ratio = 0 });
+    try nodes.append(gpa, .{ .pos = 0, .line = 0, .fitness = 1, .width = 0, .stretch = 0, .box_stretch = 0, .shrink = 0, .demerits = 0, .prev = null, .next = null, .link = null, .ratio = 0, .left = protrudeLeft(items, 0) });
     var head: ?u32 = 0;
     var sum_w: f32 = 0;
     var sum_y: f32 = 0;
+    var sum_box: f32 = 0;
     var sum_z: f32 = 0;
 
     for (items, 0..) |it, b| {
@@ -91,11 +146,16 @@ pub fn breakLines(gpa: std.mem.Allocator, items: []const Item, widths: []const f
             .penalty => it.penalty < inf_penalty,
         };
         if (can_break) {
-            try tryBreak(gpa, &nodes, &head, items, b, widths, p, sum_w, sum_y, sum_z, steps);
+            try tryBreak(gpa, &nodes, &head, items, b, widths, p, sum_w, sum_y, sum_box, sum_z, steps);
             if (head == null) return null;
         }
         switch (it.kind) {
-            .box => sum_w += it.width,
+            .box => {
+                sum_w += it.width;
+                sum_y += it.stretch;
+                sum_box += it.stretch;
+                sum_z += it.shrink;
+            },
             .glue => {
                 sum_w += it.width;
                 sum_y += it.stretch;
@@ -128,12 +188,14 @@ pub fn breakLines(gpa: std.mem.Allocator, items: []const Item, widths: []const f
     return out;
 }
 
-fn tryBreak(gpa: std.mem.Allocator, nodes: *std.ArrayList(Node), head: *?u32, items: []const Item, b: usize, widths: []const f32, p: Params, sum_w: f32, sum_y: f32, sum_z: f32, steps: *usize) Error!void {
+fn tryBreak(gpa: std.mem.Allocator, nodes: *std.ArrayList(Node), head: *?u32, items: []const Item, b: usize, widths: []const f32, p: Params, sum_w: f32, sum_y: f32, sum_box: f32, sum_z: f32, steps: *usize) Error!void {
     const it = items[b];
     const pen: f32 = if (it.kind == .penalty) it.penalty else 0;
     const forced = it.kind == .penalty and pen <= -inf_penalty;
     const flagged = it.kind == .penalty and it.flagged;
-    const extra: f32 = if (it.kind == .penalty) it.width else 0;
+    // The hyphen counts, and the protrusion into the right margin gives
+    // room.
+    const extra: f32 = (if (it.kind == .penalty) it.width else 0) - protrudeRight(items, b);
 
     var best_d: [4]f64 = @splat(std.math.inf(f64));
     var best_node: [4]?u32 = @splat(null);
@@ -149,11 +211,12 @@ fn tryBreak(gpa: std.mem.Allocator, nodes: *std.ArrayList(Node), head: *?u32, it
         const node = nodes.items[a];
         const next = node.next;
         const line_w = widths[@min(node.line, widths.len - 1)];
-        const len = sum_w - node.width + extra;
+        const len = sum_w - node.width + extra - node.left;
         var ratio: f32 = 0;
         if (len < line_w) {
-            const y = sum_y - node.stretch + p.emergency;
-            ratio = if (y > 0) (line_w - len) / y else 10000;
+            const box_y = sum_box - node.box_stretch;
+            const glue_y = sum_y - node.stretch - box_y + p.emergency;
+            ratio = stretchRatio(line_w - len, box_y, glue_y);
         } else if (len > line_w) {
             const z = sum_z - node.shrink;
             ratio = if (z > 0) (line_w - len) / z else -10000;
@@ -187,10 +250,14 @@ fn tryBreak(gpa: std.mem.Allocator, nodes: *std.ArrayList(Node), head: *?u32, it
     var y = sum_y;
     var z = sum_z;
     var i = b;
+    var left: f32 = 0;
     while (i < items.len) : (i += 1) {
         const x = items[i];
         switch (x.kind) {
-            .box => break,
+            .box => {
+                left = x.protrude_left;
+                break;
+            },
             .glue => {
                 w += x.width;
                 y += x.stretch;
@@ -203,7 +270,7 @@ fn tryBreak(gpa: std.mem.Allocator, nodes: *std.ArrayList(Node), head: *?u32, it
         const bn = best_node[f] orelse continue;
         if (best_d[f] > min_d + p.fitness_demerits) continue;
         const id: u32 = @intCast(nodes.items.len);
-        try nodes.append(gpa, .{ .pos = b, .line = best_line[f], .fitness = @intCast(f), .width = w, .stretch = y, .shrink = z, .demerits = best_d[f], .prev = null, .next = head.*, .link = bn, .ratio = best_ratio[f] });
+        try nodes.append(gpa, .{ .pos = b, .line = best_line[f], .fitness = @intCast(f), .width = w, .stretch = y, .box_stretch = sum_box, .shrink = z, .demerits = best_d[f], .prev = null, .next = head.*, .link = bn, .ratio = best_ratio[f], .left = left });
         head.* = id;
     }
 }
@@ -222,4 +289,78 @@ test "knuth: a forced end gives one line" {
     defer gpa.free(br);
     try std.testing.expectEqual(@as(usize, 1), br.len);
     try std.testing.expectEqual(@as(usize, 4), br[0].pos);
+}
+
+test "knuth: margin kerning gives a line room" {
+    const gpa = std.testing.allocator;
+    // Two boxes of 50 and a space with no shrink: 103 does not fit 102,
+    // unless the period at the end goes 1.5 into the margin.
+    var items = [_]Item{
+        .{ .kind = .box, .width = 50 },
+        .{ .kind = .glue, .width = 3, .stretch = 2 },
+        .{ .kind = .box, .width = 50 },
+        .{ .kind = .penalty, .penalty = -inf_penalty },
+    };
+    var steps: usize = 0;
+    try std.testing.expect((try breakLines(gpa, &items, &.{102}, .{}, &steps)) == null);
+    items[2].protrude = 1.5;
+    const br = (try breakLines(gpa, &items, &.{102}, .{}, &steps)).?;
+    defer gpa.free(br);
+    try std.testing.expectEqual(@as(usize, 1), br.len);
+    try std.testing.expectEqual(@as(f32, 1.5), protrudeRight(&items, 3));
+}
+
+test "knuth: the stretch of a box counts in the ratio" {
+    const gpa = std.testing.allocator;
+    // A line of 100 with 2 of space stretch: 110 needs a ratio of 5 with
+    // the glue alone, and 10 / (2 + 8) = 1 with font expansion.
+    var items = [_]Item{
+        .{ .kind = .box, .width = 47 },
+        .{ .kind = .glue, .width = 6, .stretch = 2 },
+        .{ .kind = .box, .width = 47 },
+        .{ .kind = .penalty, .penalty = -inf_penalty },
+    };
+    var steps: usize = 0;
+    try std.testing.expect((try breakLines(gpa, &items, &.{110}, .{}, &steps)) == null);
+    items[0].stretch = 4;
+    items[2].stretch = 4;
+    const br = (try breakLines(gpa, &items, &.{110}, .{}, &steps)).?;
+    defer gpa.free(br);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), br[0].ratio, 0.001);
+}
+
+test "knuth: a quote at the start of a line goes into the left margin" {
+    const gpa = std.testing.allocator;
+    // The second line starts with a box whose quote goes 2 into the
+    // margin, so 52 fits in 50.
+    var items = [_]Item{
+        .{ .kind = .box, .width = 50 },
+        .{ .kind = .penalty, .penalty = -inf_penalty },
+        .{ .kind = .box, .width = 52, .protrude_left = 2 },
+        .{ .kind = .penalty, .penalty = -inf_penalty },
+    };
+    var steps: usize = 0;
+    const br = (try breakLines(gpa, &items, &.{50}, .{}, &steps)).?;
+    defer gpa.free(br);
+    try std.testing.expectEqual(@as(usize, 2), br.len);
+    try std.testing.expectEqual(@as(f32, 0), br[1].ratio);
+    try std.testing.expectEqual(@as(f32, 2), protrudeLeft(&items, 2));
+}
+
+test "knuth: past a ratio of 1 only the spaces stretch" {
+    const gpa = std.testing.allocator;
+    // The line is 16 short: the boxes give 4 and the space 12, which is
+    // 6 times its stretch of 2. At a ratio of 1 the two forms are equal.
+    const items = [_]Item{
+        .{ .kind = .box, .width = 47, .stretch = 2 },
+        .{ .kind = .glue, .width = 6, .stretch = 2 },
+        .{ .kind = .box, .width = 47, .stretch = 2 },
+        .{ .kind = .penalty, .penalty = -inf_penalty },
+    };
+    var steps: usize = 0;
+    const br = (try breakLines(gpa, &items, &.{116}, .{ .tolerance = 100_000 }, &steps)).?;
+    defer gpa.free(br);
+    try std.testing.expectApproxEqAbs(@as(f32, 6), br[0].ratio, 0.001);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), stretchRatio(6, 4, 2), 0.001);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), stretchRatio(3, 4, 2), 0.001);
 }

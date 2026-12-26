@@ -610,3 +610,19 @@ test "a delete trace finds its command by name unless its namespace runs (#2383)
     ));
     try std.testing.expectEqualStrings("::foo::bar {}", got);
 }
+
+test "trace info gives the command as text (#2647)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A C program gets a string object, not the list of the script.
+    for ([_][]const u8{
+        "trace add variable v read [list a {b c}]; lindex [trace info variable v] 0 1",
+        "proc p {} {}; trace add execution p enter [list a {b c}]; lindex [trace info execution p] 0 1",
+        "trace add command p delete [list a {b c}]; lindex [trace info command p] 0 1",
+    }) |s| {
+        const v = try it.eval(s);
+        try std.testing.expect(v == .str);
+        try std.testing.expectEqualStrings("a {b c}", v.str);
+    }
+}

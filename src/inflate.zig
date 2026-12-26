@@ -353,6 +353,9 @@ pub fn inflatePartialFrom(out: []u8, in: []const u8, start: usize) Partial {
     }
 }
 
+/// The result of `inflateResume`.
+pub const Resumed = struct { n: usize, used: usize, err: ?(Error || error{Full}) };
+
 /// The place where a decode of a growing input goes on: the state of
 /// the bits after the last whole block, and the output up to it. The
 /// output before `n` stays in the buffer, so a block that goes on can
@@ -372,7 +375,10 @@ pub const Mark = struct {
 /// next call decodes that block again from its start. `error.TooLong`
 /// leaves `mark` at the block that did not fit: the caller gives a
 /// larger buffer with the same output before `mark.n`.
-pub fn inflateResume(out: []u8, in: []const u8, mark: *Mark) Partial {
+///
+/// The decode also stops with `error.Full` after the first block that
+/// brings the output to `stop` bytes, when more blocks follow.
+pub fn inflateResume(out: []u8, in: []const u8, mark: *Mark, stop: usize) Resumed {
     if (mark.done) return .{ .n = mark.n, .used = mark.pos, .err = null };
     var s: State = .{ .in = in, .out = out, .pos = mark.pos, .bitbuf = mark.bitbuf, .bitcnt = mark.bitcnt, .n = mark.n };
     while (true) {
@@ -386,6 +392,7 @@ pub fn inflateResume(out: []u8, in: []const u8, mark: *Mark) Partial {
         }) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
         mark.* = .{ .pos = s.pos, .bitbuf = s.bitbuf, .bitcnt = s.bitcnt, .n = s.n, .done = last == 1 };
         if (last == 1) return .{ .n = s.n, .used = s.pos, .err = null };
+        if (s.n >= stop) return .{ .n = s.n, .used = s.pos, .err = error.Full };
     }
 }
 
@@ -408,10 +415,10 @@ test "inflateResume: any split of the input gives the output of one decode (#253
     for (0..20) |_| {
         var mark: Mark = .{};
         var have: usize = 0;
-        var got: Partial = undefined;
+        var got: Resumed = undefined;
         while (true) {
             have = @min(z.len, have + 1 + r.int(u16) % 9000);
-            got = inflateResume(out, z[0..have], &mark);
+            got = inflateResume(out, z[0..have], &mark, std.math.maxInt(usize));
             if (got.err) |e| try std.testing.expectEqual(error.Truncated, e) else break;
             try std.testing.expect(got.n >= mark.n);
         }

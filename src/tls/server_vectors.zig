@@ -345,6 +345,28 @@ fn loopback(a: std.mem.Allocator, pem_text: []const u8, suite: record.Suite, ser
         try std.testing.expectEqualStrings("http/1.1", s.protocol().?);
     }
     try std.testing.expectEqualStrings("localhost.test", s.serverName().?);
+    // The client writes no answer to a request for a new key until its next
+    // data, and then one answer for all of them.
+    to_s.clearRetainingCapacity();
+    for (0..100) |_| {
+        var out: [64]u8 = undefined;
+        const p = try s.sealer(&to_c.writer);
+        _ = try c.handleRecord(&to_s.writer, try p.seal(&out, .handshake, &.{ 24, 0, 0, 1, 1 }, 0));
+        p.update();
+    }
+    try std.testing.expectEqual(@as(usize, 0), to_s.written().len);
+    try c.write(&to_s.writer, "pong");
+    var rest: []const u8 = to_s.written();
+    var records: usize = 0;
+    while (rest.len >= 5) : (records += 1) {
+        const n = 5 + @as(usize, std.mem.readInt(u16, rest[3..5], .big));
+        switch (try s.handleRecord(&to_c.writer, try a.dupe(u8, rest[0..n]))) {
+            .data => |d| try std.testing.expectEqualStrings("pong", d),
+            else => try std.testing.expectEqual(@as(usize, 0), records),
+        }
+        rest = rest[n..];
+    }
+    try std.testing.expectEqual(@as(usize, 2), records);
     return c.hrr_group;
 }
 

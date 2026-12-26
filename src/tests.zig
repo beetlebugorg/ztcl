@@ -26,6 +26,7 @@ test {
     _ = @import("uk/pi/net.zig");
     _ = @import("uk/pi/tcp.zig");
     _ = @import("uk/pi/netfd.zig");
+    _ = @import("uk/pi/stages.zig");
     _ = @import("uk/pi/store.zig");
     _ = @import("uk/pi/files.zig");
     _ = @import("uk/pi/wifi.zig");

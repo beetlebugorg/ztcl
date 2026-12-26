@@ -62,8 +62,10 @@ const Args = struct {
     pub fn char(s: Args, k: usize) Error!i64 {
         return try s.it.cInt(s.argv[k]);
     }
+    /// An `int`, or the text of a big integer.
     pub fn intArg(s: Args, k: usize) Error!Value {
-        return expr.intArg(s.it, s.argv[k]);
+        const n = try expr.intArg(s.it, s.argv[k]);
+        return if (n == .big) .{ .str = try s.it.str(n) } else n;
     }
     pub fn low64(s: Args, v: Value) Error!i64 {
         return bigint.low64(s.it, v);

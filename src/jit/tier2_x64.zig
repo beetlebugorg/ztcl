@@ -1781,8 +1781,12 @@ const Emitter = struct {
         if (h + 1 > e.p.back or e.targets[1] or !e.p.seen[1]) return false;
         if (!e.p.noCallAt(e.code, h) or e.needsFix(pc, h) or e.needsFix(h, h + 1)) return false;
         for (e.p.parts) |pt| if (pt.first <= h and h <= pt.last and checkAt(e.code, pt) == h and pt.steps > 0) return false;
-        const y = if (i.op == .jf_vv) e.slotReg(i.b).? else try e.lit(i.b, .rcx);
-        try e.s.aluRR(.cmp, e.slotReg(i.a).?, y);
+        // A place that holds a double has no general register: the plain
+        // code compares it as a double. This compare is one of integers, so
+        // it holds only when both places have such a register.
+        const a = e.slotReg(i.a) orelse return false;
+        const y = if (i.op == .jf_vv) e.slotReg(i.b) orelse return false else try e.lit(i.b, .rcx);
+        try e.s.aluRR(.cmp, a, y);
         try e.s.jcc(compareCond(@fromBackingInt(@intCast(i.x))), e.labels[1]);
         try e.s.jmp(e.labels[0]);
         return true;

@@ -1,0 +1,1 @@
+- **`ztcl::typeset book`**: the text after the box of an aside no longer touches the box: a line of the grid stands between them, and it falls away at the top of a page. The new style key `list_space 1` does the same between a list and the paragraph after it.

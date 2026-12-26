@@ -162,6 +162,14 @@ pub fn cmdLset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return it.setVarResult(name, try lsetRec(it, old, idxs, argv[argv.len - 1]));
 }
 
+/// The list `old` with the element at the indexes of `args` set to the last
+/// word of `args`, as `lset` does for the value of a variable.
+pub fn lsetValue(it: *Interp, old: Value, args: []const Value) Error!Value {
+    var idxs = args[0 .. args.len - 1];
+    if (idxs.len == 1) idxs = try listcmd.indexWords(it, idxs[0]);
+    return lsetRec(it, old, idxs, args[args.len - 1]);
+}
+
 // ---- lsort ----
 
 const Mode = enum { ascii, integer, real, nocase, dictionary, command };
@@ -565,8 +573,8 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const items = try it.list(argv[last]);
     if (has_stride) {
         if (items.len % stride != 0) return it.failCode("TCL OPERATION LSORT BADSTRIDE", "list size must be a multiple of the stride length", .{});
-        // The first index selects the element of the group.
-        if (idx.len > 0) {
+        // The first index selects the element of the group. An empty list has none.
+        if (idx.len > 0 and items.len > 0) {
             const n = try cmds.index(it, idx[0], stride);
             if (n < 0 or n >= stride) return it.failCode("TCL OPERATION LSORT BADINDEX", "when used with \"-stride\", the leading \"-index\" value must be within the group", .{});
         }

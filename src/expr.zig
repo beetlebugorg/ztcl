@@ -358,10 +358,12 @@ const ExprParser = struct {
                         a.constant = .{ .int = 0 -% i };
                         return a;
                     } else if (o == .pos) return a,
-                    .double => |d| if (o == .neg) {
-                        a.constant = .{ .double = -d };
-                        return a;
-                    } else if (o == .pos) return a,
+                    .double => |d| if (!std.math.isNan(d)) {
+                        if (o == .neg) {
+                            a.constant = .{ .double = -d };
+                            return a;
+                        } else if (o == .pos) return a;
+                    },
                     else => {},
                 }
             }
@@ -579,13 +581,24 @@ pub fn truthy(it: *Interp, v: Value) Error!bool {
     };
 }
 
-/// The number of a value: an `int`, a `double`, or big integer text.
+/// True for a number that `numberOf` gives as an integer above 64 bits:
+/// its text, or its binary form.
+pub fn isBig(n: Value) bool {
+    return n == .str or n == .big;
+}
+
+/// The number of a value: an `int`, a `double`, or a big integer.
 /// Null when the value is not a number.
 pub fn numberOf(it: *Interp, v: Value) Error!?Value {
     var cur = v;
     while (cur == .list) {
         if (cur.list.len != 1) return null;
-        cur = cur.list.items()[0];
+        const item = cur.list.items()[0];
+        // Tcl takes the number of the single element only when the
+        // element needs no quoting as a list item: `[list 5]` is `5`,
+        // but `[list { 5}]` is `{ 5}`, which is no number.
+        if (!std.mem.eql(u8, try it.listStr(cur.list), try it.str(item))) return null;
+        cur = item;
     }
     // A byte of 0x80 or more is not part of a number, in the bytes and
     // in their UTF-8 text, so the bytes parse as the text.
@@ -595,7 +608,7 @@ pub fn numberOf(it: *Interp, v: Value) Error!?Value {
         cur = .{ .str = d };
     }
     switch (cur) {
-        .int, .double => return cur,
+        .int, .double, .big => return cur,
         .str => |s| {
             if (value.parseIntStrict(s)) |i| return .{ .int = i };
             if (bigint.isIntegerText(s)) {
@@ -736,11 +749,11 @@ fn operand9(it: *Interp, comptime what: []const u8, text: []const u8, side: Side
     return it.failCode("ARITH DOMAIN {" ++ what ++ "}", "cannot use " ++ what ++ " \"{s}\" as {s}operand of \"{s}\"", .{ text, ordinal(side), op });
 }
 
-/// True for a value that is a list with more than one word, as Tcl 9
-/// checks it for the message of an operand: the text has space between
-/// two words, and it parses as a list.
+/// True for a value that Tcl 9 names a list in the message of an operand:
+/// a list of more than one word, or a text with space between two words
+/// that parses as a list.
 fn isLongList(it: *Interp, v: Value, s: []const u8) Error!bool {
-    if (v == .list) return v.list.len > 1;
+    if (v == .list and v.list.len > 1) return true;
     const t = value.trimSpace(s);
     if (std.mem.indexOfAny(u8, t, " \t\n\r\x0b\x0c") == null) return false;
     _ = value.parseList(it.alloc(), s) catch |e| switch (e) {
@@ -776,6 +789,7 @@ pub fn toF(v: Value) f64 {
         .int => |i| @floatFromInt(i),
         .double => |d| d,
         .str => |s| std.fmt.parseFloat(f64, s) catch std.math.inf(f64),
+        .big => |b| b.toDouble(),
         else => unreachable,
     };
 }
@@ -1032,7 +1046,7 @@ pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
             var order: std.math.Order = undefined;
             if (nx != null and ny != null) {
                 if (nx.? == .int and ny.? == .int) return intOp(it, op, nx.?.int, ny.?.int);
-                if (nx.? == .str or ny.? == .str) {
+                if (isBig(nx.?) or isBig(ny.?)) {
                     order = try bigint.compare(it, nx.?, ny.?) orelse return b2v(op == .ne);
                 } else {
                     order = floatOrder(nx.?, ny.?) orelse return b2v(op == .ne);
@@ -1094,7 +1108,7 @@ fn toEntier(it: *Interp, x: Value) Error!Value {
 /// The order of two numbers, or null when one is NaN.
 fn orderOf(it: *Interp, x: Value, y: Value) Error!?std.math.Order {
     if (x == .int and y == .int) return std.math.order(x.int, y.int);
-    if (x == .str or y == .str) return bigint.compare(it, x, y);
+    if (isBig(x) or isBig(y)) return bigint.compare(it, x, y);
     return floatOrder(x, y);
 }
 
@@ -1429,4 +1443,23 @@ test "rand() takes a seed from the system, and setSeed fixes it (#2116)" {
     try std.testing.expect(a != b);
     // srand sets the seed in both cases.
     try std.testing.expectEqual(@as(f64, 0.2630755762863325), try first(null, "expr {srand(2)}; expr {rand()}"));
+}
+
+test "a one-element list that needs quoting is no number (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("cannot use a list as left operand of \"+\"", try it.str(try it.eval("catch {expr {[list { 5}]+1}} m; set m")));
+    try std.testing.expectEqualStrings("cannot use non-numeric string \"abc\" as left operand of \"+\"", try it.str(try it.eval("catch {expr {[list abc]+1}} m; set m")));
+    // A list whose element needs no quoting is the number of that element.
+    try std.testing.expectEqualStrings("6", try it.str(try it.eval("expr {[list 5]+1}")));
+}
+
+test "unary plus on a NaN literal gives the error of Tcl (ztcl#2599)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("cannot use non-numeric floating-point value \"NaN\" as operand of \"+\"", try it.str(try it.eval("catch {expr {(+(NaN)) ne 1}} m; set m")));
 }

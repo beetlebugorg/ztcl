@@ -266,4 +266,4 @@ The functions `ClockValidDate` and `ClockAssembleJulianDay` of `generic/tclClock
 
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
 
-**How ztcl uses it:** `prelude_script` of `src/oo.zig` has the same procs and error texts, in the 9.1 mode only. The 8.6 mode has none of them.
+**How ztcl uses it:** `script` of `src/oo_prelude.zig` has the same procs and error texts, in the 9.1 mode only. The 8.6 mode has none of them.

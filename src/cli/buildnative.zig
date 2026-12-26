@@ -31,6 +31,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const TclVersion = @import("../interp/interp.zig").TclVersion;
+const sa = @import("scriptallow.zig");
 
 pub const slot_len = 32;
 
@@ -247,6 +248,16 @@ pub fn badValue(text: []const u8) bool {
     return std.mem.indexOfAny(u8, text, "\r\n\x00") != null;
 }
 
+/// The count of `text`, or null: decimal digits only, and a value of 32
+/// bits. Each count of a project file and of a manifest goes through
+/// this function. `std.fmt.parseInt` takes a sign and underscores too,
+/// such as `+5` and `1_000`, which are no counts of these files.
+pub fn countOf(text: []const u8) ?u32 {
+    if (text.len == 0) return null;
+    for (text) |c| if (c < '0' or c > '9') return null;
+    return std.fmt.parseInt(u32, text, 10) catch null;
+}
+
 /// The text of `.ztcl/manifest`: a line `KEY VALUE` for each setting.
 /// Only `script` has more than one line.
 pub const Manifest = struct {
@@ -273,16 +284,29 @@ pub const Manifest = struct {
     /// `--tensor-threads`, or 0 for the default of the library, 1
     /// (ztcl#1858).
     tensor_threads: u32 = 0,
-    /// The names of the variables of the user that a program of `exec`
-    /// gets, joined by spaces: the key `exec_env` of a project. Null: the
-    /// array `env`. Empty: no variable (ztcl#1372).
-    exec_env: ?[]const u8 = null,
+    /// The time limit of a pipeline in milliseconds, or 0 for no limit:
+    /// the key `exec_timeout` of a project (ztcl#1370).
+    exec_timeout: u32 = 0,
+    /// The environment of the programs of `exec` (`listedEnv`): the key
+    /// `exec_env` of a project, with a line for each word. Null: the array
+    /// `env`. Empty: no variable, one line with no word. A word is `NAME`
+    /// with no space, or `NAME=VALUE`.
+    exec_env: ?[]const []const u8 = null,
+
+    /// The keys, in the order of `write`.
+    const keys = [_][]const u8{ "script", "allow", "root", "read_only", "write", "jit", "tcl", "limits", "net", "tensor_threads", "exec_timeout", "exec_env" };
 
     /// The text of the manifest. A value with a line end or a NUL gives
     /// `error.BadName`, because it can add a line, such as `allow exec`.
+    /// So does a word of `exec_env` that `parse` reads as another list:
+    /// an empty word, or a name with a space.
     pub fn write(m: Manifest, a: Allocator) (error{BadName} || Allocator.Error)![]u8 {
         for (m.scripts) |s| if (badValue(s)) return error.BadName;
-        for ([_][]const u8{ m.allow, m.root orelse "", m.read_only, m.writable, m.limits, m.net, m.exec_env orelse "" }) |v| if (badValue(v)) return error.BadName;
+        for ([_][]const u8{ m.allow, m.root orelse "", m.read_only, m.writable, m.limits, m.net }) |v| if (badValue(v)) return error.BadName;
+        if (m.exec_env) |words| for (words) |w| {
+            if (badValue(w) or w.len == 0) return error.BadName;
+            if (std.mem.indexOfScalar(u8, w, '=') == null and std.mem.indexOfScalar(u8, w, ' ') != null) return error.BadName;
+        };
         var out: std.ArrayList(u8) = .empty;
         for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
         if (m.allow.len > 0) try out.print(a, "allow {s}\n", .{m.allow});
@@ -294,19 +318,39 @@ pub const Manifest = struct {
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
         if (m.tensor_threads > 0) try out.print(a, "tensor_threads {d}\n", .{m.tensor_threads});
-        if (m.exec_env) |names| try out.print(a, "exec_env {s}\n", .{names});
+        if (m.exec_timeout > 0) try out.print(a, "exec_timeout {d}\n", .{m.exec_timeout});
+        if (m.exec_env) |words| {
+            for (words) |w| try out.print(a, "exec_env {s}\n", .{w});
+            if (words.len == 0) try out.appendSlice(a, "exec_env \n");
+        }
         return out.items;
     }
 
-    /// Reads the text of a manifest. Unknown lines are skipped.
-    pub fn parse(a: Allocator, text: []const u8) Allocator.Error!Manifest {
+    /// Reads the text of a manifest. A line with an unknown key is
+    /// skipped. A line that `write` cannot make gives `error.BadManifest`:
+    /// a key before its place in `keys`, a repeated key other than
+    /// `script` and `exec_env`, a value with a carriage return or a
+    /// NUL, or an `exec_timeout` that is no number. So a line that a
+    /// value added does not turn on a capability of `allow`, and a
+    /// damaged time limit does not become no limit. The releases up to
+    /// v1.0.0-beta.26 write the keys in this order too.
+    pub fn parse(a: Allocator, text: []const u8) (error{BadManifest} || Allocator.Error)!Manifest {
+        var last: usize = 0;
         var m: Manifest = .{};
         var scripts: std.ArrayList([]const u8) = .empty;
+        var exec_env: std.ArrayList([]const u8) = .empty;
+        var has_env = false;
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |line| {
             const sp = std.mem.indexOfScalar(u8, line, ' ') orelse continue;
             const key = line[0..sp];
             const val = line[sp + 1 ..];
+            const place = for (keys, 0..) |k, i| {
+                if (std.mem.eql(u8, k, key)) break i;
+            } else continue;
+            const many = place == 0 or std.mem.eql(u8, key, "exec_env");
+            if (badValue(val) or place < last or (place == last and !many)) return error.BadManifest;
+            last = place;
             if (std.mem.eql(u8, key, "script")) try scripts.append(a, val);
             if (std.mem.eql(u8, key, "allow")) m.allow = val;
             if (std.mem.eql(u8, key, "root")) m.root = val;
@@ -316,23 +360,39 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "tcl")) m.tcl = TclVersion.parse(val) orelse m.tcl;
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
             if (std.mem.eql(u8, key, "net")) m.net = val;
-            if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = std.fmt.parseInt(u32, val, 10) catch 0;
-            if (std.mem.eql(u8, key, "exec_env")) m.exec_env = val;
+            if (std.mem.eql(u8, key, "tensor_threads")) m.tensor_threads = countOf(val) orelse 0;
+            if (std.mem.eql(u8, key, "exec_timeout")) m.exec_timeout = countOf(val) orelse return error.BadManifest;
+            if (std.mem.eql(u8, key, "exec_env")) {
+                has_env = true;
+                // A line with no `=` has names with spaces between them:
+                // one name from `write`, and each name of the key from
+                // `ztcl build` of v1.0.0-beta.28, which wrote one line.
+                if (std.mem.indexOfScalar(u8, val, '=') == null) {
+                    var names = std.mem.tokenizeScalar(u8, val, ' ');
+                    while (names.next()) |n| try exec_env.append(a, n);
+                } else try exec_env.append(a, val);
+            }
         }
+        if (has_env) m.exec_env = exec_env.items;
         m.scripts = scripts.items;
         return m;
     }
 };
 
-/// The strings `NAME=value` of `pairs` whose name is in `names`, a list
-/// with spaces. The names of Windows have no regard to case.
-pub fn listedEnv(a: Allocator, pairs: []const [:0]const u8, names: []const u8) Allocator.Error![]const [:0]const u8 {
+/// The environment of the words of `exec_env`: `NAME=VALUE` as it is,
+/// and for `NAME` its string of `pairs`, the environment of the user. A
+/// name that the user does not have is left out. The names of Windows
+/// have no regard to case.
+pub fn listedEnv(a: Allocator, pairs: []const [:0]const u8, words: []const []const u8) Allocator.Error![]const [:0]const u8 {
     const windows = @import("builtin").os.tag == .windows;
     var out: std.ArrayList([:0]const u8) = .empty;
-    for (pairs) |pair| {
-        const name = pair[0 .. std.mem.indexOfScalar(u8, pair, '=') orelse continue];
-        var words = std.mem.tokenizeScalar(u8, names, ' ');
-        while (words.next()) |w| {
+    for (words) |w| {
+        if (std.mem.indexOfScalar(u8, w, '=') != null) {
+            try out.append(a, try a.dupeSentinel(u8, w, 0));
+            continue;
+        }
+        for (pairs) |pair| {
+            const name = pair[0 .. std.mem.indexOfScalar(u8, pair, '=') orelse continue];
             if (if (windows) std.ascii.eqlIgnoreCase(w, name) else std.mem.eql(u8, w, name)) {
                 try out.append(a, pair);
                 break;
@@ -342,7 +402,11 @@ pub fn listedEnv(a: Allocator, pairs: []const [:0]const u8, names: []const u8) A
     return out.items;
 }
 
+/// The name of the manifest in the payload. A payload has one file of
+/// each name (`zipread.zig` takes no archive with a name two times), so
+/// no file of a program has this name: `taken_name` is the message.
 pub const manifest_name = ".ztcl/manifest";
+pub const taken_name = manifest_name ++ ": the manifest of the program has this name: give the file another name";
 
 /// The line of `ztcl version` with no newline: the version of the
 /// program, the Tcl release that a script gets by default, the target,
@@ -362,7 +426,9 @@ pub const DescribeError = error{ NotProgram, BadPayload } || Allocator.Error;
 
 /// The text of `ztcl version -m` for the bytes of a program of `ztcl
 /// build`: the Tcl release, the capabilities, the JIT, the root folder,
-/// and the scripts of its manifest, one on each line. `a` is an arena.
+/// the network policy, the settings of `exec`, and the scripts of its
+/// manifest, one on each line. A value has no control character
+/// (`describe`). `a` is an arena.
 pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     const at = findSlot(bin) catch return error.NotProgram;
     const off = std.mem.readInt(u64, bin[at + 16 ..][0..8], .little);
@@ -378,15 +444,40 @@ pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.BadPayload,
     };
-    const m = try Manifest.parse(a, text);
-    var out: std.ArrayList(u8) = .empty;
-    try out.print(a, "tcl {s}\nallow {s}\njit {s}\n", .{ m.tcl.version(), if (m.allow.len > 0) m.allow else "(none)", if (m.jit) "on" else "off" });
-    if (m.root) |r| try out.print(a, "root {s}\n", .{r});
-    if (m.read_only.len > 0) try out.print(a, "read_only {s}\n", .{m.read_only});
-    if (m.writable.len > 0) try out.print(a, "write {s}\n", .{m.writable});
-    if (m.exec_env) |names| try out.print(a, "exec_env {s}\n", .{if (names.len > 0) names else "(none)"});
-    for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
-    return out.items;
+    const m = Manifest.parse(a, text) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadManifest => return error.BadPayload,
+    };
+    var out: std.Io.Writer.Allocating = .init(a);
+    describe(&out.writer, m) catch return error.OutOfMemory;
+    return out.written();
+}
+
+/// Writes the lines of `ztcl version -m` for the manifest `m`. A person
+/// reads them to see what a program of another person can do. The
+/// manifest of such a program can have the codes of a terminal in a
+/// value, which move the cursor and write over the line `allow`. So each
+/// value goes through `clean`, with no control character.
+fn describe(w: *std.Io.Writer, m: Manifest) std.Io.Writer.Error!void {
+    try w.print("tcl {s}\n", .{m.tcl.version()});
+    try describeLine(w, "allow", if (m.allow.len > 0) m.allow else "(none)");
+    try w.print("jit {s}\n", .{if (m.jit) "on" else "off"});
+    if (m.root) |r| try describeLine(w, "root", r);
+    if (m.read_only.len > 0) try describeLine(w, "read_only", m.read_only);
+    if (m.writable.len > 0) try describeLine(w, "write", m.writable);
+    if (m.net.len > 0) try describeLine(w, "net", m.net);
+    if (m.exec_timeout > 0) try w.print("exec_timeout {d}\n", .{m.exec_timeout});
+    if (m.exec_env) |words| {
+        for (words) |word| try describeLine(w, "exec_env", word);
+        if (words.len == 0) try w.writeAll("exec_env (none)\n");
+    }
+    for (m.scripts) |s| try describeLine(w, "script", s);
+}
+
+fn describeLine(w: *std.Io.Writer, key: []const u8, val: []const u8) std.Io.Writer.Error!void {
+    try w.print("{s} ", .{key});
+    try sa.clean(w, val);
+    try w.writeByte('\n');
 }
 
 test "buildnative: bundle writes the slot of an ELF copy" {
@@ -513,14 +604,18 @@ test "buildnative: the manifest" {
     try std.testing.expectEqualStrings("script main.tcl\ntensor_threads 6\n", tt_text);
     try std.testing.expectEqual(@as(u32, 6), (try Manifest.parse(arena.allocator(), tt_text)).tensor_threads);
     try std.testing.expectEqual(@as(u32, 0), dflt.tensor_threads);
-    // The names of the environment of exec (ztcl#1372): no line is no
-    // list, and an empty line is a list with no name.
-    const ee: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = "PATH HOME" };
-    const ee_text = try ee.write(arena.allocator());
-    try std.testing.expectEqualStrings("script main.tcl\nexec_env PATH HOME\n", ee_text);
-    try std.testing.expectEqualStrings("PATH HOME", (try Manifest.parse(arena.allocator(), ee_text)).exec_env.?);
-    const none: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = "" };
-    try std.testing.expectEqualStrings("", (try Manifest.parse(arena.allocator(), try none.write(arena.allocator()))).exec_env.?);
+    // The environment of exec: a line for each variable. No line is no
+    // list, and one line with no text is a list with no variable.
+    const ex: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_timeout = 500, .exec_env = &.{ "PATH", "A=b c" } };
+    const ex_text = try ex.write(arena.allocator());
+    try std.testing.expectEqualStrings("script main.tcl\nexec_timeout 500\nexec_env PATH\nexec_env A=b c\n", ex_text);
+    const ex_back = try Manifest.parse(arena.allocator(), ex_text);
+    try std.testing.expectEqual(@as(u32, 500), ex_back.exec_timeout);
+    try std.testing.expectEqual(@as(usize, 2), ex_back.exec_env.?.len);
+    try std.testing.expectEqualStrings("A=b c", ex_back.exec_env.?[1]);
+    const none: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = &.{} };
+    try std.testing.expectEqual(@as(usize, 0), (try Manifest.parse(arena.allocator(), try none.write(arena.allocator()))).exec_env.?.len);
+    try std.testing.expectEqual(@as(u32, 0), dflt.exec_timeout);
     try std.testing.expect(dflt.exec_env == null);
 }
 
@@ -528,11 +623,12 @@ test "buildnative: listedEnv gives only the variables of the list" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const pairs = [_][:0]const u8{ "ZT_A=1", "ZT_AB=2", "ZT_B=x=y", "=C:=C:\\", "ZT_C" };
-    const got = try listedEnv(arena.allocator(), &pairs, "ZT_A ZT_B ZT_C ZT_NONE");
-    try std.testing.expectEqual(@as(usize, 2), got.len);
+    const got = try listedEnv(arena.allocator(), &pairs, &.{ "ZT_A", "ZT_B", "ZT_C", "ZT_NONE", "ZT_D=new value" });
+    try std.testing.expectEqual(@as(usize, 3), got.len);
+    try std.testing.expectEqualStrings("ZT_D=new value", got[2]);
     try std.testing.expectEqualStrings("ZT_A=1", got[0]);
     try std.testing.expectEqualStrings("ZT_B=x=y", got[1]);
-    try std.testing.expectEqual(@as(usize, 0), (try listedEnv(arena.allocator(), &pairs, "")).len);
+    try std.testing.expectEqual(@as(usize, 0), (try listedEnv(arena.allocator(), &pairs, &.{})).len);
 }
 
 test "buildnative: the manifest has one line for each setting" {
@@ -549,14 +645,87 @@ test "buildnative: the manifest has one line for each setting" {
             .{ .writable = bad },
             .{ .limits = bad },
             .{ .net = bad },
-            .{ .exec_env = bad },
+            .{ .exec_env = &.{ "A", bad } },
         }) |m| try std.testing.expectError(error.BadName, m.write(a));
     }
+    // A word of exec_env that the reader gives back as another list: a
+    // name with a space, read as two names, and an empty word.
+    for ([_][]const u8{ "A B", "" }) |bad| {
+        const m: Manifest = .{ .scripts = &.{"main.tcl"}, .exec_env = &.{ "PATH", bad } };
+        try std.testing.expectError(error.BadName, m.write(a));
+    }
     // Each setting at once, and an unknown key.
-    const all: Manifest = .{ .scripts = &.{ "ext/load.tcl", "main.tcl" }, .allow = "file", .root = "/r", .read_only = "/a,/b", .writable = "/c", .jit = false, .tcl = .v8_6, .limits = "--threads 2", .net = "any", .tensor_threads = 3 };
+    const all: Manifest = .{ .scripts = &.{ "ext/load.tcl", "main.tcl" }, .allow = "file", .root = "/r", .read_only = "/a,/b", .writable = "/c", .jit = false, .tcl = .v8_6, .limits = "--threads 2", .net = "any", .tensor_threads = 3, .exec_timeout = 5, .exec_env = &.{ "PATH", "A=b c" } };
     const text = try all.write(a);
     const back = try Manifest.parse(a, try std.mem.concat(a, u8, &.{ text, "later x\n" }));
     try std.testing.expectEqualStrings(text, try back.write(a));
+}
+
+test "buildnative: a line that the writer cannot make is an error" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{
+        "script m.tcl\nread_only /usr\nallow exec\n",
+        "script m.tcl\nwrite /tmp\nallow exec\n",
+        "script m.tcl\nallow file\nallow exec\n",
+        "script m.tcl\nnet any\nnet any\n",
+        "script m.tcl\nlimits --threads 2\nroot /\n",
+        "script m.tcl\nallow file\nscript n.tcl\n",
+        "script m.tcl\nexec_env A=1\nallow exec\n",
+        "script m.tcl\nallow exec\r\n",
+        "script m.tcl\nroot /x\x00\n",
+        "script m.tcl\nallow exec\nexec_timeout 5s\n",
+        "script m.tcl\nallow exec\nexec_timeout \n",
+        "script m.tcl\nallow exec\nexec_timeout +5\n",
+        "script m.tcl\nallow exec\nexec_timeout 1_000\n",
+    }) |text| try std.testing.expectError(error.BadManifest, Manifest.parse(a, text));
+}
+
+test "buildnative: the manifests of v1.0.0-beta.26 stay valid" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // From a program that `ztcl build` of v1.0.0-beta.26 made.
+    const m = try Manifest.parse(a, "script main.tcl\nallow file,channels\nread_only /usr,/etc\nwrite /tmp\ntcl 8.6\nlimits --threads 2\n");
+    try std.testing.expectEqualStrings("file,channels", m.allow);
+    try std.testing.expectEqualStrings("/usr,/etc", m.read_only);
+    try std.testing.expectEqualStrings("/tmp", m.writable);
+    try std.testing.expectEqualStrings("--threads 2", m.limits);
+    try std.testing.expectEqual(TclVersion.v8_6, m.tcl);
+    // The two forms of `ztk bundle` of v1.0.0-beta.26: a program with
+    // commands in Rust, and an app of the Raspberry Pi, with an empty
+    // `allow` and the line `ztk`.
+    const k = try Manifest.parse(a, "script ext/load.tcl\nscript main.tcl\nallow file,socket\nroot /srv\ntcl 8.6\nlimits --threads 2\n");
+    try std.testing.expectEqual(@as(usize, 2), k.scripts.len);
+    try std.testing.expectEqualStrings("file,socket", k.allow);
+    try std.testing.expectEqualStrings("/srv", k.root.?);
+    const pi = try Manifest.parse(a, "script main.tcl\nallow \nztk\n");
+    try std.testing.expectEqualStrings("main.tcl", pi.scripts[0]);
+    try std.testing.expectEqualStrings("", pi.allow);
+}
+
+test "buildnative: the exec_env line of v1.0.0-beta.28 has each name" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // `ztcl build` of v1.0.0-beta.28 wrote the names of the key on one
+    // line, with spaces between them (ztcl#1372).
+    const m = try Manifest.parse(a, "script main.tcl\nallow exec\nexec_env PATH HOME\n");
+    try std.testing.expectEqual(@as(usize, 2), m.exec_env.?.len);
+    try std.testing.expectEqualStrings("PATH", m.exec_env.?[0]);
+    try std.testing.expectEqualStrings("HOME", m.exec_env.?[1]);
+    const pairs = [_][:0]const u8{ "HOME=/h", "LANG=C", "PATH=/bin" };
+    const env = try listedEnv(a, &pairs, m.exec_env.?);
+    try std.testing.expectEqual(@as(usize, 2), env.len);
+    try std.testing.expectEqualStrings("PATH=/bin", env[0]);
+    try std.testing.expectEqualStrings("HOME=/h", env[1]);
+    // The empty line of that release is a list with no name.
+    try std.testing.expectEqual(@as(usize, 0), (try Manifest.parse(a, "script main.tcl\nexec_env \n")).exec_env.?.len);
+    // A value with a space stays one word.
+    const v = try Manifest.parse(a, "script main.tcl\nexec_env PATH\nexec_env A=b c\n");
+    try std.testing.expectEqual(@as(usize, 2), v.exec_env.?.len);
+    try std.testing.expectEqualStrings("A=b c", v.exec_env.?[1]);
 }
 
 test "buildnative: the version line and the manifest of a program for ztcl version" {
@@ -575,7 +744,7 @@ test "buildnative: the version line and the manifest of a program for ztcl versi
     try std.testing.expect(std.mem.indexOfScalar(u8, line, '\n') == null);
 
     // A program: a file with the slot, and a zip with the manifest.
-    const manifest: Manifest = .{ .scripts = &.{ "main.tcl", "lib/util.tcl" }, .allow = "file,channels", .jit = false, .tcl = .v8_6 };
+    const manifest: Manifest = .{ .scripts = &.{ "main.tcl", "lib/util.tcl" }, .allow = "file,channels", .jit = false, .tcl = .v8_6, .net = "any", .exec_timeout = 500, .exec_env = &.{"PATH=/bin"} };
     const payload = try @import("../zipwrite.zig").write(a, &.{
         .{ .name = "main.tcl", .data = "puts hi\n" },
         .{ .name = manifest_name, .data = try manifest.write(a) },
@@ -587,8 +756,35 @@ test "buildnative: the version line and the manifest of a program for ztcl versi
     try std.testing.expectError(error.NotProgram, describeProgram(a, &bin));
     try std.testing.expectError(error.NotProgram, describeProgram(a, "a script"));
     const program = try bundle(a, &bin, payload, "t", &.{});
-    try std.testing.expectEqualStrings("tcl 8.6\nallow file,channels\njit off\nscript main.tcl\nscript lib/util.tcl\n", try describeProgram(a, program));
+    try std.testing.expectEqualStrings("tcl 8.6\nallow file,channels\njit off\nnet any\nexec_timeout 500\nexec_env PATH=/bin\nscript main.tcl\nscript lib/util.tcl\n", try describeProgram(a, program));
     // A payload that is not a zip.
     const bad = try bundle(a, &bin, "PAYLOAD", "t", &.{});
     try std.testing.expectError(error.BadPayload, describeProgram(a, bad));
+}
+
+test "buildnative: ztcl version -m writes no code of a terminal" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // The codes move the cursor up and clear the lines below it, so the
+    // next text is in the place of the line `allow`.
+    const up = "\x1b[9A\x1b[0J";
+    const manifest: Manifest = .{
+        .scripts = &.{"main.tcl" ++ up},
+        .allow = "exec,file",
+        .root = "/r\x07",
+        .net = "allow=" ++ up ++ "x.example:1",
+        .exec_env = &.{ "A=" ++ up ++ "allow (none)", "B=\xc2\x9b2K\x7f" },
+    };
+    const payload = try @import("../zipwrite.zig").write(a, &.{.{ .name = manifest_name, .data = try manifest.write(a) }}, false);
+    var bin: [200]u8 = @splat(0);
+    @memcpy(bin[0..4], "\x7fELF");
+    const m = marker();
+    @memcpy(bin[100..116], &m);
+    const text = try describeProgram(a, try bundle(a, &bin, payload, "t", &.{}));
+    // No C0 control but the line ends, no DEL, and no C1 control.
+    for (text) |c| try std.testing.expect(c == '\n' or (c >= 0x20 and c != 0x7f));
+    try std.testing.expect(std.mem.indexOf(u8, text, "\xc2\x9b") == null);
+    const want = try std.fmt.allocPrint(a, "tcl {s}\nallow exec,file\njit on\nroot /r\nnet allow=[9A[0Jx.example:1\nexec_env A=[9A[0Jallow (none)\nexec_env B=2K\nscript main.tcl[9A[0J\n", .{TclVersion.host_default.version()});
+    try std.testing.expectEqualStrings(want, text);
 }

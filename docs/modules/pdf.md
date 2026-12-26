@@ -1,6 +1,6 @@
 # Module `ztcl::pdf`
 
-`ztcl::pdf` makes PDF files: pages, text in embedded TrueType fonts with kerning and ligatures, paths of SVG path data with fills, strokes, gradients, opacity, and blend modes, clips, transforms, groups, and soft masks, PNG and JPEG images, links to URLs and to places in the document, the outline (the bookmarks of a reader), and the document information. Use it for reports, invoices, letters, labels, and printed documentation. With `ztcl::typeset`, the same document gets justified paragraphs, hyphenation, and whole books from Markdown.
+`ztcl::pdf` makes PDF files: pages, text in embedded TrueType and OpenType fonts with kerning and ligatures, paths of SVG path data with fills, strokes, gradients, opacity, and blend modes, clips, transforms, groups, and soft masks, PNG and JPEG images, links to URLs and to places in the document, the outline (the bookmarks of a reader), and the document information. Use it for reports, invoices, letters, labels, and printed documentation. With `ztcl::typeset`, the same document gets justified paragraphs, hyphenation, and whole books from Markdown.
 
 > [!NOTE]
 > `ztcl::pdf` is in the native builds and in `ztcl-shell.wasm`, the build of the shell and the live examples of the site, and not in `ztcl.wasm`, which stays small.
@@ -35,10 +35,10 @@ The guide [PDF documents](../pdf.md) has five complete programs: an invoice, a r
 | Coordinates | Points (1/72 inch) from the lower-left corner of the page, as in PDF. |
 | Text position | The left end of the baseline. |
 | Color | A list of three numbers from 0 to 1, such as `{0.1 0.2 0.5}`. |
-| Fonts | A subset of each font goes into the file: only the glyphs that the document uses, with the widths and a map back to Unicode, so a reader can copy and search the text. |
-| Output | A PDF 1.7 file with streams compressed by Flate. PDF/A is not in this version. |
-| Compute limit | One unit for each 4,096 bytes of a font, an image, or the output, and one unit for each 256 bytes of text. |
-| Size limits | A font or an image has at most 64 MiB. A document has at most 100,000 pages. |
+| Fonts | A subset of each font goes into the file: only the glyphs that the document uses, with the widths and a map back to Unicode, so a reader can copy and search the text. A font file is a `.ttf` file, or an `.otf` file with CFF (PostScript) outlines. |
+| Output | A PDF 1.7 file with streams compressed by Flate. `bytes -pdfa 2b` writes PDF/A-2b, for archives and print. |
+| Compute limit | One unit for each 4,096 bytes of a font, an image, or the output, one unit for each 256 bytes of text, and one unit for each 64 charstring operators and each 64 bytes of the tables of a font with CFF outlines, in `font` and in `bytes`. |
+| Size limits | A font or an image has at most 64 MiB. A document has at most 100,000 pages. The glyphs of a font with CFF outlines run at most 65,536 charstring operators and 64 for each byte of its font program in one file, and never more than 268,435,456. `bytes` gives the error `ZTCL PDF FONT` above that. The 25 fonts of the measurement ran 0.75 to 2.78 operators for each byte. |
 
 ## Commands
 
@@ -46,6 +46,17 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (commands ztcl::pdf)
 [//]: # (end commands)
+
+## PDF/A
+
+`bytes -pdfa 2b` gives a PDF/A-2b file (ISO 19005-2, level B), the form of PDF that archives ask for. The file has all that a reader needs to show the pages in the same way later: the fonts, an sRGB color profile, and XMP metadata.
+
+```tcl
+ztcl::pdf info $doc Title "Annual report"
+set file [ztcl::pdf bytes $doc -pdfa 2b]
+```
+
+`bytes` checks the document, and gives the error `ZTCL PDF PDFA` with the first rule that the document breaks. PDF/A permits no text with a missing glyph, no CMYK image with an sRGB profile, and no password. `ztcl::typeset book` has the option `-pdfa` too. The check is not a full validator: for a file that a contract asks for, run a validator of PDF/A on the result.
 
 ## Paths, transforms, and clips
 
@@ -172,9 +183,10 @@ A document of `create` takes the form of a file at its first command of `open`, 
 |---|---|
 | `ZTCL PDF HANDLE` | No document has that handle. |
 | `ZTCL PDF INDEX` | No page, font, or image has that number. |
-| `ZTCL PDF FONT` | The bytes are not a valid TrueType font. |
+| `ZTCL PDF FONT` | The bytes are not a valid TrueType or OpenType font. |
 | `ZTCL PDF IMAGE` | The bytes are not a valid PNG or JPEG file. |
 | `ZTCL PDF UNSUPPORTED` | The font or the image has a form that the module does not read. The message names the forms of a font or of an image. |
+| `ZTCL PDF PDFA` | A document of `bytes -pdfa` breaks a rule of PDF/A-2b, which the message names, or the command needs a document that is not PDF/A. |
 | `ZTCL PDF COLOR` | A color is not a list of 3 numbers from 0 to 1. |
 | `ZTCL PDF DEST` | A link names a place with no `dest`. |
 | `ZTCL PDF NUMBER` | A number is outside the range of a PDF, or a line width is below 0. |

@@ -56,6 +56,8 @@ pub const Copier = struct {
     /// that is in many places and the views of `reshape` stay shared.
     tensors: std.AutoHashMapUnmanaged(*value.Tensor, *value.Tensor) = .empty,
     tensor_data: std.AutoHashMapUnmanaged([*]u8, []u8) = .empty,
+    /// Each long integer has one copy too. Its text stays behind.
+    bigs: std.AutoHashMapUnmanaged(*value.Bigint, *value.Bigint) = .empty,
     cells: std.AutoHashMapUnmanaged(*Var, *Var) = .empty,
     commands: std.AutoHashMapUnmanaged(*interp.Command, *interp.Command) = .empty,
     /// The copy of each proc, for the probes. A proc that two commands
@@ -84,6 +86,17 @@ pub const Copier = struct {
                 n.* = sr.*;
                 if (sr.list) |l| n.list = .{ .obj = try c.listObj(l.obj), .len = l.len };
                 p.* = .{ .series = n };
+            },
+            .big => |b| {
+                if (c.bigs.get(b)) |n| {
+                    p.* = .{ .big = n };
+                    return;
+                }
+                const n = try c.a.create(value.Bigint);
+                const bytes = try c.a.dupe(u8, std.mem.sliceAsBytes(b.limbs));
+                n.* = .{ .limbs = std.mem.bytesAsSlice(std.math.big.Limb, bytes), .positive = b.positive, .heap = b.heap };
+                try c.bigs.put(c.temp, b, n);
+                p.* = .{ .big = n };
             },
             .int, .double => {},
         }

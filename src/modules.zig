@@ -47,9 +47,11 @@ pub const table: []const Module = blk: {
     if (options.mod_json) list = list ++ @import("json/cmd.zig").modules;
     if (options.mod_csv) list = list ++ @import("csv/cmd.zig").modules;
     if (options.mod_vt) list = list ++ @import("vt.zig").modules;
+    if (options.mod_keys) list = list ++ @import("keys/cmd.zig").modules;
     if (options.mod_probe) list = list ++ @import("probe.zig").modules;
     if (options.mod_disasm) list = list ++ @import("disasm.zig").modules;
     if (options.mod_text) list = list ++ @import("text/cmd.zig").modules;
+    if (options.mod_highlight) list = list ++ @import("highlight/cmd.zig").modules;
     if (options.mod_search) list = list ++ @import("search/cmd.zig").modules;
     // The crypto commands are for native builds: a page has the Web
     // Crypto API, so they stay out of the wasm builds and their size.
@@ -67,6 +69,8 @@ pub const table: []const Module = blk: {
     // The client of the Messages API is Tcl code on ztcl::json.
     if (options.mod_ai) list = list ++ @import("ai.zig").modules;
     if (options.mod_code) list = list ++ @import("codetools.zig").modules;
+    // Downloads and tar archives, with the files of `fsroot.zig`.
+    if (options.mod_fetch and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("fetch/cmd.zig").modules;
     // The compiler of the AVR subset of Tcl and its fake board.
     if (options.mod_avr) list = list ++ @import("avr/cmd.zig").modules;
     if (options.mod_c64) list = list ++ @import("m6502/cmd.zig").modules;

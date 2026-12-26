@@ -3,8 +3,8 @@
 #
 # ./dev lander: the fast lander of the land/* branches (ztcl#2408). It
 # lands each branch that passes the basic checks, with no compile; the
-# hourly gate compiles and tests main, and a red main lands only
-# land/fix-* branches.
+# full run of CI each night compiles and tests main, and a red main lands
+# only land/fix-* branches.
 #
 #   ./dev lander once REPO        one pass on a repository
 #   ./dev lander once REPO -dry   the pass with no push, comment, or log
@@ -62,7 +62,12 @@ dev::sub lander check {
     set d [expr {$dir ne "" ? [file normalize $dir] : [dev::lander::checkout $repo]}]
     set c [dict create repo $repo dir $d base $base tip $tip]
     set why [dev::lander::basic $c]
-    if {$why ne ""} { dev::fail "lander check: $why" }
+    if {$why ne ""} {
+        # The text of a comment, when it says more: what cures the reason.
+        set text [dev::lander::publicWhy $why]
+        if {[string first "$why: " $text] == 0} { set why $text }
+        dev::fail "lander check: $why"
+    }
     puts "lander check: ok"
 }
 

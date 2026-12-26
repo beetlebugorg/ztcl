@@ -220,16 +220,20 @@ test "an ended namespace costs no walk while the frame that holds it runs (ztcl#
     try it.init(std.testing.allocator);
     defer it.deinit();
     walks = 0;
-    // Each method ends its object and calls a method of a new one, so 200
+    // Each method ends its object and calls a method of a new one, so 60
     // ended objects wait for their frames. A check of each one at each
-    // return needs 20,000 walks.
+    // return needs 1,800 walks, and the list needs 5 for each object. The
+    // depth is 60, because a level has about 43 KB of native stack in a Debug
+    // build with no JIT: 200 levels went over `max_native` (5 MB) there, and
+    // the script failed with "too many nested evaluations".
+    const n = 60;
     const left = try it.eval(
         \\oo::class create A {method nest {k n} {my destroy; if {$k < $n} {[A new] nest [expr {$k + 1}] $n}; set y 1}}
-        \\[A new] nest 1 200
+        \\[A new] nest 1 60
         \\llength [info class instances A]
     );
     try std.testing.expectEqualStrings("0", try it.str(left));
-    try std.testing.expect(walks >= 200 and walks < 10 * 200);
+    try std.testing.expect(walks >= n and walks < 10 * n);
     try std.testing.expectEqual(0, it.spaces.dying.items.len);
 }
 

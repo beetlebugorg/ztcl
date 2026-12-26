@@ -210,6 +210,11 @@ pub const Client = struct {
     state: State = .start,
     hrr_done: bool = false,
     ccs_sent: bool = false,
+    /// The server asked for a KeyUpdate. It goes out before the next
+    /// application data, one for all the requests until then (RFC 8446,
+    /// section 4.6.3). An answer to each request blocks the client when a
+    /// server sends requests and reads no answer.
+    key_asked: bool = false,
     write_closed: bool = false,
     /// The alert of the last error of the client.
     sent_alert: ?Alert = null,
@@ -528,7 +533,7 @@ pub const Client = struct {
                         if (body.len != 1 or body[0] > 1) return c.fail(w, .decode_error);
                         if (!c.asm_.empty()) return c.fail(w, .unexpected_message);
                         c.read.?.update();
-                        if (body[0] == 1) try c.sendKeyUpdate(w, false);
+                        if (body[0] == 1) c.key_asked = true;
                     },
                     else => return c.fail(w, .unexpected_message),
                 }
@@ -858,7 +863,10 @@ pub const Client = struct {
         if (c.state != .connected or c.write_closed) return error.BadState;
         var rest = data;
         while (true) {
-            if (c.write_p.?.needsUpdate()) try c.sendKeyUpdate(w, false);
+            if (c.key_asked or c.write_p.?.needsUpdate()) {
+                c.key_asked = false;
+                try c.sendKeyUpdate(w, false);
+            }
             const n = @min(rest.len, record.max_plaintext);
             try c.sendSealed(w, .application_data, rest[0..n]);
             rest = rest[n..];

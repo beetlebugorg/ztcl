@@ -28,6 +28,7 @@ pub inline fn str(it: *Interp, v: Value) Allocator.Error![]const u8 {
 pub fn strSlow(it: *Interp, v: Value) Allocator.Error![]const u8 {
     if (v == .list) return it.listStr(v.list);
     if (v == .series) return it.listStr(try v.series.expand(it.alloc()));
+    if (v == .big) return v.big.text();
     return v.toStr(it.alloc());
 }
 

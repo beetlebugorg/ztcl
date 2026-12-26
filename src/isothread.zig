@@ -684,6 +684,8 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
     const exec_bit = @backingInt(interp.Capability.exec);
     if (!vm and st.caps & exec_bit != 0 and !host_files)
         return it.failCode("ZTCL ISOLATION HOSTFILES", "exec in an isolated thread needs -files host", .{});
+    if (!vm and st.caps & exec_bit != 0 and execRules(root))
+        return it.failCode("ZTCL ISOLATION EXEC", "exec in an isolated thread is not available while its creator has a program list, a time limit, or a fixed environment for exec: give -caps with no exec", .{});
     if (write.len > 0 and (vm or st.caps & exec_bit == 0))
         return it.fail("-write needs the exec capability in the thread and -isolation process", .{});
     if (comptime on_win) if (write.len > 0)
@@ -724,6 +726,18 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
         .write = wl,
     };
     return b;
+}
+
+/// The creator has rules for `exec` that no command of a script changes: a list
+/// of the programs, a time limit, or a fixed environment. The child of the
+/// level `process` does not get them, so it must not get `exec` either: a
+/// script could start each program there, with no time limit.
+fn execRules(root: *const Interp) bool {
+    const h = &root.hosts.exec;
+    if (comptime @hasField(interp.ProcHost, "allow")) if (h.allow != null) return true;
+    if (comptime @hasField(interp.ProcHost, "timeout_ms")) if (h.timeout_ms != 0) return true;
+    if (comptime @hasField(interp.ProcHost, "env_given")) return h.env_given or (h.env.len > 0 and !root.exec_env_array);
+    return false;
 }
 
 /// The bridge of a thread at the level vm: the ztcl unikernel next to

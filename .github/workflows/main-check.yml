@@ -3,7 +3,7 @@ name: Main check
 # The check of main after each land: one Debug build, zig fmt, and the
 # checks of the reference and of the pages of the commands. It is the
 # minimal CI of a push to main: one build and the docs check. The full set
-# of ci.yml runs each hour. When a check fails, the job comments on each
+# of ci.yml runs each night. When a check fails, the job comments on each
 # issue that the message of the commit names. `./dev land` (docs/dev/
 # dev-tool.md) runs these checks and more before each land, so a failure
 # here is a push outside that path, or two lands that pass alone and

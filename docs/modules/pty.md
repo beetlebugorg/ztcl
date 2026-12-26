@@ -15,7 +15,7 @@ close $t
 
 ## Capability
 
-`ztcl::pty` exists only with the capability `exec` (`--allow exec`), and the reads and writes of its channel need `channels`, as for `open "|cmd"`. The program goes through the same checks as a program of [`exec`](../processes.md): the `PATH` of `exec_host.env`, the allowlist `exec_host.allow`, and `exec_host.allow_root`. `exec_host.timeout_ms` ends a program that runs too long.
+`ztcl::pty` exists only with the capability `exec` (`--allow exec`), and the reads and writes of its channel need `channels`, as for `open "|cmd"`. The program goes through the same checks as a program of [`exec`](../processes.md): the `PATH` of `hosts.exec.env`, the allowlist `hosts.exec.allow`, and `hosts.exec.allow_root`. `hosts.exec.timeout_ms` ends a program that runs too long.
 
 The program runs outside the root folder and outside each limit of the interpreter, with the full power of the user. It is not sandboxed.
 
@@ -44,7 +44,7 @@ In a guest:
 - `-cwd` is a folder of the guest, and it needs no capability `file`.
 - The channel is one end of a socket pair. A thread of the host copies its bytes to the guest and back.
 - `resize`, `size`, `status`, and `kill` work as on the host. `size` gives the last size of `spawn` or `resize`. `kill` sends the signal to the process group of the program.
-- `close` sends SIGHUP. After 500 ms the program gets SIGKILL, and the guest goes away. `exec_host.timeout_ms` ends the program as on the host.
+- `close` sends SIGHUP. After 500 ms the program gets SIGKILL, and the guest goes away. `hosts.exec.timeout_ms` ends the program as on the host.
 
 The program runs as root of the guest. It reaches only the shares, the network of `-net nat` under `-allow` and `-deny`, and the guest itself. [Claude Code in a guest](../dev/vm-claude.md) has the setup of a program of the host, such as Claude Code, from a read-only share of `/usr`.
 
@@ -127,11 +127,11 @@ close $t
 
 ## Cost
 
-Each command is one compute unit. The program runs outside the interpreter, so its work counts against no limit of the interpreter; `exec_host.timeout_ms` is its only limit. The reads and writes of the channel cost what other channel commands cost.
+Each command is one compute unit. The program runs outside the interpreter, so its work counts against no limit of the interpreter; `hosts.exec.timeout_ms` is its only limit. The reads and writes of the channel cost what other channel commands cost.
 
 ## Security
 
 - The program has the full power of the user. `ztcl::pty` is not sandboxed, as `exec` is not.
-- The allowlist of `exec` applies to the program of `spawn`, before any process starts, and a file below the root folder runs only through `exec_host.allow_root`.
+- The allowlist of `exec` applies to the program of `spawn`, before any process starts, and a file below the root folder runs only through `hosts.exec.allow_root`.
 - `close`, the time limit, and the end of the interpreter end each process of the tree of the program.
 - See [the rules of `exec`](../../SECURITY.md#the-rules-of-exec).

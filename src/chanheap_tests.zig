@@ -102,8 +102,10 @@ test "a channel of chan create in two heaps: its maker runs the handler (#2569)"
         "lappend out [gets $f] [fconfigure $f -x] [seek $f 0; tell $f]",
     }));
     // An event that the maker posts runs the script of the parent. The
-    // maker lets its hold go, and runs `finalize` at the last close.
-    try t.expectEqualStrings("k3-a ok {write {hey\n}} 1", try b.run(&.{
+    // maker lets its hold go, and runs `finalize` at the last close. The
+    // write goes back over the line that waits, so `seek` comes first, as
+    // in tclsh 8.6.14.
+    try t.expectEqualStrings("k3-a ok {seek write {hey\n}} 1", try b.run(&.{
         "fileevent $f readable {lappend out [gets $f]; fileevent $f readable {}}; c eval \"chan postevent $f read\"; wait",
         "c eval {set log {}}; puts $f hey; flush $f; lappend out [T {c eval \"close $f\"}] [c eval {set log}]",
         "close $f; lappend out [string match *finalize [c eval {set log}]]",

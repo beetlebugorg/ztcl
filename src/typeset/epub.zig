@@ -15,7 +15,8 @@
 //! archive starts with the entry `mimetype`, stored, as the standard
 //! asks. Pictures go in `images/` under their path in the Markdown. A
 //! cross reference `#id` becomes a link to the file of the chapter
-//! that has the id. The time of each zip entry is fixed and the
+//! that has the id. The fonts of the caller go in `fonts/` as they
+//! are, and the style sheet names them. The time of each zip entry is fixed and the
 //! identifier comes from a hash of the text, so the same book gives
 //! the same bytes.
 //!
@@ -34,6 +35,9 @@ const Out = std.ArrayList(u8);
 
 pub const Image = struct { path: []const u8, bytes: []const u8 };
 
+/// The faces of a book, in the order of `Meta.fonts`.
+pub const faces = [_][]const u8{ "serif", "italic", "bold", "bolditalic", "sans", "sansbold", "mono", "monobold" };
+
 pub const Chapter = struct {
     name: []const u8,
     source: []const u8,
@@ -46,6 +50,8 @@ pub const Meta = struct {
     lang: []const u8 = "en",
     /// The value of `dcterms:modified`.
     modified: []const u8 = "2000-01-01T00:00:00Z",
+    /// The bytes of the font file of each face, or empty. For EPUB only.
+    fonts: [faces.len][]const u8 = @splat(""),
 };
 
 pub const Error = error{ OutOfMemory, TooLarge };
@@ -323,6 +329,56 @@ fn mediaType(path: []const u8) []const u8 {
     return "application/octet-stream";
 }
 
+const FontKind = struct { ext: []const u8, media: []const u8 };
+
+/// The kind of a font file from its first bytes: one of the core font
+/// types of EPUB 3, or null.
+pub fn fontKind(bytes: []const u8) ?FontKind {
+    if (bytes.len < 4) return null;
+    const kinds = [_]struct { [4]u8, FontKind }{
+        .{ .{ 0, 1, 0, 0 }, .{ .ext = "ttf", .media = "font/ttf" } },
+        .{ "true".*, .{ .ext = "ttf", .media = "font/ttf" } },
+        .{ "OTTO".*, .{ .ext = "otf", .media = "font/otf" } },
+        .{ "wOFF".*, .{ .ext = "woff", .media = "font/woff" } },
+        .{ "wOF2".*, .{ .ext = "woff2", .media = "font/woff2" } },
+    };
+    for (kinds) |k| if (std.mem.eql(u8, &k[0], bytes[0..4])) return k[1];
+    return null;
+}
+
+/// The style sheet of the archive with a rule for each font, and the
+/// entry and the line of the manifest of each font file. Two faces with
+/// the same bytes share one file.
+fn fontFiles(a: Allocator, entries: *std.ArrayList(zipwrite.Entry), manifest: *Out, m: Meta) Error![]const u8 {
+    var sheet: Out = .empty;
+    var files: [faces.len][]const u8 = undefined;
+    var family: [3]bool = @splat(false);
+    for (m.fonts, faces, 0..) |bytes, face, n| {
+        const kind = fontKind(bytes) orelse continue;
+        files[n] = for (m.fonts[0..n], files[0..n]) |old, file| {
+            if (std.mem.eql(u8, old, bytes)) break file;
+        } else new: {
+            const file = try std.fmt.allocPrint(a, "fonts/{s}.{s}", .{ face, kind.ext });
+            try entries.append(a, .{ .name = try std.fmt.allocPrint(a, "OEBPS/{s}", .{file}), .data = bytes });
+            try manifest.print(a, "<item id=\"font-{s}\" href=\"{s}\" media-type=\"{s}\"/>\n", .{ face, file, kind.media });
+            break :new file;
+        };
+        const f: usize = if (n < 4) 0 else if (n < 6) 1 else 2;
+        family[f] = true;
+        try sheet.print(a, "@font-face {{ font-family: \"book {s}\"; font-weight: {s}; font-style: {s}; src: url({s}); }}\n", .{
+            ([_][]const u8{ "serif", "sans", "mono" })[f],
+            if (std.mem.startsWith(u8, face, "bold") or std.mem.endsWith(u8, face, "bold")) "bold" else "normal",
+            if (std.mem.endsWith(u8, face, "italic")) "italic" else "normal",
+            files[n],
+        });
+    }
+    try sheet.appendSlice(a, css);
+    if (family[0]) try sheet.appendSlice(a, "body { font-family: \"book serif\", serif; }\n");
+    if (family[1]) try sheet.appendSlice(a, "h1, h2, h3, h4, h5, h6, th { font-family: \"book sans\", sans-serif; }\n");
+    if (family[2]) try sheet.appendSlice(a, "pre, code, kbd { font-family: \"book mono\", monospace; }\n");
+    return sheet.items;
+}
+
 /// The bytes of an EPUB 3 archive of the book. The result lives in `a`.
 pub fn epub(a: Allocator, chapters: []const Chapter, m: Meta) Error![]u8 {
     const b = try read(a, chapters);
@@ -335,11 +391,11 @@ pub fn epub(a: Allocator, chapters: []const Chapter, m: Meta) Error![]u8 {
         \\</container>
         \\
     });
-    try entries.append(a, .{ .name = "OEBPS/style.css", .data = css });
+    var manifest: Out = .empty;
+    try entries.append(a, .{ .name = "OEBPS/style.css", .data = try fontFiles(a, &entries, &manifest, m) });
     var nav: Out = .empty;
     try head(a, &nav, m, m.title, "style.css");
     try nav.appendSlice(a, "<nav epub:type=\"toc\" id=\"toc\"><h1>Contents</h1>\n<ol>\n");
-    var manifest: Out = .empty;
     var spine: Out = .empty;
     var hash = std.hash.Wyhash.init(0);
     // The bytes of each picture by its name in the archive: two chapters
@@ -443,6 +499,30 @@ test "epub has mimetype first and links across chapters" {
     try t.expect(std.mem.indexOf(u8, z, "text/ch1.xhtml#p") != null);
     try t.expect(std.mem.indexOf(u8, z, "media-type=\"image/png\"") != null);
     try t.expectEqualSlices(u8, z, try epub(a, &chs, .{ .title = "B" }));
+}
+
+test "epub has the font files, one file for two faces with the same bytes (#1563)" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var m: Meta = .{ .title = "B" };
+    m.fonts[0] = "\x00\x01\x00\x00serif";
+    m.fonts[3] = "OTTObolditalic";
+    m.fonts[6] = "wOF2mono";
+    m.fonts[7] = "wOF2mono";
+    const z = try epub(a, &.{.{ .name = "One", .source = "# One\n" }}, m);
+    for ([_][]const u8{
+        "<item id=\"font-serif\" href=\"fonts/serif.ttf\" media-type=\"font/ttf\"/>",
+        "<item id=\"font-bolditalic\" href=\"fonts/bolditalic.otf\" media-type=\"font/otf\"/>",
+        "<item id=\"font-mono\" href=\"fonts/mono.woff2\" media-type=\"font/woff2\"/>",
+        "font-family: \"book serif\"; font-weight: bold; font-style: italic; src: url(fonts/bolditalic.otf);",
+        "font-family: \"book mono\"; font-weight: bold; font-style: normal; src: url(fonts/mono.woff2);",
+        "body { font-family: \"book serif\", serif; }",
+    }) |want| try t.expectEqual(1, std.mem.count(u8, z, want));
+    try t.expectEqual(0, std.mem.count(u8, z, "font-monobold"));
+    try t.expectEqual(0, std.mem.count(u8, z, "book sans"));
+    try t.expectEqual(null, fontKind("GIF89a"));
+    try t.expectEqual(null, fontKind(""));
 }
 
 test "epub has one entry for a picture of two chapters, and drops control characters" {

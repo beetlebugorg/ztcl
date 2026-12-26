@@ -32,7 +32,8 @@
 //! unless its caller sets a token, so a native command is unclean by
 //! default. A body command (`cmds.isBodyCommand`) pins the values of its
 //! frame and passes the token to its body: `Interp.evalBody` for one
-//! run, `Interp.beginBodies` and `runBody` for a loop. With no token, a
+//! run, `Interp.beginBodies` and `runBody` for a loop. `interp eval` passes
+//! the token to the child (`child.evalIn`). With no token, a
 //! long loop at the top level runs with no collection (ztcl#1310).
 //! Native builds can build this mode with `-Dgc-precise=true`,
 //! so the stress tests run it with safety checks.
@@ -168,7 +169,7 @@ fn scanFrom(job: *Job, sp: usize) callconv(.c) void {
         job.ok = false;
         return;
     }
-    heap_mod.markStack(job.h, sp, clip(sp, job.base, job.top) - sp, job.top != no_top);
+    heap_mod.markStack(job.h, sp, clip(job.h, sp, job.base, job.top) - sp, job.top != no_top);
 }
 
 /// True when a collection is safe for the running interpreter `it`.
@@ -206,22 +207,42 @@ fn markInterp(it: *const Interp, h: *Heap, top: usize) bool {
     markLevels(h, it.levels);
     var r = it.coro;
     while (r) |co| : (r = co.prev) markLevels(h, co.saved.levels);
-    if (!native_scan) return true;
-    // The stack of the resumer of each running coroutine.
+    return !native_scan or markResumers(it, h, top);
+}
+
+/// Marks the stack of the resumer of each running coroutine of `it`.
+fn markResumers(it: *const Interp, h: *Heap, top: usize) bool {
     var c = it.coro;
     while (c) |co| : (c = co.prev) {
         const lo = co.caller_sp;
         const hi = co.saved.native_base;
         if (lo == 0 or hi <= lo or hi - lo >= max_stack) return false;
-        heap_mod.markStack(h, lo, clip(lo, hi, top) - lo, top != no_top);
+        heap_mod.markStack(h, lo, clip(h, lo, hi, top) - lo, top != no_top);
     }
     return true;
 }
 
-/// The end of the scan of the stack from `lo` to `hi`: `top` when it is an
-/// address of that part.
-fn clip(lo: usize, hi: usize, top: usize) usize {
-    return if (top > lo and top < hi) top else hi;
+/// The same for each interpreter of the tree under `at` with another heap
+/// than `root`. A call can go through a child with a heap of its own and
+/// back. A coroutine on the way moves the run to its own stack, and the
+/// stack that it left can hold values of the heap of `root` (ztcl#2569).
+fn markOthers(at: *const Interp, root: *const Interp, h: *Heap, top: usize) bool {
+    if (at.heap != root.heap and !markResumers(at, h, top)) return false;
+    var kids = at.children.valueIterator();
+    while (kids.next()) |k| if (!markOthers(k.*.it, root, h, top)) return false;
+    return true;
+}
+
+/// The end of the scan of the stack from `lo` to `hi` for the heap `h`:
+/// `top`, or the first entry into `h`, when it is an address of that part.
+/// An old word of a caller above that entry can look like an address, and
+/// the garbage that it kept moved the step where a memory limit stops.
+fn clip(h: *const Heap, lo: usize, hi: usize, top: usize) usize {
+    var end = hi;
+    for ([_]usize{ h.entry, top }) |at| if (at > lo and at < end) {
+        end = at;
+    };
+    return end;
 }
 
 /// Marks the words of each level of the list from `first`. A linked
@@ -231,31 +252,50 @@ fn markLevels(h: *Heap, first: ?*interp.Level) void {
     while (lv) |l| : (lv = l.next) heap_mod.markRange(h, @intFromPtr(l), @sizeOf(interp.Level));
 }
 
+/// The fields of `Interp` that hold no address of a heap block, or one that
+/// must not keep the block. `tails` says where an `append` can go on: its
+/// `base` kept the last 4 strings of `append` (ztcl#2630). The others are
+/// counts of bytes and of compute units. On wasm32 a heap starts near the
+/// address 0, so a count of some MB is the address of a large block, and
+/// kept it after the script dropped it (ztcl#2659).
+const interp_numbers = [_][]const u8{ "tails", "counter", "mem_limit", "compute_limit", "lim_hold", "cmd_base", "cmd_saved" };
+
+/// The same for `Heap`. The lowest block starts at `lo`. The blocks of
+/// `spare_large` are free.
+const heap_numbers = [_][]const u8{
+    "lo",           "hi",          "bytes",       "extra",     "dropped",       "grown",
+    "stats",        "alloc_base",  "live_bytes",  "threshold", "max_threshold", "keep_min",
+    "par_min_live", "collections", "spare_large",
+};
+
 /// Marks the words of the struct `it` and of the struct of its own heap,
-/// except the bounds `lo` and `hi` of that heap. The lowest block of the
-/// heap starts at `lo`, so a scan of that word keeps the block alive
-/// with no reference to it. `Interp.tails` is not read too: it says where
-/// an `append` can go on, and must not keep the string. Its `base` did, so
-/// the last 4 strings of `append` were never freed (ztcl#2630).
+/// except the fields that are numbers.
 fn markInterpWords(it: *const Interp, h: *Heap) void {
-    const at = @intFromPtr(it);
-    const tails = @intFromPtr(&it.tails);
-    const after = tails + @sizeOf(@TypeOf(it.tails));
-    heap_mod.markRange(h, at, tails - at);
-    heap_mod.markRange(h, after, at + @sizeOf(Interp) - after);
+    markFields(Interp, it, h, &interp_numbers);
     if (it.caches.fixed) |f| heap_mod.markRange(h, @intFromPtr(f), @sizeOf(@TypeOf(f.*)));
     if (it.caches.list) |c| heap_mod.markRange(h, @intFromPtr(c), @sizeOf(@TypeOf(c.*)));
-    const own = it.own_heap orelse return;
-    const base = @intFromPtr(own);
-    const end = base + @sizeOf(Heap);
-    const lo = @intFromPtr(&own.lo);
-    const hi = @intFromPtr(&own.hi);
-    const a = @min(lo, hi);
-    const b = @max(lo, hi);
-    const w = @sizeOf(usize);
-    heap_mod.markRange(h, base, a - base);
-    heap_mod.markRange(h, a + w, b - (a + w));
-    heap_mod.markRange(h, b + w, end - (b + w));
+    if (it.own_heap) |own| markFields(Heap, own, h, &heap_numbers);
+}
+
+/// Marks the words of the struct `p` between the fields of `skip`.
+fn markFields(comptime T: type, p: *const T, h: *Heap, comptime skip: []const []const u8) void {
+    const cuts = comptime blk: {
+        @setEvalBranchQuota(10000);
+        var c: [skip.len][2]usize = undefined;
+        for (skip, &c) |n, *x| x.* = .{ @offsetOf(T, n), @offsetOf(T, n) + @sizeOf(@FieldType(T, n)) };
+        std.mem.sort([2]usize, &c, {}, struct {
+            fn less(_: void, x: [2]usize, y: [2]usize) bool {
+                return x[0] < y[0];
+            }
+        }.less);
+        break :blk c;
+    };
+    var at: usize = 0;
+    for (cuts) |c| {
+        heap_mod.markRange(h, @intFromPtr(p) + at, c[0] - at);
+        at = c[1];
+    }
+    heap_mod.markRange(h, @intFromPtr(p) + at, @sizeOf(T) - at);
 }
 
 /// Forgets what an address names. Each cache here compares an address.
@@ -294,6 +334,17 @@ fn dropEnded(it: *Interp) void {
         // The entries past them still name cells that the frame gave back.
         @memset(std.mem.sliceAsBytes(all[f.own..]), 0);
     }
+}
+
+/// Empties the slots of the word stack above its top. A run gives its slots
+/// back with no write (`Interp.stackRelease`), and the mark reads each chunk
+/// in full. A slot thus kept the last value that a command of an ended run
+/// had there, and the child paid for it until another run wrote the slot
+/// (ztcl#2659). A coroutine that waits keeps its own stack as it is.
+fn dropReleased(it: *Interp) void {
+    if (it.chunk >= it.chunks.items.len) return;
+    @memset(std.mem.sliceAsBytes(it.chunks.items[it.chunk][it.top..]), 0);
+    for (it.chunks.items[it.chunk + 1 ..]) |c| @memset(std.mem.sliceAsBytes(c), 0);
 }
 
 /// Marks the value of each cache entry whose text is live. A compiled
@@ -385,12 +436,19 @@ pub fn markBelow(it: *Interp, h: *Heap, top: usize) bool {
     const root = it.heapRoot();
     dropAddressCaches(root);
     dropEnded(root);
+    if (precise) dropReleased(root);
     for (root.kids.items) |k| {
         dropAddressCaches(k);
         dropEnded(k);
+        if (precise) dropReleased(k);
     }
     if (!markInterp(root, h, top)) return false;
     for (root.kids.items) |k| if (!markInterp(k, h, top)) return false;
+    if (native_scan) {
+        var first: *const Interp = root;
+        while (first.parent) |p| first = p;
+        if (!markOthers(first, root, h, top)) return false;
+    }
     if (native_scan and it.gc.scope != 0) {
         const base = if (it.host_top != 0 and scanTop(it.native_base) == it.host_top) it.host_top else it.native_base;
         var job: Job = .{ .h = h, .base = base, .top = top, .ok = true };

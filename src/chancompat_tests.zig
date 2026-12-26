@@ -338,3 +338,138 @@ test "one connection of a server socket is one event of the loop (ztcl#2635, ztc
         \\set late
     ));
 }
+
+test "a write after a read goes to the place of the reader on a channel of chan create that can seek" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels));
+    _ = try ev(&it,
+        \\namespace eval mem {
+        \\    proc initialize {ch mode} { expr {$::seek ? {initialize finalize watch read write seek} : {initialize finalize watch read write}} }
+        \\    proc finalize ch {}
+        \\    proc watch {ch events} {}
+        \\    proc read {ch n} {
+        \\        set r [string range $::d $::p [expr {$::p + $n - 1}]]
+        \\        incr ::p [string length $r]
+        \\        return $r
+        \\    }
+        \\    proc write {ch b} {
+        \\        set n [string length $b]
+        \\        set ::d [string range $::d 0 [expr {$::p - 1}]]$b[string range $::d [expr {$::p + $n}] end]
+        \\        incr ::p $n
+        \\        return $n
+        \\    }
+        \\    proc seek {ch off base} {
+        \\        if {$::seek == 2 && $base eq "current" && $off} {error "no way back"}
+        \\        set ::p [expr {$off + [dict get [list start 0 current $::p end [string length $::d]] $base]}]
+        \\    }
+        \\    namespace export *
+        \\    namespace ensemble create
+        \\}
+        \\namespace eval same {
+        \\    proc initialize {ch mode} { return {initialize finalize read write} }
+        \\    proc finalize ch {}
+        \\    proc read {ch b} { return $b }
+        \\    proc write {ch b} { return $b }
+        \\    namespace export *
+        \\    namespace ensemble create
+        \\}
+        \\proc go {how args} {
+        \\    set ::d abc\ndefghijklmnop
+        \\    set ::p 0
+        \\    set ::seek $how
+        \\    set c [chan create {read write} mem]
+        \\    fconfigure $c -translation lf -buffersize 8
+        \\    set out {}
+        \\    foreach step $args { lappend out [string map [list \n / $c C] [eval [string map [list C $c] $step]]] }
+        \\    close $c
+        \\    lappend out [string map {\n /} $::d]
+        \\}
+    );
+    // Each expected value is of tclsh 8.6.14. The handler of the
+    // last case has no `seek`: its reads and its writes are two ways.
+    for ([_][2][]const u8{
+        .{ "1 {read C 1} {puts -nonewline C XY} {tell C} {read C 2} {tell C}", "a {} 3 /d 5 aXY/defghijklmnop" },
+        .{ "1 {gets C} {puts -nonewline C XY} {gets C}", "abc {} fghijklmnop abc/XYfghijklmnop" },
+        .{ "1 {gets C} {puts -nonewline C X} {read C 1} {puts -nonewline C Y} {read C 1} {tell C}", "abc {} e {} g 8 abc/XeYghijklmnop" },
+        .{ "1 {read C} {puts -nonewline C XY} {read C}", "abc/defghijklmnop {} {} abc/defghijklmnopXY" },
+        .{ "1 {read C 1} {puts -nonewline C {}} {read C 1}", "a {} b abc/defghijklmnop" },
+        .{ "1 {chan push C same} {read C 1} {puts -nonewline C XY} {read C 2}", "C a {} /d aXY/defghijklmnop" },
+        .{ "0 {read C 1} {puts -nonewline C XY} {read C 2}", "a {} bc abc/defgXYjklmnop" },
+    }) |c| {
+        const script = try std.fmt.allocPrint(t.allocator, "go {s}", .{c[0]});
+        defer t.allocator.free(script);
+        try t.expectEqualStrings(c[1], try ev(&it, script));
+    }
+}
+
+test "a half close with -blocking 0 sends the output that waits, and then the peer reads the end" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
+    @import("testkit.zig").trueEvents(&it);
+    // The reader starts late, so most of the 6,000,000 bytes wait in the
+    // buffer of the writer at the half close. The loopback of Windows takes
+    // all of them at once, so nothing waits there, and only the end counts.
+    const out = try ev(&it,
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    after 300 [list fileevent $s readable [list take $s]]
+        \\}
+        \\proc take s {
+        \\    incr ::got [string length [read $s]]
+        \\    if {[eof $s]} {
+        \\        puts -nonewline $s ok
+        \\        close $s
+        \\        set ::done 1
+        \\    }
+        \\}
+        \\set got 0
+        \\set l [socket -server accept -myaddr 127.0.0.1 0]
+        \\set c [socket 127.0.0.1 [lindex [fconfigure $l -sockname] 2]]
+        \\fconfigure $c -translation binary -blocking 0 -buffering none
+        \\puts -nonewline $c [string repeat x 6000000]
+        \\set waits [expr {[chan pending output $c] > 0}]
+        \\close $c write
+        \\set late [after 20000 {set ::done late}]
+        \\vwait done
+        \\after cancel $late
+        \\fconfigure $c -blocking 1
+        \\set answer [read $c]
+        \\set out "waits $waits got $got eof $done answer $answer"
+        \\close $c; close $l
+        \\set out
+    );
+    const waits = "waits 1 ".len;
+    if (@import("builtin").os.tag != .windows) try t.expectEqualStrings("waits 1 ", out[0..waits]);
+    try t.expectEqualStrings("got 6000000 eof 1 answer ok", out[waits..]);
+    // A write after the half close fails at once, also while the rest
+    // still waits, and a full close then writes the rest.
+    try t.expectEqualStrings("1 got 3000000", try ev(&it,
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0
+        \\    after 200 [list fileevent $s readable [list take $s]]
+        \\}
+        \\proc take s {
+        \\    incr ::got [string length [read $s]]
+        \\    if {[eof $s]} { close $s; set ::done 1 }
+        \\}
+        \\set got 0
+        \\set l [socket -server accept -myaddr 127.0.0.1 0]
+        \\set c [socket 127.0.0.1 [lindex [fconfigure $l -sockname] 2]]
+        \\fconfigure $c -translation binary -blocking 0 -buffering none
+        \\puts -nonewline $c [string repeat y 3000000]
+        \\close $c write
+        \\set bad [catch {puts -nonewline $c more}]
+        \\close $c
+        \\set late [after 20000 {set ::done late}]
+        \\vwait done
+        \\after cancel $late
+        \\close $l
+        \\set out "$bad got $got"
+    ));
+}

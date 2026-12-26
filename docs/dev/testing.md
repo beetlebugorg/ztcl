@@ -68,7 +68,7 @@ tools/suite.sh -a -r zig-out/bin/ztcl-suite -o full.tsv
 
 - [docs/dev/suite.md](suite.md): the totals, the buckets, the counts of each file, and each test that does not pass.
 - `docs/dev/suite-tests.tsv`: one line for each test.
-- `docs/dev/suite-counts.tsv`: the pass counts of each file. The scheduled CI job `suite-full` fails when a count drops below this file (`tools/suite/suite-check.tcl`).
+- `docs/dev/suite-counts.tsv`: the pass counts of each file with the suite of Tcl 8.6. No check runs that suite. The counts of the Tcl 9.1 suite are in `docs/dev/suite-counts-9.tsv`: the checks `suite-9.1-all` and `suite-9.1-jit` fail when a count drops below them, on each land and in the full run on GitHub.
 
 `tools/suite/suite-buckets.tsv` puts each test that does not pass in one bucket: a bug in ztcl, a missing feature, a different message or -errorcode, Tcl internals, absent by design, another platform, or skipped by tclsh too. Regenerate the files in each PR that changes a count:
 

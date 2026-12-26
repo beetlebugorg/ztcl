@@ -41,7 +41,7 @@ package provide jot 0.1.0
 package ifneeded jot 0.1.0 [list source [file join $dir jot.tcl]]
 ```
 
-tclsh finds each `pkgIndex.tcl` in the folders of `auto_path`. ztcl reads no folder by itself: the script or the host runs the index. With the capability `package` and `file`, a script loads the package so:
+tclsh finds each `pkgIndex.tcl` in the folders of `auto_path`. In ztcl, `auto_path` starts with the folders of the environment variable `TCLLIBPATH`, a Tcl list, when the capabilities `env` and `package` are on. Else it starts empty, and the script or the host runs the index. With the capability `package` and `file`, a script loads the package so:
 
 <!-- run: --allow package,file,channels -->
 ```tcl
