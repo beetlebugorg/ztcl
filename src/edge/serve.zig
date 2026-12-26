@@ -61,6 +61,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const http1 = @import("../stdlib/http1/server.zig");
 const handler = @import("handler.zig");
+const Pool = @import("pool.zig").Pool;
 const aio = @import("../aio/aio.zig");
 const sys = @import("../sys.zig");
 const sock = @import("../sock.zig");
@@ -195,6 +196,8 @@ const List = struct {
 const Worker = struct {
     s: *Server,
     edge: handler.Worker,
+    /// The memory of `edge`.
+    pool: Pool,
     thread: ?std.Thread = null,
     /// The log of the running request.
     text: std.ArrayList(u8) = .empty,
@@ -241,7 +244,12 @@ fn noteLines(gpa: Allocator, out: *std.ArrayList(u8), prefix: []const u8, text: 
 }
 
 pub const Server = struct {
+    /// The allocator of `pool`.
     gpa: Allocator,
+    /// The memory of the connections, the requests, and the responses. A
+    /// response goes from its worker to the loop. The interpreters have a
+    /// pool for each worker.
+    pool: Pool,
     opts: Options,
     parse: http1.Limits,
     loop: aio.Loop,
@@ -281,7 +289,8 @@ pub const Server = struct {
         errdefer gpa.destroy(s);
         const shortest = @min(opts.idle_ms, opts.header_ms, opts.body_ms, opts.queue_ms, opts.handler_ms, opts.grace_ms, opts.write_ms, opts.linger_ms);
         s.* = .{
-            .gpa = gpa,
+            .gpa = undefined,
+            .pool = .{ .parent = gpa },
             .opts = opts,
             .parse = .{ .body = opts.limits.body },
             .loop = undefined,
@@ -291,18 +300,26 @@ pub const Server = struct {
             .workers = &.{},
             .sweep_ns = std.math.clamp(shortest / 4, 5, 250) * std.time.ns_per_ms,
         };
+        s.gpa = s.pool.allocator();
+        errdefer s.pool.deinit();
         s.opts.handler_ms = @max(1, opts.handler_ms);
         // The workers come first: no connection waits for a script that
         // does not load.
         s.workers = try gpa.alloc(Worker, @max(1, opts.workers));
         var made: usize = 0;
         errdefer {
-            for (s.workers[0..made]) |*w| w.edge.deinit();
+            for (s.workers[0..made]) |*w| {
+                w.edge.deinit();
+                w.pool.deinit();
+            }
             gpa.free(s.workers);
         }
         for (s.workers) |*w| {
-            w.* = .{ .s = s, .edge = undefined };
-            try w.edge.init(gpa, opts.script, opts.caps, opts.limits);
+            w.* = .{ .s = s, .edge = undefined, .pool = .{ .parent = gpa } };
+            w.edge.init(w.pool.allocator(), opts.script, opts.caps, opts.limits) catch |e| {
+                w.pool.deinit();
+                return e;
+            };
             made += 1;
             w.edge.seed = opts.seed;
             w.edge.it.wait_limit = @as(i64, s.opts.handler_ms) * 1000;
@@ -314,7 +331,7 @@ pub const Server = struct {
         }
         for (s.workers) |*w| w.edge.log = .{ .ctx = w, .write = Worker.note };
 
-        s.loop = try .init(gpa, .{ .backend = opts.backend, .entries = 1024 });
+        s.loop = try .init(s.gpa, .{ .backend = opts.backend, .entries = 1024 });
         errdefer s.loop.deinit();
         const backlog = sys.listen_backlog;
         sys.listen_backlog = 4096;
@@ -340,11 +357,14 @@ pub const Server = struct {
         s.loop.deinit();
         for (s.workers) |*w| {
             w.edge.deinit();
+            w.pool.deinit();
             w.text.deinit(s.gpa);
         }
-        s.gpa.free(s.workers);
+        const gpa = s.pool.parent;
+        gpa.free(s.workers);
         s.conns.deinit(s.gpa);
-        s.gpa.destroy(s);
+        s.pool.deinit();
+        gpa.destroy(s);
     }
 
     fn join(s: *Server) void {

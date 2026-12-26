@@ -344,6 +344,7 @@ test {
     _ = @import("captree_tests.zig");
     _ = @import("edge/handler.zig");
     _ = @import("edge/handler_tests.zig");
+    _ = @import("edge/pool.zig");
     _ = @import("edge/serve.zig");
     _ = @import("edge/serve_tests.zig");
     _ = @import("cli/servecmd.zig");
