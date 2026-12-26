@@ -137,6 +137,9 @@ pub const State = struct {
     probes: std.ArrayList(Probe) = .empty,
     /// The reader of the keys of the terminal, or null.
     tty: ?Tty = null,
+    /// The interpreter that runs the innermost `doOne`. Its loop also runs
+    /// the scripts of its parent and of its children.
+    loop: ?*Interp = null,
 };
 
 /// The reader of the keys of the terminal: `ztcl::lineedit -async`.
@@ -297,8 +300,22 @@ fn caughtGlobal(x: *Interp, text: []const u8, held: ?Value, unit: bool) Error!cm
     }
     defer if (held) |v| x.release(v);
     const script = if (held) |v| x.heldScript(v) else x.scriptOfText(text);
+    return caughtStep(x, script, unit) catch |e| {
+        // A limit or a cancel of `x` alone ends the script, and not the loop
+        // of another interpreter: the error is one of the background.
+        const loop = (x.events orelse return e).loop orelse return e;
+        if (e != error.TclError and x.heapRoot().counter.capped == null) return e;
+        if (!@import("interplimit.zig").stopsBelow(x, loop)) return e;
+        const msg: Value = if (e == error.TclError) .{ .str = try x.str(x.result) } else .{ .str = "memory limit exceeded" };
+        const code: Value = if (e == error.TclError) x.err.code else .{ .str = "TCL LIMIT MEMORY" };
+        x.err.active = false;
+        return .{ .code = 1, .res = msg, .error_code = code, .error_info = msg, .stopped = true };
+    };
+}
+
+fn caughtStep(x: *Interp, script: Error!*interp.Script, unit: bool) Error!cmds.Caught {
     if (unit) try cmds.step(x);
-    return try cmds.runCaught(x, script);
+    return cmds.runCaught(x, script);
 }
 
 /// Calls `f` with `args`, which works in `x` and can run its scripts.
@@ -361,8 +378,21 @@ fn runTimer(cur: *Interp, t: *Timer) Error!void {
 
 fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!void {
     var c = (try runGlobalOf(cur, x, text, held, false)) orelse return;
+    if (c.stopped) return stoppedError(cur, x, c);
     if (c.code == 1) c.error_info = .{ .str = try std.fmt.allocPrint(x.alloc(), "{s}\n    (\"after\" script)", .{try x.str(c.error_info)}) };
     if (c.code != 0) try background(x, c);
+}
+
+/// The background error of a script that a limit or a cancel stopped. The
+/// hard cap of a child can leave no room for the record of the error, and
+/// then its text goes out at once.
+fn stoppedError(cur: *Interp, x: *Interp, c: cmds.Caught) Error!void {
+    background(x, c) catch |e| {
+        const n = &x.heapRoot().counter;
+        if (x == cur or n.capped == null) return e;
+        n.clearRefused();
+        errOut(x, try std.fmt.allocPrint(cur.alloc(), "{s}\n", .{c.res.str}));
+    };
 }
 
 /// The message of a background error with no handler goes to stderr, as
@@ -518,6 +548,9 @@ pub var foreign: ?*const fn (it: *Interp) bool = null;
 
 pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
     const s = try state(it);
+    const outer = s.loop;
+    s.loop = it;
+    defer s.loop = outer;
     const a = it.alloc();
     const src = source(s, it);
     // An event that an earlier check queued runs first, with no new check.
@@ -809,7 +842,7 @@ pub const Ran = enum { ok, failed, gone };
 /// a channel that stays ready runs it again and again.
 pub fn runHandler(cur: *Interp, x: *Interp, text: []const u8) Error!Ran {
     const c = (try runGlobalOf(cur, x, text, null, true)) orelse return .gone;
-    if (c.code != 0) try background(x, c);
+    if (c.stopped) try stoppedError(cur, x, c) else if (c.code != 0) try background(x, c);
     return if (c.code == 0) .ok else .failed;
 }
 

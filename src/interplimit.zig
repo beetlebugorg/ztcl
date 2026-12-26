@@ -473,6 +473,30 @@ pub fn exceeded(it: *Interp) bool {
     return false;
 }
 
+/// True when the error that no script of `x` can catch comes from a limit
+/// or a cancel of `x`, or of an interpreter above it, that does not count
+/// for `loop`, whose event loop runs the script. The compute limit and the
+/// memory limit of the embedder count for both.
+pub fn stopsBelow(x: *Interp, loop: *const Interp) bool {
+    if (loop.cancel_unwinding or loop.cancel_flags.load(.acquire) != 0) return false;
+    const capped = x.heapRoot().counter.capped;
+    var at: *Interp = x;
+    while (!holds(at, loop)) {
+        if (at.cancel_unwinding) return true;
+        if (at.limits) |l| if (l.cmd_out or l.time_out) return true;
+        if (capped) |o| if (at.mem_own) |own| if (o == own) return true;
+        at = at.parent orelse return false;
+    }
+    return false;
+}
+
+/// True when `it` is `x` or an ancestor of it.
+fn holds(it: *const Interp, x: *const Interp) bool {
+    var at: ?*const Interp = x;
+    while (at) |c| : (at = c.parent) if (c == it) return true;
+    return false;
+}
+
 /// The error of a charge of many units that passes the floor of `it`.
 pub fn failNow(it: *Interp) Error {
     const h = find(it, it.lim_hold);
