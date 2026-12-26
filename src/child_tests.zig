@@ -1442,6 +1442,44 @@ test "the count of the text of a very deep list needs no deep native stack" {
     try t.expect(ok);
 }
 
+test "a wrong count of stray bytes does not turn off the hard cap of a child (#2678)" {
+    const Owner = @import("heapowner.zig").Owner;
+    // All of the bytes count as stray, and the cap still holds.
+    const all: Owner = .{ .bytes = 10 << 20, .stray = 10 << 20, .limit = 2 << 20 };
+    try std.testing.expect(all.capped(0) != null);
+    try std.testing.expectEqual(@as(usize, 8 << 20), all.held());
+    // A small limit has a cap 1 MiB above it, and true stray bytes fit there.
+    const small: Owner = .{ .bytes = 1_100_000, .stray = 1_000_000, .limit = 100_000 };
+    try std.testing.expectEqual(@as(usize, 100_000), small.held());
+    try std.testing.expect(small.capped(0) == null);
+}
+
+/// The highest address of a frame with many words, for the test below.
+noinline fn deepTop(n: usize) usize {
+    var words: [200]usize = undefined;
+    for (&words, 0..) |*w, i| w.* = n +% i;
+    std.mem.doNotOptimizeAway(&words);
+    return @intFromPtr(&words) + @sizeOf(@TypeOf(words));
+}
+
+test "the entry of a child is above each frame that it runs, and below its caller" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create k");
+    const child = @import("child.zig");
+    const k = try child.resolve(&it, .{ .str = "k" });
+    var here: usize = 1;
+    std.mem.doNotOptimizeAway(&here);
+    const s = child.enter(&it, k);
+    const top = deepTop(here);
+    const at = k.entry_sp;
+    child.leave(&it, k, s);
+    try std.testing.expect(top <= at);
+    try std.testing.expect(@intFromPtr(&here) >= at);
+}
+
 test "the memory limit of a child holds inside one command (#2678)" {
     // Each script asks for much more than twice the limit of 8 MB in one
     // command. The parent has 200 MB, and goes on.

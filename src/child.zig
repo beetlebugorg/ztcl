@@ -128,13 +128,29 @@ fn listHasLoad(pc: *const interp.Command, caps: ?u64) bool {
 /// A call from `from` into `to`. A call into an interpreter that is not
 /// below `from`, such as an alias into a parent, starts a new chain of
 /// limits, and its units do not count in `from`.
-pub fn enter(from: *Interp, to: *Interp) Saved {
-    return enterWith(from, to, !inTree(from, to));
+pub inline fn enter(from: *Interp, to: *Interp) Saved {
+    return enterWith(from, to, !inTree(from, to), stackBelow());
 }
 
 /// `enter` with no limit of the chain of `from`: the callback of a limit.
-pub fn enterOpen(from: *Interp, to: *Interp) Saved {
-    return enterWith(from, to, true);
+pub inline fn enterOpen(from: *Interp, to: *Interp) Saved {
+    return enterWith(from, to, true, stackBelow());
+}
+
+/// The address below which each function that the running one calls has its
+/// frame. The frame address of a callee is not that: on Windows and on
+/// arm64 Linux it is inside the frame, below the saved registers. On x86-64
+/// Windows, a callee also owns the 32 bytes above its return address.
+inline fn stackBelow() usize {
+    return switch (@import("builtin").cpu.arch) {
+        .x86_64 => asm volatile ("movq %%rsp, %[sp]"
+            : [sp] "=r" (-> usize),
+        ) + if (@import("builtin").os.tag == .windows) 32 else 0,
+        .aarch64 => asm volatile ("mov %[sp], sp"
+            : [sp] "=r" (-> usize),
+        ),
+        else => @frameAddress(),
+    };
 }
 
 /// The memory limit of `to`. A pending cancel holds `mem_limit` at 0
@@ -147,9 +163,9 @@ fn realMemLimit(to: *Interp) usize {
     return if (to.cancel_flags.load(.acquire) != 0) to.cancel_mem else to.mem_limit;
 }
 
-/// Not inline: `entry_sp` must be below the frame of the caller, which has
-/// the slot of the result (`interplimit.strayBytes`).
-noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
+/// `sp` is `stackBelow` of the caller, whose frame has the slot of the
+/// result: a look at the stack leaves it out (`interplimit.strayBytes`).
+fn enterWith(from: *Interp, to: *Interp, open: bool, sp: usize) Saved {
     const real = from.compute_limit + from.lim_hold;
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
@@ -166,7 +182,7 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // interpreter runs with `active` 0, below `Interp.eval`.
     const back = open and (to.active > 0 or inTree(to, from));
     if (to.active == 0) {
-        to.entry_sp = @frameAddress();
+        to.entry_sp = sp;
         // A root interpreter with a compute limit that no `Interp.eval`
         // entered has no count yet: it starts from its saved count. With
         // no limit, the base of `maxInt` counts as it is.

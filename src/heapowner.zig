@@ -67,9 +67,11 @@ pub const Owner = struct {
         while (at) |x| : (at = x.parent) x.bytes -|= n;
     }
 
-    /// The bytes that count for the limit.
+    /// The bytes that count for the limit. The stray bytes come from a look
+    /// at the native stack, which can be wrong, so they hide no more than
+    /// the room between the limit and its hard cap.
     pub fn held(o: *const Owner) usize {
-        return (o.bytes -| o.stray) +| o.outside;
+        return (o.bytes -| @min(o.stray, o.room())) +| o.outside;
     }
 
     /// Counts `n` bytes that are not a span of the heap in `o` and in each
@@ -106,6 +108,11 @@ pub const Owner = struct {
         return least;
     }
 
+    /// The bytes between the limit and its hard cap.
+    fn room(o: *const Owner) usize {
+        return @max(o.limit, cap_room);
+    }
+
     /// The first owner, from `o` up, that `more` bytes take past the hard
     /// cap of its limit: twice the limit, and the limit and `cap_room` for
     /// a small one. Null when they fit in each.
@@ -113,7 +120,7 @@ pub const Owner = struct {
         var at = o;
         while (at) |x| : (at = x.parent) {
             if (x.limit == std.math.maxInt(usize)) continue;
-            if (x.held() +| more > x.limit +| @max(x.limit, cap_room)) return x;
+            if (x.held() +| more > x.limit +| x.room()) return x;
         }
         return null;
     }
