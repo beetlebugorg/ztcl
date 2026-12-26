@@ -3,7 +3,7 @@
 #
 # Reports the size of each built-in module and checks the budget.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl [--check] [--quick] [--plant BYTES] [--out DIR] [--no-wasm]
+#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl [--check] [--quick] [--plant BYTES] [--out DIR] [--no-wasm] [--edge]
 #
 # The script builds the `ztcl` program with -Dbatteries=core, with full, and with
 # full and each module off, each with -Dstrip=true. The size of a module
@@ -26,6 +26,12 @@
 # --plant BYTES adds that many bytes of data to the test module hello,
 # to show the warning.
 #
+# --edge builds only the edge runtimes (zig build edge-runtimes, ztcl#1387)
+# and compares the size of each one with its row edge-TARGET. The row is a
+# ceiling: with --check, the script exits with 1 when a runtime is 1 byte
+# larger. A change that makes a runtime larger on purpose changes the row,
+# with the reason in the note.
+#
 # On macOS, the size of a `ztcl` program is the sum of the sizes of its sections
 # (`size -m`). The file of a Mach-O binary grows in pages of 16 KiB on
 # arm64, so the difference of two file sizes is 0 or a whole page.
@@ -41,6 +47,7 @@ set quick 0
 set plant 0
 set out [file join $top zig-out size]
 set wasm 1
+set edge 0
 while {[llength $argv]} {
     set argv [lassign $argv o]
     switch -- $o {
@@ -50,6 +57,7 @@ while {[llength $argv]} {
         --plant {set argv [lassign $argv plant]}
         --out {set argv [lassign $argv out]}
         --no-wasm {set wasm 0}
+        --edge {set edge 1}
         default {puts stderr "unknown option $o"; exit 2}
     }
 }
@@ -81,6 +89,50 @@ proc sizeOf {path} {
     }
     file size $path
 }
+# The rows of size-budget.tsv: the bytes of each name.
+proc budgets {} {
+    set rows [dict create]
+    foreach line [split [run::read $::here/bench/size-budget.tsv] \n] {
+        if {$line eq "" || [string index $line 0] eq "#"} continue
+        lassign [split $line \t] name bytes
+        if {$name ne "row"} {dict set rows $name $bytes}
+    }
+    return $rows
+}
+# Prints the lines, and adds them to the summary of a CI job.
+proc summary {title lines} {
+    puts [join $lines \n]
+    if {[env GITHUB_STEP_SUMMARY ""] eq ""} return
+    set f [open $::env(GITHUB_STEP_SUMMARY) a]
+    puts $f "### $title\n\n[join $lines \n]\n"
+    close $f
+}
+# The report of the edge runtimes. Gives 1 when each one fits its row.
+proc edgeReport {} {
+    if {[catch {::exec zig build edge-runtimes -Dsize-plant=$::plant --prefix $::out/edge >& $::out/edge.log}]} {
+        puts stderr "the build of the edge runtimes failed:\n[run::read $::out/edge.log]"
+        exit 1
+    }
+    set budget [budgets]
+    set md [list "| Runtime | Bytes | Row | Difference | Status |" "|---|---:|---:|---:|---|"]
+    set over {}
+    foreach path [lsort [glob $::out/edge/lib/ztcl/runtime-edge/*/ztcl*]] {
+        set name edge-[file tail [file dirname $path]]
+        set bytes [file size $path]
+        if {![dict exists $budget $name]} {
+            puts stderr "size: no row $name in tools/bench/size-budget.tsv"
+            exit 1
+        }
+        set row [dict get $budget $name]
+        set ok [expr {$bytes <= $row}]
+        if {!$ok} {lappend over $name}
+        lappend md [format {| %s | %d | %d | %+d | %s |} $name $bytes $row [expr {$bytes - $row}] [expr {$ok ? "ok" : "over"}]]
+    }
+    summary "Size of the edge runtimes" $md
+    if {[llength $over]} {puts stderr "size: over the row: [join $over {, }]"}
+    expr {![llength $over]}
+}
+if {$edge} {exit [expr {![edgeReport] && $check}]}
 proc build {name args} {
     set cmd [list ::exec zig build -Doptimize=ReleaseFast -Dstrip=true -Dsize-plant=$::plant --prefix $::out/$name {*}$args]
     if {[catch {{*}$cmd >& $::out/$name.log}]} {
@@ -144,13 +196,7 @@ foreach r $rows {puts $f [join $r \t]}
 close $f
 # The table and the check.
 set target $uname
-array set budget {}
-foreach line [split [run::read $here/bench/size-budget.tsv] \n] {
-    if {$line eq "" || [string index $line 0] eq "#"} continue
-    set fl [split $line \t]
-    if {[lindex $fl 0] eq "row"} continue
-    set budget([lindex $fl 0]) [lindex $fl 1]
-}
+array set budget [budgets]
 set md {}
 lappend md "| Row | Bytes | Budget | Limit (+10 %) | Status |" "|---|---:|---:|---:|---|"
 set bad 0
@@ -177,14 +223,8 @@ foreach r $rows {
 set f [open $out/size.md w]
 puts $f [join $md \n]
 close $f
-puts [join $md \n]
+summary "Size of the `ztcl` program and the modules ($target)" $md
 set rc [expr {$check && $bad}]
-if {[info exists ::env(GITHUB_STEP_SUMMARY)] && $::env(GITHUB_STEP_SUMMARY) ne ""} {
-    set f [open $::env(GITHUB_STEP_SUMMARY) a]
-    puts $f "### Size of the `ztcl` program and the modules ($target)\n"
-    puts $f [join $md \n]
-    close $f
-}
 if {$check && $rc} {
     if {[info exists ::env(GITHUB_ACTIONS)] && $::env(GITHUB_ACTIONS) ne ""} {
         puts "::warning title=Size::a row is over its size goal (see the job summary)"

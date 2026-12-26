@@ -52,6 +52,12 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{ .default_target = cpuQuery(b) });
     const optimize = b.standardOptimizeOption(.{});
 
+    // `-Dprofile=edge` gives the options below the values of the edge
+    // runtime (`edge_drop`, docs/build.md). An option on the command line
+    // wins over the profile.
+    const profile = b.option(Profile, "profile", "The set of parts: full (the default) or edge, the small runtime of a request handler") orelse .full;
+    const edge = profile == .edge;
+
     // `-Dgc-precise=true` builds the root rules of WebAssembly on a
     // native target, so the stress tests run them with safety checks.
     const gc_options = b.addOptions();
@@ -67,7 +73,8 @@ pub fn build(b: *std.Build) void {
     // `-Dtzdata=false` leaves the IANA zone data out of the `ztcl` program and
     // libztcl (src/winzone.zig): the zones of Windows, and on Linux and
     // macOS the names that the zoneinfo of the system lacks.
-    const tzdata_on = b.option(bool, "tzdata", "Put the IANA zone data in the runner and libztcl: the zones of Windows, and the names that the zoneinfo of the system lacks") orelse true;
+    const tzdata_given = b.option(bool, "tzdata", "Put the IANA zone data in the runner and libztcl: the zones of Windows, and the names that the zoneinfo of the system lacks");
+    const tzdata_on = tzdata_given orelse !edge;
     gc_options.addOption(bool, "tzdata", tzdata_on);
     lib_options.addOption(bool, "tzdata", tzdata_on);
     // `-Denc-tables` puts the encoding tables of Tcl in the build
@@ -76,7 +83,7 @@ pub fn build(b: *std.Build) void {
     // that a web page loads each time; there each table encoding needs
     // its `.enc` file in a folder of `encoding dirs`, or `-Denc-tables`.
     const enc_tables_given = b.option(bool, "enc-tables", "Put the encoding tables of Tcl in the build, such as shiftjis and cp1252 (default: true, false for wasm)");
-    const enc_tables_on = enc_tables_given orelse !target.result.cpu.arch.isWasm();
+    const enc_tables_on = enc_tables_given orelse (!edge and !target.result.cpu.arch.isWasm());
     wasm_enc_tables = enc_tables_given orelse false;
     gc_options.addOption(bool, "enc_tables", enc_tables_on);
     lib_options.addOption(bool, "enc_tables", enc_tables_on);
@@ -138,12 +145,16 @@ pub fn build(b: *std.Build) void {
     // `-Ddrop=a,b` leaves out the features of src/features_table.zig:
     // groups of commands, capabilities, modules, and the JIT. It is the
     // build of `ztcl build --strip` (docs/strip.md).
-    const drop = b.option([]const u8, "drop", "The features to leave out, separated by commas (src/features_table.zig)") orelse "";
+    const drop_given = b.option([]const u8, "drop", "The features to leave out, separated by commas (src/features_table.zig)");
+    const jit_given = b.option(bool, "jit", "Build the JIT compiler");
+    const mods_given = modulesGiven(b);
+    const edge_drops = drop_given orelse edgeDrops(b, mods_given, jit_given);
+    const drop = drop_given orelse if (edge) edge_drops else "";
     checkDrop(drop);
     drop_all = drop;
     gc_options.addOption([]const u8, "drop", drop);
     lib_options.addOption([]const u8, "drop", drop);
-    const jit_on = (b.option(bool, "jit", "Build the JIT compiler") orelse jit_backend) and !features_table.listHas(drop, "jit");
+    const jit_on = (jit_given orelse (jit_backend and !edge)) and !features_table.listHas(drop, "jit");
     gc_options.addOption(bool, "jit", jit_on);
     lib_options.addOption(bool, "jit", jit_on);
     // The slots of the JIT in the .bss of a Debug build on Linux
@@ -168,15 +179,16 @@ pub fn build(b: *std.Build) void {
     lib_options.addOption(bool, "aot_region", aot_region);
     // The built-in modules: `-Dbatteries` gives the preset, and
     // `-Dmod-NAME` puts one module in or leaves it out after the preset.
-    const batteries = b.option(Batteries, "batteries", "The modules: core (none), std (the default), or full") orelse .std;
-    const on = moduleFlags(b, batteries, drop);
+    const batteries_given = b.option(Batteries, "batteries", "The modules: core (none), std (the default), or full");
+    const edge_on = moduleFlags(batteries_given orelse .core, edgeModules(mods_given), edge_drops);
+    const on = if (edge) edge_on else moduleFlags(batteries_given orelse .std, mods_given, drop);
     sqlite_on = on[moduleIndex("sqlite")];
     sqlite_fts5 = b.option(bool, "sqlite-fts5", "Put the full text search of SQLite (FTS5) in the module sqlite (default true)") orelse true;
     addModuleOptions(b, gc_options, on);
     addModuleOptions(b, lib_options, on);
     // `-Dsize-plant=N` adds N bytes of data to the test module hello. The
     // size report uses it to show that its check fails.
-    const size_plant = b.option(usize, "size-plant", "Add bytes to the test module hello") orelse 0;
+    const size_plant = b.option(usize, "size-plant", "Add bytes to the test module hello, or to an app runtime with no hello") orelse 0;
     gc_options.addOption(usize, "size_plant", size_plant);
     lib_options.addOption(usize, "size_plant", size_plant);
     // `-Dstrip=true` strips the `ztcl` program, for the size report.
@@ -214,7 +226,8 @@ pub fn build(b: *std.Build) void {
     lib_options.addOption(bool, "vm_fetch", vm_fetch);
     // The observe service of `ztcl top` (src/observe.zig). With it off,
     // `--observe` gives an error and the code is out of the binary.
-    const observe_on = b.option(bool, "observe", "Build the observe service of --observe and ztcl top") orelse true;
+    const observe_given = b.option(bool, "observe", "Build the observe service of --observe and ztcl top");
+    const observe_on = observe_given orelse !edge;
     gc_options.addOption(bool, "observe", observe_on);
     lib_options.addOption(bool, "observe", observe_on);
     const tsan_plant = b.option(bool, "tsan-plant", "Plant a race for the ThreadSanitizer check") orelse false;
@@ -226,6 +239,12 @@ pub fn build(b: *std.Build) void {
     // no GPU code.
     const gpu_on = b.option(bool, "gpu", "Build the GPU backend of ztcl::tensor (links libc)") orelse false;
     const libc: ?bool = if (tsan or cext or gpu_on) true else null;
+    // The parts that need a code region or the C library are not in the
+    // edge runtime.
+    if (edge) for ([_]struct { bool, []const u8 }{ .{ cext, "-Dcext" }, .{ aot_region, "-Daot-region" } }) |f| if (f[0]) {
+        std.debug.print("-Dprofile=edge cannot have {s}\n", .{f[1]});
+        std.process.exit(1);
+    };
 
     const gen = generatedFiles(b);
     gen_files = gen;
@@ -797,10 +816,10 @@ pub fn build(b: *std.Build) void {
         run.addArtifactArg(exe);
         const signed = run.addOutputFileArg("ztcl");
         run.addArgs(&.{ "ztcl", "com.apple.security.virtualization", "com.apple.security.cs.allow-jit" });
-        b.getInstallStep().dependOn(&b.addInstallBinFile(signed, "ztcl").step);
+        if (!edge) b.getInstallStep().dependOn(&b.addInstallBinFile(signed, "ztcl").step);
     } else if (p3_default) {
         b.getInstallStep().dependOn(&p3_install.step);
-    } else b.installArtifact(exe);
+    } else if (!edge) b.installArtifact(exe);
 
     // `zig build book`: the PDF of the book, from book/ with the commands
     // ztcl::pdf and ztcl::typeset of this `ztcl` program. The build runs each
@@ -936,37 +955,52 @@ pub fn build(b: *std.Build) void {
         const app_name = b.option([]const u8, "app-target", "The target of zig build app-runtime, such as x86_64-linux (default: the host)");
         const at = if (app_name) |n|
             b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = n }) catch @panic("-Dapp-target: unknown target"))
+        else if (edge and target.query.cpu_arch != null)
+            target
         else
             b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = b.fmt("{s}-{s}", .{ @tagName(b.graph.host.result.cpu.arch), @tagName(b.graph.host.result.os.tag) }) }) catch unreachable);
         const r = at.result;
-        const opts = b.addOptions();
-        opts.addOption(bool, "gc_precise", false);
-        opts.addOption(bool, "aot", false);
-        opts.addOption(bool, "jit", !features_table.listHas(drop, "jit") and ((r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos))));
-        opts.addOption(bool, "jit_bug", false);
-        opts.addOption(bool, "aot_region", false);
-        addModuleOptions(b, opts, on);
-        opts.addOption(usize, "size_plant", 0);
-        opts.addOption(bool, "tsan_plant", false);
-        opts.addOption([]const u8, "drop", drop);
-        opts.addOption(bool, "app_only", true);
-        const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small, .unwind_tables = .none });
-        lib.addOptions("build_options", opts);
-        addVt(b, lib, at, .small);
-        const aexe = b.addExecutable(.{
-            .name = "ztcl",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("src/cli/main.zig"),
-                .target = at,
-                .optimize = .small,
-                .strip = true,
-                // `panic` of main.zig prints no stack trace, so nothing reads them.
-                .unwind_tables = .none,
-                .imports = &.{.{ .name = "ztcl", .module = lib }},
-            }),
-        });
-        if (r.os.tag == .macos) aexe.headerpad_size = 0x1000;
-        app_step.dependOn(&b.addInstallArtifact(aexe, .{}).step);
+        const app: AppRuntime = .{
+            .drop = drop,
+            .jit = jit_given orelse !edge,
+            .on = on,
+            .observe = observe_on,
+            .tzdata = tzdata_on,
+            .enc_tables = enc_tables_given orelse if (edge) false else null,
+            .size_plant = size_plant,
+        };
+        const app_install = b.addInstallArtifact(addAppRuntime(b, at, app), .{});
+        app_step.dependOn(&app_install.step);
+        // With the profile edge, `zig build` installs the app runtime.
+        if (edge) b.getInstallStep().dependOn(&app_install.step);
+
+        // `zig build edge-runtimes`: the runtime of -Dprofile=edge for each
+        // target of `edge_targets`, in lib/ztcl/runtime-edge/TARGET/. A
+        // folder has the name of the target of `ztcl build`, so
+        // ZTCL_RUNTIME_DIR can name lib/ztcl/runtime-edge.
+        const edge_step = b.step("edge-runtimes", "Build the runtime of -Dprofile=edge for x86-64 and arm64 Linux and for WASI, and print the sizes");
+        const sizes = b.addRunArtifact(b.addExecutable(.{ .name = "print-size", .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/build/print_size.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+        }) }));
+        sizes.has_side_effects = true;
+        sizes.stdio = .inherit;
+        for (edge_targets) |et| {
+            const rt = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = et.query }) catch unreachable);
+            var cfg = app;
+            cfg.drop = edge_drops;
+            cfg.jit = jit_given orelse false;
+            cfg.on = edge_on;
+            cfg.observe = observe_given orelse false;
+            cfg.tzdata = tzdata_given orelse false;
+            cfg.enc_tables = enc_tables_given orelse false;
+            const eexe = addAppRuntime(b, rt, cfg);
+            edge_step.dependOn(&b.addInstallArtifact(eexe, .{ .dest_dir = .{ .override = .{ .custom = b.fmt("lib/ztcl/runtime-edge/{s}", .{et.name}) } } }).step);
+            sizes.addArg(b.fmt("edge-{s}", .{et.name}));
+            sizes.addArtifactArg(eexe);
+        }
+        edge_step.dependOn(&sizes.step);
 
         // `zig build runtime-lib`: lib/libztcl-runtime.a, the runtime as a
         // static library that exports `main`, for the native extensions
@@ -2265,19 +2299,119 @@ fn jsonIndex(b: *std.Build, t: std.Build.ResolvedTarget, kt: std.Build.ResolvedT
 /// The targets of `zig build runtimes` and `ztcl build --target`.
 const runtime_targets = [_][]const u8{ "x86_64-linux", "aarch64-linux", "x86_64-macos", "aarch64-macos", "x86_64-windows", "aarch64-windows" };
 
-fn moduleFlags(b: *std.Build, batteries: Batteries, drop: []const u8) [all_modules.len]bool {
+/// The values of `-Dprofile`.
+const Profile = enum { full, edge };
+
+/// The features that `-Dprofile=edge` leaves out (ztcl#1387). It keeps
+/// regexp, binary, zlib, json, and the capabilities clock, event, and
+/// socket with tls.
+const edge_drop = "oo,coroutine,interp,launch,exec,thread,vm,meter,linux,screen,notify,device,location,motion,audio,mic,tui,sysinfo,signal,watch,appdata,filesync,registry,credential,folder,keychain,defaults,jit,hello,vt,probe,disasm,service,opt,safe,cookiejar,cdp,browser";
+
+/// The targets of `zig build edge-runtimes`: the name of the folder and
+/// the target of Zig.
+const edge_targets = [_]struct { name: []const u8, query: []const u8 }{
+    .{ .name = "x86_64-linux", .query = "x86_64-linux-musl" },
+    .{ .name = "aarch64-linux", .query = "aarch64-linux-musl" },
+    .{ .name = "wasm32-wasi", .query = "wasm32-wasi" },
+};
+
+/// `edge_drop` without the parts that a flag of the command line turns on:
+/// `-Dmod-NAME=true` and `-Djit=true`.
+fn edgeDrops(b: *std.Build, given: [all_modules.len]?bool, jit: ?bool) []const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var it = std.mem.splitScalar(u8, edge_drop, ',');
+    next: while (it.next()) |name| {
+        if (jit == true and std.mem.eql(u8, name, "jit")) continue;
+        for (all_modules, given) |m, g| if (g == true and std.mem.eql(u8, name, m.name)) continue :next;
+        if (out.items.len > 0) out.append(b.allocator, ',') catch @panic("OOM");
+        out.appendSlice(b.allocator, name) catch @panic("OOM");
+    }
+    return out.items;
+}
+
+/// The flags of the modules of `-Dprofile=edge`: json and tls are on.
+fn edgeModules(given: [all_modules.len]?bool) [all_modules.len]?bool {
+    var v = given;
+    inline for (.{ "json", "tls" }) |name| {
+        const i = moduleIndex(name);
+        if (v[i] == null) v[i] = true;
+    }
+    return v;
+}
+
+/// The options of an app runtime: the binary that runs only the payload
+/// of `ztcl build`.
+const AppRuntime = struct {
+    drop: []const u8,
+    /// Builds the JIT on a target that has one.
+    jit: bool,
+    on: [all_modules.len]bool,
+    observe: bool,
+    tzdata: bool,
+    /// Null for the default of the target: true, and false for wasm.
+    enc_tables: ?bool,
+    size_plant: usize,
+};
+
+/// The app runtime for the target `at`, in ReleaseSmall and stripped, as
+/// `runtimes`. It prints a panic with no stack trace, so it has no unwind
+/// tables.
+fn addAppRuntime(b: *std.Build, at: std.Build.ResolvedTarget, o: AppRuntime) *std.Build.Step.Compile {
+    const r = at.result;
+    const opts = b.addOptions();
+    opts.addOption(bool, "gc_precise", false);
+    opts.addOption(bool, "aot", false);
+    opts.addOption(bool, "jit", o.jit and !features_table.listHas(o.drop, "jit") and ((r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos))));
+    opts.addOption(bool, "jit_bug", false);
+    opts.addOption(bool, "aot_region", false);
+    addModuleOptions(b, opts, o.on);
+    opts.addOption(usize, "size_plant", o.size_plant);
+    opts.addOption(bool, "tsan_plant", false);
+    opts.addOption(bool, "observe", o.observe);
+    opts.addOption(bool, "tzdata", o.tzdata);
+    if (o.enc_tables) |v| opts.addOption(bool, "enc_tables", v);
+    opts.addOption([]const u8, "drop", o.drop);
+    opts.addOption(bool, "app_only", true);
+    const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small, .unwind_tables = .none });
+    lib.addOptions("build_options", opts);
+    addVt(b, lib, at, .small);
+    const exe = b.addExecutable(.{
+        .name = "ztcl",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/cli/main.zig"),
+            .target = at,
+            .optimize = .small,
+            .strip = true,
+            // `panic` of main.zig prints no stack trace, so nothing reads them.
+            .unwind_tables = .none,
+            .imports = &.{.{ .name = "ztcl", .module = lib }},
+        }),
+    });
+    // The interpreter can use 5 MiB of native stack, as in the `ztcl` program.
+    if (r.os.tag == .wasi) exe.stack_size = 8 << 20;
+    if (r.os.tag == .macos) exe.headerpad_size = 0x1000;
+    return exe;
+}
+
+/// The `-Dmod-NAME` flags of the command line, or null for each module
+/// that has none.
+fn modulesGiven(b: *std.Build) [all_modules.len]?bool {
+    var given: [all_modules.len]?bool = undefined;
+    for (all_modules, &given) |m, *g| g.* = b.option(bool, b.fmt("mod-{s}", .{m.name}), b.fmt("Put the module {s} in the build or leave it out", .{m.name}));
+    return given;
+}
+
+fn moduleFlags(batteries: Batteries, given: [all_modules.len]?bool, drop: []const u8) [all_modules.len]bool {
     // `ztcl build --strip` can leave out only what has a row in the table of the
     // features. A new module with no row would stay in each program (#2620).
     comptime for (all_modules) |m| if (m.std and features_table.index(m.name) == null) @compileError("the module " ++ m.name ++ " has no row in src/features_table.zig");
     var on: [all_modules.len]bool = undefined;
     for (all_modules, 0..) |m, i| {
-        on[i] = switch (batteries) {
+        on[i] = given[i] orelse switch (batteries) {
             .core => false,
             .std => m.std,
             .full => true,
         };
-        const flag = b.fmt("mod-{s}", .{m.name});
-        if (b.option(bool, flag, b.fmt("Put the module {s} in the build or leave it out", .{m.name}))) |v| on[i] = v;
         if (features_table.listHas(drop, m.name)) on[i] = false;
     }
     var changed = true;
