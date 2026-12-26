@@ -413,8 +413,9 @@ test "a half close with -blocking 0 sends the output that waits, and then the pe
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
     @import("testkit.zig").trueEvents(&it);
     // The reader starts late, so most of the 6,000,000 bytes wait in the
-    // buffer of the writer at the half close.
-    try t.expectEqualStrings("waits 1 got 6000000 eof 1 answer ok", try ev(&it,
+    // buffer of the writer at the half close. The loopback of Windows takes
+    // all of them at once, so nothing waits there, and only the end counts.
+    const out = try ev(&it,
         \\proc accept {s a p} {
         \\    fconfigure $s -translation binary -blocking 0
         \\    after 300 [list fileevent $s readable [list take $s]]
@@ -442,7 +443,10 @@ test "a half close with -blocking 0 sends the output that waits, and then the pe
         \\set out "waits $waits got $got eof $done answer $answer"
         \\close $c; close $l
         \\set out
-    ));
+    );
+    const waits = "waits 1 ".len;
+    if (@import("builtin").os.tag != .windows) try t.expectEqualStrings("waits 1 ", out[0..waits]);
+    try t.expectEqualStrings("got 6000000 eof 1 answer ok", out[waits..]);
     // A write after the half close fails at once, also while the rest
     // still waits, and a full close then writes the rest.
     try t.expectEqualStrings("1 got 3000000", try ev(&it,
