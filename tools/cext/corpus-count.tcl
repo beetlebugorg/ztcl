@@ -20,7 +20,6 @@ set skip {win macosx mac tests compat}
 proc walk {dir} {
     global skip
     set files [glob -nocomplain -directory $dir -types f *]
-    set res [list {} {}]
     set inc {}
     set cs {}
     foreach f $files {

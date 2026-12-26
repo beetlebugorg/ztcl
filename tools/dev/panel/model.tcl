@@ -109,6 +109,7 @@ proc panel::poll {} {
     variable seen
     variable live
     variable started
+    variable outside
     if {$runId eq ""} {return {}}
     set events [dev::events::read $runId]
     set new [lrange $events $seen end]

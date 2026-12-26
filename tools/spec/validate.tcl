@@ -325,7 +325,6 @@ proc zsv::cmdDump {dirs} {
         }
     }
     set named 0
-    set ok 0
     set opsSeen {}
     foreach rec [dict keys $seen] {
         if {[dict get $rec named]} {incr named}

@@ -1133,6 +1133,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "top", tcl.topcmd.usage },
         .{ "debug", tcl.debug.help },
         .{ "lsp", tcl.lsp.usage },
+        .{ "vet", tcl.vetcmd.usage },
     };
     for (subs) |s| if (std.mem.eql(u8, args[1], s[0])) return s[1];
     return null;
@@ -1233,7 +1234,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (setup == null and (args.len == 2 or args.len == 3) and std.mem.eql(u8, args[1], "help") and
         if (Io.Dir.cwd().access(io, "help", .{})) |_| false else |_| true)
     {
-        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, nes, run, runtime, sdk, serve, test, top, or version";
+        const known = "avr, bench, bug, build, c64, code, compile, debug, doc, env, firmware, init, lsp, nes, run, runtime, sdk, serve, test, top, version, or vet";
         if (args.len == 3) {
             var found = false;
             var it = std.mem.splitSequence(u8, known, ", ");
@@ -1461,6 +1462,17 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var out_buf: [8192]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         const code = try tcl.lsp.serve(init.gpa, io, &in_r.interface, &out_w.interface);
+        std.process.exit(code);
+    }
+    // `ztcl vet` checks files and runs none of them (vetcmd.zig).
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "vet")) {
+        var out_buf: [8192]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        var err_buf: [1024]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        const code = try tcl.vetcmd.run(io, init.gpa, arena, args[2..], &out_w.interface, &err_w.interface);
+        out_w.interface.flush() catch {};
+        err_w.interface.flush() catch {};
         std.process.exit(code);
     }
     // `ztcl doc NAME` prints the page of a command or of a module, and

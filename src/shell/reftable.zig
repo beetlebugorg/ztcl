@@ -94,17 +94,18 @@ pub fn findOpt(body: []const u8, opt: []const u8) ?[]const u8 {
     return null;
 }
 
-/// The entries in the order of the table, each with its first name.
+/// The entries in the order of the table, each with its first name
+/// and all its names.
 pub const Entries = struct {
     at: usize,
 
-    pub fn next(e: *Entries) ?struct { name: []const u8, body: []const u8 } {
+    pub fn next(e: *Entries) ?struct { name: []const u8, names: []const u8, body: []const u8 } {
         while (e.at < table.len) {
             const h = e.at + 4;
             const eol = std.mem.indexOfScalarPos(u8, table, h, '\n') orelse table.len;
             e.at = std.mem.indexOfPos(u8, table, eol, "\n== ") orelse table.len;
             var words = std.mem.tokenizeAny(u8, table[h..eol], " \r");
-            if (words.next()) |n| return .{ .name = n, .body = table[@min(eol + 1, e.at)..e.at] };
+            if (words.next()) |n| return .{ .name = n, .names = table[h..eol], .body = table[@min(eol + 1, e.at)..e.at] };
         }
         return null;
     }

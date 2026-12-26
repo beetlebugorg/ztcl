@@ -26,6 +26,7 @@ pub const main =
     \\       ztcl env [-json | NAME ...]                   the settings of the host and of the build
     \\       ztcl code [SCRIPT | COMMAND ARG ...]          the tools of ztcl::code with short output
     \\       ztcl debug [options] script.tcl               run with probes and write a report
+    \\       ztcl vet [options] [FILE|FOLDER ...]          find mistakes in Tcl code, and run none of it
     \\       ztcl lsp                                      a language server on stdin and stdout
     \\       ztcl build [options] -o OUT script.tcl ...    make one program file from scripts
     \\       ztcl runtime list|install|path ...            the runtimes of ztcl build --target
