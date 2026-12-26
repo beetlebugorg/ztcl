@@ -5,7 +5,8 @@
 //! completion. A wait with a time limit adds a timeout with a count of
 //! one, so it ends at the first other CQE or at the limit, and leaves no
 //! timeout in the ring. `wake` writes the eventfd that a read of the
-//! ring waits on.
+//! ring waits on. The kernel writes into the `Ring` then, so a loop must
+//! stay at its address from the first `run` or `submit`.
 //!
 //! When the submission queue is full and the kernel takes no more
 //! entries (EBUSY while the completion queue has an overflow), the
@@ -43,7 +44,10 @@ pub const Ring = struct {
         const rc = linux.eventfd(0, linux.EFD.CLOEXEC);
         if (aio.result(rc) < 0) return error.SystemResources;
         var r: Ring = .{ .ring = ring, .wake_fd = @intCast(rc) };
-        try r.armWake();
+        // The caller gets a copy of `r`. So no operation has the address of
+        // `wake_buf` yet: `run` puts the read of the eventfd in the ring. A
+        // `wake` before it stays in the eventfd. The empty submit fails when
+        // the system refuses io_uring_enter.
         _ = try r.ring.submit();
         return r;
     }
