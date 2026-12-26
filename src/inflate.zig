@@ -660,11 +660,13 @@ test "inflate: the tables give what the decode bit by bit gives" {
             try std.testing.expectEqual(x.state.bitbuf, y.state.bitbuf);
             try std.testing.expectEqualSlices(u8, outs[0][0..x.state.n], outs[1][0..y.state.n]);
             if (turn == 0) try std.testing.expectEqualSlices(u8, text, outs[1][0..y.state.n]);
-            errors[if (x.err) |e| switch (e) {
-                error.BadData => 1,
-                error.TooLong => 2,
-                error.Truncated => 3,
-            } else 0] += 1;
+            errors[
+                if (x.err) |e| switch (e) {
+                    error.BadData => 1,
+                    error.TooLong => 2,
+                    error.Truncated => 3,
+                } else 0
+            ] += 1;
         }
     }
     // Each kind of end came up.
