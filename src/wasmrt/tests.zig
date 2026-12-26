@@ -252,6 +252,24 @@ test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2
     try std.testing.expectEqual(off_used, on_used);
 }
 
+test "ztcl::wasm: the memories of a child count in the interpreter that has the heap" {
+    if (!@import("guard.zig").enableAtFirstUse()) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The child makes memories of 64 KiB until its parent has no room, and
+    // the delete gives each byte back. The child `stay` goes with `it`.
+    _ = try it.eval("package require ztcl::wasm; proc fill c { interp create $c; $c eval {package require ztcl::wasm; set m [ztcl::wasm new [binary decode hex " ++ copy_mod ++ "]]; set n 0; while {$n < 200 && ![catch {ztcl::wasm instantiate $m}]} {incr n}; set n} }");
+    const before = it.memUsed();
+    it.mem_limit = before + (4 << 20);
+    const n = try it.int(try it.eval("fill gone"));
+    try std.testing.expect(n >= 40 and n <= 64);
+    try std.testing.expect(it.memUsed() > before + (2 << 20));
+    const m = try it.int(try it.eval("interp delete gone; fill stay"));
+    try std.testing.expect(m >= 40 and m <= 64);
+}
+
 // SIMD in the JIT (#2469): a v128 select after a compare, a v128 local,
 // and a call that gives a v128.
 //   (func (export "sel") (param i32 i32) (result i64)
@@ -286,6 +304,9 @@ test "ztcl::wasm: multiple memories and memory64 (#2548)" {
     try expect(m ++ "ztcl::wasm call $m grow 0x1000000000000", "-1");
     try expect(m ++ "dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ multi_mod ++ "]]] features", "bulk_memory multi_memory memory64");
 }
+
+// A memory m of 1 page, and c (to, from, count): one copy inside of m.
+const copy_mod = "0061736d0100000001070160037f7f7f00030201000503010001070902016d0200016300000a0e010c00200020012002fc0a00000b";
 
 // A memory of 3 pages of 1 byte, with the exports mem, size, grow, and
 // load.
