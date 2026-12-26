@@ -384,6 +384,22 @@ test "serve: a client that never reads holds no worker" {
     try h.end();
 }
 
+test "serve: a time limit of 0 also ends a wait" {
+    if (comptime !serve.supported) return error.SkipZigTest;
+    var h: Host = undefined;
+    try h.start(.{ .script = "", .handler_ms = 0, .grace_ms = 200, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels) });
+    {
+        var c = try Client.open(&h);
+        defer c.close();
+        const from = aio.now();
+        try c.get("/gets");
+        try c.expect("500", "internal error");
+        try t.expect(since(from) < 200);
+    }
+    // The end joins the worker, so a worker that waits for ever stops here.
+    try h.end();
+}
+
 test "serve: the time limit of a handler" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;

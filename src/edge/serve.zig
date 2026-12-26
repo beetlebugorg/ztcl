@@ -96,6 +96,8 @@ pub const Options = struct {
     header_ms: u32 = 10_000,
     body_ms: u32 = 30_000,
     queue_ms: u32 = 10_000,
+    /// At least 1: `create` makes a 0 to 1, because a wait with no limit
+    /// could hold its worker for ever.
     handler_ms: u32 = 10_000,
     grace_ms: u32 = 2_000,
     /// The time to send a response: `write_ms`, and 1 ms more for each
@@ -289,6 +291,7 @@ pub const Server = struct {
             .workers = &.{},
             .sweep_ns = std.math.clamp(shortest / 4, 5, 250) * std.time.ns_per_ms,
         };
+        s.opts.handler_ms = @max(1, opts.handler_ms);
         // The workers come first: no connection waits for a script that
         // does not load.
         s.workers = try gpa.alloc(Worker, @max(1, opts.workers));
@@ -302,7 +305,7 @@ pub const Server = struct {
             try w.edge.init(gpa, opts.script, opts.caps, opts.limits);
             made += 1;
             w.edge.seed = opts.seed;
-            w.edge.it.wait_limit = @as(i64, opts.handler_ms) * 1000;
+            w.edge.it.wait_limit = @as(i64, s.opts.handler_ms) * 1000;
             if (opts.setup) |x| try x.f(x.ctx, &w.edge);
         }
         if (try s.workers[0].edge.load(arena)) |text| {
