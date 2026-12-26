@@ -1176,8 +1176,12 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     it.epoch += 1;
     try @import("builtinens.zig").replaced(it, kv.value);
     if (new.len == 0) {
-        // The imports of a deleted command go away.
-        if (eql(kv.value.name, old)) {
+        // The imports of a deleted command go away. They have the same
+        // command under other keys, so the search reads the whole table. Only
+        // a command that `namespace import` gave a second key has any, and
+        // most have none: the delete of a proc must not take time with the
+        // count of all commands.
+        if (eql(kv.value.name, old) and kv.value.imported) {
             var gone: std.ArrayList([]const u8) = .empty;
             try chargeEntries(it, it.commands.count());
             var iter = it.commands.iterator();
