@@ -441,6 +441,12 @@ x86-64, 4 cores, with another build running. It takes 1.6 GB of memory and
 program is a Debug build. When a result looks wrong, `./dev loop clean`
 removes the state that Zig keeps.
 
+The program of the loop runs the JIT, but it keeps the code outside the
+program file (`jit_space` is off). A script with a hot loop takes about 2 s
+longer there, one time, unless you give `--no-jit-tier2`. Do not measure speed
+with it. A green loop is no check of the JIT: run `tools/jit/jit-diff.tcl` and
+`./dev suite run -jit` after a change to `src/vm.zig` or `src/jit/`.
+
 The build starts again, which takes as long as a first build, when
 `build.zig` changes, when a file of `src/` is gone, and when an edit changes a
 generated file such as `point_rt.wasm` (`src/point_rt.zig` and what it
