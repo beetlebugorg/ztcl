@@ -60,7 +60,7 @@ A dynamic site is code whose command the scan cannot see:
 | An eval of computed text | `eval $script`, `uplevel 1 $body`, `namespace eval ns $body` |
 | A `package require` of a computed name | `package require $name` |
 | A `source` of a computed path | `source [file join $dir lib.tcl]` |
-| A computed option of `switch`, `lsearch`, or `array names` | `lsearch $opt $list $pattern` |
+| A computed option of `switch`, `lsearch`, or `array names`, or a computed second word of a command such as `info` | `lsearch $opt $list $pattern`, `info $what $name` |
 
 The report lists each site with its file and line. By default, a computed command name or an eval of computed text keeps each feature of the commands kind and each feature of an allowed capability. A `package require` of a computed name keeps each module. With a computed command name or an eval of computed text, a module also stays when a word of the scripts is the name of its package. A computed option keeps the features with an option of that command. A computed `source` path keeps no feature, since the scan reads each embedded script.
 

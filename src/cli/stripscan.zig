@@ -197,6 +197,8 @@ pub const Scan = struct {
     fn dynamic(s: *Scan, c: *const interp.Cmd, n: []const u8) Allocator.Error!void {
         const w = c.words;
         const eql = std.mem.eql;
+        // `info $what ...`: the second word can be the one of a feature.
+        if (w.len > 1 and lit(&w[1]) == null and hasSub(n)) try s.option(c, n);
         if (eql(u8, n, "eval") or eql(u8, n, "subst") or eql(u8, n, "uplevel")) {
             for (w[1..]) |*x| if (lit(x) == null) return s.site(c, .computed_script);
         } else if (eql(u8, n, "namespace") or eql(u8, n, "interp")) {
@@ -208,6 +210,7 @@ pub const Scan = struct {
         } else if (eql(u8, n, "switch") or eql(u8, n, "lsearch")) {
             // The last two words are the string or the list, and the
             // pattern or the arms.
+            for (w[1..]) |*x| if (x.expand) return s.option(c, n);
             var i: usize = 1;
             while (i + 2 < w.len) : (i += 1) {
                 const t = lit(&w[i]) orelse return s.option(c, n);
@@ -454,6 +457,15 @@ fn pairUsed(f: ft.Feature, s: *const Scan) bool {
     return false;
 }
 
+/// True when a feature has the command `n` with a second word, such as
+/// `info object`.
+fn hasSub(n: []const u8) bool {
+    for (ft.table) |f| for ([_][]const []const u8{ f.commands, f.options }) |list| for (list) |o| {
+        if (o.len > n.len + 1 and o[n.len] == ' ' and o[n.len + 1] != '-' and std.mem.startsWith(u8, o, n)) return true;
+    };
+    return false;
+}
+
 /// True when a whole literal of the scripts has the name of a command of
 /// `f`, or of an option of a command that the scripts use. An option or a
 /// subcommand can have fewer letters, so its start counts from three on.
@@ -462,7 +474,7 @@ fn wholeUsed(f: ft.Feature, s: *const Scan) bool {
     for ([_][]const []const u8{ f.commands, f.options }) |list| for (list) |o| {
         const first = std.mem.indexOfScalar(u8, o, ' ') orelse continue;
         if (!s.commands.contains(o[0..first]) and !s.whole.contains(o[0..first])) continue;
-        if (std.mem.indexOf(u8, o, " -") != null and s.options.contains(o[0..first])) return true;
+        if (s.options.contains(o[0..first])) return true;
         const last = o[std.mem.lastIndexOfScalar(u8, o, ' ').? + 1 ..];
         for (s.whole.keys()) |k| if (k.len >= 3 and std.mem.startsWith(u8, last, k)) return true;
     };
@@ -623,6 +635,11 @@ test "a part stays for a script that names it in pieces (#2670)" {
         .{ "set run [list regexp {^a} ab]; apply [list {} $run]", "regexp", true },
         .{ "after 10 [list gets $f line]", "channels", true },
         .{ "set c ::regsub", "regexp", true },
+        .{ "switch {*}$args", "regexp", true },
+        .{ "lsearch {*}$opts $list a", "regexp", true },
+        .{ "puts [info $what x]", "oo", true },
+        .{ "zlib $what $c", "channels", true },
+        .{ "info $what x", "regexp", false },
         .{ "button .b -command {set c regexp; $c a b}", "regexp", true },
         // A plain use has no computed option.
         .{ "lsearch $list ab", "regexp", false },
