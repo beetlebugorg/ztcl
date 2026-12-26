@@ -104,7 +104,8 @@ pub const Style = struct {
     head_upper: bool = false,
     /// The headings in the bold sans face.
     head_bold: bool = false,
-    /// The lines of the text grid that the opening of a chapter takes.
+    /// The lines of the text grid that the opening of a chapter takes. A long
+    /// title takes more.
     opener_lines: u32 = 8,
     /// The number of a heading goes before its text, not in the margin.
     number_inline: bool = false,
@@ -887,6 +888,21 @@ pub const Ctx = struct {
         }
     }
 
+    /// The lines of the grid that the opening of a chapter takes with a title
+    /// of `n` lines: `opener_lines`, or more for a long title, so that the
+    /// first line of the text is two lines below the rule.
+    fn openerLines(c: *const Ctx, n: usize) u32 {
+        if (n < 2) return c.st.opener_lines;
+        const rule = 3 * c.L() + ruleBelow(c.st.h1_size, n);
+        const need: u32 = @trunc(@ceil(rule / c.L() + 2));
+        return @min(@max(c.st.opener_lines, need), @max(c.st.opener_lines, c.st.lines -| 2));
+    }
+
+    /// From the first baseline of a title of `n` lines to the rule below it.
+    fn ruleBelow(size: f32, n: usize) f32 {
+        return @as(f32, @floatFromInt(n - 1)) * size * 1.15 + size * 0.55;
+    }
+
     fn addBlocks(c: *Ctx, blocks: []const md.Block, chapter: u32, x: f32, width: f32) !void {
         var after_break = true;
         // The lines that still go with the last heading on its page.
@@ -901,10 +917,10 @@ pub const Ctx = struct {
                 .heading => {
                     if (b.level == 1) {
                         const lines = try c.headingLines(b, c.st.h1_size, width);
-                        const n_open = c.st.opener_lines;
+                        const n_open = c.openerLines(lines.len);
                         const h = @as(f32, @floatFromInt(n_open)) * c.L();
                         try c.addUnit(.{ .kind = .opener, .block = b, .chapter = chapter, .lines = lines, .height = h }, 0, .{ .page_break = c.items.items.len > 0, .chapter = chapter });
-                        // The opener has a fixed height of opener_lines lines.
+                        // The opener has the height of whole lines of the grid.
                         const last = &c.items.items[c.items.items.len - 1];
                         last.k = @intCast(n_open);
                         last.k_top = @intCast(n_open);
@@ -1998,7 +2014,7 @@ pub const Ctx = struct {
                     try c.renderHeadingLine(l, x0, y, c.f.sans_bold);
                     y -= c.st.h1_size * 1.15;
                 }
-                const rule_y = y + c.st.h1_size * 1.15 - c.st.h1_size * 0.55;
+                const rule_y = c.gridY(3) - ruleBelow(c.st.h1_size, @max(u.lines.len, 1));
                 try c.doc.line(page, x0, rule_y, x0 + c.measure(), rule_y, 0.6, c.st.rule);
                 try c.doc.addDest(b.id, page, x0, c.gridY(0) + 20);
                 try c.folios_out.put(c.a, b.id, c.cur_folio);

@@ -330,3 +330,23 @@ test "ztcl::typeset: markdown gives no letter more than the font expansion on a 
         \\set out
     ));
 }
+
+test "ztcl::typeset: the text of a chapter starts below the rule of a long title" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // For titles of 1 to 5 lines: the distance from the rule to the first
+    // baseline of the text, in lines of the grid.
+    try t.expectEqualStrings("ok ok ok ok ok", try outcome(&it,
+        \\lmap n {1 2 3 4 5} {
+        \\    set u [ztcl::pdf create -compress 0]
+        \\    ztcl::typeset markdown $u "# [string repeat "Considerations " $n]\n\nSome words." -fonts [list serif [ztcl::pdf font $u $bytes]] -style {inner 140 outer 140}
+        \\    set b [ztcl::pdf bytes $u]
+        \\    # Each line of the title puts the rule 25.3 points lower.
+        \\    regexp {F0 10[.\d]* Tf\n[\d.]+ ([\d.]+) Td} $b - text
+        \\    set rules [regexp -all -inline {([\d.]+) m\n?[^\n]*? ([\d.]+) l} $b]
+        \\    set rule [lindex $rules 1]
+        \\    expr {abs(529.4 - 25.3 * ($n - 1) - $rule) < 0.2 && $rule - $text >= 26.9 ? "ok" : "$n $rule $text"}
+        \\}
+    ));
+}
