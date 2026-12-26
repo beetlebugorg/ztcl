@@ -86,7 +86,7 @@ fn systemRoots() []const x509.Cert {
 /// The state of one TLS channel. It is in no heap of an interpreter, as
 /// the channel can go to another heap, and it has pointers to itself.
 const Tls = struct {
-    filter: chan.Filter = .{ .read = read, .write = write, .closeWrite = closeWrite, .deinit = deinit, .buffered = buffered },
+    filter: chan.Filter = .{ .read = read, .write = write, .closeWrite = closeWrite, .deinit = deinit, .closeRead = closeRead, .buffered = buffered },
     c: client.Client,
     /// The bytes from the peer that are not a whole record yet.
     raw: [record.max_record]u8 = undefined,
@@ -401,6 +401,22 @@ const Tls = struct {
         if (!f.blocking) t.limit(1000);
         defer t.deadline = null;
         t.answer(it, fd, w.buffered()) catch {};
+    }
+
+    /// Takes the records that came and that no `read` asked for, such as
+    /// the session tickets of a TLS 1.3 server. The system answers the
+    /// close of a socket with unread input with a reset, and a reset
+    /// throws away the output that the peer has not read yet: a client
+    /// that only writes and closes lost most of a large upload that way.
+    /// It reads what is there and waits for nothing.
+    fn closeRead(_: *chan.Filter, _: *Interp, fd: i32) void {
+        sys.setBlocking(fd, false);
+        var buf: [4096]u8 = undefined;
+        // At most 1 MiB: a peer that sends without end holds no close.
+        for (0..256) |_| switch (sys.read(fd, &buf)) {
+            .n => |n| if (n == 0) return,
+            .again, .err => return,
+        };
     }
 
     fn deinit(f: *chan.Filter, _: *Interp) void {

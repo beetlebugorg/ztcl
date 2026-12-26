@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A TLS client that writes, closes, and never reads no longer loses its upload.** A TLS 1.3 server sends records that no script asks for, such as its session tickets. The close of a socket with unread input is a reset, and a reset throws away the output that the peer has not read yet. Of 2,900,000 bytes to a server that read late, 147,456 arrived, and `close` gave no error. The close of a `ztcl::tls` channel now takes the records that came before it closes the socket.

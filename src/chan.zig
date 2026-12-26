@@ -60,7 +60,10 @@ pub const platform_eol: Translation = if (builtin.os.tag == .windows) .crlf else
 /// `blocking` false it can leave the last `left` bytes of `data`, and the
 /// next `write` starts with those bytes.
 /// `closeWrite` ends the output of the layer, and `deinit` frees the
-/// layer before the descriptor closes.
+/// layer before the descriptor closes. `closeRead` runs at the close of
+/// the whole channel, after `closeWrite`: the layer takes the input that
+/// the script never asked for, so that the close of the descriptor is an
+/// end and no reset.
 ///
 /// A layer with `buffered` can work on a channel of `-blocking 0`: the
 /// channel sets `blocking` false, and a `read` with no data to give
@@ -73,6 +76,7 @@ pub const Filter = struct {
     write: *const fn (f: *Filter, it: *Interp, fd: i32, data: []const u8) Error!void,
     closeWrite: *const fn (f: *Filter, it: *Interp, fd: i32) void,
     deinit: *const fn (f: *Filter, it: *Interp) void,
+    closeRead: ?*const fn (f: *Filter, it: *Interp, fd: i32) void = null,
     buffered: ?*const fn (f: *const Filter) bool = null,
     blocking: bool = true,
     again: bool = false,
@@ -1729,6 +1733,7 @@ fn closeFds(it: *Interp, c: *Channel) void {
     c.copy_out = null;
     if (c.filter) |f| {
         if (!c.write_closed) f.closeWrite(f, it, outFd(c));
+        if (f.closeRead) |take| if (!c.read_closed and !c.mem and c.fd >= 0) take(f, it, c.fd);
         f.deinit(f, it);
         c.filter = null;
     }

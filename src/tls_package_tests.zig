@@ -803,3 +803,48 @@ fn realNow(_: ?*anyopaque) i64 {
 fn realSleep(_: ?*anyopaque, micros: i64) void {
     std.Io.sleep(std.testing.io, .fromNanoseconds(micros * 1000), .awake) catch {};
 }
+
+test "ztcl::tls: the close of a client that never reads is an end and no reset" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    const total = 3_000_000;
+    // The server says `early`, which the client never reads, and reads late.
+    // First a channel that blocks, then one with `-blocking 0`, whose close
+    // leaves the output to the event loop.
+    for ([_]bool{ true, false }) |blocks| {
+        var t: Late = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .want = total + 1 };
+        defer t.listener.deinit(io);
+        const th = try std.Thread.spawn(.{}, Late.run, .{&t});
+        defer th.join();
+        const guard = try std.Thread.spawn(.{}, struct {
+            fn run(l: *Late) void {
+                tcl.proc.sleepMs(300);
+                l.go.store(true, .release);
+            }
+        }.run, .{&t});
+        defer guard.join();
+        var it: tcl.Interp = undefined;
+        try setup(&it);
+        defer it.deinit();
+        try it.allow(@backingInt(Cap.event));
+        it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+        const data = try std.testing.allocator.alloc(u8, total);
+        defer std.testing.allocator.free(data);
+        for (data, 0..) |*c, i| c.* = Late.byte(i);
+        try it.setVar("data", .{ .str = data });
+        try it.setVar("blocks", .{ .int = @intFromBool(blocks) });
+        var port_buf: [8]u8 = undefined;
+        try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{t.listener.socket.address.getPort()}) });
+        _ = try eval(&it,
+            \\package require ztcl::tls
+            \\set s [ztcl::tls socket -verify 0 127.0.0.1 $port]
+            \\fconfigure $s -blocking $blocks -translation binary
+            \\puts -nonewline $s $data
+            \\close $s
+        );
+        const end = tcl.proc.nowMs() + 10_000;
+        while (!t.done.load(.acquire) and tcl.proc.nowMs() < end) _ = try eval(&it, "after 20 {set x 1}; vwait x");
+        try std.testing.expectEqual(total, t.count);
+        try std.testing.expect(t.in_order and t.ended);
+    }
+}
