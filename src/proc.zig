@@ -25,8 +25,8 @@
 //! path before any process starts. A bare name goes through the `PATH`
 //! of `env`, and each entry of that `PATH` must be a full path. Each
 //! symlink, `.`, and `..` of the path is resolved. The allowlist check
-//! compares that path, and the child runs only that path. A file below
-//! the root folder runs only when `allow_root` names it.
+//! compares that path, and `startPath` says which one the child runs. A
+//! file below the root folder runs only when `allow_root` names it.
 //!
 //! Each pipeline is one process tree. On Linux the tree is a cgroup
 //! below the cgroup of the embedder when the embedder can make one.
@@ -746,6 +746,17 @@ fn checked(it: *Interp, word: []const u8, path: [:0]const u8) Error![:0]const u8
     return denied(it, word, "the embedder does not allow this program");
 }
 
+/// The path that the child gets, after the check of the real file `real`.
+/// In host mode with no allowlist it is the path as found: the shims of
+/// mise and the links of busybox pick the command by that name (ztcl#2671).
+/// With a root folder or an allowlist it is the real path, so the check and
+/// the child use the same file.
+fn startPath(it: *Interp, word: []const u8, found: []const u8, real: [:0]const u8) Error![:0]const u8 {
+    const p = try checked(it, word, real);
+    if (!it.fs.host or it.hosts.exec.allow != null or it.hosts.exec.allow_root.len > 0) return p;
+    return it.alloc().dupeSentinel(u8, found, 0);
+}
+
 /// A relative program path runs only as the user chose: in the tclsh
 /// mode, in host mode, and with no allowlist of programs.
 fn relativeAllowed(it: *Interp) bool {
@@ -762,16 +773,14 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
         if (try rootProgram(it, word)) |p| return p;
         if (word[0] != '/') {
             if (!relativeAllowed(it)) return denied(it, word, "a program path must be a full path or a bare name");
-            // One full path from the current folder: the check and the
-            // child use the same file.
             const full = try std.fs.path.join(a, &.{ it.fs.cwd, word });
             return switch (try canonical(a, full)) {
-                .ok => |p| checked(it, word, p),
+                .ok => |p| startPath(it, word, full, p),
                 .err => |e| cannotRun(it, word, e),
             };
         }
         return switch (try canonical(a, word)) {
-            .ok => |p| checked(it, word, p),
+            .ok => |p| startPath(it, word, word, p),
             .err => |e| cannotRun(it, word, e),
         };
     }
@@ -785,14 +794,15 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
         // search skips it, so a PATH of the user with one still finds
         // the programs of its full entries.
         if (dir.len == 0 or dir[0] != '/') continue;
-        const p = switch (try canonical(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, word }))) {
+        const found = try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, word });
+        const p = switch (try canonical(a, found)) {
             .ok => |x| x,
             .err => continue,
         };
         var st: Id = .{};
         if (hostStat(p, &st) != .SUCCESS or st.mode & 0o170000 != 0o100000) continue;
         if (linux.errno(sys.calls.access(p.ptr, 1)) != .SUCCESS) continue;
-        return checked(it, word, p);
+        return startPath(it, word, found, p);
     }
     return cannotRun(it, word, .NOENT);
 }

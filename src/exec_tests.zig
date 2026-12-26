@@ -329,6 +329,29 @@ test "an allowlist entry of a multi-call binary allows only its own command (#93
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec /bin/sh -c {echo ok}}")));
 }
 
+test "a program gets the path of its link in host mode (#2671)" {
+    if (!tcl.proc.supported or !tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "shim");
+    defer removeFolder(dir);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.exec));
+    try tcl.fsroot.setHost(&it);
+    // A script gets the path that the system starts as $0, so `shim` is a
+    // link that must see its own name.
+    _ = try it.eval(try std.fmt.allocPrint(it.alloc(), "set d {{{s}}}; set f [open $d/tool w 0755]; puts $f \"#!/bin/sh\\necho \\$0\"; close $f; file link -symbolic $d/shim tool; cd $d", .{dir}));
+    const path = try std.fmt.allocPrintSentinel(it.alloc(), "PATH={s}:/usr/bin:/bin", .{dir}, 0);
+    it.hosts.exec = .{ .timeout_ms = 5000, .env = &.{path}, .relative = true };
+    try std.testing.expectEqualStrings("shim shim shim tool", try it.str(try it.eval("lmap x [list shim $d/shim ./shim tool] {file tail [exec $x]}")));
+    try std.testing.expectEqualStrings("shim", try it.str(try it.eval("set f [open |shim]; set x [gets $f]; close $f; file tail $x")));
+    // With an allowlist the child runs the file that the check saw.
+    it.hosts.exec = .{ .allow = &.{"shim"}, .timeout_ms = 5000, .env = &.{path} };
+    try std.testing.expectEqualStrings("tool", try it.str(try it.eval("file tail [exec shim]")));
+}
+
 test "exec skips an empty or relative PATH entry" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
