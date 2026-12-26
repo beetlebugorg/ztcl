@@ -1,0 +1,2 @@
+- **The tool `ztcl_browse` of `ztcl debug --mcp` (#1700).** It opens a URL in a headless Chrome or Chromium and gives an agent the visible text, the accessibility tree, the console messages, and a screenshot, with a byte budget. It can set the size of the window, click, and press a key before the capture. The network policy of `--net` holds for each connection of the page. One time limit holds for the whole call, and a page starts no program and opens no popup. `ztcl::websocket` reads a frame of many megabytes faster.
+<!-- area: Tools -->
