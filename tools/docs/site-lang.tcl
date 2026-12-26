@@ -125,6 +125,9 @@ browser suite {
                     must {[string first $word $code] >= 0} "the code of the pane in $name: $code"
                     key Escape
                     key Escape
+                    # On a small screen the field is in a sheet, which moves
+                    # away. The next language opens it again, so it must be gone.
+                    if {$w < 800} {expect gone #site-q}
                 }
             }
         }
