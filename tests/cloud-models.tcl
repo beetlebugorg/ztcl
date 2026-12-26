@@ -7,7 +7,10 @@
 # escapes of a value, and that a folder with only service-2.json gives no
 # page and no wait record.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/cloud-models.tcl
+#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/cloud-models.tcl [DIR]
+#
+# DIR is the folder of tools/fetch/fetch-cloud-models.tcl. With it, the test
+# also makes the tables of src/cloud/models/aws/ again and compares the bytes.
 #
 # The environment variable ZTCL sets the `ztcl` program of the tool.
 #
@@ -117,6 +120,91 @@ if {[regexp -line {^(page|wait) } $tbl]} {
     puts $tbl
 } else {
     ok "a folder with only service-2.json gives no page and no wait record"
+}
+
+# The forms of the model of S3: the flag of a flat list is on the list, and
+# the namespace is on a member. A namespace with a prefix is no candidate.
+file mkdir $tmp/s3
+set ns {"xmlNamespace":{"uri":"http://x/"}}
+set model {{
+ "metadata":{"endpointPrefix":"s3","protocol":"rest-xml"},
+ "operations":{"Op":{"http":{"method":"PUT","requestUri":"/"},"input":{"shape":"X"}}},
+ "shapes":{
+  "X":{"type":"structure","members":{"L":{"shape":"L",@NS@},"P":{"shape":"L","xmlNamespace":{"prefix":"xsi","uri":"http://y/"}},"N":{"shape":"N",@NS2@}}},
+  "L":{"type":"list","member":{"shape":"S"},"flattened":true},
+  "N":{"type":"list","member":{"shape":"S"}},
+  "S":{"type":"string"}
+ }
+}}
+foreach {ns2 want} [list $ns http://x/ {"xmlNamespace":{"uri":"http://z/"}} -] {
+    put $tmp/s3/service-2.json [string map [list @NS@ $ns @NS2@ $ns2] $model]
+    set lines [split [dict get [tool $tmp/s3 s3] out] \n]
+    if {[lindex $lines 2 end] eq "xmlns=$want" && "shape L list S flat" in $lines && "shape N list S" in $lines} {
+        ok "a flat list, and xmlns=$want"
+    } else {
+        bad "a flat list, and xmlns=$want"
+        puts [join $lines \n]
+    }
+}
+
+# An operation with a host prefix or another signature is left out, with its
+# pages and waiters. A deprecated member with the name of another one is left
+# out. A paginator can have two results, and no expression as a token.
+file mkdir $tmp/skip
+put $tmp/skip/service-2.json {{
+ "metadata":{"endpointPrefix":"s","protocol":"rest-xml"},
+ "operations":{
+  "Host":{"http":{"method":"POST","requestUri":"/"},"input":{"shape":"X"},"endpoint":{"hostPrefix":"{A}."}},
+  "Bearer":{"http":{"method":"POST","requestUri":"/"},"authtype":"bearer"},
+  "Open":{"http":{"method":"POST","requestUri":"/"},"authtype":"none"},
+  "Open2":{"http":{"method":"POST","requestUri":"/"},"auth":["smithy.api#noAuth"]},
+  "Raw":{"http":{"method":"POST","requestUri":"/"},"input":{"shape":"Y"},"authtype":"v4-unsigned-body"}
+ },
+ "shapes":{
+  "X":{"type":"structure","members":{}},
+  "Y":{"type":"structure","members":{"Old":{"shape":"S","locationName":"N","deprecated":true},"New":{"shape":"S","locationName":"N"},"Alone":{"shape":"S","deprecated":true}}},
+  "S":{"type":"string"}
+ }
+}}
+put $tmp/skip/paginators-1.json {{"pagination":{
+ "Host":{"input_token":"A","output_token":"B","result_key":"C"},
+ "Open":{"input_token":"A","output_token":"B || C[-1].D","result_key":"C"},
+ "Raw":{"input_token":"A","output_token":"B","result_key":["C","D"]}
+}}}
+put $tmp/skip/waiters-2.json {{"waiters":{"W":{"operation":"Host","delay":1,"maxAttempts":1,"acceptors":[]}}}}
+set r [tool $tmp/skip s]
+set want {
+    "op Open POST / in=- out=- wrap=- auth=none"
+    "op Open2 POST / in=- out=- wrap=- auth=none"
+    "op Raw POST / in=Y out=- wrap=-"
+    "shape S string"
+    "shape Y structure"
+    "m New S in=N out=N"
+    "m Alone S"
+    "page Raw in=A out=B limit=- result=C,D"
+}
+if {[lrange [split [string trim [dict get $r out]] \n] 3 end] eq [list {*}$want] && [dict get $r err] eq "cloud-models: skip the operation Bearer: its signature is not v4
+cloud-models: skip the operation Host: it has a host prefix
+cloud-models: skip the member Y.Old: another member has its name
+cloud-models: skip the pages of Host
+cloud-models: skip the pages of Open
+cloud-models: skip the waiter W
+"} {
+    ok "the operations, members, and pages that are left out"
+} else {
+    bad "the operations, members, and pages that are left out"
+    puts [dict get $r out][dict get $r err]
+}
+
+if {[llength $argv] == 1} {
+    foreach service {ec2 s3 sts} {
+        set r [tool [file join [lindex $argv 0] $service] $service]
+        if {[dict get $r code] == 0 && [dict get $r out] eq [run::readBinary $root/src/cloud/models/aws/$service.tbl]} {
+            ok "the table of $service"
+        } else {
+            bad "the table of $service"
+        }
+    }
 }
 
 file delete -force $tmp

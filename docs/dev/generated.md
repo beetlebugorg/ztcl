@@ -42,6 +42,7 @@ The Go and Rust files of the bindings (`bindings/go/ztcl/ztcl.go`, `bindings/rus
 | File | Reason |
 |---|---|
 | `src/ucd.zig`, `src/ucd_case.zig`, `src/ucd_category.zig`, `src/text/tables.zig`, `src/text/bidi_tables.zig` | The input is the Unicode Character Database, which is not in the tree. The tools of `tools/gen/` run in ztcl, so the build cannot run them before it has a `ztcl` program. The files change only with a new release of Unicode. |
+| `src/cloud/models/aws/*.tbl` | The input is the API models of botocore, which are not in the tree. The files change only with a new release in `tools/gen/cloud-models/SOURCES`. |
 | `src/h2/hpack_tables.zig` | The input is RFC 7541, which is not in the tree. |
 | `src/markdown/entities.zig`, `src/html/entity_table.zig` | The input is `entities.json` of WHATWG, which is not in the tree. |
 | `src/pdf/fontdata.zig` | The inputs are the AFM files of Adobe and the glyph list, which are not in the tree. |
