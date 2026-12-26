@@ -1103,6 +1103,9 @@ jobs:
           TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit" "$RUNNER_TEMP/z86/bin/ztcl"
           zig build libztcl --prefix "$RUNNER_TEMP/kit9"
           zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit9" zig-out/bin/ztcl
+          # Each level in one call, and a C program on each (ztcl#1904).
+          zig build libztcl-all --prefix "$RUNNER_TEMP/levels"
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/levels.tcl "$RUNNER_TEMP/levels"
       # The import table of _tkinter at each level (ztcl#1365): at 8.6
       # also on the Tcl 8.6.16 of the step above.
       - name: Check the import table of _tkinter

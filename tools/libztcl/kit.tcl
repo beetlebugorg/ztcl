@@ -65,39 +65,9 @@ if {![catch {exec sh -c {command -v nm}}]} {
 }
 
 set pcpath $prefix/lib/pkgconfig
-set ::env(PKG_CONFIG_PATH) $pcpath
-# The flags of a package: from pkg-config, or on a host with no
-# pkg-config (the container of the CI runner) from the variables and
-# the lines Cflags and Libs of its .pc file.
-proc pkgflags {name} {
-    global pcpath
-    if {![catch {exec sh -c {command -v pkg-config}}]} {
-        return [run::words [exec pkg-config --cflags --libs $name]]
-    }
-    set vars [dict create pcfiledir $pcpath]
-    set cflags {}
-    set libs {}
-    foreach line [split [run::read $pcpath/$name.pc] \n] {
-        if {[regexp {^Cflags:(.*)$} $line - rest]} {
-            set cflags [pcExpand $rest $vars]
-        } elseif {[regexp {^Libs:(.*)$} $line - rest]} {
-            set libs [pcExpand $rest $vars]
-        } elseif {[regexp {^([a-z][A-Za-z0-9_]*)=(.*)$} $line - k val]} {
-            dict set vars $k [pcExpand $val $vars]
-        }
-    }
-    return [run::words "$cflags $libs"]
-}
-proc pcExpand {text vars} {
-    while {[regexp {\$\{([A-Za-z0-9_]+)\}} $text m k]} {
-        set val [expr {[dict exists $vars $k] ? [dict get $vars $k] : ""}]
-        set text [string map [list $m $val] $text]
-    }
-    return $text
-}
-set flags [pkgflags tcl]
+set flags [cext::pkgflags $pcpath tcl]
 if {![llength $flags]} {puts "tcl.pc gives no flags"; exit 1}
-if {$flags ne [pkgflags ztcl]} {puts "tcl.pc and ztcl.pc differ"; exit 1}
+if {$flags ne [cext::pkgflags $pcpath ztcl]} {puts "tcl.pc and ztcl.pc differ"; exit 1}
 # On Windows the program loads the tcl86t.dll next to it, and has no
 # rpath.
 if {$win} {
