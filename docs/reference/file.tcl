@@ -25,8 +25,8 @@ command file {
         file isdirectory data
     } 1
     example {file normalize a/../b/./c} /b/c -note {In the root folder, / is the root folder.}
-    error {file bogus} {unknown or ambiguous subcommand "bogus": must be atime, attributes, channels, copy, delete, dirname, executable, exists, extension, isdirectory, isfile, join, link, lstat, mkdir, mtime, nativename, normalize, owned, pathtype, readable, readlink, rename, rootname, separator, size, split, stat, system, tail, tempfile, type, volumes, or writable} {TCL LOOKUP INDEX subcommand} -tcl 8.6
-    error {file bogus} {unknown or ambiguous subcommand "bogus": must be atime, attributes, channels, copy, delete, dirname, executable, exists, extension, home, isdirectory, isfile, join, link, lstat, mkdir, mtime, nativename, normalize, owned, pathtype, readable, readlink, rename, rootname, separator, size, split, stat, system, tail, tempdir, tempfile, tildeexpand, type, volumes, or writable} {TCL LOOKUP INDEX subcommand} -tcl 9.1
+    error {file bogus} {unknown or ambiguous subcommand "bogus": must be atime, attributes, channels, copy, delete, dirname, executable, exists, extension, isdirectory, isfile, join, link, lstat, mkdir, mtime, nativename, normalize, owned, pathtype, readable, readlink, rename, rootname, separator, size, split, stat, system, tail, tempfile, type, volumes, or writable} {TCL LOOKUP SUBCOMMAND bogus} -tcl 8.6
+    error {file bogus} {unknown or ambiguous subcommand "bogus": must be atime, attributes, channels, copy, delete, dirname, executable, exists, extension, home, isdirectory, isfile, join, link, lstat, mkdir, mtime, nativename, normalize, owned, pathtype, readable, readlink, rename, rootname, separator, size, split, stat, system, tail, tempdir, tempfile, tildeexpand, type, volumes, or writable} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
     error {file normalize ../../x} {couldn't access "../../x": permission denied} {POSIX EACCES {permission denied}} -note {A path that leaves the root folder.}
 
     subcommand join {

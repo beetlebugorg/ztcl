@@ -403,6 +403,25 @@ test "a subcommand found by its full name or its prefix gives the same result" {
     try std.testing.expectEqualStrings("1", try evalStr(&it, "string is dict {a b}"));
 }
 
+test "an unknown subcommand of info, namespace, clock, and file has the error code of Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    for ([_]bool{ false, true }) |nine| {
+        try it.setTclVersion(if (nine) .v9_1 else .v8_6);
+        // Tcl gives TCL LOOKUP SUBCOMMAND with the word, as it does for
+        // `string bogus` and `dict bogus`; ztcl gave TCL LOOKUP INDEX
+        // subcommand and dropped the word for `namespace ensemble`.
+        for ([_][]const u8{ "info", "namespace", "clock", "file" }) |base| {
+            const script = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s} bogus}} m o; dict get $o -errorcode", .{base});
+            defer std.testing.allocator.free(script);
+            try std.testing.expectEqualStrings("TCL LOOKUP SUBCOMMAND bogus", try evalStr(&it, script));
+        }
+        try std.testing.expectEqualStrings("TCL LOOKUP INDEX subcommand bogus", try evalStr(&it, "catch {namespace ensemble bogus} m o; dict get $o -errorcode"));
+    }
+}
+
 test "an alias over a command keeps its imports, and a rename to its own name fails (ztcl#2469)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

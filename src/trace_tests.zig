@@ -630,3 +630,13 @@ test "trace info gives the command as text (#2647)" {
         try std.testing.expectEqualStrings("a {b c}", v.str);
     }
 }
+
+test "a bad operation of trace keeps the word in the error code (tclsh 8.6)" {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try testing.expectEqualStrings("{bad operation \"bogusop\": must be array, read, unset, or write} {TCL LOOKUP INDEX operation bogusop}", try run(&it, "catch {trace add variable ::x bogusop foo} m o\nlist $m [dict get $o -errorcode]"));
+    try testing.expectEqualStrings("{bad operation \"bogusop\": must be delete or rename} {TCL LOOKUP INDEX operation bogusop}", try run(&it, "catch {trace add command foo bogusop bar} m o\nlist $m [dict get $o -errorcode]"));
+    try testing.expectEqualStrings("{bad operation \"bogusop\": must be enter, leave, enterstep, or leavestep} {TCL LOOKUP INDEX operation bogusop}", try run(&it, "catch {trace add execution foo bogusop bar} m o\nlist $m [dict get $o -errorcode]"));
+}

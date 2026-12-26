@@ -273,6 +273,57 @@ noinline fn allocError(it: *Interp) Error {
     return error.TclError;
 }
 
+/// True when the command `cmd` at `pc` runs in a body that the level
+/// stack does not show (`inBody`), so the command adds
+/// no frame and the body adds its own context line. The bytecode keeps
+/// such a body in the level of its command: the range of the body names
+/// its command in `loop`, and that command is not `cmd` for a command
+/// in the body. It holds for the body of a loop, the body of `if`, and
+/// the condition of `while` and `for`.
+pub fn inBodyRange(code: *const @import("../vm.zig").Code, pc: u32, cmd: *Cmd) bool {
+    for (code.ranges) |r| {
+        if (r.cmd() != null) continue;
+        if (pc < r.start or pc >= r.end) continue;
+        if (r.info().loop) |owner| if (owner != cmd) return true;
+    }
+    return false;
+}
+
+/// True when the command that runs now is in a body of a command: a proc,
+/// `eval`, `namespace eval`, or a loop body. Tcl logs a frame for a command
+/// at the top level of a file or of a command substitution whose argument
+/// failed, and no frame for a command in a body: the body adds its own
+/// context line, such as `(procedure "p" line 1)`. The levels of a command
+/// substitution are not a body, so a command there logs.
+fn inBody(it: *const Interp) bool {
+    // A body that the bytecode keeps in the level of the loop (`while`,
+    // `for`, `foreach`, `if`) has no level of its own: `vm.zig` marks the
+    // range of the command that failed there.
+    if (it.err.in_loop_body) return true;
+    var lv = it.levels;
+    while (lv) |l| : (lv = l.next) {
+        switch (l.kind) {
+            .proc, .lambda, .method, .words => return true,
+            .script => {
+                const s = l.script orelse return true;
+                switch (s.origin) {
+                    // The top level of a file: a command there logs, also
+                    // when a wrapper of the shell runs the file.
+                    .file => return false,
+                    // A command substitution: not a body. A command of it
+                    // logs, unless an enclosing command of the same level
+                    // holds it (`in_loop_body`).
+                    .part => {},
+                    // An expression of `expr` or of a condition: a body.
+                    .expr => return true,
+                    .slot, .plain => return true,
+                }
+            },
+        }
+    }
+    return false;
+}
+
 pub fn noteLine(it: *Interp, c: *Cmd, raw: Error) Error {
     const e = it.limitError(raw);
     if (e != error.TclError) {
@@ -280,7 +331,7 @@ pub fn noteLine(it: *Interp, c: *Cmd, raw: Error) Error {
         return e;
     }
     if (it.err.line == 0) it.err.line = c.line;
-    if (it.err.active and it.err.info.items.len == it.err.logged_len) {
+    if (it.err.active and it.err.info.items.len == it.err.logged_len and inBody(it)) {
         // A command around the logged one in the same evaluation.
         if (!it.err.line_known and it.err.line_fixed != it.frame) it.err.proc_line = it.outerLine(c);
         it.err.line_known = false;

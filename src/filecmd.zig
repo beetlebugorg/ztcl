@@ -1016,7 +1016,10 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try m.appendSlice(a, n);
         }
         it.result = .{ .str = m.items };
-        it.err.code = .{ .str = "TCL LOOKUP INDEX subcommand" };
+        var code: std.ArrayList(u8) = .empty;
+        try code.appendSlice(a, "TCL LOOKUP SUBCOMMAND ");
+        try value.appendElement(a, &code, word, false);
+        it.err.code = .{ .str = code.items };
         return error.TclError;
     }
     const s = sub.?;
