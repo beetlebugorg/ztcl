@@ -1300,6 +1300,16 @@ pub fn sockName(fd: Fd) ?Addr {
     return nameOf(&a);
 }
 
+/// True for a socket of IPv4 or IPv6, and false for a local socket and for
+/// each other file.
+pub fn isNetSocket(fd: Fd) bool {
+    if (comptime is_free or is_win or is_wasi) return sockName(fd) != null;
+    var a: Sock = undefined;
+    var len: os.socklen_t = @sizeOf(Sock);
+    if (os.errno(os.getsockname(fd, &a.any, &len)) != .SUCCESS) return false;
+    return a.any.family == os.AF.INET or a.any.family == os.AF.INET6;
+}
+
 pub fn peerName(fd: Fd) ?Addr {
     if (comptime network_service_build) if (networkService(fd)) |n| return n.peerName(fd);
     if (comptime is_free) return null;

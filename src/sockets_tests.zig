@@ -397,3 +397,20 @@ test "a new socket writes crlf, not lf, as in Tcl (io-17)" {
         \\list $a $b
     )));
 }
+
+test "a local socket is no network socket, so a standard channel on it writes lf" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const sys = tcl.sys;
+    const l = switch (sys.listenAt(.{ .bytes = .{ 127, 0, 0, 1 } ++ @as([12]u8, @splat(0)) }, false)) {
+        .fd => |fd| fd,
+        .err => return error.NoSocket,
+    };
+    defer sys.close(l);
+    try std.testing.expect(sys.isNetSocket(l));
+    var sp: [2]std.c.fd_t = undefined;
+    try std.testing.expectEqual(0, std.c.socketpair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &sp));
+    defer for (sp) |fd| sys.close(fd);
+    // It has a name for getsockname, and still no address of a network.
+    try std.testing.expect(sys.sockName(sp[0]) != null);
+    try std.testing.expect(!sys.isNetSocket(sp[0]));
+}

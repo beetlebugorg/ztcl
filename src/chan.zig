@@ -1997,10 +1997,12 @@ pub fn useStdio(it: *Interp) Error!void {
         c.lazy_enc = sp[1] != 0;
         if (sp[1] == 1) c.buffering = "line";
         if (sp[1] == 2) c.buffering = "none";
-        // A standard channel on a socket is a socket channel, with
-        // -peername and -sockname, as in Tcl (unixInit.test 1.2).
+        // A standard channel on a network socket is a socket channel, with
+        // -peername and -sockname, as in Tcl (unixInit.test 1.2). A local
+        // socket, which Node.js gives a program as its output, is a file
+        // channel in Tcl (Tcl_MakeFileChannel), so it writes lf.
         if (comptime @import("builtin").os.tag != .windows) {
-            if (sys.sockName(sp[1]) != null) {
+            if (sys.isNetSocket(sp[1])) {
                 c.kind = .socket;
                 // A socket writes crlf, as in Tcl (io-17).
                 c.output = .crlf;
