@@ -683,3 +683,22 @@ test "an integer argument error cuts the value to 50 bytes, as in tclsh 8.6.16" 
     try std.testing.expectEqualStrings("{expected integer but got \"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\"} {TCL VALUE NUMBER}", try evalStr(&it, "catch {format %d [string repeat k 150]} m o; list $m [dict get $o -errorcode]"));
     try std.testing.expectEqualStrings("{expected integer but got \"a\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\"} {TCL VALUE NUMBER}", try evalStr(&it, "catch {format %d a[string repeat \\u00e9 59]} m o; list $m [dict get $o -errorcode]"));
 }
+
+test "an alias keeps its token through a rename, a hide, and a new alias of the same name" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The results are those of tclsh 8.6.14.
+    const cases = [_][2][]const u8{
+        .{ "interp alias {} a {} list 1; interp alias {} a {} list 2; list [a] [interp alias {} a] [interp aliases]", "2 {list 2} a" },
+        .{ "rename a b; list [interp alias {} a] [catch {interp alias {} b}]", "{list 2} 0" },
+        .{ "interp alias {} a {} list 3; lsort [interp aliases]", "::a a" },
+        .{ "interp alias {} a {}; list [a] [catch {b}]", "3 1" },
+        .{ "interp alias {} ::a {}; list [catch {a}] [interp aliases]", "1 {}" },
+        .{ "interp create k; interp alias k x {} list h; interp hide k x; list [interp alias k x] [k aliases]", "{list h} x" },
+        .{ "interp expose k x y; list [interp alias k x] [k eval y]", "{list h} h" },
+        .{ "interp alias k x {}; list [k aliases] [catch {k eval y}]", "{} 1" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}

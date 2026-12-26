@@ -423,3 +423,69 @@ test "the handler of interp bgerror gets the result and the line of the event (#
         try it.str(try it.eval("proc bg {m o} {set ::got [list $m [dict get $o -code] [dict get $o -errorinfo] [expr {[dict get $o -errorinfo] eq $::errorInfo}]]}; interp bgerror {} bg; after 0 {return -code 7 W}; vwait got; set got")),
     );
 }
+
+test "timers run in the order of their time, whatever goes in between" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // 500 timers with 40 times. A third of them goes before it runs, and
+    // the timers of a child go with the child.
+    try std.testing.expectEqualStrings("1 0 333", try it.str(try it.eval(
+        \\interp create c
+        \\set got {}; set want {}; set d 7; set ids {}
+        \\for {set i 0} {$i < 500} {incr i} {
+        \\    set d [expr {($d * 31 + 11) % 40}]
+        \\    lappend ids [after $d [list lappend got $d $i]] $d $i
+        \\    if {$i % 5 == 0} {c eval [list after $d {set never 1}]}
+        \\}
+        \\foreach {id d i} $ids {
+        \\    if {$i % 3 == 0} {after cancel $id} else {lappend want [list $d $i]}
+        \\}
+        \\interp delete c
+        \\after 100 {set done 1}
+        \\vwait done
+        \\list [expr {$got eq [concat {*}[lsort -integer -index 0 $want]]}] [llength [after info]] [expr {[llength $got] / 2}]
+    )));
+    // `after info` gives the newest first, not the order of the times.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("set a [after 30 x]; set b [after 10 y]; set c [after 20 z]; expr {[after info] eq [list $c $b $a]}")));
+}
+
+test "after cancel of an id reads no scripts, and a script that looks like an id still wins" {
+    const event = @import("event.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // 300 timers wait. The cancel of 100 ids reads the scripts of no timer.
+    _ = try it.eval("for {set i 0} {$i < 300} {incr i} {lappend ids [after 1000 [list set x $i]]}");
+    event.cancel_test.reads = 0;
+    try std.testing.expectEqualStrings("200", try it.str(try it.eval("foreach id [lrange $ids 100 199] {after cancel $id}; llength [after info]")));
+    try std.testing.expectEqual(@as(usize, 0), event.cancel_test.reads);
+    // An id that names no timer is nothing, as before.
+    try std.testing.expectEqualStrings("200", try it.str(try it.eval("after cancel after#999999; after cancel [lindex $ids 150]; llength [after info]")));
+    try std.testing.expectEqual(@as(usize, 0), event.cancel_test.reads);
+    // The cancel of a script reads the scripts, as before.
+    try std.testing.expectEqualStrings("199", try it.str(try it.eval("after cancel set x 7; llength [after info]")));
+    try std.testing.expectEqual(@as(usize, 1), event.cancel_test.reads);
+    // A script wins over an id, as in Tcl: the script of `b` is the id of
+    // `a`, so the cancel of that text takes `b` and leaves `a`.
+    try std.testing.expectEqualStrings("0 1", try it.str(try it.eval(
+        \\set a [after 1000 {set a_ran 1}]
+        \\set b [after 1000 $a]
+        \\after cancel $a
+        \\list [expr {$b in [after info]}] [expr {$a in [after info]}]
+    )));
+    try std.testing.expectEqual(@as(usize, 2), event.cancel_test.reads);
+    // With no such script left, the cancel of an id reads nothing again.
+    try std.testing.expectEqualStrings("199", try it.str(try it.eval("after cancel $a; llength [after info]")));
+    try std.testing.expectEqual(@as(usize, 2), event.cancel_test.reads);
+    // A script that looks like an id and runs is counted out too.
+    try std.testing.expectEqualStrings("198", try it.str(try it.eval("set c [after 1 {set c_ran 1}]; after 2 after#0; after 5 {set done 1}; catch {vwait done}; after cancel [lindex $ids 0]; llength [after info]")));
+    try std.testing.expectEqual(@as(usize, 2), event.cancel_test.reads);
+}
