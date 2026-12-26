@@ -25,6 +25,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 pub const os = if (builtin.os.tag.isDarwin()) darwin else std.os.linux;
+/// open, poll, and the other calls whose old forms Android refuses on
+/// x86_64: the forms that every Linux has (`linux_calls.zig`).
+pub const calls = if (builtin.os.tag.isDarwin()) darwin else @import("linux_calls.zig");
 
 /// The largest page of the system, for `std_options.page_size_max` of
 /// each root: null keeps the value of std. std has 4 KiB for x86-64, and
@@ -702,7 +705,7 @@ fn pollHost(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
         if (w.write) ev |= os.POLL.OUT;
         p.* = .{ .fd = w.fd, .events = ev, .revents = 0 };
     }
-    const rc = os.poll(fds.ptr, fds.len, timeout_ms);
+    const rc = calls.poll(fds.ptr, fds.len, timeout_ms);
     if (os.errno(rc) != .SUCCESS) return;
     for (wants, fds) |*w, p| {
         const bad = p.revents & (os.POLL.ERR | os.POLL.HUP | os.POLL.NVAL) != 0;
@@ -985,7 +988,7 @@ pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)
         return;
     }
     // The hosts file: an address, then names, on each line.
-    const rc = os.open("/etc/hosts", .{ .CLOEXEC = true }, 0);
+    const rc = calls.open("/etc/hosts", .{ .CLOEXEC = true }, 0);
     if (os.errno(rc) != .SUCCESS) return;
     const fd: Fd = @intCast(rc);
     defer close(fd);
@@ -1275,7 +1278,7 @@ pub const Accepted = struct { fd: Fd, peer: Addr };
 /// that the tape accepted (`tape.accept`).
 pub fn nullFd() ?Fd {
     if (comptime is_free or is_win or is_wasi) return null;
-    const rc = os.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+    const rc = calls.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
     if (os.errno(rc) != .SUCCESS) return null;
     return @intCast(rc);
 }

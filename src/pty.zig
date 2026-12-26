@@ -81,7 +81,7 @@ fn setSize(fd: i32, cols: u16, rows: u16) linux.E {
 
 /// Opens a PTY pair. Gives the master and the other side.
 fn openPair(it: *Interp) Error![2]i32 {
-    const mrc = linux.open("/dev/ptmx", .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, 0);
+    const mrc = sys.calls.open("/dev/ptmx", .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, 0);
     if (linux.errno(mrc) != .SUCCESS) return proc.posix(it, linux.errno(mrc), "couldn't open a pty: ");
     const m: i32 = @intCast(mrc);
     errdefer sys.close(m);
@@ -97,7 +97,7 @@ fn openPair(it: *Interp) Error![2]i32 {
     if (linux.errno(nrc) != .SUCCESS) return proc.posix(it, linux.errno(nrc), "couldn't find the pty: ");
     var buf: [32:0]u8 = undefined;
     const path = std.fmt.bufPrintSentinel(&buf, "/dev/pts/{d}", .{n}, 0) catch unreachable;
-    const src = linux.open(path, .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, 0);
+    const src = sys.calls.open(path, .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, 0);
     if (linux.errno(src) != .SUCCESS) return proc.posix(it, linux.errno(src), "couldn't open the pty: ");
     return .{ m, @intCast(src) };
 }
@@ -205,7 +205,7 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
 
     const report = try proc.pipe(it);
     var tree = proc.treeOpen();
-    const rc = linux.fork();
+    const rc = sys.calls.fork();
     if (linux.errno(rc) != .SUCCESS) {
         sys.close(report[0]);
         sys.close(report[1]);
@@ -226,9 +226,9 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
         _ = linux.setsid();
         _ = linux.ioctl(s, linux.T.IOCSCTTY, 0);
         const s0: i32 = @intCast(linux.fcntl(s, linux.F.DUPFD_CLOEXEC, 10));
-        _ = linux.dup2(s0, 0);
-        _ = linux.dup2(s0, 1);
-        _ = linux.dup2(s0, 2);
+        _ = sys.calls.dup2(s0, 0);
+        _ = sys.calls.dup2(s0, 1);
+        _ = sys.calls.dup2(s0, 2);
         if (cwd_fd >= 0) _ = linux.fchdir(cwd_fd);
         msg = @backingInt(linux.errno(linux.execve(prog.ptr, av.ptr, envp.ptr)));
         _ = linux.write(report[1], std.mem.asBytes(&msg), 4);
@@ -431,7 +431,10 @@ fn signalOf(it: *Interp, v: Value) Error!u32 {
 fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(usage);
     const sub = try it.str(argv[1]);
-    if (std.mem.eql(u8, sub, "spawn")) return spawn(it, argv);
+    if (std.mem.eql(u8, sub, "spawn")) {
+        try @import("chanlimit.zig").room(it, 1, "couldn't open a pty", .{});
+        return spawn(it, argv);
+    }
     if (comptime !supported) return unavailable(it);
     if (std.mem.eql(u8, sub, "tty")) return tty(it, argv);
     if (std.mem.eql(u8, sub, "resize")) {

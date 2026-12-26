@@ -201,6 +201,33 @@ test "ztcl::tls: -timeout ends the handshake with a peer that does not answer (#
     ));
 }
 
+test "package tls: ztcl::tls socket as the https command of http, with -timeout" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    const modes = [_]Https.Mode{.answer};
+    var h: Https = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .modes = &modes };
+    defer h.listener.deinit(io);
+    const th = try std.Thread.spawn(.{}, Https.run, .{&h});
+    defer th.join();
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.event));
+    it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+    var port_buf: [8]u8 = undefined;
+    try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{h.listener.socket.address.getPort()}) });
+    const script =
+        \\package require http
+        \\package require ztcl::tls
+        \\http::register https 443 {ztcl::tls socket -verify 0}
+        \\set t [http::geturl https://127.0.0.1:$port/ -timeout 20000]
+        \\list [http::status $t] [http::ncode $t]
+    ;
+    try std.testing.expectEqualStrings("ok 200", try eval(&it, script));
+    // A value stays a value.
+    try std.testing.expectEqualStrings("bad option \"-x\": must be -alpn, -cadata, -servername, -timeout, or -verify", try eval(&it, "catch {ztcl::tls socket -servername -async -x 1 127.0.0.1 1} m; set m"));
+}
+
 test "package tls: the options that ztcl::tls cannot keep" {
     if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
@@ -371,6 +398,129 @@ test "package tls: http::geturl of https on a non-blocking TLS channel, with -ti
         \\set out
     ;
     try std.testing.expectEqualStrings("ok 200 1 ok 200 1 ok 40000 timeout ok 1", try eval(&it, script));
+}
+
+/// A TLS server that says `early`, waits until `go`, and only then reads. It
+/// counts the bytes of the client and checks their order, up to `want` bytes
+/// or the end, and answers with the count.
+const Late = struct {
+    listener: std.Io.net.Server,
+    want: usize,
+    go: std.atomic.Value(bool) = .init(false),
+    done: std.atomic.Value(bool) = .init(false),
+    count: usize = 0,
+    in_order: bool = true,
+    ended: bool = false,
+
+    fn byte(i: usize) u8 {
+        return 'a' + @as(u8, @intCast(i / 1000 % 26));
+    }
+
+    fn run(t: *Late) void {
+        defer t.done.store(true, .release);
+        const io = std.testing.io;
+        const s = t.listener.accept(io) catch return;
+        defer s.close(io);
+        t.serve(s) catch {};
+    }
+
+    fn serve(t: *Late, stream: std.Io.net.Stream) !void {
+        const io = std.testing.io;
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var blocks = pem.Iterator.init(@embedFile("tls/testdata/server/p256.pem"));
+        const cert = (try blocks.next(a)).?;
+        const key = try pem.privateKey((try blocks.next(a)).?);
+        const chain = [_][]const u8{cert.der};
+        var sr = stream.reader(io, try a.alloc(u8, record.max_record));
+        var sw = stream.writer(io, try a.alloc(u8, 1 << 14));
+        const w = &sw.interface;
+        const s = try a.create(server.Server);
+        var ent: server.Entropy = undefined;
+        io.random(std.mem.asBytes(&ent));
+        s.init(.{ .chain = &chain, .key = key }, ent);
+        var early = false;
+        while (t.count < t.want) {
+            switch (try s.handleRecord(w, try client.readRecord(&sr.interface))) {
+                .handshake_done => early = true,
+                .data => |d| {
+                    for (d, t.count..) |c, i| t.in_order = t.in_order and c == byte(i);
+                    t.count += d.len;
+                },
+                .closed => {
+                    t.ended = true;
+                    return;
+                },
+                else => {},
+            }
+            if (early) try s.write(w, "early\n");
+            try w.flush();
+            if (early) while (!t.go.load(.acquire)) tcl.proc.sleepMs(5);
+            early = false;
+        }
+        try s.write(w, "all\n");
+        try w.flush();
+        while (!t.ended) t.ended = try s.handleRecord(w, try client.readRecord(&sr.interface)) == .closed;
+    }
+};
+
+test "ztcl::tls: a write with -blocking 0 does not wait for the peer (#2666)" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    const total = 6_000_000;
+    // The second time, the script closes the channel with the output in it.
+    for ([_]bool{ false, true }) |closes| {
+        var t: Late = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .want = if (closes) total + 1 else total };
+        defer t.listener.deinit(io);
+        const th = try std.Thread.spawn(.{}, Late.run, .{&t});
+        defer th.join();
+        // A write that waits gets its peer after 20 s. Then no output is
+        // left, so the test fails and does not stop the run.
+        const guard = try std.Thread.spawn(.{}, struct {
+            fn run(l: *Late) void {
+                const end = tcl.proc.nowMs() + 20_000;
+                while (!l.go.load(.acquire) and tcl.proc.nowMs() < end) tcl.proc.sleepMs(10);
+                l.go.store(true, .release);
+            }
+        }.run, .{&t});
+        defer guard.join();
+        // The end of the interpreter closes the connection, so the server
+        // ends also after a failed check.
+        var it: tcl.Interp = undefined;
+        try setup(&it);
+        defer it.deinit();
+        try it.allow(@backingInt(Cap.event));
+        it.hosts.event = .{ .now = realNow, .sleep = realSleep };
+        const data = try std.testing.allocator.alloc(u8, total);
+        defer std.testing.allocator.free(data);
+        for (data, 0..) |*c, i| c.* = Late.byte(i);
+        try it.setVar("data", .{ .str = data });
+        var port_buf: [8]u8 = undefined;
+        try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{t.listener.socket.address.getPort()}) });
+        try std.testing.expectEqualStrings("1 early", try eval(&it,
+            \\package require ztcl::tls
+            \\set s [ztcl::tls socket -verify 0 127.0.0.1 $port]
+            \\fconfigure $s -blocking 0 -translation binary
+            \\# A part of a record with each write, then the rest in one.
+            \\for {set i 0} {$i < 1000000} {incr i 50000} {puts -nonewline $s [string range $data $i $i+49999]; flush $s}
+            \\puts -nonewline $s [string range $data 1000000 end]
+            \\flush $s
+            \\set out [expr {[chan pending output $s] > 0}]
+            \\# The output that waits does not stop the input.
+            \\proc in {s} {if {[gets $s line] >= 0} {lappend ::got $line}}
+            \\fileevent $s readable [list in $s]
+            \\vwait got
+            \\lappend out {*}$got
+        ));
+        if (closes) _ = try eval(&it, "close $s");
+        t.go.store(true, .release);
+        if (!closes) try std.testing.expectEqualStrings("early all 0", try eval(&it, "vwait got; set r [list {*}$got [chan pending output $s]]; close $s; set r"));
+        const end = tcl.proc.nowMs() + 10_000;
+        while (!t.done.load(.acquire) and tcl.proc.nowMs() < end) _ = try eval(&it, "after 20 {set x 1}; vwait x");
+        try std.testing.expectEqual(total, t.count);
+        try std.testing.expect(t.in_order and t.ended);
+    }
 }
 
 /// An HTTPS server on a thread of its own that sends records with no data.

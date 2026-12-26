@@ -848,6 +848,8 @@ pub fn instance(gpa: Allocator, data: []const u8, want: []const Axis) Error![]u8
         return gpa.dupe(u8, data);
     }
     const face = try ttf.Face.initVariable(data);
+    // A variable font with cubic outlines has them in CFF2.
+    if (face.isCff()) return error.BadFont;
     var coord_buf: [max_axes]f64 = undefined;
     const coords = try normalize(data, want, &coord_buf);
     const gv: ?Gvar = if (try ttf.Face.table(data, "gvar")) |t| try Gvar.init(t, coords.len) else null;

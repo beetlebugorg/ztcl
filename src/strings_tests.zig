@@ -318,3 +318,48 @@ test "string is: an empty class is ambiguous, not bad" {
         \\ambiguous class "": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit|TCL LOOKUP INDEX class {}
     , try evalStr(&it, "catch {string is {} x} m o; join [list $m [dict get $o -errorcode]] |"));
 }
+
+test "a short part of a long string does not hold the string (ztcl#2667)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    _ = try it.eval(
+        \\proc keep {body want} {
+        \\    set kept {}
+        \\    for {set i 0} {$i < 400} {incr i} {
+        \\        set line "{\"id\":\"\u00e9 [format %030d $i]\",\"n\":[string repeat 7 40],\"body\":\"[string repeat x 100000]\"}"
+        \\        lappend kept [eval $body]
+        \\    }
+        \\    list [llength $kept] [string equal [lindex $kept 7] $want]
+        \\}
+        \\set id "\u00e9 [format %030d 7]"
+    );
+    var bodies: std.ArrayList([2][]const u8) = .empty;
+    defer bodies.deinit(std.testing.allocator);
+    try bodies.appendSlice(std.testing.allocator, &.{
+        .{ "string range $line 7 38", "$id" },
+        .{ "string index $line 7", "\\u00e9" },
+        .{ "string index $line 1", "{\"}" },
+        .{ "string range $line 8 7", "{}" },
+        .{ "regexp {\"id\":\"([^\"]*)\"} $line - x; set x", "$id" },
+        .{ "lindex [regexp -inline {\"id\":\"([^\"]*)\"} $line] 1", "$id" },
+    });
+    if (@import("modules.zig").find("ztcl::json") != null) {
+        _ = try it.eval("package require ztcl::json");
+        try bodies.appendSlice(std.testing.allocator, &.{
+            .{ "dict get [ztcl::json parse $line] id", "$id" },
+            .{ "dict get [ztcl::json parse $line] n", "[string repeat 7 40]" },
+            .{ "ztcl::json get $line id", "$id" },
+        });
+    }
+    // The 400 lines have 40 MB, and the parts about 40 KB.
+    it.mem_limit = 12 << 20;
+    for (bodies.items) |b| {
+        const got = evalStr(&it, try std.fmt.allocPrint(it.alloc(), "keep {{{s}}} {s}", .{ b[0], b[1] })) catch |e| {
+            std.debug.print("{s}\n", .{b[0]});
+            return e;
+        };
+        try std.testing.expectEqualStrings("400 1", got);
+    }
+}

@@ -94,19 +94,38 @@ pub fn findOpt(body: []const u8, opt: []const u8) ?[]const u8 {
     return null;
 }
 
+/// The entries in the order of the table, each with its first name.
+pub const Entries = struct {
+    at: usize,
+
+    pub fn next(e: *Entries) ?struct { name: []const u8, body: []const u8 } {
+        while (e.at < table.len) {
+            const h = e.at + 4;
+            const eol = std.mem.indexOfScalarPos(u8, table, h, '\n') orelse table.len;
+            e.at = std.mem.indexOfPos(u8, table, eol, "\n== ") orelse table.len;
+            var words = std.mem.tokenizeAny(u8, table[h..eol], " \r");
+            if (words.next()) |n| return .{ .name = n, .body = table[@min(eol + 1, e.at)..e.at] };
+        }
+        return null;
+    }
+};
+
+pub fn entries() Entries {
+    return .{ .at = std.mem.indexOf(u8, table, "\n== ") orelse table.len };
+}
+
 /// The first name of each entry, in the order of the table, in memory of
 /// `a`: the list of `ztcl doc -all`.
 pub fn allNames(a: std.mem.Allocator) std.mem.Allocator.Error![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
-    var at = std.mem.indexOf(u8, table, "\n== ") orelse return out.items;
-    while (at < table.len) {
-        const h = at + 4;
-        const eol = std.mem.indexOfScalarPos(u8, table, h, '\n') orelse table.len;
-        var words = std.mem.tokenizeAny(u8, table[h..eol], " \r");
-        if (words.next()) |n| try out.append(a, n);
-        at = std.mem.indexOfPos(u8, table, eol, "\n== ") orelse table.len;
-    }
+    var it = entries();
+    while (it.next()) |e| try out.append(a, e.name);
     return out.items;
+}
+
+pub fn firstSentence(s: []const u8) []const u8 {
+    if (std.mem.indexOf(u8, s, ". ")) |k| return s[0 .. k + 1];
+    return s;
 }
 
 /// The text of `ztcl doc NAME` for a command of the table, or null: each

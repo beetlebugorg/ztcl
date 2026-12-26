@@ -370,7 +370,7 @@ fn namelessFile(it: *Interp) Error!i32 {
     for (0..2) |place| {
         var dir = it.fs.fd;
         if (place == 1 or !it.fs_ok()) {
-            const rc = linux.open("/tmp", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
+            const rc = sys.calls.open("/tmp", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
             if (linux.errno(rc) != .SUCCESS) return posix(it, linux.errno(rc), "couldn't create a temporary file: ");
             tmp = @intCast(rc);
             dir = tmp;
@@ -466,7 +466,7 @@ fn openFile(it: *Interp, path: []const u8, flags: sys.OpenFlags, what: []const u
             .err => |e| posix(it, e, try std.fmt.allocPrint(a, "couldn't {s} file \"{s}\": ", .{ what, path })),
         };
     }
-    const rc = linux.open(try a.dupeSentinel(u8, path, 0), fsroot.hostFlags(flags), 0o666);
+    const rc = sys.calls.open(try a.dupeSentinel(u8, path, 0), fsroot.hostFlags(flags), 0o666);
     if (linux.errno(rc) != .SUCCESS) return posix(it, linux.errno(rc), try std.fmt.allocPrint(a, "couldn't {s} file \"{s}\": ", .{ what, path }));
     return @intCast(rc);
 }
@@ -790,7 +790,7 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
         };
         var st: Id = .{};
         if (hostStat(p, &st) != .SUCCESS or st.mode & 0o170000 != 0o100000) continue;
-        if (linux.errno(linux.access(p.ptr, 1)) != .SUCCESS) continue;
+        if (linux.errno(sys.calls.access(p.ptr, 1)) != .SUCCESS) continue;
         return checked(it, word, p);
     }
     return cannotRun(it, word, .NOENT);
@@ -847,7 +847,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
     }
     defer if (cwd_fd >= 0) sys.close(cwd_fd);
 
-    const null_rc = linux.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+    const null_rc = sys.calls.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
     if (linux.errno(null_rc) != .SUCCESS) return posix(it, linux.errno(null_rc), "couldn't open /dev/null: ");
     const null_fd: i32 = @intCast(null_rc);
     defer sys.close(null_fd);
@@ -909,7 +909,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
         var this_err = err_fd;
         if (plan.err == .to_out and k + 1 == count) this_err = out_fd;
         if (plan.cmds.items[k].err_too) this_err = out_fd;
-        const rc = if (comptime on_mac) spawnMac(progs[k], argvs[k].ptr, envp.ptr, in_fd, out_fd, this_err, cwd_fd, pgid) else linux.fork();
+        const rc = if (comptime on_mac) spawnMac(progs[k], argvs[k].ptr, envp.ptr, in_fd, out_fd, this_err, cwd_fd, pgid) else sys.calls.fork();
         if (linux.errno(rc) != .SUCCESS) {
             if (comptime on_mac) {
                 spawn_err = .{ @intCast(k), @backingInt(linux.errno(rc)) };
@@ -937,9 +937,9 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
             const in0: i32 = @intCast(linux.fcntl(in_fd, linux.F.DUPFD_CLOEXEC, 10));
             const out0: i32 = @intCast(linux.fcntl(out_fd, linux.F.DUPFD_CLOEXEC, 10));
             const err0: i32 = @intCast(linux.fcntl(this_err, linux.F.DUPFD_CLOEXEC, 10));
-            _ = linux.dup2(in0, 0);
-            _ = linux.dup2(out0, 1);
-            _ = linux.dup2(err0, 2);
+            _ = sys.calls.dup2(in0, 0);
+            _ = sys.calls.dup2(out0, 1);
+            _ = sys.calls.dup2(err0, 2);
             if (cwd_fd >= 0) _ = linux.fchdir(cwd_fd);
             sys.resetPipeSignal();
             const e = linux.errno(linux.execve(progs[k].ptr, argvs[k].ptr, envp.ptr));
@@ -1032,7 +1032,7 @@ pub var test_no_cgroup = false;
 var tree_count = std.atomic.Value(u32).init(0);
 
 pub fn sleepMs(ms: i32) void {
-    _ = linux.poll(@ptrFromInt(8), 0, ms);
+    _ = sys.calls.poll(@ptrFromInt(8), 0, ms);
 }
 
 /// Reads a small file into `buf`. Gives the text, or null.
@@ -1185,7 +1185,7 @@ fn scanChildrenMac(pa: std.mem.Allocator, found: *std.ArrayList(i32)) void {
 /// Adds each process of /proc whose parent is in `found`, and stops it.
 fn scanChildren(pa: std.mem.Allocator, found: *std.ArrayList(i32)) void {
     if (comptime on_mac) return scanChildrenMac(pa, found);
-    const rc = linux.open("/proc", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
+    const rc = sys.calls.open("/proc", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
     if (linux.errno(rc) != .SUCCESS) return;
     const fd: i32 = @intCast(rc);
     defer sys.close(fd);

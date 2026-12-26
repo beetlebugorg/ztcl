@@ -4,6 +4,10 @@
 //! split DNS of a VPN (the resolver of each domain), mDNS for `.local`,
 //! and the cache of mDNSResponder.
 //!
+//! Android with libc uses it too (#2665): an app there has no
+//! /etc/resolv.conf and cannot read the DNS servers, and `getaddrinfo` of
+//! bionic asks the resolver of the system for it.
+//!
 //! `getaddrinfo` blocks and has no timeout and no cancel of its own, so
 //! it runs on a helper thread. The two threads share one `Job` on the
 //! heap, with a count of 2 owners:
