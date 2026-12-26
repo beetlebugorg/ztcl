@@ -108,6 +108,8 @@ sum.tcl:8: compute limit reached
     (procedure "sum" line 3)
     invoked from within
 "sum 10000000"
+    invoked from within
+"puts [sum 10000000]"
     (file "sum.tcl" line 8)
 ```
 
