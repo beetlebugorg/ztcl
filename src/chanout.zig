@@ -70,7 +70,7 @@ fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
     const f = c.filter orelse {
         // With a limit of the wait: a write of so many bytes does not wait
         // when a poll says that there is room.
-        if (it.wait_limit > 0 and c.blocking and chan.waits(c)) {
+        if (c.blocking and chan.waits(c) and event.waitLimit(it) > 0) {
             data = data[0..@min(data.len, 4096)];
             event.waitFd(it, outFd(c), true) catch |e| {
                 dropOut(c);
@@ -93,8 +93,7 @@ fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
 pub fn flushWhole(it: *Interp, c: *Channel) Error!void {
     try flushOut(it, c);
     while (c.filter != null and scripted(c) == null and flushes(c)) {
-        var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-        sys.poll(it.alloc(), &w, -1);
+        try event.waitOn(it, outFd(c), true);
         try flushOut(it, c);
     }
 }
@@ -204,7 +203,7 @@ pub fn writeWaiting(it: *Interp, c: *Channel) Error!void {
 
 pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     if (c.wbuf.items.len == 0 and c.in_write.len == 0) return;
-    settle(it, c);
+    try settle(it, c);
     if (c.connecting) {
         // The data waits for the end of the connect.
         c.stuck = true;
@@ -236,8 +235,10 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
                     try event.watch(it, c.name);
                     return;
                 }
-                var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-                sys.poll(it.alloc(), &w, -1);
+                event.waitOn(it, outFd(c), true) catch |e| {
+                    dropOut(c);
+                    return e;
+                };
             },
             .err => |f| {
                 dropOut(c);

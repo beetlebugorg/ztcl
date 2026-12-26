@@ -165,7 +165,7 @@ fn cmdQuery(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 if (x) |v| break :blk v;
             }
             // No thread: the lookup runs in the call.
-            const r = try dnsjob.look(sock.lookupOwner(it), it.alloc(), &s, host, timeout_ms, &found);
+            const r = try sock.look(it, it.alloc(), &s, host, timeout_ms, &found);
             if (block) return give(it, try outcome(it, name, r.result, found.items, only));
             break :blk dnsjob.ready(only, r.result, found.items);
         }

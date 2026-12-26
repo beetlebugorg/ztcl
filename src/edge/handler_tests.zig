@@ -442,6 +442,30 @@ test "edge: a channel and the current folder of a request end with it" {
     try t.expectEqual(@as(i64, 5), h.w.it.wait_limit);
 }
 
+test "edge: a request has at most 64 open descriptors, with its children" {
+    if (comptime !fsroot.supported or builtin.os.tag == .wasi) return error.SkipZigTest;
+    var h: Host = undefined;
+    try h.init(
+        \\proc fill {} {
+        \\    set n 0
+        \\    while {$n < 100} {
+        \\        if {[catch {lappend ::pipes [chan pipe]} e o]} {return "$n [dict get $o -errorcode]"}
+        \\        incr n
+        \\    }
+        \\    return "$n and no end"
+        \\}
+        \\proc handle {req} {
+        \\    interp create c
+        \\    catch {interp limit {} channels -value {}}
+        \\    set first [fill]
+        \\    foreach c [lindex $::pipes 0] {interp transfer {} $c c}
+        \\    list body "$first, [fill]"
+        \\}
+    , bits("channels,interp"), .{});
+    defer h.deinit();
+    for (0..3) |_| try t.expectEqualStrings("32 ZTCL LIMIT CHANNELS, 0 ZTCL LIMIT CHANNELS", (try h.get("/")).body);
+}
+
 test "edge: a file that a request leaves open has its bytes after the rest" {
     if (comptime !fsroot.supported or builtin.os.tag == .wasi) return error.SkipZigTest;
     var tmp = t.tmpDir(.{});

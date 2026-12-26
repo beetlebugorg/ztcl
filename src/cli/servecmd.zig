@@ -40,7 +40,7 @@ pub const usage =
     \\  --net POLICY        the network policy of the address and of each client
     \\                      (default: loopback); another address needs any or allow=RULES
     \\  --allow LIST        the capabilities of the script (default: none): clock, package,
-    \\                      interp, random, env, event, file, channels, sqlite
+    \\                      interp, random, env, event, file, channels, sqlite, socket
     \\  --root DIR          the folder of file and channels; they need it
     \\  --workers N         the requests that run at one time, 1 to 256 (default: 1)
     \\  --compute N         the compute units of a request (default: 10000000)
@@ -53,7 +53,7 @@ pub const usage =
     \\
 ;
 
-const allowed = [_]Capability{ .clock, .package, .interp, .random, .env, .event, .file, .channels, .sqlite };
+const allowed = [_]Capability{ .clock, .package, .interp, .random, .env, .event, .file, .channels, .sqlite, .socket };
 
 const Setup = struct {
     net: sock.Policy,
@@ -190,7 +190,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const []const u8, env: 
             o.caps |= Capability.parse(v) orelse break :ok false;
             var known: u64 = 0;
             for (allowed) |c| known |= @backingInt(c);
-            if (o.caps & ~known != 0) return wrong(err, "--allow {s}: a handler can have only clock, package, interp, random, env, event, file, channels, and sqlite", .{v});
+            if (o.caps & ~known != 0) return wrong(err, "--allow {s}: a handler can have only clock, package, interp, random, env, event, file, channels, sqlite, and socket", .{v});
             break :ok true;
         } else if (is(f, "--root")) ok: {
             setup.root = v;

@@ -30,6 +30,7 @@ const value = @import("value.zig");
 const Value = value.Value;
 const chan = @import("chan.zig");
 const sys = @import("sys.zig");
+const event = @import("event.zig");
 const sock = @import("sock.zig");
 const mods = @import("modules.zig");
 
@@ -93,7 +94,10 @@ pub fn freeState(a: std.mem.Allocator, c: *chan.Channel) void {
 /// read waits for the next one.
 pub fn read(it: *Interp, c: *chan.Channel, room: []u8) Error!sys.IoResult {
     const st = stateOf(c);
+    // One time for the whole read, with the datagrams that it drops.
+    var left = event.waitLimit(it);
     while (true) {
+        if (c.blocking) try event.waitLeft(it, c.fd, false, &left);
         switch (sys.recvDgram(c.fd, room)) {
             .got => |g| {
                 if (!sock.permits(it.hosts.net, g.from, g.from.port, null)) {
