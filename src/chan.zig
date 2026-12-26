@@ -477,6 +477,8 @@ pub const Link = struct {
 pub fn sync(it: *Interp, c: *Channel) Error!void {
     const l = c.link orelse return;
     if (l.cur == c) return;
+    // The mark of a wait is in the record that waits, not in `c`.
+    if (l.cur.in_wait) return waits(it, c);
     if (l.cur.calls > 0) return it.fail("channel \"{s}\" is busy", .{c.name});
     try l.move(it, c);
 }
@@ -567,6 +569,7 @@ pub fn siblings(c: *const Channel) ?*Channel {
 /// `interp share` and `interp transfer` of the channel `c` of `src` to an
 /// interp `dst` with another heap.
 fn passAcross(it: *Interp, src: *Interp, dst: *Interp, c: *Channel, move: bool) Error!void {
+    if (c.state().in_wait) return waits(it, c);
     const root = dst.heapRoot();
     if (c.link == null) {
         const gpa = @import("probe.zig").embedderAlloc(it);

@@ -475,6 +475,15 @@ test "a half close with -blocking 0 sends the output that waits, and then the pe
 }
 
 test "the time limit of an interpreter ends a read that blocks" {
+    try limitEndsWaits(false);
+}
+
+test "the time limit of a child with a heap of its own ends a read that blocks" {
+    // The parent and the child have a record each of a channel that they share.
+    try limitEndsWaits(true);
+}
+
+fn limitEndsWaits(own_heap: bool) !void {
     if (!tcl.sys.supported or !tcl.fsroot.supported) return error.SkipZigTest;
     const clock = struct {
         fn now(_: ?*anyopaque) i64 {
@@ -487,6 +496,7 @@ test "the time limit of an interpreter ends a read that blocks" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
     defer it.deinit();
+    it.child_own_heap = own_heap;
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket) | @backingInt(cap.interp) | @backingInt(cap.clock) | @backingInt(cap.file));
     it.hosts.clock = .{ .now = clock.now };
     it.hosts.event = .{ .now = clock.now, .sleep = clock.sleep };
