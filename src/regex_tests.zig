@@ -261,3 +261,24 @@ test "lsearch, switch, regexp, and regsub read their options as tclsh 8.6 (ztcl#
         try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
     }
 }
+
+test "lsearch and binary give the error codes of tclsh 8.6 (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    const cases = [_][2][]const u8{
+        .{ "lsearch -start {3 4} 3", "TCL ARGUMENT MISSING" },
+        .{ "lsearch -index {3 4} 3", "TCL ARGUMENT MISSING" },
+        .{ "lsearch -subindices {a b} a", "TCL OPERATION LSEARCH BAD_OPTION_MIX" },
+        .{ "binary decode hex -bogus 41", "TCL LOOKUP INDEX option -bogus" },
+        .{ "binary encode base64 -bogus 12 plum", "TCL LOOKUP INDEX option -bogus" },
+        .{ "binary encode uuencode -bogus 12 plum", "TCL LOOKUP INDEX option -bogus" },
+        .{ "binary encode {} a", "TCL LOOKUP SUBCOMMAND {}" },
+        .{ "binary foo", "TCL LOOKUP SUBCOMMAND foo" },
+    };
+    for (cases) |c| {
+        const script = try std.fmt.allocPrint(it.alloc(), "catch {{{s}}} m o; dict get $o -errorcode", .{c[0]});
+        try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
+    }
+}

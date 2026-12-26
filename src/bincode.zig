@@ -20,6 +20,12 @@ const decodeText = more.decodeText;
 const bytesValue = more.bytesValue;
 const asciiValue = more.asciiValue;
 
+/// The error of an unknown option `o`, with the error code of the option
+/// table of Tcl.
+fn badOption(it: *Interp, o: []const u8, comptime names: []const u8) Error {
+    return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be " ++ names, .{o});
+}
+
 fn uuChar(v: u32) u8 {
     return if (v == 0) '`' else @intCast(v + 32);
 }
@@ -60,8 +66,8 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
                 else => return it.failCode("TCL BINARY ENCODE WRAPCHAR", "invalid wrapchar; will defeat decoding", .{}),
             };
         } else if (encode) {
-            return it.fail("bad option \"{s}\": must be -maxlen or -wrapchar", .{o});
-        } else return it.fail("bad option \"{s}\": must be -strict", .{o});
+            return badOption(it, o, "-maxlen or -wrapchar");
+        } else return badOption(it, o, "-strict");
     }
     const src = argv[argv.len - 1];
     const data = try if (encode) bytesStrict(it, src) else decodeText(it, src);
@@ -211,11 +217,14 @@ const hex_digits = "0123456789abcdef";
 /// `binary encode` and `binary decode` for hex and base64.
 pub fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
     const a = it.alloc();
-    if (argv.len < 3) return it.wrongArgs("binary encode|decode format ?-option value ...? data");
+    if (argv.len < 3) {
+        if (encode) return it.wrongArgs("binary encode subcommand ?arg ...?");
+        return it.wrongArgs("binary decode subcommand ?arg ...?");
+    }
     const form = try it.str(argv[2]);
     const is_hex = eql(form, "hex");
     if (eql(form, "uuencode")) return uuCode(it, argv, encode);
-    if (!is_hex and !eql(form, "base64")) return it.fail("unknown or ambiguous subcommand \"{s}\": must be base64, hex, or uuencode", .{form});
+    if (!is_hex and !eql(form, "base64")) return it.failWord("TCL LOOKUP SUBCOMMAND", form, "unknown subcommand \"{s}\": must be base64, hex, or uuencode", .{form});
     if (argv.len < 4) {
         if (encode) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"binary encode {s} {s}\"", .{ form, if (is_hex) "data" else "?-maxlen len? ?-wrapchar char? data" });
         return it.failCode("TCL WRONGARGS", "wrong # args: should be \"binary decode {s} ?options? data\"", .{form});
@@ -247,8 +256,8 @@ pub fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             wrap = try it.str(argv[i]);
         } else if (encode) {
             if (is_hex) return it.fail("wrong # args: should be \"binary encode hex data\"", .{});
-            return it.fail("bad option \"{s}\": must be -maxlen or -wrapchar", .{o});
-        } else return it.fail("bad option \"{s}\": must be -strict", .{o});
+            return badOption(it, o, "-maxlen or -wrapchar");
+        } else return badOption(it, o, "-strict");
     }
     const src = argv[argv.len - 1];
     const data = try if (encode) bytesStrict(it, src) else decodeText(it, src);

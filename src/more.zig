@@ -1079,7 +1079,7 @@ pub fn cmdBinary(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(sub, "format")) return binaryFormat(it, argv);
     if (eql(sub, "scan")) return binaryScan(it, argv);
     if (eql(sub, "encode") or eql(sub, "decode")) return binaryCode(it, argv, eql(sub, "encode"));
-    return it.fail("unknown or ambiguous subcommand \"{s}\": must be decode, encode, format, or scan", .{word});
+    return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be decode, encode, format, or scan", .{word});
 }
 
 const bincode = @import("bincode.zig");

@@ -398,25 +398,25 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (eql(name, "-subindices")) {
             subindices = true;
         } else if (eql(name, "-start")) {
-            if (oi + 1 >= last) return it.fail("missing starting index", .{});
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "missing starting index", .{});
             oi += 1;
             start_v = argv[oi];
         } else if (eql(name, "-index")) {
-            if (oi + 1 >= last) return it.fail("\"-index\" option must be followed by list index", .{});
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-index\" option must be followed by list index", .{});
             oi += 1;
             const p = try it.list(argv[oi]);
             try checkSelect(it, p);
             // An empty list of indexes is no -index, as in Tcl.
             path = if (p.len > 0) p else null;
         } else if (eql(name, "-stride")) {
-            if (oi + 1 >= last) return it.fail("\"-stride\" option must be followed by stride length", .{});
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-stride\" option must be followed by stride length", .{});
             oi += 1;
             const n = try it.int(argv[oi]);
             if (n < 1) return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "stride length must be at least 1", .{});
             stride = std.math.cast(usize, n) orelse return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "list size must be a multiple of the stride length", .{});
         }
     }
-    if (subindices and path == null) return it.fail("-subindices cannot be used without -index option", .{});
+    if (subindices and path == null) return it.failCode("TCL OPERATION LSEARCH BAD_OPTION_MIX", "-subindices cannot be used without -index option", .{});
     if (bisect and (all or not)) return it.failCode("TCL OPERATION LSEARCH BAD_OPTION_MIX", "-bisect is not compatible with -all or -not", .{});
     const items = try it.list(argv[argv.len - 2]);
     if (items.len % stride != 0) return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "list size must be a multiple of the stride length", .{});
