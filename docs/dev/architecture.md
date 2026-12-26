@@ -74,6 +74,7 @@ Each area is one folder. The file names below are the target names. Phase 2 of #
 | `src/thread/` | thread | `thread.zig`, `thread_share.zig`, `threadcmd.zig`, `tpool.zig`, `tsv.zig`, `tsync.zig`, `tchan.zig` |
 | `src/isolate/` | isolate | `isobroker.zig`, `isoproto.zig`, `isothread.zig`, `isovm.zig`, `isolate_linux.zig`, `isolate_mac.zig`, `isolate_windows.zig` |
 | `src/stdlib/` | stdlib, stdcmd | `libm/` (the functions of doubles, #1444), `aio/`, `crypto/`, `h2/`, `tls/`, `json/`, `vt.zig`, `procio.zig`, and `zip/` with `zipread.zig`, `zipwrite.zig`, `inflate.zig` |
+| `src/metrics/` | stdlib | `metrics.zig` (counters, gauges, and histograms, #1299), `tests.zig`, `bench.zig` |
 | `src/tensor/` | core, stdlib, stdcmd | `value.zig` (core: the tensor kind of `Value`), `kernels.zig` (stdlib: the numeric kernels), `cmd.zig` (stdcmd: `ztcl::tensor`), `tests.zig` |
 | `src/stdlib/wasmbin/` | stdlib | `wasm_out.zig`, `wasm_link.zig` |
 | `src/vm/` | vm | `microvm.zig`, `kvm.zig`, `whp.zig`, `vz.zig`, `vmagent.zig`, `vmimage.zig`, `vmstore.zig`, and the folder `vm/` of today |
