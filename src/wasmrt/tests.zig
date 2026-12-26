@@ -128,7 +128,14 @@ test "ztcl::wasm: a limit of the interpreter stops a module at the limit, and no
         // Both, and -limit comes first: the child can catch that one, and goes on.
         .{ "c limit time -seconds 100000; c eval {list [catch {ztcl::wasm call $w spin -limit 1000} m o] $m [dict get $o -errorcode] [ztcl::wasm call $w div 6 3]}", "1 {wasm trap: compute limit reached} {ZTCL WASM LIMIT} 2" },
     };
-    for (cases) |c| {
+    for (cases ++ [_]Case{
+        // The callback of a limit runs while the module waits for its units.
+        // The callback takes the limit away, so it can run a script in the
+        // child. A call into the engine of the child from there gets an
+        // error, and the module goes on to its end.
+        .{ "set log {}; c limit time -seconds [expr {[clock seconds] + 1}] -command {c limit time -seconds {}; lappend log [catch {c eval {ztcl::wasm call $w div 6 3}} m o] $m [dict get $o -errorcode]}; list [expr {[c eval job] == $want}] $log", "1 {1 {ztcl::wasm call: a module of this interpreter runs and waits for the callback of a limit} {ZTCL WASM BUSY}}" },
+        .{ "c eval {ztcl::wasm call $w div 6 3}", "2" },
+    }) |c| {
         errdefer std.debug.print("script: {s}\n", .{c[0]});
         const out = if (it.eval(c[0])) |v| try it.str(v) else |e| blk: {
             if (e != error.TclError) return e;

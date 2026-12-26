@@ -71,6 +71,9 @@ pub const Trap = error{
     MemoryLimit,
     StackExhausted,
     ComputeLimit,
+    /// A call into the store from `MoreUnits.give`, while a function waits
+    /// for its units.
+    AskingForUnits,
     InstanceDeleted,
     /// A WASI program called `proc_exit`; `Store.exit_code` has the code.
     Exit,
@@ -114,6 +117,7 @@ pub fn trapText(e: anyerror) []const u8 {
         error.MemoryLimit => "memory limit exceeded",
         error.StackExhausted => "call stack exhausted",
         error.ComputeLimit => "compute limit reached",
+        error.AskingForUnits => "a call into the engine while a function waits for its compute units",
         error.InstanceDeleted => "the instance of the function is deleted",
         error.Exit => "exit",
         error.Exception => "uncaught exception",
@@ -299,8 +303,12 @@ pub const Store = struct {
     units: *u64,
     own_units: u64 = std.math.maxInt(u64),
     /// Asked for more compute units when none are left. Only the interpreter
-    /// asks, so a store with it does not use the JIT.
+    /// asks, so a call does not use the JIT while `asksForUnits` is true.
     more_units: ?MoreUnits = null,
+    /// True while `more_units.give` runs. A function of the store stands at
+    /// a place where it expects no change of the store, so `invoke` and
+    /// `instantiate` fail with `error.AskingForUnits`.
+    asking: bool = false,
     grow_hook: ?GrowHook = null,
     exit_code: u32 = 0,
     /// The structs and arrays of the GC types (`gc.zig`).
@@ -514,6 +522,8 @@ pub const Store = struct {
     fn moreUnits(s: *Store) Trap!void {
         @branchHint(.cold);
         const h = s.more_units orelse return error.ComputeLimit;
+        s.asking = true;
+        defer s.asking = false;
         s.units.* = h.give(h.ctx);
         if (s.units.* == 0) return error.ComputeLimit;
     }
@@ -622,6 +632,7 @@ pub const Store = struct {
     }
 
     pub fn instantiate(s: *Store, m: *const Module, imports: []const Extern) (LinkError || Error)!*Instance {
+        if (s.asking) return error.AskingForUnits;
         try s.checkImports(m, imports);
         const a = s.gpa;
         try s.instances.ensureUnusedCapacity(a, 1);
@@ -909,6 +920,7 @@ pub const Store = struct {
 
     /// Calls the function at `addr` with `args`, and writes `results`.
     pub fn invoke(s: *Store, addr: u32, args: []const u64, results: []u64) Error!void {
+        if (s.asking) return error.AskingForUnits;
         const f = &s.funcs.items[addr];
         std.debug.assert(args.len == mod.slots(f.type.params) and results.len == mod.slots(f.type.results));
         switch (f.kind) {

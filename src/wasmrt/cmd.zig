@@ -262,6 +262,13 @@ fn eql(a: []const u8, b: []const u8) bool {
 fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(usage);
     const sub = try it.str(argv[1]);
+    // The callback of a limit runs while a function of the engine waits for
+    // its units. The function expects no change of the store there: no new
+    // instance, no delete, and no other call.
+    if (it.wasm_state) |p| {
+        const st: *State = @ptrCast(@alignCast(p));
+        if (st.store.asking) return it.failCode("ZTCL WASM BUSY", "ztcl::wasm {s}: a module of this interpreter runs and waits for the callback of a limit", .{sub});
+    }
     if (eql(sub, "load")) return cmdLoad(it, argv);
     if (eql(sub, "new")) return cmdNew(it, argv);
     if (eql(sub, "instantiate")) return cmdInstantiate(it, argv);
