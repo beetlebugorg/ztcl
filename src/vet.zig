@@ -349,8 +349,8 @@ pub const Vet = struct {
     ctx: *anyopaque = undefined,
     /// The namespaces of packages of which `extra` has no list.
     spaces: std.ArrayList([]const u8) = .empty,
-    /// The entries of the reference that the run asked for.
-    entries: std.StringHashMapUnmanaged(?[]const u8) = .empty,
+    /// The entries of the reference by the name of the command (`entry`).
+    entries: std.StringHashMapUnmanaged([]const u8) = .empty,
     packages: std.StringHashMapUnmanaged(bool) = .empty,
     /// The first place that can define names that nobody sees here.
     opaque_at: ?Finding = null,
@@ -373,6 +373,8 @@ pub const Vet = struct {
     /// The words of `upvar` and `uplevel`: a proc can set these names in
     /// its caller.
     lifted: std.StringHashMapUnmanaged(void) = .empty,
+    /// The start of such a name that has a `$` in it.
+    lifted_prefixes: std.ArrayList([]const u8) = .empty,
 
     /// The names that `rename`, `interp alias`, `coroutine`, and `create`
     /// make.
@@ -384,8 +386,9 @@ pub const Vet = struct {
     /// A `proc $name` in the file: it can define any name.
     any_name: bool = false,
 
+    /// `source` stops at a Ctrl-Z, and what follows is data.
     pub fn add(v: *Vet, path: []const u8, src: []const u8) Allocator.Error!void {
-        try v.files.append(v.a, .{ .path = path, .src = src });
+        try v.files.append(v.a, .{ .path = path, .src = src[0 .. std.mem.indexOfScalar(u8, src, 0x1a) orelse src.len] });
     }
 
     pub fn run(v: *Vet) Allocator.Error!void {
@@ -475,7 +478,12 @@ pub const Vet = struct {
     }
 
     fn opaqueHere(v: *Vet, at: usize, comptime fmt: []const u8, args: anytype) Allocator.Error!void {
-        if (v.opaque_at == null and !v.whole) v.opaque_at = v.finding(v.file, at, .command, try std.fmt.allocPrint(v.a, fmt, args));
+        if (!v.whole) try v.anyCommand(at, fmt, args);
+    }
+
+    /// The program itself gives a meaning to each name, also with `whole`.
+    fn anyCommand(v: *Vet, at: usize, comptime fmt: []const u8, args: anytype) Allocator.Error!void {
+        if (v.opaque_at == null) v.opaque_at = v.finding(v.file, at, .command, try std.fmt.allocPrint(v.a, fmt, args));
     }
 
     fn arityOf(v: *Vet, params: Word) Allocator.Error!?Arity {
@@ -539,14 +547,19 @@ pub const Vet = struct {
             if (!ws[1].lit) return v.defDynamic(v.text(ws[1]));
             const name = try v.qualify(at.ns, v.text(ws[1]));
             try v.defName(name);
+            if (eql(u8, name, "::unknown")) try v.anyCommand(ws[0].s, "the proc unknown finds commands at run time", .{});
             const ar = (try v.arityOf(ws[2])) orelse Arity{ .least = 0, .most = null, .file = v.file_no, .same = false };
             try v.defProc(name, ar);
             // A file calls its own proc before the one of another program.
             try v.defProc(try std.fmt.allocPrint(v.a, "{d} {s}", .{ v.file_no, name }), ar);
         } else if (oneOf(cmd, &.{ "upvar", "uplevel" })) {
             for (ws[1..]) |w| {
-                var it = tokens(v.text(w));
+                const t0 = v.text(w);
+                var it = tokens(t0);
                 while (it.next()) |t| try v.lifted.put(v.a, t.text, {});
+                // `upvar 1 v$n x` can set v1 and v2 of the caller.
+                const k = std.mem.indexOfAny(u8, t0, "$[\\") orelse 0;
+                if (k > 0 and simpleName(t0[0..k])) try v.lifted_prefixes.append(v.a, t0[0..k]);
             }
         } else if (eql(u8, cmd, "variable")) {
             for (ws[1..]) |w| if (w.lit) try v.shared.put(v.a, v.text(w), {});
@@ -570,7 +583,7 @@ pub const Vet = struct {
                 for (ws, 0..) |_, k| if (eql(u8, v.lit(ws, k), "-command") and k + 1 < n) {
                     if (ws[k + 1].lit) try v.defName(v.text(ws[k + 1])) else try v.defDynamic(v.text(ws[k + 1]));
                 };
-            } else if (eql(u8, sub, "unknown") and n > 2) try v.opaqueHere(ws[0].s, "namespace unknown finds commands at run time", .{});
+            } else if (eql(u8, sub, "unknown") and n > 2) try v.anyCommand(ws[0].s, "namespace unknown finds commands at run time", .{});
         } else if (eql(u8, cmd, "load")) {
             try v.opaqueHere(ws[0].s, "load adds the commands of a library", .{});
         } else if (eql(u8, cmd, "source") and n > 1) {
@@ -592,10 +605,20 @@ pub const Vet = struct {
         }
     }
 
+    /// The entry of the reference for a command. The first call reads the
+    /// table one time and keeps the place of each name.
     fn entry(v: *Vet, name: []const u8) Allocator.Error!?[]const u8 {
-        const got = try v.entries.getOrPut(v.a, name);
-        if (!got.found_existing) got.value_ptr.* = reftable.entry(name);
-        return got.value_ptr.*;
+        if (v.entries.count() == 0) {
+            var it = reftable.entries();
+            while (it.next()) |e| {
+                var names = std.mem.tokenizeAny(u8, e.names, " \r");
+                while (names.next()) |n| {
+                    const got = try v.entries.getOrPut(v.a, n);
+                    if (!got.found_existing) got.value_ptr.* = e.body;
+                }
+            }
+        }
+        return v.entries.get(if (startsWith(u8, name, "::")) name[2..] else name);
     }
 
     fn known(v: *Vet, name: []const u8) Allocator.Error!bool {
@@ -1026,6 +1049,11 @@ pub const Vet = struct {
         return false;
     }
 
+    fn isLifted(v: *Vet, name: []const u8) bool {
+        for (v.lifted_prefixes.items) |p| if (startsWith(u8, name, p)) return true;
+        return v.lifted.contains(name);
+    }
+
     fn variables(v: *Vet, sc: *Scope) Allocator.Error!void {
         if (sc.dynamic or sc.inherits) return;
         const src = v.file.src;
@@ -1047,7 +1075,7 @@ pub const Vet = struct {
         }
         var told: std.StringHashMapUnmanaged(void) = .empty;
         for ([_][]const VarUse{ sc.reads.items, sc.set_reads.items }) |list| for (list) |u| {
-            if (!simpleName(u.name) or writes.contains(u.name) or v.lifted.contains(u.name)) continue;
+            if (!simpleName(u.name) or writes.contains(u.name) or v.isLifted(u.name)) continue;
             if (sc.method and v.shared.contains(u.name)) continue;
             if ((try told.getOrPut(v.a, u.name)).found_existing) continue;
             try v.report(u.at, .unset, "nothing in this proc sets the variable {s}", .{u.name});

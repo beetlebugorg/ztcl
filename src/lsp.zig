@@ -12,7 +12,8 @@
 //! It keeps the comment lines above a command as the help text of the
 //! symbol. The parser of the interpreter (`parse.zig`) reads the text and
 //! each body of a proc or method. It only parses. A parse error gives a
-//! diagnostic at the position of the open delimiter.
+//! diagnostic at the position of the open delimiter. A text with no such
+//! error gets the findings of `ztcl vet` (`lsp_vet.zig`).
 //!
 //! A symbol has a qualified name, such as `::a::run`. A name under the
 //! cursor resolves against the `namespace eval` blocks that contain the
@@ -32,6 +33,7 @@ const json = std.json;
 const parse = @import("parse.zig");
 const reftable = @import("shell/reftable.zig");
 const complete = @import("lsp_complete.zig");
+const lint = @import("lsp_vet.zig");
 
 pub const max_message: usize = 16 << 20;
 pub const max_docs: usize = 1000;
@@ -312,7 +314,9 @@ pub const Sym = struct {
     sel: Rng,
 };
 
-pub const Diag = struct { range: Rng, message: []const u8 };
+/// `severity`: 1 an error, 2 a warning, 4 a hint. `dead` draws a name
+/// that nothing uses in gray. `code` is the name of a check of `ztcl vet`.
+pub const Diag = struct { range: Rng, message: []const u8, severity: u8 = 1, code: ?[]const u8 = null, dead: bool = false };
 
 /// A command word at a call site. `meth` is true for `$obj name` and
 /// `my name`: `name` is then a method name.
@@ -1126,14 +1130,22 @@ pub const Server = struct {
             try s.docs.put(s.gpa, key, .{ .uri = u, .text = text_copy, .index = idx });
         }
         s.doc_bytes = s.doc_bytes - old_len + t.len;
-        try publish(a, w, uri, idx.diags);
+        // While a brace is open, each later finding would be a guess.
+        try publish(a, w, uri, if (idx.diags.len > 0) idx.diags else try lint.diagnostics(a, path, text_copy));
     }
 
     fn publish(a: Allocator, w: *std.Io.Writer, uri: []const u8, diags: []const Diag) !void {
-        const D = struct { range: Rng, severity: u8, source: []const u8, message: []const u8 };
+        const D = struct { range: Rng, severity: u8, source: []const u8, code: ?[]const u8, tags: ?[]const u32, message: []const u8 };
         const list = try a.alloc(D, diags.len);
-        for (diags, list) |d, *o| o.* = .{ .range = d.range, .severity = 1, .source = "ztcl", .message = d.message };
-        const params = try json.Stringify.valueAlloc(a, .{ .uri = uri, .diagnostics = list }, .{});
+        for (diags, list) |d, *o| o.* = .{
+            .range = d.range,
+            .severity = d.severity,
+            .source = "ztcl",
+            .code = d.code,
+            .tags = if (d.dead) &.{1} else null,
+            .message = d.message,
+        };
+        const params = try json.Stringify.valueAlloc(a, .{ .uri = uri, .diagnostics = list }, .{ .emit_null_optional_fields = false });
         const msg = try std.fmt.allocPrint(a, "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{s}}}", .{params});
         try writeFrame(w, msg);
     }
@@ -1707,7 +1719,7 @@ fn msgOf(a: Allocator, raw: []const u8) ![]u8 {
 }
 
 /// Sends the messages and returns what the server writes.
-fn run(s: *Server, a: Allocator, msgs: []const []const u8) ![]u8 {
+pub fn run(s: *Server, a: Allocator, msgs: []const []const u8) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(a);
     for (msgs) |m| _ = try s.handle(m, &out.writer);
     return out.toOwnedSlice();

@@ -378,6 +378,7 @@ test {
     _ = @import("regex_tests.zig");
     _ = @import("lsp.zig");
     _ = @import("lsp_complete_tests.zig");
+    _ = @import("lsp_vet.zig");
     _ = @import("meter_tests.zig");
     _ = @import("sysinfo_tests.zig");
     _ = @import("meter.zig");

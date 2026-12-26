@@ -100,6 +100,17 @@ test "vet: the check that is off counts what it leaves out, and whole keeps it o
     }
 }
 
+test "vet: the finds of the review" {
+    // The proc unknown gives a meaning to each name.
+    try expectAt("", &.{"a.tcl"}, &.{"proc unknown {args} {puts $args}\nnosuch 1"});
+    try expectAt("a.tcl:2 command\n", &.{"a.tcl"}, &.{"proc x::unknown {args} {puts $args}\nnosuch 1"});
+    // A helper sets v1 of its caller.
+    try expectAt("", &.{"a.tcl"}, &.{"proc h {n} {upvar 1 v$n q; set q 4}\nproc go {} {h 1; puts $v1}"});
+    try expectAt("a.tcl:2 unset\n", &.{"a.tcl"}, &.{"proc h {n} {upvar 1 v$n q; set q 4}\nproc go {} {h 1; puts $w1}"});
+    // The data after a Ctrl-Z is no code.
+    try expectAt("", &.{"a.tcl"}, &.{"puts 1\n\x1anosuch {"});
+}
+
 test "vet: broken and deep text gives no crash" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

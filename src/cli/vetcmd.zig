@@ -54,6 +54,25 @@ pub const usage =
 const max_file = 16 << 20;
 const max_files = 20000;
 
+/// Text of a file for a terminal. A control character is `\x1b`, so that the
+/// file of a stranger cannot color the terminal or write a line of its own.
+const Plain = struct {
+    s: []const u8,
+
+    pub fn format(p: Plain, w: *Io.Writer) Io.Writer.Error!void {
+        for (p.s, 0..) |c, i| {
+            // The bytes C2 80 to C2 9F are the controls U+0080 to U+009F.
+            const c1 = c >= 0x80 and c < 0xa0 and i > 0 and p.s[i - 1] == 0xc2;
+            if (c < 0x20 or c == 0x7f or c1) try w.print("\\x{x:0>2}", .{c}) else try w.writeByte(c);
+        }
+    }
+};
+
+test "vet: a control character of a file does not reach the terminal" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("a\\x1b[31m\\x0ab\xc2\\x9bé", try std.fmt.bufPrint(&buf, "{f}", .{Plain{ .s = "a\x1b[31m\nb\xc2\x9bé" }}));
+}
+
 const Reader = struct {
     io: Io,
     a: Allocator,
@@ -63,7 +82,7 @@ const Reader = struct {
 
     fn fail(r: *Reader, path: []const u8, e: anyerror) !void {
         r.failed = true;
-        try r.err.print("ztcl vet: cannot read {s}: {t}\n", .{ path, e });
+        try r.err.print("ztcl vet: cannot read {f}: {t}\n", .{ Plain{ .s = path }, e });
     }
 
     fn file(r: *Reader, path: []const u8) !void {
@@ -231,15 +250,16 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
     if (json) {
         try std.json.Stringify.value(v.findings.items, .{ .whitespace = .indent_1 }, out);
         try out.writeByte('\n');
-    } else for (v.findings.items) |f| try out.print("{s}:{d}: {s}\n", .{ f.file, f.line, f.message });
+    } else for (v.findings.items) |f| try out.print("{f}:{d}: {f}\n", .{ Plain{ .s = f.file }, f.line, Plain{ .s = f.message } });
     try out.flush();
     // After the findings, so that nobody takes the list for a full one.
     if (v.opaque_at) |o| if (v.unchecked > 0) {
         try err.print("ztcl vet: NOT CHECKED: {d} call{s} of commands that ztcl does not know:", .{ v.unchecked, if (v.unchecked == 1) "" else "s" });
         const shown = @min(v.unchecked_names.items.len, 8);
-        for (v.unchecked_names.items[0..shown], 0..) |n, k| try err.print("{s} {s}", .{ if (k > 0) "," else "", n });
+        for (v.unchecked_names.items[0..shown], 0..) |n, k| try err.print("{s} {f}", .{ if (k > 0) "," else "", Plain{ .s = n } });
         if (v.unchecked_names.items.len > shown) try err.print(", and {d} more", .{v.unchecked_names.items.len - shown});
-        try err.print("\n  because {s}:{d}: {s}.\n  If these files are the whole program, use -whole.\n", .{ o.file, o.line, o.message });
+        try err.print("\n  because {f}:{d}: {f}.\n", .{ Plain{ .s = o.file }, o.line, Plain{ .s = o.message } });
+        if (!whole) try err.writeAll("  If these files are the whole program, use -whole.\n");
     };
     if (r.failed) return 2;
     return if (v.findings.items.len > 0) 1 else 0;
