@@ -97,6 +97,10 @@ const ios_vtable: Io.VTable = v: {
     t.fileReadPositional = fileReadPositional;
     t.fileWritePositional = fileWritePositional;
     // `std.debug.print` ended an iOS app: `puts` of an app that prints with it.
+    // It blocks the cancel of its task first, then it takes the lock.
+    t.swapCancelProtection = swapCancelProtection;
+    t.checkCancel = checkCancel;
+    t.recancel = recancel;
     t.lockStderr = lockStderr;
     t.tryLockStderr = tryLockStderr;
     t.unlockStderr = unlockStderr;
@@ -265,6 +269,19 @@ fn dirClose(_: ?*anyopaque, dirs: []const Io.Dir) void {
     for (dirs) |d| _ = std.c.close(d.handle);
 }
 
+/// This `Io` starts no task, so nothing cancels one. It only keeps the state
+/// that a caller sets and wants back.
+threadlocal var cancel_protection: Io.CancelProtection = .unblocked;
+
+fn swapCancelProtection(_: ?*anyopaque, new: Io.CancelProtection) Io.CancelProtection {
+    defer cancel_protection = new;
+    return cancel_protection;
+}
+
+fn checkCancel(_: ?*anyopaque) Io.Cancelable!void {}
+
+fn recancel(_: ?*anyopaque) void {}
+
 /// The standard error, for one thread at a time. That thread can lock it more
 /// than once, as in `Io.Threaded`: a panic inside a print has to print too.
 const errout = struct {
@@ -423,6 +440,10 @@ test "procio: the libc Io prints to the standard error, from many threads" {
     const Body = struct {
         fn run(n: usize) void {
             for (0..each) |_| {
+                // The steps of `std.debug.print`, which has the `Io` of the program.
+                const prev = libc_io.swapCancelProtection(.blocked);
+                defer _ = libc_io.swapCancelProtection(prev);
+                libc_io.checkCancel() catch return;
                 var buf: [16]u8 = undefined;
                 const outer = libc_io.lockStderr(&buf, null) catch return;
                 defer libc_io.unlockStderr();
@@ -445,6 +466,7 @@ test "procio: the libc Io prints to the standard error, from many threads" {
     _ = std.c.dup2(before, 2);
     _ = std.c.close(before);
     try std.testing.expectEqual(threads.len, started);
+    try std.testing.expectEqual(Io.CancelProtection.unblocked, libc_io.swapCancelProtection(.unblocked));
     const data = try Io.Dir.cwd().readFileAlloc(libc_io, name, std.testing.allocator, .limited(1 << 20));
     defer std.testing.allocator.free(data);
     var lines: usize = 0;
