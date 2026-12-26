@@ -546,6 +546,7 @@ pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
     if (comptime is_free or builtin.os.tag == .uefi) return .{ .err = .NOSYS };
     if (comptime is_win) return win.writeFile(fd, buf);
     if (comptime is_wasi) return wasi.writeFile(fd, buf);
+    if (comptime !supported) return .{ .err = .NOSYS };
     while (true) {
         const rc = os.write(fd, buf.ptr, buf.len);
         switch (os.errno(rc)) {
