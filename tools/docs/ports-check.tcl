@@ -22,6 +22,11 @@
 # reference: any line passes there. A result of several lines must
 # match line for line.
 
+# The programs write UTF-8, whatever the locale is: with no LANG, exec would
+# read their output as ASCII or ISO 8859-1.
+encoding system utf-8
+fconfigure stdout -encoding utf-8
+
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 
 proc fail {msg} {
