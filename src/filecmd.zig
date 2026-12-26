@@ -348,6 +348,9 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
         if (e != .NOTEMPTY and e != .EXIST) return fsroot.posixError(it, e, what);
     }
     if (!force) return it.failCode(eexistCode(it), "error deleting \"{s}\": directory not empty", .{shown});
+    var trail: fsroot.Trail = .{ .root = rel };
+    trail.begin(it);
+    defer trail.end(it);
     try fileattr.openForDelete(it, rel, st.mode);
     const names = try listOrFail(it, rel, what);
     if (names.len > 0 and !force) {
@@ -399,6 +402,9 @@ fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
             .err => {},
         };
     }
+    var trail: fsroot.Trail = .{ .root = "" };
+    trail.begin(it);
+    defer trail.end(it);
     while (at <= rel.len) {
         const stop = std.mem.indexOfScalarPos(u8, rel, at, '/') orelse rel.len;
         const part = rel[0..stop];
@@ -562,6 +568,9 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
     // A copy into the source or below it does not end.
     if (try insideSource(it, st, to)) return it.failCode("POSIX EINVAL {invalid argument}", "error copying \"{s}\" to \"{s}\": trying to copy a directory into itself", .{ shown, target });
     try mkdirAll(it, to, shown);
+    var trails: [2]fsroot.Trail = .{ .{ .root = from }, .{ .root = to } };
+    for (&trails) |*t| t.begin(it);
+    defer for (0..2) |i| trails[1 - i].end(it);
     var meter: cmds.Meter = .{};
     try chargeEntry(it, &meter, from.len + to.len);
     var stack: std.ArrayList(Level) = .empty;

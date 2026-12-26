@@ -19,6 +19,12 @@
 //! last name, with no symlink followed. `fsroot_windows.zig` has the
 //! Windows form.
 //!
+//! A walk of a tree (`file delete -force`, `file copy`, `file mkdir`) keeps
+//! the folders of its path open (`Trail`), and each next name opens from
+//! its folder. So it asks for each folder one time, and the limit above
+//! holds for the whole walk: a folder that somebody outside moves away
+//! during the walk is still the one that the walk works in.
+//!
 //! Read-only folders (`setReadOnly`, `--read-only` of the `ztcl` program): the
 //! jail has no root, and a list of host folders, such as /proc and /sys,
 //! keeps the host paths. Each folder is a descriptor. A path below one
@@ -123,6 +129,8 @@ pub const State = struct {
     /// The drive letter of the real root folder on Windows (`C`), or 0
     /// for a root on a share.
     drive: u8 = 0,
+    /// The folders that a walk of a tree keeps open, the newest first.
+    trail: ?*Trail = null,
 };
 
 /// On Windows, turns the path rules of Windows of the root on or off.
@@ -746,16 +754,16 @@ fn longerFirst(_: void, x: Mount, y: Mount) bool {
 
 /// The folder of the list of a normal path and the path below it, or
 /// null for a path outside each folder. The longest folder comes first.
-fn mountOf(it: *const Interp, rel: []const u8) ?struct { fd: i32, rest: []const u8, write: bool } {
+fn mountOf(it: *const Interp, rel: []const u8) ?struct { fd: i32, name: []const u8, rest: []const u8, write: bool } {
     for (it.fs.ro) |*mc| {
         const m: *Mount = @constCast(mc);
         if (std.mem.eql(u8, rel, m.name)) {
             fresh(m);
-            return .{ .fd = m.fd, .rest = "", .write = m.write };
+            return .{ .fd = m.fd, .name = m.name, .rest = "", .write = m.write };
         }
         if (within(rel, m.name)) {
             fresh(m);
-            return .{ .fd = m.fd, .rest = rel[m.name.len + 1 ..], .write = m.write };
+            return .{ .fd = m.fd, .name = m.name, .rest = rel[m.name.len + 1 ..], .write = m.write };
         }
     }
     return null;
@@ -767,6 +775,7 @@ fn mountOf(it: *const Interp, rel: []const u8) ?struct { fd: i32, rest: []const 
 fn roOpen(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
     const m = mountOf(it, rel) orelse return .{ .err = .ACCES };
     if (!m.write and (flags.access != .read or flags.create or flags.truncate or flags.append or flags.exclusive)) return .{ .err = .ACCES };
+    if (m.write) if (try trailOpen(it, rel, m.name, m.fd, flags, mode)) |x| return x;
     if (comptime on_mac or on_android) return switch (walk(m.fd, m.rest, flags, mode)) {
         .fd => |fd| .{ .fd = fd },
         .err => |e| .{ .err = e },
@@ -1180,17 +1189,173 @@ pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Er
     // With no jail for this target, each open is an error.
     if (comptime !supported) return it.fail("the file system is not available on this target", .{});
     if (it.fs.fd < 0) return it.fail("the embedder gave no root folder", .{});
-    if (comptime on_mac or on_android) return switch (walk(it.fs.fd, rel, flags, mode)) {
+    if (try trailOpen(it, rel, "", it.fs.fd, flags, mode)) |x| return x;
+    return beneath(it, it.fs.fd, rel, flags, mode);
+}
+
+/// Opens a path below the folder `dir`, with the rules of the jail.
+fn beneath(it: *Interp, dir: i32, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
+    if (comptime on_mac or on_android) return switch (walk(dir, rel, flags, mode)) {
         .fd => |fd| .{ .fd = fd },
         .err => |e| .{ .err = e },
     };
     const z = try it.alloc().dupeSentinel(u8, if (rel.len == 0) "." else rel, 0);
     const f = hostFlags(flags);
     var how: OpenHow = .{ .flags = @as(u32, @bitCast(f)), .mode = if (f.CREAT) mode else 0, .resolve = resolve_flags };
-    const rc = linux.syscall4(.openat2, @as(usize, @bitCast(@as(isize, it.fs.fd))), @intFromPtr(z.ptr), @intFromPtr(&how), @sizeOf(OpenHow));
+    const rc = linux.syscall4(.openat2, @as(usize, @bitCast(@as(isize, dir))), @intFromPtr(z.ptr), @intFromPtr(&how), @sizeOf(OpenHow));
     const e = linux.errno(rc);
     if (e != .SUCCESS) return .{ .err = e };
     return .{ .fd = @intCast(rc) };
+}
+
+/// The folders of one path that a walk of a tree keeps open, from the
+/// folder `root` of the walk down. Without it, each question about a name
+/// opens every folder above it again, so a walk costs the square of the
+/// depth (ztcl#2675). `begin` and `end` go around the walk, and `openRel`
+/// finds the folders by itself. It works in the jail and in a writable
+/// folder of `setFolders` on Linux and macOS, and elsewhere it does nothing.
+///
+/// It holds the last `keep` folders, and one of each `keep` above them. So
+/// a tree of 2,048 levels needs at most `2 * keep` descriptors, and a way
+/// back up opens each folder about one time more.
+pub const Trail = struct {
+    root: []const u8,
+    prev: ?*Trail = null,
+    /// The folder of the list that the walk began in, and its descriptor.
+    mount: []const u8 = "",
+    base: i32 = -1,
+    path: std.ArrayList(u8) = .empty,
+    /// The folders of `path`: its length to there, and a descriptor or -1.
+    at: std.ArrayList(struct { end: usize, fd: i32 }) = .empty,
+    off: bool = false,
+    held: usize = 0,
+
+    pub const keep = 64;
+
+    pub fn begin(t: *Trail, it: *Interp) void {
+        t.prev = it.fs.trail;
+        it.fs.trail = t;
+    }
+
+    pub fn end(t: *Trail, it: *Interp) void {
+        t.cut(0);
+        it.fs.trail = t.prev;
+    }
+
+    fn close(t: *Trail, i: usize) void {
+        const x = &t.at.items[i];
+        if (x.fd < 0) return;
+        sys.close(x.fd);
+        x.fd = -1;
+        t.held -= 1;
+    }
+
+    fn cut(t: *Trail, n: usize) void {
+        var i = t.at.items.len;
+        while (i > n) : (i -= 1) t.close(i - 1);
+        t.at.items.len = n;
+        t.path.items.len = if (n == 0) 0 else t.at.items[n - 1].end;
+    }
+
+    fn has(t: *const Trail, rel: []const u8) bool {
+        return t.root.len == 0 or std.mem.eql(u8, rel, t.root) or within(rel, t.root);
+    }
+
+    /// The descriptor of the folder `rel`, which the trail keeps.
+    fn folder(t: *Trail, it: *Interp, rel: []const u8) Error!OpenResult {
+        const a = it.alloc();
+        const flags: sys.OpenFlags = .{ .directory = true, .path_only = true };
+        // The part of the path that is the same as before stays.
+        const same = std.mem.indexOfDiff(u8, t.path.items, rel) orelse rel.len;
+        var n = t.at.items.len;
+        while (n > 0) : (n -= 1) {
+            const x = t.at.items[n - 1].end;
+            if (x <= same and (x == 0 or x == rel.len or (x < rel.len and rel[x] == '/'))) break;
+        }
+        t.cut(n);
+        if (n == 0) {
+            const rest = if (t.mount.len == 0) t.root else if (t.root.len == t.mount.len) "" else t.root[t.mount.len + 1 ..];
+            const fd = switch (try beneath(it, t.base, rest, flags, 0)) {
+                .fd => |x| x,
+                .err => |e| return .{ .err = e },
+            };
+            errdefer sys.close(fd);
+            try t.path.appendSlice(a, t.root);
+            try t.at.append(a, .{ .end = t.root.len, .fd = fd });
+            t.held += 1;
+            n = 1;
+        }
+        // Down from the nearest folder that is open, one name at a time.
+        var i = n - 1;
+        while (t.at.items[i].fd < 0) {
+            if (i == 0) return .{ .err = .IO };
+            i -= 1;
+        }
+        while (t.at.items[i].end < rel.len) : (i += 1) {
+            const from = t.at.items[i].end;
+            const start = if (from == 0) 0 else from + 1;
+            const stop = std.mem.indexOfScalarPos(u8, rel, start, '/') orelse rel.len;
+            const name = rel[start..stop];
+            if (badName(name)) return .{ .err = .ACCES };
+            const fd = switch (try beneath(it, t.at.items[i].fd, name, flags, 0)) {
+                .fd => |x| x,
+                .err => |e| return .{ .err = e },
+            };
+            if (i + 1 < t.at.items.len) {
+                t.at.items[i + 1].fd = fd;
+            } else {
+                errdefer sys.close(fd);
+                try t.path.appendSlice(a, rel[from..stop]);
+                try t.at.append(a, .{ .end = stop, .fd = fd });
+            }
+            t.held += 1;
+            if (i + 1 > keep and (i + 1 - keep) % keep != 0) t.close(i + 1 - keep);
+        }
+        return .{ .fd = t.at.items[i].fd };
+    }
+};
+
+/// Opens `rel` from the folders of a trail, or gives null when no trail has
+/// it. `base` is the root, or the folder `mount` of the list.
+fn trailOpen(it: *Interp, rel: []const u8, mount: []const u8, base: i32, flags: sys.OpenFlags, mode: u32) Error!?OpenResult {
+    if (comptime on_win or on_wasi or !supported) return null;
+    var best: ?*Trail = null;
+    var next = it.fs.trail;
+    while (next) |t| : (next = t.prev) {
+        if (t.off or !t.has(rel) or (best != null and best.?.root.len >= t.root.len)) continue;
+        best = t;
+    }
+    const t = best orelse return null;
+    if (t.base < 0) {
+        // The folder of the list that holds the root of the walk.
+        if (mount.len > 0 and !(std.mem.eql(u8, t.root, mount) or within(t.root, mount))) return null;
+        t.mount = mount;
+        t.base = base;
+    }
+    // Another folder of the list, or a new one in its place
+    if (t.base != base or !std.mem.eql(u8, t.mount, mount)) return null;
+    const whole = flags.directory and flags.path_only;
+    if (!whole and rel.len == t.root.len) return null;
+    const c = if (whole) rel.len else std.mem.lastIndexOfScalar(u8, rel, '/') orelse 0;
+    const got = try t.folder(it, rel[0..c]);
+    const fd = switch (got) {
+        .fd => |x| x,
+        .err => |e| {
+            if (e != .MFILE and e != .NFILE) return got;
+            // No more descriptors: the walk goes on without them.
+            t.cut(0);
+            t.off = true;
+            return null;
+        },
+    };
+    if (!whole) {
+        const name = if (c == 0) rel else rel[c + 1 ..];
+        if (badName(name)) return .{ .err = .ACCES };
+        return try beneath(it, fd, name, flags, mode);
+    }
+    const rc = linux.fcntl(fd, linux.F.DUPFD_CLOEXEC, 3);
+    const e = linux.errno(rc);
+    return if (e == .SUCCESS) .{ .fd = @intCast(rc) } else .{ .err = e };
 }
 
 /// The flags of an open in host mode, which follows symlinks.

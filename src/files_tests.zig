@@ -83,6 +83,85 @@ test "a delete of a deep tree in a coroutine gives an error and no crash" {
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("file exists /d")));
 }
 
+test "a walk of a tree opens each folder about one time, and holds few of them" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows or @import("builtin").os.tag == .wasi) return error.SkipZigTest;
+    const Trail = tcl.fsroot.Trail;
+    var name: [64:0]u8 = undefined;
+    var it: tcl.Interp = undefined;
+    const root = try fileJail(&it, &name, "trail");
+    defer fileJailEnd(&it, root);
+    _ = try it.eval("file mkdir /[string repeat d/ 300]; file mkdir /e/f; close [open /d/d/x w]; close [open /e/f/y w]");
+    var deep: [600]u8 = undefined;
+    for (&deep, 0..) |*c, i| c.* = if (i % 2 == 0) 'd' else '/';
+    var t: Trail = .{ .root = "d" };
+    t.begin(&it);
+    // Down and up again: each folder is there, and no more than 2 * keep are open.
+    var most: usize = 0;
+    for ([_]bool{ false, true }) |up| {
+        for (0..300) |k| {
+            const len = 1 + 2 * (if (up) 299 - k else k);
+            const got = try tcl.fsroot.openRel(&it, deep[0..len], .{ .directory = true, .path_only = true }, 0);
+            tcl.sys.close(got.fd);
+            most = @max(most, t.held);
+        }
+    }
+    try std.testing.expect(most >= Trail.keep and most <= 2 * Trail.keep);
+    // The folder that the walk holds stays the same one when somebody puts a
+    // link in its place, and a link is never a way down.
+    _ = try it.eval("file mkdir /d/d/a/b");
+    const held = try tcl.fsroot.openRel(&it, "d/d/a/b", .{ .directory = true, .path_only = true }, 0);
+    tcl.sys.close(held.fd);
+    const linux = tcl.sys.os;
+    const dir: i32 = @intCast(linux.openat(linux.AT.FDCWD, root, .{ .DIRECTORY = true }, 0));
+    defer tcl.sys.close(dir);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.renameat(dir, "d/d/a", dir, "d/d/was")));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("../../e", dir, "d/d/a")));
+    try std.testing.expect(try tcl.fsroot.lstat(&it, "d/d/a/b/y") == .err);
+    t.end(&it);
+    try std.testing.expectEqual(@as(usize, 0), t.held);
+    var t2: Trail = .{ .root = "d" };
+    t2.begin(&it);
+    defer t2.end(&it);
+    try std.testing.expect(try tcl.fsroot.lstat(&it, "d/d/a/f/y") == .err);
+    try std.testing.expect(try tcl.fsroot.lstat(&it, "d/d/x") == .ok);
+}
+
+test "a copy of a deep tree and of a wide one is the same as its source" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    var it: tcl.Interp = undefined;
+    const root = try fileJail(&it, &name, "same");
+    defer fileJailEnd(&it, root);
+    const script =
+        \\proc put {p text} {set f [open $p w]; puts -nonewline $f $text; close $f}
+        \\proc tree {top} {
+        \\    set out {}
+        \\    set todo [list $top]
+        \\    while {[llength $todo]} {
+        \\        set d [lindex $todo end]; set todo [lrange $todo 0 end-1]
+        \\        foreach p [lsort [glob -nocomplain $d/*]] {
+        \\            if {[file isdirectory $p]} {lappend todo $p; lappend out [string range $p [string length $top] end]} else {
+        \\                set f [open $p]; lappend out [string range $p [string length $top] end] [read $f]; close $f}
+        \\        }
+        \\    }
+        \\    return $out
+        \\}
+        \\set p /a
+        \\for {set i 0} {$i < 150} {incr i} {
+        \\    append p /n[expr {$i % 7}]
+        \\    file mkdir $p $p/side/x
+        \\    put $p/f $i; put $p/side/x/g $i-g
+        \\}
+        \\file copy /a /b
+        \\set same [expr {[tree /a] eq [tree /b]}]
+        \\file delete -force /b/n0/n1/n2
+        \\lappend same [lsort [glob /b/n0/n1/*]] [file exists $p/f]
+        \\file delete -force /a /b
+        \\lappend same [glob -nocomplain /*]
+    ;
+    try std.testing.expectEqualStrings("1 {/b/n0/n1/f /b/n0/n1/side} 1 {}", try it.str(try it.eval(script)));
+}
+
 test "a copy of a folder into itself gives an error at once" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;
