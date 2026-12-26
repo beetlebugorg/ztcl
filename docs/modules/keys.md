@@ -4,7 +4,7 @@
 
 The module needs no capability. A decoder reads no channel and sets no timer.
 
-<!-- run -->
+<!-- run: native -->
 ```tcl
 package require ztcl::keys
 set d [ztcl::keys new]
