@@ -246,6 +246,15 @@ test "sysinfo linux: the parsers of disks, mounts, the network, cgroups, and DRM
     try testing.expectEqual(@as(usize, 2), mt.len);
     try testing.expectEqualStrings("/media/My Disk", mt[1].point);
     try testing.expectEqualStrings("vfat", mt[1].type);
+    // A mount that can wait for another computer, also by its path (#2680).
+    const nets = [_]lx.Mount{
+        .{ .point = "/", .type = "ext4", .dev = "/dev/sda1" },
+        .{ .point = "/mnt/nas", .type = "nfs4", .dev = "nas:/share" },
+        .{ .point = "/mnt/nas/usb", .type = "ext4", .dev = "/dev/sdb1" },
+        .{ .point = "/mnt/nas2", .type = "xfs", .dev = "/dev/sdc1" },
+        .{ .point = "/srv/cloud", .type = "fuse.sshfs", .dev = "a:" },
+    };
+    for (nets, [_]bool{ false, true, true, false, true }) |m, want| try testing.expectEqual(want, lx.mayWait(&nets, m));
     const n = try lx.parseNetdev(a,
         \\Inter-|   Receive                                                |  Transmit
         \\ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed

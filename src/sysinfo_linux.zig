@@ -843,15 +843,131 @@ const Statfs = extern struct {
     spare: [4]isize,
 };
 
+/// The file systems of a disk of this computer: `statfs` answers at once.
+const local_fs = [_][]const u8{
+    "ext2",    "ext3", "ext4", "xfs",      "btrfs", "vfat", "msdos", "exfat", "f2fs",   "ntfs",    "ntfs3",
+    "zfs",     "jfs",  "udf",  "bcachefs", "hfs",   "ufs",  "minix", "erofs", "nilfs2", "iso9660", "hfsplus",
+    "fuseblk",
+};
+
+fn isLocal(ty: []const u8) bool {
+    for (local_fs) |l| if (std.mem.eql(u8, l, ty)) return true;
+    return false;
+}
+
+/// True when `statfs` of the mount `m` can wait for another computer or
+/// program: it is no local file system, or its path goes through one.
+pub fn mayWait(mounts: []const Mount, m: Mount) bool {
+    if (!isLocal(m.type)) return true;
+    for (mounts) |o| {
+        if (isLocal(o.type) or o.point.len < 2 or !std.mem.startsWith(u8, m.point, o.point)) continue;
+        if (m.point.len > o.point.len and m.point[o.point.len] == '/') return true;
+    }
+    return false;
+}
+
+/// The time for the answers of all mounts of `mayWait`, in ms.
+const ask_ms = 500;
+
+/// A `statfs` in a thread of its own (ztcl#2680). The kernel holds the call
+/// for as long as the server of a network drive is away, and nothing ends
+/// it but the end of the program. So the sample waits `ask_ms`, and leaves
+/// the thread. The place in `places` stays taken until the call ends: the
+/// next sample starts no second thread for the same mount, and at most
+/// `places.len` threads wait.
+const Ask = struct {
+    /// `free`: no use. `runs`: the thread asks, and a sample can wait.
+    /// `left`: the thread asks, and no sample waits. `done`: the sample
+    /// reads the answer.
+    const State = enum(u32) { free, taken, runs, left, done };
+
+    state: std.atomic.Value(State) = .init(.free),
+    path: [4096]u8 = undefined,
+    len: usize = 0,
+    sf: Statfs = undefined,
+    good: bool = false,
+
+    var places: [16]Ask = @splat(.{});
+
+    /// Null when an earlier ask of the same path still waits, with no free
+    /// place, and with no thread.
+    fn start(point: []const u8) ?*Ask {
+        for (&places) |*p| {
+            if (p.state.load(.acquire) == .left and std.mem.eql(u8, p.path[0..p.len], point)) return null;
+        }
+        const p = for (&places) |*p| {
+            if (p.state.cmpxchgStrong(.free, .taken, .acq_rel, .monotonic) == null) break p;
+        } else return null;
+        if (joinZ(&p.path, &.{point}) == null) {
+            p.give();
+            return null;
+        }
+        p.len = point.len;
+        p.state.store(.runs, .release);
+        const th = std.Thread.spawn(.{ .stack_size = 64 << 10 }, run, .{p}) catch {
+            p.give();
+            return null;
+        };
+        th.detach();
+        return p;
+    }
+
+    fn run(p: *Ask) void {
+        p.good = ok(linux.syscall2(.statfs, @intFromPtr(&p.path), @intFromPtr(&p.sf)));
+        if (p.state.cmpxchgStrong(.runs, .done, .acq_rel, .acquire) != null) p.give();
+    }
+
+    /// Waits for the answer to `end`. False when it did not come: the place
+    /// is then the one of the thread.
+    fn wait(p: *Ask, end: i64) bool {
+        while (p.state.load(.acquire) != .done) {
+            if (awakeMs() >= end) return p.state.cmpxchgStrong(.runs, .left, .acq_rel, .acquire) != null;
+            const ms: linux.timespec = .{ .sec = 0, .nsec = 200_000 };
+            _ = linux.nanosleep(&ms, null);
+        }
+        return true;
+    }
+
+    fn give(p: *Ask) void {
+        p.state.store(.free, .release);
+    }
+};
+
+fn awakeMs() i64 {
+    var ts: linux.timespec = undefined;
+    _ = linux.clock_gettime(.MONOTONIC, &ts);
+    return @as(i64, ts.sec) * 1000 + @divFloor(ts.nsec, 1_000_000);
+}
+
 fn fsPart(x: *Ctx) Error!void {
     const big = try x.a.alloc(u8, 1 << 18);
     const t = readFile("/proc/self/mountinfo", big) orelse return x.miss("fs", "no /proc/self/mountinfo");
     var d: Dict = .init(x.a);
-    for (try parseMountinfo(x.a, t)) |m| {
+    const mounts = try parseMountinfo(x.a, t);
+    // All asks start first, so they share one wait.
+    const asked = try x.a.alloc(?*Ask, mounts.len);
+    for (mounts, asked) |m, *o| o.* = if (mayWait(mounts, m)) Ask.start(m.point) else null;
+    const end = awakeMs() + ask_ms;
+    // An error in the middle must not keep the places of the rest.
+    var next: usize = 0;
+    errdefer for (asked[next..]) |o| if (o) |ask| if (ask.wait(0)) ask.give();
+    for (mounts, 0..) |m, i| {
+        next = i + 1;
         var path: [4096]u8 = undefined;
         const z = joinZ(&path, &.{m.point}) orelse continue;
         var sf: Statfs = undefined;
-        if (!ok(linux.syscall2(.statfs, @intFromPtr(z.ptr), @intFromPtr(&sf)))) continue;
+        if (asked[i]) |ask| {
+            if (!ask.wait(end)) {
+                try x.miss(try std.fmt.allocPrint(x.a, "fs.{s}", .{m.point}), "no answer in 500 ms");
+                continue;
+            }
+            defer ask.give();
+            if (!ask.good) continue;
+            sf = ask.sf;
+        } else if (mayWait(mounts, m)) {
+            try x.miss(try std.fmt.allocPrint(x.a, "fs.{s}", .{m.point}), "an earlier sample still waits for it");
+            continue;
+        } else if (!ok(linux.syscall2(.statfs, @intFromPtr(z.ptr), @intFromPtr(&sf)))) continue;
         const unit: u64 = @intCast(if (sf.frsize > 0) sf.frsize else sf.bsize);
         if (sf.blocks == 0) continue;
         var e: Dict = .init(x.a);
