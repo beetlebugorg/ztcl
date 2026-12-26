@@ -219,7 +219,8 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     // when a command did not pass the allocation error on.
     if (it.counter.refused) {
         r = it.memError();
-        if (outer) it.rootCounter().clearRefused();
+        // The leave of a child clears a request that its own cap refused.
+        if (outer and it.counter.capped == null) it.rootCounter().clearRefused();
     }
     return r catch |raw| {
         const e = it.limitError(raw);

@@ -60,13 +60,23 @@ fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
         to.err.active = false;
         return e;
     };
-    const s = try from.str(v);
+    const s = from.str(v) catch |e| return capError(from, to, e);
     if (from.heap == to.heap and (s.len == 0 or from.heap.find(@intFromPtr(s.ptr)) != null)) {
         const root = to.heapRoot();
         if (!root.counter.admits(s.len)) return error.OutOfMemory;
         return .{ .str = s };
     }
     return .{ .str = try to.alloc().dupe(u8, s) };
+}
+
+/// The error in `to` of a request that the hard cap of the memory limit of
+/// `from` refused. `leave` lets `to` go on, so the error gets its text here.
+fn capError(from: *Interp, to: *Interp, e: Error) Error {
+    if (e != error.OutOfMemory or from.counter.capped == null) return e;
+    to.result = .{ .str = "memory limit exceeded" };
+    to.err.code = .{ .str = "TCL LIMIT MEMORY" };
+    to.err.active = false;
+    return error.TclError;
 }
 
 const Saved = struct {
@@ -214,6 +224,7 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     // `from`, the next collection of that heap frees all of it (ztcl#2569).
     to.heap.roots_ctx = if (to.heap == from.heap) from else s.roots;
     if (to.heap == from.heap) to.heap.setOwner(ownOf(from));
+    to.heapRoot().counter.leaveCap(&from.heapRoot().counter, ownOf(from));
     value.precision = @import("trace.zig").currentPrecision(from);
     value.octal_zero = s.octal_zero;
     value.list_join_halves = s.list_join_halves;
@@ -234,6 +245,10 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
 
 /// Gives the error of `to` to `from`.
 pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
+    return capError(to, from, giveError(from, to, e));
+}
+
+fn giveError(from: *Interp, to: *Interp, e: Error) Error {
     if (e == error.OutOfMemory) return e;
     from.result = carry(to, from, to.result) catch |x| return x;
     from.err.code = carry(to, from, to.err.code) catch |x| return x;

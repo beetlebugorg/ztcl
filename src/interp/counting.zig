@@ -6,6 +6,7 @@
 const I = @import("interp.zig");
 const Interp = I.Interp;
 const std = @import("std");
+const Owner = @import("../heap.zig").Owner;
 const Allocator = std.mem.Allocator;
 const value = @import("../value.zig");
 const thread_mod = @import("../thread.zig");
@@ -42,6 +43,12 @@ pub const Counting = struct {
     /// next limit check then stops the script, and `catch` cannot catch
     /// the error. `evalTop` clears the flag.
     refused: bool = false,
+    /// The heap whose running owner has a hard cap too: twice the limit of
+    /// `interp limit PATH memory` of a child.
+    cap_heap: ?*const @import("../heap.zig").Heap = null,
+    /// The owner whose cap refused the request, with `refused`. The leave
+    /// of that child clears both, so its parent goes on.
+    capped: ?*const Owner = null,
     /// True after an allocation failed below the cap: the memory of the
     /// system or of the embedder ran out. An error OutOfMemory with this
     /// flag and `refused` off comes from code that gave it for a value
@@ -123,6 +130,7 @@ pub const Counting = struct {
             x.used = c.used;
             x.trip = if (@atomicLoad(bool, &x.poke, .monotonic)) std.math.maxInt(usize) else c.trip;
             x.refused = c.refused;
+            x.capped = c.capped;
             x.failed = c.failed;
             x.over_start = c.over_start;
         }
@@ -162,8 +170,15 @@ pub const Counting = struct {
         // bytes above the cap, so the error of the memory limit reaches
         // the caller.
         const grace: usize = if (c.reporting) report_grace else 0;
+        if (c.cap_heap) |h| if (Owner.capped(h.own, more -| grace)) |o| {
+            c.refused = true;
+            c.capped = o;
+            c.sync();
+            return false;
+        };
         if (c.up) |u| if (!u.fits(more)) {
             c.refused = true;
+            c.capped = u.capped;
             c.sync();
             return false;
         };
@@ -228,8 +243,26 @@ pub const Counting = struct {
     pub fn clearRefused(c: *Counting) void {
         if (!c.refused and !c.failed) return;
         c.refused = false;
+        c.capped = null;
         c.failed = false;
         c.sync();
+    }
+
+    /// The end of a call into a child: a request that the cap of the child
+    /// or of one below it refused does not stop the caller, which runs as
+    /// `from`. In a caller below that owner, the request stays refused, also
+    /// in `to`, the counter of a caller with another heap.
+    pub fn leaveCap(c: *Counting, to: *Counting, from: ?*const Owner) void {
+        const o = c.capped orelse return;
+        if (from) |f| if (Owner.below(f, o)) {
+            if (c == to) return;
+            to.refused = true;
+            to.capped = o;
+            to.sync();
+            return c.clearRefused();
+        };
+        var at: ?*Counting = c;
+        while (at) |x| : (at = x.up) if (x.capped == o) x.clearRefused();
     }
 
     pub fn setOverStart(c: *Counting, on: bool) void {
