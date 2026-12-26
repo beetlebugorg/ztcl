@@ -213,6 +213,44 @@ foreach {b rc0 why} {
     check "identity: $b" [list $rc [string match $why $out]] [list $rc0 1]
 }
 
+# 0a. A title in which code speaks does not land, also with an old date; a
+# good title and a merge do.
+proc titled {name msg date {merge 0}} {
+    global wc
+    g $wc checkout -q -B work origin/main
+    wfile $wc/changes/$name.md "T.\n"
+    g $wc add -A
+    exec env GIT_AUTHOR_DATE=$date GIT_COMMITTER_DATE=$date git -C $wc commit -q -m $msg 2>@1
+    if {$merge} {
+        g $wc checkout -q -B side origin/main
+        wfile $wc/changes/$name-side.md "S.\n"
+        g $wc add -A
+        exec env GIT_AUTHOR_DATE=$date GIT_COMMITTER_DATE=$date git -C $wc commit -q -m "Add the side of $name" 2>@1
+        g $wc checkout -q work
+        exec env GIT_AUTHOR_DATE=$date GIT_COMMITTER_DATE=$date git -C $wc merge -q --no-ff -m "Merge branch 'say-it' into work" side 2>@1
+    }
+    g $wc push -q -f origin work:refs/heads/$name
+}
+titled hold/titlesay "Say the focus that moved" 2027-01-02T00:00:00Z
+titled hold/titlelet "let two threads open the first chart" 2027-01-02T00:00:00Z
+titled hold/titleknows "Fix the parser so it knows the end" 2027-01-02T00:00:00Z
+titled hold/titlecolon "Say: the focus moved" 2027-01-02T00:00:00Z
+titled hold/titleold "Say the focus that moved" 2026-12-25T12:00:00Z
+titled hold/titlefix "Fix a crash when two threads open the first chart" 2027-01-02T00:00:00Z
+titled hold/titlemerge "Fix a crash in the merge test" 2027-01-02T00:00:00Z 1
+foreach {b rc0 why} {
+    titlesay 1 "*the title of * makes the code speak: it begins with \"Say\". Begin with Fix*"
+    titlelet 1 "*it begins with \"let\"*"
+    titleknows 1 "*a program \"knows\" in it*"
+    titlecolon 1 "*it begins with \"Say:\"*"
+    titleold 1 "*it begins with \"Say\"*"
+    titlefix 0 *
+    titlemerge 0 *
+} {
+    lassign [dev lander check t origin/main origin/hold/$b] rc out
+    check "title: $b" [list $rc [string match $why $out]] [list $rc0 1]
+}
+
 # 0b. A file of src/ stays within its limit: its row of file-size.tsv, or
 # 2,000 lines. A file past its limit on main can get shorter. A branch
 # cannot raise a row, with its file or alone, and it can lower one.
@@ -468,7 +506,7 @@ unset env(DEV_LAST_FAILS)
 
 # 4. A repository with no workflow Docs needs no Docs proof: a change of
 # README.md lands.
-branch land/readme "Say more in the README" [list README.md "test repo, more\n" changes/readme-note.md "More.\n"]
+branch land/readme "Add more to the README" [list README.md "test repo, more\n" changes/readme-note.md "More.\n"]
 passes
 check "no docs.yml: the change lands" [onMain changes/readme-note.md] 1
 
@@ -687,7 +725,7 @@ if {$tcl_platform(platform) ne "windows"} {
     g $wc add -A
     g $wc commit -q -m "Add Docs"
     g $wc push -q origin docsyml:main
-    branch land/docs-page "Say more in the docs" [list docs/page.md "A page.\n" changes/page.md "Page.\n"]
+    branch land/docs-page "Add more to the docs" [list docs/page.md "A page.\n" changes/page.md "Page.\n"]
     wfile $ghlog ""
     wfile $ghrun ""
     lassign [dev lander once t] rc out
