@@ -1401,17 +1401,9 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         if (status != 0) std.process.exit(status);
         return;
     }
-    // `ztcl serve` answers HTTP requests with a script (`servecmd.zig`).
-    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "serve")) {
-        var err_buf: [1024]u8 = undefined;
-        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
-        const words = try arena.alloc([]const u8, args.len - 2);
-        for (args[2..], words) |w, *d| d.* = w;
-        const env = envPairs(arena, init.environ_map) catch &.{};
-        const status = try tcl.servecmd.run(io, std.heap.smp_allocator, arena, words, env, &err_w.interface);
-        err_w.interface.flush() catch {};
-        std.process.exit(status);
-    }
+    // `ztcl serve` answers HTTP requests with a script.
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "serve"))
+        std.process.exit(try tcl.servecmd.start(io, arena, args[2..], envPairs(arena, init.environ_map) catch &.{}));
     // `ztcl bug` opens a new issue with the settings of `ztcl env`.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bug")) {
         var out_buf: [8192]u8 = undefined;

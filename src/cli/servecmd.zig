@@ -144,6 +144,17 @@ fn number(comptime T: type, text: []const u8, low: T, high: T) ?T {
     return if (n < low or n > high) null else n;
 }
 
+/// The start from the program: `args` are the words after `serve`, and
+/// the messages go to standard error. Gives the exit code.
+pub fn start(io: Io, arena: Allocator, args: []const [:0]const u8, env: []const [:0]const u8) !u8 {
+    var buf: [1024]u8 = undefined;
+    var err: Io.File.Writer = .initStreaming(sys.stdFile(.stderr()), io, &buf);
+    defer err.interface.flush() catch {};
+    const words = try arena.alloc([]const u8, args.len);
+    for (args, words) |w, *d| d.* = w;
+    return run(io, std.heap.smp_allocator, arena, words, env, &err.interface);
+}
+
 /// Runs the command. `args` are the words after `serve`. Gives the exit
 /// code.
 pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const []const u8, env: []const [:0]const u8, err: *Io.Writer) !u8 {
