@@ -491,7 +491,7 @@ check cli-table core {
     prog -dir $d $z init p
     set p $d/p
     set rows {}
-    foreach sub {avr bench bug build c64 code compile debug doc env firmware init lsp nes run runtime sdk serve test top version} {
+    foreach sub {avr bench bug build c64 code compile debug doc env firmware init lsp nes run runtime sdk serve test top version vet} {
         lappend rows [list $d [list $sub --help] 0 "*ztcl $sub*"]
         lappend rows [list $d [list help $sub] 0 "*ztcl $sub*"]
     }
