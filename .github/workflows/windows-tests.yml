@@ -13,9 +13,14 @@ permissions:
 
 jobs:
   test:
-    name: Test (windows-latest)
+    name: Test (${{ matrix.guests }}, ${{ matrix.n }})
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        guests: [with-guests, no-guests]
+        n: [1, 2, 3]
     defaults:
       run:
         shell: bash
@@ -24,18 +29,15 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: "0.17.0"
-      # In Git Bash the unit tests stop the whole machine of GitHub: not even the
-      # time limit of the step ends them. In PowerShell, with the output in a
-      # file, they take 9 minutes. The step prints the file and stops a hang.
-      - name: Build and test on Windows
-        if: runner.os == 'Windows'
-        timeout-minutes: 40
-        shell: pwsh
+      # The machine of GitHub is a guest itself. This one has no hypervisor for
+      # the tests, so no guest runs inside of it.
+      - name: Take the hypervisor away from the tests
+        if: matrix.guests == 'no-guests'
         run: |
-          $log = "$env:RUNNER_TEMP\unit.txt"
-          $p = Start-Process -FilePath zig -ArgumentList "build","install","test","--test-timeout","10m","--summary","all" -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
-          $null = $p.Handle
-          $ended = $p.WaitForExit(30 * 60 * 1000)
-          Get-Content "$log.out", $log
-          if (-not $ended) { Write-Host "the unit tests did not end in 30 minutes"; taskkill /T /F /PID $p.Id; exit 1 }
-          exit $p.ExitCode
+          sed -i 's/if (!load()) return error.NoFeature;/if (load() or !load()) return error.NoFeature;/' src/whp.zig
+          git diff --stat
+      - name: Unit tests
+        timeout-minutes: 25
+        run: |
+          grep -n "return error.NoFeature" src/whp.zig
+          zig build test --test-timeout 5m --summary all
