@@ -24,32 +24,18 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: "0.17.0"
-      - name: Build
-        timeout-minutes: 20
-        run: zig build install
-      # The tests in PowerShell end after 8 minutes. In Git Bash, as the full run has
-      # them, they hang. So here bash runs them on the pipes of the step, and PowerShell
-      # lists the programs each 20 seconds. After 14 minutes it lists all and stops them.
-      - name: Unit tests in Git Bash
-        timeout-minutes: 25
+      # In Git Bash the unit tests stop the whole machine of GitHub: not even the
+      # time limit of the step ends them. In PowerShell, with the output in a
+      # file, they take 9 minutes. The step prints the file and stops a hang.
+      - name: Build and test on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 40
         shell: pwsh
         run: |
-          Set-Content -Path "$env:RUNNER_TEMP\t.sh" -Value "zig build test --test-timeout 5m" -NoNewline
-          function Show($all) {
-            Get-CimInstance Win32_Process | Where-Object { $all -or $_.ExecutablePath -like "*zig-cache*" -or $_.Name -like "ztcl*" } | ForEach-Object {
-              $c = [string]$_.CommandLine; if ($c.Length -gt 190) { $c = $c.Substring(0, 60) + " ... " + $c.Substring($c.Length - 125) }
-              Write-Host ("   {0} parent {1} {2} {3} MB cpu {4} s threads {5} | {6}" -f $_.ProcessId, $_.ParentProcessId, $_.Name, [int]($_.PrivatePageCount/1MB), [int](($_.UserModeTime + $_.KernelModeTime)/1e7), $_.ThreadCount, $c)
-            }
-          }
-          $p = Start-Process -FilePath "C:\Program Files\Git\bin\bash.exe" -ArgumentList "--noprofile","--norc","-e","-o","pipefail","$env:RUNNER_TEMP\t.sh" -NoNewWindow -PassThru
-          $end = (Get-Date).AddMinutes(14)
-          while (-not $p.HasExited -and (Get-Date) -lt $end) {
-            Start-Sleep 20
-            Write-Host ("== {0:HH:mm:ss}" -f (Get-Date)); Show $false
-          }
-          if (-not $p.HasExited) {
-            Write-Host "== it hangs, all programs:"; Show $true
-            taskkill /T /F /PID $p.Id
-            Get-Process | Where-Object { $_.Path -like "*zig*" -or $_.Name -like "test*" -or $_.Name -like "ztcl*" } | Stop-Process -Force
-          } else { Write-Host "== it ended, code $($p.ExitCode)" }
-          exit 0
+          $log = "$env:RUNNER_TEMP\unit.txt"
+          $p = Start-Process -FilePath zig -ArgumentList "build","install","test","--test-timeout","10m","--summary","all" -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
+          $null = $p.Handle
+          $ended = $p.WaitForExit(30 * 60 * 1000)
+          Get-Content "$log.out", $log
+          if (-not $ended) { Write-Host "the unit tests did not end in 30 minutes"; taskkill /T /F /PID $p.Id; exit 1 }
+          exit $p.ExitCode
