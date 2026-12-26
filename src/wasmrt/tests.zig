@@ -167,9 +167,39 @@ test "ztcl::wasm: memory" {
 }
 
 /// The output and the memory count of `script` after `setup`.
+/// The test allocator, but no block grows at its address. An arena asks its
+/// child to grow its last block in place, and takes a new block when the
+/// child says no, with the old one still in the memory count. If the child
+/// says yes depends on the addresses after the block, so the count of two
+/// equal runs in one process can differ (ztcl#2469: 392,056 and 394,608
+/// bytes on x86-64 Linux with no JIT). With this child each run counts the
+/// same.
+const no_grow: std.mem.Allocator = .{ .ptr = undefined, .vtable = &.{
+    .alloc = noGrowAlloc,
+    .resize = noGrowResize,
+    .remap = noGrowRemap,
+    .free = noGrowFree,
+} };
+
+fn noGrowAlloc(_: *anyopaque, len: usize, al: std.mem.Alignment, ra: usize) ?[*]u8 {
+    return std.testing.allocator.rawAlloc(len, al, ra);
+}
+
+fn noGrowResize(_: *anyopaque, m: []u8, al: std.mem.Alignment, n: usize, ra: usize) bool {
+    return n <= m.len and std.testing.allocator.rawResize(m, al, n, ra);
+}
+
+fn noGrowRemap(_: *anyopaque, m: []u8, al: std.mem.Alignment, n: usize, ra: usize) ?[*]u8 {
+    return if (noGrowResize(undefined, m, al, n, ra)) m.ptr else null;
+}
+
+fn noGrowFree(_: *anyopaque, m: []u8, al: std.mem.Alignment, ra: usize) void {
+    std.testing.allocator.rawFree(m, al, ra);
+}
+
 fn runCount(script: []const u8) !struct { []const u8, usize } {
     var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
+    try it.init(no_grow);
     defer it.deinit();
     it.compute_limit = 10_000_000;
     try it.deny(@backingInt(tcl.interp.Capability.clock));
@@ -197,6 +227,12 @@ test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2
     std.testing.allocator.free(warm);
     const off, const off_used = try runCount(script);
     defer std.testing.allocator.free(off);
+    // Equal runs count the same, or the compare below proves nothing.
+    {
+        const again, const again_used = try runCount(script);
+        defer std.testing.allocator.free(again);
+        try std.testing.expectEqual(off_used, again_used);
+    }
     // As the `ztcl` program asks for them: they come with the first use,
     // here the first call of a module that has no memory.
     if (!guard.enableAtFirstUse()) return error.SkipZigTest;
