@@ -43,12 +43,6 @@ pub const Counting = struct {
     /// next limit check then stops the script, and `catch` cannot catch
     /// the error. `evalTop` clears the flag.
     refused: bool = false,
-    /// The heap whose running owner has a hard cap too: twice the limit of
-    /// `interp limit PATH memory` of a child.
-    cap_heap: ?*const @import("../heap.zig").Heap = null,
-    /// The owner whose cap refused the request, with `refused`. The leave
-    /// of that child clears both, so its parent goes on.
-    capped: ?*const Owner = null,
     /// True after an allocation failed below the cap: the memory of the
     /// system or of the embedder ran out. An error OutOfMemory with this
     /// flag and `refused` off comes from code that gave it for a value
@@ -130,7 +124,6 @@ pub const Counting = struct {
             x.used = c.used;
             x.trip = if (@atomicLoad(bool, &x.poke, .monotonic)) std.math.maxInt(usize) else c.trip;
             x.refused = c.refused;
-            x.capped = c.capped;
             x.failed = c.failed;
             x.over_start = c.over_start;
         }
@@ -170,15 +163,13 @@ pub const Counting = struct {
         // bytes above the cap, so the error of the memory limit reaches
         // the caller.
         const grace: usize = if (c.reporting) report_grace else 0;
-        if (c.cap_heap) |h| if (Owner.capped(h.own, more -| grace)) |o| {
-            c.refused = true;
-            c.capped = o;
-            c.sync();
-            return false;
+        if (root.own_heap) |h| if (h.own != null) {
+            @branchHint(.unlikely);
+            if (c.overCap(h, more -| grace)) return false;
         };
         if (c.up) |u| if (!u.fits(more)) {
             c.refused = true;
-            c.capped = u.capped;
+            if (root.own_heap) |h| h.capped = u.heapOf().?.capped;
             c.sync();
             return false;
         };
@@ -198,6 +189,21 @@ pub const Counting = struct {
         c.refused = true;
         c.sync();
         return false;
+    }
+
+    /// The heap of a heap root. Null for the counter of another child.
+    fn heapOf(c: *Counting) ?*@import("../heap.zig").Heap {
+        const root: *const Interp = @alignCast(@fieldParentPtr("counter", c));
+        return root.own_heap;
+    }
+
+    /// Notes a request that takes the child that runs, or a child above it,
+    /// past its hard cap. Not inline: a root pays one test in `fits`.
+    noinline fn overCap(c: *Counting, h: *@import("../heap.zig").Heap, more: usize) bool {
+        h.capped = Owner.capped(h.own, more) orelse return false;
+        c.refused = true;
+        c.sync();
+        return true;
     }
 
     /// The check of the hard cap for `more` bytes that a value takes
@@ -243,7 +249,7 @@ pub const Counting = struct {
     pub fn clearRefused(c: *Counting) void {
         if (!c.refused and !c.failed) return;
         c.refused = false;
-        c.capped = null;
+        if (c.heapOf()) |h| h.capped = null;
         c.failed = false;
         c.sync();
     }
@@ -253,16 +259,16 @@ pub const Counting = struct {
     /// `from`. In a caller below that owner, the request stays refused, also
     /// in `to`, the counter of a caller with another heap.
     pub fn leaveCap(c: *Counting, to: *Counting, from: ?*const Owner) void {
-        const o = c.capped orelse return;
+        const o = c.heapOf().?.capped orelse return;
         if (from) |f| if (Owner.below(f, o)) {
             if (c == to) return;
             to.refused = true;
-            to.capped = o;
+            to.heapOf().?.capped = o;
             to.sync();
             return c.clearRefused();
         };
         var at: ?*Counting = c;
-        while (at) |x| : (at = x.up) if (x.capped == o) x.clearRefused();
+        while (at) |x| : (at = x.up) if (x.heapOf().?.capped == o) x.clearRefused();
     }
 
     pub fn setOverStart(c: *Counting, on: bool) void {

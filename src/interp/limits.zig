@@ -270,7 +270,7 @@ pub fn memError(it: *Interp) Error {
     while (root.parent) |p| root = p;
     const in_thread = if (root.worker) |w| !w.is_main else false;
     // The hard cap of a child refused a request, or the check found it over.
-    if (it.counter.capped != null or (!it.overLimit() and @import("../interplimit.zig").memOver(it))) {
+    if (it.heap.capped != null or (!it.overLimit() and @import("../interplimit.zig").memOver(it))) {
         it.result = .{ .str = "memory limit exceeded" };
         it.err.code = .{ .str = "TCL LIMIT MEMORY" };
         it.err.active = false;

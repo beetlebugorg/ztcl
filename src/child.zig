@@ -72,7 +72,7 @@ fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
 /// The error in `to` of a request that the hard cap of the memory limit of
 /// `from` refused. `leave` lets `to` go on, so the error gets its text here.
 fn capError(from: *Interp, to: *Interp, e: Error) Error {
-    if (e != error.OutOfMemory or from.counter.capped == null) return e;
+    if (e != error.OutOfMemory or from.heap.capped == null) return e;
     to.result = .{ .str = "memory limit exceeded" };
     to.err.code = .{ .str = "TCL LIMIT MEMORY" };
     to.err.active = false;

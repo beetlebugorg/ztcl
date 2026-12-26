@@ -220,7 +220,7 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     if (it.counter.refused) {
         r = it.memError();
         // The leave of a child clears a request that its own cap refused.
-        if (outer and it.counter.capped == null) it.rootCounter().clearRefused();
+        if (outer and it.heap.capped == null) it.rootCounter().clearRefused();
     }
     return r catch |raw| {
         const e = it.limitError(raw);

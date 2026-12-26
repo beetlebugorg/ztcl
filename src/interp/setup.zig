@@ -76,7 +76,6 @@ pub fn initBare(it: *Interp, gpa: Allocator) Allocator.Error!void {
     h.over_fn = Counting.ownerOver;
     h.grow_fn = Interp.scrubMark;
     h.over_ctx = &it.counter;
-    it.counter.cap_heap = h;
     it.setRoots();
     try it.start();
     // The JIT is on by default where the build and the system have it.
@@ -139,7 +138,6 @@ pub fn initChildOwn(it: *Interp, parent: *Interp) Allocator.Error!void {
     h.over_fn = Counting.ownerOver;
     h.grow_fn = Interp.scrubMark;
     h.over_ctx = &it.counter;
-    it.counter.cap_heap = h;
     it.counter.up = &parent.heapRoot().counter;
     errdefer it.counter.detach();
     errdefer h.deinit();
@@ -214,7 +212,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     it.held.clear();
     it.gc.pins.clearRetainingCapacity();
     it.counter.refused = false;
-    it.counter.capped = null;
+    it.heap.capped = null;
     it.counter.over_start = false;
     if (it.isRoot()) it.counter.rearm(if (it.heap.stress != 0) 0 else @import("../heap.zig").min_threshold);
     it.mem_limit = keep.mem_limit;
