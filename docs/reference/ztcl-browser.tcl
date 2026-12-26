@@ -396,7 +396,7 @@ command ztcl::browser {
             - `text`: the visible text of the body matches the pattern ARG. With `-in TARGET`, the text of the element of the target matches. The result is the text.
             - `title`: the title matches. The result is the title.
             - `url`: the URL matches. The result is the URL.
-            - `console`: a console message after the last match of `expect console` matches. The result is the message, and the next `expect console` starts after it. An uncaught exception is a message too.
+            - `console`: a console message after the last match of `expect console` matches. The result is the message, and the next `expect console` starts after it. An uncaught exception is a message too, and so is a violation of the Content-Security-Policy.
             - `visible`: the target ARG is visible.
             - `gone`: no element is visible for the target ARG.
 
@@ -590,7 +590,9 @@ command ztcl::browser {
         synopsis {ztcl::browser console PAGE ?PATTERN?}
         summary {Gives the console messages of a page.}
         description {
-            Gives each console message since the `open` of the page whose text matches the glob pattern PATTERN, `*` by default, as a list of pairs of the type and the text. The type is the type of the console call, such as `log` or `error`, or `exception` for an uncaught exception. The text is the arguments of the call, with a space between each two. `expect console` does not change this list.
+            Gives each console message since the `open` of the page whose text matches the glob pattern PATTERN, `*` by default, as a list of pairs of the type and the text. The type is the type of the console call, such as `log` or `error`, `exception` for an uncaught exception, or `csp` for a violation of the Content-Security-Policy of the page. The text of a console call is its arguments, with a space between each two.
+
+            The text of a `csp` message is `DIRECTIVE blocked WHAT at URL:LINE`. DIRECTIVE is the directive of the policy, such as `script-src-elem`. WHAT is the blocked URL, or a word such as `inline` or `eval`. With a policy that only reports, the word is `reported` and not `blocked`. The part `at URL:LINE` is absent when the browser gives no place. `expect console` does not change this list.
         }
         returns {A list of pairs of a type and a text.}
         see {{ztcl::browser expect}}
@@ -628,10 +630,12 @@ command ztcl::browser {
     }
 
     subcommand parallel {
-        synopsis {ztcl::browser parallel SCRIPT ?SCRIPT ...?}
+        synopsis {ztcl::browser parallel ?-max N? SCRIPT ?SCRIPT ...?}
         summary {Runs scripts at the same time, each in a coroutine, and gives their results.}
         description {
             Runs each script as the body of a procedure with no arguments in the global namespace, each in its own coroutine. A wait of the package in a script lets the other scripts run, so K scripts that each open a page and wait take about the time of one when the pool has K browsers. The command waits in the event loop until each script ends.
+
+            At most N scripts run at one time. The other scripts are in a queue, in order, and the next one starts when a script ends. N is `-poolmax` by default. It is never more than `-poolmax` less the pages that are open at the call, so a script that has one page open at a time does not wait for a browser. A smaller N uses less memory, because each page has its own browser.
 
             The result is the list of the results of the scripts, in order. When a script fails, the command waits for the other scripts, and then gives the error of the first script in order that failed.
 
@@ -643,6 +647,14 @@ command ztcl::browser {
             type script
             repeats
             summary {A script.}
+        }
+        option -max {
+            value N
+            type integer
+            default {the value of -poolmax}
+            summary {The most scripts that run at one time.}
+            example {ztcl::browser parallel -max 1 {ztcl::browser wait 50; expr 1} {expr 2}} {1 2}
+            error {ztcl::browser parallel -max 0 {expr 1}} {expected a count of 1 or more for -max but got "0"} {ZTCL BROWSER OPTION}
         }
         example {ztcl::browser parallel {ztcl::browser wait 50; expr 1} {expr 2}} {1 2}
         example {

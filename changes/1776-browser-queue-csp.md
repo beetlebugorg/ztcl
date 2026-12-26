@@ -1,0 +1,2 @@
+- **A queue in `ztcl::browser parallel`, and messages of the Content-Security-Policy (#1776).** `parallel` runs at most `-poolmax` scripts at one time, or `-max N`, and starts the next script when one ends. Before, each script started at once, and the scripts above the size of the pool failed with "no browser of the pool is free". `console` and `expect console` now give each violation of the Content-Security-Policy with the type `csp`.
+<!-- area: Modules -->

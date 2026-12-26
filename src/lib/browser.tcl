@@ -24,6 +24,15 @@
 # ("TOKEN,e,SESSION"). A timer wakes a key at the end of its time. So
 # the pages of parallel, each in a coroutine, run at once in one interp.
 #
+# parallel starts its scripts in order, and at most -max of them run at
+# one time. Each other script is only its text until one ends, so the
+# memory follows -max and not the count of the scripts. -max is no more
+# than -poolmax less the pages that are open at the call, so a script
+# with one page has a browser and does not wait for one.
+#
+# A violation of the Content-Security-Policy is an event of the domain
+# Audits. Drain puts it with the console messages, with the type csp.
+#
 # A target is a CSS selector or visible text, by one rule: when
 # document.querySelectorAll accepts the target and a visible element
 # matches it, the target is the first such element. Otherwise the target
@@ -519,9 +528,28 @@ proc ::ztcl::browser::Get {p} {
     return [dict get $page($p) target]
 }
 
-# Moves the console messages, the exceptions, and the count of load
-# events from the event queue of the page to the page, and drops the
-# other events.
+# The text of a violation of the Content-Security-Policy: the directive,
+# what the browser blocked, and the place in the source.
+proc ::ztcl::browser::Csp {v} {
+    if {[dict exists $v blockedURL] && [dict get $v blockedURL] ne ""} {
+        set what [dict get $v blockedURL]
+    } else {
+        # kInlineViolation gives inline, and kWasmEvalViolation gives
+        # wasm-eval.
+        set what [regsub {^k(.*?)(Violation)?$} [dict get $v contentSecurityPolicyViolationType] {\1}]
+        set what [string tolower [regsub -all {([a-z])([A-Z])} $what {\1-\2}]]
+    }
+    set out "[dict get $v violatedDirective] [expr {[dict get $v isReportOnly] ? "reported" : "blocked"}] $what"
+    if {[dict exists $v sourceCodeLocation url]} {
+        # The protocol counts the lines from 0.
+        append out " at [dict get $v sourceCodeLocation url]:[expr {[dict get $v sourceCodeLocation lineNumber] + 1}]"
+    }
+    return $out
+}
+
+# Moves the console messages, the exceptions, the violations of the
+# Content-Security-Policy, and the count of load events from the event
+# queue of the page to the page, and drops the other events.
 proc ::ztcl::browser::Drain {p} {
     variable page
     set target [Get $p]
@@ -550,6 +578,11 @@ proc ::ztcl::browser::Drain {p} {
                 set text [dict get $x text]
                 if {[dict exists $x exception description]} {set text [dict get $x exception description]}
                 dict lappend d console [list exception $text]
+            }
+            Audits.issueAdded {
+                if {[dict exists $params issue details contentSecurityPolicyIssueDetails]} {
+                    dict lappend d console [list csp [Csp [dict get $params issue details contentSecurityPolicyIssueDetails]]]
+                }
             }
         }
     }
@@ -705,6 +738,9 @@ proc ::ztcl::browser::open {args} {
         set target $tok/[dict get $s sessionId]
         Call $target Page.enable
         Call $target Runtime.enable
+        # The domain Audits is experimental: a browser with no such
+        # domain gives no csp messages.
+        catch {Call $target Audits.enable}
     } msg opts]} {
         if {$ctx ne ""} {catch {Call $tok Target.disposeBrowserContext [ztcl::json object browserContextId [Str $ctx]]}}
         Release $id [expr {$ctx ne ""}]
@@ -985,27 +1021,48 @@ proc ::ztcl::browser::wait {ms} {
     return
 }
 
-# ztcl::browser parallel SCRIPT ?SCRIPT ...?
-# Runs each script as the body of a proc in its own coroutine, and waits
-# in the event loop until all end. Gives the list of their results, or
-# the error of the first script that failed.
+# ztcl::browser parallel ?-max N? SCRIPT ?SCRIPT ...?
+# Runs each script as the body of a proc in its own coroutine, at most
+# -max at one time, and waits in the event loop until all end. Gives the
+# list of their results, or the error of the first script that failed.
 proc ::ztcl::browser::parallel {args} {
+    variable cfg
+    variable page
     variable seq
+    set max [dict get $cfg -poolmax]
+    if {[lindex $args 0] eq "-max"} {
+        if {[llength $args] < 3} {
+            return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "ztcl::browser parallel ?-max n? script ?script ...?"}
+        }
+        set n [lindex $args 1]
+        if {![string is integer -strict $n] || $n < 1} {
+            return -code error -errorcode {ZTCL BROWSER OPTION} "expected a count of 1 or more for -max but got \"$n\""
+        }
+        set max [expr {min($n, $max)}]
+        set args [lrange $args 2 end]
+    }
     if {[llength $args] == 1} {
         set heads [Heads [lindex $args 0]]
         if {[llength $heads] && ![llength [lsearch -all -not -exact $heads test]]} {
-            tailcall ::ztcl::browser::ParallelTests [lindex $args 0]
+            tailcall ::ztcl::browser::ParallelTests $max [lindex $args 0]
         }
     }
+    set max [expr {max(1, min($max, [dict get $cfg -poolmax] - [array size page]))}]
     set key par[incr seq]
     upvar #0 ::ztcl::browser::$key st
-    set st [dict create left [llength $args]]
+    set n [llength $args]
+    set st [dict create left $n]
     set i 0
-    foreach script $args {
-        coroutine ::ztcl::browser::$key,$i ::ztcl::browser::Worker $key $i $script
-        incr i
+    while {[set left [dict get $st left]] > 0} {
+        # The scripts that run now are the started ones less the ended
+        # ones. A script can end before coroutine returns.
+        if {$i < $n && $i - ($n - $left) < $max} {
+            coroutine ::ztcl::browser::$key,$i ::ztcl::browser::Worker $key $i [lindex $args $i]
+            incr i
+        } else {
+            Await $key ""
+        }
     }
-    while {[dict get $st left] > 0} {Await $key ""}
     set out {}
     set err ""
     for {set j 0} {$j < $i} {incr j} {
@@ -1273,8 +1330,8 @@ proc ::ztcl::browser::page {url args} {
 }
 
 # parallel with one script whose commands are each test: runs the tests
-# at the same time and gives the list of 1 (pass) and 0 (fail).
-proc ::ztcl::browser::ParallelTests {script} {
+# at the same time, at most MAX of them, and gives the list of 1 (pass) and 0 (fail).
+proc ::ztcl::browser::ParallelTests {max script} {
     variable collect
     variable results
     set co [info coroutine]
@@ -1289,7 +1346,7 @@ proc ::ztcl::browser::ParallelTests {script} {
         lappend scripts [list ::ztcl::browser::RunTest $name $opts $body $vars 1]
     }
     set out {}
-    foreach rec [parallel {*}$scripts] {
+    foreach rec [parallel -max $max {*}$scripts] {
         lappend results $rec
         puts [Line $rec]
         lappend out [expr {[dict get $rec status] eq "pass"}]
