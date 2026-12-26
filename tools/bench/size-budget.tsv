@@ -33,6 +33,6 @@ wasmrt	310000	ztcl::wasm: the decoder, the interpreter, the x86-64 JIT, WASI pre
 text	60000	ztcl::text: the break and width tables (23,584 bytes) and the segmenters; measured 52,800 on 2026-11-27 (x86-64 Linux, std runner with and without the module, stripped); ztcl.wasm grows by 40,279 bytes
 dns	16000	ztcl::dns: the command and its Tcl text on the resolver of socket; measured 13,184 on 2026-12-22 (x86-64 Linux, ReleaseFast full program with and without the module, stripped)
 markdown	220000	ztcl::markdown: the reader, the HTML, the commands, and the table of the 2,125 HTML entities; measured 198,208 on 2026-12-02 (arm64 macOS, ReleaseFast std runner with and without the module, stripped); ztcl.wasm grows by 114,223 bytes
-edge-x86_64-linux	3074000	ceiling of the edge runtime (zig build edge-runtimes, ztcl#1391), x86-64 Linux; measured 2,992,248 on 2026-12-25, plus 3 %
-edge-aarch64-linux	2541000	ceiling of the edge runtime of arm64 Linux; measured 2,469,232 on 2026-12-25, plus 3 %
-edge-wasm32-wasi	2500000	ceiling of the edge runtime of WASI preview 1; measured 2,430,187 on 2026-12-25, plus 3 %
+edge-x86_64-linux	3040000	ceiling of the edge runtime (zig build edge-runtimes, ztcl#1391), x86-64 Linux; measured 2,951,752 on 2026-12-26, plus 3 %
+edge-aarch64-linux	2511000	ceiling of the edge runtime of arm64 Linux; measured 2,437,392 on 2026-12-26, plus 3 %
+edge-wasm32-wasi	2459000	ceiling of the edge runtime of WASI preview 1; measured 2,387,347 on 2026-12-26, plus 3 %

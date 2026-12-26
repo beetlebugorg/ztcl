@@ -493,7 +493,8 @@ pub fn isBodyCommand(f: interp.NativeFn) bool {
     if (f == &cmdCatch or f == &cmdTry or f == &cmdEval or f == &cmdUplevel or f == &cmdApply or
         f == &cmdFor or f == &cmdWhile or f == &cmdForeach or f == &cmdLfilter or f == &cmdIf or f == &cmdSwitch or
         f == &@import("dict.zig").cmdDict or f == &more.cmdLsort or
-        f == &@import("child.zig").cmdInterp or f == &@import("child.zig").childCmd or
+        // The address of a command keeps its code in a build without it.
+        ((comptime features.on("interp")) and (f == &@import("child.zig").cmdInterp or f == &@import("child.zig").childCmd)) or
         f == &ns.cmdNamespace or ((comptime features.on("oo")) and f == &@import("oo.zig").objCmd)) return true;
     if ((comptime @import("sys.zig").channels) and f == &@import("chan.zig").cmdSource) return true;
     for (more_body) |m| if (m == f) return true;
@@ -2270,7 +2271,7 @@ fn infoCmdtype(it: *Interp, argv: []const Value, word: []const u8) Error!?Value 
     const child = @import("child.zig");
     const kind: []const u8 = if (f == &child.aliasCall)
         "alias"
-    else if (f == &child.childCmd)
+    else if ((comptime features.on("interp")) and f == &child.childCmd)
         "interp"
     else if (f == &ns.ensembleCall)
         "ensemble"
