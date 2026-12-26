@@ -1345,3 +1345,28 @@ test "the memory limit of a child counts the text of its result" {
         try expectCase(&it, "interp create c; interp limit c memory -value 1000000; string length [c eval {lrepeat 10 [string repeat y 5999]}]", "59999");
     }
 }
+
+test "the count of the text of a very deep list needs no deep native stack" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create c; interp limit c memory -value 100000000");
+    const child = try @import("child.zig").resolve(&it, .{ .str = "c" });
+    // The test reads the variable: the text of this list as a result would
+    // copy about 25 GB.
+    it.mem_limit = 200 << 20;
+    _ = try it.eval("c eval {set l x; for {set i 0} {$i < 100000} {incr i} {set l [list $l {}]}; llength $l}");
+    const deep = try child.getVarPlain("l");
+    try t.expect(deep == .list);
+    const Run = struct {
+        fn go(c: *tcl.Interp, v: tcl.Value, ok: *bool) void {
+            @import("interplimit.zig").textCheck(c, v) catch return;
+            ok.* = true;
+        }
+    };
+    var ok = false;
+    const th = try std.Thread.spawn(.{ .stack_size = 512 << 10 }, Run.go, .{ child, deep, &ok });
+    th.join();
+    try t.expect(ok);
+}

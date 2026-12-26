@@ -129,7 +129,7 @@ pub fn textCheck(it: *Interp, v: Value) error{TclError}!void {
     while (x.parent) |p| : (x = p) {
         if (!memLimited(x)) continue;
         var left = x.limits.?.mem_value.?;
-        if (textFits(v, &left)) continue;
+        if (textFits(v, &left, 0)) continue;
         it.result = .{ .str = "memory limit exceeded" };
         it.err.code = .{ .str = "TCL LIMIT MEMORY" };
         it.err.active = false;
@@ -153,8 +153,10 @@ pub fn resultText(it: *Interp, r: Error!Value) Error!Value {
 }
 
 /// Takes the least bytes of the text of `v` from `left`: each item has one
-/// byte or more and a space. False when they do not fit.
-fn textFits(v: Value, left: *u64) bool {
+/// byte or more and a space. False when they do not fit. A script can nest
+/// lists to any depth, and each level is a call here, so the count stops
+/// below `max_levels`. The check of the limit then counts the real text.
+fn textFits(v: Value, left: *u64, level: u32) bool {
     const n: u64 = switch (v) {
         .str => |s| s.len,
         .series => |s| s.len *| 2 -| 1,
@@ -163,7 +165,7 @@ fn textFits(v: Value, left: *u64) bool {
             if (l.obj.own_stamp == 0 and l.obj.str_for == l.len) break :blk l.obj.str.len;
             for (l.items(), 0..) |x, i| {
                 if (i > 0 and !take(left, 1)) return false;
-                if (!textFits(x, left)) return false;
+                if (level < max_levels and !textFits(x, left, level + 1)) return false;
             }
             break :blk 0;
         },
@@ -171,6 +173,9 @@ fn textFits(v: Value, left: *u64) bool {
     };
     return take(left, n);
 }
+
+/// The most levels of a list that `textFits` reads.
+const max_levels = 200;
 
 fn take(left: *u64, n: u64) bool {
     if (n > left.*) return false;
