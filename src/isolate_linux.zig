@@ -426,10 +426,12 @@ fn realDir(ar: std.mem.Allocator, path: [*:0]const u8) SpawnError!?[]const u8 {
 /// The files that the ELF interpreter of the `ztcl` program `exe` needs before
 /// the `ztcl` program starts: the interpreter and the closure of `DT_NEEDED`.
 /// A library has the path that the dynamic linker of this process
-/// loaded it from. Else it has the path in the real folder of the
-/// interpreter, which is a default folder of the dynamic linker on
-/// glibc systems. A library in neither place is left out, and the
-/// dynamic linker of the child then exits with an error.
+/// loaded it from. Else it is in one of the default folders of the
+/// dynamic linker: the real folder of the interpreter, `/lib64`, or
+/// `/usr/lib64`. Fedora and Amazon Linux on arm64 have the interpreter in
+/// `/lib` and the libraries in `/lib64` (ztcl#1412). A library in none of
+/// them is left out, and the dynamic linker of the child then exits with
+/// an error.
 fn runnerFiles(ar: std.mem.Allocator, exe: [*:0]const u8, out: *[max_libs + 1][:0]const u8) SpawnError!usize {
     const top = try readDyn(ar, exe);
     const interp = top.interp orelse return 0;
@@ -445,11 +447,13 @@ fn runnerFiles(ar: std.mem.Allocator, exe: [*:0]const u8, out: *[max_libs + 1][:
     var at: usize = 0;
     while (at < nq and n < out.len) : (at += 1) {
         const path: [:0]const u8 = if (loadedPath(queue[at])) |l| std.mem.span(l) else blk: {
-            const dir = interp_dir orelse continue;
-            const z = try std.fmt.allocPrintSentinel(ar, "{s}/{s}", .{ dir, queue[at] }, 0);
-            const fd = openZ(z.ptr, o_path | o_cloexec) orelse continue;
-            _ = linux.close(fd);
-            break :blk z;
+            for ([_]?[]const u8{ interp_dir, "/lib64", "/usr/lib64" }) |dir| {
+                const z = try std.fmt.allocPrintSentinel(ar, "{s}/{s}", .{ dir orelse continue, queue[at] }, 0);
+                const fd = openZ(z.ptr, o_path | o_cloexec) orelse continue;
+                _ = linux.close(fd);
+                break :blk z;
+            }
+            continue;
         };
         const seen = for (out[0..n]) |o| {
             if (std.mem.eql(u8, o, path)) break true;
