@@ -280,20 +280,21 @@ pub const GrowHook = struct {
     charge: ?*const fn (ctx: ?*anyopaque, len: usize, add: bool) bool = null,
 };
 
-/// Gives a call that runs its compute units in parts. So a program looks from
-/// time to time if the call may go on, also when a loop calls nothing.
 /// For the tests: how often the code of the JIT asked for compute units.
 pub const jit_test = struct {
     pub threadlocal var asks: usize = 0;
 };
 
+/// Gives a call that runs its compute units in parts. So a program looks from
+/// time to time if the call may go on, also when a loop calls nothing.
 pub const MoreUnits = struct {
     ctx: ?*anyopaque,
     /// The next units, or 0 to end the call with `error.ComputeLimit`.
     give: *const fn (ctx: ?*anyopaque) u64,
-    /// False when `give` has no units to give now, so a call can run in the
-    /// JIT, which does not ask and stops when the units are used. Null: `give`
-    /// can always have units.
+    /// False when `give` has no units to give now. A call then runs in the
+    /// JIT also on a processor where the JIT cannot ask (`jit.asks_for_units`
+    /// is false), and stops when the units are used. Null: `give` can always
+    /// have units.
     active: ?*const fn (ctx: ?*anyopaque) bool = null,
 };
 
@@ -308,8 +309,8 @@ pub const Store = struct {
     units: *u64,
     own_units: u64 = std.math.maxInt(u64),
     /// Asked for more compute units when none are left. The interpreter
-    /// asks, and the JIT of x86-64. A call does not use the JIT while
-    /// `asksForUnits` is true.
+    /// asks, and the JIT of x86-64 and of arm64. A call does not use the
+    /// JIT while `asksForUnits` is true.
     more_units: ?MoreUnits = null,
     /// True while `more_units.give` runs. A function of the store stands at
     /// a place where it expects no change of the store, so `invoke` and
