@@ -84,6 +84,9 @@ pub fn appendStr(it: *Interp, cur: []const u8, parts: []const []const u8) Alloca
 pub fn newCell(it: *Interp) Allocator.Error!*Var {
     if (it.free_vars) |c| {
         it.free_vars = c.next_free;
+        // A cell in use names no free one. Else a global variable that a
+        // coroutine made kept each cell of its free list (ztcl#2679).
+        c.next_free = null;
         c.v = .undef;
         return c;
     }
