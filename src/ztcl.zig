@@ -170,6 +170,7 @@ pub const runtimes = @import("cli/runtimes.zig");
 pub const runtimecmd = @import("cli/runtimecmd.zig");
 pub const sdkcmd = @import("cli/sdkcmd.zig");
 pub const doccmd = @import("cli/doccmd.zig");
+pub const vetcmd = @import("cli/vetcmd.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
 pub const bugcmd = @import("cli/bugcmd.zig");
@@ -468,6 +469,8 @@ test {
     _ = runtimecmd;
     _ = sdkcmd;
     _ = doccmd;
+    _ = vetcmd;
+    _ = @import("vet_tests.zig");
     _ = project;
     _ = initcmd;
     _ = runcmd;

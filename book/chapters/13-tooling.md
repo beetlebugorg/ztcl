@@ -89,10 +89,10 @@ The first word after `ztcl` is a file or a subcommand. These forms work today:
 - `ztcl bug` opens the page of a new issue in the browser, with the output of `ztcl env` in its text. `ztcl bug --print` prints the text and the address and opens no page. The text has no file and no variable of the environment.
 - `ztcl doc NAME` prints the synopsis, the subcommands, and the options of a command from a table in the program, so it works with no network. `ztcl doc -all` lists each command. The full page of a command, with its description and its examples, is on the site.
 
-The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl has `doc`, `bench`, `version`, `env`, and `bug`. It does not have `test`, `fmt`, `vet`, or `upgrade` yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
+The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl has `test`, `vet`, `doc`, `bench`, `version`, `env`, and `bug`. It does not have `fmt` or `upgrade` yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
 
 > [!MISSING]
-> `ztcl test` (issue #565), `ztcl fmt` (#566), `ztcl vet` (#567), and `ztcl upgrade` (#570). Each issue has the design of the command. The chapter and the command go in together.
+> `ztcl fmt` (issue #566) and `ztcl upgrade` (#570). Each issue has the design of the command. The chapter and the command go in together.
 
 ## Set limits on the command line {#sec:limits}
 
@@ -196,6 +196,38 @@ $ ztcl env -json
 
 > [!HINT]
 > Give the output of `ztcl env` in a bug report.
+
+## Find mistakes before a run {#sec:vet}
+
+Tcl looks up a command when it runs the line, so a wrong name in a branch that seldom runs can wait for months. `ztcl vet` reads the code and runs none of it, as `go vet` does.{^vet} The file `greet.tcl` has four mistakes:
+
+```tcl
+proc greet {name {mark !}} {
+    if {$name eq ""} {
+        retrun "Hello$mark"
+    }
+    return "Hello, $nam$mark"
+}
+puts [greet]
+puts [expr $argc + 1]
+```
+
+```sh run
+$ ztcl vet greet.tcl
+greet.tcl:3: unknown command retrun
+greet.tcl:5: nothing in this proc sets the variable nam
+greet.tcl:7: greet takes 1 to 2 arguments, and this call has 0
+greet.tcl:8: put braces around the expression of expr: with none, Tcl puts in the values before it reads the expression
+```
+
+The last one is more than a matter of style. `expr` runs a `[command]` in its text, so an expression with no braces and a value from the network lets a stranger run code in your program.{^expr with no braces}
+
+The other checks find a brace or a quote with no end, a variable that a proc sets and never reads, and a `return` in the script of `catch`, which ends the script and not the proc.
+
+With no name, the command checks each `*.tcl`, `*.tm`, and `*.test` file below the current folder. Give the files of one program together, because a proc of one file is known in all of them. The status is 1 when there is a finding, so a line in your CI is enough. `-json` prints the findings as a list for an editor or an agent.
+
+> [!NOTE]
+> Tcl can make a command from any text at run time, so the checks stay silent when the code does not show the answer. A package that ztcl does not know can define any name: the check for unknown commands is then off, and a line on stderr says so. `-known NAME,NAME` names the commands that your own program adds.
 
 ## Run benchmarks {#sec:bench}
 
