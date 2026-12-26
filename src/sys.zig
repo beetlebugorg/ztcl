@@ -396,7 +396,8 @@ pub const supported = builtin.os.tag == .linux or is_win or on_mac or is_wasi;
 /// The targets with the channel commands: the targets of `supported`,
 /// and wasm32-freestanding with `-Dmemfs=true`, with the files of
 /// `memfs.zig` only.
-pub const channels = supported or (is_free and (memfs_on or cext_wasm)) or network_service_build;
+/// `-Ddrop=channels` leaves them out.
+pub const channels = @import("features.zig").on("channels") and (supported or (is_free and (memfs_on or cext_wasm)) or network_service_build);
 /// `-Dcext-wasm=true`: the WebAssembly library that loads C packages,
 /// whose channels are channels of ztcl with the driver of a package
 /// (#2445).

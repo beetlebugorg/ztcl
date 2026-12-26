@@ -3144,6 +3144,17 @@ pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return sourceText(it, argv, path, try sourceDecode(it, e_name, text.items));
 }
 
+/// `source` of a script of the payload, for the start of a program with no
+/// channels in its build (ztcl#1388). The command goes before the script
+/// runs, so `source` in the script gives the error of a dropped command.
+pub fn startSource(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const path = try it.str(argv[1]);
+    const h = (try vfs.gate(it, path, .channels, "couldn't read file")) orelse return it.fail("couldn't read file \"{s}\"", .{path});
+    const text = try sourceDecode(it, "utf-8", try vfs.read(it, h, "couldn't read file", path));
+    _ = try it.eval("::rename ::source {}");
+    return sourceText(it, argv, path, text);
+}
+
 /// The text of the bytes of a script file in the encoding `name`.
 fn sourceDecode(it: *Interp, name: []const u8, raw: []const u8) Error![]const u8 {
     return Interp.scriptLines(it.alloc(), try sourceBytes(it, name, raw));

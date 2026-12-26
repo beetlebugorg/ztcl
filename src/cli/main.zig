@@ -314,7 +314,10 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
 const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event,random,dde";
 
 var host_io: Io = undefined;
-const chan_ok = tcl.sys.supported;
+const chan_ok = sys_ok and tcl.sys.channels;
+/// True on a system with descriptors and files, also in a build with no
+/// channel commands (`-Ddrop=channels`).
+const sys_ok = tcl.sys.supported;
 const exec_ok = tcl.proc.supported;
 /// WASI has no terminal interface, so the WASI build has no shell.
 const shell_ok = builtin.os.tag != .wasi;
@@ -722,7 +725,7 @@ fn fileLine(it: *const tcl.Interp, e: tcl.Error) u32 {
 /// after the message: the commands of the unwind and their context lines,
 /// with the line of the file at the end.
 fn traceOut(it: *tcl.Interp, path: []const u8, msg: []const u8) void {
-    if (comptime !chan_ok) return;
+    if (comptime !sys_ok) return;
     // `evalTop` ended the error: its trace is in `last_info`.
     const info = it.str(it.last_info) catch return;
     if (!std.mem.startsWith(u8, info, msg) or info.len == msg.len) return;
@@ -834,7 +837,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
         const text = host.read(file.?, a) catch |e| {
             const why = if (e == error.FileNotFound) "no such file or directory" else @errorName(e);
             const msg = try std.fmt.allocPrint(a, "couldn't read file \"{s}\": {s}\n", .{ file.?, why });
-            if (comptime chan_ok) {
+            if (comptime sys_ok) {
                 _ = tcl.sys.write(2, msg);
             } else out.writeAll(msg) catch {};
             leave(it, 1);
@@ -846,7 +849,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
             // (ztcl#1221).
             if (e == error.TclError) {
                 const msg = it.str(it.result) catch "error";
-                if (comptime chan_ok) {
+                if (comptime sys_ok) {
                     _ = tcl.sys.write(2, msg);
                     _ = tcl.sys.write(2, "\n");
                     tcl.caphint.show(tcl.caphint.lineOf(it, a, host.gpa, msg, .tclsh));
@@ -868,7 +871,7 @@ fn tclshError(it: *tcl.Interp, e: tcl.Error, hint: ?[]const u8) noreturn {
         it.finishError() catch {};
         const info = it.getVarPlain("::errorInfo") catch it.result;
         const text = it.str(info) catch "error";
-        if (comptime chan_ok) {
+        if (comptime sys_ok) {
             _ = tcl.sys.write(2, text);
             _ = tcl.sys.write(2, "\n");
             tcl.caphint.show(hint);
@@ -876,7 +879,7 @@ fn tclshError(it: *tcl.Interp, e: tcl.Error, hint: ?[]const u8) noreturn {
         leave(it, 1);
     }
     if (e == error.OutOfMemory) {
-        if (comptime chan_ok) _ = tcl.sys.write(2, "out of memory\n");
+        if (comptime sys_ok) _ = tcl.sys.write(2, "out of memory\n");
         leave(it, 1);
     }
     leave(it, 0);
@@ -1018,8 +1021,8 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     it.hosts.clock = h.clock;
     it.hosts.event = h.event;
     it.hosts.random = h.random;
-    if (comptime chan_ok) tcl.sys.ignorePipeSignal();
-    if (comptime chan_ok) {
+    if (comptime sys_ok) tcl.sys.ignorePipeSignal();
+    if (comptime sys_ok) {
         if (m.read_only.len > 0 or m.writable.len > 0) {
             // The read-only and the writable folders (the keys
             // read_only and write of a project), as --read-only and
@@ -1094,6 +1097,8 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     for (m.scripts) |name| {
         const path = try std.fmt.allocPrint(a, "//zipfs:/app/{s}", .{name});
         const cmd = try tcl.value.newList(a, &.{ .{ .str = "source" }, .{ .str = path } });
+        // A build with no command `source` has it for the start only.
+        if (comptime !tcl.sys.channels) try it.register("source", tcl.chan.startSource);
         _ = it.eval(try it.str(cmd)) catch |e| {
             // The capability that the program was built without (caphint.zig).
             const msg = if (e == error.TclError) it.str(it.result) catch "" else "";

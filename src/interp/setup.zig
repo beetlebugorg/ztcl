@@ -535,7 +535,14 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         if (new & @backingInt(Capability.cext) != 0) try cext_mod.register(it);
     }
     if (comptime chan_supported) {
-        if (new & @backingInt(Capability.channels) != 0) try @import("../chan.zig").register(it);
+        // An embedded file opens with no other capability. The commands
+        // check `vfs.gate`, so a path outside a mount needs `channels`.
+        const own = @backingInt(Capability.channels) | @backingInt(Capability.embedded);
+        if (new & own != 0) try @import("../chan.zig").register(it);
+    } else if (comptime !features.on("channels")) {
+        // `encoding` converts text, so it stays with no channels (ztcl#1388).
+        const text_bits = @backingInt(Capability.channels) | @backingInt(Capability.embedded);
+        if (new & text_bits != 0) try it.register("encoding", @import("../enc.zig").cmdEncoding);
     }
     if (comptime fs_supported) {
         if (new & @backingInt(Capability.file) != 0) {
@@ -549,10 +556,7 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         if (comptime chan_supported) {
             // The commands check `vfs.gate`, so a path outside a
             // mount needs `channels` or `file`.
-            if (new & @backingInt(Capability.embedded) != 0) {
-                try @import("../chan.zig").register(it);
-                try @import("../filecmd.zig").register(it);
-            }
+            if (new & @backingInt(Capability.embedded) != 0) try @import("../filecmd.zig").register(it);
         }
     }
     if (comptime exec_supported and features.on("exec")) {

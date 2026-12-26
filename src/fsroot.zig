@@ -84,7 +84,8 @@ const wfs = if (sys.wasi_p3) @import("fsroot_wasi3.zig") else @import("fsroot_wa
 pub const supported = builtin.os.tag == .linux or on_mac or on_win or on_wasi;
 /// The targets with the file commands: the targets of `supported`, and
 /// wasm32-freestanding, with the root of `memfs.zig` only.
-pub const files = supported or (on_free and @import("sys.zig").memfs_on);
+/// `-Ddrop=file` leaves them out.
+pub const files = @import("features.zig").on("file") and (supported or (on_free and @import("sys.zig").memfs_on));
 
 // A descriptor of a folder for lookups only: O_EXEC of macOS, which
 // `std.c.O` does not name, or O_PATH of Linux.

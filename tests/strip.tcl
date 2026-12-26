@@ -36,6 +36,7 @@ proc check {name want got} {
 put hello.tcl "puts \"hello, \$argv\"\n"
 lassign [run::go $ztcl build --strip --check -o hello hello.tcl] rc log
 check "hello runs" "hello, a b" [lindex [run::go $tmp/hello a b] 1]
+set log0 $log
 if {![string match "*dropped (not used): regexp oo coroutine binary*" $log]} {
     puts "FAIL: the report of hello"
     puts $log
@@ -131,6 +132,37 @@ if {[lindex [run::go $ztcl build --strip --drop-module regexp --check -o dropped
 } else {
     puts "ok: --check finds a dropped command"
 }
+
+# A program with no file command and no channel has no code for them, and
+# `puts` writes through the output of the host (ztcl#1388).
+check "hello has no files and no channels" 1 [regexp -line {^strip: dropped [^:]*: (.* )?channels file( |$)} $log0]
+put parts.tcl {puts -nonewline "a"; puts stdout b; puts stderr c
+puts [string length [encoding convertto utf-8 \u00e9]]
+catch {puts nochan x} e; puts $e
+foreach c {{open a} {file exists a} {glob *} {source a.tcl} {gets stdin}} {catch $c e; puts "$e: $::errorCode"}}
+run::go $ztcl build --strip --allow file,channels --drop-module file,channels -o parts parts.tcl
+set f [open "|[list $tmp/parts 2> $tmp/parts.err]" rb]
+set out [string trimright [read $f] \n]
+close $f
+set want "ab\n2\ncan not find channel named \"nochan\""
+foreach {c f} {open channels file file glob file source channels gets channels} {
+    append want "\ncommand \"$c\" is not in this build: the build left out the feature $f (rebuild with --keep $f): ZTCL STRIPPED $f $c"
+}
+check "a program with no files and no channels" $want $out
+check "puts stderr with no channels" "c\n" [run::readBinary $tmp/parts.err]
+# The files of the program itself need no --allow, so their commands stay.
+file mkdir lib
+put lib/part.tcl {puts "part of [file tail [info script]]"}
+put whole.tcl {source [file join [file dirname [info script]] lib part.tcl]}
+foreach strip {{} --strip} {
+    run::go $ztcl build {*}$strip --embed lib -o whole whole.tcl
+    check "a program with a file of its own: $strip" "part of part.tcl" [lindex [run::go $tmp/whole] 1]
+}
+
+put source.tcl {source //zipfs:/app/lib/part2.tcl; catch {file exists a} e; puts $e}
+put lib/part2.tcl {puts "part 2"}
+run::go $ztcl build --strip --embed lib --drop-module file -o source source.tcl
+check "source with no command file" "part 2\ncommand \"file\" is not in this build: the build left out the feature file (rebuild with --keep file)" [lindex [run::go $tmp/source] 1]
 
 # The files of the host in a program: with channels as with file, and never
 # without them or outside --root.

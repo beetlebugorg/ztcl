@@ -26,6 +26,8 @@ A feature is a group of commands, a capability, a built-in module, or the JIT. `
 | `coroutine` | commands | `coroutine`, `yield`, `yieldto` |
 | `binary` | commands | `binary` |
 | `clock`, `interp`, `event`, `launch`, `exec`, `socket`, `thread`, `vm`, `meter`, `notify`, `watch`, `filesync`, `registry`, `credential`, `folder`, `keychain`, `defaults` | capability | The commands of the capability |
+| `channels` | capability | `open`, `close`, `read`, `gets`, `source`, `chan`, `fconfigure`, `fcopy`, `fileevent`, and the other commands of channels |
+| `file` | capability | `file`, `glob`, `cd`, `pwd`, `zipfs` |
 | Each module, such as `json`, `tls`, `typeset`, `tensor`, and `c64` | module | The commands of the module |
 | `http`, `cookiejar`, `opt`, `safe`, `websocket`, `cdp`, `browser` | module | The packages in Tcl that come with ztcl. The first four are packages of Tcl, and the others are the `ztcl::` packages of the same name |
 | `jit` | engine | The JIT compiler |
@@ -33,7 +35,10 @@ A feature is a group of commands, a capability, a built-in module, or the JIT. `
 
 The rules:
 
-- A feature of the capability kind goes when the capability is not in `--allow`. The program cannot turn on a capability at run time, so it can never call the commands.
+- A feature of the capability kind goes when the capability is not in `--allow`. The program cannot turn on a capability at run time, so it can never call the commands. `channels` and `file` are different: a program can read its embedded files with no capability, so these two go only when no script uses them.
+- With no `channels`, `puts` still writes to stdout and stderr, and `encoding` stays.
+- `channels` and `file` stay in each program of `ztk bundle --strip`.
+- `channels` and `file` stay for a `package require` of a package that ztcl does not have, since its index and its scripts are files.
 - A feature of the commands kind or the capability kind stays when the scan sees one of its commands or options.
 - A module stays when a `package require` names it or an alias of it, or when the scan sees one of its commands.
 - The scan reads the script of each package that comes with ztcl and that a script requires, such as `http`. So a program with `http` keeps `event`, `socket`, and `tls`.
@@ -55,8 +60,11 @@ A dynamic site is code whose command the scan cannot see:
 | An eval of computed text | `eval $script`, `uplevel 1 $body`, `namespace eval ns $body` |
 | A `package require` of a computed name | `package require $name` |
 | A `source` of a computed path | `source [file join $dir lib.tcl]` |
+| A computed option of `switch`, `lsearch`, or `array names` | `lsearch $opt $list $pattern` |
 
-The report lists each site with its file and line. By default, a computed command name or an eval of computed text keeps each feature of the commands kind and each feature of an allowed capability. A `package require` of a computed name keeps each module. A computed `source` path keeps no feature, since the scan reads each embedded script.
+The report lists each site with its file and line. By default, a computed command name or an eval of computed text keeps each feature of the commands kind and each feature of an allowed capability. A `package require` of a computed name keeps each module. With a computed command name or an eval of computed text, a module also stays when a word of the scripts is the name of its package. A computed option keeps the features with an option of that command. A computed `source` path keeps no feature, since the scan reads each embedded script.
+
+A word that is the name of a command or an option keeps its feature, also with no dynamic site: `set opt -regexp` keeps `regexp`. The scan cannot see a name that comes from a file, or a name in two parts, such as `[string cat reg exp]` with `--trust-scan`. `--check` with a test finds such a call.
 
 `--trust-scan` changes the rule for computed names and computed text: a feature stays when a literal word anywhere in the scripts names one of its commands. So `set cmd regexp; $cmd a b` keeps `regexp`, and `eval [string cat reg exp] ...` does not.
 
@@ -149,7 +157,7 @@ It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it
 
 ## Sizes and start times
 
-The numbers of this section are from 2026-11-27. On 2026-12-25, hello world is 2,686,442 bytes, and a program that reads a page with `http` is 4,104,637 bytes.
+The numbers of this section are from 2026-11-27. On 2026-12-26, hello world is 1,927,281 bytes. On 2026-12-25, a program that reads a page with `http` is 4,104,637 bytes.
 
 The native sizes are of x86-64 Linux, with the runtime of `zig build app-runtime` (ReleaseSmall, stripped). The full runtime is the same build with no `-Ddrop`: 3,086,624 bytes. With each feature dropped, the runtime is 1,101,480 bytes. The start time is the mean of 300 runs of `perf stat -r 300`, on a computer with other work on it.
 

@@ -61,7 +61,8 @@ pub fn strippedCommand(it: *const interp.Interp, name: []const u8) ?[]const u8 {
     if (flags[i]) return null;
     const f = table.table[i];
     if (f.kind == .capability) {
-        const bits = interp.Capability.parse(f.capability) orelse 0;
+        const own = interp.Capability.parse(f.capability) orelse 0;
+        const bits = if (f.embedded) own | @backingInt(interp.Capability.embedded) else own;
         if (it.capabilities & bits == 0) return null;
     }
     return f.name;

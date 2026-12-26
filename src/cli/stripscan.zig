@@ -10,7 +10,11 @@
 //! - the pairs "name word" for the second word and for each later word
 //!   that starts with `-`, so a table entry such as "switch -regexp" or
 //!   "info object" matches;
-//! - each literal word, for the token rule of `Plan` (`trust`);
+//! - each literal word, for the token rule of `Plan` (`trust`), and the
+//!   words that are a whole literal;
+//! - the command that `[list name word ...]` builds, as a command;
+//! - a dynamic site for a word that is not a literal where an option of a
+//!   feature can stand (`lsearch $opt $list $x`);
 //! - the names of `package require`;
 //! - a dynamic site for a name that is not a literal (`$cmd args`), a
 //!   script that is not a literal (`eval $x`, `uplevel $body`, `subst`,
@@ -23,9 +27,11 @@
 //! stays when the scan saw one of its commands or options, and stays
 //! for any dynamic site of a command name or a script, unless `trust`
 //! is on: then a literal word anywhere in the scripts that names one of
-//! its commands keeps it. A module stays when a `package require` names
+//! its commands keeps it. A whole literal with the name of a command or an
+//! option of the feature keeps it too (`set opt -regexp`). A module stays when a `package require` names
 //! it or one of its commands or options is used, and each module stays for a
-//! `package require` of a computed name.
+//! `package require` of a computed name. With a dynamic site, a whole
+//! literal with the name of its package keeps it.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -42,13 +48,14 @@ pub const SiteKind = enum {
     computed_script,
     computed_package,
     computed_source,
-
+    computed_option,
     pub fn text(k: SiteKind) []const u8 {
         return switch (k) {
             .computed_command => "computed command name",
             .computed_script => "eval of computed text",
             .computed_package => "package require of a computed name",
             .computed_source => "source of a computed path",
+            .computed_option => "computed option",
         };
     }
 };
@@ -68,6 +75,10 @@ pub const Scan = struct {
     commands: Set = .empty,
     pairs: Set = .empty,
     words: Set = .empty,
+    /// The words that are one literal, with no leading `::`.
+    whole: Set = .empty,
+    /// The commands with a computed word where an option can stand.
+    options: Set = .empty,
     packages: Set = .empty,
     sites: std.ArrayList(Site) = .empty,
     file: []const u8 = "",
@@ -130,6 +141,20 @@ pub const Scan = struct {
         const w = c.words;
         if (w.len == 0) return;
         const name: []const u8 = if (lit(&w[0])) |n| std.mem.trimStart(u8, n, ":") else "";
+        // A text that may be data is often a message, whose first word is
+        // no command: "can not open file".
+        const code = sure or it.findCommand(name) != null;
+        for (w[1..]) |*wd| if (lit(wd)) |t| {
+            if (!code and (t.len < 2 or t[0] != '-')) continue;
+            const n = std.mem.trimStart(u8, t, ":");
+            if (n.len > 0 and n.len <= 64 and !s.whole.contains(n)) try s.whole.put(s.a, try s.a.dupe(u8, n), {});
+        };
+        if (std.mem.eql(u8, name, "list") and w.len > 1 and lit(&w[1]) != null) {
+            // A command that runs later: `after 10 [list gets $f line]`.
+            var later = c.*;
+            later.words = w[1..];
+            try s.command(it, &later, depth + 1, false);
+        }
         if (name.len > 0) {
             try s.commands.put(s.a, try s.a.dupe(u8, name), {});
             for (w[1..], 1..) |*wd, i| {
@@ -138,7 +163,9 @@ pub const Scan = struct {
                 if (i == 2 and t.len > 1 and t[0] == '-') if (lit(&w[1])) |sub|
                     try s.pairs.put(s.a, try std.fmt.allocPrint(s.a, "{s} {s} {s}", .{ name, sub, t }), {});
             }
+            try s.package(c, name, sure);
             if (sure) try s.dynamic(c, name);
+            if (sure) try s.joined(it, w, name, depth);
         } else if (sure) try s.site(c, .computed_command);
         for (w, 0..) |*wd, i| {
             const r = role(name, w, i);
@@ -176,19 +203,57 @@ pub const Scan = struct {
             if (w.len >= 4 and lit(&w[1]) != null and (eql(u8, lit(&w[1]).?, "eval") or eql(u8, lit(&w[1]).?, "inscope"))) {
                 for (w[3..]) |*x| if (lit(x) == null) return s.site(c, .computed_script);
             }
-        } else if (eql(u8, n, "package")) {
-            if (w.len >= 3 and lit(&w[1]) != null and eql(u8, lit(&w[1]).?, "require")) {
-                var i: usize = 2;
-                while (i < w.len) : (i += 1) {
-                    const t = lit(&w[i]) orelse return s.site(c, .computed_package);
-                    if (eql(u8, t, "-exact")) continue;
-                    try s.packages.put(s.a, try s.a.dupe(u8, t), {});
-                    break;
-                }
-            }
         } else if (eql(u8, n, "source")) {
             if (w.len >= 2 and lit(&w[w.len - 1]) == null) return s.site(c, .computed_source);
+        } else if (eql(u8, n, "switch") or eql(u8, n, "lsearch")) {
+            // The last two words are the string or the list, and the
+            // pattern or the arms.
+            var i: usize = 1;
+            while (i + 2 < w.len) : (i += 1) {
+                const t = lit(&w[i]) orelse return s.option(c, n);
+                if (t.len < 2 or t[0] != '-' or eql(u8, t, "--")) break;
+            }
+        } else if (eql(u8, n, "array")) {
+            if (w.len == 5 and lit(&w[3]) == null) return s.option(c, n);
         }
+    }
+
+    fn option(s: *Scan, c: *const interp.Cmd, n: []const u8) Allocator.Error!void {
+        try s.options.put(s.a, try s.a.dupe(u8, n), {});
+        try s.site(c, .computed_option);
+    }
+
+    /// Records the name of a `package require`, or its dynamic site.
+    fn package(s: *Scan, c: *const interp.Cmd, n: []const u8, sure: bool) Allocator.Error!void {
+        const w = c.words;
+        const eql = std.mem.eql;
+        if (!eql(u8, n, "package") or w.len < 3) return;
+        const sub = lit(&w[1]) orelse return if (sure) s.site(c, .computed_package);
+        if (!eql(u8, sub, "require")) return;
+        for (w[2..]) |*x| {
+            const t = lit(x) orelse return if (sure) s.site(c, .computed_package);
+            if (eql(u8, t, "-exact")) continue;
+            return s.packages.put(s.a, try s.a.dupe(u8, t), {});
+        }
+    }
+
+    /// `eval package require json` and its kind: the literal words make one
+    /// script.
+    fn joined(s: *Scan, it: *Interp, w: []const interp.Word, n: []const u8, depth: u32) Allocator.Error!void {
+        const eql = std.mem.eql;
+        const from: usize = if (eql(u8, n, "eval") or eql(u8, n, "uplevel")) 1 else if (eql(u8, n, "namespace") and w.len > 4 and eql(u8, lit(&w[1]) orelse "", "eval")) 3 else return;
+        if (w.len < from + 2) return;
+        // The words up to the first computed one: `eval package require $x`
+        // has a dynamic site of its own.
+        var text: std.ArrayList(u8) = .empty;
+        for (w[from..], from..) |*x, i| {
+            const t = lit(x) orelse break;
+            // The level of `uplevel`.
+            if (i == 1 and eql(u8, n, "uplevel") and t.len > 0 and (t[0] == '#' or std.ascii.isDigit(t[0]))) continue;
+            try text.appendSlice(s.a, t);
+            try text.append(s.a, ' ');
+        }
+        try s.walkText(it, text.items, depth + 1, false);
     }
 
     fn word(s: *Scan, it: *Interp, w: *const interp.Word, depth: u32, r: Role, sure: bool) Allocator.Error!void {
@@ -389,6 +454,21 @@ fn pairUsed(f: ft.Feature, s: *const Scan) bool {
     return false;
 }
 
+/// True when a whole literal of the scripts has the name of a command of
+/// `f`, or of an option of a command that the scripts use. An option or a
+/// subcommand can have fewer letters, so its start counts from three on.
+fn wholeUsed(f: ft.Feature, s: *const Scan) bool {
+    if (usedIn(f, &s.whole)) return true;
+    for ([_][]const []const u8{ f.commands, f.options }) |list| for (list) |o| {
+        const first = std.mem.indexOfScalar(u8, o, ' ') orelse continue;
+        if (!s.commands.contains(o[0..first]) and !s.whole.contains(o[0..first])) continue;
+        if (std.mem.indexOf(u8, o, " -") != null and s.options.contains(o[0..first])) return true;
+        const last = o[std.mem.lastIndexOfScalar(u8, o, ' ').? + 1 ..];
+        for (s.whole.keys()) |k| if (k.len >= 3 and std.mem.startsWith(u8, last, k)) return true;
+    };
+    return false;
+}
+
 /// Whether `words` has a word of the data feature `f`, or its start.
 fn wordUsed(f: ft.Feature, words: *const Set) bool {
     for (words.keys()) |k| {
@@ -409,6 +489,19 @@ fn keepHas(list: []const u8, f: ft.Feature) bool {
                 if (n.len > c.len and std.mem.startsWith(u8, n, c)) return true;
             } else if (std.mem.eql(u8, c, n)) return true;
         }
+    }
+    return false;
+}
+
+/// True when the scripts can require a package that ztcl does not have
+/// built in. Its index or module file is found with `glob` and `file` and
+/// read with `source`, which no script names.
+fn otherPackage(s: *const Scan) bool {
+    if (s.count(.computed_package) > 0) return true;
+    outer: for (s.packages.keys()) |n| {
+        if (std.mem.eql(u8, n, "Tcl") or std.mem.eql(u8, n, "TclOO")) continue;
+        for (ft.table) |f| for (f.packages) |x| if (std.mem.eql(u8, x, n)) continue :outer;
+        return true;
     }
     return false;
 }
@@ -435,13 +528,16 @@ pub fn planFor(comptime tbl: []const ft.Feature, s: *const Scan, o: Options) Pla
                     if (usedIn(f, &s.commands)) break :blk .{ true, "a command is used" };
                     if (pairUsed(f, s)) break :blk .{ true, "an option is used" };
                     if (dyn_pkg) break :blk .{ true, "kept for a package require of a computed name" };
+                    if (dyn) for (f.packages) |n| if (s.whole.contains(n)) break :blk .{ true, "a word of the scripts names it" };
                     break :blk .{ false, "no package require" };
                 },
-                .capability => if (!ft.listHas(o.allow, f.capability)) break :blk .{ false, "the program has no capability" },
+                .capability => if (!ft.listHas(o.allow, f.capability) and !(f.embedded and ft.listHas(o.allow, "embedded"))) break :blk .{ false, "the program has no capability" },
                 .commands => {},
             }
             if (usedIn(f, &s.commands)) break :blk .{ true, "a command is used" };
             if (pairUsed(f, s)) break :blk .{ true, "an option is used" };
+            if (wholeUsed(f, s)) break :blk .{ true, "a word of the scripts names it" };
+            if (f.embedded and otherPackage(s)) break :blk .{ true, "a package is read from a file" };
             if (o.profile) |prof| {
                 if (usedIn(f, prof)) break :blk .{ true, "ran in the profile" };
                 break :blk .{ false, "not used, and not in the profile" };
@@ -506,6 +602,81 @@ test "a capability feature needs the capability" {
     try std.testing.expect(!p.on[ft.index("exec").?]);
     try std.testing.expect(!plan(&s, .{ .allow = "clock", .drop = "clock" }).on[ft.index("clock").?]);
     try std.testing.expect(plan(&s, .{ .keep = "regsub" }).on[ft.index("regexp").?]);
+}
+
+test "a part stays for a script that names it in pieces (#2670)" {
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ "puts [eval package require json]", "json", true },
+        .{ "set request [list package require json]; puts [eval $request]", "json", true },
+        .{ "set request {package require json}; puts [eval $request]", "json", true },
+        .{ "set c package; $c require json", "json", true },
+        .{ "package $verb json", "json", true },
+        .{ "set n json; eval package require $n", "json", true },
+        .{ "uplevel #0 package require json", "json", true },
+        .{ "set opt -regexp; lsearch $opt {ba ab} {^a}", "regexp", true },
+        .{ "lsearch $opt {ba ab} {^a}", "regexp", true },
+        .{ "lsearch -all $opt {ba ab} {^a}", "regexp", true },
+        .{ "switch $how $x {a {puts b}}", "regexp", true },
+        .{ "array names a $how b", "regexp", true },
+        .{ "lsearch -rege {ba ab} {^a}", "regexp", true },
+        .{ "set x object; info $x isa object puts", "oo", true },
+        .{ "set run [list regexp {^a} ab]; apply [list {} $run]", "regexp", true },
+        .{ "after 10 [list gets $f line]", "channels", true },
+        .{ "set c ::regsub", "regexp", true },
+        .{ "button .b -command {set c regexp; $c a b}", "regexp", true },
+        // A plain use has no computed option.
+        .{ "lsearch $list ab", "regexp", false },
+        .{ "lsearch -exact $list ab; switch -- $x {a {puts b}}", "regexp", false },
+        .{ "switch $x {a {puts b}}", "regexp", false },
+        .{ "array names a; array get a b*", "regexp", false },
+        .{ "puts {the program can read, open, and close a file}", "channels", false },
+        .{ "puts json", "json", false },
+        .{ "info exists object", "regexp", false },
+    }) |c| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        var s = Scan.init(arena.allocator());
+        try s.script(&it, "a.tcl", c[0]);
+        errdefer std.debug.print("script: {s}\n", .{c[0]});
+        try std.testing.expectEqual(c[2], plan(&s, .{ .allow = "embedded,event" }).on[ft.index(c[1]).?]);
+    }
+}
+
+test "files and channels go when no script needs them (#1388)" {
+    // The features `file` and `channels` for a script, in a program with
+    // no `--allow`.
+    for ([_]struct { []const u8, bool, bool }{
+        .{ "puts hello; puts stderr x", false, false },
+        .{ "encoding convertto utf-8 x", false, false },
+        .{ "source lib.tcl", false, true },
+        .{ "gets stdin line", false, true },
+        .{ "zlib push gzip $s", false, true },
+        .{ "file join a b", true, true },
+        .{ "set c puts; $c x", true, true },
+        .{ "package require Tcl 8.6; package require ztcl::json", false, false },
+        .{ "package require mine", true, true },
+        .{ "package require $p", true, true },
+        // http is a script with fconfigure and computed commands.
+        .{ "package require http", true, true },
+    }) |c| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        var s = Scan.init(arena.allocator());
+        try s.script(&it, "a.tcl", c[0]);
+        try s.libraries(&it);
+        const p = plan(&s, .{ .allow = "embedded," });
+        errdefer std.debug.print("script: {s}\n", .{c[0]});
+        try std.testing.expectEqual(c[1], p.on[ft.index("file").?]);
+        try std.testing.expectEqual(c[2], p.on[ft.index("channels").?]);
+        // `exec` runs a command with channels.
+        try std.testing.expect(plan(&s, .{ .allow = "exec", .keep = "exec" }).on[ft.index("channels").?]);
+    }
 }
 
 test "the tables of the encodings stay for a word of a script (#2620)" {
