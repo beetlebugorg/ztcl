@@ -30,6 +30,7 @@ pub const Interp = interp.Interp;
 pub const Cmd = interp.Cmd;
 pub const Error = interp.Error;
 const sys = @import("sys.zig");
+const chanlimit = @import("chanlimit.zig");
 const serial = @import("serial.zig");
 const builtin = @import("builtin");
 const proc_ok = proc_mod.supported;
@@ -55,7 +56,9 @@ pub const platform_eol: Translation = if (builtin.os.tag == .windows) .crlf else
 
 /// A layer between the buffers of a channel and its descriptor, such as
 /// TLS (`src/tls/cmd.zig`). `read` fills `buf` with data for the channel
-/// and gives 0 at the end. `write` gives all of `data` to the layer.
+/// and gives 0 at the end. `write` gives all of `data` to the layer. With
+/// `blocking` false it can leave the last `left` bytes of `data`, and the
+/// next `write` starts with those bytes.
 /// `closeWrite` ends the output of the layer, and `deinit` frees the
 /// layer before the descriptor closes.
 ///
@@ -73,6 +76,7 @@ pub const Filter = struct {
     buffered: ?*const fn (f: *const Filter) bool = null,
     blocking: bool = true,
     again: bool = false,
+    left: usize = 0,
 };
 
 /// The methods of the driver of a channel with no descriptor. Its
@@ -240,6 +244,9 @@ pub const Channel = struct {
     peer_host: []const u8 = "",
     read_closed: bool = false,
     write_closed: bool = false,
+    /// `close CHAN write` came while output of a flush still waited. The
+    /// event loop writes the rest and then ends the write side (`endWrite`).
+    half_closing: bool = false,
     /// The count of bytes that `writeText` gave to the write buffer,
     /// after the encoding and the line ends, for `Tcl_WriteChars`.
     wrote: u64 = 0,
@@ -680,6 +687,9 @@ pub const State = struct {
     /// channel of the group has its own name, so a channel can move to
     /// another thread (`tchan.zig`).
     shared: ?*Counters = null,
+    /// The most open descriptors of this interpreter and of those below it
+    /// (`chanlimit.zig`), or null for no limit.
+    limit: ?usize = null,
 
     /// The name of a new channel. As in Tcl_CreateChannel (tclIO.c), a new
     /// channel takes the first empty slot of stdin, stdout, and stderr.
@@ -1616,6 +1626,8 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // A command pipeline needs the capability `exec`.
         if (it.capabilities & @backingInt(interp.Capability.exec) == 0) return it.fail("couldn't open \"{s}\": command pipelines are not available", .{path});
         if (comptime !proc_ok) return it.fail("couldn't open \"{s}\": exec is not available on this target", .{path});
+        // The ends of the channel, and the error output of the programs.
+        try chanlimit.room(it, @as(usize, 1) + @intFromBool(m.read) + @intFromBool(m.write), "couldn't open \"{s}\"", .{path});
         const v = try proc_mod.openPipeline(it, path[1..], m.read, m.write);
         if (m.binary) if (it.chans.table.get(try it.str(v))) |c| setBinary(c);
         return v;
@@ -1632,6 +1644,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try it.chans.table.put(a, name, c);
         return .{ .str = c.name };
     };
+    try chanlimit.room(it, 1, "couldn't open \"{s}\"", .{path});
     var perm: u32 = 0o666;
     // Host mode keeps the bits of set-user-ID, set-group-ID, and sticky, as
     // in Tcl. A script of a root folder makes no file with them.
@@ -2102,6 +2115,11 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
     var ran = false;
     if (c.kind == .server) {
         const conn = try @import("sock.zig").nextConn(it, c) orelse return false;
+        if (!chanlimit.has(it, 1)) {
+            // The peer sees the end of the connection, and the port goes on.
+            sys.close(conn.fd);
+            return false;
+        }
         const n = try adopt(it, "sock", conn.fd, true, true);
         n.kind = .socket;
         // A new socket writes crlf, as in Tcl (io-17).
@@ -2150,6 +2168,9 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             closeChan(it, c) catch {};
             return true;
         }
+        // The rest of the output of a half close is written, or the write
+        // failed and the buffer is empty: the write side ends now.
+        if (c.half_closing and c.wbuf.items.len == 0) endWrite(it, c);
         if (!flushes(c) and c.on(it).read == null and c.on(it).write == null) event.unwatch(it, c.name);
         ran = true;
     }
@@ -2229,11 +2250,18 @@ pub fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 if (c.kind == .socket) sys.shutdown(c.fd, 0) else if (c.wfd >= 0) sys.close(c.fd);
             } else {
                 try flushOut(it, c);
-                if (c.filter) |f| f.closeWrite(f, it, outFd(c));
+                // A handler of the flush can have closed the channel.
+                if (it.chans.table.get(c.name) != c) return Value.empty;
                 c.writable = false;
-                c.write_closed = true;
                 c.dropSide(false);
-                if (c.kind == .socket) sys.shutdown(c.fd, 1) else if (c.wfd >= 0) sys.close(c.wfd);
+                // With `-blocking 0` a part of the output can still wait:
+                // the peer reads slowly, or the connect has not ended. The
+                // event loop writes it, and only then the side ends, as in
+                // Tcl. An end at once would cut the rest off.
+                if (flushes(c)) {
+                    c.half_closing = true;
+                    try event.watch(it, c.name);
+                } else endWrite(it, c);
             }
             return Value.empty;
         }
@@ -2248,6 +2276,16 @@ pub fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return error.TclError;
     }
     return Value.empty;
+}
+
+/// Ends the write side of a channel that stays open for reading: the layer
+/// says its end, and the peer reads an end of file.
+fn endWrite(it: *Interp, c: *Channel) void {
+    c.half_closing = false;
+    if (c.write_closed) return;
+    if (c.filter) |f| f.closeWrite(f, it, outFd(c));
+    c.write_closed = true;
+    if (c.kind == .socket) sys.shutdown(c.fd, 1) else if (c.wfd >= 0) sys.close(c.wfd);
 }
 
 pub fn cmdFlush(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -2953,6 +2991,13 @@ pub fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // transform above TLS still blocks.
             if (!b and isTls(c) and (c.xform != null or c.filter.?.buffered == null)) return it.fail("-blocking 0 is not supported on a TLS channel", .{});
             applyBlocking(c, b);
+            // A half close waits for the event loop, which writes no
+            // output of a channel that blocks: the rest goes out now.
+            if (b and c.half_closing) {
+                flushOut(it, c) catch {};
+                if (it.chans.table.get(c.name) != c) return Value.empty;
+                endWrite(it, c);
+            }
         } else if (eql(o, "-buffering")) {
             const b = try it.str(v);
             if (!eql(b, "full") and !eql(b, "line") and !eql(b, "none")) return it.fail("bad value for -buffering: must be one of full, line, or none", .{});
@@ -3286,7 +3331,12 @@ fn chanSub(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "pipe")) {
         // The space at the end is in the message of Tcl too.
         if (argv.len != 2) return it.wrongArgs("chan pipe ");
-        const fds = sys.pipe() orelse return it.fail("couldn't create pipe: chan pipe is not available on this system", .{});
+        try chanlimit.room(it, 2, "couldn't create pipe", .{});
+        const fds = sys.pipe() orelse {
+            // With pipes on the target, only a descriptor is missing.
+            if (comptime sys.supported and builtin.os.tag != .wasi) return sysError(it, .{ .name = "EMFILE", .text = "too many open files" }, "couldn't create pipe: ");
+            return it.fail("couldn't create pipe: chan pipe is not available on this system", .{});
+        };
         const r = try adopt(it, "file", fds[0], true, false);
         r.kind = .pipe;
         const w = try adopt(it, "file", fds[1], false, true);

@@ -9,9 +9,10 @@
 //! writes it in full: the numbers, Flate for each stream of more than 64
 //! bytes, the encryption, the cross-reference table, and the trailer.
 //!
-//! A font is a TrueType font as a Type 0 font with the encoding
-//! Identity-H: the codes of the text are glyph numbers ("Composite
-//! fonts"). The writer embeds a subset of each font (`subset.zig`), the
+//! A font is a TrueType or OpenType font as a Type 0 font with the
+//! encoding Identity-H: the codes of the text are glyph numbers
+//! ("Composite fonts"). TrueType outlines go in as `FontFile2` of a
+//! CIDFontType2, and CFF outlines as `FontFile3` of a CIDFontType0. The writer embeds a subset of each font (`subset.zig`), the
 //! widths of the glyphs in use, and a ToUnicode map, so a reader
 //! can copy and search the text. The subset tag is six letters from a
 //! hash of the glyphs in use.
@@ -34,7 +35,7 @@ const crypt = rd.crypt;
 
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadAxis, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup };
+pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadAxis, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup, TooMuchWork, NotPdfa };
 
 pub const Rgb = [3]f32;
 
@@ -44,6 +45,8 @@ const FontRec = struct {
     used: []bool,
     /// The text of each glyph in use, for the ToUnicode map.
     text: std.AutoHashMapUnmanaged(u16, []u8) = .empty,
+    /// The glyph that the last write found for PDF/A.
+    broken: ?subset.Broken = null,
 };
 
 const Image = struct {
@@ -173,6 +176,14 @@ pub const Doc = struct {
     info: [4]?[]u8 = .{ null, null, null, null },
     /// Compress the streams. Off gives readable files for the tests.
     compress: bool = true,
+    /// The compute units of the interpreter of the document, or null for
+    /// no limit. The work on a CFF font takes its units from here while it
+    /// runs, and gives `error.TooMuchWork` with none left.
+    units: ?*u64 = null,
+    /// Write PDF/A-2b. `write` gives `error.NotPdfa` for a document that
+    /// breaks a rule of it, with the rule in `broken`.
+    pdfa: bool = false,
+    broken: []u8 = &.{},
     /// The prefix of the names of fonts and images in the content. A
     /// layer on a file of `open` has a new one after each flush, such as
     /// `Ztcl1R`, so that its names are not the names of the page, and a
@@ -181,6 +192,7 @@ pub const Doc = struct {
     prefix_buf: [24]u8 = undefined,
     flushes: u32 = 0,
 
+    const producer = "ztcl::pdf";
     pub const info_keys = [_][]const u8{ "Title", "Author", "Subject", "Keywords" };
 
     pub fn init(gpa: Allocator) Doc {
@@ -227,6 +239,7 @@ pub const Doc = struct {
         d.freeForms();
         d.forms.deinit(d.gpa);
         const gpa = d.gpa;
+        gpa.free(d.broken);
         for (d.pages.items) |*p| d.freePage(p);
         d.pages.deinit(gpa);
         for (d.fonts.items) |f| {
@@ -248,7 +261,8 @@ pub const Doc = struct {
         for (d.info) |v| if (v) |x| gpa.free(x);
     }
 
-    /// Adds a font from the bytes of a TrueType file. The doc keeps a copy.
+    /// Adds a font from the bytes of a TrueType or OpenType file. The doc
+    /// keeps a copy.
     /// A variable font gives its default instance.
     pub fn addFont(d: *Doc, bytes: []const u8) Error!u32 {
         if (vary.isVariable(bytes)) return d.addFontInstance(bytes, &.{});
@@ -258,6 +272,14 @@ pub const Doc = struct {
         const data = try gpa.dupe(u8, bytes);
         errdefer gpa.free(data);
         const ft = try Font.init(data);
+        if (ft.face.isCff()) {
+            // `init` of the face reads only the header of the CFF program.
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            var work: rd.cff.Work = .{ .units = d.units };
+            _ = rd.cff.Font.initPaid(arena.allocator(), ft.face.cff, &work) catch |e|
+                return if (work.stopped == .units) error.TooMuchWork else e;
+        }
         const used = try gpa.alloc(bool, ft.face.glyph_count);
         errdefer gpa.free(used);
         @memset(used, false);
@@ -660,6 +682,7 @@ pub const Doc = struct {
         defer doc.deinit();
         var csprng: std.Random.DefaultCsprng = undefined;
         _ = try d.build(doc, enc, &csprng);
+        if (d.pdfa) try d.conform(doc);
         return rd.write.write(doc, d.gpa, .{
             .compress = d.compress,
             .object_streams = object_streams,
@@ -670,6 +693,52 @@ pub const Doc = struct {
             // The keys are new, and the write is in full.
             error.Encrypted, error.Repaired => unreachable,
         };
+    }
+
+    /// Puts the metadata and the output intent of PDF/A-2b in the objects
+    /// of the document, and checks them.
+    fn conform(d: *Doc, doc: *rd.Document) Error!void {
+        const a = doc.arena();
+        // The check reads each content stream. A document that breaks a
+        // rule gives no bytes to pay for, so the check pays first.
+        var size: usize = 0;
+        for (d.pages.items) |p| size += p.content.items.len;
+        for (d.forms.items) |f| size += f.content.len;
+        if (d.units) |u| {
+            const cost = size / 4096 + 1;
+            if (cost > u.*) {
+                u.* = 0;
+                return error.TooMuchWork;
+            }
+            u.* -= cost;
+        }
+        // PDF/A-2 permits no text with the glyph .notdef (6.2.11.8).
+        for (d.fonts.items, 0..) |f, i| if (f.text.get(0)) |s| {
+            return d.notPdfa("the font {d} has no glyph for \"{s}\"", .{ i, s });
+        };
+        for (d.fonts.items, 0..) |f, i| {
+            var ids = f.text.keyIterator();
+            while (ids.next()) |id| if (id.* >= f.used.len) return d.notPdfa("the font {d} has no glyph {d}", .{ i, id.* });
+            if (f.text.count() == 0) continue;
+            const b = f.broken orelse continue;
+            const width = b.width orelse return d.notPdfa("the glyph {d} of the font {d} is damaged", .{ b.gid, i });
+            return d.notPdfa("the glyph {d} of the font {d} has the width {d} in its outline and {d} in hmtx", .{ b.gid, i, width, f.font.face.advance(b.gid) });
+        }
+        rd.pdfa.mark(doc, .{
+            .title = d.info[0],
+            .author = d.info[1],
+            .subject = d.info[2],
+            .keywords = d.info[3],
+            .producer = producer,
+        }) catch return error.OutOfMemory;
+        if (try rd.pdfa.check(doc, a)) |rule| return d.notPdfa("{s}", .{rule});
+    }
+
+    fn notPdfa(d: *Doc, comptime fmt: []const u8, args: anytype) Error {
+        const s = try std.fmt.allocPrint(d.gpa, fmt, args);
+        d.gpa.free(d.broken);
+        d.broken = s;
+        return error.NotPdfa;
     }
 
     /// The objects of the document in a new document of the reader with
@@ -897,7 +966,7 @@ pub const Doc = struct {
         try w.set(2, tree.obj());
 
         var info: DictB = .{ .a = w.a };
-        try info.put("Producer", .{ .string = "ztcl::pdf" });
+        try info.put("Producer", .{ .string = producer });
         for (d.info, 0..) |v, k| if (v) |s| try info.put(info_keys[k], .{ .string = try rd.edit.textString(w.a, s) });
         try w.set(3, info.obj());
 
@@ -950,6 +1019,8 @@ pub const Doc = struct {
                     const de = d.dests.get(dn) orelse return error.BadDest;
                     try an.put("Dest", try w.arr(&.{ ref(page_base + de.page * 2), pname("XYZ"), real(de.x, 2), real(de.y, 2), .null }));
                 }
+                // The flag Print.
+                if (d.pdfa) try an.put("F", .{ .int = 4 });
                 try w.set(annot_next, an.obj());
                 annot_next += 1;
             }
@@ -1108,7 +1179,6 @@ pub const Doc = struct {
     }
 
     fn writeFont(d: *Doc, w: *Writer, f: *FontRec, num: u32) Error!void {
-        _ = d;
         const gpa = w.a;
         const ft = &f.font;
         const upem = ft.unitsPerEm();
@@ -1153,11 +1223,12 @@ pub const Doc = struct {
         try csi.put("Supplement", .{ .int = 0 });
         var cid: DictB = .{ .a = w.a };
         try cid.put("Type", pname("Font"));
-        try cid.put("Subtype", pname("CIDFontType2"));
+        const has_cff = ft.face.isCff();
+        try cid.put("Subtype", pname(if (has_cff) "CIDFontType0" else "CIDFontType2"));
         try cid.put("BaseFont", pname(base_font));
         try cid.put("CIDSystemInfo", csi.obj());
         try cid.put("FontDescriptor", ref(num + 2));
-        try cid.put("CIDToGIDMap", pname("Identity"));
+        if (!has_cff) try cid.put("CIDToGIDMap", pname("Identity"));
         try cid.put("DW", .{ .int = 0 });
         try cid.put("W", .{ .array = widths.items });
         try w.set(num + 1, cid.obj());
@@ -1182,7 +1253,7 @@ pub const Doc = struct {
         try fd.put("CapHeight", s.v(ft.cap_height, scale));
         try fd.put("XHeight", s.v(ft.x_height, scale));
         try fd.put("StemV", .{ .int = 80 });
-        try fd.put("FontFile2", ref(num + 4));
+        try fd.put(if (has_cff) "FontFile3" else "FontFile2", ref(num + 4));
         try w.set(num + 2, fd.obj());
         // ToUnicode.
         var cmap: std.ArrayList(u8) = .empty;
@@ -1222,12 +1293,12 @@ pub const Doc = struct {
         }
         try cmap.appendSlice(w.a, "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
         try w.stream(num + 3, .{}, cmap.items);
-        // The font program.
-        const prog = subset.subset(w.a, &ft.face, f.used) catch |e| switch (e) {
-            error.OutOfMemory => return error.OutOfMemory,
-        };
+        // The font program. The subset of a CFF font has a limit of its
+        // own for its operators, for a document with no compute limit.
+        var work: subset.Work = .{ .units = d.units };
+        const prog = try subset.subset(w.a, &ft.face, base_font, f.used, &work, if (d.pdfa) &f.broken else null);
         var ff: DictB = .{ .a = w.a };
-        try ff.put("Length1", .{ .int = @intCast(prog.len) });
+        if (has_cff) try ff.put("Subtype", pname("CIDFontType0C")) else try ff.put("Length1", .{ .int = @intCast(prog.len) });
         try w.stream(num + 4, ff.done(), prog);
     }
 };

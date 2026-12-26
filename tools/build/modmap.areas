@@ -52,6 +52,10 @@ src/wasm_out.zig stdlib
 src/wasm_link.zig stdlib
 # stdcmd: the commands of the batteries, on stdlib.
 src/json/ stdcmd
+src/highlight/ stdlib
+src/highlight/cmd.zig stdcmd
+src/highlight/tests.zig tests
+src/highlight/cmd_tests.zig tests
 src/search/ stdlib
 src/search/cmd.zig stdcmd
 # The Markdown reader (i1198) folds the case of a label with the case
@@ -81,6 +85,14 @@ src/avr/ avr
 src/uk/ uk
 src/subset/ subset
 src/shell/ cli
+# The parts of the shell with no Tcl in them, which src/tui/ uses too.
+src/shell/editor.zig stdlib
+src/shell/history.zig stdlib
+src/shell/text.zig stdlib
+src/shell/highlight.zig stdlib
+src/shell/render.zig stdlib
+src/shell/term.zig stdlib
+src/shell/term_web.zig stdlib
 src/shell_tests.zig cli
 src/tui/ tui
 src/cext/ cext

@@ -9,10 +9,12 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::vt`](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
 | [`ztcl::keys`](keys.md) | Decodes the bytes of a terminal to events: keys with their modifiers, pastes, mouse reports, the focus, and the size. | none | each native target, and the WebAssembly shell (`ztcl-shell.wasm`) |
 | [`ztcl::tui`](tui.md) | Draws widgets of Tk in a grid of cells: frames, labels, and buttons, the packer, bindings, and the focus, with a test backend. | `tui` | each target |
+| [`ztcl::lineedit`](lineedit.md) | Asks a person for one input in the terminal, with the line editor of the shell, also while the program prints above it. | `tui` | each native target |
 | [`ztcl::crypto`](crypto.md) | Gives MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519, ML-DSA, and ECDSA P-256 signatures, signs bytes with an Ed25519 or ML-DSA seed, and gives random bytes. | none; `random` for `random` | each native target |
 | [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
 | [`sqlite3`](sqlite.md) | Opens SQLite databases and runs SQL, with the Tcl binding of SQLite. | `sqlite` (a file also needs `file`) | each native target, in a build with `-Dmod-sqlite=true` |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
+| [`ztcl::highlight`](highlight.md) | Gives the ranges of source code with their class, such as keyword or string, for 17 languages and for a diff. | none | each native target, and the WebAssembly shell (`ztcl-shell.wasm`) |
 | [`ztcl::search`](search.md) | Builds a full-text index of documents as one byte string, and finds the documents of a query, ranked by BM25. | none | each target, and WebAssembly |
 | [`ztcl::html`](html.md) | Parses HTML as a browser does (the HTML Living Standard) and gives its tree, its HTML, its text, its elements of some names, or its parse errors. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each target, WebAssembly too |
@@ -21,7 +23,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::avr`](avr.md) | Compiles a subset of Tcl to native code for AVR boards (ATmega2560, ATmega328P, ATmega1284P, the Creality CR-10 V3), writes Intel HEX files, and runs the code in a simulator of the chip. | none | each target |
 | [`ztcl::c64`](c64.md) | Compiles a subset of Tcl to 6502 code for the Commodore 64 and 128, writes `.prg` files, and runs the code in a simulator of the 6502 with the writes to the SID. | none | each target |
 | [`ztcl::nes`](nes.md) | Compiles the 6502 subset to NES cartridges (NROM, CNROM, and UxROM), writes `.nes` files, and runs them in a simulator of the NES with the PPU, the controllers, and PNG frames. | none | each target |
-| [`ztcl::pdf`](pdf.md) | Writes PDF files: pages, text in embedded TrueType fonts, images, links, and the outline. | none | each native target |
+| [`ztcl::pdf`](pdf.md) | Writes PDF files: pages, text in embedded TrueType and OpenType fonts, images, links, and the outline. | none | each native target |
 | [`ztcl::typeset`](typeset.md) | Breaks paragraphs into lines with the algorithm of Knuth and Plass, hyphenates words, and lays out Markdown into PDF pages. | none | each native target |
 | [`ztcl::probe`](probe.md) | Records the values of a running script at a proc, a line, a command, a variable, or an error, with no change to the script. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |
 | [`ztcl::disasm`](disasm.md) | Shows the bytecode of a proc, a lambda, or a script under the source line of each command, and gives `::tcl::unsupported::disassemble`. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |

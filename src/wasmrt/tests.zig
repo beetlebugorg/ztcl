@@ -197,8 +197,19 @@ test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2
     std.testing.allocator.free(warm);
     const off, const off_used = try runCount(script);
     defer std.testing.allocator.free(off);
-    if (!guard.enable()) return error.SkipZigTest;
+    // As the `ztcl` program asks for them: they come with the first use,
+    // here the first call of a module that has no memory.
+    if (!guard.enableAtFirstUse()) return error.SkipZigTest;
+    {
+        // With no `setup`, as that makes a memory.
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        const v = try it.eval("package require ztcl::wasm; ztcl::wasm call [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ simd_mod ++ "]]] lane 21");
+        try std.testing.expectEqualStrings("42", try it.str(v));
+    }
     const on, const on_used = try runCount(script);
+    if (!guard.active()) return error.SkipZigTest;
     defer std.testing.allocator.free(on);
     try std.testing.expectEqualStrings(off, on);
     try std.testing.expect(std.mem.startsWith(u8, on, "1 "));

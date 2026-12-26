@@ -245,11 +245,21 @@ pub const wasmrt_jit_rt = if (has_wasmrt) @import("wasmrt/jit_rt.zig") else stru
 /// (`wasmrt/guard.zig`): the JIT code has no bounds checks, and a handler
 /// of SIGSEGV and SIGBUS makes an access past the end of a memory a
 /// trap. They are off by default, so a library installs no signal
-/// handler. The `ztcl` program turns them on. Gives false when the build
+/// handler. Gives false when the build
 /// or the system has no form of them.
 pub fn wasmGuardPages() bool {
     if (comptime !has_wasmrt) return false;
     return @import("wasmrt/guard.zig").enable();
+}
+/// As `wasmGuardPages`, but the guard pages come with the first memory or
+/// the first compiled module of WebAssembly, and not now. Until then the
+/// process has no region for JIT code of the engine and no signal handler,
+/// so a program that runs no WebAssembly never has them. The `ztcl`
+/// program calls this at its start. Gives false when the build or the
+/// system has no form of guard pages.
+pub fn wasmGuardPagesAtFirstUse() bool {
+    if (comptime !has_wasmrt) return false;
+    return @import("wasmrt/guard.zig").enableAtFirstUse();
 }
 /// The command `dom` and the queue of its events, for a WebAssembly
 /// module that links ztcl and gives the import `ztcl_host.dom`, such as
@@ -299,6 +309,7 @@ test {
     _ = @import("oom_tests.zig");
     _ = @import("typeset/pdf_tests.zig");
     _ = @import("chanheap_tests.zig");
+    _ = @import("chanlimit_tests.zig");
     _ = @import("chanslot.zig");
     _ = @import("chanreentry_tests.zig");
     _ = @import("proctmpl_tests.zig");
@@ -384,6 +395,9 @@ test {
     if (@import("build_options").mod_markdown) _ = @import("markdown/cmd_tests.zig");
     if (@import("build_options").mod_html) _ = @import("html/cmd_tests.zig");
     if (@import("build_options").mod_search) _ = @import("search/cmd_tests.zig");
+    _ = @import("highlight/tcl.zig");
+    _ = @import("highlight/tests.zig");
+    if (@import("build_options").mod_highlight) _ = @import("highlight/cmd_tests.zig");
     _ = @import("csv/index.zig");
     _ = @import("keys/decoder.zig");
     if (@import("build_options").mod_keys) _ = @import("keys/cmd_tests.zig");
@@ -401,7 +415,7 @@ test {
     _ = @import("vm/program.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("whp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("sys_windows.zig");
-    if (comptime @import("builtin").os.tag.isDarwin()) _ = @import("sys_darwin_dns.zig");
+    if (comptime @import("dns.zig").libc_resolver) _ = @import("sys_darwin_dns.zig");
     _ = @import("vm/virtio/ninep.zig");
     _ = @import("vm/virtio/fuse.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("vm/dax_windows.zig");
@@ -493,6 +507,7 @@ test {
     _ = @import("procio.zig");
     _ = @import("jit/tests.zig");
     _ = @import("jit/tests_links.zig");
+    _ = @import("jit/tests_loops.zig");
     _ = @import("jit/x64_dis.zig");
     _ = @import("jit/a64_dis.zig");
     _ = @import("avr/dis.zig");

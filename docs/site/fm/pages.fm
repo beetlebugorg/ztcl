@@ -96,7 +96,9 @@ docs/modules/sqlite.md modules/sqlite/ sqlite3
 group "Modules/Text and PDF"
 docs/modules/text.md modules/text/ ztcl::text
 docs/modules/keys.md modules/keys/ ztcl::keys
+docs/modules/lineedit.md modules/lineedit/ ztcl::lineedit
 docs/modules/markdown.md modules/markdown/ ztcl::markdown
+docs/modules/highlight.md modules/highlight/ ztcl::highlight
 docs/modules/html.md modules/html/ ztcl::html
 docs/modules/typeset.md modules/typeset/ ztcl::typeset
 docs/modules/pdf.md modules/pdf/ ztcl::pdf
