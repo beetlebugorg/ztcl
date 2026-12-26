@@ -1287,7 +1287,7 @@ proc ::ztcl::code::run {args} {
         cd [dict get $opt -cd]
     }
     set t0 [expr {[llength [info commands ::clock]] ? [clock milliseconds] : 0}]
-    set code [catch {exec {*}$args 2>@1 << {}} text opts2]
+    set code [catch {exec {*}$args << {} 2>@1} text opts2]
     cd $here
     set status 0
     if {$code} {

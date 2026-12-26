@@ -148,6 +148,7 @@ src/stringcmd.zig cmds
 src/listcmd.zig cmds
 src/dict.zig cmds
 src/more.zig cmds
+src/bincode.zig cmds
 src/listsort.zig cmds
 src/extra.zig cmds
 src/format.zig cmds
@@ -156,6 +157,7 @@ src/regex_cmds.zig cmds
 src/regex_names.zig cmds
 src/math9.zig cmds
 src/oo.zig cmds
+src/ooinfo.zig cmds
 src/oo_prelude.zig cmds
 src/pkg.zig cmds
 src/tcl9.zig cmds

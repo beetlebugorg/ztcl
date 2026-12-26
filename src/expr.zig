@@ -647,7 +647,7 @@ pub fn incrArg(it: *Interp, v: Value) Error!Value {
     if (v == .int) return v;
     const n = try numberOf(it, v);
     if (n) |x| if (x != .double) return x;
-    return it.failCode(if (n != null) "TCL VALUE INTEGER" else "TCL VALUE NUMBER", "expected integer but got {s}", .{try it.gotText(v)});
+    return it.failCode(if (n != null) "TCL VALUE INTEGER" else "TCL VALUE NUMBER", "expected integer but got {s}", .{if (it.tcl9()) try it.gotTextNumber(v) else try it.gotText(v)});
 }
 
 /// The part of `incr` that failed in `incrSum`.

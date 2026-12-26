@@ -494,7 +494,7 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
     while (i < n) : (i += 1) {
         const w = words[i];
         if (eql(w, "|") or eql(w, "|&")) {
-            if (cur.words.items.len == 0 or i + 1 >= n) return it.fail("illegal use of | or |& in command", .{});
+            if (cur.words.items.len == 0 or i + 1 >= n) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
             cur.err_too = w.len == 2;
             try plan.cmds.append(a, cur);
             cur = .{};
@@ -509,12 +509,14 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
                 break;
             }
         }
-        const f = form orelse {
+        var f = form orelse {
             try cur.words.append(a, w);
             continue;
         };
+        // `2>@1x` names the channel 1x.
+        if (eql(f, "2>@1") and w.len != 4) f = "2>@";
         if (eql(f, "2>@1")) {
-            if (w.len != 4) return it.fail("must specify \"2>@1\" as last word in command", .{});
+            if (i + 1 != n) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "must specify \"2>@1\" as last word in command", .{});
             closeTarget(plan.err);
             plan.err = .to_out;
             continue;
@@ -522,7 +524,7 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
         var arg = w[f.len..];
         if (arg.len == 0) {
             i += 1;
-            if (i >= n) return it.fail("can't specify \"{s}\" as last word in command", .{w});
+            if (i >= n) return it.failCode("TCL OPERATION EXEC SYNTAX", "can't specify \"{s}\" as last word in command", .{w});
             arg = words[i];
         }
         const is_in = f[0] == '<';
@@ -562,7 +564,7 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
             }
         }
     }
-    if (cur.words.items.len == 0) return it.fail("illegal use of | or |& in command", .{});
+    if (cur.words.items.len == 0) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
     try plan.cmds.append(a, cur);
 }
 
@@ -939,6 +941,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
             _ = sys.calls.dup2(out0, 1);
             _ = sys.calls.dup2(err0, 2);
             if (cwd_fd >= 0) _ = linux.fchdir(cwd_fd);
+            sys.resetPipeSignal();
             const e = linux.errno(linux.execve(progs[k].ptr, argvs[k].ptr, envp.ptr));
             const msg = [2]u32{ @intCast(k), @backingInt(e) };
             _ = linux.write(report[1], std.mem.asBytes(&msg), 8);
@@ -1625,7 +1628,7 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     const a = it.alloc();
     sweep(it);
     const list = try it.list(.{ .str = command });
-    if (list.len == 0) return it.fail("illegal use of | or |& in command", .{});
+    if (list.len == 0) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
     // The options of ztcl before the words, as for `exec`, and `--`.
     var where: Where = .{};
     var first: usize = 0;
@@ -1638,7 +1641,7 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
         if (used == 0) break;
         first += used;
     }
-    if (first >= list.len) return it.fail("illegal use of | or |& in command", .{});
+    if (first >= list.len) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
     const words = try a.alloc([]const u8, list.len - first);
     for (list[first..], words) |v, *w| w.* = try it.str(v);
     var plan: Plan = .{ .isolated = where.isolated() };

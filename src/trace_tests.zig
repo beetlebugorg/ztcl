@@ -314,6 +314,10 @@ test "the error codes of traces, nesting, imports, and ensembles (ztcl#2599)" {
         .{ "catch {namespace export a::b}" ++ code, "{invalid export pattern \"a::b\": pattern can't specify a namespace} {TCL EXPORT INVALID}" },
         .{ "catch {namespace ensemble create -command e -map {a {}}}" ++ code, "{ensemble subcommand implementations must be non-empty lists} {TCL ENSEMBLE EMPTY_TARGET}" },
         .{ "catch {namespace ensemble create -command e -map a}" ++ code, "{missing value to go with key} {TCL VALUE DICTIONARY}" },
+        .{ "catch {trace info nosuch}" ++ code, "{bad option \"nosuch\": must be execution, command, or variable} {TCL LOOKUP INDEX option nosuch}" },
+        .{ "catch {proc cb {a b c} {}; trace add command puts bogus cb}" ++ code, "{bad operation \"bogus\": must be delete or rename} {TCL LOOKUP INDEX operation bogus}" },
+        .{ "catch {proc cb {n e op} {}; trace add variable v bogus cb}" ++ code, "{bad operation \"bogus\": must be array, read, unset, or write} {TCL LOOKUP INDEX operation bogus}" },
+        .{ "catch {set a 1; trace add variable a(1) write {apply {args {}}}}" ++ code, "{can't trace \"a(1)\": variable isn't array} {TCL LOOKUP VARNAME a}" },
         .{ "catch {coroutine c lsort -command {apply {{a b} yield}} {1 2}}" ++ code, "{cannot yield: C stack busy} {TCL COROUTINE CANT_YIELD}" },
     });
 }

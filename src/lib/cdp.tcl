@@ -71,7 +71,7 @@ proc ::ztcl::cdp::Start {chrome extra profile} {
     set argv [list {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
         --no-first-run --no-default-browser-check --disable-gpu {*}$extra about:blank]
     if {$::tcl_platform(platform) eq "windows"} {
-        return [list [exec {*}$argv 2>@1 >NUL &] {}]
+        return [list [exec {*}$argv >NUL 2>@1 &] {}]
     }
     lassign [chan pipe] in w
     lassign [chan pipe] r out

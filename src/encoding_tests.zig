@@ -234,6 +234,27 @@ test "Tcl 9 writes a character with no byte in a table encoding as a strict erro
     )));
 }
 
+test "encoding convertfrom utf-8: a lone byte 0x80..0x9F stays its own code point in Tcl 8.6" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    const script =
+        \\set r {}
+        \\foreach b {0x80 0x85 0x9e 0x9f 0xa0 0xff} {
+        \\    lappend r [scan [encoding convertfrom utf-8 [binary format c $b]] %c]
+        \\}
+        \\join $r ,
+    ;
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("128,133,158,159,160,255", try it.str(try it.eval(script)));
+    // Tcl 9.1 stays as before: strict by default, and cp1252 with tcl8.
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("382", try it.str(try it.eval(
+        \\scan [encoding convertfrom -profile tcl8 utf-8 [binary format c 0x9e]] %c
+    )));
+}
+
 test "unicode tonfc names a bad option word as Tcl 9.1 does" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -246,5 +267,79 @@ test "unicode tonfc names a bad option word as Tcl 9.1 does" {
         \\set r [list $m [dict get $o -errorcode]]
         \\catch {unicode tonfc {} b c} m
         \\join [lappend r $m] |
+    )));
+}
+
+test "the encodings of Tcl 8.6 keep the C1 controls, 0x7F, and the bytes of cp864" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("128 81 3f 9f 3f 167", try it.str(try it.eval(
+        \\proc cp s {scan $s %c}
+        \\proc h s {binary scan $s H* x; set x}
+        \\list [cp [encoding convertfrom utf-8 \x80]] [h [encoding convertto cp1250 \u0081]] [h [encoding convertto ascii \u007f]] [h [encoding convertto cp864 \u009f]] [h [encoding convertto cp864 \u20ac]] [cp [encoding convertfrom cp864 \xa7]]
+    )));
+}
+
+test "an empty encoding name gives the error code TCL LOOKUP ENCODING with an empty element" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings(
+        \\TCL LOOKUP ENCODING {}|unknown encoding ""
+    , try it.str(try it.eval(
+        \\catch {encoding convertto {} abc} m o
+        \\join [list [dict get $o -errorcode] $m] |
+    )));
+}
+
+test "source names a bad option word in the error code" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings(
+        \\TCL LOOKUP INDEX option -badopt|bad option "-badopt": must be -encoding
+    , try it.str(try it.eval(
+        \\catch {source -badopt x nope.tcl} m o
+        \\join [list [dict get $o -errorcode] $m] |
+    )));
+}
+
+test "identity at 8.6 holds U+0000 as C0 80, as tclsh does" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("c080|00|c3a9|c080", try it.str(try it.eval(
+        \\proc h s {binary scan $s H* x; set x}
+        \\set nul [encoding convertfrom identity [binary format H* c080]]
+        \\join [list [h [encoding convertto identity \x00]] [h [encoding convertto utf-8 \x00]] [h [encoding convertto identity \u00e9]] [h [encoding convertto identity $nul]]] |
+    )));
+}
+
+test "tclsh 8.6 reads the free bytes of koi8-t and tis-620, and writes none" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("136 ? 136 ? 136 \u{88}", try it.str(try it.eval(
+        \\set r {}
+        \\foreach e {koi8-t tis-620 cp874} {
+        \\    lappend r [scan [encoding convertfrom $e \x88] %c] [encoding convertto $e \u0088]
+        \\}
+        \\join $r
     )));
 }

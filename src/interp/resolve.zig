@@ -100,13 +100,16 @@ pub fn resolve(it: *Interp, c: *Cmd, argv: []const Value) Error!*Command {
 /// `c`, or null when the site has no valid entry for that exact name
 /// word. A native command uses it to find its own `Command`.
 /// The command that runs with the words ARGV: the hidden command of
-/// `interp invokehidden`, else the command of the name `argv[0]`.
+/// `interp invokehidden`, else the command of the full name of a
+/// coroutine, else the command of the name `argv[0]`.
 pub fn selfCommand(it: *Interp, argv: []const Value) Error!?*Command {
     if (it.hidden_call) |h| if (h.argv == argv.ptr) return h.cmd;
+    if (it.word_call) |d| if (d.argv == argv.ptr) return it.findCommand(d.name);
     return it.findCommand(try it.str(argv[0]));
 }
 
 pub fn siteCommand(it: *Interp, c: ?*Cmd, argv: []const Value) ?*Command {
+    if (it.word_call) |d| if (d.argv == argv.ptr) return it.findCommand(d.name);
     const s = c orelse return null;
     if (argv.len == 0 or argv[0] != .str) return null;
     const name = argv[0].str;

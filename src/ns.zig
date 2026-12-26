@@ -256,9 +256,11 @@ pub fn existing(it: *Interp, text: []const u8) Error![]const u8 {
 /// The error for a namespace name that names no namespace. A relative
 /// name gives the current namespace too.
 fn notFound(it: *Interp, text: []const u8) Error {
-    const code = try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP NAMESPACE {s}", .{text});
-    if (std.mem.startsWith(u8, text, "::")) return it.failCode(code, "namespace \"{s}\" not found", .{text});
-    return it.failCode(code, "namespace \"{s}\" not found in \"::{s}\"", .{ text, it.ns });
+    // The name is one element of the -errorcode list, as in tclsh: a
+    // name with a space gives `TCL LOOKUP NAMESPACE {a b}`, not a code
+    // of more elements. failWord appends the name as one list element.
+    if (std.mem.startsWith(u8, text, "::")) return it.failWord("TCL LOOKUP NAMESPACE", text, "namespace \"{s}\" not found", .{text});
+    return it.failWord("TCL LOOKUP NAMESPACE", text, "namespace \"{s}\" not found in \"::{s}\"", .{ text, it.ns });
 }
 
 pub fn display(it: *Interp, name: []const u8) Error!Value {
@@ -627,7 +629,7 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     count = 1;
                     break;
                 }
-                if (e.prefixes and sub.len > 0 and std.mem.startsWith(u8, n, sub)) {
+                if (e.prefixes and std.mem.startsWith(u8, n, sub)) {
                     chosen = n;
                     count += 1;
                 }
@@ -694,9 +696,13 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     break;
                 }
             }
-            // A subcommand of the global namespace is `::foo`; one with no
-            // command keeps its plain name, so the error names `foo`, as in Tcl.
-            if (!mapped) try words.append(a, .{ .str = if (e.ns.len == 0 and !it.commands.contains(chosen.?)) chosen.? else try std.fmt.allocPrint(a, "{s}{s}::{s}", .{ if (e.ns.len == 0) "" else "::", e.ns, chosen.? }) });
+            // A subcommand with no map is a command name resolved in the
+            // namespace of the ensemble, and then in the global one, as
+            // Tcl resolves a bare name: `-subcommands {puts}` in `e` calls
+            // the global `puts`, and a name that is nowhere keeps its plain
+            // form, so the error names it. The `commandKey` step below
+            // does that resolution and gives the full name.
+            if (!mapped) try words.append(a, .{ .str = chosen.? });
             try words.appendSlice(a, params);
             try words.appendSlice(a, rest);
             // A relative word of the map is a command of the namespace of the
@@ -844,13 +850,9 @@ pub fn evalIn(it: *Interp, space: []const u8, script: *interp.Script, argv: []co
     const saved_ns = it.ns;
     it.setNs(try it.internNs(space));
     defer it.setNs(saved_ns);
-    if (space.len == 0) {
-        const saved = it.frame;
-        it.frame = &it.global;
-        defer it.frame = saved;
-        it.next_frame = &it.global;
-        return it.evalBody(script, argv, &.{ @intFromPtr(saved), @intFromPtr(saved_ns.ptr) });
-    }
+    // The global namespace gets a frame of its own too, so `info level`
+    // and `uplevel` see a level for `namespace eval ::` and `namespace
+    // inscope ::`; its variables resolve in the global namespace.
     const f = try it.pushFrame(argv);
     defer it.popFrame();
     f.ns = it.ns;
@@ -1088,7 +1090,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
     for (args) |v| {
         const text = try it.str(v);
         const space = try resolve(it, text);
-        if (!try known(it, text, space)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP NAMESPACE {s}", .{text}), "unknown namespace \"{s}\" in namespace delete command", .{text});
+        if (!try known(it, text, space)) return it.failWord("TCL LOOKUP NAMESPACE", text, "unknown namespace \"{s}\" in namespace delete command", .{text});
     }
     for (args) |v| {
         const space = try resolve(it, try it.str(v));
@@ -1391,7 +1393,10 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
         }
         if (text.len == 0) return it.failCode("TCL IMPORT EMPTY", "empty import pattern", .{});
         const tail_pat = tail(text);
-        if (tail_pat.len == 0) return it.failCode("TCL IMPORT EMPTY", "empty import pattern", .{});
+        // A pattern that ends in `::` has an empty last part: it names
+        // no command, so it imports nothing, as in tclsh. It is not an
+        // empty pattern: `namespace import ::` is a self-import error,
+        // and `namespace import n::` imports nothing with no error.
         // The commands of the pattern can come from auto_index, as in
         // Tcl, which runs `auto_import` first.
         if (it.findCommand("::auto_import") != null) {
@@ -1906,6 +1911,39 @@ test "the typed namespace functions of the C API work with no script" {
     try std.testing.expectEqualStrings("p", try it.str(try it.eval("::n1::e go")));
     _ = try deleteSpaces(&it, &.{.{ .str = "::n1" }});
     try std.testing.expectEqual(@as(?[]const u8, null), try findSpace(&it, "::n1::n2", ""));
+}
+
+test "the namespace faults found against tclsh 8.6.16 agree with Tcl" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A name with a space is one element of the error code of a missing
+    // namespace, not a list of its words.
+    try std.testing.expectEqualStrings(
+        "TCL LOOKUP NAMESPACE {a b}",
+        try it.str(try it.eval("catch {namespace children {a b}} m o; dict get $o -errorcode")),
+    );
+    // An ensemble that takes prefixes and gets an empty subcommand finds
+    // its one name; tclsh does not call that ambiguous.
+    _ = try it.eval("namespace eval e {proc a {args} {return a:$args}; namespace ensemble create -map {only a}}");
+    try std.testing.expectEqualStrings("a:", try it.str(try it.eval("e {}")));
+    // A subcommand with no map is a name resolved in the namespace of the
+    // ensemble, then in the global one: `set` here is the global command,
+    // and the error of a miss names the plain word.
+    _ = try it.eval("namespace eval e2 {namespace ensemble create -subcommands {set}}");
+    try std.testing.expectEqualStrings("5", try it.str(try it.eval("e2 set x 5")));
+    try std.testing.expectEqualStrings(
+        "wrong # args: should be \"e2 set varName ?newValue?\"",
+        try it.str(try it.eval("catch {e2 {}} m; set m")),
+    );
+    // An import pattern with a trailing `::` imports nothing; `::` alone
+    // imports from the global namespace into itself.
+    _ = try it.eval("namespace eval n {namespace export x}");
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("catch {namespace import n::} m")));
+    try std.testing.expectEqualStrings(
+        "TCL IMPORT SELF",
+        try it.str(try it.eval("catch {namespace import ::} m o; dict get $o -errorcode")),
+    );
 }
 
 test "the deletes of objects with variables keep the index of the global frame small (#2518)" {

@@ -222,6 +222,50 @@ test "the event loop runs timers and idle scripts in order" {
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("set id [after 99999999999999 {set z 1}]; after cancel $id; llength [list $id]")));
 }
 
+test "a background error with a code that is not ok keeps the result and the line of the event" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+    testkit.fakeEvents(&it);
+    // The message of the handler is the code, and the error trace has
+    // the result of the script and the line of the event, as in Tcl.
+    try std.testing.expectEqualStrings(
+        "command returned bad code: 2W\n    (\"after\" script)",
+        try it.str(try it.eval("proc bgerror {m} {set ::got $m}; after 0 {return -code 7 W}; vwait got; set ::errorInfo")),
+    );
+    try std.testing.expectEqualStrings(
+        "invoked \"break\" outside of a loopRES\n    (\"after\" script)",
+        try it.str(try it.eval("proc bgerror {m} {set ::got $m}; after 0 {return -level 0 -code break RES}; vwait got; set ::errorInfo")),
+    );
+}
+
+test "after cancel by script removes the newest match, and after info orders by id (tclsh 8.6.16)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // Tcl keeps one list of handlers, newest first, so cancel takes the
+    // newest match and info gives the ids in that order.
+    try std.testing.expectEqualStrings(
+        "{after#2 after#1 after#0} {after#2 after#0} after#0",
+        try it.str(try it.eval(
+            \\set a [after idle {set s 1}]
+            \\set b [after 100000 {set s 1}]
+            \\set c [after 100000 {set s 2}]
+            \\set before [after info]
+            \\after cancel {set s 1}
+            \\set after1 [after info]
+            \\after cancel {set s 2}
+            \\set after2 [after info]
+            \\list $before $after1 $after2
+        )),
+    );
+}
+
 test "vwait returns after each handler that sets its variable, as Tcl_DoOneEvent" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;
@@ -364,4 +408,18 @@ test "vwait of 9.1 runs the step of the host in place of the loop of ztcl" {
     it.hosts.event = .{ .now = bgNow, .sleep = bgSleep, .step = Host.step };
     try std.testing.expectEqualStrings("variable x", try it.str(try it.eval("vwait -extended x")));
     try std.testing.expectEqual(@as(u32, 3), Host.steps);
+}
+
+test "the handler of interp bgerror gets the result and the line of the event (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+    testkit.fakeEvents(&it);
+    // The text of the code is the work of the default handler alone.
+    try std.testing.expectEqualStrings(
+        "W 7 {W\n    (\"after\" script)} 1",
+        try it.str(try it.eval("proc bg {m o} {set ::got [list $m [dict get $o -code] [dict get $o -errorinfo] [expr {[dict get $o -errorinfo] eq $::errorInfo}]]}; interp bgerror {} bg; after 0 {return -code 7 W}; vwait got; set got")),
+    );
 }

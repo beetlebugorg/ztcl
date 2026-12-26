@@ -71,8 +71,8 @@ pub fn need(it: *Interp, name: []const u8) Error!void {
     if (eql(name, "binary") or hidden(it, name) or (!known(name) and try lookup(it, name) == null)) {
         // A file that is no encoding file: LoadEncodingFile in tclEncoding.c.
         if (!eql(name, "binary") and !hidden(it, name) and validName(name) and try findFile(it, name) != null)
-            return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "invalid encoding file \"{s}\"", .{name});
-        return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
+            return it.failWord("TCL LOOKUP ENCODING", name, "invalid encoding file \"{s}\"", .{name});
+        return it.failWord("TCL LOOKUP ENCODING", name, "unknown encoding \"{s}\"", .{name});
     }
 }
 
@@ -274,6 +274,19 @@ fn uniProfile(p: Profile) encuni.Profile {
 pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile) Error!Result {
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
+    // As in tclsh 8.6: `identity` is the form that the text holds, the
+    // modified UTF-8, so U+0000 goes out as C0 80.
+    if (eql(name, "identity") and !it.tcl9()) {
+        var chars: Chars = .{ .text = text };
+        while (true) {
+            const start = chars.at;
+            const cp = chars.next() orelse break;
+            if (cp == 0) {
+                try out.appendSlice(a, &[_]u8{ 0xC0, 0x80 });
+            } else try out.appendSlice(a, text[start..chars.at]);
+        }
+        return .{ .text = out.items };
+    }
     // A string is UTF-8, so its bytes are the output.
     if (eql(name, "utf-8") or eql(name, "identity")) {
         // A lone surrogate half has no UTF-8 form: strict stops at it.
@@ -326,7 +339,8 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
         return .{ .text = out.items, .fail = st.fail };
     }
     var chars: Chars = .{ .text = text };
-    const limit: u21 = if (eql(name, "ascii")) 0x7f else 0xff;
+    // The byte 0x7F of ascii is no code in Tcl 8.6, as in its table.
+    const limit: u21 = if (eql(name, "ascii")) (if (it.tcl9()) 0x7f else 0x7e) else 0xff;
     var at: usize = 0;
     while (chars.next()) |cp| : (at += 1) {
         if (eql(name, "binary")) {
@@ -376,9 +390,11 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
                     }
                     bytes.at = at;
                 }
-                // A byte that starts no form is its character of cp1252.
+                // A byte that starts no form is its own character in
+                // Tcl 8.6, and the character of the byte in cp1252 in
+                // Tcl 9 (encoding-24.17 of Tcl 9.1).
                 if (bytes.at - start == 1 and cp >= 0x80) {
-                    try put(a, &out, encuni.tcl8Byte(raw.items[start]));
+                    try put(a, &out, if (it.tcl9()) encuni.tcl8Byte(raw.items[start]) else raw.items[start]);
                     continue;
                 }
                 try put(a, &out, cp);
@@ -670,7 +686,7 @@ pub fn lookup(it: *Interp, name: []const u8) Error!?Encoding {
     // The embedded files stand for the folder `$tcl_library/encoding`: a
     // script that sets `encoding dirs` has only the files of its folders.
     const text = (try findFile(it, name)) orelse (if (it.enc_dirs_set) null else try encdata.file(it.alloc(), name)) orelse return null;
-    const e = (try parse(it, text)) orelse return null;
+    const e = (try parse(it, name, text)) orelse return null;
     try it.enc_tables.put(it.alloc(), try it.alloc().dupe(u8, name), e);
     return e;
 }
@@ -745,7 +761,7 @@ const Hex = struct {
     }
 };
 
-fn parse(it: *Interp, text: []const u8) Error!?Encoding {
+fn parse(it: *Interp, name: []const u8, text: []const u8) Error!?Encoding {
     const a = it.alloc();
     var lines = std.mem.splitScalar(u8, text, '\n');
     var kind: u8 = 0;
@@ -814,7 +830,37 @@ fn parse(it: *Interp, text: []const u8) Error!?Encoding {
             if (from != 0) (try fromPage(a, t, from >> 8))[from & 0xff] = to;
         }
     }
+    if (!it.tcl9()) try fix86(it, name, t);
     return .{ .table = t };
+}
+
+/// The bytes of page 0 of the table of `name` that Tcl 8.6 maps and
+/// Tcl 9.1 does not: the tables of ztcl are those of 9.1, and the C1
+/// controls (0x80 to 0x9F), the byte 0x7F of `ascii` and `tis-620`, and
+/// the bytes 0x9F and 0xA7 of `cp864` came back to the character of
+/// their value in 8.6.
+fn fix86(it: *Interp, name: []const u8, t: *Table) Error!void {
+    const p = t.to[0] orelse return;
+    const inv = try fromPage(it.alloc(), t, 0);
+    // tclsh 8.6 reads these bytes of koi8-t and tis-620, and writes none.
+    const one_way = eql(name, "koi8-t") or eql(name, "tis-620");
+    for (0x80..0xA0) |lo| {
+        if (!t.lead[lo] and p[lo] == 0) {
+            p[lo] = @intCast(lo);
+            if (!one_way) inv[lo] = @intCast(lo);
+        }
+    }
+    if (eql(name, "ascii") or eql(name, "tis-620")) {
+        p[0x7F] = 0;
+        inv[0x7F] = 0;
+    }
+    if (eql(name, "cp864")) {
+        p[0x9F] = 0x9F;
+        inv[0x9F] = 0x9F;
+        (try fromPage(it.alloc(), t, 0xFE))[0x73] = 0;
+        p[0xA7] = 0;
+        (try fromPage(it.alloc(), t, 0x20))[0xAC] = 0;
+    }
 }
 
 fn fromPage(a: std.mem.Allocator, t: *Table, hi: usize) !*Page {
@@ -891,13 +937,13 @@ fn parseEscape(it: *Interp, lines: *std.mem.SplitIterator(u8, .scalar)) Error!?E
 
 /// The table of the encoding `ascii` or `iso8859-1`, for the escape
 /// encodings that select them.
-fn latinTable(a: std.mem.Allocator, ascii: bool) !*const Table {
+fn latinTable(a: std.mem.Allocator, ascii: bool, tcl9: bool) !*const Table {
     const t = try a.create(Table);
     t.* = .{};
     const to = try a.create(Page);
     const from = try a.create(Page);
     for (0..256) |i| {
-        const v: u16 = if (ascii and i >= 0x80) 0 else @intCast(i);
+        const v: u16 = if (ascii and (i >= 0x80 or (!tcl9 and i == 0x7F))) 0 else @intCast(i);
         to[i] = v;
         from[i] = v;
     }
@@ -911,12 +957,12 @@ pub fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
     const s = &x.subs[k];
     if (s.table) |t| return t;
     if (eql(s.name, "ascii") or eql(s.name, "iso8859-1")) {
-        s.table = try latinTable(it.alloc(), eql(s.name, "ascii"));
+        s.table = try latinTable(it.alloc(), eql(s.name, "ascii"), it.tcl9());
     } else if (try lookup(it, s.name)) |e| switch (e) {
         .table => |t| s.table = t,
         .escape, .utf16 => {},
     };
-    return s.table orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{s.name}), "unknown encoding \"{s}\"", .{s.name});
+    return s.table orelse it.failWord("TCL LOOKUP ENCODING", s.name, "unknown encoding \"{s}\"", .{s.name});
 }
 
 /// The encoding `name` for a channel. It is null for an encoding that
@@ -927,7 +973,7 @@ pub fn forChannel(it: *Interp, name: []const u8) Error!?Encoding {
     if (eql(name, "unicode") or eql(name, "utf-16") or eql(name, "utf-16le")) return .utf16;
     if (eql(name, "ascii")) {
         if (it.enc_tables.get(name)) |e| return e;
-        const e: Encoding = .{ .table = try latinTable(it.alloc(), true) };
+        const e: Encoding = .{ .table = try latinTable(it.alloc(), true, it.tcl9()) };
         try it.enc_tables.put(it.alloc(), "ascii", e);
         return e;
     }

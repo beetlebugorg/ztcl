@@ -684,3 +684,90 @@ test "file errors and permissions follow Tcl 9.1" {
     }
     try std.testing.expectEqualStrings("wrong # args: should be \"file tildeexpand path\"", try it.str(try it.eval("catch {file tildeexpand} m; set m")));
 }
+
+test "glob -directory with an empty name lists the current folder, as tclsh (#2599)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "globdira");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setHost(&it);
+    try it.setVar("dir", .{ .str = root });
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    // The empty -directory of tclsh names the current folder: without the
+    // repair the walk starts at "/" and finds nothing.
+    try std.testing.expectEqualStrings("a.txt", try it.str(try it.eval(
+        \\cd $dir
+        \\close [open a.txt w]
+        \\glob -nocomplain -directory {} *.txt
+    )));
+}
+
+test "a path with .. after a name that does not exist is not folded, as tclsh (#2599)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "dotdot");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setHost(&it);
+    try it.setVar("dir", .{ .str = root });
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    _ = try it.eval("cd $dir; close [open a.txt w]");
+    // `nope/..` is not `.`: the system resolves it, and `nope` is missing.
+    // Without the repair the path folds to `.` and both of these find it.
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("file exists nope/..")));
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("glob -nocomplain nope/../*.tcl")));
+}
+
+test "file nativename, file system, and glob of a hidden folder follow tclsh (#2599)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "names");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setHost(&it);
+    try it.setVar("dir", .{ .str = root });
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    _ = try it.eval("cd $dir; close [open a.txt w]; file mkdir sub");
+    // Tcl on POSIX gives one separator for a run of them.
+    try std.testing.expectEqualStrings("a/b", try it.str(try it.eval("file nativename a//b")));
+    // A path of the host has the file system `native`, with no second name.
+    try std.testing.expectEqualStrings("native", try it.str(try it.eval("file system a.txt")));
+    // A trailing slash drops `.` and `..` for a component with no dot,
+    // while the same pattern with no slash keeps them.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("glob -nocomplain -types hidden */")));
+    try std.testing.expectEqualStrings(". ..", try it.str(try it.eval("glob -nocomplain -types hidden *")));
+    try std.testing.expectEqualStrings("sub/", try it.str(try it.eval("glob -nocomplain -types d */")));
+}
+
+test "a dot after a name that is no folder fails, and cd keeps a plain path (#2599)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "dots");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setHost(&it);
+    try it.setVar("dir", .{ .str = root });
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    _ = try it.eval("cd $dir; set top [pwd]; close [open a.txt w]; file mkdir sub");
+    try std.testing.expectEqualStrings("0 0 0 1", try it.str(try it.eval("list [file exists nope/..] [file exists a.txt/..] [file exists a.txt/.] [file exists sub/../a.txt]")));
+    try std.testing.expectEqualStrings("1 1 1", try it.str(try it.eval("cd sub; cd ..; set r [expr {[pwd] eq $top}]; cd sub/../sub/.; lappend r [expr {[pwd] eq \"$top/sub\"}]; cd ..; lappend r [catch {cd nope/..}]")));
+    // The .hid folder: only a pattern with a dot at its start gives it.
+    _ = try it.eval("file mkdir .hid");
+    try std.testing.expectEqualStrings("{} .hid/", try it.str(try it.eval("list [glob -nocomplain -types hidden */] [glob -types hidden .h*/]")));
+    // The dot counts at the start of the last name, also after a folder.
+    _ = try it.eval("file mkdir sub/.k sub/d");
+    try std.testing.expectEqualStrings("sub/.k/ sub/.k/ sub/.k/ {sub/.k/ sub/d/} sub/d/", try it.str(try it.eval("lmap p {sub/.k/ sub/.k*/ */.k*/ sub/{.k,d}/ sub/*/} {lsort [glob $p]}")));
+}

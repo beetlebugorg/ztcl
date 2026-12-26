@@ -22,7 +22,7 @@ command binary {
     example {binary scan [binary format c3 {1 2 3}] c* l; set l} {1 2 3}
     example {binary encode base64 hello} aGVsbG8=
     example {binary decode hex 68656c6c6f} hello
-    error {binary bogus} {unknown or ambiguous subcommand "bogus": must be decode, encode, format, or scan} NONE
+    error {binary bogus} {unknown or ambiguous subcommand "bogus": must be decode, encode, format, or scan} {TCL LOOKUP SUBCOMMAND bogus}
     example {binary encode hex [binary f a2 x]} 7800 -note {A unique prefix of a subcommand is the subcommand.}
     error {binary} {wrong # args: should be "binary subcommand ?arg ...?"} {TCL WRONGARGS}
 
@@ -173,10 +173,10 @@ command binary {
         example {binary encode uuencode hello} "%:&5L;&\\\n"
         example {binary encode base64 [encoding convertto utf-8 é]} w6k=
         example {binary encode base64 ""} {}
-        error {binary encode bogus x} {unknown or ambiguous subcommand "bogus": must be base64, hex, or uuencode} NONE
-        error {binary encode hex -maxlen 2 x} {wrong # args: should be "binary encode hex data"} NONE
+        error {binary encode bogus x} {unknown subcommand "bogus": must be base64, hex, or uuencode} {TCL LOOKUP SUBCOMMAND bogus}
+        error {binary encode hex -maxlen 2 x} {wrong # args: should be "binary encode hex data"} {TCL WRONGARGS}
         error {binary encode base64} {wrong # args: should be "binary encode base64 ?-maxlen len? ?-wrapchar char? data"} {TCL WRONGARGS}
-        error {binary encode} {wrong # args: should be "binary encode|decode format ?-option value ...? data"} {TCL WRONGARGS}
+        error {binary encode} {wrong # args: should be "binary encode subcommand ?arg ...?"} {TCL WRONGARGS}
         option -maxlen {
             value LENGTH
             type {integer, 0 or more}
@@ -201,7 +201,7 @@ command binary {
             example {binary encode base64 -wrapchar "" -maxlen 4 hello} aGVsbG8=
             example {binary encode uuencode -wrapchar "" hello} "%:&5L;&\\"
             error {binary encode uuencode -wrapchar | hello} {invalid wrapchar; will defeat decoding} {TCL BINARY ENCODE WRAPCHAR}
-            error {binary encode base64 -bogus 1 x} {bad option "-bogus": must be -maxlen or -wrapchar} NONE
+            error {binary encode base64 -bogus 1 x} {bad option "-bogus": must be -maxlen or -wrapchar} {TCL LOOKUP INDEX option -bogus}
         }
     }
 
@@ -233,8 +233,8 @@ command binary {
         example {encoding convertfrom utf-8 [binary decode base64 w6k=]} é
         error {binary decode hex zz} {invalid hexadecimal digit "z" at position 0} {TCL BINARY DECODE INVALID} -tcl 8.6
         error {binary decode hex zz} {invalid hexadecimal digit "z" (U+00007A) at position 0} {TCL BINARY DECODE INVALID} -tcl 9.1
-        error {binary decode bogus x} {unknown or ambiguous subcommand "bogus": must be base64, hex, or uuencode} NONE
-        error {binary decode base64 -bogus 1 x} {bad option "-bogus": must be -strict} NONE
+        error {binary decode bogus x} {unknown subcommand "bogus": must be base64, hex, or uuencode} {TCL LOOKUP SUBCOMMAND bogus}
+        error {binary decode base64 -bogus x} {bad option "-bogus": must be -strict} {TCL LOOKUP INDEX option -bogus}
         option -strict {
             type flag
             summary {Makes white space and each character of no meaning an error.}

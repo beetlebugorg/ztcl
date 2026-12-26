@@ -1,0 +1,18 @@
+<!-- area: Compatibility -->
+- **Fix many results that differed from Tcl** (#2599), in error codes, options, and rare arguments:
+  - `return`, `try`, `info`, `trace`, and a read of a missing variable give the error codes and the texts of Tcl. `try` reads its clauses in order, so a `finally` that is not the last clause is an error.
+  - `lsearch` takes a prefix of an option, and `-bisect` with `-exact`, `-glob`, or `-regexp` is a plain search. `regexp` and `regsub` read `-start` before the pattern.
+  - `binary encode` and `binary decode` count their arguments before they read an option.
+  - A path such as `nope/..` or `a.txt/.` fails when the name before the dot is no folder. `glob` gives a link whose target is missing, and takes an empty `-directory`. `file nativename` and `file system` agree with Tcl.
+  - `exec` gives the error codes of Tcl, and a program of `exec` ends when it writes to a closed pipe. **`2>@1` must be the last word, as in Tcl:** `exec prog 2>@1 < file` is an error now, and `exec prog < file 2>@1` is right.
+  - The handler of `interp bgerror` gets the result and the line of the event. `interp cancel` on its own interpreter stops at the command itself. `interp` checks its count of words before the path.
+  - `info object` and `info class` count their words before they look for the object, and `info object methods` takes `-localprivate` and a prefix of an option. `oo::copy` and `oo::class new` give the errors of Tcl.
+  - `info level 0` in a coroutine shows the word as written. `namespace eval ::` has a level of its own. `info vars a::*` in a namespace looks only below that namespace.
+  - `fconfigure -blocking` takes `0`, `1`, and the boolean words, and no other number, and `-buffering` takes a prefix. `chan pop` and `close` call `drain` of a transform before `flush`. `seek` on a pipe says `invalid seek`.
+  - `format`, `string is`, `encoding convertfrom utf-8`, and the messages of a bad number agree with Tcl for an empty word, a NaN, a long text, and a byte that starts no character.
+  - A text from C with an overlong or too large UTF-8 sequence counts each byte of it as one character, as in Tcl 9.1.
+  - An ensemble finds a name of `-subcommands` in its own namespace and then in the global one, and `namespace import n::` imports nothing.
+  - `msgcat::mcset` keeps a translation such as `0x10` as it is, where it gave 16 before.
+  - `after cancel SCRIPT` takes the newest handler with that script, and `after info` gives the newest first. An `unset` of a variable that `variable` declared removes its name.
+  - `dict update` unsets the variable of a key that the dict has not, and `dict lappend` with no value keeps the value as it is. `array`, `foreach`, `lmap`, `lsearch`, `source`, and `binary` give the error codes of Tcl.
+  - With Tcl 8.6, the encodings agree with tclsh 8.6 for each byte and each character up to U+FFFF: at least 27 of the 85 encodings differed before, at the C1 controls, at 0x7F, and in `cp864`. Only `identity` still differs, for bytes that are no text.

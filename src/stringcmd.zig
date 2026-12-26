@@ -292,6 +292,20 @@ test "charCountTcl counts a stray byte as one character, as Tcl does" {
     try std.testing.expectEqual(@as(usize, 2), charCountTcl("\xff\xfe"));
 }
 
+test "rawStep reads an overlong or out-of-range lead as one byte, as Tcl 9.1" {
+    try std.testing.expectEqual(@as(usize, 1), rawStep("\xc0\x80", 0));
+    try std.testing.expectEqual(@as(usize, 1), rawStep("\xc0\x81", 0));
+    try std.testing.expectEqual(@as(usize, 1), rawStep("\xc1\xbf", 0));
+    try std.testing.expectEqual(@as(usize, 1), rawStep("\xe0\x80\x80", 0));
+    try std.testing.expectEqual(@as(usize, 1), rawStep("\xf0\x8f\xbf\xbf", 0));
+    try std.testing.expectEqual(@as(usize, 1), rawStep("\xf4\x90\x80\x80", 0));
+    try std.testing.expectEqual(@as(usize, 1), rawStep("\xf5\x80\x80\x80", 0));
+    try std.testing.expectEqual(@as(usize, 2), rawStep("\xc2\x80", 0));
+    try std.testing.expectEqual(@as(usize, 3), rawStep("\xed\xa1\x82", 0));
+    try std.testing.expectEqual(@as(usize, 4), rawStep("\xf0\x9f\x98\x80", 0));
+    try std.testing.expectEqual(@as(usize, 4), rawStep("\xf4\x8f\xbf\xbf", 0));
+}
+
 /// True once text from C has come into ztcl (`zside.fromModified`). Only
 /// such text can hold bytes that start no whole UTF-8 sequence (raw
 /// text): ztcl makes valid UTF-8. Before, the commands take the paths of
@@ -360,6 +374,21 @@ fn validText(s: []const u8) bool {
     return validRuns(s);
 }
 
+/// Whether the bytes C and D start an overlong sequence (C0 80 to C1 BF,
+/// E0 80 to E0 9F, F0 80 to F0 8F) or one that is too large (F4 90 and
+/// up). Each of its bytes is one character, as in Tcl 9.1 (string-14.23,
+/// utf-1.16). The zero character of C, C0 80, is a zero byte here before
+/// this (`zside.fromModified`); tclsh 8.6 counts it as one.
+fn shortLead(c: u8, d: u8) bool {
+    return switch (c) {
+        0xC0, 0xC1, 0xF5...0xF7 => true,
+        0xE0 => d < 0xA0,
+        0xF0 => d < 0x90,
+        0xF4 => d >= 0x90,
+        else => false,
+    };
+}
+
 fn validRuns(s: []const u8) bool {
     const lead = struct {
         inline fn need(b1: u8, b2: u8, b3: u8) bool {
@@ -392,6 +421,10 @@ fn validRuns(s: []const u8) bool {
                 // A byte of F8-FF is one character by both rules, but it is
                 // no lead byte: the walk of `charCountTcl` takes it.
                 if (@reduce(.Or, need != cont) or @reduce(.Or, a >= f8)) return false;
+                // Few texts have one of these bytes: only then each is looked at.
+                if (@reduce(.Or, (a & @as(V, @splat(0xFE))) == c0) or @reduce(.Or, a == e0) or @reduce(.Or, a >= f0)) {
+                    for (i..@min(i + n, s.len - 1)) |k| if (shortLead(s[k], s[k + 1])) return false;
+                }
                 if (i + n >= s.len) return !lead.at(s, s.len);
                 // The last window ends at the end, over some bytes again.
                 // It needs 3 bytes before it.
@@ -406,6 +439,7 @@ fn validRuns(s: []const u8) bool {
     }
     while (i < s.len) : (i += 1) {
         if (s[i] >= 0xF8) return false;
+        if (i + 1 < s.len and shortLead(s[i], s[i + 1])) return false;
         if (lead.at(s, i) != (s[i] & 0xC0 == 0x80)) return false;
     }
     // A lead byte at the end with its run past the end.
@@ -413,8 +447,8 @@ fn validRuns(s: []const u8) bool {
 }
 
 test "validText: whole runs only" {
-    const ok = [_][]const u8{ "", "abc", "h\xc3\xa9llo", "\xe2\x82\xac", "\xf0\x9f\x98\x80!", "\xc0\x80", "\xed\xa0\x80" };
-    const bad = [_][]const u8{ "\x80", "\xa0G", "a\xe2\x82", "\xc3", "\xc3\x80\x80", "\xe2\xc3\xa9", "\xe2\x82\xac\x80" };
+    const ok = [_][]const u8{ "", "abc", "h\xc3\xa9llo", "\xe2\x82\xac", "\xf0\x9f\x98\x80!", "\xed\xa0\x80" };
+    const bad = [_][]const u8{ "\x80", "\xa0G", "a\xe2\x82", "\xc3", "\xc3\x80\x80", "\xe2\xc3\xa9", "\xe2\x82\xac\x80", "\xc0\x80", "\xc1\xbf", "\xe0\x80\x80", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80" };
     for (ok) |t| try std.testing.expect(validText(t));
     for (bad) |t| try std.testing.expect(!validText(t));
     // Long text, past the vector loop, with a bad byte at each place.
@@ -446,12 +480,12 @@ fn rawText(it: *Interp, s: []const u8) bool {
     return !validText(s);
 }
 
-/// The byte count of the character at `i` of raw text, by the rule of
-/// `charCountTcl`: a whole sequence, else one byte.
+/// The byte count of the character at `i` of raw text: a whole sequence,
+/// else one byte.
 fn rawStep(s: []const u8, i: usize) usize {
     const c = s[i];
     const tail: usize = if (c < 0xC0) 0 else if (c < 0xE0) 1 else if (c < 0xF0) 2 else if (c < 0xF8) 3 else 0;
-    if (i + tail >= s.len) return 1;
+    if (tail == 0 or i + tail >= s.len or shortLead(c, s[i + 1])) return 1;
     for (s[i + 1 ..][0..tail]) |x| if (x & 0xC0 != 0x80) return 1;
     return 1 + tail;
 }
@@ -1070,7 +1104,8 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
             hits = 1;
             break;
         }
-        if (word.len > 0 and std.mem.startsWith(u8, c, word)) {
+        // An empty word is a prefix of every class, so it is ambiguous.
+        if (std.mem.startsWith(u8, c, word)) {
             class = c;
             hits += 1;
         }
@@ -1091,9 +1126,13 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
     var oi: usize = 1;
     while (oi < args.len - 1) : (oi += 1) {
         const o = try it.str(args[oi]);
-        if (o.len >= 2 and std.mem.startsWith(u8, "-strict", o)) {
+        const strict_p = std.mem.startsWith(u8, "-strict", o);
+        const fail_p = std.mem.startsWith(u8, "-failindex", o);
+        if (strict_p and fail_p) {
+            return it.failWord("TCL LOOKUP INDEX option", o, "ambiguous option \"{s}\": must be -strict or -failindex", .{o});
+        } else if (strict_p) {
             strict = true;
-        } else if (o.len >= 2 and std.mem.startsWith(u8, "-failindex", o)) {
+        } else if (fail_p) {
             if (oi + 2 >= args.len) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"string is {s} ?-strict? ?-failindex var? str\"", .{cl});
             oi += 1;
             fail_var = args[oi];
@@ -1202,7 +1241,7 @@ fn listFaultStart(s: []const u8) usize {
 /// True when `s` is a boolean word of the class. Tcl accepts a unique
 /// prefix of the words, in any case.
 fn boolWordOf(s: []const u8, class: []const u8) bool {
-    const b = if (eql(s, "0") or eql(s, "1")) s[0] == '1' else scalar.boolWord(s) orelse return false;
+    const b = scalar.booleanWord(s) orelse return false;
     if (eql(class, "boolean")) return true;
     return b == eql(class, "true");
 }

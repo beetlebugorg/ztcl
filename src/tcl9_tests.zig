@@ -515,3 +515,12 @@ test "string first, last, and range give the error of a bad index (ztcl#2599)" {
         .{ "catch {string range abc end+2 x} m; set m", "", "" },
     });
 }
+
+test "info level 0 of a coroutine shows the word as written (ztcl#2599)" {
+    try check(0, &.{
+        .{ "proc g {} {info level 0}; coroutine c g", "g", "g" },
+        .{ "namespace eval ns {proc h {} {info level 0}}; coroutine c ns::h", "ns::h", "ns::h" },
+        .{ "namespace eval ns {proc h {} {info level 0}; coroutine c h}", "h", "h" },
+        .{ "namespace eval ns {proc h {} {info level 0}}; coroutine c ::ns::h", "::ns::h", "::ns::h" },
+    });
+}

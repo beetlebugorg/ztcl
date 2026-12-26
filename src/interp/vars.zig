@@ -193,7 +193,7 @@ pub fn findVarIn(it: *Interp, comptime keep: bool, frame: *Frame, name_in: []con
         // A frame of `namespace eval`: the variable of the namespace,
         // then, in Tcl 8.6, the global variable.
         // The global namespace has the plain name.
-        const full = try std.mem.concat(it.alloc(), u8, &.{ space, "::", name });
+        const full = if (space.len == 0) name else try std.mem.concat(it.alloc(), u8, &.{ space, "::", name });
         var target = it.liveGlobal(keep, full);
         if (target == null and !it.tcl9()) target = it.liveGlobal(keep, name);
         if (target == null and !create) return null;
@@ -375,6 +375,15 @@ pub fn readRef(it: *Interp, r: *const VarRef) Error!Value {
         .arr => return it.readFail(.read, r.name, "can't read \"{s}\": variable is array", .{r.name}),
         .traced => return trace.read(it, c, r.name, null),
         .elem => |e| return it.readElemLink(e, r.name),
+        // A cell with no value is a variable that `variable` declared, or
+        // one that a link names: Tcl found it, so the read gives TCL READ
+        // VARNAME (as in tclsh: `namespace eval n {variable v}; set n::v`).
+        // A cell that an `unset` left behind is not found: a lookup.
+        .undef => {
+            if (it.declared.contains(try it.qualify(r.name)) or it.linked(c)) {
+                return it.readFail(.read, r.name, "can't read \"{s}\": no such variable", .{r.name});
+            }
+        },
         else => {},
     };
     return it.readFail(.lookup, r.name, "can't read \"{s}\": no such variable", .{r.name});
@@ -496,7 +505,7 @@ pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
         return it.failWords(&.{ "TCL", "WRITE", "VARNAME" }, "can't set \"{s}\": upvar refers to {s}", .{ full, what });
     }
     if (cell.v == .elem) {
-        if (idx != null) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full});
+        if (idx != null) return it.readFail(.lookup_elem, name, "can't set \"{s}\": variable isn't array", .{full});
         return it.writeElemLink(cell.v.elem, v, name);
     }
     if (idx) |i| {
@@ -506,7 +515,7 @@ pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
                 cell.v = .{ .arr = m };
             },
             .arr => {},
-            else => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full}),
+            else => return it.readFail(.lookup_elem, name, "can't set \"{s}\": variable isn't array", .{full}),
         }
         return I.setElem(cell.v.arr, it.alloc(), i, v);
     }

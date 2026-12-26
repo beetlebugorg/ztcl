@@ -83,7 +83,7 @@ pub fn failInt(it: *Interp, v: Value) Error {
     if (v != .double and @import("../bigint.zig").isIntegerText(try it.str(v)))
         return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
     const code = if (v == .double) "TCL VALUE INTEGER" else "TCL VALUE NUMBER";
-    return it.failCode(code, "expected integer but got {s}", .{try it.gotText(v)});
+    return it.failCode(code, "expected integer but got {s}", .{try gotTextNumber(it, v)});
 }
 
 /// `failCode` with an `-errorcode` of the words of `code`, as a list,
@@ -101,12 +101,15 @@ pub fn failWords(it: *Interp, code: []const []const u8, comptime fmt: []const u8
 /// of Tcl. Tcl gives `TCL READ VARNAME` for a variable that it found,
 /// and a local variable of a proc is always found. A lookup that
 /// finds no variable gives `TCL LOOKUP VARNAME NAME`, with no NAME
-/// for a local name of a proc.
+/// for a local name of a proc. The names `errorCode` and `errorInfo`,
+/// plain or with a leading `::`, are always found (Tcl 8.6 and 9.1).
 pub fn readFail(it: *Interp, kind: ReadFail, name: []const u8, comptime fmt: []const u8, args: anytype) Error {
     const a = it.alloc();
     const local = it.frame != &it.global and it.frame.ns == null and std.mem.indexOf(u8, name, "::") == null;
+    const bare = if (std.mem.startsWith(u8, name, "::")) name[2..] else name;
+    const special = kind == .lookup and (std.mem.eql(u8, bare, "errorCode") or std.mem.eql(u8, bare, "errorInfo"));
     it.result = .{ .str = try std.fmt.allocPrint(a, fmt, args) };
-    const read = kind == .read or (kind == .lookup and local);
+    const read = kind == .read or (kind == .lookup and (local or special));
     if (read) {
         it.err.code = .{ .str = "TCL READ VARNAME" };
     } else if (local) {
@@ -124,6 +127,10 @@ pub fn readFail(it: *Interp, kind: ReadFail, name: []const u8, comptime fmt: []c
 /// valid list text with white space inside it. Other text keeps its
 /// quotes.
 pub fn gotText(it: *Interp, v: Value) Allocator.Error![]const u8 {
+    return gotTextCut(it, v, null);
+}
+
+fn gotTextCut(it: *Interp, v: Value, cut: ?usize) Allocator.Error![]const u8 {
     if (it.tcl9()) {
         if (v == .list) {
             if (v.list.items().len != 1) return "a list";
@@ -136,7 +143,21 @@ pub fn gotText(it: *Interp, v: Value) Allocator.Error![]const u8 {
             if (items.len == 1 and std.mem.indexOfAny(u8, std.mem.trim(u8, v.str, " \t\n\r\x0b\x0c"), " \t\n\r\x0b\x0c") != null) return "a list";
         }
     }
-    return std.fmt.allocPrint(it.alloc(), "\"{s}\"", .{try it.str(v)});
+    var s = try it.str(v);
+    if (cut) |max| if (s.len > max) {
+        var n = max;
+        while (n > 0 and (s[n] & 0xC0) == 0x80) n -= 1;
+        s = s[0..n];
+    };
+    return std.fmt.allocPrint(it.alloc(), "\"{s}\"", .{s});
+}
+
+/// The value in quotes for a message of a number parser. Tcl shows at
+/// most 50 bytes of it, and stops at a character boundary: `format %d`
+/// of 60 a shows 50, of 60 é shows 25, of 60 中 shows 16. The messages of
+/// the C-int reader (`cInt`) do not cut, and use `gotText`.
+pub fn gotTextNumber(it: *Interp, v: Value) Allocator.Error![]const u8 {
+    return gotTextCut(it, v, 50);
 }
 
 pub fn wrongArgs(it: *Interp, comptime usage: []const u8) Error {

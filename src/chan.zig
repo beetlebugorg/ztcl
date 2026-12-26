@@ -32,6 +32,7 @@ pub const Error = interp.Error;
 const sys = @import("sys.zig");
 const chanlimit = @import("chanlimit.zig");
 const serial = @import("serial.zig");
+const scalar = @import("scalar.zig");
 const builtin = @import("builtin");
 const proc_ok = proc_mod.supported;
 const ProcTree = if (proc_ok) proc_mod.Tree else struct {};
@@ -835,6 +836,13 @@ fn virtualStd(it: *Interp, name: []const u8) bool {
     return b != 0 and it.chans.table.get(name) == null and it.chans.std_closed & b == 0;
 }
 
+/// The error of `interp share` for a channel that `src` does not have.
+pub fn needChan(it: *Interp, src: *Interp, name: []const u8) Error!void {
+    const b = stdBit(name);
+    if (src.chans.table.contains(name) or (b != 0 and src.chans.std_closed & b == 0)) return;
+    return it.fail("can not find channel named \"{s}\"", .{name});
+}
+
 /// `interp share` and `interp transfer` of a channel: the interp `dst`
 /// gets the channel `name` of `src`. With `move`, `src` loses it. A
 /// standard channel that `src` has no entry for is only a bit.
@@ -1284,9 +1292,9 @@ fn setEncoding(it: *Interp, c: *Channel, e: []const u8) Error!void {
     if (eql(e, "binary") or eql(e, "iso8859-1") or e.len == 0) {
         bin = true;
     } else if (enc.hidden(it, e)) {
-        return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENCODING {s}", .{e}), "unknown encoding \"{s}\"", .{e});
+        return it.failWord("TCL LOOKUP ENCODING", e, "unknown encoding \"{s}\"", .{e});
     } else if (!eql(e, "utf-8") and !eql(e, "identity")) {
-        table = (try enc.forChannel(it, e)) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENCODING {s}", .{e}), "unknown encoding \"{s}\"", .{e});
+        table = (try enc.forChannel(it, e)) orelse return it.failWord("TCL LOOKUP ENCODING", e, "unknown encoding \"{s}\"", .{e});
     }
     try endEncoding(it, c);
     c.binary = bin;
@@ -2763,8 +2771,11 @@ pub fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return Value.empty;
     }
     if (c.mem) return memSeek(it, c, off, whence);
-    // A pipe has no place to seek to.
-    if (c.kind == .pipe) return badSeek(it, c);
+    // A pipe has no place to seek to, and a socket neither: tclsh says
+    // "invalid seek" for `chan pipe`, and "invalid argument" for a socket
+    // and for the programs of `open |` (io-34.8).
+    if (c.kind == .pipe and c.pids.len == 0 and c.wfd < 0) return it.failCode("POSIX ESPIPE {invalid seek}", "error during seek on \"{s}\": invalid seek", .{c.name});
+    if (c.kind == .pipe or c.kind == .socket or c.kind == .server) return badSeek(it, c);
     const to = std.math.add(i64, off, adjust) catch return badSeek(it, c);
     try flushOut(it, c);
     try xform_mod.clearAll(it, c);
@@ -2981,7 +2992,7 @@ pub fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const o = try full(it, opts[i], if (it.tcl9() and is_sock) &.{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-profile", "-keepalive", "-nodelay" } else if (it.tcl9()) &.{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-profile" } else names[0..6]);
         const v = opts[i + 1];
         if (eql(o, "-blocking")) {
-            const b = try @import("expr.zig").truthy(it, v);
+            const b = try getBoolean(it, v);
             if (c.drv) |d| {
                 try d.vt.blocking(d, it, b);
                 c.blocking = b;
@@ -3000,8 +3011,20 @@ pub fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
         } else if (eql(o, "-buffering")) {
             const b = try it.str(v);
-            if (!eql(b, "full") and !eql(b, "line") and !eql(b, "none")) return it.fail("bad value for -buffering: must be one of full, line, or none", .{});
-            c.buffering = try a.dupe(u8, b);
+            // Tcl takes a unique prefix of full, line, or none.
+            const canon: ?[]const u8 = blk: {
+                var hit: ?[]const u8 = null;
+                for ([_][]const u8{ "full", "line", "none" }) |nm| {
+                    if (eql(nm, b)) break :blk nm;
+                    if (b.len >= 1 and std.mem.startsWith(u8, nm, b)) {
+                        if (hit != null) break :blk null;
+                        hit = nm;
+                    }
+                }
+                break :blk hit;
+            };
+            const bf = canon orelse return it.fail("bad value for -buffering: must be one of full, line, or none", .{});
+            c.buffering = try a.dupe(u8, bf);
         } else if (eql(o, "-buffersize")) {
             c.buffersize = std.math.clamp(try it.int86(v), 1, 1 << 20);
         } else if (eql(o, "-encoding")) {
@@ -3092,6 +3115,15 @@ pub fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return Value.empty;
 }
 
+/// The strict boolean of `-blocking`, as in tclsh: the words `0` and
+/// `1`, or a boolean word, or a unique prefix of one. A number such as
+/// `2`, `0x1`, or `1.0` is no boolean.
+fn getBoolean(it: *Interp, v: Value) Error!bool {
+    const s = try it.str(v);
+    return scalar.booleanWord(s) orelse
+        it.failCode("TCL VALUE BOOLEAN", "expected boolean value but got {s}", .{try it.gotText(v)});
+}
+
 /// Sets the blocking mode of a channel that has no reflected driver: of
 /// its layer and of its descriptors.
 pub fn applyBlocking(c: *Channel, b: bool) void {
@@ -3117,8 +3149,10 @@ pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     var e_name: []const u8 = "utf-8";
     if (argv.len == 4) {
         const o = try it.str(argv[1]);
-        if (!eql(o, "-encoding")) return it.fail("bad option \"{s}\": must be -encoding", .{o});
+        if (!eql(o, "-encoding")) return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encoding", .{o});
         e_name = try it.str(argv[2]);
+        // An empty name is the binary encoding, as in tclsh.
+        if (e_name.len == 0) e_name = "binary";
     }
     const path = try it.str(argv[argv.len - 1]);
     if (try vfs.gate(it, path, .channels, "couldn't read file")) |h| return sourceText(it, argv, path, try sourceDecode(it, e_name, try vfs.read(it, h, "couldn't read file", path)));
@@ -3158,7 +3192,7 @@ fn sourceBytes(it: *Interp, name: []const u8, raw: []const u8) Error![]const u8 
         for (raw) |b| try value.appendCodepoint(a, &out, b);
         return out.items;
     }
-    const e = (try enc.forChannel(it, name)) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
+    const e = (try enc.forChannel(it, name)) orelse return it.failWord("TCL LOOKUP ENCODING", name, "unknown encoding \"{s}\"", .{name});
     var st: enc.State = .{};
     _ = try enc.toUtf(it, e, &st, raw, true, std.math.maxInt(usize), &out);
     return out.items;

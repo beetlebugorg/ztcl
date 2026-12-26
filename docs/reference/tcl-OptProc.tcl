@@ -216,7 +216,7 @@ command tcl::OptProc {
             tcl::OptProc h {{-q}} {tcl::OptProcArgGiven -q}
             list [h] [h -q]
         } {0 1}
-        error {tcl::OptProcArgGiven -q} {bad level "0"} NONE -note {Outside a proc, the command has no call to read.}
+        error {tcl::OptProcArgGiven -q} {bad level "0"} {TCL LOOKUP STACK_LEVEL 0} -note {Outside a proc, the command has no call to read.}
         error {tcl::OptProcArgGiven} {wrong # args: should be "tcl::OptProcArgGiven argname"} {TCL WRONGARGS}
     }
 }

@@ -124,3 +124,15 @@ test {binary takes a unique prefix of a subcommand/6} {binary {}} -error {unknow
 
 # A NaN with a payload shows it in hex with no quiet bit (binary-64.2).
 test {a NaN shows its payload} {lmap w {0x7ff0123456789aBc 0xfff0000000000001 0x7ff8000000000000 0xfff8000000000000 0x7ff8000000000001} {binary scan [binary format w $w] q d; set d}} {NaN(123456789abc) -NaN(1) NaN -NaN NaN(1)}
+
+# Tcl counts the arguments before it reads an option: encode takes
+# option/value pairs before one data argument, so its count is odd, and
+# decode takes one flag at most before the data.
+test {binary counts its arguments before the options/1} {binary encode base64 -foo bar} -error {wrong # args: should be "binary encode base64 ?-maxlen len? ?-wrapchar char? data"}
+test {binary counts its arguments before the options/2} {binary encode base64 -foo bar x} -error {bad option "-foo": must be -maxlen or -wrapchar}
+test {binary counts its arguments before the options/3} {binary encode base64 -maxlen} LW1heGxlbg==
+test {binary counts its arguments before the options/4} {binary encode base64 -maxlen 76} -error {wrong # args: should be "binary encode base64 ?-maxlen len? ?-wrapchar char? data"}
+test {binary counts its arguments before the options/5} {binary encode hex x y} -error {wrong # args: should be "binary encode hex data"}
+test {binary counts its arguments before the options/6} {binary decode base64 -strict x y} -error {wrong # args: should be "binary decode base64 ?options? data"}
+test {binary counts its arguments before the options/7} {string length [binary decode base64 -foo]} 2
+test {binary counts its arguments before the options/8} {binary decode base64 -strict -strict x} -error {wrong # args: should be "binary decode base64 ?options? data"}

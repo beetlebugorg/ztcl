@@ -336,12 +336,19 @@ fn Within(comptime F: type) type {
 /// code that is not `ok`.
 pub fn background(x: *Interp, c: cmds.Caught) Error!void {
     const s = try state(x);
+    const a = x.alloc();
     const t = try s.a.create(Timer);
-    const opts = try x.str(try c.options(x));
+    var opt = try c.options(x);
+    // The options of a code that is no error have no trace of their own.
+    // The handler gets the result and the line of the event, as in Tcl.
+    const has_info = (try x.str(c.error_info)).len > 0;
+    if (c.code != 1 and has_info) {
+        opt = try value.newList(a, try std.mem.concat(a, Value, &.{ try x.list(opt), &.{ .{ .str = "-errorinfo" }, c.error_info } }));
+    }
     t.* = .{ .id = 0, .it = x, .script = "", .idle = true, .bg = .{
         .msg = try s.a.dupe(u8, try x.str(c.res)),
-        .opts = try s.a.dupe(u8, opts),
-        .info = try s.a.dupe(u8, if (c.code == 1) try x.str(c.error_info) else try x.str(c.res)),
+        .opts = try s.a.dupe(u8, try x.str(opt)),
+        .info = try s.a.dupe(u8, try x.str(c.error_info)),
         .ecode = try s.a.dupe(u8, try x.str(c.error_code)),
         .code = c.code,
     } };
@@ -361,8 +368,10 @@ fn runTimer(cur: *Interp, t: *Timer) Error!void {
 
 fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!void {
     var c = (try runGlobalOf(cur, x, text, held, false)) orelse return;
-    if (c.code == 1) c.error_info = .{ .str = try std.fmt.allocPrint(x.alloc(), "{s}\n    (\"after\" script)", .{try x.str(c.error_info)}) };
-    if (c.code != 0) try background(x, c);
+    if (c.code == 0) return;
+    const text0 = try x.str(if (c.code == 1) c.error_info else c.res);
+    c.error_info = .{ .str = try std.fmt.allocPrint(x.alloc(), "{s}\n    (\"after\" script)", .{text0}) };
+    try background(x, c);
 }
 
 /// The message of a background error with no handler goes to stderr, as
@@ -416,6 +425,17 @@ fn report(cur: *Interp, s: *State, x: *Interp, b: BgError) Error!void {
     }
     const h = x.bg_handler orelse "::tcl::Bgerror";
     const text = try std.fmt.allocPrint(a, "{s} {s}", .{ h, try quoted(x, &.{ b.msg, b.opts }) });
+    // The handler finds the trace in the global variables too.
+    const frame = x.frame;
+    const ns = x.ns;
+    x.frame = &x.global;
+    x.setNs("");
+    // An event with no trace leaves the old one there.
+    const set: Error!void = if (b.info.len > 0) x.setVar("errorInfo", .{ .str = b.info }) else {};
+    const set2 = x.setVar("errorCode", .{ .str = b.ecode });
+    x.frame = frame;
+    x.setNs(ns);
+    for ([_]Error!void{ set, set2 }) |r| r catch |e| if (e == error.OutOfMemory) return e;
     const c = (try runGlobal(cur, x, text)) orelse return;
     if (c.code == 3) dropBackground(s, x);
     if (c.code == 1) errOut(x, try std.fmt.allocPrint(a, "{s}\n", .{try x.str(c.res)}));
@@ -453,7 +473,13 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         4 => msg = "invoked \"continue\" outside of a loop",
         else => msg = try std.fmt.allocPrint(a, "command returned bad code: {d}", .{code}),
     }
-    const info = (try option(it, pairs, "-errorinfo")) orelse Value{ .str = msg };
+    const given_info = try option(it, pairs, "-errorinfo");
+    var info = given_info orelse Value{ .str = msg };
+    // For a code that is no error, the message stands before the trace,
+    // with nothing between them, as in tclsh.
+    if (given_info) |v| if (code != 1) {
+        info = .{ .str = try std.mem.concat(a, u8, &.{ msg, try it.str(v) }) };
+    };
     const ecode = (try option(it, pairs, "-errorcode")) orelse Value{ .str = "NONE" };
     const frame = it.frame;
     const ns = it.ns;
@@ -926,12 +952,13 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// `after cancel` and `timer cancel`. Only `after cancel` matches a
-/// script, and it matches first, as in Tcl (tclTimer.c, TimerCancelDo).
+/// script, and it matches the newest, as in tclsh 8.6.16: Tcl keeps one
+/// list of handlers, newest first, and takes the first match.
 fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
     var hit: ?*Timer = null;
     if (by_script) inline for (.{ &s.timers, &s.idles }) |l| {
         for (l.items) |t| {
-            if (hit == null and t.it == it and t.bg == null and t.step == null and eql(t.script, text)) hit = t;
+            if (t.it == it and t.bg == null and t.step == null and eql(t.script, text) and (hit == null or t.id > hit.?.id)) hit = t;
         }
     };
     if (hit == null) hit = findById(s, it, text);
@@ -943,15 +970,18 @@ fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
 fn timerInfo(it: *Interp, s: *State, argv: []const Value, is_after: bool) Error!Value {
     const a = it.alloc();
     if (argv.len == 2) {
-        var out: std.ArrayList(Value) = .empty;
-        inline for (.{ &s.idles, &s.timers }) |l| {
-            var k = l.items.len;
-            while (k > 0) {
-                k -= 1;
-                const t = l.items[k];
-                if (t.it == it and t.bg == null and t.step == null) try out.append(a, .{ .str = try idText(a, t.id) });
+        // tclsh 8.6.16 keeps one list of handlers, newest first, and `info`
+        // gives their ids in that order. ztcl holds the timers and the
+        // idles apart, so join them and order by id.
+        var ids: std.ArrayList(u64) = .empty;
+        inline for (.{ &s.timers, &s.idles }) |l| {
+            for (l.items) |t| {
+                if (t.it == it and t.bg == null and t.step == null) try ids.append(a, t.id);
             }
         }
+        std.mem.sort(u64, ids.items, {}, std.sort.desc(u64));
+        var out: std.ArrayList(Value) = .empty;
+        for (ids.items) |id| try out.append(a, .{ .str = try idText(a, id) });
         return value.wrapList(a, out.items);
     }
     const id = try it.str(argv[2]);

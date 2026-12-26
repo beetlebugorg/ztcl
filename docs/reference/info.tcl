@@ -244,8 +244,8 @@ command info {
         example {proc f {a {b 2} args} {}; info args f} {a b args}
         example {proc f {} {}; info args f} {}
         example {namespace eval ns {proc q {a} {}}; info args ns::q} a
-        error {info args nope} {"nope" isn't a procedure} NONE
-        error {info args set} {"set" isn't a procedure} NONE
+        error {info args nope} {"nope" isn't a procedure} {TCL LOOKUP PROCEDURE nope}
+        error {info args set} {"set" isn't a procedure} {TCL LOOKUP PROCEDURE set}
         error {info args} {wrong # args: should be "info args procname"} NONE
     }
 
@@ -260,7 +260,7 @@ command info {
             summary {The proc.}
         }
         example {proc f {a} {return $a}; info body f} {return $a}
-        error {info body nope} {"nope" isn't a procedure} NONE
+        error {info body nope} {"nope" isn't a procedure} {TCL LOOKUP PROCEDURE nope}
         error {info body} {wrong # args: should be "info body procname"} NONE
     }
 
@@ -285,7 +285,7 @@ command info {
         example {proc f {a {b 2}} {}; list [info default f b v] $v} {1 2}
         example {proc f {a {b 2}} {}; list [info default f a v] $v} {0 {}}
         error {proc f {a} {}; info default f zz v} {procedure "f" doesn't have an argument "zz"} NONE
-        error {info default set a v} {"set" isn't a procedure} NONE
+        error {info default set a v} {"set" isn't a procedure} {TCL LOOKUP PROCEDURE set}
         error {info default f} {wrong # args: should be "info default procname arg varname"} {TCL WRONGARGS}
     }
 
@@ -309,8 +309,8 @@ command info {
         example {proc f {} {info level}; proc g {} {f}; g} 2
         example {proc f {} {info level -1}; proc g {x} {f}; g 7} {g 7}
         example {proc f {} {info level 1}; proc g {x} {f}; g 7} {g 7}
-        error {info level 1} {bad level "1"} NONE
-        error {info level 0} {bad level "0"} NONE
+        error {info level 1} {bad level "1"} {TCL LOOKUP STACK_LEVEL 1}
+        error {info level 0} {bad level "0"} {TCL LOOKUP STACK_LEVEL 0}
         error {info level a} {expected integer but got "a"} {TCL VALUE NUMBER} -tcl 9.1
         error {info level a} {expected integer but got "a"} {TCL VALUE INTEGER} -tcl 8.6
         error {info level 1 2} {wrong # args: should be "info level ?number?"} {TCL WRONGARGS}

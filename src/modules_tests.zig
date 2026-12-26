@@ -255,6 +255,74 @@ test "msgcat: package require with the small package, and the locale of the envi
     try std.testing.expectEqualStrings("Bonjour {3 files}", try it.str(try it.eval("list [msgcat::mc Hello] [msgcat::mc Files 3]")));
 }
 
+test "msgcat: mcset keeps a numeric translation as a string" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    // A translation is a string, and is not read as a number: as in tclsh,
+    // `mcset en abc 0x10` gives `0x10` and not `16`.
+    try std.testing.expectEqualStrings("0x10 012 1.50 1e3 0b101", try it.str(try it.eval(
+        "list [msgcat::mcset en abc 0x10] [msgcat::mcset en b 012] [msgcat::mcset en c 1.50] [msgcat::mcset en d 1e3] [msgcat::mcset en e 0b101]",
+    )));
+    try std.testing.expectEqualStrings("0x10", try it.str(try it.eval("msgcat::mclocale en; msgcat::mc abc")));
+}
+
+test "msgcat: mcset and mcflset too many words give the variadic wrong # args" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    // As the docs promise, and as the arity error of the same command: the
+    // variadic form, with TCL WRONGARGS.
+    try std.testing.expectEqualStrings(
+        "1 {wrong # args: should be \"msgcat::mcset locale src ?dest?\"} {TCL WRONGARGS}",
+        try it.str(try it.eval("list [catch {msgcat::mcset fr a b c} m o] $m [dict get $o -errorcode]")),
+    );
+    try std.testing.expectEqualStrings(
+        "1 {wrong # args: should be \"msgcat::mcflset src ?dest?\"} {TCL WRONGARGS}",
+        try it.str(try it.eval("list [catch {msgcat::mcflset a b c} m o] $m [dict get $o -errorcode]")),
+    );
+}
+
+test "msgcat: mcpackageconfig reads the option before the subcommand" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    // With a bad subcommand and a bad option, the option is named first: as in tclsh.
+    try std.testing.expectEqualStrings(
+        "1 {bad option \"badopt\": must be mcfolder, loadcmd, changecmd, or unknowncmd} NONE",
+        try it.str(try it.eval("namespace eval ::msgcat {list [catch {mcpackageconfig badsub badopt val} m o] $m [dict get $o -errorcode]}")),
+    );
+    // The two cases of the docs stay.
+    try std.testing.expectEqualStrings(
+        "1 {bad option \"bogus\": must be mcfolder, loadcmd, changecmd, or unknowncmd} NONE",
+        try it.str(try it.eval("namespace eval ::msgcat {list [catch {mcpackageconfig set bogus 1} m o] $m [dict get $o -errorcode]}")),
+    );
+    try std.testing.expectEqualStrings(
+        "1 {unknown subcommand \"bogus\": must be get, isset, set, or unset} NONE",
+        try it.str(try it.eval("namespace eval ::msgcat {list [catch {mcpackageconfig bogus mcfolder} m o] $m [dict get $o -errorcode]}")),
+    );
+}
+
+test "msgcat: mcpackageconfig wrong # args names the call as in tclsh" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    // A `set` with no value, and a `get`/`isset`/`unset` with a value: the
+    // text is the call up to the option, with ` value` for the last three.
+    try std.testing.expectEqualStrings(
+        "1 {wrong # args: should be \"mcpackageconfig set mcfolder\"} NONE",
+        try it.str(try it.eval("namespace eval ::msgcat {list [catch {mcpackageconfig set mcfolder} m o] $m [dict get $o -errorcode]}")),
+    );
+    try std.testing.expectEqualStrings(
+        "1 {wrong # args: should be \"msgcat::mcpackageconfig isset mcfolder value\"} NONE",
+        try it.str(try it.eval("list [catch {msgcat::mcpackageconfig isset mcfolder x} m o] $m [dict get $o -errorcode]")),
+    );
+}
+
 test "msgcat: with no clock there is no package, with the small and the full package" {
     inline for (.{ 0, @backingInt(tcl.interp.Capability.package) }) |more| {
         var it: tcl.Interp = undefined;

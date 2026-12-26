@@ -25,6 +25,21 @@ const eql = cmds.eql;
 const globSteps = cmds.globSteps;
 const chargeEntries = cmds.chargeEntries;
 
+/// The options of `lsearch`, in the order of the message of tclsh. A
+/// unique prefix names an option, as in Tcl.
+const lsearch_options = [_][]const u8{ "-all", "-ascii", "-bisect", "-decreasing", "-dictionary", "-exact", "-glob", "-increasing", "-index", "-inline", "-integer", "-nocase", "-not", "-real", "-regexp", "-sorted", "-start", "-subindices" };
+const lsearch_options9 = [_][]const u8{ "-all", "-ascii", "-bisect", "-decreasing", "-dictionary", "-exact", "-glob", "-increasing", "-index", "-inline", "-integer", "-nocase", "-not", "-real", "-regexp", "-sorted", "-start", "-stride", "-subindices" };
+
+/// The error of an option of `lsearch` that names no option or more than
+/// one.
+fn lsearchBadOption(it: *Interp, s: []const u8, what: []const u8) Error {
+    const names: []const []const u8 = if (it.tcl9()) &lsearch_options9 else &lsearch_options;
+    var w: std.ArrayList(u8) = .empty;
+    try w.print(it.alloc(), "{s} option \"{s}\": must be ", .{ what, s });
+    try scalar.appendNames(it.alloc(), &w, names, "");
+    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "{s}", .{w.items});
+}
+
 pub fn cmdList(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.newList(it.alloc(), argv[1..]);
 }
@@ -341,61 +356,67 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var oi: usize = 1;
     while (oi < last) : (oi += 1) {
         const s = try it.str(argv[oi]);
-        if (eql(s, "-exact")) {
+        // tclsh takes a unique prefix of an option name, and says
+        // "ambiguous" for a prefix of more than one.
+        const names: []const []const u8 = if (it.tcl9()) &lsearch_options9 else &lsearch_options;
+        const name: []const u8 = switch (scalar.pick(names, s, false)) {
+            .found => |k| names[k],
+            .bad => return lsearchBadOption(it, s, "bad"),
+            .ambiguous => return lsearchBadOption(it, s, "ambiguous"),
+        };
+        if (eql(name, "-exact")) {
             match = .exact;
-        } else if (eql(s, "-glob")) {
+        } else if (eql(name, "-glob")) {
             match = .glob;
-        } else if (eql(s, "-regexp")) {
+        } else if (eql(name, "-regexp")) {
             match = .regexp;
-        } else if (eql(s, "-sorted")) {
+        } else if (eql(name, "-sorted")) {
             match = .sorted;
-        } else if (eql(s, "-bisect")) {
+        } else if (eql(name, "-bisect")) {
             match = .sorted;
             bisect = true;
-        } else if (eql(s, "-integer")) {
+        } else if (eql(name, "-integer")) {
             kind = .integer;
-        } else if (eql(s, "-real")) {
+        } else if (eql(name, "-real")) {
             kind = .real;
-        } else if (eql(s, "-ascii")) {
+        } else if (eql(name, "-ascii")) {
             kind = .ascii;
-        } else if (eql(s, "-dictionary")) {
+        } else if (eql(name, "-dictionary")) {
             kind = .dictionary;
-        } else if (eql(s, "-nocase")) {
+        } else if (eql(name, "-nocase")) {
             nocase = true;
-        } else if (eql(s, "-increasing")) {
+        } else if (eql(name, "-increasing")) {
             desc = false;
-        } else if (eql(s, "-decreasing")) {
+        } else if (eql(name, "-decreasing")) {
             desc = true;
-        } else if (eql(s, "-all")) {
+        } else if (eql(name, "-all")) {
             all = true;
-        } else if (eql(s, "-inline")) {
+        } else if (eql(name, "-inline")) {
             inl = true;
-        } else if (eql(s, "-not")) {
+        } else if (eql(name, "-not")) {
             not = true;
-        } else if (eql(s, "-subindices")) {
+        } else if (eql(name, "-subindices")) {
             subindices = true;
-        } else if (eql(s, "-start")) {
-            if (oi + 1 >= last) return it.fail("missing starting index", .{});
+        } else if (eql(name, "-start")) {
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "missing starting index", .{});
             oi += 1;
             start_v = argv[oi];
-        } else if (eql(s, "-index")) {
-            if (oi + 1 >= last) return it.fail("\"-index\" option must be followed by list index", .{});
+        } else if (eql(name, "-index")) {
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-index\" option must be followed by list index", .{});
             oi += 1;
             const p = try it.list(argv[oi]);
             try checkSelect(it, p);
             // An empty list of indexes is no -index, as in Tcl.
             path = if (p.len > 0) p else null;
-        } else if (it.tcl9() and eql(s, "-stride")) {
-            if (oi + 1 >= last) return it.fail("\"-stride\" option must be followed by stride length", .{});
+        } else if (eql(name, "-stride")) {
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-stride\" option must be followed by stride length", .{});
             oi += 1;
             const n = try it.int(argv[oi]);
             if (n < 1) return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "stride length must be at least 1", .{});
             stride = std.math.cast(usize, n) orelse return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "list size must be a multiple of the stride length", .{});
-        } else if (it.tcl9()) {
-            return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "{s} option \"{s}\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, -stride, or -subindices", .{ if (s.len == 0) "ambiguous" else "bad", s });
-        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "{s} option \"{s}\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, or -subindices", .{ if (s.len == 0) "ambiguous" else "bad", s });
+        }
     }
-    if (subindices and path == null) return it.fail("-subindices cannot be used without -index option", .{});
+    if (subindices and path == null) return it.failCode("TCL OPERATION LSEARCH BAD_OPTION_MIX", "-subindices cannot be used without -index option", .{});
     if (bisect and (all or not)) return it.failCode("TCL OPERATION LSEARCH BAD_OPTION_MIX", "-bisect is not compatible with -all or -not", .{});
     const items = try it.list(argv[argv.len - 2]);
     if (items.len % stride != 0) return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "list size must be a multiple of the stride length", .{});
@@ -411,11 +432,13 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     };
     const pat_v = argv[argv.len - 1];
     const pat = try it.str(pat_v);
-    // Tcl compiles the pattern of -regexp before it looks at the list, so
-    // a bad pattern is an error even with no element to compare.
+    // tclsh compiles the pattern of -regexp before it reads -start and
+    // before it looks at an element, so a bad pattern is an error even with
+    // no element to compare.
+    var re: ?*regex.Regex = null;
     if (match == .regexp) {
         if (comptime features.on("regexp")) {
-            _ = try regex.compile(it, pat, .{ .nocase = nocase });
+            re = try regex.compile(it, pat, .{ .nocase = nocase });
         } else return features.fail(it, "regexp", "lsearch -regexp");
     }
     var first: usize = 0;
@@ -495,7 +518,10 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         var order: std.math.Order = .eq;
         const hit = switch (match) {
             .glob => try globSteps(it, pat, try it.str(key), nocase),
-            .regexp => if (comptime features.on("regexp")) try regex.matches(it, pat, try it.str(key), nocase) else return features.fail(it, "regexp", "lsearch -regexp"),
+            .regexp => blk: {
+                var m = try regex.Matcher.init(it, re.?, try it.str(key));
+                break :blk try m.search(0);
+            },
             .exact, .sorted => blk: {
                 order = switch (kind) {
                     .integer => std.math.order(try it.int(key), want_i),
@@ -506,7 +532,8 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 break :blk order == .eq;
             },
         };
-        if (bisect) {
+        // An -exact, -glob, or -regexp after -bisect makes a plain search.
+        if (bisect and match == .sorted) {
             const o = if (desc) order.invert() else order;
             if (o != .gt) best = @intCast(i);
             continue;
@@ -545,7 +572,7 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (!all) return v;
         try out.append(it.alloc(), v);
     }
-    if (bisect) {
+    if (bisect and match == .sorted) {
         if (!inl) return .{ .int = best };
         if (best < 0) return Value.empty;
         const b: usize = @intCast(best);
@@ -701,4 +728,35 @@ test "lsearch checks a start past the end before the typed pattern (ztcl#2599)" 
     defer it.deinit();
     try it.setTclVersion(.v9_1);
     try std.testing.expectEqualStrings("-1", try it.str(try it.eval("lsearch -integer -exact -start 5 {1 2} abc")));
+}
+
+test "lsearch -bisect with -glob or -regexp searches as tclsh" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_][2][]const u8{
+        // An -exact, -glob, or -regexp after -bisect is a plain search.
+        .{ "lsearch -bisect -glob {a b c} b", "1" },
+        .{ "lsearch -bisect -glob {a c e} b", "-1" },
+        .{ "lsearch -bisect -glob {a b c} *", "0" },
+        .{ "lsearch -bisect -regexp {a b c} b", "1" },
+        .{ "lsearch -bisect -exact -nocase {a c e} b", "-1" },
+        // A -glob or -regexp before -bisect keeps the search by halves.
+        .{ "lsearch -glob -bisect {a c e} b", "0" },
+        .{ "lsearch -bisect {a c e} b", "0" },
+        // -bisect stays an error with -all or -not after -exact or -glob.
+        .{ "catch {lsearch -bisect -glob -all {a b} a} m; set m", "-bisect is not compatible with -all or -not" },
+        .{ "catch {lsearch -bisect -exact -not {a b} a} m; set m", "-bisect is not compatible with -all or -not" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
+test "lsearch -regexp checks its pattern on an empty list" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings(
+        "couldn't compile regular expression pattern: parentheses () not balanced",
+        try it.str(try it.eval("catch {lsearch -regexp {} \"(\"} r; set r")),
+    );
 }
