@@ -290,6 +290,8 @@ set r} {{} {} flush hi end} -allow channels,exec -needs posix -notclsh {the test
 
 # platform::generic names the system from tcl_platform(os), as in Tcl,
 # on each host (platform-5.0).
+# The package platform 1.1.0 of tclsh 8.6.18 names the system macos, and the
+# older ones macosx, so the case takes both.
 test {platform::generic follows tcl_platform os and machine} {package require platform
 array set old [array get tcl_platform]
 set r {}
@@ -298,4 +300,4 @@ foreach {os plat machine} {Darwin unix arm64 Darwin unix x86_64 {Windows NT} win
     lappend r [platform::generic]
 }
 array set tcl_platform [array get old]
-set r} {macosx-arm macosx-x86_64 win32-x86_64 cygwin-x86_64} -allow package
+string map {macosx macos} $r} {macos-arm macos-x86_64 win32-x86_64 cygwin-x86_64} -allow package
