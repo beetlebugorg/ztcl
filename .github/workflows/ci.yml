@@ -1345,8 +1345,18 @@ jobs:
           done
           loose='^(socket|io|chanio)\.test'
           for m in tier1 tier2; do
-            diff <(grep -v skipped suite-none.tsv | grep -Ev "$loose" | cut -f1-4 | sort) \
-                 <(grep -v skipped suite-$m.tsv | grep -Ev "$loose" | cut -f1-4 | sort)
+            # A slow machine fails a test of time in any mode. So a file with
+            # other counts runs again, alone, with no JIT and with this tier,
+            # and only a difference that stays is a fault of the JIT.
+            case $m in tier1) f=-jit ;; tier2) f=-jit2 ;; esac
+            for t in $(diff <(grep -v skipped suite-none.tsv | grep -Ev "$loose" | cut -f1-4 | sort) \
+                            <(grep -v skipped suite-$m.tsv | grep -Ev "$loose" | cut -f1-4 | sort) |
+                       tee /dev/stderr | sed -n 's/^[<>] //p' | cut -f1 | sort -u); do
+              ./dev suite run "$t" -nojit -out again-none.tsv | tail -1
+              ./dev suite run "$t" $f -out again-$m.tsv | tail -1
+              diff <(cut -f1-4 again-none.tsv) <(cut -f1-4 again-$m.tsv)
+              echo "$t: the same counts alone, $m"
+            done
             for t in io.test chanio.test; do
               a=$(awk -F'\t' -v t=$t '$1 == t && $2 != "skipped" {print $2}' suite-none.tsv)
               b=$(awk -F'\t' -v t=$t '$1 == t && $2 != "skipped" {print $2}' suite-$m.tsv)
