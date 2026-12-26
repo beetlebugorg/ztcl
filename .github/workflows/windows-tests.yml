@@ -1,0 +1,32 @@
+name: Windows unit tests
+
+# The unit tests on Windows alone, for a push to the branch below. The full run
+# takes hours in the queue, and its Windows job has no end when a test hangs. Here a
+# test that runs past 5 minutes stops with its name in the log. The branch goes away
+# with the repair, and this file does not go to main.
+on:
+  push:
+    branches: [tool/name-the-windows-test-that-hangs]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: "0.17.0"
+      - name: Build
+        timeout-minutes: 20
+        run: zig build install
+      - name: Unit tests
+        timeout-minutes: 30
+        run: zig build test --test-timeout 5m --summary all
