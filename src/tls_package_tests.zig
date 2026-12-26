@@ -810,8 +810,9 @@ test "ztcl::tls: the close of a client that never reads is an end and no reset" 
     const total = 3_000_000;
     // The server says `early`, which the client never reads, and reads late.
     // First a channel that blocks, then one with `-blocking 0`, whose close
-    // leaves the output to the event loop.
-    for ([_]bool{ true, false }) |blocks| {
+    // leaves the output to the event loop. Last one that closes its read
+    // side first: the system still takes what the server sends.
+    for ([_]bool{ true, false, true }, [_]bool{ false, false, true }) |blocks, read_first| {
         var t: Late = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .want = total + 1 };
         defer t.listener.deinit(io);
         const th = try std.Thread.spawn(.{}, Late.run, .{&t});
@@ -833,6 +834,7 @@ test "ztcl::tls: the close of a client that never reads is an end and no reset" 
         for (data, 0..) |*c, i| c.* = Late.byte(i);
         try it.setVar("data", .{ .str = data });
         try it.setVar("blocks", .{ .int = @intFromBool(blocks) });
+        try it.setVar("read_first", .{ .int = @intFromBool(read_first) });
         var port_buf: [8]u8 = undefined;
         try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{t.listener.socket.address.getPort()}) });
         _ = try eval(&it,
@@ -840,6 +842,7 @@ test "ztcl::tls: the close of a client that never reads is an end and no reset" 
             \\set s [ztcl::tls socket -verify 0 127.0.0.1 $port]
             \\fconfigure $s -blocking $blocks -translation binary
             \\puts -nonewline $s $data
+            \\if {$read_first} { close $s read }
             \\close $s
         );
         const end = tcl.proc.nowMs() + 10_000;

@@ -1733,7 +1733,9 @@ fn closeFds(it: *Interp, c: *Channel) void {
     c.copy_out = null;
     if (c.filter) |f| {
         if (!c.write_closed) f.closeWrite(f, it, outFd(c));
-        if (f.closeRead) |take| if (!c.read_closed and !c.mem and c.fd >= 0) take(f, it, c.fd);
+        // Also after `close CHAN read`: the system still takes what the peer
+        // sends then, and it would answer the close with a reset as well.
+        if (f.closeRead) |take| if (!c.mem and c.fd >= 0) take(f, it, c.fd);
         f.deinit(f, it);
         c.filter = null;
     }
