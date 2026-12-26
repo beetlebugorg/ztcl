@@ -230,7 +230,9 @@ pub const Scan = struct {
     fn package(s: *Scan, c: *const interp.Cmd, n: []const u8, sure: bool) Allocator.Error!void {
         const w = c.words;
         const eql = std.mem.eql;
-        if (!eql(u8, n, "package") or w.len < 3) return;
+        if (!eql(u8, n, "package") or w.len < 2) return;
+        // `package {*}$words` has the name in its one word.
+        if (w.len < 3 and !w[1].expand) return;
         const sub = lit(&w[1]) orelse return if (sure) s.site(c, .computed_package);
         if (!eql(u8, sub, "require")) return;
         for (w[2..]) |*x| {
@@ -637,6 +639,9 @@ test "a part stays for a script that names it in pieces (#2670)" {
         .{ "set c ::regsub", "regexp", true },
         .{ "switch {*}$args", "regexp", true },
         .{ "lsearch {*}$opts $list a", "regexp", true },
+        .{ "set opts [list require json]; puts [package {*}$opts]", "json", true },
+        .{ "set opts [list require Harbor]; puts [package {*}$opts]", "channels", true },
+        .{ "package $what", "json", false },
         .{ "puts [info $what x]", "oo", true },
         .{ "zlib $what $c", "channels", true },
         .{ "info $what x", "regexp", false },
