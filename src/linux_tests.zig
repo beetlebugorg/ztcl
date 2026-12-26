@@ -362,19 +362,24 @@ test "ztcl::open on a fake OpenURI portal: a URL, and a file as a descriptor" {
     defer it.deinit();
     try it.allow(@backingInt(cap.launch) | @backingInt(cap.exec) | @backingInt(cap.channels) | @backingInt(cap.file));
     try tcl.fsroot.setHost(&it);
-    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
-    var lines = std.mem.tokenizeScalar(u8, out, '\n');
-    const address = lines.next() orelse return error.SkipZigTest;
-    const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
-    defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
-    it.hosts.dbus_session = try it.alloc().dupe(u8, address);
     _ = try ev(&it,
         \\set d [file join [pwd] .zig-cache ztcl-open-portal]
         \\file delete -force $d
         \\file mkdir $d
         \\close [open $d/a.txt w]
+        \\set f [open $d/bus.conf w]
+        \\puts $f {<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>}
+        \\close $f
     );
     defer _ = ev(&it, "file delete -force $d") catch {};
+    // A bus of its own configuration, with no folder of services: with the one of the
+    // system, the call before the fake portal starts the true portal, which then has the name.
+    const out = try ev(&it, "exec " ++ daemon ++ " --config-file=$d/bus.conf --print-address --fork --print-pid");
+    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+    const address = lines.next() orelse return error.SkipZigTest;
+    const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
+    defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
+    it.hosts.dbus_session = try it.alloc().dupe(u8, address);
     // No portal and no xdg-open: the bus has no owner of the name.
     if (std.Io.Dir.cwd().access(t.io, "/usr/bin/xdg-open", .{})) |_| {} else |_| {
         try t.expectEqualStrings("ZTCL OPEN UNAVAILABLE", try ev(&it, "catch {ztcl::open https://example.com/}; set ::errorCode"));
