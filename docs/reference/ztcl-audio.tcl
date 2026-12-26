@@ -327,10 +327,10 @@ command ztcl::audio {
         }
         returns {The options, a value, or an empty string.}
         see {{ztcl::audio cget}}
-        example {ztcl::audio configure -device offline -rate 44100; ztcl::audio configure} {-category playback -command {} -device offline -interruption pause -latency 0 -lead 0 -nowplaying {} -rate 44100 -schedule 256 -voices 64}
+        example {ztcl::audio configure -device offline -rate 44100; ztcl::audio configure} {-audible unknown -category playback -command {} -device offline -interruption pause -latency 0 -lead 0 -nowplaying {} -rate 44100 -schedule 256 -voices 64}
         error {ztcl::audio configure -device {}} {bad device "": must be default, none, or offline} NONE
         error {ztcl::audio configure -voices 65} {bad voice count "65": must be 1 to 64} {ZTCL AUDIO VALUE}
-        error {ztcl::audio configure -fast 1} {bad option "-fast": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, -schedule, or -voices} NONE
+        error {ztcl::audio configure -fast 1} {bad option "-fast": must be -audible, -category, -command, -device, -interruption, -latency, -lead, -nowplaying, -rate, -schedule, or -voices} NONE
         error {ztcl::audio configure -schedule 0} {bad schedule "0": must be 1 to 16384} {ZTCL AUDIO VALUE}
         error {ztcl::audio configure -category loud} {bad category "loud": must be alarm, ambient, playandrecord, or playback} NONE
         error {ztcl::audio configure -interruption later} {bad interruption "later": must be pause or resume} NONE
@@ -343,11 +343,12 @@ command ztcl::audio {
         synopsis {ztcl::audio cget OPTION}
         synopsis {ztcl::audio cget ID OPTION}
         summary {Gives an option of the audio engine or of an id.}
-        description {Gives the value of OPTION of the engine, or of the sound, voice, or pattern ID, as `configure` with one option does. The engine also has `-lead`, which `configure` cannot set: the render lead in ms, the time from a frame in `render` to the ear. The device `offline` gives 0. A live output gives the lead of the last event `route`, else the latency that the host gave when it opened. `position -heard` subtracts it.}
+        description {Gives the value of OPTION of the engine, or of the sound, voice, or pattern ID, as `configure` with one option does. The engine also has `-lead`, which `configure` cannot set: the render lead in ms, the time from a frame in `render` to the ear. The device `offline` gives 0. A live output gives the lead of the last event `route`, else the latency that the host gave when it opened. `position -heard` subtracts it. The engine also has `-audible`, which `configure` cannot set: whether the system lets the sound of the output be heard now. It is `0` when the volume for the `-category` is at zero or the system holds the sound back, such as with Do Not Disturb, `1` when the sound plays, and `unknown` when the host cannot tell. A host gives the answer with the hook `audio_audible`, and a program with no such hook, as `ztcl` on a desktop, gives `unknown`. An app that sounds an alarm can read it to say on the screen that the alarm is silent.}
         returns {The value.}
         see {{ztcl::audio configure}}
         example {ztcl::audio cget -device} {none}
         example {ztcl::audio configure -device offline; ztcl::audio cget -lead} {0}
+        example {ztcl::audio cget -audible} {unknown} -note {The `ztcl` program on a desktop cannot tell.}
         example {ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine -length 10]; ztcl::audio cget $s -frames} {480}
         example {set m [ztcl::audio pattern [list $s {X x x}] -meter 3/4]; ztcl::audio configure $m -gap {4 2}; list [ztcl::audio cget $m -meter] [ztcl::audio cget $m -gap]} {3/4 {4 2}}
         error {ztcl::audio cget sound4 -gain} {sound "sound4" doesn't exist} {TCL LOOKUP AUDIO sound4}

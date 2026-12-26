@@ -172,6 +172,8 @@ pub const Remote = enum { play, pause, toggle, next, previous };
 /// The kind of sound of `ztcl::audio configure -category`. `alarm` plays
 /// as `playback` on iOS, and on Android has the volume of alarms (#2668).
 pub const AudioCategory = enum { playback, ambient, playandrecord, alarm };
+/// The answer of `audio_audible`.
+pub const Audible = enum { no, yes, unknown };
 
 /// What the lock screen shows: `duration` in seconds, 0 for none.
 pub const NowPlaying = struct { title: []const u8 = "", artist: []const u8 = "", album: []const u8 = "", duration: f64 = 0 };
@@ -298,6 +300,11 @@ pub const Host = struct {
     /// each `audio_open`, and at each change while the output plays. A
     /// host with no session, such as macOS, has none.
     audio_category: ?*const fn (ctx: ?*anyopaque, category: AudioCategory) void = null,
+    /// Says whether the system lets the sound of the output of `category`
+    /// be heard now: `no` when its volume is at zero or the system holds
+    /// the sound back, such as with Do Not Disturb. A host that cannot
+    /// tell has no hook, or gives `unknown` (`ztcl::audio cget -audible`).
+    audio_audible: ?*const fn (ctx: ?*anyopaque, category: AudioCategory) Audible = null,
     /// Decodes an audio file of a format of the host, such as MP3, AAC,
     /// or CAF, to interleaved stereo f32 at `rate`, in memory of `gpa`.
     /// `ztcl::audio load` asks it for a file that is no WAV.
