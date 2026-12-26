@@ -26,6 +26,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::train`](train.md) | Trains a decoder-only transformer (GPT style) with a byte-level BPE tokenizer, AdamW, a warmup and a cosine schedule, checkpoints, distillation, and int8 export, on the CPU or the GPU. | none (the GPU needs `gpu`) | each target, WebAssembly too |
 | [`ztcl::tui`](tui.md) | Draws widgets of Tk in a grid of cells: frames, labels, and buttons, the packer, bindings, and the focus, with a test backend. | `tui` | each target |
 | [`ztcl::typeset`](typeset.md) | Breaks paragraphs into lines with the algorithm of Knuth and Plass, hyphenates words, and lays out Markdown into PDF pages. | none | each native target |
+| [`ztcl::uri`](uri.md) | Parses, formats, and resolves URIs, and encodes their parts and queries. | none | each target, and WebAssembly |
 | [`ztcl::vt`](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
 | [`ztcl::wasm`](wasm.md) | Runs WebAssembly modules, and WASI programs of C, Zig, Rust, or Go, in the limits of the interpreter. | none; `file`, `clock`, and `random` for WASI | each native target |
 | [`ztcl::wasm::host`](wasm-host.md) | Gives a WebAssembly module the import families of ztcl features: the Linux guests of `ztcl::vm` in this version. | the capability of each family: `vm` | each native target |

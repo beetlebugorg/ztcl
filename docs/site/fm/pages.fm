@@ -103,6 +103,7 @@ docs/modules/pdf.md modules/pdf/ ztcl::pdf
 docs/modules/template.md modules/template/ ztcl::template
 docs/modules/text.md modules/text/ ztcl::text
 docs/modules/typeset.md modules/typeset/ ztcl::typeset
+docs/modules/uri.md modules/uri/ ztcl::uri
 group Modules/System
 docs/modules/appdata.md modules/appdata/ ztcl::appdata
 docs/modules/browser.md modules/browser/ ztcl::browser
