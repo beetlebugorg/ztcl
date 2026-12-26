@@ -33,4 +33,6 @@ jobs:
       # One process, one test after the other. A machine that dies names its slice.
       - name: Run the slice
         timeout-minutes: 15
-        run: zig-out/bin/ztcl-unit.exe --shard=${{ matrix.k }}/10
+        run: |
+          [ -f zig-out/bin/ztcl-unit.exe ] || cp zig-out/bin/ztcl-unit zig-out/bin/ztcl-unit.exe
+          zig-out/bin/ztcl-unit.exe --shard=${{ matrix.k }}/10
