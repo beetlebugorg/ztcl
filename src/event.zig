@@ -94,6 +94,13 @@ const Timers = struct {
     /// The same timers as a binary heap: no timer is due before its parent,
     /// which is the entry at `(i - 1) / 2`.
     heap: std.ArrayList(*Timer) = .empty,
+    /// The count of the timers whose script looks like an id (`after#...`).
+    /// `after cancel ID` has to read all scripts only when there is one.
+    id_scripts: usize = 0,
+
+    fn looksLikeId(text: []const u8) bool {
+        return std.mem.startsWith(u8, text, "after#");
+    }
 
     /// The order in which two timers run.
     fn before(_: void, x: *Timer, y: *Timer) bool {
@@ -109,6 +116,7 @@ const Timers = struct {
         try l.heap.append(a, t);
         l.items.appendAssumeCapacity(t);
         l.up(l.heap.items.len - 1, t);
+        if (looksLikeId(t.script)) l.id_scripts += 1;
     }
 
     /// Puts `t` at the free place `from` or above it.
@@ -153,6 +161,7 @@ const Timers = struct {
     fn remove(l: *Timers, t: *Timer) bool {
         const i = l.find(t.id) orelse return false;
         _ = l.items.orderedRemove(i);
+        if (looksLikeId(t.script)) l.id_scripts -= 1;
         const at = t.at_heap;
         const last = l.heap.pop().?;
         if (last == t) return true;
@@ -1007,11 +1016,22 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return timerInfo(it, s, argv, true);
 }
 
+/// For the tests: how often a cancel read the scripts of all timers.
+pub const cancel_test = struct {
+    pub threadlocal var reads: usize = 0;
+};
+
 /// `after cancel` and `timer cancel`. Only `after cancel` matches a
 /// script, and it matches first, as in Tcl (tclTimer.c, TimerCancelDo).
 fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
     var hit: ?*Timer = null;
-    if (by_script) for ([_][]const *Timer{ s.timers.items.items, s.idles.items }) |l| {
+    // A script wins over an id. But an id can only be the script of a timer
+    // when a script looks like an id, and that is rare. So the cancel of an
+    // id reads the scripts of all timers only then: a program that keeps a
+    // timeout for each connection cancels one at each message.
+    const all_timers: []const *Timer = if (Timers.looksLikeId(text) and s.timers.id_scripts == 0) &.{} else s.timers.items.items;
+    if (by_script and all_timers.len != 0) cancel_test.reads += 1;
+    if (by_script) for ([_][]const *Timer{ all_timers, s.idles.items }) |l| {
         for (l) |t| {
             if (hit == null and t.it == it and t.bg == null and t.step == null and eql(t.script, text)) hit = t;
         }
