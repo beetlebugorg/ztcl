@@ -21,6 +21,7 @@
 
 const std = @import("std");
 const chan = @import("chan.zig");
+const chanwait = @import("chanwait.zig");
 const event = @import("event.zig");
 const sys = @import("sys.zig");
 const interp = @import("interp/interp.zig");
@@ -34,7 +35,7 @@ const Value = @import("value.zig").Value;
 const meterIo = chan.meterIo;
 const notConn = chan.notConn;
 const outFd = chan.outFd;
-const settle = chan.settle;
+const settle = chanwait.settle;
 const sysError = chan.sysError;
 
 /// Writes the full buffers of `c`: as in Tcl, each `-buffersize` bytes
@@ -67,12 +68,12 @@ fn scripted(c: *const Channel) ?*Filter {
 /// Writes the output that waits to the descriptor, or to TLS.
 fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
     const f = c.filter orelse {
-        const most = try chan.waitWrite(it, c);
+        const most = try chanwait.waitWrite(it, c);
         var data = c.waiting();
         data = data[0..@min(most, data.len)];
         // With a limit of the wait: a write of so many bytes does not wait
         // when a poll says that there is room.
-        if (c.blocking and chan.waits(c) and !chan.timed(it) and event.waitLimit(it) > 0) {
+        if (c.blocking and chan.waits(c) and !chanwait.timed(it) and event.waitLimit(it) > 0) {
             data = data[0..@min(data.len, 4096)];
             event.waitFd(it, outFd(c), true) catch |e| {
                 dropOut(c);
@@ -98,7 +99,7 @@ pub fn flushWhole(it: *Interp, c: *Channel) Error!void {
     try flushOut(it, c);
     while (c.filter != null and scripted(c) == null and flushes(c)) {
         var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-        try chan.waitIo(it, c, &w);
+        try chanwait.waitIo(it, c, &w);
         try flushOut(it, c);
     }
 }
@@ -209,7 +210,7 @@ pub fn writeWaiting(it: *Interp, c: *Channel) Error!void {
 
 pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     if (c.wbuf.items.len == 0 and c.in_write.len == 0) return;
-    try chan.waitConnect(it, c);
+    try chanwait.waitConnect(it, c);
     try settle(it, c);
     if (c.connecting) {
         // The data waits for the end of the connect.
@@ -243,8 +244,8 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
                     return;
                 }
                 var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-                chan.waitIo(it, c, &w) catch |e| {
-                    if (!chan.timed(it)) dropOut(c);
+                chanwait.waitIo(it, c, &w) catch |e| {
+                    if (!chanwait.timed(it)) dropOut(c);
                     return e;
                 };
             },

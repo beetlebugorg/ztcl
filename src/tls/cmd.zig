@@ -29,6 +29,7 @@ const interp = @import("../interp/interp.zig");
 const value = @import("../value.zig");
 const mods = @import("../modules.zig");
 const chan = @import("../chan.zig");
+const chanwait = @import("../chanwait.zig");
 const sock = @import("../sock.zig");
 const sys = @import("../sys.zig");
 const event = @import("../event.zig");
@@ -138,9 +139,9 @@ const Tls = struct {
     /// `Interp.wait_limit` each wait has an end, and a cancel ends it too.
     /// With a time limit of `it`, the wait ends with it as well.
     fn waitFd(t: *Tls, it: *Interp, fd: i32, out: bool) Error!void {
-        if (t.filter.ch) |c| if (!t.quiet and chan.timed(it)) {
+        if (t.filter.ch) |c| if (!t.quiet and chanwait.timed(it)) {
             var w = [_]sys.Want{.{ .fd = fd, .read = !out, .write = out }};
-            return if (!try chan.waitUntil(it, c, &w, t.deadline)) t.timedOut(it);
+            return if (!try chanwait.waitUntil(it, c, &w, t.deadline)) t.timedOut(it);
         };
         const limited = event.waitLimit(it) > 0;
         const d = t.deadline orelse return event.waitOn(it, fd, out);
@@ -161,13 +162,13 @@ const Tls = struct {
     /// True when a wait must come before each call of the system: the
     /// descriptor blocks, and the wait has an end.
     fn mustWait(t: *const Tls, it: *Interp) bool {
-        return t.deadline != null or (t.filter.blocking and (event.waitLimit(it) > 0 or t.filter.ch != null and chan.timed(it)));
+        return t.deadline != null or (t.filter.blocking and (event.waitLimit(it) > 0 or t.filter.ch != null and chanwait.timed(it)));
     }
 
     /// The most bytes of one write. After a wait, the system takes so many
     /// with no wait of its own.
     fn some(t: *const Tls, it: *Interp, bytes: []const u8) []const u8 {
-        return if (t.mustWait(it)) bytes[0..@min(bytes.len, chan.room_size)] else bytes;
+        return if (t.mustWait(it)) bytes[0..@min(bytes.len, chanwait.room_size)] else bytes;
     }
 
     fn sendAll(t: *Tls, it: *Interp, fd: i32, bytes: []const u8) Error!void {
@@ -343,7 +344,7 @@ const Tls = struct {
         t.quiet = true;
         // Also with `-blocking 0`: a wait with no deadline can take a cancel,
         // which the caller would lose here.
-        if (was == null and (event.waitLimit(it) > 0 or chan.timed(it))) t.limit(it, chan.closeMs(it));
+        if (was == null and (event.waitLimit(it) > 0 or chanwait.timed(it))) t.limit(it, chanwait.closeMs(it));
         defer {
             t.quiet = false;
             t.deadline = was;
@@ -364,7 +365,7 @@ const Tls = struct {
             // The descriptor of a lookup is a pipe, which gets readable.
             t.filter.ch = c;
             try t.waitFd(it, c.fd, c.dns_job == null);
-            chan.progress(it, c);
+            chanwait.progress(it, c);
         }
         if (c.fail) |f| return sock.sysError(it, f, "couldn't open socket: ");
         // The second check, as `socket` does it with no `-async`.
@@ -459,7 +460,7 @@ const Tls = struct {
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.close(&w) catch return;
         // A peer that reads nothing holds the close for a second at most.
-        if (!f.blocking or chan.timed(it)) t.limit(it, chan.closeMs(it));
+        if (!f.blocking or chanwait.timed(it)) t.limit(it, chanwait.closeMs(it));
         defer t.deadline = null;
         t.last(it, fd, w.buffered());
     }

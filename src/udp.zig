@@ -29,6 +29,7 @@ const Cmd = interp.Cmd;
 const value = @import("value.zig");
 const Value = value.Value;
 const chan = @import("chan.zig");
+const chanwait = @import("chanwait.zig");
 const sys = @import("sys.zig");
 const event = @import("event.zig");
 const sock = @import("sock.zig");
@@ -99,7 +100,7 @@ pub fn read(it: *Interp, c: *chan.Channel, room: []u8) Error!sys.IoResult {
     while (true) {
         // Each datagram has its wait: the next one after a dropped datagram
         // can stay out past a time limit of `it`.
-        try chan.waitRead(it, c);
+        try chanwait.waitRead(it, c);
         if (c.blocking) try event.waitLeft(it, c.fd, false, &left);
         switch (sys.recvDgram(c.fd, room)) {
             .got => |g| {

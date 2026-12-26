@@ -32,6 +32,7 @@ const std = @import("std");
 const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
+const chanwait = @import("chanwait.zig");
 const zlib = @import("zlib.zig");
 const more = @import("more.zig");
 const refl = @import("chanrefl.zig");
@@ -138,7 +139,7 @@ pub const Xform = struct {
             rest = rest[rest.len - b.left ..];
             const sys = @import("sys.zig");
             var w = [_]sys.Want{.{ .fd = chan.writeFd(x.c), .write = true }};
-            try chan.waitIo(it, x.c, &w);
+            try chanwait.waitIo(it, x.c, &w);
         }
     }
 
