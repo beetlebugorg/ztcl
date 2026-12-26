@@ -770,4 +770,7 @@ test "a dot after a name that is no folder fails, and cd keeps a plain path (#25
     // The dot counts at the start of the last name, also after a folder.
     _ = try it.eval("file mkdir sub/.k sub/d");
     try std.testing.expectEqualStrings("sub/.k/ sub/.k/ sub/.k/ {sub/.k/ sub/d/} sub/d/", try it.str(try it.eval("lmap p {sub/.k/ sub/.k*/ */.k*/ sub/{.k,d}/ sub/*/} {lsort [glob $p]}")));
+    // `-types hidden` is about the last name only, and `\.` is a dot.
+    _ = try it.eval("file mkdir sub/.in/x sub/out");
+    try std.testing.expectEqualStrings("sub/.in/ sub/.in/ sub/.in", try it.str(try it.eval("concat [glob -types hidden */.i*/] [glob {sub/\\.i*/}] [glob {*/\\.i*}]")));
 }

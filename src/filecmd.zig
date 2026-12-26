@@ -1601,6 +1601,10 @@ const GlobTypes = struct {
     }
 };
 
+fn startsWithDot(pattern: []const u8) bool {
+    return std.mem.startsWith(u8, pattern, ".") or std.mem.startsWith(u8, pattern, "\\.");
+}
+
 fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []const u8, hidden: bool, out: *std.ArrayList([]const u8)) Error!void {
     const a = it.alloc();
     if (it.compute_limit == 0) try it.limitOut();
@@ -1650,7 +1654,8 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
         // On Windows a name with a dot first is no hidden file, as in
         // tclsh: `*` matches `.1`, but not `.` or `..` (filename-11.17.1).
         const dot_hidden = if (fsroot.winSyntax(it)) eql(n, ".") or eql(n, "..") else n[0] == '.';
-        if (dot_hidden and p[0] != '.' and !hidden) continue;
+        // The type `hidden` is about the last name, and not the folders before it.
+        if (dot_hidden and !startsWithDot(p) and !(hidden and parts.len == 1)) continue;
         // Names of Windows match with no regard to case, as in tclsh
         // (winFile-2.1), with each path rule: the file system of the host
         // ignores case (filesystem-12.1).
@@ -1830,7 +1835,7 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 const last_meta = hasMeta(last);
                 // With a slash at its end, only a pattern that starts with a
                 // dot gives a hidden folder, also with -types hidden.
-                const dot_pat = last.len > 0 and last[0] == '.';
+                const dot_pat = startsWithDot(last);
                 var keep = first;
                 for (results.items[first..]) |r| {
                     const tail = tailOf(r);
