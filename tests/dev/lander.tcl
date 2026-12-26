@@ -758,15 +758,19 @@ check "window and freeze, two jobs: the repair of main lands" [onMain changes/w8
 check "window and freeze, two jobs: the others wait" [list [onMain changes/w6.md] [onMain changes/w7.md] [onMain changes/w1.md]] {0 0 0}
 file delete [file join $tmp work freeze-t]
 foreach b {fix-win-other release-29-two} { g $wc push -q origin :refs/heads/land/$b }
-branch land/win-pattern "Add w3" [list changes/w3.md "W3.\n"]
+# The lander takes only a branch on the newest main, and each change of
+# the window is a commit on main: so each branch comes after it.
 window "1.0.0-beta.29 Chase $since land/win-pat*\n"
+branch land/win-pattern "Add w3" [list changes/w3.md "W3.\n"]
+branch land/win-other "Add w1" [list changes/w1.md "W1.\n"]
 dev lander once t
 check "window: a pattern of the line lets a branch in" [list [onMain changes/w3.md] [onMain changes/w1.md]] {1 0}
 set d -90000; window "1.0.0-beta.29 Chase [eval $iso]\n"
+branch land/win-other "Add w1" [list changes/w1.md "W1.\n"]
 dev lander once t
 check "window: a day after it was closed, main is open" [onMain changes/w1.md] 1
-branch land/win-bad "Add w4" [list changes/w4.md "W4.\n"]
 window "beta29 Chase yesterday\n"
+branch land/win-bad "Add w4" [list changes/w4.md "W4.\n"]
 dev lander once t
 check "window: a line of another form leaves main open" [onMain changes/w4.md] 1
 
