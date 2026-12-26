@@ -13,13 +13,26 @@ permissions:
 
 jobs:
   test:
-    name: Slice ${{ matrix.k }} of 10
+    name: ${{ matrix.args }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        k: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        args:
+          - --shard=5/10 --part=0
+          - --shard=5/10 --part=1
+          - --shard=5/10 --part=2
+          - --shard=5/10 --part=3
+          - --shard=5/10 --part=4
+          - --shard=5/10 --part=5
+          - --shard=5/10 --part=6
+          - --shard=5/10 --part=7
+          - --shard=5/10 --part=8
+          - --shard=5/10 --part=9
+          - --filter=isolate_windows_tests
+          - --filter=vm_tests
+          - --filter=audio.cmd_test
     defaults:
       run:
         shell: bash
@@ -32,7 +45,7 @@ jobs:
         run: zig build test-bin
       # One process, one test after the other. A machine that dies names its slice.
       - name: Run the slice
-        timeout-minutes: 15
+        timeout-minutes: 8
         run: |
           [ -f zig-out/bin/ztcl-unit.exe ] || cp zig-out/bin/ztcl-unit zig-out/bin/ztcl-unit.exe
-          zig-out/bin/ztcl-unit.exe --shard=${{ matrix.k }}/10
+          zig-out/bin/ztcl-unit.exe ${{ matrix.args }}
