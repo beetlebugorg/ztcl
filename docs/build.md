@@ -118,9 +118,9 @@ $ ./look
 
 | Target | Runtime |
 |---|---|
-| `x86_64-linux` | 2,992,248 bytes |
-| `aarch64-linux` | 2,469,232 bytes |
-| `wasm32-wasi` | 2,430,187 bytes |
+| `x86_64-linux` | 2,951,752 bytes |
+| `aarch64-linux` | 2,437,392 bytes |
+| `wasm32-wasi` | 2,387,347 bytes |
 
 `ztcl build` uses them with `ZTCL_RUNTIME_DIR` or `--runtime`:
 
