@@ -108,6 +108,9 @@ pub const Log = struct {
 /// One interpreter and the script that it runs for each request. A worker
 /// is for one thread at a time, and it must not move after `init`.
 pub const Worker = struct {
+    /// `errorInfo` cuts a command at 150 characters, so it has these bytes.
+    const call_max = 100;
+
     /// The interpreter. After `init` and before the first `run`, a host
     /// can set its services here, such as the clock (`hosts.clock`), the
     /// network policy (`hosts.net`), and the root folder
@@ -128,6 +131,11 @@ pub const Worker = struct {
     /// setup of the limits run with no cancel. `lock` guards both flags.
     lock: std.atomic.Mutex = .unlocked,
     running: bool = false,
+    /// The interpreter is as after `rest`: no request ran in it.
+    clean: bool = false,
+    /// The start of the text of the call of `handle`, for `trace`.
+    call: [call_max]u8 = undefined,
+    call_len: usize = 0,
     canceled: bool = false,
 
     /// Makes the interpreter. `script` is copied. The script does not run
@@ -159,7 +167,8 @@ pub const Worker = struct {
             w.fail(.body_too_large, try std.fmt.allocPrint(arena, "the body has {d} bytes, and the limit is {d}", .{ req.body.len, w.limits.body }), arena);
             return .{ .status = 413, .body = "body too large", .reason = .body_too_large };
         }
-        try w.fresh();
+        try w.rest();
+        w.clean = false;
         w.setRunning(true);
         const out = w.serve(req, arena);
         w.setRunning(false);
@@ -169,11 +178,22 @@ pub const Worker = struct {
         return r;
     }
 
+    /// Ends what the last request left: its channels, its events, and its
+    /// memory. `run` does it too, so a host calls this after it has given
+    /// the response away, and the end of a file does not wait for the next
+    /// request.
+    pub fn rest(w: *Worker) error{OutOfMemory}!void {
+        if (w.clean) return;
+        try w.fresh();
+        w.clean = true;
+    }
+
     /// Runs the script as `run` does, and looks for its proc `handle`.
     /// Gives null, or the text of the fault, for a check at the start of a
     /// server.
     pub fn load(w: *Worker, arena: Allocator) error{OutOfMemory}!?[]const u8 {
-        try w.fresh();
+        try w.rest();
+        w.clean = false;
         w.setRunning(true);
         const out = w.it.evalFile(w.script);
         w.setRunning(false);
@@ -211,6 +231,12 @@ pub const Worker = struct {
         it.mem_limit = std.math.maxInt(usize);
         if (w.max_depth == null) w.max_depth = it.max_depth;
         it.max_depth = w.max_depth.?;
+        // The reset writes the buffers of the channels. A pipe whose other
+        // side does not read gets no time here, so its bytes go away.
+        const wait = it.wait_limit;
+        it.wait_limit = 1;
+        defer it.wait_limit = wait;
+        w.call_len = 0;
         try it.reset();
         try it.setTclVersion(.host_default);
         expr.setSeed(it, w.seed);
@@ -227,6 +253,9 @@ pub const Worker = struct {
         _ = try it.evalFile(w.script);
         const words = try value.newList(it.alloc(), &.{ .{ .str = "handle" }, try request(it, req, arena) });
         try it.hold(words);
+        const text = try it.str(words);
+        w.call_len = @min(text.len, call_max);
+        @memcpy(w.call[0..w.call_len], text[0..w.call_len]);
         try w.checkMem();
         // No collection runs outside a script, so `r` stays valid here.
         const r = try it.evalTopWords(words.list.items());
@@ -321,9 +350,23 @@ pub const Worker = struct {
         it.mem_limit = std.math.maxInt(usize);
         const msg = it.str(it.result) catch return error.OutOfMemory;
         const v = (it.getVarQuiet("::errorInfo") catch null) orelse return msg;
-        const info = it.str(v) catch return error.OutOfMemory;
+        const info = w.noCall(it.str(v) catch return error.OutOfMemory);
         if (std.mem.startsWith(u8, info, msg)) return info;
         return std.fmt.allocPrint(arena, "{s}\n{s}", .{ msg, info });
+    }
+
+    /// `info` without its last part, the call of `handle`: its words are
+    /// the request, with each password in the headers.
+    fn noCall(w: *const Worker, info: []const u8) []const u8 {
+        if (w.call_len == 0) return info;
+        var end = info.len;
+        while (std.mem.lastIndexOf(u8, info[0..end], w.call[0..w.call_len])) |i| {
+            // The line before it is `invoked from within` or `while executing`.
+            if (i >= 2 and std.mem.eql(u8, info[i - 2 .. i], "\n\""))
+                return info[0 .. std.mem.lastIndexOfScalar(u8, info[0 .. i - 2], '\n') orelse 0];
+            end = i;
+        }
+        return info;
     }
 
     fn fail(w: *Worker, reason: Reason, text: []const u8, arena: Allocator) void {

@@ -23,9 +23,14 @@ const script =
     \\    switch $path {
     \\        /echo  { return [list body $body] }
     \\        /query { return [list body $query] }
-    \\        /error { puts "before\x1b\[2J"; error "secret of the server" }
+    \\        /error { puts "before\x1b\[2J\u009b1mé"; error "secret of the server" }
     \\        /loop  { while 1 { catch { while 1 {} } } }
     \\        /sleep { after 300; return {body slept} }
+    \\        /nap   { after 100000; return {body slept} }
+    \\        /stuck { after 7; return {body slept} }
+    \\        /gets  { lassign [chan pipe] r w; gets $r; return {body read} }
+    \\        /puts  { lassign [chan pipe] r w; puts $w [string repeat x 1000000]; flush $w }
+    \\        /left  { lassign [chan pipe] r w; fconfigure $w -buffersize 1000000; puts $w [string repeat x 900000]; return {body left} }
     \\        /big   { return [list body [string repeat x 8000000]] }
     \\        /state { incr ::n; return [list body $::n] }
     \\        /100   { return {status 100 body x} }
@@ -76,7 +81,8 @@ const Host = struct {
     }
     /// A host call that no cancel ends.
     fn sleep(_: ?*anyopaque, us: i64) void {
-        aio.sys.sleepNs(@intCast(us * 1000));
+        // `after 7` is a native call that nothing ends for 300 ms.
+        aio.sys.sleepNs(if (us == 7000) 300 * std.time.ns_per_ms else @intCast(us * 1000));
     }
     fn write(ctx: ?*anyopaque, text: []const u8) void {
         const h: *Host = @ptrCast(@alignCast(ctx.?));
@@ -195,7 +201,7 @@ test "serve: requests on one connection, and the log" {
                 try d.expect("200", "hi");
                 try d.expectEnd(3000);
             }
-            try h.expectLog("Z\tGET\t/hi\t200\t", true);
+            try h.expectLog("Z\t127.0.0.1\tGET\t/hi\t200\t", true);
             try h.expectLog("\tok\n", true);
             // The query can have a secret, so the log has only the path.
             try h.expectLog("secret", false);
@@ -218,7 +224,7 @@ test "serve: a failure gives 500 with no details" {
             try c.get("/state");
             try c.expect("200", "1");
         }
-        try h.expectLog("\tscript_error\n  | before\\x1b[2J\n  ! script_error: secret of the server\n", true);
+        try h.expectLog("\tscript_error\n  | before\\x1b[2J\\x9b1mé\n  ! script_error: secret of the server\n", true);
         try h.expectLog("GET\t/loop\t500\t100000\t", true);
         try h.expectLog("\tcompute\n", true);
         try h.expectLog("GET\t/split\t500", true);
@@ -381,7 +387,7 @@ test "serve: a client that never reads holds no worker" {
 test "serve: the time limit of a handler" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
-    try h.start(.{ .script = "", .handler_ms = 100, .grace_ms = 100, .queue_ms = 100, .limits = .{ .compute = std.math.maxInt(u64) } });
+    try h.start(.{ .script = "", .handler_ms = 100, .grace_ms = 100, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels), .limits = .{ .compute = std.math.maxInt(u64) } });
     {
         var c = try Client.open(&h);
         defer c.close();
@@ -391,10 +397,22 @@ test "serve: the time limit of a handler" {
         try c.get("/state");
         try c.expect("200", "1");
         try h.expectLog("\ttime\n  ! time: the request took too much time", true);
-        // A sleep of 300 ms in the host does not see the cancel: the
+        // A sleep, a read, and a write that wait end with the request.
+        for ([_][]const u8{ "/nap", "/gets", "/puts" }) |path| {
+            const from = aio.now();
+            try c.get(path);
+            try c.expect("500", "internal error");
+            try t.expect(since(from) < 280);
+        }
+        // The bytes that a pipe did not take hold up no later request.
+        try c.get("/left");
+        try c.expect("200", "left");
+        try c.get("/hi");
+        try c.expect("200", "hi");
+        // A native call of 300 ms (`sleep`) does not see the cancel: the
         // connection closes first, and a request behind it gets 503.
         const start = aio.now();
-        try c.get("/sleep");
+        try c.get("/stuck");
         aio.sys.sleepNs(20 * std.time.ns_per_ms);
         var d = try Client.open(&h);
         defer d.close();

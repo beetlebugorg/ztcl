@@ -147,6 +147,31 @@ test "edge: an error of the script goes to the log only" {
     try h.expectFail(try h.get("/"), .script_error, "F script_error: ");
 }
 
+test "edge: the log of a failure has no word of the request" {
+    for ([_][]const u8{
+        "proc handle {req} { error broken }",
+        "proc handle {req} { inner }; proc inner {} { error broken }",
+        "proc handle {} { }",
+        "proc handle {a b} { }",
+        "set x 1",
+        "proc handle {req} { return -code 7 x }",
+        "proc handle {req} { return -code error broken }",
+        "proc handle {req} { lindex [dict get $req headers] a b c d e }",
+    }) |script| {
+        for ([_][]const u8{ "/a", "/p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ p\"{ ", "/x\n\"handle {method GET" }) |path| {
+            var h: Host = undefined;
+            try h.init(script, 0, .{});
+            defer h.deinit();
+            const r = try h.run(.{ .method = "GET", .path = path, .headers = &.{.{ "authorization", "Bearer SECRET" }}, .body = "SECRET" });
+            if (r.status != 500) continue;
+            try t.expect(std.mem.indexOf(u8, h.log.items, "SECRET") == null);
+            try t.expect(std.mem.indexOf(u8, h.log.items, "authorization") == null);
+            try t.expect(std.mem.indexOf(u8, h.log.items, "method GET") == null);
+            try t.expect(h.log.items.len > 10);
+        }
+    }
+}
+
 test "edge: the compute limit, and the next request has all its units" {
     var h: Host = undefined;
     try h.init(
@@ -415,6 +440,23 @@ test "edge: a channel and the current folder of a request end with it" {
         try t.expectEqualStrings(later, (try h.get("/see")).body);
     }
     try t.expectEqual(@as(i64, 5), h.w.it.wait_limit);
+}
+
+test "edge: a file that a request leaves open has its bytes after the rest" {
+    if (comptime !fsroot.supported or builtin.os.tag == .wasi) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [4096]u8 = undefined;
+    const root = buf[0..try tmp.dir.realPath(t.io, &buf)];
+    var h: Host = undefined;
+    try h.init("proc handle {req} { puts -nonewline [open out.txt w] data; list body x }", bits("file,channels"), .{});
+    defer h.deinit();
+    try fsroot.setRoot(&h.w.it, root);
+    _ = try h.get("/");
+    try h.w.rest();
+    var got: [8]u8 = undefined;
+    try t.expectEqualStrings("data", try tmp.dir.readFile(t.io, "out.txt", &got));
+    try t.expectEqualStrings("x", (try h.get("/")).body);
 }
 
 // A pointer that stays in the freed heap of the request before shows at

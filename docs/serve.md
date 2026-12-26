@@ -49,7 +49,7 @@ The interpreter resets before each request, also after an error. A variable, a p
 
 ## Capabilities
 
-A handler has no capability by default, also no `clock`. `--allow` turns on `clock`, `package`, `interp`, `random`, `env`, `event`, `file`, `channels`, `socket`, and `sqlite`. `file` and `channels` need `--root DIR`, the folder of the script.
+A handler has no capability by default, also no `clock`. `--allow` turns on `clock`, `package`, `interp`, `random`, `env`, `event`, `file`, `channels`, and `sqlite`. A handler has no `socket` yet: a slow peer could hold a worker. `file` and `channels` need `--root DIR`, the folder of the script.
 
 `--allow env` shows the script the real environment of the server, with each key and password in it. Start the server with a small environment, or do not turn `env` on.
 
@@ -67,11 +67,13 @@ set token [binary encode hex [ztcl::crypto random 16]]
 The server listens on `127.0.0.1:8080`. For another address, give `--listen` and a policy that permits it:
 
 ```sh
-ztcl serve --listen 0.0.0.0:8080 --net any hello.tcl
 ztcl serve --listen 10.0.0.5:8080 --net allow=in:10.0.0.0/8 hello.tcl
+ztcl serve --listen 0.0.0.0:8080 --net any hello.tcl
 ```
 
-The policy also holds for each client and for `socket` in the script. With the second line, only clients of `10.0.0.0/8` get an answer.
+The policy also holds for each client. With the first line, only clients of `10.0.0.0/8` get an answer. The second line lets each machine that reaches the server use it.
+
+A web page in a browser on the same machine can send requests to `127.0.0.1` too. So a handler that changes something checks the header `host`, or asks for a secret.
 
 ## Limits
 
@@ -90,13 +92,13 @@ The policy also holds for each client and for `socket` in the script. With the s
 | Time to send a response | 30 s, and 8 s for each MiB | |
 | Buffers of all connections | 256 MiB | |
 
-At the run time limit the server stops the script. A long native call, such as a `socket` that connects, does not stop. The server then closes the connection after 2 s more, and the worker is free when the call ends.
+At the run time limit the server stops the script. `after`, `vwait`, and a read or a write of a pipe end then too. A long native call does not stop. The server then closes the connection after 2 s more, and the worker is free when the call ends.
 
 At the connection limit, a new client takes the place of the oldest idle or slow one: one that did not send its headers in 1 s, or that needs more than 5 s for its body or its response. A request that waits 10 s for a worker gets a 503.
 
 ## The log
 
-The log goes to standard error, or to the file of `--log`. Each request has one line with tabs between the fields: the time, the method, the path, the status, the compute units, the bytes of the body, the milliseconds, and the reason. The path has no query. The lines of `puts` follow with `  | `, and the cause of a failure with `  ! `.
+The log goes to standard error, or to the file of `--log`. Each request has one line with tabs between the fields: the time, the address of the client, the method, the path, the status, the compute units, the bytes of the body, the milliseconds, and the reason. The path has no query. The lines of `puts` follow with `  | `, and the cause of a failure with `  ! `. The log has no headers and no body of a request, but an error message of your script can have a part of them.
 
 ## The end
 

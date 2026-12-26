@@ -50,7 +50,7 @@
 //! signal handler.
 //!
 //! The log has one line for each request, with tabs between the fields:
-//! `TIME METHOD PATH STATUS UNITS BYTES MS REASON`. The lines of `puts`
+//! `TIME CLIENT METHOD PATH STATUS UNITS BYTES MS REASON`. The lines of `puts`
 //! follow with the prefix `  | `, and the cause of a failure with `  ! `.
 //! A control character of the text shows as `\xNN`.
 //!
@@ -122,6 +122,8 @@ const Conn = struct {
     s: *Server,
     fd: sys.Fd,
     c: aio.Completion,
+    /// The address of the client, for the log.
+    peer: ?sys.Addr = null,
     /// The place in `Server.conns`.
     at: usize,
     phase: Phase = .idle,
@@ -208,12 +210,29 @@ fn noteLines(gpa: Allocator, out: *std.ArrayList(u8), prefix: []const u8, text: 
     while (lines.next()) |l| {
         if (out.items.len > max_log) return;
         try out.appendSlice(gpa, prefix);
-        for (l) |b| {
+        var skip: usize = 0;
+        for (l, 0..) |b, i| {
             if (out.items.len > max_log) {
                 try out.appendSlice(gpa, "... (cut)");
                 break;
             }
-            if ((b < 0x20 and b != '\t') or b == 0x7f) try out.print(gpa, "\\x{x:0>2}", .{b}) else try out.append(gpa, b);
+            if (skip > 0) {
+                skip -= 1;
+                continue;
+            }
+            // U+0080 to U+009F are control characters too, and a byte that is
+            // no UTF-8 can be one in the encoding of the terminal.
+            const n = if (b < 0x80) 1 else std.unicode.utf8ByteSequenceLength(b) catch 0;
+            const good = n > 0 and i + n <= l.len and std.unicode.utf8ValidateSlice(l[i..][0..n]);
+            if (good and n == 2 and b == 0xc2 and l[i + 1] < 0xa0) {
+                try out.print(gpa, "\\x{x:0>2}", .{l[i + 1]});
+                skip = 1;
+            } else if (!good or (b < 0x20 and b != '\t') or b == 0x7f) {
+                try out.print(gpa, "\\x{x:0>2}", .{b});
+            } else {
+                try out.appendSlice(gpa, l[i..][0..n]);
+                skip = n - 1;
+            }
         }
         try out.append(gpa, '\n');
     }
@@ -431,15 +450,13 @@ pub const Server = struct {
 
     fn admit(s: *Server, fd: sys.Fd) !void {
         if (s.stopping.load(.acquire)) return error.Stopping;
-        if (s.opts.net != .any) {
-            const peer = sys.peerName(fd) orelse return error.NoPeer;
-            if (!sock.permitsIn(s.opts.net, peer, s.port, null)) return error.Denied;
-        }
+        const peer = sys.peerName(fd);
+        if (s.opts.net != .any and !sock.permitsIn(s.opts.net, peer orelse return error.NoPeer, s.port, null)) return error.Denied;
         const now = aio.now();
         if (s.full()) s.close(s.victim(now) orelse return error.Full);
         const c = try s.gpa.create(Conn);
         errdefer s.gpa.destroy(c);
-        c.* = .{ .s = s, .fd = fd, .c = .{ .op = undefined, .callback = onIo }, .at = s.conns.items.len };
+        c.* = .{ .s = s, .fd = fd, .c = .{ .op = undefined, .callback = onIo }, .at = s.conns.items.len, .peer = peer };
         try s.conns.append(s.gpa, c);
         _ = sys.setSockFlag(fd, .nodelay, true);
         // The first request has the limit of a head from the connect.
@@ -565,7 +582,7 @@ pub const Server = struct {
     /// Answers with a status and closes. No later byte is a request.
     fn refuse(s: *Server, c: *Conn, status: u16, reason: []const u8) void {
         c.keep = false;
-        s.logLine("-", "-", status, 0, 0, 0, reason, "");
+        s.logLine(c.peer, "-", "-", status, 0, 0, 0, reason, "");
         var w: std.Io.Writer.Allocating = .init(s.gpa);
         http1.writeResponse(&w.writer, .{
             .status = status,
@@ -702,21 +719,25 @@ pub const Server = struct {
             s.done.push(c);
             s.lock.unlock();
             s.loop.wake();
+            // The response is on its way. Now the channels of the request end.
+            w.edge.rest() catch {};
         }
     }
 
-    fn logLine(s: *Server, method: []const u8, path: []const u8, status: u16, units: u64, bytes: usize, ns: u64, reason: []const u8, text: []const u8) void {
+    fn logLine(s: *Server, peer: ?sys.Addr, method: []const u8, path: []const u8, status: u16, units: u64, bytes: usize, ns: u64, reason: []const u8, text: []const u8) void {
         const log = s.opts.log orelse return;
+        var buf: [40]u8 = undefined;
         const t: std.time.epoch.EpochSeconds = .{ .secs = realSeconds() };
         const day = t.getEpochDay().calculateYearDay();
         const month = day.calculateMonthDay();
         const clock = t.getDaySeconds();
-        const line = std.fmt.allocPrint(s.gpa, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z\t{s}\t{s}\t{d}\t{d}\t{d}\t{d}.{d:0>3}\t{s}\n{s}", .{
-            day.year,                       month.month.numeric(),      @as(u8, month.day_index) + 1,
-            clock.getHoursIntoDay(),        clock.getMinutesIntoHour(), clock.getSecondsIntoMinute(),
-            method,                         path,                       status,
-            units,                          bytes,                      ns / std.time.ns_per_ms,
-            ns / std.time.ns_per_us % 1000, reason,                     text,
+        const line = std.fmt.allocPrint(s.gpa, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z\t{s}\t{s}\t{s}\t{d}\t{d}\t{d}\t{d}.{d:0>3}\t{s}\n{s}", .{
+            day.year,                month.month.numeric(),          @as(u8, month.day_index) + 1,
+            clock.getHoursIntoDay(), clock.getMinutesIntoHour(),     clock.getSecondsIntoMinute(),
+            addressText(&buf, peer), method,                         path,
+            status,                  units,                          bytes,
+            ns / std.time.ns_per_ms, ns / std.time.ns_per_us % 1000, reason,
+            text,
         }) catch return;
         defer s.gpa.free(line);
         s.log_lock.lock();
@@ -754,7 +775,18 @@ fn answer(w: *Worker, c: *Conn, arena: Allocator) void {
         r = .{ .status = 500, .body = "internal error", .units = r.units, .reason = if (e == error.OutOfMemory or e == error.WriteFailed) .memory else .bad_response };
         break :bad encode(s.gpa, r, c.keep, head, arena) catch &.{};
     };
-    s.logLine(q.method, path, r.status, r.units, r.body.len, aio.now() - c.started, @tagName(r.reason), w.text.items);
+    s.logLine(c.peer, q.method, path, r.status, r.units, r.body.len, aio.now() - c.started, @tagName(r.reason), w.text.items);
+}
+
+/// An address with no port: four numbers, or the eight groups of IPv6.
+fn addressText(buf: *[40]u8, peer: ?sys.Addr) []const u8 {
+    const p = peer orelse return "-";
+    var w: std.Io.Writer = .fixed(buf);
+    for (0..if (p.v6) 8 else 4) |i| {
+        if (i > 0) w.writeByte(if (p.v6) ':' else '.') catch {};
+        if (p.v6) w.print("{x}", .{std.mem.readInt(u16, p.bytes[2 * i ..][0..2], .big)}) catch {} else w.print("{d}", .{p.bytes[i]}) catch {};
+    }
+    return w.buffered();
 }
 
 /// The bytes of a response, in memory of `gpa`.
