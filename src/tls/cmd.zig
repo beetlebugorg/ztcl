@@ -129,8 +129,13 @@ const Tls = struct {
     /// handshake with `-timeout`, the descriptor blocks, so the wait
     /// runs before each read and each write, and the time that ends
     /// with no ready descriptor gives the error `ZTCL TLS TIMEOUT`.
+    /// With a time limit of `it`, the wait ends with it as well.
     fn waitFd(t: *Tls, it: *Interp, fd: i32, out: bool) Error!void {
         var w = [_]sys.Want{.{ .fd = fd, .read = !out, .write = out }};
+        if (t.filter.ch) |c| {
+            if (try chan.waitUntil(it, c, &w, t.deadline)) return;
+            return it.failCode("ZTCL TLS TIMEOUT", "{s} timed out after {d} ms", .{ t.what, t.timeout_ms });
+        }
         const d = t.deadline orelse return sys.poll(it.alloc(), &w, -1);
         while (true) {
             const left = d - nowMs();
@@ -140,11 +145,23 @@ const Tls = struct {
         }
     }
 
+    /// True when each read and each write of the descriptor waits in
+    /// `waitFd` first: with an end of the time, on a channel that blocks.
+    fn waitsFirst(t: *const Tls, it: *Interp) bool {
+        return t.deadline != null or t.filter.ch != null and t.filter.blocking and chan.timed(it);
+    }
+
+    /// The bytes of one write after a wait, which must not stand still.
+    fn piece(first: bool, bytes: []const u8) []const u8 {
+        return if (first) bytes[0..@min(bytes.len, chan.room_size)] else bytes;
+    }
+
     fn sendAll(t: *Tls, it: *Interp, fd: i32, bytes: []const u8) Error!void {
         var at: usize = 0;
         while (at < bytes.len) {
-            if (t.deadline != null) try t.waitFd(it, fd, true);
-            switch (sys.write(fd, bytes[at..])) {
+            const first = t.waitsFirst(it);
+            if (first) try t.waitFd(it, fd, true);
+            switch (sys.write(fd, piece(first, bytes[at..]))) {
                 .n => |n| at += n,
                 .again => try t.waitFd(it, fd, true),
                 .err => |f| return ioError(it, "error writing TLS channel: ", f),
@@ -156,7 +173,9 @@ const Tls = struct {
     /// the descriptor has no room for the rest.
     fn push(t: *Tls, it: *Interp, fd: i32, wait: bool) Error!bool {
         while (t.hold_at < t.hold_len) {
-            switch (sys.write(fd, t.hold[t.hold_at..t.hold_len])) {
+            const first = wait and t.waitsFirst(it);
+            if (first) try t.waitFd(it, fd, true);
+            switch (sys.write(fd, piece(first, t.hold[t.hold_at..t.hold_len]))) {
                 .n => |n| t.hold_at += n,
                 .again => {
                     if (!wait) return false;
@@ -253,7 +272,7 @@ const Tls = struct {
                 }
                 if (t.raw_len >= record.header_len + len) return .record;
             }
-            if (t.deadline != null) try t.waitFd(it, fd, false);
+            if (t.waitsFirst(it)) try t.waitFd(it, fd, false);
             switch (sys.read(fd, t.raw[t.raw_len..])) {
                 .n => |n| {
                     if (n == 0) return .eof;
@@ -299,11 +318,12 @@ const Tls = struct {
     fn connect(t: *Tls, it: *Interp, host: Value, port: Value) Error!*chan.Channel {
         const tcp = [_]Value{ .{ .str = "socket" }, .{ .str = "-async" }, host, port };
         const c = chan.lookup(it, try it.str(try sock.cmdSocket(it, &tcp, null))).?;
-        errdefer chan.closeChan(it, c) catch {};
+        errdefer if (chan.peek(it, c.name) == c) chan.closeChan(it, c) catch {};
         t.what = "couldn't open socket: the connection";
         defer t.what = "TLS handshake";
         while (c.connecting) {
             // The descriptor of a lookup is a pipe, which gets readable.
+            t.filter.ch = c;
             try t.waitFd(it, c.fd, c.dns_job == null);
             chan.progress(it, c);
         }
@@ -313,7 +333,9 @@ const Tls = struct {
         return c;
     }
 
-    fn handshake(t: *Tls, it: *Interp, fd: i32) Error!void {
+    fn handshake(t: *Tls, it: *Interp, c: *chan.Channel) Error!void {
+        const fd = c.fd;
+        t.filter.ch = c;
         defer t.deadline = null;
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.hello(&w) catch |e| return t.tlsError(it, e);
@@ -398,7 +420,8 @@ const Tls = struct {
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.close(&w) catch return;
         // A peer that reads nothing holds the close for a second at most.
-        if (!f.blocking) t.limit(1000);
+        t.filter.ch = null;
+        if (!f.blocking or chan.timed(it)) t.limit(chan.closeMs(it));
         defer t.deadline = null;
         t.answer(it, fd, w.buffered()) catch {};
     }
@@ -513,8 +536,8 @@ fn cmdSocket(it: *Interp, words: []const Value, _: ?*Cmd) Error!Value {
         const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
         break :c chan.lookup(it, try it.str(try sock.cmdSocket(it, &tcp, null))).?;
     };
-    t.handshake(it, c.fd) catch |e| {
-        chan.closeChan(it, c) catch {};
+    t.handshake(it, c) catch |e| {
+        if (chan.peek(it, c.name) == c) chan.closeChan(it, c) catch {};
         return e;
     };
     c.filter = &t.filter;
@@ -546,7 +569,7 @@ fn cmdImport(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var owned = true;
     defer if (owned) Tls.deinit(&t.filter, it);
     t.limit(o.timeout);
-    try t.handshake(it, c.fd);
+    try t.handshake(it, c);
     c.filter = &t.filter;
     owned = false;
     return .{ .str = c.name };

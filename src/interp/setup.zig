@@ -605,6 +605,7 @@ pub fn deinit(it: *Interp) void {
         it.parent.?.heapRoot().counter.unfollow(&it.counter);
     }
     @import("../child.zig").destroyAll(it);
+    if (comptime chan_supported) @import("../chan.zig").endWaits(it);
     @import("../interplimit.zig").free(it);
     if (comptime chan_supported) @import("../chan.zig").closeAll(it);
     @import("../vfs.zig").drop(it);

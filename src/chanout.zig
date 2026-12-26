@@ -66,12 +66,16 @@ fn scripted(c: *const Channel) ?*Filter {
 
 /// Writes the output that waits to the descriptor, or to TLS.
 fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
-    const data = c.waiting();
     const f = c.filter orelse {
+        const most = try chan.waitWrite(it, c);
+        const all = c.waiting();
+        const data = all[0..@min(most, all.len)];
         const r = sys.write(outFd(c), data);
         if (r == .n) meterIo(it, c, false, r.n);
         return r;
     };
+    const data = c.waiting();
+    f.ch = c;
     f.write(f, it, outFd(c), data) catch |e| {
         dropOut(c);
         return e;
@@ -85,7 +89,7 @@ pub fn flushWhole(it: *Interp, c: *Channel) Error!void {
     try flushOut(it, c);
     while (c.filter != null and scripted(c) == null and flushes(c)) {
         var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-        sys.poll(it.alloc(), &w, -1);
+        try chan.waitIo(it, c, &w);
         try flushOut(it, c);
     }
 }
@@ -123,6 +127,7 @@ fn flushLayer(it: *Interp, c: *Channel, f: *Filter, whole: bool) Error!void {
         // A transform that gives no bytes does not call the driver, so the
         // count of an earlier `EAGAIN` must not stay.
         if (c.drv) |d| d.left = 0;
+        f.ch = c;
         f.write(f, it, outFd(c), data) catch |e| {
             c.in_write = "";
             return e;
@@ -195,6 +200,7 @@ pub fn writeWaiting(it: *Interp, c: *Channel) Error!void {
 
 pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     if (c.wbuf.items.len == 0 and c.in_write.len == 0) return;
+    try chan.waitConnect(it, c);
     settle(it, c);
     if (c.connecting) {
         // The data waits for the end of the connect.
@@ -228,7 +234,7 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
                     return;
                 }
                 var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-                sys.poll(it.alloc(), &w, -1);
+                try chan.waitIo(it, c, &w);
             },
             .err => |f| {
                 dropOut(c);

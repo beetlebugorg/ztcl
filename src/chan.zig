@@ -77,6 +77,9 @@ pub const Filter = struct {
     blocking: bool = true,
     again: bool = false,
     left: usize = 0,
+    /// The channel of this read or write, for a wait of the layer. Each
+    /// caller sets it, because the channel can go to another heap.
+    ch: ?*Channel = null,
 };
 
 /// The methods of the driver of a channel with no descriptor. Its
@@ -170,6 +173,9 @@ pub const Channel = struct {
     /// True after a read that found no whole line or no data on a
     /// channel that does not block.
     blocked: bool = false,
+    /// A read or a write waits, and the command of a time limit can run in
+    /// the wait: no script can use the channel then.
+    in_wait: bool = false,
     /// The scripts of `fileevent`, one record for each interpreter that
     /// has one, as in Tcl: the loop runs a script only in the
     /// interpreter that set it.
@@ -666,6 +672,9 @@ pub const State = struct {
     next_rt: u32 = 0,
     /// True while `closeAll` runs: `chan create` and `chan push` fail.
     ending: bool = false,
+    /// The end of each wait of the last flushes, in ms of the awake clock,
+    /// when a time limit held the interpreter (`endWaits`).
+    end_by: ?i64 = null,
     /// True after a `chan create` or a `chan push` of this interpreter.
     handles: bool = false,
     /// The words of the handlers of this interpreter for channels that
@@ -769,10 +778,137 @@ pub fn writeFd(c: *const Channel) i32 {
     return outFd(c);
 }
 
+const interplimit = @import("interplimit.zig");
+
+/// True when an interpreter with a time limit runs: each wait of a channel
+/// that blocks then goes through `waitUntil`.
+pub fn timed(it: *Interp) bool {
+    if (comptime !sys.supported) return false;
+    return it.chans.end_by != null or interplimit.timeLeftUs(it) != null;
+}
+
+/// Keeps the time limit of `it` for its last flushes, before its limits go:
+/// the output that is left must not hold the interpreter that deletes `it`.
+/// The limits of its ancestors count as well.
+pub fn endWaits(it: *Interp) void {
+    if (comptime !sys.supported) return;
+    var best: ?i64 = null;
+    var x: ?*Interp = it;
+    while (x) |i| : (x = i.parent) {
+        const left = interplimit.timeLeftUs(i) orelse continue;
+        best = @min(best orelse left, left);
+    }
+    it.chans.end_by = awakeMs() +| @divFloor(best orelse return, 1000);
+}
+
+/// The most time in ms that a layer takes for its last bytes in a close.
+pub fn closeMs(it: *Interp) i64 {
+    const e = it.chans.end_by orelse return 1000;
+    return std.math.clamp(e - awakeMs(), 1, 1000);
+}
+
+/// Waits until the descriptor of `w` is ready. An interpreter with a time
+/// limit waits no longer than to the end of it: then the check of the
+/// limit runs, as in a sleep of `after`, and the wait ends with the error
+/// of the limit. So a child cannot hold its parent with a peer that sends
+/// nothing, or that reads nothing. With no time limit the wait has no end.
+///
+/// The command of a limit is a script. The caller of a wait can hold a part
+/// of a TLS record or of a compressed block, so no script can use the
+/// channel while it waits (`Channel.in_wait`).
+pub fn waitIo(it: *Interp, c: *Channel, w: *[1]sys.Want) Error!void {
+    if (!try waitUntil(it, c, w, null)) return it.failCode("TCL LIMIT TIME", "time limit exceeded", .{});
+}
+
+/// `waitIo` that also ends at `end_ms` of the awake clock. Gives false when
+/// that time ends with no ready descriptor, and at `end_by`.
+pub fn waitUntil(it: *Interp, c: *Channel, w: *[1]sys.Want, end_ms: ?i64) Error!bool {
+    // A close takes the channel out of the table before its last flush.
+    const listed = it.chans.table.get(c.name) == c;
+    const outer = c.in_wait;
+    c.in_wait = true;
+    defer c.in_wait = outer;
+    // The time counts first: a peer that always has data ready must not
+    // hold the interpreter past it.
+    while (true) {
+        const own: ?i64 = if (end_ms) |e| e - awakeMs() else null;
+        if (own) |o| if (o <= 0) return false;
+        const last: ?i64 = if (it.chans.end_by) |e| @max(e - awakeMs(), 0) else null;
+        const left = interplimit.timeLeftUs(it);
+        if (left == 0) {
+            if (interplimit.fire(it)) try it.limitOut();
+            // The command of the limit can delete an interpreter, with its
+            // channels.
+            if (listed and it.chans.table.get(c.name) != c or c.fd < 0) return it.fail("can not find channel named \"{s}\"", .{c.name});
+        }
+        // At most one second at a time with a limit, so a limit that a
+        // script sets lower in a handler of another interpreter is seen.
+        const lim_ms: ?i64 = if (left) |us| std.math.clamp(@divFloor(us +| 999, 1000), 1, 1000) else null;
+        var ms: i64 = std.math.maxInt(i64);
+        for ([_]?i64{ own, last, lim_ms }) |x| ms = @min(ms, x orelse ms);
+        sys.poll(it.alloc(), w, if (ms == std.math.maxInt(i64)) -1 else @intCast(@min(ms, std.math.maxInt(i32))));
+        if (w[0].can_read or w[0].can_write) return true;
+        // The output that is left goes out as far as there is room.
+        if (last) |l| if (l == 0) return false;
+        if (own == null and last == null and left == null) return true;
+    }
+}
+
+fn awakeMs() i64 {
+    return @intCast(@divFloor(std.Io.Clock.awake.now(@import("procio.zig").io()).toNanoseconds(), std.time.ns_per_ms));
+}
+
+/// True when a read or a write of the descriptor `fd` of `c` can stand still
+/// in the system, past a time limit of `it`.
+fn canStand(it: *Interp, c: *const Channel, fd: i32) bool {
+    if (!c.blocking or fd < 0 or c.mem or c.kind == .server or !timed(it)) return false;
+    if (c.kind != .file) return true;
+    // A standard channel has the kind of a file, and can be a pipe or a
+    // terminal. A file on the disk can seek, and does not wait.
+    if (comptime builtin.os.tag == .windows) return false;
+    return sys.seek(fd, 0, 1) == .err;
+}
+
+/// The wait of a channel that blocks, before a read of its descriptor
+/// that would block in the system. Only with a time limit.
+fn waitRead(it: *Interp, c: *Channel) Error!void {
+    if (!canStand(it, c, c.fd)) return;
+    var w = [_]sys.Want{.{ .fd = c.fd, .read = true }};
+    try waitIo(it, c, &w);
+}
+
+/// The largest write that a descriptor takes with no wait when `poll` says
+/// that it has room: `PIPE_BUF` for a pipe, and the low mark of a socket.
+pub const room_size: usize = if (builtin.os.tag == .linux) 4096 else 512;
+
+/// The wait before a write of a channel that blocks, with a time limit.
+/// Gives the count of bytes to write at most after it.
+pub fn waitWrite(it: *Interp, c: *Channel) Error!usize {
+    const fd = outFd(c);
+    if (!canStand(it, c, fd)) return std.math.maxInt(usize);
+    var w = [_]sys.Want{.{ .fd = fd, .write = true }};
+    try waitIo(it, c, &w);
+    return room_size;
+}
+
+/// The wait for the end of a background connect, before a read or a
+/// write of a channel that blocks, with a time limit. `settle` waits with no end.
+pub fn waitConnect(it: *Interp, c: *Channel) Error!void {
+    if (comptime !sys.supported) return;
+    if (!c.connecting or !c.blocking) return;
+    while (c.connecting) {
+        if (!timed(it)) return;
+        var w = [_]sys.Want{if (c.dns_job != null) .{ .fd = c.fd, .read = true } else .{ .fd = c.fd, .write = true }};
+        try waitIo(it, c, &w);
+        progress(it, c);
+    }
+}
+
 /// Reads the descriptor of `c` with no filter, for a transform. A
 /// channel that does not block waits here for data.
 pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
     while (true) {
+        try waitRead(it, c);
         if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
         switch (try @import("tape.zig").read(it, c.fd, buf)) {
             .n => |n| {
@@ -781,7 +917,7 @@ pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
             },
             .again => {
                 var w = [_]sys.Want{.{ .fd = c.fd, .read = true }};
-                sys.poll(it.alloc(), &w, -1);
+                try waitIo(it, c, &w);
             },
             .err => |f| {
                 if ((c.kind != .file and eql(f.name, "ECONNRESET")) or (c.pty and eql(f.name, "EIO"))) return 0;
@@ -796,14 +932,15 @@ pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
 pub fn rawWrite(it: *Interp, c: *Channel, data: []const u8) Error!void {
     var at: usize = 0;
     while (at < data.len) {
-        switch (sys.write(outFd(c), data[at..])) {
+        const most = try waitWrite(it, c);
+        switch (sys.write(outFd(c), data[at..][0..@min(most, data.len - at)])) {
             .n => |n| {
                 at += n;
                 meterIo(it, c, false, n);
             },
             .again => {
                 var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-                sys.poll(it.alloc(), &w, -1);
+                try waitIo(it, c, &w);
             },
             .err => |f| return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name})),
         }
@@ -851,6 +988,7 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
     };
     if (src == dst) return;
+    if (c.in_wait) return waits(it, c);
     if (dst.chans.table.get(name)) |d| if (d != c and (c.link == null or d.link != c.link))
         return it.failCode("TCL OPERATION INTERP CHANNEL", "the interpreter has another channel named \"{s}\"", .{name});
     if (src.heap != dst.heap) {
@@ -875,9 +1013,15 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
     } else c.refs += 1;
 }
 
+/// The error of a script that uses a channel in its wait (`waitUntil`).
+fn waits(it: *Interp, c: *const Channel) Error {
+    return it.failCode("ZTCL CHANNEL WAITS", "channel \"{s}\" waits in a read or a write", .{c.name});
+}
+
 pub fn find(it: *Interp, v: Value) Error!*Channel {
     const name = try it.str(v);
     const c = it.chans.table.get(name) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
+    if (c.in_wait) return waits(it, c);
     try sync(it, c);
     return c;
 }
@@ -964,9 +1108,15 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
         c.rbuf.items.len = rest;
         c.rpos = 0;
     }
+    try waitConnect(it, c);
     settle(it, c);
     if (c.connecting) return .again;
     if (c.fail != null) return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
+    // A layer waits in its own read (`rawRead`), and a TLS filter can
+    // hold data that the descriptor does not show. The wait stands before
+    // the room is made, because the command of a limit is a script.
+    if (c.drv == null and c.xform == null and c.filter == null) try waitRead(it, c);
+    if (c.filter) |f| f.ch = c;
     // A UDP read takes one datagram, so the room holds the largest.
     try c.rbuf.ensureUnusedCapacity(it.alloc(), if (c.kind == .udp) @import("udp.zig").max_recv else 16384);
     // A handler of a layer can read the channel, which changes the read
@@ -2042,7 +2192,7 @@ pub fn progress(it: *Interp, c: *Channel) void {
 pub fn release(it: *Interp, name: []const u8) ?*Channel {
     const c = it.chans.table.get(name) orelse return null;
     // Another heap has a record with this name.
-    if (c.link != null) return null;
+    if (c.link != null or c.in_wait) return null;
     event.unwatch(it, name);
     _ = it.chans.table.orderedRemove(name);
     return c;
@@ -2054,8 +2204,10 @@ pub fn install(it: *Interp, c: *Channel) Error!void {
     try it.chans.table.put(it.alloc(), c.name, c);
 }
 
+/// The channel `name`, or null, also for one in the wait of `waitUntil`.
 pub fn lookup(it: *Interp, name: []const u8) ?*Channel {
-    return synced(it, name);
+    const c = synced(it, name) orelse return null;
+    return if (c.in_wait) null else c;
 }
 
 /// The names of the channels of `it` that match `pat`, for `chan names`
