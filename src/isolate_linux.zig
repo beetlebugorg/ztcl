@@ -1209,6 +1209,61 @@ test "isolate_linux: readDyn gives the ELF interpreter and the libraries of a dy
     try std.testing.expect(n >= 2);
 }
 
+test "isolate_linux: runnerFiles finds a library in /lib64 when the ELF interpreter is in another folder" {
+    if (comptime !supported) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const ar = arena.allocator();
+    // A library that this system has in /lib64, and that this process did not load.
+    const name = for ([_][]const u8{ "libc.so.6", "ld-linux-x86-64.so.2" }) |n| {
+        const z = try std.fmt.allocPrintSentinel(ar, "/lib64/{s}", .{n}, 0);
+        const fd = openZ(z.ptr, o_path | o_cloexec) orelse continue;
+        _ = linux.close(fd);
+        if (loadedPath(n) == null) break n;
+    } else return error.SkipZigTest;
+
+    // An ELF file with PT_INTERP, PT_LOAD, PT_DYNAMIC, and one DT_NEEDED. Its
+    // interpreter is a file in a folder with no library.
+    const interp = "/proc/version";
+    const interp_at = 64 + 3 * 56;
+    const dyn_at = interp_at + 16;
+    const str_at = dyn_at + 4 * 16;
+    var elf: [str_at + 64]u8 = @splat(0);
+    const put = struct {
+        fn f(comptime T: type, b: []u8, at: usize, v: T) void {
+            std.mem.writeInt(T, b[at..][0..@sizeOf(T)], v, .little);
+        }
+    }.f;
+    @memcpy(elf[0..6], "\x7fELF\x02\x01");
+    put(u64, &elf, 32, 64); // e_phoff
+    put(u16, &elf, 54, 56); // e_phentsize
+    put(u16, &elf, 56, 3); // e_phnum
+    for ([_][3]u64{ .{ 3, interp_at, interp.len + 1 }, .{ 1, 0, elf.len }, .{ 2, dyn_at, 4 * 16 } }, 0..) |h, i| {
+        const at = 64 + i * 56;
+        put(u32, &elf, at, @intCast(h[0])); // p_type
+        put(u64, &elf, at + 8, h[1]); // p_offset
+        put(u64, &elf, at + 16, h[1]); // p_vaddr
+        put(u64, &elf, at + 32, h[2]); // p_filesz
+    }
+    @memcpy(elf[interp_at..][0..interp.len], interp);
+    for ([_][2]u64{ .{ 1, 1 }, .{ 5, str_at }, .{ 10, 64 } }, 0..) |d, i| { // DT_NEEDED, DT_STRTAB, DT_STRSZ
+        put(u64, &elf, dyn_at + i * 16, d[0]);
+        put(u64, &elf, dyn_at + i * 16 + 8, d[1]);
+    }
+    @memcpy(elf[str_at + 1 ..][0..name.len], name);
+
+    const fd = linux.memfd_create("ztcl", linux.MFD.CLOEXEC);
+    try std.testing.expectEqual(.SUCCESS, linux.errno(fd));
+    defer _ = linux.close(@intCast(fd));
+    try std.testing.expectEqual(elf.len, linux.write(@intCast(fd), &elf, elf.len));
+    const path = try std.fmt.allocPrintSentinel(ar, "/proc/self/fd/{d}", .{fd}, 0);
+    var files: [max_libs + 1][:0]const u8 = undefined;
+    const n = try runnerFiles(ar, path.ptr, &files);
+    try std.testing.expect(n >= 2);
+    try std.testing.expectEqualStrings(interp, files[0]);
+    try std.testing.expectEqualStrings(try std.fmt.allocPrint(ar, "/lib64/{s}", .{name}), files[1]);
+}
+
 test "isolate_linux: the seccomp filter checks the architecture first and ends with EPERM" {
     if (comptime !supported) return error.SkipZigTest;
     try std.testing.expectEqual(@as(u32, 4), filter_nonet[0].k);
