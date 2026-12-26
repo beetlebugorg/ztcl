@@ -432,7 +432,8 @@ fn headerDict(a: Allocator, headers: []const Header, arena: Allocator) error{Out
     var map: std.StringArrayHashMapUnmanaged(std.ArrayList(u8)) = .empty;
     for (headers) |h| {
         const gop = try map.getOrPut(arena, try std.ascii.allocLowerString(arena, h[0]));
-        if (gop.found_existing) try gop.value_ptr.appendSlice(arena, ", ") else gop.value_ptr.* = .empty;
+        if (!gop.found_existing) gop.value_ptr.* = .empty;
+        if (gop.found_existing) try gop.value_ptr.appendSlice(arena, ", ");
         try gop.value_ptr.appendSlice(arena, h[1]);
     }
     var flat: Map = .empty;

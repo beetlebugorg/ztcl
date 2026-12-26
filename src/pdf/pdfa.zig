@@ -161,8 +161,7 @@ const Walk = struct {
             .string => |s| if (s.len > max_string) return w.fail("the text of {s} has more than {d} bytes", .{ key, max_string }),
             .array => |items| for (items) |x| try w.visit(key, x, depth + 1),
             .ref => |r| {
-                const g = try w.seen.getOrPut(w.a, r.num);
-                if (g.found_existing) return;
+                if (try w.seen.fetchPut(w.a, r.num, {}) != null) return;
                 if (w.seen.count() > max_objects) return w.fail("the file has more than {d} objects", .{max_objects});
                 try w.todo.append(w.a, .{ .num = r.num, .gen = r.gen, .key = key });
             },

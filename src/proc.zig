@@ -746,11 +746,8 @@ fn checked(it: *Interp, word: []const u8, path: [:0]const u8) Error![:0]const u8
     return denied(it, word, "the embedder does not allow this program");
 }
 
-/// The path that the child gets, after the check of the real file `real`.
-/// In host mode with no allowlist it is the path as found: the shims of
-/// mise and the links of busybox pick the command by that name (ztcl#2671).
-/// With a root folder or an allowlist it is the real path, so the check and
-/// the child use the same file.
+/// The path for the child: the checked file `real` with a root folder or an
+/// allowlist, else the link as found, which mise and busybox need (ztcl#2671).
 fn startPath(it: *Interp, word: []const u8, found: []const u8, real: [:0]const u8) Error![:0]const u8 {
     const p = try checked(it, word, real);
     if (!it.fs.host or it.hosts.exec.allow != null or it.hosts.exec.allow_root.len > 0) return p;
