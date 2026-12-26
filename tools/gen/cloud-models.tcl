@@ -163,8 +163,20 @@ proc shape_records {name shape protocol} {
             foreach r [lindex [jmember $shape required] 1] {lappend required [jtext $r]}
         }
         set members [jmember $shape members]
+        # A deprecated member can have the wire name of the member that
+        # replaced it. The table keeps the new one.
+        set names {}
         foreach mn [jkeys $members] {
-            lappend lines [member_record $mn [jmember $members $mn] $required $protocol]
+            set m [jmember $members $mn]
+            if {![truthy [jmember $m deprecated]]} {dict set names [jstr $m location body],[jstr $m locationName $mn] 1}
+        }
+        foreach mn [jkeys $members] {
+            set m [jmember $members $mn]
+            if {[truthy [jmember $m deprecated]] && [dict exists $names [jstr $m location body],[jstr $m locationName $mn]]} {
+                warn "skip the member $name.$mn: another member has its name"
+                continue
+            }
+            lappend lines [member_record $mn $m $required $protocol]
         }
         return $lines
     }
@@ -172,7 +184,8 @@ proc shape_records {name shape protocol} {
         set member [jmember $shape member]
         set line "shape [esc $name] list [esc [jstr $member shape -]]"
         if {[jhas $member locationName]} {append line " m=[esc [jstr $member locationName]]"}
-        if {[truthy [jmember $member flattened]]} {append line " flat"}
+        # botocore puts `flattened` on the list, and the fixture on its member.
+        if {[truthy [jmember $shape flattened]] || [truthy [jmember $member flattened]]} {append line " flat"}
         return [list $line]
     }
     if {$kind eq "map"} {
@@ -187,6 +200,22 @@ proc shape_records {name shape protocol} {
     set line "shape [esc $name] [esc $kind]"
     if {[jhas $shape timestampFormat]} {append line " ts=[esc [jstr $shape timestampFormat]]"}
     return [list $line]
+}
+
+# How a request of an operation is signed: v4, none, or "" for a form that
+# the client does not have.
+proc signing {operation} {
+    if {[jhas $operation auth]} {
+        set names {}
+        foreach t [lindex [jmember $operation auth] 1] {lappend names [jtext $t]}
+        if {"aws.auth#sigv4" in $names} {return v4}
+        return [expr {"smithy.api#noAuth" in $names ? "none" : ""}]
+    }
+    switch -- [jstr $operation authtype v4] {
+        v4 - v4-unsigned-body {return v4}
+        none {return none}
+        default {return ""}
+    }
 }
 
 # The names of the shapes that SHAPE reaches, in a dict.
@@ -232,10 +261,41 @@ set shapes [jmember $model shapes]
 set endpoint [jstr $metadata endpointPrefix -]
 set signname [expr {[jhas $metadata signingName] ? [jstr $metadata signingName] : $endpoint}]
 
-set lines [list "ztcl-cloud-table 1" "provider aws" \
-    "service [esc $service] protocol=[esc $protocol] version=[esc [jstr $metadata apiVersion -]] prefix=[esc $endpoint] sign=v4 signname=[esc $signname] target=[esc [jstr $metadata targetPrefix -]] json=[esc [jstr $metadata jsonVersion -]] xmlns=[esc [jstr $metadata xmlNamespace -]]"]
+# The XML namespace of the service. The model of S3 has it only on the
+# elements at the root of a body: the input of an operation, or a member.
+# A namespace with a prefix is that of an attribute.
+proc xmlns {metadata operations shapes} {
+    if {[jhas $metadata xmlNamespace]} {return [jstr $metadata xmlNamespace]}
+    set places {}
+    foreach name [jkeys $operations] {lappend places [jmember [jmember $operations $name] input]}
+    foreach name [jkeys $shapes] {
+        set members [jmember [jmember $shapes $name] members]
+        foreach m [jkeys $members] {lappend places [jmember $members $m]}
+    }
+    set found {}
+    foreach place $places {
+        set ns [jmember $place xmlNamespace]
+        if {[jhas $ns uri] && ![jhas $ns prefix]} {dict set found [jstr $ns uri] 1}
+    }
+    return [expr {[dict size $found] == 1 ? [lindex $found 0] : "-"}]
+}
 
-set opnames [lsort -ascii [jkeys $operations]]
+set lines [list "ztcl-cloud-table 1" "provider aws" \
+    "service [esc $service] protocol=[esc $protocol] version=[esc [jstr $metadata apiVersion -]] prefix=[esc $endpoint] sign=v4 signname=[esc $signname] target=[esc [jstr $metadata targetPrefix -]] json=[esc [jstr $metadata jsonVersion -]] xmlns=[esc [xmlns $metadata $operations $shapes]]"]
+
+# An operation whose host starts with a value of the request, or with
+# another prefix, does not go to the host of the service.
+set opnames {}
+foreach name [lsort -ascii [jkeys $operations]] {
+    set operation [jmember $operations $name]
+    if {[jhas [jmember $operation endpoint] hostPrefix]} {
+        warn "skip the operation $name: it has a host prefix"
+    } elseif {[signing $operation] eq ""} {
+        warn "skip the operation $name: its signature is not v4"
+    } else {
+        lappend opnames $name
+    }
+}
 foreach name $opnames {
     set operation [jmember $operations $name]
     set http [jmember $operation http]
@@ -243,6 +303,7 @@ foreach name $opnames {
     set outputs [jmember $operation output]
     set line "op [esc $name] [esc [jstr $http method -]] [esc [jstr $http requestUri -]] in=[esc [jstr $inputs shape -]] out=[esc [jstr $outputs shape -]] wrap=[esc [jstr $outputs resultWrapper -]]"
     if {[jhas $inputs locationName]} {append line " root=[esc [jstr $inputs locationName]]"}
+    if {[signing $operation] eq "none"} {append line " auth=none"}
     lappend lines $line
 }
 
@@ -265,11 +326,17 @@ foreach name [lsort -ascii [jkeys $pagination]] {
     set tok_in [jmember $paginator input_token]
     set tok_out [jmember $paginator output_token]
     set result [jmember $paginator result_key]
-    if {![jhas $operations $name] || [isarr $tok_in] || [isarr $tok_out] || [isarr $result]} {
+    set results {}
+    foreach t [expr {[isarr $result] ? [lindex $result 1] : [list $result]}] {lappend results [jtext $t]}
+    set simple 1
+    foreach member [list [jtext $tok_in] [jtext $tok_out] {*}$results] {
+        if {![regexp {^[A-Za-z0-9_]+$} $member]} {set simple 0}
+    }
+    if {$name ni $opnames || !$simple} {
         warn "skip the pages of $name"
         continue
     }
-    lappend lines "page [esc $name] in=[esc [jstr $paginator input_token -]] out=[esc [jstr $paginator output_token -]] limit=[esc [jstr $paginator limit_key -]] result=[esc [jstr $paginator result_key -]]"
+    lappend lines "page [esc $name] in=[esc [jstr $paginator input_token -]] out=[esc [jstr $paginator output_token -]] limit=[esc [jstr $paginator limit_key -]] result=[join $results ,]"
 }
 
 set waiters_model [load [file join $folder waiters-2.json] 0]
@@ -284,7 +351,7 @@ foreach name [lsort -ascii [jkeys $waiters]] {
             if {![regexp $PATH_ARG [jstr $acceptor argument ""]]} {set bad 1; break}
         }
     }
-    if {$bad} {
+    if {$bad || [jstr $waiter operation -] ni $opnames} {
         warn "skip the waiter $name"
         continue
     }

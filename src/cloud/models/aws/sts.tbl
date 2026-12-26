@@ -1,0 +1,288 @@
+ztcl-cloud-table 1
+provider aws
+service sts protocol=query version=2011-06-15 prefix=sts sign=v4 signname=sts target=- json=- xmlns=https://sts.amazonaws.com/doc/2011-06-15/
+op AssumeRole POST / in=AssumeRoleRequest out=AssumeRoleResponse wrap=AssumeRoleResult
+op AssumeRoleWithSAML POST / in=AssumeRoleWithSAMLRequest out=AssumeRoleWithSAMLResponse wrap=AssumeRoleWithSAMLResult auth=none
+op AssumeRoleWithWebIdentity POST / in=AssumeRoleWithWebIdentityRequest out=AssumeRoleWithWebIdentityResponse wrap=AssumeRoleWithWebIdentityResult auth=none
+op AssumeRoot POST / in=AssumeRootRequest out=AssumeRootResponse wrap=AssumeRootResult
+op DecodeAuthorizationMessage POST / in=DecodeAuthorizationMessageRequest out=DecodeAuthorizationMessageResponse wrap=DecodeAuthorizationMessageResult
+op GetAccessKeyInfo POST / in=GetAccessKeyInfoRequest out=GetAccessKeyInfoResponse wrap=GetAccessKeyInfoResult
+op GetCallerIdentity POST / in=GetCallerIdentityRequest out=GetCallerIdentityResponse wrap=GetCallerIdentityResult
+op GetCertificate POST / in=GetCertificateRequest out=GetCertificateResponse wrap=GetCertificateResult
+op GetDelegatedAccessToken POST / in=GetDelegatedAccessTokenRequest out=GetDelegatedAccessTokenResponse wrap=GetDelegatedAccessTokenResult
+op GetFederationToken POST / in=GetFederationTokenRequest out=GetFederationTokenResponse wrap=GetFederationTokenResult
+op GetScopedCredentials POST / in=GetScopedCredentialsRequest out=GetScopedCredentialsResponse wrap=GetScopedCredentialsResult
+op GetSessionToken POST / in=GetSessionTokenRequest out=GetSessionTokenResponse wrap=GetSessionTokenResult
+op GetTrustBundles POST / in=GetTrustBundlesRequest out=GetTrustBundlesResponse wrap=GetTrustBundlesResult
+op GetWebIdentityToken POST / in=GetWebIdentityTokenRequest out=GetWebIdentityTokenResponse wrap=GetWebIdentityTokenResult
+op IssueWorkloadIdentityContext POST / in=IssueWorkloadIdentityContextRequest out=IssueWorkloadIdentityContextResponse wrap=IssueWorkloadIdentityContextResult
+shape AssumeRoleRequest structure
+m RoleArn arnType req
+m RoleSessionName roleSessionNameType req
+m PolicyArns policyDescriptorListType
+m Policy unrestrictedSessionPolicyDocumentType
+m DurationSeconds roleDurationSecondsType
+m Tags tagListType
+m TransitiveTagKeys tagKeyListType
+m ExternalId externalIdType
+m SerialNumber serialNumberType
+m TokenCode tokenCodeType
+m SourceIdentity sourceIdentityType
+m ProvidedContexts ProvidedContextsListType
+m MinimumSessionTokenSize minimumSessionTokenSizeType
+shape AssumeRoleResponse structure
+m Credentials Credentials
+m AssumedRoleUser AssumedRoleUser
+m PackedPolicySize nonNegativeIntegerType
+m SourceIdentity sourceIdentityType
+m SessionTokenUtilization sessionTokenUtilizationType
+m SessionTokenSize sessionTokenSizeType
+shape AssumeRoleWithSAMLRequest structure
+m RoleArn arnType req
+m PrincipalArn arnType req
+m SAMLAssertion SAMLAssertionType req
+m PolicyArns policyDescriptorListType
+m Policy sessionPolicyDocumentType
+m DurationSeconds roleDurationSecondsType
+m MinimumSessionTokenSize minimumSessionTokenSizeType
+shape AssumeRoleWithSAMLResponse structure
+m Credentials Credentials
+m AssumedRoleUser AssumedRoleUser
+m PackedPolicySize nonNegativeIntegerType
+m Subject Subject
+m SubjectType SubjectType
+m Issuer Issuer
+m Audience Audience
+m NameQualifier NameQualifier
+m SourceIdentity sourceIdentityType
+m SessionTokenUtilization sessionTokenUtilizationType
+m SessionTokenSize sessionTokenSizeType
+m TrustedIdentityPropagationContext TrustedIdentityPropagationContext
+shape AssumeRoleWithWebIdentityRequest structure
+m RoleArn arnType req
+m RoleSessionName roleSessionNameType
+m WebIdentityToken clientTokenType req
+m ProviderId urlType
+m PolicyArns policyDescriptorListType
+m Policy sessionPolicyDocumentType
+m DurationSeconds roleDurationSecondsType
+m MinimumSessionTokenSize minimumSessionTokenSizeType
+shape AssumeRoleWithWebIdentityResponse structure
+m Credentials Credentials
+m SubjectFromWebIdentityToken webIdentitySubjectType
+m AssumedRoleUser AssumedRoleUser
+m PackedPolicySize nonNegativeIntegerType
+m Provider Issuer
+m Audience Audience
+m SourceIdentity sourceIdentityType
+m SessionTokenUtilization sessionTokenUtilizationType
+m SessionTokenSize sessionTokenSizeType
+m TrustedIdentityPropagationContext TrustedIdentityPropagationContext
+shape AssumeRootRequest structure
+m TargetPrincipal TargetPrincipalType req
+m TaskPolicyArn PolicyDescriptorType req
+m DurationSeconds RootDurationSecondsType
+m MinimumSessionTokenSize minimumSessionTokenSizeType
+shape AssumeRootResponse structure
+m Credentials Credentials
+m SourceIdentity sourceIdentityType
+m SessionTokenUtilization sessionTokenUtilizationType
+m SessionTokenSize sessionTokenSizeType
+shape AssumedRoleUser structure
+m AssumedRoleId assumedRoleIdType req
+m Arn arnType req
+shape Audience string
+shape Credentials structure
+m AccessKeyId accessKeyIdType req
+m SecretAccessKey accessKeySecretType req
+m SessionToken tokenType req
+m Expiration dateType req
+shape DecodeAuthorizationMessageRequest structure
+m EncodedMessage encodedMessageType req
+shape DecodeAuthorizationMessageResponse structure
+m DecodedMessage decodedMessageType
+shape FederatedUser structure
+m FederatedUserId federatedIdType req
+m Arn arnType req
+shape GetAccessKeyInfoRequest structure
+m AccessKeyId accessKeyIdType req
+shape GetAccessKeyInfoResponse structure
+m Account accountType
+shape GetCallerIdentityRequest structure
+shape GetCallerIdentityResponse structure
+m UserId userIdType
+m Account accountType
+m Arn arnType
+shape GetCertificateRequest structure
+m CertificateSigningRequest certificateSigningRequestType req
+m MaxDurationSeconds workloadIdentityCertificateMaxDurationSecondsType
+shape GetCertificateResponse structure
+m Certificate certificateBodyType
+m CertificateChain certificateBodyType
+m NotBefore dateType
+m NotAfter dateType
+m Subject workloadIdentitySubjectType
+shape GetDelegatedAccessTokenRequest structure
+m TradeInToken tradeInTokenType req
+shape GetDelegatedAccessTokenResponse structure
+m Credentials Credentials
+m PackedPolicySize nonNegativeIntegerType
+m AssumedPrincipal arnType
+shape GetFederationTokenRequest structure
+m Name userNameType req
+m Policy sessionPolicyDocumentType
+m PolicyArns policyDescriptorListType
+m DurationSeconds durationSecondsType
+m Tags tagListType
+m MinimumSessionTokenSize minimumSessionTokenSizeType
+shape GetFederationTokenResponse structure
+m Credentials Credentials
+m FederatedUser FederatedUser
+m PackedPolicySize nonNegativeIntegerType
+m SessionTokenUtilization sessionTokenUtilizationType
+m SessionTokenSize sessionTokenSizeType
+shape GetScopedCredentialsRequest structure
+m Policy sessionPolicyDocumentType
+m DurationSeconds scopedCredentialDurationSecondsType
+m MinimumSessionTokenSize minimumSessionTokenSizeType
+m ScopedSessionDescription scopedSessionDescriptionType
+shape GetScopedCredentialsResponse structure
+m Credentials Credentials
+m SessionInfo ScopedSession
+m SessionTokenUtilization sessionTokenUtilizationType
+m SessionTokenSize sessionTokenSizeType
+m ScopedPoliciesCount scopedPoliciesCountType
+m SourceIdentity sourceIdentityType
+shape GetSessionTokenRequest structure
+m DurationSeconds durationSecondsType
+m SerialNumber serialNumberType
+m TokenCode tokenCodeType
+m MinimumSessionTokenSize minimumSessionTokenSizeType
+shape GetSessionTokenResponse structure
+m Credentials Credentials
+m SessionTokenUtilization sessionTokenUtilizationType
+m SessionTokenSize sessionTokenSizeType
+shape GetTrustBundlesRequest structure
+m ProviderArn arnType req
+shape GetTrustBundlesResponse structure
+m TrustBundles trustBundleListType
+shape GetWebIdentityTokenRequest structure
+m Audience webIdentityTokenAudienceListType req
+m DurationSeconds webIdentityTokenDurationSecondsType
+m SigningAlgorithm jwtAlgorithmType req
+m Scope webIdentityTokenScopeType
+m SubjectMode webIdentityTokenSubjectModeType
+m Tags tagListType
+m TokenType webIdentityTokenTypeType
+shape GetWebIdentityTokenResponse structure
+m WebIdentityToken webIdentityTokenType
+m Expiration dateType
+shape IssueWorkloadIdentityContextRequest structure
+m WorkloadIdentityTemplateArn workloadIdentityTemplateArnType
+m AttestationDocument attestationDocumentType req
+m TargetRoleArn arnType
+m DurationSeconds workloadIdentityContextDurationSecondsType
+m SessionDurationSeconds workloadIdentitySessionDurationSecondsType
+shape IssueWorkloadIdentityContextResponse structure
+m ProvidedContext ProvidedContext req
+m Subject Subject req
+m Audience assertionAudienceType
+m Expiration dateType
+m SessionExpiration dateType
+shape Issuer string
+shape NameQualifier string
+shape OriginIdentity structure
+m Subject originIdentitySubjectType
+m SubjectType originIdentitySubjectTypeType
+m Issuer originIdentityIssuerType
+m FederatedProviderArn arnType
+shape PolicyDescriptorType structure
+m arn arnType
+shape ProvidedContext structure
+m ProviderArn arnType
+m ContextAssertion contextAssertionType
+shape ProvidedContextsListType list ProvidedContext
+shape RootDurationSecondsType integer
+shape SAMLAssertionType string
+shape ScopedSession structure
+m ScopedSessionId scopedSessionIdType req
+m Arn arnType req
+shape Subject string
+shape SubjectType string
+shape Tag structure
+m Key tagKeyType req
+m Value tagValueType req
+shape TargetPrincipalType string
+shape TransactionContext structure
+m IdentityProvider transactionContextIdentityProviderMapType
+shape TrustBundleEntry structure
+m TrustDomain trustDomainType req
+m Bundle trustBundleDocumentType req
+shape TrustedIdentityPropagationContext structure
+m OriginIdentity OriginIdentity
+m TransactionContext TransactionContext
+shape accessKeyIdType string
+shape accessKeySecretType string
+shape accountType string
+shape arnType string
+shape assertionAudienceType string
+shape assumedRoleIdType string
+shape attestationDocumentType string
+shape certificateBodyType string
+shape certificateSigningRequestType string
+shape clientTokenType string
+shape contextAssertionType string
+shape dateType timestamp
+shape decodedMessageType string
+shape durationSecondsType integer
+shape encodedMessageType string
+shape externalIdType string
+shape federatedIdType string
+shape jwtAlgorithmType string
+shape minimumSessionTokenSizeType integer
+shape nonNegativeIntegerType integer
+shape originIdentityIssuerType string
+shape originIdentitySubjectType string
+shape originIdentitySubjectTypeType string
+shape policyDescriptorListType list PolicyDescriptorType
+shape roleDurationSecondsType integer
+shape roleSessionNameType string
+shape scopedCredentialDurationSecondsType integer
+shape scopedPoliciesCountType integer
+shape scopedSessionDescriptionType string
+shape scopedSessionIdType string
+shape serialNumberType string
+shape sessionPolicyDocumentType string
+shape sessionTokenSizeType integer
+shape sessionTokenUtilizationType integer
+shape sourceIdentityType string
+shape tagKeyListType list tagKeyType
+shape tagKeyType string
+shape tagListType list Tag
+shape tagValueType string
+shape tokenCodeType string
+shape tokenType string
+shape tradeInTokenType string
+shape transactionContextIdentityProviderMapType map transactionContextKeyType transactionContextValueType
+shape transactionContextKeyType string
+shape transactionContextValueType string
+shape trustBundleDocumentType string
+shape trustBundleListType list TrustBundleEntry
+shape trustDomainType string
+shape unrestrictedSessionPolicyDocumentType string
+shape urlType string
+shape userIdType string
+shape userNameType string
+shape webIdentitySubjectType string
+shape webIdentityTokenAudienceListType list webIdentityTokenAudienceStringType
+shape webIdentityTokenAudienceStringType string
+shape webIdentityTokenDurationSecondsType integer
+shape webIdentityTokenScopeType string
+shape webIdentityTokenSubjectModeType string
+shape webIdentityTokenType string
+shape webIdentityTokenTypeType string
+shape workloadIdentityCertificateMaxDurationSecondsType integer
+shape workloadIdentityContextDurationSecondsType integer
+shape workloadIdentitySessionDurationSecondsType integer
+shape workloadIdentitySubjectType string
+shape workloadIdentityTemplateArnType string
