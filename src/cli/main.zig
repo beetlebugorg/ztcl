@@ -143,6 +143,18 @@ var flush_each = false;
 /// checks the list in CI).
 extern "kernel32" fn SetDefaultDllDirectories(flags: u32) callconv(.winapi) i32;
 
+/// The runtime of `ztcl build --strip` writes a panic as one line with no
+/// stack trace. It is stripped, so a trace has no names, and the code that
+/// reads the debug information is about 150 KB (ztcl#1389).
+pub const panic = std.debug.FullPanic(if (tcl.app_only) shortPanic else std.debug.defaultPanic);
+
+fn shortPanic(msg: []const u8, _: ?usize) noreturn {
+    @branchHint(.cold);
+    const w = &std.debug.lockStderr(&.{}).file_writer.interface;
+    w.print("panic: {s}\n", .{msg}) catch {};
+    std.process.abort();
+}
+
 pub fn main(init: std.process.Init) !void {
     if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
     if (comptime tcl.app_only) return appMain(init);
@@ -199,7 +211,7 @@ fn appMain(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     host_io = init.io;
     host_preopens = init.preopens;
-    _ = tcl.wasmGuardPages();
+    _ = tcl.wasmGuardPagesAtFirstUse();
     const args = try init.minimal.args.toSlice(arena);
     if (tcl.buildnative.payloadRange()) |r| return runApp(init, args, r.off, r.len);
     std.debug.print("{s}: this runtime runs only the program that ztcl build puts in it\n", .{if (args.len > 0) args[0] else "ztcl"});
@@ -1161,7 +1173,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     host_io = io;
     // The program, not the library, turns on the guard pages of the
     // memories of WebAssembly: they install a signal handler.
-    _ = tcl.wasmGuardPages();
+    _ = tcl.wasmGuardPagesAtFirstUse();
     var args = try init.minimal.args.toSlice(arena);
     host_preopens = init.preopens;
     // A program with the name ztclsh looks, so that the `ztcl` program

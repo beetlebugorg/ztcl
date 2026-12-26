@@ -950,16 +950,21 @@ pub fn build(b: *std.Build) void {
         opts.addOption(bool, "tsan_plant", false);
         opts.addOption([]const u8, "drop", drop);
         opts.addOption(bool, "app_only", true);
-        const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small });
+        const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small, .unwind_tables = .none });
         lib.addOptions("build_options", opts);
         addVt(b, lib, at, .small);
-        const aexe = b.addExecutable(.{ .name = "ztcl", .root_module = b.createModule(.{
-            .root_source_file = b.path("src/cli/main.zig"),
-            .target = at,
-            .optimize = .small,
-            .strip = true,
-            .imports = &.{.{ .name = "ztcl", .module = lib }},
-        }) });
+        const aexe = b.addExecutable(.{
+            .name = "ztcl",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/cli/main.zig"),
+                .target = at,
+                .optimize = .small,
+                .strip = true,
+                // `panic` of main.zig prints no stack trace, so nothing reads them.
+                .unwind_tables = .none,
+                .imports = &.{.{ .name = "ztcl", .module = lib }},
+            }),
+        });
         if (r.os.tag == .macos) aexe.headerpad_size = 0x1000;
         app_step.dependOn(&b.addInstallArtifact(aexe, .{}).step);
 
@@ -1575,9 +1580,12 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     // is only in the shell build of the site, which has the live examples.
     if (!shell) mods_on[moduleIndex("probe")] = false;
     if (!shell) mods_on[moduleIndex("disasm")] = false;
+    if (!shell) mods_on[moduleIndex("highlight")] = false;
     // ztcl::typeset and ztcl::pdf are in the shell build only, for the
     // live examples of the site.
     if (!shell) mods_on[moduleIndex("typeset")] = false;
+    // ztcl::keys is only where a terminal is: the shell build.
+    if (!shell) mods_on[moduleIndex("keys")] = false;
     // The browser has no TCP sockets, so no wasm build has `ztcl::tls`.
     mods_on[moduleIndex("tls")] = false;
     addModuleOptions(b, wasm_options, mods_on);
@@ -1618,6 +1626,8 @@ const all_modules = [_]Mod{
     // CSV with a SIMD index (ztcl#1593).
     .{ .name = "csv", .std = true },
     .{ .name = "vt", .std = true },
+    // The highlighter of source code (src/highlight/, ztcl#1377).
+    .{ .name = "highlight", .std = true },
     .{ .name = "probe", .std = true },
     .{ .name = "disasm", .std = true },
     .{ .name = "tls", .std = true },
@@ -1638,6 +1648,8 @@ const all_modules = [_]Mod{
     // Speech to text (docs/modules/speech.md): native code only.
     .{ .name = "speech", .std = true, .needs = &.{"tensor"} },
     .{ .name = "template", .std = true },
+    // The key decoder of the shell for scripts (src/keys/, ztcl#1378).
+    .{ .name = "keys", .std = true },
     // Full-text search in one byte string (ztcl#2366).
     .{ .name = "search", .std = true },
     // The `udp` package of tcludp on `ztcl::socket udp` (ztcl#1298).

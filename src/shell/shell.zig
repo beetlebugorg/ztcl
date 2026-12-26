@@ -58,9 +58,9 @@ const builtin = @import("builtin");
 /// The WebAssembly build of `src/wasm.zig`, with no host.
 const web = builtin.os.tag == .freestanding;
 const tcl = @import("../ztcl.zig");
-const keys = @import("keys.zig");
+const keys = @import("../keys/decoder.zig");
 const text = @import("text.zig");
-const hl = @import("highlight.zig");
+const hl = @import("../highlight/tcl.zig");
 const reftable = @import("reftable.zig");
 const usage = @import("usage.zig");
 pub const render = @import("render.zig");
@@ -1586,7 +1586,7 @@ pub const Shell = struct {
         const a = s.a;
         active = s;
         try s.decoder.feed(bytes);
-        while (try s.decoder.next(flush)) |k| {
+        while (s.decoder.next(flush)) |k| {
             // The help view has each key while it is open.
             if (s.help != null) {
                 try s.helpKey(k);

@@ -1,4 +1,5 @@
-//! Syntax colors for the line editor, as the user types.
+//! The syntax colors of Tcl, for the line editor as the user types and
+//! for `ztcl::highlight`.
 //!
 //! `styles` gives one style for each byte of a command. The scan follows
 //! the rules of Tcl that a reader sees: a command starts at the start of
@@ -11,6 +12,13 @@
 //! keeps the next character as text. Inside braces, the text is a body
 //! or a list that the shell does not read, so it keeps the plain style,
 //! but its variables and brackets still show.
+//!
+//! `Lookup.bodies` is for a file, where most of the code is in braces.
+//! Then the text in braces is a script too: a line, the text after `{`,
+//! and the text after `;` start a command. A word there can be data, so a
+//! name that does not exist keeps the plain style, unless it has `::`. A
+//! `"` opens a string only at the start of a word, because a pattern in
+//! braces can have a lone quote.
 //!
 //! `matchAt` finds the bracket that matches the one at or before the
 //! cursor, for the match highlight.
@@ -26,6 +34,8 @@ pub const Lookup = struct {
     ctx: ?*anyopaque = null,
     /// True when a command of this name exists.
     exists: *const fn (ctx: ?*anyopaque, name: []const u8) bool = always,
+    /// Reads the text in braces as scripts.
+    bodies: bool = false,
 
     fn always(_: ?*anyopaque, _: []const u8) bool {
         return true;
@@ -47,6 +57,7 @@ pub fn styles(s: []const u8, out: []Style, look: Lookup) void {
     var cmd_start = true;
     var depth: usize = 0; // braces
     var quote = false;
+    const bodies = look.bodies;
     while (i < s.len) {
         const c = s[i];
         if (c == '\\' and i + 1 < s.len) {
@@ -55,7 +66,7 @@ pub fn styles(s: []const u8, out: []Style, look: Lookup) void {
             i += 2;
             continue;
         }
-        if (depth == 0 and !quote) {
+        if ((depth == 0 or bodies) and !quote) {
             if (c == '\n' or c == ';') {
                 cmd_start = true;
                 i += 1;
@@ -74,8 +85,8 @@ pub fn styles(s: []const u8, out: []Style, look: Lookup) void {
                 if (c != '{' and c != '"' and c != '[' and c != '$') {
                     // The command name.
                     var j = i;
-                    while (j < s.len and !isSpace(s[j]) and s[j] != '\n' and s[j] != ';' and s[j] != ']' and s[j] != '[') j += 1;
-                    const st: Style = if (look.exists(look.ctx, s[i..j])) .command else .unknown;
+                    while (j < s.len and !isSpace(s[j]) and s[j] != '\n' and s[j] != ';' and s[j] != ']' and s[j] != '[' and !(bodies and s[j] == '}')) j += 1;
+                    const st: Style = if (look.exists(look.ctx, s[i..j])) .command else if (bodies and depth > 0 and std.mem.find(u8, s[i..j], "::") == null) .plain else .unknown;
                     @memset(out[i..j], st);
                     i = j;
                     continue;
@@ -85,15 +96,16 @@ pub fn styles(s: []const u8, out: []Style, look: Lookup) void {
             if (std.ascii.isDigit(c) or (c == '-' and i + 1 < s.len and std.ascii.isDigit(s[i + 1]))) {
                 var j = i + 1;
                 while (j < s.len and (std.ascii.isAlphanumeric(s[j]) or s[j] == '.')) j += 1;
-                if (j == s.len or isSpace(s[j]) or s[j] == '\n' or s[j] == ';' or s[j] == ']') {
+                if (j == s.len or isSpace(s[j]) or s[j] == '\n' or s[j] == ';' or s[j] == ']' or (bodies and (s[j] == '}' or s[j] == ')'))) {
                     @memset(out[i..j], .number);
-                    i = j;
-                    continue;
                 }
+                // The word can be long, so its rest gets no second search.
+                i = j;
+                continue;
             }
         }
         switch (c) {
-            '"' => if (depth == 0) {
+            '"' => if (if (bodies) quote or wordStart(s, i) else depth == 0) {
                 out[i] = .string;
                 quote = !quote;
                 i += 1;
@@ -102,6 +114,7 @@ pub fn styles(s: []const u8, out: []Style, look: Lookup) void {
             '{' => if (!quote) {
                 depth += 1;
                 out[i] = .brace;
+                if (bodies) cmd_start = true;
                 i += 1;
                 continue;
             },
@@ -109,11 +122,15 @@ pub fn styles(s: []const u8, out: []Style, look: Lookup) void {
                 depth -= 1;
                 out[i] = .brace;
                 i += 1;
+                if (bodies) {
+                    cmd_start = false;
+                    i = clause(s, i, out);
+                }
                 continue;
             },
             '[' => {
                 out[i] = .brace;
-                if (depth == 0) cmd_start = true;
+                if (if (bodies) !quote else depth == 0) cmd_start = true;
                 i += 1;
                 continue;
             },
@@ -146,6 +163,25 @@ pub fn styles(s: []const u8, out: []Style, look: Lookup) void {
         out[i] = if (quote) .string else .plain;
         i += 1;
     }
+}
+
+fn wordStart(s: []const u8, i: usize) bool {
+    return i == 0 or std.mem.findScalar(u8, " \t\n;{(", s[i - 1]) != null;
+}
+
+/// Gives the word after a body, such as `else`, the style of a command,
+/// and gives the offset after it.
+fn clause(s: []const u8, at: usize, out: []Style) usize {
+    var i = at;
+    while (i < s.len and isSpace(s[i])) i += 1;
+    var j = i;
+    while (j < s.len and std.ascii.isLower(s[j])) j += 1;
+    if (i > at and (j == s.len or isSpace(s[j]))) for ([_][]const u8{ "else", "elseif", "finally", "on", "then", "trap" }) |w| {
+        if (!std.mem.eql(u8, s[i..j], w)) continue;
+        @memset(out[i..j], .command);
+        return j;
+    };
+    return i;
 }
 
 /// The offset of the bracket that matches the bracket at `cur`, or at

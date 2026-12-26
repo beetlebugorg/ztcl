@@ -27,7 +27,6 @@ src/microvm.zig	4477
 src/oo.zig	3675
 src/regex.zig	3461
 src/tensor/cmd.zig	3521
-src/typeset/cmd.zig	2060
 src/typeset/layout.zig	2747
 src/ucd_norm.zig	4191
 src/vm.zig	4498

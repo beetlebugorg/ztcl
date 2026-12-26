@@ -1,0 +1,2 @@
+<!-- area: Batteries -->
+- **Add `ztcl::keys`, a key decoder for scripts** (#1378). `ztcl::keys new` gives a decoder, and its `feed` turns the bytes of a terminal into events: keys with the keysyms of Tk and their modifiers, bracketed pastes, mouse reports, the focus, and the size. It is the decoder of the shell, which now also reads the function keys, CSI u, and the `modifyOtherKeys` form of xterm. In the shell, an unknown key sequence does nothing, and before it was the Escape key.

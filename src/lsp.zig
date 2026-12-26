@@ -31,6 +31,7 @@ const Allocator = std.mem.Allocator;
 const json = std.json;
 const parse = @import("parse.zig");
 const reftable = @import("shell/reftable.zig");
+const complete = @import("lsp_complete.zig");
 
 pub const max_message: usize = 16 << 20;
 pub const max_docs: usize = 1000;
@@ -51,8 +52,8 @@ pub const usage =
     \\usage: ztcl lsp
     \\
     \\Serves the Language Server Protocol on stdin and stdout, for an editor.
-    \\It gives diagnostics, document symbols, go to definition, hover, and
-    \\workspace symbols for Tcl files. It never runs the code of a file.
+    \\It gives completion, signature help, diagnostics, symbols, hover, and go
+    \\to definition for Tcl files. It never runs the code of a file.
     \\It logs to stderr only. The page docs/lsp.md has the setup of editors.
     \\
 ;
@@ -137,7 +138,7 @@ pub const Pos = struct { line: u32, character: u32 };
 pub const Rng = struct { start: Pos, end: Pos };
 
 /// The UTF-16 length of UTF-8 text: a 4-byte character is two units.
-fn utf16Len(s: []const u8) u32 {
+pub fn utf16Len(s: []const u8) u32 {
     var n: u32 = 0;
     for (s) |c| {
         if (c >= 0xF0) {
@@ -152,11 +153,11 @@ fn seqLen(c: u8) usize {
 }
 
 /// The offsets of the line starts of a text.
-const Lines = struct {
+pub const Lines = struct {
     starts: []const usize,
     src: []const u8,
 
-    fn init(a: Allocator, src: []const u8) !Lines {
+    pub fn init(a: Allocator, src: []const u8) !Lines {
         var l: std.ArrayList(usize) = .empty;
         try l.append(a, 0);
         for (src, 0..) |c, i| if (c == '\n') try l.append(a, i + 1);
@@ -179,7 +180,7 @@ const Lines = struct {
         return .{ .line = @intCast(ln), .character = utf16Len(l.src[l.starts[ln]..off]) };
     }
 
-    fn rng(l: Lines, s: usize, e: usize) Rng {
+    pub fn rng(l: Lines, s: usize, e: usize) Rng {
         return .{ .start = l.pos(s), .end = l.pos(e) };
     }
 };
@@ -830,7 +831,7 @@ pub const Server = struct {
 
     /// True when the request used its time budget. A server with no
     /// `io` has no clock and no budget.
-    fn expired(s: *Server) bool {
+    pub fn expired(s: *Server) bool {
         if (s.io == null) return false;
         return s.nowNs() >= s.deadline;
     }
@@ -996,12 +997,12 @@ pub const Server = struct {
         return try s.notify(a, w, method, params);
     }
 
-    const Reply = union(enum) {
+    pub const Reply = union(enum) {
         ok: []const u8,
         err: struct { code: i32, msg: []const u8 },
     };
 
-    fn bad(msg: []const u8) Reply {
+    pub fn bad(msg: []const u8) Reply {
         return .{ .err = .{ .code = -32602, .msg = msg } };
     }
 
@@ -1039,6 +1040,8 @@ pub const Server = struct {
         if (std.mem.eql(u8, method, "callHierarchy/outgoingCalls")) return s.onOutgoing(a, params);
         if (std.mem.eql(u8, method, "textDocument/definition")) return s.onDefinition(a, params);
         if (std.mem.eql(u8, method, "textDocument/hover")) return s.onHover(a, params);
+        if (std.mem.eql(u8, method, "textDocument/completion")) return complete.onCompletion(s, a, params);
+        if (std.mem.eql(u8, method, "textDocument/signatureHelp")) return complete.onSignatureHelp(s, a, params);
         if (std.mem.eql(u8, method, "workspace/symbol")) return s.onWorkspaceSymbol(a, params);
         return .{ .err = .{ .code = -32601, .msg = "method not found" } };
     }
@@ -1155,7 +1158,7 @@ pub const Server = struct {
             if (dw.get("dynamicRegistration")) |v| s.can_watch = v == .bool and v.bool;
         }
         return .{ .ok =
-        \\{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"implementationProvider":true,"callHierarchyProvider":true,"hoverProvider":true,"workspaceSymbolProvider":true},"serverInfo":{"name":"ztcl lsp"}}
+        \\{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"documentSymbolProvider":true,"definitionProvider":true,"referencesProvider":true,"implementationProvider":true,"callHierarchyProvider":true,"hoverProvider":true,"completionProvider":{"triggerCharacters":["$",":","-"," "]},"signatureHelpProvider":{"triggerCharacters":[" "]},"workspaceSymbolProvider":true},"serverInfo":{"name":"ztcl lsp"}}
         };
     }
 
@@ -1168,7 +1171,7 @@ pub const Server = struct {
 
     const At = struct { uri: []const u8, line: u32, character: u32 };
 
-    fn atOf(params: ?json.ObjectMap) ?At {
+    pub fn atOf(params: ?json.ObjectMap) ?At {
         const uri = strOf(objOf(params, "textDocument"), "uri") orelse return null;
         const p = objOf(params, "position") orelse return null;
         const l = intOf(p, "line") orelse return null;
@@ -1177,7 +1180,7 @@ pub const Server = struct {
         return .{ .uri = uri, .line = @intCast(l), .character = @intCast(c) };
     }
 
-    fn indexFor(s: *Server, a: Allocator, uri: []const u8) !?struct { idx: *const Index, text: ?[]const u8, path: []const u8 } {
+    pub fn indexFor(s: *Server, a: Allocator, uri: []const u8) !?struct { idx: *const Index, text: ?[]const u8, path: []const u8 } {
         const path = (try uriToPath(a, uri)) orelse return null;
         if (s.docs.getPtr(path)) |d| return .{ .idx = &d.index, .text = d.text, .path = path };
         if (s.ws.getPtr(path)) |f| return .{ .idx = &f.index, .text = null, .path = path };
@@ -1217,7 +1220,7 @@ pub const Server = struct {
     }
 
     /// The name under the cursor and the namespaces around it.
-    const Target = struct { name: []const u8, chain: []const []const u8 };
+    pub const Target = struct { name: []const u8, chain: []const []const u8 };
 
     fn targetAt(a: Allocator, f: anytype, text_: []const u8, line: u32, ch: u32) !?Target {
         const off = offsetAt(text_, line, ch);
@@ -1237,7 +1240,7 @@ pub const Server = struct {
         return .{ .name = name, .chain = try chain.toOwnedSlice(a) };
     }
 
-    fn lookup(s: *Server, a: Allocator, t: Target, want_proc: bool) ![]const Hit {
+    pub fn lookup(s: *Server, a: Allocator, t: Target, want_proc: bool) ![]const Hit {
         var cands: std.ArrayList([]const u8) = .empty;
         if (!std.mem.startsWith(u8, t.name, "::")) {
             for (t.chain) |ns| try cands.append(a, try std.fmt.allocPrint(a, "{s}::{s}", .{ ns, t.name }));
@@ -1573,7 +1576,7 @@ pub const Server = struct {
             while (syn.next()) |l| try md.print(a, "{s}\n", .{l});
             try md.appendSlice(a, "```");
             var does = reftable.lines(body, "does");
-            if (does.next()) |d| try md.print(a, "\n\n{s}", .{firstSentence(d)});
+            if (does.next()) |d| try md.print(a, "\n\n{s}", .{reftable.firstSentence(d)});
         } else return .{ .ok = "null" };
         return .{ .ok = try json.Stringify.valueAlloc(a, .{ .contents = .{ .kind = "markdown", .value = md.items } }, .{}) };
     }
@@ -1623,7 +1626,7 @@ fn skipPath(p: []const u8) bool {
     return false;
 }
 
-fn isWordByte(c: u8) bool {
+pub fn isWordByte(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c == ':' or c >= 0x80;
 }
 
@@ -1639,17 +1642,12 @@ pub fn wordAt(src: []const u8, off: usize) ?[]const u8 {
     return src[s..e];
 }
 
-fn firstSentence(s: []const u8) []const u8 {
-    if (std.mem.indexOf(u8, s, ". ")) |k| return s[0 .. k + 1];
-    return s;
-}
-
 fn log(comptime fmt: []const u8, args: anytype) void {
     if (@import("builtin").is_test) return;
     std.debug.print("ztcl lsp: " ++ fmt ++ "\n", args);
 }
 
-fn strOf(o: ?json.ObjectMap, key: []const u8) ?[]const u8 {
+pub fn strOf(o: ?json.ObjectMap, key: []const u8) ?[]const u8 {
     const v = (o orelse return null).get(key) orelse return null;
     return if (v == .string) v.string else null;
 }
@@ -1659,7 +1657,7 @@ fn intOf(o: ?json.ObjectMap, key: []const u8) ?i64 {
     return if (v == .integer) v.integer else null;
 }
 
-fn objOf(o: ?json.ObjectMap, key: []const u8) ?json.ObjectMap {
+pub fn objOf(o: ?json.ObjectMap, key: []const u8) ?json.ObjectMap {
     const v = (o orelse return null).get(key) orelse return null;
     return if (v == .object) v.object else null;
 }

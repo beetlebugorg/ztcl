@@ -75,7 +75,7 @@ The look-only table, the errors, and the generated table come in stage 1, the ch
 
 `bind` takes the event names of Tk that a terminal has: `<Key>`, `<KeyPress-x>`, `<Return>`, `<Escape>`, `<Tab>`, `<Up>` and the other arrows, `<Prior>`, `<Next>`, `<Control-x>`, `<Alt-x>`, `<Button-1>` to `<Button-3>`, `<ButtonRelease-1>`, `<MouseWheel>`, `<Motion>`, `<Configure>`, `<FocusIn>`, `<FocusOut>`, `<Destroy>`, and virtual events (`event add`, `event generate`). `%x` and `%y` are cells. The binding tags, `break`, and `continue` work as in Tk.
 
-Tab and Shift-Tab move the focus in the order of creation, as `tk_focusNext`. The widget with the focus has a mark besides its color (a reverse field or a `›`). The mouse comes from the SGR mouse mode (1006) where the terminal has it. Keys come from the decoder of the shell (`src/shell/keys.zig`).
+Tab and Shift-Tab move the focus in the order of creation, as `tk_focusNext`. The widget with the focus has a mark besides its color (a reverse field or a `›`). The mouse comes from the SGR mouse mode (1006) where the terminal has it. Keys come from the decoder of the shell (`src/keys/decoder.zig`).
 
 ## 6. Output
 
