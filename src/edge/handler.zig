@@ -243,6 +243,9 @@ pub const Worker = struct {
         it.compute_limit = w.limits.compute;
         it.meter_mark = w.limits.compute;
         it.mem_limit = w.limits.mem;
+        // The descriptors belong to the server, so a handler that opens too
+        // many would stop it for each client.
+        if (comptime @hasField(@TypeOf(it.chans), "limit")) it.chans.limit = @import("../chanlimit.zig").default;
     }
 
     const Fault = interp.Error || error{ OverMemory, BadResponse };

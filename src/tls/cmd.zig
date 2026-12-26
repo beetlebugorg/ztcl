@@ -189,7 +189,10 @@ const Tls = struct {
                 .n => |n| t.hold_at += n,
                 .again => {
                     if (!wait) return false;
-                    try t.waitFd(it, fd, true);
+                    t.waitFd(it, fd, true) catch |e| {
+                        t.sealed = 0;
+                        return e;
+                    };
                 },
                 .err => |f| {
                     t.hold_at = 0;
@@ -331,7 +334,9 @@ const Tls = struct {
     fn last(t: *Tls, it: *Interp, fd: i32, bytes: []const u8) void {
         const was = t.deadline;
         t.quiet = true;
-        if (was == null and t.mustWait(it)) t.limit(it, 1000);
+        // Also with `-blocking 0`: a wait with no deadline can take a cancel,
+        // which the caller would lose here.
+        if (was == null and event.waitLimit(it) > 0) t.limit(it, 1000);
         defer {
             t.quiet = false;
             t.deadline = was;
