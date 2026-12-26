@@ -128,8 +128,8 @@ pub fn textCheck(it: *Interp, v: Value) error{TclError}!void {
     var x: *const Interp = it;
     while (x.parent) |p| : (x = p) {
         if (!memLimited(x)) continue;
-        var left = x.limits.?.mem_value.?;
-        if (textFits(v, &left, 0)) continue;
+        var room: Room = .{ .bytes = x.limits.?.mem_value.? };
+        if (textFits(v, &room, 0)) continue;
         it.result = .{ .str = "memory limit exceeded" };
         it.err.code = .{ .str = "TCL LIMIT MEMORY" };
         it.err.active = false;
@@ -152,11 +152,15 @@ pub fn resultText(it: *Interp, r: Error!Value) Error!Value {
     }
 }
 
-/// Takes the least bytes of the text of `v` from `left`: each item has one
+/// Takes the least bytes of the text of `v` from `room`: each item has one
 /// byte or more and a space. False when they do not fit. A script can nest
 /// lists to any depth, and each level is a call here, so the count stops
-/// below `max_levels`. The check of the limit then counts the real text.
-fn textFits(v: Value, left: *u64, level: u32) bool {
+/// below `max_levels`. A list can also name one list many times, and the
+/// count reads it each time, so it stops after `Room.items` items too. The
+/// hard cap then stops the real text.
+fn textFits(v: Value, room: *Room, level: u32) bool {
+    if (room.items == 0) return true;
+    room.items -= 1;
     const n: u64 = switch (v) {
         .str => |s| s.len,
         .series => |s| s.len *| 2 -| 1,
@@ -164,24 +168,31 @@ fn textFits(v: Value, left: *u64, level: u32) bool {
         .list => |l| blk: {
             if (l.obj.own_stamp == 0 and l.obj.str_for == l.len) break :blk l.obj.str.len;
             for (l.items(), 0..) |x, i| {
-                if (i > 0 and !take(left, 1)) return false;
-                if (level < max_levels and !textFits(x, left, level + 1)) return false;
+                if (room.items == 0) return true;
+                if (i > 0 and !room.take(1)) return false;
+                if (level < max_levels and !textFits(x, room, level + 1)) return false;
             }
             break :blk 0;
         },
         else => 1,
     };
-    return take(left, n);
+    return room.take(n);
 }
 
 /// The most levels of a list that `textFits` reads.
 const max_levels = 200;
 
-fn take(left: *u64, n: u64) bool {
-    if (n > left.*) return false;
-    left.* -= n;
-    return true;
-}
+/// What `textFits` can still take: bytes of text, and items to read.
+const Room = struct {
+    bytes: u64,
+    items: u32 = 100_000,
+
+    fn take(r: *Room, n: u64) bool {
+        if (n > r.bytes) return false;
+        r.bytes -= n;
+        return true;
+    }
+};
 
 /// Before a memory limit stops `it`: finds the memory that only the frames
 /// of the caller of the child reach, and does not count it (`Owner.stray`).

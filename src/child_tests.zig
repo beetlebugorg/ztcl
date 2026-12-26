@@ -1360,6 +1360,11 @@ test "the count of the text of a very deep list needs no deep native stack" {
     _ = try it.eval("c eval {set l x; for {set i 0} {$i < 100000} {incr i} {set l [list $l {}]}; llength $l}");
     const deep = try child.getVarPlain("l");
     try t.expect(deep == .list);
+    // A list that names one list 9,000,000 times: the count ends early.
+    _ = try it.eval("c eval {set l x; for {set i 0} {$i < 198} {incr i} {set l [list $l]}; set m [lrepeat 3000 [lrepeat 3000 $l]]; llength $m}");
+    const t0 = std.Io.Clock.awake.now(t.io);
+    try @import("interplimit.zig").textCheck(child, try child.getVarPlain("m"));
+    try t.expect(t0.untilNow(t.io, .awake).toMilliseconds() < 2000);
     const Run = struct {
         fn go(c: *tcl.Interp, v: tcl.Value, ok: *bool) void {
             @import("interplimit.zig").textCheck(c, v) catch return;
