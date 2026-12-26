@@ -46,6 +46,9 @@ pub const Feature = struct {
     packages: []const []const u8 = &.{},
     /// The capability name of `--allow`, for a capability feature.
     capability: []const u8 = "",
+    /// The capability `embedded` gives the commands too, for the files
+    /// that `ztcl build` puts in the program.
+    embedded: bool = false,
 };
 
 pub const table = [_]Feature{
@@ -58,10 +61,12 @@ pub const table = [_]Feature{
     .{ .name = "interp", .kind = .capability, .capability = "interp", .commands = &.{"interp"} },
     .{ .name = "event", .kind = .capability, .capability = "event", .commands = &.{ "after", "timer", "vwait", "update", "fileevent", "tcl::Bgerror" } },
     .{ .name = "launch", .kind = .capability, .capability = "launch", .commands = &.{"ztcl::open"} },
-    .{ .name = "exec", .kind = .capability, .capability = "exec", .commands = &.{ "exec", "pid", "tcl::process", "ztcl::process", "ztcl::pty" } },
-    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{ "socket", "ztcl::socket" } },
-    .{ .name = "thread", .kind = .capability, .capability = "thread", .commands = &.{ "thread::", "tsv::", "tpool::" } },
-    .{ .name = "vm", .kind = .capability, .capability = "vm", .commands = &.{"ztcl::vm"} },
+    .{ .name = "channels", .kind = .capability, .capability = "channels", .embedded = true, .commands = &.{ "open", "close", "read", "gets", "seek", "tell", "eof", "flush", "fconfigure", "fblocked", "fileevent", "chan", "fcopy", "source" }, .options = &.{ "zlib push", "interp share", "interp transfer" } },
+    .{ .name = "file", .kind = .capability, .capability = "file", .embedded = true, .commands = &.{ "file", "glob", "cd", "pwd", "zipfs" }, .needs = &.{"channels"} },
+    .{ .name = "exec", .kind = .capability, .capability = "exec", .commands = &.{ "exec", "pid", "tcl::process", "ztcl::process", "ztcl::pty" }, .needs = &.{"channels"} },
+    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{ "socket", "ztcl::socket" }, .needs = &.{"channels"} },
+    .{ .name = "thread", .kind = .capability, .capability = "thread", .commands = &.{ "thread::", "tsv::", "tpool::" }, .needs = &.{"channels"} },
+    .{ .name = "vm", .kind = .capability, .capability = "vm", .commands = &.{"ztcl::vm"}, .needs = &.{"channels"} },
     .{ .name = "meter", .kind = .capability, .capability = "meter", .commands = &.{ "ztcl::meter", "ztcl::gc" } },
     .{ .name = "linux", .kind = .capability, .capability = "linux", .commands = &.{"ztcl::linux::dbus"} },
     .{ .name = "screen", .kind = .capability, .capability = "screen", .commands = &.{"ztcl::screen"} },
@@ -75,9 +80,9 @@ pub const table = [_]Feature{
     .{ .name = "tui", .kind = .capability, .capability = "tui", .commands = &.{ "tui::", "ztcl::lineedit" } },
     .{ .name = "sysinfo", .kind = .capability, .capability = "sysinfo", .commands = &.{"ztcl::sysinfo"} },
     .{ .name = "signal", .kind = .capability, .capability = "signal", .commands = &.{ "ztcl::sysinfo::signal", "ztcl::sysinfo::nice" }, .needs = &.{"sysinfo"} },
-    .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"} },
-    .{ .name = "appdata", .kind = .capability, .capability = "file", .commands = &.{"ztcl::appdata"} },
-    .{ .name = "filesync", .kind = .capability, .capability = "file", .commands = &.{"ztcl::file"} },
+    .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"}, .needs = &.{"file"} },
+    .{ .name = "appdata", .kind = .capability, .capability = "file", .commands = &.{"ztcl::appdata"}, .needs = &.{"file"} },
+    .{ .name = "filesync", .kind = .capability, .capability = "file", .commands = &.{"ztcl::file"}, .needs = &.{"file"} },
     .{ .name = "registry", .kind = .capability, .capability = "registry", .commands = &.{"ztcl::win::registry"} },
     .{ .name = "credential", .kind = .capability, .capability = "credential", .commands = &.{"ztcl::win::credential"} },
     .{ .name = "folder", .kind = .capability, .capability = "env", .commands = &.{"ztcl::win::folder"} },
@@ -104,7 +109,7 @@ pub const table = [_]Feature{
     .{ .name = "markdown", .kind = .module, .commands = &.{ "ztcl::markdown", "ztcl::markdown::" }, .packages = &.{"ztcl::markdown"} },
     .{ .name = "html", .kind = .module, .commands = &.{ "ztcl::html", "ztcl::html::" }, .packages = &.{"ztcl::html"} },
     .{ .name = "typeset", .kind = .module, .commands = &.{ "ztcl::typeset", "ztcl::typeset::", "ztcl::pdf", "ztcl::pdf::" }, .packages = &.{ "ztcl::typeset", "ztcl::pdf" } },
-    .{ .name = "tensor", .kind = .module, .commands = &.{ "ztcl::tensor", "ztcl::tensor::", "ztcl::train", "ztcl::train::" }, .packages = &.{ "ztcl::tensor", "ztcl::train" } },
+    .{ .name = "tensor", .kind = .module, .commands = &.{ "ztcl::tensor", "ztcl::tensor::", "ztcl::train", "ztcl::train::" }, .packages = &.{ "ztcl::tensor", "ztcl::train" }, .needs = &.{"channels"} },
     .{ .name = "speech", .kind = .module, .commands = &.{ "ztcl::speech", "ztcl::speech::" }, .packages = &.{"ztcl::speech"}, .needs = &.{"tensor"} },
     .{ .name = "template", .kind = .module, .commands = &.{ "ztcl::template", "ztcl::template::" }, .packages = &.{ "ztcl::template", "ztcl::template::rt" } },
     .{ .name = "highlight", .kind = .module, .commands = &.{"ztcl::highlight"}, .packages = &.{"ztcl::highlight"} },
