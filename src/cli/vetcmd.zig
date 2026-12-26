@@ -73,6 +73,27 @@ test "vet: a control character of a file does not reach the terminal" {
     try std.testing.expectEqualStrings("a\\x1b[31m\\x0ab\xc2\\x9bé", try std.fmt.bufPrint(&buf, "{f}", .{Plain{ .s = "a\x1b[31m\nb\xc2\x9bé" }}));
 }
 
+/// The findings as JSON. A byte that is no UTF-8 becomes U+FFFD, as the writer
+/// makes a list of numbers of such a text.
+fn writeJson(a: Allocator, findings: []const vet.Finding, out: *Io.Writer) !void {
+    const list = try a.dupe(vet.Finding, findings);
+    for (list) |*f| {
+        f.file = try std.fmt.allocPrint(a, "{f}", .{std.unicode.fmtUtf8(f.file)});
+        f.message = try std.fmt.allocPrint(a, "{f}", .{std.unicode.fmtUtf8(f.message)});
+    }
+    try std.json.Stringify.value(list, .{ .whitespace = .indent_1 }, out);
+}
+
+test "vet: a name that is no UTF-8 is a text in JSON" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var buf: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buf);
+    try writeJson(arena.allocator(), &.{.{ .file = "b\xff.tcl", .line = 1, .column = 2, .check = .command, .message = "é\xfe" }}, &out);
+    try std.testing.expect(std.mem.indexOf(u8, out.buffered(), "\"b\u{fffd}.tcl\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.buffered(), "\"é\u{fffd}\"") != null);
+}
+
 const Reader = struct {
     io: Io,
     a: Allocator,
@@ -90,7 +111,9 @@ const Reader = struct {
             error.OutOfMemory => return error.OutOfMemory,
             else => return r.fail(path, e),
         };
-        try r.v.add(path, src);
+        // The same program gives the same output on each platform.
+        const shown = if (std.fs.path.sep == '\\') try std.mem.replaceOwned(u8, r.a, path, "\\", "/") else path;
+        try r.v.add(shown, src);
     }
 
     fn folder(r: *Reader, path: []const u8, depth: u32) !void {
@@ -225,7 +248,12 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
     for (known.items) |w| try v.extra.put(a, w, {});
 
     var r: Reader = .{ .io = io, .a = a, .err = err, .v = &v };
-    if (words.len == 0) try r.folder(".", 0);
+    if (words.len == 0) {
+        try r.folder(".", 0);
+        // A large folder takes a while.
+        try err.print("ztcl vet: the folder ., {d} file{s}\n", .{ v.files.items.len, if (v.files.items.len == 1) "" else "s" });
+        try err.flush();
+    }
     for (words) |w| {
         const st = Io.Dir.cwd().statFile(io, w, .{}) catch |e| {
             try r.fail(w, e);
@@ -248,7 +276,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
     }
     v.sort();
     if (json) {
-        try std.json.Stringify.value(v.findings.items, .{ .whitespace = .indent_1 }, out);
+        try writeJson(a, v.findings.items, out);
         try out.writeByte('\n');
     } else for (v.findings.items) |f| try out.print("{f}:{d}: {f}\n", .{ Plain{ .s = f.file }, f.line, Plain{ .s = f.message } });
     try out.flush();

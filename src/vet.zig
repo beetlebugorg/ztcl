@@ -381,6 +381,8 @@ pub const Vet = struct {
     made: std.StringHashMapUnmanaged(void) = .empty,
 
     file: File = undefined,
+    /// A place of a file with its line: where `finding` counted last.
+    counted: struct { of: ?[*]const u8 = null, at: usize = 0, line: usize = 1 } = .{},
     file_no: usize = 0,
     pass: enum { names, checks } = .names,
     /// A `proc $name` in the file: it can define any name.
@@ -434,12 +436,15 @@ pub const Vet = struct {
     }
 
     pub fn finding(v: *Vet, file: File, at: usize, check: Check, message: []const u8) Finding {
-        _ = v;
         const src = file.src[0..@min(at, file.src.len)];
+        // The lines count on from the last finding, as most come in order.
+        if (v.counted.of != file.src.ptr or v.counted.at > src.len) v.counted = .{ .of = file.src.ptr };
+        v.counted.line += std.mem.count(u8, src[v.counted.at..], "\n");
+        v.counted.at = src.len;
         const nl = std.mem.lastIndexOfScalar(u8, src, '\n');
         return .{
             .file = file.path,
-            .line = std.mem.count(u8, src, "\n") + 1,
+            .line = v.counted.line,
             .column = if (nl) |k| src.len - k else src.len + 1,
             .check = check,
             .message = message,
@@ -1044,9 +1049,13 @@ pub const Vet = struct {
         return .{ .src = src };
     }
 
-    fn atOffset(list: []const VarUse, at: usize) bool {
-        for (list) |u| if (u.at == at) return true;
-        return false;
+    const Offsets = std.AutoHashMapUnmanaged(usize, void);
+
+    /// The places of `list` as a set: `variables` asks for each word of a proc.
+    fn offsets(a: Allocator, list: []const VarUse) Allocator.Error!Offsets {
+        var set: Offsets = .empty;
+        for (list) |u| try set.put(a, u.at, {});
+        return set;
     }
 
     fn isLifted(v: *Vet, name: []const u8) bool {
@@ -1061,12 +1070,14 @@ pub const Vet = struct {
         // the target of a `set`.
         var writes: std.StringHashMapUnmanaged(void) = .empty;
         var others: std.StringHashMapUnmanaged(void) = .empty;
+        const set_reads = try offsets(v.a, sc.set_reads.items);
+        const sets = try offsets(v.a, sc.sets.items);
         var it = tokens(src[sc.lo..sc.hi]);
         while (it.next()) |t| {
             const at = sc.lo + t.at;
             const is_read = (at > 0 and src[at - 1] == '$') or (at > 1 and src[at - 1] == '{' and src[at - 2] == '$');
-            if (!is_read and !atOffset(sc.set_reads.items, at)) try writes.put(v.a, t.text, {});
-            if (is_read or !atOffset(sc.sets.items, at)) try others.put(v.a, t.text, {});
+            if (!is_read and !set_reads.contains(at)) try writes.put(v.a, t.text, {});
+            if (is_read or !sets.contains(at)) try others.put(v.a, t.text, {});
         }
         var ps = tokens(sc.params);
         while (ps.next()) |t| {
