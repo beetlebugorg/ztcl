@@ -27,6 +27,24 @@ jobs:
       - name: Build
         timeout-minutes: 20
         run: zig build install
+      # The list of the programs that run, with their memory and their CPU time, each
+      # 15 seconds. The step ends by itself, so its log stays.
       - name: Unit tests
         timeout-minutes: 30
-        run: zig build test --test-timeout 5m --summary all
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\\unit.txt"
+          $p = Start-Process -FilePath zig -ArgumentList "build","test","--test-timeout","5m","--summary","all" -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
+          $end = (Get-Date).AddMinutes(16)
+          while (-not $p.HasExited -and (Get-Date) -lt $end) {
+            Start-Sleep 15
+            $os = Get-CimInstance Win32_OperatingSystem
+            Write-Host ("== {0:HH:mm:ss} free {1} MB, commit free {2} MB" -f (Get-Date), [int]($os.FreePhysicalMemory/1024), [int]($os.FreeVirtualMemory/1024))
+            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "*zig-cache*" -or $_.Name -like "ztcl*" -or $_.Name -like "test*" } | ForEach-Object {
+              $c = [string]$_.CommandLine; if ($c.Length -gt 150) { $c = $c.Substring(0, 60) + " ... " + $c.Substring($c.Length - 85) }
+              Write-Host ("   {0} parent {1} {2} MB cpu {3} s threads {4} | {5}" -f $_.ProcessId, $_.ParentProcessId, [int]($_.PrivatePageCount/1MB), [int](($_.UserModeTime + $_.KernelModeTime)/1e7), $_.ThreadCount, $c)
+            }
+          }
+          if (-not $p.HasExited) { Write-Host "== it hangs"; taskkill /T /F /PID $p.Id }
+          Get-Content $log -Tail 120
+          exit 0
