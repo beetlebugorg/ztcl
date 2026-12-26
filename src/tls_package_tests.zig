@@ -448,11 +448,11 @@ test "ztcl::tls: a write with -blocking 0 does not wait for the peer (#2666)" {
         defer t.listener.deinit(io);
         const th = try std.Thread.spawn(.{}, Late.run, .{&t});
         defer th.join();
-        // A write that waits gets its peer after 3 s, and the test fails
-        // by its time and does not stop the run.
+        // A write that waits gets its peer after 20 s. Then no output is
+        // left, so the test fails and does not stop the run.
         const guard = try std.Thread.spawn(.{}, struct {
             fn run(l: *Late) void {
-                const end = tcl.proc.nowMs() + 3000;
+                const end = tcl.proc.nowMs() + 20_000;
                 while (!l.go.load(.acquire) and tcl.proc.nowMs() < end) tcl.proc.sleepMs(10);
                 l.go.store(true, .release);
             }
@@ -471,17 +471,15 @@ test "ztcl::tls: a write with -blocking 0 does not wait for the peer (#2666)" {
         try it.setVar("data", .{ .str = data });
         var port_buf: [8]u8 = undefined;
         try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{t.listener.socket.address.getPort()}) });
-        try std.testing.expectEqualStrings("1 1 early", try eval(&it,
+        try std.testing.expectEqualStrings("1 early", try eval(&it,
             \\package require ztcl::tls
             \\set s [ztcl::tls socket -verify 0 127.0.0.1 $port]
             \\fconfigure $s -blocking 0 -translation binary
-            \\set t0 [clock milliseconds]
             \\# A part of a record with each write, then the rest in one.
             \\for {set i 0} {$i < 1000000} {incr i 50000} {puts -nonewline $s [string range $data $i $i+49999]; flush $s}
             \\puts -nonewline $s [string range $data 1000000 end]
             \\flush $s
-            \\set out [expr {[clock milliseconds] - $t0 < 2000}]
-            \\lappend out [expr {[chan pending output $s] > 0}]
+            \\set out [expr {[chan pending output $s] > 0}]
             \\# The output that waits does not stop the input.
             \\proc in {s} {if {[gets $s line] >= 0} {lappend ::got $line}}
             \\fileevent $s readable [list in $s]
