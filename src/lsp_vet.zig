@@ -45,6 +45,23 @@ pub fn diagnostics(a: Allocator, path: []const u8, text: []const u8) Allocator.E
     return out.items;
 }
 
+/// Sends the findings of the text `uri` to the editor.
+pub fn publish(a: Allocator, w: *std.Io.Writer, uri: []const u8, diags: []const lsp.Diag) !void {
+    const D = struct { range: lsp.Rng, severity: u8, source: []const u8, code: ?[]const u8, tags: ?[]const u32, message: []const u8 };
+    const list = try a.alloc(D, diags.len);
+    for (diags, list) |d, *o| o.* = .{
+        .range = d.range,
+        .severity = d.severity,
+        .source = "ztcl",
+        .code = d.code,
+        .tags = if (d.dead) &.{1} else null,
+        .message = d.message,
+    };
+    const params = try std.json.Stringify.valueAlloc(a, .{ .uri = uri, .diagnostics = list }, .{ .emit_null_optional_fields = false });
+    const msg = try std.fmt.allocPrint(a, "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{s}}}", .{params});
+    try lsp.writeFrame(w, msg);
+}
+
 /// The end of the name at `from`: the editor draws its line below it.
 fn wordEnd(text: []const u8, from: usize) usize {
     var i = @min(from + 1, text.len);

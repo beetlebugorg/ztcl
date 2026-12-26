@@ -104,7 +104,7 @@ pub fn readFrame(in: *std.Io.Reader, a: Allocator, max: usize) error{ BadHeader,
     return .{ .body = body };
 }
 
-fn writeFrame(w: *std.Io.Writer, body: []const u8) !void {
+pub fn writeFrame(w: *std.Io.Writer, body: []const u8) !void {
     try w.print("Content-Length: {d}\r\n\r\n", .{body.len});
     try w.writeAll(body);
     try w.flush();
@@ -1082,7 +1082,7 @@ pub const Server = struct {
                 s.gpa.free(kv.value.text);
                 var ix = kv.value.index;
                 ix.deinit();
-                try publish(a, w, uri, &.{});
+                try lint.publish(a, w, uri, &.{});
                 s.reloadPath(path);
             }
         } else if (std.mem.eql(u8, method, "textDocument/didSave")) {
@@ -1131,23 +1131,7 @@ pub const Server = struct {
         }
         s.doc_bytes = s.doc_bytes - old_len + t.len;
         // While a brace is open, each later finding would be a guess.
-        try publish(a, w, uri, if (idx.diags.len > 0) idx.diags else try lint.diagnostics(a, path, text_copy));
-    }
-
-    fn publish(a: Allocator, w: *std.Io.Writer, uri: []const u8, diags: []const Diag) !void {
-        const D = struct { range: Rng, severity: u8, source: []const u8, code: ?[]const u8, tags: ?[]const u32, message: []const u8 };
-        const list = try a.alloc(D, diags.len);
-        for (diags, list) |d, *o| o.* = .{
-            .range = d.range,
-            .severity = d.severity,
-            .source = "ztcl",
-            .code = d.code,
-            .tags = if (d.dead) &.{1} else null,
-            .message = d.message,
-        };
-        const params = try json.Stringify.valueAlloc(a, .{ .uri = uri, .diagnostics = list }, .{ .emit_null_optional_fields = false });
-        const msg = try std.fmt.allocPrint(a, "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{s}}}", .{params});
-        try writeFrame(w, msg);
+        try lint.publish(a, w, uri, if (idx.diags.len > 0) idx.diags else try lint.diagnostics(a, path, text_copy));
     }
 
     fn onInitialize(s: *Server, a: Allocator, params: ?json.ObjectMap) !Reply {
