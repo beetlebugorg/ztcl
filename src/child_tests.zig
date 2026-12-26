@@ -71,6 +71,29 @@ test "the memory limit of the caller stops a large result of interp eval" {
     try t.expectEqualStrings("0", try ev(&it, "info exists done"));
 }
 
+test "an alias in a child namespace with no record goes with a delete of the namespace above it (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The first delete makes the index; the alias puts a command in
+    // ::b::b, which has no record of its own.
+    try t.expectEqualStrings("1 {}", try ev(&it,
+        \\namespace eval ::first {}; namespace delete ::first
+        \\namespace eval ::b {}; interp alias {} ::b::b::al {} list
+        \\namespace delete ::b
+        \\list [catch {::b::b::al 1}] [info commands ::b::b::al]
+    ));
+    // A host that takes an alias away from a safe child with a delete
+    // of its namespace.
+    try t.expectEqualStrings("1 {}", try ev(&it,
+        \\set c [interp create -safe]
+        \\interp eval $c {namespace eval ::first {}; namespace delete ::first; namespace eval ::b {}}
+        \\interp alias $c ::b::b::al {} list
+        \\interp eval $c {namespace delete ::b; list [catch {::b::b::al 1}] [info commands ::b::b::al]}
+    ));
+}
+
 test "interp eval copies a string in the memory of the embedder" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
@@ -1004,22 +1027,22 @@ test "a failed allocation of Commands.put leaves the table as it was (ztcl#2597)
     var one: tcl.interp.Command = .{ .name = "one", .impl = .{ .native = Stub.run } };
     var two: tcl.interp.Command = .{ .name = "two", .impl = .{ .native = Stub.run } };
     var base: Commands = .empty;
-    try base.put(a, "own", &one);
-    try base.put(a, "gone", &one);
+    try base.putUnindexed(a, "own", &one);
+    try base.putUnindexed(a, "gone", &one);
     // A new key, a key of the shared table, and a deleted key of it.
     for ([_][]const u8{ "a::new", "own", "gone" }, [_]u32{ 2, 1, 2 }) |key, after| {
         var n: usize = 0;
         while (true) : (n += 1) {
             // The table reads "own" and "gone" from the shared one.
             var table: Commands = .empty;
-            try table.put(a, "own", &one);
-            try table.put(a, "gone", &one);
+            try table.putUnindexed(a, "own", &one);
+            try table.putUnindexed(a, "gone", &one);
             try table.share(a, &base);
             try t.expect(table.remove("gone"));
             table.per_ns_valid = true;
             const before = table.get(key);
             var fa = t.FailingAllocator.init(a, .{ .fail_index = n });
-            const done = if (table.put(fa.allocator(), key, &two)) |_| true else |_| false;
+            const done = if (table.putUnindexed(fa.allocator(), key, &two)) |_| true else |_| false;
             // Each entry has a command of this test.
             var seen: u32 = 0;
             var iter = table.iterator();

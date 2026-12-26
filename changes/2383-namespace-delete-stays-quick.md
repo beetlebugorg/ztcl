@@ -1,0 +1,1 @@
+- **`namespace delete` of an empty namespace stays quick in a large process** ([#2383](https://github.com/beetlebugorg/ztcl/issues/2383)): with 50,000 namespaces that each hold a proc and a variable, one delete took about 5 ms on Windows, and now about 11 microseconds, near its time in a small process.

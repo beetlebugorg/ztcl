@@ -995,7 +995,7 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
     const command = try a.create(interp.Command);
     // The table keys have no leading "::".
     command.* = .{ .name = name[2..], .impl = .{ .native = streamCmd }, .ctx = s };
-    try it.commands.put(a, name[2..], command);
+    try it.putCommand(a, name[2..], command);
     it.epoch += 1;
     return .{ .str = name };
 }

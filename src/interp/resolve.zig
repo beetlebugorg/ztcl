@@ -440,9 +440,11 @@ pub fn reviveNs(it: *Interp, name: []const u8, key: []const u8) Allocator.Error!
 }
 
 pub fn addNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
+    try it.spaces.index.early(it);
     const copy = try it.alloc().dupe(u8, name);
     const rec = try it.alloc().create(ns_mod.Namespace);
-    rec.* = .{ .name = copy, .parent = &it.spaces.global };
+    rec.* = .{ .name = copy, .parent = &it.spaces.global, .mark = .{ .order = it.spaces.made } };
+    it.spaces.made += 1;
     try it.spaces.names.put(it.alloc(), copy, rec);
     if (!it.making_obj_ns and !it.obj_ns_odd and Commands.isObjNs(copy)) {
         it.obj_ns_odd = true;
@@ -510,7 +512,7 @@ pub fn ownCommand(it: *Interp, c: *Command) Allocator.Error!*Command {
         if (e.value_ptr.* != c or !it.commands.isShared(e.key_ptr.*)) continue;
         const n = try it.alloc().create(Command);
         n.* = c.*;
-        try it.commands.put(it.alloc(), e.key_ptr.*, n);
+        try it.putCommand(it.alloc(), e.key_ptr.*, n);
         it.epoch +%= 1;
         return n;
     }
