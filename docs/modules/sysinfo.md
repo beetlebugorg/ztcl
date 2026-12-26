@@ -54,6 +54,7 @@ The sample is a dict. A counter stays raw and grows from the boot, so a rate nee
 - `os_extra macos thermal` is the thermal pressure: `nominal`, `fair`, `serious`, or `critical`.
 - `os_extra linux` has `psi`, the pressure of `/proc/pressure` as `{cpu {some10 F some60 F ...} memory {...} io {...}}`, and with a cgroup v2 tree `cgroups` and `units`. `cgroups` maps the path of each cgroup that has a process, and of each parent, to `cpu_ns`, `mem`, `io_r`, `io_w`, `procs`, and `unit` or `container` where the path names one. `units` maps each systemd unit of `/system.slice` and of a user manager to `cpu_ns`, `mem`, and `procs`. Each unit of the system manager also has its states from `ListUnits` of systemd on the D-Bus system bus: `load` (such as `loaded` or `not-found`), `active` (such as `active`, `inactive`, `activating`, or `failed`), and `sub` (such as `running` or `exited`). A unit with no process, such as a failed one, has only the three states. The call only reads, and waits at most 2 seconds.
 - A key of `missing` is a part, such as `fs`, or a key of a part, such as `cpu.freq`.
+- On Linux, a mount that does not answer in 500 ms, such as a network drive whose server is away, is not in `fs`. `missing` has it, as `fs./mnt/nas`.
 
 ### The process table
 
