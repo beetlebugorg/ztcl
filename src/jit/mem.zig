@@ -248,6 +248,8 @@ pub fn checkClosed() void {
 /// gave ENOMEM).
 const space_option = if (@hasDecl(@import("build_options"), "jit_space")) @import("build_options").jit_space else true;
 const space_on = space_option and builtin.mode == .debug and builtin.os.tag == .linux and !on_uk;
+/// False in the programs of `./dev loop`: JIT code is outside the program there.
+pub const has_space = space_option;
 const space_slot: usize = 32 << 20;
 const space_slots = 8;
 var space: [if (space_on) space_slots * space_slot else 0]u8 align(1 << 16) linksection(if (space_on) ".bss.ztcl_jit" else null) = undefined;

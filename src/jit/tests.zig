@@ -3910,6 +3910,8 @@ test "tier 2: the plan reads no table of an instruction that no path reaches" {
 
 test "a stack trace through JIT code does not load the unwind tables again" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
+    // The program of `./dev loop` has no slots for JIT code.
+    if (!@import("mem.zig").has_space) return error.SkipZigTest;
     // An allocator that records a stack trace for each allocation, as the
     // testing allocator of a debug build does.
     var sa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{ .stack_trace_frames = 8 });

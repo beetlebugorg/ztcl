@@ -37,10 +37,14 @@ pub const std_options: std.Options = .{ .logFn = log };
 /// allocation, which a leak or a double free prints. On macOS Zig walks a
 /// stack with the DWARF data of the program, and that was most of the time
 /// of the tests, so it keeps none there. ZTCL_TEST_STACKS=1 brings them
-/// back. A test that fails names its line in both cases.
+/// back. ZTCL_TEST_STACKS=0 turns them off on Linux: `./dev loop test` does so,
+/// as its program has no slots for JIT code (`jit_space`), and each stack through
+/// JIT code loads the unwind tables again there. A test that fails names its line
+/// in both cases.
 fn keepsStacks(environ: std.process.Environ) bool {
-    if (!builtin.os.tag.isDarwin()) return std.debug.sys_can_stack_trace and builtin.mode == .debug;
-    return environ.getPosix("ZTCL_TEST_STACKS") != null;
+    if (builtin.os.tag.isDarwin()) return environ.getPosix("ZTCL_TEST_STACKS") != null;
+    if (builtin.os.tag == .linux) if (environ.getPosix("ZTCL_TEST_STACKS")) |v| if (std.mem.eql(u8, v, "0")) return false;
+    return std.debug.sys_can_stack_trace and builtin.mode == .debug;
 }
 
 var log_err_count: usize = 0;
