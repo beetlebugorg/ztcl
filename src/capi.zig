@@ -262,7 +262,7 @@ pub const core = struct {
         const c = try a.create(ztcl.interp.Command);
         c.* = .{ .name = owned, .impl = .{ .native = hostCall }, .ctx = hc, .on_delete = hostGone };
         if (h.it.commands.fetchRemove(owned)) |old| if (old.value.on_delete) |od| od(&h.it, old.value);
-        try h.it.commands.put(a, owned, c);
+        try h.it.putCommand(a, owned, c);
         h.it.epoch += 1;
     }
 

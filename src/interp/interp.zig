@@ -1324,6 +1324,7 @@ pub const Interp = struct {
     pub const alloc = setup_part.alloc;
     pub const register = setup_part.register;
     pub const addCommand = setup_part.addCommand;
+    pub const putCommand = setup_part.putCommand;
     // limits.zig
     pub const setGcStress = limits_part.setGcStress;
     pub const gcCount = limits_part.gcCount;

@@ -839,7 +839,7 @@ fn cmdObject(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const name = try std.fmt.allocPrint(a, "::tsv::obj0x{x}", .{n});
     const c = try a.create(interp.Command);
     c.* = .{ .name = name[2..], .impl = .{ .native = objCmd }, .ctx = d };
-    try it.commands.put(a, name[2..], c);
+    try it.putCommand(a, name[2..], c);
     it.epoch += 1;
     return .{ .str = name };
 }

@@ -509,7 +509,7 @@ pub fn ownCommand(it: *Interp, c: *Command) Allocator.Error!*Command {
         if (e.value_ptr.* != c or !it.commands.isShared(e.key_ptr.*)) continue;
         const n = try it.alloc().create(Command);
         n.* = c.*;
-        try it.commands.put(it.alloc(), e.key_ptr.*, n);
+        try it.putCommand(it.alloc(), e.key_ptr.*, n);
         it.epoch +%= 1;
         return n;
     }

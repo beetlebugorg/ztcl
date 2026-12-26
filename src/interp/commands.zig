@@ -170,7 +170,7 @@ pub const Commands = struct {
             const n = try a.create(Command);
             n.* = c.*;
             n.name = try a.dupe(u8, c.name);
-            try b.put(a, try a.dupe(u8, e.key_ptr.*), n);
+            try b.putUnindexed(a, try a.dupe(u8, e.key_ptr.*), n);
         }
         return b;
     }
@@ -292,7 +292,10 @@ pub const Commands = struct {
     }
 
     /// Puts `c` under `key`. A new key is stored with its leading "::".
-    pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
+    /// The index of the namespace members hears nothing of it: a command
+    /// of an interpreter goes in with `Interp.putCommand`, and only a table
+    /// of no interpreter (a copy, a test) calls this one (ztcl#2383).
+    pub fn putUnindexed(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
         t.tidy();
         const gop = try t.map.getOrPut(a, key);
         // The entry has no command until the end of this call. A failed

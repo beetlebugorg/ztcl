@@ -683,9 +683,19 @@ pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error
     const c = try it.alloc().create(Command);
     c.* = .{ .name = name, .impl = .{ .native = f } };
     if (builtinens.baseIndex(name)) |i| it.ens_cmd[i] = c;
-    try it.commands.put(it.alloc(), name, c);
-    it.spaces.index.commandAdded(it, name);
+    try it.putCommand(it.alloc(), name, c);
     it.epoch += 1;
+}
+
+/// Puts the command `c` at `key`, and tells the index of the namespace
+/// members of it (`NsIndex.commandAdded`). A command in a namespace with
+/// no record, such as an alias or an ensemble command in `::b::b` with
+/// no namespace `::b::b`, then keeps the quick path of `namespace delete
+/// ::b` away, and goes with the delete (ztcl#2383). Each command of an
+/// interpreter goes in here: `Commands.putUnindexed` has no index.
+pub fn putCommand(it: *Interp, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
+    try it.commands.putUnindexed(a, key, c);
+    it.spaces.index.commandAdded(it, Commands.bare(key));
 }
 
 /// Puts the command `c` at `key`, and changes the epoch only when a
@@ -725,7 +735,7 @@ pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error
 pub fn addCommand(it: *Interp, key: []const u8, c: *Command, fresh_ns: bool) Allocator.Error!void {
     const existed = it.commands.contains(key);
     try it.spaces.index.early(it);
-    try it.commands.put(it.alloc(), key, c);
+    try it.putCommand(it.alloc(), key, c);
     if (existed or Commands.shadowOf(key, c) or it.commands.obj_text) {
         it.epoch += 1;
         return;

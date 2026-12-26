@@ -409,7 +409,7 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
             const ca = child.alloc();
             const c = try ca.create(interp.Command);
             c.* = .{ .name = n, .impl = pc.impl, .ctx = pc.ctx };
-            try child.commands.put(ca, n, c);
+            try child.putCommand(ca, n, c);
         }
     }
     // A safe child has the event loop of its parent. A timer reaches
@@ -499,7 +499,7 @@ fn install(it: *Interp, name: []const u8, key: []const u8, child: *Interp, caps:
     cmd.* = .{ .name = key, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
     if (std.mem.lastIndexOf(u8, key, "::")) |ix| _ = try it.internNs(key[0..ix]);
     const prev = it.commands.get(key);
-    try it.commands.put(a, key, cmd);
+    try it.putCommand(a, key, cmd);
     it.epoch += 1;
     try cmds.takeImports(it, key, prev, cmd);
     // A child with a heap of its own starts from its live bytes: the
@@ -1201,7 +1201,7 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
     if (!try kept) return .{ .str = src_name };
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
-    try src.commands.put(a, name, cmd);
+    try src.putCommand(a, name, cmd);
     src.epoch += 1;
     try cmds.takeImports(src, name, prev, cmd);
     return .{ .str = try it.alloc().dupe(u8, src_name) };
@@ -1313,7 +1313,7 @@ pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) E
 
 pub fn exposeCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.hidden.fetchRemove(name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
-    try target.commands.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
+    try target.putCommand(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
     // An exposed command of a capability gives the child that
     // capability, a subset of the capabilities of its parent.
     target.capabilities |= kv.value.needs;

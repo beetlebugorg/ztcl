@@ -380,7 +380,7 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .native = ensembleCall }, .ctx = e };
     const prev = try cmds.replace(it, name);
-    try it.commands.put(a, name, c);
+    try it.putCommand(a, name, c);
     it.epoch += 1;
     try cmds.takeImports(it, name, prev, c);
     return display(it, name);
@@ -1397,7 +1397,7 @@ fn importHere(it: *Interp, args: []const Value) Error!Value {
                 _ = try cmds.replace(it, name);
                 if (it.commands.get(k) != target) continue;
             }
-            try it.commands.put(a, name, target);
+            try it.putCommand(a, name, target);
             try it.import_from.put(a, name, k);
         }
         it.epoch += 1;
