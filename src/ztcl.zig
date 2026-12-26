@@ -25,6 +25,8 @@ pub const app_only = @hasDecl(@import("build_options"), "app_only") and @import(
 /// such option, such as the WebAssembly and the enclave builds.
 /// The `std.Io` of the locks and clocks, and on iOS the `Io` of the files.
 pub const procio = @import("procio.zig");
+/// Counters, gauges, and histograms for an embedder (ztcl#1299).
+pub const metrics = @import("metrics/metrics.zig");
 /// The model of the C API (`include/ztcl.h`), for `src/capi.zig` and bindgen.
 pub const api = @import("api/ztcl.zig");
 /// The rows of `zig build api-dump` for the slots and the commands.
@@ -403,6 +405,7 @@ test {
     if (@import("build_options").mod_keys) _ = @import("keys/cmd_tests.zig");
     _ = @import("math9.zig");
     _ = @import("libm/libm.zig");
+    _ = @import("metrics/tests.zig");
     _ = @import("wasmweb.zig");
     _ = @import("serial.zig");
     _ = @import("serial_tests.zig");
