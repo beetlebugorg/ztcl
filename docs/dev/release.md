@@ -10,7 +10,7 @@
 
 ## Steps
 
-To keep main for the release while it is made, add the line `VERSION NAME SINCE` to `tools/release-window.txt` on main (SINCE in UTC, such as 2026-12-23T10:00:00Z). The lander then lands only branches named `land/release-*`, or those of the glob patterns after SINCE on the line, and gives the others a reason with the release, the name, and the time. Main opens again when the release is published, and at the latest a day after SINCE.
+To keep main for the release while it is made, add the line `VERSION NAME SINCE` to `tools/release-window.txt` on main (SINCE in UTC, such as 2026-12-23T10:00:00Z). The lander then lands only branches named `land/release-*`, or those of the glob patterns after SINCE on the line, and gives the others a reason with the release, the name, and the time. Main opens again when the release is published, and at the latest a day after SINCE. To open main early, when a release is given up, remove the line on a branch named `land/release-...`: in the window only such a branch lands. The repair `land/fix-*` of a red main lands in the window too, as at any time.
 
 1. Run `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release VERSION` to copy the entries of `changes/` into `CHANGELOG.md` and move their files into `changes/VERSION/`, then name the section and give it a summary. Update the version in `build.zig.zon`. Update the two version lines of `docs/site/index.html` (the facts line and "Beta:") to the same version.
 2. Run the tests, the suite, and the wasm build.
