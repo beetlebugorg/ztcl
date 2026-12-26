@@ -63,8 +63,8 @@ command timerate {
         default {the overhead of the last `-calibrate`, else 0}
         summary {Subtracts a fixed time from each run.}
         description {MICROSECONDS is a time to subtract from each run, such as the cost of the loop itself. The net time is the total time less MICROSECONDS for each run, and it is never below 0. With no `-overhead`, the overhead is the one that the last `timerate -calibrate` of the interp measured; `-overhead 0` measures with none.}
-        example {llength [timerate -overhead 0.5 {set a 1} 10 3]} 8
-        example {expr {[lindex [timerate -overhead 1000000 {set a 1} 10 3] 6] == 0}} 1 -note {An overhead larger than the time of each run gives a net time of 0.}
+        example {llength [timerate -overhead 0.5 {set a 1} 10000 3]} 8
+        example {expr {[lindex [timerate -overhead 1000000 {set a 1} 10000 3] 6] == 0}} 1 -note {An overhead larger than the time of each run gives a net time of 0.}
         error {timerate -overhead x {set a 1} 10} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {timerate -overhead} {wrong # args: should be "timerate ?-direct? ?-calibrate? ?-overhead double? command ?time ?max-count??"} {TCL WRONGARGS}
     }
@@ -72,15 +72,15 @@ command timerate {
         type flag
         summary {Accepted for Tcl and has no effect in ztcl.}
         description {ztcl accepts the flag for scripts written for Tcl, and runs SCRIPT the same way with or with no `-direct`.}
-        example {lindex [timerate -direct {set a 1} 10 3] 2} 3
+        example {lindex [timerate -direct {set a 1} 10000 3] 2} 3
         noerrors {A flag has no value to check.}
     }
     option -calibrate {
         type flag
         summary {Measures the overhead of one run, for the next calls.}
         description {Runs SCRIPT, usually an empty script, as a measure, and keeps the mean time of one run as the overhead of the interp: each later `timerate` with no `-overhead` subtracts it from each run. The result is a list of 8 elements: the overhead with the unit `µs/#-overhead`, the time of one run with the unit `µs/#`, the count with `#`, and the rate with `#/sec`. It has no net time.}
-        example {lindex [timerate -calibrate {} 10 4] 4} 4
-        example {lindex [timerate -calibrate {} 10 4] 1} µs/#-overhead
+        example {lindex [timerate -calibrate {} 10000 4] 4} 4
+        example {lindex [timerate -calibrate {} 10000 4] 1} µs/#-overhead
         noerrors {A flag has no value to check.}
     }
 }
