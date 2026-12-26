@@ -836,6 +836,11 @@ pub fn waitIo(it: *Interp, c: *Channel, w: *[1]sys.Want) Error!void {
 /// `waitIo` that also ends at `end_ms` of the awake clock. Gives false when
 /// that time ends with no ready descriptor, and at `end_by`.
 pub fn waitUntil(it: *Interp, c: *Channel, w: *[1]sys.Want, end_ms: ?i64) Error!bool {
+    if (comptime !sys.supported) {
+        // No clock of the system: only the limit of the embedder ends it.
+        try event.waitOn(it, w[0].fd, w[0].write);
+        return true;
+    }
     // A close takes the channel out of the table before its last flush.
     const listed = it.chans.table.get(c.name) == c;
     const outer = c.in_wait;
@@ -875,7 +880,10 @@ pub fn waitUntil(it: *Interp, c: *Channel, w: *[1]sys.Want, end_ms: ?i64) Error!
     }
 }
 
+/// The clock of the system, or 0 on a target that has none, such as
+/// wasm32-freestanding: `std.Io.Threaded` does not compile there.
 fn awakeMs() i64 {
+    if (comptime !sys.supported) return 0;
     return @intCast(@divFloor(std.Io.Clock.awake.now(@import("procio.zig").io()).toNanoseconds(), std.time.ns_per_ms));
 }
 
