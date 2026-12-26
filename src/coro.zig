@@ -54,6 +54,11 @@ pub const Saved = struct {
     chunk: usize = 0,
     top: usize = 0,
     nest: u32 = 1,
+    /// The bodies that run now in the coroutine (`it.cnest`). A yield in a
+    /// `try` leaves them open, and they are no bodies of the resumer
+    /// (ztcl#2681).
+    cnest: u32 = 0,
+    cn_lev: u32 = 0,
     native_base: usize,
     max_native: usize,
     word_chunk: usize = 1024,
@@ -315,6 +320,8 @@ fn exchange(it: *Interp, s: *Saved) void {
     std.mem.swap(usize, &it.chunk, &s.chunk);
     std.mem.swap(usize, &it.top, &s.top);
     std.mem.swap(u32, &it.nest, &s.nest);
+    std.mem.swap(u32, &it.cnest, &s.cnest);
+    std.mem.swap(u32, &it.cn_lev, &s.cn_lev);
     std.mem.swap(usize, &it.native_base, &s.native_base);
     std.mem.swap(usize, &it.max_native, &s.max_native);
     std.mem.swap(usize, &it.word_chunk, &s.word_chunk);
