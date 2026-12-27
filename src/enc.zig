@@ -289,37 +289,32 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
     }
     // A string is UTF-8, so its bytes are the output.
     if (eql(name, "utf-8") or eql(name, "identity")) {
-        // A lone surrogate half has no UTF-8 form: strict stops at it.
-        if (profile == .strict and eql(name, "utf-8") and it.tcl9() and value.highCount(text) > 0) {
-            var chars: Chars = .{ .text = text };
-            var at: usize = 0;
-            while (chars.next()) |cp| : (at += 1) {
-                if (cp >= 0xD800 and cp < 0xE000) return .{ .text = text[0..0], .fail = at };
-            }
-        }
-        // A byte of a string that starts no form of UTF-8 is the character
-        // of the byte in cp1252, as in Tcl 9 (encoding-24.17 of Tcl 9.1):
-        // that character goes out in UTF-8.
+        // Two things of Tcl 9 have no UTF-8 form of their own. At a lone
+        // surrogate half `strict` stops with the bytes before it, and
+        // `replace` writes U+FFFD. A byte that starts no form of UTF-8 is
+        // the character of the byte in cp1252 (encoding-24.17 of Tcl 9.1).
         if (it.tcl9() and eql(name, "utf-8") and value.highCount(text) > 0) {
             var chars: Chars = .{ .text = text };
-            var bad = false;
-            while (true) {
+            // The bytes of `text` before `done` are in `out`.
+            var done: usize = 0;
+            var at: usize = 0;
+            while (true) : (at += 1) {
                 const start = chars.at;
                 const cp = chars.next() orelse break;
-                if (chars.at - start == 1 and cp >= 0x80) {
-                    bad = true;
-                    break;
+                const half = cp >= 0xD800 and cp < 0xE000;
+                const lone = chars.at - start == 1 and cp >= 0x80;
+                if (half and profile == .strict) {
+                    if (done == 0) return .{ .text = text[0..start], .fail = at };
+                    try out.appendSlice(a, text[done..start]);
+                    return .{ .text = out.items, .fail = at };
                 }
+                if (!lone and !(half and profile == .replace)) continue;
+                try out.appendSlice(a, text[done..start]);
+                try put(a, &out, if (lone) encuni.tcl8Byte(text[start]) else 0xFFFD);
+                done = chars.at;
             }
-            if (bad) {
-                chars = .{ .text = text };
-                while (true) {
-                    const start = chars.at;
-                    const cp = chars.next() orelse break;
-                    if (chars.at - start == 1 and cp >= 0x80) {
-                        try put(a, &out, encuni.tcl8Byte(text[start]));
-                    } else try out.appendSlice(a, text[start..chars.at]);
-                }
+            if (done > 0) {
+                try out.appendSlice(a, text[done..]);
                 return .{ .text = out.items };
             }
         }
