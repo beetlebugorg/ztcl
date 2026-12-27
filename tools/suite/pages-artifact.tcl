@@ -10,7 +10,8 @@
 # DIR is the downloaded artifact: COMMIT, FILES, and files.tar. The run has
 # to be of the commit of HEAD, FILES names only files of the pages of the
 # suites (docs/dev/generated.md), and files.tar has those files and no
-# other. A fault stops the script before tar writes a file.
+# other, each a plain file: no link and no folder. A fault stops the
+# script before tar writes a file.
 
 namespace eval pagesArtifact {
     # The files that ./dev suite pages writes (tools/dev/suite/pages.tcl).
@@ -31,8 +32,9 @@ namespace eval pagesArtifact {
 }
 
 # The faults of an artifact: COMMIT, the commit of HEAD, the names of
-# FILES, and the names in files.tar. An empty list when it is fine.
-proc pagesArtifact::faults {commit head files listed} {
+# FILES, the names in files.tar, and the lines of tar -tv for it, whose
+# first character is the kind of the entry. An empty list when it is fine.
+proc pagesArtifact::faults {commit head files listed verbose} {
     variable allowed
     set out {}
     if {$commit eq "" || $commit ne $head} {lappend out "the run is of \"$commit\", and HEAD is $head"}
@@ -42,6 +44,12 @@ proc pagesArtifact::faults {commit head files listed} {
     }
     if {[lsort $listed] ne [lsort $files]} {
         lappend out "files.tar has {[join [lsort $listed] { }]}, and FILES names {[join [lsort $files] { }]}"
+    }
+    if {[llength $verbose] != [llength $listed]} {
+        lappend out "tar -tv lists [llength $verbose] entries, and tar -t [llength $listed]"
+    }
+    foreach line $verbose {
+        if {[string index $line 0] ne "-"} {lappend out "files.tar has an entry that is no plain file: $line"}
     }
     return $out
 }
@@ -72,7 +80,8 @@ if {![info exists ::pagesArtifactTest]} {
     # tar reads the file from its standard input: tar of Windows reads the
     # C: of a path as the name of a host.
     set listed [pagesArtifact::lines [exec tar -tf - < $tar]]
-    set faults [pagesArtifact::faults $commit $head $files $listed]
+    set verbose [pagesArtifact::lines [exec tar -tvf - < $tar]]
+    set faults [pagesArtifact::faults $commit $head $files $listed $verbose]
     if {[llength $faults]} {
         foreach f $faults {puts stderr "pages-artifact: $f"}
         exit 1

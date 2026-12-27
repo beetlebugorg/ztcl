@@ -30,8 +30,10 @@ permissions: {}
 env:
   ZIG_VERSION: "0.17.0"
 
+# The second schedule has a group of its own, so watch runs while a run of
+# the suites hangs or waits for a runner.
 concurrency:
-  group: suite-pages-${{ inputs.ref || github.ref }}
+  group: suite-pages-${{ github.event.schedule == '53 7 * * *' && 'watch' || inputs.ref || github.ref }}
 
 jobs:
   run:
@@ -59,9 +61,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # No Zig cache: the job builds a ref that somebody picks, and a cache
+      # that it saves is in the scope of main, where land.yml reads it.
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
       - name: Build
         run: zig build -Dcext=true
       # fetch::tcl checks the SHA-256 of each archive before tar reads it.
@@ -89,14 +94,21 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # bash has pipefail: a failure of ./dev before | tee fails the step.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # No Zig cache: the job builds a ref that somebody picks, and a cache
+      # that it saves is in the scope of main, where land.yml reads it.
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
       - name: Build
         run: zig build
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -143,5 +155,5 @@ jobs:
           fi
           title="Suite pages: no run ended for a day"
           body="No run of the workflow Suite pages made its pages since ${last:-its start}. A job can wait for a runner, or fail before the pages: look at the runs of the workflow (ztcl#2610)."
-          open=$(gh issue list -s open --search "in:title \"$title\"" --json number,title -q ".[] | select(.title == \"$title\") | .number" | head -1)
+          open=$(gh issue list -s open --app github-actions --search "in:title \"$title\"" --json number,title -q ".[] | select(.title == \"$title\") | .number" | head -1)
           if [ -n "$open" ]; then gh issue comment "$open" -b "$body"; else gh issue create -t "$title" -b "$body"; fi
