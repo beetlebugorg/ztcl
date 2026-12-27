@@ -143,6 +143,33 @@ fn spillAsm() callconv(.naked) void {
 
 comptime {
     if (native_scan) @export(&spillAsm, .{ .name = "ztcl_gc_spill", .visibility = .hidden });
+    if (frame_low) @export(&spAsm, .{ .name = "ztcl_gc_sp", .visibility = .hidden });
+}
+
+/// Windows x86-64 puts the frame pointer of a function near the bottom of
+/// its frame, so the frames that its caller calls after it reuse the stack
+/// above its frame address. On the other targets the frame address is at
+/// the top of the frame, below the frame of the caller.
+const frame_low = native_scan and builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
+
+// `ztcl_gc_sp()` gives the stack pointer of its caller at the call.
+fn spAsm() callconv(.naked) void {
+    asm volatile (
+        \\ leaq 8(%%rsp), %%rax
+        \\ retq
+    );
+}
+
+extern fn ztcl_gc_sp() callconv(.c) usize;
+
+/// Where the frames that the caller calls next start, for `entry_sp`
+/// (`child.enterWith`), or 0 where `@frameAddress` of a function that
+/// the caller calls gives it. Inline, so the stack pointer is the one of
+/// the caller. On Windows the 32 bytes of the home space above it belong
+/// to the function that the caller calls.
+pub inline fn callerSp() usize {
+    if (comptime !frame_low) return 0;
+    return ztcl_gc_sp() + 32;
 }
 
 const Job = extern struct { h: *Heap, base: usize, top: usize, ok: bool };

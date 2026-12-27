@@ -87,6 +87,7 @@ const Saved = struct {
 
 const ns = @import("ns.zig");
 const limit = @import("interplimit.zig");
+const gc = @import("gc.zig");
 const trace = @import("trace.zig");
 
 /// Whether the command `pc` of the parent goes in the place of the
@@ -111,13 +112,16 @@ fn listHasLoad(pc: *const interp.Command, caps: ?u64) bool {
 /// A call from `from` into `to`. A call into an interpreter that is not
 /// below `from`, such as an alias into a parent, starts a new chain of
 /// limits, and its units do not count in `from`.
-pub fn enter(from: *Interp, to: *Interp) Saved {
-    return enterWith(from, to, !inTree(from, to));
+///
+/// Inline, so that `gc.callerSp` reads the stack pointer of the frame of
+/// the caller, which holds the result of the call into `to`.
+pub inline fn enter(from: *Interp, to: *Interp) Saved {
+    return enterWith(from, to, !inTree(from, to), gc.callerSp());
 }
 
 /// `enter` with no limit of the chain of `from`: the callback of a limit.
-pub fn enterOpen(from: *Interp, to: *Interp) Saved {
-    return enterWith(from, to, true);
+pub inline fn enterOpen(from: *Interp, to: *Interp) Saved {
+    return enterWith(from, to, true, gc.callerSp());
 }
 
 /// The memory limit of `to`. A pending cancel holds `mem_limit` at 0
@@ -131,8 +135,10 @@ fn realMemLimit(to: *Interp) usize {
 }
 
 /// Not inline: `entry_sp` must be below the frame of the caller, which has
-/// the slot of the result (`interplimit.strayBytes`).
-noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
+/// the slot of the result (`interplimit.strayBytes`), and above each frame
+/// that the caller calls after it. `sp` is that place from `gc.callerSp`,
+/// or 0 where the frame address of this function is that place.
+noinline fn enterWith(from: *Interp, to: *Interp, open: bool, sp: usize) Saved {
     const real = from.compute_limit + from.lim_hold;
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
@@ -149,7 +155,7 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // interpreter runs with `active` 0, below `Interp.eval`.
     const back = open and (to.active > 0 or inTree(to, from));
     if (to.active == 0) {
-        to.entry_sp = @frameAddress();
+        to.entry_sp = if (sp != 0) sp else @frameAddress();
         // A root interpreter with a compute limit that no `Interp.eval`
         // entered has no count yet: it starts from its saved count. With
         // no limit, the base of `maxInt` counts as it is.
