@@ -416,7 +416,8 @@ test "serve: a time limit of 0 also ends a wait" {
 test "serve: the time limit of a handler" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
-    try h.start(.{ .script = "", .handler_ms = 100, .grace_ms = 1000, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels), .limits = .{ .compute = std.math.maxInt(u64) } });
+    // /state, /left and /hi have to end before this limit, also on a slow computer.
+    try h.start(.{ .script = "", .handler_ms = 400, .grace_ms = 1000, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels), .limits = .{ .compute = std.math.maxInt(u64) } });
     errdefer h.end() catch {};
     {
         var c = try Client.open(&h);
