@@ -1,0 +1,2 @@
+<!-- area: Compatibility -->
+- **Fix the hour of `clock scan` and `clock add` with a zone in the text and at the change to summer time** (#2599). `clock scan {01:46 PST} -format {%H:%M %Z}` ignored the name, so the time was hours off. The name counts now, with the half hours of `IST` and `NST`, and a name that nobody knows is an error, as in Tcl. A local time that the change to summer time skips, or that comes twice, gives the same time as Tcl: `clock add $t 2 days` was one hour off in London and Berlin. At 8.6 an offset in the text also sets the day of the base.

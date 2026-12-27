@@ -135,6 +135,16 @@ pub fn military(c: u8) ?i64 {
     return hour(h) + hour(100);
 }
 
+/// The names that have another offset in clock.tcl than in the table of
+/// the free scan, in minutes west of UTC.
+const named = [_]struct { name: []const u8, west: i64 }{
+    .{ .name = "nft", .west = 210 },   .{ .name = "nst", .west = 210 },
+    .{ .name = "ndt", .west = 150 },   .{ .name = "eest", .west = -180 },
+    .{ .name = "it", .west = -210 },   .{ .name = "ist", .west = -330 },
+    .{ .name = "jt", .west = -450 },   .{ .name = "cast", .west = -570 },
+    .{ .name = "cadt", .west = -630 }, .{ .name = "eadt", .west = -630 },
+};
+
 /// The offset of a zone name of the table of the free scan, in minutes
 /// west of UTC, or null. Tcl 9.1 accepts these names for `-timezone`
 /// (io-42), which the zone folder does not have.
@@ -143,6 +153,8 @@ pub fn legacyZone(name: []const u8) ?i64 {
     if (name.len == 0 or name.len > buf.len) return null;
     for (name, 0..) |c, k| buf[k] = std.ascii.toLower(c);
     const w = buf[0..name.len];
+    // clock.tcl has the half hours that tclGetDate.y cuts, and EEST.
+    for (named) |e| if (std.mem.eql(u8, e.name, w)) return e.west;
     if (find(&zones, w)) |t| {
         // A summer name carries the summer hour, which the table keeps
         // apart from its zone (io-42).

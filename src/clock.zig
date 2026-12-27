@@ -286,16 +286,29 @@ fn atRule(z: *const Zone, t: i64) Here {
     return .{ .offset = z.offset, .name = z.name, .dst = false };
 }
 
-/// The UTC time of a local time. In a gap or overlap the earlier offset
-/// that gives the same local time wins.
+/// The UTC time of a local time, by the rule of Tcl. The offset at the
+/// time as if it were UTC gives the next guess, and so on, until an offset
+/// comes again. That one counts, also for a local time that a change to
+/// summer time skips, and for one that comes twice.
 fn localToUtc(z: *const Zone, local: i64) i64 {
-    const first = at(z, local - 86400).offset;
-    const second = at(z, local + 86400).offset;
-    const a = local - first;
-    if (at(z, a).offset == first) return a;
-    const b = local - second;
-    if (at(z, b).offset == second) return b;
-    return a;
+    var seen: [8]i64 = undefined;
+    var n: usize = 0;
+    var t = local;
+    while (true) {
+        const offset = at(z, t).offset;
+        if (n == seen.len or std.mem.findScalar(i64, seen[0..n], offset) != null) return local - offset;
+        seen[n] = offset;
+        n += 1;
+        t = local - offset;
+    }
+}
+
+/// The UTC time of a local time that `clock add` counted from a time with
+/// the offset `was`. In the hour that comes twice, Tcl 9.1 keeps `was`: 0
+/// days after a time is the same time. Tcl 8.6 takes the later one.
+fn addedToUtc(it: *Interp, z: *const Zone, local: i64, was: i64) i64 {
+    if (it.tcl9() and at(z, local - was).offset == was) return local - was;
+    return localToUtc(z, local);
 }
 
 /// The UTC time of `local`, a time of the local zone as `clock scan`
@@ -624,7 +637,7 @@ fn pathZone(it: *Interp, name: []const u8) Error!?*Zone {
 }
 
 /// The zone of a name other than the local zone, or null.
-fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
+pub fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
     const a = it.alloc();
     if (eql(spec, ":UTC") or eql(spec, "UTC") or eql(spec, ":GMT") or eql(spec, "GMT") or eql(spec, ":Etc/UTC")) {
         if (eql(spec, ":GMT") or eql(spec, "GMT")) {
@@ -1378,7 +1391,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     if (args.len < 1) return it.failCode("CLOCK wrongNumArgs", "wrong # args: should be \"{s}\"", .{usage});
     const text = try it.str(args[0]);
     const o = try parseOpts(it, args[1..], usage, true, true);
-    const z = try zoneOf(it, o.zone);
+    var z = try zoneOf(it, o.zone);
     const base = o.base orelse @divFloor(try nowMicros(it), 1000000);
     const change = changeDate(it, o.locale);
     if (o.format == null) return freeScan(it, text, base, o, z);
@@ -1397,6 +1410,16 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         }
     }
     const check = it.tcl9() and o.validate;
+    // A zone in the text counts in place of the one of the options. In
+    // Tcl 9.1 the date of the base is still the one of the options.
+    const given = z;
+    if (f.zone) |named| z = named;
+    if (f.zone_name.len > 0) z = try clockscan.namedZone(it, f.zone_name);
+    if (!it.tcl9()) if (f.offset) |off| {
+        const fixed = try it.alloc().create(Zone);
+        fixed.* = .{ .offset = off, .name = "" };
+        z = fixed;
+    };
     if (f.local_secs) |ls| {
         const local = try datable(it, ls);
         return .{ .int = if (f.offset) |off| local - off else localToUtc(z, local) };
@@ -1410,7 +1433,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         };
         return .{ .int = s };
     }
-    const b = try baseFields(it, base, z, o.locale);
+    const b = try baseFields(it, base, if (it.tcl9()) given else z, o.locale);
     if (check) try validFields(it, &f, b.year, change);
     // The groups of fields of clock.tcl of Tcl 8.6. Tcl 9.1 keeps the
     // rule below: the rightmost group of fields.
@@ -1766,7 +1789,7 @@ fn subAdd(it: *Interp, args: []const Value) Error!Value {
                     .weekdays => weekdays(@mod(@divFloor(local, 86400) + 4, 7), n),
                     else => n,
                 };
-                t = localToUtc(z, try datable(it, local + days * 86400));
+                t = addedToUtc(it, z, try datable(it, local + days * 86400), here.offset);
             },
             .months, .years => |u| {
                 const here = at(z, try datable(it, t));
@@ -1781,7 +1804,7 @@ fn subAdd(it: *Interp, args: []const Value) Error!Value {
                 const greg = toJd(y, m, 1, change) >= change;
                 const lens = [_]i64{ 31, if (isLeap(y, greg)) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
                 const day = @min(d.day, lens[@intCast(m - 1)]);
-                t = localToUtc(z, (toJd(y, m, day, change) - epoch_jd) * 86400 + @mod(local, 86400));
+                t = addedToUtc(it, z, (toJd(y, m, day, change) - epoch_jd) * 86400 + @mod(local, 86400), here.offset);
             },
         }
     }

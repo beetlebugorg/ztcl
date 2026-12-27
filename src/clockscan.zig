@@ -51,6 +51,10 @@ pub const Fields = struct {
     secs: ?i64 = null,
     bce: bool = false,
     offset: ?i64 = null,
+    /// The zone of a name in the text, such as PST.
+    zone: ?*const clock.Zone = null,
+    /// The same name for Tcl 8.6, which looks it up after the whole text.
+    zone_name: []const u8 = "",
     era: bool = false,
     // The position in the format of each date and time field, by `Fd`,
     // for the choice of a group of fields as Tcl makes it.
@@ -748,18 +752,24 @@ pub const Scan = struct {
                             }
                             if (nd % 2 != 0) return false;
                             f.offset = o;
+                            f.zone_name = "";
                             p.i = j;
                         } else return false;
                     } else {
-                        while (p.i < p.s.len and std.ascii.isAlphabetic(p.s[p.i])) p.i += 1;
+                        // Tcl reads at most four letters of a name.
+                        while (p.i < p.s.len and p.i - st < 4 and std.ascii.isAlphabetic(p.s[p.i])) p.i += 1;
                         if (p.i == st) return false;
+                        // The three names with a digit: ZP4, ZP5, and ZP6.
+                        if (p.i - st == 2 and std.ascii.eqlIgnoreCase(p.s[st..p.i], "zp") and p.i < p.s.len and p.s[p.i] >= '4' and p.s[p.i] <= '6') p.i += 1;
                         const nm = p.s[st..p.i];
                         if (std.ascii.eqlIgnoreCase(nm, "gmt") or std.ascii.eqlIgnoreCase(nm, "utc")) {
                             f.offset = 0;
                         } else if (nm.len == 1) {
                             // A military zone is one letter.
                             if (@import("clockfree.zig").military(std.ascii.toLower(nm[0]))) |m| f.offset = -(m - 6000) * 60;
-                        }
+                        } else if (p.it.tcl9()) {
+                            f.zone = try namedZone(p.it, nm);
+                        } else f.zone_name = nm;
                     }
                 },
                 'E' => {
@@ -809,6 +819,22 @@ pub const Scan = struct {
         return true;
     }
 };
+
+/// The zone of a name in the text. Tcl 9.1 looks in the zone folder first,
+/// where CET has a summer hour. Tcl 8.6 has only its table of old names.
+pub fn namedZone(it: *Interp, name: []const u8) Error!*const clock.Zone {
+    if (it.tcl9()) {
+        if (try clock.findZone(it, name)) |z| return z;
+        return it.failCode(try std.fmt.allocPrint(it.alloc(), "CLOCK badTimeZone {s}", .{name}), "time zone \"{s}\" not found", .{name});
+    }
+    const low = try std.ascii.allocLowerString(it.alloc(), name);
+    const west = @import("clockfree.zig").legacyZone(low) orelse {
+        return it.failCode(try std.fmt.allocPrint(it.alloc(), "CLOCK badTZName {s}", .{low}), "time zone \"{s}\" not found", .{low});
+    };
+    const z = try it.alloc().create(clock.Zone);
+    z.* = .{ .offset = -west * 60, .name = low };
+    return z;
+}
 
 /// The end of the offset at `from` for Tcl 8.6, which reads a format as a
 /// pattern: one to three pairs of digits, with a colon or none before the
