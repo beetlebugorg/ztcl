@@ -50,11 +50,41 @@ proc fetch::root {script} {
 
 # Downloads a Tcl source release into .tcl-src/TAG (the default tag is
 # core-8-6-16) and gives the path of the folder.
+# The SHA-256 of the archive of GitHub for each tag that the pages of the
+# suites run (ztcl#2610). An archive of such a tag with another sum stops
+# the fetch before tar reads it. Another tag, such as the newest of a line
+# for the nightly counts, has no fixed sum.
+namespace eval fetch {
+    variable tclSums {
+        core-8-6-16 05c061cca79a17efc61ef7c1cd873227a02a7c1fdc114aa6a4ecdd33ecf167f4
+        core-9-1-0  78953cd1405d1c845f40cc4f282cf124842f583a8a3b7232c52541bbb78101ad
+    }
+}
+
 proc fetch::tcl {root {tag core-8-6-16}} {
+    variable tclSums
     set dest [file join $root .tcl-src $tag]
     if {![file isdirectory [file join $dest tests]]} {
+        set url https://github.com/tcltk/tcl/archive/refs/tags/$tag.tar.gz
+        if {![dict exists $tclSums $tag]} {
+            file mkdir $dest
+            fetch::untar $url $dest
+            return $dest
+        }
+        set tar [file join $root .tcl-src $tag.tar.gz]
+        file mkdir [file dirname $tar]
+        fetch::download $url $tar
+        set want [dict get $tclSums $tag]
+        set have [fetch::sha256 $tar]
+        if {$have ne $want} {
+            file delete $tar
+            error "fetch: $tag.tar.gz has the SHA-256 $have, and $want is the one of the tag"
+        }
         file mkdir $dest
-        fetch::untar https://github.com/tcltk/tcl/archive/refs/tags/$tag.tar.gz $dest
+        # tar reads the file from its standard input: tar of Windows reads
+        # the C: of a path as the name of a host.
+        exec tar -xz --strip-components=1 -C $dest < $tar 2>@stderr
+        file delete $tar
     }
     return $dest
 }

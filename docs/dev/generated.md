@@ -61,7 +61,7 @@ The Go and Rust files of the bindings (`bindings/go/ztcl/ztcl.go`, `bindings/rus
 
 The pass count of each file of the Tcl suites is a floor in `docs/dev/suite-counts.tsv` (Tcl 8.6.16) and `docs/dev/suite-counts-9.tsv` (Tcl 9.1.0). The checks `suite-9.1`, `suite-9.1-all`, and `suite-9.1-jit` fail when a count of Tcl 9.1.0 is under its floor.
 
-- Only the nightly job changes the floors, the records, and the pages of the results: `./dev suite pages -run`, then a commit of the files. A change does not edit them.
+- Only the workflow Suite pages (`.github/workflows/suite-pages.yml`) makes the floors, the records, and the pages of the results: `./dev suite pages -run` on Linux, macOS, and Windows, then `./dev suite pages -platforms`. It makes no commit. A person checks its artifact `suite-pages` with `tools/suite/pages-artifact.tcl` and commits the files ([Release process](release.md#steps)). A change does not edit them.
 - A floor only goes up. When a count of the run is under its floor, `./dev suite pages` keeps the floor, so the check fails until a change fixes the drop.
 - `./dev suite pages -platforms DIR` writes the pages from the runs of several platforms. DIR has one folder for each platform, with the files of its runs and `meta` (the head of `tools/dev/suite/combine.tcl`). A test fails when it fails on one platform or more, and passes when it passes on each platform where it applies. The floors come from the run on `linux-x86_64`, the platform of the checks.
 - `./dev suite pages -check` fails when the pages are of an older version than the last release.

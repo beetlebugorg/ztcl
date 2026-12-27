@@ -1,0 +1,159 @@
+name: Suite pages
+
+# The Tcl suites on each platform, for the pages of the results
+# (ztcl#2610). Each platform runs the Tcl 8.6.16 suite and the Tcl 9.1.0
+# suite, without and with the JIT (./dev suite pages -run), and keeps its
+# folder of records as an artifact. The job combine makes the pages from
+# the three folders (./dev suite pages -platforms) and keeps the changed
+# files as the artifact suite-pages.
+#
+# The workflow makes no commit and pushes no branch: a person brings the
+# pages into main, after tools/suite/pages-artifact.tcl has checked them
+# (docs/dev/release.md). The job watch opens one issue when no run ended
+# for a day.
+#
+# Each night on main, and by hand on a ref, such as the commit of a
+# release.
+on:
+  schedule:
+    - cron: '23 2 * * *'
+    - cron: '53 7 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The commit, branch, or tag to run on (empty for the branch of the run)
+        required: false
+        default: ''
+
+permissions: {}
+
+env:
+  ZIG_VERSION: "0.17.0"
+
+# The second schedule has a group of its own, so watch runs while a run of
+# the suites hangs or waits for a runner.
+concurrency:
+  group: suite-pages-${{ github.event.schedule == '53 7 * * *' && 'watch' || inputs.ref || github.ref }}
+
+jobs:
+  run:
+    name: Suites (${{ matrix.platform }})
+    if: github.repository == 'beetlebugorg/ztcl' && (github.event_name != 'schedule' || github.event.schedule == '23 2 * * *')
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: macos-latest
+            platform: macos-arm64
+          - os: windows-latest
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # No Zig cache: the job builds a ref that somebody picks, and a cache
+      # that it saves is in the scope of main, where land.yml reads it.
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
+      - name: Build
+        run: zig build -Dcext=true
+      # fetch::tcl checks the SHA-256 of each archive before tar reads it.
+      - name: Fetch the Tcl sources
+        run: |
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-tcl.tcl core-8-6-16
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-tcl.tcl core-9-1-0
+      - name: Run the suites
+        run: |
+          ./dev suite pages -run -j 0 -dir "runs/${{ matrix.platform }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The name of the folder is the platform of the run.
+          grep -qx "$(printf 'platform\t%s' "${{ matrix.platform }}")" "runs/${{ matrix.platform }}/meta"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: suite-run-${{ matrix.platform }}
+          path: runs/${{ matrix.platform }}
+          retention-days: 30
+
+  combine:
+    name: The pages
+    needs: run
+    if: ${{ !cancelled() && needs.run.result == 'success' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # bash has pipefail: a failure of ./dev before | tee fails the step.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # No Zig cache: the job builds a ref that somebody picks, and a cache
+      # that it saves is in the scope of main, where land.yml reads it.
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: "false"
+      - name: Build
+        run: zig build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: suite-run-*
+          path: runs
+      - name: Combine
+        run: |
+          for d in runs/suite-run-*; do mv "$d" "runs/${d#runs/suite-run-}"; done
+          ./dev suite pages -platforms runs | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p pages
+          git rev-parse HEAD > pages/COMMIT
+          git status --porcelain --untracked-files=no | sed 's/^...//' > pages/FILES
+          cat pages/FILES >> "$GITHUB_STEP_SUMMARY"
+          tar -cf pages/files.tar -T pages/FILES
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-pages
+          path: pages
+          retention-days: 90
+
+  # The second schedule: when no run of this workflow ended for a day,
+  # one issue says so. It has no checkout and reads no artifact.
+  watch:
+    name: A run each day
+    if: github.repository == 'beetlebugorg/ztcl' && github.event_name == 'schedule' && github.event.schedule == '53 7 * * *'
+    permissions:
+      actions: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # A run that ended has the artifact suite-pages. The runs of this
+      # job end each day too, so they do not count.
+      - name: Look at the last pages
+        run: |
+          last=$(gh api "repos/$GH_REPO/actions/artifacts?name=suite-pages&per_page=1" -q '.artifacts[0].created_at // ""')
+          if [ -n "$last" ] && [ $(( $(date -u +%s) - $(date -u -d "$last" +%s) )) -lt $(( 26 * 3600 )) ]; then
+            echo "The last pages are of $last."
+            exit 0
+          fi
+          title="Suite pages: no run ended for a day"
+          body="No run of the workflow Suite pages made its pages since ${last:-its start}. A job can wait for a runner, or fail before the pages: look at the runs of the workflow (ztcl#2610)."
+          open=$(gh issue list -s open --app github-actions --search "in:title \"$title\"" --json number,title -q ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ -n "$open" ]; then gh issue comment "$open" -b "$body"; else gh issue create -t "$title" -b "$body"; fi
