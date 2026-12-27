@@ -28,10 +28,13 @@ proc finish {tmp code {msg {}}} {
 }
 # The build runner of Zig 0.17.0 (maker.exe) at times stops on Windows
 # with "Segmentation fault at address 0xffffffffffffffff" and the exit
-# status 3, with no stack trace, in 2 of 25 full CI runs (Q260). build.zig
-# has no code of its own in the runner on this path, so the fault is in
-# Zig. On that fault the build starts again, once, with a new cache and a
-# new folder of packages, so the second build is a fresh one too.
+# status 3, with no stack trace, in 2 of 25 full CI runs (Q260). On a Mac
+# it stopped at 0xaaaaaaaaaaaaaaaa with the status 139, right after it
+# began to fetch two packages. build.zig has no code of its own in the
+# runner on this path, so the fault is in Zig. On that fault the build
+# starts again, once, with a new cache and a new folder of packages, so
+# the second build is a fresh one too. A crash of the smoke test itself
+# gets no second build: the runner then lives and prints its summary.
 proc build {zig} {
     set tmp [run::tmpdir sqlite-fresh]
     set ::env(ZIG_GLOBAL_CACHE_DIR) $tmp
@@ -41,7 +44,7 @@ proc build {zig} {
 }
 lassign [build $zig] rc out tmp
 if {$rc != 0 && [string match "*Segmentation fault at address*" $out] &&
-        [string match "*exited with code 3:*maker*" $out]} {
+        ([string match "*exited with code 3:*maker*" $out] || ![string match "*Build Summary*" $out])} {
     puts "the build runner of Zig stopped with a segmentation fault: one more fresh build"
     file delete -force $tmp zig-pkg-fresh
     lassign [build $zig] rc out tmp
