@@ -49,6 +49,28 @@ test "speech: a model folder gives the text of its sample" {
     } else |_| {}
 }
 
+test "speech: a draft does not change the text" {
+    const gpa = std.heap.smp_allocator;
+    const io = std.testing.io;
+    const dir_path = std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_MODEL") catch return error.SkipZigTest;
+    const dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{});
+    const m = try speech.Model.load(gpa, try dir.readFileAlloc(io, "config.json", gpa, .limited(1 << 20)), try dir.readFileAlloc(io, "tokenizer.json", gpa, .limited(64 << 20)), try dir.readFileAlloc(io, "model.safetensors", gpa, .limited(16 << 30)));
+    defer m.deinit();
+    try m.quantize();
+    const x = try speech.monoOfWav(gpa, try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20)));
+    const want = (try m.transcribe(gpa, x, .{ .language = "en", .threads = 4 }))[0].text;
+    var draft: std.ArrayList(u32) = .empty;
+    // No tokens, the tokens of the text, and tokens with faults.
+    for (0..3) |i| {
+        if (i == 2) for (draft.items, 0..) |*t, k| if (k % 5 == 4) {
+            t.* = 100;
+        };
+        if (i == 2 and draft.items.len > 8) _ = draft.orderedRemove(7);
+        const got = (try m.transcribe(gpa, x, .{ .language = "en", .threads = 4, .draft = &draft }))[0].text;
+        try std.testing.expectEqualStrings(want, got);
+    }
+}
+
 test "speech: a stream of 20 ms blocks gives the text of the sample" {
     const gpa = std.heap.smp_allocator;
     const io = std.testing.io;

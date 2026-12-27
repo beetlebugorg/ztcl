@@ -48,6 +48,9 @@ const Job = struct {
     f: Fn,
     ctx: *const anyopaque,
     parts: usize,
+    /// The workers 0..workers can take parts. The pool can have more, from
+    /// a job with more threads.
+    workers: u32,
     next: std.atomic.Value(usize) = .init(0),
     done: std.atomic.Value(usize) = .init(0),
 
@@ -86,13 +89,13 @@ fn grow(want: u32) void {
     const top = @min(want, @min(max_workers, cpus -| 1));
     var n = nworkers.load(.acquire);
     while (n < top) : (n += 1) {
-        const t = std.Thread.spawn(.{ .stack_size = worker_stack }, workerMain, .{epoch.load(.acquire)}) catch break;
+        const t = std.Thread.spawn(.{ .stack_size = worker_stack }, workerMain, .{ n, epoch.load(.acquire) }) catch break;
         t.detach();
     }
     nworkers.store(n, .release);
 }
 
-fn workerMain(first: u32) void {
+fn workerMain(id: u32, first: u32) void {
     var seen = first;
     while (true) {
         var spins: u32 = 0;
@@ -114,7 +117,7 @@ fn workerMain(first: u32) void {
         }
         seen = now;
         _ = refs.fetchAdd(1, .seq_cst);
-        if (current.load(.seq_cst)) |j| j.work();
+        if (current.load(.seq_cst)) |j| if (id < j.workers) j.work();
         _ = refs.fetchSub(1, .seq_cst);
     }
 }
@@ -128,7 +131,7 @@ pub fn run(threads: u32, parts: usize, ctx: *const anyopaque, f: Fn) void {
     defer busy.store(false, .release);
     grow(threads - 1);
     if (nworkers.load(.acquire) == 0) return serial(parts, ctx, f);
-    var job: Job = .{ .f = f, .ctx = ctx, .parts = parts };
+    var job: Job = .{ .f = f, .ctx = ctx, .parts = parts, .workers = threads - 1 };
     current.store(&job, .seq_cst);
     _ = epoch.fetchAdd(1, .seq_cst);
     if (sleepers.load(.seq_cst) > 0) io().futexWake(u32, &epoch.raw, std.math.maxInt(u32));

@@ -439,9 +439,150 @@ fn headNorm(x: []f32, rows: usize, stride: usize, heads: usize, dim: usize, g: [
 fn swiglu(ctx: k.Ctx, f: FF, out: []f32, x: []const f32, T: usize, g: []f32, u: []f32) void {
     k.linear(ctx, g, x, T, f.gate, f.gate_b);
     k.linear(ctx, u, x, T, f.up, f.up_b);
-    for (g[0 .. T * f.gate.rows], u[0 .. T * f.gate.rows]) |*a, b| a.* = k.silu(a.*) * b;
+    const I = f.gate.rows;
+    k.rows(ctx, T, .{ g, u, I }, struct {
+        fn gates(c: struct { []f32, []f32, usize }, lo: usize, hi: usize) void {
+            k.gate(.swiglu, c[0][lo * c[2] .. hi * c[2]], c[1][lo * c[2] ..]);
+        }
+    }.gates);
     k.linear(ctx, out, g, T, f.down, f.down_b);
 }
+
+/// A conv of 3 x 3 with stride 2 and padding 1 over [time][freq].
+const Conv = struct {
+    m: *const Model,
+    in: []const f32,
+    out: []f32,
+    /// The size of the input.
+    T: usize,
+    F: usize,
+    w: []const f32,
+    b: []const f32,
+
+    /// The place `i` of tap `d` around the output `o`, or null in the padding.
+    fn at(o: usize, d: usize, n: usize) ?usize {
+        const i = 2 * o + d;
+        return if (i < 1 or i > n) null else i - 1;
+    }
+
+    /// From one channel to C, with the SiLU.
+    fn first(c: Conv, lo: usize, hi: usize) void {
+        const C = c.m.cfg.enc.channels;
+        const F2 = (c.F - 1) / 2 + 1;
+        for (lo..hi) |t| for (0..F2) |f| {
+            const o = c.out[(t * F2 + f) * C ..][0..C];
+            @memcpy(o, c.b);
+            for (0..3) |dt| for (0..3) |df| {
+                const it = at(t, dt, c.T) orelse continue;
+                const jf = at(f, df, c.F) orelse continue;
+                const v = c.in[it * c.F + jf];
+                for (o, c.w[(dt * 3 + df) * C ..][0..C]) |*y, w| y.* += w * v;
+            };
+            k.gate(.silu, o, &.{});
+        };
+    }
+
+    /// Each channel alone.
+    fn depth(c: Conv, lo: usize, hi: usize) void {
+        const C = c.m.cfg.enc.channels;
+        const F2 = (c.F - 1) / 2 + 1;
+        for (lo..hi) |t| for (0..F2) |f| {
+            const o = c.out[(t * F2 + f) * C ..][0..C];
+            @memcpy(o, c.b);
+            for (0..3) |dt| for (0..3) |df| {
+                const it = at(t, dt, c.T) orelse continue;
+                const jf = at(f, df, c.F) orelse continue;
+                k.tap(o, c.in[(it * c.F + jf) * C ..][0..C], c.w[(dt * 3 + df) * C ..][0..C]);
+            };
+        };
+    }
+};
+
+/// The parts of an encoder block that are not a matmul, for the rows lo..hi.
+const Block = struct {
+    m: *const Model,
+    L: *const EncLayer,
+    rope: *const k.Rope,
+    S: usize,
+    x: []f32,
+    n: []f32,
+    y: []f32,
+    q: []f32,
+    kk: []f32,
+    g: []f32,
+    u: []f32,
+
+    fn norm(b: Block, lo: usize, hi: usize, g: []const f32) void {
+        const H = b.m.cfg.enc.hidden;
+        k.rmsnorm(b.n[lo * H .. hi * H], b.x[lo * H .. hi * H], H, g, b.m.cfg.enc.eps);
+    }
+
+    fn add(b: Block, lo: usize, hi: usize, f: f32) void {
+        const H = b.m.cfg.enc.hidden;
+        for (b.x[lo * H .. hi * H], b.y[lo * H .. hi * H]) |*a, v| a.* += f * v;
+    }
+
+    fn start(b: Block, lo: usize, hi: usize) void {
+        b.norm(lo, hi, b.L.norm_ff[0]);
+    }
+
+    fn afterFf1(b: Block, lo: usize, hi: usize) void {
+        b.add(lo, hi, b.m.cfg.enc.ff_scale);
+        b.norm(lo, hi, b.L.norm_att);
+    }
+
+    /// The norm and the place of each head of q and k.
+    fn heads(b: Block, lo: usize, hi: usize) void {
+        const e = b.m.cfg.enc;
+        const H = e.hidden;
+        const hd = H / e.heads;
+        headNorm(b.q[lo * H .. hi * H], hi - lo, H, e.heads, hd, b.L.q_norm, e.eps);
+        headNorm(b.kk[lo * H .. hi * H], hi - lo, H, e.heads, hd, b.L.k_norm, e.eps);
+        for (lo..hi) |t| for (0..e.heads) |h| {
+            b.rope.apply(b.q[t * H + h * hd ..][0..hd], t);
+            b.rope.apply(b.kk[t * H + h * hd ..][0..hd], t);
+        };
+    }
+
+    fn afterAtt(b: Block, lo: usize, hi: usize) void {
+        b.add(lo, hi, 1);
+        b.norm(lo, hi, b.L.norm_conv);
+    }
+
+    fn glu(b: Block, lo: usize, hi: usize) void {
+        const H = b.m.cfg.enc.hidden;
+        for (lo..hi) |t| {
+            const o = b.u[t * H ..][0..H];
+            @memcpy(o, b.g[t * 2 * H + H ..][0..H]);
+            k.gate(.glu, o, b.g[t * 2 * H ..][0..H]);
+        }
+    }
+
+    fn conv(b: Block, lo: usize, hi: usize) void {
+        const e = b.m.cfg.enc;
+        const H = e.hidden;
+        const pad = e.conv_kernel / 2;
+        for (lo..hi) |t| {
+            const o = b.n[t * H ..][0..H];
+            @memset(o, 0);
+            for (0..e.conv_kernel) |j| {
+                if (t + j < pad or t + j - pad >= b.S) continue;
+                k.tap(o, b.u[(t + j - pad) * H ..][0..H], b.L.dw[j * H ..][0..H]);
+            }
+            for (o, b.L.scale, b.L.shift) |*z, sc, sh| z.* = z.* * sc + sh;
+            k.gate(.silu, o, &.{});
+        }
+    }
+
+    fn afterConv(b: Block, lo: usize, hi: usize) void {
+        b.add(lo, hi, 1);
+        b.norm(lo, hi, b.L.norm_ff[1]);
+    }
+
+    fn afterFf2(b: Block, lo: usize, hi: usize) void {
+        b.add(lo, hi, b.m.cfg.enc.ff_scale);
+    }
+};
 
 /// The encoder: `frames` x mels features to S x decoder-width memory
 /// (after the bridge). Gives S in `s_out`.
@@ -455,38 +596,20 @@ pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []cons
     var F = (e.mels - 1) / 2 + 1;
     var cur = try gpa.alloc(f32, T * F * C);
     defer gpa.free(cur);
-    for (0..T) |t| for (0..F) |f| {
-        const o = cur[(t * F + f) * C ..][0..C];
-        @memcpy(o, m.sub_b0);
-        for (0..3) |dt| for (0..3) |df| {
-            const it = @as(isize, @intCast(2 * t + dt)) - 1;
-            const jf = @as(isize, @intCast(2 * f + df)) - 1;
-            if (it < 0 or it >= frames or jf < 0 or jf >= e.mels) continue;
-            const v = feats[@as(usize, @intCast(it)) * e.mels + @as(usize, @intCast(jf))];
-            for (o, m.sub_w0[(dt * 3 + df) * C ..][0..C]) |*y, w| y.* += w * v;
-        };
-        for (o) |*y| y.* = k.silu(y.*);
-    };
+    k.rows(ctx, T, Conv{ .m = m, .in = feats, .out = cur, .T = frames, .F = e.mels, .w = m.sub_w0, .b = m.sub_b0 }, Conv.first);
     for (0..e.sub_layers - 1) |i| {
         const T2 = (T - 1) / 2 + 1;
         const F2 = (F - 1) / 2 + 1;
         const dw = try gpa.alloc(f32, T2 * F2 * C);
         defer gpa.free(dw);
-        const w = m.sub_dw[i];
-        for (0..T2) |t| for (0..F2) |f| {
-            const o = dw[(t * F2 + f) * C ..][0..C];
-            @memcpy(o, m.sub_dw_b[i]);
-            for (0..3) |dt| for (0..3) |df| {
-                const it = @as(isize, @intCast(2 * t + dt)) - 1;
-                const jf = @as(isize, @intCast(2 * f + df)) - 1;
-                if (it < 0 or it >= T or jf < 0 or jf >= F) continue;
-                const src = cur[(@as(usize, @intCast(it)) * F + @as(usize, @intCast(jf))) * C ..][0..C];
-                for (o, src, w[(dt * 3 + df) * C ..][0..C]) |*y, v, ww| y.* += ww * v;
-            };
-        };
+        k.rows(ctx, T2, Conv{ .m = m, .in = cur, .out = dw, .T = T, .F = F, .w = m.sub_dw[i], .b = m.sub_dw_b[i] }, Conv.depth);
         const nxt = try gpa.alloc(f32, T2 * F2 * C);
         k.linear(ctx, nxt, dw, T2 * F2, m.sub_pw[i], m.sub_pw_b[i]);
-        for (nxt) |*y| y.* = k.silu(y.*);
+        k.rows(ctx, T2, .{ nxt, F2 * C }, struct {
+            fn gates(c: struct { []f32, usize }, lo: usize, hi: usize) void {
+                k.gate(.silu, c[0][lo * c[1] .. hi * c[1]], &.{});
+            }
+        }.gates);
         gpa.free(cur);
         cur = nxt;
         T = T2;
@@ -531,49 +654,26 @@ pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []cons
         defer if (ctc) |out| if (m.ctc != null and li == m.cfg.ctc_layer.?) {
             out.* = ctcLogProbs(m, gpa, ctx, x, S) catch null;
         };
-        // Feed-forward 1.
-        k.rmsnorm(n, x, H, L.norm_ff[0], e.eps);
+        if (ctx.stop) |f| if (f(ctx.stop_ctx)) return error.Stopped;
+        const b: Block = .{ .m = m, .L = L, .rope = &rope, .S = S, .x = x, .n = n, .y = y, .q = q, .kk = kk, .g = g, .u = u };
+        k.rows(ctx, S, b, Block.start);
         swiglu(ctx, L.ff[0], y, n, S, g, u);
-        for (x, y) |*a, b| a.* += e.ff_scale * b;
-        // Self-attention.
-        k.rmsnorm(n, x, H, L.norm_att, e.eps);
+        k.rows(ctx, S, b, Block.afterFf1);
         k.linear(ctx, q, n, S, L.q, null);
         k.linear(ctx, kk, n, S, L.kk, null);
         k.linear(ctx, v, n, S, L.v, null);
-        headNorm(q, S, H, e.heads, hd, L.q_norm, e.eps);
-        headNorm(kk, S, H, e.heads, hd, L.k_norm, e.eps);
-        for (0..S) |t| for (0..e.heads) |h| {
-            rope.apply(q[t * H + h * hd ..][0..hd], t);
-            rope.apply(kk[t * H + h * hd ..][0..hd], t);
-        };
+        k.rows(ctx, S, b, Block.heads);
         const at: k.Attn = .{ .q = q, .k = kk, .v = v, .out = att, .tq = S, .tk = S, .heads = e.heads, .kv_heads = e.heads, .dim = hd, .scratch = scratch };
-        at.run(ctx);
+        k.attention(ctx, &at);
         k.linear(ctx, y, att, S, L.o, L.o_b);
-        for (x, y) |*a, b| a.* += b;
-        // Convolution module.
-        k.rmsnorm(n, x, H, L.norm_conv, e.eps);
+        k.rows(ctx, S, b, Block.afterAtt);
         k.linear(ctx, g, n, S, L.pw1, L.pw1_b);
-        for (0..S) |t| for (0..H) |c| {
-            u[t * H + c] = g[t * 2 * H + c] * k.sigmoid(g[t * 2 * H + H + c]);
-        };
-        const pad = e.conv_kernel / 2;
-        for (0..S) |t| {
-            const o = n[t * H ..][0..H];
-            @memset(o, 0);
-            for (0..e.conv_kernel) |j| {
-                const src = @as(isize, @intCast(t + j)) - @as(isize, @intCast(pad));
-                if (src < 0 or src >= S) continue;
-                const row = u[@as(usize, @intCast(src)) * H ..][0..H];
-                for (o, row, L.dw[j * H ..][0..H]) |*z, a, w| z.* += w * a;
-            }
-            for (o, L.scale, L.shift) |*z, sc, sh| z.* = k.silu(z.* * sc + sh);
-        }
+        k.rows(ctx, S, b, Block.glu);
+        k.rows(ctx, S, b, Block.conv);
         k.linear(ctx, y, n, S, L.pw2, L.pw2_b);
-        for (x, y) |*a, b| a.* += b;
-        // Feed-forward 2.
-        k.rmsnorm(n, x, H, L.norm_ff[1], e.eps);
+        k.rows(ctx, S, b, Block.afterConv);
         swiglu(ctx, L.ff[1], y, n, S, g, u);
-        for (x, y) |*a, b| a.* += e.ff_scale * b;
+        k.rows(ctx, S, b, Block.afterFf2);
     }
     k.rmsnorm(n, x, H, m.enc_norm, e.eps);
     const mem = try gpa.alloc(f32, S * m.cfg.dec.hidden);
@@ -593,11 +693,13 @@ fn ctcLogProbs(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, x: []const f
 /// keys and values of the cross-attention.
 pub const Decoder = struct {
     m: *const Model,
-    gpa: std.mem.Allocator,
     ctx: k.Ctx,
     S: usize,
+    /// The most positions, and the most tokens of one `run`.
     max: usize,
+    wide: usize,
     pos: usize = 0,
+    arena: std.heap.ArenaAllocator,
     ck: [][]f32,
     cv: [][]f32,
     sk: [][]f32,
@@ -613,108 +715,110 @@ pub const Decoder = struct {
     scratch: []f32,
     logits: []f32,
 
-    pub fn init(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, mem: []const f32, S: usize, max: usize) !Decoder {
+    pub fn init(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, mem: []const f32, S: usize, max: usize, wide: usize) !Decoder {
         const d = m.cfg.dec;
         const D = d.hidden;
         const qd = d.heads * d.head_dim;
         const kvd = d.kv_heads * d.head_dim;
-        var s: Decoder = undefined;
-        s.m = m;
-        s.gpa = gpa;
-        s.ctx = ctx;
-        s.S = S;
-        s.max = max;
-        s.pos = 0;
-        // One arena for the state.
-        s.ck = try gpa.alloc([]f32, d.layers);
-        s.cv = try gpa.alloc([]f32, d.layers);
-        s.sk = try gpa.alloc([]f32, d.layers);
-        s.sv = try gpa.alloc([]f32, d.layers);
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        var s: Decoder = .{
+            .m = m,
+            .ctx = ctx,
+            .S = S,
+            .max = max,
+            .wide = wide,
+            .arena = undefined,
+            .ck = try a.alloc([]f32, d.layers),
+            .cv = try a.alloc([]f32, d.layers),
+            .sk = try a.alloc([]f32, d.layers),
+            .sv = try a.alloc([]f32, d.layers),
+            .rope = try k.Rope.init(a, max, d.head_dim, d.theta),
+            .x = try a.alloc(f32, wide * D),
+            .n = try a.alloc(f32, wide * D),
+            .q = try a.alloc(f32, wide * qd),
+            .o = try a.alloc(f32, wide * qd),
+            .t1 = try a.alloc(f32, wide * D),
+            .g = try a.alloc(f32, wide * d.inter),
+            .u = try a.alloc(f32, wide * d.inter),
+            .scratch = try a.alloc(f32, 8 * d.heads * @max(S, max)),
+            .logits = try a.alloc(f32, wide * d.vocab),
+        };
         for (m.dec, 0..) |*L, i| {
-            s.ck[i] = try gpa.alloc(f32, S * qd);
-            s.cv[i] = try gpa.alloc(f32, S * qd);
+            s.ck[i] = try a.alloc(f32, S * qd);
+            s.cv[i] = try a.alloc(f32, S * qd);
             k.linear(ctx, s.ck[i], mem, S, L.ck, null);
             k.linear(ctx, s.cv[i], mem, S, L.cv, null);
             headNorm(s.ck[i], S, qd, d.heads, d.head_dim, L.ck_norm, d.eps);
-            s.sk[i] = try gpa.alloc(f32, max * kvd);
-            s.sv[i] = try gpa.alloc(f32, max * kvd);
+            s.sk[i] = try a.alloc(f32, max * kvd);
+            s.sv[i] = try a.alloc(f32, max * kvd);
         }
-        s.rope = try k.Rope.init(gpa, max, d.head_dim, d.theta);
-        s.x = try gpa.alloc(f32, D);
-        s.n = try gpa.alloc(f32, D);
-        s.q = try gpa.alloc(f32, qd);
-        s.o = try gpa.alloc(f32, qd);
-        s.t1 = try gpa.alloc(f32, D);
-        s.g = try gpa.alloc(f32, d.inter);
-        s.u = try gpa.alloc(f32, d.inter);
-        s.scratch = try gpa.alloc(f32, d.heads * @max(S, max));
-        s.logits = try gpa.alloc(f32, d.vocab);
+        s.arena = arena;
         return s;
     }
 
     pub fn deinit(s: *Decoder) void {
-        const a = s.gpa;
-        for (s.ck, s.cv, s.sk, s.sv) |x1, x2, x3, x4| {
-            a.free(x1);
-            a.free(x2);
-            a.free(x3);
-            a.free(x4);
-        }
-        a.free(s.ck);
-        a.free(s.cv);
-        a.free(s.sk);
-        a.free(s.sv);
-        s.rope.deinit(a);
-        for ([_][]f32{ s.x, s.n, s.q, s.o, s.t1, s.g, s.u, s.scratch, s.logits }) |b| a.free(b);
+        s.arena.deinit();
     }
 
-    /// Feeds one token. With `want`, fills `logits` and gives the argmax.
-    pub fn step(s: *Decoder, token: u32, want: bool) ?u32 {
+    /// Feeds `tokens` at the positions from `pos` on, in one go. Gives the
+    /// token of the largest logit after each of the last `out.len` ones.
+    /// Each row is the work of a feed of one token, with the same bits.
+    pub fn run(s: *Decoder, tokens: []const u32, out: []u32) void {
         const m = s.m;
         const d = m.cfg.dec;
         const D = d.hidden;
         const qd = d.heads * d.head_dim;
         const kvd = d.kv_heads * d.head_dim;
         const p = s.pos;
-        std.debug.assert(p < s.max and token < d.vocab);
-        m.embed.row(token, s.x);
+        const T = tokens.len;
+        std.debug.assert(p + T <= s.max and T <= s.wide and out.len <= T);
+        const x = s.x[0 .. T * D];
+        const n = s.n[0 .. T * D];
+        for (tokens, 0..) |t, r| {
+            std.debug.assert(t < d.vocab);
+            m.embed.row(t, x[r * D ..][0..D]);
+        }
         for (m.dec, 0..) |*L, i| {
             // Self-attention.
-            k.rmsnorm(s.n, s.x, D, L.self_norm, d.eps);
-            k.linear(s.ctx, s.q, s.n, 1, L.sq, null);
-            const kr = s.sk[i][p * kvd ..][0..kvd];
-            const vr = s.sv[i][p * kvd ..][0..kvd];
-            k.linear(s.ctx, kr, s.n, 1, L.sk, null);
-            k.linear(s.ctx, vr, s.n, 1, L.sv, null);
-            headNorm(s.q, 1, qd, d.heads, d.head_dim, L.sq_norm, d.eps);
-            headNorm(kr, 1, kvd, d.kv_heads, d.head_dim, L.sk_norm, d.eps);
-            for (0..d.heads) |h| s.rope.apply(s.q[h * d.head_dim ..][0..d.head_dim], p);
-            for (0..d.kv_heads) |h| s.rope.apply(kr[h * d.head_dim ..][0..d.head_dim], p);
-            const a1: k.Attn = .{ .q = s.q, .k = s.sk[i], .v = s.sv[i], .out = s.o, .tq = 1, .tk = p + 1, .heads = d.heads, .kv_heads = d.kv_heads, .dim = d.head_dim, .scratch = s.scratch };
-            a1.run(s.ctx);
-            k.linear(s.ctx, s.t1, s.o, 1, L.so, null);
-            for (s.x, s.t1) |*a, b| a.* += b;
+            k.rmsnorm(n, x, D, L.self_norm, d.eps);
+            k.linear(s.ctx, s.q, n, T, L.sq, null);
+            const kr = s.sk[i][p * kvd ..][0 .. T * kvd];
+            const vr = s.sv[i][p * kvd ..][0 .. T * kvd];
+            k.linear(s.ctx, kr, n, T, L.sk, null);
+            k.linear(s.ctx, vr, n, T, L.sv, null);
+            headNorm(s.q, T, qd, d.heads, d.head_dim, L.sq_norm, d.eps);
+            headNorm(kr, T, kvd, d.kv_heads, d.head_dim, L.sk_norm, d.eps);
+            for (0..T) |r| {
+                for (0..d.heads) |h| s.rope.apply(s.q[r * qd + h * d.head_dim ..][0..d.head_dim], p + r);
+                for (0..d.kv_heads) |h| s.rope.apply(kr[r * kvd + h * d.head_dim ..][0..d.head_dim], p + r);
+            }
+            const a1: k.Attn = .{ .q = s.q, .k = s.sk[i], .v = s.sv[i], .out = s.o, .tq = T, .tk = p + T, .heads = d.heads, .kv_heads = d.kv_heads, .dim = d.head_dim, .causal = true, .start = p, .scratch = s.scratch };
+            k.attention(s.ctx, &a1);
+            k.linear(s.ctx, s.t1, s.o, T, L.so, null);
+            for (x, s.t1[0 .. T * D]) |*a, b| a.* += b;
             // Cross-attention.
-            k.rmsnorm(s.n, s.x, D, L.cross_norm, d.eps);
-            k.linear(s.ctx, s.q, s.n, 1, L.cq, null);
-            headNorm(s.q, 1, qd, d.heads, d.head_dim, L.cq_norm, d.eps);
-            const a2: k.Attn = .{ .q = s.q, .k = s.ck[i], .v = s.cv[i], .out = s.o, .tq = 1, .tk = s.S, .heads = d.heads, .kv_heads = d.heads, .dim = d.head_dim, .scratch = s.scratch };
-            a2.run(s.ctx);
-            k.linear(s.ctx, s.t1, s.o, 1, L.co, null);
-            for (s.x, s.t1) |*a, b| a.* += b;
+            k.rmsnorm(n, x, D, L.cross_norm, d.eps);
+            k.linear(s.ctx, s.q, n, T, L.cq, null);
+            headNorm(s.q, T, qd, d.heads, d.head_dim, L.cq_norm, d.eps);
+            const a2: k.Attn = .{ .q = s.q, .k = s.ck[i], .v = s.cv[i], .out = s.o, .tq = T, .tk = s.S, .heads = d.heads, .kv_heads = d.heads, .dim = d.head_dim, .scratch = s.scratch };
+            k.attention(s.ctx, &a2);
+            k.linear(s.ctx, s.t1, s.o, T, L.co, null);
+            for (x, s.t1[0 .. T * D]) |*a, b| a.* += b;
             // MLP.
-            k.rmsnorm(s.n, s.x, D, L.ffn_norm, d.eps);
-            swiglu(s.ctx, L.ff, s.t1, s.n, 1, s.g, s.u);
-            for (s.x, s.t1) |*a, b| a.* += b;
+            k.rmsnorm(n, x, D, L.ffn_norm, d.eps);
+            swiglu(s.ctx, L.ff, s.t1, n, T, s.g, s.u);
+            for (x, s.t1[0 .. T * D]) |*a, b| a.* += b;
         }
-        s.pos += 1;
-        if (!want) return null;
-        k.rmsnorm(s.n, s.x, D, m.dec_norm, d.eps);
-        k.linear(s.ctx, s.logits, s.n, 1, m.embed, null);
-        var best: u32 = 0;
-        for (s.logits, 0..) |l, j| {
-            if (l > s.logits[best]) best = @intCast(j);
+        s.pos += T;
+        const W = out.len;
+        if (W == 0) return;
+        k.rmsnorm(n[0 .. W * D], x[(T - W) * D ..], D, m.dec_norm, d.eps);
+        k.linear(s.ctx, s.logits, n, W, m.embed, null);
+        for (out, 0..) |*o, r| {
+            const row = s.logits[r * d.vocab ..][0..d.vocab];
+            o.* = @intCast(std.mem.indexOfMax(f32, row));
         }
-        return best;
     }
 };

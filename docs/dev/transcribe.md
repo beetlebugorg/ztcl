@@ -64,7 +64,8 @@ The parts that the families share: the safetensors loader, the audio, the STFT a
 - The weights stay in a read-only map of the file. A matmul reads BF16 rows and widens them to f32 in vector registers. The weights are not copied.
 - The kernels use `@Vector` of 16 lanes. A matmul computes 4 rows of the input against each weight row, so each weight row comes from memory one time for each 4 rows.
 - The matmul splits the output columns over the threads of `ztcl::tensor` (`Interp.tensor_threads`, `tensor/pool.zig`).
-- Later: int8 weights with a scale for each row (the file `fp8_scales.safetensors` of the repository has scales for FP8), and the GPU backend.
+- `-weights int8` makes int8 weights with a scale for each row. Each row of the input of a matmul goes to int8 too, with its own scale (`src/speech/matmul.zig`). On 202 sentences of LibriSpeech test-clean (every 13th), both forms have 79 wrong words of 4,027.
+- Later: the GPU backend.
 - Bench: the real-time factor (seconds of audio for each second of compute) on the sample of the model card and on 60 s of speech, with the nano model, on this host. The model card gives 8,120 RTFx for vLLM on an H100. A CPU target for the nano model is RTFx 10 or more with 8 threads.
 
 ## Security

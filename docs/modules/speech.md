@@ -117,7 +117,7 @@ A Cohere Transcribe 2 model has a CTC head on block 8 of its encoder (`aux_ctc.h
 3. Each chunk gets its log-mel features, one pass of the encoder, and a greedy decode of the tokens.
 4. The text of the chunks joins with a space.
 
-The matmul reads the BF16 weights from the map of the file and widens them to f32 in vector registers. It splits each matmul over the threads of `ztcl::tensor`. The count of threads does not change the result.
+The matmul reads the BF16 weights from the map of the file and widens them to f32 in vector registers. With `-weights int8`, the weights and the input of each matmul are int8, and the sums are integers: for a Cohere Transcribe 2 model this is about 3 times faster. The program picks the loops for its CPU when it runs: AVX-512 with VNNI, AVX-VNNI, or AVX2 on x86-64, the dot product on arm64, and a plain form for each other CPU. The work goes over the threads of `ztcl::tensor`. The count of threads does not change the result.
 
 ## Live text
 
@@ -150,9 +150,9 @@ How the stream works:
 2. After each step of new audio, the worker decodes all of the utterance again. It skips a pass when the last pass, scaled to the new length, takes more than 2 steps. So a slow machine gets fewer partial texts and no queue. When a pass takes more than half a step and the model can time words, the next pass reads only the audio from the second last fixed word on. So the time of a pass follows the new audio, and the live text goes on in a long utterance with no pause. A Whisper model has no word times, so there the live text of a slow machine can stop until the endpoint.
 3. Local agreement: the words that two passes in a row agree on, from the start, go out as final text. The other words go out as partial text.
 4. An endpoint comes after the silence of `-silence`, or when an utterance is 25 seconds long. The text of the endpoint is a decode of the utterance up to 200 ms after its last frame with voice. Its words after the final words go out as final text. The `end` of that text is the end of the last frame with voice.
-5. The pass of the endpoint starts early: after 200 ms of silence, the worker decodes the same audio as the endpoint. When the silence reaches `-silence` with no new voice, the endpoint uses that text. No partial pass starts after the voice stops.
+5. The pass of the endpoint starts early: after 200 ms of silence, the worker decodes the same audio as the endpoint, when a pass takes less than a step. A partial pass that still runs after 100 ms of silence stops. When the silence reaches `-silence` with no new voice, the endpoint uses that text. No partial pass starts after the voice stops.
 
-The event loop wakes at most once each 20 ms while a stream is open. The latency from the end of the speech to its final text is the larger of `-silence` and 200 ms plus one pass over the utterance. `tests/speech/stream.tcl` measures it with the sample of a model folder, fed at the speed of the audio. A pass of Whisper always reads 30 seconds of audio, so a Cohere Transcribe 2 model is the better choice for live text.
+The event loop wakes at most once each 20 ms while a stream is open. The latency from the end of the speech to its final text is the larger of `-silence` and 200 ms plus one pass over the utterance. Each pass checks the tokens of the pass before it in one go, so its decoder has little to do. `tests/speech/stream.tcl` measures the latency with a folder of spoken sentences, fed at the speed of the audio. A pass of Whisper always reads 30 seconds of audio, so a Cohere Transcribe 2 model is the better choice for live text.
 
 ## The API in each language
 

@@ -341,7 +341,7 @@ proc ::ztcl::speech::_::model {name} {
     variable loaded
     if {$name eq ""} { set name [default] }
     if {![dict exists $loaded $name] || [info commands [dict get $loaded $name]] eq ""} {
-        # int8 weights for Cohere Transcribe 2: about 2 times the speed
+        # int8 weights for Cohere Transcribe 2: about 3 times the speed
         # with the same text (docs/dev/speech-plan.md). Whisper keeps its
         # weights, where int8 gave no gain.
         variable ::ztcl::speech::catalog

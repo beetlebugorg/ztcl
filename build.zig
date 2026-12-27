@@ -2170,7 +2170,9 @@ fn addCrypto(b: *std.Build, m: *std.Build.Module) void {
 /// `inflate` and `pdf` are the deflate decoder and the PDF reader
 /// (`pdfModules`). `bytescan` is the vector scan of bytes
 /// (`bytescanModule`), and `html` the HTML parser (`htmlModule`).
-const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd", "inflate", "pdf", "bytescan", "html" };
+/// `speech_*` are the loops of ztcl::speech for each kind of CPU
+/// (`speechModule`).
+const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd", "inflate", "pdf", "bytescan", "html", "speech_matmul", "speech_avx2", "speech_avxvnni", "speech_avx512", "speech_dotprod" };
 
 /// The modules of the PDF reader and of the deflate decoder for each
 /// target and mode: one of each, as a file is in one module of a
@@ -2201,6 +2203,7 @@ fn sharedModule(b: *std.Build, comptime name: []const u8, t: std.Build.ResolvedT
     if (comptime std.mem.eql(u8, name, "pdf")) return pdfModules(b, t, opt).pdf;
     if (comptime std.mem.eql(u8, name, "bytescan")) return bytescanModule(b, t, opt);
     if (comptime std.mem.eql(u8, name, "html")) return htmlModule(b, t, opt);
+    if (comptime std.mem.startsWith(u8, name, "speech_")) return speechModule(b, t, opt, name["speech_".len..]);
     const kt = kernelTarget(b, t);
     if (comptime std.mem.eql(u8, name, "json_index")) return jsonIndex(b, t, kt, opt);
     const file = comptime if (std.mem.eql(u8, name, "crypto_x86_avx2"))
@@ -2233,7 +2236,7 @@ fn isSrcModule(b: *std.Build, m: *std.Build.Module) bool {
     if (!std.mem.startsWith(u8, p, "src/")) return false;
     return !std.mem.startsWith(u8, p, "src/crypto/") and !std.mem.eql(u8, p, "src/json/index.zig") and
         !std.mem.startsWith(u8, p, "src/pdf/") and !std.mem.eql(u8, p, "src/inflate.zig") and !std.mem.eql(u8, p, "src/bytescan.zig") and
-        !std.mem.startsWith(u8, p, "src/html/");
+        !std.mem.startsWith(u8, p, "src/html/") and !std.mem.eql(u8, p, "src/speech/matmul.zig") and !std.mem.startsWith(u8, p, "src/speech/cpu_");
 }
 
 /// Gives each module of src/ in each compile step of the build each
@@ -2417,6 +2420,38 @@ fn addShared(b: *std.Build) void {
         check.dependOn(&copy.step);
     }
 }
+
+/// The loops of ztcl::speech (src/speech/matmul.zig), and their forms for
+/// newer CPUs than the target (src/speech/cpu_*.zig), one module of each
+/// for a target and mode. src/speech/cpu.zig checks the CPU at run time:
+/// a feature that goes in here needs its test there.
+fn speechModule(b: *std.Build, t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode, comptime name: []const u8) *std.Build.Module {
+    for (speech_mods.items) |e| {
+        if (e.opt == opt and std.meta.eql(e.t.query, t.query) and std.mem.eql(u8, e.name, name)) return e.m;
+    }
+    const loops = comptime std.mem.eql(u8, name, "matmul");
+    var q = std.Target.Query.fromTarget(&t.result);
+    if (t.result.cpu.arch == .x86_64 and !loops) {
+        const F = std.Target.x86.Feature;
+        const x = std.Target.x86.featureSet;
+        q.cpu_features_add.addFeatureSet(x(&[_]F{ .sse3, .ssse3, .sse4_1, .sse4_2, .popcnt, .avx, .avx2, .bmi, .bmi2, .fma }));
+        if (comptime std.mem.eql(u8, name, "avxvnni")) q.cpu_features_add.addFeatureSet(x(&[_]F{.avxvnni}));
+        if (comptime std.mem.eql(u8, name, "avx512")) {
+            q.cpu_features_add.addFeatureSet(x(&[_]F{ .avx512f, .avx512dq, .avx512bw, .avx512vl, .avx512vnni }));
+            // The tuning of some CPUs splits each vector of 512 bits.
+            q.cpu_features_sub.addFeatureSet(x(&[_]F{.prefer_256_bit}));
+        }
+    }
+    if (t.result.cpu.arch == .aarch64 and comptime std.mem.eql(u8, name, "dotprod")) {
+        q.cpu_features_add.addFeatureSet(std.Target.aarch64.featureSet(&[_]std.Target.aarch64.Feature{.dotprod}));
+    }
+    const m = b.createModule(.{ .root_source_file = b.path("src/speech/" ++ (if (loops) "" else "cpu_") ++ name ++ ".zig"), .target = if (loops) t else b.resolveTargetQuery(q), .optimize = opt });
+    if (!loops) m.addImport("speech_matmul", speechModule(b, t, opt, "matmul"));
+    speech_mods.append(b.allocator, .{ .t = t, .opt = opt, .name = name, .m = m }) catch @panic("OOM");
+    return m;
+}
+
+var speech_mods: std.ArrayList(struct { t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode, name: []const u8, m: *std.Build.Module }) = .empty;
 
 /// The target of the kernel modules: the CPU of `t`, with its model,
 /// and more features.

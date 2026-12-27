@@ -39,15 +39,18 @@
 //!    which ends at the last frame with voice. Then a new utterance can
 //!    start.
 //! 6. The pass of the endpoint starts early: after 200 ms of frames with
-//!    no voice, when the last pass, scaled to the length, ends within
-//!    the rest of `silence_ms`, the worker decodes the utterance up to
+//!    no voice, when the last pass, scaled to the length, takes less than
+//!    `step_ms`, the worker decodes the utterance up to
 //!    that frame, the same audio as the endpoint. When the silence reaches `silence_ms`
 //!    and no voice came in the meantime, the endpoint uses that text and
 //!    makes no pass. A frame with voice drops the early text. After the
 //!    voice stops, no partial pass starts, so a partial pass does not
-//!    delay the early pass. On a fast machine, the latency from the end
+//!    delay the early pass, and one that runs ends after 100 ms of silence
+//!    (`silent`). On a fast machine, the latency from the end
 //!    of the voice to the final text is then `silence_ms`. On a slow
-//!    machine it is `silence_ms` and one pass.
+//!    machine it is 200 ms and one pass, or `silence_ms` and one pass.
+//!    Each pass gives its tokens to the next one as a draft
+//!    (`speech.Options.draft`), so the decoder has little to do.
 //! 7. With `whole`, the words of a pass all go out as a partial result,
 //!    and the endpoint gives one result of the kind `end` with the text of
 //!    the whole utterance: no text is final before the end of the
@@ -157,6 +160,9 @@ pub const Stream = struct {
     /// pass that takes longer than its audio: a computer that is always too slow
     /// then does little work before the pass of the endpoint.
     patience_ns: f64 = first_patience_ns,
+    /// The tokens of the last pass: the draft of the next one, whose audio is
+    /// nearly the same.
+    tokens: std.ArrayList(u32) = .empty,
     /// The words of the early pass of the endpoint, over utt[0..early_n].
     /// `early_n` is 0 when there is no early pass.
     early: std.ArrayList([]u8) = .empty,
@@ -198,6 +204,7 @@ pub const Stream = struct {
         s.fixed.deinit(s.gpa);
         s.dropEarly();
         s.early.deinit(s.gpa);
+        s.tokens.deinit(s.gpa);
         s.gpa.destroy(s);
     }
 
@@ -362,7 +369,9 @@ pub const Stream = struct {
         if (s.talking and s.quiet < tail and s.due()) try s.pass();
     }
 
-    fn onFrame(s: *Stream, f: *const [frame]f32) !void {
+    /// True when the frame `f` has voice. The floor of the noise follows a
+    /// frame that has none.
+    fn hears(noise: *f32, f: *const [frame]f32) bool {
         var e: f32 = 0;
         var flips: u32 = 0;
         for (f, 0..) |v, j| {
@@ -371,8 +380,28 @@ pub const Stream = struct {
         }
         const rms = @sqrt(e / frame);
         const zcr = @as(f32, @floatFromInt(flips)) / frame;
-        const voice = (rms > 3 * s.noise and rms > 0.01) or (rms > 2 * s.noise and rms > 0.005 and zcr > 0.5);
-        if (!voice) s.noise = 0.95 * s.noise + 0.05 * @max(rms, 0.0005);
+        const voice = (rms > 3 * noise.* and rms > 0.01) or (rms > 2 * noise.* and rms > 0.005 and zcr > 0.5);
+        if (!voice) noise.* = 0.95 * noise.* + 0.05 * @max(rms, 0.0005);
+        return voice;
+    }
+
+    /// True when the voice stopped while a partial pass runs: the last
+    /// 100 ms that wait for the worker have none. The pass of the endpoint
+    /// then starts sooner, as the partial pass ends (`speech.Options.stop`).
+    fn silent(ctx: ?*anyopaque) bool {
+        const s: *Stream = @ptrCast(@alignCast(ctx.?));
+        s.lock.lock();
+        defer s.lock.unlock();
+        if (s.stop) return true;
+        const x = s.inbox.items;
+        if (x.len < 5 * frame) return false;
+        var noise = s.noise;
+        for (0..5) |i| if (hears(&noise, x[x.len - (i + 1) * frame ..][0..frame])) return false;
+        return true;
+    }
+
+    fn onFrame(s: *Stream, f: *const [frame]f32) !void {
+        const voice = hears(&s.noise, f);
         try s.utt.appendSlice(s.gpa, f);
         s.seen += frame;
         if (!s.talking) {
@@ -448,14 +477,14 @@ pub const Stream = struct {
         return s.cost(n) > 0.5e6 * @as(f64, @floatFromInt(s.cfg.step_ms));
     }
 
-    /// True when a pass over `n` samples can end before the endpoint,
-    /// from the time of the last pass: within `silence_ms` less `tail`.
-    /// The early pass runs only then, so a slow model or a busy machine
-    /// does not lose a full pass at each short pause.
+    /// True when a pass over `n` samples takes less than a step, from the
+    /// time of the last pass. The early pass runs only then, so a slow model
+    /// or a busy machine does not lose a full pass at each short pause. A
+    /// pass that ends after `silence_ms` still gives the final text sooner
+    /// than one that starts there.
     fn quick(s: *const Stream, n: usize) bool {
         if (s.last_n == 0) return false;
-        const rest_ms = @as(f64, @floatFromInt(s.cfg.silence_ms)) - @as(f64, @floatFromInt(tail / (rate / 1000)));
-        return s.cost(n) < 1e6 * rest_ms;
+        return s.cost(n) < 1e6 * @as(f64, @floatFromInt(s.cfg.step_ms));
     }
 
     fn secs(n: u64) f64 {
@@ -479,6 +508,7 @@ pub const Stream = struct {
         }
         var o = s.cfg.opts;
         o.words = starts != null and s.canTrim();
+        o.draft = &s.tokens;
         const t0 = thread.nowNs();
         const segs = try s.model.transcribe(s.gpa, s.utt.items[from..n], o);
         defer speech.freeSegments(s.gpa, segs);
@@ -579,7 +609,10 @@ pub const Stream = struct {
         defer starts.deinit(s.gpa);
         const timed = s.base > 0 or s.slow(n - s.base);
         const again = s.last_n > 0;
-        try s.decode(s.base, n, &words, if (timed) &starts else null);
+        s.cfg.opts.stop = silent;
+        s.cfg.opts.stop_ctx = s;
+        defer s.cfg.opts.stop = null;
+        s.decode(s.base, n, &words, if (timed) &starts else null) catch |e| return if (e == error.Stopped) {} else e;
         if (s.cost(rate) < 1e9) s.patience_ns = first_patience_ns else if (again) s.patience_ns *= 2;
         if (s.base > 0) {
             // The audio starts inside the text, so its first words can be
@@ -675,6 +708,7 @@ pub const Stream = struct {
         }
         if (at < words.items.len) try s.post(if (s.cfg.whole) .end else .final, words.items[at..], @min(n, s.voiced_end));
         s.dropWords();
+        s.tokens.clearRetainingCapacity();
         s.stable = 0;
         s.base = 0;
         s.talking = false;
@@ -727,12 +761,12 @@ test "stream: the early pass of the endpoint runs only when it ends in time" {
     var s: Stream = .{ .gpa = std.testing.allocator, .model = undefined, .cfg = .{ .silence_ms = 300 } };
     // No pass yet: no estimate, no early pass.
     try std.testing.expect(!s.quick(2 * rate));
-    // A pass of 1 s took 40 ms: 2 s take 80 ms, within 300 - 200 ms.
+    // A pass of 1 s took 40 ms: 2 s take 80 ms, within a step of 600 ms.
     s.last_n = rate;
     s.last_ns = 40 * std.time.ns_per_ms;
     try std.testing.expect(s.quick(2 * rate));
-    // A pass of 1 s took 60 ms: 2 s take 120 ms, past the rest.
-    s.last_ns = 60 * std.time.ns_per_ms;
+    // A pass of 1 s took 400 ms: 2 s take 800 ms, past a step.
+    s.last_ns = 400 * std.time.ns_per_ms;
     try std.testing.expect(!s.quick(2 * rate));
     // The endpoint reads 200 ms after the last frame with voice, within
     // the utterance.
