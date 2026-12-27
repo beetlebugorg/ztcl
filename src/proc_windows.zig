@@ -278,8 +278,13 @@ fn lastErrno() sys.Errno {
 
 const denied = common.denied;
 
+/// The error of a program that does not run. The path of the program has
+/// the separators of Windows, as in Tcl: `exec C:/a/x.exe` gives
+/// `couldn't execute "C:\a\x.exe"` (exec-win-2.1 and 3.1 of exec.test).
 pub fn cannotRun(it: *Interp, word: []const u8, e: sys.Errno) Error {
-    return posix(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't execute \"{s}\": ", .{word}));
+    const native = try it.alloc().dupe(u8, word);
+    std.mem.replaceScalar(u8, native, '/', '\\');
+    return posix(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't execute \"{s}\": ", .{native}));
 }
 
 const One = struct {

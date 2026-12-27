@@ -304,3 +304,18 @@ test "file executable on Windows: a file with the extension of a program (#2575)
     // A folder keeps its bits.
     try t.expectEqualStrings("40777", try ev(&it, "file mkdir g.exe; file stat g.exe s; format %o $s(mode)"));
 }
+
+test "exec on Windows: a program that is missing is named with the separators of Windows (#2612)" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    try t.expectEqualStrings(
+        "1 {couldn't execute \"C:\\no\\such\\x.exe\": no such file or directory} ENOENT",
+        try ev(&it, "list [catch {exec C:/no/such/x.exe} m] $m [lindex $::errorCode 1]"),
+    );
+    try t.expectEqualStrings(
+        "couldn't execute \"nosuchprogram\": no such file or directory",
+        try ev(&it, "catch {exec nosuchprogram} m; set m"),
+    );
+}
