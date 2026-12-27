@@ -14,6 +14,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const sock_mod = @import("sock.zig");
 const enc = @import("enc.zig");
 /// The process code of the target: `proc_windows.zig` on Windows.
@@ -2472,7 +2473,18 @@ const CharSpan = struct { end: usize, chars: usize, more: bool };
 pub fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan {
     var i: usize = 0;
     var k: usize = 0;
+    // In binary with no CR to join to its LF, a byte is a character.
+    if (c.binary and c.input != .auto and c.input != .crlf) {
+        const end = @min(raw.len, n);
+        return .{ .end = end, .chars = end, .more = false };
+    }
     while (i < raw.len and k < n) : (k += 1) {
+        // A run of bytes that are a character each goes in one step.
+        const end = i + @min(raw.len - i, n - k);
+        const run = if (c.binary) bytescan.find(.of("\r"), raw[0..end], i) else bytescan.find(.with(.of("\r"), .range(0x80, 0xFF)), raw[0..end], i);
+        k += run - i;
+        i = run;
+        if (i == end) break;
         const b = raw[i];
         if (b == '\r' and (c.input == .auto or c.input == .crlf)) {
             if (i + 1 == raw.len and !at_eof) return .{ .end = i, .chars = k, .more = true };
@@ -3510,4 +3522,66 @@ test "gets does not drop a blank line after a complete CR LF (io-1)" {
             "set r",
     ));
     try std.testing.expectEqualStrings("x {} y", got);
+}
+
+/// `charSpan` with one byte at a time, for the test that compares the two.
+fn plainSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan {
+    var i: usize = 0;
+    var k: usize = 0;
+    while (i < raw.len and k < n) : (k += 1) {
+        const b = raw[i];
+        if (b == '\r' and (c.input == .auto or c.input == .crlf)) {
+            if (i + 1 == raw.len and !at_eof) return .{ .end = i, .chars = k, .more = true };
+            // A CR is one character; the LF after it belongs to the same end
+            // of line and takes no count. In auto translation, when the count
+            // ends on the CR, the LF waits for the next read, so that tell and
+            // a seek to the current place agree with Tcl (io-26); auto_cr then
+            // drops it. In crlf translation the CR LF is always one character.
+            i += 1;
+            if (i < raw.len and raw[i] == '\n' and (c.input == .crlf or k + 1 < n)) i += 1;
+            continue;
+        }
+        if (c.binary or b < 0x80) {
+            i += 1;
+            continue;
+        }
+        const len = std.unicode.utf8ByteSequenceLength(b) catch 1;
+        if (i + len > raw.len) {
+            if (!at_eof) return .{ .end = i, .chars = k, .more = true };
+            // A sequence that the end of the file cuts: each of its
+            // bytes is one character, as each invalid byte is.
+            i += 1;
+            continue;
+        }
+        // A surrogate half in its three-byte form and C0 80 are one
+        // character each. Each byte of another invalid sequence is one.
+        const seq = raw[i .. i + len];
+        const one = len > 1 and (!std.meta.isError(std.unicode.wtf8Decode(seq)) or (len == 2 and seq[0] == 0xC0 and seq[1] == 0x80));
+        i += if (one) len else 1;
+    }
+    return .{ .end = i, .chars = k, .more = false };
+}
+
+test "a counted read finds the same span as a scan byte by byte" {
+    var prng = std.Random.DefaultPrng.init(2026);
+    const r = prng.random();
+    const mix = [_][]const u8{ "a", "some plain text, longer than one vector of sixty-four bytes: 0123456789", "\r", "\n", "\r\n", "\xC3\xA9", "\xE2\x82\xAC", "\xF0\x9F\x98\x80", "\xC0\x80", "\xED\xA0\x80", "\xFF", "\x80", "\xE2\x82" };
+    var buf: [2000]u8 = undefined;
+    for (0..3000) |_| {
+        var len: usize = 0;
+        for (0..r.uintLessThan(usize, 24)) |_| {
+            const x = mix[r.uintLessThan(usize, mix.len)];
+            @memcpy(buf[len..][0..x.len], x);
+            len += x.len;
+        }
+        const raw = buf[0..len];
+        for ([_]Translation{ .auto, .lf, .cr, .crlf, .binary }) |input| for ([_]bool{ false, true }) |binary| {
+            var c: Channel = undefined;
+            c.input = input;
+            c.binary = binary;
+            for ([_]usize{ 0, 1, len / 2, r.uintAtMost(usize, len), len, len + 1 }) |n| for ([_]bool{ false, true }) |eof| {
+                try std.testing.expectEqual(plainSpan(&c, raw, n, eof), charSpan(&c, raw, n, eof));
+            };
+        };
+    }
 }
