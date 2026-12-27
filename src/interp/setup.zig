@@ -219,6 +219,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     it.held.clear();
     it.gc.pins.clearRetainingCapacity();
     it.counter.refused = false;
+    it.heap.capped = null;
     it.counter.over_start = false;
     if (it.isRoot()) it.counter.rearm(if (it.heap.stress != 0) 0 else @import("../heap.zig").min_threshold);
     it.mem_limit = keep.mem_limit;

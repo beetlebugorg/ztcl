@@ -118,6 +118,82 @@ pub fn memOver(it: *const Interp) bool {
     return overOf(it) != null;
 }
 
+/// Fails when the text of `v` cannot fit in a memory limit of `it` or of an
+/// ancestor. A list can name one long string many times, so its text can be
+/// much larger than the list. The text of a result comes after the script,
+/// so without this check it went past the limit. The count makes no text and
+/// stops at the limit.
+pub fn textCheck(it: *Interp, v: Value) error{TclError}!void {
+    if (v != .list and v != .series and v != .tensor) return;
+    var x: *const Interp = it;
+    while (x.parent) |p| : (x = p) {
+        if (!memLimited(x)) continue;
+        var room: Room = .{ .bytes = x.limits.?.mem_value.? };
+        if (textFits(v, &room, 0)) continue;
+        it.result = .{ .str = "memory limit exceeded" };
+        it.err.code = .{ .str = "TCL LIMIT MEMORY" };
+        it.err.active = false;
+        return error.TclError;
+    }
+}
+
+/// The end of a script of a child: makes the text of its result, or fails
+/// when that text or the text of its error cannot fit in the limit.
+pub fn resultText(it: *Interp, r: Error!Value) Error!Value {
+    if (r) |v| {
+        try textCheck(it, v);
+        if (v == .list) _ = try it.str(v);
+        return v;
+    } else |e| {
+        if (e == error.OutOfMemory) return e;
+        try textCheck(it, it.result);
+        try textCheck(it, it.err.code);
+        return e;
+    }
+}
+
+/// Takes the least bytes of the text of `v` from `room`: each item has one
+/// byte or more and a space. False when they do not fit. A script can nest
+/// lists to any depth, and each level is a call here, so the count stops
+/// below `max_levels`. A list can also name one list many times, and the
+/// count reads it each time, so it stops after `Room.items` items too. The
+/// hard cap then stops the real text.
+fn textFits(v: Value, room: *Room, level: u32) bool {
+    if (room.items == 0) return true;
+    room.items -= 1;
+    const n: u64 = switch (v) {
+        .str => |s| s.len,
+        .series => |s| s.len *| 2 -| 1,
+        .tensor => |x| @as(u64, x.count) *| 2 -| 1,
+        .list => |l| blk: {
+            if (l.obj.own_stamp == 0 and l.obj.str_for == l.len) break :blk l.obj.str.len;
+            for (l.items(), 0..) |x, i| {
+                if (room.items == 0) return true;
+                if (i > 0 and !room.take(1)) return false;
+                if (level < max_levels and !textFits(x, room, level + 1)) return false;
+            }
+            break :blk 0;
+        },
+        else => 1,
+    };
+    return room.take(n);
+}
+
+/// The most levels of a list that `textFits` reads.
+const max_levels = 200;
+
+/// What `textFits` can still take: bytes of text, and items to read.
+const Room = struct {
+    bytes: u64,
+    items: u32 = 100_000,
+
+    fn take(r: *Room, n: u64) bool {
+        if (n > r.bytes) return false;
+        r.bytes -= n;
+        return true;
+    }
+};
+
 /// Before a memory limit stops `it`: finds the memory that only the frames
 /// of the caller of the child reach, and does not count it (`Owner.stray`).
 ///
@@ -394,6 +470,30 @@ pub fn exceeded(it: *Interp) bool {
         const l = c.limits orelse continue;
         if (l.cmd_out or l.time_out) return true;
     }
+    return false;
+}
+
+/// True when the error that no script of `x` can catch comes from a limit
+/// or a cancel of `x`, or of an interpreter above it, that does not count
+/// for `loop`, whose event loop runs the script. The compute limit and the
+/// memory limit of the embedder count for both.
+pub fn stopsBelow(x: *Interp, loop: *const Interp) bool {
+    if (loop.cancel_unwinding or loop.cancel_flags.load(.acquire) != 0) return false;
+    const capped = x.heap.capped;
+    var at: *Interp = x;
+    while (!holds(at, loop)) {
+        if (at.cancel_unwinding) return true;
+        if (at.limits) |l| if (l.cmd_out or l.time_out) return true;
+        if (capped) |o| if (at.mem_own) |own| if (o == own) return true;
+        at = at.parent orelse return false;
+    }
+    return false;
+}
+
+/// True when `it` is `x` or an ancestor of it.
+fn holds(it: *const Interp, x: *const Interp) bool {
+    var at: ?*const Interp = x;
+    while (at) |c| : (at = c.parent) if (c == it) return true;
     return false;
 }
 

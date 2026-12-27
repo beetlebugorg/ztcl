@@ -428,6 +428,11 @@ pub fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
         if (@import("../probe.zig").enabled and it.compute_limit != 0 and it.traces.probes != null) @import("../probe.zig").fireError(it, text);
         it.err.active = true;
         it.err.info = .empty;
+        // The trace keeps the text of the message, so a child with a memory
+        // limit makes only a text that fits.
+        @import("../interplimit.zig").textCheck(it, it.result) catch {
+            it.err.active = true;
+        };
         const msg = try it.str(it.result);
         try it.err.info.appendSlice(a, msg);
         // Tcl starts the trace of a division by zero and of zero to

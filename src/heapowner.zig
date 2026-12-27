@@ -68,6 +68,21 @@ pub const Owner = struct {
         return o.bytes -| o.stray;
     }
 
+    /// The first owner, from `o` up, that `more` bytes take past the hard
+    /// cap of its limit: twice the limit, and the limit and `cap_room` for
+    /// a small one. Null when they fit in each.
+    pub fn capped(o: ?*const Owner, more: usize) ?*const Owner {
+        var at = o;
+        while (at) |x| : (at = x.parent) {
+            if (x.limit == std.math.maxInt(usize)) continue;
+            if (x.held() +| more > x.limit +| @max(x.limit, cap_room)) return x;
+        }
+        return null;
+    }
+
+    /// The least room between a limit and its hard cap.
+    pub const cap_room: usize = 1 << 20;
+
     /// True when the owner is `top` or below it.
     pub fn below(o: ?*const Owner, top: *const Owner) bool {
         var at = o;

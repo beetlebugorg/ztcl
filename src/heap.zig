@@ -234,6 +234,9 @@ pub const Heap = struct {
     /// the root, with its pages in `root_lists` while a child runs.
     own: ?*Owner = null,
     root_lists: Lists = .{},
+    /// The owner whose hard cap refused a request (`Counting.fits`). The
+    /// leave of that child clears it, so its parent goes on.
+    capped: ?*const Owner = null,
     /// The carriers of sub-pages (`takeSub`).
     carriers: ?*Carrier = null,
     /// The owners of the heap, a list through `Owner.next`.
