@@ -99,6 +99,7 @@ tcl.close();
 | `worker.eval(script)` | Returns a promise of `{ ok, result, output, memorySize }`. |
 | `worker.call(name, ...args)`, `worker.tcl` | As `interp.call` and `interp.tcl`, in the worker: each call returns a promise of the result, and an error rejects it with a `TclError`. |
 | `worker.reset()` | Makes a new interpreter in the worker for the next `eval`. |
+| After a crash | When the module itself stops, such as at a trap, `eval` rejects, and the next script runs in a new interpreter. An `Interp` is closed then. A `ThreadInterp` goes on, so make a new one. |
 | `worker.stop()` | Ends the worker and the script in it. A pending `eval` gives `{ ok: false, result: "stopped" }`, and a pending `call` rejects with a `TclError` "stopped". The next `eval` starts a new worker. |
 
 One interpreter keeps its procs and variables from one `eval` to the next. Each `Interp` has its own instance and its own linear memory, so `close` and a new `Interp` give the memory back to the host.

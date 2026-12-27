@@ -96,11 +96,18 @@ self.postMessage = (d, t) => parentPort.postMessage(d, t);
 parentPort.on("message", (data) => self.onmessage?.({ data }));
 // The scripts "stack" and "trap" stop the module as a crash does.
 import(${JSON.stringify(String(new URL("ztcl.mjs", url)))}).then(({ Interp }) => {
-  const run = Interp.prototype.eval, deep = () => deep() + 1;
+  const { eval: run, _call } = Interp.prototype, deep = () => deep() + 1;
+  let crash = "";
   Interp.prototype.eval = function (s) {
-    if (s === "stack") deep();
-    if (s === "trap") throw new WebAssembly.RuntimeError("unreachable");
+    crash = s;
     return run.call(this, s);
+  };
+  Interp.prototype._call = function (f, limit) {
+    return _call.call(this, () => {
+      if (crash === "stack") deep();
+      if (crash === "trap") throw new WebAssembly.RuntimeError("unreachable");
+      return f();
+    }, limit);
   };
   return import(${JSON.stringify(String(url))});
 });`;

@@ -438,5 +438,34 @@ ev6.close();
   check(bad, "ztcl-host.wasm has no exec");
 }
 
+// After a crash of the module the interpreter is closed, and nothing that the
+// script left behind, such as `after`, runs in the broken module.
+for (const where of ["eval", "after"]) {
+  const said = [];
+  const t = await Interp.create(host, { allow: ["event"], onOutput: (s) => said.push(s) });
+  t.eval("set old 7; after 20 {puts $old}");
+  const fine = { ...t.x };
+  const deep = () => deep() + 1;
+  const name = where === "eval" ? "ztcl_eval" : "ztcl_run_events";
+  t.x = { ...fine, [name]: where === "eval" ? deep : () => { throw new WebAssembly.RuntimeError("unreachable"); }, ztcl_delete: () => said.push("a call of the module") };
+  let error = "";
+  try {
+    if (where === "eval") t.eval("set x 1");
+    else t.runEvents(Date.now() + 1000);
+  } catch (e) {
+    error = e.message;
+  }
+  t.x = { ...fine, ztcl_delete: t.x.ztcl_delete };
+  await new Promise((done) => setTimeout(done, 60));
+  t.close();
+  check(error.endsWith("(the interpreter crashed and is closed)") && said.length === 0, `a crash in ${where}: ${error}, then ${JSON.stringify(said)}`);
+  try {
+    t.eval("set old");
+    check(false, `a crash in ${where}: the interpreter still runs`);
+  } catch (e) {
+    check(e.message === "the interpreter is closed", `a crash in ${where}, the next script: ${e.message}`);
+  }
+}
+
 if (failed) process.exit(1);
 console.log("wasm host ok");
