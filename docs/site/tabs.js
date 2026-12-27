@@ -205,12 +205,13 @@ if (hasCode) {
 }
 // A block in a <details> gets its place in the tab order when it opens.
 document.addEventListener("toggle", (e) => { if (e.target.open) scrollers(); }, true);
-// A block can start or stop to scroll when its column changes its width: with
-// the window, or when a part beside the text comes or goes.
-const column = document.querySelector("main");
-if (column) {
+// A block can start or stop to scroll when its own width changes: with the
+// window, or when any part of the page around it gets narrow or wide. So the
+// observer looks at each block that can scroll, not at the column.
+{
   let wait = 0;
-  new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(scrollers, 100); }).observe(column);
+  const sizes = new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(scrollers, 100); });
+  for (const e of document.querySelectorAll("main pre, main div.table")) sizes.observe(e);
 }
 // A web font changes the width of the code, so the check runs again when
 // the fonts are in.
