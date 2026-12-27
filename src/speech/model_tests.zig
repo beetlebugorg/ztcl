@@ -56,7 +56,7 @@ test "speech: a draft does not change the text" {
     const dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{});
     const m = try speech.Model.load(gpa, try dir.readFileAlloc(io, "config.json", gpa, .limited(1 << 20)), try dir.readFileAlloc(io, "tokenizer.json", gpa, .limited(64 << 20)), try dir.readFileAlloc(io, "model.safetensors", gpa, .limited(16 << 30)));
     defer m.deinit();
-    try m.quantize();
+    try m.quantize(4);
     const x = try speech.monoOfWav(gpa, try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20)));
     const want = (try m.transcribe(gpa, x, .{ .language = "en", .threads = 4 }))[0].text;
     var draft: std.ArrayList(u32) = .empty;

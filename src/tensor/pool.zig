@@ -74,6 +74,8 @@ var start_lock: std.atomic.Mutex = .unlocked;
 /// build with libc.
 const worker_stack: usize = @import("../sys.zig").small_stack;
 var nworkers: std.atomic.Value(u32) = .init(0);
+/// For the tests: the most threads that a caller of `run` asked for.
+pub var asked: std.atomic.Value(u32) = .init(0);
 
 fn io() std.Io {
     return @import("../procio.zig").io();
@@ -125,6 +127,7 @@ fn workerMain(id: u32, first: u32) void {
 /// Calls `f(ctx, i)` for i in 0..parts on at most `threads` threads, with
 /// the thread of the caller. See the top of the file.
 pub fn run(threads: u32, parts: usize, ctx: *const anyopaque, f: Fn) void {
+    if (builtin.is_test) _ = asked.fetchMax(threads, .monotonic);
     if (comptime !enabled) return serial(parts, ctx, f);
     if (threads <= 1 or parts <= 1) return serial(parts, ctx, f);
     if (busy.cmpxchgStrong(false, true, .acquire, .monotonic) != null) return serial(parts, ctx, f);

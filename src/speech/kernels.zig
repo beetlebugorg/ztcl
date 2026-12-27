@@ -287,10 +287,11 @@ const QuantJob = struct {
     }
 };
 
-/// The matrix `m` in int8 with one scale for each row, in memory of `a`.
-pub fn quantize(a: std.mem.Allocator, m: Mat) std.mem.Allocator.Error!Mat {
+/// The matrix `m` in int8 with one scale for each row, in memory of `a`,
+/// on at most `threads` threads.
+pub fn quantize(a: std.mem.Allocator, threads: u32, m: Mat) std.mem.Allocator.Error!Mat {
     const j: QuantJob = .{ .m = m, .q = try a.alignedAlloc(i8, .@"64", m.rows * m.cols), .scale = try a.alloc(f32, m.rows), .sum = try a.alloc(i32, m.rows) };
-    pool.run(pool.max_workers + 1, m.rows, &j, QuantJob.part);
+    pool.run(threads, m.rows, &j, QuantJob.part);
     return .{ .dtype = .i8, .data = std.mem.sliceAsBytes(j.q), .rows = m.rows, .cols = m.cols, .scale = j.scale, .sum = j.sum };
 }
 
@@ -299,27 +300,27 @@ pub fn quantize(a: std.mem.Allocator, m: Mat) std.mem.Allocator.Error!Mat {
 /// `Mat` and the slices and arrays of structs with them, 6 levels deep. A field with a name
 /// that ends in `_pos` (a table of positions, not a matmul) and a matrix
 /// of fewer than 64 columns stay as they are.
-pub fn quantizeAll(a: std.mem.Allocator, p: anytype) std.mem.Allocator.Error!void {
-    return walk(a, p, 6);
+pub fn quantizeAll(a: std.mem.Allocator, threads: u32, p: anytype) std.mem.Allocator.Error!void {
+    return walk(a, threads, p, 6);
 }
 
-fn walk(a: std.mem.Allocator, p: anytype, comptime depth: u32) std.mem.Allocator.Error!void {
+fn walk(a: std.mem.Allocator, threads: u32, p: anytype, comptime depth: u32) std.mem.Allocator.Error!void {
     const T = @TypeOf(p.*);
     if (T == Mat) {
-        if (p.dtype != .i8 and p.cols >= 64) p.* = try quantize(a, p.*);
+        if (p.dtype != .i8 and p.cols >= 64) p.* = try quantize(a, threads, p.*);
         return;
     }
     if (depth == 0) return;
     switch (@typeInfo(T)) {
         .@"struct" => |info| inline for (info.field_names) |name| {
-            if (comptime !std.mem.endsWith(u8, name, "_pos")) try walk(a, &@field(p.*, name), depth - 1);
+            if (comptime !std.mem.endsWith(u8, name, "_pos")) try walk(a, threads, &@field(p.*, name), depth - 1);
         },
         .optional => |o| if (o.child == Mat) {
-            if (p.*) |*v| try walk(a, v, depth - 1);
+            if (p.*) |*v| try walk(a, threads, v, depth - 1);
         },
-        .array => for (p) |*e| try walk(a, e, depth - 1),
+        .array => for (p) |*e| try walk(a, threads, e, depth - 1),
         .pointer => |pi| if (pi.size == .slice and !pi.attrs.@"const" and (pi.child == Mat or @typeInfo(pi.child) == .@"struct")) {
-            for (p.*) |*e| try walk(a, e, depth - 1);
+            for (p.*) |*e| try walk(a, threads, e, depth - 1);
         },
         else => {},
     }
@@ -449,7 +450,7 @@ test "kernels: linear with int8 weights is near the BF16 result" {
     const m: Mat = .{ .dtype = .f32, .data = std.mem.sliceAsBytes(&w), .rows = N, .cols = K };
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    const q = try quantize(arena.allocator(), m);
+    const q = try quantize(arena.allocator(), 1, m);
     var y0: [3 * N]f32 = undefined;
     var y1: [3 * N]f32 = undefined;
     var room: Room = .{ .gpa = gpa };
@@ -477,7 +478,7 @@ test "kernels: each form of the CPU gives the same int8 matmul, and close f32 on
         for (w) |*v| v.* = if (r.boolean()) r.float(f32) - 0.5 else if (r.boolean()) @as(f32, 0.5) else -0.5;
         for (x) |*v| v.* = if (r.boolean()) r.float(f32) * 6 - 3 else if (r.boolean()) @as(f32, 3) else -3;
         const f: Mat = .{ .dtype = .f32, .data = std.mem.sliceAsBytes(w), .rows = N, .cols = K };
-        const q = try quantize(a, f);
+        const q = try quantize(a, 3, f);
         const bias = try a.alloc(f32, N);
         for (bias) |*b| b.* = r.float(f32);
         const base_q = try a.alloc(f32, T * N);
@@ -511,7 +512,11 @@ test "kernels: quantizeAll goes into the arrays of structs of a layer" {
     const Layer = struct { ff: [2]Ff, q: Mat };
     var layers = [_]Layer{.{ .ff = .{ .{ .up = m, .down = m }, .{ .up = m, .down = null } }, .q = m }};
     var net: struct { layers: []Layer } = .{ .layers = &layers };
-    try quantizeAll(arena.allocator(), &net);
+    // An interpreter with one thread loads a model with one.
+    const before = pool.asked.swap(0, .monotonic);
+    try quantizeAll(arena.allocator(), 1, &net);
+    try std.testing.expectEqual(1, pool.asked.load(.monotonic));
+    _ = pool.asked.fetchMax(before, .monotonic);
     for ([_]Mat{ layers[0].q, layers[0].ff[0].up, layers[0].ff[0].down.?, layers[0].ff[1].up }) |x| {
         try std.testing.expectEqual(WType.i8, x.dtype);
         try std.testing.expectApproxEqAbs(@as(f32, 0.25), x.at(0, 63), 1e-6);

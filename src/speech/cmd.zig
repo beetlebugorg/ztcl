@@ -228,7 +228,7 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             else => fail(it, "ztcl::speech load: the weights \"{s}\" are not valid for the config", .{weights_path}),
         };
     };
-    if (int8) h.model.quantize() catch |e| {
+    if (int8) h.model.quantize(@max(1, it.tensor_threads)) catch |e| {
         h.model.deinit();
         unmap(&h, gpa);
         return e;

@@ -38,13 +38,13 @@ fn bit(v: u32, n: u5) bool {
 }
 
 /// Each form has all the features that build.zig gives its module
-/// (`speechTarget`).
+/// (`speechModule`).
 fn x86(isa: Isa) bool {
     if (comptime builtin.cpu.arch != .x86_64) return false;
     if (cpuid(0, 0).a < 7) return false;
     const l1 = cpuid(1, 0);
-    // FMA, OSXSAVE, AVX.
-    if (!bit(l1.c, 12) or !bit(l1.c, 27) or !bit(l1.c, 28)) return false;
+    // SSE3, SSSE3, FMA, SSE4.1, SSE4.2, POPCNT, OSXSAVE, AVX, F16C.
+    for ([_]u5{ 0, 9, 12, 19, 20, 23, 27, 28, 29 }) |n| if (!bit(l1.c, n)) return false;
     const state = asm volatile ("xgetbv"
         : [lo] "={eax}" (-> u32),
         : [n] "{ecx}" (@as(u32, 0)),

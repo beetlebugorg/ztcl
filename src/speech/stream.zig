@@ -167,6 +167,10 @@ pub const Stream = struct {
     /// `early_n` is 0 when there is no early pass.
     early: std.ArrayList([]u8) = .empty,
     early_n: usize = 0,
+    /// True while a partial pass runs that a silence can end (`silent`),
+    /// and after a pass that one ended.
+    cuts: bool = false,
+    cut: bool = false,
     /// The decoder of the tests: the text of the samples [from, n) of the
     /// utterance, in place of the model, and the time of a pass for each
     /// sample in ns. Each word of it takes 200 ms.
@@ -388,11 +392,15 @@ pub const Stream = struct {
     /// True when the voice stopped while a partial pass runs: the last
     /// 100 ms that wait for the worker have none. The pass of the endpoint
     /// then starts sooner, as the partial pass ends (`speech.Options.stop`).
+    /// Only a pass that takes less than a step ends so, and never two of
+    /// them in a row: else a breath now and then ends each pass of a slow
+    /// machine, and no words come before the endpoint.
     fn silent(ctx: ?*anyopaque) bool {
         const s: *Stream = @ptrCast(@alignCast(ctx.?));
         s.lock.lock();
         defer s.lock.unlock();
         if (s.stop) return true;
+        if (!s.cuts) return false;
         const x = s.inbox.items;
         if (x.len < 5 * frame) return false;
         var noise = s.noise;
@@ -496,6 +504,7 @@ pub const Stream = struct {
     /// does not say it.
     fn decode(s: *Stream, from: usize, n: usize, words: *std.ArrayList([]u8), starts: ?*std.ArrayList(usize)) !void {
         if (s.fake) |f| {
+            if (s.cfg.opts.stop) |stop| if (stop(s.cfg.opts.stop_ctx)) return error.Stopped;
             var it = std.mem.tokenizeAny(u8, f(from, n), " ");
             while (it.next()) |w| {
                 if (starts) |t| try t.append(s.gpa, from + words.items.len * (rate / 5));
@@ -612,7 +621,12 @@ pub const Stream = struct {
         s.cfg.opts.stop = silent;
         s.cfg.opts.stop_ctx = s;
         defer s.cfg.opts.stop = null;
-        s.decode(s.base, n, &words, if (timed) &starts else null) catch |e| return if (e == error.Stopped) {} else e;
+        s.cuts = !s.cut and s.quick(n - s.base);
+        s.cut = false;
+        s.decode(s.base, n, &words, if (timed) &starts else null) catch |e| {
+            s.cut = true;
+            return if (e == error.Stopped) {} else e;
+        };
         if (s.cost(rate) < 1e9) s.patience_ns = first_patience_ns else if (again) s.patience_ns *= 2;
         if (s.base > 0) {
             // The audio starts inside the text, so its first words can be
@@ -713,6 +727,7 @@ pub const Stream = struct {
         s.base = 0;
         s.talking = false;
         s.passed = 0;
+        s.cut = false;
     }
 
     fn dropWords(s: *Stream) void {
@@ -883,6 +898,38 @@ test "stream: a slow machine keeps the live text in an utterance with no pause" 
         };
         try std.testing.expectEqualStrings(long_text[0..text.items.len], text.items);
         try std.testing.expect(text.items.len >= 5 * 99);
+    }
+}
+
+test "stream: a breath in each pass does not end the live text" {
+    const gpa = std.testing.allocator;
+    // A pass over 1 s of audio takes 330 ms (slow after 2 s) and 20 ms.
+    for ([_]u64{ 330, 20 }) |ms| {
+        var s: Stream = .{ .gpa = gpa, .model = undefined, .cfg = .{ .whole = true }, .fake = fakeLong, .fake_ns = ms * std.time.ns_per_ms / rate };
+        defer {
+            for (s.out.items) |r| gpa.free(r.text);
+            s.out.deinit(gpa);
+            s.utt.deinit(gpa);
+            s.inbox.deinit(gpa);
+            s.dropWords();
+            s.prev.deinit(gpa);
+            s.fixed.deinit(gpa);
+            s.dropEarly();
+            s.early.deinit(gpa);
+        }
+        // 100 ms of silence wait for the worker in each pass.
+        try s.inbox.appendNTimes(gpa, 0, 5 * frame);
+        longest = 0;
+        var tone: [frame]f32 = undefined;
+        for (&tone, 0..) |*v, j| v.* = 0.2 * @sin(@as(f32, @floatFromInt(j)) * 0.3);
+        for (0..1000) |_| try s.consume(&tone, false);
+        var last: f64 = 0;
+        for (s.out.items) |r| {
+            try std.testing.expect(r.end - last < 2);
+            last = r.end;
+        }
+        try std.testing.expect(last > 18);
+        if (ms == 330) try std.testing.expect(longest < 4 * rate);
     }
 }
 

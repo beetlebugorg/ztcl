@@ -158,11 +158,12 @@ pub const Model = struct {
 
     /// Turns the big weight matrices into int8 with a scale for each row
     /// (`kernels.quantizeAll`). The int8 copies live in the arena of the
-    /// net. The small matrices still point into the weights.
-    pub fn quantize(m: *Model) error{OutOfMemory}!void {
+    /// net. The small matrices still point into the weights. The work runs
+    /// on at most `threads` threads.
+    pub fn quantize(m: *Model, threads: u32) error{OutOfMemory}!void {
         switch (m.net) {
-            .cohere_asr_v2 => |*c| try k.quantizeAll(c.net.arena.allocator(), &c.net),
-            .whisper => |*w| try k.quantizeAll(w.arena.allocator(), w),
+            .cohere_asr_v2 => |*c| try k.quantizeAll(c.net.arena.allocator(), threads, &c.net),
+            .whisper => |*w| try k.quantizeAll(w.arena.allocator(), threads, w),
         }
         m.int8 = true;
     }
