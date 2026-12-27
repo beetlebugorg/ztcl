@@ -632,6 +632,7 @@ const Emitter = struct {
         }
         if (!e.p.noCallAt(e.code, pc)) switch (i.op) {
             .lappend => return e.lappend(pc),
+            .lset_drop => return e.lsetDrop(pc),
             .foreach_next => return e.foreachNext(pc),
             .load => return e.loadCell(pc),
             .store, .store_pop => return e.storeCell(pc),
@@ -1146,6 +1147,59 @@ const Emitter = struct {
 
     fn scale(e: *Emitter, dst: Reg, src: Reg) Error!void {
         try tier1.scaleBy(e.s, &e.l, dst, src);
+    }
+
+    /// `lset_drop` on a cell that owns its list, with an integer index in
+    /// range, as in tier 1: the value goes to the buffer, and the marks of
+    /// a dict go. Each check comes before the first write. Each other case
+    /// is a call of the helper, as before. An index from the value stack
+    /// goes to `x16`; each offset after it is a small field.
+    fn lsetDrop(e: *Emitter, pc: u32) Error!bool {
+        const s = e.s;
+        const l = e.l;
+        const i = e.code.ins[pc];
+        const d = e.depth(pc);
+        const index = e.p.kindAt(pc, d - 2);
+        if (e.code.named or i.x != 0 or e.slotReg(i.a) != null or (index != .int and index != .any)) {
+            try e.callOut(pc, .lset_drop, false);
+            return false;
+        }
+        const slow_l = try e.slow(pc);
+        try e.cellPtr(i.a, rax);
+        try e.cmpByte(rax, l.var_tag, l.var_owned);
+        try s.bcond(.ne, slow_l);
+        try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_list);
+        try s.bcond(.ne, slow_l);
+        const idx = if (index == .int) e.place(d - 2) else blk: {
+            try e.cmpByte(abi.stack, e.stackOff(d - 2, l.value_tag), l.tag_int);
+            try s.bcond(.ne, slow_l);
+            try e.s.ldr(t16, abi.stack, e.stackOff(d - 2, l.value_payload));
+            break :blk t16;
+        };
+        // A negative index is a large one here, and goes to the helper.
+        try e.s.ldr(tmp, rax, l.var_payload + l.value_len);
+        try s.cmpR(idx, tmp, .lsl, 0);
+        try s.bcond(.hs, slow_l);
+        // Each check passed. The marks of a dict go, then the value goes
+        // to the buffer.
+        try e.s.ldr(rcx, rax, l.var_payload + l.value_payload);
+        try e.s.str(.zr, rcx, l.obj_dict_len);
+        try e.s.str(.zr, rcx, l.obj_index);
+        try e.s.ldr(rcx, rcx, l.obj_buf);
+        try e.scale(rax, idx);
+        try s.opR(.add, rax, rax, rcx, .lsl, 0);
+        if (e.p.kindAt(pc, d - 1) == .int) {
+            try e.s.str(e.place(d - 1), rax, l.value_payload);
+            try e.s.str(.zr, rax, l.value_len);
+            try e.putByte(rax, l.value_tag, l.tag_int);
+        } else if (e.p.kindAt(pc, d - 1) == .double) {
+            try e.s.strD(e.dplace(d - 1), rax, l.value_payload);
+            try e.s.str(.zr, rax, l.value_len);
+            try e.putByte(rax, l.value_tag, l.tag_double);
+        } else {
+            try e.copy(rax, 0, abi.stack, @as(i64, d - 1) * l.value_size);
+        }
+        return true;
     }
 
     /// `lappend` of one value to the list of a plain cell with room at its
