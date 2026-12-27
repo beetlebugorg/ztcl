@@ -285,6 +285,13 @@ fn spawnVm(it: *Interp, create: []const Value, words: []const Value, env: []cons
     return .{ .str = c.name };
 }
 
+/// A limit stop ended the program in the guest: its status is a kill.
+/// With no job, the status is the one of a program of the host.
+pub fn jobGone(c: *chan.Channel) void {
+    c.tree.killed = true;
+    c.pty_status = pw.kill_code;
+}
+
 /// The wait status of the exit code of a job of a guest: the code, or
 /// minus the number of a signal.
 fn jobStatus(code: i32) u32 {
