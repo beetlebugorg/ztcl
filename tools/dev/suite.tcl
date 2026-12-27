@@ -55,10 +55,12 @@ namespace eval dev::suite {
     # time limit of 500 ms, and a Debug build fails it in 3 of 110 runs
     # under load (ztcl#2599).
     variable flaky {chanio.test chan-io-36.1 cmdMZ.test cmdMZ-6.13}
-    # The files whose tests depend on the network or on the speed of the
-    # machine, for `./dev suite compare`: their tests are not compared one
+    # For `./dev suite compare`: the counts of socket.test move between
+    # two runs in one mode, so it is not compared. The tests of the loose
+    # files depend on the speed of the machine: they are not compared one
     # by one, and the count of their passes may differ by `slack`.
-    variable loose {socket.test io.test chanio.test}
+    variable uncompared {socket.test}
+    variable loose {io.test chanio.test}
     variable slack 2
 
     # The capabilities, the limits, and the programs of `exec` of a run.
@@ -363,13 +365,14 @@ proc dev::suite::isFlaky {file name} {
 # The tests whose kind differs between the dicts A and B (readRecords), as
 # a sorted list of {FILE NAME KIND-A KIND-B}. A test that one run does not
 # have has the kind "none": a file that stops early loses its tests. The
-# tests of a loose file and of FLAKY are left out.
+# tests of an uncompared file, of a loose file, and of FLAKY are left out.
 proc dev::suite::differ {a b} {
     variable loose
+    variable uncompared
     set out {}
     foreach k [lsort -unique [concat [dict keys $a] [dict keys $b]]] {
         lassign $k file name
-        if {$file in $loose || [isFlaky $file $name]} continue
+        if {$file in $loose || $file in $uncompared || [isFlaky $file $name]} continue
         set ka [expr {[dict exists $a $k] ? [dict get $a $k] : "none"}]
         set kb [expr {[dict exists $b $k] ? [dict get $b $k] : "none"}]
         if {$ka ne $kb} {lappend out [list $file $name $ka $kb]}
@@ -396,6 +399,31 @@ proc dev::suite::looseDiffer {a b} {
         lassign $n na nb
         if {$na + $nb == 0} continue
         if {abs($na - $nb) > $slack} {lappend out [list $file $na $nb]}
+    }
+    return $out
+}
+
+# The faults of the runs again of one file, alone: NONE and JIT are the
+# records of the run with no JIT and of the run with MODE, and NAMES are
+# the tests of the file that differed in the full runs. Each of them must
+# be in the records of both runs: a run that broke has no records, and
+# empty records would equal each other. Then each test that differs again
+# is a fault. The result is a list of lines.
+proc dev::suite::again {file names none jit mode} {
+    set out {}
+    foreach name $names {
+        foreach {d m} [list $none "no JIT" $jit $mode] {
+            if {![dict exists $d [list $file $name]]} {
+                lappend out "FAULT $file $name: not in the records of the run alone with $m"
+            }
+        }
+    }
+    foreach d [differ $none $jit] {
+        lassign $d f name ka kb
+        if {$ka eq "none" || $kb eq "none"} {
+            if {$name in $names} continue
+        }
+        lappend out "FAULT $f $name: $ka with no JIT, $kb with $mode, alone too"
     }
     return $out
 }
@@ -645,9 +673,10 @@ dev::sub suite compare {
     Compare the records of a run with no JIT and of a run with the JIT,
     test by test. A file with a test of another kind runs again, alone, in
     both modes, and only a test that differs again is a fault of the JIT.
-    The tests of FLAKY and of the loose files are left out; a loose file
-    may differ by a few passes. Prints each test that differs, and fails
-    when one differs again.
+    A test that is missing from the records of a run again is a fault too.
+    The tests of FLAKY, of the loose files, and of socket.test are left
+    out; a loose file may differ by a few passes. Prints each test that
+    differs, and fails when one differs again.
 } {
     -runner  ""          "the runner of the runs again (default zig-out/bin/ztcl)"
     -tag     core-9-1-0  "the Tcl release of the tests"
@@ -673,7 +702,6 @@ dev::sub suite compare {
         puts "$file $name: $ka with no JIT, $kb with $mode"
     }
     # Each file with a difference runs again, alone, in both modes.
-    set again {}
     set common [list -tag $tag]
     if {$tests ne ""} {set common [list -tests $tests]}
     if {$runner ne ""} {lappend common -runner $runner}
@@ -682,20 +710,24 @@ dev::sub suite compare {
     foreach file [lsort -unique [lmap d $first {lindex $d 0}]] {
         set ra [file join $tmp none.tsv]
         set rb [file join $tmp jit.tsv]
+        file delete -force $ra $rb
         foreach {m rec} [list -nojit $ra $mode $rb] {
             catch {exec [info nameofexecutable] [dev::path tools dev.tcl] suite run $file $m -records $rec {*}$common 2>@1} out
             puts "$file alone, $m: [lindex [split [string trim $out] \n] end]"
         }
         set na [expr {[file exists $ra] ? [dev::suite::readRecords $ra] : {}}]
         set nb [expr {[file exists $rb] ? [dev::suite::readRecords $rb] : {}}]
-        foreach d [dev::suite::differ $na $nb] {
-            lassign $d f name ka kb
-            puts "FAULT $f $name: $ka with no JIT, $kb with $mode, alone too"
+        set names {}
+        foreach d $first {
+            if {[lindex $d 0] eq $file} {lappend names [lindex $d 1]}
+        }
+        foreach line [dev::suite::again $file $names $na $nb $mode] {
+            puts $line
             incr faults
         }
         file delete -force $ra $rb
     }
     file delete -force $tmp
-    if {$faults} {dev::fail "$faults differences of the JIT stay"}
+    if {$faults} {dev::fail "$faults faults: a test differs again, or did not run again"}
     puts "[llength $first] tests differed in the full runs, and none differs alone"
 }

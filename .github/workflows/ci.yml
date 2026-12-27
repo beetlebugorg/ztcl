@@ -1359,10 +1359,12 @@ jobs:
             ./dev suite run -all $f -out suite-$m.tsv -records tests-$m.tsv | tail -1
           done
           # A slow machine fails a test of time in any mode. So the compare
-          # runs a file with a test of another kind again, alone, in both
-          # modes, and names each test that differs. Only a difference that
-          # stays is a fault of the JIT. The tests of time are in one list,
-          # `flaky` of tools/dev/suite.tcl.
+          # names each test that differs, and runs its file again, alone, in
+          # both modes. A difference that stays is a fault of the JIT, and a
+          # test that did not run again is a fault too. The tests of time
+          # are in one list, `flaky` of tools/dev/suite.tcl. There too:
+          # socket.test is not compared, as its counts move between runs in
+          # one mode, and io.test and chanio.test may differ by 2 passes.
           # Both tiers are compared, and then the step fails if one differs.
           rc=0
           ./dev suite compare -jit tests-none.tsv tests-tier1.tsv || rc=1

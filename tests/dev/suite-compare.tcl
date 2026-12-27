@@ -72,6 +72,28 @@ expect "loose: three passes less" \
     [dev::suite::looseDiffer $la [records io.test io-1 fail io.test io-2 fail io.test io-3 fail]] {{io.test 3 0}}
 expect "loose: a file in neither run" [dev::suite::looseDiffer $none $none] {}
 
+# socket.test is not compared, also not its count of passes.
+expect "socket.test: no test is compared" \
+    [dev::suite::differ [records socket.test s-1 pass] [records socket.test s-1 fail]] {}
+expect "socket.test: no count is compared" \
+    [dev::suite::looseDiffer [records socket.test s-1 pass socket.test s-2 pass socket.test s-3 pass] {}] {}
+
+# The runs again of a file, alone.
+set one [records a.test a-1 pass a.test a-2 pass]
+expect "again: the same" [dev::suite::again a.test a-1 $one $one -jit] {}
+expect "again: a difference that stays" \
+    [dev::suite::again a.test a-1 $one [records a.test a-1 fail a.test a-2 pass] -jit] \
+    {{FAULT a.test a-1: pass with no JIT, fail with -jit, alone too}}
+expect "again: both runs broke, so both records are empty" \
+    [dev::suite::again a.test a-1 {} {} -jit] \
+    {{FAULT a.test a-1: not in the records of the run alone with no JIT} {FAULT a.test a-1: not in the records of the run alone with -jit}}
+expect "again: the run with the JIT broke" \
+    [dev::suite::again a.test a-1 $one {} -jit2] \
+    {{FAULT a.test a-1: not in the records of the run alone with -jit2} {FAULT a.test a-2: pass with no JIT, none with -jit2, alone too}}
+expect "again: the JIT run stops after the first test" \
+    [dev::suite::again a.test a-1 $one [records a.test a-1 pass] -jit] \
+    {{FAULT a.test a-2: pass with no JIT, none with -jit, alone too}}
+
 # The records as ./dev suite run -records writes them.
 set path [file join $top .zig-cache suite-compare-[clock milliseconds].tsv]
 file mkdir [file dirname $path]
