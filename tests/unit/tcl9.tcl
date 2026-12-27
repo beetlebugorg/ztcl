@@ -544,3 +544,6 @@ test {ldexp of zero is zero in Tcl 8.6} {expr {ldexp(0, 100)}} -error {invalid c
 test {ldexp of zero still checks its second argument} {list [catch {expr {ldexp(0, "abc")}} m] $m [catch {expr {ldexp(0, 1.5)}} m] $m} {1 {expected integer but got "abc"} 1 {expected integer but got "1.5"}} -tcl 9.1
 test {acosh below 1 is a domain error} {expr {acosh(-29152.656918928333)}} -error {domain error: argument not in valid range} -errorcode {ARITH DOMAIN {domain error: argument not in valid range}} -tcl 9.1
 test {lgamma keeps its digits near the roots at 1 and 2} {list [expr {lgamma(1.0000000009241403)}] [expr {lgamma(1.25)}]} {-5.334282684674405e-10 -0.09827183642181316} -tcl 9.1
+test {convertto utf-8 with replace writes U+FFFD for a surrogate (io-22)} {lmap s [list \ud800 a\ud800b\udc00c \u00e9\ud83dx\u20ac abc] {binary encode hex [encoding convertto -profile replace utf-8 $s]}} {efbfbd 61efbfbd62efbfbd63 c3a9efbfbd78e282ac 616263} -tcl 9.1 -allow channels
+test {convertto utf-8 with tcl8 keeps a surrogate} {binary encode hex [encoding convertto -profile tcl8 utf-8 a\ud800b]} 61eda08062 -tcl 9.1 -allow channels
+test {convertto -failindex utf-8 gives the start of the text (io-23)} {lmap s [list a\ud800 \u00e9\ud83dx \ud800 abc] {list [binary encode hex [encoding convertto -failindex i utf-8 $s]] $i}} {{61 1} {c3a9 2} {{} 0} {616263 -1}} -tcl 9.1 -allow channels
