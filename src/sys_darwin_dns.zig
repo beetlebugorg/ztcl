@@ -55,19 +55,23 @@ var running: std.atomic.Value(u32) = .init(0);
 var places: [max_jobs]std.atomic.Value(usize) = @splat(.init(0));
 
 /// Takes a place for `owner`, which is not 0. Null when its places or all
-/// places are taken. Two threads that ask at the same moment for one owner
-/// can pass its limit by one.
+/// places are taken. It takes the place first and counts after, so of all
+/// threads that keep one, the last to take it saw the others, and an owner
+/// never has more than `max_owner`. Threads that ask at the same moment at
+/// the limit can all give up, and a place stays free.
 fn takePlace(owner: usize) ?usize {
-    var own: usize = 0;
-    for (&places) |*p| {
-        if (p.load(.acquire) == owner) own += 1;
-    }
-    if (own >= max_owner) return null;
     for (&places, 0..) |*p, k| {
-        if (p.cmpxchgStrong(0, owner, .acq_rel, .monotonic) == null) {
-            _ = running.fetchAdd(1, .acq_rel);
-            return k;
+        if (p.cmpxchgStrong(0, owner, .seq_cst, .monotonic) != null) continue;
+        var own: usize = 0;
+        for (&places) |*q| {
+            if (q.load(.seq_cst) == owner) own += 1;
         }
+        if (own > max_owner) {
+            p.store(0, .release);
+            return null;
+        }
+        _ = running.fetchAdd(1, .acq_rel);
+        return k;
     }
     return null;
 }
@@ -333,4 +337,37 @@ test "sys_darwin_dns: one owner takes its own places only (#2600)" {
     try t.expectEqual(@as(?usize, null), takePlace(7));
     const other = takePlace(8).?;
     freePlace(other);
+}
+
+test "sys_darwin_dns: threads that ask at once stay within the places of their owner (#2600)" {
+    const Asker = struct {
+        fn run(go: *std.atomic.Value(bool), got: *?usize) void {
+            while (!go.load(.acquire)) std.atomic.spinLoopHint();
+            got.* = takePlace(7);
+        }
+    };
+    for (0..50) |_| {
+        var mine: [max_owner - 1]usize = undefined;
+        for (&mine) |*k| k.* = takePlace(7).?;
+        defer for (mine) |k| freePlace(k);
+        var go: std.atomic.Value(bool) = .init(false);
+        var got: [16]?usize = @splat(null);
+        defer for (got) |g| if (g) |k| freePlace(k);
+        {
+            var threads: [16]std.Thread = undefined;
+            var n: usize = 0;
+            defer for (threads[0..n]) |th| th.join();
+            defer go.store(true, .release);
+            for (&threads, &got) |*th, *g| {
+                th.* = try std.Thread.spawn(.{}, Asker.run, .{ &go, g });
+                n += 1;
+            }
+        }
+        var more: usize = 0;
+        for (got) |g| more += @intFromBool(g != null);
+        try t.expect(more <= 1);
+        // Another owner still gets a place.
+        freePlace(takePlace(8).?);
+    }
+    try t.expectEqual(@as(u32, 0), running.load(.acquire));
 }
