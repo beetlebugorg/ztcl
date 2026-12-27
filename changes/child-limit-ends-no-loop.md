@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **A child interpreter over its limit does not stop the program around it.** When a timer or a channel handler of a child went over its limit of commands, time, or memory, or used `interp cancel -unwind`, the `vwait` or `update` of the parent ended with that error. A child with a limit could end its parent in this way. The error is a background error of the child now, as in Tcl.

@@ -365,3 +365,55 @@ test "vwait of 9.1 runs the step of the host in place of the loop of ztcl" {
     try std.testing.expectEqualStrings("variable x", try it.str(try it.eval("vwait -extended x")));
     try std.testing.expectEqual(@as(u32, 3), Host.steps);
 }
+
+test "a limit or a cancel of a child ends its own event script, and not the loop of its parent" {
+    const cap = interp.Capability;
+    for ([_]bool{ false, true }) |own_heap| {
+        var it: Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.child_own_heap = own_heap;
+        it.mem_limit = 200 << 20;
+        try it.allow(@backingInt(cap.event) | @backingInt(cap.interp) | @backingInt(cap.clock));
+        const clock = struct {
+            fn now(_: ?*anyopaque) i64 {
+                return @intCast(@divFloor(std.Io.Clock.real.now(std.testing.io).toNanoseconds(), 1000));
+            }
+            fn sleep(_: ?*anyopaque, us: i64) void {
+                std.testing.io.sleep(.fromMicroseconds(us), .awake) catch {};
+            }
+        };
+        it.hosts.event = .{ .now = clock.now, .sleep = clock.sleep };
+        it.hosts.clock = .{ .now = clock.now };
+        try std.testing.expectEqualStrings("{0 1} {0 1} {0 1} {0 1 {eval unwound}} {0 1}", try it.str(try it.eval(
+            \\proc loop {} {set ::w 0; after 200 {set ::w 1}; list [catch {vwait ::w} m] $::w}
+            \\set out {}
+            \\set end [expr {[clock milliseconds] + 260}]
+            \\foreach lim [list {commands -value 300} [list time -seconds [expr {$end / 1000}] -milliseconds [expr {$end % 1000}]] {memory -value 4000000}] {
+            \\    interp create -safe k; interp limit k {*}$lim
+            \\    k eval [expr {[lindex $lim 0] eq "memory" ? {after 0 {string length [string repeat x 190000000]}} : {after 0 {while 1 {incr i}}}}]
+            \\    lappend out [loop]; interp delete k
+            \\}
+            \\# The child gets the error of its cancel, and works after it.
+            \\interp create k; k eval {proc bgerror m {set ::bg $m}; proc f {} {interp cancel -unwind; while 1 {incr i}}; after 0 f}
+            \\lappend out [concat [loop] [list [k eval {set bg}]]]; interp delete k
+            \\# The loop of a child, and the limit of its brother.
+            \\interp create k; interp create -safe j; interp limit j commands -value 300; j eval {after 0 {while 1 {incr i}}}
+            \\lappend out [list [catch {k eval {after 30 {set w 1}; vwait w; set w}} m] $m]
+        )));
+        // The limit of the interpreter that runs the loop, or of one above
+        // it, still ends the loop.
+        try std.testing.expectEqualStrings("{1 {command count limit exceeded}} {1 {command count limit exceeded}}", try it.str(try it.eval(
+            \\set out {}; interp delete k; interp delete j
+            \\foreach s {{after 0 {while 1 {incr i}}; vwait never} {interp create g; g eval {after 0 {while 1 {incr i}}; vwait never}}} {
+            \\    interp create k; interp limit k commands -value 500
+            \\    lappend out [list [catch {k eval $s} m] $m]; interp delete k
+            \\}
+            \\set out
+        )));
+        // The compute limit of the embedder counts for all of them.
+        it.compute_limit = 100000;
+        try std.testing.expectError(error.TclError, it.eval("interp create k; k eval {after 0 {while 1 {incr i}}}; vwait never"));
+        try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+    }
+}
