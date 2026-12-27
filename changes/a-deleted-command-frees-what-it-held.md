@@ -1,0 +1,1 @@
+- **Fix the memory of a deleted command**: an optimized build kept a deleted proc, alias, or `zlib` stream, with all its data, until a new command took its place in a table. So a long loop that opened and closed `zlib` streams used more and more memory. A stream at the end of its data also kept the memory of that data until the program deleted it.
