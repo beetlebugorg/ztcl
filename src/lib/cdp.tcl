@@ -45,11 +45,23 @@ proc ::ztcl::cdp::TempDir {} {
 # the browser and deletes the profile ($1), so no browser outlives ztcl
 # (#2456). It ignores the signals of a terminal after the start, so that
 # it can still clean up when a Ctrl-C or a hangup ends ztcl.
+#
+# A second shell is the parent of the browser. The errors of the browser
+# go to ztcl-cdp.err of the profile, and the file ztcl-cdp.end is there
+# when the browser ended, so launch needs no wait for the full time.
 set ::ztcl::cdp::watcher {
 p=$1; shift
 command -v "$1" >/dev/null 2>&1 || exit 127
-"$@" </dev/null >/dev/null 2>&1 &
-c=$!
+c=$(
+    (
+        "$@" </dev/null >/dev/null 2>"$p/ztcl-cdp.err" &
+        echo $!
+        exec </dev/null >/dev/null 2>&1
+        trap '' HUP INT TERM
+        wait $!
+        : >"$p/ztcl-cdp.end"
+    ) &
+)
 echo $c
 trap '' HUP INT TERM
 cat >/dev/null
@@ -57,7 +69,8 @@ kill $c 2>/dev/null
 i=0
 while kill -0 $c 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 kill -9 $c 2>/dev/null
-rm -rf "$p"
+# The second shell can write its file at this moment.
+rm -rf "$p" 2>/dev/null || { sleep 0.2; rm -rf "$p"; }
 }
 
 # ::ztcl::cdp::Start CHROME ARGS PROFILE
@@ -88,6 +101,20 @@ proc ::ztcl::cdp::Start {chrome extra profile} {
         return -code error "couldn't execute \"[lindex $chrome 0]\": no such file or directory"
     }
     return [list $pid $w]
+}
+
+# ::ztcl::cdp::Reason PROFILE
+# The first line that the browser wrote to its standard error, or empty.
+proc ::ztcl::cdp::Reason {profile} {
+    set text ""
+    catch {
+        set h [open [file join $profile ztcl-cdp.err]]
+        set text [read $h 4000]
+        ::close $h
+    }
+    foreach line [split $text \n] {
+        if {[string trim $line] ne ""} {return [string range [string trim $line] 0 299]}
+    }
 }
 
 # ::ztcl::cdp::Stop PID WATCH
@@ -140,6 +167,8 @@ proc ::ztcl::cdp::launch {args} {
     set f [file join $profile DevToolsActivePort]
     set end [expr {[clock milliseconds] + [dict get $o -timeout]}]
     set port ""
+    set ended [file join $profile ztcl-cdp.end]
+    set gone 0
     while {[clock milliseconds] < $end} {
         if {[file exists $f] && ![catch {
             set h [open $f]
@@ -148,11 +177,21 @@ proc ::ztcl::cdp::launch {args} {
             ::close $h
         }] && $port ne "" && $path ne ""} break
         set port ""
+        # A script can start the browser and end before it, so the port has
+        # 2 seconds more.
+        if {!$gone && [file exists $ended]} {
+            set gone 1
+            set end [expr {min($end, [clock milliseconds] + 2000)}]
+        }
         after 50
     }
     if {$port eq ""} {
+        set why [Reason $profile]
         Stop $pid $watch
         catch {file delete -force $profile}
+        if {$gone} {
+            return -code error -errorcode {ZTCL CDP LAUNCH} "the browser ended with no debug port[expr {$why eq "" ? "" : ": $why"}]"
+        }
         return -code error -errorcode {ZTCL CDP TIMEOUT} "the browser gave no debug port in [dict get $o -timeout] ms"
     }
     set tok ::ztcl::cdp::browser[incr count]
