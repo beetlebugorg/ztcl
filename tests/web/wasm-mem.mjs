@@ -159,9 +159,10 @@ while (argv.length) {
 // WebAssembly has no coroutines, so the `coro` script does not apply.
 if (!names.length) names.push("lset", "pass", "lassign", "switch", "method", "b64enc", "b64dec", "append", "list", "dict", "proc");
 const here = path.dirname(fileURLToPath(import.meta.url));
+// A b64 script reaches its largest size only after about 1000 passes.
 const scripts = names.map((name) => ({
   name,
-  n: name.startsWith("b64") ? 300 : name === "append" ? 1500000 : 300000,
+  n: name.startsWith("b64") ? 1000 : name === "append" ? 1500000 : 300000,
   text: fs.readFileSync(path.join(here, "..", "mem", `${name}.tcl`), "utf8"),
 }));
 const bytes = fs.readFileSync(wasm);
