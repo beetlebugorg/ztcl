@@ -1845,6 +1845,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ${{ matrix.os }}
+    # A runner that stops answering stops no step at its limit; the job
+    # stops here.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -1957,10 +1960,6 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 10
         run: sh tools/ci/windows-shard.sh 18/30
-      - name: Unit tests, part 20 of 30 (Windows)
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        timeout-minutes: 10
-        run: sh tools/ci/windows-shard.sh 19/30
       - name: Unit tests, part 21 of 30 (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 10
@@ -2028,6 +2027,10 @@ jobs:
       # The SQLite package fetched as on a clean machine (ztcl#1247).
       - name: Build SQLite with a new package cache
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/sqlite-fresh.tcl
+      - name: Unit tests, part 20 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 19/30
 
   # ztcl build on macOS and Windows in a full run. On arm64 macOS the
   # kernel runs only a binary with a valid signature, so the run checks
