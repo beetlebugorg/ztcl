@@ -1146,6 +1146,12 @@ pub const Interp = struct {
     active: u32 = 0,
     /// Deleted while it ran. The last call out of it frees it.
     doomed: bool = false,
+    /// `interp delete` took the interpreter out of the children of its
+    /// parent while it ran. The end of its last call frees it (`child.reap`).
+    cut: bool = false,
+    /// The children of this kind that are not free yet. They use this
+    /// interpreter, so it stays until they are gone.
+    leaving: u32 = 0,
     /// True from the start of `deinit`: nothing frees the interpreter
     /// again, such as the end of a call that an alias makes into it.
     ending: bool = false,

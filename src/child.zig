@@ -809,9 +809,10 @@ fn dropAliases(at: *Interp, gone: *const Interp) void {
     }
 }
 
-/// True when code of the interpreter or of a descendant is running.
+/// True when code of the interpreter or of a descendant is running, also
+/// of a deleted one, which is no longer in `children`.
 fn busy(x: *const Interp) bool {
-    if (x.active != 0) return true;
+    if (x.active != 0 or x.leaving != 0) return true;
     var kids = x.children.valueIterator();
     while (kids.next()) |c| {
         if (busy(c.*.it)) return true;
@@ -853,18 +854,22 @@ fn release(x: *Interp) void {
     owner.heap.backing.destroy(x);
 }
 
-/// Frees the topmost deleted interpreter above `x` when nothing in it
-/// runs. A delete from inside a running interpreter ends here.
+/// Frees `x` and the interpreters above it that were deleted while they
+/// ran, once nothing runs in them. A delete from inside a running
+/// interpreter ends here. The lower one goes first: it still uses its
+/// parent, which waits for it (`Interp.leaving`).
 fn reap(x: *Interp) void {
-    var top: ?*Interp = null;
     var cur: ?*Interp = x;
-    while (cur) |c| : (cur = c.parent) {
-        if (c.doomed) top = c;
-    }
-    if (top) |t| {
+    while (cur) |c| {
         // The embedder frees a root, and `deinit` has no second start.
-        if (t.parent == null or t.ending) return;
-        if (!busy(t)) release(t);
+        const up = c.parent orelse return;
+        if (c.ending) return;
+        if (c.cut) {
+            if (busy(c)) return;
+            release(c);
+            up.leaving -= 1;
+        }
+        cur = up;
     }
 }
 
@@ -913,6 +918,8 @@ fn destroyOnly(it: *Interp, name: []const u8) void {
     if (busy(child)) {
         // The script that runs in it stops at its next command, as in
         // Tcl, where each eval in a deleted interpreter fails.
+        child.cut = true;
+        it.leaving += 1;
         doom(child);
         return;
     }

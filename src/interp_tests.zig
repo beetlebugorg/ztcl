@@ -234,6 +234,43 @@ test "a child that starts below a deleted interpreter runs, as in Tcl" {
     )));
 }
 
+test "interpreters that a script deletes while they run are freed, the lower one first" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval(
+        \\proc round {run goes} {
+        \\    interp create a; interp create {a b}; interp create {a b c}
+        \\    foreach p {a {a b} {a b c}} {interp alias $p hit {} hit $goes; interp eval $p {set d [string repeat x 20000]}}
+        \\    catch $run m
+        \\    catch {interp delete a}
+        \\    set m
+        \\}
+        \\proc hit {goes} {foreach g $goes {interp delete $g}}
+    );
+    const runs = [_][]const u8{
+        "interp eval a {interp eval b {interp eval c {hit; set z 1}}}",
+        "interp eval {a b c} {hit; set z 1}",
+        "interp eval {a b} {interp eval c {hit; set z 1}}",
+        "interp eval a {interp eval {b c} {hit; set z 1}}",
+        "interp eval a {interp eval b {hit; set z 1}}",
+        "interp eval {a b} {hit; set z 1}",
+    };
+    const goes = [_][]const u8{ "a", "{a b}", "{a b c}", "{a b} a", "{a b c} a", "{a b c} {a b}", "{a b c} {a b} a" };
+    var most: usize = 0;
+    for (0..12) |n| {
+        for (runs) |r| for (goes) |g| {
+            var buf: [200]u8 = undefined;
+            _ = try it.eval(try std.fmt.bufPrint(&buf, "round {{{s}}} {{{s}}}", .{ r, g }));
+            try std.testing.expectEqual(0, it.kids.items.len);
+            try std.testing.expectEqual(0, it.leaving);
+        };
+        it.collect();
+        if (n < 4) most = @max(most, it.memUsed()) else try std.testing.expect(it.memUsed() <= most + 100_000);
+    }
+}
+
 test "cancels from another thread while children start, end, and go" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
