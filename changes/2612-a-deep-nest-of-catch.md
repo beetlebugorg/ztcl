@@ -1,0 +1,1 @@
+- **A nest of 1,000 `catch` bodies runs on Windows** (#2612). Each level of `catch` uses less of the native stack, so compile-13.2 of the Tcl 9.1 suite passes there.
