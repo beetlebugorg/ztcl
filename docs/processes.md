@@ -36,7 +36,7 @@ The embedder sets `Interp.hosts.exec`. The `ztcl` program has a flag for each fi
 
 | Field | Runner | Meaning |
 |---|---|---|
-| `allow` | `--exec-allow a,b` | The programs that a script can run. An entry with no path separator is a bare name: the word of the script must be that name, and the program is the first match in the `PATH`. Another entry is a full host path, and it matches each word that resolves to the same file. Null (no flag) allows each host program. |
+| `allow` | `--exec-allow a,b` | The programs that a script can run. An entry with no path separator is a bare name: the word of the script must be that name, and the program is the first match in the `PATH`. On Windows the system folder and the Windows folder come before the `PATH`, so a bare `bash` is the `bash.exe` of WSL there. Another entry is a full host path, and it matches each word that resolves to the same file. Null (no flag) allows each host program. |
 | `allow_root` | `--exec-allow-root /a,/b` | The files below the root folder that a script can run, by their path in the root. A script with `file` can write these files, so each entry lets the script run its own code. |
 | `timeout_ms` | `--exec-timeout MS` | The longest run time of a pipeline. At the end of it, each process of the tree of the pipeline ends. 0 is no limit. |
 | `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the `ztcl` program gives the environment of the user (`Interp.hosts.env`). |
@@ -130,7 +130,7 @@ With no channel, gives the id of this process. With the channel of a pipeline, g
 Before any process starts, the first word of each program becomes one full host path, and the checks run on that path:
 
 - A word with a path separator must be a full path. It names a host file. A file below the root folder runs only through `allow_root`.
-- A bare name goes through the `PATH` of `hosts.exec.env`. The search skips an empty or relative entry of that `PATH`, which would depend on the working folder, and looks only in its full entries.
+- A bare name goes through the `PATH` of `hosts.exec.env`. On Windows the system folder and the Windows folder come first, then the `PATH`, as in Tcl. The search skips an empty or relative entry of that `PATH`, as it depends on the working folder, and looks only in its full entries.
 - Links, `.`, and `..` of the path are resolved, the allowlist compares the resolved path, and the child runs only that path. The child does no search of its own.
 
 The details for each system follow.

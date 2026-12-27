@@ -14,9 +14,11 @@
 //! the background.
 //!
 //! `resolve` gives each program one full host path before any process
-//! starts. A bare name goes through each folder of the `PATH` of
-//! `exec_host.env` (or the system folder) with each extension of its
-//! `PATHEXT` (or `.COM;.EXE`), and each folder must be a full path. The
+//! starts. A bare name goes through the system folder, the Windows
+//! folder, and each folder of the `PATH` of `exec_host.env`, in this
+//! order as in Tcl, with each extension of its `PATHEXT` (or
+//! `.COM;.EXE`), and each folder must be a full path. Tcl looks in the
+//! working folder first, and ztcl does not. The
 //! path of an open of the file comes from `GetFinalPathNameByHandleW`,
 //! so links and junctions are resolved. The allowlist compares that
 //! path with no regard to case, and the child runs only that path. A
@@ -278,8 +280,13 @@ fn lastErrno() sys.Errno {
 
 const denied = common.denied;
 
+/// The error of a program that does not run. The path of the program has
+/// the separators of Windows, as in Tcl: `exec C:/a/x.exe` gives
+/// `couldn't execute "C:\a\x.exe"` (exec-win-2.1 and 3.1 of exec.test).
 pub fn cannotRun(it: *Interp, word: []const u8, e: sys.Errno) Error {
-    return posix(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't execute \"{s}\": ", .{word}));
+    const native = try it.alloc().dupe(u8, word);
+    std.mem.replaceScalar(u8, native, '/', '\\');
+    return posix(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't execute \"{s}\": ", .{native}));
 }
 
 const One = struct {
@@ -594,7 +601,8 @@ fn envOf(env: []const [:0]const u8, name: []const u8) ?[]const u8 {
 
 /// The one full host path that a program word runs. A word with `/`,
 /// `\`, or `:` is a host path, or a file of `allow_root`. A bare name
-/// goes through the `PATH` of the embedder.
+/// goes through the system folder, the Windows folder, and then the
+/// `PATH` of the embedder.
 pub fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
     return (try find(it, word)).run;
 }
@@ -620,9 +628,20 @@ pub fn find(it: *Interp, word: []const u8) Error!Found {
         std.mem.replaceScalar(u8, shown, '/', '\\');
         return .{ .run = try checked(it, word, p), .shown = shown };
     }
+    // The folders of Windows come before PATH, as in Tcl: the system
+    // folder, then the Windows folder (exec-win-6.3, 7.1 and 7.3 of
+    // exec.test). Tcl looks in the working folder first; ztcl does not.
     var sysdir: [261]u16 = undefined;
+    var windir: [261]u16 = undefined;
     const sn = GetSystemDirectoryW(&sysdir, sysdir.len);
-    const path = envValue(it, "PATH") orelse (std.unicode.wtf16LeToWtf8Alloc(a, sysdir[0..@min(sn, sysdir.len)]) catch return error.OutOfMemory);
+    const wn = GetSystemWindowsDirectoryW(&windir, windir.len);
+    var first: std.ArrayList(u8) = .empty;
+    for ([_][]const u16{ sysdir[0..if (sn < sysdir.len) sn else 0], windir[0..if (wn < windir.len) wn else 0] }) |d| {
+        if (d.len == 0) continue;
+        try first.appendSlice(a, std.unicode.wtf16LeToWtf8Alloc(a, d) catch return error.OutOfMemory);
+        try first.append(a, ';');
+    }
+    const path = try std.mem.concat(a, u8, &.{ first.items, envValue(it, "PATH") orelse "" });
     const exts_text = envValue(it, "PATHEXT") orelse ".COM;.EXE";
     var exts: std.ArrayList([]const u8) = .empty;
     // A name with an extension of the list runs as it is first.
