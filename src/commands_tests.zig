@@ -761,3 +761,15 @@ test "a command that a trace of its rename deletes is gone under its old name to
         "hi 1 {invalid command name \"old\"} 1 {invalid command name \"old\"} {} {}",
     }});
 }
+
+test "a proc made in the trace of a rename takes the new name, and the old name goes" {
+    try expectAs(.v8_6, "", &.{.{
+        \\proc old {} {return hi}
+        \\proc tr {o n op} {proc nu {} {return new}}
+        \\trace add command old rename tr
+        \\rename old nu
+        \\list [catch old m] $m [catch nu m] $m [info commands old]
+        ,
+        "1 {invalid command name \"old\"} 0 new {}",
+    }});
+}
