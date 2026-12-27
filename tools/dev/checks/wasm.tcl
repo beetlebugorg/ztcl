@@ -31,6 +31,10 @@ foreach {name limit about command} {
         {node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     wasm-web 600 "web/ztcl.mjs and the Node.js example."
         {node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm}
+    wasm-recursion 600 "An endless recursion gives an error of Tcl, and no RangeError."
+        {node tests/web/wasm-recursion.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
+    wasm-mem 600 "The memory of the library stays flat, and a big script keeps its result."
+        {node tests/web/wasm-mem.mjs zig-out/lib/ztcl.wasm}
     wasm-tensor 600 "ztcl::tensor in each wasm library has the bits of the native runner."
         {node tests/web/wasm-tensor.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm zig-out/lib/ztcl-shell.wasm}
     wasm-shell 600 "The shell of the site, through web/ztcl-shell.mjs."

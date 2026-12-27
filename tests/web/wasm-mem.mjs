@@ -75,6 +75,14 @@ async function runAll(bytes, scripts, stress) {
     const b = await evals(40);
     const flat = b.bytes <= a.bytes * 3;
     rows.push({ name: "hosteval", n: 40, a: a.bytes, b: b.bytes, ok: flat && a.rc === 0 && b.rc === 0, note: flat ? "flat" : "GROWS" });
+    // The collection after an eval that used much memory keeps the result.
+    const list = "for {set i 0} {$i < 300000} {incr i} {lappend big $i-item}; ";
+    for (const cmd of ["string repeat ab 30", "binary format a40 hello", "error [string repeat e 60]", "list a [string repeat b 60]"]) {
+      const want = await once(cmd, 0, 0);
+      const got = await once(list + cmd, 0, 0);
+      const same = got.result === want.result && got.rc === want.rc && got.bytes > 4 << 20;
+      rows.push({ name: `result: ${cmd}`, n: 0, ok: same, note: same ? "" : `differs: ${JSON.stringify(got.result.slice(0, 40))}` });
+    }
   }
   return rows;
 }
@@ -151,9 +159,10 @@ while (argv.length) {
 // WebAssembly has no coroutines, so the `coro` script does not apply.
 if (!names.length) names.push("lset", "pass", "lassign", "switch", "method", "b64enc", "b64dec", "append", "list", "dict", "proc");
 const here = path.dirname(fileURLToPath(import.meta.url));
+// A b64 script reaches its largest size only after about 1000 passes.
 const scripts = names.map((name) => ({
   name,
-  n: name.startsWith("b64") ? 300 : name === "append" ? 1500000 : 300000,
+  n: name.startsWith("b64") ? 1000 : name === "append" ? 1500000 : 300000,
   text: fs.readFileSync(path.join(here, "..", "mem", `${name}.tcl`), "utf8"),
 }));
 const bytes = fs.readFileSync(wasm);
