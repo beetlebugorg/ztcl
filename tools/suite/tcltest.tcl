@@ -430,7 +430,14 @@ proc tcltest::cleanupTests {args} {
     puts "pass $tt_pass fail $tt_fail skip $tt_skip"
 }
 proc tcltest::loadTestedCommands {args} {}
-proc tcltest::configure {args} {}
+# A query of one folder gives the folder of the run, as tcltest gives
+# its option: winFCmd.test builds its long paths on
+# [tcltest::configure -tmpdir] (#2612).
+proc tcltest::configure {args} {
+    if {[llength $args] == 1 && [lindex $args 0] in {-tmpdir -testdir -workingdir}} {
+        return $::tcltest::tt_dir
+    }
+}
 # The accessors of the options of tcltest, for tcltest.test. They keep
 # their value in a variable of the namespace, as tcltest does. The real
 # package runs in the child interpreters of that file.
