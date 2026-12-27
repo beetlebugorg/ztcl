@@ -89,7 +89,9 @@ foreach {bin has} {hello 0 web 1} {
 }
 put gone.tcl {foreach p {http safe opt} {catch {package require $p} e; puts $e}}
 run::go $ztcl build --strip --allow package --drop-module http,cookiejar,safe,opt -o gone gone.tcl
-check "a package with no feature" "can't find package http\ncan't find package safe\ncan't find package opt" [lindex [run::go $tmp/gone] 1]
+check "a package with no feature" [join [lmap p {http safe opt} {
+    string cat "package \"$p\" is not in this build: the build left out the feature $p (rebuild with --keep $p)"
+}] \n] [lindex [run::go $tmp/gone] 1]
 
 # A package keeps the packages that it requires: browser needs cdp, and cdp
 # needs websocket.
