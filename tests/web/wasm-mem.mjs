@@ -75,6 +75,14 @@ async function runAll(bytes, scripts, stress) {
     const b = await evals(40);
     const flat = b.bytes <= a.bytes * 3;
     rows.push({ name: "hosteval", n: 40, a: a.bytes, b: b.bytes, ok: flat && a.rc === 0 && b.rc === 0, note: flat ? "flat" : "GROWS" });
+    // The collection after an eval that used much memory keeps the result.
+    const list = "for {set i 0} {$i < 300000} {incr i} {lappend big $i-item}; ";
+    for (const cmd of ["string repeat ab 30", "binary format a40 hello", "error [string repeat e 60]", "list a [string repeat b 60]"]) {
+      const want = await once(cmd, 0, 0);
+      const got = await once(list + cmd, 0, 0);
+      const same = got.result === want.result && got.rc === want.rc && got.bytes > 4 << 20;
+      rows.push({ name: `result: ${cmd}`, n: 0, ok: same, note: same ? "" : `differs: ${JSON.stringify(got.result.slice(0, 40))}` });
+    }
   }
   return rows;
 }

@@ -393,6 +393,15 @@ export fn ztcl_set_tcl_version(h: *Handle, ptr: [*]const u8, len: usize) i32 {
 /// after it.
 const eval_collect_bytes = 4 << 20;
 
+/// Runs a collection that keeps the result, as the host reads its bytes
+/// after the call. With no memory for the root there is no collection.
+fn collectKeep(h: *Handle) void {
+    const root = std.mem.asBytes(&h.result);
+    h.it.addRoot(root) catch return;
+    defer h.it.removeRoot(root);
+    h.it.collect();
+}
+
 /// Runs a script. Returns 0 on success and 1 on an error. The result
 /// or the error message stays valid until the next call.
 export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) i32 {
@@ -402,7 +411,7 @@ export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) i32 {
     // eval of a big script grew it (ztcl#2409). A collection after an
     // eval that grew the heap by 4 MiB frees the parse.
     const before = h.it.counter.used;
-    defer if (h.it.counter.used -| before >= eval_collect_bytes) h.it.collect();
+    defer if (h.it.counter.used -| before >= eval_collect_bytes) collectKeep(h);
     h.entries += 1;
     h.nativeRoom();
     defer {
