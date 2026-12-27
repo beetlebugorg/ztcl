@@ -1627,7 +1627,11 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
             if (l.len == 0) return x.dupe(u8, r);
             // On Windows `c:` and a name is `c:name`, from the current
             // folder of the drive. Elsewhere `a:` is a name of a folder.
-            if (l[l.len - 1] == '/' or (builtin.os.tag == .windows and l.len == 2 and l[1] == ':' and std.ascii.isAlphabetic(l[0]))) return std.mem.concat(x, u8, &.{ l, r });
+            // On Windows a folder that ends in `\` gets no `/` more:
+            // `glob -dir {C:\} WINDOWS` gives `C:\WINDOWS`, as in Tcl
+            // (filename-16.18.2, Tcl bug e860418c2d).
+            const win = builtin.os.tag == .windows;
+            if (l[l.len - 1] == '/' or (win and l[l.len - 1] == '\\') or (win and l.len == 2 and l[1] == ':' and std.ascii.isAlphabetic(l[0]))) return std.mem.concat(x, u8, &.{ l, r });
             return std.mem.concat(x, u8, &.{ l, "/", r });
         }
     }.f;
