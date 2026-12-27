@@ -73,6 +73,8 @@ const Cond = x64.Cond;
 /// executable region for x86-64. On x86-64 macOS it makes none, so the
 /// wasm engine interprets there.
 pub const supported = builtin.cpu.arch == .x86_64 and (builtin.os.tag == .linux or builtin.os.tag == .windows);
+/// The code asks the store for more compute units when its count is used.
+pub const asks_for_units = supported;
 const off = rt.off;
 const T = rt.T;
 const Code = rt.Code;
@@ -138,6 +140,11 @@ const Compiler = struct {
     func_labels: []Label,
     trap_labels: [16]Label = undefined,
     trap_rax: Label = undefined,
+    /// The code that asks the store for more compute units (`stubs`).
+    more: Label = undefined,
+    /// One for each `tick`: where it jumps with no unit left, and where the
+    /// function goes on with new units.
+    ticks: std.ArrayList(struct { ask: Label, back: Label }) = .empty,
     /// No bounds checks: the code runs on a memory with guard pages.
     guarded: bool = false,
     exit: Label = undefined,
@@ -545,9 +552,13 @@ const Compiler = struct {
     }
 
     fn tick(k: *Compiler) !void {
+        const ask = try k.s.newLabel();
+        const back = try k.s.newLabel();
+        try k.ticks.append(k.a, .{ .ask = ask, .back = back });
         k.fuse = true;
         try k.alu(.sub, true, R14, .{ .imm = 1 });
-        try k.jcc(.b, k.trap_labels[T.compute]);
+        try k.jcc(.b, ask);
+        k.s.bind(back);
     }
 
     // ---- Functions ----
@@ -1415,6 +1426,33 @@ const Compiler = struct {
             try k.movImm(RAX, code);
             try s.jmp(k.trap_rax);
         }
+        // No unit is left: each `tick` asks the store for more through
+        // `more`, and goes on when it got some.
+        for (k.ticks.items) |t| {
+            s.bind(t.ask);
+            try s.callL(k.more);
+            try s.jmp(t.back);
+        }
+        // A tick is in the middle of the code of a function, so this code
+        // keeps each register that a call can change. The 9 registers and
+        // the return address are 80 bytes, so the stack is aligned.
+        s.bind(k.more);
+        const kept = [_]u4{ RAX, RCX, RDX, RSI, RDI, 8, 9, 10, R11 };
+        for (kept) |r| try s.push(@fromBackingInt(@intCast(r)));
+        try k.lea(RSP, .{ .base = RSP, .disp = -256 });
+        for (0..16) |x| try k.enc(0xF3, false, &.{ 0x0F, 0x7F }, @intCast(x), .{ .m = .{ .base = RSP, .disp = @intCast(16 * x) } }, false, &.{});
+        try k.movRR(true, RDI, RBX);
+        try s.movRI64(.rax, @intFromPtr(&rt.hMore));
+        try s.callR(.rax);
+        try k.movRR(true, R14, RAX);
+        for (0..16) |x| try k.enc(0xF3, false, &.{ 0x0F, 0x6F }, @intCast(x), .{ .m = .{ .base = RSP, .disp = @intCast(16 * x) } }, false, &.{});
+        try k.lea(RSP, .{ .base = RSP, .disp = 256 });
+        for (0..kept.len) |i| try s.pop(@fromBackingInt(@intCast(kept[kept.len - 1 - i])));
+        // The unit of the tick that asked. With no new units the count
+        // wraps below zero again, and the trap makes it zero.
+        try k.alu(.sub, true, R14, .{ .imm = 1 });
+        try k.jcc(.b, k.trap_labels[T.compute]);
+        try s.ret();
         s.bind(k.trap_rax);
         try k.saveUnits(RCX);
         try k.load(true, RSP, ctxM(off.saved_rsp));
@@ -1481,6 +1519,7 @@ fn assemble(a: std.mem.Allocator, m: *const mod.Module, s0: Asm, total: usize) !
     for (k.func_labels) |*l| l.* = try k.s.newLabel();
     for (&k.trap_labels) |*l| l.* = try k.s.newLabel();
     k.trap_rax = try k.s.newLabel();
+    k.more = try k.s.newLabel();
     k.exit = try k.s.newLabel();
     const s = &k.s;
     // The entry: entry(ctx, code).

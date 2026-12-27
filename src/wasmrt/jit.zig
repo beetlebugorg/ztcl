@@ -14,6 +14,9 @@ const rt = @import("jit_rt.zig");
 const backend = if (builtin.cpu.arch == .aarch64) @import("jit_a64.zig") else @import("jit_x64.zig");
 
 pub const supported = backend.supported;
+/// True when the code of the backend asks the store for more compute units
+/// (`Store.more_units`) when its count is used.
+pub const asks_for_units = backend.asks_for_units;
 pub const Code = rt.Code;
 pub const compile = backend.compile;
 pub const run = rt.run;

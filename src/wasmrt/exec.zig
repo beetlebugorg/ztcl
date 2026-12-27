@@ -71,6 +71,9 @@ pub const Trap = error{
     MemoryLimit,
     StackExhausted,
     ComputeLimit,
+    /// A call into the store from `MoreUnits.give`, while a function waits
+    /// for its units.
+    AskingForUnits,
     InstanceDeleted,
     /// A WASI program called `proc_exit`; `Store.exit_code` has the code.
     Exit,
@@ -114,6 +117,7 @@ pub fn trapText(e: anyerror) []const u8 {
         error.MemoryLimit => "memory limit exceeded",
         error.StackExhausted => "call stack exhausted",
         error.ComputeLimit => "compute limit reached",
+        error.AskingForUnits => "a call into the engine while a function waits for its compute units",
         error.InstanceDeleted => "the instance of the function is deleted",
         error.Exit => "exit",
         error.Exception => "uncaught exception",
@@ -276,12 +280,22 @@ pub const GrowHook = struct {
     charge: ?*const fn (ctx: ?*anyopaque, len: usize, add: bool) bool = null,
 };
 
+/// For the tests: how often the code of the JIT asked for compute units.
+pub const jit_test = struct {
+    pub threadlocal var asks: usize = 0;
+};
+
 /// Gives a call that runs its compute units in parts. So a program looks from
 /// time to time if the call may go on, also when a loop calls nothing.
 pub const MoreUnits = struct {
     ctx: ?*anyopaque,
     /// The next units, or 0 to end the call with `error.ComputeLimit`.
     give: *const fn (ctx: ?*anyopaque) u64,
+    /// False when `give` has no units to give now. A call then runs in the
+    /// JIT also on a processor where the JIT cannot ask (`jit.asks_for_units`
+    /// is false), and stops when the units are used. Null: `give` can always
+    /// have units.
+    active: ?*const fn (ctx: ?*anyopaque) bool = null,
 };
 
 pub const Store = struct {
@@ -294,9 +308,14 @@ pub const Store = struct {
     /// The compute units left.
     units: *u64,
     own_units: u64 = std.math.maxInt(u64),
-    /// Asked for more compute units when none are left. Only the interpreter
-    /// asks, so a store with it does not use the JIT.
+    /// Asked for more compute units when none are left. The interpreter
+    /// asks, and the JIT of x86-64 and of arm64. A call does not use the
+    /// JIT while `asksForUnits` is true.
     more_units: ?MoreUnits = null,
+    /// True while `more_units.give` runs. A function of the store stands at
+    /// a place where it expects no change of the store, so `invoke` and
+    /// `instantiate` fail with `error.AskingForUnits`.
+    asking: bool = false,
     grow_hook: ?GrowHook = null,
     exit_code: u32 = 0,
     /// The structs and arrays of the GC types (`gc.zig`).
@@ -499,9 +518,32 @@ pub const Store = struct {
         s.units.* -= 1;
     }
 
+    /// True when a call has to ask for units while it runs and the JIT
+    /// cannot do that: such a call runs in the interpreter.
+    fn asksForUnits(s: *const Store) bool {
+        const h = s.more_units orelse return false;
+        // A hook with no `active` can stop a call from another thread. It
+        // makes the count of the store zero, and the code of the JIT has its
+        // count in a register.
+        const on = h.active orelse return true;
+        if (jit.asks_for_units) return false;
+        return on(h.ctx);
+    }
+
+    /// For the code of the JIT, when its count is used: the new count, or 0
+    /// when the call has to stop.
+    pub fn askUnits(s: *Store) u64 {
+        jit_test.asks += 1;
+        s.units.* = 0;
+        s.moreUnits() catch return 0;
+        return s.units.*;
+    }
+
     fn moreUnits(s: *Store) Trap!void {
         @branchHint(.cold);
         const h = s.more_units orelse return error.ComputeLimit;
+        s.asking = true;
+        defer s.asking = false;
         s.units.* = h.give(h.ctx);
         if (s.units.* == 0) return error.ComputeLimit;
     }
@@ -610,6 +652,7 @@ pub const Store = struct {
     }
 
     pub fn instantiate(s: *Store, m: *const Module, imports: []const Extern) (LinkError || Error)!*Instance {
+        if (s.asking) return error.AskingForUnits;
         try s.checkImports(m, imports);
         const a = s.gpa;
         try s.instances.ensureUnusedCapacity(a, 1);
@@ -897,6 +940,7 @@ pub const Store = struct {
 
     /// Calls the function at `addr` with `args`, and writes `results`.
     pub fn invoke(s: *Store, addr: u32, args: []const u64, results: []u64) Error!void {
+        if (s.asking) return error.AskingForUnits;
         const f = &s.funcs.items[addr];
         std.debug.assert(args.len == mod.slots(f.type.params) and results.len == mod.slots(f.type.results));
         switch (f.kind) {
@@ -1334,7 +1378,7 @@ fn run(s: *Store, addr: u32) Error!void {
         const fi = &s.funcs.items[addr];
         const w = fi.kind.wasm;
         if (w.inst.dead) return error.InstanceDeleted;
-        if (jit.supported and s.jit_on and s.more_units == null) {
+        if (jit.supported and s.jit_on and !s.asksForUnits()) {
             if (try jitCode(w.inst.module)) |c| if (jit.fits(c, w.inst)) {
                 const idx = (@intFromPtr(w.func) - @intFromPtr(w.inst.module.funcs.ptr)) / @sizeOf(mod.Func);
                 return jit.run(s, c, w.inst, idx);

@@ -134,7 +134,52 @@ pub const State = struct {
     /// The record of the call of `ztcl::wasm call` that runs, for the
     /// count of its traps.
     cur: ?*Rec = null,
+    /// For a call with `-limit` under a limit of `interp limit`: the count
+    /// of units left (`compute_limit + lim_hold`) at which the call stops.
+    floor: ?u64 = null,
+    /// The call stopped at `floor`.
+    at_floor: bool = false,
+    /// The error of the limit of `interp limit` that stopped the call.
+    limit_err: ?Error = null,
 };
+
+/// A limit of `interp limit` holds units back (`lim_hold`), and gives them
+/// out in parts. The engine then asks here for the next part when its units
+/// are used, as each Tcl command does with `limitOut`. Without that, a
+/// module under a time limit stopped with "compute limit reached" when the
+/// first part was used, long before the time.
+fn unitsHeld(ctx: ?*anyopaque) bool {
+    const it: *Interp = @ptrCast(@alignCast(ctx.?));
+    return it.lim_hold != 0;
+}
+
+/// The next part of the units, or 0 when a limit stops the call.
+fn moreUnits(ctx: ?*anyopaque) u64 {
+    const it: *Interp = @ptrCast(@alignCast(ctx.?));
+    const st: *State = @ptrCast(@alignCast(it.wasm_state.?));
+    if (it.lim_hold == 0) return 0;
+    if (st.floor) |fl| if (it.compute_limit + it.lim_hold <= fl) {
+        st.at_floor = true;
+        return 0;
+    };
+    it.limitOut() catch |e| {
+        st.limit_err = e;
+        return 0;
+    };
+    holdBelowFloor(it, st);
+    return it.compute_limit;
+}
+
+/// Holds back the units of the current part that are below the floor of
+/// `-limit`, so that the engine stops there and asks.
+fn holdBelowFloor(it: *Interp, st: *State) void {
+    const fl = st.floor orelse return;
+    const allowed = (it.compute_limit + it.lim_hold) -| fl;
+    if (it.compute_limit > allowed) {
+        it.lim_hold += it.compute_limit - allowed;
+        it.compute_limit = allowed;
+    }
+}
 
 fn fits(ctx: ?*anyopaque, more_bytes: usize) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
@@ -159,6 +204,7 @@ fn state(it: *Interp) Error!*State {
     const s = try gpa.create(State);
     s.* = .{ .store = exec.Store.init(gpa) };
     s.store.units = &it.compute_limit;
+    s.store.more_units = .{ .ctx = it, .give = moreUnits, .active = unitsHeld };
     s.store.grow_hook = .{ .ctx = it, .fits = fits, .room = room, .charge = charge };
     it.wasm_state = s;
     return s;
@@ -216,6 +262,13 @@ fn eql(a: []const u8, b: []const u8) bool {
 fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(usage);
     const sub = try it.str(argv[1]);
+    // The callback of a limit runs while a function of the engine waits for
+    // its units. The function expects no change of the store there: no new
+    // instance, no delete, and no other call.
+    if (it.wasm_state) |p| {
+        const st: *State = @ptrCast(@alignCast(p));
+        if (st.store.asking) return it.failCode("ZTCL WASM BUSY", "ztcl::wasm {s}: a module of this interpreter runs and waits for the callback of a limit", .{sub});
+    }
     if (eql(sub, "load")) return cmdLoad(it, argv);
     if (eql(sub, "new")) return cmdNew(it, argv);
     if (eql(sub, "instantiate")) return cmdInstantiate(it, argv);
@@ -455,7 +508,16 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
         // A struct or an array of the GC types passed the memory limit.
         error.MemoryLimit => return it.memError(),
         error.ComputeLimit => {
-            if (!capped) return it.limitFail();
+            if (st.limit_err) |err| {
+                st.limit_err = null;
+                st.at_floor = false;
+                return err;
+            }
+            // The floor of a `-limit` of an outer call stops an inner call
+            // too: the error is the one of that limit.
+            const at_floor = st.at_floor;
+            st.at_floor = false;
+            if (!capped and !at_floor) return it.limitFail();
             return it.failCode("ZTCL WASM LIMIT", "wasm trap: compute limit reached", .{});
         },
         else => {
@@ -470,6 +532,20 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
 /// left caps the call: the call then stops with a catchable error, and
 /// the units of the call leave the limit of the interpreter.
 fn withLimit(comptime T: type, it: *Interp, st: *State, limit: ?u64, ctx: anytype, comptime f: anytype) Error!T {
+    // Under a limit of `interp limit`, `compute_limit` is only the part of
+    // the units that the limit gave out. The cap of `-limit` is then a floor
+    // of the count of all units left, and the engine asks for each part.
+    if (it.lim_hold != 0) {
+        const outer = st.floor;
+        defer st.floor = outer;
+        const left = it.compute_limit + it.lim_hold;
+        const capped = if (limit) |n| n < left -| (outer orelse 0) else false;
+        if (capped) {
+            st.floor = left - limit.?;
+            holdBelowFloor(it, st);
+        }
+        return f(ctx) catch |e| return engineError(it, st, e, capped);
+    }
     const saved = it.compute_limit;
     const capped = if (limit) |n| n < saved else false;
     if (capped) it.compute_limit = limit.?;
@@ -487,6 +563,9 @@ fn hostCall(ctx: ?*anyopaque, s: *exec.Store, args: []const u64, results: []u64)
     const h: *TclHost = @ptrCast(@alignCast(ctx.?));
     h.rec.host_calls += 1;
     const it = h.it;
+    // The Tcl code can take a new part of the units, with those below the
+    // floor of `-limit`: they are held back again.
+    defer holdBelowFloor(it, h.st);
     return hostRun(it, h, h.type, args, results) catch |e| {
         if (e == error.OutOfMemory) return error.OutOfMemory;
         h.st.pending = e;
