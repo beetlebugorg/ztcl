@@ -230,15 +230,19 @@ test "caphint: one command of each capability that has commands" {
     try base.init(gpa);
     try base.deny(@backingInt(tcl.interp.Capability.clock));
     defer base.deinit();
-    var covered: usize = 0;
-    inline for (@typeInfo(Capability).@"enum".field_names, @typeInfo(Capability).@"enum".field_values) |n, v| {
+    // The commands that each capability adds to it, in the order of their
+    // names, and the capabilities that add each command. `capabilitiesOf`
+    // starts one interpreter for each capability, so the test calls it only
+    // for the command that it takes, and not for each command.
+    const fields = @typeInfo(Capability).@"enum";
+    var added: [fields.field_names.len][]const []const u8 = undefined;
+    var owners: std.StringHashMap(u64) = .init(a);
+    inline for (fields.field_values, &added) |v, *names| {
         var it: tcl.Interp = undefined;
         try it.init(gpa);
         defer it.deinit();
         try it.deny(@backingInt(Capability.clock));
         try it.allow(v);
-        // The first command that this capability adds and that no other
-        // capability adds.
         // The commands of each namespace.
         const r = try it.eval(
             \\apply {{} {
@@ -252,16 +256,24 @@ test "caphint: one command of each capability that has commands" {
             \\  lsort $l
             \\}}
         );
-        const all = try it.list(r);
-        var found: ?[]const u8 = null;
-        for (all) |c| {
+        var list: std.ArrayList([]const u8) = .empty;
+        for (try it.list(r)) |c| {
             const full = try it.str(c);
             const name = try a.dupe(u8, if (std.mem.startsWith(u8, full, "::")) full[2..] else full);
             if (base.findCommand(name) != null) continue;
-            if (capabilitiesOf(gpa, name) != v) continue;
-            found = name;
-            break;
+            try list.append(a, name);
+            const e = try owners.getOrPutValue(name, 0);
+            e.value_ptr.* |= v;
         }
+        names.* = list.items;
+    }
+    var covered: usize = 0;
+    inline for (fields.field_names, fields.field_values, added) |n, v, names| {
+        // The first command that this capability adds and that no other
+        // capability adds.
+        const found: ?[]const u8 = for (names) |name| {
+            if (owners.get(name).? == v) break name;
+        } else null;
         if (found) |name| {
             const msg = try std.fmt.allocPrint(a, "invalid command name \"{s}\"", .{name});
             const line = (try hint(a, gpa, msg, .script)).?;

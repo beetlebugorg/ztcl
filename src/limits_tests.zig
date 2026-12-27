@@ -8,6 +8,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const tcl = @import("ztcl.zig");
 const testkit = @import("testkit.zig");
 const modules = @import("modules.zig");
@@ -85,6 +86,8 @@ test "the memory limit stops a script, and reset frees the script data" {
 const MoveAlloc = struct {
     child: std.mem.Allocator,
     in_place: bool,
+    /// The count of the blocks that grew in place.
+    grown: usize = 0,
 
     fn allocator(m: *MoveAlloc) std.mem.Allocator {
         return .{ .ptr = m, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
@@ -96,12 +99,16 @@ const MoveAlloc = struct {
     fn resize(ctx: *anyopaque, mem: []u8, a: std.mem.Alignment, n: usize, ra: usize) bool {
         const m: *MoveAlloc = @ptrCast(@alignCast(ctx));
         if (n > mem.len and !m.in_place) return false;
-        return m.child.rawResize(mem, a, n, ra);
+        if (!m.child.rawResize(mem, a, n, ra)) return false;
+        if (n > mem.len) m.grown += 1;
+        return true;
     }
     fn remap(ctx: *anyopaque, mem: []u8, a: std.mem.Alignment, n: usize, ra: usize) ?[*]u8 {
         const m: *MoveAlloc = @ptrCast(@alignCast(ctx));
         if (n > mem.len and !m.in_place) return null;
-        return m.child.rawRemap(mem, a, n, ra);
+        const p = m.child.rawRemap(mem, a, n, ra) orelse return null;
+        if (n > mem.len) m.grown += 1;
+        return p;
     }
     fn free(ctx: *anyopaque, mem: []u8, a: std.mem.Alignment, ra: usize) void {
         const m: *MoveAlloc = @ptrCast(@alignCast(ctx));
@@ -109,29 +116,46 @@ const MoveAlloc = struct {
     }
 };
 
-/// The compute units, the memory count, and the peak of one run at the
-/// memory limit `limit`, with the collector off.
-fn moveRun(in_place: bool, limit: usize) ![3]usize {
+/// The compute units, the memory count, and the peak of one run of
+/// `script` at the memory limit `limit`, with the collector off. `grown`
+/// gets the count of the growths in place.
+fn moveRun(in_place: bool, limit: usize, script: []const u8, grown: *usize) ![3]usize {
     // On Linux, `page_allocator` grows a block with `mremap`.
     var m: MoveAlloc = .{ .child = std.heap.page_allocator, .in_place = in_place };
+    defer grown.* += m.grown;
     var it: tcl.Interp = undefined;
     try it.init(m.allocator());
     defer it.deinit();
     it.gc.on = false;
     it.mem_limit = limit;
     it.compute_limit = 1_000_000;
-    _ = it.eval("set n 1000; while 1 {set l [split [string repeat \"ab\\n\" $n] \\n]; incr n 1000}") catch {};
+    _ = it.eval(script) catch {};
     return .{ 1_000_000 - @as(usize, @intCast(it.compute_limit)), it.memUsed(), it.counter.mem_peak };
 }
 
 test "the memory limit stops a script at the same point when the allocator grows a block in place or copies it" {
     // The JIT regions change the free addresses of the child allocator,
-    // and so the growths that it does in place.
-    var limit: usize = 200_000;
-    while (limit < 1_000_000) : (limit += 997) {
-        const a = try moveRun(true, limit);
-        const b = try moveRun(false, limit);
-        try std.testing.expectEqual(a, b);
+    // and so the growths that it does in place. The dict is the script
+    // that reaches the limit in a growth most often: with a check of only
+    // the added bytes in `Counting`, 12 of its 81 limits differ. The two
+    // others have fewer limits, as each run starts an interpreter.
+    const Case = struct { script: []const u8, step: usize };
+    for ([_]Case{
+        .{ .script = "set i 0; while 1 {dict set d [incr i] 1}", .step = 9973 },
+        .{ .script = "set s {}; while 1 {append s [string repeat ab 500]}", .step = 49_999 },
+        .{ .script = "set n 1000; while 1 {set l [split [string repeat \"ab\\n\" $n] \\n]; incr n 1000}", .step = 49_999 },
+    }) |case| {
+        var in_place: usize = 0;
+        var copied: usize = 0;
+        var limit: usize = 200_000;
+        while (limit < 1_000_000) : (limit += case.step) {
+            const a = try moveRun(true, limit, case.script, &in_place);
+            const b = try moveRun(false, limit, case.script, &copied);
+            try std.testing.expectEqual(a, b);
+        }
+        // A run with no growth in place compares nothing.
+        try std.testing.expect(in_place > 0);
+        try std.testing.expectEqual(@as(usize, 0), copied);
     }
 }
 
@@ -853,6 +877,22 @@ test "no script runs after the compute limit, also while its trace is made" {
         if (std.mem.indexOf(u8, way, "::probe") != null) {
             // Its script has no unit left, so the probe does not fire.
             try std.testing.expectEqualStrings("0", try evalStr(&it, "dict get [lindex [ztcl::probe list] 0] hits"));
+        }
+    }
+}
+
+test "the table of the slow tests of the test runner names only tests of this program" {
+    // A test that moves to another file gets another name. Its row then does
+    // nothing, and one shard gets several long tests. Other systems have
+    // other tests, so only the system of the times checks the names.
+    if (builtin.os.tag != .linux or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    const runner = @import("root");
+    for (runner.slow) |row| {
+        for (builtin.test_functions) |t| {
+            if (std.mem.eql(u8, t.name, row[0])) break;
+        } else {
+            std.debug.print("no test has the name \"{s}\"\n", .{row[0]});
+            return error.TestUnexpectedResult;
         }
     }
 }
