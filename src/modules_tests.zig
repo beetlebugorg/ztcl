@@ -383,3 +383,46 @@ test "ztcl code def finds a definition and skips a file that only uses the name"
     try std.testing.expect(std.mem.indexOf(u8, got, "a.zig:2-4 pub fn widget(a: u8) u8") != null);
     try std.testing.expect(std.mem.indexOf(u8, got, "b.zig") == null);
 }
+
+test "the size of an HTTP chunk is a number and never code: ztcl::agent and ztcl::code" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.package) | @backingInt(cap.thread));
+    // A `socket` that answers with `::reply` and drops what it gets.
+    _ = try it.eval(
+        \\proc serve {sub ch args} {
+        \\    switch -- $sub {
+        \\        initialize {return {initialize finalize watch read write}}
+        \\        read {
+        \\            set r [string range $::reply 0 [lindex $args 0]-1]
+        \\            set ::reply [string range $::reply [lindex $args 0] end]
+        \\            return $r
+        \\        }
+        \\        write {string length [lindex $args 0]}
+        \\    }
+        \\}
+        \\proc socket args {chan create {read write} serve}
+        \\proc try1 {cmd chunks} {
+        \\    set ::ran no
+        \\    set ::reply "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n$chunks"
+        \\    list [catch $cmd r] $r $::ran
+        \\}
+        \\set chunks [list "5\r\nhello\r\n0\r\n\r\n" "5;name=x\r\nhello\r\n0\r\n\r\n" {5+[set ::ran yes]} "" ffffffffff]
+    );
+    if (modules.find("ztcl::agent") != null) {
+        const none = "{1 {the endpoint sent a chunk with no size} no}";
+        try std.testing.expectEqualStrings("{0 {status 200 body hello} no} {0 {status 200 body hello} no} " ++ none ++ " " ++ none ++ " " ++ none, try it.str(try it.eval(
+            \\package require ztcl::agent
+            \\lmap c $chunks {try1 {::ztcl::agent::post http://127.0.0.1:1/x {} hi} $c}
+        )));
+    }
+    if (modules.find("ztcl::code") != null) {
+        const none = "{1 {the model server sent a chunk with no size} no}";
+        try std.testing.expectEqualStrings("{0 {200 hello} no} {0 {200 hello} no} " ++ none ++ " " ++ none ++ " " ++ none, try it.str(try it.eval(
+            \\package require ztcl::code
+            \\lmap c $chunks {try1 {::ztcl::code::Post http://127.0.0.1:1/x hi} $c}
+        )));
+    }
+}
