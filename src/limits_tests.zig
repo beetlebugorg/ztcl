@@ -159,6 +159,45 @@ test "the memory limit stops a script at the same point when the allocator grows
     }
 }
 
+test "a block that grows in place meets the hard cap at the same byte as a block that is copied" {
+    // The scripts of the test above reach the cap in a growth only by
+    // chance, and none of them does it within the old length of a block.
+    // Here one block grows exactly to the cap, and then one byte above.
+    const old_len = 10_000;
+    var buf: [64 << 10]u8 = undefined;
+    for ([_]usize{ 0, 1, old_len }) |over| {
+        var seen: [2][4]usize = undefined;
+        for ([_]bool{ true, false }, &seen) |in_place, *row| {
+            var it: tcl.Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            // The last block of a fixed buffer always has room behind it.
+            var fixed: std.heap.FixedBufferAllocator = .init(&buf);
+            var m: MoveAlloc = .{ .child = fixed.allocator(), .in_place = in_place };
+            const host = it.counter.child;
+            it.counter.child = m.allocator();
+            defer it.counter.child = host;
+            const before = it.memUsed();
+            // An even count, as the cap is twice the limit.
+            const len = old_len + before % 2;
+            const a = it.counter.allocator();
+            var block = try a.alloc(u8, len);
+            defer a.free(block);
+            it.mem_limit = (it.memUsed() + 20_000) / 2;
+            const fits = if (a.realloc(block, 20_000 + over)) |b| blk: {
+                block = b;
+                break :blk true;
+            } else |_| false;
+            row.* = .{ @intFromBool(fits), @intFromBool(it.counter.refused), it.memUsed() - before, it.counter.mem_peak - before };
+            try std.testing.expectEqual(over == 0, fits);
+            try std.testing.expectEqual(over != 0, it.counter.refused);
+            // A run with no growth in place compares nothing.
+            try std.testing.expectEqual(@as(usize, @intFromBool(in_place and over == 0)), m.grown);
+        }
+        try std.testing.expectEqual(seen[0], seen[1]);
+    }
+}
+
 test "a request above twice the memory limit stops the script, and catch cannot catch it" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
