@@ -2272,7 +2272,10 @@ pub fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 c.readable = false;
                 c.read_closed = true;
                 c.dropSide(true);
-                if (c.kind == .socket) sys.shutdown(c.fd, 0) else if (c.wfd >= 0) sys.close(c.fd);
+                // A socket stays open for the input of the peer. Windows and macOS
+                // reset a connection whose read side is shut when more input
+                // comes, and then the output that the peer has not read is gone.
+                if (c.kind != .socket and c.wfd >= 0) sys.close(c.fd);
             } else {
                 try flushOut(it, c);
                 // A handler of the flush can have closed the channel.

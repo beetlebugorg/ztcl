@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **`close CHAN read` on a socket no longer loses the output on Windows and macOS.** They reset a connection whose read side is shut when more input comes, and a reset throws away the output that the peer has not read yet. The next write or the `close` then failed with `connection reset by peer` or `broken pipe`. The channel now reads nothing more, and the connection stays whole until its close. On macOS, `tclsh` 8.6 loses the output here.
