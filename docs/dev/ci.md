@@ -113,6 +113,8 @@ GitHub has no fallback from a busy or offline runner to its own runners, and the
 gh variable set CI_SELF_HOSTED -R beetlebugorg/ztcl -b off
 ```
 
+The same variable picks the runner of two nightly workflows. `compat-nightly.yml` runs its jobs `compat` and `oom` on our runner with `main` and on GitHub with any other value, as their counts do not depend on the machine. `bench-nightly.yml` runs only with `main`: a runner of GitHub has other neighbors each night, and its times spoil the trend.
+
 The nightly full run runs on the machines of GitHub unless the variable `CLOUD_CI` is `on`. Each job of `ci.yml` and `npm.yml` runs on our cloud runners only with `on`, so a missing or wrong value costs no money.
 
 ### The image
