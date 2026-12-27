@@ -682,6 +682,7 @@ const Emitter = struct {
         }
         if (!e.p.noCallAt(e.code, pc)) switch (i.op) {
             .lappend => return e.lappend(pc),
+            .lset_drop => return e.lsetDrop(pc),
             .foreach_next => return e.foreachNext(pc),
             .load => return e.loadCell(pc),
             .store, .store_pop => return e.storeCell(pc),
@@ -1316,6 +1317,61 @@ const Emitter = struct {
 
     fn scale(e: *Emitter, dst: Reg, src: Reg) Error!void {
         try tier1.scaleBy(e.s, &e.l, dst, src);
+    }
+
+    /// `lset_drop` on a cell that owns its list, with an integer index in
+    /// range, as in tier 1: the value goes to the buffer, and the marks of
+    /// a dict go. Each check comes before the first write. Each other case
+    /// is a call of the helper, as before.
+    fn lsetDrop(e: *Emitter, pc: u32) Error!bool {
+        const s = e.s;
+        const l = e.l;
+        const i = e.code.ins[pc];
+        const d = e.depth(pc);
+        const index = e.p.kindAt(pc, d - 2);
+        if (e.code.named or i.x != 0 or e.slotReg(i.a) != null or (index != .int and index != .any)) {
+            try e.callOut(pc, .lset_drop, false);
+            return false;
+        }
+        // Three scratch registers: `rax`, `rcx`, and one more for the index.
+        const t, const saved = if (e.freeReg(pc)) |r| .{ r, false } else .{ Reg.rsi, true };
+        if (saved) try s.push(t);
+        const slow_l = try e.slow(pc, if (saved) t else null);
+        try e.cellPtr(i.a, .rax);
+        try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_owned));
+        try s.jcc(.ne, slow_l);
+        try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_payload + l.value_tag) }, @intCast(l.tag_list));
+        try s.jcc(.ne, slow_l);
+        if (index == .int) {
+            try s.movRR(t, e.place(d - 2));
+        } else {
+            try s.cmpMI8(try e.stackAt(d - 2, l.value_tag), @intCast(l.tag_int));
+            try s.jcc(.ne, slow_l);
+            try s.movRM(t, try e.stackAt(d - 2, l.value_payload));
+        }
+        // A negative index is a large one here, and goes to the helper.
+        try s.aluRM(.cmp, t, .{ .base = .rax, .disp = @intCast(l.var_payload + l.value_len) });
+        try s.jcc(.ae, slow_l);
+        // Each check passed. The marks of a dict go first, as the copy
+        // of a value writes `rcx`.
+        try s.movRM(.rcx, .{ .base = .rax, .disp = @intCast(l.var_payload + l.value_payload) });
+        try s.movMI(try x64.at(.rcx, l.obj_dict_len), 0);
+        try s.movMI(try x64.at(.rcx, l.obj_index), 0);
+        try e.scale(.rax, t);
+        try s.aluRM(.add, .rax, try x64.at(.rcx, l.obj_buf));
+        if (e.p.kindAt(pc, d - 1) == .int) {
+            try s.movMR(try x64.at(.rax, l.value_payload), e.place(d - 1));
+            try s.movMI(try x64.at(.rax, l.value_len), 0);
+            try s.movMI8(try x64.at(.rax, l.value_tag), @intCast(l.tag_int));
+        } else if (e.p.kindAt(pc, d - 1) == .double) {
+            try s.movsdMX(try x64.at(.rax, l.value_payload), e.xplace(d - 1));
+            try s.movMI(try x64.at(.rax, l.value_len), 0);
+            try s.movMI8(try x64.at(.rax, l.value_tag), @intCast(l.tag_double));
+        } else {
+            try e.copy(.rax, 0, abi.stack, @as(i64, d - 1) * l.value_size);
+        }
+        if (saved) try s.pop(t);
+        return true;
     }
 
     /// `lappend` of one value to the list of a plain cell with room at
