@@ -14,7 +14,9 @@
 // each script with K compute limits below its count, so a script stops at
 // each of them in both runs. The run is in a worker thread with a stack
 // of 64 MB: a proc at the recursion limit of 1000 levels needs more than
-// the default stack of V8, about 1 MB, when V8 optimizes the runtime.
+// the default stack of V8, about 1 MB, when V8 optimizes the runtime. The
+// run sets a limit for that stack, as a compiled proc uses less of it than
+// the interpreter: with the limit of a browser it nests deeper (docs/limits.md).
 // Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
@@ -49,10 +51,11 @@ const enc = new TextEncoder();
 
 // Runs `text` in a new instance of `module`. Returns the result, the
 // output, the steps used, the record, and the counts of the lookups.
-export async function runIn(module, text, { record = false, computeLimit = steps } = {}) {
+export async function runIn(module, text, { record = false, computeLimit = steps, nativeLimit = 5 << 20 } = {}) {
   const { exports: x } = await WebAssembly.instantiate(module, {});
   const h = x.ztcl_new();
   x.ztcl_set_compute_limit(h, computeLimit);
+  if (nativeLimit) x.ztcl_aot_native_limit(h, nativeLimit);
   if (gcStress) x.ztcl_set_gc_stress(h, gcStress);
   if (record) x.ztcl_aot_record(1);
   const src = enc.encode(text);

@@ -1604,6 +1604,7 @@ jobs:
           node tests/web/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl
           node tests/web/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
           node tests/web/wasm-aot-suite.mjs
+          node tests/web/wasm-aot-recursion.mjs
           [ "${{ needs.plan.outputs.full }}" != true ] || zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fuzz/wasm-aot-fuzz.tcl -n 100 -k 2
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}

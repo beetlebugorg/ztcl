@@ -73,7 +73,7 @@ check npm wasm -uses wasm-build -needs chrome {
 }
 
 # The AOT code of wasm: the bundle, a sweep of the compute limit, the GC
-# stress, the suite, and the fuzzer.
+# stress, the suite, the recursion, and the fuzzer.
 check wasm-aot wasm -needs node {
     zig build install wasm wasm-aot
     step "the bundle"
@@ -85,6 +85,8 @@ check wasm-aot wasm -needs node {
     sh node tests/web/wasm-aot.mjs --quiet --gc-stress 7 {*}$scripts
     step "the suite"
     sh -cases node tests/web/wasm-aot-suite.mjs
+    step "the recursion"
+    sh node tests/web/wasm-aot-recursion.mjs
     step "the fuzzer"
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/fuzz/wasm-aot-fuzz.tcl -n 100 -k 2
 }

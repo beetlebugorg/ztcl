@@ -52,19 +52,38 @@ pub const Handle = struct {
     /// The calls of `ztcl_eval` that run now, each one from a callback of
     /// the one before.
     entries: usize = 0,
+    /// The limit of the native stack (`ztcl_aot_native_limit`).
+    native: usize = native_stack,
 
     /// A module has two stacks: its own one in the memory, which `max_native`
     /// measures, and the one of the browser with the frames of wasm and
     /// JavaScript, about 1 MB, which nothing here can measure.
     fn nativeRoom(h: *Handle) void {
-        h.it.max_native = native_stack -| native_entry * (h.entries -| 1);
+        h.it.max_native = h.native -| native_entry * (h.entries -| 1);
     }
 };
 
 /// The limit of `max_native` for a module. In V8 a trace that sets a trace
 /// goes over the stack of the browser at 2.5 MB, and a plain proc runs 443
 /// levels deep with this value.
-const native_stack = 3 << 19;
+///
+/// The frames of a compiled proc (docs/dev/wasm-aot.md) are only in the stack
+/// of the browser, so its runtime has less: with 1.5 MB a compiled trace that
+/// sets a trace went over that stack.
+const native_stack = if (aot.built) 1 << 20 else 3 << 19;
+
+const aot = @import("wasm_aot/rt.zig");
+
+comptime {
+    if (aot.built) @export(&aotNativeLimit, .{ .name = "ztcl_aot_native_limit" });
+}
+
+/// Sets `native`, to 5 MiB at most. A test in a thread with a large stack sets
+/// it, so the recursion limit of Tcl comes first with and without compiled procs.
+fn aotNativeLimit(h: *Handle, bytes: usize) callconv(.c) void {
+    h.native = @min(bytes, 5 << 20);
+    h.nativeRoom();
+}
 
 /// What one more call of `ztcl_eval` takes of it: the frames of JavaScript
 /// between two calls are only in the stack of the browser.
