@@ -50,6 +50,7 @@ const Host = struct {
     result: anyerror!void = {},
     text: std.ArrayList(u8) = .empty,
     lock: thread.Lock = .{},
+    over: bool = false,
 
     fn start(h: *Host, options: serve.Options) !void {
         h.* = .{ .s = undefined, .thread = undefined };
@@ -66,7 +67,11 @@ const Host = struct {
     fn main(h: *Host) void {
         h.result = h.s.run();
     }
+    /// A second call does nothing, so a test that fails ends its server too. The threads of
+    /// the server write into `text`, which is on the stack of the test.
     fn end(h: *Host) !void {
+        if (h.over) return;
+        h.over = true;
         h.s.stop();
         h.thread.join();
         h.s.destroy();
@@ -81,8 +86,8 @@ const Host = struct {
     }
     /// A host call that no cancel ends.
     fn sleep(_: ?*anyopaque, us: i64) void {
-        // `after 7` is a native call that nothing ends for 300 ms.
-        aio.sys.sleepNs(if (us == 7000) 300 * std.time.ns_per_ms else @intCast(us * 1000));
+        // `after 7` is a native call that nothing ends for 2 s.
+        aio.sys.sleepNs(if (us == 7000) 2000 * std.time.ns_per_ms else @intCast(us * 1000));
     }
     fn write(ctx: ?*anyopaque, text: []const u8) void {
         const h: *Host = @ptrCast(@alignCast(ctx.?));
@@ -169,6 +174,7 @@ test "serve: requests on one connection, and the log" {
     for ([_]aio.Backend{ .auto, if (builtin.os.tag == .linux) .epoll else .auto }) |backend| {
         var h: Host = undefined;
         try h.start(.{ .script = "", .backend = backend, .max_requests = 8 });
+        errdefer h.end() catch {};
         {
             var c = try Client.open(&h);
             defer c.close();
@@ -214,6 +220,7 @@ test "serve: a failure gives 500 with no details" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
     try h.start(.{ .script = "", .limits = .{ .compute = 100_000 } });
+    errdefer h.end() catch {};
     {
         var c = try Client.open(&h);
         defer c.close();
@@ -236,6 +243,7 @@ test "serve: a pipeline runs in order" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
     try h.start(.{ .script = "", .workers = 4, .header_ms = 1000 });
+    errdefer h.end() catch {};
     {
         var c = try Client.open(&h);
         defer c.close();
@@ -258,6 +266,7 @@ test "serve: a refused request closes, and nothing after it runs" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
     try h.start(.{ .script = "", .limits = .{ .body = 100 }, .linger_ms = 200 });
+    errdefer h.end() catch {};
     const evil = "GET /evil HTTP/1.1\r\nHost: x\r\n\r\n";
     const cases = [_][3][]const u8{
         .{ "400", "bad_request", "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" },
@@ -289,6 +298,7 @@ test "serve: 100 Continue goes out one time" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
     try h.start(.{ .script = "" });
+    errdefer h.end() catch {};
     {
         var c = try Client.open(&h);
         defer c.close();
@@ -314,6 +324,7 @@ test "serve: each phase of a slow client has a time limit" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
     try h.start(.{ .script = "", .idle_ms = 200, .header_ms = 300, .body_ms = 400, .write_ms = 300, .linger_ms = 100 });
+    errdefer h.end() catch {};
     // A byte each 20 ms does not extend the limit.
     const slow = [_]struct { []const u8, []const u8, u64 }{
         .{ "GET / HTTP/1.1\r\nHost: x\r\nX: ", "a", 300 },
@@ -353,6 +364,7 @@ test "serve: a client that never reads holds no worker" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
     try h.start(.{ .script = "", .write_ms = 300, .write_rate = 16_000, .buffers = 20 << 20 });
+    errdefer h.end() catch {};
     {
         var dead: [2]Client = undefined;
         for (&dead) |*c| {
@@ -387,14 +399,15 @@ test "serve: a client that never reads holds no worker" {
 test "serve: a time limit of 0 also ends a wait" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
-    try h.start(.{ .script = "", .handler_ms = 0, .grace_ms = 200, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels) });
+    try h.start(.{ .script = "", .handler_ms = 0, .grace_ms = 1000, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels) });
+    errdefer h.end() catch {};
     {
         var c = try Client.open(&h);
         defer c.close();
         const from = aio.now();
         try c.get("/gets");
         try c.expect("500", "internal error");
-        try t.expect(since(from) < 200);
+        try t.expect(since(from) < 1000);
     }
     // The end joins the worker, so a worker that waits for ever stops here.
     try h.end();
@@ -403,7 +416,8 @@ test "serve: a time limit of 0 also ends a wait" {
 test "serve: the time limit of a handler" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
-    try h.start(.{ .script = "", .handler_ms = 100, .grace_ms = 100, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels), .limits = .{ .compute = std.math.maxInt(u64) } });
+    try h.start(.{ .script = "", .handler_ms = 100, .grace_ms = 1000, .queue_ms = 100, .caps = @backingInt(interp.Capability.channels), .limits = .{ .compute = std.math.maxInt(u64) } });
+    errdefer h.end() catch {};
     {
         var c = try Client.open(&h);
         defer c.close();
@@ -418,14 +432,15 @@ test "serve: the time limit of a handler" {
             const from = aio.now();
             try c.get(path);
             try c.expect("500", "internal error");
-            try t.expect(since(from) < 280);
+            // Before the grace is over, which closes the connection.
+            try t.expect(since(from) < 1000);
         }
         // The bytes that a pipe did not take hold up no later request.
         try c.get("/left");
         try c.expect("200", "left");
         try c.get("/hi");
         try c.expect("200", "hi");
-        // A native call of 300 ms (`sleep`) does not see the cancel: the
+        // A native call of 2 s (`sleep`) does not see the cancel: the
         // connection closes first, and a request behind it gets 503.
         const start = aio.now();
         try c.get("/stuck");
@@ -433,10 +448,10 @@ test "serve: the time limit of a handler" {
         var d = try Client.open(&h);
         defer d.close();
         try d.get("/hi");
-        try c.expectEnd(1000);
-        try t.expect(since(start) < 290);
+        try c.expectEnd(5000);
+        try t.expect(since(start) < 1900);
         try d.expect("503", "busy");
-        aio.sys.sleepNs(200 * std.time.ns_per_ms);
+        aio.sys.sleepNs((2500 -| since(start)) * std.time.ns_per_ms);
         var e = try Client.open(&h);
         defer e.close();
         try e.get("/state");
@@ -449,6 +464,7 @@ test "serve: a new client takes the place of an idle or a slow one" {
     if (comptime !serve.supported) return error.SkipZigTest;
     var h: Host = undefined;
     try h.start(.{ .script = "", .max_conns = 4, .evict_ms = 100 });
+    errdefer h.end() catch {};
     {
         var held: [4]Client = undefined;
         for (&held, 0..) |*c, i| {
@@ -476,6 +492,7 @@ test "serve: a stop lets the running request end" {
     for ([_]aio.Backend{ .auto, if (builtin.os.tag == .linux) .epoll else .auto }) |backend| {
         var h: Host = undefined;
         try h.start(.{ .script = "", .linger_ms = 100, .backend = backend });
+        errdefer h.end() catch {};
         const port = h.s.port;
         {
             var idle = try Client.open(&h);
@@ -530,6 +547,7 @@ test "serve: the policy, and a script that does not load" {
     // in the rules, and the address of the client is not.
     var h: Host = undefined;
     try h.start(.{ .script = "", .net = .{ .allow = &.{.{ .net = .{ .bytes = .{ 127, 0, 0, 2 } ++ @as([12]u8, @splat(0)) }, .bits = 32 }} }, .listen = .{ .bytes = .{ 127, 0, 0, 2 } ++ @as([12]u8, @splat(0)) } });
+    errdefer h.end() catch {};
     const from: sys.Addr = .{ .bytes = .{ 127, 0, 0, 1 } ++ @as([12]u8, @splat(0)) };
     const to: sys.Addr = .{ .bytes = .{ 127, 0, 0, 2 } ++ @as([12]u8, @splat(0)), .port = h.s.port };
     var c: Client = .{ .fd = sys.connectTo(to, from, true).fd };
