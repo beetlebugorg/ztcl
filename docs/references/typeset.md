@@ -8,6 +8,12 @@ Donald E. Knuth and Michael F. Plass, "Breaking Paragraphs into Lines", *Softwar
 
 **How ztcl uses it:** `src/typeset/knuth.zig` has the total-fit algorithm of the paper: the box, glue, and penalty model, the active list, the adjustment ratio, the badness 100 |r|^3, the demerits (l + b)^2 plus the square of the penalty, the extra demerits for two flagged breaks in a row, and the four fitness classes. The extra stretch of the last pass has the same idea as `\emergencystretch` of TeX; ztcl took the idea from the documentation of TeX, and no code. `src/typeset/para.zig` has the first-fit method for a comparison.
 
+## Microtypography
+
+Hàn Thế Thành, "Micro-typographic extensions to the TeX typesetting system", PhD thesis, Masaryk University Brno, 2000.
+
+**How ztcl uses it:** the thesis describes margin kerning (character protrusion) and font expansion as part of the line breaker: a glyph at the edge of a line may go a share of its width into the margin, and the letters of a line may get a little wider or narrower with its spaces. `src/typeset/knuth.zig` counts both in the adjustment ratio of each line: a box has a stretch and a shrink, and a line has the protrusion of its last and first box as extra room. `src/typeset/layout.zig` gives the shares of the protrusion and draws an expanded word with the horizontal scale of PDF (`Tz`). ztcl took the ideas from the thesis, and no code of pdfTeX.
+
 ## Hyphenation
 
 Franklin Mark Liang, "Word Hy-phen-a-tion by Com-put-er", PhD thesis, Stanford University, 1983 (report STAN-CS-83-977).
@@ -37,13 +43,19 @@ None of these licenses is copyleft. The header of the Finnish patterns (`hyph-fi
 
 ## PDF
 
-ISO 32000-2:2020, *Document management: Portable document format, Part 2: PDF 2.0*. ztcl used the sections on the file structure (the header, the objects, the cross-reference table, and the trailer), the filters (FlateDecode with the PNG predictors, and DCTDecode), text (the text operators, composite fonts with Identity-H, embedded font programs, and ToUnicode maps), images and soft masks, link annotations and their actions, destinations, the document outline, and page labels. The output is PDF 1.7, the version of ISO 32000-1, with no feature of 2.0 that a 1.7 reader does not have. PDF/A is not in this version.
+ISO 32000-2:2020, *Document management: Portable document format, Part 2: PDF 2.0*. ztcl used the sections on the file structure (the header, the objects, the cross-reference table, and the trailer), the filters (FlateDecode with the PNG predictors, and DCTDecode), text (the text operators, composite fonts with Identity-H, embedded font programs, and ToUnicode maps), images and soft masks, link annotations and their actions, destinations, the document outline, and page labels. The output is PDF 1.7, the version of ISO 32000-1, with no feature of 2.0 that a 1.7 reader does not have.
+
+PDF/A-2b is ISO 19005-2:2011, *Electronic document file format for long-term preservation, Part 2: Use of ISO 32000-1 (PDF/A-2)*. `src/pdf/pdfa.zig` writes and checks its rules. The XMP packet follows ISO 16684-1 (XMP) and the schemas of Dublin Core and of Adobe PDF. The sRGB profile (`src/pdf/icc.zig`) comes from the numbers of IEC 61966-2-1 and the format of ICC.1:2010. The build computes it, and no file of another party is in it.
 
 ## Fonts
 
 The OpenType specification (Microsoft and Adobe), for the tables `cmap`, `head`, `hhea`, `hmtx`, `maxp`, `loca`, `glyf`, `name`, `OS/2`, `post`, `GPOS` (pair kerning, lookup type 2), and `GSUB` (ligatures, lookup type 4, and extension lookups). `src/typeset/ttf.zig` is the parser of ztk (`src/text/ttf.zig`), so the two projects have one parser.
 
 The subset of a font (`src/typeset/subset.zig`) keeps the glyph numbers and empties the glyphs that the document does not use, as ISO 32000-2 permits for a font of a CIDFontType2 with the identity map.
+
+A font with CFF outlines follows *The Compact Font Format Specification* (Adobe Technical Note 5176) and *The Type 2 Charstring Format* (Adobe Technical Note 5177). `src/pdf/cff.zig` is the parser of the PDF reader, and `src/pdf/cff_subset.zig` writes the subset as a font program with CIDs (section 18 of TN 5176), with the glyph number as the CID, for a font of a CIDFontType0 and a `FontFile3` of the type `CIDFontType0C`.
+
+`src/typeset/data/cff-test.otf` and `cff-cid-test.otf` are fonts of nine glyphs of our own, made for the tests with the FontBuilder of fontTools.
 
 ## Variable fonts
 

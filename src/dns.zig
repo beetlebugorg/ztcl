@@ -1,6 +1,6 @@
 //! The DNS client of `socket` (ztcl#1279): the A and AAAA records of a
 //! name, from the name servers of the system, over UDP. Linux uses it.
-//! Windows (`sys_windows.systemLookup`), macOS, and iOS
+//! Windows (`sys_windows.systemLookup`), macOS, iOS, and Android
 //! (`sys_darwin_dns.zig`) use the resolver of the system, and this
 //! client only for the servers of the embedder (`Interp.hosts.dns_servers`).
 //!
@@ -53,6 +53,12 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+
+/// True where the lookups of `socket` go to `getaddrinfo` of libc, in
+/// `sys_darwin_dns.zig`: macOS, iOS, and Android with libc. It lives here
+/// so that a check of it on another system leaves that file (and its
+/// tests) out of the build.
+pub const libc_resolver = builtin.os.tag.isDarwin() or (builtin.abi.isAndroid() and builtin.link_libc);
 const sys = @import("sys.zig");
 
 pub const type_a: u16 = 1;
@@ -467,7 +473,7 @@ fn put(b: *NameBuf, text: []const u8) void {
 pub fn systemConfig(out: *Config) void {
     if (comptime builtin.os.tag == .windows) return windowsServers(&out.servers);
     if (comptime builtin.os.tag != .linux and !builtin.os.tag.isDarwin()) return;
-    const rc = sys.os.open("/etc/resolv.conf", .{ .CLOEXEC = true }, 0);
+    const rc = sys.calls.open("/etc/resolv.conf", .{ .CLOEXEC = true }, 0);
     if (sys.os.errno(rc) != .SUCCESS) return;
     const fd: sys.Fd = @intCast(rc);
     defer sys.close(fd);

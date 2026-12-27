@@ -1,0 +1,2 @@
+<!-- area: Platforms -->
+- **A static program that embeds ztcl starts a dynamic `ztcl` program as a process thread on Fedora and Amazon Linux on arm64** (#1412). These systems have the ELF interpreter in `/lib` and the libraries in `/lib64`. `thread::create -isolation process` looked for the libraries only beside the interpreter, so the child ended with `cannot open shared object file`. The `ztcl` program itself was not affected.

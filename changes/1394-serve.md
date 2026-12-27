@@ -1,0 +1,2 @@
+- **`ztcl serve` answers HTTP requests with a Tcl proc** (#1394). `ztcl serve handler.tcl` is an HTTP/1.1 server on `127.0.0.1:8080` that calls the proc `handle` for each request. Each request has a new interpreter with no capability, and limits of compute units, memory, and time. Another address needs `--listen` and `--net`. See [Serve HTTP](docs/serve.md). It runs on Linux and macOS.
+<!-- area: Tools -->

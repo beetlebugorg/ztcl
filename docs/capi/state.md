@@ -29,7 +29,8 @@ int main(int argc, char **argv) {
     Tcl_Eval(it, "set cleanup done");
     printf("between: %s\n", Tcl_GetStringResult(it));
     code = Tcl_RestoreInterpState(it, st);
-    printf("%d %s %s\n", code, Tcl_GetStringResult(it), Tcl_GetVar(it, "errorCode", TCL_GLOBAL_ONLY));
+    printf("%d %s\n", code, Tcl_GetStringResult(it));
+    printf("%s\n", Tcl_GetVar(it, "errorCode", TCL_GLOBAL_ONLY));
     Tcl_Eval(it, "set keep 1");
     st = Tcl_SaveInterpState(it, TCL_OK);
     Tcl_Eval(it, "set other 2");
@@ -44,7 +45,8 @@ Output:
 
 ```text
 between: done
-1 boom APP BOOM
+1 boom
+APP BOOM
 2
 ```
 

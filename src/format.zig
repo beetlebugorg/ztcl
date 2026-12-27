@@ -53,6 +53,10 @@ const Args = struct {
     pub fn gotText(s: Args, k: usize) Error![]const u8 {
         return s.it.gotText(s.argv[k]);
     }
+    /// As `gotText`, with the 50-byte cut of a message of a number parser.
+    pub fn gotTextNumber(s: Args, k: usize) Error![]const u8 {
+        return s.it.gotTextNumber(s.argv[k]);
+    }
     /// A width or a precision: an int of C in Tcl 8.6, and 64 bits in
     /// Tcl 9.1.
     pub fn int(s: Args, k: usize) Error!i64 {
@@ -316,7 +320,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             },
             else => {
                 const nv = try src.number(arg_at) orelse
-                    return src.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try src.gotText(arg_at)});
+                    return src.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try src.gotTextNumber(arg_at)});
                 var x: f64 = if (nv == .int) @floatFromInt(nv.int) else nv.double;
                 if (std.math.isNan(x)) return src.failCode("TCL VALUE DOUBLE NAN", "floating point value is Not a Number", .{});
                 sign = if (std.math.signbit(x)) "-" else if (sp.plus) "+" else if (sp.space) " " else "";

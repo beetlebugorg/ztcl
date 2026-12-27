@@ -1,0 +1,58 @@
+ztcl-cloud-table 1
+provider aws
+service ec2 protocol=ec2 version=2016-11-15 prefix=ec2 sign=v4 signname=ec2 target=- json=- xmlns=http://ec2.amazonaws.com/doc/2016-11-15
+op DescribeInstances POST / in=DescribeInstancesRequest out=DescribeInstancesResult wrap=-
+op TerminateInstances POST / in=TerminateInstancesRequest out=TerminateInstancesResult wrap=-
+shape Boolean boolean
+shape DateTime timestamp
+shape DescribeInstancesRequest structure
+m Filters FilterList in=Filter out=Filter
+m InstanceIds InstanceIdStringList in=InstanceId out=InstanceId
+m MaxResults Integer out=maxResults
+m NextToken String out=nextToken
+shape DescribeInstancesResult structure
+m Reservations ReservationList in=ReservationSet out=reservationSet
+m NextToken String out=nextToken
+shape Filter structure
+m Name String
+m Values ValueStringList in=Value out=Value
+shape FilterList list Filter m=Filter
+shape Instance structure
+m InstanceId String out=instanceId
+m State InstanceState in=InstanceState out=instanceState
+m LaunchTime DateTime out=launchTime
+m Tags TagList in=TagSet out=tagSet
+shape InstanceId string
+shape InstanceIdStringList list InstanceId m=InstanceId
+shape InstanceList list Instance m=item
+shape InstanceState structure
+m Code Integer out=code
+m Name InstanceStateName out=name
+shape InstanceStateChange structure
+m InstanceId String out=instanceId
+m CurrentState InstanceState out=currentState
+shape InstanceStateChangeList list InstanceStateChange m=item
+shape InstanceStateName string
+shape Integer integer
+shape Reservation structure
+m Instances InstanceList in=InstancesSet out=instancesSet
+shape ReservationList list Reservation m=item
+shape String string
+shape Tag structure
+m Key String out=key
+m Value String out=value
+shape TagList list Tag m=item
+shape TerminateInstancesRequest structure
+m InstanceIds InstanceIdStringList in=InstanceId out=InstanceId req
+m DryRun Boolean out=dryRun
+shape TerminateInstancesResult structure
+m TerminatingInstances InstanceStateChangeList in=InstancesSet out=instancesSet
+shape ValueStringList list String m=item
+page DescribeInstances in=NextToken out=NextToken limit=MaxResults result=Reservations
+wait InstanceRunning op=DescribeInstances delay=15 max=40
+a success pathAll Reservations[].Instances[].State.Name running
+a failure pathAny Reservations[].Instances[].State.Name terminated
+a retry error - InvalidInstanceID.NotFound
+wait InstanceTerminated op=DescribeInstances delay=15 max=40
+a success pathAll Reservations[].Instances[].State.Name terminated
+a retry status - 200

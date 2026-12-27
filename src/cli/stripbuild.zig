@@ -235,7 +235,11 @@ pub fn run(
             try allow.appendSlice(a, x.capability);
             try allow.append(a, ',');
         };
-    } else try allow.appendSlice(a, in.allow);
+    } else {
+        // Each program has the capability `embedded` for its own files.
+        try allow.appendSlice(a, "embedded,");
+        try allow.appendSlice(a, in.allow);
+    }
     const o: scan.Options = .{
         .allow = allow.items,
         .trust = f.trust,
@@ -255,6 +259,11 @@ pub fn run(
             p.why[j] = "a feature of the program needs it";
         };
     }
+    // The runtime of ztk starts its program with `source`.
+    if (tool.ztk) for (ft.table, 0..) |x, j| if (x.embedded and !p.on[j]) {
+        p.on[j] = true;
+        p.why[j] = "ztk needs it";
+    };
     var drop: std.ArrayList(u8) = .empty;
     try drop.appendSlice(a, try p.dropList(a));
     const dx = try px.dropListOf(a, tool.extra);

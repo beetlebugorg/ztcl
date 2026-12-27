@@ -25,6 +25,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 pub const os = if (builtin.os.tag.isDarwin()) darwin else std.os.linux;
+/// open, poll, and the other calls whose old forms Android refuses on
+/// x86_64: the forms that every Linux has (`linux_calls.zig`).
+pub const calls = if (builtin.os.tag.isDarwin()) darwin else @import("linux_calls.zig");
 
 /// The largest page of the system, for `std_options.page_size_max` of
 /// each root: null keeps the value of std. std has 4 KiB for x86-64, and
@@ -353,6 +356,7 @@ const is_wasi = builtin.os.tag == .wasi;
 /// A system with no files and no sockets of its own: only the
 /// descriptors of `memfs.zig` work, and each other call fails.
 const is_free = builtin.os.tag == .freestanding;
+const is_mac = builtin.os.tag == .macos;
 /// TclOS on the Pi: freestanding on aarch64. Its embedder gives the
 /// network through `network_service` (the TCP of the board).
 pub const network_service_build = is_free and builtin.cpu.arch == .aarch64;
@@ -393,7 +397,8 @@ pub const supported = builtin.os.tag == .linux or is_win or on_mac or is_wasi;
 /// The targets with the channel commands: the targets of `supported`,
 /// and wasm32-freestanding with `-Dmemfs=true`, with the files of
 /// `memfs.zig` only.
-pub const channels = supported or (is_free and (memfs_on or cext_wasm)) or network_service_build;
+/// `-Ddrop=channels` leaves them out.
+pub const channels = @import("features.zig").on("channels") and (supported or (is_free and (memfs_on or cext_wasm)) or network_service_build);
 /// `-Dcext-wasm=true`: the WebAssembly library that loads C packages,
 /// whose channels are channels of ztcl with the driver of a package
 /// (#2445).
@@ -478,6 +483,11 @@ pub fn failOf(e: Errno) Fail {
 /// The errors that not each system has in its list.
 fn rareFail(e: Errno) Fail {
     const rare = [_]struct { []const u8, Fail }{
+        // Linux has one number for both, and Tcl names it ENOTSUP.
+        .{ if (@hasField(Errno, "NOTSUP")) "NOTSUP" else "OPNOTSUPP", .{ .name = "ENOTSUP", .text = "operation not supported" } },
+        .{ "OPNOTSUPP", .{ .name = "EOPNOTSUPP", .text = "operation not supported on socket" } },
+        .{ "NOTTY", .{ .name = "ENOTTY", .text = "inappropriate ioctl for device" } },
+        .{ "STALE", .{ .name = "ESTALE", .text = "stale file handle" } },
         .{ "NOSPC", .{ .name = "ENOSPC", .text = "no space left on device" } },
         .{ "DQUOT", .{ .name = "EDQUOT", .text = "disk quota exceeded" } },
         .{ "FBIG", .{ .name = "EFBIG", .text = "file too large" } },
@@ -542,6 +552,7 @@ pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
     if (comptime is_free or builtin.os.tag == .uefi) return .{ .err = .NOSYS };
     if (comptime is_win) return win.writeFile(fd, buf);
     if (comptime is_wasi) return wasi.writeFile(fd, buf);
+    if (comptime !supported) return .{ .err = .NOSYS };
     while (true) {
         const rc = os.write(fd, buf.ptr, buf.len);
         switch (os.errno(rc)) {
@@ -640,6 +651,29 @@ pub fn ignorePipeSignal() void {
     _ = os.sigaction(os.SIG.PIPE, &act, null);
 }
 
+/// A child of `exec` gets the signal of a program that the host started:
+/// a write to a closed pipe ends it, as in tclsh.
+pub fn resetPipeSignal() void {
+    if (comptime is_free) return;
+    // Windows and WASI have no SIGPIPE.
+    if (comptime is_win or is_wasi) return;
+    var act: os.Sigaction = .{ .handler = .{ .handler = os.SIG.DFL }, .mask = std.mem.zeroes(os.sigset_t), .flags = 0 };
+    _ = os.sigaction(os.SIG.PIPE, &act, null);
+}
+
+/// The same for a child that macOS starts with `posix_spawn`: the signal
+/// goes into `attr`, and `flags` of the caller needs `spawn_setsigdef`.
+pub fn resetPipeSignalIn(attr: *std.c.posix_spawnattr_t) bool {
+    if (comptime !is_mac) return true;
+    var set: std.c.sigset_t = std.mem.zeroes(std.c.sigset_t);
+    _ = std.c.sigaddset(&set, .PIPE);
+    return posix_spawnattr_setsigdefault(attr, &set) == 0;
+}
+
+/// POSIX_SPAWN_SETSIGDEF of `sys/spawn.h`.
+pub const spawn_setsigdef: c_short = 0x0004;
+extern "c" fn posix_spawnattr_setsigdefault(attr: *std.c.posix_spawnattr_t, set: *const std.c.sigset_t) c_int;
+
 pub const Want = struct {
     fd: Fd,
     read: bool = false,
@@ -692,7 +726,7 @@ fn pollHost(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
         if (w.write) ev |= os.POLL.OUT;
         p.* = .{ .fd = w.fd, .events = ev, .revents = 0 };
     }
-    const rc = os.poll(fds.ptr, fds.len, timeout_ms);
+    const rc = calls.poll(fds.ptr, fds.len, timeout_ms);
     if (os.errno(rc) != .SUCCESS) return;
     for (wants, fds) |*w, p| {
         const bad = p.revents & (os.POLL.ERR | os.POLL.HUP | os.POLL.NVAL) != 0;
@@ -975,7 +1009,7 @@ pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)
         return;
     }
     // The hosts file: an address, then names, on each line.
-    const rc = os.open("/etc/hosts", .{ .CLOEXEC = true }, 0);
+    const rc = calls.open("/etc/hosts", .{ .CLOEXEC = true }, 0);
     if (os.errno(rc) != .SUCCESS) return;
     const fd: Fd = @intCast(rc);
     defer close(fd);
@@ -1265,7 +1299,7 @@ pub const Accepted = struct { fd: Fd, peer: Addr };
 /// that the tape accepted (`tape.accept`).
 pub fn nullFd() ?Fd {
     if (comptime is_free or is_win or is_wasi) return null;
-    const rc = os.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+    const rc = calls.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
     if (os.errno(rc) != .SUCCESS) return null;
     return @intCast(rc);
 }
@@ -1295,6 +1329,16 @@ pub fn sockName(fd: Fd) ?Addr {
     var len: os.socklen_t = @sizeOf(Sock);
     if (os.errno(os.getsockname(fd, &a.any, &len)) != .SUCCESS) return null;
     return nameOf(&a);
+}
+
+/// True for a socket of IPv4 or IPv6, and false for a local socket and for
+/// each other file.
+pub fn isNetSocket(fd: Fd) bool {
+    if (comptime is_free or is_win or is_wasi) return sockName(fd) != null;
+    var a: Sock = undefined;
+    var len: os.socklen_t = @sizeOf(Sock);
+    if (os.errno(os.getsockname(fd, &a.any, &len)) != .SUCCESS) return false;
+    return a.any.family == os.AF.INET or a.any.family == os.AF.INET6;
 }
 
 pub fn peerName(fd: Fd) ?Addr {

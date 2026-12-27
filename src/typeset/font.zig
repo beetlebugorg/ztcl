@@ -1,4 +1,4 @@
-//! A font for the typesetter: a TrueType face with the metrics of the PDF
+//! A font for the typesetter: a TrueType or OpenType face with the metrics of the PDF
 //! font descriptor, the `liga` ligatures of GSUB, and a shaper.
 //!
 //! The shaper maps each code point to a glyph through `cmap`, replaces
@@ -184,7 +184,8 @@ pub const Font = struct {
         var steps: usize = 0;
         for (f.liga[0..f.liga_count]) |sub| {
             const r = ligaAt(f.gsub, sub, glyphs, &steps) catch return null;
-            if (r) |x| return .{ .id = x.id, .len = x.len };
+            // A damaged table can name a glyph that the font does not have.
+            if (r) |x| return if (x.id < f.face.glyph_count) .{ .id = x.id, .len = x.len } else null;
         }
         return null;
     }

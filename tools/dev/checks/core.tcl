@@ -75,6 +75,12 @@ check say-skip core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/say-skip.tcl
 }
 
+# The changelog tool: the print and a release leave out an entry with
+# the line <!-- notes: no -->, and the release moves its file too.
+check changelog core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/changelog.tcl
+}
+
 # The failure lines of a check that fails on main too: a branch that makes
 # the failure worse, such as a file more over its limit, stops the land.
 check land-fails core {
@@ -397,8 +403,9 @@ check browser core -needs chrome -limit 180 {
 # report) on a pool of three browsers: a pass, a fail with its
 # screenshot and console lines, the close of a page after an error,
 # parallel in source order, the time limit of a test, the JSON report,
-# a pool that grows under 8 tests at once, and the exit code of suite
-# (tests/browser-dsl.tcl).
+# a pool that grows under 8 tests at once, the queue and -max of
+# parallel, the violations of a Content-Security-Policy, and the exit
+# code of suite (tests/browser-dsl.tcl).
 check browser-dsl core -needs chrome -limit 180 {
     set r [prog [runner] --allow file,channels,socket,package,clock,event,exec --tclsh tests/browser-dsl.tcl [tmp browser-dsl] [chrome]]
     want status [dict get $r code] 0
@@ -408,7 +415,7 @@ check browser-dsl core -needs chrome -limit 180 {
         incr n
         want $name $line "check $name 1"
     }
-    want count $n 19
+    want count $n 23
     want done [lindex [split [string trim [dict get $r out]] \n] end] done
 }
 
@@ -449,6 +456,7 @@ foreach {name tool allow} {
     observe-tui observe-tui.tcl file,channels,exec,event,clock
     shell-tui shell-tui.tcl exec,channels,file,clock,env,event
     allow-tui allow-tui.tcl exec,channels,file,clock,env,event
+    lineedit-tui lineedit-tui.tcl exec,channels,file,clock,env,event
 } {
     check $name core -about "The $name tool drives the program on a pseudo-terminal and checks the screens." [string map [list @TOOL@ $tool @ALLOW@ $allow] {
         set z [file normalize [runner]]

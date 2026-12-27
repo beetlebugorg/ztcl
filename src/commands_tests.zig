@@ -403,6 +403,25 @@ test "a subcommand found by its full name or its prefix gives the same result" {
     try std.testing.expectEqualStrings("1", try evalStr(&it, "string is dict {a b}"));
 }
 
+test "an unknown subcommand of info, namespace, clock, and file has the error code of Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    for ([_]bool{ false, true }) |nine| {
+        try it.setTclVersion(if (nine) .v9_1 else .v8_6);
+        // Tcl gives TCL LOOKUP SUBCOMMAND with the word, as it does for
+        // `string bogus` and `dict bogus`; ztcl gave TCL LOOKUP INDEX
+        // subcommand and dropped the word for `namespace ensemble`.
+        for ([_][]const u8{ "info", "namespace", "clock", "file" }) |base| {
+            const script = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s} bogus}} m o; dict get $o -errorcode", .{base});
+            defer std.testing.allocator.free(script);
+            try std.testing.expectEqualStrings("TCL LOOKUP SUBCOMMAND bogus", try evalStr(&it, script));
+        }
+        try std.testing.expectEqualStrings("TCL LOOKUP INDEX subcommand bogus", try evalStr(&it, "catch {namespace ensemble bogus} m o; dict get $o -errorcode"));
+    }
+}
+
 test "an alias over a command keeps its imports, and a rename to its own name fails (ztcl#2469)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -583,4 +602,103 @@ test "the mark of variable goes with its namespace (ztcl#2644)" {
         .{ "namespace eval N {variable x}; info vars ::N::*", "::N::x" },
         .{ "oo::class create D {constructor {} {variable w}}; D create o; set n [info object namespace o]; o destroy; namespace eval $n {}; look ${n}::w; info vars ${n}::w", "" },
     });
+}
+
+// The errorCode of the info and try lookups, and the words of `return`,
+// as tclsh 8.6.16 gives them. Each case fails before the change that
+// added the errorCode (or fixed the result of `return`).
+test "the errorCode of info and try, and the words of return, match Tcl 8.6" {
+    try expectAs(.v8_6, "", &.{
+        .{ "list [catch {info body set} m] $m $::errorCode", "1 {\"set\" isn't a procedure} {TCL LOOKUP PROCEDURE set}" },
+        .{ "list [catch {info args set} m] $m $::errorCode", "1 {\"set\" isn't a procedure} {TCL LOOKUP PROCEDURE set}" },
+        .{ "list [catch {info default set a v} m] $m $::errorCode", "1 {\"set\" isn't a procedure} {TCL LOOKUP PROCEDURE set}" },
+        .{ "list [catch {info level 99} m] $m $::errorCode", "1 {bad level \"99\"} {TCL LOOKUP STACK_LEVEL 99}" },
+        .{ "list [catch {info level -1} m] $m $::errorCode", "1 {bad level \"-1\"} {TCL LOOKUP STACK_LEVEL -1}" },
+        .{ "list [catch {try {expr 1} on error {m}} m] $m $::errorCode", "1 {wrong # args to on clause: must be \"... on code variableList script\"} {TCL OPERATION TRY ON ARGUMENT}" },
+        .{ "list [catch {try {expr 1} trap X} m] $m $::errorCode", "1 {wrong # args to trap clause: must be \"... trap pattern variableList script\"} {TCL OPERATION TRY TRAP ARGUMENT}" },
+        .{ "list [catch {try {expr 1} finally} m] $m $::errorCode", "1 {wrong # args to finally clause: must be \"... finally script\"} {TCL OPERATION TRY FINALLY ARGUMENT}" },
+        // `return` takes the last word as its result when the count of
+        // words is even, and the empty string otherwise.
+        .{ "proc p {} {return a b c}; p", "c" },
+        .{ "proc p {} {return a b c d}; p", "" },
+        .{ "proc p {} {return a b}; p", "" },
+        .{ "proc p {} {return a}; p", "a" },
+        // Tcl reads the clauses of `try` in order: a word that is not
+        // on, trap, or finally is a bad handler type, a finally that is
+        // not last is an error, and a variableList of more than two
+        // words is accepted at 8.6.
+        .{ "list [catch {try {expr 1} garbage} m] $m $::errorCode", "1 {bad handler type \"garbage\": must be finally, on, or trap} {TCL LOOKUP INDEX {handler type} garbage}" },
+        .{ "list [catch {try {expr 1} finally a b} m] $m $::errorCode", "1 {finally clause must be last} {TCL OPERATION TRY FINALLY NONTERMINAL}" },
+        .{ "list [catch {try {expr 1} on error {m} {set m} no} m] $m $::errorCode", "1 {bad handler type \"no\": must be finally, on, or trap} {TCL LOOKUP INDEX {handler type} no}" },
+        .{ "list [catch {try {expr 1} finally {set x} on ok {v} {set v}} m] $m $::errorCode", "1 {finally clause must be last} {TCL OPERATION TRY FINALLY NONTERMINAL}" },
+        .{ "catch {try {error e} on error {a b c} {}} m; set m", "" },
+        // A read of the absent names errorCode and errorInfo, plain or with
+        // a leading ::, is TCL READ VARNAME; any other name is a lookup.
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set errorCode} m] $m $::errorCode", "1 {can't read \"errorCode\": no such variable} {TCL READ VARNAME}" },
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set ::errorInfo} m] $m $::errorCode", "1 {can't read \"::errorInfo\": no such variable} {TCL READ VARNAME}" },
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set ::n::errorCode} m] $m $::errorCode", "1 {can't read \"::n::errorCode\": no such variable} {TCL LOOKUP VARNAME ::n::errorCode}" },
+        .{ "unset -nocomplain ::errorCode ::errorInfo; list [catch {set errorCodeX} m] $m $::errorCode", "1 {can't read \"errorCodeX\": no such variable} {TCL LOOKUP VARNAME errorCodeX}" },
+    });
+}
+
+test "array errors name the option or the search id in the error code, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Tcl appends the bad word to TCL LOOKUP INDEX and to TCL LOOKUP
+    // ARRAYSEARCH, and array set with an odd list uses TCL ARGUMENT FORMAT.
+    try std.testing.expectEqualStrings("{list must have an even number of elements} {TCL ARGUMENT FORMAT}", try evalStr(&it, "catch {array set A {a 1 b}} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{bad option \"-bogus\": must be -exact, -glob, or -regexp} {TCL LOOKUP INDEX option -bogus}", try evalStr(&it, "catch {array names A -bogus x} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{illegal search identifier \"bogus\"} {TCL LOOKUP ARRAYSEARCH bogus}", try evalStr(&it, "array set A {a 1}; catch {array nextelement A bogus} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{search identifier \"s-9-B\" isn't for variable \"A\"} {TCL LOOKUP ARRAYSEARCH s-9-B}", try evalStr(&it, "array set A {a 1}; catch {array nextelement A s-9-B} m o; list $m [dict get $o -errorcode]"));
+}
+
+test "array statistics checks its argument count first, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Tcl reads the one arrayName before it looks the variable up, so an
+    // extra word is wrong # args, also for a name that is no array.
+    try std.testing.expectEqualStrings("{wrong # args: should be \"array statistics arrayName\"} {TCL WRONGARGS}", try evalStr(&it, "array set A {a 1}; catch {array statistics A x} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{wrong # args: should be \"array statistics arrayName\"} {TCL WRONGARGS}", try evalStr(&it, "set B s; catch {array statistics B x} m o; list $m [dict get $o -errorcode]"));
+}
+
+test "foreach and lmap read the varlist of a pair before its list, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The word \{ is the value "{", an open brace that a list cannot
+    // parse; the empty varlist of the pair is still the error first.
+    try std.testing.expectEqualStrings("{foreach varlist is empty} {TCL OPERATION FOREACH NEEDVARS}", try evalStr(&it, "catch {foreach {} \\{ b \\{ {}} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{lmap varlist is empty} {TCL OPERATION LMAP NEEDVARS}", try evalStr(&it, "catch {lmap {a} {a} {} \\{ {}} m o; list $m [dict get $o -errorcode]"));
+}
+
+test "an integer argument error cuts the value to 50 bytes, as in tclsh 8.6.16" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Tcl cuts the value of "expected integer but got ..." to 50 bytes,
+    // back to the end of a character: 24 of the 2-byte characters after
+    // one ASCII byte fill the 49 bytes that end on a boundary.
+    try std.testing.expectEqualStrings("{expected integer but got \"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\"} {TCL VALUE NUMBER}", try evalStr(&it, "catch {format %d [string repeat k 150]} m o; list $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("{expected integer but got \"a\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\"} {TCL VALUE NUMBER}", try evalStr(&it, "catch {format %d a[string repeat \\u00e9 59]} m o; list $m [dict get $o -errorcode]"));
+}
+
+test "an alias keeps its token through a rename, a hide, and a new alias of the same name" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The results are those of tclsh 8.6.14.
+    const cases = [_][2][]const u8{
+        .{ "interp alias {} a {} list 1; interp alias {} a {} list 2; list [a] [interp alias {} a] [interp aliases]", "2 {list 2} a" },
+        .{ "rename a b; list [interp alias {} a] [catch {interp alias {} b}]", "{list 2} 0" },
+        .{ "interp alias {} a {} list 3; lsort [interp aliases]", "::a a" },
+        .{ "interp alias {} a {}; list [a] [catch {b}]", "3 1" },
+        .{ "interp alias {} ::a {}; list [catch {a}] [interp aliases]", "1 {}" },
+        .{ "interp create k; interp alias k x {} list h; interp hide k x; list [interp alias k x] [k aliases]", "{list h} x" },
+        .{ "interp expose k x y; list [interp alias k x] [k eval y]", "{list h} h" },
+        .{ "interp alias k x {}; list [k aliases] [catch {k eval y}]", "{} 1" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }

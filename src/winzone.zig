@@ -23,7 +23,8 @@ const options = @import("build_options");
 const tzdata = @import("tzdata.zig");
 
 pub const supported = builtin.os.tag == .windows;
-const with_data = if (@hasDecl(options, "tzdata")) options.tzdata else true;
+/// Only `clock` reads a zone, so a stripped build with no `clock` has no data.
+const with_data = (if (@hasDecl(options, "tzdata")) options.tzdata else true) and @import("features.zig").on("clock");
 
 /// The TZif bytes of the zone `name` in memory of `a`, or null. The caller
 /// checked the name: letters, digits, `_ + - /`, and no `..`.

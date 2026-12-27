@@ -212,6 +212,18 @@ pub fn gamma(x: f64) f64 {
     return finish(.{ .m = div(pi, mul(s, g.m)), .k = -g.k });
 }
 
+/// log gamma(x) for x >= 0.5 and x < 128, with no digit lost near the
+/// roots at 1 and 2. `log(gamma(x))` in a double loses digits there: the
+/// two values that cancel are both near 100 for a result near zero. The
+/// double-double gamma keeps about 100 bits, so scaling it to a plain
+/// double near 1 and taking the double-double log gives the result.
+pub fn lgamma(x: f64) f64 {
+    const r = gammaRight(dd(x));
+    const g = scale(r.m, r.k);
+    const l = logDD(if (g.hi < 0) neg(g) else g);
+    return l.hi + l.lo;
+}
+
 test "gamma: correctly rounded values from 200-bit references (#2515)" {
     const cases = [_][2]f64{
         .{ 4.5, 0x1.74371e7866c65p+3 },

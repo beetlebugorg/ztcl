@@ -1,0 +1,23 @@
+ztcl-cloud-table 1
+provider aws
+service ssmx protocol=json version=2014-11-06 prefix=ssm sign=v4 signname=ssm target=AmazonSSM json=1.1 xmlns=-
+op GetThing POST / in=GetThingRequest out=GetThingResult wrap=-
+shape Bool boolean
+shape Bytes blob
+shape GetThingRequest structure
+m Name String req
+m Decrypt Bool
+m Count Int
+m Since Stamp
+m Tags TagMap
+m Ids IdList
+shape GetThingResult structure
+m Value String
+m Raw Bytes
+m When Stamp
+m Ids IdList
+shape IdList list String
+shape Int integer
+shape Stamp timestamp
+shape String string
+shape TagMap map String String

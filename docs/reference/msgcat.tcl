@@ -115,7 +115,7 @@ command msgcat {
         example {msgcat::mcset fr Hello Bonjour} Bonjour
         example {msgcat::mcset de Hi} Hi
         example {msgcat::mcset fr Yes Oui; msgcat::mclocale fr; msgcat::mc Yes} Oui
-        error {msgcat::mcset fr} {wrong # args: should be "msgcat::mcset locale src ?arg ...?"} {TCL WRONGARGS}
+        error {msgcat::mcset fr} {wrong # args: should be "msgcat::mcset locale src ?dest?"} {TCL WRONGARGS}
     }
 
     subcommand mcmset {
@@ -135,7 +135,7 @@ command msgcat {
         example {msgcat::mcmset fr {a A b B}} 2
         example {msgcat::mcmset fr {a A b B}; msgcat::mclocale fr; msgcat::mc b} B
         example {msgcat::mcmset fr {}} 0
-        error {msgcat::mcmset fr {a A b}} {bad translation list: should be "mcmset locale {src dest ...}"} NONE
+        error {msgcat::mcmset fr {a A b}} {bad translation list: should be "msgcat::mcmset locale {src dest ...}"} NONE
         error {msgcat::mcmset} {wrong # args: should be "msgcat::mcmset locale pairs"} {TCL WRONGARGS}
     }
 
@@ -161,7 +161,7 @@ command msgcat {
         }
         example {msgcat::mcflset Hello Bonjour} Bonjour
         example {msgcat::mclocale de; msgcat::mcflset A B; msgcat::mc A} B -note {Outside mcload, the locale is the root locale.}
-        error {msgcat::mcflset} {wrong # args: should be "msgcat::mcflset src ?arg ...?"} {TCL WRONGARGS}
+        error {msgcat::mcflset} {wrong # args: should be "msgcat::mcflset src ?dest?"} {TCL WRONGARGS}
     }
 
     subcommand mcflmset {

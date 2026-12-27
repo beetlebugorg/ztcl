@@ -992,9 +992,16 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
         // A marked dict has a table for a lookup of each key.
         const dv = try markedDict(it, try readForEdit(it, var_name));
         const items = dv.list.items();
+        // A key that the dict has not: Tcl unsets its variable, so the
+        // body reads no value from before.
         var i: usize = 1;
         while (i + 1 < args.len) : (i += 2) {
-            if (try lookup(it, dv, items, args[i])) |at| try it.setVar(try it.str(args[i + 1]), items[at + 1]);
+            const vname = try it.str(args[i + 1]);
+            if (try lookup(it, dv, items, args[i])) |at| {
+                try it.setVar(vname, items[at + 1]);
+            } else {
+                _ = try it.unsetVar(vname);
+            }
         }
         const res = it.evalScript(try it.scriptOf(argv, argv.len - 1, cmd)) catch |e| cmds.bodyContext(it, e, cmd, argv.len - 1, true, "(body of \"dict update\")");
         // Write the variables back, also after an error of the script.
@@ -1229,12 +1236,18 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
                     } else by;
                 },
                 .lappend => {
-                    var l = old.toList(a) catch |e| switch (e) {
-                        error.OutOfMemory => return error.OutOfMemory,
-                        error.BadList => return it.listError(old),
-                    };
-                    for (args[2..]) |v| l = try l.append(a, v);
-                    new = .{ .list = l };
+                    // With no value, Tcl keeps the value of the key as it
+                    // is: it does not read it as a list.
+                    if (args.len == 2) {
+                        new = old;
+                    } else {
+                        var l = old.toList(a) catch |e| switch (e) {
+                            error.OutOfMemory => return error.OutOfMemory,
+                            error.BadList => return it.listError(old),
+                        };
+                        for (args[2..]) |v| l = try l.append(a, v);
+                        new = .{ .list = l };
+                    }
                 },
                 else => {
                     var text: std.ArrayList(u8) = .empty;

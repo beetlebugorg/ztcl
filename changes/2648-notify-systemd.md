@@ -1,0 +1,2 @@
+<!-- area: Modules -->
+- **Add `ztcl::service`: a service on Linux reports to systemd that it is ready and alive** (#2648). `ztcl::service notify READY=1` is for a unit with `Type=notify`, and `ztcl::service watchdog` gives the time of `WatchdogSec=`. The new capability `service` opens the socket of `NOTIFY_SOCKET` and no other one, and the script does not see its path. With no systemd both give 0.

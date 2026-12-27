@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **Fix an endless recursion in the web module, which could end with a `RangeError` of JavaScript.** A trace, a `catch`, a method, a `subst`, and the command of an `lsort` or a `regsub` that call themselves with no end give the error `too many nested evaluations`, as in the program. For this the web module stops a recursion earlier: a plain proc runs about 440 levels deep there, and 1000 in the program.

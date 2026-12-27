@@ -204,7 +204,7 @@ fn canceled(handle: u32, unwind_only: c_int) callconv(.c) i32 {
 
 // ---- Channels ----
 
-const chan_ok = @import("../sys.zig").supported;
+const chan_ok = @import("../sys.zig").supported and @import("../sys.zig").channels;
 const zchan = if (chan_ok) @import("../chan.zig") else struct {};
 const cchan = @import("chan.zig");
 const event = if (chan_ok) @import("../event.zig") else struct {};

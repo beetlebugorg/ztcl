@@ -1,6 +1,7 @@
 //! The release of ztcl for `release.zig`: the runtimes of `ztcl build
 //! --target`, one for each target of `buildnative.targets`, and the SDKs
-//! of `ztcl sdk` (ztcl#2066). The public key of the manifests is the one
+//! of `ztcl sdk` (ztcl#2066), and the doc pack of `ztcl doc` (ztcl#568),
+//! the folder of tools/release/docs.tcl. The public key of the manifests is the one
 //! of ztk (`runtime-key.txt`, the build option `-Druntime-key`), so one
 //! secret signs the releases of both programs.
 //! Copyright (c) 2026 Jeremy Collins
@@ -30,6 +31,7 @@ const targets = [_]release.Target{
     .{ .name = "speech-x86_64-macos", .file = "ztcl-speech.pc", .kind = "Speech SDK macOS" },
     .{ .name = "speech-aarch64-macos", .file = "ztcl-speech.pc", .kind = "Speech SDK macOS" },
     .{ .name = "speech-x86_64-windows", .file = "ztcl-speech.pc", .kind = "Speech SDK Windows" },
+    .{ .name = "docs", .file = "index.txt", .kind = "Docs", .label = "doc pack" },
 };
 
 comptime {
@@ -49,4 +51,7 @@ pub const R = release.Release(.{
     .version = if (@hasDecl(options, "version")) options.version else "unknown",
     .key_hex = if (@hasDecl(options, "runtime_key")) options.runtime_key else "",
     .targets = &targets,
+    // A build from source of a version with no release takes the pages of
+    // the newest release of the same minor version.
+    .fall_back = &.{"docs"},
 });

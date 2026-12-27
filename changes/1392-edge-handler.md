@@ -1,0 +1,2 @@
+- **The handler core of an HTTP server** (#1392). The Zig module has `ztcl.edge.handler`: a `Worker` runs a script and its proc `handle` for each request. A request is a dict with `method`, `path`, `query`, `headers`, and `body`, and the result is a dict with `status`, `headers`, and `body`. The interpreter is new for each request, with its own limits of compute units and memory, and it has no capability by default. There is no server command yet.
+<!-- area: Core -->

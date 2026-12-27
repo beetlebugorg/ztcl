@@ -8,6 +8,17 @@ zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
 ./dev suite run -all -j 0          # all 152 files
 ```
 
+## httpserver.tcl
+
+The HTTP server for `httpPipeline.test`, on 127.0.0.1 and a free port. `./dev suite run` starts it and changes the address of the pages in its copy of the test file. The file has 5,988 tests, and most of their time is waiting, so they run in parts at one time: 64 for all tests, 16 for a sample.
+
+```sh
+./dev suite run httpPipeline.test              # each 60th test: 30 seconds
+./dev suite run -pipeline 1 httpPipeline.test  # all tests: 8 minutes
+```
+
+The check `suite-9.1-pipeline` of the nightly run takes all of them. The real tclsh 9.1.0 passes 1,963 of the 1,996 tests of one thread level with this server. The 33 others have at most 3 ms between two requests, and which ones they are changes with the machine.
+
 ## tcltest.tcl and tcltest-end.tcl
 
 A small stand-in for the tcltest package, for the test files of Tcl. `tcltest.tcl` runs before a test file, and `tcltest-end.tcl` runs after it and prints the counts and the reason of each skip.

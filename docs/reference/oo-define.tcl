@@ -647,7 +647,8 @@ command oo::define {
             oo::define Pt self {method count {} {return 0}}
             Pt count
         } 0
-        example {oo::define Pt self} ::Pt
+        example {oo::define Pt self} ::Pt -tcl 9.1
+        error {oo::define Pt self} {wrong # args: should be "self arg ?arg ...?"} {TCL WRONGARGS} -tcl 8.6
         error {[Pt new] count} {unknown method "count": must be destroy} {TCL LOOKUP METHOD count} -note {An instance does not have a method of the class object.}
         error {oo::define Pt self method} {wrong # args: should be "method name args body"} {TCL WRONGARGS} -tcl 8.6
         error {oo::define Pt self method} {wrong # args: should be "method name ?option? args body"} {TCL WRONGARGS} -tcl 9.1

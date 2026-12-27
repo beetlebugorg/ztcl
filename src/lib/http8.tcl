@@ -68,6 +68,8 @@ namespace eval ::http {
     array set socketMap {}
     array set socketBusy {}
     array set socketQueue {}
+    # 1 only in httpPipeline.test: see KeepSocket.
+    variable testEof 0
     # sockOwner(sock) is the token of the request that uses the socket.
     variable sockOwner
     array set sockOwner {}
@@ -784,7 +786,8 @@ proc http::Connected {token {given ""}} {
     # A request of the queue that ended before its turn.
     if {$state(status) ne ""} return
     set sock $state(sock)
-    if {$state(reusing) && [Stale $sock]} {
+    variable testEof
+    if {$state(reusing) && !$testEof && [Stale $sock]} {
         if {[catch {OpenSocket $token} err opts]} {Failed $token $err $opts}
         return
     }
@@ -1398,11 +1401,14 @@ proc http::Stale {sock} {
 
 # Keeps the persistent socket for the next request of the queue. With
 # TEST_EOF 0, a readable event on an idle socket closes it, as the
-# server closed it.
+# server closed it. httpPipeline.test sets TEST_EOF 1 here, so that a
+# request goes out on a socket that the server closed (Retry).
 proc http::KeepSocket {token} {
     variable $token
     upvar 0 $token state
+    variable testEof
     set TEST_EOF 0
+    set testEof $TEST_EOF
     set key $state(key)
     set sock $state(sock)
     set next [NextRequest $key]

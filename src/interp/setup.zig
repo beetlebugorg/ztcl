@@ -165,6 +165,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
+    if (comptime @import("build_options").mod_keys) @import("../keys/cmd.zig").closeAll(it);
     if (comptime features.on("tui")) @import("../tui/cmd.zig").closeAll(it);
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);
@@ -177,9 +178,15 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     // The arena frees the memory of the mounts.
     @import("../vfs.zig").drop(it);
     it.vfs = .{};
-    // The templates are in arenas of their own, outside the heap.
+    // These tables are outside the heap, as in `deinit`.
+    @import("../interplimit.zig").free(it);
+    it.hosts.dns_cache.deinit(it.heap.backing);
+    it.hosts.dns_cache = .{};
     if (it.template) |t| t.deinit(it.heap.backing);
     it.template = null;
+    if (comptime @import("build_options").mod_tensor) {
+        if (it.isRoot()) @import("../tensor/gpu.zig").deinit(it);
+    }
     // The heap has the paths of the root and of the current folder, so
     // the state of the files goes through an arena of its own. After an
     // error, the state has no paths and no read-only folders.
@@ -188,6 +195,7 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     const fs_copy = try fsCopy(fs_arena.allocator(), it.fs);
     var fs_keep = it.fs;
     fs_keep.cwd = "";
+    fs_keep.start = null;
     fs_keep.path = "";
     fs_keep.final = &.{};
     fs_keep.ro = &.{};
@@ -219,6 +227,10 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     it.max_depth = keep.max_depth;
     it.max_nest = keep.max_nest;
     it.max_native = keep.max_native;
+    it.wait_limit = keep.wait_limit;
+    it.tensor_threads = keep.tensor_threads;
+    it.gpu_memory_limit = keep.gpu_memory_limit;
+    it.child_own_heap = keep.child_own_heap;
     it.output = keep.output;
     it.user = keep.user;
     it.noise_seed = keep.noise_seed;
@@ -240,6 +252,11 @@ pub fn reset(it: *Interp) Allocator.Error!void {
     it.exec_env_array = keep.exec_env_array;
     it.env_family = keep.env_family;
     it.hosts.net = keep.hosts.net;
+    it.hosts.net_ask = keep.hosts.net_ask;
+    it.hosts.net_ask_ctx = keep.hosts.net_ask_ctx;
+    it.hosts.dns_servers = keep.hosts.dns_servers;
+    it.hosts.dns_timeout_ms = keep.hosts.dns_timeout_ms;
+    it.hosts.mdns_target = keep.hosts.mdns_target;
     it.thread_limits = keep.thread_limits;
     // A meter of the embedder counts on across the reset.
     it.meter = keep.meter;
@@ -257,10 +274,12 @@ pub fn reset(it: *Interp) Allocator.Error!void {
 }
 
 /// A copy of the state of the files with its paths in `a`. The
-/// descriptors are the same.
+/// descriptors are the same. The current folder is the folder before the
+/// first `cd` of a script, so no `cd` reaches past a reset (ztcl#1392).
 fn fsCopy(a: Allocator, fs: @import("../fsroot.zig").State) Allocator.Error!@import("../fsroot.zig").State {
     var out = fs;
-    out.cwd = try a.dupe(u8, fs.cwd);
+    out.cwd = try a.dupe(u8, fs.start orelse fs.cwd);
+    out.start = null;
     out.path = try a.dupe(u8, fs.path);
     out.final = try a.dupe(u16, fs.final);
     const ro = try a.dupe(@import("../fsroot.zig").Mount, fs.ro);
@@ -516,6 +535,7 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
     if ((comptime features.on("defaults")) and (new & @backingInt(Capability.defaults) != 0)) try @import("../mac.zig").registerDefaults(it);
     if ((comptime features.on("linux")) and (new & @backingInt(Capability.linux) != 0)) try @import("../linux.zig").register(it);
     if ((comptime features.on("screen")) and (new & @backingInt(Capability.screen) != 0)) try @import("../screen/cmd.zig").register(it);
+    if ((comptime features.on("service")) and (new & @backingInt(Capability.service) != 0)) try @import("../service.zig").register(it);
     if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("../notify.zig").register(it);
     if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("../device.zig").register(it);
     if ((comptime features.on("tui")) and (new & @backingInt(Capability.tui) != 0)) try @import("../tui/cmd.zig").register(it);
@@ -534,7 +554,14 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         if (new & @backingInt(Capability.cext) != 0) try cext_mod.register(it);
     }
     if (comptime chan_supported) {
-        if (new & @backingInt(Capability.channels) != 0) try @import("../chan.zig").register(it);
+        // An embedded file opens with no other capability. The commands
+        // check `vfs.gate`, so a path outside a mount needs `channels`.
+        const own = @backingInt(Capability.channels) | @backingInt(Capability.embedded);
+        if (new & own != 0) try @import("../chan.zig").register(it);
+    } else if (comptime !features.on("channels")) {
+        // `encoding` converts text, so it stays with no channels (ztcl#1388).
+        const text_bits = @backingInt(Capability.channels) | @backingInt(Capability.embedded);
+        if (new & text_bits != 0) try it.register("encoding", @import("../enc.zig").cmdEncoding);
     }
     if (comptime fs_supported) {
         if (new & @backingInt(Capability.file) != 0) {
@@ -548,10 +575,7 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         if (comptime chan_supported) {
             // The commands check `vfs.gate`, so a path outside a
             // mount needs `channels` or `file`.
-            if (new & @backingInt(Capability.embedded) != 0) {
-                try @import("../chan.zig").register(it);
-                try @import("../filecmd.zig").register(it);
-            }
+            if (new & @backingInt(Capability.embedded) != 0) try @import("../filecmd.zig").register(it);
         }
     }
     if (comptime exec_supported and features.on("exec")) {
@@ -614,6 +638,7 @@ pub fn deinit(it: *Interp) void {
     @import("../device.zig").closeAll(it);
     @import("../dde.zig").drop(it);
     if (comptime @import("build_options").mod_vt) @import("../vt.zig").closeAll(it);
+    if (comptime @import("build_options").mod_keys) @import("../keys/cmd.zig").closeAll(it);
     if (comptime features.on("tui")) @import("../tui/cmd.zig").closeAll(it);
     if (comptime sqlite_on) @import("../sqlite/cmd.zig").closeAll(it);
     if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("../typeset/cmd.zig").closeAll(it);
@@ -682,8 +707,19 @@ pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error
     const c = try it.alloc().create(Command);
     c.* = .{ .name = name, .impl = .{ .native = f } };
     if (builtinens.baseIndex(name)) |i| it.ens_cmd[i] = c;
-    try it.commands.put(it.alloc(), name, c);
+    try it.putCommand(it.alloc(), name, c);
     it.epoch += 1;
+}
+
+/// Puts the command `c` at `key`, and tells the index of the namespace
+/// members of it (`NsIndex.commandAdded`). A command in a namespace with
+/// no record, such as an alias or an ensemble command in `::b::b` with
+/// no namespace `::b::b`, then keeps the quick path of `namespace delete
+/// ::b` away, and goes with the delete (ztcl#2383). Each command of an
+/// interpreter goes in here: `Commands.putUnindexed` has no index.
+pub fn putCommand(it: *Interp, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
+    try it.commands.putUnindexed(a, key, c);
+    it.spaces.index.commandAdded(it, Commands.bare(key));
 }
 
 /// Puts the command `c` at `key`, and changes the epoch only when a
@@ -722,7 +758,8 @@ pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error
 /// key does not change them.
 pub fn addCommand(it: *Interp, key: []const u8, c: *Command, fresh_ns: bool) Allocator.Error!void {
     const existed = it.commands.contains(key);
-    try it.commands.put(it.alloc(), key, c);
+    try it.spaces.index.early(it);
+    try it.putCommand(it.alloc(), key, c);
     if (existed or Commands.shadowOf(key, c) or it.commands.obj_text) {
         it.epoch += 1;
         return;

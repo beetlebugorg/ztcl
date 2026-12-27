@@ -431,7 +431,7 @@ dev::sub suite pages {
         foreach {tag run extra suffix} [list \
                 core-8-6-16 $runner {} {} core-8-6-16 $runner -jit -jit \
                 core-9-1-0 $runner9 {} 9 core-9-1-0 $runner9 -jit 9-jit] {
-            catch {exec [dev::path dev] suite run -all -j $j -tag $tag {*}$extra -runner $run \
+            catch {exec [dev::path dev] suite run -all -pipeline 1 -j $j -tag $tag {*}$extra -runner $run \
                 -out $dir/files$suffix.tsv -records $dir/tests$suffix.tsv > $dir/out$suffix.txt 2>@1}
             puts "$tag$extra: [lindex [split [string trimright [dev::read $dir/out$suffix.txt]] \n] end]"
         }

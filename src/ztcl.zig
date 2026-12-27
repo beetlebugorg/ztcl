@@ -21,10 +21,21 @@ pub const features = @import("features.zig");
 /// True in the app runtime of `zig build app-runtime`: the binary runs
 /// only the payload of `ztcl build`.
 pub const app_only = @hasDecl(@import("build_options"), "app_only") and @import("build_options").app_only;
+/// The bytes of data of `-Dsize-plant` in an app runtime with no module
+/// hello, for the test of the size check of the edge runtimes.
+pub const app_plant: usize = if (app_only and !@import("build_options").mod_hello) @import("build_options").size_plant else 0;
+/// Keeps the bytes of `app_plant` in the program.
+pub inline fn keepPlant() void {
+    if (comptime app_plant > 0) std.mem.doNotOptimizeAway(&struct {
+        const plant: [app_plant]u8 = @splat(0xa5);
+    }.plant);
+}
 /// The version of ztcl (build.zig.zon), or "unknown" in a build with no
 /// such option, such as the WebAssembly and the enclave builds.
 /// The `std.Io` of the locks and clocks, and on iOS the `Io` of the files.
 pub const procio = @import("procio.zig");
+/// Counters, gauges, and histograms for an embedder (ztcl#1299).
+pub const metrics = @import("metrics/metrics.zig");
 /// The model of the C API (`include/ztcl.h`), for `src/capi.zig` and bindgen.
 pub const api = @import("api/ztcl.zig");
 /// The rows of `zig build api-dump` for the slots and the commands.
@@ -84,6 +95,14 @@ pub const m6502 = struct {
 };
 pub const point_fuzz = @import("point_fuzz.zig");
 pub const compact = @import("compact.zig");
+/// The core of an HTTP handler: one request in, one response out, on an
+/// interpreter that is new for each request.
+pub const edge = struct {
+    pub const handler = @import("edge/handler.zig");
+    /// The HTTP/1.1 server of `ztcl serve` (Linux and macOS).
+    pub const serve = @import("edge/serve.zig");
+};
+pub const servecmd = @import("cli/servecmd.zig");
 pub const heap = @import("heap.zig");
 pub const gc = @import("gc.zig");
 pub const coro = @import("coro.zig");
@@ -122,6 +141,8 @@ pub const pdf_cmd = @import("typeset/cmd.zig");
 pub const notify = @import("notify.zig");
 pub const watch = @import("watch.zig");
 pub const appdata = @import("appdata.zig");
+/// The Linux calls that Android allows on x86_64 too (lookout-marine#133).
+pub const linux_calls = @import("linux_calls.zig");
 pub const filesync = @import("filesync.zig");
 pub const probe = @import("probe.zig");
 pub const debug = @import("debug.zig");
@@ -167,6 +188,8 @@ pub const release = @import("cli/release.zig");
 pub const runtimes = @import("cli/runtimes.zig");
 pub const runtimecmd = @import("cli/runtimecmd.zig");
 pub const sdkcmd = @import("cli/sdkcmd.zig");
+pub const doccmd = @import("cli/doccmd.zig");
+pub const vetcmd = @import("cli/vetcmd.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
 pub const bugcmd = @import("cli/bugcmd.zig");
@@ -242,11 +265,21 @@ pub const wasmrt_jit_rt = if (has_wasmrt) @import("wasmrt/jit_rt.zig") else stru
 /// (`wasmrt/guard.zig`): the JIT code has no bounds checks, and a handler
 /// of SIGSEGV and SIGBUS makes an access past the end of a memory a
 /// trap. They are off by default, so a library installs no signal
-/// handler. The `ztcl` program turns them on. Gives false when the build
+/// handler. Gives false when the build
 /// or the system has no form of them.
 pub fn wasmGuardPages() bool {
     if (comptime !has_wasmrt) return false;
     return @import("wasmrt/guard.zig").enable();
+}
+/// As `wasmGuardPages`, but the guard pages come with the first memory or
+/// the first compiled module of WebAssembly, and not now. Until then the
+/// process has no region for JIT code of the engine and no signal handler,
+/// so a program that runs no WebAssembly never has them. The `ztcl`
+/// program calls this at its start. Gives false when the build or the
+/// system has no form of guard pages.
+pub fn wasmGuardPagesAtFirstUse() bool {
+    if (comptime !has_wasmrt) return false;
+    return @import("wasmrt/guard.zig").enableAtFirstUse();
 }
 /// The command `dom` and the queue of its events, for a WebAssembly
 /// module that links ztcl and gives the import `ztcl_host.dom`, such as
@@ -296,10 +329,14 @@ test {
     _ = @import("oom_tests.zig");
     _ = @import("typeset/pdf_tests.zig");
     _ = @import("chanheap_tests.zig");
+    _ = @import("chanlimit_tests.zig");
+    _ = @import("chanslot.zig");
     _ = @import("chanreentry_tests.zig");
     _ = @import("proctmpl_tests.zig");
     _ = @import("chancompat_tests.zig");
     _ = @import("linux_tests.zig");
+    _ = @import("service.zig");
+    _ = @import("service_tests.zig");
     _ = @import("screen/tests.zig");
     _ = @import("udp_tests.zig");
     _ = @import("screen/png.zig");
@@ -317,6 +354,13 @@ test {
     }
     _ = @import("fsroot_ro_tests.zig");
     _ = @import("captree_tests.zig");
+    _ = @import("edge/handler.zig");
+    _ = @import("edge/handler_tests.zig");
+    _ = @import("edge/pool.zig");
+    _ = @import("edge/serve.zig");
+    _ = @import("edge/serve_tests.zig");
+    _ = @import("edge/wait_tests.zig");
+    _ = @import("cli/servecmd.zig");
     _ = interp;
     _ = chan;
     _ = expr;
@@ -349,6 +393,7 @@ test {
     _ = @import("pty_windows_tests.zig");
     _ = @import("watch_tests.zig");
     _ = @import("appdata_tests.zig");
+    _ = @import("linux_calls.zig");
     _ = @import("filesync_tests.zig");
     _ = @import("diskcase_tests.zig");
     _ = @import("memfs_tests.zig");
@@ -358,6 +403,8 @@ test {
     _ = @import("heap_tests.zig");
     _ = @import("regex_tests.zig");
     _ = @import("lsp.zig");
+    _ = @import("lsp_complete_tests.zig");
+    _ = @import("lsp_vet.zig");
     _ = @import("meter_tests.zig");
     _ = @import("sysinfo_tests.zig");
     _ = @import("meter.zig");
@@ -376,9 +423,17 @@ test {
     if (@import("build_options").mod_markdown) _ = @import("markdown/cmd_tests.zig");
     if (@import("build_options").mod_html) _ = @import("html/cmd_tests.zig");
     if (@import("build_options").mod_search) _ = @import("search/cmd_tests.zig");
+    _ = @import("highlight/tcl.zig");
+    _ = @import("highlight/tests.zig");
+    if (@import("build_options").mod_highlight) _ = @import("highlight/cmd_tests.zig");
     _ = @import("csv/index.zig");
+    _ = @import("keys/decoder.zig");
+    if (@import("build_options").mod_keys) _ = @import("keys/cmd_tests.zig");
+    _ = @import("uri/uri.zig");
+    if (@import("build_options").mod_uri) _ = @import("uri/cmd_tests.zig");
     _ = @import("math9.zig");
     _ = @import("libm/libm.zig");
+    _ = @import("metrics/tests.zig");
     _ = @import("wasmweb.zig");
     _ = @import("serial.zig");
     _ = @import("serial_tests.zig");
@@ -391,7 +446,7 @@ test {
     _ = @import("vm/program.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("whp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("sys_windows.zig");
-    if (comptime @import("builtin").os.tag.isDarwin()) _ = @import("sys_darwin_dns.zig");
+    if (comptime @import("dns.zig").libc_resolver) _ = @import("sys_darwin_dns.zig");
     _ = @import("vm/virtio/ninep.zig");
     _ = @import("vm/virtio/fuse.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("vm/dax_windows.zig");
@@ -443,6 +498,9 @@ test {
     _ = release;
     _ = runtimecmd;
     _ = sdkcmd;
+    _ = doccmd;
+    _ = vetcmd;
+    _ = @import("vet_tests.zig");
     _ = project;
     _ = initcmd;
     _ = runcmd;
@@ -482,6 +540,7 @@ test {
     _ = @import("procio.zig");
     _ = @import("jit/tests.zig");
     _ = @import("jit/tests_links.zig");
+    _ = @import("jit/tests_loops.zig");
     _ = @import("jit/x64_dis.zig");
     _ = @import("jit/a64_dis.zig");
     _ = @import("avr/dis.zig");

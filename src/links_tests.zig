@@ -545,7 +545,8 @@ test "glob -types l matches a symbolic link, also one that names no file, as tcl
 }
 
 test "an empty path names no file in host mode, as tclsh (#2617)" {
-    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    // tmpFolder makes a folder in /tmp with the calls of POSIX.
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;
     const root = try tmpFolder(&name, "empty2617");
     defer removeFolder(root);

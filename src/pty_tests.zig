@@ -108,6 +108,26 @@ test "ztcl::pty gives the exit status" {
     _ = try ev(&it, "close $t");
 }
 
+test "a program in ztcl::pty gets the default SIGPIPE" {
+    if (!tcl.pty.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try ptyInterp(&it);
+    defer it.deinit();
+    // The ztcl program ignores the signal for its own writes. A child that
+    // keeps this goes on after `kill`, and exits with 0.
+    tcl.sys.ignorePipeSignal();
+    try std.testing.expectEqualStrings("signal PIPE", try (ev(&it,
+        \\set t [ztcl::pty spawn sh -c {kill -PIPE $$}]
+        \\for {set i 0} {$i < 250} {incr i} {
+        \\    set s [ztcl::pty status $t]
+        \\    if {[string match {exit *} $s] || [string match {signal *} $s]} break
+        \\    after 20
+        \\}
+        \\set s
+    )));
+    _ = try ev(&it, "close $t");
+}
+
 test "ztcl::pty close ends a program that ignores SIGHUP" {
     if (!tcl.pty.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;

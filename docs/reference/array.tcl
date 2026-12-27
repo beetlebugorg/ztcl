@@ -50,7 +50,7 @@ command array {
         example {array set a {y 9 z 3}; array get a} {x 1 y 9 z 3}
         example {array set b {k 1 k 2}; array get b} {k 2}
         example {array set e {}; array exists e} 1
-        error {array set c {x 1 y}} {list must have an even number of elements} {TCL WRONGARGS}
+        error {array set c {x 1 y}} {list must have an even number of elements} {TCL ARGUMENT FORMAT}
         error {set s 1; array set s {a 1}} {can't set "s(a)": variable isn't array} {TCL LOOKUP VARNAME s} -note {The message names the first element.}
         error {array set s {}} {can't array set "s": variable isn't array} {TCL WRITE ARRAY}
         error {array set} {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}
@@ -118,7 +118,7 @@ command array {
         example {array names n -regexp {^.$}} {b a}
         example {array names n -exact} {} -note {One argument is a PATTERN.}
         example {lsort [array names n]} {a ab b}
-        error {array names n -bogus x} {bad option "-bogus": must be -exact, -glob, or -regexp} {TCL LOOKUP INDEX option}
+        error {array names n -bogus x} {bad option "-bogus": must be -exact, -glob, or -regexp} {TCL LOOKUP INDEX option -bogus}
         error {array names n -regexp (} {cannot compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 9.1
         error {array names n -regexp (} {couldn't compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 8.6
         error {array names n -glob x y} {wrong # args: should be "array names arrayName ?mode? ?pattern?"} {TCL WRONGARGS}
@@ -329,8 +329,8 @@ command array {
         example {array set c {p 1 q 2}; set id [array startsearch c]; array nextelement c $id} p
         example {array nextelement c $id} q
         example {array nextelement c $id} {}
-        error {array nextelement c bad} {illegal search identifier "bad"} {TCL LOOKUP ARRAYSEARCH}
-        error {array nextelement c s-9-c} {couldn't find search "s-9-c"} {TCL LOOKUP ARRAYSEARCH}
+        error {array nextelement c bad} {illegal search identifier "bad"} {TCL LOOKUP ARRAYSEARCH bad}
+        error {array nextelement c s-9-c} {couldn't find search "s-9-c"} {TCL LOOKUP ARRAYSEARCH s-9-c}
         error {array nextelement c} {wrong # args: should be "array nextelement arrayName searchId"} {TCL WRONGARGS}
     }
 
@@ -352,7 +352,7 @@ command array {
         }
         example {array set c {p 1}; set id [array startsearch c]; array anymore c $id} 1
         example {array nextelement c $id; array anymore c $id} 0
-        error {array anymore c bad} {illegal search identifier "bad"} {TCL LOOKUP ARRAYSEARCH}
+        error {array anymore c bad} {illegal search identifier "bad"} {TCL LOOKUP ARRAYSEARCH bad}
         error {array anymore c} {wrong # args: should be "array anymore arrayName searchId"} {TCL WRONGARGS}
     }
 
@@ -374,8 +374,8 @@ command array {
         }
         example {array set c {p 1}; set id [array startsearch c]; array donesearch c $id} {}
         example {catch {array anymore c $id}} 1 -note {The id is gone.}
-        error {array set d {p 1}; set i [array startsearch d]; array donesearch d $i; array donesearch d $i} {couldn't find search "s-1-d"} {TCL LOOKUP ARRAYSEARCH}
-        error {array donesearch d bogus} {illegal search identifier "bogus"} {TCL LOOKUP ARRAYSEARCH}
+        error {array set d {p 1}; set i [array startsearch d]; array donesearch d $i; array donesearch d $i} {couldn't find search "s-1-d"} {TCL LOOKUP ARRAYSEARCH s-1-d}
+        error {array donesearch d bogus} {illegal search identifier "bogus"} {TCL LOOKUP ARRAYSEARCH bogus}
         error {array donesearch d} {wrong # args: should be "array donesearch arrayName searchId"} {TCL WRONGARGS}
     }
 }

@@ -1,0 +1,1 @@
+- **The error of a sound input in the static `ztcl` program for Linux names `ztk`** (#2563): it named a `linux-gnu` release of ztcl, which does not exist. The page of `ztcl::audio` says which Linux programs can record.

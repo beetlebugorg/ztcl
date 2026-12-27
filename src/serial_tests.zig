@@ -145,12 +145,22 @@ fn openNine(it: *tcl.Interp, path: []const u8) !void {
     _ = try ev(it, try std.fmt.bufPrint(&buf, "set f [open {{{s}}} r+]", .{path}));
 }
 
-/// Reads `want` from the master side of a PTY.
+/// Reads `want` from the master side of a PTY. On a busy computer the echo
+/// of a line comes in parts, so it reads until all of the bytes are there,
+/// or until no byte comes for 5 seconds.
 fn expectMaster(m: i32, want: []const u8) !void {
     var got: [64]u8 = undefined;
-    const r = tcl.sys.read(m, &got);
-    try std.testing.expect(r == .n);
-    try std.testing.expectEqualStrings(want, got[0..r.n]);
+    var n: usize = 0;
+    while (n < want.len) {
+        var wants = [_]tcl.sys.Want{.{ .fd = m, .read = true }};
+        tcl.sys.poll(std.testing.allocator, &wants, 5000);
+        if (!wants[0].can_read) break;
+        const r = tcl.sys.read(m, got[n..]);
+        try std.testing.expect(r == .n);
+        if (r.n == 0) break;
+        n += r.n;
+    }
+    try std.testing.expectEqualStrings(want, got[0..n]);
 }
 
 test "-inputmode of Tcl 9.1 on a PTY" {

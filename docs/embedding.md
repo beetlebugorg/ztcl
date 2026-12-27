@@ -141,6 +141,7 @@ ztcl.sys.ignorePipeSignal(); // a write to a closed peer is an error, with no si
 | `keychain` | `Interp.hosts.keychain_allow`: the keychain services that `ztcl::mac::keychain` reaches. |
 | `defaults` | `Interp.hosts.defaults_allow`: the defaults domains that `ztcl::mac::defaults` reaches. |
 | `notify` | `Interp.hosts.notify`: a notifier for `ztcl::notify` in place of the system. It gets the title, the subtitle, and the body. An app in a macOS bundle can show them with `UNUserNotificationCenter`. |
+| `service` | `Interp.hosts.env`: `ztcl::service` reads `NOTIFY_SOCKET`, `WATCHDOG_USEC`, and `WATCHDOG_PID` there. An embedder with no environment gives a script no service manager. |
 | `device` | `Interp.hosts.device`: the services of `ztcl::device`, a table of `battery`, `network`, `vibrate`, `haptic`, `watch`, and `stop`, each one optional. `watch` gets a `Sink`, and the host calls `Sink.post` with each reading, from any thread. |
 | `location` | `Interp.hosts.device`: `location_status` and `locate` for `ztcl::location`, with `stop`. `locate` gets a `Sink`, and the host posts a position, a permission, or a failure. |
 | `sensors` | `Interp.hosts.device`: `motion_has` and `motion` for `ztcl::motion`, with `stop`. `motion` gets a `Sink`, and the host posts each reading in the units of `docs/modules/motion.md`. |
