@@ -1,0 +1,2 @@
+<!-- area: Fixes -->
+- **Fix an endless recursion in a worker of a browser, which could end with a `RangeError` of JavaScript and leave a broken interpreter.** A worker has a smaller stack than a page. `WorkerInterp` and the threads of the web build now stop such a script with `too many nested evaluations`, and a plain proc runs about 220 levels deep there. A page and Node.js keep about 440. A host that calls the exports of the module itself gets the lower limit too, and calls `ztcl_on_page` on the main thread of a page.

@@ -74,9 +74,10 @@ pub const max_stack: usize = if (web) default_stack else 64 << 20;
 /// The native stack that the nested scripts of a thread can use: half of
 /// its stack, at most the 5 MiB of an interp. The other half is for the
 /// frames below the outermost script and for code that recurses with no
-/// check, such as a parser.
+/// check, such as a parser. On the web a thread also has the stack of its
+/// worker, which is smaller.
 pub fn nativeFor(stack: usize) usize {
-    return @min(5 << 20, stack / 2);
+    return @min(if (web) @import("sys.zig").web_worker_native else 5 << 20, stack / 2);
 }
 
 /// The thread of the system, or the worker of the host on the web.

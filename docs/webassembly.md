@@ -145,6 +145,7 @@ try {
 | `ztcl_result_ptr(h)`, `ztcl_result_len(h)` | The result or the error message. It is valid until the next `ztcl_eval`. |
 | `ztcl_output_ptr(h)`, `ztcl_output_len(h)`, `ztcl_output_clear(h)` | The text of `puts` since the last clear. |
 | `ztcl_set_compute_limit(h, n)` | Sets the compute units that are left, as a `u64` (a `BigInt` in JS). Each script uses compute units from this count. |
+| `ztcl_on_page(h)` | Lets scripts nest about twice as deep. Call it on the main thread of a page or in Node.js, and not in a worker of a browser, which has a smaller stack. `web/ztcl.mjs` does this. |
 | `ztcl_set_mem_limit(h, bytes)` | Sets the memory limit. |
 | `ztcl_set_seed(h, seed)` | Fixes the seed of `rand()`. The module has no entropy source, so `web/ztcl.mjs` calls it after `ztcl_new` with a seed from `crypto.getRandomValues`. |
 | `ztcl_set_gc_stress(h, n)` | A test mode: a collection at each Nth safe point. 0 turns it off. |

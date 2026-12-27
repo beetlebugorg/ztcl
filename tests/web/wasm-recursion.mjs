@@ -1,7 +1,8 @@
 // A script that calls itself with no end gives an error in a module, and
 // the module goes on. A module has the stack of the browser for its frames
 // too, about 1 MB, and without a limit below it the script ended with a
-// RangeError in the middle of the interpreter.
+// RangeError in the middle of the interpreter. The test of a worker is
+// wasm-recursion-browser.mjs.
 //
 //   node tests/web/wasm-recursion.mjs zig-out/lib/ztcl.wasm [zig-out/lib/ztcl-host.wasm]
 //
@@ -9,25 +10,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import { Interp } from "../../web/ztcl.mjs";
+import { kinds } from "./recursion-kinds.mjs";
 
-const kinds = {
-  proc: "proc r {} {r}; r",
-  words: "proc r {a b c d} {r $a $b $c $d}; r 1 2 3 4",
-  uplevel: "proc r {} {uplevel 1 r}; r",
-  expr: "proc r {} {expr {[r] + 1}}; r",
-  subst: "proc r {} {subst {[r]}}; r",
-  loops: "proc r {} {foreach x 1 {if 1 {while 1 {r}}}}; r",
-  catch: "proc r {} {catch {r} m; error $m}; r",
-  trace: "set n 0; proc t {args} {incr ::n; set ::w$::n 1; trace add variable ::w$::n write t; set ::w$::n 2}; t",
-  dict: "proc r {} {dict for {k v} {a 1} {r}}; r",
-  lmap: "proc r {} {lmap x {1 2} {r}}; r",
-  apply: "set f {f {apply $f $f}}; apply $f $f",
-  method: "oo::class create C {method m {} {my m}}; [C new] m",
-  unknown: "proc unknown args {nosuch$args}; zz",
-  ensemble: "namespace eval n {namespace export r; proc r {} {n r}; namespace ensemble create}; n r",
-  lsort: "proc c {a b} {lsort -command c {1 2}; return 0}; c 1 2",
-  regsub: "proc r {m} {regsub -all -command . ab r}; r x",
-};
 
 const [lib, host] = process.argv.slice(2);
 const module = await WebAssembly.compile(fs.readFileSync(lib));

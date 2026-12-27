@@ -52,8 +52,8 @@ pub const Handle = struct {
     /// The calls of `ztcl_eval` that run now, each one from a callback of
     /// the one before.
     entries: usize = 0,
-    /// The limit of the native stack (`ztcl_aot_native_limit`).
-    native: usize = native_stack,
+    /// The limit of the native stack (`ztcl_on_page`).
+    native: usize = worker_native,
 
     /// A module has two stacks: its own one in the memory, which `max_native`
     /// measures, and the one of the browser with the frames of wasm and
@@ -63,14 +63,16 @@ pub const Handle = struct {
     }
 };
 
-/// The limit of `max_native` for a module. In V8 a trace that sets a trace
-/// goes over the stack of the browser at 2.5 MB, and a plain proc runs 443
-/// levels deep with this value.
-///
-/// The frames of a compiled proc (docs/dev/wasm-aot.md) are only in the stack
-/// of the browser, so its runtime has less: with 1.5 MB a compiled trace that
-/// sets a trace went over that stack.
-const native_stack = if (aot.built) 1 << 20 else 3 << 19;
+/// The limit of `max_native` for a module, before the host calls
+/// `ztcl_on_page`. In a worker Chromium gives a script about half of the stack
+/// of a page: a trace that sets a trace goes over it at 1152 KB, and a compiled
+/// one (docs/dev/wasm-aot.md) at 768 KB, as the frames of a compiled proc are
+/// only in the stack of the browser.
+const worker_native = if (aot.built) 512 << 10 else @import("sys.zig").web_worker_native;
+
+/// The same on the main thread of a page. A plain proc runs 443 levels deep
+/// with this value, and a compiled one 636.
+const page_native = if (aot.built) 1 << 20 else 3 << 19;
 
 const aot = @import("wasm_aot/rt.zig");
 
@@ -366,6 +368,14 @@ export fn ztcl_delete(h: *Handle) void {
     h.screen_jobs.deinit(gpa);
     h.it.deinit();
     gpa.destroy(h);
+}
+
+/// Lets the next scripts nest deeper. The host calls it when the module runs
+/// on the main thread of a page, or in Node.js. In a worker of a browser a
+/// script with no end would then end the module.
+export fn ztcl_on_page(h: *Handle) void {
+    h.native = page_native;
+    h.nativeRoom();
 }
 
 /// Sets the compute units that the next scripts can use.

@@ -63,6 +63,11 @@ check wasm-threads-browser wasm -uses wasm-build -needs chrome {
     sh -cases CHROME=[shellQuote [chrome]] node tests/web/wasm-threads.mjs browser
 }
 
+# A script with no end in a browser: on the page, in a worker, and in a thread.
+check wasm-recursion-browser wasm -uses wasm-build -needs chrome {
+    sh -cases CHROME=[shellQuote [chrome]] node tests/web/wasm-recursion-browser.mjs
+}
+
 # The npm package builds, and its tests pass in Node.js, in a browser,
 # and from a CDN layout.
 check npm wasm -uses wasm-build -needs chrome {
@@ -74,7 +79,7 @@ check npm wasm -uses wasm-build -needs chrome {
 
 # The AOT code of wasm: the bundle, a sweep of the compute limit, the GC
 # stress, the suite, the recursion, and the fuzzer.
-check wasm-aot wasm -needs node {
+check wasm-aot wasm -needs chrome {
     zig build install wasm wasm-aot
     step "the bundle"
     sh node tests/web/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
@@ -87,6 +92,7 @@ check wasm-aot wasm -needs node {
     sh -cases node tests/web/wasm-aot-suite.mjs
     step "the recursion"
     sh node tests/web/wasm-aot-recursion.mjs
+    sh -cases CHROME=[shellQuote [chrome]] node tests/web/wasm-recursion-browser.mjs aot
     step "the fuzzer"
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/fuzz/wasm-aot-fuzz.tcl -n 100 -k 2
 }

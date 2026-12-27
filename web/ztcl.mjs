@@ -576,6 +576,9 @@ export class Interp {
     this.x = instance.exports;
     this.h = this.x.ztcl_new();
     if (!this.h) throw new Error("ztcl_new: out of memory");
+    // A worker of a browser has a smaller stack than a page. The module
+    // begins with the limit for a worker.
+    if (typeof WorkerGlobalScope === "undefined") this.x.ztcl_on_page?.(this.h);
     // The module has no entropy source: seed rand() from the host.
     this.x.ztcl_set_seed?.(this.h, BigInt(globalThis.crypto.getRandomValues(new Uint32Array(1))[0]));
     // Without the option, the module follows Tcl 9.1, or the release that

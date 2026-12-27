@@ -56,6 +56,7 @@ export async function runIn(module, text, { record = false, computeLimit = steps
   const h = x.ztcl_new();
   x.ztcl_set_compute_limit(h, computeLimit);
   if (nativeLimit) x.ztcl_aot_native_limit(h, nativeLimit);
+  else x.ztcl_on_page(h);
   if (gcStress) x.ztcl_set_gc_stress(h, gcStress);
   if (record) x.ztcl_aot_record(1);
   const src = enc.encode(text);
