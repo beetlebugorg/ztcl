@@ -5,6 +5,8 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
+# A `return` in the script of `package ifneeded` is a bad return code
+# (package-3.37), so the script ends with `error`.
 if {[catch {load {} Dde}]} {
-    return -code error "can't find package dde"
+    error "can't find package dde" {} {TCL PACKAGE UNFOUND}
 }
