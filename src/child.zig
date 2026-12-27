@@ -807,7 +807,7 @@ fn dropAliases(at: *Interp, gone: *const Interp) void {
             if (inTree(gone, al.target)) keys.append(at.alloc(), e.key_ptr.*) catch {};
         }
     }
-    for (keys.items) |k| _ = at.hidden.remove(k);
+    for (keys.items) |k| _ = interp.fetchGone(&at.hidden, k);
     var kids = at.children.valueIterator();
     while (kids.next()) |c| {
         if (c.*.it != gone) dropAliases(c.*.it, gone);
@@ -905,7 +905,7 @@ fn childCmdGone(it: *Interp, cmd: *interp.Command) void {
 
 /// Removes a child and frees it, but not its command.
 fn destroyOnly(it: *Interp, name: []const u8) void {
-    const kv = it.children.fetchRemove(name) orelse return;
+    const kv = interp.fetchGone(&it.children, name) orelse return;
     const child = kv.value.it;
     it.epoch += 1;
     var root = it;
@@ -1328,7 +1328,7 @@ pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) E
 }
 
 pub fn exposeCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
-    const kv = target.hidden.fetchRemove(name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
+    const kv = interp.fetchGone(&target.hidden, name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
     if (aliasIn(kv.value) != null) target.alias_moved = true;
     try target.putCommand(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
     // An exposed command of a capability gives the child that

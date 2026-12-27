@@ -652,13 +652,27 @@ pub fn callTarget(it: *Interp, c: *Command, argv: []const Value) Error!Value {
 /// slots, as `Frame.tidy` and `Commands.tidy` do. `removed` counts the
 /// removes since the last rehash.
 pub fn removeTidy(m: anytype, removed: *u32, key: []const u8) bool {
-    if (!m.remove(key)) return false;
+    if (fetchGone(m, key) == null) return false;
     removed.* +|= 1;
     const room = m.capacity() - m.count();
     if (removed.* < room / 2) return true;
     m.rehash(std.hash_map.StringContext{});
     removed.* = 0;
     return true;
+}
+
+/// Takes `key` out of the map `m`, and gives its key and its value. The map
+/// of the standard library leaves the old words in the slot, and the
+/// collector reads the whole map: they kept the value, and all that it
+/// holds, until a new key took the slot. So this writes zeros there.
+pub fn fetchGone(m: anytype, key: anytype) ?@TypeOf(m.*).KV {
+    const e = m.getEntry(key) orelse return null;
+    const kv: @TypeOf(m.*).KV = .{ .key = e.key_ptr.*, .value = e.value_ptr.* };
+    m.removeByPtr(e.key_ptr);
+    for ([2][]u8{ std.mem.asBytes(e.key_ptr), std.mem.asBytes(e.value_ptr) }) |b| {
+        for (b) |*p| @as(*volatile u8, p).* = 0;
+    }
+    return kv;
 }
 
 test "removeTidy keeps a string map with no tombstones in its way (ztcl#2518)" {

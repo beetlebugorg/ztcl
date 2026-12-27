@@ -1240,7 +1240,7 @@ pub const removeFlag = flag_file.removeFlag;
 fn cmdTracesOf(it: *Interp, c: *interp.Command, key: []const u8, new: []const u8, bit: u8) Error!?*CmdTraces {
     if (it.import_from.count() == 0 and it.traces.imports.count() == 0) return c.traces;
     if (!it.import_from.contains(key) and !it.traces.imports.contains(key)) return c.traces;
-    const kv = it.traces.imports.fetchRemove(key) orelse return null;
+    const kv = interp.fetchGone(&it.traces.imports, key) orelse return null;
     if (bit == 1 and new.len > 0) try it.traces.imports.put(it.alloc(), try it.alloc().dupe(u8, std.mem.trimStart(u8, new, ":")), kv.value);
     return kv.value;
 }
