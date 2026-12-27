@@ -1674,7 +1674,14 @@ fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const counted = enterCatch(it);
     const r = runCaughtBody(it, it.scriptOf(argv, 1, cmd), argv, site);
     leaveCatch(it, counted);
-    var c = try r;
+    return catchEnd(it, argv, cmd, try r);
+}
+
+/// The end of `catch`: the line of an error, and the variables. It is
+/// not inline: a deep nest of `catch` keeps only the small frame of
+/// `cmdCatch` on the native stack (compile-13.2 of compile.test).
+noinline fn catchEnd(it: *Interp, argv: []const Value, cmd: ?*Cmd, caught: Caught) Error!Value {
+    var c = caught;
     // The line of the error stays for a later `error msg info`, as a
     // line of the script around the `catch`.
     if (c.code == 1 and literalWord(cmd, 1)) {
