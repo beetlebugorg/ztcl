@@ -225,9 +225,11 @@ proc dev::lander::released {repo version} {
 }
 
 # True when the branch has a merge, and the branch changes a file of main: the
-# merge then has work that no other commit has. A conflict counts as work.
+# merge then has work that no other commit has. A conflict counts as work, and
+# so does an error of git.
 proc dev::lander::mergeBrings {c main tip} {
-    if {[git $c rev-list --merges $main..$tip] eq ""} { return 0 }
+    if {[catch {gitOrFail $c rev-list --merges $main..$tip} merges]} { return 1 }
+    if {[string trim $merges] eq ""} { return 0 }
     if {[catch {gitOrFail $c merge-tree --write-tree $main $tip} tree]} { return 1 }
     return [expr {[string trim $tree] ne [git $c rev-parse $main^{tree}]}]
 }
