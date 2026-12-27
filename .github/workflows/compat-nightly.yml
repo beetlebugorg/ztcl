@@ -18,6 +18,10 @@ name: Nightly compat
 # updates one issue, "Nightly compat: fewer tests pass", and the first
 # night with no drop closes it. The counts do not depend on the machine,
 # so one night is enough. The job does not fail on a count.
+#
+# The jobs compat and oom run on our own runner when the variable
+# CI_SELF_HOSTED of the repository is main, and else on a runner of
+# GitHub: the counts do not depend on the machine.
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -47,7 +51,7 @@ jobs:
   compat:
     name: Nightly compat
     needs: image
-    runs-on: [self-hosted, Linux, X64, trusted]
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'main' && fromJSON('["self-hosted","Linux","X64","trusted"]') || 'ubuntu-latest' }}
     container: ${{ fromJSON(needs.image.outputs.container) }}
     # The default shell of a container is sh; the steps are bash, as in ci.yml.
     defaults:
@@ -98,7 +102,7 @@ jobs:
   oom:
     name: Refused allocations
     needs: image
-    runs-on: [self-hosted, Linux, X64, trusted]
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'main' && fromJSON('["self-hosted","Linux","X64","trusted"]') || 'ubuntu-latest' }}
     container: ${{ fromJSON(needs.image.outputs.container) }}
     defaults:
       run:

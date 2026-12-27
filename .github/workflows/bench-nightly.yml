@@ -18,6 +18,10 @@ name: Nightly benchmarks
 # first night when the rule finds no task closes it. A slow night alone
 # changes nothing, and the job never fails on a number. The issue job
 # runs on a runner of GitHub, which has gh.
+#
+# Only our own runner measures the same machine each night, so the
+# jobs skip while the variable CI_SELF_HOSTED of the repository
+# is not main: a runner of GitHub has other neighbors each night.
 on:
   schedule:
     - cron: "23 2 * * *"
@@ -33,7 +37,7 @@ concurrency:
 jobs:
   image:
     name: The container
-    if: github.repository == 'beetlebugorg/ztcl'
+    if: github.repository == 'beetlebugorg/ztcl' && vars.CI_SELF_HOSTED == 'main'
     runs-on: ubuntu-latest
     outputs:
       container: ${{ steps.r.outputs.container }}
