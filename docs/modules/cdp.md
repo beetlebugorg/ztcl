@@ -79,7 +79,7 @@ Each event goes to the queue of its session. `wait` removes the first event of a
 |---|---|
 | `ZTCL CDP OPTION` | A wrong option, or an option with no value. |
 | `ZTCL CDP CHROME` | No browser on the PATH. |
-| `ZTCL CDP LAUNCH` | The browser program does not start. |
+| `ZTCL CDP LAUNCH` | The browser program does not start, or ends with no port. The message then has the first line of its errors (not on Windows). |
 | `ZTCL CDP TIMEOUT` | No port after `launch`, no answer to a command, or no event in the time. |
 | `ZTCL CDP ERROR` | The protocol gave an error for the command. |
 | `ZTCL CDP EXCEPTION` | A JavaScript exception in `eval`. |

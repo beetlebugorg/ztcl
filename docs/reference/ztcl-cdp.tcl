@@ -88,7 +88,7 @@ command ztcl::cdp {
         description {
             Starts the browser with a new profile folder, waits until it writes the file `DevToolsActivePort`, and connects to the browser target. With no `-chrome`, the program is the first of `chromium`, `chromium-browser`, `google-chrome`, and `chrome` on the PATH. `-args` is a list of more flags for the browser, such as `--no-sandbox`. `-timeout` is the time in milliseconds for the start, 20000 by default, and the time of each later command.
 
-            The errors: `ZTCL CDP OPTION` for a wrong option, `ZTCL CDP CHROME` when no browser is on the PATH, `ZTCL CDP LAUNCH` when the program does not start, and `ZTCL CDP TIMEOUT` when the browser gives no port in the time. After a failure, no process and no profile folder stay.
+            The errors: `ZTCL CDP OPTION` for a wrong option, `ZTCL CDP CHROME` when no browser is on the PATH, `ZTCL CDP LAUNCH` when the program does not start or ends with no port, with the first line that it wrote to its standard error (not on Windows), and `ZTCL CDP TIMEOUT` when the browser gives no port in the time. After a failure, no process and no profile folder stay.
         }
         returns {The token of the browser.}
         see {{ztcl::cdp close}}

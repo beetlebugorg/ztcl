@@ -338,6 +338,28 @@ check browser-path core {
     want "browser and cdp" [dict get $r out] "1\n1"
 }
 
+# A browser that ends before its port gives its reason at once, and its
+# profile goes. The browser here is a shell script. Not on Windows, which
+# has no watcher.
+check cdp-reason core {
+    if {$::tcl_platform(platform) eq "windows"} {return}
+    set d [tmp cdp-reason]
+    dev::write $d/fake "#!/bin/sh\necho >&2\necho 'no display here' >&2\nexit 1\n"
+    file attributes $d/fake -permissions 0755
+    dev::write $d/a.tcl {
+        package require ztcl::cdp
+        rename ::ztcl::cdp::TempDir ::made
+        proc ::ztcl::cdp::TempDir {} {set ::profile [::made]}
+        set t [clock milliseconds]
+        catch {ztcl::cdp launch -chrome [lindex $argv 0]} m o
+        puts "$m | [dict get $o -errorcode] | [expr {[clock milliseconds] - $t < 20000}]"
+        for {set i 0} {[file exists $profile] && $i < 100} {incr i} {after 50}
+        puts [file exists $profile]
+    }
+    set r [prog [runner] --allow file,channels,socket,package,clock,event,exec --tclsh $d/a.tcl $d/fake]
+    want reason [dict get $r out] "the browser ended with no debug port: no display here | ZTCL CDP LAUNCH | 1\n0"
+}
+
 # A browser of ztcl::cdp launch ends, and its profile goes, when ztcl
 # ends with no close: by exit, an uncaught error, SIGTERM, SIGHUP, or
 # SIGKILL (#2456). Not on Windows, which has no watcher.
