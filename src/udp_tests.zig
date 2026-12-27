@@ -161,3 +161,39 @@ test "the package udp gives the commands of tcludp" {
     try t.expectEqualStrings("127.0.0.1", try ev(&it, "lindex [udp_conf $s -peer] 0"));
     try t.expectEqualStrings("wrong # args: should be \"udp_open ?localport? ?reuse? ?ipv6?\"", try failure(&it, "udp_open x"));
 }
+
+test "a time limit ends a read that drops a datagram and waits for the next one" {
+    if (!on or !tcl.fsroot.supported) return error.SkipZigTest;
+    const clock = struct {
+        fn now(_: ?*anyopaque) i64 {
+            return @intCast(@divFloor(std.Io.Clock.real.now(t.io).toNanoseconds(), 1000));
+        }
+    };
+    var it: tcl.Interp = undefined;
+    try open(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(C.interp) | @backingInt(C.clock) | @backingInt(C.file));
+    it.hosts.clock = .{ .now = clock.now };
+    it.hosts.net = .any;
+    // A child gets its channel commands with the files of its parent.
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    _ = try ev(&it,
+        \\set r [ztcl::socket udp -myaddr 127.0.0.1]
+        \\set bad [ztcl::socket udp -myaddr 127.0.0.1]
+        \\fconfigure $bad -translation binary -buffering none -remote [list 127.0.0.1 [fconfigure $r -myport]]
+    );
+    const rule = try ev(&it, "return allow=127.0.0.1:[fconfigure $r -myport]");
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), rule)).?;
+    try t.expectEqualStrings("1 {time limit exceeded}", try ev(&it,
+        \\interp create k
+        \\interp transfer {} $r k
+        \\puts -nonewline $bad no
+        \\set end [expr {[clock milliseconds] + 300}]
+        \\interp limit k time -seconds [expr {$end / 1000}] -milliseconds [expr {$end % 1000}]
+        \\list [catch {k eval [list read $r 3]} m] $m
+    ));
+}

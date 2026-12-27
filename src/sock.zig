@@ -887,6 +887,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         local.port = if (mine) |x| x.port else 0;
         mine = local;
     }
+    if (!is_async and chan.timed(it)) return connectTimed(it, argv, host);
     // A lookup of -async has a pipe with two ends.
     try chanlimit.room(it, if (is_async) 2 else 1, "couldn't open socket", .{});
     if (is_async) if (try startAsync(it, host, p, mine, my_addr != null)) |v| return v;
@@ -948,6 +949,24 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = c.name };
     }
     return sysError(it, failure orelse .{ .name = "EADDRNOTAVAIL", .text = "can't assign requested address" }, "couldn't open socket: ");
+}
+
+/// `socket` with no `-async`, in an interpreter with a time limit: a connect
+/// in the background, and a wait that ends with the limit.
+fn connectTimed(it: *Interp, argv: []const Value, host: []const u8) Error!Value {
+    const words = try it.alloc().alloc(Value, argv.len + 1);
+    words[0] = argv[0];
+    words[1] = .{ .str = "-async" };
+    @memcpy(words[2..], argv[1..]);
+    const c = chan.lookup(it, try it.str(try cmdSocket(it, words, null))).?;
+    errdefer if (it.chans.table.get(c.name) == c) chan.closeChan(it, c) catch {};
+    try chan.waitConnect(it, c);
+    // The command of the limit can take the limit away.
+    try chan.settle(it, c);
+    if (c.fail) |f| return sysError(it, f, "couldn't open socket: ");
+    // The second check, as below for a connect that blocks.
+    if (!checkPeer(it, c)) return denied(it, "host", host);
+    return .{ .str = c.name };
 }
 
 /// The check of a background connect at its end. Gives false when the

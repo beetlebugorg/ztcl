@@ -97,6 +97,9 @@ pub fn read(it: *Interp, c: *chan.Channel, room: []u8) Error!sys.IoResult {
     // One time for the whole read, with the datagrams that it drops.
     var left = event.waitLimit(it);
     while (true) {
+        // Each datagram has its wait: the next one after a dropped datagram
+        // can stay out past a time limit of `it`.
+        try chan.waitRead(it, c);
         if (c.blocking) try event.waitLeft(it, c.fd, false, &left);
         switch (sys.recvDgram(c.fd, room)) {
             .got => |g| {

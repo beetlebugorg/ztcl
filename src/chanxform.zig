@@ -119,7 +119,10 @@ pub const Xform = struct {
                 return 0;
             }
         }
-        if (x.below) |b| return b.read(b, it, x.c.fd, buf);
+        if (x.below) |b| {
+            b.ch = x.c;
+            return b.read(b, it, x.c.fd, buf);
+        }
         return chan.rawRead(it, x.c, buf);
     }
 
@@ -128,13 +131,14 @@ pub const Xform = struct {
         const b = x.below orelse return chan.rawWrite(it, x.c, data);
         var rest = data;
         while (true) {
+            b.ch = x.c;
             try b.write(b, it, chan.writeFd(x.c), rest);
             if (b.left == 0) return;
             // TLS of `-blocking 0` with no room: a transform waits.
             rest = rest[rest.len - b.left ..];
             const sys = @import("sys.zig");
             var w = [_]sys.Want{.{ .fd = chan.writeFd(x.c), .write = true }};
-            sys.poll(it.alloc(), &w, -1);
+            try chan.waitIo(it, x.c, &w);
         }
     }
 
