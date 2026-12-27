@@ -505,7 +505,7 @@ fn dropKeys(it: *Interp, cmd: *interp.Command) Error!void {
     var keys: std.ArrayList([]const u8) = .empty;
     var hidden = it.hidden.iterator();
     while (hidden.next()) |e| if (e.value_ptr.* == cmd) try keys.append(a, e.key_ptr.*);
-    for (keys.items) |k| _ = it.hidden.remove(k);
+    for (keys.items) |k| _ = interp.fetchGone(&it.hidden, k);
     keys.clearRetainingCapacity();
     var live = it.commands.iterator();
     while (live.next()) |e| if (e.value_ptr.* == cmd) try keys.append(a, e.key_ptr.*);

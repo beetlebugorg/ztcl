@@ -273,6 +273,21 @@ test "slot memory: a deleted command leaves no address in the table of the comma
     try testing.expect(t.get("p1") == null);
 }
 
+test "slot memory: a map that lost a key keeps no address of it" {
+    const a = testing.allocator;
+    var m: std.StringHashMapUnmanaged(*u32) = .empty;
+    defer m.deinit(a);
+    var n: u32 = 7;
+    try m.put(a, "one", &n);
+    const e = m.getEntry("one").?;
+    try testing.expect(tcl.interp.fetchGone(&m, "two") == null);
+    try testing.expect(tcl.interp.fetchGone(&m, "one").?.value == &n);
+    for ([2][]const u8{ std.mem.asBytes(e.key_ptr), std.mem.asBytes(e.value_ptr) }) |b| {
+        for (b) |c| try testing.expectEqual(0, c);
+    }
+    try testing.expectEqual(0, m.count());
+}
+
 // A list that a stream freed kept its old address.
 test "slot memory: a zlib stream at its end keeps no memory of its data" {
     var it: tcl.Interp = undefined;

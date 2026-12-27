@@ -427,14 +427,7 @@ pub const Commands = struct {
             t.gone.ensureUnusedCapacity(t.gone_alloc.?, 1) catch return null;
             base_key = bk;
         };
-        const kv = if (t.map.getEntry(key)) |e| blk: {
-            const own: Map.KV = .{ .key = e.key_ptr.*, .value = e.value_ptr.* };
-            t.map.removeByPtr(e.key_ptr);
-            // The map of std leaves the old words in the slot, and the
-            // collector reads the whole map: they kept the command, and all
-            // that it holds, until a new key took the slot.
-            @as(*volatile [2]usize, @ptrCast(e.key_ptr)).* = @splat(0);
-            @as(*volatile usize, @ptrCast(e.value_ptr)).* = 0;
+        const kv = if (I.fetchGone(&t.map, key)) |own| blk: {
             t.removed +|= 1;
             break :blk own;
         } else blk: {
