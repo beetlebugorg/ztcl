@@ -52,19 +52,40 @@ pub const Handle = struct {
     /// The calls of `ztcl_eval` that run now, each one from a callback of
     /// the one before.
     entries: usize = 0,
+    /// The limit of the native stack (`ztcl_on_page`).
+    native: usize = worker_native,
 
     /// A module has two stacks: its own one in the memory, which `max_native`
     /// measures, and the one of the browser with the frames of wasm and
     /// JavaScript, about 1 MB, which nothing here can measure.
     fn nativeRoom(h: *Handle) void {
-        h.it.max_native = native_stack -| native_entry * (h.entries -| 1);
+        h.it.max_native = h.native -| native_entry * (h.entries -| 1);
     }
 };
 
-/// The limit of `max_native` for a module. In V8 a trace that sets a trace
-/// goes over the stack of the browser at 2.5 MB, and a plain proc runs 443
-/// levels deep with this value.
-const native_stack = 3 << 19;
+/// The limit of `max_native` for a module, before the host calls
+/// `ztcl_on_page`. In a worker Chromium gives a script about half of the stack
+/// of a page: a trace that sets a trace goes over it at 1152 KB, and a compiled
+/// one (docs/dev/wasm-aot.md) at 768 KB, as the frames of a compiled proc are
+/// only in the stack of the browser.
+const worker_native = if (aot.built) 512 << 10 else @import("sys.zig").web_worker_native;
+
+/// The same on the main thread of a page. A plain proc runs 443 levels deep
+/// with this value, and a compiled one 636.
+const page_native = if (aot.built) 1 << 20 else 3 << 19;
+
+const aot = @import("wasm_aot/rt.zig");
+
+comptime {
+    if (aot.built) @export(&aotNativeLimit, .{ .name = "ztcl_aot_native_limit" });
+}
+
+/// Sets `native`, to 5 MiB at most. A test in a thread with a large stack sets
+/// it, so the recursion limit of Tcl comes first with and without compiled procs.
+fn aotNativeLimit(h: *Handle, bytes: usize) callconv(.c) void {
+    h.native = @min(bytes, 5 << 20);
+    h.nativeRoom();
+}
 
 /// What one more call of `ztcl_eval` takes of it: the frames of JavaScript
 /// between two calls are only in the stack of the browser.
@@ -347,6 +368,14 @@ export fn ztcl_delete(h: *Handle) void {
     h.screen_jobs.deinit(gpa);
     h.it.deinit();
     gpa.destroy(h);
+}
+
+/// Lets the next scripts nest deeper. The host calls it when the module runs
+/// on the main thread of a page, or in Node.js. In a worker of a browser a
+/// script with no end would then end the module.
+export fn ztcl_on_page(h: *Handle) void {
+    h.native = page_native;
+    h.nativeRoom();
 }
 
 /// Sets the compute units that the next scripts can use.

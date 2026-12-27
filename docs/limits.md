@@ -62,7 +62,7 @@ The heap of an interpreter and its children never goes above twice the memory li
 - `interp limit PATH channels` is the most open descriptors of a child and its own children together. A safe child starts with 64, so an untrusted script cannot take each descriptor of the process. `interp limit PATH channels -value N` sets another number, and an empty value removes the limit. Another child, and the interpreter of the embedder, have no limit.
 - The process can hold up to 16 MiB more than the count of the heap. These are free pages of the heap that the interpreter keeps for its next pages, so a collection does not give them to the system and map them again. The count and the limit do not include them. Zig: `Interp.counter.spare.max` (0 gives each free page back at once).
 
-Nesting limits also protect the native stack: the recursion limit of Tcl, 1000 levels by default (`interp recursionlimit`), 2000 levels of nested scripts, and a limit of the native stack itself. In the web module the limit of the native stack comes first, as a browser has a small stack: a plain proc runs about 440 levels deep.
+Nesting limits also protect the native stack: the recursion limit of Tcl, 1000 levels by default (`interp recursionlimit`), 2000 levels of nested scripts, and a limit of the native stack itself. In the web module the limit of the native stack comes first, as a browser has a small stack: a plain proc runs about 440 levels deep. With the runtime of `ztcl compile --wasm` a compiled proc runs about 620 levels deep, and one that the interpreter runs about 220. In a worker of a browser, and in each thread of the web build, all of these are about half.
 
 ## Capabilities
 

@@ -520,6 +520,10 @@ async function startMic(rate, media, onBlock) {
   };
 }
 
+// A trap of the module, or the full stack of the browser: in Chromium and
+// Safari, and in Firefox. An error of a script does not come as an exception.
+const isCrash = (e) => e instanceof WebAssembly.RuntimeError || /call stack size|too much recursion/.test(e?.message ?? "");
+
 export class Interp {
   /// Makes an interpreter in a new instance of `module`. `module` is a
   /// source as for compile(), and it can be left out.
@@ -576,6 +580,9 @@ export class Interp {
     this.x = instance.exports;
     this.h = this.x.ztcl_new();
     if (!this.h) throw new Error("ztcl_new: out of memory");
+    // A worker of a browser has a smaller stack than a page. The module
+    // begins with the limit for a worker.
+    if (typeof WorkerGlobalScope === "undefined") this.x.ztcl_on_page?.(this.h);
     // The module has no entropy source: seed rand() from the host.
     this.x.ztcl_set_seed?.(this.h, BigInt(globalThis.crypto.getRandomValues(new Uint32Array(1))[0]));
     // Without the option, the module follows Tcl 9.1, or the release that
@@ -1034,7 +1041,14 @@ export class Interp {
     const units = limit == null ? NO_LIMIT : BigInt(limit);
     x.ztcl_set_compute_limit(this.h, units);
     this._liveOut = "";
-    const rc = f();
+    let rc;
+    try {
+      rc = f();
+    } catch (e) {
+      if (!isCrash(e)) throw e;
+      this._abandon();
+      throw new Error(`${e.message} (the interpreter crashed and is closed)`, { cause: e });
+    }
     const result = this._text(x.ztcl_result_ptr(this.h), x.ztcl_result_len(this.h));
     const kept = this._text(x.ztcl_output_ptr(this.h), x.ztcl_output_len(this.h));
     x.ztcl_output_clear(this.h);
@@ -1255,8 +1269,8 @@ export class Interp {
     return { ok: code === 0, code, result, output: "" };
   }
 
-  /// Frees the interpreter. Drop the Interp after this call.
-  close() {
+  // Ends everything of the page that can call the module later.
+  _quiet() {
     this._mic?.stop();
     this._mic = null;
     if (this._timer !== null) clearTimeout(this._timer);
@@ -1264,6 +1278,19 @@ export class Interp {
     if (this._kickTimer) clearTimeout(this._kickTimer);
     this._kickTimer = null;
     this._domHost?.close();
+  }
+
+  // Closes the interpreter after a crash, with no call of the module: it
+  // stopped in the middle of a script, so its memory is not to be trusted.
+  _abandon() {
+    this._quiet();
+    this._pkgs = [];
+    this.h = 0;
+  }
+
+  /// Frees the interpreter. Drop the Interp after this call.
+  close() {
+    this._quiet();
     // The interp of each package goes first, so the delete procs of its
     // assoc data run.
     for (const pkg of this._pkgs ?? []) if (pkg.ip) pkg.x.ztcl_cext_interp_free(pkg.ip);

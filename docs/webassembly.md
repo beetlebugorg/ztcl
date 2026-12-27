@@ -99,6 +99,7 @@ tcl.close();
 | `worker.eval(script)` | Returns a promise of `{ ok, result, output, memorySize }`. |
 | `worker.call(name, ...args)`, `worker.tcl` | As `interp.call` and `interp.tcl`, in the worker: each call returns a promise of the result, and an error rejects it with a `TclError`. |
 | `worker.reset()` | Makes a new interpreter in the worker for the next `eval`. |
+| After a crash | When the module itself stops, such as at a trap, `eval` rejects, and the next script runs in a new interpreter. An `Interp` is closed then. A `ThreadInterp` goes on, so make a new one. |
 | `worker.stop()` | Ends the worker and the script in it. A pending `eval` gives `{ ok: false, result: "stopped" }`, and a pending `call` rejects with a `TclError` "stopped". The next `eval` starts a new worker. |
 
 One interpreter keeps its procs and variables from one `eval` to the next. Each `Interp` has its own instance and its own linear memory, so `close` and a new `Interp` give the memory back to the host.
@@ -145,6 +146,7 @@ try {
 | `ztcl_result_ptr(h)`, `ztcl_result_len(h)` | The result or the error message. It is valid until the next `ztcl_eval`. |
 | `ztcl_output_ptr(h)`, `ztcl_output_len(h)`, `ztcl_output_clear(h)` | The text of `puts` since the last clear. |
 | `ztcl_set_compute_limit(h, n)` | Sets the compute units that are left, as a `u64` (a `BigInt` in JS). Each script uses compute units from this count. |
+| `ztcl_on_page(h)` | Lets scripts nest about twice as deep. Call it on the main thread of a page or in Node.js, and not in a worker of a browser, which has a smaller stack. `web/ztcl.mjs` does this. |
 | `ztcl_set_mem_limit(h, bytes)` | Sets the memory limit. |
 | `ztcl_set_seed(h, seed)` | Fixes the seed of `rand()`. The module has no entropy source, so `web/ztcl.mjs` calls it after `ztcl_new` with a seed from `crypto.getRandomValues`. |
 | `ztcl_set_gc_stress(h, n)` | A test mode: a collection at each Nth safe point. 0 turns it off. |

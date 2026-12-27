@@ -49,6 +49,10 @@ pub const page_size_max: ?usize = if (builtin.abi.isAndroid() and builtin.cpu.ar
 /// 270 KB.
 pub const small_stack: usize = if (@import("builtin").link_libc) 2 << 20 else 256 << 10;
 
+/// The limit of `Interp.max_native` in a worker of a browser, whose stack is
+/// smaller than the one of a page (`wasm.zig`).
+pub const web_worker_native: usize = 768 << 10;
+
 pub const signal_stack_size: ?u64 = if (std.debug.default_enable_segfault_handler) 1 << 18 else null;
 
 /// The calls of this file on macOS, in the shape of `std.os.linux`: a

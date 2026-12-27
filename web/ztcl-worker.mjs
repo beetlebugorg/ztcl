@@ -14,7 +14,8 @@ let interp = null;
 let running = 0;
 
 async function current() {
-  if (!interp) {
+  // An interpreter that crashed is closed (`h` is 0).
+  if (!interp?.h) {
     interp = await Interp.create(await module, {
       allow: setup.allow ?? [],
       deny: setup.deny ?? [],
@@ -57,6 +58,8 @@ async function handle(data) {
     }
     self.postMessage({ id: data.id, ...r, memorySize: it.memorySize, files }, files ? Object.values(files).map((b) => b.buffer) : []);
   } catch (e) {
-    self.postMessage({ id: data.id, error: String(e && e.message ? e.message : e) });
+    let error = String(e && e.message ? e.message : e);
+    if (interp && !interp.h) error += ". The next script runs in a new one, with no variables of the old one";
+    self.postMessage({ id: data.id, error });
   }
 }

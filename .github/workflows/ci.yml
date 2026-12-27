@@ -1567,6 +1567,9 @@ jobs:
       - run: node tests/web/wasm-threads.mjs browser
         env:
           CHROME: /usr/bin/google-chrome
+      - run: node tests/web/wasm-recursion-browser.mjs
+        env:
+          CHROME: /usr/bin/google-chrome
       # The npm package from the same build: npm.yml publishes it from a
       # version tag only.
       - run: node npm/build.mjs
@@ -1604,6 +1607,8 @@ jobs:
           node tests/web/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl
           node tests/web/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
           node tests/web/wasm-aot-suite.mjs
+          node tests/web/wasm-aot-recursion.mjs
+          CHROME=/usr/bin/google-chrome node tests/web/wasm-recursion-browser.mjs aot
           [ "${{ needs.plan.outputs.full }}" != true ] || zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fuzz/wasm-aot-fuzz.tcl -n 100 -k 2
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
