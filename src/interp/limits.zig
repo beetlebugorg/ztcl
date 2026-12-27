@@ -175,7 +175,7 @@ noinline fn scrubCold(it: *Interp) bool {
 /// there. A call of `scrubStack` must come first: it touches each page.
 /// An architecture with no code here keeps those words, which can only
 /// keep a dead value for longer.
-inline fn scrubTop() void {
+pub inline fn scrubTop() void {
     switch (comptime @import("builtin").cpu.arch) {
         .x86_64 => asm volatile (
             \\movq $-64, %%rcx

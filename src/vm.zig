@@ -263,7 +263,7 @@ pub const LoopRange = struct {
     /// The loop of a body that Tcl does not compile outside a proc, with
     /// its command in `loop`. An error that leaves the body gets the
     /// context line of the general command (`cmds.bodyContext`).
-    ctx: enum(u8) { none, foreach, lmap, dict_for, while_body, for_body, for_start, for_next, if_body, while_cond, for_cond } = .none,
+    ctx: enum(u8) { none, foreach, lmap, dict_for, while_body, for_body, for_start, for_next, if_body, cond } = .none,
     loop: ?*Cmd = null,
     /// The word of `loop` with the body, for `if_body`.
     word: u32 = 0,
@@ -1445,7 +1445,9 @@ const Compiler = struct {
             },
             'e' => {
                 const node = (try c.exprNode(cmd, 1)).?;
+                const at = c.here();
                 try c.compileNode(node);
+                try c.condRange(at, cmd);
                 // A binary operator always gives a number.
                 if (node.* != .binary) _ = try c.emit(.{ .op = .number_form });
             },
@@ -1469,6 +1471,14 @@ const Compiler = struct {
         try c.closeGuard(cmd, base, g, start);
         if ((name[0] == 'd' or name[0] == 'l') and arm_drop) try c.armDropped();
         return true;
+    }
+
+    /// The range of the expression of `if` or `expr`, which is a body
+    /// (`inBodyRange`). In a proc each command is in a body already, so only
+    /// code outside a proc needs it: a precise build and WebAssembly compile
+    /// the top level of a file.
+    fn condRange(c: *Compiler, start: u32, cmd: *Cmd) Error!void {
+        if (c.named) try c.loopRange(start, c.here(), .{ .ctx = .cond, .loop = cmd });
     }
 
     /// Adds the range of a loop body. Its `LoopRange` stays with the
@@ -1851,7 +1861,9 @@ const Compiler = struct {
         const start = c.here();
         var ends: std.ArrayList(u32) = .empty;
         for (clauses.items) |cl| {
+            const test_at = c.here();
             const next = try c.jumpFalse(cl.cond);
+            try c.condRange(test_at, cmd);
             c.depth = base;
             const at = c.here();
             try c.compileScriptAs(cl.body, use);
@@ -1895,7 +1907,7 @@ const Compiler = struct {
         const top = c.here();
         c.label = top;
         const exit = try c.jumpFalse(cond);
-        try c.loopRange(top, c.here(), .{ .ctx = .while_cond, .loop = cmd });
+        try c.loopRange(top, c.here(), .{ .ctx = .cond, .loop = cmd });
         c.depth = base;
         _ = try c.emit(.{ .op = .step });
         var loop: Loop = .{ .body_depth = base };
@@ -1930,7 +1942,7 @@ const Compiler = struct {
         const top = c.here();
         c.label = top;
         const exit = try c.jumpFalse(cond);
-        try c.loopRange(top, c.here(), .{ .ctx = .for_cond, .loop = cmd });
+        try c.loopRange(top, c.here(), .{ .ctx = .cond, .loop = cmd });
         c.depth = base;
         _ = try c.emit(.{ .op = .step });
         var loop: Loop = .{ .body_depth = base };
@@ -2645,32 +2657,7 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                 error.TclError, error.OutOfMemory => {
                     const err = it.limitError(e);
                     if (err != error.TclError) return err;
-                    for (code.ranges) |r| {
-                        if (pc < r.start or pc >= r.end) continue;
-                        if (r.cmd()) |cmd| {
-                            it.err.in_loop_body = @import("interp/errors.zig").inBodyRange(code, pc, cmd);
-                            _ = it.noteLine(cmd, err) catch {};
-                            it.err.in_loop_body = false;
-                        } else if (r.info().loop) |lc| {
-                            const last = lc.words.len - 1;
-                            // The result is `err`.
-                            switch (r.info().ctx) {
-                                .none => {},
-                                .foreach => cmds.bodyContext(it, err, lc, last, true, "(\"foreach\" body line {d})") catch {},
-                                .lmap => cmds.bodyContext(it, err, lc, last, true, "(\"lmap\" body line {d})") catch {},
-                                .dict_for => cmds.bodyContext(it, err, lc, last, true, "(\"dict for\" body line {d})") catch {},
-                                .while_body => cmds.bodyContext(it, err, lc, 2, false, "(\"while\" body line {d})") catch {},
-                                .for_body => cmds.bodyContext(it, err, lc, 4, false, "(\"for\" body line {d})") catch {},
-                                .for_start => cmds.bodyContext(it, err, lc, 1, false, "(\"for\" initial command)") catch {},
-                                .for_next => cmds.bodyContext(it, err, lc, 3, false, "(\"for\" loop-end command)") catch {},
-                                .if_body => cmds.ifBodyContext(it, lc, r.info().word),
-                                // A condition adds no context line: it is
-                                // a body only for the frame of a command
-                                // in it (`inBodyRange`).
-                                .while_cond, .for_cond => {},
-                            }
-                        }
-                    }
+                    @import("interp/errors.zig").noteRanges(it, code, pc, err);
                     return err;
                 },
                 error.TclBreak, error.TclContinue => {

@@ -113,6 +113,7 @@ test "a command whose word failed logs a frame at the top level of a file, and n
         .{ .script = "proc f {} {error boom}\nwhile {[set v [f]]} {}\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"while {[set v [f]]} {}\"" },
         .{ .script = "proc f {} {error boom}\nif {[set v [f]]} {}\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"if {[set v [f]]} {}\"" },
         .{ .script = "proc f {} {error boom}\nexpr {[set v [f]]}\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"expr {[set v [f]]}\"" },
+        .{ .script = "proc f {} {error boom}\nif 0 {} elseif {[set v [f]]} {}\n", .trace = "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"\n    invoked from within\n\"if 0 {} elseif {[set v [f]]} {}\"" },
     };
     for (cases) |c| {
         var it: tcl.Interp = undefined;

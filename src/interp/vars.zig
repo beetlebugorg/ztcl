@@ -100,6 +100,11 @@ pub noinline fn makeCell(it: *Interp) Allocator.Error!*Var {
     const c = try it.alloc().create(Var);
     c.* = .{};
     Heap.markCell(it.alloc(), @intFromPtr(c));
+    // A debug build for a plain x86-64 CPU stores the number of the bit
+    // over one byte of an old address of the heap. The body of the call has
+    // that slot in its frame and does not write it, and by chance the word
+    // was an address inside a dead list (ztcl#2624).
+    if (std.debug.runtime_safety) @import("limits.zig").scrubTop();
     return c;
 }
 
