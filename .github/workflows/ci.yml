@@ -1902,11 +1902,11 @@ jobs:
         timeout-minutes: 15
         run: sh tools/ci/windows-shard.sh 0/3
       - name: Unit tests, shard 2 of 3 (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 15
         run: sh tools/ci/windows-shard.sh 1/3
       - name: Unit tests, shard 3 of 3 (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 15
         run: sh tools/ci/windows-shard.sh 2/3
       - name: Build and test
@@ -1915,6 +1915,7 @@ jobs:
         # keychain can ask the user there.
         # A unit test that runs past 10 minutes stops with its name in the
         # log, and the step stops after 30, so a hang shows itself.
+        if: ${{ !cancelled() }}
         env:
           ZTCL_TEST_MAC: "1"
         timeout-minutes: 30
