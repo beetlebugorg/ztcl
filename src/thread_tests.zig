@@ -425,12 +425,16 @@ test "thread::cancel -unwind ends a thread in a loop, also in a catch (ztcl#2467
     var it: tcl.Interp = undefined;
     try host(&it);
     defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
     // A loop with no catch, a loop in a catch, and a loop that tier 2
     // runs: the unwind goes through each catch and ends the thread.
     const bodies = [_][]const u8{
         "while 1 {}",
         "catch {while 1 {}}",
         "set i 0; catch {while 1 {incr i}}",
+        // A loop in a child, and in a child of a child.
+        "interp create c; interp eval c {catch {while 1 {}}}",
+        "interp create c; interp create {c d}; interp eval c {catch {interp eval d {while 1 {catch {incr i}}}}}; while 1 {}",
     };
     for (bodies, 0..) |body, n| {
         const start = try std.fmt.allocPrint(testing.allocator,

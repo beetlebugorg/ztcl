@@ -282,7 +282,7 @@ pub const slots = struct {
         // the process ends, where Tcl ends the process with a panic.
         if (it == main_interp or (it.nest != 0 and !mem.preserved(sh))) {
             it.doomed = true;
-            it.cancelEval(true, Interp.deleted_text) catch {};
+            it.cancelSelf(Interp.deleted_text);
             return;
         }
         grab();
@@ -297,7 +297,7 @@ pub const slots = struct {
         // last Tcl_Release, as in Tcl.
         if (mem.preserved(sh)) {
             it.doomed = true;
-            it.cancelEval(true, Interp.deleted_text) catch {};
+            it.cancelSelf(Interp.deleted_text);
             mem.slots.Tcl_EventuallyFree(sh, @intFromPtr(&freeLater));
             return;
         }

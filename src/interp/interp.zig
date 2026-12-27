@@ -895,6 +895,14 @@ pub const Interp = struct {
     /// An unwind of `interp cancel -unwind` runs: `catch` and `try` do
     /// not stop it. The end of the outer script of the interp clears it.
     cancel_unwinding: bool = false,
+    /// In the root interpreter: the interpreters of its tree that run a
+    /// call of another one (`child.enter`), the last one first, and the
+    /// lock of this list. A cancel from another thread reads the list, so
+    /// an interpreter leaves it before it can be freed.
+    run_lock: std.atomic.Mutex = .unlocked,
+    running: ?*Interp = null,
+    run_next: ?*Interp = null,
+    run_listed: bool = false,
     depth: u32 = 0,
     max_depth: u64 = 1000,
     /// The scripts that run now and that count as a level of the
@@ -1267,6 +1275,12 @@ pub const Interp = struct {
     pub const cancel_bits = struct {
         pub const cancel: u32 = 1;
         pub const unwind: u32 = 2;
+        /// A stop of the thread: only the way to the next `safePoint`.
+        pub const poke: u32 = 4;
+        /// The cancel came from an interpreter above this one.
+        pub const inherited: u32 = 8;
+        /// A child gave the error of this cancel already.
+        pub const passed: u32 = 16;
     };
 
     // ---- Errors ----
@@ -1379,6 +1393,8 @@ pub const Interp = struct {
     pub const compact = limits_part.compact;
     pub const memUsed = limits_part.memUsed;
     pub const cancelEval = limits_part.cancelEval;
+    pub const cancelSelf = limits_part.cancelSelf;
+    pub const pokeRunning = limits_part.pokeRunning;
     pub const takeCancel = limits_part.takeCancel;
     pub const cancelPoint = limits_part.cancelPoint;
     pub const uncatchable = limits_part.uncatchable;

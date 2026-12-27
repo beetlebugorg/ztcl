@@ -78,6 +78,8 @@ const Saved = struct {
     mark: u64,
     /// A call back into `to` while it runs: `leave` keeps its count.
     rebased: bool = false,
+    /// The call put `to` in the list of the interpreters that run.
+    listed: bool = false,
     /// The forms of a number and of a list in the release of the caller.
     octal_zero: bool,
     list_join_halves: bool,
@@ -87,6 +89,7 @@ const Saved = struct {
 
 const ns = @import("ns.zig");
 const limit = @import("interplimit.zig");
+const limits = @import("interp/limits.zig");
 const trace = @import("trace.zig");
 
 /// Whether the command `pc` of the parent goes in the place of the
@@ -120,16 +123,6 @@ pub fn enterOpen(from: *Interp, to: *Interp) Saved {
     return enterWith(from, to, true);
 }
 
-/// The memory limit of `to`. A pending cancel holds `mem_limit` at 0
-/// and keeps the limit in `cancel_mem` (`Interp.cancelEval`), so the
-/// limit that `leave` gives back is the real one, also when the cancel
-/// of an idle interpreter is taken during the call.
-fn realMemLimit(to: *Interp) usize {
-    while (!to.cancel_lock.tryLock()) {}
-    defer to.cancel_lock.unlock();
-    return if (to.cancel_flags.load(.acquire) != 0) to.cancel_mem else to.mem_limit;
-}
-
 /// Not inline: `entry_sp` must be below the frame of the caller, which has
 /// the slot of the result (`interplimit.strayBytes`).
 noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
@@ -137,12 +130,13 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
     if (from.coro) |c| c.held += 1;
-    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real, .octal_zero = value.octal_zero, .list_join_halves = value.list_join_halves, .roots = to.heap.roots_ctx };
+    var s: Saved = .{ .coro = from.coro, .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = limits.realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real, .octal_zero = value.octal_zero, .list_join_halves = value.list_join_halves, .roots = to.heap.roots_ctx };
     // An alias or an event runs in `to` with no `evalTop` of it, and `to`
     // can follow another release of Tcl.
     value.octal_zero = !to.tcl9();
     value.list_join_halves = to.tcl == .v8_6;
     to.lim_prev = if (open) null else from;
+    s.listed = limits.startRun(to);
     // A call back into an interpreter that runs, such as an alias of a
     // child into its parent, starts a new chain: `info cmdcount` of
     // `to` keeps its count and adds the units of the call. A root
@@ -185,7 +179,7 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     if (to.heap == from.heap) to.heap.setOwner(ownOf(to));
     // A child counts in its parent, so the room of the child is the
     // limit of the parent less the rest of the memory of the parent.
-    if (to.parent == from) to.mem_limit = @min(to.mem_limit, from.mem_limit -| (from.memUsed() -| to.memUsed()));
+    if (to.parent == from) limits.setMemLimit(to, @min(limits.realMemLimit(to), limits.realMemLimit(from) -| (from.memUsed() -| to.memUsed())));
     return s;
 }
 
@@ -201,7 +195,6 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.lev_base = s.lev_base;
     to.native_base = s.base;
     to.max_native = s.native;
-    to.mem_limit = s.limit;
     to.gc.scope = s.scope;
     // A child with a heap of its own keeps its roots: with the roots of
     // `from`, the next collection of that heap frees all of it (ztcl#2569).
@@ -211,6 +204,8 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     value.octal_zero = s.octal_zero;
     value.list_join_halves = s.list_join_halves;
     to.active -= 1;
+    if (s.listed) limits.endRun(to);
+    limits.setMemLimit(to, s.limit);
     if (to.active == 0 and !s.rebased) to.cmd_saved = to.cmd_base -| real;
     limit.apply(from, real);
     // The next call into the child runs on the same stack (ztcl#2624). The
@@ -874,12 +869,14 @@ fn reap(x: *Interp) void {
 }
 
 /// Marks `x` deleted, and stops the script that runs in it with the
-/// error of Tcl. A child of `x` goes with `x` when `x` is freed: until
-/// then its script runs on, as in Tcl, where a child is deleted when its
-/// parent is (tclInterp.c, Tcl_DeleteInterp, DeleteInterpProc).
+/// error of Tcl. A child of `x` goes with `x`: when `x` runs, the script
+/// of the child runs on until `x` ends, and else it stops now, as in Tcl
+/// (tclInterp.c, Tcl_DeleteInterp, DeleteInterpProc).
 fn doom(x: *Interp) void {
     x.doomed = true;
-    if (x.active != 0) x.cancelEval(true, Interp.deleted_text) catch {};
+    if (x.active != 0) return x.cancelSelf(Interp.deleted_text);
+    var kids = x.children.valueIterator();
+    while (kids.next()) |c| if (busy(c.*.it)) doom(c.*.it);
 }
 
 /// Removes a child and frees it, or frees it later when it is running.

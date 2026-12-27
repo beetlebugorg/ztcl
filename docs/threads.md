@@ -133,7 +133,7 @@ The queue of a thread is a source of the event loop. `vwait`, `update`, and `thr
 A thread checks a stop flag at its safe points. Another thread sets the flag and then writes zero to `mem_limit` of the target interpreter. Each safe point of the interpreter and of the JIT code already compares the memory count with `mem_limit`, so the next safe point calls `Interp.memPoint`. There the target restores its limit and reads the flag. The fast path of the interpreter and of the JIT has no new check.
 
 - The flag is atomic. The write of `mem_limit` is an aligned word that only the target restores. The other thread sets the flag and stores the zero under the lock of the worker. The target reads the flag and restores the limit under the same lock. So a cancel is never lost, and no zero store comes after a restore. `Interp.overLimit` compares a thread interpreter with the limit of its worker, so a memory check between the two steps gives no false error.
-- A thread that runs in a child interpreter sees the cancel when the call into the child returns. The compute limit of the thread bounds that call.
+- A stop or a cancel also reaches a script that runs in a child interpreter, at the next safe point of the child. The root interpreter of the thread keeps a list of the interpreters that run, under a lock of its own, and the other thread stores a zero in `mem_limit` of each one. An interpreter leaves the list before it is freed.
 - A thread deletes its own interpreter, the JIT code included, on its own thread after its script ends. So no JIT code of a thread runs when its interpreter goes.
 - When the host ends (`deinit` or `reset`), the group sets the stop flag of each thread, wakes each wait, and joins each thread. A thread with no compute limit in a loop with no safe point can delay that. Set a compute limit for untrusted scripts.
 
@@ -186,4 +186,3 @@ Each thread is a Web Worker, or a `worker_threads` worker in Node.js, with its o
 - No value is shared by pointer, and `tsv` values keep their list and number forms.
 - Each thread has limits, and a group has totals.
 - The `ttrace` package, `tsv::array bind`, and the `-eventmark` wait of `thread::broadcast` are absent.
-- `thread::cancel` reaches a thread in a child interpreter only when the child returns.
