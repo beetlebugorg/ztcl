@@ -37,6 +37,9 @@ pub fn abandonOwned(gone: *Interp) void {
 /// to `owner`, or to any interpreter with null.
 fn dropFresh(it: *Interp, owner: ?*const Interp) void {
     for (it.chans.table.values()) |c| {
+        // Interpreters with heaps of their own share a channel as records, and
+        // only the one with the state has the job. The others can have an old copy.
+        if (c.state() != c) continue;
         const job = c.job orelse continue;
         const has = job.owner orelse continue;
         if (owner != null and has != owner.?) continue;
