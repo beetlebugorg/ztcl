@@ -24,6 +24,10 @@
 #   that names a failure of the freeze lands;
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
 # - ./dev lander check gives exit code 1 and the reason;
+# - with tools/release-window.txt on main, only the branches of the
+#   release land, the others wait with the reason, a repair of a red
+#   main still lands, also with the two jobs of land.yml, and main opens
+#   a day after the window began or with a line of another form;
 # - a file of src/ that grows past its limit of file-size.tsv does not land;
 # - a landed branch writes a row of the ledger with the numbers of its
 #   ref refs/ledger/NAME: a good ref gives them, and a bad or an absent
@@ -498,11 +502,14 @@ lassign [dev lander once t] rc out
 set fz [file join $tmp work freeze-t]
 check "github red: a freeze file" [expr {[file exists $fz] && [string match "*(lander,*" [read [set fh [open $fz]]][close $fh]]}] 1
 check "github red: the branch waits" [onMain changes/d.md] 0
+# On Windows an empty value removes the variable: then the lander asks
+# GitHub, and a repository of this test has no name there, so the answer
+# is the same empty one.
 set env(DEV_LAST_FAILS) ""
 passes
 check "github green: the freeze goes" [file exists $fz] 0
 check "github green: the branch lands" [onMain changes/d.md] 1
-unset env(DEV_LAST_FAILS)
+unset -nocomplain env(DEV_LAST_FAILS)
 
 # 4. A repository with no workflow Docs needs no Docs proof: a change of
 # README.md lands.
@@ -631,7 +638,9 @@ foreach r $rows { set v [split $r \t]; dict set byName [lindex $v 3] $v }
 set good [dict get $byName land/led-good]
 check "ledger: good ref, issue and numbers" [lrange $good 4 5] {31 claude-x-1}
 check "ledger: good ref, calls and tokens" [lrange $good 7 8] {12 3400}
-check "ledger: good ref, the wall time" [expr {[lindex $good 6] >= 3600 && [lindex $good 6] < 3700}] 1
+# The time from the start to the land: an hour and the time of the
+# passes: about 140 s on Windows.
+check "ledger: good ref, the wall time" [expr {[lindex $good 6] >= 3600 && [lindex $good 6] < 4200}] 1
 check "ledger: bad ref, empty fields" [lrange [dict get $byName land/led-bad] 4 8] {32 {} {} {} {}}
 check "ledger: absent ref, empty fields" [lrange [dict get $byName land/led-none] 5 8] {{} {} {} {}}
 check "ledger: no host or user name" [string match *[info hostname]* [join $rows]] 0
@@ -739,6 +748,74 @@ if {$tcl_platform(platform) ne "windows"} {
     lassign [dev lander once t] rc out
     check "docs: the run is done, the branch lands" [onMain docs/page.md] 1
 }
+
+# The release window: tools/release-window.txt on main lets only the
+# branches of the release land, for a day at most, and says why the others
+# wait. A line of another form leaves main open.
+foreach b [heads] { g $wc push -q origin :refs/heads/land/$b }
+proc window {text} {
+    global wc
+    g $wc fetch -q origin
+    g $wc checkout -q -B win origin/main
+    wfile $wc/tools/release-window.txt $text
+    g $wc add -A
+    g $wc commit -q -m "Set the release window"
+    g $wc push -q origin win:main
+}
+set iso {clock format [expr {[clock seconds] + $d}] -format %Y-%m-%dT%H:%M:%SZ -timezone :UTC}
+set d -3600; set since [eval $iso]
+window "# The release window\n1.0.0-beta.29 Chase $since\n"
+branch land/win-other "Add w1" [list changes/w1.md "W1.\n"]
+branch land/release-29-fix "Add w2" [list changes/w2.md "W2.\n"]
+lassign [dev lander once t] rc out
+check "window: exit code" $rc 0
+check "window: the branch of the release lands" [onMain changes/w2.md] 1
+check "window: another branch waits" [list [onMain changes/w1.md] [heads]] {0 win-other}
+check "window: the reason names the release, who, and since when" [llength [lsearch -all -inline -glob [split $out \n] "*land/win-other*closed for the release 1.0.0-beta.29 by Chase since $since*"]] 1
+set v [file join $tmp verdicts-win.txt]
+lassign [dev lander once t -check $v] rc out
+set f [open $v]; set vt [string trim [read $f]]; close $f
+# The check job looks at no window: it cannot know of a red main, so the
+# job that lands decides.
+check "window: the check job gives no reason of the window" [string match "*closed for the release*" $vt] 0
+lassign [dev lander once t -publish $v] rc out
+check "window: the publish job keeps the branch waiting" [list [onMain changes/w1.md] [heads]] {0 win-other}
+# A red main during the window: its repair lands, a land/fix-* with no
+# line "Fixes main:" and the branch of the release wait.
+wfile [file join $tmp work freeze-t] "main is red\n"
+branch land/fix-win-red "Fix the red main\n\nFixes main: main is red" [list changes/w5.md "W5.\n"]
+branch land/fix-win-other "Fix something" [list changes/w6.md "W6.\n"]
+branch land/release-29-two "Add w7" [list changes/w7.md "W7.\n"]
+dev lander once t
+check "window and freeze: the repair of main lands" [onMain changes/w5.md] 1
+check "window and freeze: the others wait" [list [onMain changes/w6.md] [onMain changes/w7.md] [onMain changes/w1.md]] {0 0 0}
+# The same with the two jobs of land.yml: the check job starts with no
+# freeze file, and the publish job has it.
+file delete [file join $tmp work freeze-t]
+branch land/fix-win-red2 "Fix the red main again\n\nFixes main: main is red" [list changes/w8.md "W8.\n"]
+set v2 [file join $tmp verdicts-win2.txt]
+dev lander once t -check $v2
+wfile [file join $tmp work freeze-t] "main is red\n"
+dev lander once t -publish $v2
+check "window and freeze, two jobs: the repair of main lands" [onMain changes/w8.md] 1
+check "window and freeze, two jobs: the others wait" [list [onMain changes/w6.md] [onMain changes/w7.md] [onMain changes/w1.md]] {0 0 0}
+file delete [file join $tmp work freeze-t]
+foreach b {fix-win-other release-29-two} { g $wc push -q origin :refs/heads/land/$b }
+# The lander takes only a branch on the newest main, and each change of
+# the window is a commit on main: so each branch comes after it.
+window "1.0.0-beta.29 Chase $since land/win-pat*\n"
+branch land/win-pattern "Add w3" [list changes/w3.md "W3.\n"]
+branch land/win-other "Add w1" [list changes/w1.md "W1.\n"]
+dev lander once t
+check "window: a pattern of the line lets a branch in" [list [onMain changes/w3.md] [onMain changes/w1.md]] {1 0}
+set d -90000; window "1.0.0-beta.29 Chase [eval $iso]\n"
+branch land/win-other "Add w1" [list changes/w1.md "W1.\n"]
+dev lander once t
+check "window: a day after it was closed, main is open" [onMain changes/w1.md] 1
+window "beta29 Chase yesterday\n"
+branch land/win-bad "Add w4" [list changes/w4.md "W4.\n"]
+dev lander once t
+check "window: a line of another form leaves main open" [onMain changes/w4.md] 1
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]
