@@ -246,3 +246,36 @@ proc cext::checkLdd {prog lib {name libtcl8.6.so}} {
         exit 1
     }
 }
+
+# The flags of the package `name` in the pkgconfig folder `pcpath`: from
+# pkg-config, or on a host with no pkg-config (the container of the CI
+# runner) from the variables and the lines Cflags and Libs of its .pc
+# file.
+proc cext::pkgflags {pcpath name} {
+    if {![catch {exec sh -c {command -v pkg-config}}]} {
+        set ::env(PKG_CONFIG_PATH) $pcpath
+        return [run::words [exec pkg-config --cflags --libs $name]]
+    }
+    set vars [dict create pcfiledir $pcpath]
+    set cflags {}
+    set libs {}
+    foreach line [split [run::read $pcpath/$name.pc] \n] {
+        if {[regexp {^Cflags:(.*)$} $line - rest]} {
+            set cflags [cext::pcExpand $rest $vars]
+        } elseif {[regexp {^Libs:(.*)$} $line - rest]} {
+            set libs [cext::pcExpand $rest $vars]
+        } elseif {[regexp {^([a-z][A-Za-z0-9_]*)=(.*)$} $line - k val]} {
+            dict set vars $k [cext::pcExpand $val $vars]
+        }
+    }
+    return [run::words "$cflags $libs"]
+}
+
+# Replaces each ${NAME} of a .pc file with its value.
+proc cext::pcExpand {text vars} {
+    while {[regexp {\$\{([A-Za-z0-9_]+)\}} $text m k]} {
+        set val [expr {[dict exists $vars $k] ? [dict get $vars $k] : ""}]
+        set text [string map [list $m $val] $text]
+    }
+    return $text
+}

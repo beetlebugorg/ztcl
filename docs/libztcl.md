@@ -2,7 +2,7 @@
 
 libztcl is a shared library with the C API of Tcl. It targets Tcl 9.1 by default, and `-Dtcl-api=8.6` builds the library of Tcl 8.6. A program or an extension that you build for Tcl builds against libztcl and runs its Tcl on ztcl. A program that already links libtcl8.6 also runs on libztcl with no new build.
 
-libztcl is experimental. It does not have each function of Tcl 8.6 yet. A call of a missing function writes the name of the function to the standard error and stops the program. [What is different](#what-is-different) has the list.
+libztcl is experimental. No level of it has each function of its Tcl release yet. A call of a missing function writes the name of the function to the standard error and stops the program. [What is different](#what-is-different) has the list.
 
 ## Compile against ztcl
 
@@ -14,7 +14,25 @@ cc app.c $(pkg-config --cflags --libs tcl) -Wl,-rpath,"$HOME/ztcl/lib"
 
 The release archives `libztcl-VERSION-TARGET.tar.gz` have the same files.
 
-The default build is the library of Tcl 9.1: `libtcl9.1.so`, `libtcl9.1.dylib`, or `tcl91.dll`, the stub library `libtclstub.a` (`tclstub.lib` on Windows), the headers of Tcl 9.1 in `include/tcl9.1/` and `include/`, and a `tclConfig.sh` of 9.1. `-Dtcl-api=8.6` builds the kit of Tcl 8.6 of the table below, and the release ships both. `-Dtcl-api=9.0` builds the library of 9.0 with no kit. The C API of Tcl 9 is not complete yet (ztcl#1904). Extract an archive and use its folder as the prefix.
+The default build is the library of Tcl 9.1: `libtcl9.1.so`, `libtcl9.1.dylib`, or `tcl91.dll`, the stub library `libtclstub.a` (`tclstub.lib` on Windows), the headers of Tcl 9.1 in `include/tcl9.1/` and `include/`, and a `tclConfig.sh` of 9.1. `-Dtcl-api=8.6` builds the kit of Tcl 8.6 of the table below, and the release ships both. `-Dtcl-api=9.0` builds the library and the kit of 9.0: `libtcl9.0.so`, `libtclstub.a`, the headers of Tcl 9.0.4 in `include/tcl9.0/` and `include/`, and a `tclConfig.sh` of 9.0. The C API of Tcl 9 is not complete yet (ztcl#1904). Extract an archive and use its folder as the prefix.
+
+## Build each level
+
+One library has the C API of one level. A program loads the library of the level that it was compiled for. `zig build libztcl-all` builds the three levels in one call:
+
+```sh
+zig build libztcl-all -Doptimize=ReleaseFast --prefix "$HOME/ztcl"
+```
+
+Each level has a folder of its own in the prefix, because the headers, `tclConfig.sh`, and `tcl.pc` have the same names at each level:
+
+| Folder | What it has | In the release |
+|---|---|---|
+| `tcl8.6/` | The SDK of Tcl 8.6 | `libztcl8.6-VERSION-TARGET.tar.gz` |
+| `tcl9.0/` | The SDK of Tcl 9.0 | No |
+| `tcl9.1/` | The SDK of Tcl 9.1 | `libztcl-VERSION-TARGET.tar.gz` |
+
+Use one of the folders as the prefix, for example `PKG_CONFIG_PATH="$HOME/ztcl/tcl9.1/lib/pkgconfig"`. With `-Dkit-prefix=DIR`, the `tclConfig.sh` of a level names `DIR/tcl8.6`, `DIR/tcl9.0`, or `DIR/tcl9.1`.
 
 ## The SDK
 

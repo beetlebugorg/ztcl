@@ -28,9 +28,12 @@ check cext cext -needs tclsh8.6 {
 }
 
 # The kits of libztcl, 9.1 and 8.6: a C program and an extension link
-# with each and run, and tclsh 8.6 with the kit of 8.6.
+# with each and run, and tclsh 8.6 with the kit of 8.6. A C program runs
+# on the library of each level of `zig build libztcl-all` (ztcl#1904).
 check libztcl cext -needs tclsh8.6 {
     set run [env DEV_RUN]
+    zig build libztcl-all --prefix $run/levels
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/levels.tcl $run/levels
     # The kit of 8.6, with a ztcl of 8.6 and the tclsh of the host.
     zig build install -Dcext=true -Dtcl-api=8.6 -p $run/kit-ztcl
     zig build libztcl -Dtcl-api=8.6
