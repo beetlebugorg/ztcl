@@ -785,7 +785,7 @@ All new code is in new files. The JIT changes no line of `src/coro.zig`, `src/sy
 | `src/jit/abi.zig` | The registers and the calling convention of each target. |
 | `src/jit/x64.zig`, `src/jit/a64.zig` | The assemblers. |
 | `src/jit/tier1.zig`, `src/jit/tier1_x64.zig`, `src/jit/tier1_a64.zig` | The template compiler and the templates. |
-| `src/jit/tier2.zig`, `src/jit/tier2_lower.zig`, `src/jit/tier2_x64.zig` | The plan of a loop, the facts of the plan that each backend reads, and the code of tier 2 for x86-64. |
+| `src/jit/tier2.zig`, `src/jit/tier2_lower.zig`, `src/jit/tier2_x64.zig` | The plan of a loop, the facts of the plan that each backend reads, and the code of tier 2 for x86-64. `tier2_entry_x64.zig` has its entry checks, and `tier2_list_x64.zig` has `lset` and `lappend`. |
 | `src/jit/unwind_win.zig` | The unwind tables for Windows. |
 | `src/jit/tests.zig` | The unit tests. |
 | `tests/jit/` | The scripts of the differential tests. |
