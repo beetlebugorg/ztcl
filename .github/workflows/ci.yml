@@ -1508,10 +1508,12 @@ jobs:
         with:
           version: ${{ env.ZIG_VERSION }}
           configs: ${{ needs.plan.outputs.cfg_suite }}
+      # The cap is for the suite. A build with no cached objects needs
+      # more for LLVM, which ended with std::bad_alloc under it.
       - name: Run the suite
         run: |
-          ulimit -v 6000000
           zig build -Doptimize=ReleaseSafe
+          ulimit -v 6000000
           ./dev suite run -tag core-8-6-16 | tee suite.txt
           awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' suite.txt
       # The runner with the JIT on (the default) and off.
@@ -1882,6 +1884,31 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           zig build jit-probe
+      # On Windows the runner stopped answering during the unit tests: no
+      # log, and no stop at the limit of the step. The steps API keeps the
+      # state of each step that ended, so there each shard of the unit
+      # tests is a step of its own, with a line of the memory of the
+      # runner each 10 seconds and after each shard (tools/ci). A 4-core
+      # runner runs 3 shards in the step below.
+      - name: Build the unit tests (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 30
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci/memory.ps1
+          zig build install test-bin
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci/memory.ps1
+      - name: Unit tests, shard 1 of 3 (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        run: sh tools/ci/windows-shard.sh 0/3
+      - name: Unit tests, shard 2 of 3 (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        run: sh tools/ci/windows-shard.sh 1/3
+      - name: Unit tests, shard 3 of 3 (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        run: sh tools/ci/windows-shard.sh 2/3
       - name: Build and test
         # The tests of ztcl::mac call the keychain and the defaults of the
         # runner. A development Mac leaves the variable unset, because a
