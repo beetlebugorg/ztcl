@@ -1356,29 +1356,18 @@ jobs:
           # counts files differ in more than case.
           for m in none tier1 tier2; do
             case $m in none) f=-nojit ;; tier1) f=-jit ;; tier2) f=-jit2 ;; esac
-            ./dev suite run -all $f -out suite-$m.tsv | tail -1
+            ./dev suite run -all $f -out suite-$m.tsv -records tests-$m.tsv | tail -1
           done
-          loose='^(socket|io|chanio)\.test'
-          for m in tier1 tier2; do
-            # A slow machine fails a test of time in any mode. So a file with
-            # other counts runs again, alone, with no JIT and with this tier,
-            # and only a difference that stays is a fault of the JIT.
-            case $m in tier1) f=-jit ;; tier2) f=-jit2 ;; esac
-            for t in $(diff <(grep -v skipped suite-none.tsv | grep -Ev "$loose" | cut -f1-4 | sort) \
-                            <(grep -v skipped suite-$m.tsv | grep -Ev "$loose" | cut -f1-4 | sort) |
-                       tee /dev/stderr | sed -n 's/^[<>] //p' | cut -f1 | sort -u); do
-              ./dev suite run "$t" -nojit -out again-none.tsv | tail -1
-              ./dev suite run "$t" $f -out again-$m.tsv | tail -1
-              diff <(cut -f1-4 again-none.tsv) <(cut -f1-4 again-$m.tsv)
-              echo "$t: the same counts alone, $m"
-            done
-            for t in io.test chanio.test; do
-              a=$(awk -F'\t' -v t=$t '$1 == t && $2 != "skipped" {print $2}' suite-none.tsv)
-              b=$(awk -F'\t' -v t=$t '$1 == t && $2 != "skipped" {print $2}' suite-$m.tsv)
-              echo "$t pass: none $a, $m $b"
-              [ -n "$a" ] && [ -n "$b" ] && [ $((a > b ? a - b : b - a)) -le 2 ]
-            done
-          done
+          # A slow machine fails a test of time in any mode. So the compare
+          # runs a file with a test of another kind again, alone, in both
+          # modes, and names each test that differs. Only a difference that
+          # stays is a fault of the JIT. The tests of time are in one list,
+          # `flaky` of tools/dev/suite.tcl.
+          # Both tiers are compared, and then the step fails if one differs.
+          rc=0
+          ./dev suite compare -jit tests-none.tsv tests-tier1.tsv || rc=1
+          ./dev suite compare -jit2 tests-none.tsv tests-tier2.tsv || rc=1
+          exit $rc
       - name: Differential test of the JIT
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -t
       - name: Check the AOT code of tier 1
