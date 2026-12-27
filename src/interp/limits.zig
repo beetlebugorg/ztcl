@@ -575,6 +575,8 @@ pub fn startRun(to: *Interp) bool {
     while (up) |p| : (up = p.parent) {
         // The cancel of an idle interpreter waits for its own next script.
         if (p.active == 0 and p.parent != null) continue;
+        // The end of a deleted one is only its own (`cancelSelf`).
+        if (p.doomed) continue;
         const bits = p.cancel_flags.load(.acquire) & (cancel_bits.cancel | cancel_bits.unwind);
         if (bits == 0) continue;
         var buf: [cancel_max]u8 = undefined;

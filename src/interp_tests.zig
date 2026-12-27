@@ -221,6 +221,19 @@ test "a cancel reaches a script that runs in a child of a child" {
     try Ev.is(&it, "1 1", "list [catch {error x}] [interp eval {s t} {catch {error x}}]");
 }
 
+test "a child that starts below a deleted interpreter runs, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try std.testing.expectEqualStrings("gone one two", try it.str(try it.eval(
+        \\proc hit {} {interp delete a; lappend ::L gone}
+        \\interp create a; interp create {a b}; interp create {a b c}
+        \\interp alias {a b} hit {} hit; interp alias {a b c} say {} lappend L
+        \\catch {interp eval a {interp eval b {hit; interp eval c {say one; say two}}}}; set L
+    )));
+}
+
 test "cancels from another thread while children start, end, and go" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
