@@ -263,7 +263,7 @@ test "package dde: a server, a client of the allow list, a safe child, and the s
     try it.setTclVersion(.v9_1);
     // No command and no package without the capability.
     try it.allow(@backingInt(C.package) | @backingInt(C.interp));
-    try std.testing.expectEqualStrings("1", try ev(&it, "catch {package require dde}"));
+    try std.testing.expectEqualStrings("1 {can't find package dde} {TCL PACKAGE UNFOUND}", try ev(&it, "list [catch {package require dde} m o] $m [dict get $o -errorcode]"));
     try std.testing.expectEqualStrings("no library with prefix \"Dde\" is loaded statically", try ev(&it, "catch {load {} Dde} m; set m"));
     try it.allow(@backingInt(C.dde));
     try std.testing.expectEqualStrings("1.5.0 {{{} Dde}} {}", try ev(&it, "list [package require dde] [info loaded {}] [info loaded {} Dde]"));
