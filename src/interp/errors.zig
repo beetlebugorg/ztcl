@@ -289,6 +289,37 @@ pub fn inBodyRange(code: *const @import("../vm.zig").Code, pc: u32, cmd: *Cmd) b
     return false;
 }
 
+/// Writes the trace of the error `err` at `pc`: a frame for each command that
+/// holds `pc`, and the context line of each body, from the inside out.
+pub fn noteRanges(it: *Interp, code: *const @import("../vm.zig").Code, pc: u32, err: Error) void {
+    const cmds = @import("../cmds.zig");
+    for (code.ranges) |r| {
+        if (pc < r.start or pc >= r.end) continue;
+        if (r.cmd()) |cmd| {
+            it.err.in_loop_body = inBodyRange(code, pc, cmd);
+            _ = it.noteLine(cmd, err) catch {};
+            it.err.in_loop_body = false;
+        } else if (r.info().loop) |lc| {
+            const last = lc.words.len - 1;
+            // The result is `err`.
+            switch (r.info().ctx) {
+                .none => {},
+                .foreach => cmds.bodyContext(it, err, lc, last, true, "(\"foreach\" body line {d})") catch {},
+                .lmap => cmds.bodyContext(it, err, lc, last, true, "(\"lmap\" body line {d})") catch {},
+                .dict_for => cmds.bodyContext(it, err, lc, last, true, "(\"dict for\" body line {d})") catch {},
+                .while_body => cmds.bodyContext(it, err, lc, 2, false, "(\"while\" body line {d})") catch {},
+                .for_body => cmds.bodyContext(it, err, lc, 4, false, "(\"for\" body line {d})") catch {},
+                .for_start => cmds.bodyContext(it, err, lc, 1, false, "(\"for\" initial command)") catch {},
+                .for_next => cmds.bodyContext(it, err, lc, 3, false, "(\"for\" loop-end command)") catch {},
+                .if_body => cmds.ifBodyContext(it, lc, r.info().word),
+                // A condition adds no context line: it is a body only for
+                // the frame of a command in it (`inBodyRange`).
+                .cond => {},
+            }
+        }
+    }
+}
+
 /// True when the command that runs now is in a body of a command: a proc,
 /// `eval`, `namespace eval`, or a loop body. Tcl logs a frame for a command
 /// at the top level of a file or of a command substitution whose argument
