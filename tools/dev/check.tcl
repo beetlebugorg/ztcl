@@ -63,7 +63,7 @@ namespace eval dev::check {
     # `./dev land -slow` runs them too.
     variable later {
         unit-gc unit-nojit sqlite-fresh proc-fuzz virtio-fuzz dns-fuzz tls-wycheproof tls-x509
-        ports aot-build jit-perf build-native strip wasm-point wasm-aot check-targets windows
+        ports aot-build jit-perf build-native strip wasm-point wasm-aot windows
         suite-9.1-all suite-9.1-jit suite-9.1-pipeline
     }
     variable loud {
@@ -133,7 +133,7 @@ dev::sub check run {
     -ui      log     "the front end: log (one line for each check) or none"
     -cap     8G      "the memory cap of a heavy step; none for no cap"
     -chrome  ""      "the Chrome or Chromium of the checks in a browser"
-    -land    flag    "the checks of ./dev land: with -changed, also unit, wasm-build for a change of src/, and not the checks of later"
+    -land    flag    "the checks of ./dev land: with -changed, also unit, wasm-build for a change of src/, check-targets and strip-compile for a change of src/ or build.zig, and not the checks of later"
     -slow    flag    "with -land: also the checks of later"
     names... ""      "the checks to run, such as unit fmt"
 } {
@@ -165,9 +165,14 @@ dev::sub check run {
     if {$land} {
         if {$changed eq ""} {dev::fail "-land needs -changed"}
         # The checks of a land: the checks of the changed areas, the unit
-        # tests always, and the wasm build for a change of src/.
+        # tests always, and the wasm build for a change of src/. A change
+        # of src/ or of build.zig also gets the two compiles that only the
+        # full run had: each target, and the stripped build (on 27 December
+        # main got a fault of each).
         set must {unit}
-        if {[regexp -line {^src/} [dev::git diff --name-only $changed HEAD]]} {lappend must wasm-build}
+        set files [dev::git diff --name-only $changed HEAD]
+        if {[regexp -line {^src/} $files]} {lappend must wasm-build}
+        if {[regexp -line {^(src/|build\.zig)} $files]} {lappend must check-targets strip-compile}
         set run [lmap n $all {
             if {!([dict get $::dev::check::checks $n area] in $areas || $n in $must)} continue
             if {[llength $names] && $n ni $names} continue
