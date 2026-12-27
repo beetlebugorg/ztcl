@@ -143,6 +143,11 @@ check suite-combine core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/suite-combine.tcl
 }
 
+# The check of the artifact suite-pages before its files go into the tree.
+check pages-artifact core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/pages-artifact.tcl
+}
+
 # The AVR compiler (src/avr/): each script of tests/avr/ gives the same
 # output on the fake board in Tcl and in the simulator of each chip.
 check avr core {
