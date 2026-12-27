@@ -136,6 +136,7 @@ src/ucd.zig core
 src/ns.zig core
 src/nsended.zig core
 src/trace.zig core
+src/trace_flag.zig core
 src/coro.zig core
 src/noise.zig core
 src/mathns.zig core
