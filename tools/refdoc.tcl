@@ -761,7 +761,27 @@ proc refdoc::blocks {text} {
     set paras [split [string map [list "\n\n" "\x00"] [regsub -all {\n[ \t]*\n} [string trim $text] "\n\n"]] "\x00"]
     foreach para $paras {
         set lines [split [string trim $para] "\n"]
-        if {[string match "- *" [lindex $lines 0]]} {
+        if {[llength $lines] == 1 && [regexp {^(#{3,4}) (.+)$} [lindex $lines 0] -> marks title]} {
+            # A heading of a part of the description, with the anchor of
+            # the GitHub form: lower case, a space as -, no punctuation.
+            set id [string map {" " -} [regsub -all {[^a-z0-9 _-]} [string tolower [plain $title]] ""]]
+            set h [expr {[string length $marks] == 3 ? "h3" : "h4"}]
+            lappend out "<$h id=\"$id\">[inline $title]</$h>"
+        } elseif {[string match "|*|" [string trim [lindex $lines 0]]] && [llength $lines] >= 2
+                && [regexp {^\|[-:| ]+\|$} [string trim [lindex $lines 1]]]} {
+            # A table of GitHub Markdown: a head row, a rule, and rows.
+            set cells {}
+            foreach l $lines {
+                lappend cells [lmap c [split [string range [string trim $l] 1 end-1] |] { string trim $c }]
+            }
+            set head {}
+            foreach c [lindex $cells 0] { append head "<th>[inline $c]</th>" }
+            set rows {}
+            foreach r [lrange $cells 2 end] {
+                append rows "<tr>[join [lmap c $r { string cat <td> [inline $c] </td> }] {}]</tr>"
+            }
+            lappend out "<div class=\"table\"><table><thead><tr>$head</tr></thead><tbody>$rows</tbody></table></div>"
+        } elseif {[string match "- *" [lindex $lines 0]]} {
             set items {}
             set cur {}
             foreach l $lines {
@@ -969,6 +989,45 @@ proc refdoc::options_html {t widget} {
     return "<h2 id=\"options\">Options</h2><div class=\"table\"><table class=\"ref-opts\"><thead><tr>$head</tr></thead><tbody>$rows</tbody></table></div>$parts"
 }
 
+# The ztk release of the site, ZTK_VERSION of docs/release.txt: the
+# release program of that version draws the pictures of the reference.
+# A repository with no such file (ztcl) has no release of the site.
+proc refdoc::site_release {} {
+    variable root
+    variable site_release
+    if {![info exists site_release]} {
+        set site_release ""
+        set f [file join $root docs release.txt]
+        if {[file exists $f]} { regexp -line {^ZTK_VERSION=(\S+)$} [readfile $f] -> site_release }
+    }
+    return $site_release
+}
+
+# Compares two versions of ztk such as 1.0.0 and 1.0.0-beta.29, as
+# `package vcompare` does: a release after each of its betas.
+proc refdoc::vcompare {a b} {
+    foreach v {a b} {
+        if {![regexp {^([0-9.]+)(?:-([a-z]+)\.([0-9]+))?$} [set $v] -> base kind n]} { error "no version of ztk: [set $v]" }
+        set $v [expr {$kind eq "" ? $base : "$base[string index $kind 0]$n"}]
+    }
+    package vcompare $a $b
+}
+
+# True for a widget whose `since` comes after the release of the site:
+# that release program does not have the command, so the widget has no
+# pictures until the release with it.
+proc refdoc::unreleased {widget} {
+    variable since_of
+    if {![info exists since_of]} {
+        set since_of {}
+        foreach e [loadall] { dict set since_of [get $e name] [get $e since] }
+    }
+    if {![dict exists $since_of $widget]} { return 0 }
+    set since [dict get $since_of $widget]
+    set rel [site_release]
+    expr {$since ne "" && $rel ne "" && [vcompare $since $rel] > 0}
+}
+
 # The pictures of a widget (`look`): a row for each look of an option or
 # of the states of the widget. A picture is the file NAME-light.png with
 # NAME-dark.png for the dark color scheme, in the folder of the looks of
@@ -977,6 +1036,7 @@ proc refdoc::options_html {t widget} {
 # an option -state has the files state-K-I).
 proc refdoc::look_files {widget id} {
     set out {}
+    if {[unreleased $widget]} { return $out }
     set base [slug $widget]
     set what [expr {[get $id node] eq "option" ? [slug [get $id name]] : "states"}]
     set k 0
@@ -1499,6 +1559,18 @@ proc refdoc::selftest {} {
     } else {
         puts "FAIL the order of the names: $got"
         incr fails
+    }
+    # A release comes after each of its betas, and beta.30 after beta.4.
+    foreach {a b want} {
+        1.0.0-beta.30 1.0.0-beta.29 1  1.0.0-beta.4 1.0.0-beta.30 -1
+        1.0.0 1.0.0-beta.29 1  1.0.0-beta.29 1.0.0-beta.29 0  1.0.0-beta.9 1.0.0-alpha.12 1
+    } {
+        if {[vcompare $a $b] == $want} {
+            puts "ok $a against $b is $want"
+        } else {
+            puts "FAIL $a against $b is [vcompare $a $b], and $want is right"
+            incr fails
+        }
     }
     return [expr {$fails ? 1 : 0}]
 }
