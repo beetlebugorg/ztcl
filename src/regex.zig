@@ -408,6 +408,9 @@ pub const Regex = struct {
     /// such text after its start fails with no run of the engine
     /// (`needOf`, #2489).
     need: []const u8 = "",
+    /// The run of characters that each match starts with, or null: a
+    /// search begins at the first such run (`runOf`).
+    run: ?*const Run = null,
 };
 
 /// The longest run of plain characters in a row that each match of
@@ -669,6 +672,62 @@ const Start = struct {
     /// thread.
     cost: u32,
 };
+
+/// The start of each match: `least` characters of one ASCII set, as in
+/// `\m[0-9a-f]{7,40}\M`. A place whose character is not in the set ends each
+/// run over it, so the search of a run looks at one byte of `least` in a
+/// text with few characters of the set.
+const Run = struct {
+    set: [256]bool,
+    least: usize,
+
+    /// The first run in `s` at or after the byte `from`, or null.
+    fn find(r: *const Run, s: []const u8, from: usize) ?usize {
+        var i = from;
+        next: while (i <= s.len and s.len - i >= r.least) {
+            var k = r.least;
+            while (k > 0) {
+                k -= 1;
+                if (!r.set[s[i + k]]) {
+                    i += k + 1;
+                    continue :next;
+                }
+            }
+            return i;
+        }
+        return null;
+    }
+};
+
+/// The `Run` of a pattern: a repeat of a character or a set, with only
+/// asserts before it. Null for another pattern, and for a run so short
+/// that it saves nothing.
+fn runOf(a: std.mem.Allocator, root: *const Node) std.mem.Allocator.Error!?*const Run {
+    var n = root;
+    const rep = while (true) switch (n.kind) {
+        .group => |g| n = g.sub,
+        .cat => |items| n = for (items) |x| {
+            if (x.kind != .assert) break x;
+        } else return null,
+        .repeat => |r| break r,
+        else => return null,
+    };
+    if (rep.min < 3) return null;
+    var run: Run = .{ .set = @splat(false), .least = rep.min };
+    switch (rep.sub.kind) {
+        .char => |c| if (c < 0x80) {
+            run.set[c] = true;
+        } else return null,
+        .set => |x| {
+            if (x.negate or x.word or x.classes != 0 or x.ranges.items.len != 0 or x.bits[2] | x.bits[3] != 0) return null;
+            for (run.set[0..0x80], 0..) |*b, c| b.* = x.has(@intCast(c));
+        },
+        else => return null,
+    }
+    const out = try a.create(Run);
+    out.* = run;
+    return out;
+}
 
 /// The `Start` of a program, or null when the first threads depend on
 /// the position or can match the empty string.
@@ -1724,7 +1783,7 @@ fn compileNew(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
     if (root.pref == .lazy) info |= Info.shortest;
     if (canBeEmpty(root)) info |= Info.emptymatch;
     const re = try it.alloc().create(Regex);
-    re.* = .{ .prog = e.prog.items, .root = root, .ncap = p.ncap, .nodes = p.nodes, .opts = p.opts, .shortest = root.pref == .lazy, .has_backref = p.has_backref, .info = info, .start = try startOf(it.alloc(), e.prog.items), .anchored = try anchoredOf(it.alloc(), e.prog.items), .dfa = dfaOk(e.prog.items), .dfa_end = hasEndAssert(e.prog.items), .empty = canBeEmpty(root), .need = try needOf(it.alloc(), root, p.opts) };
+    re.* = .{ .prog = e.prog.items, .root = root, .ncap = p.ncap, .nodes = p.nodes, .opts = p.opts, .shortest = root.pref == .lazy, .has_backref = p.has_backref, .info = info, .start = try startOf(it.alloc(), e.prog.items), .anchored = try anchoredOf(it.alloc(), e.prog.items), .dfa = dfaOk(e.prog.items), .dfa_end = hasEndAssert(e.prog.items), .empty = canBeEmpty(root), .need = try needOf(it.alloc(), root, p.opts), .run = try runOf(it.alloc(), root) };
     return re;
 }
 
@@ -3220,8 +3279,9 @@ pub const Matcher = struct {
         m.clearMemo();
         var span: ?[2]usize = null;
         if (m.re.need.len != 0 and bytescan.indexOf(m.s, @min(from_byte, m.s.len), m.re.need) == null) return false;
+        const first = if (m.re.run) |r| m.charAt(r.find(m.s, @min(from_byte, m.s.len)) orelse return false) else from;
         // With this one call, `simulate` is inline.
-        var at = from;
+        var at = @max(from, first);
         while (try m.simulate(at)) |b| {
             if (m.re.has_backref or (m.re.ncap > 1 and m.want > 1)) {
                 try m.memoBits(b);
