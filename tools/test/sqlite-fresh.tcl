@@ -35,17 +35,24 @@ proc finish {tmp code {msg {}}} {
 # starts again, once, with a new cache and a new folder of packages, so
 # the second build is a fresh one too. A crash of the smoke test itself
 # gets no second build: the runner then lives and prints its summary.
+# The rule goes by the status and the summary, and the text of the fault
+# only says which: a fault on the Mac in the full run of 765f25fd got no
+# second build, and the line of the status shows why the next time.
 proc build {zig} {
     set tmp [run::tmpdir sqlite-fresh]
     set ::env(ZIG_GLOBAL_CACHE_DIR) $tmp
     lassign [run::capture $zig build sqlite-smoke -Dmod-sqlite=true --summary line] rc out
     if {$out ne ""} {puts $out}
+    puts "the build ended with the status $rc"
+    flush stdout
     return [list $rc $out $tmp]
 }
 lassign [build $zig] rc out tmp
-if {$rc != 0 && [string match "*Segmentation fault at address*" $out] &&
-        ([string match "*exited with code 3:*maker*" $out] || ![string match "*Build Summary*" $out])} {
-    puts "the build runner of Zig stopped with a segmentation fault: one more fresh build"
+if {$rc != 0 && ([string match "*exited with code 3:*maker*" $out] ||
+        (($rc == 139 || [string match "*Segmentation fault at address*" $out]) &&
+         ![string match "*Build Summary*" $out]))} {
+    puts "the build runner of Zig stopped with a fault: one more fresh build"
+    flush stdout
     file delete -force $tmp zig-pkg-fresh
     lassign [build $zig] rc out tmp
 }
