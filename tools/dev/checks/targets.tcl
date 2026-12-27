@@ -38,6 +38,16 @@ check strip targets {
     sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/strip.tcl [shellQuote [file normalize [runner]]]
 }
 
+# The stripped build compiles with each feature of src/features_table.zig
+# left out: a Debug build of the host, 27 s on Windows after a change of
+# src/. A land runs it; the check strip, which runs the stripped
+# programs, waits for the night.
+check strip-compile targets {
+    set names [lsort -unique [lmap {- n} [regexp -all -inline {\.name = "([a-z0-9_]+)"} [dev::read src/features_table.zig]] {set n}]]
+    if {![llength $names]} {fail "no feature in src/features_table.zig"}
+    zig build -Ddrop=[join $names ,] -p [file join [env DEV_RUN] strip-compile]
+}
+
 # The edge runtimes build, run a program, and name the parts that they do
 # not have (ztcl#1387).
 check edge targets {

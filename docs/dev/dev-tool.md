@@ -157,7 +157,10 @@ of its fix, and runs again. The command:
    No commit changes, so each keeps the signature of its author.
 3. Builds the `ztcl` program and runs
    `./dev check run -changed origin/main -land`. `-land` adds `unit`
-   always and `wasm-build` for a change of `src/`. It leaves the slow
+   always and `wasm-build` for a change of `src/`. A change of `src/` or
+   `build.zig` also runs `check-targets` (each target, with no output
+   file) and `strip-compile` (the build with each feature left out). It
+   leaves the slow
    checks of the list `later` of `tools/dev/check.tcl` to the nightly run
    of main. `-slow` runs them too.
 4. Runs each failed check on main too, at the same commit. When each
