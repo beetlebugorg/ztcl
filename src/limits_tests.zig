@@ -887,6 +887,9 @@ test "the table of the slow tests of the test runner names only tests of this pr
     // other tests, so only the system of the times checks the names.
     if (builtin.os.tag != .linux or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
     const runner = @import("root");
+    // `zig build check-targets` compiles the tests with the runner of Zig,
+    // which has no table.
+    if (comptime !@hasDecl(runner, "slow")) return error.SkipZigTest;
     for (runner.slow) |row| {
         for (builtin.test_functions) |t| {
             if (std.mem.eql(u8, t.name, row[0])) break;
