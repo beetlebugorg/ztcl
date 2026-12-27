@@ -378,6 +378,8 @@ switch -- $cmd {
         cd $root
         set n [expr {[llength $args] ? 1 : 4}]
         set bad 0
+        # No call stack for each allocation: see keepsStacks in the runner.
+        if {![info exists env(ZTCL_TEST_STACKS)]} {set env(ZTCL_TEST_STACKS) 0}
         # The runner takes one text and a shard from 0.
         if {[llength $args]} {
             foreach a $args {lappend cmds [list --filter=$a]}
@@ -387,7 +389,12 @@ switch -- $cmd {
         foreach c $cmds {lappend runs [open [list | $dir/ztcl-unit {*}$c < /dev/null 2>@1]]}
         foreach r $runs {
             puts -nonewline [read $r]
-            if {[catch {close $r}]} {set bad 1}
+            if {[catch {close $r} msg opt]} {
+                set bad 1
+                # A program that the system stopped has no line with its result.
+                set code [dict get $opt -errorcode]
+                if {[lindex $code 0] eq "CHILDKILLED"} {puts "stopped by [lindex $code 2] before its end: [lindex $code 3]"}
+            }
         }
         exit $bad
     }
