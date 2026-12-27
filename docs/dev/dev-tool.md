@@ -389,7 +389,8 @@ tools/
     check/api.tcl    The procs of a check body (the contract above).
     check/run.tcl    The run of one check: needs, time limit, records.
     checks/AREA.tcl  The checks of each area, as Tcl bodies.
-    suite.tcl        ./dev suite run: the Tcl test suite.
+    suite.tcl        ./dev suite run and compare: the Tcl test suite, and the tests
+                     that differ with the JIT.
     suite/           ./dev suite pages and table: the pages of the suite results
                      (suite.md, compatibility.md, compat.json, the chart).
     gui.tcl          ./dev gui: the panel in a window.

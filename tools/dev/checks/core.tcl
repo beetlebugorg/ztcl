@@ -41,6 +41,11 @@ check fail-line core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/fail-line.tcl
 }
 
+# The compare of a run of the suite with no JIT and one with the JIT.
+check suite-compare core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/suite-compare.tcl
+}
+
 # The compare of two records of the suite of the Windows nightly run.
 check new-fails core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/new-fails.tcl

@@ -1356,29 +1356,20 @@ jobs:
           # counts files differ in more than case.
           for m in none tier1 tier2; do
             case $m in none) f=-nojit ;; tier1) f=-jit ;; tier2) f=-jit2 ;; esac
-            ./dev suite run -all $f -out suite-$m.tsv | tail -1
+            ./dev suite run -all $f -out suite-$m.tsv -records tests-$m.tsv | tail -1
           done
-          loose='^(socket|io|chanio)\.test'
-          for m in tier1 tier2; do
-            # A slow machine fails a test of time in any mode. So a file with
-            # other counts runs again, alone, with no JIT and with this tier,
-            # and only a difference that stays is a fault of the JIT.
-            case $m in tier1) f=-jit ;; tier2) f=-jit2 ;; esac
-            for t in $(diff <(grep -v skipped suite-none.tsv | grep -Ev "$loose" | cut -f1-4 | sort) \
-                            <(grep -v skipped suite-$m.tsv | grep -Ev "$loose" | cut -f1-4 | sort) |
-                       tee /dev/stderr | sed -n 's/^[<>] //p' | cut -f1 | sort -u); do
-              ./dev suite run "$t" -nojit -out again-none.tsv | tail -1
-              ./dev suite run "$t" $f -out again-$m.tsv | tail -1
-              diff <(cut -f1-4 again-none.tsv) <(cut -f1-4 again-$m.tsv)
-              echo "$t: the same counts alone, $m"
-            done
-            for t in io.test chanio.test; do
-              a=$(awk -F'\t' -v t=$t '$1 == t && $2 != "skipped" {print $2}' suite-none.tsv)
-              b=$(awk -F'\t' -v t=$t '$1 == t && $2 != "skipped" {print $2}' suite-$m.tsv)
-              echo "$t pass: none $a, $m $b"
-              [ -n "$a" ] && [ -n "$b" ] && [ $((a > b ? a - b : b - a)) -le 2 ]
-            done
-          done
+          # A slow machine fails a test of time in any mode. So the compare
+          # names each test that differs, and runs its file again, alone, in
+          # both modes. A difference that stays is a fault of the JIT, and a
+          # test that did not run again is a fault too. The tests of time
+          # are in one list, `flaky` of tools/dev/suite.tcl. There too:
+          # socket.test is not compared, as its counts move between runs in
+          # one mode, and io.test and chanio.test may differ by 2 passes.
+          # Both tiers are compared, and then the step fails if one differs.
+          rc=0
+          ./dev suite compare -jit tests-none.tsv tests-tier1.tsv || rc=1
+          ./dev suite compare -jit2 tests-none.tsv tests-tier2.tsv || rc=1
+          exit $rc
       - name: Differential test of the JIT
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -t
       - name: Check the AOT code of tier 1
@@ -1877,10 +1868,12 @@ jobs:
           zig build jit-probe
       # On Windows the runner stopped answering during the unit tests: no
       # log, and no stop at the limit of the step. The steps API keeps the
-      # state of each step that ended, so there each shard of the unit
-      # tests is a step of its own, with a line of the memory of the
-      # runner each 10 seconds and after each shard (tools/ci). A 4-core
-      # runner runs 3 shards in the step below.
+      # state of each step that ended, so there each part of the unit tests
+      # is a step of its own, with a line of the memory of the runner each
+      # 10 seconds and after each part (tools/ci). In three shards it
+      # stopped in the second; in 30 parts of 60 to 110 tests each, the step
+      # that never ends names its tests: `ztcl-unit --shard=K/30` on
+      # another machine runs them and prints each name.
       - name: Build the unit tests (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 30
@@ -1888,18 +1881,126 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci/memory.ps1
           zig build install test-bin
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci/memory.ps1
-      - name: Unit tests, shard 1 of 3 (Windows)
+      - name: Unit tests, part 1 of 30 (Windows)
         if: runner.os == 'Windows'
-        timeout-minutes: 15
-        run: sh tools/ci/windows-shard.sh 0/3
-      - name: Unit tests, shard 2 of 3 (Windows)
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 0/30
+      - name: Unit tests, part 2 of 30 (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
-        timeout-minutes: 15
-        run: sh tools/ci/windows-shard.sh 1/3
-      - name: Unit tests, shard 3 of 3 (Windows)
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 1/30
+      - name: Unit tests, part 3 of 30 (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
-        timeout-minutes: 15
-        run: sh tools/ci/windows-shard.sh 2/3
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 2/30
+      - name: Unit tests, part 4 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 3/30
+      - name: Unit tests, part 5 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 4/30
+      - name: Unit tests, part 6 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 5/30
+      - name: Unit tests, part 7 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 6/30
+      - name: Unit tests, part 8 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 7/30
+      - name: Unit tests, part 9 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 8/30
+      - name: Unit tests, part 10 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 9/30
+      - name: Unit tests, part 11 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 10/30
+      - name: Unit tests, part 12 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 11/30
+      - name: Unit tests, part 13 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 12/30
+      - name: Unit tests, part 14 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 13/30
+      - name: Unit tests, part 15 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 14/30
+      - name: Unit tests, part 16 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 15/30
+      - name: Unit tests, part 17 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 16/30
+      - name: Unit tests, part 18 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 17/30
+      - name: Unit tests, part 19 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 18/30
+      - name: Unit tests, part 20 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 19/30
+      - name: Unit tests, part 21 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 20/30
+      - name: Unit tests, part 22 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 21/30
+      - name: Unit tests, part 23 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 22/30
+      - name: Unit tests, part 24 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 23/30
+      - name: Unit tests, part 25 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 24/30
+      - name: Unit tests, part 26 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 25/30
+      - name: Unit tests, part 27 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 26/30
+      - name: Unit tests, part 28 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 27/30
+      - name: Unit tests, part 29 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 28/30
+      - name: Unit tests, part 30 of 30 (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: sh tools/ci/windows-shard.sh 29/30
       - name: Build and test
         # The tests of ztcl::mac call the keychain and the defaults of the
         # runner. A development Mac leaves the variable unset, because a
