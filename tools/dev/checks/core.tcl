@@ -423,7 +423,7 @@ check browser-dsl core -needs chrome -limit 180 {
         incr n
         want $name $line "check $name 1"
     }
-    want count $n 23
+    want count $n 24
     want done [lindex [split [string trim [dict get $r out]] \n] end] done
 }
 
