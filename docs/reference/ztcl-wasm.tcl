@@ -26,7 +26,7 @@ command ztcl::wasm {
 
         An error of the module has a code that starts with `ZTCL WASM`: `HANDLE`, `MALFORMED`, `INVALID`, `LINK`, `EXPORT`, `ARGS`, `VALUE`, `MEMORY`, `GLOBAL`, `LIMIT`, `PACKAGE`, `TRAP TEXT`, and `EXIT CODE`. A trap gives the message `wasm trap: TEXT`, with the texts of the spec tests, such as `integer divide by zero`.
 
-        Each call and each pass of a loop of the wasm code uses one compute unit, and a copy or a fill of memory or of a table uses one unit for each 4,096 bytes or elements. The bytes of the modules, the memories, the tables, and the stack of the engine count toward the memory limit. The engine keeps up to 20,000 frames and 1,048,576 values, and a deeper recursion traps with `call stack exhausted`.
+        Each call and each pass of a loop of the wasm code uses one compute unit, and each 64 instructions with no such unit between them use one more. A copy or a fill of memory or of a table uses one unit for each 4,096 bytes or elements. The bytes of the modules, the memories, the tables, and the stack of the engine count toward the memory limit. The engine keeps up to 20,000 frames and 1,048,576 values, and a deeper recursion traps with `call stack exhausted`.
     }
     returns {The result of the subcommand.}
     cost {One compute unit for each call and each loop pass of the wasm code.}

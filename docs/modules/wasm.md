@@ -81,7 +81,7 @@ On x86-64 Linux and Windows, and on arm64 macOS and Linux, the engine compiles a
 
 ## Limits
 
-- **Compute.** Each call and each pass of a loop uses one compute unit of the interpreter, and a copy or a fill of memory or a table uses one unit for each 4,096 bytes or elements. A runaway loop of C code stops at the compute limit, as a Tcl loop does. `call -limit units` caps one call: the call then stops with the error `wasm trap: compute limit reached` (`ZTCL WASM LIMIT`), which `catch` can catch, and the units that the call used leave the limit of the interpreter.
+- **Compute.** Each call and each pass of a loop uses one compute unit of the interpreter, and each 64 instructions with no such unit between them use one more, so a loop with a long body costs what its body costs. A copy or a fill of memory or a table uses one unit for each 4,096 bytes or elements. A runaway loop of C code stops at the compute limit, as a Tcl loop does. `call -limit units` caps one call: the call then stops with the error `wasm trap: compute limit reached` (`ZTCL WASM LIMIT`), which `catch` can catch, and the units that the call used leave the limit of the interpreter.
 - **Memory.** The bytes of the modules, the linear memories, the tables, and the stack of the engine count toward the memory limit of the interpreter. `memory.grow` gives -1 at the memory limit.
 - **Stack.** The engine keeps its frames in its own memory, up to 20,000 frames and 1,048,576 values. A deeper recursion traps with `call stack exhausted`, and the host keeps running.
 

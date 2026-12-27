@@ -192,10 +192,12 @@ fn room(ctx: ?*anyopaque) usize {
 }
 
 /// The memory count of the bytes of a memory with guard pages: the same
-/// count and the same check as an allocation of the bytes.
+/// count and the same check as an allocation of the bytes. A child on the
+/// heap of its parent has only a copy of the count, so the bytes go to the
+/// count of the interpreter that has the heap.
 fn charge(ctx: ?*anyopaque, len: usize, add: bool) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    return interp.Counting.chargeSpan(&it.counter, len, add);
+    return interp.Counting.chargeSpan(&it.heapRoot().counter, len, add);
 }
 
 fn state(it: *Interp) Error!*State {

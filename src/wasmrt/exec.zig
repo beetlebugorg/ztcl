@@ -15,9 +15,10 @@
 //! function copies the arguments out, so the host function can call
 //! into the store again, and the stack can grow.
 //!
-//! Limits: each call and each pass of a loop uses one compute unit from
-//! `Store.units`, and the work of a bulk instruction uses one unit for
-//! each 4,096 bytes or elements. A memory grows only when `grow_hook`
+//! Limits: each call, each pass of a loop, and each 64 instructions with
+//! no other unit between them use one compute unit from `Store.units`, and
+//! the work of a bulk instruction uses one unit for each 4,096 bytes or
+//! elements. A memory grows only when `grow_hook`
 //! accepts the new bytes. The count of frames and the count of stack
 //! slots have a maximum, and a deeper call traps.
 //!
@@ -1863,7 +1864,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
             const nn: usize = @intCast(n);
             if (md != ms) {
                 @memcpy(md.bytes[di .. di + nn], ms.bytes[si .. si + nn]);
-            } else if (di <= si) std.mem.copyForwards(u8, md.bytes[di .. di + nn], md.bytes[si .. si + nn]) else std.mem.copyBackwards(u8, md.bytes[di .. di + nn], md.bytes[si .. si + nn]);
+            } else @memmove(md.bytes[di .. di + nn], md.bytes[si .. si + nn]);
         },
         op.fc + 11 => {
             sp -= 3;
@@ -1893,7 +1894,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
             const di: usize = @intCast(d);
             const si: usize = @intCast(src);
             const ni: usize = @intCast(n);
-            if (d <= src) std.mem.copyForwards(u64, td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]) else std.mem.copyBackwards(u64, td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]);
+            @memmove(td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]);
         },
         op.fc + 15 => {
             sp -= 1;
