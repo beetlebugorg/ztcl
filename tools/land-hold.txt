@@ -5,3 +5,5 @@
 da9a0a1b1e0d004f34ac6ad94aa63e8e4d43406a land/2445-cext-wasm-link 2026-12-20
 1e17ea1aee051cbebe9993c5d4f652ee2842d30c land/fix-aot-named-2 2026-12-17
 eab3239a0912bcf0fa3d11d04eb3bbc1a72e0d97 land/release-gate-plan 2026-12-21
+# On main in another form (src/interp_tests.zig), 2026-12-27.
+2c495486736209ebc57cfc3ff2d3ec5bd1cac140 land/sec-safe-info-frame 2026-12-25
