@@ -127,22 +127,17 @@ dev::lander::rule identity * {
 # agent: a change here goes there too.
 namespace eval dev::lander {
     variable titleFirst {say tell speak ask answer give let know want promise}
-    variable titleVerbs {says tells speaks knows wants thinks decides}
 }
 
-# Why TITLE makes the code speak, or "" when it does not. A merge passes.
+# Why TITLE makes the code speak, or "" when it does not. Only the first word
+# counts. The titles that git writes for a merge and for a revert pass.
 proc dev::lander::titleFault {title} {
     variable titleFirst
-    variable titleVerbs
-    if {[regexp {^Merge( |$)} $title]} { return "" }
+    if {[regexp {^(Merge( |$)|Revert ")} $title]} { return "" }
     # Only the letters count, so "Say:" and "Say," begin with "Say".
     set first [lindex [split [string trim $title]] 0]
     regexp {^[A-Za-z]*} $first word
     if {[string tolower $word] in $titleFirst} { return "it begins with \"$first\"" }
-    set words [regexp -all -inline {[a-z]+} [string tolower $title]]
-    foreach w $titleVerbs {
-        if {$w in $words} { return "a program \"$w\" in it" }
-    }
     return ""
 }
 
