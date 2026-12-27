@@ -2272,7 +2272,12 @@ pub fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 c.readable = false;
                 c.read_closed = true;
                 c.dropSide(true);
-                if (c.kind == .socket) sys.shutdown(c.fd, 0) else if (c.wfd >= 0) sys.close(c.fd);
+                // Winsock resets a connection whose read side is shut while input
+                // waits or comes later, and then the output that the peer has
+                // not read is gone. `read_closed` stops the script there.
+                if (c.kind != .socket) {
+                    if (c.wfd >= 0) sys.close(c.fd);
+                } else if (comptime builtin.os.tag != .windows) sys.shutdown(c.fd, 0);
             } else {
                 try flushOut(it, c);
                 // A handler of the flush can have closed the channel.

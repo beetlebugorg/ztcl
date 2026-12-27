@@ -473,3 +473,46 @@ test "a half close with -blocking 0 sends the output that waits, and then the pe
         \\set out "$bad got $got"
     ));
 }
+
+test "a close of the read side with input that waits keeps the output" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
+    @import("testkit.zig").trueEvents(&it);
+    // The peer sends one line before the close of the read side, and one
+    // after it. On Windows each of them would reset the connection, if the
+    // socket itself took no input any more. The peer reads all before the
+    // close, as a close with unread input is a reset on each system.
+    try t.expectEqualStrings("got 200000 all read 1", try ev(&it,
+        \\proc accept {s a p} {
+        \\    fconfigure $s -translation binary -blocking 0 -buffering none
+        \\    puts $s early
+        \\    set ::peer $s
+        \\}
+        \\proc take s {
+        \\    incr ::got [string length [read $s]]
+        \\    if {$::got == 200000} { set ::done all } elseif {[eof $s]} { set ::done cut }
+        \\}
+        \\set got 0
+        \\set l [socket -server accept -myaddr 127.0.0.1 0]
+        \\set c [socket 127.0.0.1 [lindex [fconfigure $l -sockname] 2]]
+        \\fconfigure $c -translation binary -buffering none
+        \\fileevent $c readable {set ready 1}
+        \\set late [after 20000 {set ::done late; set ::ready late; set ::peer late}]
+        \\vwait ready
+        \\close $c read
+        \\set shut [catch {read $c}]
+        \\puts -nonewline $c [string repeat x 100000]
+        \\puts $peer later
+        \\after 100 {set go 1}; vwait go
+        \\puts -nonewline $c [string repeat y 100000]
+        \\flush $c
+        \\fileevent $peer readable [list take $peer]
+        \\vwait done
+        \\after cancel $late
+        \\close $c; close $peer; close $l
+        \\set out "got $got $done read $shut"
+    ));
+}
