@@ -1178,9 +1178,9 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (new.len == 0) {
         // The imports of a deleted command go away. They have the same
         // command under other keys, so the search reads the whole table. Only
-        // a command that `namespace import` gave a second key has any, and
-        // most have none: the delete of a proc must not take time with the
-        // count of all commands.
+        // a command that got a second key once has any, and most have none:
+        // the delete of a proc must not take time with the count of all
+        // commands.
         if (eql(kv.value.name, old) and kv.value.imported) {
             var gone: std.ArrayList([]const u8) = .empty;
             try chargeEntries(it, it.commands.count());
@@ -1216,7 +1216,9 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (kv.value.traces != null) {
         // The rename traces run while the command has both names, as in
         // Tcl. A trace can delete or rename the command, and the rename
-        // then has nothing left to do.
+        // then has nothing left to do. The old name is a second key that no
+        // import has, so a delete in a trace must search for it.
+        kv.value.imported = true;
         try it.putCommand(it.alloc(), kv.key, kv.value);
         try trace.commandEvent(it, kv.value, old, new, 1);
         const still_old = it.commands.get(kv.key) == kv.value;

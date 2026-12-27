@@ -745,3 +745,19 @@ test "the delete of a command with no import costs the same in a large interpret
         \\list $r [llength [info commands ::b::g]]
     )));
 }
+
+test "a command that a trace of its rename deletes is gone under its old name too" {
+    // While the traces run, the command has both names. `site` keeps what it
+    // found for `old`, so a name left behind would run on.
+    try expectAs(.v8_6, "", &.{.{
+        \\proc old {} {return hi}
+        \\proc site {} {old}
+        \\proc tr {o n op} {rename ::nu {}; lappend ::r [catch site m] $m}
+        \\trace add command old rename tr
+        \\set r [list [site]]
+        \\rename old nu
+        \\lappend r [catch site m] $m [info commands old] [info commands nu]
+        ,
+        "hi 1 {invalid command name \"old\"} 1 {invalid command name \"old\"} {} {}",
+    }});
+}
