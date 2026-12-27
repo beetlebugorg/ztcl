@@ -601,7 +601,8 @@ fn envOf(env: []const [:0]const u8, name: []const u8) ?[]const u8 {
 
 /// The one full host path that a program word runs. A word with `/`,
 /// `\`, or `:` is a host path, or a file of `allow_root`. A bare name
-/// goes through the `PATH` of the embedder.
+/// goes through the system folder, the Windows folder, and then the
+/// `PATH` of the embedder.
 pub fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
     return (try find(it, word)).run;
 }

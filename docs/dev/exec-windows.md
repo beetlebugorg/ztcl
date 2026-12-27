@@ -4,7 +4,7 @@
 
 ## Programs and the allowlist
 
-- A word with no `/` or `\` is a bare name. `resolve` looks for it in each folder of the `PATH` of `hosts.exec.env`, with each extension of its `PATHEXT` (the default is `.COM;.EXE`). Each entry of `PATH` must be a full path, as on Linux.
+- A word with no `/` or `\` is a bare name. `resolve` looks for it in the system folder, then in the Windows folder, then in each folder of the `PATH` of `hosts.exec.env`, as Tcl does (#2612), with each extension of its `PATHEXT` (the default is `.COM;.EXE`). Windows gives the two folders, so a script cannot move them. Each entry of `PATH` must be a full path, as on Linux. Tcl looks in the working folder first, and ztcl does not: else a program in a folder of downloads runs under the name of a known one.
 - The full path goes through `GetFinalPathNameByHandleW` of an open of the file, so each link and junction is resolved. The allowlist compares that path with no regard to case, and the child runs only that path.
 - A `.bat` or `.cmd` file runs through `cmd.exe`, and `cmd.exe` reads the arguments with its own rules, so a script can inject a command through an argument. `resolve` refuses a `.bat` and a `.cmd` file. A script that needs one runs `cmd.exe /c` itself, and the allowlist names `cmd.exe`.
 - A file below the root folder runs only when `allow_root` names it, as on Linux.
