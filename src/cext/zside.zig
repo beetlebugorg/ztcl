@@ -67,7 +67,7 @@ pub fn argOf(it: *Interp, v: Value) Error!Arg {
 pub fn valueOf(it: *Interp, a: Arg) Error!Value {
     if (native and !copy_only and a.kind == 4) {
         const o: *vobj.Obj = @ptrFromInt(@as(usize, @intCast(a.bits)));
-        return vobj.valueOf(it, o) orelse vobj.hold(it, o, vobj.text(o));
+        return vobj.valueIn(it, o);
     }
     return switch (a.kind) {
         1 => .{ .int = @bitCast(a.bits) },
@@ -329,9 +329,9 @@ pub fn eval(it: *Interp, text: []const u8, flags: c_int, out: *Arg) i32 {
 }
 
 /// `eval` of `text`, the words of one command, where each word of
-/// `words` that is not text keeps its value: an int, a double, or a list
-/// (`Tcl_EvalObjv`, ztcl#1974). The text gives the other words and the
-/// trace of an error. `TCL_EVAL_GLOBAL` inside a running script runs
+/// `words` keeps its value: an int, a double, a list, or a text that a
+/// script reads as a number (`Tcl_EvalObjv`, ztcl#1974). The text gives
+/// the other words and the trace of an error. `TCL_EVAL_GLOBAL` inside a running script runs
 /// `uplevel #0` with the list of the words, as `_tkinter` asks in a
 /// callback; at the top level the frame is the global one.
 pub fn evalWords(it: *Interp, text: []const u8, words: *const Arg, flags: c_int, out: *Arg) i32 {
@@ -348,7 +348,7 @@ pub fn evalWords(it: *Interp, text: []const u8, words: *const Arg, flags: c_int,
             if (s.cmds.len == 1 and !s.cmds[0].has_expand and s.cmds[0].words.len == w.len) {
                 const p: [*]const Arg = @ptrFromInt(@as(usize, @intCast(w.bits)));
                 for (s.cmds[0].words, p[0..w.len]) |*word, a| {
-                    if (a.kind != 0 and word.kind == .lit) word.kind = .{ .lit = try valueOf(i, a) };
+                    if (word.kind == .lit and (a.kind != 0 or word.kind.lit != .str)) word.kind = .{ .lit = try valueOf(i, a) };
                 }
             }
             if (i.heap.scopes == 0) return i.evalTop(s);
@@ -680,14 +680,49 @@ pub const ops = struct {
         try trace.addExecHook(it, name, @intCast(std.math.clamp(level, 0, std.math.maxInt(u32))), try it.int(args[3]) != 0);
         return Value.empty;
     }
-    pub fn var_get(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+    /// The global level for one variable of `TCL_GLOBAL_ONLY`. The name
+    /// stays as the package gave it, so a trace and a message have no `::`
+    /// in front, as in Tcl. A trace runs in the frame of the caller.
+    const Level = struct {
+        frame: *interp_mod.Frame,
+        space: []const u8,
+        home: @TypeOf(@as(Interp, undefined).traces.home),
+
+        fn enter(it: *Interp, global: bool) Level {
+            const l: Level = .{ .frame = it.frame, .space = it.ns, .home = it.traces.home };
+            if (global and it.frame != &it.global) {
+                it.traces.home = .{ .frame = l.frame, .space = l.space };
+                it.frame = &it.global;
+                it.setNs("");
+            }
+            return l;
+        }
+        fn leave(l: Level, it: *Interp) void {
+            it.traces.home = l.home;
+            it.frame = l.frame;
+            it.setNs(l.space);
+        }
+    };
+    fn wantsGlobal(it: *Interp, args: []const Value, at: usize) Error!bool {
+        return args.len > at and try it.int(args[at]) != 0;
+    }
+    pub fn var_get(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        if (args.len < 1) return it.fail("the operation var_get needs 1 arguments", .{});
+        const level = Level.enter(it, try wantsGlobal(it, args, 1));
+        defer level.leave(it);
         return it.getVar(try it.str(args[0]));
     }
-    pub fn var_set(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+    pub fn var_set(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        if (args.len < 2) return it.fail("the operation var_set needs 2 arguments", .{});
+        const level = Level.enter(it, try wantsGlobal(it, args, 2));
+        defer level.leave(it);
         try it.setVar(try it.str(args[0]), args[1]);
         return Value.empty;
     }
-    pub fn var_unset(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+    pub fn var_unset(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        if (args.len < 2) return it.fail("the operation var_unset needs 2 arguments", .{});
+        const level = Level.enter(it, try wantsGlobal(it, args, 2));
+        defer level.leave(it);
         try @import("../cmds.zig").unsetVar(it, try it.str(args[0]), try it.int(args[1]) != 0);
         return Value.empty;
     }

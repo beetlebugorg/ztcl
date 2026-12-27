@@ -323,6 +323,10 @@ pub const Traces = struct {
     /// The local name of an element link while its trace runs. A trace
     /// callback gets this name with an empty index, as in Tcl.
     shown: ?[]const u8 = null,
+    /// The frame and the namespace of the caller while a C call with
+    /// `TCL_GLOBAL_ONLY` uses the global level. The scripts of a trace
+    /// run there.
+    home: ?struct { frame: *Frame, space: []const u8 } = null,
     /// A write trace unset the variable: the `set` that wrote gives the
     /// empty string (`trace.after`).
     write_wiped: bool = false,

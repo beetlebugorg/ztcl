@@ -88,8 +88,8 @@ fn spanOr(p: ?[*:0]const u8) ?[]const u8 {
 pub fn Tcl_UnsetVar2(ip: *Interp, n1: [*:0]const u8, n2: ?[*:0]const u8, flags: c_int) callconv(.c) c_int {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
-    const n = fullName(&buf, std.mem.span(n1), spanOr(n2), flags);
-    return finish(ip, host.callText(ip, .var_unset, &.{ n, "1" }), flags);
+    const n = host.varName(&buf, std.mem.span(n1), spanOr(n2));
+    return finish(ip, host.callText(ip, .var_unset, &.{ n, "1", host.levelWord(flags) }), flags);
 }
 
 /// The code of a typed call. After an error, the message goes to the
