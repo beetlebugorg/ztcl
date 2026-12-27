@@ -572,6 +572,18 @@ test "on Windows glob ignores case and file normalize gives the case on the disk
     }
 }
 
+test "glob on Windows: a folder that ends in a backslash gets no slash more (filename-16.18.2)" {
+    if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    try std.testing.expectEqualStrings("{C:\\Windows} Windows C:/Windows", try it.str(try it.eval(
+        \\list [lindex [glob -dir "C:\\" Windows] 0] [lindex [glob -dir "C:\\" -tails Windows] 0] [lindex [glob -dir C:/ Windows] 0]
+    )));
+}
+
 test "file tildeexpand on Windows: a backslash ends the name of the user (fCmd-32.15)" {
     if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
