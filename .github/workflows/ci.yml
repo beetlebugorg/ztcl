@@ -1918,7 +1918,7 @@ jobs:
     if: needs.plan.outputs.full == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
     defaults:
