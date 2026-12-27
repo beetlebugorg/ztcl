@@ -393,6 +393,20 @@ lassign [dev lander once t] rc out
 check "gone: the branch goes away" [heads] {link notest}
 check "gone: one GONE line" [llength [events GONE]] 1
 
+# 2b. A branch with nothing but a merge, and the merge has a file of its own:
+# git cherry lists no merge, and the lander must not delete the only place of
+# that file.
+g $wc checkout -q -B old origin/main~1
+g $wc merge -q --no-commit --no-ff origin/main
+wfile $wc/changes/mended.md "Mended.\n"
+g $wc add -A
+g $wc commit -q -m "Merge main, with a repair"
+g $wc push -q -f origin old:refs/heads/land/mended
+lassign [dev lander once t] rc out
+check "a merge with work of its own: no GONE line" [llength [events GONE]] 1
+check "a merge with work of its own: the file is on main or in the branch" [expr {[onMain changes/mended.md] || "mended" in [heads]}] 1
+if {"mended" in [heads]} { g $wc push -q origin :refs/heads/land/mended }
+
 # 2a. The signatures. The branch stays while a commit has none, and also
 # while GitHub is silent, and then only the first one gets a comment.
 branch land/sign "Sign me\n\nPart of #79" [list changes/sign.md "S.\n"]

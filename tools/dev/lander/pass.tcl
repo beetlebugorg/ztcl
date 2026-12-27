@@ -224,6 +224,14 @@ proc dev::lander::released {repo version} {
     return [expr {[string trim $d] eq "false"}]
 }
 
+# True when the branch has a merge, and the branch changes a file of main: the
+# merge then has work that no other commit has. A conflict counts as work.
+proc dev::lander::mergeBrings {c main tip} {
+    if {[git $c rev-list --merges $main..$tip] eq ""} { return 0 }
+    if {[catch {gitOrFail $c merge-tree --write-tree $main $tip} tree]} { return 1 }
+    return [expr {[string trim $tree] ne [git $c rev-parse $main^{tree}]}]
+}
+
 proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
     variable verdicts
     set src [checkout $repo]
@@ -280,13 +288,16 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
                 lappend skipped [list $name "frozen: no \"Fixes main:\" line names a failure of the freeze"]
                 continue
             }
-            if {![regexp -line {^[+]} $cherry]} {
+            # It does not list a merge either, so a merge with a repair of its
+            # own is no reason to delete the branch.
+            if {![regexp -line {^[+]} $cherry] && ![mergeBrings $c $before $tip]} {
                 if {$mode eq "check"} {
                     lappend out "$name $tip gone"
                 } elseif {$dry} {
                     puts "dry: delete $name (each commit is on main)"
                 } else {
-                    git $c push -q origin :refs/heads/$name
+                    # With a lease: a commit that comes in between stays.
+                    if {[catch {gitOrFail $c push -q --force-with-lease=refs/heads/$name:$tip origin :refs/heads/$name}]} continue
                     event GONE $repo "$name (each commit is on main)"
                 }
                 continue
