@@ -482,7 +482,7 @@ test "a close of the read side with input that waits keeps the output" {
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
     @import("testkit.zig").trueEvents(&it);
     // The peer sends one line before the close of the read side, and one
-    // after it. On Windows each of them would reset the connection, if the
+    // after it. Windows and macOS would reset the connection for them, if the
     // socket itself took no input any more. The peer reads all before the
     // close, as a close with unread input is a reset on each system.
     try t.expectEqualStrings("got 200000 all read 1", try ev(&it,

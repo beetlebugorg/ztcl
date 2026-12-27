@@ -1,2 +1,0 @@
-<!-- area: Fixes -->
-- **`close CHAN read` on a socket no longer loses the output on Windows.** Windows resets a connection when its read side is shut while input waits or comes later, and a reset throws away the output that the peer has not read yet. The next write or the `close` then failed with `connection reset by peer`. The channel now reads nothing more, and the connection stays whole until its close.
