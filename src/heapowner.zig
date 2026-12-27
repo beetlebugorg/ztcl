@@ -32,6 +32,10 @@ pub const Owner = struct {
     /// into the interpreter reaches (`interplimit.strayBytes`). It does not
     /// count for the limit. Each collection sets it to 0.
     stray: usize = 0,
+    /// The bytes of the owner and of its descendants that are not spans of
+    /// the heap: the memories, the tables, and the objects of the stores of
+    /// `ztcl::wasm`. They count for the limit as the spans do.
+    outside: usize = 0,
     /// Past these bytes, a charge calls `Heap.over_fn`.
     limit: usize = std.math.maxInt(usize),
     parent: ?*Owner = null,
@@ -65,7 +69,41 @@ pub const Owner = struct {
 
     /// The bytes that count for the limit.
     pub fn held(o: *const Owner) usize {
-        return o.bytes -| o.stray;
+        return (o.bytes -| o.stray) +| o.outside;
+    }
+
+    /// Counts `n` bytes that are not a span of the heap in `o` and in each
+    /// ancestor. True when one of them is over its limit now.
+    pub fn addOutside(o: ?*Owner, n: usize) bool {
+        var over = false;
+        var at = o;
+        while (at) |x| : (at = x.parent) {
+            x.outside += n;
+            if (x.held() > x.limit) over = true;
+        }
+        return over;
+    }
+
+    /// True when `n` bytes fit below twice the limit of `o` and of each
+    /// ancestor, the hard cap of one allocation, as for a root
+    /// (`Counting.fits`): a list that grows holds its old block for a moment.
+    pub fn admits(o: ?*const Owner, n: usize) bool {
+        var at = o;
+        while (at) |x| : (at = x.parent) if (x.held() +| n > x.limit +| x.limit) return false;
+        return true;
+    }
+
+    pub fn dropOutside(o: ?*Owner, n: usize) void {
+        var at = o;
+        while (at) |x| : (at = x.parent) x.outside -= n;
+    }
+
+    /// The bytes that `o` and each ancestor can take below their limits.
+    pub fn roomLeft(o: ?*const Owner) usize {
+        var least: usize = std.math.maxInt(usize);
+        var at = o;
+        while (at) |x| : (at = x.parent) least = @min(least, x.limit -| x.held());
+        return least;
     }
 
     /// The first owner, from `o` up, that `more` bytes take past the hard

@@ -482,6 +482,65 @@ test "ztcl::wasm: the memories of a child count in the interpreter that has the 
     try std.testing.expect(m >= 40 and m <= 64);
 }
 
+// A child with a limit of 4 MB takes what it can, in each way. All of it
+// counts for `interp limit memory`, in the child and in each limited
+// interpreter above it, and each byte comes back.
+test "ztcl::wasm: what a module of a child takes counts in its memory limit" {
+    if (comptime @import("builtin").single_threaded) return error.SkipZigTest;
+    _ = @import("guard.zig").enableAtFirstUse();
+    const Case = struct { mod: []const u8, take: []const u8, most: usize = 4_000_000 };
+    const cases = [_]Case{
+        // Many small modules, each with a memory of one page.
+        .{ .mod = copy_mod, .take = "set n 0; while {$n < 400 && ![catch {ztcl::wasm instantiate $m}]} {incr n}" },
+        // One memory of pages of one byte that grows, and one with pages of 64 KiB.
+        .{ .mod = page1_mod, .take = "set w [ztcl::wasm instantiate $m]; set n 0; while {$n < 400 && [ztcl::wasm call $w grow 65536] != -1} {incr n}" },
+        .{ .mod = grow_mod, .take = "set w [ztcl::wasm instantiate $m]; set n 0; while {$n < 400 && [ztcl::wasm call $w grow 1] != -1} {incr n}" },
+        // A shared memory that grows.
+        .{ .mod = grow_shared_mod, .take = "set w [ztcl::wasm instantiate $m]; set n 0; while {$n < 400 && [ztcl::wasm call $w grow 1] != -1} {incr n}" },
+        // Tables of 100,000 references.
+        .{ .mod = table_mod, .take = "set n 0; while {$n < 400 && ![catch {ztcl::wasm instantiate $m}]} {incr n}" },
+        // A loop with a throw and a catch: the store keeps each exception, in a
+        // list that grows by half. One step past the limit ends the call.
+        .{ .mod = throw_mod, .take = "set w [ztcl::wasm instantiate $m]; catch {ztcl::wasm call $w f}", .most = 6_000_000 },
+    };
+    for (cases, 0..) |c, i| for ([_]bool{ false, true }) |inner| {
+        errdefer std.debug.print("case {d}, a child of the child: {}\n", .{ i, inner });
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.compute_limit = 200_000_000;
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        _ = try it.eval("interp create c; interp limit c memory -value 4000000");
+        if (inner) _ = try it.eval("interp create {c d}");
+        const before = it.memUsed();
+        const text = try std.mem.concat(std.testing.allocator, u8, &.{ "catch {interp eval ", if (inner) "{c d}" else "c", " {package require ztcl::wasm; set m [ztcl::wasm new [binary decode hex ", c.mod, "]]; ", c.take, "}}" });
+        defer std.testing.allocator.free(text);
+        _ = try it.eval(text);
+        const own = it.children.get("c").?.it.mem_own.?;
+        errdefer std.debug.print("{d} bytes\n", .{own.outside});
+        try std.testing.expect(own.outside >= 2 << 20 and own.outside <= c.most);
+        try std.testing.expect(it.memUsed() <= before + 2_000_000 + c.most);
+        // A value of the child has no room now.
+        try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {interp eval c {string length [string repeat x 3000000]}}")));
+        if (inner) {
+            _ = try it.eval("interp limit c memory -value 40000000; interp eval c {interp delete d}");
+            try std.testing.expectEqual(@as(usize, 0), own.outside);
+        }
+        _ = try it.eval("interp delete c");
+        it.collect();
+        try std.testing.expect(it.memUsed() < before + (1 << 20));
+    };
+}
+
+// A memory of 1 page of 64 KiB with the export grow, plain and shared (at
+// most 1,000 pages).
+const grow_mod = "0061736d010000000106016001" ++ "7f017f" ++ "030201000503010001070801" ++ "0467726f770000" ++ "0a08010600200040000b";
+const grow_shared_mod = "0061736d010000000106016001" ++ "7f017f" ++ "030201000505010301e807070801" ++ "0467726f770000" ++ "0a08010600200040000b";
+// A table of 100,000 references to functions.
+const table_mod = "0061736d010000000406017000a08d06";
+// f: a loop that throws and catches with no end.
+const throw_mod = "0061736d0100000001040160000003020100" ++ "0d03010000" ++ "0705010166" ++ "0000" ++ "0a14011200034002401f40010200" ++ "08000b0b0c000b0b";
+
 // SIMD in the JIT (#2469): a v128 select after a compare, a v128 local,
 // and a call that gives a v128.
 //   (func (export "sel") (param i32 i32) (result i64)

@@ -36,6 +36,7 @@ const gc = @import("gc.zig");
 const shared_mem = @import("shared_mem.zig");
 const wasi = @import("wasi.zig");
 const cext = @import("cext.zig");
+const Owner = @import("../heap.zig").Owner;
 
 pub const modules_list = [_]mods.Module{
     .{
@@ -121,6 +122,7 @@ const ModRec = struct {
 
 pub const State = struct {
     store: exec.Store,
+    owned: Owned,
     modules: std.ArrayList(?*ModRec) = .empty,
     insts: std.ArrayList(?*Rec) = .empty,
     /// The Tcl error of a host function, until the call of the store ends.
@@ -182,13 +184,12 @@ fn holdBelowFloor(it: *Interp, st: *State) void {
 }
 
 fn fits(ctx: ?*anyopaque, more_bytes: usize) bool {
-    const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    return it.memUsed() +| more_bytes <= it.mem_limit;
+    return more_bytes <= room(ctx);
 }
 
 fn room(ctx: ?*anyopaque) usize {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    return it.mem_limit -| it.memUsed();
+    return @min(it.mem_limit -| it.memUsed(), Owner.roomLeft(it.mem_own));
 }
 
 /// The memory count of the bytes of a memory with guard pages: the same
@@ -197,14 +198,77 @@ fn room(ctx: ?*anyopaque) usize {
 /// count of the interpreter that has the heap.
 fn charge(ctx: ?*anyopaque, len: usize, add: bool) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    return interp.Counting.chargeSpan(&it.heapRoot().counter, len, add);
+    if (!interp.Counting.chargeSpan(&it.heapRoot().counter, len, add)) return false;
+    if (add) took(it, len) else Owner.dropOutside(it.mem_own, len);
+    return true;
+}
+
+/// Counts `len` bytes in the limits of `interp limit memory` of `it` and of
+/// each interpreter above it. Past one of them a collection is due, and the
+/// safe point after it checks the limit.
+fn took(it: *Interp, len: usize) void {
+    if (Owner.addOutside(it.mem_own, len)) interp.Counting.ownerOver(&it.heapRoot().counter);
+}
+
+/// The allocator of the store of an interpreter: the one of the heap, and
+/// each byte counts in the memory limit of a child too. So all that a module
+/// holds counts: tables, exceptions, objects, stacks, and its code.
+const Owned = struct {
+    it: *Interp,
+    under: std.mem.Allocator,
+
+    const Alignment = std.mem.Alignment;
+
+    fn allocator(o: *Owned) std.mem.Allocator {
+        return .{ .ptr = o, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, a: Alignment, ra: usize) ?[*]u8 {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        if (!Owner.admits(o.it.mem_own, len)) return null;
+        const p = o.under.rawAlloc(len, a, ra) orelse return null;
+        took(o.it, len);
+        return p;
+    }
+
+    fn resize(ctx: *anyopaque, m: []u8, a: Alignment, len: usize, ra: usize) bool {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        if (len > m.len and !Owner.admits(o.it.mem_own, len - m.len)) return false;
+        if (!o.under.rawResize(m, a, len, ra)) return false;
+        o.moved(m.len, len);
+        return true;
+    }
+
+    fn remap(ctx: *anyopaque, m: []u8, a: Alignment, len: usize, ra: usize) ?[*]u8 {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        if (len > m.len and !Owner.admits(o.it.mem_own, len - m.len)) return null;
+        const p = o.under.rawRemap(m, a, len, ra) orelse return null;
+        o.moved(m.len, len);
+        return p;
+    }
+
+    fn moved(o: *Owned, old: usize, new: usize) void {
+        if (new > old) took(o.it, new - old) else Owner.dropOutside(o.it.mem_own, old - new);
+    }
+
+    fn free(ctx: *anyopaque, m: []u8, a: Alignment, ra: usize) void {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        o.under.rawFree(m, a, ra);
+        Owner.dropOutside(o.it.mem_own, m.len);
+    }
+};
+
+/// The allocator of what the store of `it` holds.
+fn storeAlloc(st: *State) std.mem.Allocator {
+    return st.owned.allocator();
 }
 
 fn state(it: *Interp) Error!*State {
     if (it.wasm_state) |p| return @ptrCast(@alignCast(p));
     const gpa = it.heap.backing;
     const s = try gpa.create(State);
-    s.* = .{ .store = exec.Store.init(gpa) };
+    s.* = .{ .store = undefined, .owned = .{ .it = it, .under = gpa } };
+    s.store = exec.Store.init(s.owned.allocator());
     s.store.units = &it.compute_limit;
     s.store.more_units = .{ .ctx = it, .give = moreUnits, .active = unitsHeld };
     s.store.grow_hook = .{ .ctx = it, .fits = fits, .room = room, .charge = charge };
@@ -215,7 +279,7 @@ fn state(it: *Interp) Error!*State {
 /// Frees the store of `it`. `Interp.deinit` calls it.
 pub fn closeAll(it: *Interp) void {
     const s: *State = @ptrCast(@alignCast(it.wasm_state orelse return));
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(s);
     for (s.insts.items) |r| if (r) |x| freeRec(gpa, x);
     s.insts.deinit(gpa);
     while (s.zombies) |x| {
@@ -230,7 +294,7 @@ pub fn closeAll(it: *Interp) void {
         gpa.destroy(x);
     };
     s.modules.deinit(gpa);
-    gpa.destroy(s);
+    it.heap.backing.destroy(s);
     it.wasm_state = null;
 }
 
@@ -322,7 +386,7 @@ fn readFile(it: *Interp, path: []const u8) Error![]const u8 {
 
 fn addModule(it: *Interp, bytes: []const u8) Error!Value {
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     var diag: mod.Diag = .{};
     const m = mod.decode(gpa, bytes, &diag) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -713,7 +777,7 @@ const CallCtx = struct {
 /// Instantiates a module. Gives the record and its handle.
 fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, name: []const u8 } {
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     const m = mr.m;
     const rec = try gpa.create(Rec);
     rec.* = .{ .inst = undefined };
@@ -1133,7 +1197,7 @@ fn cmdInfo(it: *Interp, argv: []const Value) Error!Value {
 
 fn cmdDelete(it: *Interp, argv: []const Value) Error!Value {
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     for (argv[2..]) |v| {
         const name = try it.str(v);
         if (std.mem.startsWith(u8, name, "wasmmod")) {
@@ -1177,7 +1241,7 @@ fn initName(it: *Interp, file: []const u8, prefix: []const u8) Error![]const u8 
 fn cmdPackage(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 3) return it.wrongArgs("ztcl::wasm package fileName ?prefix? ?-wasi dict?");
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     const file = try it.str(argv[2]);
     var i: usize = 3;
     var prefix: []const u8 = "";
