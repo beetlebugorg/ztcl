@@ -388,6 +388,29 @@ if {$tcl_platform(os) eq "Linux"} {
     check "the browser starts the program with no lock" [file exists $opened] $text
 }
 
+# ---- A browser that does not start ----
+
+# The answer has the first line that the browser wrote to stderr, also
+# when the browser writes much more than the log keeps.
+if {$tcl_platform(platform) ne "windows"} {
+    set bad [file join $tmp bad]
+    file mkdir $bad
+    set f [open $bad/chromium w 0o755]
+    puts $f "#!/bin/sh\necho >&2\necho '\[7:7:0101/1.2:ERROR:zygote.cc(1)] Running as root\x1b is not supported.' >&2
+i=0; while \[ \$i -lt 20000 ]; do echo 'one more line of the browser' >&2 || exit 3; i=\$((i+1)); done
+wc -c <\"\${TMPDIR%/t}/ztcl-err\" >'$bad/size'\nexit 1"
+    close $f
+    set path1 $env(PATH)
+    set env(PATH) $bad:$env(PATH)
+    lassign [direct "{\"url\":\"$base/\",\"timeout\":3000}"] text err
+    set env(PATH) $path1
+    check "the cause when the browser does not start" [expr {$err
+        && [string match "*\n| the browser did not start in 3000 ms: Running as root is not supported.*" $text]}] $text
+    set size ""
+    catch {set f [open $bad/size]; set size [string trim [read $f]]; close $f}
+    check "a small log of the browser" [expr {$size eq "4096"}] $size
+}
+
 # The addresses that a page of a public host cannot reach.
 source [file join $top src/lib/mcpbrowse.tcl]
 foreach a {127.0.0.1 198.18.0.1 2002:7f00:1:: 0:0:0:0:0:0:0:1 fec0::1 10.1.2.3 172.16.0.1 172.31.9.9 192.168.1.1 169.254.169.254 100.64.0.1 0.0.0.0 ::1 :: ::ffff:127.0.0.1 ::ffff:10.0.0.1 fd00::1 fe80::1%eth0 ff02::1} {

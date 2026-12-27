@@ -483,7 +483,20 @@ proc ::ztcl::cdp::Start {chrome extra profile} {
             set tmp [file join $profile t]
             file mkdir $tmp
         }
-        set chrome [list /bin/sh -c {PATH=$0:$PATH; export PATH; [ -z "$1" ] || { TMPDIR=$1; export TMPDIR; }; shift; exec "$@"} $bin $tmp {*}$chrome]
+        # The first 4096 bytes that the browser writes to stderr go to the
+        # file ztcl-err of the profile (Cause). The reader takes the rest
+        # and drops it, so a page cannot fill the disk, and the browser
+        # gets no error for a write.
+        set chrome [list /bin/sh -c {
+            e=${0%/*}/ztcl-err
+            if mkfifo "$e.pipe" 2>/dev/null; then
+                { head -c 4096 >"$e"; exec cat >/dev/null; } <"$e.pipe" &
+                exec 2>"$e.pipe"
+            fi
+            PATH=$0:$PATH; export PATH
+            [ -z "$1" ] || { TMPDIR=$1; export TMPDIR; }
+            shift; exec "$@"
+        } $bin $tmp {*}$chrome]
     }
     StartBrowser $chrome $extra $profile
 }
@@ -682,7 +695,8 @@ interp bgerror {} {apply {{msg opts} {::ztcl::mcpbrowse::End 1 $msg}}}
 # base64 or an empty string.
 proc ::ztcl::mcpbrowse::browse {json} {
     variable done ""
-    variable step "the browser did not start"
+    variable nostart "the browser did not start"
+    variable step $nostart
     variable refused
     variable buf
     variable relay
@@ -716,7 +730,28 @@ proc ::ztcl::mcpbrowse::browse {json} {
 proc ::ztcl::mcpbrowse::Late {} {
     variable step
     variable limit
-    End 1 "$step in $limit ms"
+    variable nostart
+    End 1 "$step in $limit ms[expr {$step eq $nostart ? [Cause] : ""}]"
+}
+
+# The first line that a browser with no start wrote to stderr, such as
+# "Running as root without --no-sandbox is not supported", after ": ".
+# It is empty on Windows and for a browser that wrote nothing.
+proc ::ztcl::mcpbrowse::Cause {} {
+    variable profiles
+    set text ""
+    catch {
+        set f [::open [file join [lindex $profiles end] ztcl-err]]
+        fconfigure $f -encoding utf-8 -profile replace
+        set text [read $f 4096]
+        ::close $f
+    }
+    foreach line [split $text \n] {
+        # Chromium puts "[pid:tid:date:LEVEL:file(line)] " before a line.
+        set line [string trim [regsub {^\[[^\]]*\] ?} $line ""]]
+        if {$line ne ""} {return ": $line"}
+    }
+    return ""
 }
 
 # The work of a call, in a coroutine.
@@ -740,7 +775,7 @@ proc ::ztcl::mcpbrowse::Run {a srv none} {
         --force-webrtc-ip-handling-policy=disable_non_proxied_udp \
         --disable-background-networking --disable-component-update --disable-sync \
         --disable-domain-reliability --disable-extensions --disable-default-apps \
-        --disable-features=PreconnectToSearch,PreconnectFromKeyedService,SearchEnginePreconnect2,AutofillServerCommunication,Prerender2 \
+        --disable-features=PreconnectToSearch,PreconnectFromKeyedService,SearchEnginePreconnect2,AutofillServerCommunication,Prerender2,AimEnabled \
         --hide-scrollbars --mute-audio]
     set p [ztcl::browser open -size [dict get $a size]]
     set step "the page did not answer"
