@@ -41,6 +41,19 @@ static int Cmd(void *cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[]) {
     } else if (!strcmp(op, "read")) {
         Tcl_GetByteArrayFromObj(objv[2], &n);
         Tcl_SetObjResult(interp, objv[2]);
+    } else if (!strcmp(op, "copy")) {
+        Tcl_GetByteArrayFromObj(objv[2], &n);
+        Tcl_SetObjResult(interp, Tcl_DuplicateObj(objv[2]));
+    } else if (!strcmp(op, "addread")) {
+        /* The text of the new bytes, before the array goes back. */
+        Tcl_GetIntFromObj(interp, objv[3], &v);
+        o = Tcl_DuplicateObj(objv[2]);
+        Tcl_GetByteArrayFromObj(o, &n);
+        p = Tcl_SetByteArrayLength(o, n + 1);
+        p[n] = (unsigned char)v;
+        Tcl_InvalidateStringRep(o);
+        Tcl_GetString(o);
+        Tcl_SetObjResult(interp, o);
     } else if (!strcmp(op, "add")) {
         Tcl_GetIntFromObj(interp, objv[3], &v);
         o = Tcl_DuplicateObj(objv[2]);

@@ -19,6 +19,9 @@ puts "one more: [hex [cxbytes add $b 7]], and the first stays: [hex $b]"
 # A read of the bytes loses nothing of a text that does not fit.
 set t "\u20ac and \u00e4"
 puts "a text that C read: [string equal [cxbytes read $t] $t] [string length [cxbytes read $t]]"
+puts "its copy: [string equal [cxbytes copy $t] $t] [string equal [cxbytes copy \u20ac\u0101x] \u20ac\u0101x] [cxbytes type [cxbytes copy $b]]"
+set g [cxbytes addread abc 200]
+puts "a text that got a byte: [cxbytes type $g] [hex $g]"
 puts "equal: [string equal $m "\x01\x00\x80\xff"] [string length $m] [string index $m 3]"
 # The words of Tcl_EvalObjv keep their types: a text such as 3 is no int.
 foreach w {3 -4 2.5 0x10 1e3 abc} {puts "the text $w: [cxbytes call cxbytes type $w]"}

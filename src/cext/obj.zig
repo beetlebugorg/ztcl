@@ -374,6 +374,7 @@ pub fn freeBytes(o: *Obj) callconv(.c) void {
 
 pub fn dupBytes(src: *Obj, dst: *Obj) callconv(.c) void {
     setByteRep(dst, byteRep(src).data.items);
+    byteRep(dst).exact = isByteArray(src);
 }
 
 pub fn updateBytes(o: *Obj) callconv(.c) void {
@@ -388,6 +389,8 @@ pub fn updateBytes(o: *Obj) callconv(.c) void {
         }
     }
     setText(o, out.items);
+    // The text comes from the bytes, so nothing is lost with them.
+    byteRep(o).exact = true;
 }
 
 pub const bytes_type: ObjType = .{ .name = "bytearray", .free = &freeBytes, .dup = &dupBytes, .update = &updateBytes, .set_from_any = null };
