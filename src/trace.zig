@@ -438,6 +438,20 @@ fn fireOf(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8, e
     // that the trace runs starts with no such name.
     const shown = it.traces.shown;
     it.traces.shown = null;
+    // `TCL_GLOBAL_ONLY` of a C call looks at the global level. The scripts
+    // of the traces run in the frame of the caller.
+    const home = it.traces.home;
+    const level = .{ .frame = it.frame, .space = it.ns };
+    if (home) |h| {
+        it.traces.home = null;
+        it.frame = h.frame;
+        it.setNs(h.space);
+    }
+    defer if (home != null) {
+        it.traces.home = home;
+        it.frame = level.frame;
+        it.setNs(level.space);
+    };
     t.wiped = false;
     // While the traces of the whole array run, an element access skips
     // the traces of the array, as in TclCallVarTraces (generic/tclTrace.c).

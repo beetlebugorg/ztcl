@@ -298,6 +298,8 @@ pub const ListHooks = struct {
     fill: *const fn (*Obj, *ListRep) void,
     text: *const fn (*Obj) callconv(.c) void,
     drop: *const fn (*anyopaque) void,
+    /// Copies the bytes of the value of a byte array, and lets it go.
+    bytes: *const fn (*Obj, *ByteRep) void,
 };
 pub var list_hooks: ?*const ListHooks = null;
 
@@ -340,16 +342,32 @@ pub const list_type: ObjType = .{ .name = "list", .free = &freeList, .dup = &dup
 // A byte array keeps its bytes. The text form has one character for each
 // byte, U+0000 to U+00FF, in the modified UTF-8 of Tcl (U+0000 is C0 80).
 
-const ByteRep = struct {
+pub const ByteRep = struct {
     data: std.ArrayList(u8) = .empty,
+    /// False when a read of a text made the array: the text is still the
+    /// value then, as a character above U+00FF is not in the bytes.
+    exact: bool = true,
 };
 
+/// The bytes of `o`. A byte array of ztcl keeps its value in `p2` until
+/// C reads the bytes here (`vobj.zig`), as a list does.
 pub fn byteRep(o: *Obj) *ByteRep {
-    return @ptrCast(@alignCast(o.rep.two.p1));
+    const r: *ByteRep = @ptrCast(@alignCast(o.rep.two.p1));
+    if (o.rep.two.p2 != null) list_hooks.?.bytes(o, r);
+    return r;
+}
+
+/// True for an object whose value is its bytes: one that C or ztcl made
+/// as a byte array, or whose text is gone since C wrote the bytes.
+pub fn isByteArray(o: *const Obj) bool {
+    if (o.typePtr != &bytes_type) return false;
+    const r: *const ByteRep = @ptrCast(@alignCast(o.rep.two.p1));
+    return r.exact or o.bytes == null;
 }
 
 pub fn freeBytes(o: *Obj) callconv(.c) void {
-    const r = byteRep(o);
+    const r: *ByteRep = @ptrCast(@alignCast(o.rep.two.p1));
+    if (o.rep.two.p2) |b| list_hooks.?.drop(b);
     r.data.deinit(gpa);
     gpa.destroy(r);
 }
@@ -359,6 +377,7 @@ pub fn dupBytes(src: *Obj, dst: *Obj) callconv(.c) void {
 }
 
 pub fn updateBytes(o: *Obj) callconv(.c) void {
+    if (o.rep.two.p2 != null) return list_hooks.?.text(o);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     for (byteRep(o).data.items) |c| {
@@ -624,7 +643,10 @@ pub fn Tcl_GetBoolFromObj(interp: ?*Interp, o: ?*Obj, flags: c_int, out: ?[*]u8)
 /// `Tcl_GetBool` of Tcl 9 (ztcl#1362).
 pub fn Tcl_GetBool(interp: ?*Interp, src: ?[*:0]const u8, flags: c_int, out: ?[*]u8) callconv(.c) c_int {
     const s = src orelse return Tcl_GetBoolFromObj(interp, null, flags, out);
-    if (s[0] == 0) return Tcl_GetBoolFromObj(interp, null, flags, out);
+    const word = std.mem.span(s);
+    if (word.len == 0) return Tcl_GetBoolFromObj(interp, null, flags, out);
+    // Unlike `Tcl_GetBoolFromObj`, it takes no number but 0 and 1.
+    if (!std.mem.eql(u8, word, "0") and !std.mem.eql(u8, word, "1") and scalar.boolWord(word) == null) return wrap.fail(interp, scalar.message(error.NotBoolean, word));
     const o = Tcl_NewStringObj(s, -1);
     incr(o);
     defer decr(o);
@@ -684,6 +706,7 @@ pub fn Tcl_GetByteArrayFromObj(o: *Obj, len: ?*abi.Size) callconv(.c) [*]u8 {
         }
         freeIntRep(o);
         setByteRep(o, data.items);
+        byteRep(o).exact = false;
     }
     const r = byteRep(o);
     if (len) |l| l.* = @intCast(r.data.items.len);

@@ -115,11 +115,12 @@ pub const Op = enum(u32) {
     /// {add name level strict} or {remove name}: an execution hook of
     /// the interp that runs command `name` (`trace.addExecHook`).
     exec_hook = 12,
-    /// {name}: the value of a variable of the current frame.
+    /// {name ?global?}: the value of a variable of the current frame, or
+    /// with `global` 1 of the global level. The next two have it too.
     var_get = 13,
-    /// {name value}
+    /// {name value ?global?}
     var_set = 14,
-    /// {name complain}: unsets a variable, as `unset` does.
+    /// {name complain ?global?}: unsets a variable, as `unset` does.
     var_unset = 15,
     /// {level other local}: links `local` to `other` of frame `level`,
     /// as `upvar` does.
@@ -808,6 +809,12 @@ fn varEval(ip: *Interp, ...) callconv(.c) c_int {
 pub const TCL_LEAVE_ERR_MSG: c_int = 0x200;
 pub const TCL_APPEND_VALUE: c_int = 4;
 pub const TCL_LIST_ELEMENT: c_int = 8;
+const TCL_GLOBAL_ONLY: c_int = 1;
+
+/// The word `global` of the variable operations for `flags`.
+pub fn levelWord(flags: c_int) []const u8 {
+    return if (flags & TCL_GLOBAL_ONLY != 0) "1" else "0";
+}
 
 /// The name `name1(name2)`, or `name1`.
 pub fn varName(buf: *std.ArrayList(u8), n1: []const u8, n2: ?[]const u8) []const u8 {
@@ -837,7 +844,7 @@ pub fn getVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, flags: c_int) ?*Obj 
     defer buf.deinit(gpa);
     const n = varName(&buf, n1, n2);
     if (elementWithIndex(ip, n, n1, n2, "read", flags)) return null;
-    if (callText(ip, .var_get, &.{n}) != 0) {
+    if (callText(ip, .var_get, &.{ n, levelWord(flags) }) != 0) {
         if (flags & TCL_LEAVE_ERR_MSG != 0) {
             takeReply(ip);
             @import("errors.zig").takeError(ip);
@@ -874,7 +881,7 @@ pub fn setVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, v_in: *Obj, flags: c
     // adds the value as a list element, with a space after an old value.
     var v = v_in;
     if (flags & (TCL_APPEND_VALUE | TCL_LIST_ELEMENT) != 0) {
-        const old: []const u8 = if (flags & TCL_APPEND_VALUE != 0) (if (getVar(ip, n1, n2, 0)) |o| text(o) else "") else "";
+        const old: []const u8 = if (flags & TCL_APPEND_VALUE != 0) (if (getVar(ip, n1, n2, flags & TCL_GLOBAL_ONLY)) |o| text(o) else "") else "";
         v = own(Tcl_NewStringObj(old.ptr, @intCast(old.len)));
         const add = if (flags & TCL_LIST_ELEMENT != 0) blk: {
             if (old.len > 0) obj.Tcl_AppendToObj(v, " ", 1);
@@ -882,7 +889,7 @@ pub fn setVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, v_in: *Obj, flags: c
         } else text(v_in);
         obj.Tcl_AppendToObj(v, add.ptr, @intCast(add.len));
     }
-    if (call(ip, .var_set, &.{ Tcl_NewStringObj(n.ptr, @intCast(n.len)), v }) != 0) {
+    if (call(ip, .var_set, &.{ Tcl_NewStringObj(n.ptr, @intCast(n.len)), v, obj.Tcl_NewIntObj(flags & TCL_GLOBAL_ONLY) }) != 0) {
         if (flags & TCL_LEAVE_ERR_MSG != 0) {
             takeReply(ip);
             @import("errors.zig").takeError(ip);
@@ -1140,9 +1147,14 @@ fn wordsText(out: *std.ArrayList(u8), objv: []const *Obj) void {
 }
 
 /// True when a word of `objv` is an int, a double, or a list, whose
-/// value the text of the word loses.
+/// value the text of the word loses, or a text that a script reads as a
+/// number.
 fn hasKinds(objv: []const *Obj) bool {
-    for (objv) |o| if (obj.isInt(o) or o.typePtr == &obj.double_type or o.typePtr == &obj.list_type or leafOf(o).kind == 4) return true;
+    for (objv) |o| {
+        if (obj.isInt(o) or o.typePtr == &obj.double_type or o.typePtr == &obj.list_type or leafOf(o).kind == 4) return true;
+        const s = text(o);
+        if (s.len > 0 and s[0] <= '9' and (value.Value{ .str = s }).asNumber() != null) return true;
+    }
     return false;
 }
 
@@ -1163,7 +1175,7 @@ fn wordsArg(objv: []const *Obj) Arg {
 
 /// Runs the words `objv` as one command. A word that is an int, a
 /// double, or a list reaches the command with that value, as in Tcl
-/// (ztcl#1974); `_tkinter` makes each call this way.
+/// (ztcl#1974), and the text `3` stays a text (ztk#2515); `_tkinter` makes each call this way.
 pub fn Tcl_EvalObjv(ip: *Interp, objc: abi.Size, objv: [*]const *Obj, flags: c_int) callconv(.c) c_int {
     const words = objv[0..@intCast(objc)];
     var out: std.ArrayList(u8) = .empty;

@@ -1,16 +1,19 @@
 //! The objects of the native path that cross the bridge with no copy
 //! (docs/dev/api-layers.md, "Reference counts"):
 //!
-//! - A list of ztcl goes to C as a list object, and a byte array or a
-//!   tensor as an object of the type "ztcl". A `Box` holds the value and
+//! - A list of ztcl goes to C as a list object, a byte array as a byte
+//!   array, and a tensor as an object of the type "ztcl". A `Box` holds the value and
 //!   its interp, and pins the value (`Interp.hold`) until `TclFreeObj`
 //!   frees the internal form. The text is made only when C asks for it.
 //!   A list object keeps its box in `rep.two.p2` until C reads its
 //!   elements (`obj.listRep`): then it makes the element objects, one
 //!   level at a time, and lets the value go. A package that checks the
-//!   name "list" of the type sees a list, as in Tcl.
+//!   name "list" of the type sees a list, as in Tcl. A byte array does
+//!   the same with its bytes (`obj.byteRep`): `_tkinter` of Python
+//!   compares the type, and gives `bytes` for it (ztk#2515).
 //! - Back in ztcl, an object that still holds its value gives it, with
-//!   no copy.
+//!   no copy. A byte array of C becomes a byte array of ztcl, with one
+//!   copy.
 //! - An object of a type of a package becomes text in ztcl, and ztcl
 //!   keeps the object: a table maps the address of the text to the
 //!   object, with one reference. When the same text goes back to C, C
@@ -29,7 +32,8 @@ const zside = @import("zside.zig");
 const interp_mod = @import("../interp/interp.zig");
 const heap_mod = @import("../heap.zig");
 const gc = @import("../gc.zig");
-const Value = @import("../value.zig").Value;
+const value = @import("../value.zig");
+const Value = value.Value;
 const Interp = interp_mod.Interp;
 pub const Obj = obj.Obj;
 pub const text = obj.text;
@@ -70,7 +74,8 @@ fn unlink(b: *Box) void {
 }
 
 /// A new object with no reference for the value `v` of `it`: a list
-/// object for a list, else an object of the type "ztcl".
+/// object for a list, a byte array for a byte array, else an object of
+/// the type "ztcl".
 pub fn objOf(it: *Interp, v: Value) *Obj {
     obj.list_hooks = &hooks;
     const o = obj.newObj();
@@ -80,6 +85,9 @@ pub fn objOf(it: *Interp, v: Value) *Obj {
         l.* = .{};
         o.typePtr = &obj.list_type;
         o.rep = .{ .two = .{ .p1 = l, .p2 = link(o, it, v) } };
+    } else if (v == .bytes) {
+        obj.setByteRep(o, &.{});
+        o.rep.two.p2 = link(o, it, v);
     } else {
         o.typePtr = &value_type;
         o.rep = .{ .two = .{ .p1 = link(o, it, v), .p2 = null } };
@@ -90,14 +98,14 @@ pub fn objOf(it: *Interp, v: Value) *Obj {
 /// The box of `o`, or null when it holds no value.
 fn boxIn(o: *const Obj) ?*Box {
     if (o.typePtr == &value_type) return @ptrCast(@alignCast(o.rep.two.p1.?));
-    if (o.typePtr == &obj.list_type) if (o.rep.two.p2) |p| return @ptrCast(@alignCast(p));
+    if (o.typePtr == &obj.list_type or o.typePtr == &obj.bytes_type) if (o.rep.two.p2) |p| return @ptrCast(@alignCast(p));
     return null;
 }
 
 /// True when `o` crosses back to ztcl as its object: it holds a value,
-/// or it has a type of a package.
+/// it is a byte array, or it has a type of a package.
 pub fn crosses(o: *const Obj) bool {
-    return boxIn(o) != null or isPackageType(o);
+    return boxIn(o) != null or obj.isByteArray(o) or isPackageType(o);
 }
 
 /// The value of `o` for `it`, or null when `o` holds no value of the
@@ -105,6 +113,13 @@ pub fn crosses(o: *const Obj) bool {
 pub fn valueOf(it: *Interp, o: *Obj) ?Value {
     const b = boxIn(o) orelse return null;
     return if (b.it.heap == it.heap) b.v else null;
+}
+
+/// The value of an object that crosses (`crosses`), for `it`.
+pub fn valueIn(it: *Interp, o: *Obj) interp_mod.Error!Value {
+    if (valueOf(it, o)) |v| return v;
+    if (obj.isByteArray(o)) return value.newBytes(it.alloc(), try it.alloc().dupe(u8, obj.byteRep(o).data.items));
+    return hold(it, o, text(o));
 }
 
 fn free(o: *Obj) callconv(.c) void {
@@ -124,7 +139,7 @@ fn update(o: *Obj) callconv(.c) void {
     obj.setText(o, zside.toModified(b.it, s) catch panicText("out of memory"));
 }
 
-const hooks: obj.ListHooks = .{ .fill = &fill, .text = &update, .drop = &drop };
+const hooks: obj.ListHooks = .{ .fill = &fill, .text = &update, .drop = &drop, .bytes = &fillBytes };
 
 /// Makes the element objects of the list object `o`, and lets its value
 /// go. Each element crosses as it does in a call.
@@ -141,12 +156,19 @@ fn fill(o: *Obj, l: *obj.ListRep) void {
     unlink(b);
 }
 
+fn fillBytes(o: *Obj, r: *obj.ByteRep) void {
+    const b = boxIn(o).?;
+    r.data.appendSlice(gpa, b.v.bytes.data) catch panicText("out of memory");
+    o.rep.two.p2 = null;
+    unlink(b);
+}
+
 fn drop(p: *anyopaque) void {
     unlink(@ptrCast(@alignCast(p)));
 }
 
-/// Lets the objects of `it` go: a list object makes its elements, and
-/// each other object keeps its text and loses its value. The root interp
+/// Lets the objects of `it` go: a list object makes its elements, a
+/// byte array copies its bytes, and each other object keeps its text and loses its value. The root interp
 /// of a heap also lets go of the objects of packages that its values
 /// hold. `cext.drop` calls it.
 pub fn forget(it: *Interp) void {
@@ -156,6 +178,10 @@ pub fn forget(it: *Interp) void {
         if (b.it != it) continue;
         if (b.o.typePtr == &obj.list_type) {
             _ = obj.listRep(b.o);
+            continue;
+        }
+        if (b.o.typePtr == &obj.bytes_type) {
+            _ = obj.byteRep(b.o);
             continue;
         }
         _ = obj.text(b.o);

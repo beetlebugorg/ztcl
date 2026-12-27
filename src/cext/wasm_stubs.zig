@@ -486,7 +486,7 @@ const Fake = struct {
                 replyText(v);
             },
             .var_set => {
-                std.debug.assert(n == 2);
+                std.debug.assert(n == 3);
                 const o = objOf(args[1]);
                 incr(o);
                 defer decr(o);
