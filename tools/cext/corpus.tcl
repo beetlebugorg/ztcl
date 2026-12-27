@@ -21,7 +21,7 @@ cd $dir
 
 # Downloads an archive when it is absent, checks its hash, and unpacks it.
 proc get {name url sha flag} {
-    if {![file exists $name]} {exec curl -sSfL -o $name $url >@stdout 2>@stderr}
+    if {![file exists $name]} {exec curl -sSfL --retry 5 -o $name $url >@stdout 2>@stderr}
     exec sha256sum -c --quiet - << "$sha  $name" >@stdout 2>@stderr
     exec tar $flag $name >@stdout 2>@stderr
 }

@@ -55,7 +55,7 @@ elif [ "$level" = 8.6 ]; then
 else
     tag="core-$(echo "$level" | tr . -)-$([ "$level" = 9.0 ] && echo 4 || echo 0)"
     for h in $headers; do
-        if ! curl -fsSL --retry 2 -o "$inc/$h" "https://raw.githubusercontent.com/tcltk/tcl/$tag/generic/$h" 2>"$tmp/curl.log"; then
+        if ! curl -fsSL --retry 5 -o "$inc/$h" "https://raw.githubusercontent.com/tcltk/tcl/$tag/generic/$h" 2>"$tmp/curl.log"; then
             echo "FAIL: no download of generic/$h of the tag $tag: $(cat "$tmp/curl.log")"
             echo "Give TCLSRC, the folder of a Tcl $level source release, when there is no network."
             exit 1

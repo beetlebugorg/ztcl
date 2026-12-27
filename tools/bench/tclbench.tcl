@@ -99,7 +99,7 @@ proc build {argv} {
         if {![file exists $src/unix/configure]} {
             file delete -force $src
             file mkdir $src
-            exec curl -fsSL https://github.com/tcltk/tcl/archive/refs/tags/$tag.tar.gz -o $src.tar.gz
+            exec curl -fsSL --retry 5 https://github.com/tcltk/tcl/archive/refs/tags/$tag.tar.gz -o $src.tar.gz
             exec tar -xzf $src.tar.gz -C $src --strip-components=1
         }
         set here [pwd]

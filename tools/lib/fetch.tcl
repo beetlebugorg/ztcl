@@ -35,7 +35,7 @@ proc fetch::download {url path} {
 # Downloads URL, a tar.gz, and unpacks it into DIR. The flags of tar
 # follow DIR.
 proc fetch::untar {url dir args} {
-    exec curl -fsSL $url | tar -xz --strip-components=1 -C $dir {*}$args 2>@stderr
+    exec curl -fsSL --retry 5 $url | tar -xz --strip-components=1 -C $dir {*}$args 2>@stderr
 }
 
 # The folder of the repository: the first folder above the script that
