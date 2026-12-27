@@ -165,11 +165,13 @@ test "guest end: a limit stop frees each guest and leaves the channels open" {
     defer it.deinit();
     try it.allow(caps);
     setFake(&it);
-    _ = try ev(&it, "set p [ztcl::pty spawn -isolation vm sh]");
-    var want: usize = 1;
+    // A terminal in a guest is for Linux and Windows only (docs/modules/pty.md).
+    const has_pty = comptime (on_win or builtin.os.tag == .linux);
+    if (comptime has_pty) _ = try ev(&it, "set p [ztcl::pty spawn -isolation vm sh]");
+    var want: usize = @intFromBool(has_pty);
     if (comptime !on_win) {
         _ = try ev(&it, open_sleep ++ "; exec -isolation vm idle &");
-        want = 3;
+        want += 2;
     }
     try t.expectEqual(want, live);
     // An error with units left changes no guest.
@@ -180,8 +182,10 @@ test "guest end: a limit stop frees each guest and leaves the channels open" {
     try t.expectEqualStrings("compute limit reached", try it.str(it.result));
     try t.expectEqual(@as(usize, 0), live);
     it.compute_limit = std.math.maxInt(u64);
-    try t.expectEqualStrings("signal KILL", try ev(&it, "ztcl::pty status $p"));
-    try t.expectEqualStrings("1", try ev(&it, "read $p; set e [eof $p]; close $p; set e"));
+    if (comptime has_pty) {
+        try t.expectEqualStrings("signal KILL", try ev(&it, "ztcl::pty status $p"));
+        try t.expectEqualStrings("1", try ev(&it, "read $p; set e [eof $p]; close $p; set e"));
+    }
     if (comptime !on_win) try t.expectEqualStrings("-1 1", try ev(&it, "set r [list [gets $c line] [eof $c]]; close $c; set r"));
 }
 
@@ -204,6 +208,25 @@ test "guest end: the delete of a child interpreter frees its guests" {
         try t.expectEqual(@as(usize, 0), live);
         if (move.len > 0) try t.expectEqualStrings("-1", try ev(&it, "set r [gets $c line]; close $c; set r"));
     }
+}
+
+test "guest end: a limit stop frees the guest of a shared channel one time" {
+    if (comptime on_win or !proc.supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(caps);
+    it.child_own_heap = true;
+    setFake(&it);
+    _ = try ev(&it, open_sleep ++ "; interp create kid; interp share {} $c kid");
+    try it.children.get("kid").?.it.allow(caps);
+    try t.expectEqualStrings("10", try ev(&it, "string length [kid eval [list read $c 10]]"));
+    try t.expectEqual(@as(usize, 1), live);
+    it.compute_limit = 100_000;
+    try t.expectError(error.TclError, it.eval("while 1 {incr n}"));
+    try t.expectEqual(@as(usize, 0), live);
+    it.compute_limit = std.math.maxInt(u64);
+    try t.expectEqualStrings("-1", try ev(&it, "interp delete kid; fconfigure $c -blocking 0; while {[string length [read $c 100000]]} {}; set r [gets $c x]; close $c; set r"));
 }
 
 fn pause(ms: i32) void {
