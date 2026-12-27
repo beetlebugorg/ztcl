@@ -36,6 +36,11 @@ check guard core {
     sh [shellQuote $exe] --allow file,channels,exec --tclsh tests/claude/guard.tcl [shellQuote $exe]
 }
 
+# The fail line of a check with failed cases names the cases.
+check fail-line core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/fail-line.tcl
+}
+
 # The compare of two records of the suite of the Windows nightly run.
 check new-fails core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/new-fails.tcl

@@ -24,6 +24,8 @@
 
 namespace eval dev::ck {
     variable failed 0
+    # The names of the failed cases, for the fail line of the check.
+    variable failedNames {}
 }
 
 proc dev::ck::env {name {default ""}} {
@@ -47,8 +49,12 @@ proc dev::ck::metric {name value {unit ""} args} {
 
 proc dev::ck::case {name state {detail ""}} {
     variable failed
+    variable failedNames
     if {$state ni {ok fail skip}} {error "case $name: state $state is not ok, fail, or skip"}
-    if {$state eq "fail"} {incr failed}
+    if {$state eq "fail"} {
+        incr failed
+        lappend failedNames $name
+    }
     record case $name $state $detail
 }
 
@@ -277,9 +283,18 @@ proc dev::ck::vectors {out} {
     }
 }
 
+# The fail line of a check with failed cases: the count and the names of
+# the first 5, such as "2 cases failed: fCmd.test, socket.test".
+proc dev::ck::failLine {n names} {
+    set line "$n cases failed: [join [lrange $names 0 4] {, }]"
+    if {[llength $names] > 5} {append line ", and [expr {[llength $names] - 5}] more"}
+    return $line
+}
+
 # Runs the body of one check, and exits 0 when it passes.
 proc dev::ck::main {name body} {
     variable failed
+    variable failedNames
     cd [dev::path]
     # A body that ends with return, such as a skip, gives code 2 and no
     # -errorcode: it is no failure.
@@ -291,7 +306,7 @@ proc dev::ck::main {name body} {
         exit 1
     }
     if {$failed} {
-        record fail "$failed cases failed"
+        record fail [failLine $failed $failedNames]
         exit 1
     }
     exit 0
