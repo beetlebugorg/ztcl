@@ -10,7 +10,8 @@
 //! coroutine runs, so the parser and `expr` have room below the check.
 //! The stacks come from the arena, so the memory limit counts them.
 //!
-//! The switch exists for x86-64 Linux, arm64 macOS, and x86-64 Windows.
+//! The switch exists for Linux and macOS on x86-64 and arm64, and for
+//! x86-64 Windows.
 //! On other targets, including WebAssembly, `coroutine` gives an error.
 //!
 //! On Windows, the thread block names the bounds of the current stack,
@@ -37,7 +38,7 @@ const Cmd = interp.Cmd;
 const Error = interp.Error;
 
 const on_arm = builtin.cpu.arch == .aarch64 and (builtin.os.tag == .macos or builtin.os.tag == .linux);
-const on_x86 = builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux;
+const on_x86 = builtin.cpu.arch == .x86_64 and (builtin.os.tag == .macos or builtin.os.tag == .linux);
 const on_win = builtin.cpu.arch == .x86_64 and builtin.os.tag == .windows;
 pub const supported = on_arm or on_x86 or on_win;
 
@@ -53,6 +54,11 @@ pub const Saved = struct {
     chunk: usize = 0,
     top: usize = 0,
     nest: u32 = 1,
+    /// The bodies that run now in the coroutine (`it.cnest`). A yield in a
+    /// `try` leaves them open, and they are no bodies of the resumer
+    /// (ztcl#2681).
+    cnest: u32 = 0,
+    cn_lev: u32 = 0,
     native_base: usize,
     max_native: usize,
     word_chunk: usize = 1024,
@@ -65,6 +71,8 @@ pub const Saved = struct {
     /// The held call of the coroutine (`it.traces.keep`), swapped in the
     /// same way.
     keep: usize = 0,
+    /// The call by a full name of the coroutine (`it.word_call`).
+    word_call: @FieldType(Interp, "word_call") = null,
 };
 
 pub const Coro = struct {
@@ -86,6 +94,10 @@ pub const Coro = struct {
     /// coroutine count from it, and each resume can have its own.
     base: u32 = 0,
     words: []const Value,
+    /// The qualified name of the first word, for the lookup of the first
+    /// command only. The frame keeps the word as it was written, so
+    /// `info level 0` shows it unchanged (ztcl#2599).
+    lookup: Value = Value.empty,
     /// A value that goes in or out at a switch.
     transfer: Value = Value.empty,
     /// The end of the body.
@@ -295,7 +307,7 @@ fn entry(c: *Coro) callconv(.c) noreturn {
     const it = c.it;
     // Each end of the command goes to the resumer with its code, as
     // `return -level 0 -code return` does.
-    if (it.callWords(c.words)) |v| {
+    if (it.callWordsLookup(c.lookup, c.words)) |v| {
         c.transfer = v;
     } else |e| {
         c.failure = e;
@@ -314,12 +326,15 @@ fn exchange(it: *Interp, s: *Saved) void {
     std.mem.swap(usize, &it.chunk, &s.chunk);
     std.mem.swap(usize, &it.top, &s.top);
     std.mem.swap(u32, &it.nest, &s.nest);
+    std.mem.swap(u32, &it.cnest, &s.cnest);
+    std.mem.swap(u32, &it.cn_lev, &s.cn_lev);
     std.mem.swap(usize, &it.native_base, &s.native_base);
     std.mem.swap(usize, &it.max_native, &s.max_native);
     std.mem.swap(usize, &it.word_chunk, &s.word_chunk);
     std.mem.swap(?*interp.Level, &it.levels, &s.levels);
     std.mem.swap(std.ArrayList(*anyopaque), &it.oo_calls, &s.oo_calls);
     std.mem.swap(usize, &it.traces.keep, &s.keep);
+    std.mem.swap(@FieldType(Interp, "word_call"), &it.word_call, &s.word_call);
 }
 
 /// The depth of `it` from the base of the running coroutine: a resume
@@ -684,8 +699,9 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         slots[6] = if (supported) @intFromPtr(&ztcl_coro_start) else 0;
         c.sp = top - 56;
     }
-    // The command resolves in the namespace of `coroutine`.
-    @constCast(c.words)[0] = try qualified(it, c.words[0]);
+    // The command resolves in the namespace of `coroutine`, but the frame
+    // keeps the word as it was written.
+    c.lookup = try qualified(it, c.words[0]);
     const command = try a.create(interp.Command);
     command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c, .on_delete = commandGone };
     // A new key changes the epoch only when a cached lookup can change

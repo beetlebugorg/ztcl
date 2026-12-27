@@ -1,0 +1,2 @@
+<!-- area: Modules -->
+- **`ztcl::audio cget -audible` says whether the system lets the sound be heard** (#2669). It gives `0` when the volume for the `-category` is at zero or the system holds the sound back, `1` when the sound plays, and `unknown` when the host cannot tell. An app that sounds an alarm can then say on the screen that the alarm is silent. The answer comes from the new hook `audio_audible` of the device host. No host of ztcl has the hook yet, so each program gives `unknown` until its host adds it.

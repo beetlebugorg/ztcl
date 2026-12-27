@@ -188,7 +188,7 @@ fn cmdSqlite3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = full, .impl = .{ .native = dbCmd }, .ctx = d, .on_delete = dbGone };
-    try it.commands.put(a, full, cmd);
+    try it.putCommand(a, full, cmd);
     it.epoch += 1;
     return Value.empty;
 }

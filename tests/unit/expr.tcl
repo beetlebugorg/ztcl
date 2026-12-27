@@ -163,6 +163,9 @@ test {expr/244 a string operator sees the text of a number literal} {list [expr 
 test {expr/244 abs gives back its argument when it is not negative} {list [::tcl::mathfunc::abs { 0x0}] [::tcl::mathfunc::abs -0] [::tcl::mathfunc::abs -0.0] [::tcl::mathfunc::abs +3]} {{ 0x0} 0 0.0 +3}
 test {expr/244 sqrt of an integer too big for a double} {expr {sqrt("1[string repeat 0 616]") == 1e308}} 1
 test {expr/244 the errors of Tcl 8.6 for the argument of a function} {lmap e {abs("x") sin("") wide("08") max(1,"x") !"08"} {catch {expr $e} m; list $m $::errorCode}} {{{expected number but got "x"} {TCL VALUE NUMBER}} {{expected floating-point number but got ""} {TCL VALUE NUMBER}} {{expected number but got "08" (looks like invalid octal number)} {TCL VALUE NUMBER}} {{expected floating-point number but got "x"} NONE} {{can't use invalid octal number as operand of "!"} {ARITH DOMAIN {invalid octal number}}}} -tcl 8.6
+test {a one-element list that needs quoting is no number} {catch {expr {[list { 5}]+1}} m; set m} {cannot use a list as left operand of "+"} -tcl 9.1
+test {a one-element list whose element needs no quoting is that number} {expr {[list 5]+1}} 6
+test {unary plus on a NaN literal gives the error of Tcl} {catch {expr {(+(NaN)) ne 1}} m; set m} {cannot use non-numeric floating-point value "NaN" as operand of "+"} -tcl 9.1
 
 # An integer of more than 1,024 bits keeps its binary form (ztcl#2643). A
 # script sees the same text and the same results as with a shorter one. The

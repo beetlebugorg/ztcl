@@ -39,6 +39,7 @@ dev::gate::steps ztcl {
     {zig build -Dtarget=aarch64-macos -p zig-out/cross-macos}
     {zig build wasm wasm-threads wasm-shell wasm-host wasm-aot}
     {zig build -Dtarget=wasm32-wasi -p zig-out/cross-wasi}
+    {./dev check run edge-size}
     {./dev check run jit-diff suite-9.1-all}
 }
 # One Debug `ztcl` program with the C API (-Dcext=true) serves jit-diff
@@ -54,6 +55,9 @@ dev::gate::steps ztcl {
 # (2026-12-14).
 # Each wasm target builds: the gate built only `wasm`, and three changes
 # broke `wasm-threads` and `wasm-aot` for a day (2026-12-15).
+#
+# The edge runtimes fit their rows of tools/bench/size-budget.tsv: the
+# check builds three small runtimes (ztcl#1391).
 #
 # Each repository also builds for Windows and macOS from Linux, in its own
 # prefix: a change for Linux once broke the Windows build of ztk for hours,

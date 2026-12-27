@@ -61,6 +61,19 @@ if {[lindex [split [info tclversion] .] 0] >= 9} {
     proc apifuzz::unhex {h} {encoding convertfrom utf-8 [binary decode hex $h]}
 }
 
+# The gzip text R with the system byte of Linux, 3. The libz of each system
+# writes its own byte (19 on macOS, 10 on Windows), and the record is of
+# Linux. On Linux the byte stays, so a wrong one still shows there.
+proc apifuzz::gzipOfLinux {r os} {
+    switch -- $os {
+        Darwin       { set byte \x13 }
+        "Windows NT" { set byte \n }
+        default      { return $r }
+    }
+    if {[string range $r 0 1] ne "\x1f\x8b" || [string index $r 9] ne $byte} { return $r }
+    string replace $r 9 9 \x03
+}
+
 proc apifuzz::worker {path} {
     set f [open $path r]
     fconfigure $f -encoding utf-8
@@ -75,6 +88,9 @@ proc apifuzz::worker {path} {
         set ec ""
         if {$code == 1 && [dict exists $o -errorcode]} { set ec [dict get $o -errorcode] }
         catch {interp delete $i}
+        if {$code == 0 && [lrange $call 0 1] eq {zlib gzip}} { set r [gzipOfLinux $r $::tcl_platform(os)] }
+        # The record has the extension of Linux.
+        if {$code == 0 && $call eq {info sharedlibextension} && $r in {.dylib .dll}} { set r .so }
         puts [list $code [hex $r] [hex $ec]]
     }
     close $f

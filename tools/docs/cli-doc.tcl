@@ -4,12 +4,15 @@
 #
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl zig-out/bin/ztcl > docs/cli.md
 #
-# CI runs the tool and compares its output with docs/cli.md.
+# The docs site of GitHub uses the program of the last release. With
+# `-release` before RUNNER, a subcommand that this program does not have
+# gets no section. Without it, a missing help text is an error.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
-set runner [lindex $argv 0]
-if {$runner eq ""} { puts stderr "usage: cli-doc.tcl RUNNER"; exit 2 }
+set release [expr {[lindex $argv 0] eq "-release"}]
+set runner [lindex $argv $release]
+if {$runner eq ""} { puts stderr "usage: cli-doc.tcl ?-release? RUNNER"; exit 2 }
 # exec takes a full path or a bare name.
 set runner [file normalize $runner]
 
@@ -41,12 +44,24 @@ set subs {
     code    {The tools of `ztcl::code` for a coding agent. See [`ztcl::code`](modules/code.md).}
     bench   {Run the bench procs of `*_bench.tcl` files.}
     top     {Show the interpreters and the threads of a program that runs with `--observe`. See [Observe a running program](observe.md).}
-    doc     {Print the synopsis, the subcommands, and the options of a command.}
+    doc     {Print the page of a command, a subcommand, or a module.}
     env     {Print the settings of the host and of the build.}
+    serve   {Answer HTTP requests with the proc `handle` of a script. See [Serve HTTP](serve.md).}
     bug     {Start a bug report with the output of `ztcl env`.}
     version {Print the version, the Tcl release, the target, and the build mode.}
 }
+
+# True when RUNNER has no subcommand NAME: it takes the word as a script.
+proc absent {runner name} {
+    catch {exec $runner $name --help 2>@1} text
+    return [string match "ztcl: couldn't read file \"$name\"*" $text]
+}
+
 foreach {name what} $subs {
+    if {$release && [absent $runner $name]} {
+        puts stderr "cli-doc: $runner has no subcommand $name yet"
+        continue
+    }
     puts ""
     puts "## ztcl $name"
     puts ""

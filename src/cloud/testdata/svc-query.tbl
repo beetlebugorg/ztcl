@@ -1,0 +1,20 @@
+ztcl-cloud-table 1
+provider aws
+service svc protocol=query version=2010-05-08 prefix=svc sign=v4 signname=svc target=- json=- xmlns=-
+op ListThings POST / in=ListThingsInput out=ListThingsOutput wrap=ListThingsResult
+shape Bytes blob
+shape FlatList list String m=Item flat
+shape ListThingsInput structure
+m Names NameList
+m Tags TagMap
+m Flat FlatList
+m When Stamp
+m Data Bytes
+shape ListThingsOutput structure
+m Names NameList
+m Tags TagMap
+m Flat FlatList
+shape NameList list String
+shape Stamp timestamp
+shape String string
+shape TagMap map String String

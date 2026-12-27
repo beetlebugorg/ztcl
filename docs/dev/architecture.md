@@ -62,7 +62,7 @@ Each area is one folder. The file names below are the target names. Phase 2 of #
 | Folder | Area | Files today |
 |---|---|---|
 | `src/` | api, registry | `ztcl.zig`, `wasm.zig`, `capi.zig`, `enclave_core.zig`, `modules.zig` |
-| `src/core/` | core | `interp.zig`, `value.zig`, `expr.zig`, `expr_diag.zig`, `heap.zig`, `gc.zig`, `compact.zig`, `features.zig`, `features_table.zig`, `bigint.zig`, `ucd.zig`, `ns.zig`, `nsended.zig`, `builtinens.zig`, `builtinens_table.zig`, `trace.zig`, `coro.zig`, `noise.zig`, `mathns.zig` |
+| `src/core/` | core | `interp.zig`, `value.zig`, `expr.zig`, `expr_diag.zig`, `heap.zig`, `gc.zig`, `compact.zig`, `features.zig`, `features_table.zig`, `bigint.zig`, `ucd.zig`, `ns.zig`, `nsindex.zig`, `nsended.zig`, `builtinens.zig`, `builtinens_table.zig`, `trace.zig`, `coro.zig`, `noise.zig`, `mathns.zig` |
 | `src/core/bytecode/` | core | `vm.zig` (renamed: the name `vm` is also `ztcl::vm` and `src/vm/`) |
 | `src/core/jit/` | core | `jit.zig` and `jit/` |
 | `src/point/` | point | `point.zig`, `point_rt.zig`, `point_wasm.zig`, `point_fuzz.zig` |
@@ -74,6 +74,7 @@ Each area is one folder. The file names below are the target names. Phase 2 of #
 | `src/thread/` | thread | `thread.zig`, `thread_share.zig`, `threadcmd.zig`, `tpool.zig`, `tsv.zig`, `tsync.zig`, `tchan.zig` |
 | `src/isolate/` | isolate | `isobroker.zig`, `isoproto.zig`, `isothread.zig`, `isovm.zig`, `isolate_linux.zig`, `isolate_mac.zig`, `isolate_windows.zig` |
 | `src/stdlib/` | stdlib, stdcmd | `libm/` (the functions of doubles, #1444), `aio/`, `crypto/`, `h2/`, `tls/`, `json/`, `vt.zig`, `procio.zig`, and `zip/` with `zipread.zig`, `zipwrite.zig`, `inflate.zig` |
+| `src/metrics/` | stdlib | `metrics.zig` (counters, gauges, and histograms, #1299), `tests.zig`, `bench.zig` |
 | `src/tensor/` | core, stdlib, stdcmd | `value.zig` (core: the tensor kind of `Value`), `kernels.zig` (stdlib: the numeric kernels), `cmd.zig` (stdcmd: `ztcl::tensor`), `tests.zig` |
 | `src/stdlib/wasmbin/` | stdlib | `wasm_out.zig`, `wasm_link.zig` |
 | `src/vm/` | vm | `microvm.zig`, `kvm.zig`, `whp.zig`, `vz.zig`, `vmagent.zig`, `vmimage.zig`, `vmstore.zig`, and the folder `vm/` of today |

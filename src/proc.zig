@@ -25,8 +25,8 @@
 //! path before any process starts. A bare name goes through the `PATH`
 //! of `env`, and each entry of that `PATH` must be a full path. Each
 //! symlink, `.`, and `..` of the path is resolved. The allowlist check
-//! compares that path, and the child runs only that path. A file below
-//! the root folder runs only when `allow_root` names it.
+//! compares that path, and `startPath` says which one the child runs. A
+//! file below the root folder runs only when `allow_root` names it.
 //!
 //! Each pipeline is one process tree. On Linux the tree is a cgroup
 //! below the cgroup of the embedder when the embedder can make one.
@@ -57,6 +57,9 @@ const common = @import("proc_common.zig");
 const enc = @import("enc.zig");
 const fsroot = @import("fsroot.zig");
 const sys = @import("sys.zig");
+const scan = @import("procscan.zig");
+const readSmall = scan.readSmall;
+const killScan = scan.killScan;
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -374,7 +377,7 @@ fn namelessFile(it: *Interp) Error!i32 {
     for (0..2) |place| {
         var dir = it.fs.fd;
         if (place == 1 or !it.fs_ok()) {
-            const rc = linux.open("/tmp", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
+            const rc = sys.calls.open("/tmp", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
             if (linux.errno(rc) != .SUCCESS) return posix(it, linux.errno(rc), "couldn't create a temporary file: ");
             tmp = @intCast(rc);
             dir = tmp;
@@ -430,7 +433,8 @@ fn spawnMac(path: [:0]const u8, argv: [*:null]const ?[*:0]const u8, envp: [*:nul
         const rc = c.posix_spawn_file_actions_addfchdir_np(&actions, cwd_fd);
         if (rc != 0) return fail(@fromBackingInt(@intCast(rc)));
     }
-    if (c.posix_spawnattr_setflags(&attr, @bitCast(set_pgroup | cloexec_default)) != 0) return fail(.INVAL);
+    if (c.posix_spawnattr_setflags(&attr, @bitCast(set_pgroup | cloexec_default | sys.spawn_setsigdef)) != 0) return fail(.INVAL);
+    if (!sys.resetPipeSignalIn(&attr)) return fail(.INVAL);
     if (posix_spawnattr_setpgroup(&attr, pgid) != 0) return fail(.INVAL);
     var pid: c.pid_t = 0;
     const rc = c.posix_spawn(&pid, path.ptr, &actions, &attr, @ptrCast(argv), @ptrCast(envp));
@@ -470,7 +474,7 @@ fn openFile(it: *Interp, path: []const u8, flags: sys.OpenFlags, what: []const u
             .err => |e| posix(it, e, try std.fmt.allocPrint(a, "couldn't {s} file \"{s}\": ", .{ what, path })),
         };
     }
-    const rc = linux.open(try a.dupeSentinel(u8, path, 0), fsroot.hostFlags(flags), 0o666);
+    const rc = sys.calls.open(try a.dupeSentinel(u8, path, 0), fsroot.hostFlags(flags), 0o666);
     if (linux.errno(rc) != .SUCCESS) return posix(it, linux.errno(rc), try std.fmt.allocPrint(a, "couldn't {s} file \"{s}\": ", .{ what, path }));
     return @intCast(rc);
 }
@@ -498,7 +502,7 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
     while (i < n) : (i += 1) {
         const w = words[i];
         if (eql(w, "|") or eql(w, "|&")) {
-            if (cur.words.items.len == 0 or i + 1 >= n) return it.fail("illegal use of | or |& in command", .{});
+            if (cur.words.items.len == 0 or i + 1 >= n) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
             cur.err_too = w.len == 2;
             try plan.cmds.append(a, cur);
             cur = .{};
@@ -513,12 +517,14 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
                 break;
             }
         }
-        const f = form orelse {
+        var f = form orelse {
             try cur.words.append(a, w);
             continue;
         };
+        // `2>@1x` names the channel 1x.
+        if (eql(f, "2>@1") and w.len != 4) f = "2>@";
         if (eql(f, "2>@1")) {
-            if (w.len != 4) return it.fail("must specify \"2>@1\" as last word in command", .{});
+            if (i + 1 != n) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "must specify \"2>@1\" as last word in command", .{});
             closeTarget(plan.err);
             plan.err = .to_out;
             continue;
@@ -526,7 +532,7 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
         var arg = w[f.len..];
         if (arg.len == 0) {
             i += 1;
-            if (i >= n) return it.fail("can't specify \"{s}\" as last word in command", .{w});
+            if (i >= n) return it.failCode("TCL OPERATION EXEC SYNTAX", "can't specify \"{s}\" as last word in command", .{w});
             arg = words[i];
         }
         const is_in = f[0] == '<';
@@ -566,7 +572,7 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
             }
         }
     }
-    if (cur.words.items.len == 0) return it.fail("illegal use of | or |& in command", .{});
+    if (cur.words.items.len == 0) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
     try plan.cmds.append(a, cur);
 }
 
@@ -747,6 +753,14 @@ fn checked(it: *Interp, word: []const u8, path: [:0]const u8) Error![:0]const u8
     return denied(it, word, "the embedder does not allow this program");
 }
 
+/// The path for the child: the checked file `real` with a root folder or an
+/// allowlist, else the link as found, which mise and busybox need (ztcl#2671).
+fn startPath(it: *Interp, word: []const u8, found: []const u8, real: [:0]const u8) Error![:0]const u8 {
+    const p = try checked(it, word, real);
+    if (!it.fs.host or it.hosts.exec.allow != null or it.hosts.exec.allow_root.len > 0) return p;
+    return it.alloc().dupeSentinel(u8, found, 0);
+}
+
 /// A relative program path runs only as the user chose: in the tclsh
 /// mode, in host mode, and with no allowlist of programs.
 fn relativeAllowed(it: *Interp) bool {
@@ -763,16 +777,14 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
         if (try rootProgram(it, word)) |p| return p;
         if (word[0] != '/') {
             if (!relativeAllowed(it)) return denied(it, word, "a program path must be a full path or a bare name");
-            // One full path from the current folder: the check and the
-            // child use the same file.
             const full = try std.fs.path.join(a, &.{ it.fs.cwd, word });
             return switch (try canonical(a, full)) {
-                .ok => |p| checked(it, word, p),
+                .ok => |p| startPath(it, word, full, p),
                 .err => |e| cannotRun(it, word, e),
             };
         }
         return switch (try canonical(a, word)) {
-            .ok => |p| checked(it, word, p),
+            .ok => |p| startPath(it, word, word, p),
             .err => |e| cannotRun(it, word, e),
         };
     }
@@ -786,14 +798,15 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
         // search skips it, so a PATH of the user with one still finds
         // the programs of its full entries.
         if (dir.len == 0 or dir[0] != '/') continue;
-        const p = switch (try canonical(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, word }))) {
+        const found = try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, word });
+        const p = switch (try canonical(a, found)) {
             .ok => |x| x,
             .err => continue,
         };
         var st: Id = .{};
         if (hostStat(p, &st) != .SUCCESS or st.mode & 0o170000 != 0o100000) continue;
-        if (linux.errno(linux.access(p.ptr, 1)) != .SUCCESS) continue;
-        return checked(it, word, p);
+        if (linux.errno(sys.calls.access(p.ptr, 1)) != .SUCCESS) continue;
+        return startPath(it, word, found, p);
     }
     return cannotRun(it, word, .NOENT);
 }
@@ -849,7 +862,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
     }
     defer if (cwd_fd >= 0) sys.close(cwd_fd);
 
-    const null_rc = linux.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+    const null_rc = sys.calls.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
     if (linux.errno(null_rc) != .SUCCESS) return posix(it, linux.errno(null_rc), "couldn't open /dev/null: ");
     const null_fd: i32 = @intCast(null_rc);
     defer sys.close(null_fd);
@@ -911,7 +924,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
         var this_err = err_fd;
         if (plan.err == .to_out and k + 1 == count) this_err = out_fd;
         if (plan.cmds.items[k].err_too) this_err = out_fd;
-        const rc = if (comptime on_mac) spawnMac(progs[k], argvs[k].ptr, envp.ptr, in_fd, out_fd, this_err, cwd_fd, pgid) else linux.fork();
+        const rc = if (comptime on_mac) spawnMac(progs[k], argvs[k].ptr, envp.ptr, in_fd, out_fd, this_err, cwd_fd, pgid) else sys.calls.fork();
         if (linux.errno(rc) != .SUCCESS) {
             if (comptime on_mac) {
                 spawn_err = .{ @intCast(k), @backingInt(linux.errno(rc)) };
@@ -939,10 +952,11 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
             const in0: i32 = @intCast(linux.fcntl(in_fd, linux.F.DUPFD_CLOEXEC, 10));
             const out0: i32 = @intCast(linux.fcntl(out_fd, linux.F.DUPFD_CLOEXEC, 10));
             const err0: i32 = @intCast(linux.fcntl(this_err, linux.F.DUPFD_CLOEXEC, 10));
-            _ = linux.dup2(in0, 0);
-            _ = linux.dup2(out0, 1);
-            _ = linux.dup2(err0, 2);
+            _ = sys.calls.dup2(in0, 0);
+            _ = sys.calls.dup2(out0, 1);
+            _ = sys.calls.dup2(err0, 2);
             if (cwd_fd >= 0) _ = linux.fchdir(cwd_fd);
+            sys.resetPipeSignal();
             const e = linux.errno(linux.execve(progs[k].ptr, argvs[k].ptr, envp.ptr));
             const msg = [2]u32{ @intCast(k), @backingInt(e) };
             _ = linux.write(report[1], std.mem.asBytes(&msg), 8);
@@ -1033,27 +1047,7 @@ pub var test_no_cgroup = false;
 var tree_count = std.atomic.Value(u32).init(0);
 
 pub fn sleepMs(ms: i32) void {
-    _ = linux.poll(@ptrFromInt(8), 0, ms);
-}
-
-/// Reads a small file into `buf`. Gives the text, or null.
-fn readSmall(dir: i32, name: [*:0]const u8, buf: []u8) ?[]const u8 {
-    const rc = linux.openat(dir, name, .{ .CLOEXEC = true }, 0);
-    if (linux.errno(rc) != .SUCCESS) return null;
-    const fd: i32 = @intCast(rc);
-    defer sys.close(fd);
-    var at: usize = 0;
-    while (at < buf.len) {
-        switch (sys.read(fd, buf[at..])) {
-            .n => |n| if (n > 0) {
-                at += n;
-                continue;
-            },
-            else => {},
-        }
-        break;
-    }
-    return buf[0..at];
+    _ = sys.calls.poll(@ptrFromInt(8), 0, ms);
 }
 
 fn writeAt(dir: i32, name: [*:0]const u8, text: []const u8) bool {
@@ -1142,80 +1136,6 @@ pub fn treeKill(t: *const Tree, pids: []const i32) void {
     }
     if (t.dir < 0) killScan(t.pgid, pids);
     killGroup(t.pgid);
-}
-
-/// The kill with no cgroup. SIGSTOP stops the group, each program, and
-/// each process below them that a scan of /proc finds, until a scan
-/// finds no new process. Then each one gets SIGKILL. A process whose
-/// parent ended before the scan is no longer below the pipeline, so
-/// this kill does not find it.
-fn killScan(pgid: i32, pids: []const i32) void {
-    const pa = std.heap.page_allocator;
-    var found: std.ArrayList(i32) = .empty;
-    defer found.deinit(pa);
-    found.appendSlice(pa, pids) catch {};
-    if (pgid > 0) _ = linux.kill(-pgid, linux.SIG.STOP);
-    for (pids) |p| _ = linux.kill(p, linux.SIG.STOP);
-    var round: usize = 0;
-    while (round < 64) : (round += 1) {
-        const before = found.items.len;
-        scanChildren(pa, &found);
-        if (found.items.len == before) break;
-    }
-    for (found.items) |p| _ = linux.kill(p, linux.SIG.KILL);
-}
-
-extern "c" fn proc_listchildpids(ppid: c_int, buffer: ?*anyopaque, buffersize: c_int) c_int;
-
-/// Adds each child of each process in `found` that is not in it yet, and
-/// stops it: `proc_listchildpids` of libproc on macOS.
-fn scanChildrenMac(pa: std.mem.Allocator, found: *std.ArrayList(i32)) void {
-    var k: usize = 0;
-    while (k < found.items.len) : (k += 1) {
-        var kids: [512]c_int = undefined;
-        const n = proc_listchildpids(found.items[k], &kids, @intCast(@sizeOf(@TypeOf(kids))));
-        if (n <= 0) continue;
-        for (kids[0..@min(@as(usize, @intCast(n)), kids.len)]) |pid| {
-            if (pid <= 0 or std.mem.indexOfScalar(i32, found.items, pid) != null) continue;
-            _ = linux.kill(pid, linux.SIG.STOP);
-            found.append(pa, pid) catch return;
-        }
-    }
-}
-
-/// Adds each process of /proc whose parent is in `found`, and stops it.
-fn scanChildren(pa: std.mem.Allocator, found: *std.ArrayList(i32)) void {
-    if (comptime on_mac) return scanChildrenMac(pa, found);
-    const rc = linux.open("/proc", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
-    if (linux.errno(rc) != .SUCCESS) return;
-    const fd: i32 = @intCast(rc);
-    defer sys.close(fd);
-    var buf: [8192]u8 align(8) = undefined;
-    while (true) {
-        const n = linux.getdents64(fd, &buf, buf.len);
-        if (linux.errno(n) != .SUCCESS or n == 0) break;
-        var off: usize = 0;
-        while (off < n) {
-            const reclen = std.mem.readInt(u16, buf[off + 16 ..][0..2], .little);
-            const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&buf[off + 19])), 0);
-            off += reclen;
-            const pid = std.fmt.parseInt(i32, name, 10) catch continue;
-            if (std.mem.indexOfScalar(i32, found.items, pid) != null) continue;
-            var sb: [512]u8 = undefined;
-            var path: [32:0]u8 = undefined;
-            const z = std.fmt.bufPrintSentinel(&path, "/proc/{d}/stat", .{pid}, 0) catch continue;
-            const text = readSmall(linux.AT.FDCWD, z, &sb) orelse continue;
-            // The name of the program is in parentheses and can have
-            // spaces, so the fields start after the last `)`.
-            const close = std.mem.lastIndexOfScalar(u8, text, ')') orelse continue;
-            var fields = std.mem.tokenizeScalar(u8, text[close + 1 ..], ' ');
-            _ = fields.next();
-            const ppid = std.fmt.parseInt(i32, fields.next() orelse continue, 10) catch continue;
-            if (std.mem.indexOfScalar(i32, found.items, ppid) == null) continue;
-            _ = linux.kill(pid, linux.SIG.STOP);
-            found.append(pa, pid) catch return;
-        }
-    }
 }
 
 /// Removes the cgroup of a tree and closes its descriptors. After a
@@ -1629,7 +1549,7 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     const a = it.alloc();
     sweep(it);
     const list = try it.list(.{ .str = command });
-    if (list.len == 0) return it.fail("illegal use of | or |& in command", .{});
+    if (list.len == 0) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
     // The options of ztcl before the words, as for `exec`, and `--`.
     var where: Where = .{};
     var first: usize = 0;
@@ -1642,7 +1562,7 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
         if (used == 0) break;
         first += used;
     }
-    if (first >= list.len) return it.fail("illegal use of | or |& in command", .{});
+    if (first >= list.len) return it.failCode("TCL OPERATION EXEC PIPESYNTAX", "illegal use of | or |& in command", .{});
     const words = try a.alloc([]const u8, list.len - first);
     for (list[first..], words) |v, *w| w.* = try it.str(v);
     var plan: Plan = .{ .isolated = where.isolated() };

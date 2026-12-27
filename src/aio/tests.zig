@@ -224,3 +224,14 @@ test "auto uses a backend that works" {
     defer l.deinit();
     try std.testing.expect(l.backend() != .auto);
 }
+
+test "aio: a new ring gives the kernel no address, as the caller gets a copy" {
+    if (comptime !sys.is_linux) return;
+    var l = (try open(.uring)) orelse return error.SkipZigTest;
+    defer l.deinit();
+    try std.testing.expectEqual(0, l.impl.uring.ring.sq.sqe_tail);
+    // A wake before the first run still ends that run.
+    l.wake();
+    _ = try l.run(null);
+    try std.testing.expectEqual(1, l.impl.uring.wake_buf);
+}

@@ -50,7 +50,8 @@ namespace eval ports {
     # not have (docs/webassembly.md): the coroutines, and the modules that
     # the build leaves out. An entry that runs one has no JavaScript port.
     variable wasm_missing {coroutine yield yieldto coroinject coroprobe
-        tcl::unsupported::corotype tcl::unsupported::inject ztcl::crypto ztcl::disasm ztcl::probe}
+        tcl::unsupported::corotype tcl::unsupported::inject ztcl::crypto ztcl::disasm ztcl::highlight
+        ztcl::keys ztcl::pdf ztcl::probe ztcl::typeset}
 }
 
 # TEXT as a string literal of C, Zig, Go, and Rust: the four languages

@@ -126,6 +126,12 @@ pub fn int86(it: *Interp, v: Value) Error!i64 {
 pub fn cInt(it: *Interp, v: Value) Error!i32 {
     const overflow = "integer value too large to represent";
     const n = v.asIntStrict() orelse {
+        // Tcl 8.6 reads a NaN double as an integer that is too large,
+        // as incrFail in expr.zig does.
+        if (!it.tcl9()) if (v.asNumber()) |num| {
+            if (num == .double and std.math.isNan(num.double))
+                return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
+        };
         // An integer of more than 64 bits. Tcl 9.1 reads one below 2^64 as
         // its low 64 bits, so 2^64-1 is -1.
         const bigint = @import("../bigint.zig");
@@ -158,6 +164,10 @@ pub fn modeValue(it: *Interp, v: Value) Error!Value {
 /// number, with the error of Tcl for any other value.
 pub fn real(it: *Interp, v: Value) Error!f64 {
     const expr = @import("../expr.zig");
-    const n = try expr.numberOf(it, v) orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try it.gotText(v)});
+    const n = try expr.numberOf(it, v) orelse {
+        // tclsh 8.6 adds a hint for a text such as 08.
+        const hint = if (!it.tcl9() and @import("../scalar.zig").looksOctal(value.trimSpace(try it.str(v)))) " (looks like invalid octal number)" else "";
+        return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}{s}", .{ try it.gotTextNumber(v), hint });
+    };
     return expr.toF(n);
 }

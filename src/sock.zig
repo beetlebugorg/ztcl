@@ -24,6 +24,7 @@ const builtin = @import("builtin");
 const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
+const chanlimit = @import("chanlimit.zig");
 const event = @import("event.zig");
 const sys = @import("sys.zig");
 const dns = @import("dns.zig");
@@ -504,9 +505,9 @@ fn source(it: *Interp, host: []const u8, p: u16) ?dnsjob.Source {
 pub fn sourceOf(it: *Interp, host: []const u8, filter: ?dns.Filter, only: ?u16) ?dnsjob.Source {
     var root = it;
     while (root.parent) |pa| root = pa;
-    // Windows, macOS, and iOS: the resolver of the system, unless the
-    // embedder gives the servers (as the tests do).
-    if ((comptime builtin.os.tag == .windows or builtin.os.tag.isDarwin()) and root.hosts.dns_servers == null) {
+    // Windows, macOS, iOS, and Android: the resolver of the system,
+    // unless the embedder gives the servers (as the tests do).
+    if ((comptime builtin.os.tag == .windows or dns.libc_resolver) and root.hosts.dns_servers == null) {
         if (filter) |f| if (!f.ok(f.ctx, host)) return null;
         return .{ .system = only };
     }
@@ -545,14 +546,35 @@ fn keep(root: *Interp, host: []const u8, plan: *const dns.Plan, r: dns.Searched,
 
 /// The query of a prepared lookup, and the cache of `root` for an
 /// answer of the DNS client.
-fn runLookup(it: *Interp, root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
-    const r = try dnsjob.look(lookupOwner(it), a, src, host, timeout_ms, found);
+fn runLookup(it: *Interp, root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) Error!Looked {
+    const r = try look(it, a, src, host, timeout_ms, found);
     const cl = switch (src.*) {
         .client => |*x| x,
         .system => return .{ .result = r.result },
     };
     keep(root, host, &cl.plan, r, found.items);
     return .{ .result = r.result, .name = if (r.result == .found and found.items.len > 0) r.name else null };
+}
+
+/// `dnsjob.look` for a lookup in the call. Under `Interp.wait_limit` a
+/// helper thread sends the queries, and the wait for its pipe ends at the
+/// limit or a cancel. The thread ends soon after it.
+pub fn look(it: *Interp, a: std.mem.Allocator, src: *const dnsjob.Source, host: []const u8, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) Error!dns.Searched {
+    const limit = event.waitLimit(it);
+    if (limit == 0) return dnsjob.look(lookupOwner(it), a, src, host, timeout_ms, found);
+    const most: u32 = @intCast(@min(timeout_ms, @divFloor(limit, 1000) + 100));
+    try chanlimit.room(it, 2, "couldn't look up \"{s}\"", .{host});
+    const started = dnsjob.start(lookupOwner(it), host, src.*, most, 0, null, false) catch
+        return it.failCode("POSIX EMFILE {too many open files}", "couldn't look up \"{s}\": too many open files", .{host});
+    const s = started orelse return dnsjob.look(lookupOwner(it), a, src, host, most, found);
+    defer sys.close(s.fd);
+    event.waitFd(it, s.fd, false) catch |e| {
+        s.job.abandon();
+        return e;
+    };
+    defer s.job.release();
+    try found.appendSlice(a, s.job.found());
+    return .{ .result = s.job.result, .name = s.job.name, .ttl = s.job.ttl };
 }
 
 /// The owner of a lookup of `it` (`dnsjob.Queue`): the root interpreter, or
@@ -582,13 +604,17 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
     // An answer in the cache needs no thread: the caller connects.
     var hit: std.ArrayList(sys.Addr) = .empty;
     if (cached(root, host, &src, &hit) != null) return null;
-    const started = dnsjob.start(lookupOwner(it), host, src, root.hosts.dns_timeout_ms, p, local, my_addr) orelse return null;
+    const job = dnsjob.start(lookupOwner(it), host, src, root.hosts.dns_timeout_ms, p, local, my_addr) catch
+        return sysError(it, .{ .name = "EMFILE", .text = "too many open files" }, "couldn't open socket: ");
+    const started = job orelse return null;
     const c = chan.adopt(it, "sock", started.fd, true, true) catch |e| {
         sys.close(started.fd);
-        started.job.release();
+        started.job.abandon();
         return e;
     };
     c.kind = .socket;
+    // A new socket writes crlf, as in Tcl (io-17).
+    c.output = .crlf;
     c.connecting = true;
     c.dns_job = started.job;
     c.peer_host = try it.alloc().dupe(u8, host);
@@ -811,6 +837,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try binds.append(a, .{});
             try binds.append(a, .{ .v6 = true });
         }
+        try chanlimit.room(it, binds.items.len, "couldn't open socket", .{});
         var first: ?*chan.Channel = null;
         var failure: ?sys.Fail = null;
         var bound_port = p;
@@ -860,9 +887,15 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         local.port = if (mine) |x| x.port else 0;
         mine = local;
     }
+    // A lookup of -async has a pipe with two ends.
+    try chanlimit.room(it, if (is_async) 2 else 1, "couldn't open socket", .{});
     if (is_async) if (try startAsync(it, host, p, mine, my_addr != null)) |v| return v;
     const targets = try allowed(it, host, p, "host");
     var failure: ?sys.Fail = null;
+    // Under a limit of the wait, the connect runs in the background and
+    // this call waits, with one time for all addresses.
+    var left = if (is_async) 0 else event.waitLimit(it);
+    const short = left > 0;
     for (targets, 0..) |t_in, k| {
         var t = t_in;
         t.port = p;
@@ -871,13 +904,25 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (my_addr != null and l.v6 != t.v6) continue;
             l.v6 = t.v6;
         }
-        const fd = switch (sys.connectTo(t, local, !is_async)) {
+        const fd = switch (sys.connectTo(t, local, !is_async and !short)) {
             .fd => |x| x,
             .err => |f| {
                 failure = failure orelse f;
                 continue;
             },
         };
+        if (short) {
+            event.waitLeft(it, fd, true, &left) catch |e| {
+                sys.close(fd);
+                return e;
+            };
+            if (sys.connectError(fd)) |f| {
+                sys.close(fd);
+                failure = failure orelse f;
+                continue;
+            }
+            sys.setBlocking(fd, true);
+        }
         // The second check: the address of the connection itself.
         if (!is_async) {
             const peer = sys.peerName(fd);
@@ -888,6 +933,8 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         const c = try chan.adopt(it, "sock", fd, true, true);
         c.kind = .socket;
+        // A new socket writes crlf, as in Tcl (io-17).
+        c.output = .crlf;
         c.connecting = is_async;
         if (is_async) {
             try keepLater(it, c, targets[k + 1 ..], p, mine, my_addr != null);

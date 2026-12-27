@@ -199,7 +199,7 @@ pub fn make(it: *Interp) Error!void {
         if (std.mem.lastIndexOf(u8, t.name, "::")) |i| _ = try it.internNs(t.name[0..i]);
         const c = try it.alloc().create(interp.Command);
         c.* = .{ .name = t.name, .impl = .{ .native = subCall }, .ctx = @ptrCast(@constCast(t)) };
-        try it.commands.put(it.alloc(), t.name, c);
+        try it.putCommand(it.alloc(), t.name, c);
     }
     it.epoch += 1;
     for (taken.items) |t| try replacedTarget(it, t);

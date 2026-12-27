@@ -34,6 +34,7 @@ const value = @import("../value.zig");
 const expr = @import("../expr.zig");
 const screen = @import("screen.zig");
 const app_mod = @import("app.zig");
+const lineedit = @import("lineedit.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
@@ -52,6 +53,8 @@ const Binding = struct {
 const State = struct {
     app: App,
     bindings: std.ArrayList(Binding) = .empty,
+    /// The input line of `ztcl::lineedit`.
+    input: lineedit.Input = .{},
 };
 
 fn state(it: *Interp) Error!*State {
@@ -70,6 +73,7 @@ pub fn closeAll(it: *Interp) void {
     const gpa = it.heap.backing;
     for (s.bindings.items) |b| freeBinding(gpa, b);
     s.bindings.deinit(gpa);
+    s.input.deinit(it);
     s.app.deinit();
     gpa.destroy(s);
     it.tui_state = null;
@@ -98,6 +102,11 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
         .{ "tui::configure", cmdConfigure },
     };
     for (list) |e| try it.register(e[0], e[1]);
+    if (comptime lineedit.supported) try it.register("ztcl::lineedit", cmdLineedit);
+}
+
+fn cmdLineedit(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    return lineedit.run(it, argv, &(try state(it)).input);
 }
 
 // ---- Errors ----
@@ -287,7 +296,7 @@ fn make(it: *Interp, argv: []const Value, kind: app_mod.Kind, comptime usage: []
     const name = try it.alloc().dupe(u8, path);
     const c = try it.alloc().create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .native = widgetCmd } };
-    try it.commands.put(it.alloc(), name, c);
+    try it.putCommand(it.alloc(), name, c);
     it.epoch += 1;
     return .{ .str = name };
 }

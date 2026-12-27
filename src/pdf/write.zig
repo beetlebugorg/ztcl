@@ -38,7 +38,8 @@ pub const Error = error{ OutOfMemory, TooLarge, Encrypted, Repaired };
 pub const Options = struct {
     incremental: bool = false,
     object_streams: bool = false,
-    /// Deflate each stream with no filter of more than 64 bytes.
+    /// Deflate each stream with no filter of more than 64 bytes, except
+    /// XMP metadata.
     compress: bool = true,
     /// The IVs of AES, from the caller, for an encrypted file.
     rng: ?std.Random = null,
@@ -184,7 +185,10 @@ const W = struct {
             .stream => |s| {
                 var dd = s.dict;
                 var data = s.raw;
-                if (compress and data.len > 64 and dd.get("Filter") == null) {
+                // XMP metadata stays plain text, so that a program with no
+                // PDF reader finds it (ISO 32000-1, 14.3.2).
+                const xmp = if (dd.get("Type")) |x| x.isName("Metadata") else false;
+                if (compress and !xmp and data.len > 64 and dd.get("Filter") == null) {
                     data = try zlib(w.a, data);
                     dd = try doc_mod.dictWith(w.a, dd, "Filter", .{ .name = "FlateDecode" });
                     dd = try doc_mod.dictWith(w.a, dd, "DecodeParms", null);

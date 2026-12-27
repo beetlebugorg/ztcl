@@ -135,7 +135,7 @@ proc readfile {path} {
 
 # The first line that a program prints with a version, or "missing (...)".
 proc version {cmd} {
-    if {[catch {exec {*}$cmd 2>@1 < /dev/null} out]} {
+    if {[catch {exec {*}$cmd < /dev/null 2>@1} out]} {
         if {$out eq ""} {return "missing"}
     }
     return [lindex [split [string trim $out] \n] 0]

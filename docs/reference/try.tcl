@@ -57,13 +57,12 @@ command try {
     example {catch {try {throw {A B} hi} trap {A C} {} {set r no}} msg} 1 -note {No handler matches, so the error goes on.}
     example {for {set i 0} {$i < 5} {incr i} { try { break } on break {} { set r stopped } }; set i} 5 -note {The on break handler stops the break, so the loop goes on.}
     error {try {error a} on bogus {m} {}} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} {TCL RESULT ILLEGAL_CODE}
-    error {try {error a} on error} {wrong # args to on clause: must be "... on code variableList script"} NONE
-    error {try {error a} trap} {wrong # args to trap clause: must be "... trap pattern variableList script"} NONE
-    error {try {error a} on error {a b c} {}} {wrong # args to on clause: must be "... on code variableList script"} NONE -note {VARS has more than two names.} -tcl 8.6
-    example {try {error a} on error {a b c} {}} {} -note {Tcl 9.1 does not check the count of names in VARS.} -tcl 9.1
+    error {try {error a} on error} {wrong # args to on clause: must be "... on code variableList script"} {TCL OPERATION TRY ON ARGUMENT}
+    error {try {error a} trap} {wrong # args to trap clause: must be "... trap pattern variableList script"} {TCL OPERATION TRY TRAP ARGUMENT}
+    example {try {error a} on error {a b c} {}} {} -note {Tcl does not check the count of names in VARS.}
     error {try {error a} on error {} -} {last non-finally clause must not have a body of "-"} NONE
-    error {try {error a} finally} {wrong # args to finally clause: must be "... finally script"} NONE
-    error {try {error a} foo} {wrong # args: should be "try body ?handler ...? ?finally script?"} {TCL WRONGARGS}
+    error {try {error a} finally} {wrong # args to finally clause: must be "... finally script"} {TCL OPERATION TRY FINALLY ARGUMENT}
+    error {try {error a} foo} {bad handler type "foo": must be finally, on, or trap} {TCL LOOKUP INDEX {handler type} foo}
     error {try {error body} finally {error fin}} {fin} NONE -note {An error of finally replaces the result.}
     error {try} {wrong # args: should be "try body ?handler ...? ?finally script?"} {TCL WRONGARGS}
 }

@@ -443,6 +443,13 @@ pub const Err = struct {
     /// True while the stack of the current error is one that `return
     /// -errorstack` gave: a catch adds no "UP" to it.
     stack_given: bool = false,
+    /// True while the command that failed runs in a body that the
+    /// level stack does not show: the body of a loop or of `if` that
+    /// the bytecode keeps in the level of the loop, or a command of a
+    /// word or a condition that the bytecode keeps in the level of its
+    /// command. `noteLine` reads it (`inBody`); `vm.zig` sets it for
+    /// the range of the command.
+    in_loop_body: bool = false,
     /// The frame of the last `catch` of an error, for the line of a
     /// later `error msg info` in the same frame.
     caught_frame: ?*Frame = null,

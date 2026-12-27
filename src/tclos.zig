@@ -160,12 +160,14 @@ fn drawBars(f: fb.Framebuffer) void {
 fn linuxTest() noreturn {
     const program = @embedFile("tclos_program");
     const tests = [_]struct { []const u8, u8, []const u8, usize }{
+        // First, while the free memory is one piece: the app of this test takes
+        // most of it as one block.
+        .{ "tight", 0, "linux: no memory", 28 },
         .{ "zeros", 0, "", 12 },
         .{ "remap", 0, "", 4 },
         .{ "file", 0, "", 4 },
         .{ "again", 0, "", 4 },
         .{ "most", 0, "linux: no memory", 128 },
-        .{ "tight", 0, "linux: no memory", 28 },
         .{ "sparse", 0, "linux: no memory", 128 },
         .{ "wild", 255, "linux: the program stopped", 4 },
         .{ "write", 255, "linux: the program stopped", 4 },

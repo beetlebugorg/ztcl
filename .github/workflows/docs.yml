@@ -91,7 +91,7 @@ jobs:
           # the page of the ztcl program, the WIT page, and the pictures of
           # ztcl top.
           "$ZTCL" --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables zig-out/fm/tables.json
-          "$ZTCL" --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl "$ZTCL" > docs/cli.md
+          "$ZTCL" --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl -release "$ZTCL" > docs/cli.md
           "$ZTCL" --allow file,channels --tclsh tools/docs/wit-doc.tcl
           rm -rf docs/images/observe
           "$ZTCL" top --shots docs/images/observe

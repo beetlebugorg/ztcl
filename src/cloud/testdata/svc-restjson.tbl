@@ -1,0 +1,24 @@
+ztcl-cloud-table 1
+provider aws
+service fn protocol=rest-json version=2015-03-31 prefix=lambda sign=v4 signname=lambda target=- json=- xmlns=-
+op Invoke POST /2015-03-31/functions/{FunctionName}/invocations?x-id%3DInvoke in=InvokeRequest out=InvokeResponse wrap=-
+op PutTags PUT /tags/{Path+} in=PutTagsRequest out=- wrap=-
+shape Blob blob
+shape Int integer
+shape InvokeRequest structure payload=Payload
+m FunctionName String loc=uri req
+m LogType String in=X-Amz-Log-Type out=X-Amz-Log-Type loc=header
+m Qualifier String loc=querystring
+m Payload Blob
+shape InvokeResponse structure payload=Payload
+m StatusCode Int loc=statusCode
+m LogResult String in=X-Amz-Log-Result out=X-Amz-Log-Result loc=header
+m Payload Blob
+shape Meta map String String
+shape PutTagsRequest structure
+m Path String loc=uri req
+m Tags Meta
+m Labels StrList in=label out=label loc=querystring
+m Extra Meta in=x-meta- out=x-meta- loc=headers
+shape StrList list String
+shape String string

@@ -369,6 +369,14 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     return 0;
 }
 
+/// `versionCmd` on the standard output. Gives the exit code.
+pub fn versionStart(io: Io, arena: std.mem.Allocator, words: []const [:0]const u8) !u8 {
+    var buf: [4096]u8 = undefined;
+    var out: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &buf);
+    defer out.interface.flush() catch {};
+    return versionCmd(io, arena, words, &out.interface);
+}
+
 /// `ztcl version -m FILE`: writes the manifest of the program FILE to
 /// `out` (`buildnative.describeProgram`), or the reason that the file
 /// has none. `words` are the words after `version`. Gives the exit

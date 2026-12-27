@@ -165,7 +165,7 @@ The read level shows the source of a running proc with the current line (`probe.
 
 ## 8. Front ends
 
-- The TUI needs a small terminal kit. ztcl has the shell (`src/shell/`: raw mode, `keys.zig` decodes keys, `render.zig` draws lines) and `ztcl::vt` (`vt.zig`), the state of a terminal on libghostty-vt. The kit adds a screen buffer with diff output, mouse decode, panes, a list with virtual rows, a table, a sparkline, and a palette. It goes in `src/tui/`. A general TUI framework is a separate planned item, and it can grow from this kit.
+- The TUI needs a small terminal kit. ztcl has the shell (`src/shell/`: raw mode, `render.zig` draws lines), its key decoder (`src/keys/decoder.zig`), and `ztcl::vt` (`vt.zig`), the state of a terminal on libghostty-vt. The kit adds a screen buffer with diff output, mouse decode, panes, a list with virtual rows, a table, a sparkline, and a palette. It goes in `src/tui/`. A general TUI framework is a separate planned item, and it can grow from this kit.
 - The ztk panel is a normal ztk app, shipped as `ztk observe`. It uses flex (`ztk/src/flex.zig`) and a sparkline and chart widget. ztk has no chart widget today, so stage 3 adds one. In a debug build an app can dock the panel in a side pane.
 - Layout: one focus on each screen. Each action has a key. The mouse and touch reach each action too.
 - The TUI is interactive. Each view reacts to keys and to the mouse, as the ztk panel does.

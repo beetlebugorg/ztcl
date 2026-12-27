@@ -62,7 +62,21 @@ var filter: ?[]const u8 = null;
 /// The root file of `--list=ROOT`.
 var list_root: ?[]const u8 = null;
 
+/// A write to a closed pipe gives an error and no signal, as in the `ztcl`
+/// program (`sys.ignorePipeSignal`). The `Io` of a test catches the signal,
+/// and puts the old state back when the test ends. With the default state, a
+/// late write between two tests ends the process and all its other tests.
+fn ignorePipeSignal() void {
+    if (comptime std.posix.Sigaction == void or !@hasField(std.posix.SIG, "PIPE")) return;
+    std.posix.sigaction(.PIPE, &.{
+        .handler = .{ .handler = std.posix.SIG.IGN },
+        .mask = std.posix.sigemptyset(),
+        .flags = 0,
+    }, null);
+}
+
 pub fn main(init: std.process.Init.Minimal) void {
+    ignorePipeSignal();
     const args = init.args.toSlice(fba.allocator()) catch |err| std.debug.panic("unable to parse command line args: {t}", .{err});
     var listen = false;
     var k: u32 = 0;

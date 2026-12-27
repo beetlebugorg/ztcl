@@ -344,7 +344,6 @@ proc zsr::tuples {params} {
     foreach {p d} $params {lappend doms [dict get $domains $d]}
     if {![llength $doms]} {return {{}}}
     set out {}
-    set rows [lindex $doms 0]
     set k 0
     foreach v0 [lindex $doms 0] {
         foreach shift {0 1 3} {

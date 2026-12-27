@@ -26,6 +26,10 @@
 #    others: they need the time of the machine or fixed ports.
 # 4. A file of FLAKY that fails runs one more time, and the run with
 #    more passes counts.
+# 5. httpPipeline.test runs in parts, all at one time and with nothing
+#    beside them: its tests wait most of the time. A local server answers
+#    them (`startServer`), and a run takes a sample of the tests, as all
+#    of them take minutes (-pipeline 1).
 
 dev::command suite "Run the Tcl test suite on ztcl and print the counts."
 
@@ -56,6 +60,12 @@ namespace eval dev::suite {
     variable limits {--compute 1000000000 --mem 2147483648 --threads 16}
     variable programs cat,echo,sh,/bin/sh,sleep,ls,grep,fgrep,wc,id,groups,whoami,ps,kill,mknod,true,false
     variable timeLimit 1200
+
+    # The file that runs in parts, and the count of its parts: 64 for all
+    # tests, and 16 for a sample. The start of 64 programs at one time takes
+    # seconds, and a test whose first request is late then fails.
+    variable partsFile httpPipeline.test
+    variable parts 64
 }
 
 # The pages of the results (docs/dev/suite.md and docs/compatibility.md).
@@ -102,8 +112,48 @@ proc dev::suite::runnerOptions {cfg root} {
         --exe-name /ztclsh --library /usr/lib/tcl8.6]
 }
 
-# Makes the root folder of one test file, and gives the command of its run.
-proc dev::suite::prepare {cfg file} {
+# Starts the HTTP server of tools/suite/httpserver.tcl on 127.0.0.1, one
+# time for a run, and gives its port. The server ends with the run.
+proc dev::suite::startServer {cfg} {
+    variable server
+    if {![info exists server]} {
+        set ch [open |[list [dict get $cfg runner] --allow socket,channels,event,clock --tclsh [dev::path tools suite httpserver.tcl]] r+]
+        if {[gets $ch line] < 0 || ![regexp {^port (\d+)$} $line - port]} {dev::fail "the HTTP server of the suite did not start"}
+        set server [list $ch $port]
+    }
+    lindex $server 1
+}
+
+# Changes the copy of httpPipeline.test in DIR for part PART of its run:
+# the pages come from the local server, and the part runs its own tests
+# of the sample. Gives the script that turns the constraints on.
+proc dev::suite::pipelinePart {cfg dir root part} {
+    variable partsFile
+    variable parts
+    set path [file join $dir $partsFile]
+    set text [dev::read $path]
+    set host http://test-tcl-http.kerlin.org/
+    # Tcl 9.1 has tabs there, and Tcl 8.6 spaces.
+    set call {^\s+test httpPipeline-}
+    if {[string first $host $text] < 0 || ![regexp -line $call $text]} {dev::fail "$partsFile has another form: see pipelinePart in tools/dev/suite.tcl"}
+    regsub -line $call $text {tt_part httpPipeline-} text
+    dev::write $path [string map [list $host http://127.0.0.1:[startServer $cfg]/] $text]
+    set each [dict get $cfg pipeline]
+    dev::write $root.part.tcl [string map [list EACH $each PARTS $parts PART $part] {
+        foreach c {serverNeeded timeout1s duplicate} {set ::tt_cons($c) 1}
+        set tt_seq -1
+        proc tt_part {name args} {
+            global tt_seq
+            incr tt_seq
+            if {$tt_seq % EACH == 0 && $tt_seq / EACH % PARTS == PART} {uplevel 1 [list test $name {*}$args]}
+        }
+    }]
+    return $root.part.tcl
+}
+
+# Makes the root folder of one test file, and gives the command of its
+# run. PART is the number of the part of a file that runs in parts.
+proc dev::suite::prepare {cfg file {part ""}} {
     set tests [dict get $cfg tests]
     set runner [dict get $cfg runner]
     set root [file join [dict get $cfg tmp] [incr ::dev::suite::seq]]
@@ -187,7 +237,9 @@ proc dev::suite::prepare {cfg file} {
     # unixInit-3.2. So it is a copy: a link gives the path of its target
     # to the program.
     if {$::tcl_platform(platform) eq "windows"} {file mkdir $root.tmp}
-    file copy $runner [file join $root ztclsh]
+    # A part of httpPipeline.test starts no program, and 64 copies of a
+    # Debug build take 12 GB.
+    if {$part eq ""} {file copy $runner [file join $root ztclsh]}
     dev::write $root.args [join [concat $options --tclsh] \n]\n
     # main.test tests Tcl_Main of the C API, with the test program of
     # Tcl: the suite runner of a build with the C API, by the name
@@ -237,6 +289,7 @@ proc dev::suite::prepare {cfg file} {
         dev::write $root.cons.tcl "foreach c [list $::env(ZTCL_SUITE_CONS)] {set ::tt_cons(\$c) 1}\n"
         lappend helpers $root.cons.tcl
     }
+    if {$part ne ""} {lappend helpers [pipelinePart $cfg $dir $root $part]}
     if {[file exists $root.main.tcl]} {lappend extra $root.main.tcl}
     if {[file exists $root.host.tcl]} {lappend extra $root.host.tcl}
     if {$winFile} {
@@ -285,9 +338,9 @@ proc dev::suite::flakyFail {file raw} {
 # runs until -j run, or until a serial run waits for the others to end.
 # `collect` reads the output of a run, and `finish` keeps its result.
 
-proc dev::suite::start {cfg file} {
+proc dev::suite::start {cfg file {part ""}} {
     variable running
-    lassign [prepare $cfg $file] root cmd
+    lassign [prepare $cfg $file $part] root cmd
     set here [pwd]
     cd [file join $root tests]
     set ch [open |[concat $cmd [list 2>@1]] r]
@@ -334,9 +387,39 @@ proc dev::suite::collect {cfg ch file root t0 buf} {
     finish $cfg $file $buf $rc
 }
 
+# The output of a file from the outputs of its parts: all lines, then one
+# line of counts. With no counts in one part the file has none.
+proc dev::suite::joinParts {raws} {
+    set sum {0 0 0}
+    set out {}
+    set whole 1
+    foreach raw $raws {
+        if {[regexp {^pass (\d+) fail (\d+) skip (\d+)} [counts $raw] - p x s]} {
+            set sum [lmap a $sum b [list $p $x $s] {expr {$a + $b}}]
+        } else {set whole 0}
+        foreach line [split $raw \n] {
+            if {![regexp {^pass [0-9]+ fail} $line]} {lappend out $line}
+        }
+    }
+    if {$whole} {lappend out [format {pass %d fail %d skip %d} {*}$sum]}
+    join $out \n
+}
+
 proc dev::suite::finish {cfg file raw rc} {
     variable results
     variable queue
+    variable partsFile
+    variable parts
+    variable partRaws
+    variable partRc
+    if {$file eq $partsFile} {
+        # The last part to end gives the result of the file.
+        lappend partRaws $raw
+        if {$rc} {set partRc $rc}
+        if {[llength $partRaws] < $parts} return
+        set raw [joinParts $partRaws]
+        set rc $partRc
+    }
     set first [expr {![dict exists $results $file]}]
     if {!$first && [lindex [counts [dict get $results $file raw]] 1] >= [lindex [counts $raw] 1]} {
         # The run before has more passes: keep it.
@@ -356,6 +439,14 @@ proc dev::suite::pump {cfg} {
         lassign [lindex $queue 0] file kind
         if {$kind eq "serial" ? $running > 0 : $running >= [dict get $cfg jobs]} return
         set queue [lrange $queue 1 end]
+        variable partsFile
+        variable parts
+        if {$file eq $partsFile} {
+            set ::dev::suite::partRaws {}
+            set ::dev::suite::partRc 0
+            for {set k 0} {$k < $parts} {incr k} {start $cfg $file $k}
+            return
+        }
         start $cfg $file
         if {$kind eq "serial"} return
     }
@@ -383,9 +474,12 @@ dev::sub suite run {
     -out     ""          "write file, pass, fail, skip, status, and the skip reasons to this file"
     -records ""          "write one line for each test to this file: file, kind, name, detail"
     -times   flag        "print the time of each file to stderr"
+    -pipeline 60         "run each Nth test of httpPipeline.test; 1 is all of them, for some minutes"
     files... ""          "test files, such as string.test"
 } {
-    set serialFiles $::dev::suite::serial
+    set serialFiles [concat $::dev::suite::serial $::dev::suite::partsFile]
+    if {![string is integer -strict $pipeline] || $pipeline < 1} {dev::fail "-pipeline needs a count, 1 or more"}
+    set ::dev::suite::parts [expr {$pipeline == 1 ? 64 : 16}]
     # The `ztcl` program, the options, and the folder of the tests.
     if {$runner eq ""} {
         # The programs of Windows end in .exe.
@@ -431,7 +525,7 @@ dev::sub suite run {
         lappend extra [file join $tmp host.tcl]
     }
     set cfg [dict create runner $runner opts $opts tests $tests jobs $j \
-        tmp $tmp extra $extra times $times]
+        tmp $tmp extra $extra times $times pipeline $pipeline]
 
     # The runs.
     set ::dev::suite::results [dict create]
@@ -442,6 +536,10 @@ dev::sub suite run {
         [lmap f $files {if {$f ni $serialFiles} continue; list $f serial}]]
     dev::suite::pump $cfg
     if {![info exists ::dev::suite::done]} {vwait ::dev::suite::done}
+    if {[info exists ::dev::suite::server]} {
+        catch {close [lindex $::dev::suite::server 0]}
+        unset ::dev::suite::server
+    }
     file delete -force $tmp
 
     # The report, in the order of the files.

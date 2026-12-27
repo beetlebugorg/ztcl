@@ -39,6 +39,6 @@ command readFile {
     example {string length [readFile u.txt b]} 2 -note {A prefix of a mode is the mode.}
     error {readFile r.txt bogus} {bad mode "bogus": must be binary or text} {TCL LOOKUP MODE bogus}
     error {readFile nope.txt} {couldn't open "nope.txt": no such file or directory} {POSIX ENOENT {no such file or directory}}
-    error {info body readFile} {"readFile" isn't a procedure} NONE
+    error {info body readFile} {"readFile" isn't a procedure} {TCL LOOKUP PROCEDURE readFile}
     error {readFile} {wrong # args: should be "readFile filename ?mode?"} {TCL WRONGARGS}
 }

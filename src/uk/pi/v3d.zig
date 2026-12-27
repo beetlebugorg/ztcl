@@ -195,6 +195,7 @@ pub fn init() void {
         if (!selfTest()) return;
         on = true;
         status = "on";
+        again.reset();
         return;
     }
     const m = allocMemory(mem_size) orelse return fail("the firmware gave no memory");
@@ -205,6 +206,7 @@ pub fn init() void {
     if (!selfTest()) return;
     on = true;
     status = "on";
+    again.reset();
 }
 
 /// Gives the memory back to the firmware and turns the V3D off, before
@@ -274,6 +276,73 @@ fn loadShader(off: usize, room: usize, text: []const u8) bool {
 fn fail(why: []const u8) void {
     status = why;
     on = false;
+}
+
+/// How the driver goes on after a job that failed. One job that does not
+/// end must not turn the V3D off for the rest of a day: the driver tests
+/// the V3D and goes on. `limit` failed jobs within `window_us` turn it
+/// off, whatever ran between them: each failed job holds the program for
+/// the time of `timeout_us`, so an app with a picture that hangs each
+/// time would else stand still again and again, with a good job of a
+/// button between two of them.
+pub const Again = struct {
+    /// The times of the last failed jobs, the newest last.
+    at: [limit]i64 = @splat(0),
+    /// The failed jobs since the boot or the last `reset`, up to `limit`.
+    count: u8 = 0,
+    /// The failed jobs after which the driver went on, since the boot.
+    total: u32 = 0,
+
+    pub const limit = 3;
+    pub const window_us: i64 = 60_000_000;
+
+    /// A job failed at the time NOW_US. True when the driver tests the
+    /// V3D and goes on.
+    pub fn failed(a: *Again, now_us: i64) bool {
+        for (1..limit) |k| a.at[k - 1] = a.at[k];
+        a.at[limit - 1] = now_us;
+        if (a.count < limit) a.count += 1;
+        if (a.count == limit and now_us - a.at[0] <= window_us) return false;
+        a.total += 1;
+        return true;
+    }
+
+    /// The V3D started new (`init`): the failed jobs of before do not
+    /// count against it.
+    pub fn reset(a: *Again) void {
+        a.count = 0;
+    }
+};
+
+var again: Again = .{};
+/// The failed jobs after which the V3D went on, and the text of the last.
+pub var recovered: u32 = 0;
+pub var last_fail: []const u8 = "";
+var last_fail_buf: [400]u8 = undefined;
+/// Room for the reason of the test job and of the job before it, each
+/// with its registers and up to 8 programs.
+var status_buf: [640]u8 = undefined;
+
+/// A job failed for the reason WHY. The caller draws this frame without
+/// the V3D. `wait` stopped both control lists already, and each job
+/// starts them new; the test job shows whether the V3D draws again. No
+/// power off and on here: with a job that hangs, the firmware then
+/// refuses the V3D (see `powered`).
+fn jobFailed(why: []const u8) void {
+    const n = @min(why.len, last_fail_buf.len);
+    @memcpy(last_fail_buf[0..n], why[0..n]);
+    last_fail = last_fail_buf[0..n];
+    if (!again.failed(timer.monoNow(null))) return fail(last_fail);
+    const lanes_before = lane;
+    if (!selfTest()) {
+        // The test job failed too: the status keeps both reasons, as the
+        // registers of the first job are what a search needs.
+        status = std.fmt.bufPrint(&status_buf, "{s}; the job before it: {s}", .{ status, last_fail }) catch status;
+        return;
+    }
+    lane = lanes_before;
+    recovered = again.total;
+    status = std.fmt.bufPrint(&status_buf, "on, after {d} failed jobs; the last: {s}", .{ recovered, last_fail }) catch "on, after failed jobs";
 }
 
 /// Mailbox tag 0x00030012: turns the QPUs and the V3D on (1) or off (0).
@@ -394,7 +463,7 @@ pub fn fill(pixels: usize, width: u32, height: u32, clear: [4]u8, fills: []const
     flushRange(pixels, len);
     const ok = run(bus(pixels), width, height, clear, fills, off_shader, null);
     cacheRange(.invalidate, pixels, len);
-    if (!ok) fail("a job of the V3D failed");
+    if (!ok) jobFailed("a job of the V3D failed");
     return ok;
 }
 
@@ -662,7 +731,8 @@ pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: 
     tileLines(.clean_invalidate, pixels, width, height, tiles);
     if (!start(bus(pixels), width, height, clear, n, tiles, false)) {
         pending_t0 = null;
-        fail("a tile job of the V3D failed");
+        // The sorter of the tiles did not end: the render never started.
+        jobFailed(stuckText("the sorter of a tile job of the V3D did not end"));
         return false;
     }
     return true;
@@ -677,16 +747,23 @@ pub fn waitTiles() bool {
     // After: a drop of the lines that a prefetch can have read meanwhile.
     tileLines(.invalidate, pending_pixels, pending_width, pending_height, pending_tiles[0..pending_n]);
     if (!ok) {
-        var w = std.Io.Writer.fixed(&fail_buf);
-        w.print("a tile job of the V3D did not end: items of each program", .{}) catch {};
-        for (job_counts[0..@min(programs, job_counts.len)]) |c| w.print(" {d}", .{c}) catch {};
-        w.print("; ct0cs {x} ct1cs {x} ct1ca {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x} srqcs {x} fdbg {x} {x} {x} {x}", .{ stuck[0], stuck[1], stuck[3], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8], stuck[9], stuck[10], stuck[11], stuck[12], stuck[13] }) catch {};
-        fail(w.buffered());
+        jobFailed(stuckText("a tile job of the V3D did not end"));
         return false;
     }
     jobs += 1;
     last_us = timer.monoNow(null) - t0;
     return true;
+}
+
+/// START, the count of items of each program of the job, and the state
+/// registers at the moment when the job was stopped (`stuck`). A read of
+/// the registers after that shows a V3D that the driver has reset.
+fn stuckText(start_text: []const u8) []const u8 {
+    var w = std.Io.Writer.fixed(&fail_buf);
+    w.print("{s}: items of each program", .{start_text}) catch {};
+    for (job_counts[0..@min(programs, job_counts.len)]) |c| w.print(" {d}", .{c}) catch {};
+    w.print("; ct0cs {x} ct1cs {x} ct0ca {x} ct1ca {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x} srqcs {x} fdbg {x} {x} {x} {x}", .{ stuck[0], stuck[1], stuck[2], stuck[3], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8], stuck[9], stuck[10], stuck[11], stuck[12], stuck[13] }) catch {};
+    return w.buffered();
 }
 
 /// The state registers of the V3D at the last job that did not end:
@@ -810,6 +887,41 @@ pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
         n += (std.fmt.bufPrint(out[n..], " first{d} x {d} y {d} got {x} want {x}", .{ k, v[0], v[1], v[2], v[3] }) catch break).len;
     };
     return out[0..n];
+}
+
+test "one failed job in an hour does not turn the V3D off, three in a minute do" {
+    const s_us: i64 = 1_000_000;
+    var a: Again = .{};
+    // One failed job each hour, for a day: the driver goes on each time.
+    for (0..24) |h| try std.testing.expect(a.failed(@as(i64, @intCast(h)) * 3600 * s_us));
+    try std.testing.expectEqual(@as(u32, 24), a.total);
+    // A picture that hangs each time it is drawn, with good jobs between:
+    // the third within a minute turns the V3D off, and it stays off.
+    var b: Again = .{};
+    try std.testing.expect(b.failed(100 * s_us));
+    try std.testing.expect(b.failed(102 * s_us));
+    try std.testing.expect(!b.failed(104 * s_us));
+    try std.testing.expect(!b.failed(105 * s_us));
+    try std.testing.expectEqual(@as(u32, 2), b.total);
+    // Two in a minute, and a third much later: on.
+    var c: Again = .{};
+    try std.testing.expect(c.failed(0));
+    try std.testing.expect(c.failed(10 * s_us));
+    try std.testing.expect(c.failed(200 * s_us));
+    // Exactly at the edge of the minute it is off, one moment later on.
+    var d: Again = .{};
+    _ = d.failed(0);
+    _ = d.failed(1);
+    try std.testing.expect(!d.failed(Again.window_us));
+    var e: Again = .{};
+    _ = e.failed(0);
+    _ = e.failed(1);
+    try std.testing.expect(e.failed(Again.window_us + 2));
+    // After a reset of the V3D the failed jobs of before do not count.
+    b.reset();
+    try std.testing.expect(b.failed(106 * s_us));
+    try std.testing.expect(b.failed(107 * s_us));
+    try std.testing.expect(!b.failed(108 * s_us));
 }
 
 test "the size of a fill" {

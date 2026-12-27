@@ -10,6 +10,10 @@
 #       copies them into the section "## Unreleased" of CHANGELOG.md, and
 #       moves their files into changes/VERSION/, the folder of the tag
 #
+# An entry with the line <!-- notes: no --> is about the work of the
+# project and not about ztcl, such as a tool of the lander. Both forms
+# leave it out, and a release moves its file with the others.
+#
 # The entries of a release stay in the folder of its tag, such as
 # changes/1.0.0-beta.13/, so the files of each release stay together.
 
@@ -24,7 +28,8 @@ proc readfile {path} {
 }
 
 # The text of each entry file, in the order of the number at the start of
-# its name, then of its name. Returns {path text} pairs.
+# its name, then of its name. Returns {path text own} triples: own is 1
+# for an entry with the line <!-- notes: no -->.
 proc entries {root} {
     set rows {}
     foreach p [glob -nocomplain -directory [file join $root changes] *.md] {
@@ -40,9 +45,14 @@ proc entries {root} {
     set out {}
     foreach r [lsort -integer -index 0 [lsort -index 1 $rows]] {
         set text [string trim [readfile [lindex $r 2]]]
-        if {$text ne ""} {lappend out [list [lindex $r 2] $text]}
+        if {$text ne ""} {lappend out [list [lindex $r 2] $text [own $text]]}
     }
     return $out
+}
+
+# 1 for the TEXT of an entry that stays out of the notes of a release.
+proc own {text} {
+    regexp -line {^<!--\s*notes:\s*no\s*-->\s*$} $text
 }
 
 # CHANGELOG.md with the entries at the end of the list of its section
@@ -83,7 +93,7 @@ if {[lindex $argv 0] eq "--release" && [llength $argv] == 2} {
     }
     set path [file join $root CHANGELOG.md]
     set texts {}
-    foreach e $found {lappend texts [lindex $e 1]}
+    foreach e $found {if {![lindex $e 2]} {lappend texts [lindex $e 1]}}
     set new [with_entries [readfile $path] $texts]
     set f [open $path wb]
     fconfigure $f -encoding utf-8
@@ -91,10 +101,10 @@ if {[lindex $argv 0] eq "--release" && [llength $argv] == 2} {
     close $f
     file mkdir $dir
     foreach e $found {file rename [lindex $e 0] [file join $dir [file tail [lindex $e 0]]]}
-    puts "changelog: [llength $found] entries in CHANGELOG.md and in changes/$version/"
+    puts "changelog: [llength $texts] entries in CHANGELOG.md, [expr {[llength $found] - [llength $texts]}] with notes: no, and all [llength $found] in changes/$version/"
 } elseif {[llength $argv]} {
     puts stderr "usage: tools/docs/changelog.tcl ?--release VERSION?"
     exit 1
 } else {
-    foreach e $found {puts [lindex $e 1]}
+    foreach e $found {if {![lindex $e 2]} {puts [lindex $e 1]}}
 }

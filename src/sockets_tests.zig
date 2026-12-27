@@ -377,3 +377,44 @@ test "socket: a small write after a flush that could not end leaves no flushed b
         \\list $go [expr {$all - $n}] [chan pending output $s]
     , "all 0 0");
 }
+
+test "a new socket writes crlf, not lf, as in Tcl (io-17)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    try std.testing.expectEqualStrings("{auto crlf} {auto crlf}", try it.str(try it.eval(
+        \\set S [socket -server {apply {{c h p} {set ::srv $c}}} -myaddr 127.0.0.1 0]
+        \\set k [socket 127.0.0.1 [lindex [fconfigure $S -sockname] 2]]
+        \\vwait srv
+        \\set a [fconfigure $k -translation]
+        \\set b [fconfigure $::srv -translation]
+        \\close $k; close $::srv; close $S
+        \\list $a $b
+    )));
+}
+
+test "a local socket is no network socket, so a standard channel on it writes lf" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const sys = tcl.sys;
+    const l = switch (sys.listenAt(.{ .bytes = .{ 127, 0, 0, 1 } ++ @as([12]u8, @splat(0)) }, false)) {
+        .fd => |fd| fd,
+        .err => return error.NoSocket,
+    };
+    defer sys.close(l);
+    try std.testing.expect(sys.isNetSocket(l));
+    var sp: [2]std.posix.fd_t = undefined;
+    // On Linux the tests link no libc.
+    if (@import("builtin").os.tag == .linux) {
+        const linux = std.os.linux;
+        try std.testing.expectEqual(@as(usize, 0), linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM, 0, &sp));
+    } else try std.testing.expectEqual(0, std.c.socketpair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &sp));
+    defer for (sp) |fd| sys.close(fd);
+    // It has a name for getsockname, and still no address of a network.
+    try std.testing.expect(sys.sockName(sp[0]) != null);
+    try std.testing.expect(!sys.isNetSocket(sp[0]));
+}

@@ -25,6 +25,10 @@ The steps of the build add the generated files to each module of `src/` (`addGen
 | The sizes of `ztcl.wasm` and of the `ztcl` program on the front page of the site | `tools/docs/sizes.tcl zig-out/lib zig-out/fm/sizes.json PROGRAM`. The plugin of the site puts each size in its `<span data-size="FILE gzip">` of `docs/site/index.html`. The number in git shows only when the build has no `sizes.json`. |
 | The command tables of the module pages and of `docs/extensions.md` | `tools/refdoc.tcl tables zig-out/fm/tables.json`. The plugin of the site puts each table between its marker lines. |
 
+## Made by the release
+
+`tools/release/docs.tcl` writes the doc pack of `ztcl doc` from `docs/reference/` and `docs/modules/`: a text file for each command, subcommand, and module, and `index.txt` with the names. The release has it as `ztcl-runtime-VERSION-docs.gz`. The check `doc-pack` writes it too.
+
 ## Made by a tool on request
 
 `tools/cext/coverage.tcl` prints the coverage table of the stubs tables. The table was in `docs/dev/cext.md`.
@@ -38,6 +42,7 @@ The Go and Rust files of the bindings (`bindings/go/ztcl/ztcl.go`, `bindings/rus
 | File | Reason |
 |---|---|
 | `src/ucd.zig`, `src/ucd_case.zig`, `src/ucd_category.zig`, `src/text/tables.zig`, `src/text/bidi_tables.zig` | The input is the Unicode Character Database, which is not in the tree. The tools of `tools/gen/` run in ztcl, so the build cannot run them before it has a `ztcl` program. The files change only with a new release of Unicode. |
+| `src/cloud/models/aws/*.tbl` | The input is the API models of botocore, which are not in the tree. The files change only with a new release in `tools/gen/cloud-models/SOURCES`. |
 | `src/h2/hpack_tables.zig` | The input is RFC 7541, which is not in the tree. |
 | `src/markdown/entities.zig`, `src/html/entity_table.zig` | The input is `entities.json` of WHATWG, which is not in the tree. |
 | `src/pdf/fontdata.zig` | The inputs are the AFM files of Adobe and the glyph list, which are not in the tree. |

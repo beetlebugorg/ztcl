@@ -88,10 +88,13 @@ pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             if (i >= argv.len) break;
             start_word = argv[i];
+            // Tcl reads the index of -start here, before it compiles the
+            // pattern and before it counts the words, so a bad index wins.
+            _ = try cmds.index(it, argv[i], 0);
         }
     }
     if (about) {
-        if (argv.len != i + 1) return it.wrongArgs("regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?");
+        if (argv.len < i + 1) return it.wrongArgs("regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?");
         return aboutValue(it, try compile(it, try it.str(argv[i]), opts));
     }
     if (argv.len < i + 2) return it.wrongArgs("regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?");
@@ -158,6 +161,9 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             if (i >= argv.len) break;
             start_word = argv[i];
+            // As in regexp, Tcl reads the index of -start before it
+            // compiles the pattern.
+            _ = try cmds.index(it, argv[i], 0);
         }
     }
     if (argv.len != i + 3 and argv.len != i + 4) return it.wrongArgs("regsub ?-option ...? exp string subSpec ?varName?");

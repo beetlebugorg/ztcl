@@ -2,7 +2,8 @@ name: Size
 
 # Reports the size of each built-in module against its goal
 # (tools/bench/size-report.tcl and tools/bench/size-budget.tsv). The sizes are goals:
-# a row over its goal gives a warning and does not fail. The job runs on
+# a row over its goal gives a warning and does not fail. The rows of the
+# edge runtimes are ceilings and do fail. The job runs on
 # main and on demand, not on pull requests, so it does not slow them.
 # A push checks the core and the full runner and the wasm files
 # (--quick); the schedule and a run on demand build the row of each
@@ -50,6 +51,18 @@ jobs:
         run: zig build
       - name: Size report and check
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl --check ${{ github.event_name == 'push' && '--quick' || '' }}
+      # The row of an edge runtime is a ceiling, so this step fails above it
+      # (ztcl#1391).
+      - name: The edge runtimes fit their rows
+        if: runner.os == 'Linux'
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl --edge --check
+      - name: The check of the edge runtimes fails with 2 MB more
+        if: runner.os == 'Linux'
+        run: |
+          if zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl --edge --check --plant 2000000 --out zig-out/size-plant; then
+            echo "the check passed with 2 MB more in each edge runtime" >&2
+            exit 1
+          fi
       - name: The check fails with a planted module of 7 MB
         if: runner.os == 'Linux'
         run: |

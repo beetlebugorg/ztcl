@@ -348,6 +348,9 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
         if (e != .NOTEMPTY and e != .EXIST) return fsroot.posixError(it, e, what);
     }
     if (!force) return it.failCode(eexistCode(it), "error deleting \"{s}\": directory not empty", .{shown});
+    var trail: fsroot.Trail = .{ .root = rel };
+    trail.begin(it);
+    defer trail.end(it);
     try fileattr.openForDelete(it, rel, st.mode);
     const names = try listOrFail(it, rel, what);
     if (names.len > 0 and !force) {
@@ -399,6 +402,9 @@ fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
             .err => {},
         };
     }
+    var trail: fsroot.Trail = .{ .root = "" };
+    trail.begin(it);
+    defer trail.end(it);
     while (at <= rel.len) {
         const stop = std.mem.indexOfScalarPos(u8, rel, at, '/') orelse rel.len;
         const part = rel[0..stop];
@@ -562,6 +568,9 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
     // A copy into the source or below it does not end.
     if (try insideSource(it, st, to)) return it.failCode("POSIX EINVAL {invalid argument}", "error copying \"{s}\" to \"{s}\": trying to copy a directory into itself", .{ shown, target });
     try mkdirAll(it, to, shown);
+    var trails: [2]fsroot.Trail = .{ .{ .root = from }, .{ .root = to } };
+    for (&trails) |*t| t.begin(it);
+    defer for (0..2) |i| trails[1 - i].end(it);
     var meter: cmds.Meter = .{};
     try chargeEntry(it, &meter, from.len + to.len);
     var stack: std.ArrayList(Level) = .empty;
@@ -868,9 +877,11 @@ fn passwdHome(it: *Interp, key: []const u8, at: usize) Error!?[]const u8 {
 /// and the rest of the path joins it. Another path stays as it is.
 fn tildeExpand(it: *Interp, path: []const u8) Error![]const u8 {
     if (path.len == 0 or path[0] != '~') return path;
-    const slash = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
+    // On Windows `\` ends the name of the user too: `~\foo` and
+    // `~user\bar`, as in Tcl (fCmd-32.15 and 32.16).
+    const slash = std.mem.indexOfAny(u8, path, seps) orelse path.len;
     const home = try homeOf(it, path[1..slash]);
-    const rest = std.mem.trimStart(u8, path[slash..], "/");
+    const rest = std.mem.trimStart(u8, path[slash..], seps);
     if (rest.len == 0) return home;
     if (std.mem.endsWith(u8, home, "/")) return std.fmt.allocPrint(it.alloc(), "{s}{s}", .{ home, rest });
     return std.fmt.allocPrint(it.alloc(), "{s}/{s}", .{ home, rest });
@@ -1005,7 +1016,10 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try m.appendSlice(a, n);
         }
         it.result = .{ .str = m.items };
-        it.err.code = .{ .str = "TCL LOOKUP INDEX subcommand" };
+        var code: std.ArrayList(u8) = .empty;
+        try code.appendSlice(a, "TCL LOOKUP SUBCOMMAND ");
+        try value.appendElement(a, &code, word, false);
+        it.err.code = .{ .str = code.items };
         return error.TclError;
     }
     const s = sub.?;
@@ -1060,7 +1074,21 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // In host mode on Windows the native separator is `\`, as in
         // tclsh, and in a root with the path rules of Windows. In another
         // root the names are the names of a script.
-        if (!fsroot.winSyntax(it)) return .{ .str = p };
+        if (!fsroot.winSyntax(it)) {
+            // One separator for a run of them, and none at the end, as in tclsh.
+            var buf: std.ArrayList(u8) = .empty;
+            var prev = false;
+            for (p) |ch| {
+                if (ch == '/') {
+                    if (prev) continue;
+                    prev = true;
+                } else prev = false;
+                try buf.append(a, ch);
+            }
+            var native: []const u8 = buf.items;
+            if (native.len > 1 and native[native.len - 1] == '/') native = native[0 .. native.len - 1];
+            return .{ .str = native };
+        }
         const native = try a.dupe(u8, p);
         std.mem.replaceScalar(u8, native, '/', '\\');
         return .{ .str = native };
@@ -1102,7 +1130,11 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "system")) {
         if (args.len == 1 and vfs.isOursHere(it, try it.str(args[0]))) return value.newList(a, &.{ .{ .str = "zipfs" }, .{ .str = "zip" } });
         const name = if (args.len > 0) (try fsroot.hostFsName(it, try it.str(args[0]))) else null;
-        return value.newList(a, &.{ .{ .str = "native" }, .{ .str = name orelse "root" } });
+        if (name) |n| return value.newList(a, &.{ .{ .str = "native" }, .{ .str = n } });
+        // On POSIX a path of the host has one name, `native`, as in
+        // tclsh. In a root it has the name of the root.
+        if (it.fs.host) return .{ .str = "native" };
+        return value.newList(a, &.{ .{ .str = "native" }, .{ .str = "root" } });
     }
     if (eql(s, "channels")) {
         if (args.len > 1) return it.wrongArgs("file channels ?pattern?");
@@ -1241,6 +1273,8 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const place = try tempPlace(it, template);
         const ext = if (template.len > 0) extOf(template) else "";
         const base = if (ext.len > 0 and std.mem.endsWith(u8, place.base, ext)) place.base[0 .. place.base.len - ext.len] else place.base;
+        // With no room for the channel, no empty file stays.
+        if (comptime @hasField(@TypeOf(it.chans), "limit")) try @import("chanlimit.zig").room(it, 1, "couldn't create temporary file", .{});
         var n: u32 = 0;
         while (n < 1000) : (n += 1) {
             const name = try tempName(it, place.dir, if (base.len == 0) "tcl" else base, ext);
@@ -1387,6 +1421,7 @@ fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     };
     if (!fsroot.isDir(st.mode)) return fsroot.posixError(it, .NOTDIR, try std.fmt.allocPrint(it.alloc(), "couldn't change working directory to \"{s}\": ", .{p}));
     if (it.fs.host and it.fs.process) try fsroot.chdirProcess(it, rel);
+    if (it.fs.start == null) it.fs.start = it.fs.cwd;
     it.fs.cwd = rel;
     it.vfs.cwd = null;
     return Value.empty;
@@ -1578,6 +1613,10 @@ const GlobTypes = struct {
     }
 };
 
+fn startsWithDot(pattern: []const u8) bool {
+    return std.mem.startsWith(u8, pattern, ".") or std.mem.startsWith(u8, pattern, "\\.");
+}
+
 fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []const u8, hidden: bool, out: *std.ArrayList([]const u8)) Error!void {
     const a = it.alloc();
     if (it.compute_limit == 0) try it.limitOut();
@@ -1607,7 +1646,9 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
         const rel = try join(a, base, lit);
         // In host mode the joined path is a host path already.
         const norm = (try fsroot.normal(it, if (it.fs.host) rel else try std.fmt.allocPrint(a, "/{s}", .{rel}))) orelse return;
-        switch (try fsroot.stat(it, norm)) {
+        // The last name of the literal run takes no stat that follows a
+        // link: a dangling symbolic link is a match, as in Tcl (io-32).
+        switch (try fsroot.lstat(it, norm)) {
             .ok => try globWalk(it, norm, try join(a, shown, lit), parts[k..], hidden, out),
             .err => {},
         }
@@ -1625,7 +1666,8 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
         // On Windows a name with a dot first is no hidden file, as in
         // tclsh: `*` matches `.1`, but not `.` or `..` (filename-11.17.1).
         const dot_hidden = if (fsroot.winSyntax(it)) eql(n, ".") or eql(n, "..") else n[0] == '.';
-        if (dot_hidden and p[0] != '.' and !hidden) continue;
+        // The type `hidden` is about the last name, and not the folders before it.
+        if (dot_hidden and !startsWithDot(p) and !(hidden and parts.len == 1)) continue;
         // Names of Windows match with no regard to case, as in tclsh
         // (winFile-2.1), with each path rule: the file system of the host
         // ignores case (filesystem-12.1).
@@ -1709,6 +1751,8 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         words.clearRetainingCapacity();
         try words.append(a, one);
     }
+    // An empty -directory names the current folder, as in Tcl (io-33).
+    const direff: ?[]const u8 = if (dir) |d| (if (d.len == 0) "." else d) else null;
     var results: std.ArrayList([]const u8) = .empty;
     for (words.items) |word| {
         var pats: std.ArrayList([]const u8) = .empty;
@@ -1743,7 +1787,7 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 } else try results.append(a, ".");
                 continue;
             }
-            const whole = if (dir) |d| try std.mem.concat(a, u8, &.{ d, "/", pat }) else pat;
+            const whole = if (direff) |d| try std.mem.concat(a, u8, &.{ d, "/", pat }) else pat;
             if (vfs.isOursHere(it, whole)) {
                 try vfs.glob(it, whole, &results);
             } else {
@@ -1779,7 +1823,7 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 }
                 const absolute = dir == null and !drive_rel and (drive != null or (pat.len > 0 and pat[0] == '/'));
                 const top: []const u8 = if (drive) |l| try std.fmt.allocPrint(a, "{s}/", .{l}) else "/";
-                const from = if (drive_rel) drive.? else if (absolute) top else (dir orelse ".");
+                const from = if (drive_rel) drive.? else if (absolute) top else (direff orelse ".");
                 // With -nocomplain a folder outside the root has no
                 // match, as a drive with no disk has none (winFCmd-17.1).
                 const base = (try fsroot.normal(it, from)) orelse if (nocomplain) continue else return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
@@ -1799,9 +1843,15 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
             if (slash) {
                 // Only folders, for a pattern with a wildcard at its end.
-                const last_meta = hasMeta(pat[(std.mem.lastIndexOfScalar(u8, pat, '/') orelse 0)..]);
+                const last = if (std.mem.lastIndexOfScalar(u8, pat, '/')) |at| pat[at + 1 ..] else pat;
+                const last_meta = hasMeta(last);
+                // With a slash at its end, only a pattern that starts with a
+                // dot gives a hidden folder, also with -types hidden.
+                const dot_pat = startsWithDot(last);
                 var keep = first;
                 for (results.items[first..]) |r| {
+                    const tail = tailOf(r);
+                    if (!dot_pat and std.mem.startsWith(u8, tail, ".")) continue;
                     if (last_meta) {
                         const st = (try statInfo(it, r)) orelse continue;
                         if (!fsroot.isDir(st.mode)) continue;

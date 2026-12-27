@@ -210,7 +210,7 @@ fn copyOf(ip: *Interp, zc: *interp_mod.Command) *Builtin {
     nc.* = zc.*;
     nc.name = key;
     nc.traces = null;
-    it.commands.put(a, key, nc) catch panicText("out of memory");
+    it.putCommand(a, key, nc) catch panicText("out of memory");
     it.epoch += 1;
     const b = gpa.create(Builtin) catch panicText("out of memory");
     var full: [64]u8 = undefined;

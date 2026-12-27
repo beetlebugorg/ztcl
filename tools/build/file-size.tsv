@@ -8,9 +8,9 @@
 src/audio/cmd.zig	2226
 src/avr/enc_golden.zig	2607
 src/cext/chan.zig	2060
-src/chan.zig	3700
-src/cli/main.zig	2625
-src/clock.zig	2684
+src/chan.zig	3528
+src/cli/main.zig	2596
+src/clock.zig	2001
 src/cmds.zig	2730
 src/heap.zig	2136
 src/html/builder.zig	2611
@@ -27,7 +27,6 @@ src/microvm.zig	4477
 src/oo.zig	3675
 src/regex.zig	3461
 src/tensor/cmd.zig	3521
-src/typeset/cmd.zig	2060
 src/typeset/layout.zig	2747
 src/ucd_norm.zig	4191
 src/vm.zig	4498

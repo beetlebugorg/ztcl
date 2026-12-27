@@ -45,7 +45,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const tui = @import("../tui/screen.zig");
-const keys = @import("../shell/keys.zig");
+const keys = @import("../keys/decoder.zig");
 const localsock = @import("../localsock.zig");
 const observe = @import("../observe.zig");
 const Screen = tui.Screen;
@@ -1513,7 +1513,7 @@ pub fn run(gpa: std.mem.Allocator, address: []const u8, token: []const u8, o: Op
             const rest = takeMouse(p, kb[0..n]);
             if (rest.len != n) dirty = true;
             try dec.feed(rest);
-            while (try dec.next(true)) |k| {
+            while (dec.next(true)) |k| {
                 p.key(k);
                 dirty = true;
             }

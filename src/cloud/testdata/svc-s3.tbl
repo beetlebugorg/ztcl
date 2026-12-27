@@ -1,0 +1,46 @@
+ztcl-cloud-table 1
+provider aws
+service s3 protocol=rest-xml version=2006-03-01 prefix=s3 sign=v4 signname=s3 target=- json=- xmlns=http://s3.amazonaws.com/doc/2006-03-01/
+op GetObject GET /{Bucket}/{Key+}?x-id%3DGetObject in=GetObjectRequest out=GetObjectOutput wrap=-
+op ListObjectsV2 GET /{Bucket}?list-type%3D2 in=ListObjectsV2Request out=ListObjectsV2Output wrap=-
+op PutBucketTagging PUT /{Bucket}?tagging in=PutBucketTaggingRequest out=- wrap=-
+op PutObject PUT /{Bucket}/{Key+}?x-id%3DPutObject in=PutObjectRequest out=PutObjectOutput wrap=-
+shape Blob blob
+shape GetObjectOutput structure payload=Body
+m Body Blob
+m ContentLength Long in=Content-Length out=Content-Length loc=header
+m ETag String loc=header
+shape GetObjectRequest structure
+m Bucket String loc=uri req
+m Key String loc=uri req
+shape ListObjectsV2Output structure
+m IsTruncated String
+m Contents ObjectList flat
+m NextContinuationToken String
+shape ListObjectsV2Request structure
+m Bucket String loc=uri req
+m Prefix String in=prefix out=prefix loc=querystring
+shape Long long
+shape Meta map String String
+shape Object structure
+m Key String
+m Size Long
+shape ObjectList list Object
+shape PutBucketTaggingRequest structure payload=Tagging
+m Bucket String loc=uri req
+m Tagging Tagging req
+shape PutObjectOutput structure
+m ETag String loc=header
+shape PutObjectRequest structure payload=Body
+m Bucket String loc=uri req
+m Key String loc=uri req
+m Body Blob
+m ContentType String in=Content-Type out=Content-Type loc=header
+m Metadata Meta in=x-amz-meta- out=x-amz-meta- loc=headers
+shape String string
+shape Tag structure
+m Key String
+m Value String
+shape TagSet list Tag m=Tag
+shape Tagging structure
+m TagSet TagSet req

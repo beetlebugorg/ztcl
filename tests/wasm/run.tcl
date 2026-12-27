@@ -32,6 +32,25 @@ proc put {path text} {
 }
 proc have {name} {expr {[auto_execok $name] ne ""}}
 
+# A module with no memory as the first one of the program: the guard pages
+# start at its first call. The program ends after 30 seconds, also when it
+# waits for itself.
+#   (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add)
+put first.tcl {package require ztcl::wasm
+set code [binary decode hex 0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b]
+puts [ztcl::wasm call [ztcl::wasm instantiate [ztcl::wasm new $code]] add 40 2]
+}
+set pid [exec $ztcl first.tcl > first.got 2> first.err &]
+for {set i 0} {$i < 300 && [file size first.got] == 0 && [file size first.err] == 0} {incr i} {after 100}
+if {[run::readBinary first.got] eq "42\n"} {
+    puts "ok   first call"
+} else {
+    puts [run::readBinary first.err]
+    puts "FAIL first call: a module with no memory gives no 42 in 30 seconds"
+    set fail 1
+    catch {exec kill -9 $pid}
+}
+
 must zig cc -target wasm32-wasi -O2 -s $here/hello.c -o hello.wasm
 must zig cc -target wasm32-wasi -O2 -s $here/files.c -o files.wasm
 must zig build-exe -target wasm32-wasi -OReleaseSmall $here/hello.zig -femit-bin=zhello.wasm

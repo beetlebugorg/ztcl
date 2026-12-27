@@ -19,6 +19,7 @@ check help core -limit 600 {
         init {usage: ztcl init ?--library? ?--tcl 8.6|9.0|9.1? ?--force? NAME|PATH}
         run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?}
         test {usage: ztcl test ?--allow LIST? ?FILE ...?}
+        serve {usage: ztcl serve ?--listen ADDR:PORT? ?--net POLICY? ?--allow LIST? ?--root DIR? ?--workers N?}
         build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...? ?--tensor-threads N?}
         compile {usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?}
         bench {usage: ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?}
@@ -142,7 +143,17 @@ check terminal-reset core {
         vwait done
         catch {close $t}
         set l {}
-        foreach n {before after} {set f [open $n]; lappend l [string trim [read $f]]; close $f}
+        # macOS adds PENDIN (0x20000000) to lflag when a terminal goes from
+        # raw to normal input. It is no setting of the user.
+        foreach n {before after} {
+            set f [open $n]
+            set s [string trim [read $f]]
+            close $f
+            if {[regexp -indices {lflag=([0-9a-f]+)} $s - at]} {
+                set s [string replace $s {*}$at [format %x [expr {"0x[string range $s {*}$at]" & ~0x20000000}]]]
+            }
+            lappend l $s
+        }
         puts "$done [expr {[lindex $l 0] ne {}}] [expr {[lindex $l 0] eq [lindex $l 1]}]"
     }
     foreach {what script words} {
@@ -480,7 +491,7 @@ check cli-table core {
     prog -dir $d $z init p
     set p $d/p
     set rows {}
-    foreach sub {avr bench bug build c64 code compile debug doc env firmware init lsp nes run runtime sdk test top version} {
+    foreach sub {avr bench bug build c64 code compile debug doc env firmware init lsp nes run runtime sdk serve test top version vet} {
         lappend rows [list $d [list $sub --help] 0 "*ztcl $sub*"]
         lappend rows [list $d [list help $sub] 0 "*ztcl $sub*"]
     }
@@ -489,6 +500,8 @@ check cli-table core {
     lappend rows [list $d {doc set} 0 {set VARNAME*}]
     lappend rows [list $d {doc ztcl::json} 0 {ztcl::json *}]
     lappend rows [list $d {doc nosuch} * {ztcl doc: no entry for nosuch.*}]
+    lappend rows [list $d {doc --offline set} 0 {set VARNAME*}]
+    lappend rows [list $d {doc --nosuch} 64 {ztcl doc: unknown option "--nosuch"}]
     lappend rows [list $d {version} 0 {ztcl *}]
     lappend rows [list $d {env} 0 *]
     lappend rows [list $p {run} 0 {hello, world}]
@@ -557,6 +570,17 @@ check cli-table core {
         set ok [expr {[dict get $r code] == $code && [string match $pattern $text]}]
         want "the hint of [lrange $words 1 end] [file tail [lindex $words 0]]" [expr {$ok ? "ok" : "code [dict get $r code]: $text"}] ok
     }
+    # ztcl doc in a script with no doc pack: no request to the release (a
+    # port with no server), the short text, and the commands that get the
+    # pages (ztcl#568). With consent, the failure says what to do.
+    set none [list -env [list HOME $d/none XDG_CACHE_HOME $d/none LOCALAPPDATA $d/none ZTCL_RUNTIME_URL http://127.0.0.1:1 ZTCL_RUNTIME_DOWNLOAD ""]]
+    set r [prog {*}$none $z doc lsort]
+    want "ztcl doc in a script, status" [dict get $r code] 0
+    match "ztcl doc in a script prints the short text" [dict get $r out] "lsort \\?OPTION*-dictionary*"
+    match "ztcl doc in a script names the commands" [dict get $r err] {*this is the short text. For the full page, run `ztcl runtime install docs` one time, or give --yes.*}
+    want "ztcl doc in a script does not try the network" [string match "*download failed*" [dict get $r err]] 0
+    set r [prog {*}$none $z doc --yes lsort]
+    match "ztcl doc --yes with no network" [dict get $r err] "*the download failed*ztcl runtime install docs*With no network here*"
     # Each subcommand of the usage has rows.
     foreach line [split [dict get [prog $z --help] out] \n] {
         if {[regexp {^(?:usage:|      ) ztcl ([a-z][a-z0-9-]*)} $line - sub] && $sub ni {help}} {

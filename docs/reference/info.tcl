@@ -24,10 +24,10 @@ command info {
     example {info patchlevel} 8.6.16 -tcl 8.6
     example {string is integer [info cmdc]} 1 -note {A unique prefix of a subcommand is the subcommand.}
     error {info} {wrong # args: should be "info subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {info bogus} {unknown or ambiguous subcommand "bogus": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 8.6
-    error {info bogus} {unknown or ambiguous subcommand "bogus": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 9.1
-    error {info c} {unknown or ambiguous subcommand "c": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 8.6
-    error {info c} {unknown or ambiguous subcommand "c": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 9.1
+    error {info bogus} {unknown or ambiguous subcommand "bogus": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP SUBCOMMAND bogus} -tcl 8.6
+    error {info bogus} {unknown or ambiguous subcommand "bogus": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
+    error {info c} {unknown or ambiguous subcommand "c": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP SUBCOMMAND c} -tcl 8.6
+    error {info c} {unknown or ambiguous subcommand "c": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP SUBCOMMAND c} -tcl 9.1
     release {Tcl 9.1 adds `info cmdtype`, `info constant`, and `info consts`, and the message of an unknown subcommand lists them.}
     difference {`info frame` has limits that Tcl does not have. The page of [`info frame`](cmd:info frame) lists them.}
     difference {The first word pair of `info errorstack` is INNER and the text of the failed command, where Tcl has the words of its bytecode instruction.}
@@ -244,8 +244,8 @@ command info {
         example {proc f {a {b 2} args} {}; info args f} {a b args}
         example {proc f {} {}; info args f} {}
         example {namespace eval ns {proc q {a} {}}; info args ns::q} a
-        error {info args nope} {"nope" isn't a procedure} NONE
-        error {info args set} {"set" isn't a procedure} NONE
+        error {info args nope} {"nope" isn't a procedure} {TCL LOOKUP PROCEDURE nope}
+        error {info args set} {"set" isn't a procedure} {TCL LOOKUP PROCEDURE set}
         error {info args} {wrong # args: should be "info args procname"} NONE
     }
 
@@ -260,7 +260,7 @@ command info {
             summary {The proc.}
         }
         example {proc f {a} {return $a}; info body f} {return $a}
-        error {info body nope} {"nope" isn't a procedure} NONE
+        error {info body nope} {"nope" isn't a procedure} {TCL LOOKUP PROCEDURE nope}
         error {info body} {wrong # args: should be "info body procname"} NONE
     }
 
@@ -285,7 +285,7 @@ command info {
         example {proc f {a {b 2}} {}; list [info default f b v] $v} {1 2}
         example {proc f {a {b 2}} {}; list [info default f a v] $v} {0 {}}
         error {proc f {a} {}; info default f zz v} {procedure "f" doesn't have an argument "zz"} NONE
-        error {info default set a v} {"set" isn't a procedure} NONE
+        error {info default set a v} {"set" isn't a procedure} {TCL LOOKUP PROCEDURE set}
         error {info default f} {wrong # args: should be "info default procname arg varname"} {TCL WRONGARGS}
     }
 
@@ -309,8 +309,8 @@ command info {
         example {proc f {} {info level}; proc g {} {f}; g} 2
         example {proc f {} {info level -1}; proc g {x} {f}; g 7} {g 7}
         example {proc f {} {info level 1}; proc g {x} {f}; g 7} {g 7}
-        error {info level 1} {bad level "1"} NONE
-        error {info level 0} {bad level "0"} NONE
+        error {info level 1} {bad level "1"} {TCL LOOKUP STACK_LEVEL 1}
+        error {info level 0} {bad level "0"} {TCL LOOKUP STACK_LEVEL 0}
         error {info level a} {expected integer but got "a"} {TCL VALUE NUMBER} -tcl 9.1
         error {info level a} {expected integer but got "a"} {TCL VALUE INTEGER} -tcl 8.6
         error {info level 1 2} {wrong # args: should be "info level ?number?"} {TCL WRONGARGS}

@@ -480,14 +480,15 @@ fn findSearch(it: *Interp, m: *interp.ArrayMap, name: []const u8, id: []const u8
         if (!std.mem.startsWith(u8, id, "s-")) break :blk false;
         const dash = std.mem.indexOfScalarPos(u8, id, 2, '-') orelse break :blk false;
         _ = std.fmt.parseInt(u32, id[2..dash], 10) catch break :blk false;
-        if (!eql(id[dash + 1 ..], name)) return it.failCode("TCL LOOKUP ARRAYSEARCH", "search identifier \"{s}\" isn't for variable \"{s}\"", .{ id, name });
+        // The code carries the id, as in tclsh: TCL LOOKUP ARRAYSEARCH ID.
+        if (!eql(id[dash + 1 ..], name)) return it.failWord("TCL LOOKUP ARRAYSEARCH", id, "search identifier \"{s}\" isn't for variable \"{s}\"", .{ id, name });
         break :blk true;
     };
-    if (!good) return it.failCode("TCL LOOKUP ARRAYSEARCH", "illegal search identifier \"{s}\"", .{id});
+    if (!good) return it.failWord("TCL LOOKUP ARRAYSEARCH", id, "illegal search identifier \"{s}\"", .{id});
     for (it.searches.items, 0..) |s, i| {
         if (s.map == m and eql(s.id, id) and s.count == m.count()) return i;
     }
-    return it.failCode("TCL LOOKUP ARRAYSEARCH", "couldn't find search \"{s}\"", .{id});
+    return it.failWord("TCL LOOKUP ARRAYSEARCH", id, "couldn't find search \"{s}\"", .{id});
 }
 
 /// array for {keyVar valueVar} arrayName body (Tcl 9.1): runs the body
@@ -678,7 +679,7 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .set => {
             if (argv.len != 4) return it.wrongArgs("array set arrayName list");
             const items = try it.list(argv[3]);
-            if (items.len % 2 != 0) return it.failCode("TCL WRONGARGS", "list must have an even number of elements", .{});
+            if (items.len % 2 != 0) return it.failCode("TCL ARGUMENT FORMAT", "list must have an even number of elements", .{});
             if (map == null) {
                 // Tcl says "access" in a proc and "set" in a namespace body.
                 // `cell` is a declared variable with no value, which a
@@ -774,7 +775,7 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 mode = try it.str(argv[3]);
                 pattern = argv[4];
                 if (!eql(mode, "-exact") and !eql(mode, "-glob") and !eql(mode, "-regexp")) {
-                    return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -exact, -glob, or -regexp", .{mode});
+                    return it.failWord("TCL LOOKUP INDEX option", mode, "bad option \"{s}\": must be -exact, -glob, or -regexp", .{mode});
                 }
             } else if (argv.len == 4) pattern = argv[3];
             var out: std.ArrayList(Value) = .empty;
@@ -882,6 +883,7 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             }
         },
         .statistics => {
+            if (argv.len != 3) return it.wrongArgs("array statistics arrayName");
             const m = map orelse return notArray(it, name);
             return .{ .str = try std.fmt.allocPrint(a, "{d} entries in table", .{m.count()}) };
         },

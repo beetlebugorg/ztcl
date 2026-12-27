@@ -1,0 +1,1 @@
+- `ztcl FILE` ends the script at a Ctrl-Z character, as `source` and tclsh do.

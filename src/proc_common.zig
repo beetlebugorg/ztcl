@@ -39,13 +39,13 @@ pub fn noTilde(it: *Interp, path: []const u8) Error!void {
 /// The descriptor of the channel `name` for a redirection, with the
 /// errors of Tcl. A channel to write gets its buffer flushed first.
 pub fn chanFd(it: *Interp, name: []const u8, write: bool) Error!i32 {
-    const c = chan.lookup(it, name) orelse return it.fail("can not find channel named \"{s}\"", .{name});
+    const c = chan.lookup(it, name) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
     if (write) {
-        if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{name});
+        if (!c.writable) return it.failCode("TCL OPERATION EXEC BADCHAN", "channel \"{s}\" wasn't opened for writing", .{name});
         try chan.flushChannel(it, c);
         return if (c.wfd >= 0) c.wfd else c.fd;
     }
-    if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{name});
+    if (!c.readable) return it.failCode("TCL OPERATION EXEC BADCHAN", "channel \"{s}\" wasn't opened for reading", .{name});
     return c.fd;
 }
 

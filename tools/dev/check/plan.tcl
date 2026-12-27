@@ -127,8 +127,7 @@ namespace eval dev::check {
     job size-cliffs    {full {linux fast install linux debug install}} {{Size cliffs}}
     job device-examples {wasi {linux debug install}} {{Device examples}}
     job wasm-engine    {wasm_engine {linux debug {install wasm-spec} linux web cext-stubs} full {linux fz wasm-fuzz}} {{wasm engine}}
-    job suite-full     {full {linux safe suite-runner linux debug install}} {{Tcl 8.6.16 suite, all files}}
-    job suite-9        {full {linux debug install linux safe suite-runner}} {{Tcl 9.1.0 suite}}
+    job suite-9        {full {linux debug install}} {{Tcl 9.1.0 suite}}
     job test-full      {full {}} {}
     job build-native-full {full {}} {}
 }

@@ -37,6 +37,25 @@ pub fn on(comptime name: []const u8) bool {
     return flags[i];
 }
 
+/// The dropped module of the package `name`, or null.
+pub fn strippedPackage(name: []const u8) ?[]const u8 {
+    if (comptime full) return null;
+    for (table.table, flags) |f, v| {
+        if (v or f.kind != .module) continue;
+        for (f.packages) |p| if (std.mem.eql(u8, p, name)) return f.name;
+    }
+    return null;
+}
+
+/// The error of `package require` of the package `name` of the dropped
+/// module `feature`.
+pub fn packageError(it: *interp.Interp, name: []const u8, feature: []const u8) interp.Error {
+    const a = it.alloc();
+    it.result = .{ .str = try std.fmt.allocPrint(a, "package \"{s}\" is not in this build: the build left out the feature {s} (rebuild with --keep {s})", .{ name, feature, feature }) };
+    it.err.code = try value.newList(a, &.{ .{ .str = "ZTCL" }, .{ .str = "STRIPPED" }, .{ .str = feature }, .{ .str = name } });
+    return error.TclError;
+}
+
 /// True when no feature is dropped.
 pub const full = blk: {
     for (flags) |f| if (!f) break :blk false;
@@ -61,7 +80,8 @@ pub fn strippedCommand(it: *const interp.Interp, name: []const u8) ?[]const u8 {
     if (flags[i]) return null;
     const f = table.table[i];
     if (f.kind == .capability) {
-        const bits = interp.Capability.parse(f.capability) orelse 0;
+        const own = interp.Capability.parse(f.capability) orelse 0;
+        const bits = if (f.embedded) own | @backingInt(interp.Capability.embedded) else own;
         if (it.capabilities & bits == 0) return null;
     }
     return f.name;

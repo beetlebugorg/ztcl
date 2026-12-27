@@ -182,6 +182,20 @@ fn unsetFail(it: *Interp, full: []const u8) Error {
         if (val) return it.failCode(lookup, "can't unset \"{s}\": variable isn't array", .{full});
     };
     if (local and idx == null) return it.failCode("TCL UNSET VARNAME", "can't unset \"{s}\": no such variable", .{full});
+    // A cell with no value is a variable that `variable` declared, or one
+    // that a link names: Tcl found it, so the unset gives TCL UNSET VARNAME
+    // and removes it (as in tclsh: `namespace eval n {variable v}; unset
+    // n::v`, where a later read is then a lookup). A cell that an `unset`
+    // left behind is not found: a lookup.
+    if (idx == null) if (try it.findVar(it.frame, name, false)) |cell| {
+        const full_q = try it.qualify(name);
+        if (it.declared.contains(full_q) or it.linked(cell)) {
+            _ = it.declared.swapRemove(name);
+            _ = it.declared.swapRemove(full_q);
+            try it.dropGlobal(name, cell);
+            return it.failCode("TCL UNSET VARNAME", "can't unset \"{s}\": no such variable", .{full});
+        }
+    };
     return it.failCode(lookup, "can't unset \"{s}\": no such variable", .{full});
 }
 
@@ -479,7 +493,8 @@ pub fn isBodyCommand(f: interp.NativeFn) bool {
     if (f == &cmdCatch or f == &cmdTry or f == &cmdEval or f == &cmdUplevel or f == &cmdApply or
         f == &cmdFor or f == &cmdWhile or f == &cmdForeach or f == &cmdLfilter or f == &cmdIf or f == &cmdSwitch or
         f == &@import("dict.zig").cmdDict or f == &more.cmdLsort or
-        f == &@import("child.zig").cmdInterp or f == &@import("child.zig").childCmd or
+        // The address of a command keeps its code in a build without it.
+        ((comptime features.on("interp")) and (f == &@import("child.zig").cmdInterp or f == &@import("child.zig").childCmd)) or
         f == &ns.cmdNamespace or ((comptime features.on("oo")) and f == &@import("oo.zig").objCmd)) return true;
     if ((comptime @import("sys.zig").channels) and f == &@import("chan.zig").cmdSource) return true;
     for (more_body) |m| if (m == f) return true;
@@ -680,12 +695,14 @@ fn loop(it: *Interp, argv: []const Value, cmd: ?*Cmd, mode: enum { each, map, fi
     var passes: usize = 0;
     for (0..n) |k| {
         names[k] = try it.list(argv[1 + 2 * k]);
-        lists[k] = try it.list(argv[2 + 2 * k]);
+        // Tcl reads the varlist of a pair before its list, so an empty
+        // varlist is an error even when the list does not parse.
         if (names[k].len == 0) return switch (mode) {
             .each => it.failCode("TCL OPERATION FOREACH NEEDVARS", "foreach varlist is empty", .{}),
             .map => it.failCode("TCL OPERATION LMAP NEEDVARS", "lmap varlist is empty", .{}),
             .filter => it.failCode("TCL OPERATION LFILTER NEEDVARS", "lfilter varlist is empty", .{}),
         };
+        lists[k] = try it.list(argv[2 + 2 * k]);
         passes = @max(passes, (lists[k].len + names[k].len - 1) / names[k].len);
     }
     const body = try it.scriptOf(argv, argv.len - 1, cmd);
@@ -803,7 +820,7 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const names9 = [_][]const u8{ "-exact", "-glob", "-indexvar", "-integer", "-matchvar", "-nocase", "-regexp" };
         const names: []const []const u8 = if (t9) &names9 else &names8;
         for (names) |n| {
-            if (s.len > 1 and std.mem.startsWith(u8, n, s)) {
+            if (s.len > 0 and std.mem.startsWith(u8, n, s)) {
                 opt = n;
                 hits += 1;
             }
@@ -1152,7 +1169,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // put a new command in its place, which stays.
         if (it.commands.get(old)) |now| {
             if (now != c) return Value.empty;
-        } else try it.commands.put(it.alloc(), old, c);
+        } else try it.putCommand(it.alloc(), old, c);
     };
     const kv = it.commands.fetchRemove(old) orelse
         return noRename(it, argv);
@@ -1176,18 +1193,18 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (!it.ens_made and @import("builtinens.zig").wanted(it, new)) try @import("builtinens.zig").make(it);
     if (it.commands.contains(new)) {
-        try it.commands.put(it.alloc(), kv.key, kv.value);
+        try it.putCommand(it.alloc(), kv.key, kv.value);
         return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new_given});
     }
     // An alias must not get a name that makes it call itself.
     if (comptime @import("features.zig").on("interp")) {
         @import("child.zig").checkRename(it, kv.value, new_given) catch |e| {
-            try it.commands.put(it.alloc(), kv.key, kv.value);
+            try it.putCommand(it.alloc(), kv.key, kv.value);
             return e;
         };
     }
     const new_key = try it.alloc().dupe(u8, new);
-    try it.commands.put(it.alloc(), new_key, kv.value);
+    try it.putCommand(it.alloc(), new_key, kv.value);
     // An import shares the command of its origin: a rename of the import
     // changes neither the name nor the namespace of the origin.
     const origin = eql(kv.value.name, old);
@@ -1196,7 +1213,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // The rename traces run while the command has both names, as in
         // Tcl. A trace can delete or rename the command, and the rename
         // then has nothing left to do.
-        try it.commands.put(it.alloc(), kv.key, kv.value);
+        try it.putCommand(it.alloc(), kv.key, kv.value);
         try trace.commandEvent(it, kv.value, old, new, 1);
         const still_old = it.commands.get(kv.key) == kv.value;
         if (still_old) _ = it.commands.remove(kv.key);
@@ -1330,7 +1347,9 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (l.len % 2 != 0) return it.failCode("TCL RESULT ODDSIZEDLIST_ERRORSTACK", "forbidden odd-sized list for -errorstack: \"{s}\"", .{try it.str(v)});
     }
     if (code_v) |v| code = try codeOf(it, v);
-    it.result = if (i < argv.len) argv[i] else Value.empty;
+    // The options come in pairs, so with an even count of words the last
+    // one is the result, also when it looks like an option.
+    it.result = if (argv.len % 2 == 0) argv[argv.len - 1] else Value.empty;
     if (code == .@"error") {
         it.err.code = ecode orelse .{ .str = "NONE" };
         if (einfo) |info| try startInfo(it, info);
@@ -1683,56 +1702,56 @@ fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 /// `try body ?on code vars script ...? ?trap pattern vars script ...?
 /// ?finally script?`
 /// The checks of the words of `try` before its body runs. It returns
-/// whether a handler catches an error, or null when the words are
-/// wrong and the error is set. It is not inline: a deep nest of `try`
+/// whether a handler catches an error, where the handler groups end,
+/// and the index of the finally script, or sets the error. Tcl reads
+/// the clauses one after the other, so a word that is not `on`, `trap`,
+/// or `finally` is a bad handler type, and a `finally` that is not the
+/// last clause is an error. It is not inline: a deep nest of `try`
 /// keeps only the small frame of `cmdTry` on the native stack.
-noinline fn tryCheck(it: *Interp, argv: []const Value, end: usize) Error!bool {
-    const usage = "try body ?handler ...? ?finally script?";
-    if ((end - 2) % 4 != 0) {
-        if (end == argv.len - 0 and (end - 2) % 4 == 1 and eql(try it.str(argv[end - 1]), "finally"))
-            return it.fail("wrong # args to finally clause: must be \"... finally script\"", .{});
-        // The first clause with too few words names the error.
-        var k: usize = 2;
-        while (k + 4 <= end) k += 4;
-        if (k < end) {
-            const kind = try it.str(argv[k]);
-            if (eql(kind, "on")) return it.fail("wrong # args to on clause: must be \"... on code variableList script\"", .{});
-            if (eql(kind, "trap")) return it.fail("wrong # args to trap clause: must be \"... trap pattern variableList script\"", .{});
-        }
-        return it.wrongArgs(usage);
-    }
-    // Check the handlers before the body runs. A `trap` or an `on
-    // error` handler catches an error, for the debugger.
+const TryParse = struct { catches: bool, end: usize, finally: ?usize };
+noinline fn tryCheck(it: *Interp, argv: []const Value) Error!TryParse {
     var catches = false;
+    var finally: ?usize = null;
     var h: usize = 2;
-    while (h < end) : (h += 4) {
+    while (h < argv.len) {
         const kind = try it.str(argv[h]);
-        if (eql(kind, "on")) {
-            catches = catches or (try tryCode(it, argv[h + 1])) == 1;
-        } else if (eql(kind, "trap")) {
-            catches = true;
-            _ = it.list(argv[h + 1]) catch return it.fail("bad prefix '{s}': must be a list", .{try it.str(argv[h + 1])});
-        } else return it.fail("bad handler \"{s}\": must be finally, on, or trap", .{kind});
-        if ((try it.list(argv[h + 2])).len > 2 and !it.tcl9()) return it.fail("wrong # args to {s} clause: must be \"... {s} {s} variableList script\"", .{ kind, kind, if (eql(kind, "on")) "code" else "pattern" });
+        if (eql(kind, "finally")) {
+            if (h + 1 >= argv.len) return it.failCode("TCL OPERATION TRY FINALLY ARGUMENT", "wrong # args to finally clause: must be \"... finally script\"", .{});
+            if (h + 2 != argv.len) return it.failCode("TCL OPERATION TRY FINALLY NONTERMINAL", "finally clause must be last", .{});
+            finally = h + 1;
+            h += 2;
+        } else if (eql(kind, "on") or eql(kind, "trap")) {
+            if (h + 4 > argv.len) {
+                if (eql(kind, "on")) return it.failCode("TCL OPERATION TRY ON ARGUMENT", "wrong # args to on clause: must be \"... on code variableList script\"", .{});
+                return it.failCode("TCL OPERATION TRY TRAP ARGUMENT", "wrong # args to trap clause: must be \"... trap pattern variableList script\"", .{});
+            }
+            // Check the handlers before the body runs. A `trap` or an
+            // `on error` handler catches an error, for the debugger.
+            if (eql(kind, "on")) {
+                catches = catches or (try tryCode(it, argv[h + 1])) == 1;
+            } else {
+                catches = true;
+                _ = it.list(argv[h + 1]) catch return it.fail("bad prefix '{s}': must be a list", .{try it.str(argv[h + 1])});
+            }
+            h += 4;
+        } else {
+            return it.failWord("TCL LOOKUP INDEX {handler type}", kind, "{s} handler type \"{s}\": must be finally, on, or trap", .{ if (kind.len == 0) "ambiguous" else "bad", kind });
+        }
     }
+    const end = if (finally) |f| f - 1 else argv.len;
     if (end > 2 and eql(try it.str(argv[end - 1]), "-")) return it.fail("last non-finally clause must not have a body of \"-\"", .{});
-    return catches;
+    return .{ .catches = catches, .end = end, .finally = finally };
 }
 
 fn cmdTry(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("try body ?handler ...? ?finally script?");
-    var finally: ?usize = null;
-    var end = argv.len;
-    if (argv.len >= 4 and eql(try it.str(argv[argv.len - 2]), "finally")) {
-        finally = argv.len - 1;
-        end = argv.len - 2;
-    }
-    const catches = try tryCheck(it, argv, end);
+    const p = try tryCheck(it, argv);
+    const catches = p.catches;
     const counted = catches and enterCatch(it);
     // A body that is not a literal word adds the `try` command.
     const first = runCaughtBody(it, it.scriptOf(argv, 1, cmd), argv, if (literalWord(cmd, 1)) null else cmd);
     leaveCatch(it, counted);
-    return tryFinish(it, argv, cmd, try first, end, finally);
+    return tryFinish(it, argv, cmd, try first, p.end, p.finally);
 }
 
 /// The handlers and the finally script of `try`, after its body.
@@ -2252,7 +2271,7 @@ fn infoCmdtype(it: *Interp, argv: []const Value, word: []const u8) Error!?Value 
     const child = @import("child.zig");
     const kind: []const u8 = if (f == &child.aliasCall)
         "alias"
-    else if (f == &child.childCmd)
+    else if ((comptime features.on("interp")) and f == &child.childCmd)
         "interp"
     else if (f == &ns.ensembleCall)
         "ensemble"
@@ -2364,7 +2383,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return infonames.commands(it, pattern, which == .procs);
     } else if (which == .default) {
         if (argv.len != 5) return it.wrongArgs("info default procname arg varname");
-        const p = trace.procNamed(it, pattern.?) orelse return it.fail("\"{s}\" isn't a procedure", .{pattern.?});
+        const p = trace.procNamed(it, pattern.?) orelse return it.failWord("TCL LOOKUP PROCEDURE", pattern.?, "\"{s}\" isn't a procedure", .{pattern.?});
         const want = try it.str(argv[3]);
         for (p.params) |prm| {
             if (!eql(prm.name, want)) continue;
@@ -2379,13 +2398,13 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return it.fail("procedure \"{s}\" doesn't have an argument \"{s}\"", .{ pattern.?, want });
     } else if (which == .object) {
         if (comptime !features.on("oo")) return features.fail(it, "oo", "info object");
-        return @import("oo.zig").infoObject(it, argv);
+        return @import("ooinfo.zig").infoObject(it, argv);
     } else if (which == .class) {
         if (comptime !features.on("oo")) return features.fail(it, "oo", "info class");
-        return @import("oo.zig").infoClass(it, argv);
+        return @import("ooinfo.zig").infoClass(it, argv);
     } else if (which == .args or which == .body) {
         if (argv.len != 3) return it.fail("wrong # args: should be \"info {s} procname\"", .{sub});
-        const p = trace.procNamed(it, pattern.?) orelse return it.fail("\"{s}\" isn't a procedure", .{pattern.?});
+        const p = trace.procNamed(it, pattern.?) orelse return it.failWord("TCL LOOKUP PROCEDURE", pattern.?, "\"{s}\" isn't a procedure", .{pattern.?});
         if (which == .body) return p.body;
         var out: std.ArrayList(Value) = .empty;
         for (p.params) |prm| try out.append(a, .{ .str = prm.name });
@@ -2396,7 +2415,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (argv.len == 2) return .{ .int = it.frame.level };
         const n = try it.int86(argv[2]);
         const target: i64 = if (n <= 0) @as(i64, it.frame.level) + n else n;
-        if (target <= 0 or target > it.frame.level) return it.fail("bad level \"{s}\"", .{pattern.?});
+        if (target <= 0 or target > it.frame.level) return it.failWord("TCL LOOKUP STACK_LEVEL", pattern.?, "bad level \"{s}\"", .{pattern.?});
         var f = it.frame;
         while (f.level > target) f = f.parent.?;
         if (comptime features.on("oo")) if (try @import("oo.zig").levelWords(it, f)) |words| return value.newList(a, words);
@@ -2442,8 +2461,8 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (it.file_guard and it.tcl9()) return it.fail("not allowed to invoke subcommand nameofexecutable of info", .{});
         return .{ .str = it.exe_name };
     }
-    if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
-    return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", .{word});
+    if (it.tcl9()) return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
+    return it.failWord("TCL LOOKUP SUBCOMMAND", word, "unknown or ambiguous subcommand \"{s}\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", .{word});
 }
 
 pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -2472,6 +2491,11 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (comptime @import("sys.zig").channels) {
         // A `ztcl` program that acts as `tclsh` has real standard channels.
         if (it.chans.table.count() > 0) {
+            if (aboveOf(it)) |ab| if (it.chans.table.contains(std_name)) {
+                const s = try it.str(args[0]);
+                const text = if (newline) try std.mem.concat(it.alloc(), u8, &.{ s, "\n" }) else s;
+                if (ab.write(ab.ctx, text, eql(std_name, "stderr"))) return Value.empty;
+            };
             if (try @import("chan.zig").putsValue(it, std_name, args[0], newline)) return Value.empty;
         }
         // A standard channel that the script closed is gone (interp-15.1).
@@ -2483,6 +2507,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // the line and its newline together.
         const s = try it.str(args[0]);
         const text = if (newline) try std.mem.concat(it.alloc(), u8, &.{ s, "\n" }) else s;
+        if (aboveOf(it)) |ab| if (ab.write(ab.ctx, text, eql(std_name, "stderr"))) return Value.empty;
         if (eql(std_name, "stderr")) if (out.err) |f| {
             f(out.err_ctx, text);
             return Value.empty;
@@ -2490,6 +2515,15 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         out.write(out.ctx, text);
     }
     return Value.empty;
+}
+
+/// The input line of `ztcl::lineedit` of `it`, or of an interpreter above.
+pub fn aboveOf(it: *const Interp) ?interp.Above {
+    var up: ?*const Interp = it;
+    while (up) |u| : (up = u.parent) {
+        if (u.above) |ab| return ab;
+    }
+    return null;
 }
 
 fn cmdNoise3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

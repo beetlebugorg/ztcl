@@ -57,6 +57,7 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 | `keychain` | `ztcl::mac::keychain`, for the services of a list only. | Off |
 | `defaults` | `ztcl::mac::defaults`, for the domains of a list only. | Off |
 | `notify` | `ztcl::notify`: a notification of the system. | Off |
+| `service` | `ztcl::service`: messages to the service manager of the process, on the socket of `NOTIFY_SOCKET` only. | Off |
 | `device` | `ztcl::device`: the vibration, the haptics, the battery, and the network state of a phone, from the host of the embedder. | Off |
 | `location` | `ztcl::location`: the position of a phone, from the host of the embedder. The user's permission of the OS comes first. | Off |
 | `sensors` | `ztcl::motion`: the accelerometer, the gyroscope, the rotation, and the heading of a phone, from the host of the embedder. | Off |
@@ -91,6 +92,7 @@ These unit tests prove that the commands are absent by default:
 | The memory limit | The heap of an interpreter and its children. The heap never goes above twice the limit. | No limit in the library. 2 GiB in the `ztcl` program. `ztcl`: `--mem BYTES`. Zig: `Interp.mem_limit`. |
 | Nesting | 600 levels of calls and 2,000 levels of nested scripts. | Zig: `Interp.max_depth` and `Interp.max_nest`. |
 | The native stack | 5 MiB of native stack for nested scripts, so that a deep script stops with an error before the stack ends. | Zig: `Interp.max_native`. |
+| The channel limit | The open descriptors of a child interpreter and its own children together. Without it, one child can take each descriptor of the process. | 64 for a safe child, and no limit for another child or the root. [`interp limit PATH channels`](docs/limits.md). |
 | Threads | 8 threads, 256 MiB for each thread, and 1 GiB for the group. | [Threads](docs/threads.md#the-capability-and-the-limits) |
 
 [Limits and capabilities](docs/limits.md) defines a compute unit. [The CPU time of a compute unit](#the-cpu-time-of-a-compute-unit) gives the bound on the work of one compute unit.

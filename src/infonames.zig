@@ -92,8 +92,10 @@ pub fn vars(it: *Interp, pattern: ?[]const u8) Error!Value {
         if (std.mem.startsWith(u8, p, "::")) {
             space = std.mem.trim(u8, q, ":");
         } else if (it.ns.len > 0) {
+            // A relative qualifier names a namespace of the current one:
+            // "a::*" inside "::b" is "::b::a::*", and finds nothing when
+            // ::b::a does not exist, as in tclsh.
             space = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ it.ns, q });
-            if (!it.spaces.names.contains(space)) space = q;
         } else space = q;
         // From outside, no name finds a variable of an ended namespace.
         const inside = !std.mem.startsWith(u8, p, "::") and it.ns.len > 0;
@@ -255,12 +257,33 @@ pub fn children(it: *Interp, space: []const u8, given: ?[]const u8) Error!Value 
         break :one one[0..1];
     } else it.spaces.names.keys();
     try chargeEntries(it, keys.len);
+    // The order of creation. A fast delete moves the last entry of the
+    // table (`ns.fastDelete`), so the table alone does not give the order.
+    var orders: std.ArrayList(u63) = .empty;
+    var sorted = true;
     for (keys) |k| {
         if (!eql(ns.qualifiers(k), space)) continue;
         if (space.len == 0 and std.mem.indexOf(u8, k, "::") != null) continue;
         const shown = try ns.display(it, k);
         if (pat) |p| if (!try globSteps(it, p, shown.str, false)) continue;
+        const order = it.spaces.names.get(k).?.mark.order;
+        if (orders.items.len > 0 and orders.items[orders.items.len - 1] > order) sorted = false;
+        try orders.append(a, order);
         try out.append(a, shown);
+    }
+    if (!sorted) {
+        const Both = struct {
+            orders: []u63,
+            out: []Value,
+            pub fn lessThan(b: @This(), i: usize, j: usize) bool {
+                return b.orders[i] < b.orders[j];
+            }
+            pub fn swap(b: @This(), i: usize, j: usize) void {
+                std.mem.swap(u63, &b.orders[i], &b.orders[j]);
+                std.mem.swap(Value, &b.out[i], &b.out[j]);
+            }
+        };
+        std.sort.pdqContext(0, out.items.len, Both{ .orders = orders.items, .out = out.items });
     }
     return value.wrapList(a, out.items);
 }
@@ -312,4 +335,21 @@ test "a relative pattern looks in the current namespace only, as in tclsh" {
         try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
     };
     try std.testing.expectEqualStrings("::b::g", try it.str(try it.eval("info commands b::g")));
+}
+
+test "info vars with a relative qualified pattern uses the current namespace" {
+    const tcl = @import("ztcl.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("namespace eval ::a {variable v 1}; namespace eval ::b {variable v 1}");
+    // Outside ::b, "a::*" names ::a.
+    try std.testing.expectEqualStrings("::a::v", try it.str(try it.eval("info vars a::*")));
+    // Inside ::b, "a::*" names ::b::a, which exists but has no variable.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("namespace eval ::b {info vars a::*}")));
+    // A variable of the global ::a is never reached from inside ::b.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("namespace eval ::b {info vars ::a::missing*}")));
+    // Once ::b::a exists, that is what "a::*" names inside ::b.
+    _ = try it.eval("namespace eval ::b::a {variable w 2}");
+    try std.testing.expectEqualStrings("::b::a::w", try it.str(try it.eval("namespace eval ::b {info vars a::*}")));
 }

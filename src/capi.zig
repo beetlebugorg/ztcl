@@ -262,7 +262,7 @@ pub const core = struct {
         const c = try a.create(ztcl.interp.Command);
         c.* = .{ .name = owned, .impl = .{ .native = hostCall }, .ctx = hc, .on_delete = hostGone };
         if (h.it.commands.fetchRemove(owned)) |old| if (old.value.on_delete) |od| od(&h.it, old.value);
-        try h.it.commands.put(a, owned, c);
+        try h.it.putCommand(a, owned, c);
         h.it.epoch += 1;
     }
 
@@ -303,10 +303,18 @@ fn sleepMicros(_: ?*anyopaque, micros: i64) void {
 /// A copy of the environment of the process, as the `ztcl` program gives
 /// it to `exec` and to the array `env`.
 fn copyEnv(a: std.mem.Allocator) ![][:0]u8 {
-    if (@import("builtin").os.tag == .windows) {
+    return copyEnvOf(a, if (on_windows) .{ .ptr = std.os.windows.peb().ProcessParameters.Environment } else std.c.environ);
+}
+
+const on_windows = @import("builtin").os.tag == .windows;
+const EnvBlock = if (on_windows) std.process.Environ.WindowsBlock.View else @TypeOf(std.c.environ);
+
+/// A copy of the environment `from`.
+fn copyEnvOf(a: std.mem.Allocator, from: EnvBlock) ![][:0]u8 {
+    if (on_windows) {
         var map = std.process.Environ.Map.init(a);
         defer map.deinit();
-        try map.putWindowsBlock(.{ .ptr = std.os.windows.peb().ProcessParameters.Environment });
+        try map.putWindowsBlock(from);
         const out = try a.alloc([:0]u8, map.count());
         var done: usize = 0;
         errdefer {
@@ -318,14 +326,14 @@ fn copyEnv(a: std.mem.Allocator) ![][:0]u8 {
         return out;
     }
     var n: usize = 0;
-    while (std.c.environ[n] != null) n += 1;
+    while (from[n] != null) n += 1;
     const out = try a.alloc([:0]u8, n);
     var done: usize = 0;
     errdefer {
         for (out[0..done]) |e| a.free(e);
         a.free(out);
     }
-    while (done < n) : (done += 1) out[done] = try a.dupeSentinel(u8, std.mem.span(std.c.environ[done].?), 0);
+    while (done < n) : (done += 1) out[done] = try a.dupeSentinel(u8, std.mem.span(from[done].?), 0);
     return out;
 }
 
@@ -815,9 +823,27 @@ test "capi: dump gives one line for each export" {
 
 test "capi: a failed allocation of the environment frees the copy (ztcl#2597)" {
     const Copy = struct {
-        fn run(a: std.mem.Allocator) !void {
-            freeEnv(a, try copyEnv(a));
+        fn run(a: std.mem.Allocator, from: EnvBlock) !void {
+            const env = try copyEnvOf(a, from);
+            defer freeEnv(a, env);
+            try std.testing.expectEqual(@as(usize, 3), env.len);
+            try std.testing.expectEqualStrings("HOME=/a folder", env[0]);
+            try std.testing.expectEqualStrings("EMPTY=", env[1]);
+            try std.testing.expectEqualStrings("LONG=" ++ long, env[2]);
         }
+        const long = &@as([640:0]u8, @splat('x'));
     };
-    try std.testing.checkAllAllocationFailures(std.testing.allocator, Copy.run, .{});
+    // The check needs the same count of allocations in each run, so the
+    // environment is a fixed one: the one of the process can change.
+    const words = [_][:0]const u8{ "HOME=/a folder", "EMPTY=", "LONG=" ++ Copy.long };
+    if (on_windows) {
+        const block = comptime b: {
+            @setEvalBranchQuota(20_000);
+            break :b std.unicode.utf8ToUtf16LeStringLiteral(words[0] ++ "\x00" ++ words[1] ++ "\x00" ++ words[2] ++ "\x00");
+        };
+        try std.testing.checkAllAllocationFailures(std.testing.allocator, Copy.run, .{EnvBlock{ .ptr = block }});
+    } else {
+        var block = [_:null]?[*:0]u8{ @constCast(words[0].ptr), @constCast(words[1].ptr), @constCast(words[2].ptr) };
+        try std.testing.checkAllAllocationFailures(std.testing.allocator, Copy.run, .{@as(EnvBlock, &block)});
+    }
 }

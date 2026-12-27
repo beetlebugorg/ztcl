@@ -96,7 +96,7 @@ It has no output. With no change to `walk.zig`, `git status` shows no change.
 
 ## cloud-models.tcl and cloud-models/
 
-Reads the published API models of one service (`service-2.json`, `paginators-1.json`, and `waiters-2.json` of botocore) and writes the table of that service in the format of [docs/dev/cloud-table.md](../../docs/dev/cloud-table.md). `cloud-models/fixture/` has a small model of ec2 and its table, for `tests/cloud-models.tcl`.
+Reads the published API models of one service (`service-2.json`, `paginators-1.json`, and `waiters-2.json` of botocore) and writes the table of that service in the format of [docs/dev/cloud-table.md](../../docs/dev/cloud-table.md). `cloud-models/fixture/` has a small model of ec2 and its table, for `tests/cloud-models.tcl`. `cloud-models/SOURCES` lists the model files of the tables in `src/cloud/models/`, which `tools/fetch/fetch-cloud-models.tcl` downloads.
 
 ```sh
 zig-out/bin/ztcl --allow file,channels --tclsh tools/gen/cloud-models.tcl FOLDER SERVICE > OUT.tbl
