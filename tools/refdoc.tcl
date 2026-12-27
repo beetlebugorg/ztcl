@@ -761,7 +761,27 @@ proc refdoc::blocks {text} {
     set paras [split [string map [list "\n\n" "\x00"] [regsub -all {\n[ \t]*\n} [string trim $text] "\n\n"]] "\x00"]
     foreach para $paras {
         set lines [split [string trim $para] "\n"]
-        if {[string match "- *" [lindex $lines 0]]} {
+        if {[llength $lines] == 1 && [regexp {^(#{3,4}) (.+)$} [lindex $lines 0] -> marks title]} {
+            # A heading of a part of the description, with the anchor of
+            # the GitHub form: lower case, a space as -, no punctuation.
+            set id [string map {" " -} [regsub -all {[^a-z0-9 _-]} [string tolower [plain $title]] ""]]
+            set h [expr {[string length $marks] == 3 ? "h3" : "h4"}]
+            lappend out "<$h id=\"$id\">[inline $title]</$h>"
+        } elseif {[string match "|*|" [string trim [lindex $lines 0]]] && [llength $lines] >= 2
+                && [regexp {^\|[-:| ]+\|$} [string trim [lindex $lines 1]]]} {
+            # A table of GitHub Markdown: a head row, a rule, and rows.
+            set cells {}
+            foreach l $lines {
+                lappend cells [lmap c [split [string range [string trim $l] 1 end-1] |] { string trim $c }]
+            }
+            set head {}
+            foreach c [lindex $cells 0] { append head "<th>[inline $c]</th>" }
+            set rows {}
+            foreach r [lrange $cells 2 end] {
+                append rows "<tr>[join [lmap c $r { string cat <td> [inline $c] </td> }] {}]</tr>"
+            }
+            lappend out "<div class=\"table\"><table><thead><tr>$head</tr></thead><tbody>$rows</tbody></table></div>"
+        } elseif {[string match "- *" [lindex $lines 0]]} {
             set items {}
             set cur {}
             foreach l $lines {
