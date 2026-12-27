@@ -601,6 +601,9 @@ const ObjArgs = struct {
     pub fn gotText(s: ObjArgs, k: usize) Fail![]const u8 {
         return std.fmt.allocPrint(s.a, "\"{s}\"", .{obj.text(s.objv[k])});
     }
+    pub fn gotTextNumber(s: ObjArgs, k: usize) Fail![]const u8 {
+        return std.fmt.allocPrint(s.a, "\"{s}\"", .{obj.text(s.objv[k])});
+    }
     /// A width or a precision: an int of C in Tcl 8.6, and 64 bits in
     /// Tcl 9.
     pub fn int(s: ObjArgs, k: usize) Fail!i64 {

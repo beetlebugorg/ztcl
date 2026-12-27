@@ -10,6 +10,11 @@
 # zig-out/bin/tclsh, a link to ztcl.
 
 top=$(cd "$(dirname "$0")" && pwd)
+# The fast loop must not run in the program that it builds.
+if [ "$1" = loop ] && command -v tclsh > /dev/null 2>&1; then
+    shift
+    exec tclsh "$top/tools/dev/loop/loop.tcl" "$@"
+fi
 ztcl=$top/zig-out/bin/ztcl
 if [ ! -x "$ztcl" ]; then
     for t in tclsh9.1 tclsh9.0 tclsh8.6 tclsh; do

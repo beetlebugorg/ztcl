@@ -85,6 +85,7 @@ pub inline fn takeFrame(it: *Interp, argv: []const Value) Error!*Frame {
     const f = it.free_frames orelse try it.newFrame();
     it.depth += 1;
     it.free_frames = f.next_free;
+    f.next_free = null;
     // The own entries stay in the buffer: a safe build fills the
     // items that `clearRetainingCapacity` drops. The index of the
     // last call goes, and a search makes it again.

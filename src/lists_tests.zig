@@ -319,3 +319,25 @@ test "a case pattern word of less than two items is one pattern as it is" {
     defer it.deinit();
     try std.testing.expectEqualStrings("ynnyny", try it.str(try it.eval(script)));
 }
+
+test "dict lappend with no value keeps the value of the key, as in tclsh 8.6.16" {
+    // tclsh reads the value as a list only when a value follows the key, so
+    // a value of spaces stays, and a value with a brace is no error.
+    try check(&.{
+        .{ "set D [list k \" \"]; dict lappend D k; list $D", "{k { }}" },
+        .{ "set D [list k \" a \"]; dict lappend D k; list $D", "{k { a }}" },
+        .{ "set D [list k \"\\{\"]; dict lappend D k; list $D", "{k \\{}" },
+        .{ "set D [list k \" \"]; dict lappend D k x; list $D", "{k x}" },
+    });
+}
+
+test "dict update unsets a variable whose key the dict has not, as in tclsh 8.6.16" {
+    // tclsh unsets varName for a key that the dict has not, so the body
+    // reads no value from before, and the key is not written back.
+    try check(&.{
+        .{ "set d {a 1}; set kv 99; dict update d b kv {}; list [info exists kv] $d", "0 {a 1}" },
+        .{ "set d {a 1}; set kv 99; dict update d b kv {set kv 5}; list $kv $d", "5 {a 1 b 5}" },
+        .{ "set d {a 1}; dict update d b kv {set kv 5}; list $kv $d", "5 {a 1 b 5}" },
+        .{ "set d {a 1}; set kv 9; dict update d a kv b kv2 {set kv 8}; list $kv [info exists kv2] $d", "8 0 {a 8}" },
+    });
+}

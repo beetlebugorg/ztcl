@@ -400,6 +400,24 @@ test "format: a NaN is an error of a float conversion (#2599)" {
     }
 }
 
+test "format: a message of a bad number cuts the value to 50 bytes in Tcl 8.6" {
+    const script =
+        \\set out {}
+        \\foreach v [list [string repeat a 60] [string repeat \u00e9 60] [string repeat \u4e2d 60]] {
+        \\    catch {format %d $v} m
+        \\    lappend out [string bytelength [string range $m 26 end-1]]
+        \\}
+        \\catch {binary format i [string repeat a 60]} m
+        \\lappend out [string bytelength [string range $m 26 end-1]]
+        \\join $out ,
+    ;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("50,50,48,50", try it.str(try it.eval(script)));
+}
+
 test "format: a %c, a width, and a precision outside 32 bits (#2599)" {
     const script =
         \\set r {}

@@ -277,6 +277,9 @@ fn cancelCmd(it: *Interp, args: []const Value) Error!Value {
     const target = if (i < args.len) try resolve(it, args[i]) else it;
     const text: ?[]const u8 = if (i + 1 < args.len) try it.str(args[i + 1]) else null;
     try target.cancelEval(unwind, text);
+    // Tcl delivers a cancel of the current interpreter at the command
+    // itself, so a `catch` around `interp cancel` sees it.
+    if (target == it) try it.cancelPoint();
     return Value.empty;
 }
 
@@ -327,7 +330,10 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
     child.is_safe = safe or it.is_safe;
     child.safe_strict = strict or it.safe_strict;
     // A safe interp has no standard channel: `interp share` gives one.
-    if (child.is_safe) stdClosed(child);
+    if (child.is_safe) {
+        stdClosed(child);
+        if (comptime @hasField(@TypeOf(child.chans), "limit")) child.chans.limit = @import("chanlimit.zig").default;
+    }
     child.mem_limit = it.mem_limit;
     // A child starts with the recursion limit of its parent, as in Tcl.
     child.max_depth = it.max_depth;
@@ -386,6 +392,7 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
     if (!child.is_safe) {
         // A child shares the jail of its parent through its own descriptor.
         if (comptime @import("fsroot.zig").files) {
+            if (comptime @hasField(@TypeOf(it.chans), "limit")) try @import("chanlimit.zig").roomForChild(it, it);
             try @import("fsroot.zig").shareRoot(it, child);
             child.fs.cwd = try child.alloc().dupe(u8, it.fs.cwd);
             child.fs.path = try child.alloc().dupe(u8, it.fs.path);
@@ -405,7 +412,7 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
             const ca = child.alloc();
             const c = try ca.create(interp.Command);
             c.* = .{ .name = n, .impl = pc.impl, .ctx = pc.ctx };
-            try child.commands.put(ca, n, c);
+            try child.putCommand(ca, n, c);
         }
     }
     // A safe child has the event loop of its parent. A timer reaches
@@ -495,7 +502,7 @@ fn install(it: *Interp, name: []const u8, key: []const u8, child: *Interp, caps:
     cmd.* = .{ .name = key, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
     if (std.mem.lastIndexOf(u8, key, "::")) |ix| _ = try it.internNs(key[0..ix]);
     const prev = it.commands.get(key);
-    try it.commands.put(a, key, cmd);
+    try it.putCommand(a, key, cmd);
     it.epoch += 1;
     try cmds.takeImports(it, key, prev, cmd);
     // A child with a heap of its own starts from its live bytes: the
@@ -611,6 +618,7 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64, listed: ?u64) Error!void
     const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);
     if (comptime @import("fsroot.zig").files) {
         if (bits & file_bits != 0 and parent.fs_ok()) {
+            if (comptime @hasField(@TypeOf(parent.chans), "limit")) try @import("chanlimit.zig").roomForChild(parent, parent);
             try @import("fsroot.zig").shareRoot(parent, child);
             child.fs.cwd = try a.dupe(u8, parent.fs.cwd);
             child.fs.path = try a.dupe(u8, parent.fs.path);
@@ -1168,6 +1176,8 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
     // The name of an alias counts from the global namespace, as in Tcl,
     // also when the command runs in another namespace.
     const name = try src.qualify(if (std.mem.startsWith(u8, src_name, "::")) src_name else try std.mem.concat(a, u8, &.{ "::", src_name }));
+    // `findAlias` finds the alias at its token only when both names agree.
+    if (!eql(std.mem.trimStart(u8, src_name, ":"), std.mem.trimStart(u8, name, ":"))) src.alias_moved = true;
     // A token that a renamed alias has already becomes the full name,
     // as in Tcl.
     const token = if (findAlias(src, src_name, name)) |_| try std.mem.concat(a, u8, &.{ "::", std.mem.trimStart(u8, name, ":") }) else try a.dupe(u8, src_name);
@@ -1196,7 +1206,7 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
     if (!try kept) return .{ .str = src_name };
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
-    try src.commands.put(a, name, cmd);
+    try src.putCommand(a, name, cmd);
     src.epoch += 1;
     try cmds.takeImports(src, name, prev, cmd);
     return .{ .str = try it.alloc().dupe(u8, src_name) };
@@ -1228,6 +1238,7 @@ fn checkLoop(it: *Interp, src: *Interp, name: []const u8, target: *Interp, first
 /// loop. Other commands pass.
 pub fn checkRename(it: *Interp, c: *const interp.Command, new_name: []const u8) Error!void {
     const al = aliasIn(c) orelse return;
+    it.alias_moved = true;
     if (al.words.len == 0) return;
     try checkLoop(it, it, new_name, al.target, try al.target.str(al.words[0]));
 }
@@ -1242,6 +1253,15 @@ fn aliasInfo(it: *Interp, src: *Interp, name: []const u8) Error!Value {
 /// of commands. `skip` is a key to leave out: the command that a new
 /// alias replaces.
 fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: []const u8, al: *Alias, hidden: bool } {
+    // An alias has its token as its name, until a rename, a hide, or an
+    // expose moves it. So one lookup finds it, and a walk of the table is
+    // for the moved ones only.
+    const plain = std.mem.trimStart(u8, token, ":");
+    const left_out = if (skip) |k| eql(plain, std.mem.trimStart(u8, k, ":")) else false;
+    if (!left_out) if (src.commands.get(plain)) |c| if (aliasIn(c)) |al| {
+        if (eql(al.token, token)) return .{ .key = src.commands.getKey(plain).?, .al = al, .hidden = false };
+    };
+    if (!src.alias_moved) return null;
     // A hidden alias is still an alias of the interpreter, as in Tcl.
     inline for ([_]bool{ false, true }) |in_hidden| {
         var iter = if (in_hidden) src.hidden.iterator() else src.commands.iterator();
@@ -1301,6 +1321,7 @@ fn aliasNames(it: *Interp, src: *Interp) Error!Value {
 pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.commands.fetchRemove(name) orelse return it.fail("unknown command \"{s}\"", .{name});
     try target.hidden.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
+    if (aliasIn(kv.value) != null) target.alias_moved = true;
     @import("builtinens.zig").noteHidden(target, kv.value, true);
     target.epoch += 1;
     return Value.empty;
@@ -1308,7 +1329,8 @@ pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) E
 
 pub fn exposeCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.hidden.fetchRemove(name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
-    try target.commands.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
+    if (aliasIn(kv.value) != null) target.alias_moved = true;
+    try target.putCommand(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
     // An exposed command of a capability gives the child that
     // capability, a subset of the capabilities of its parent.
     target.capabilities |= kv.value.needs;
@@ -1567,8 +1589,8 @@ pub fn childCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
         return makeAlias(it, c.it, name, it, argv[3..]);
     }
     if (try common(it, c.it, sub, argv[2..], try it.str(argv[0]), argv, site)) |v| return v;
-    if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, or set", .{sub});
-    return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, or recursionlimit", .{sub});
+    if (it.tcl9()) return it.failWord("TCL LOOKUP INDEX option", sub, "{s} option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, or set", .{ if (sub.len == 0) "ambiguous" else "bad", sub });
+    return it.failWord("TCL LOOKUP INDEX option", sub, "{s} option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, or recursionlimit", .{ if (sub.len == 0) "ambiguous" else "bad", sub });
 }
 
 pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
@@ -1590,8 +1612,17 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
-    if (hits != 1 and it.tcl9()) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{word}), "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, set, share, target, or transfer", .{ if (hits > 1) "ambiguous" else "bad", word });
-    if (hits != 1) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{word}), "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer", .{ if (hits > 1) "ambiguous" else "bad", word });
+    if (hits != 1) {
+        // An empty word is a prefix of each subcommand, so Tcl calls it
+        // ambiguous, not bad. The word is the last element of the error
+        // code, as a list element.
+        const kind = if (hits > 1 or word.len == 0) "ambiguous" else "bad";
+        var ec: std.ArrayList(u8) = .empty;
+        try ec.appendSlice(a, "TCL LOOKUP INDEX option ");
+        try value.appendElement(a, &ec, word, false);
+        if (it.tcl9()) return it.failCode(ec.items, "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, set, share, target, or transfer", .{ kind, word });
+        return it.failCode(ec.items, "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, share, target, or transfer", .{ kind, word });
+    }
     const args = argv[2..];
     if (eql(sub, "cancel")) return cancelCmd(it, args);
     if (eql(sub, "share") or eql(sub, "transfer")) {
@@ -1600,6 +1631,8 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             return it.wrongArgs("interp transfer srcPath channelId destPath");
         }
         const src = try resolve(it, args[0]);
+        // The channel comes before the second path, as in tclsh.
+        if (comptime @hasField(@TypeOf(it.chans), "std_closed")) try @import("chan.zig").needChan(it, src, try it.str(args[1]));
         const dst = try resolve(it, args[2]);
         return passChanCmd(it, src, dst, try it.str(args[1]), eql(sub, "transfer"));
     }
@@ -1667,11 +1700,11 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             if (parts.len == 0) return it.fail("cannot delete the current interpreter", .{});
             var parent = it;
             for (parts[0 .. parts.len - 1]) |w| {
-                const c = parent.children.get(try it.str(w)) orelse return it.fail("could not find interpreter \"{s}\"", .{try it.str(v)});
+                const c = parent.children.get(try it.str(w)) orelse return it.failWord("TCL LOOKUP INTERP", try it.str(v), "could not find interpreter \"{s}\"", .{try it.str(v)});
                 parent = c.it;
             }
             const name = try it.str(parts[parts.len - 1]);
-            if (!parent.children.contains(name)) return it.fail("could not find interpreter \"{s}\"", .{try it.str(v)});
+            if (!parent.children.contains(name)) return it.failWord("TCL LOOKUP INTERP", try it.str(v), "could not find interpreter \"{s}\"", .{try it.str(v)});
             // The delete scans the command table of each interpreter of
             // the tree for aliases.
             var root = it;
@@ -1692,7 +1725,10 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
         return .{ .int = 1 };
     }
     if (eql(sub, "children") or eql(sub, "slaves")) {
-        if (args.len > 1) return it.wrongArgs("interp children ?path?");
+        if (args.len > 1) {
+            if (eql(sub, "slaves")) return it.wrongArgs("interp slaves ?path?");
+            return it.wrongArgs("interp children ?path?");
+        }
         const t = if (args.len == 1) try resolve(it, args[0]) else it;
         var out: std.ArrayList(Value) = .empty;
         var iter = t.children.keyIterator();
@@ -1749,6 +1785,15 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if ((eql(sub, "aliases") or eql(sub, "issafe") or eql(sub, "hidden")) and args.len > 1) {
         return it.failCode("TCL WRONGARGS", "wrong # args: should be \"interp {s} ?path?\"", .{sub});
     }
+    // Tcl counts the words before it looks up the path, so a missing or
+    // an extra argument names the subcommand, not the path.
+    if (eql(sub, "eval") and args.len < 2) return it.wrongArgs("interp eval path arg ?arg ...?");
+    if (eql(sub, "bgerror") and args.len > 2) return it.wrongArgs("interp bgerror path ?cmdPrefix?");
+    if (eql(sub, "debug") and args.len > 3) return it.wrongArgs("interp debug path ?-frame ?bool??");
+    if (eql(sub, "expose") and (args.len == 1 or args.len > 3)) return it.wrongArgs("interp expose path hiddenCmdName ?cmdName?");
+    if (eql(sub, "hide") and (args.len == 1 or args.len > 3)) return it.wrongArgs("interp hide path cmdName ?hiddenCmdName?");
+    if (eql(sub, "limit") and args.len < 2) return it.wrongArgs("interp limit path limitType ?-option value ...?");
+    if (eql(sub, "invokehidden") and args.len < 2) return it.wrongArgs("interp invokehidden path ?-namespace ns? ?-global? ?--? cmd ?arg ..?");
     const t = try resolve(it, path);
     if (try common(it, t, sub, rest, null, argv, site)) |v| return v;
     return it.fail("interp {s} is not available", .{sub});
@@ -1813,6 +1858,7 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         // The error goes to `it`, which can be another interpreter than
         // the parent over the limit.
         if (@import("interplimit.zig").memOver(parent)) return it.failCode("TCL LIMIT MEMORY", "memory limit exceeded", .{});
+        if (comptime @hasField(@TypeOf(it.chans), "limit")) if (parent != it) try @import("chanlimit.zig").roomForChild(it, parent);
         return e;
     };
     const own = parent == it;

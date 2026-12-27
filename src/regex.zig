@@ -3261,7 +3261,7 @@ pub fn capValue(it: *Interp, m: *const Matcher, k: usize, indices: bool) Error!V
         if (!indices) return Value.empty;
         return value.newList(it.alloc(), &.{ .{ .int = -1 }, .{ .int = -1 } });
     }
-    if (!indices) return .{ .str = m.s[m.byteAt(lo.?)..m.byteAt(hi.?)] };
+    if (!indices) return @import("stringcmd.zig").partOf(it, m.s, m.s[m.byteAt(lo.?)..m.byteAt(hi.?)]);
     const shift: i64 = @intCast(m.shift);
     return value.newList(it.alloc(), &.{ .{ .int = @as(i64, @intCast(lo.?)) + shift }, .{ .int = @as(i64, @intCast(hi.?)) - 1 + shift } });
 }

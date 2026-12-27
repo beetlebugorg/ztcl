@@ -100,13 +100,16 @@ pub fn resolve(it: *Interp, c: *Cmd, argv: []const Value) Error!*Command {
 /// `c`, or null when the site has no valid entry for that exact name
 /// word. A native command uses it to find its own `Command`.
 /// The command that runs with the words ARGV: the hidden command of
-/// `interp invokehidden`, else the command of the name `argv[0]`.
+/// `interp invokehidden`, else the command of the full name of a
+/// coroutine, else the command of the name `argv[0]`.
 pub fn selfCommand(it: *Interp, argv: []const Value) Error!?*Command {
     if (it.hidden_call) |h| if (h.argv == argv.ptr) return h.cmd;
+    if (it.word_call) |d| if (d.argv == argv.ptr) return it.findCommand(d.name);
     return it.findCommand(try it.str(argv[0]));
 }
 
 pub fn siteCommand(it: *Interp, c: ?*Cmd, argv: []const Value) ?*Command {
+    if (it.word_call) |d| if (d.argv == argv.ptr) return it.findCommand(d.name);
     const s = c orelse return null;
     if (argv.len == 0 or argv[0] != .str) return null;
     const name = argv[0].str;
@@ -437,9 +440,11 @@ pub fn reviveNs(it: *Interp, name: []const u8, key: []const u8) Allocator.Error!
 }
 
 pub fn addNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
+    try it.spaces.index.early(it);
     const copy = try it.alloc().dupe(u8, name);
     const rec = try it.alloc().create(ns_mod.Namespace);
-    rec.* = .{ .name = copy, .parent = &it.spaces.global };
+    rec.* = .{ .name = copy, .parent = &it.spaces.global, .mark = .{ .order = it.spaces.made } };
+    it.spaces.made += 1;
     try it.spaces.names.put(it.alloc(), copy, rec);
     if (!it.making_obj_ns and !it.obj_ns_odd and Commands.isObjNs(copy)) {
         it.obj_ns_odd = true;
@@ -507,7 +512,7 @@ pub fn ownCommand(it: *Interp, c: *Command) Allocator.Error!*Command {
         if (e.value_ptr.* != c or !it.commands.isShared(e.key_ptr.*)) continue;
         const n = try it.alloc().create(Command);
         n.* = c.*;
-        try it.commands.put(it.alloc(), e.key_ptr.*, n);
+        try it.putCommand(it.alloc(), e.key_ptr.*, n);
         it.epoch +%= 1;
         return n;
     }

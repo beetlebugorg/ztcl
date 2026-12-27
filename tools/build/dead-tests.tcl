@@ -19,8 +19,11 @@
 # name has no name to compare, so it does not count.
 #
 # tools/build/dead-tests.tsv has the files with a reason to be in no
-# program of the step: another system, or an optional module. A row that
-# names no file with a test fails. It runs in tclsh 8.6 or later, and in
+# program of the step: another system, or an optional module. A reason that
+# names only systems and processors, such as `macOS`, `x86-64`, or `macOS,
+# Linux x86-64`, counts on each other host. On a host that it names, the
+# tests of the file must run, so a test that no system runs is still found.
+# A row that names no file with a test fails. It runs in tclsh 8.6 or later, and in
 # ztcl with --allow file,channels.
 # Exit status: 0, 1 for a test that never runs or a bad row, 2 for a wrong
 # use.
@@ -56,7 +59,30 @@ proc dead::tests {source} {
     return $out
 }
 
+# The names of this host in tools/build/dead-tests.tsv: the system and the
+# processor.
+proc dead::host {} {
+    global tcl_platform
+    set os [string map {Darwin macOS {Windows NT} Windows} $tcl_platform(os)]
+    list $os [string map {x86_64 x86-64 amd64 x86-64 aarch64 arm64} $tcl_platform(machine)]
+}
+
+# 1 when REASON excuses the tests of a file on the host HOST.
+proc dead::excuses {reason host} {
+    set here 0
+    foreach part [split $reason ,] {
+        set all 1
+        foreach w [split [string trim $part]] {
+            if {$w ni {Linux macOS Windows x86-64 arm64}} {return 1}
+            if {$w ni $host} {set all 0}
+        }
+        if {$all} {set here 1}
+    }
+    expr {!$here}
+}
+
 proc dead::main {argv} {
+    set host [host]
     set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
     if {[lindex $argv 0] eq "-root"} {
         set root [file normalize [lindex $argv 1]]
@@ -91,7 +117,7 @@ proc dead::main {argv} {
         if {$line eq "" || [string index $line 0] eq "#"} continue
         lassign [split $line \t] glob reason
         if {$reason eq ""} {puts "FAIL dead-tests.tsv: no reason for $glob"; incr bad}
-        lappend rows $glob
+        lappend rows $glob [excuses $reason $host]
         set used($glob) 0
     }
     foreach file [lsort [files $root src]] {
@@ -99,8 +125,8 @@ proc dead::main {argv} {
         if {![llength $tests]} continue
         incr total [llength $tests]
         set excused 0
-        foreach glob $rows {
-            if {[string match $glob $file]} {set excused 1; set used($glob) 1}
+        foreach {glob excuse} $rows {
+            if {[string match $glob $file]} {set excused [expr {$excused || $excuse}]; set used($glob) 1}
         }
         # The names of the programs whose folder has the file, by the last
         # part of each name after the path of the file.
@@ -124,7 +150,7 @@ proc dead::main {argv} {
             }
         }
     }
-    foreach glob $rows {
+    foreach {glob excuse} $rows {
         if {!$used($glob)} {puts "FAIL dead-tests.tsv: $glob matches no file with a test. Remove the row."; incr bad}
     }
     if {!$bad} {puts "ok   $ran of $total tests of src/ run in zig build test, and each other one has a reason"}

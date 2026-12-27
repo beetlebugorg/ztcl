@@ -90,9 +90,31 @@ fn validScopePart(s: []const u8) bool {
     return true;
 }
 
+/// The host of a service, such as `ec2.us-east-1.amazonaws.com`. Make each
+/// host name of a service here, also for ec2, sts, and each later service:
+/// a region goes in the name, and `@evil.example#` in a URL is another host.
+/// The regions of China have a domain of their own. The regions with `-iso`
+/// have others, which this function does not have.
+pub fn serviceHost(a: Allocator, prefix: []const u8, region: []const u8) error{ OutOfMemory, BadRegion }![]const u8 {
+    if (!validRegion(region) or std.mem.indexOf(u8, region, "-iso") != null) return error.BadRegion;
+    const end = if (std.mem.startsWith(u8, region, "cn-")) ".cn" else "";
+    return std.fmt.allocPrint(a, "{s}.{s}.amazonaws.com{s}", .{ prefix, region, end });
+}
+
+/// True for the characters of a region such as `us-east-1`. The signer and
+/// `serviceHost` use it.
+pub fn validRegion(region: []const u8) bool {
+    if (region.len == 0 or region.len > 63) return false;
+    for (region) |c| switch (c) {
+        'a'...'z', '0'...'9', '-' => {},
+        else => return false,
+    };
+    return region[0] != '-' and region[region.len - 1] != '-';
+}
+
 fn validScope(scope: Scope) Error!void {
     if (!validDate(scope.date_time)) return error.BadDate;
-    if (!validScopePart(scope.region) or !validScopePart(scope.service)) return error.BadScope;
+    if (!validRegion(scope.region) or !validScopePart(scope.service)) return error.BadScope;
 }
 
 fn validPayloadHash(hash: []const u8) bool {
@@ -102,7 +124,9 @@ fn validPayloadHash(hash: []const u8) bool {
     return true;
 }
 
-fn appendEncoded(out: *std.ArrayList(u8), a: Allocator, s: []const u8, keep_slash: bool) Error!void {
+/// Appends `s` with each byte that RFC 3986 does not call unreserved as
+/// `%XX`. `keep_slash` keeps each `/`.
+pub fn appendEncoded(out: *std.ArrayList(u8), a: Allocator, s: []const u8, keep_slash: bool) error{OutOfMemory}!void {
     for (s) |c| {
         if (isUnreserved(c) or (keep_slash and c == '/')) {
             try out.append(a, c);
@@ -929,6 +953,32 @@ test "9: error.BadScope" {
         try std.testing.expectError(error.BadScope, sign(a, errorRequest(), scope, creds_a));
         try std.testing.expectError(error.BadScope, stringToSign(a, scope, "canonical"));
     }
+}
+
+test "9: a region that is no part of a host name" {
+    for ([_][]const u8{
+        "", "@evil.example#", "x\r\nX-Evil: 1", "evil.example/", "us.east", "US-EAST-1", "us_east", "a:1", "a%2e", "-a", "a-", "\u{e9}",
+    }) |region| {
+        try std.testing.expect(!validRegion(region));
+        const scope: Scope = .{ .date_time = "20261203T120000Z", .region = region, .service = "s3" };
+        try std.testing.expectError(error.BadScope, stringToSign(std.testing.allocator, scope, "x"));
+    }
+    for ([_][]const u8{ "us-east-1", "ap-southeast-7", "us-gov-west-1" }) |region| try std.testing.expect(validRegion(region));
+}
+
+test "the host of a service" {
+    const a = std.testing.allocator;
+    for ([_][3][]const u8{
+        .{ "ec2", "us-east-1", "ec2.us-east-1.amazonaws.com" },
+        .{ "sts", "us-gov-west-1", "sts.us-gov-west-1.amazonaws.com" },
+        .{ "bkt.s3", "cn-north-1", "bkt.s3.cn-north-1.amazonaws.com.cn" },
+    }) |c| {
+        const host = try serviceHost(a, c[0], c[1]);
+        defer a.free(host);
+        try std.testing.expectEqualStrings(c[2], host);
+    }
+    for ([_][]const u8{ "@evil.example#", "", "us-iso-east-1", "us-isob-east-1", "eu-isoe-west-1" }) |region|
+        try std.testing.expectError(error.BadRegion, serviceHost(a, "ec2", region));
 }
 
 test "9: error.BadHash" {

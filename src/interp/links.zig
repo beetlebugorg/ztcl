@@ -268,7 +268,7 @@ pub fn writeElemLink(it: *Interp, e: *ElemLink, v: Value, local: []const u8) Err
         const m = try newArray(it.alloc());
         cell.v = .{ .arr = m };
     }
-    if (cell.v != .arr) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", e.name }, "can't set \"{s}({s})\": variable isn't array", .{ e.name, e.index });
+    if (cell.v != .arr) return it.readFail(.lookup_elem, e.name, "can't set \"{s}({s})\": variable isn't array", .{ e.name, e.index });
     try I.setElem(cell.v.arr, it.alloc(), e.index, v);
 }
 

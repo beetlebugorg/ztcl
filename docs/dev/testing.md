@@ -68,7 +68,7 @@ tools/suite.sh -a -r zig-out/bin/ztcl-suite -o full.tsv
 
 - [docs/dev/suite.md](suite.md): the totals, the buckets, the counts of each file, and each test that does not pass.
 - `docs/dev/suite-tests.tsv`: one line for each test.
-- `docs/dev/suite-counts.tsv`: the pass counts of each file. The scheduled CI job `suite-full` fails when a count drops below this file (`tools/suite/suite-check.tcl`).
+- `docs/dev/suite-counts.tsv`: the pass counts of each file with the suite of Tcl 8.6. No check runs that suite. The counts of the Tcl 9.1 suite are in `docs/dev/suite-counts-9.tsv`: the checks `suite-9.1-all` and `suite-9.1-jit` fail when a count drops below them, on each land and in the full run on GitHub.
 
 `tools/suite/suite-buckets.tsv` puts each test that does not pass in one bucket: a bug in ztcl, a missing feature, a different message or -errorcode, Tcl internals, absent by design, another platform, or skipped by tclsh too. Regenerate the files in each PR that changes a count:
 
@@ -168,6 +168,8 @@ CAP tools/bench/size-report.tcl --check    # fails above the budget
 
 `--check` compares the numbers with `tools/bench/size-budget.tsv`, the rows of the size table of [the plan](stdlib.md#the-size-budget). It fails when the full `ztcl` program of x86-64 Linux is above 6,600,000 bytes, when a module is more than 10 % above its row, when `ztcl.wasm` with modules is above 1,600,000 bytes, or when the wasm build with no module is above 1 000 000 bytes. A PR that makes a module larger changes its row and gives the reason. `--plant BYTES` adds data to the test module `hello`, and the size workflow uses it to show that the check fails.
 
+`--edge` builds the three edge runtimes and compares each one with its row `edge-TARGET` of `tools/bench/size-budget.tsv`. The row is a ceiling: `--edge --check` fails when a runtime is 1 byte larger. A change that makes a runtime larger on purpose changes the row in the same commit, with the reason in the note. The check `edge-size` of `./dev check`, the hourly gate, and the workflow `size.yml` run it.
+
 The workflow `size.yml` runs the report on x86-64 Linux, arm64 macOS, and x86-64 Windows and puts the table in the summary of the job. The gate of the full size applies to x86-64 Linux only.
 
 ## Dependencies, sizes, and the start
@@ -209,7 +211,7 @@ CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/b
 ## Benchmarks
 
 ```sh
-zig build bench                                 # the point procs
+zig build bench                                 # the point procs and the metrics core
 zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench.tcl --tclsh <path to tclsh>  # the scripts in bench/
 ```
 

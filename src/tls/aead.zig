@@ -197,7 +197,9 @@ fn detect() Impl {
         if (hasX86(extra)) return .x86_avx2;
     }
     if (ka.enabled and builtin.cpu.arch == .aarch64) {
-        const extra = comptime extraArm(ka.features) orelse return .soft;
+        const found = comptime extraArm(ka.features);
+        if (comptime found == null) return .soft;
+        const extra = comptime found.?;
         if (comptime extra == 0) return .arm_aes;
         if (hasArmAes()) return .arm_aes;
     }

@@ -12,6 +12,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const sys = @import("sys.zig");
 const c = std.c;
 const E = c.E;
 
@@ -85,7 +86,8 @@ pub fn start(path: [*:0]const u8, argv: [*:null]const ?[*:0]const u8, envp: [*:n
     if (rc == 0) rc = c.posix_spawn_file_actions_adddup2(&actions, 0, 1);
     if (rc == 0) rc = c.posix_spawn_file_actions_adddup2(&actions, 0, 2);
     if (rc == 0 and cwd_fd >= 0) rc = posix_spawn_file_actions_addfchdir_np(&actions, cwd_fd);
-    if (rc == 0) rc = c.posix_spawnattr_setflags(&attr, @bitCast(spawn_setsid | spawn_cloexec_default));
+    if (rc == 0) rc = c.posix_spawnattr_setflags(&attr, @bitCast(spawn_setsid | spawn_cloexec_default | sys.spawn_setsigdef));
+    if (rc == 0 and !sys.resetPipeSignalIn(&attr)) return .{ .err = .INVAL };
     if (rc != 0) return .{ .err = @fromBackingInt(@intCast(rc)) };
     var pid: c.pid_t = 0;
     rc = c.posix_spawn(&pid, path, &actions, &attr, @ptrCast(argv), @ptrCast(envp));

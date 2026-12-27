@@ -638,6 +638,17 @@ fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, shown: ?[]c
         .arr => |m| {
             if (interp.elemOrDefault(m, i)) |v| return v;
             if (shown) |l| return it.readFail(.lookup, l, "can't read \"{s}\": no such variable", .{l});
+            if (t.env != null) {
+                // The names of the environment of Windows have no case, so
+                // env(windir) finds WINDIR there, as in Tcl (cmdAH-25.3.1).
+                if (comptime @import("builtin").os.tag == .windows) {
+                    var iter = m.iterator();
+                    while (iter.next()) |kv| if (std.ascii.eqlIgnoreCase(kv.key_ptr.*, i)) return kv.value_ptr.*;
+                }
+                // A name that the environment does not have is no variable,
+                // as the trace of `env` says in Tcl (env-11.0).
+                return it.readFail(.read, name, "can't read \"{s}({s})\": no such variable", .{ name, i });
+            }
             return it.readFail(.read, name, "can't read \"{s}({s})\": no such element in array", .{ name, i });
         },
         .val => return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": variable isn't array", .{ name, i }),
@@ -699,7 +710,15 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
             .val => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}({s})\": variable isn't array", .{ name, i }),
         }
         try interp.setElem(t.inner.arr, it.alloc(), i, v);
-        if (t.env) |fam| try @import("envshare.zig").wrote(it, fam, i, v);
+        if (t.env) |fam| {
+            // Windows keeps no variable with an empty name or an empty
+            // value, so such a write unsets the element, as in Tcl there
+            // (env-5.5, env-11.0).
+            const windows = comptime @import("builtin").os.tag == .windows;
+            if (windows and (i.len == 0 or (try it.str(v)).len == 0)) {
+                _ = try unsetElem(it, t, name, i, false);
+            } else try @import("envshare.zig").wrote(it, fam, i, v);
+        }
     } else {
         if (t.inner == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{name});
         const old = t.inner;
@@ -954,7 +973,7 @@ fn parseVarOps(it: *Interp, v: Value) Error!u8 {
             ops |= op_unset;
         } else if (eql(s, "array")) {
             ops |= op_array;
-        } else return it.failCode("TCL LOOKUP INDEX operation", "bad operation \"{s}\": must be array, read, unset, or write", .{s});
+        } else return it.failWord("TCL LOOKUP INDEX operation", s, "bad operation \"{s}\": must be array, read, unset, or write", .{s});
     }
     return ops;
 }
@@ -1175,7 +1194,7 @@ fn varAdd(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: ?[]const u8) 
             .traced => |x| x.inner == .val,
             else => false,
         };
-        if (scalar) return it.fail("can't trace \"{s}\": variable isn't array", .{name});
+        if (scalar) return it.failWord("TCL LOOKUP VARNAME", Interp.splitName(name)[0], "can't trace \"{s}\": variable isn't array", .{name});
     }
     const t = try tracedOf(it, target.cell);
     if (target.idx != null and t.inner == .undef) t.inner = .{ .arr = try interp.newArray(it.alloc()) };
@@ -1224,7 +1243,7 @@ pub fn addFlag(it: *Interp, name: []const u8, flag: *Flag) Error!void {
                 .traced => |t| t.inner == .val,
                 else => false,
             };
-            if (scalar) return it.fail("can't trace \"{s}\": variable isn't array", .{name});
+            if (scalar) return it.failWord("TCL LOOKUP VARNAME", base, "can't trace \"{s}\": variable isn't array", .{name});
         }
     }
     const target = (try targetOf(it, name, true)).?;
@@ -1300,7 +1319,7 @@ fn parseCmdOps(it: *Interp, v: Value) Error!u8 {
             ops |= 1;
         } else if (eql(s, "delete")) {
             ops |= 2;
-        } else return it.failCode("TCL LOOKUP INDEX operation", "bad operation \"{s}\": must be delete or rename", .{s});
+        } else return it.failWord("TCL LOOKUP INDEX operation", s, "bad operation \"{s}\": must be delete or rename", .{s});
     }
     return ops;
 }
@@ -1319,7 +1338,7 @@ fn parseExecOps(it: *Interp, v: Value) Error!u8 {
             ops |= 4;
         } else if (eql(s, "leavestep")) {
             ops |= 8;
-        } else return it.failCode("TCL LOOKUP INDEX operation", "bad operation \"{s}\": must be enter, leave, enterstep, or leavestep", .{s});
+        } else return it.failWord("TCL LOOKUP INDEX operation", s, "bad operation \"{s}\": must be enter, leave, enterstep, or leavestep", .{s});
     }
     return ops;
 }
@@ -1623,7 +1642,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (std.mem.startsWith(u8, f_name, type_word)) kind = @fromBackingInt(@intCast(f_value));
         }
     }
-    const k = kind orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be execution, command, or variable", .{type_word});
+    const k = kind orelse return it.failWord("TCL LOOKUP INDEX option", type_word, "bad option \"{s}\": must be execution, command, or variable", .{type_word});
     if (op == .info) {
         if (argv.len != 4) {
             return switch (k) {

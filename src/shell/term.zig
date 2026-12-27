@@ -55,9 +55,15 @@ pub fn getAttr(fd: posix.fd_t) !posix.termios {
 
 /// Sets the termios of a terminal with TCSETSF (after a flush of the input) on Linux.
 pub fn setAttr(fd: posix.fd_t, t: posix.termios) !void {
-    if (comptime builtin.os.tag != .linux) return posix.tcsetattr(fd, .FLUSH, t);
+    return setAttrWhen(fd, t, .FLUSH);
+}
+
+/// Sets the termios of a terminal. `.DRAIN` keeps the input that no
+/// program read yet, and `.FLUSH` drops it.
+fn setAttrWhen(fd: posix.fd_t, t: posix.termios, when: posix.TCSA) !void {
+    if (comptime builtin.os.tag != .linux) return posix.tcsetattr(fd, when, t);
     const linux = std.os.linux;
-    while (true) switch (linux.errno(linux.tcsetattr(fd, .FLUSH, &t))) {
+    while (true) switch (linux.errno(linux.tcsetattr(fd, when, &t))) {
         .SUCCESS => return,
         .INTR => continue,
         else => return error.NotATerminal,
@@ -76,6 +82,9 @@ pub const Term = struct {
     /// The code pages of the console input and output before raw mode.
     saved_cp: [2]u32 = .{ 0, 0 },
     raw_on: bool = false,
+    /// True to keep the keys that a person typed before a change of the
+    /// mode, for a program that reads one line after the other.
+    keep_input: bool = false,
 
     pub fn init() Term {
         return .{ .in_fd = if (is_win) std.os.windows.peb().ProcessParameters.hStdInput else 0, .out_fd = if (is_win) std.os.windows.peb().ProcessParameters.hStdOutput else 1 };
@@ -116,7 +125,7 @@ pub const Term = struct {
         raw.iflag.ISTRIP = false;
         raw.cc[@backingInt(posix.V.MIN)] = 1;
         raw.cc[@backingInt(posix.V.TIME)] = 0;
-        setAttr(t.in_fd, raw) catch return false;
+        setAttrWhen(t.in_fd, raw, if (t.keep_input) .DRAIN else .FLUSH) catch return false;
         t.raw_on = true;
         return true;
     }
@@ -131,7 +140,7 @@ pub const Term = struct {
             if (t.saved_cp[1] != 0) _ = SetConsoleOutputCP(t.saved_cp[1]);
             return;
         }
-        if (t.saved) |s| setAttr(t.in_fd, s) catch {};
+        if (t.saved) |s| setAttrWhen(t.in_fd, s, if (t.keep_input) .DRAIN else .FLUSH) catch {};
     }
 
     /// The width and the height of the window, or 80 by 24.
@@ -165,7 +174,12 @@ pub const Term = struct {
             return n;
         }
         var fds = [1]posix.pollfd{.{ .fd = t.in_fd, .events = posix.POLL.IN, .revents = 0 }};
-        const r = posix.poll(&fds, timeout_ms) catch |err| switch (err) {
+        // poll of std makes the old call on x86_64, which Android refuses.
+        const r = if (comptime builtin.os.tag == .linux) blk: {
+            const rc = @import("../linux_calls.zig").poll(&fds, 1, timeout_ms);
+            if (std.os.linux.errno(rc) != .SUCCESS) return 0;
+            break :blk rc;
+        } else posix.poll(&fds, timeout_ms) catch |err| switch (err) {
             else => return 0,
         };
         if (r == 0) return 0;
@@ -294,7 +308,7 @@ test "term: getAttr and setAttr of a pty write nothing past the termios" {
     if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
     const linux = std.os.linux;
     const flags: linux.O = .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true };
-    const mr = linux.open("/dev/ptmx", flags, 0);
+    const mr = @import("../linux_calls.zig").open("/dev/ptmx", flags, 0);
     if (linux.errno(mr) != .SUCCESS) return error.SkipZigTest;
     const m: posix.fd_t = @intCast(mr);
     defer _ = linux.close(m);
@@ -304,7 +318,7 @@ test "term: getAttr and setAttr of a pty write nothing past the termios" {
     if (linux.errno(linux.ioctl(m, linux.T.IOCGPTN, @intFromPtr(&n))) != .SUCCESS) return error.SkipZigTest;
     var name_buf: [32]u8 = undefined;
     const name = try std.fmt.bufPrintSentinel(&name_buf, "/dev/pts/{d}", .{n}, 0);
-    const sr = linux.open(name, flags, 0);
+    const sr = @import("../linux_calls.zig").open(name, flags, 0);
     if (linux.errno(sr) != .SUCCESS) return error.SkipZigTest;
     const s: posix.fd_t = @intCast(sr);
     defer _ = linux.close(s);

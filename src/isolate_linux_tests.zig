@@ -95,7 +95,9 @@ fn jailedChild() u8 {
 /// child is the only one.
 fn pidChild() u8 {
     if (linux.getpid() != 1) return 20;
-    const fd = linux.syscall4(.openat, @bitCast(@as(isize, linux.AT.FDCWD)), @intFromPtr("/proc"), 0o2000000 | 0o200000, 0);
+    // The number of O_DIRECTORY is another one on arm64.
+    const flags: linux.O = .{ .CLOEXEC = true, .DIRECTORY = true };
+    const fd = linux.syscall4(.openat, @bitCast(@as(isize, linux.AT.FDCWD)), @intFromPtr("/proc"), @as(u32, @bitCast(flags)), 0);
     if (linux.errno(fd) != .SUCCESS) return 21;
     var buf: [8192]u8 align(8) = undefined;
     var procs: u32 = 0;

@@ -263,6 +263,10 @@ pub fn memCheck(it: *Interp) Error!void {
     return it.memError();
 }
 
+/// The message of the error of the memory limit. The error gives this
+/// address, so a host can tell it from an error with the same text.
+pub const mem_message: []const u8 = "the script used too much memory";
+
 /// The error at the memory limit. Its message is static, so the
 /// error needs no allocation. The trace has only the message.
 pub fn memError(it: *Interp) Error {
@@ -275,7 +279,7 @@ pub fn memError(it: *Interp) Error {
         it.err.active = false;
         return error.TclError;
     }
-    it.result = .{ .str = if (in_thread) "the thread used too much memory: its limit is -memory of thread::create, or --thread-mem" else "the script used too much memory" };
+    it.result = .{ .str = if (in_thread) "the thread used too much memory: its limit is -memory of thread::create, or --thread-mem" else mem_message };
     it.err.code = .{ .str = "NONE" };
     it.err.active = false;
     return error.TclError;

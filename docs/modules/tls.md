@@ -19,13 +19,14 @@ The module needs the capabilities `socket` and `channels`. The `ztcl` program tu
 ## Synopsis
 
 ```tcl
-ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT
+ztcl::tls socket ?-async? ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT
 ```
 
 The command connects to `HOST` on `PORT` with TCP and runs the handshake before it returns. It gives the name of the channel, such as `sock3`. A failed handshake closes the connection and gives an error.
 
 | Option | Default | Description |
 |---|---|---|
+| `-async` | | No effect, as the handshake ends before the command returns. `http::geturl` gives it to the command of `http::register` for a request with `-timeout`. |
 | `-servername NAME` | `HOST` | The DNS name for SNI and for the check of the certificate. Use it when `HOST` is an address. |
 | `-alpn PROTOCOLS` | none | A list of up to 8 ALPN protocols, such as `{h2 http/1.1}`. |
 | `-cadata PEM` | the store of the system | The trust anchors as PEM text. The store of the system is not used then. |

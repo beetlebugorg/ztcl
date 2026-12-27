@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: MIT
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: MIT
  *
  * The markup of Flight Manual in the look of the ztcl and ztk sites,
  * where it differs from the markup of tools/build-docs.py of ztcl, which
@@ -40,3 +41,65 @@
 .sidebar details.cmd-area details.cmd-ns li > a { padding-left: 50px; }
 .sidebar details.cmd-ns details.cmd-ns > summary { padding-left: 50px; }
 .sidebar details.cmd-area details.cmd-ns details.cmd-ns li > a { padding-left: 64px; }
+/* The buttons of the order of the commands, and the list from A to Z,
+   which the script of page.html makes. */
+.sidebar .cmd-by { display: flex; margin: 4px 10px 6px 24px; }
+.sidebar .cmd-by[hidden] { display: none; }
+.sidebar .cmd-by button { flex: 1; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 0; background: none; color: var(--text-2); font: 600 12px/1.3 var(--sans); cursor: pointer; }
+.sidebar .cmd-by button + button { border-left: 0; }
+.sidebar .cmd-by button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.sidebar .cmd-by button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sidebar li.cmd-az > a { padding: 2px 10px 2px 24px; margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+
+/* The colors of code: the classes that Flight Manual gives to the parts of
+   a code block. */
+:root {
+  --tok-c: #5c574d;
+  --tok-s: #3f6212;
+  --tok-k: #a5350d;
+  --tok-n: #8a4b00;
+  --tok-v: #6b3a6e;
+  --tok-p: #7a3b1f;
+  --tok-f: #1f4f8f;
+  --tok-t: #0f5f5c;
+  --tok-a: #2f6318;
+  --tok-d: #a32418;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --tok-c: #a39c8d;
+    --tok-s: #b5cf85;
+    --tok-k: #f59e6c;
+    --tok-n: #e8bc74;
+    --tok-v: #d6a8d8;
+    --tok-p: #e3b39a;
+    --tok-f: #9dc1f2;
+    --tok-t: #86cfc6;
+    --tok-a: #a3d184;
+    --tok-d: #ff9c85;
+  }
+}
+:root[data-theme="dark"] {
+  --tok-c: #a39c8d;
+  --tok-s: #b5cf85;
+  --tok-k: #f59e6c;
+  --tok-n: #e8bc74;
+  --tok-v: #d6a8d8;
+  --tok-p: #e3b39a;
+  --tok-f: #9dc1f2;
+  --tok-t: #86cfc6;
+  --tok-a: #a3d184;
+  --tok-d: #ff9c85;
+}
+.tok-c { color: var(--tok-c); }
+.tok-s { color: var(--tok-s); }
+.tok-k { color: var(--tok-k); }
+.tok-n { color: var(--tok-n); }
+.tok-v { color: var(--tok-v); }
+.tok-p { color: var(--tok-p); }
+.tok-f { color: var(--tok-f); }
+.tok-t { color: var(--tok-t); }
+.tok-a { color: var(--tok-a); }
+.tok-d { color: var(--tok-d); }
+/* The prompt of a session: soft, and not in a copy of the commands. */
+.tok-q { color: var(--tok-c); -webkit-user-select: none; user-select: none; }

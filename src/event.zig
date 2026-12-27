@@ -58,11 +58,7 @@ pub const Host = struct {
 pub fn nextDue(it: *Interp) Error!?i64 {
     const s = it.events orelse return null;
     if (s.idles.items.len > 0) return try now(it);
-    var next: ?i64 = null;
-    for (s.timers.items) |t| {
-        if (next == null or t.at < next.?) next = t.at;
-    }
-    return next;
+    return if (s.timers.first()) |t| t.at else null;
 }
 
 const BgError = struct { msg: []const u8, opts: []const u8, info: []const u8, ecode: []const u8, code: i64 };
@@ -85,6 +81,103 @@ const Timer = struct {
     /// (`Interp.holdsCommandValue`): its text alone does not run it. The
     /// interpreter holds it until the timer runs or goes.
     held: ?Value = null,
+    /// The place in `Timers.heap`, while the timer waits there.
+    at_heap: usize = 0,
+};
+
+/// The timers that wait. A turn of the loop reads the first timer and
+/// the due ones only, so its time does not grow with the timers that wait.
+const Timers = struct {
+    /// The timers in the order in which they were made, which `after info`
+    /// shows and `after cancel SCRIPT` follows. The ids grow in it.
+    items: std.ArrayList(*Timer) = .empty,
+    /// The same timers as a binary heap: no timer is due before its parent,
+    /// which is the entry at `(i - 1) / 2`.
+    heap: std.ArrayList(*Timer) = .empty,
+    /// The count of the timers whose script looks like an id (`after#...`).
+    /// `after cancel ID` has to read all scripts only when there is one.
+    id_scripts: usize = 0,
+
+    fn looksLikeId(text: []const u8) bool {
+        return std.mem.startsWith(u8, text, "after#");
+    }
+
+    /// The order in which two timers run.
+    fn before(_: void, x: *Timer, y: *Timer) bool {
+        return if (x.at != y.at) x.at < y.at else x.id < y.id;
+    }
+
+    fn first(l: *const Timers) ?*Timer {
+        return if (l.heap.items.len > 0) l.heap.items[0] else null;
+    }
+
+    fn append(l: *Timers, a: std.mem.Allocator, t: *Timer) !void {
+        try l.items.ensureUnusedCapacity(a, 1);
+        try l.heap.append(a, t);
+        l.items.appendAssumeCapacity(t);
+        l.up(l.heap.items.len - 1, t);
+        if (looksLikeId(t.script)) l.id_scripts += 1;
+    }
+
+    /// Puts `t` at the free place `from` or above it.
+    fn up(l: *Timers, from: usize, t: *Timer) void {
+        const h = l.heap.items;
+        var i = from;
+        while (i > 0 and before({}, t, h[(i - 1) / 2])) : (i = (i - 1) / 2) {
+            h[i] = h[(i - 1) / 2];
+            h[i].at_heap = i;
+        }
+        h[i] = t;
+        t.at_heap = i;
+    }
+
+    /// Puts `t` at the free place `from` or below it.
+    fn down(l: *Timers, from: usize, t: *Timer) void {
+        const h = l.heap.items;
+        var i = from;
+        while (2 * i + 1 < h.len) {
+            var k = 2 * i + 1;
+            if (k + 1 < h.len and before({}, h[k + 1], h[k])) k += 1;
+            if (!before({}, h[k], t)) break;
+            h[i] = h[k];
+            h[i].at_heap = i;
+            i = k;
+        }
+        h[i] = t;
+        t.at_heap = i;
+    }
+
+    /// The place of the timer with the id `id` in `items`.
+    fn find(l: *const Timers, id: u64) ?usize {
+        const i = std.sort.lowerBound(*Timer, l.items.items, id, struct {
+            fn f(want: u64, t: *Timer) std.math.Order {
+                return std.math.order(want, t.id);
+            }
+        }.f);
+        return if (i < l.items.items.len and l.items.items[i].id == id) i else null;
+    }
+
+    /// Takes the timer out. False when it does not wait any more.
+    fn remove(l: *Timers, t: *Timer) bool {
+        const i = l.find(t.id) orelse return false;
+        _ = l.items.orderedRemove(i);
+        if (looksLikeId(t.script)) l.id_scripts -= 1;
+        const at = t.at_heap;
+        const last = l.heap.pop().?;
+        if (last == t) return true;
+        if (at > 0 and before({}, last, l.heap.items[(at - 1) / 2])) l.up(at, last) else l.down(at, last);
+        return true;
+    }
+
+    /// Adds the timers that are due at `t_now` to `out`, from the place `i`
+    /// of the heap down.
+    fn due(l: *const Timers, a: std.mem.Allocator, i: usize, t_now: i64, out: *std.ArrayList(*Timer)) !void {
+        const h = l.heap.items;
+        if (i >= h.len or h[i].at > t_now) return;
+        try out.append(a, h[i]);
+        try l.due(a, 2 * i + 1, t_now, out);
+        try l.due(a, 2 * i + 2, t_now, out);
+    }
 };
 
 /// Runs `step` with `ctx` after `ms` milliseconds.
@@ -114,6 +207,8 @@ const Queued = union(enum) {
     device,
     /// The messages of Windows of a DDE server or call (`dde.zig`).
     dde,
+    /// The keys of the terminal.
+    tty,
 };
 
 pub const State = struct {
@@ -121,7 +216,7 @@ pub const State = struct {
     /// yet. `doOne` runs one of them for each call, as Tcl_DoOneEvent
     /// does, so `vwait` sees its variable after each handler.
     queue: std.ArrayList(Queued) = .empty,
-    timers: std.ArrayList(*Timer) = .empty,
+    timers: Timers = .{},
     idles: std.ArrayList(*Timer) = .empty,
     watches: std.ArrayList(Watch) = .empty,
     next_id: u64 = 0,
@@ -133,7 +228,29 @@ pub const State = struct {
     mask: Mask = .{},
     /// The channels of `vwait -readable` and `-writable`.
     probes: std.ArrayList(Probe) = .empty,
+    /// The reader of the keys of the terminal, or null.
+    tty: ?Tty = null,
 };
+
+/// The reader of the keys of the terminal: `ztcl::lineedit -async`.
+pub const Tty = struct {
+    it: *Interp,
+    ctx: *anyopaque,
+    /// The descriptor of the input, or null when the loop must not wait
+    /// for it now: on the console of Windows, and while `run` would read
+    /// nothing. Then `wait` is the time between two calls of `run`.
+    fd: *const fn (ctx: *anyopaque) ?i32,
+    /// The most microseconds until the next call of `run`.
+    wait: *const fn (ctx: *anyopaque) i64,
+    /// Reads the keys that are there, with no wait. True when a script ran
+    /// or the line changed.
+    run: *const fn (it: *Interp, ctx: *anyopaque) Error!bool,
+};
+
+/// Sets the reader of the terminal, or takes it away with null.
+pub fn setTty(it: *Interp, t: ?Tty) Error!void {
+    (try state(it)).tty = t;
+}
 
 /// The kinds of events that the loop holds back: true holds them.
 pub const Mask = struct { files: bool = false, timers: bool = false, idle: bool = false };
@@ -153,7 +270,7 @@ pub fn hasWatches(it: *Interp) bool {
         while (root.parent) |p| root = p;
         break :blk root.events orelse return false;
     };
-    return s.watches.items.len > 0 or s.probes.items.len > 0 or s.timers.items.len > 0;
+    return s.watches.items.len > 0 or s.probes.items.len > 0 or s.timers.first() != null or s.tty != null;
 }
 
 /// Makes the message queue of the thread of `it` a source of the loop.
@@ -199,16 +316,22 @@ pub fn monotonicMicros(it: *Interp) Error!i64 {
 /// Removes the events of an interpreter that ends.
 pub fn forget(it: *Interp) void {
     const s = it.events orelse return;
-    inline for (.{ &s.timers, &s.idles }) |l| {
-        var i: usize = 0;
-        while (i < l.items.len) {
-            if (l.items[i].it == it) _ = l.orderedRemove(i) else i += 1;
-        }
-    }
     var i: usize = 0;
+    while (i < s.timers.items.items.len) {
+        const t = s.timers.items.items[i];
+        if (t.it != it or !s.timers.remove(t)) i += 1;
+    }
+    i = 0;
+    while (i < s.idles.items.len) {
+        if (s.idles.items[i].it == it) _ = s.idles.orderedRemove(i) else i += 1;
+    }
+    i = 0;
     while (i < s.watches.items.len) {
         if (s.watches.items[i].it == it) _ = s.watches.orderedRemove(i) else i += 1;
     }
+    if (s.tty) |t| if (t.it == it) {
+        s.tty = null;
+    };
     it.events = null;
 }
 
@@ -309,12 +432,19 @@ fn Within(comptime F: type) type {
 /// code that is not `ok`.
 pub fn background(x: *Interp, c: cmds.Caught) Error!void {
     const s = try state(x);
+    const a = x.alloc();
     const t = try s.a.create(Timer);
-    const opts = try x.str(try c.options(x));
+    var opt = try c.options(x);
+    // The options of a code that is no error have no trace of their own.
+    // The handler gets the result and the line of the event, as in Tcl.
+    const has_info = (try x.str(c.error_info)).len > 0;
+    if (c.code != 1 and has_info) {
+        opt = try value.newList(a, try std.mem.concat(a, Value, &.{ try x.list(opt), &.{ .{ .str = "-errorinfo" }, c.error_info } }));
+    }
     t.* = .{ .id = 0, .it = x, .script = "", .idle = true, .bg = .{
         .msg = try s.a.dupe(u8, try x.str(c.res)),
-        .opts = try s.a.dupe(u8, opts),
-        .info = try s.a.dupe(u8, if (c.code == 1) try x.str(c.error_info) else try x.str(c.res)),
+        .opts = try s.a.dupe(u8, try x.str(opt)),
+        .info = try s.a.dupe(u8, try x.str(c.error_info)),
         .ecode = try s.a.dupe(u8, try x.str(c.error_code)),
         .code = c.code,
     } };
@@ -334,14 +464,17 @@ fn runTimer(cur: *Interp, t: *Timer) Error!void {
 
 fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!void {
     var c = (try runGlobalOf(cur, x, text, held, false)) orelse return;
-    if (c.code == 1) c.error_info = .{ .str = try std.fmt.allocPrint(x.alloc(), "{s}\n    (\"after\" script)", .{try x.str(c.error_info)}) };
-    if (c.code != 0) try background(x, c);
+    if (c.code == 0) return;
+    const text0 = try x.str(if (c.code == 1) c.error_info else c.res);
+    c.error_info = .{ .str = try std.fmt.allocPrint(x.alloc(), "{s}\n    (\"after\" script)", .{text0}) };
+    try background(x, c);
 }
 
 /// The message of a background error with no handler goes to stderr, as
 /// in tclsh (event-7.5): the channel stderr when the interpreter has
 /// channels, else the stderr of the embedder, else its output.
 fn errOut(x: *Interp, text: []const u8) void {
+    if (cmds.aboveOf(x)) |ab| if (ab.write(ab.ctx, text, true)) return;
     if (chan_ok and x.chans.table.get("stderr") != null) {
         if (chan.putsTo(x, "stderr", text, false)) |done| {
             if (done) return;
@@ -388,6 +521,17 @@ fn report(cur: *Interp, s: *State, x: *Interp, b: BgError) Error!void {
     }
     const h = x.bg_handler orelse "::tcl::Bgerror";
     const text = try std.fmt.allocPrint(a, "{s} {s}", .{ h, try quoted(x, &.{ b.msg, b.opts }) });
+    // The handler finds the trace in the global variables too.
+    const frame = x.frame;
+    const ns = x.ns;
+    x.frame = &x.global;
+    x.setNs("");
+    // An event with no trace leaves the old one there.
+    const set: Error!void = if (b.info.len > 0) x.setVar("errorInfo", .{ .str = b.info }) else {};
+    const set2 = x.setVar("errorCode", .{ .str = b.ecode });
+    x.frame = frame;
+    x.setNs(ns);
+    for ([_]Error!void{ set, set2 }) |r| r catch |e| if (e == error.OutOfMemory) return e;
     const c = (try runGlobal(cur, x, text)) orelse return;
     if (c.code == 3) dropBackground(s, x);
     if (c.code == 1) errOut(x, try std.fmt.allocPrint(a, "{s}\n", .{try x.str(c.res)}));
@@ -425,7 +569,13 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         4 => msg = "invoked \"continue\" outside of a loop",
         else => msg = try std.fmt.allocPrint(a, "command returned bad code: {d}", .{code}),
     }
-    const info = (try option(it, pairs, "-errorinfo")) orelse Value{ .str = msg };
+    const given_info = try option(it, pairs, "-errorinfo");
+    var info = given_info orelse Value{ .str = msg };
+    // For a code that is no error, the message stands before the trace,
+    // with nothing between them, as in tclsh.
+    if (given_info) |v| if (code != 1) {
+        info = .{ .str = try std.mem.concat(a, u8, &.{ msg, try it.str(v) }) };
+    };
     const ecode = (try option(it, pairs, "-errorcode")) orelse Value{ .str = "NONE" };
     const frame = it.frame;
     const ns = it.ns;
@@ -478,7 +628,7 @@ fn has(list: []const *Timer, t: *Timer) ?usize {
     return std.mem.indexOfScalar(*Timer, list, t);
 }
 
-const chan_ok = sys.supported or sys.network_service_build;
+const chan_ok = (sys.supported or sys.network_service_build) and sys.channels;
 
 /// One pass of the loop. Gives true when a script ran. With `wait`, it
 /// blocks until a script can run, and gives false only when no timer
@@ -505,7 +655,9 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
         if (!idle_only) {
             var t_now = try now(it);
             var timeout: i64 = if (wait and (s.idles.items.len == 0 or s.mask.idle) and !ran) -1 else 0;
-            for (s.timers.items) |t| {
+            // A mask leaves only the steps, which can be anywhere.
+            const first = s.timers.first();
+            for (if (s.mask.timers) s.timers.items.items else if (first) |*t| t[0..1] else &.{}) |t| {
                 if (s.mask.timers and t.step == null) continue;
                 const left = @max(t.at - t_now, 0);
                 if (timeout < 0 or left < timeout) timeout = left;
@@ -583,6 +735,11 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 }
             }
             if (ext_ready.items.len > 0) timeout = 0;
+            const tty: ?Tty = if (s.mask.files) null else s.tty;
+            if (tty) |t| {
+                const w = t.wait(t.ctx);
+                if (timeout < 0 or timeout > w) timeout = w;
+            }
             // The timer of a time limit ends the wait, as in Tcl.
             const lim_us = limit.timeLeftUs(it);
             if (wait) if (lim_us) |l| {
@@ -601,6 +758,9 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 };
                 return false;
             }
+            // The terminal comes after the entries that have an owner.
+            const tty_fd: ?i32 = if (tty) |t| t.fd(t.ctx) else null;
+            if (tty_fd) |fd| try wants.append(a, .{ .fd = fd, .read = true });
             if (wants.items.len > 0) {
                 // A message of another thread ends the poll at once.
                 const wake: i32 = if (src) |x| thread.wakeFd(x) else -1;
@@ -619,6 +779,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                     _ = wants.pop();
                     thread.drainWake(src.?);
                 }
+                if (tty_fd != null) _ = wants.pop();
             } else if (timeout > 0) {
                 if (src) |x| {
                     try thread.block(x, @intCast(@min(timeout, 1 << 40) * 1000));
@@ -631,15 +792,12 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             if (wait and lim_us != null and limit.fire(it)) ran = true;
             // The timers that are due, oldest due time first.
             var due: std.ArrayList(*Timer) = .empty;
-            for (s.timers.items) |t| {
-                if (s.mask.timers and t.step == null) continue;
-                if (t.at <= t_now) try due.append(s.a, t);
-            }
-            std.mem.sort(*Timer, due.items, {}, struct {
-                fn f(_: void, x: *Timer, y: *Timer) bool {
-                    return if (x.at != y.at) x.at < y.at else x.id < y.id;
+            if (s.mask.timers) {
+                for (s.timers.items.items) |t| {
+                    if (t.step != null and t.at <= t_now) try due.append(s.a, t);
                 }
-            }.f);
+            } else try s.timers.due(s.a, 0, t_now, &due);
+            std.mem.sort(*Timer, due.items, {}, Timers.before);
             // One event for each ready channel, then the due timers as one
             // event: a pass of Tcl finds the ready descriptors in its wait
             // and looks at the timers after it.
@@ -664,6 +822,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             if (due.items.len > 0) try s.queue.append(s.a, .{ .timers = try due.toOwnedSlice(s.a) });
             if (device.pending(it) or device.active(it)) try s.queue.append(s.a, .device);
             if (dde_on) try s.queue.append(s.a, .dde);
+            if (tty != null) try s.queue.append(s.a, .tty);
             for (ext_ready.items) |o| try s.queue.append(s.a, .{ .ext = try ownWatch(s, o) });
             if (try serveQueued(it, s)) ran = true;
         }
@@ -700,6 +859,10 @@ fn runStep(x: *Interp, f: *const fn (it: *Interp, ctx: *anyopaque) Error!void, c
     return f(x, ctx);
 }
 
+fn runTty(x: *Interp, t: Tty) Error!bool {
+    return t.run(x, t.ctx);
+}
+
 /// Runs queued events until one of them runs a handler. True when one ran.
 fn serveQueued(it: *Interp, s: *State) Error!bool {
     var at: usize = 0;
@@ -707,7 +870,7 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
         // A kind of event that a `vwait` holds back stays in the queue.
         const held = switch (s.queue.items[at]) {
             .timers => s.mask.timers,
-            .chan, .soft, .ext => s.mask.files,
+            .chan, .soft, .ext, .tty => s.mask.files,
             .device, .dde => false,
         };
         if (held) {
@@ -719,13 +882,12 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
             .timers => |l| s.a.free(l),
             .chan => |c| s.a.free(c.w.name),
             .soft, .ext => |w| s.a.free(w.name),
-            .device, .dde => {},
+            .device, .dde, .tty => {},
         };
         var ran = false;
         switch (q) {
             .timers => |l| for (l) |t| {
-                const k = has(s.timers.items, t) orelse continue;
-                _ = s.timers.orderedRemove(k);
+                if (!s.timers.remove(t)) continue;
                 ran = true;
                 // A step can run a script of a channel handler or of
                 // `fcopy -command`, which can delete the interpreter.
@@ -745,6 +907,9 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
             },
             .dde => if (@import("dde.zig").pump(it)) {
                 ran = true;
+            },
+            .tty => if (s.tty) |t| {
+                if (try within(it, t.it, runTty, .{ t.it, t }) orelse true) ran = true;
             },
             .ext => |o| if (comptime chan_ok) {
                 if (liveWatch(s, o) and try within(it, o.it, chan.extServe, .{ o.it, o.it, o.name }) orelse true) ran = true;
@@ -775,20 +940,17 @@ fn idText(a: std.mem.Allocator, id: u64) ![]const u8 {
 fn findById(s: *State, it: *Interp, text: []const u8) ?*Timer {
     if (!std.mem.startsWith(u8, text, "after#")) return null;
     const id = std.fmt.parseInt(u64, text[6..], 10) catch return null;
-    inline for (.{ &s.timers, &s.idles }) |l| {
-        for (l.items) |t| {
-            if (t.it == it and t.bg == null and t.step == null and t.id == id) return t;
-        }
-    }
-    return null;
+    const t = if (s.timers.find(id)) |k| s.timers.items.items[k] else for (s.idles.items) |x| {
+        if (x.id == id and x.bg == null) break x;
+    } else return null;
+    return if (t.it == it and t.bg == null and t.step == null) t else null;
 }
 
 fn remove(s: *State, t: *Timer) void {
     if (t.held) |v| t.it.release(v);
     t.held = null;
-    inline for (.{ &s.timers, &s.idles }) |l| {
-        if (has(l.items, t)) |k| _ = l.orderedRemove(k);
-    }
+    if (s.timers.remove(t)) return;
+    if (has(s.idles.items, t)) |k| _ = s.idles.orderedRemove(k);
 }
 
 fn joined(it: *Interp, words: []const Value) Error![]const u8 {
@@ -796,9 +958,96 @@ fn joined(it: *Interp, words: []const Value) Error![]const u8 {
     return cmds.concat(it, words);
 }
 
+/// The longest part of a wait with no look at the cancel and the limit.
+const short_us = 50_000;
+
+/// The most microseconds of a wait of `it`, or 0 for no limit: the least
+/// `Interp.wait_limit` of `it` and the interpreters above it, so a child
+/// does not wait longer than its parent can.
+pub fn waitLimit(it: *const Interp) i64 {
+    var least: i64 = @max(it.wait_limit, 0);
+    var up = it.parent;
+    while (up) |p| : (up = p.parent) {
+        if (p.wait_limit > 0 and (least == 0 or p.wait_limit < least)) least = p.wait_limit;
+    }
+    return least;
+}
+
+/// The error of a cancel of `it`, or of an interpreter above it. The one
+/// above keeps its cancel, and ends when the child has ended.
+pub fn waitCancel(it: *Interp) Error!void {
+    try it.cancelPoint();
+    var up = it.parent;
+    while (up) |p| : (up = p.parent) {
+        const bits = p.cancel_flags.load(.acquire);
+        if (bits == 0) continue;
+        if (bits & Interp.cancel_bits.unwind == 0) return it.failCode("TCL CANCEL ICANCEL {eval canceled}", "eval canceled", .{});
+        it.cancel_unwinding = true;
+        return it.failCode("TCL CANCEL IUNWIND {eval unwound}", "eval unwound", .{});
+    }
+}
+
+/// A sleep under `Interp.wait_limit`: it ends at the limit or a cancel.
+fn sleepShort(it: *Interp, h: Host, us: i64) Error!void {
+    var left = us;
+    while (left > 0) {
+        const part = @min(left, short_us);
+        h.sleep.?(h.ctx, part);
+        left -= part;
+        try waitCancel(it);
+        if (left > 0) try waitCheck(it);
+    }
+}
+
+/// Waits until a read or a write of the descriptor of a pipe or a socket
+/// does not wait, at most `Interp.wait_limit`. With no limit, the call of
+/// the system waits, and this does nothing (ztcl#1394). It needs no event
+/// clock: the time is that of the polls.
+pub fn waitFd(it: *Interp, fd: sys.Fd, write: bool) Error!void {
+    var left = waitLimit(it);
+    return waitLeft(it, fd, write, &left);
+}
+
+/// `waitFd` with one time for more than one wait: it takes the time of the
+/// wait from `left`. With 0 in `left` it does nothing.
+pub fn waitLeft(it: *Interp, fd: sys.Fd, write: bool, left: *i64) Error!void {
+    while (left.* > 0) {
+        // Before the poll, so a peer that always has bytes stops too.
+        try waitCancel(it);
+        const part = @min(left.*, short_us);
+        if (isReady(it, fd, write, part)) return;
+        left.* -= part;
+        if (left.* <= 0) return waitOver(it);
+    }
+}
+
+/// `waitFd`, and with no limit a wait of the system with no end.
+pub fn waitOn(it: *Interp, fd: sys.Fd, write: bool) Error!void {
+    if (waitLimit(it) > 0) return waitFd(it, fd, write);
+    var w = [_]sys.Want{.{ .fd = fd, .read = !write, .write = write }};
+    sys.poll(it.alloc(), &w, -1);
+}
+
+/// `waitFd` for a wait whose error nobody sees, as in a close: it takes no
+/// cancel, so the next step of the script gets it. Gives false at the end
+/// of the time.
+pub fn waitQuiet(it: *Interp, fd: sys.Fd, write: bool, us: i64) bool {
+    var left = us;
+    while (left > 0) : (left -= short_us) if (isReady(it, fd, write, @min(left, short_us))) return true;
+    return false;
+}
+
+fn isReady(it: *Interp, fd: sys.Fd, write: bool, us: i64) bool {
+    var w = [_]sys.Want{.{ .fd = fd, .read = !write, .write = write }};
+    sys.poll(it.alloc(), &w, @intCast(@divTrunc(us + 999, 1000)));
+    return w[0].can_read or w[0].can_write;
+}
+
 /// A plain sleep of `us` microseconds. Each second of it uses one step.
 fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
     var left = us;
+    const own = try waitStart(it);
+    defer waitEnd(it, own);
     while (left > 0) {
         var part = @min(left, 1_000_000);
         // A time limit ends the sleep, and its check runs (tclTimer.c,
@@ -807,7 +1056,9 @@ fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
         if (lim) |l| part = @min(part, l);
         if (part > 0 and thread.supported and it.worker != null and !it.worker.?.is_main) {
             try thread.nap(it, @intCast(part * 1000));
-        } else if (part > 0 and !@import("tape.zig").skipSleep(it)) h.sleep.?(h.ctx, part);
+        } else if (part > 0 and !@import("tape.zig").skipSleep(it)) {
+            if (it.wait_deadline > 0) try sleepShort(it, h, part) else h.sleep.?(h.ctx, part);
+        }
         left -= part;
         if (lim != null and limit.fire(it)) try it.limitOut();
         if (it.compute_limit == 0) try it.limitOut();
@@ -880,13 +1131,25 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return timerInfo(it, s, argv, true);
 }
 
+/// For the tests: how often a cancel read the scripts of all timers.
+pub const cancel_test = struct {
+    pub threadlocal var reads: usize = 0;
+};
+
 /// `after cancel` and `timer cancel`. Only `after cancel` matches a
-/// script, and it matches first, as in Tcl (tclTimer.c, TimerCancelDo).
+/// script, and it matches the newest, as in tclsh 8.6.16: Tcl keeps one
+/// list of handlers, newest first, and takes the first match.
 fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
     var hit: ?*Timer = null;
-    if (by_script) inline for (.{ &s.timers, &s.idles }) |l| {
-        for (l.items) |t| {
-            if (hit == null and t.it == it and t.bg == null and t.step == null and eql(t.script, text)) hit = t;
+    // A script wins over an id. But an id can only be the script of a timer
+    // when a script looks like an id, and that is rare. So the cancel of an
+    // id reads the scripts of all timers only then: a program that keeps a
+    // timeout for each connection cancels one at each message.
+    const all_timers: []const *Timer = if (Timers.looksLikeId(text) and s.timers.id_scripts == 0) &.{} else s.timers.items.items;
+    if (by_script and all_timers.len != 0) cancel_test.reads += 1;
+    if (by_script) for ([_][]const *Timer{ all_timers, s.idles.items }) |l| {
+        for (l) |t| {
+            if (t.it == it and t.bg == null and t.step == null and eql(t.script, text) and (hit == null or t.id > hit.?.id)) hit = t;
         }
     };
     if (hit == null) hit = findById(s, it, text);
@@ -898,15 +1161,18 @@ fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
 fn timerInfo(it: *Interp, s: *State, argv: []const Value, is_after: bool) Error!Value {
     const a = it.alloc();
     if (argv.len == 2) {
-        var out: std.ArrayList(Value) = .empty;
-        inline for (.{ &s.idles, &s.timers }) |l| {
-            var k = l.items.len;
-            while (k > 0) {
-                k -= 1;
-                const t = l.items[k];
-                if (t.it == it and t.bg == null and t.step == null) try out.append(a, .{ .str = try idText(a, t.id) });
+        // tclsh 8.6.16 keeps one list of handlers, newest first, and `info`
+        // gives their ids in that order. ztcl holds the timers and the
+        // idles apart, so join them and order by id.
+        var ids: std.ArrayList(u64) = .empty;
+        for ([_][]const *Timer{ s.timers.items.items, s.idles.items }) |l| {
+            for (l) |t| {
+                if (t.it == it and t.bg == null and t.step == null) try ids.append(a, t.id);
             }
         }
+        std.mem.sort(u64, ids.items, {}, std.sort.desc(u64));
+        var out: std.ArrayList(Value) = .empty;
+        for (ids.items) |id| try out.append(a, .{ .str = try idText(a, id) });
         return value.wrapList(a, out.items);
     }
     const id = try it.str(argv[2]);
@@ -1032,12 +1298,15 @@ fn limitExceeded(it: *Interp) Error {
     return it.failCode("TCL EVENT LIMIT", "limit exceeded", .{});
 }
 
-/// Starts the wall time of the outermost `vwait` or `update` under
+/// Starts the wall time of the outermost `vwait`, `update`, or `after` under
 /// `Interp.wait_limit`. Gives true when this call set the deadline, so
 /// it clears it at the end (`waitEnd`).
 fn waitStart(it: *Interp) Error!bool {
-    if (it.wait_limit <= 0 or it.wait_deadline != 0) return false;
-    it.wait_deadline = (try now(it)) + it.wait_limit;
+    const most = waitLimit(it);
+    if (most == 0) return false;
+    try waitCancel(it);
+    if (it.wait_deadline != 0) return false;
+    it.wait_deadline = (try now(it)) + most;
     return true;
 }
 
@@ -1047,8 +1316,11 @@ fn waitEnd(it: *Interp, own: bool) void {
 
 /// The error of a wait that ran past `Interp.wait_limit`.
 fn waitCheck(it: *Interp) Error!void {
-    if (it.wait_deadline > 0 and try now(it) >= it.wait_deadline)
-        return it.failCode("TCL LIMIT WAIT", "the wait ran past the wall time limit of the embedder", .{});
+    if (it.wait_deadline > 0 and try now(it) >= it.wait_deadline) return waitOver(it);
+}
+
+pub fn waitOver(it: *Interp) Error {
+    return it.failCode("TCL LIMIT WAIT", "the wait ran past the wall time limit of the embedder", .{});
 }
 
 fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -1250,8 +1522,8 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         deadline = try now(it) + @as(i64, ms) * 1000;
         timer = try laterTimer(it, ms, vwaitTimeUp, @ptrCast(&time_up));
     }
-    defer if (timer) |t| if (has(s.timers.items, t)) |k| {
-        _ = s.timers.orderedRemove(k);
+    defer if (timer) |t| {
+        _ = s.timers.remove(t);
     };
 
     while (true) {

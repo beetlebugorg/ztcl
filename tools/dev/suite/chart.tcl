@@ -35,7 +35,6 @@ proc dev::pages::chartRows {d} {
     variable chartAreas
     set total [dict get $d total]
     set app [dict get $d applicable]
-    set passed [dict get $d pass]
     set na [expr {$total - $app}]
     set res [dict get $d results]
     set say [join [lmap r $res {string cat [dict get $r label] ": " [commas [dict get $r count]]}] "; "]

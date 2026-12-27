@@ -10,7 +10,7 @@ This page lists each target of ztcl. For each target it gives what `ztcl build` 
 |---|---|---|---|---|---|
 | `x86_64-linux` | 2,494,256 bytes | tier 1 and tier 2 | yes | yes | yes |
 | `aarch64-linux` | 2,014,696 bytes | tier 1 and tier 2 | yes | yes | yes |
-| `x86_64-macos` | 2,292,412 bytes | no | no | yes | yes |
+| `x86_64-macos` | 2,292,412 bytes | no | yes | yes | yes |
 | `aarch64-macos` | 2,256,584 bytes | tier 1 and tier 2 | yes | yes | yes |
 | `x86_64-windows` | 2,691,584 bytes | tier 1 and tier 2 | yes | yes | yes |
 | `aarch64-windows` | 2,144,256 bytes | no | no | yes | yes |

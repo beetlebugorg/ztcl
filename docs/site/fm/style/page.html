@@ -25,6 +25,10 @@
 // group from page to page, before the first paint. The group of the
 // current entry is always open. The menu moves only when the current
 // entry is outside its visible part.
+// The buttons "By group" and "A to Z" of the command reference select the
+// order of its commands. The choice stays in localStorage. The list from
+// A to Z has the links of the groups in the order of data-az, with the
+// full name of each command, and it takes the place of the groups.
 (function () {
   var s = document.currentScript.previousElementSibling, k = "nav-scroll", ko = "nav-open";
   if (!s) return;
@@ -38,14 +42,46 @@
       try { sessionStorage.setItem(ko, JSON.stringify(open)); } catch (e) {}
     });
   });
-  if (s.offsetParent === null) return;
-  try { var v = sessionStorage.getItem(k); if (v !== null) s.scrollTop = +v; } catch (e) {}
-  var c = s.querySelector("a[aria-current]");
-  if (c) {
+  var by = s.querySelector(".cmd-by"), kb = "beetlebug-ref-order", groups = [], az = null;
+  function order(w) {
+    var list = by.parentNode;
+    if (!az) {
+      groups = [].filter.call(list.children, function (li) { return li.querySelector("a.cmd"); });
+      az = [].slice.call(list.querySelectorAll("a.cmd")).sort(function (a, b) { return a.dataset.az - b.dataset.az; }).map(function (a) {
+        var li = document.createElement("li"), c = a.cloneNode(true);
+        c.textContent = a.title || a.textContent;
+        c.removeAttribute("title");
+        li.className = "cmd-az";
+        li.appendChild(c);
+        return li;
+      });
+    }
+    var on = w === "az" ? az : groups, at = by;
+    (w === "az" ? groups : az).forEach(function (li) { li.remove(); });
+    on.forEach(function (li) { at.after(li); at = li; });
+    by.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.by === w); });
+  }
+  function show() {
+    var c = s.querySelector("a[aria-current]");
+    if (!c) return;
     var cr = c.getBoundingClientRect(), sr = s.getBoundingClientRect(), pad = 48;
     if (cr.top < sr.top + pad) s.scrollTop -= sr.top + pad - cr.top;
     else if (cr.bottom > sr.bottom - pad) s.scrollTop += cr.bottom - (sr.bottom - pad);
   }
+  if (by) {
+    by.hidden = false;
+    try { if (localStorage.getItem(kb) === "az") order("az"); } catch (e) {}
+    by.addEventListener("click", function (e) {
+      var w = e.target.dataset.by;
+      if (!w) return;
+      order(w);
+      try { localStorage.setItem(kb, w); } catch (e) {}
+      show();
+    });
+  }
+  if (s.offsetParent === null) return;
+  try { var v = sessionStorage.getItem(k); if (v !== null) s.scrollTop = +v; } catch (e) {}
+  show();
   addEventListener("pagehide", function () { try { sessionStorage.setItem(k, s.scrollTop); } catch (e) {} });
 })();
 </script>

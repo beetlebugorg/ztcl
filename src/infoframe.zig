@@ -61,6 +61,7 @@ const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
 const expr = @import("expr.zig");
 const fsroot = @import("fsroot.zig");
+const features = @import("features.zig");
 const oo = @import("oo.zig");
 const ns = @import("ns.zig");
 const Value = value.Value;
@@ -768,7 +769,7 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
                 try out.appendSlice(a, &.{ .{ .str = "proc" }, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{name}) } });
             },
             .lambda => if (f.argv.len > 1) try out.appendSlice(a, &.{ .{ .str = "lambda" }, f.argv[1] }),
-            .method => if (f.lv.method) |m| try oo.frameInfo(it, m, &out),
+            .method => if (comptime features.on("oo")) if (f.lv.method) |m| try oo.frameInfo(it, m, &out),
             .script, .words => {},
         };
     }

@@ -20,6 +20,12 @@
 //! engine; the engine pauses, and `configure -device default` opens a new
 //! stream on the new output, as for WASAPI and ALSA.
 //!
+//! The usage of the stream is that of media, so the sound has the volume
+//! of music. `ztcl::audio configure -category alarm` gives the next
+//! stream the usage of an alarm and the content of a sonification, and so
+//! the volume of alarms (#2668): an alarm still sounds on a phone whose
+//! music is off.
+//!
 //! `HostOutput` puts the device in the host table of an interpreter
 //! (`device.Host.audio_open` and the rest, section 9 of the design), as
 //! `coreaudio.HostOutput` does. ztk fills it on Android.
@@ -74,6 +80,14 @@ const sharing_shared: i32 = 1;
 const performance_low_latency: i32 = 12;
 const callback_continue: i32 = 0;
 const clock_monotonic: i32 = 1;
+const usage_media: i32 = 1;
+const usage_alarm: i32 = 4;
+const content_music: i32 = 2;
+const content_sonification: i32 = 4;
+
+/// The kind of sound of an output stream: its volume and how the system
+/// treats it.
+pub const Usage = enum { media, alarm };
 
 const DataCallback = *const fn (s: *AStream, user: ?*anyopaque, data: *anyopaque, frames: i32) callconv(.c) i32;
 const ErrorCallback = *const fn (s: *AStream, user: ?*anyopaque, err: Result) callconv(.c) void;
@@ -86,6 +100,8 @@ const Api = struct {
     StreamBuilder_setSampleRate: *const fn (b: *Builder, r: i32) callconv(.c) void,
     StreamBuilder_setSharingMode: *const fn (b: *Builder, m: i32) callconv(.c) void,
     StreamBuilder_setPerformanceMode: *const fn (b: *Builder, m: i32) callconv(.c) void,
+    StreamBuilder_setUsage: *const fn (b: *Builder, u: i32) callconv(.c) void,
+    StreamBuilder_setContentType: *const fn (b: *Builder, c: i32) callconv(.c) void,
     StreamBuilder_setDataCallback: *const fn (b: *Builder, cb: DataCallback, user: ?*anyopaque) callconv(.c) void,
     StreamBuilder_setErrorCallback: *const fn (b: *Builder, cb: ErrorCallback, user: ?*anyopaque) callconv(.c) void,
     StreamBuilder_openStream: *const fn (b: *Builder, out: *?*AStream) callconv(.c) Result,
@@ -163,10 +179,10 @@ fn onError(_: *AStream, user: ?*anyopaque, _: Result) callconv(.c) void {
     if (d.stream.changed) |f| f(d.stream.engine);
 }
 
-/// Opens the default output with a buffer of about `latency_ms`, and
-/// starts it. `error.Unavailable` when the system has no output, or on
-/// another system.
-pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) Error!*Device {
+/// Opens the default output with a buffer of about `latency_ms` and the
+/// kind of sound `usage`, and starts it. `error.Unavailable` when the
+/// system has no output, or on another system.
+pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32, usage: Usage) Error!*Device {
     if (comptime !supported) return error.Unavailable;
     if (rate < 8_000 or rate > 192_000) return error.Unavailable;
     const a = load() orelse return error.Unavailable;
@@ -182,6 +198,8 @@ pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) 
     a.StreamBuilder_setSampleRate(b.?, @intCast(rate));
     a.StreamBuilder_setSharingMode(b.?, sharing_shared);
     a.StreamBuilder_setPerformanceMode(b.?, performance_low_latency);
+    a.StreamBuilder_setUsage(b.?, if (usage == .alarm) usage_alarm else usage_media);
+    a.StreamBuilder_setContentType(b.?, if (usage == .alarm) content_sonification else content_music);
     a.StreamBuilder_setDataCallback(b.?, onData, d);
     a.StreamBuilder_setErrorCallback(b.?, onError, d);
     var s: ?*AStream = null;
@@ -292,6 +310,8 @@ pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
     mic: ?*Capture = null,
+    /// The usage of the next output, from `-category`.
+    usage: Usage = .media,
 
     fn micOpen(ctx: ?*anyopaque, ring: *device.MicRing, rate: u32, name: ?[]const u8) u32 {
         const o = of(ctx);
@@ -321,6 +341,7 @@ pub const HostOutput = struct {
         host.audio_late = hostLate;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
+        host.audio_category = hostCategory;
         host.mic_open = micOpen;
         host.mic_close = micClose;
         host.mic_inputs = micInputs;
@@ -335,9 +356,15 @@ pub const HostOutput = struct {
         if (o.dev) |d| close(d);
         o.dev = null;
         const s: Stream = .{ .engine = @constCast(stream), .render = hostRender, .changed = hostChanged };
-        const d = open(o.gpa, s, rate, latency_ms) catch return null;
+        const d = open(o.gpa, s, rate, latency_ms, o.usage) catch return null;
         o.dev = d;
         return .{ .rate = d.info.rate, .buffer = d.info.buffer, .latency_ms = d.info.latency_ms };
+    }
+
+    /// The category applies at the next open of the output: a stream of
+    /// AAudio has its usage for its whole life.
+    fn hostCategory(ctx: ?*anyopaque, c: device.AudioCategory) void {
+        of(ctx).usage = usageOf(c);
     }
 
     fn hostClose(ctx: ?*anyopaque) void {
@@ -376,6 +403,16 @@ pub const HostOutput = struct {
     }
 };
 
+/// The usage of an output for the category of `ztcl::audio`.
+pub fn usageOf(c: device.AudioCategory) Usage {
+    return if (c == .alarm) .alarm else .media;
+}
+
+test "aaudio: an alarm has the usage of an alarm, the rest that of media (#2668)" {
+    try std.testing.expectEqual(Usage.alarm, usageOf(.alarm));
+    for ([_]device.AudioCategory{ .playback, .ambient, .playandrecord }) |c| try std.testing.expectEqual(Usage.media, usageOf(c));
+}
+
 test "aaudio: another system has no device, and fill keeps the table" {
     if (comptime supported) return error.SkipZigTest;
     var o: HostOutput = .{ .gpa = std.testing.allocator };
@@ -386,5 +423,5 @@ test "aaudio: another system has no device, and fill keeps the table" {
         fn render(_: *anyopaque, _: []f32, _: u64) void {}
     };
     var x: u8 = 0;
-    try std.testing.expectError(error.Unavailable, open(std.testing.allocator, .{ .engine = &x, .render = Nop.render }, 48_000, 20));
+    try std.testing.expectError(error.Unavailable, open(std.testing.allocator, .{ .engine = &x, .render = Nop.render }, 48_000, 20, .media));
 }

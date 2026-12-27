@@ -239,10 +239,10 @@ pub fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// The bytes of a value: a byte array as it is, or a string with one
-/// byte for each character below 256.
+/// byte for each character below 256. Tcl 9.1 refuses a character above
+/// U+00FF, as Tcl_GetBytesFromObj does (io-30).
 fn bytesOf(it: *Interp, v: Value) Error![]const u8 {
-    if (v == .bytes) return v.bytes.data;
-    return moremod.toBytes(it, try it.str(v));
+    return moremod.bytesStrict(it, v);
 }
 
 fn out(it: *Interp, data: []const u8) Error!Value {
@@ -536,18 +536,28 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
     try charge(it, data.len);
     const a = it.alloc();
     var cap: usize = size orelse @max(data.len * 4, 1024);
+    const d = dict_now;
+    var buf = try a.alloc(u8, d.len + cap);
+    @memcpy(buf[0..d.len], d);
+    // A larger buffer gets the output of the whole blocks, and the decode
+    // goes on after them.
+    var mark: inflate.Mark = .{ .n = d.len };
     while (true) {
-        const d = dict_now;
-        const buf = try a.alloc(u8, d.len + cap);
-        @memcpy(buf[0..d.len], d);
-        const r = inflate.inflateFrom(buf, data, d.len) catch |e| {
+        const r = inflate.inflateResume(buf, data, &mark, std.math.maxInt(usize));
+        if (r.err) |e| {
+            if (e == error.TooLong) {
+                try charge(it, cap);
+                cap *= 2;
+                const more_room = try a.alloc(u8, d.len + cap);
+                @memcpy(more_room[0..mark.n], buf[0..mark.n]);
+                a.free(buf);
+                buf = more_room;
+                continue;
+            }
             a.free(buf);
             switch (e) {
-                error.TooLong => {
-                    try charge(it, cap);
-                    cap *= 2;
-                    continue;
-                },
+                // `TooLong` is above, and no output reaches the stop.
+                error.TooLong, error.Full => unreachable,
                 error.Truncated => {
                     // Tcl: tclZlib.c, ConvertError: Z_BUF_ERROR, and `zlib::inflate` of cut data.
                     if (more) |m| {
@@ -560,8 +570,8 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
                 },
                 error.BadData => return it.failCode(data_code, "{s}", .{if (it.tcl9()) inflate.msg else "invalid compressed data"}),
             }
-        };
-        return .{ .bytes = buf[d.len..r[0]], .used = r[1] };
+        }
+        return .{ .bytes = buf[d.len..r.n], .used = r.used };
     }
 }
 
@@ -658,6 +668,25 @@ test "zlib: crc32 and adler32 of known values" {
     // A start value continues a checksum.
     try std.testing.expectEqual(crc32(0, "abcdef"), crc32(crc32(0, "abc"), "def"));
     try std.testing.expectEqual(adler32(1, "abcdef"), adler32(adler32(1, "abc"), "def"));
+}
+
+test "zlib: Tcl 9.1 refuses a character above U+00FF, 8.6 keeps its low byte (io-30)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings(
+        "1 {expected code point values below 0xff but value at byte offset 1 was 0x100} {TCL VALUE BYTES}",
+        try it.str(try it.eval(
+            \\set c [catch {zlib crc32 a\u0100} e o]
+            \\list $c $e [dict get $o -errorcode]
+        )),
+    );
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("1027557401", try it.str(try it.eval(
+        \\catch {zlib crc32 a\u0100} e
+        \\set e
+    )));
 }
 
 fn evalOk(script: []const u8) ![]const u8 {
@@ -966,7 +995,7 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
     const command = try a.create(interp.Command);
     // The table keys have no leading "::".
     command.* = .{ .name = name[2..], .impl = .{ .native = streamCmd }, .ctx = s };
-    try it.commands.put(a, name[2..], command);
+    try it.putCommand(a, name[2..], command);
     it.epoch += 1;
     return .{ .str = name };
 }

@@ -23,6 +23,9 @@ pub const Kind = enum {
     module,
     /// A part of the runtime that no command name shows, such as the JIT.
     engine,
+    /// A table that commands of other features read. It stays when a
+    /// script has one of the words of the feature.
+    data,
 };
 
 pub const Feature = struct {
@@ -34,12 +37,18 @@ pub const Feature = struct {
     /// The options of other commands that need the feature, as
     /// "command option" or "command subcommand option".
     options: []const []const u8 = &.{},
+    /// The words of a data feature. A script can write an option with
+    /// fewer letters, so the start of a word counts from two letters on.
+    words: []const []const u8 = &.{},
     /// The features that stay in the build when this feature stays.
     needs: []const []const u8 = &.{},
     /// The names of `package require` of a module feature.
     packages: []const []const u8 = &.{},
     /// The capability name of `--allow`, for a capability feature.
     capability: []const u8 = "",
+    /// The capability `embedded` gives the commands too, for the files
+    /// that `ztcl build` puts in the program.
+    embedded: bool = false,
 };
 
 pub const table = [_]Feature{
@@ -52,38 +61,45 @@ pub const table = [_]Feature{
     .{ .name = "interp", .kind = .capability, .capability = "interp", .commands = &.{"interp"} },
     .{ .name = "event", .kind = .capability, .capability = "event", .commands = &.{ "after", "timer", "vwait", "update", "fileevent", "tcl::Bgerror" } },
     .{ .name = "launch", .kind = .capability, .capability = "launch", .commands = &.{"ztcl::open"} },
-    .{ .name = "exec", .kind = .capability, .capability = "exec", .commands = &.{ "exec", "pid", "tcl::process", "ztcl::process", "ztcl::pty" } },
-    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{ "socket", "ztcl::socket" } },
-    .{ .name = "thread", .kind = .capability, .capability = "thread", .commands = &.{ "thread::", "tsv::", "tpool::" } },
-    .{ .name = "vm", .kind = .capability, .capability = "vm", .commands = &.{"ztcl::vm"} },
+    .{ .name = "channels", .kind = .capability, .capability = "channels", .embedded = true, .commands = &.{ "open", "close", "read", "gets", "seek", "tell", "eof", "flush", "fconfigure", "fblocked", "fileevent", "chan", "fcopy", "source" }, .options = &.{ "zlib push", "interp share", "interp transfer" } },
+    .{ .name = "file", .kind = .capability, .capability = "file", .embedded = true, .commands = &.{ "file", "glob", "cd", "pwd", "zipfs" }, .needs = &.{"channels"} },
+    .{ .name = "exec", .kind = .capability, .capability = "exec", .commands = &.{ "exec", "pid", "tcl::process", "ztcl::process", "ztcl::pty" }, .needs = &.{"channels"} },
+    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{ "socket", "ztcl::socket" }, .needs = &.{"channels"} },
+    .{ .name = "thread", .kind = .capability, .capability = "thread", .commands = &.{ "thread::", "tsv::", "tpool::" }, .needs = &.{"channels"} },
+    .{ .name = "vm", .kind = .capability, .capability = "vm", .commands = &.{"ztcl::vm"}, .needs = &.{"channels"} },
     .{ .name = "meter", .kind = .capability, .capability = "meter", .commands = &.{ "ztcl::meter", "ztcl::gc" } },
     .{ .name = "linux", .kind = .capability, .capability = "linux", .commands = &.{"ztcl::linux::dbus"} },
     .{ .name = "screen", .kind = .capability, .capability = "screen", .commands = &.{"ztcl::screen"} },
+    .{ .name = "service", .kind = .capability, .capability = "service", .commands = &.{"ztcl::service"} },
     .{ .name = "notify", .kind = .capability, .capability = "notify", .commands = &.{"ztcl::notify"} },
     .{ .name = "device", .kind = .capability, .capability = "device", .commands = &.{"ztcl::device"} },
     .{ .name = "location", .kind = .capability, .capability = "location", .commands = &.{"ztcl::location"} },
     .{ .name = "motion", .kind = .capability, .capability = "sensors", .commands = &.{"ztcl::motion"} },
     .{ .name = "audio", .kind = .capability, .capability = "audio", .commands = &.{"ztcl::audio"} },
     .{ .name = "mic", .kind = .capability, .capability = "mic", .commands = &.{ "ztcl::audio::listen", "ztcl::audio::inputs" } },
-    .{ .name = "tui", .kind = .capability, .capability = "tui", .commands = &.{"tui::"} },
+    .{ .name = "tui", .kind = .capability, .capability = "tui", .commands = &.{ "tui::", "ztcl::lineedit" } },
     .{ .name = "sysinfo", .kind = .capability, .capability = "sysinfo", .commands = &.{"ztcl::sysinfo"} },
     .{ .name = "signal", .kind = .capability, .capability = "signal", .commands = &.{ "ztcl::sysinfo::signal", "ztcl::sysinfo::nice" }, .needs = &.{"sysinfo"} },
-    .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"} },
-    .{ .name = "appdata", .kind = .capability, .capability = "file", .commands = &.{"ztcl::appdata"} },
-    .{ .name = "filesync", .kind = .capability, .capability = "file", .commands = &.{"ztcl::file"} },
+    .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"}, .needs = &.{"file"} },
+    .{ .name = "appdata", .kind = .capability, .capability = "file", .commands = &.{"ztcl::appdata"}, .needs = &.{"file"} },
+    .{ .name = "filesync", .kind = .capability, .capability = "file", .commands = &.{"ztcl::file"}, .needs = &.{"file"} },
     .{ .name = "registry", .kind = .capability, .capability = "registry", .commands = &.{"ztcl::win::registry"} },
     .{ .name = "credential", .kind = .capability, .capability = "credential", .commands = &.{"ztcl::win::credential"} },
     .{ .name = "folder", .kind = .capability, .capability = "env", .commands = &.{"ztcl::win::folder"} },
     .{ .name = "keychain", .kind = .capability, .capability = "keychain", .commands = &.{"ztcl::mac::keychain"} },
     .{ .name = "defaults", .kind = .capability, .capability = "defaults", .commands = &.{"ztcl::mac::defaults"} },
     .{ .name = "jit", .kind = .engine },
+    // The command `encoding`, and the option `-encoding` of `chan`,
+    // `exec`, and `source`. A built program does not read the locale.
+    .{ .name = "encodings", .kind = .data, .words = &.{"encoding"} },
     .{ .name = "hello", .kind = .module, .commands = &.{ "ztcl::hello", "ztcl::hello::", "hello" }, .packages = &.{ "ztcl::hello", "hello", "ztcl::hellonet" } },
     .{ .name = "json", .kind = .module, .commands = &.{ "ztcl::json", "ztcl::json::", "json::" }, .packages = &.{ "ztcl::json", "json", "json::write" } },
     .{ .name = "csv", .kind = .module, .commands = &.{ "ztcl::csv", "ztcl::csv::", "csv::" }, .packages = &.{ "ztcl::csv", "csv" } },
+    .{ .name = "uri", .kind = .module, .commands = &.{ "ztcl::uri", "ztcl::uri::" }, .packages = &.{"ztcl::uri"} },
     .{ .name = "vt", .kind = .module, .commands = &.{"ztcl::vt"}, .packages = &.{"ztcl::vt"} },
     .{ .name = "probe", .kind = .module, .commands = &.{ "ztcl::probe", "ztcl::probe::" }, .packages = &.{"ztcl::probe"} },
     .{ .name = "disasm", .kind = .module, .commands = &.{ "ztcl::disasm", "ztcl::disasm::" }, .packages = &.{"ztcl::disasm"} },
-    .{ .name = "tls", .kind = .module, .commands = &.{"ztcl::tls::"}, .packages = &.{"ztcl::tls"}, .needs = &.{"socket"} },
+    .{ .name = "tls", .kind = .module, .commands = &.{ "ztcl::tls::", "tls::" }, .packages = &.{ "ztcl::tls", "tls" }, .needs = &.{"socket"} },
     .{ .name = "agent", .kind = .module, .commands = &.{ "ztcl::agent", "ztcl::agent::" }, .packages = &.{"ztcl::agent"} },
     .{ .name = "ai", .kind = .module, .commands = &.{ "ztcl::ai", "ztcl::ai::" }, .packages = &.{"ztcl::ai"} },
     .{ .name = "code", .kind = .module, .commands = &.{ "ztcl::code", "ztcl::code::" }, .packages = &.{ "ztcl::code", "ztcl::code::claude" } },
@@ -94,12 +110,21 @@ pub const table = [_]Feature{
     .{ .name = "markdown", .kind = .module, .commands = &.{ "ztcl::markdown", "ztcl::markdown::" }, .packages = &.{"ztcl::markdown"} },
     .{ .name = "html", .kind = .module, .commands = &.{ "ztcl::html", "ztcl::html::" }, .packages = &.{"ztcl::html"} },
     .{ .name = "typeset", .kind = .module, .commands = &.{ "ztcl::typeset", "ztcl::typeset::", "ztcl::pdf", "ztcl::pdf::" }, .packages = &.{ "ztcl::typeset", "ztcl::pdf" } },
-    .{ .name = "tensor", .kind = .module, .commands = &.{ "ztcl::tensor", "ztcl::tensor::", "ztcl::train", "ztcl::train::" }, .packages = &.{ "ztcl::tensor", "ztcl::train" } },
+    .{ .name = "tensor", .kind = .module, .commands = &.{ "ztcl::tensor", "ztcl::tensor::", "ztcl::train", "ztcl::train::" }, .packages = &.{ "ztcl::tensor", "ztcl::train" }, .needs = &.{"channels"} },
     .{ .name = "speech", .kind = .module, .commands = &.{ "ztcl::speech", "ztcl::speech::" }, .packages = &.{"ztcl::speech"}, .needs = &.{"tensor"} },
     .{ .name = "template", .kind = .module, .commands = &.{ "ztcl::template", "ztcl::template::" }, .packages = &.{ "ztcl::template", "ztcl::template::rt" } },
+    .{ .name = "highlight", .kind = .module, .commands = &.{"ztcl::highlight"}, .packages = &.{"ztcl::highlight"} },
+    .{ .name = "keys", .kind = .module, .commands = &.{ "ztcl::keys", "ztcl::keys::" }, .packages = &.{"ztcl::keys"} },
     .{ .name = "search", .kind = .module, .commands = &.{ "ztcl::search", "ztcl::search::" }, .packages = &.{"ztcl::search"} },
     .{ .name = "udp", .kind = .module, .commands = &.{ "udp_open", "udp_conf" }, .packages = &.{"udp"}, .needs = &.{"socket"} },
     .{ .name = "dns", .kind = .module, .commands = &.{ "ztcl::dns", "ztcl::dns::" }, .packages = &.{"ztcl::dns"}, .needs = &.{"socket"} },
+    .{ .name = "http", .kind = .module, .commands = &.{ "http::", "http_get", "http_config", "http_reset", "http_wait" }, .packages = &.{"http"} },
+    .{ .name = "cookiejar", .kind = .module, .commands = &.{ "http::cookiejar", "tcl::idna", "tcl::idna::" }, .packages = &.{ "cookiejar", "tcl::idna" }, .needs = &.{"http"} },
+    .{ .name = "opt", .kind = .module, .commands = &.{ "tcl::OptProc", "tcl::OptProcArgGiven", "tcl::OptParse", "tcl::OptKeyRegister", "tcl::OptKeyParse", "tcl::OptKeyDelete", "tcl::OptKeyError" }, .packages = &.{"opt"} },
+    .{ .name = "safe", .kind = .module, .commands = &.{"safe::"}, .packages = &.{"safe"}, .needs = &.{"opt"} },
+    .{ .name = "websocket", .kind = .module, .commands = &.{ "ztcl::websocket", "ztcl::websocket::" }, .packages = &.{"ztcl::websocket"} },
+    .{ .name = "cdp", .kind = .module, .commands = &.{ "ztcl::cdp", "ztcl::cdp::" }, .packages = &.{"ztcl::cdp"}, .needs = &.{"websocket"} },
+    .{ .name = "browser", .kind = .module, .commands = &.{ "ztcl::browser", "ztcl::browser::" }, .packages = &.{"ztcl::browser"}, .needs = &.{"cdp"} },
     .{ .name = "avr", .kind = .module, .commands = &.{ "ztcl::avr", "ztcl::avr::" }, .packages = &.{"ztcl::avr"} },
     .{ .name = "c64", .kind = .module, .commands = &.{ "ztcl::c64", "ztcl::c64::", "ztcl::nes", "ztcl::nes::" }, .packages = &.{ "ztcl::c64", "ztcl::nes" } },
 };

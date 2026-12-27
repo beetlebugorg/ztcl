@@ -189,7 +189,11 @@ pub const Capability = enum(u64) {
     /// user, of a display, and of a window. The consent of the system is
     /// the second gate (ztcl#2378).
     screen = 1 << 34,
-
+    /// `ztcl::service` (`service.zig`): messages to the service manager
+    /// of the process (systemd on Linux), such as READY=1 and
+    /// WATCHDOG=1. They go to the socket of NOTIFY_SOCKET of
+    /// `Interp.hosts.env` and to no other (ztcl#2648).
+    service = 1 << 35,
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u64 {
         var bits: u64 = 0;
@@ -225,6 +229,7 @@ test "each capability keeps its bit in the set of 64 bits" {
     try std.testing.expectEqual(@as(u64, 1 << 32), Capability.parse("dde").?);
     try std.testing.expectEqual(@as(u64, 1 << 33), Capability.parse("linux").?);
     try std.testing.expectEqual(@as(u64, 1 << 34), Capability.parse("screen").?);
+    try std.testing.expectEqual(@as(u64, 1 << 35), Capability.parse("service").?);
 }
 
 pub const ReturnCode = enum(u32) { ok = 0, @"error" = 1, @"return" = 2, @"break" = 3, @"continue" = 4, _ };

@@ -116,12 +116,12 @@ command trace {
             set log
         } {{{te 4} enter} {{te 4} 0 8 leave}}
         error {trace add variable v} {wrong # args: should be "trace add variable name opList command"} {TCL WRONGARGS}
-        error {trace add bogus x {} y} {bad option "bogus": must be execution, command, or variable} {TCL LOOKUP INDEX option}
+        error {trace add bogus x {} y} {bad option "bogus": must be execution, command, or variable} {TCL LOOKUP INDEX option bogus}
         error {trace add variable v {} {cmd}} {bad operation list "": must be one or more of array, read, unset, or write} NONE
-        error {trace add variable v {bogus} {cmd}} {bad operation "bogus": must be array, read, unset, or write} {TCL LOOKUP INDEX operation}
+        error {trace add variable v {bogus} {cmd}} {bad operation "bogus": must be array, read, unset, or write} {TCL LOOKUP INDEX operation bogus}
         error {trace add command nosuchcmd delete x} {unknown command "nosuchcmd"} {TCL LOOKUP COMMAND nosuchcmd}
-        error {trace add command set bogus x} {bad operation "bogus": must be delete or rename} {TCL LOOKUP INDEX operation}
-        error {trace add execution set bogus x} {bad operation "bogus": must be enter, leave, enterstep, or leavestep} {TCL LOOKUP INDEX operation}
+        error {trace add command set bogus x} {bad operation "bogus": must be delete or rename} {TCL LOOKUP INDEX operation bogus}
+        error {trace add execution set bogus x} {bad operation "bogus": must be enter, leave, enterstep, or leavestep} {TCL LOOKUP INDEX operation bogus}
         error {trace add variable rd read {apply {{n e op} {error denied}}}; set rd 1; set rd} {can't read "rd": denied} {TCL READ VARNAME}
     }
 
@@ -162,7 +162,7 @@ command trace {
         } {}
         error {trace remove variable v} {wrong # args: should be "trace remove variable name opList command"} {TCL WRONGARGS}
         error {trace remove command nosuch delete x} {unknown command "nosuch"} {TCL LOOKUP COMMAND nosuch}
-        error {trace remove bogus x y z} {bad option "bogus": must be execution, command, or variable} {TCL LOOKUP INDEX option}
+        error {trace remove bogus x y z} {bad option "bogus": must be execution, command, or variable} {TCL LOOKUP INDEX option bogus}
     }
 
     subcommand info {
@@ -200,7 +200,7 @@ command trace {
             trace info execution te
         } {{enter list}}
         error {trace info variable} {wrong # args: should be "trace info variable name"} {TCL WRONGARGS}
-        error {trace info bogus x} {bad option "bogus": must be execution, command, or variable} {TCL LOOKUP INDEX option}
+        error {trace info bogus x} {bad option "bogus": must be execution, command, or variable} {TCL LOOKUP INDEX option bogus}
         error {trace info execution nosuch} {unknown command "nosuch"} {TCL LOOKUP COMMAND nosuch}
     }
 

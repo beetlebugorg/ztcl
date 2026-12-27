@@ -390,7 +390,9 @@ test "ztcl::fetch get: -timeout and -idle end a request to a server that sends n
         \\    lappend out [lindex [code {ztcl::fetch get {*}$opts $url $top/f}] 2]
         \\}
         \\# A reply that goes on has no limit of -idle.
-        \\proc drip {ch n} {puts -nonewline $ch x; flush $ch; if {[incr n] < 12} {after 30 [list drip $ch $n]} else {close $ch}}
+        \\# The server reads the request before it closes: Windows drops the
+        \\# last bytes of a connection that closes with input that waits.
+        \\proc drip {ch n} {puts -nonewline $ch x; flush $ch; if {[incr n] < 12} {after 30 [list drip $ch $n]} else {read $ch; close $ch}}
         \\proc slow {ch args} {fconfigure $ch -blocking 0; puts -nonewline $ch "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n"; drip $ch 0}
         \\set slow http://127.0.0.1:[lindex [fconfigure [socket -server slow -myaddr 127.0.0.1 0] -sockname] 2]
         \\lappend out [dict get [ztcl::fetch get -idle 250 $slow/ $top/f] size] [expr {[clock milliseconds] - $t0 < 10000}] [names]
