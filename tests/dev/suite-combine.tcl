@@ -164,7 +164,9 @@ proc metas {args} {
     file delete -force $dir
     foreach {name commit version} $args {
         file mkdir [file join $dir $name]
+        # With the line ends of dev::write, as dev::read above reads them.
         set f [open [file join $dir $name meta] w]
+        fconfigure $f -translation lf
         puts $f "date\t2026-12-22\ncommit\t$commit\noptimize\tDebug\nplatform\t[string trimleft $name =]\nversion\t$version"
         close $f
     }
