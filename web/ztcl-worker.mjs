@@ -57,6 +57,13 @@ async function handle(data) {
     }
     self.postMessage({ id: data.id, ...r, memorySize: it.memorySize, files }, files ? Object.values(files).map((b) => b.buffer) : []);
   } catch (e) {
-    self.postMessage({ id: data.id, error: String(e && e.message ? e.message : e) });
+    let error = String(e && e.message ? e.message : e);
+    // The module stopped in the middle of a script, so its memory is not to be
+    // trusted. The next message makes a new interpreter.
+    if (interp && (e instanceof WebAssembly.RuntimeError || /call stack size|too much recursion/.test(error))) {
+      interp = null;
+      error += " (the interpreter crashed: the next script runs in a new one, with no variables of the old one)";
+    }
+    self.postMessage({ id: data.id, error });
   }
 }

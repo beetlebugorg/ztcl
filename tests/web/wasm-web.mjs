@@ -94,7 +94,16 @@ globalThis.Worker ??= class {
 globalThis.self = globalThis;
 self.postMessage = (d, t) => parentPort.postMessage(d, t);
 parentPort.on("message", (data) => self.onmessage?.({ data }));
-import(${JSON.stringify(String(url))});`;
+// The scripts "stack" and "trap" stop the module as a crash does.
+import(${JSON.stringify(String(new URL("ztcl.mjs", url)))}).then(({ Interp }) => {
+  const run = Interp.prototype.eval, deep = () => deep() + 1;
+  Interp.prototype.eval = function (s) {
+    if (s === "stack") deep();
+    if (s === "trap") throw new WebAssembly.RuntimeError("unreachable");
+    return run.call(this, s);
+  };
+  return import(${JSON.stringify(String(url))});
+});`;
     this.w = new NodeWorker(boot, { eval: true });
     this.w.on("message", (data) => this.onmessage?.({ data }));
     this.w.on("error", (e) => this.onerror?.(e));
@@ -116,6 +125,11 @@ try {
   check(e instanceof TclError && e.code === "TCL LOOKUP COMMAND nosuchcmd" && e.info.includes("while executing"), "WorkerInterp: the error has its code and its trace");
 }
 check((await wi.eval("set w")).result === hostile, "WorkerInterp: eval after call");
+for (const crash of ["stack", "trap"]) {
+  await wi.eval("set old 1");
+  const said = await wi.eval(crash).then(() => "no error", (e) => e.message);
+  check(said.includes("runs in a new one") && (await wi.eval("info exists old")).result === "0", `WorkerInterp: a new interpreter after a crash (${crash}): ${said}`);
+}
 let wout = "";
 wi.onOutput = (t) => (wout += t);
 const wr = await wi.eval("puts a; puts b");
