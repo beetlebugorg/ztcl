@@ -9,7 +9,8 @@
 #   ztcl --allow interp,file,channels,socket,package,clock,event,exec,env --tclsh tests/mcp-browse.tcl ?ZTCL?
 #
 # The tool takes the browser from the PATH. The environment variable
-# CHROME, a path, puts a link to that program first on the PATH.
+# CHROME, a path, puts a small script that starts that program first on
+# the PATH.
 package require ztcl::json
 
 set ztcl [expr {[llength $argv] ? [lindex $argv 0] : [info nameofexecutable]}]
@@ -131,7 +132,11 @@ if {[info exists env(CHROME)] && $env(CHROME) ne ""} {
     file delete $link
     file mkdir $link
     set bin $link
-    file link -symbolic [file join $bin chromium] [file normalize $env(CHROME)]
+    # No link: Chrome on macOS finds its other parts by its own path, and
+    # through a link it ends at once.
+    set f [open [file join $bin chromium] w 0o755]
+    puts $f "#!/bin/sh\nexec '[string map {' '\\''} [file normalize $env(CHROME)]]' \"\$@\""
+    close $f
     set env(PATH) $bin:$env(PATH)
 }
 proc start {args} {
@@ -398,7 +403,8 @@ if {$tcl_platform(platform) ne "windows"} {
     set f [open $bad/chromium w 0o755]
     puts $f "#!/bin/sh\necho >&2\necho '\[7:7:0101/1.2:ERROR:zygote.cc(1)] Running as root\x1b is not supported.' >&2
 i=0; while \[ \$i -lt 20000 ]; do echo 'one more line of the browser' >&2 || exit 3; i=\$((i+1)); done
-wc -c <\"\${TMPDIR%/t}/ztcl-err\" >'$bad/size'\nexit 1"
+for a; do case \$a in --user-data-dir=*) p=\${a#*=};; esac; done
+wc -c <\"\$p/ztcl-err\" >'$bad/size'\nexit 1"
     close $f
     set path1 $env(PATH)
     set env(PATH) $bad:$env(PATH)
