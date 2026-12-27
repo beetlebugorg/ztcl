@@ -1315,6 +1315,17 @@ const Emitter = struct {
         return false;
     }
 
+    /// A scratch register for `lset_drop` and `lappend`, and whether it is
+    /// saved on the machine stack around them. With no free register it
+    /// is `rsi`, or `rdi` when the value of the top place is in `rsi`:
+    /// the value is read after the scratch register is written (#2688).
+    fn borrowReg(e: *const Emitter, pc: u32) struct { Reg, bool } {
+        if (e.freeReg(pc)) |r| return .{ r, false };
+        const d = e.depth(pc);
+        const top_in_rsi = e.p.kindAt(pc, d - 1) == .int and e.place(d - 1) == .rsi;
+        return .{ if (top_in_rsi) .rdi else .rsi, true };
+    }
+
     fn scale(e: *Emitter, dst: Reg, src: Reg) Error!void {
         try tier1.scaleBy(e.s, &e.l, dst, src);
     }
@@ -1333,8 +1344,10 @@ const Emitter = struct {
             try e.callOut(pc, .lset_drop, false);
             return false;
         }
-        // Three scratch registers: `rax`, `rcx`, and one more for the index.
-        const t, const saved = if (e.freeReg(pc)) |r| .{ r, false } else .{ Reg.rsi, true };
+        // Two scratch registers, `rax` and `rcx`, and the index: an index
+        // of the kind `int` stays in its place, and one from the value
+        // stack needs a third register.
+        const t, const saved = if (index == .int) .{ e.place(d - 2), false } else e.borrowReg(pc);
         if (saved) try s.push(t);
         const slow_l = try e.slow(pc, if (saved) t else null);
         try e.cellPtr(i.a, .rax);
@@ -1342,9 +1355,7 @@ const Emitter = struct {
         try s.jcc(.ne, slow_l);
         try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_payload + l.value_tag) }, @intCast(l.tag_list));
         try s.jcc(.ne, slow_l);
-        if (index == .int) {
-            try s.movRR(t, e.place(d - 2));
-        } else {
+        if (index != .int) {
             try s.cmpMI8(try e.stackAt(d - 2, l.value_tag), @intCast(l.tag_int));
             try s.jcc(.ne, slow_l);
             try s.movRM(t, try e.stackAt(d - 2, l.value_payload));
@@ -1388,7 +1399,7 @@ const Emitter = struct {
             return false;
         }
         // Three scratch registers: `rax`, `rcx`, and one more.
-        const t, const saved = if (e.freeReg(pc)) |r| .{ r, false } else .{ Reg.rsi, true };
+        const t, const saved = e.borrowReg(pc);
         if (saved) try s.push(t);
         const slow_l = try e.slow(pc, if (saved) t else null);
         try e.cellPtr(i.a, .rax);

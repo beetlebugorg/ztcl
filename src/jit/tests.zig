@@ -1674,6 +1674,33 @@ test "tier 2: lset in a loop, on its own path and through the helper" {
     , 1);
 }
 
+test "tier 2: lset and lappend with each register of the loop in use (#2688)" {
+    if (!jit.built) return error.SkipZigTest;
+    // Four integer variables use up the registers, so the index or the
+    // value of the top place sits in the register that `lset` and
+    // `lappend` would borrow.
+    try sameT2(
+        \\proc f {} {
+        \\    set l [lrepeat 40 0]; set a 0; set b 0; set c 0
+        \\    for {set j 0} {$j < 40} {incr j} { incr a; incr b 2; incr c 3; lset l $j [expr {$j + 7}] }
+        \\    list [lrange $l 0 9] $a $b $c
+        \\}
+        \\proc g {} {
+        \\    set l {}; set a 0; set b 0; set c 0
+        \\    for {set j 0} {$j < 40} {incr j} { incr a; incr b 2; incr c 3; lappend l [expr {$j + 7}] }
+        \\    list [lrange $l 0 9] $a $b $c
+        \\}
+        \\proc h {is} {
+        \\    set l [lrepeat 40 0]; set a 0; set b 0; set c 0
+        \\    foreach i $is { incr a; incr b 2; incr c 3; lset l $i [expr {$a + 7}] }
+        \\    list [lrange $l 0 9] $a $b $c
+        \\}
+        \\set is {}; for {set j 0} {$j < 40} {incr j} { lappend is $j }
+        \\for {set q 0} {$q < 60} {incr q} { set r [list [f] [g] [h $is]] }
+        \\set r
+    , 1);
+}
+
 test "the verifier fails an lset with a bad count of indexes" {
     const it = try newInterp();
     defer freeInterp(it);
