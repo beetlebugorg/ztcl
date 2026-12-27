@@ -111,6 +111,15 @@ puts $ch "fresh channel"; flush $ch
 check "-isolation vm: a channel" [gets $ch] "fresh channel"
 close $ch
 check "-isolation vm: the channel guest is gone" [gone $n] 1
+# A channel that does not block ends its guest at the close (ztcl#1330).
+set n [nextName]
+set ch [open "|-isolation vm $boot $bb sleep 60" r]
+check "-isolation vm: the guest runs" [gone $n] 0
+fconfigure $ch -blocking 0
+set t [clock milliseconds]
+close $ch
+check "-isolation vm: a close that does not block" [expr {[clock milliseconds] - $t < 2000}] 1
+check "-isolation vm: its guest is gone at once" [gone $n] 1
 check "-isolation vm with -vm" [catch {exec -isolation vm -vm $vm $bb true} msg] 1
 check "-memory with no -isolation vm" [catch {exec -memory 64 $bb true} msg] 1
 
