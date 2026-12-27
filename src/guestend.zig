@@ -36,7 +36,8 @@ pub fn abandonOwned(gone: *Interp) void {
 /// Kills and frees the jobs in `it` and its children whose guest belongs
 /// to `owner`, or to any interpreter with null.
 fn dropFresh(it: *Interp, owner: ?*const Interp) void {
-    for (it.chans.table.values()) |c| {
+    // A program of `ztcl build --strip` can have no channels, and then no table.
+    if (comptime sys.channels) for (it.chans.table.values()) |c| {
         // Interpreters with heaps of their own share a channel as records, and
         // only the one with the state has the job. The others can have an old copy.
         if (c.state() != c) continue;
@@ -48,7 +49,7 @@ fn dropFresh(it: *Interp, owner: ?*const Interp) void {
         if (c.pty) pty_mod.jobGone(c) else unblockJob(c);
         job.vt.kill(job.ctx);
         job.vt.free(job.ctx);
-    }
+    };
     // Windows has no pipeline in a guest, so it has no list of jobs.
     if (comptime @hasField(@TypeOf(it.execs), "jobs")) {
         var k: usize = 0;
