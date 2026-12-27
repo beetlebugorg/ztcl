@@ -163,16 +163,27 @@ test "exec on Windows: the allowlist, batch files, and the PATH" {
     const got = try ev(&it, script);
     try t.expect(std.mem.startsWith(u8, got, "{ZTCL EXEC DENIED}"));
     try t.expect(std.mem.indexOf(u8, got, "cmd.exe") != null);
-    // The search skips an empty or relative entry of PATH, and finds the
-    // program in a full one.
-    const mixed = [_][:0]const u8{"PATH=bin;;.\\x;C:\\Windows\\System32"};
-    it.hosts.exec.env = &mixed;
+    // A program of the system folder runs with no PATH that names it, as
+    // in Tcl (exec-win-7.3 of exec.test).
+    const none = [_][:0]const u8{"PATH=C:\\NoSuchDir"};
+    it.hosts.exec.env = &none;
     try t.expectEqualStrings("0", try ev(&it, "catch {exec whoami}"));
-    // Relative entries only: no program, and no search of the working
-    // folder.
-    const rel = [_][:0]const u8{"PATH=.;bin"};
+    // A copy of whoami as zprog.exe in the folder of the test: the search
+    // finds it through a full entry of PATH, and skips an empty or a
+    // relative entry and the working folder.
+    const prog = try std.fmt.allocPrint(t.allocator, "{s}/zprog.exe", .{dir});
+    defer t.allocator.free(prog);
+    try std.Io.Dir.cwd().copyFile("C:/Windows/System32/whoami.exe", std.Io.Dir.cwd(), prog, t.io, .{});
+    const full_dir = try std.fmt.allocPrintSentinel(t.allocator, "PATH=bin;;.\\x;{s}\\{s}", .{ full, dir }, 0);
+    defer t.allocator.free(full_dir);
+    const mixed = [_][:0]const u8{full_dir};
+    it.hosts.exec.env = &mixed;
+    try t.expectEqualStrings("0", try ev(&it, "catch {exec zprog}"));
+    const rel_dir = try std.fmt.allocPrintSentinel(t.allocator, "PATH=.;{s}", .{dir}, 0);
+    defer t.allocator.free(rel_dir);
+    const rel = [_][:0]const u8{rel_dir};
     it.hosts.exec.env = &rel;
-    try t.expectEqualStrings("1 POSIX", try ev(&it, "list [catch {exec whoami}] [lindex $::errorCode 0]"));
+    try t.expectEqualStrings("1 POSIX", try ev(&it, "list [catch {exec zprog}] [lindex $::errorCode 0]"));
 }
 
 test "exec on Windows: the time limit ends the job with each process in it" {

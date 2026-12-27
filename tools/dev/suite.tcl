@@ -107,6 +107,9 @@ proc dev::suite::runnerOptions {cfg root} {
     if {$::tcl_platform(platform) eq "windows" && [info exists ::env(COMSPEC)]} {
         append allow , $::env(COMSPEC)
     }
+    # exec.test runs chcp and attrib of the system folder of Windows
+    # (exec-win-6.3, 7.1, 7.3).
+    if {$::tcl_platform(platform) eq "windows"} {append allow ,chcp,attrib}
     concat [dict get $cfg opts] $limits [list --allow $caps --root $root \
         --exec-timeout 120000 --exec-allow $allow --exec-allow-root /ztclsh,/tcltest \
         --exe-name /ztclsh --library /usr/lib/tcl8.6]

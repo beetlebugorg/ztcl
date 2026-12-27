@@ -310,13 +310,36 @@ test "exec includes env, and each program gets the array env as it is" {
         try std.testing.expectEqualStrings("two new", try it.str(try it.eval(script)));
         _ = try it.eval("unset env(ZTCL_T1205)");
         try std.testing.expectEqualStrings(if (windows) "two %ZTCL_T1205%" else "two unset", try it.str(try it.eval(script)));
-        // auto_execok searches the PATH of the array, as exec does.
-        const prog = if (windows) "cmd" else "sh";
+        // auto_execok searches the PATH of the array, as exec does. On
+        // Windows the system folders come first, so the program there is
+        // a copy of whoami with a name of its own.
+        const ta = std.testing.allocator;
+        const tio = std.testing.io;
+        const dir = try testkit.own(ta, ".zig-cache/ztcl-autoexecok-path");
+        defer ta.free(dir);
+        var folder: []const u8 = "/bin";
+        const full = try std.process.currentPathAlloc(tio, ta);
+        defer ta.free(full);
+        const win_folder = try std.fmt.allocPrint(ta, "{s}\\{s}", .{ full, dir });
+        defer ta.free(win_folder);
+        if (windows) {
+            std.Io.Dir.cwd().createDirPath(tio, dir) catch {};
+            const copy = try std.fmt.allocPrint(ta, "{s}/ztclprog.exe", .{dir});
+            defer ta.free(copy);
+            try std.Io.Dir.cwd().copyFile("C:/Windows/System32/whoami.exe", std.Io.Dir.cwd(), copy, tio, .{});
+            folder = win_folder;
+        }
+        defer if (windows) std.Io.Dir.cwd().deleteTree(tio, dir) catch {};
+        const prog = if (windows) "ztclprog" else "sh";
+        _ = try it.eval("set path $env(PATH)");
+        const set_folder = try std.fmt.allocPrint(it.alloc(), "set env(PATH) {{{s}}}", .{folder});
+        if (windows) _ = try it.eval(set_folder);
         try std.testing.expectEqualStrings("1", try it.str(try it.eval("llength [auto_execok " ++ prog ++ "]")));
-        _ = try it.eval("set path $env(PATH); set env(PATH) " ++ (if (windows) "C:/ztcl-no-such-folder" else "/ztcl-no-such-folder"));
+        _ = try it.eval("set env(PATH) " ++ (if (windows) "C:/ztcl-no-such-folder" else "/ztcl-no-such-folder"));
         try std.testing.expectEqualStrings("", try it.str(try it.eval("auto_execok " ++ prog)));
-        _ = try it.eval("set env(PATH) $path");
+        if (windows) _ = try it.eval(set_folder) else _ = try it.eval("set env(PATH) $path");
         try std.testing.expectEqualStrings("1", try it.str(try it.eval("llength [auto_execok " ++ prog ++ "]")));
+        _ = try it.eval("set env(PATH) $path");
     }
     // The environment of the host stays the same.
     try std.testing.expectEqualStrings("ZTCL_T1179=one", it.hosts.env[0]);
