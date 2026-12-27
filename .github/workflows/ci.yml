@@ -1451,13 +1451,13 @@ jobs:
       # The JIT of the wasm engine on arm64 (src/wasmrt/jit_a64.zig): the
       # spec tests with and without it, the fuzzer against the
       # interpreter, and the WASI programs. The wasm-engine job runs the
-      # same steps on x86-64.
+      # same steps on x86-64. The spec tests are the check wasm-spec, as
+      # there, so the commit of the spec has one pin only.
       - name: The wasm JIT on arm64
         if: needs.plan.outputs.jit == 'true' || needs.plan.outputs.wasm_engine == 'true'
         env:
           WASM_TOOLS_VERSION: "1.261.0"
           WASM_TOOLS_SHA256: "6f19389a69e21c7dbd2a4e7ae72f807dc999988b48782c706c4102bad3e44487"
-          SPEC_COMMIT: "fffc6e12fa454e475455a7b58d3b5dc343980c10"
         run: |
           ulimit -v 12000000
           name=wasm-tools-$WASM_TOOLS_VERSION-aarch64-linux
@@ -1465,14 +1465,7 @@ jobs:
           echo "$WASM_TOOLS_SHA256  $name.tar.gz" | sha256sum -c -
           tar -xzf "$name.tar.gz"
           export PATH="$PWD/$name:$PATH"
-          git init -q spec && cd spec
-          git remote add origin https://github.com/WebAssembly/spec.git
-          git fetch -q --depth 1 origin "$SPEC_COMMIT"
-          git checkout -q FETCH_HEAD -- test/core
-          for f in test/core/*.wast; do n=$(basename "$f" .wast); mkdir -p "json/$n"
-            wasm-tools json-from-wast "$f" -o "json/$n/$n.json" --wasm-dir "json/$n" > /dev/null; done
-          cd .. && zig build wasm-spec -- spec/json/*/*.json
-          zig build wasm-spec -- -nojit spec/json/*/*.json
+          ./dev check run -strict wasm-spec
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
           zig build && zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/wasm/run.tcl
       # The wall times for docs/jit.md: the best of 5 runs of each script.
@@ -1796,8 +1789,6 @@ jobs:
     env:
       WASM_TOOLS_VERSION: "1.261.0"
       WASM_TOOLS_SHA256: "ad62b2176037e93e1348cb65d6212d128ca9f097b63d155569f25215818ff7b1"
-      # The commit of the tag wg-2.0 of WebAssembly/spec.
-      SPEC_COMMIT: "fffc6e12fa454e475455a7b58d3b5dc343980c10"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
