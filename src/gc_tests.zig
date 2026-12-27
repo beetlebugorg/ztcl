@@ -248,6 +248,55 @@ test "the collector keeps the buffer of a part of a string" {
     , 1);
 }
 
+// The slot of a deleted command had its old words in an optimized build, and
+// they kept the command with all that it holds. A build with checks writes
+// other words there, so this reads the slots.
+test "slot memory: a deleted command leaves no address in the table of the commands" {
+    const Commands = tcl.interp.Commands;
+    const a = testing.allocator;
+    var t: Commands = .empty;
+    defer t.map.deinit(a);
+    var c: tcl.interp.Command = .{ .name = "p", .impl = .{ .native = &@import("zlib.zig").streamCmd } };
+    const names = [_][]const u8{ "::p1", "::p2", "::p3" };
+    for (names) |n| try t.putUnindexed(a, n, &c);
+    var at: [names.len]Commands.Map.Entry = undefined;
+    for (names, &at) |n, *e| e.* = t.map.getEntry(n).?;
+    for (names) |n| {
+        const kv = t.fetchRemove(n).?;
+        try testing.expectEqualStrings(n[2..], kv.key);
+        try testing.expect(kv.value == &c);
+    }
+    for (at) |e| {
+        try testing.expectEqual([2]usize{ 0, 0 }, @as(*const [2]usize, @ptrCast(e.key_ptr)).*);
+        try testing.expectEqual(0, @as(*const usize, @ptrCast(e.value_ptr)).*);
+    }
+    try testing.expect(t.get("p1") == null);
+}
+
+// A list that a stream freed kept its old address.
+test "slot memory: a zlib stream at its end keeps no memory of its data" {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set z [zlib compress [string repeat 0123456789abcdef 60000]]");
+    it.collect();
+    const start = it.memUsed();
+    _ = try it.eval(
+        \\for {set i 0} {$i < 12} {incr i} {
+        \\    set s [zlib stream decompress]
+        \\    $s put $z
+        \\    while {[$s get 65536] ne ""} {}
+        \\    lappend all $s
+        \\}
+        \\set i 0
+    );
+    scrubStack();
+    it.collect();
+    // The data of one stream is 960,000 bytes.
+    try testing.expect(it.memUsed() < start + 3_000_000);
+    try testing.expectEqualStrings("12", try it.str(try it.eval("llength $all")));
+}
+
 test "a collection frees the garbage of a long loop" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

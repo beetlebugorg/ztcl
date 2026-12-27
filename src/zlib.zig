@@ -1029,9 +1029,9 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len != 0) return it.wrongArgs("close");
         _ = it.commands.fetchRemove(self.name);
         it.epoch += 1;
-        s.input.clearAndFree(it.alloc());
-        s.dec.clearAndFree(it.alloc());
-        s.output.clearAndFree(it.alloc());
+        drop(it, &s.input);
+        drop(it, &s.dec);
+        drop(it, &s.output);
         s.dropDeflate();
         s.opos = 0;
         return Value.empty;
@@ -1060,7 +1060,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         s.done = false;
         s.emitted = 0;
         s.seen = 0;
-        s.dec.clearAndFree(it.alloc());
+        drop(it, &s.dec);
         s.mark = .{};
         s.keep = 0;
         s.gone = 0;
@@ -1128,6 +1128,13 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return getOut(it, s, most);
 }
 
+/// Frees a list of a stream. `clearAndFree` keeps the old address in the
+/// list, and the collector then keeps the bytes for as long as the stream.
+fn drop(it: *Interp, list: *std.ArrayList(u8)) void {
+    list.deinit(it.alloc());
+    list.* = .empty;
+}
+
 /// The next bytes of the output of `s`, at most `most` of them.
 fn getOut(it: *Interp, s: *Stream, most: usize) Error!Value {
     const n = @min(s.output.items.len - s.opos, most);
@@ -1137,7 +1144,7 @@ fn getOut(it: *Interp, s: *Stream, most: usize) Error!Value {
     s.opos += n;
     if (s.opos == s.output.items.len) {
         // One block of deflate can give many MB.
-        if (s.output.capacity > 2 * stream_step) s.output.clearAndFree(it.alloc()) else s.output.clearRetainingCapacity();
+        if (s.output.capacity > 2 * stream_step) drop(it, &s.output) else s.output.clearRetainingCapacity();
         s.opos = 0;
     }
     return r;
@@ -1259,8 +1266,8 @@ pub fn pump(it: *Interp, s: *Stream, want: usize) Error!void {
         s.input.replaceRangeAssumeCapacity(0, used_now, "");
         s.used = 0;
         s.done = true;
-        if (s.input.items.len == 0) s.input.clearAndFree(it.alloc());
-        s.dec.clearAndFree(it.alloc());
+        if (s.input.items.len == 0) drop(it, &s.input);
+        drop(it, &s.dec);
         return;
     }
 }
