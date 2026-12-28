@@ -308,7 +308,7 @@ fn parseRule(s: []const u8, i: *usize) ?Rule {
         var v: i64 = 0;
         const from = i.*;
         while (i.* < s.len and std.ascii.isDigit(s[i.*])) : (i.* += 1) v = v *| 10 +| (s[i.*] - '0');
-        if (i.* == from or (kind == 'J' and (v < 1 or v > 365)) or (kind == 'n' and v > 365)) return null;
+        if (i.* == from or (kind == 'J' and v < 1) or v > 99_999) return null; // Past the year: a later year, as in Tcl.
         var time: i64 = 7200;
         if (i.* < s.len and s[i.*] == '/') {
             i.* += 1;
@@ -323,7 +323,7 @@ fn parseRule(s: []const u8, i: *usize) ?Rule {
         var v: i64 = 0;
         const from = i.*;
         while (i.* < s.len and std.ascii.isDigit(s[i.*])) : (i.* += 1) v = v *| 10 +| (s[i.*] - '0');
-        // No month, week, or day is above the days of a year.
+        if (k == 1) v = @min(v, 5); // A week above 5 is the last one, as in Tcl.
         if (i.* == from or v > 366) return null;
         n.* = v;
         if (k < 2) {

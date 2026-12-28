@@ -704,7 +704,8 @@ pub const Scan = struct {
                         fd = fd * 10 + (p.s[p.i] - '0');
                         div *= 10;
                     }
-                    if (yr > field_max) return dateTooLarge(p.it);
+                    // Tcl reads the years as a number of 32 bits.
+                    if (yr > std.math.maxInt(i32)) return false;
                     f.secs = starSeconds(yr, fy, fd, div);
                 },
                 'u', 'w' => {

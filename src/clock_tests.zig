@@ -279,7 +279,7 @@ test "clock: a time or a count past the range of the calendar is an error" {
         .{ "clock add -9223372036854775808 0 months -timezone EST5EDT", large },
         .{ "clock scan 12:00 -base 9223372036854775807", large },
         .{ "clock scan 12 -format %H -base -9223372036854775808", large },
-        .{ "clock scan {Stardate 9223372036854775807.9} -format %Q", date },
+        .{ "clock scan {Stardate 9223372036854775807.9} -format %Q", "input string does not match supplied format" },
         .{ "clock scan 999999999999999999 -format %J", date },
     };
     const nine = [_][2][]const u8{
@@ -307,7 +307,7 @@ test "clock: a time or a count past the range of the calendar is an error" {
         // The largest counts that fit still work.
         try t.expectEqualStrings("9223372036854775807 9467085600000 4417973280000000000", try ev(&it, "list [clock add 0 9223372036854775807 seconds] [clock add 0 300000 years -gmt 1] [clock add 0 140000000000 years -gmt 1]"));
         // A number of the rule of a zone past the days of a year.
-        try t.expectEqualStrings("1 1", try ev(&it, "list [catch {clock add 0 1 day -timezone <a>5<b>4,J99999999999999999999,1}] [catch {clock add 0 1 day -timezone <a>5<b>4,M3.99999999999999999999.0,M11.1.0}]"));
+        try t.expectEqualStrings("1 0", try ev(&it, "list [catch {clock add 0 1 day -timezone <a>5<b>4,J99999999999999999999,1}] [catch {clock add 0 1 day -timezone <a>5<b>4,M3.99999999999999999999.0,M11.1.0}]"));
     }
 }
 
@@ -676,5 +676,56 @@ test "clock scan of Tcl 8.6: the blanks, %n, %t, and an offset, as tclsh 8.6.16 
     for (cases) |c| {
         const got = try ev(&it, try std.fmt.allocPrint(it.alloc(), "if {{[catch {{clock scan {s} -format {s} -gmt 1 -base 0}} m]}} {{set m no}}; set m", .{ c[0], c[1] }));
         try t.expectEqualStrings(c[2], got);
+    }
+}
+
+test "a rule of a zone takes the numbers that Tcl takes, and a star date has 32 bits of years (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    const cases = [_][2][]const u8{
+        .{ "clock format 7776000 -timezone ABC5DEF,M3.99999999999999999999999.1,M4.1.1 -format %Z", "DEF" },
+        .{ "clock format 7776000 -timezone ABC5DEF,J400,J1 -format %Z", "ABC" },
+        .{ "catch {clock format 0 -timezone ABC5DEF,M99999.1.0,M4.1.1}", "1" },
+        .{ "clock scan {Stardate 9999999999.1} -format %Q -gmt 1", "315568762626240" },
+        .{ "catch {clock scan {Stardate 9000000000000000000.1} -format %Q -gmt 1} m; set m", "input string does not match supplied format" },
+    };
+    for (cases) |c| try t.expectEqualStrings(c[1], try ev(&it, c[0]));
+}
+
+test "the free form of clock scan has the dates of each version of Tcl (#2599)" {
+    // The text, the result of Tcl 8.6, and the result of Tcl 9.1.
+    const cases = [_][3][]const u8{
+        .{ "19750102 tomorrow", "157939200", "157939200" },
+        .{ "19750102 today", "157852800", "157852800" },
+        .{ "20000102 days", "946857600", "1728208742400" },
+        .{ "7 now", "200000000", "199954800" },
+        .{ "7 tomorrow", "200534400", "200041200" },
+        .{ "1200 tomorrow", "303609600", "200059200" },
+        .{ "1200 day", "303609600", "303609600" },
+        .{ "10000000 seconds", "-30612556799", "210000000" },
+        .{ "1975-01-02 T03:04:05", "157863845", "157863845" },
+        .{ "12:00 +5", "199954800", "199954800" },
+        .{ "12:00 +0530", "199953000", "199953000" },
+    };
+    const nine = [_][2][]const u8{
+        .{ "1975-01-02 T03:04", "157863840" },
+        .{ "19750102 T03:04", "157863840" },
+    };
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, 1..) |v, col| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.clock));
+        try it.setTclVersion(v);
+        for (cases) |c| {
+            try it.setVar("s", .{ .str = c[0] });
+            try t.expectEqualStrings(c[col], try ev(&it, "clock scan $s -gmt 1 -base 200000000"));
+        }
+        if (v == .v9_1) for (nine) |c| {
+            try it.setVar("s", .{ .str = c[0] });
+            try t.expectEqualStrings(c[1], try ev(&it, "clock scan $s -gmt 1 -base 200000000"));
+        };
     }
 }
