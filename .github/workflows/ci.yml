@@ -2009,6 +2009,16 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 10
         run: sh tools/ci/windows-shard.sh 29/30
+      # A cancelled job keeps no log of its steps, also of the steps that
+      # ended; an artifact stays. So the output of the parts goes up right
+      # after them, before the steps that follow.
+      - name: Keep the output of the parts of the unit tests (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-parts-windows
+          path: ${{ runner.temp }}/unit-parts
+          retention-days: 7
       - name: Build and test
         # The tests of ztcl::mac call the keychain and the defaults of the
         # runner. A development Mac leaves the variable unset, because a
@@ -2036,16 +2046,6 @@ jobs:
       # The SQLite package fetched as on a clean machine (ztcl#1247).
       - name: Build SQLite with a new package cache
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/sqlite-fresh.tcl
-      # A cancelled job keeps no log of its steps, also of the steps that
-      # ended; an artifact stays. So the output of the parts before goes
-      # up before the last part.
-      - name: Keep the output of the parts of the unit tests (Windows)
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unit-parts-windows
-          path: ${{ runner.temp }}/unit-parts
-          retention-days: 7
       - name: Unit tests, part 20 of 30 (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 10
