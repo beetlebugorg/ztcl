@@ -911,6 +911,8 @@ pub const Interp = struct {
     /// An unwind of `interp cancel -unwind` runs: `catch` and `try` do
     /// not stop it. The end of the outer script of the interp clears it.
     cancel_unwinding: bool = false,
+    /// The length of the words of that unwind in `cancel_buf`, or null.
+    unwind_len: ?u16 = null,
     /// In the root interpreter: the interpreters of its tree that run a
     /// call of another one (`child.enter`), the last one first, and the
     /// lock of this list. A cancel from another thread reads the list, so
@@ -919,6 +921,9 @@ pub const Interp = struct {
     running: ?*Interp = null,
     run_next: ?*Interp = null,
     run_listed: bool = false,
+    /// A cancel can wait in idle interpreters below this one, from
+    /// `interp cancel` (`limits.cancelIdleBelow`).
+    kids_canceled: bool = false,
     depth: u32 = 0,
     max_depth: u64 = 1000,
     /// The scripts that run now and that count as a level of the

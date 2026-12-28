@@ -156,16 +156,6 @@ inline fn stackBelow() usize {
     };
 }
 
-/// The memory limit of `to`. A pending cancel holds `mem_limit` at 0
-/// and keeps the limit in `cancel_mem` (`Interp.cancelEval`), so the
-/// limit that `leave` gives back is the real one, also when the cancel
-/// of an idle interpreter is taken during the call.
-fn realMemLimit(to: *Interp) usize {
-    while (!to.cancel_lock.tryLock()) {}
-    defer to.cancel_lock.unlock();
-    return if (to.cancel_flags.load(.acquire) != 0) to.cancel_mem else to.mem_limit;
-}
-
 /// `sp` is `stackBelow` of the caller, whose frame has the slot of the
 /// result: a look at the stack leaves it out (`interplimit.strayBytes`).
 fn enterWith(from: *Interp, to: *Interp, open: bool, sp: usize) Saved {
@@ -250,6 +240,10 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.active -= 1;
     if (s.listed) limits.endRun(to);
     limits.setMemLimit(to, s.limit);
+    // A script of `to` that waits further up stops too. The unwind stopped
+    // only the call that ends here, and a `catch` in another interpreter
+    // can take its error.
+    if (to.active != 0 or (to.parent == null and s.rebased)) limits.unwindOuter(to);
     if (to.active == 0 and !s.rebased) to.cmd_saved = to.cmd_base -| real;
     limit.apply(from, real);
     // The next call into the child runs on the same stack (ztcl#2624). The
@@ -266,7 +260,18 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
 
 /// Gives the error of `to` to `from`.
 pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
-    return capError(to, from, giveError(from, to, e));
+    const given = capError(to, from, giveError(from, to, e));
+    if (given == error.TclError) try limits.cancelWithError(from);
+    return given;
+}
+
+/// The result of a call from `from` that ended well. A cancel of `from` in
+/// the call is an error of the call, so a `catch` around it sees it, as in
+/// Tcl. After a delete, only the next command fails.
+fn unlessCanceled(from: *Interp, out: Error!Value) Error!Value {
+    const v = try out;
+    if (!from.doomed) try limits.cancelAfterCall(from);
+    return v;
 }
 
 fn giveError(from: *Interp, to: *Interp, e: Error) Error {
@@ -323,6 +328,7 @@ fn cancelCmd(it: *Interp, args: []const Value) Error!Value {
     const target = if (i < args.len) try resolve(it, args[i]) else it;
     const text: ?[]const u8 = if (i + 1 < args.len) try it.str(args[i + 1]) else null;
     try target.cancelEval(unwind, text);
+    limits.cancelIdleBelow(target, unwind);
     // Tcl delivers a cancel of the current interpreter at the command
     // itself, so a `catch` around `interp cancel` sees it.
     if (target == it) try it.cancelPoint();
@@ -380,7 +386,8 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
         stdClosed(child);
         if (comptime @hasField(@TypeOf(child.chans), "limit")) child.chans.limit = @import("chanlimit.zig").default;
     }
-    child.mem_limit = it.mem_limit;
+    // A cancel that waits in `it` holds its field at 0.
+    child.mem_limit = limits.realMemLimit(it);
     // A child starts with the recursion limit of its parent, as in Tcl.
     child.max_depth = it.max_depth;
     child.compute_limit = it.compute_limit;
@@ -915,6 +922,8 @@ fn reap(x: *Interp) void {
         // The embedder frees a root, and `deinit` has no second start.
         const up = c.parent orelse return;
         if (c.ending) return;
+        // The last call out of a deleted interpreter ends its children too.
+        if (c.doomed and c.active == 0) doom(c);
         if (c.cut) {
             if (busy(c)) return;
             release(c);
@@ -935,17 +944,32 @@ fn doom(x: *Interp) void {
     while (kids.next()) |c| if (busy(c.*.it)) doom(c.*.it);
 }
 
+/// True for the command of the child `c`, also below an execution trace.
+fn isCommandOf(cmd: *const interp.Command, c: *Child) bool {
+    const impl = if (cmd.traces) |x| x.orig orelse cmd.impl else cmd.impl;
+    return impl == .native and impl.native == &childCmd and cmd.ctx == @as(?*anyopaque, @ptrCast(c));
+}
+
 /// Removes a child and frees it, or frees it later when it is running.
 pub fn destroy(it: *Interp, name: []const u8) void {
     if (it.children.get(name)) |c| {
         // The command of the child goes, under the name it has now.
         var iter = it.commands.iterator();
         while (iter.next()) |e| {
-            if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &childCmd and e.value_ptr.*.ctx == @as(?*anyopaque, @ptrCast(c))) {
-                _ = it.commands.remove(e.key_ptr.*);
-                break;
-            }
+            if (!isCommandOf(e.value_ptr.*, c)) continue;
+            const key = e.key_ptr.*;
+            // An import is another key of the same command.
+            if (it.import_from.contains(key)) continue;
+            _ = it.commands.remove(key);
+            // The imports of a deleted command go away.
+            ns.dropImportsOf(it, key) catch {};
+            break;
         }
+        var hid = it.hidden.iterator();
+        while (hid.next()) |e| if (isCommandOf(e.value_ptr.*, c)) {
+            _ = it.hidden.remove(e.key_ptr.*);
+            break;
+        };
     }
     destroyOnly(it, name);
 }
@@ -1001,6 +1025,7 @@ fn markEntry(from: *Interp, to: *Interp) bool {
 }
 
 fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Value, site: ?*Cmd) Error!Value {
+    limits.dropIdleBelow(target);
     const a = target.alloc();
     // A pure list is one command: its items go to the child as words,
     // with no text and no parse, as `eval` runs it in one interpreter
@@ -1020,7 +1045,7 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
         if (first) target.heap.entry = 0;
         const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
         leave(it, target, s);
-        return out;
+        return unlessCanceled(it, out);
     }
     var text: std.ArrayList(u8) = .empty;
     for (words, 0..) |v, i| {
@@ -1059,7 +1084,7 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
     if (r) |_| {} else |e| if (e == error.TclError) try evalContext(target);
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
     leave(it, target, s);
-    return out;
+    return unlessCanceled(it, out);
 }
 
 /// The trace of an error of `interp eval` in the child:
@@ -1194,7 +1219,7 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
         break :blk passErrorAfter(it, t, e);
     };
     leave(it, t, s);
-    return out;
+    return unlessCanceled(it, out);
 }
 
 /// Calls the target of an alias in `t`. The command name counts from the
@@ -1469,7 +1494,7 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
         break :blk passErrorAfter(it, target, e);
     };
     leave(it, target, s);
-    return out;
+    return unlessCanceled(it, out);
 }
 
 /// Runs a hidden command of `t`: in the frame of the caller, or in a

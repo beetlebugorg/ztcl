@@ -1532,3 +1532,121 @@ test "the memory limit of a child holds inside one command (#2678)" {
         try t.expect(it.counter.mem_peak < 120_000_000);
     };
 }
+
+test "the delete and the cancel of an interpreter stop a script that runs below it (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.compute_limit = 50_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval(
+        \\proc run {act path body} {
+        \\    catch {interp delete s}
+        \\    interp create s; interp create {s t}; interp create {s t u}
+        \\    interp alias $path A {} act; proc act {} $act
+        \\    set r [list [catch {interp eval $path $body} m o] $m]
+        \\    if {[lindex $r 0]} {lappend r [lrange [dict get $o -errorcode] 0 1]}
+        \\    set r
+        \\}
+    );
+    const cases = [_][2][]const u8{
+        .{ "run {interp delete s} {s t} {A; set z 1}", "1 {attempt to call eval in deleted interpreter} {TCL IDELETE}" },
+        .{ "run {interp delete s} {s t u} {A; while 1 {incr z}}", "1 {attempt to call eval in deleted interpreter} {TCL IDELETE}" },
+        // A catch in the child does not keep it alive.
+        .{ "run {interp delete s} {s t} {catch A; set z 1}", "1 {attempt to call eval in deleted interpreter} {TCL IDELETE}" },
+        .{ "run {interp cancel s} {s t} {A; set z 1}", "1 {eval canceled} {TCL CANCEL}" },
+        .{ "run {interp cancel s} {s t u} {A; while 1 {incr z}}", "1 {eval canceled} {TCL CANCEL}" },
+        .{ "run {interp cancel -unwind s} {s t} {catch A; set z 1}", "1 {eval unwound} {TCL CANCEL}" },
+        // The result word is for the named interpreter only.
+        .{ "run {interp cancel -- s stop} {s t} {A; set z 1}", "1 {eval canceled} {TCL CANCEL}" },
+        .{ "run {interp cancel -- s stop} s {A; set z 1}", "1 stop {TCL CANCEL}" },
+        // A catch around the call sees the cancel, and it comes one time.
+        .{ "run {interp cancel s} {s t} {set r [catch A m]; list $r $m}", "0 {1 {eval canceled}}" },
+        .{ "run {interp cancel s} s {set r [catch {interp eval t {}; A} m]; list $r $m}", "0 {1 {eval canceled}}" },
+        // An idle interpreter below gives the error at its next script.
+        .{ "run {interp cancel s} s {catch A; interp eval t {set z 5}}", "1 {eval canceled} {TCL CANCEL}" },
+        // The next `interp eval` in the canceled one drops that cancel.
+        .{ "run {interp cancel s; catch {interp eval s {}}; interp eval {s t u} {set z 5}} {s t} {catch A m; set m}", "0 {eval canceled}" },
+        .{ "run {interp cancel {s t}} s {A; set z 5}", "0 5" },
+        .{ "run {interp cancel {s t}} s {A; interp eval t {set z 5}}", "1 {eval canceled} {TCL CANCEL}" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "the delete of an alias or of a child deletes its import, not the import alone (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try expectCase(&it,
+        \\namespace eval n {namespace export x}; interp alias {} n::x {} list A
+        \\namespace eval im {namespace import ::n::x}; interp alias {} n::x {}
+        \\list [info commands n::x] [info commands im::x]
+    , "{} {}");
+    try expectCase(&it,
+        \\interp create kk; namespace eval n2 {namespace export kk}; rename kk n2::kk
+        \\namespace eval im2 {namespace import ::n2::kk}; interp delete kk
+        \\list [info commands n2::kk] [info commands im2::kk]
+    , "{} {}");
+    // The command of the child goes also below a trace, and when it is hidden.
+    try expectCase(&it,
+        \\interp create k1; proc T args {}; trace add execution k1 enter T; rename k1 k2; interp delete k1
+        \\interp create k3; interp hide {} k3 k4; interp delete k3
+        \\list [info commands k2] [interp hidden]
+    , "{} {}");
+}
+
+test "a cancel or a delete inside a nested call stops the script around it too (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.compute_limit = 50_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // E runs a script in an interpreter, by an alias into this one. The
+    // result has the turns that the loop still made.
+    _ = try it.eval(
+        \\proc E {path body} {interp eval $path $body}
+        \\proc N {} {incr ::n}
+        \\proc run {act path body} {
+        \\    catch {interp delete s}
+        \\    interp create s; interp create {s t}; set ::n 0
+        \\    foreach p {s {s t}} {foreach c {A E N} {interp alias $p $c {} $c}}
+        \\    proc A {} $act
+        \\    set r [catch {interp eval $path "$body; while 1 {N}"} m]
+        \\    list $::n $r $m
+        \\}
+    );
+    const gone = "0 1 {attempt to call eval in deleted interpreter}";
+    const cases = [_][2][]const u8{
+        .{ "run {interp delete s} s {E s A}", gone },
+        .{ "run {interp delete s} {s t} {E {s t} A}", gone },
+        .{ "run {interp delete s} s {catch {E s {A; set x 1}}}", gone },
+        // The catch is in another interpreter, which stays.
+        .{ "run {interp delete {s t}} {s t} {E s {catch {E {s t} {A; set x 1}}}}", gone },
+        .{ "run {interp cancel s} s {E s A}", "0 1 {eval canceled}" },
+        .{ "run {interp cancel -unwind s} s {E s A}", "0 1 {eval unwound}" },
+        // The child goes on after its own `catch`. The one above it, which
+        // waits, gets the cancel at the end of the call.
+        .{ "run {interp cancel s} s {catch {interp eval t {catch A; set z 5}} m; error [list $m]}", "0 1 {{eval canceled}}" },
+        // The one above runs in the call too: the scripts below end with it.
+        .{ "run {interp delete s} {s t} {catch {E s {catch A}}}", gone },
+        .{ "run {interp cancel -unwind {s t}} {s t} {E s {catch {E {s t} A}}}", "0 1 {eval unwound}" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "a new child of an interpreter with a waiting cancel runs its scripts (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.compute_limit = 50_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try expectCase(&it,
+        \\interp create s
+        \\list [catch {interp cancel {}} m] $m [interp create {s u}] [interp eval {s u} {set x 1}] [interp eval {s u} {incr x}]
+    , "1 {eval canceled} {s u} 1 2");
+    try expectCase(&it,
+        \\interp create r; interp cancel r
+        \\list [interp create {r u}] [catch {interp eval {r u} {set x 1}} m] $m [interp eval {r u} {set x 2}]
+    , "{r u} 0 1 2");
+}

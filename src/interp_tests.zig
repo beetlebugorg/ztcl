@@ -200,8 +200,8 @@ test "a cancel reaches a script that runs in a child of a child" {
     try Ev.is(&it, "1 1 3", "list [interp eval s {catch {error x}}] [interp eval {s t} {catch {error x}}] [interp eval s {interp eval t {set z 3}}]");
     // A cancel of the child stops only the child.
     try Ev.is(&it, "0 {1 {eval canceled} 5}", "fresh {interp cancel {s t}}; list [catch {interp eval s {list [catch {interp eval t {A; set z 1}} m] $m [set u 5]}} m] $m");
-    // The cancel of an idle parent waits for the parent.
-    try Ev.is(&it, "0 1 1 {eval canceled}", "fresh list; interp cancel s; list [catch {interp eval {s t} {set z 1}} m] $m [catch {interp eval s {set z 2}} m] $m");
+    // The cancel of an idle parent waits for it and for its idle child.
+    try Ev.is(&it, "1 {eval canceled} 1 {eval canceled}", "fresh list; interp cancel s; list [catch {interp eval {s t} {set z 1}} m] $m [catch {interp eval s {set z 2}} m] $m");
     // The memory limit comes back after a cancel.
     try Ev.is(&it, "300000", "fresh {interp cancel s}; catch {interp eval s {interp eval t {A; set z 1}}}; interp eval s {interp eval t {string length [string repeat x 300000]}}");
     // From another thread, as a host stops a script that runs too long.
