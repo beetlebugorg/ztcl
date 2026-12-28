@@ -291,6 +291,9 @@ pub fn build(b: *std.Build) void {
     // cores at a time, so a shard more waits for the end of another.
     const shards = b.option(u32, "test-shards", "The count of processes of the unit tests (default: the count of cores less 1, at most 8)") orelse
         @as(u32, @intCast(std.math.clamp((std.Thread.getCpuCount() catch 2) -| 1, 1, 8)));
+    // A run that has the unit tests in steps of its own, as the Windows
+    // job of CI has, leaves them out of `test`, so that each runs once.
+    const test_unit = b.option(bool, "test-unit", "Run the unit tests of ztcl-unit in the step test (default: true)") orelse true;
     // The tests of the SQLite build: SQL in memory, a file below the root
     // folder, a path above it, and the memory limit.
     const sqlite_smoke = b.step("sqlite-smoke", "Run the tests of the SQLite build (needs -Dmod-sqlite=true)");
@@ -975,10 +978,12 @@ pub fn build(b: *std.Build) void {
     // The shards of the unit tests go after the other tests of the step,
     // so that the build runner starts the compile of the other tests
     // before the runs of the shards fill the cores.
-    for (0..shards) |k| {
-        const run = b.addRunArtifact(tests);
-        run.addArg(b.fmt("--shard={d}/{d}", .{ k, shards }));
-        test_step.dependOn(&run.step);
+    if (test_unit) {
+        for (0..shards) |k| {
+            const run = b.addRunArtifact(tests);
+            run.addArg(b.fmt("--shard={d}/{d}", .{ k, shards }));
+            test_step.dependOn(&run.step);
+        }
     }
 
     // `zig build app-runtime -Dapp-target=T -Ddrop=...`: the runtime of
