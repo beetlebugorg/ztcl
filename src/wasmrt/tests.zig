@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const tcl = @import("../ztcl.zig");
+const exec = @import("exec.zig");
 
 // (module
 //   (import "env" "cb" (func $cb (param i32) (result i32)))
@@ -85,6 +86,217 @@ test "ztcl::wasm: traps and limits" {
     try expect("catch {ztcl::wasm call $w spin -limit 1000} msg; set msg", "wasm trap: compute limit reached");
     // The global compute limit stops the loop as it stops a Tcl loop.
     try expect("ztcl::wasm call $w spin", "!compute limit reached");
+}
+
+// `mix`: a loop with 8 integers and 10 floats that all live over each turn,
+// so the JIT has them in registers where the loop counts its units. Made
+// with `zig build-exe mix.zig -target wasm32-freestanding -O ReleaseSmall
+// -fno-entry --export=mix -fstrip` from:
+//
+// export fn mix(n: i32) i64 {
+//     var a: i64 = 1;
+//     var b: i64 = 2;
+//     var c: i64 = 3;
+//     var d: i64 = 5;
+//     var e: i64 = 7;
+//     var f: i64 = 11;
+//     var g: i64 = 13;
+//     var h: i64 = 17;
+//     var p: f64 = 1.5;
+//     var q: f64 = 2.5;
+//     var r: f64 = 3.5;
+//     var s: f64 = 4.5;
+//     var t: f64 = 5.5;
+//     var u: f64 = 6.5;
+//     var v: f64 = 7.5;
+//     var w: f64 = 8.5;
+//     var x: f64 = 9.5;
+//     var y: f64 = 10.5;
+//     var i: i32 = 0;
+//     while (i < n) : (i += 1) {
+//         a = a *% 3 +% b;
+//         b = b ^ (c +% i);
+//         c = c +% d *% 5;
+//         d = d ^ (e << 1);
+//         e = e +% f;
+//         f = f *% 7 +% g;
+//         g = g ^ h;
+//         h = h +% a;
+//         p = p * 1.0000001 + q * 0.000001;
+//         q = q + r * 0.5;
+//         r = r * 0.999 + s;
+//         s = s - t * 0.25;
+//         t = t + u * 0.125;
+//         u = u * 1.001 - v;
+//         v = v + w * 0.0625;
+//         w = w - x * 0.03125;
+//         x = x + y * 0.015625;
+//         y = y * 0.9999 + p * 0.0001;
+//     }
+//     const fl: i64 = @bitCast(p + q + r + s + t + u + v + w + x + y);
+//     return a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ fl;
+// }
+const mix_mod = "" ++
+    "0061736d0100000001060160017f017e030201000405017001010105030100100609017f01418080c0000b071002066d656d6f72790200036d697800" ++
+    "000ab30401b00407057e0a7c057e017c027e077c037e20004100200041004a1bad210142022102420b2103420d21044211210544000000000000f83f" ++
+    "21064400000000000004402107440000000000000c4021084400000000000012402109440000000000001640210a440000000000001a40210b440000" ++
+    "000000001e40210c440000000000002140210d440000000000002340210e440000000000002540210f42002110420721114205211242032113420121" ++
+    "140240034020012010510d012007448dedb5a0f7c6b03ea2211520042005852116201120037c2117200f44000000000000903fa22118200e44000000" ++
+    "000000a0bfa22119200d44000000000000b03fa2211a200b446abc74931804f03fa2200ca1211b200b44000000000000c03fa2211c200a4400000000" ++
+    "0000d0bfa2211d20092008442b8716d9cef7ef3fa2a0211e2007200844000000000000e03fa2a02107200342077e20047c21032011420186211f2012" ++
+    "42057e2120201020137c2121201442037e20027c221420057c2105201042017c2110200f441ea7e8482effef3fa220152006449bf2d71a0000f03fa2" ++
+    "a02206442d431cebe2361a3fa2a0210f200e2018a0210e200d2019a0210d200c201aa0210c201b210b200a201ca0210a2009201da02109201e210820" ++
+    "162104201721112012201f852112201320207c2113200220218521020c000b0b2005200f200e200d200c200b200a2009200820072006a0a0a0a0a0a0" ++
+    "a0a0a0bd852004852003852011852012852013852002852014850b";
+
+// `deep` and `deepf`: one long expression in a loop, 400 and 500
+// instructions with no store to a local. Its sum stays on the operand stack,
+// so the JIT has it in a scratch register at each place in the middle of the
+// code where long code counts a unit. Written by hand:
+//
+// (module
+//   (func (export "deep") (param i32) (result i64) (local $acc i64) (local $i i64)
+//     (local.set $acc (i64.const 1))
+//     (block (loop
+//       (br_if 1 (i64.ge_u (local.get $i) (i64.extend_i32_u (local.get 0))))
+//       local.get $acc
+//       ;; 100 times, j from 1: add for an odd j, xor for an even one
+//       local.get $i  i64.const (j % 60 + 1)  i64.mul  i64.add|i64.xor
+//       i64.const 3  i64.mul  local.set $acc
+//       (local.set $i (i64.add (local.get $i) (i64.const 1)))
+//       (br 0)))
+//     local.get $acc)
+//   (func (export "deepf") (param i32) (result f64) (local $acc f64) (local $i i64)
+//     ;; the same with f64: $acc starts at 1.0, and 100 times
+//     ;; local.get $i  f64.convert_i64_u  f64.const (j / 64.0)  f64.mul  f64.add
+//     ;; then f64.const 0.5  f64.mul  local.set $acc
+//   ))
+const deep_mod = "" ++
+    "0061736d01000000010b0260017f017e60017f017c03030200010710020464656570000005646565706600010ab71002820502017e017e4201210102" ++
+    "40034020022000ad5a0d012001200242027e7c200242037e85200242047e7c200242057e85200242067e7c200242077e85200242087e7c200242097e" ++
+    "852002420a7e7c2002420b7e852002420c7e7c2002420d7e852002420e7e7c2002420f7e85200242107e7c200242117e85200242127e7c200242137e" ++
+    "85200242147e7c200242157e85200242167e7c200242177e85200242187e7c200242197e852002421a7e7c2002421b7e852002421c7e7c2002421d7e" ++
+    "852002421e7e7c2002421f7e85200242207e7c200242217e85200242227e7c200242237e85200242247e7c200242257e85200242267e7c200242277e" ++
+    "85200242287e7c200242297e852002422a7e7c2002422b7e852002422c7e7c2002422d7e852002422e7e7c2002422f7e85200242307e7c200242317e" ++
+    "85200242327e7c200242337e85200242347e7c200242357e85200242367e7c200242377e85200242387e7c200242397e852002423a7e7c2002423b7e" ++
+    "852002423c7e7c200242017e85200242027e7c200242037e85200242047e7c200242057e85200242067e7c200242077e85200242087e7c200242097e" ++
+    "852002420a7e7c2002420b7e852002420c7e7c2002420d7e852002420e7e7c2002420f7e85200242107e7c200242117e85200242127e7c200242137e" ++
+    "85200242147e7c200242157e85200242167e7c200242177e85200242187e7c200242197e852002421a7e7c2002421b7e852002421c7e7c2002421d7e" ++
+    "852002421e7e7c2002421f7e85200242207e7c200242217e85200242227e7c200242237e85200242247e7c200242257e85200242267e7c200242277e" ++
+    "85200242287e7c200242297e8542037e2101200242017c21020c000b0b20010bb00b02017c017e44000000000000f03f21010240034020022000ad5a" ++
+    "0d0120012002ba44000000000000903fa2a02002ba44000000000000a03fa2a02002ba44000000000000a83fa2a02002ba44000000000000b03fa2a0" ++
+    "2002ba44000000000000b43fa2a02002ba44000000000000b83fa2a02002ba44000000000000bc3fa2a02002ba44000000000000c03fa2a02002ba44" ++
+    "000000000000c23fa2a02002ba44000000000000c43fa2a02002ba44000000000000c63fa2a02002ba44000000000000c83fa2a02002ba4400000000" ++
+    "0000ca3fa2a02002ba44000000000000cc3fa2a02002ba44000000000000ce3fa2a02002ba44000000000000d03fa2a02002ba44000000000000d13f" ++
+    "a2a02002ba44000000000000d23fa2a02002ba44000000000000d33fa2a02002ba44000000000000d43fa2a02002ba44000000000000d53fa2a02002" ++
+    "ba44000000000000d63fa2a02002ba44000000000000d73fa2a02002ba44000000000000d83fa2a02002ba44000000000000d93fa2a02002ba440000" ++
+    "00000000da3fa2a02002ba44000000000000db3fa2a02002ba44000000000000dc3fa2a02002ba44000000000000dd3fa2a02002ba44000000000000" ++
+    "de3fa2a02002ba44000000000000df3fa2a02002ba44000000000000e03fa2a02002ba44000000000080e03fa2a02002ba44000000000000e13fa2a0" ++
+    "2002ba44000000000080e13fa2a02002ba44000000000000e23fa2a02002ba44000000000080e23fa2a02002ba44000000000000e33fa2a02002ba44" ++
+    "000000000080e33fa2a02002ba44000000000000e43fa2a02002ba44000000000080e43fa2a02002ba44000000000000e53fa2a02002ba4400000000" ++
+    "0080e53fa2a02002ba44000000000000e63fa2a02002ba44000000000080e63fa2a02002ba44000000000000e73fa2a02002ba44000000000080e73f" ++
+    "a2a02002ba44000000000000e83fa2a02002ba44000000000080e83fa2a02002ba44000000000000e93fa2a02002ba44000000000080e93fa2a02002" ++
+    "ba44000000000000ea3fa2a02002ba44000000000080ea3fa2a02002ba44000000000000eb3fa2a02002ba44000000000080eb3fa2a02002ba440000" ++
+    "00000000ec3fa2a02002ba44000000000080ec3fa2a02002ba44000000000000ed3fa2a02002ba44000000000080ed3fa2a02002ba44000000000000" ++
+    "ee3fa2a02002ba44000000000080ee3fa2a02002ba44000000000000ef3fa2a02002ba44000000000080ef3fa2a02002ba44000000000000f03fa2a0" ++
+    "2002ba44000000000040f03fa2a02002ba44000000000080f03fa2a02002ba440000000000c0f03fa2a02002ba44000000000000f13fa2a02002ba44" ++
+    "000000000040f13fa2a02002ba44000000000080f13fa2a02002ba440000000000c0f13fa2a02002ba44000000000000f23fa2a02002ba4400000000" ++
+    "0040f23fa2a02002ba44000000000080f23fa2a02002ba440000000000c0f23fa2a02002ba44000000000000f33fa2a02002ba44000000000040f33f" ++
+    "a2a02002ba44000000000080f33fa2a02002ba440000000000c0f33fa2a02002ba44000000000000f43fa2a02002ba44000000000040f43fa2a02002" ++
+    "ba44000000000080f43fa2a02002ba440000000000c0f43fa2a02002ba44000000000000f53fa2a02002ba44000000000040f53fa2a02002ba440000" ++
+    "00000080f53fa2a02002ba440000000000c0f53fa2a02002ba44000000000000f63fa2a02002ba44000000000040f63fa2a02002ba44000000000080" ++
+    "f63fa2a02002ba440000000000c0f63fa2a02002ba44000000000000f73fa2a02002ba44000000000040f73fa2a02002ba44000000000080f73fa2a0" ++
+    "2002ba440000000000c0f73fa2a02002ba44000000000000f83fa2a02002ba44000000000040f83fa2a02002ba44000000000080f83fa2a02002ba44" ++
+    "0000000000c0f83fa2a02002ba44000000000000f93fa2a044000000000000e03fa22101200242017c21020c000b0b20010b";
+
+var limit_clock_us: i64 = 0;
+
+/// A clock for the time limits: each look is 10 ms later.
+fn limitClock(_: ?*anyopaque) i64 {
+    limit_clock_us += 10_000;
+    return limit_clock_us;
+}
+
+/// The units that `it` and its chain can still spend.
+fn unitsLeft(it: *tcl.Interp) u64 {
+    return it.compute_limit + it.lim_hold;
+}
+
+test "ztcl::wasm: a limit of the interpreter stops a module at the limit, and not before (time, commands, and -limit)" {
+    // In the JIT where there is one, and in the interpreter of the engine.
+    try limitCases(true);
+    try limitCases(false);
+}
+
+/// The result of `mix 30000` in the JIT and in the interpreter of the engine.
+var mixed: [2]i64 = .{ 0, 0 };
+
+fn limitCases(comptime jit_on: bool) !void {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.compute_limit = 1_000_000_000;
+    exec.jit_test.asks = 0;
+    limit_clock_us = 0;
+    it.hosts.clock = .{ .now = limitClock };
+    const Case = struct { []const u8, []const u8 };
+    const in_child = "interp create c; c eval {" ++ setup ++ "}; c eval {ztcl::wasm jit " ++ (if (jit_on) "1" else "0") ++ "}; list";
+    const spin = "list [catch {c eval {ztcl::wasm call $w spin}} m o] $m [dict get $o -errorcode]";
+    const cases = [_]Case{
+        .{ in_child, "" },
+        // A time limit far away: a module that works for long ends well. It
+        // stopped with "compute limit reached" after the first hundred units.
+        .{ "c eval {proc job {} {global w; set n 0; for {set i 0} {$i < 20} {incr i} {incr n [ztcl::wasm call $w sum 0 60000]}; set n}}; set want [c eval job]; expr {$want != 0}", "1" },
+        .{ "c limit time -seconds 100000; expr {[c eval job] == $want}", "1" },
+        // Only a time limit, and a module that never ends: the time stops it.
+        .{ "c limit time -seconds [expr {[clock seconds] + 2}]; " ++ spin, "1 {time limit exceeded} {TCL LIMIT TIME}" },
+        .{ "c limit time -seconds {}; c eval {ztcl::wasm call $w div 6 3}", "2" },
+        // Only a command limit.
+        .{ "c limit commands -value [expr {[c eval {info cmdcount}] + 5000}]; " ++ spin, "1 {command count limit exceeded} {TCL LIMIT COMMANDS}" },
+        .{ "c limit commands -value {}; c eval {ztcl::wasm call $w div 6 3}", "2" },
+        // Both, and the time comes first.
+        .{ "c limit time -seconds [expr {[clock seconds] + 2}]; list [catch {c eval {ztcl::wasm call $w spin -limit 100000000}} m o] $m [dict get $o -errorcode]", "1 {time limit exceeded} {TCL LIMIT TIME}" },
+        // Both, and -limit comes first: the child can catch that one, and goes on.
+        .{ "c limit time -seconds 100000; c eval {list [catch {ztcl::wasm call $w spin -limit 1000} m o] $m [dict get $o -errorcode] [ztcl::wasm call $w div 6 3]}", "1 {wasm trap: compute limit reached} {ZTCL WASM LIMIT} 2" },
+    };
+    for (cases ++ [_]Case{
+        // The callback of a limit runs while the module waits for its units.
+        // The callback takes the limit away, so it can run a script in the
+        // child. A call into the engine of the child from there gets an
+        // error, and the module goes on to its end.
+        .{ "set log {}; c limit time -seconds [expr {[clock seconds] + 1}] -command {c limit time -seconds {}; lappend log [catch {c eval {ztcl::wasm call $w div 6 3}} m o] $m [dict get $o -errorcode]}; list [expr {[c eval job] == $want}] $log", "1 {1 {ztcl::wasm call: a module of this interpreter runs and waits for the callback of a limit} {ZTCL WASM BUSY}}" },
+        .{ "c eval {ztcl::wasm call $w div 6 3}", "2" },
+        // Each register of the code lives over the question for units: a
+        // loop with 18 values gives the same result under a time limit, where
+        // it asks at each hundred units, as with no limit.
+        .{ "c eval {set x [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ mix_mod ++ "]]]; set mixed [ztcl::wasm call $x mix 30000]; expr {$mixed != 0}}", "1" },
+        .{ "c limit time -seconds 100000; set r [c eval {expr {[ztcl::wasm call $x mix 30000] == $mixed}}]; c limit time -seconds {}; set r", "1" },
+        // The same for the scratch registers: a long expression keeps its
+        // sum on the operand stack over each unit in the middle of the code.
+        .{ "c eval {set y [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex " ++ deep_mod ++ "]]]; set deep [list [ztcl::wasm call $y deep 3000] [ztcl::wasm call $y deepf 3000]]}", "-8163947065875280551 236560.9375" },
+        .{ "c limit time -seconds 100000; set r [c eval {list [ztcl::wasm call $y deep 3000] [ztcl::wasm call $y deepf 3000]}]; c limit time -seconds {}; set r", "-8163947065875280551 236560.9375" },
+    }) |c| {
+        errdefer std.debug.print("script: {s}\n", .{c[0]});
+        const out = if (it.eval(c[0])) |v| try it.str(v) else |e| blk: {
+            if (e != error.TclError) return e;
+            break :blk try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)});
+        };
+        try std.testing.expectEqualStrings(c[1], out);
+    }
+    // A -limit above the part of the units that a time limit gives out at a
+    // time: the call stops at its limit, and takes no more units than that.
+    const before = unitsLeft(&it);
+    _ = try it.eval("c eval {catch {ztcl::wasm call $w spin -limit 50000}}");
+    const used = before - unitsLeft(&it);
+    try std.testing.expect(used >= 50_000);
+    try std.testing.expect(used < 50_500);
+    // Where the JIT can ask for units, the modules ran in it under the
+    // limits, and its code asked for each part.
+    mixed[@intFromBool(jit_on)] = try std.fmt.parseInt(i64, try it.str(try it.eval("c eval {set mixed}")), 10);
+    if (!jit_on) try std.testing.expectEqual(mixed[0], mixed[1]);
+    const jit = @import("jit.zig");
+    if (jit.asks_for_units and jit_on) try std.testing.expect(exec.jit_test.asks > 1000) else try std.testing.expectEqual(@as(usize, 0), exec.jit_test.asks);
 }
 
 // (module
@@ -252,6 +464,83 @@ test "ztcl::wasm: guard pages give the same results, traps, and memory count (#2
     try std.testing.expectEqual(off_used, on_used);
 }
 
+test "ztcl::wasm: the memories of a child count in the interpreter that has the heap" {
+    if (!@import("guard.zig").enableAtFirstUse()) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The child makes memories of 64 KiB until its parent has no room, and
+    // the delete gives each byte back. The child `stay` goes with `it`.
+    _ = try it.eval("package require ztcl::wasm; proc fill c { interp create $c; $c eval {package require ztcl::wasm; set m [ztcl::wasm new [binary decode hex " ++ copy_mod ++ "]]; set n 0; while {$n < 200 && ![catch {ztcl::wasm instantiate $m}]} {incr n}; set n} }");
+    const before = it.memUsed();
+    it.mem_limit = before + (4 << 20);
+    const n = try it.int(try it.eval("fill gone"));
+    try std.testing.expect(n >= 40 and n <= 64);
+    try std.testing.expect(it.memUsed() > before + (2 << 20));
+    const m = try it.int(try it.eval("interp delete gone; fill stay"));
+    try std.testing.expect(m >= 40 and m <= 64);
+}
+
+// A child with a limit of 4 MB takes what it can, in each way. All of it
+// counts for `interp limit memory`, in the child and in each limited
+// interpreter above it, and each byte comes back.
+test "ztcl::wasm: what a module of a child takes counts in its memory limit" {
+    if (comptime @import("builtin").single_threaded) return error.SkipZigTest;
+    _ = @import("guard.zig").enableAtFirstUse();
+    const Case = struct { mod: []const u8, take: []const u8, most: usize = 4_000_000 };
+    const cases = [_]Case{
+        // Many small modules, each with a memory of one page.
+        .{ .mod = copy_mod, .take = "set n 0; while {$n < 400 && ![catch {ztcl::wasm instantiate $m}]} {incr n}" },
+        // One memory of pages of one byte that grows, and one with pages of 64 KiB.
+        .{ .mod = page1_mod, .take = "set w [ztcl::wasm instantiate $m]; set n 0; while {$n < 400 && [ztcl::wasm call $w grow 65536] != -1} {incr n}" },
+        .{ .mod = grow_mod, .take = "set w [ztcl::wasm instantiate $m]; set n 0; while {$n < 400 && [ztcl::wasm call $w grow 1] != -1} {incr n}" },
+        // A shared memory that grows.
+        .{ .mod = grow_shared_mod, .take = "set w [ztcl::wasm instantiate $m]; set n 0; while {$n < 400 && [ztcl::wasm call $w grow 1] != -1} {incr n}" },
+        // Tables of 100,000 references.
+        .{ .mod = table_mod, .take = "set n 0; while {$n < 400 && ![catch {ztcl::wasm instantiate $m}]} {incr n}" },
+        // A loop with a throw and a catch: the store keeps each exception, in a
+        // list that grows by half. One step past the limit ends the call.
+        .{ .mod = throw_mod, .take = "set w [ztcl::wasm instantiate $m]; catch {ztcl::wasm call $w f}", .most = 6_000_000 },
+    };
+    for (cases, 0..) |c, i| for ([_]bool{ false, true }) |inner| {
+        errdefer std.debug.print("case {d}, a child of the child: {}\n", .{ i, inner });
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.compute_limit = 200_000_000;
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        _ = try it.eval("interp create c; interp limit c memory -value 4000000");
+        if (inner) _ = try it.eval("interp create {c d}");
+        const before = it.memUsed();
+        const text = try std.mem.concat(std.testing.allocator, u8, &.{ "catch {interp eval ", if (inner) "{c d}" else "c", " {package require ztcl::wasm; set m [ztcl::wasm new [binary decode hex ", c.mod, "]]; ", c.take, "}}" });
+        defer std.testing.allocator.free(text);
+        _ = try it.eval(text);
+        const own = it.children.get("c").?.it.mem_own.?;
+        errdefer std.debug.print("{d} bytes\n", .{own.outside});
+        try std.testing.expect(own.outside >= 2 << 20 and own.outside <= c.most);
+        try std.testing.expect(it.memUsed() <= before + 2_000_000 + c.most);
+        // A value of the child has no room now.
+        try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {interp eval c {string length [string repeat x 3000000]}}")));
+        if (inner) {
+            _ = try it.eval("interp limit c memory -value 40000000; interp eval c {interp delete d}");
+            try std.testing.expectEqual(@as(usize, 0), own.outside);
+        }
+        _ = try it.eval("interp delete c");
+        it.collect();
+        try std.testing.expect(it.memUsed() < before + (1 << 20));
+    };
+}
+
+// A memory of 1 page of 64 KiB with the export grow, plain and shared (at
+// most 1,000 pages).
+const grow_mod = "0061736d010000000106016001" ++ "7f017f" ++ "030201000503010001070801" ++ "0467726f770000" ++ "0a08010600200040000b";
+const grow_shared_mod = "0061736d010000000106016001" ++ "7f017f" ++ "030201000505010301e807070801" ++ "0467726f770000" ++ "0a08010600200040000b";
+// A table of 100,000 references to functions.
+const table_mod = "0061736d010000000406017000a08d06";
+// f: a loop that throws and catches with no end.
+const throw_mod = "0061736d0100000001040160000003020100" ++ "0d03010000" ++ "0705010166" ++ "0000" ++ "0a14011200034002401f40010200" ++ "08000b0b0c000b0b";
+
 // SIMD in the JIT (#2469): a v128 select after a compare, a v128 local,
 // and a call that gives a v128.
 //   (func (export "sel") (param i32 i32) (result i64)
@@ -285,6 +574,63 @@ test "ztcl::wasm: multiple memories and memory64 (#2548)" {
     try expect(m ++ "list [ztcl::wasm call $m grow 1] [ztcl::wasm call $m size]", "1 2");
     try expect(m ++ "ztcl::wasm call $m grow 0x1000000000000", "-1");
     try expect(m ++ "dict get [ztcl::wasm info [ztcl::wasm new [binary decode hex " ++ multi_mod ++ "]]] features", "bulk_memory multi_memory memory64");
+}
+
+// A memory m of 1 page, and c (to, from, count): one copy inside of m.
+const copy_mod = "0061736d0100000001070160037f7f7f00030201000503010001070902016d0200016300000a0e010c00200020012002fc0a00000b";
+
+test "ztcl::wasm: a copy onto its own source, in both directions" {
+    try expect(
+        \\set m [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex
+    ++ " " ++ copy_mod ++ "]]]\n" ++
+        \\set text ""
+        \\for {set i 0} {$i < 800} {incr i} { append text [format %c [expr {33 + ($i * $i + $i / 7) % 90}]] }
+        \\set bad {}
+        \\foreach n {0 1 3 8 15 16 17 31 33 64 100 255 300} {
+        \\    foreach by {-150 -65 -33 -16 -9 -8 -1 0 1 7 8 15 17 32 63 129 200} {
+        \\        set to [expr {200 + $by}]
+        \\        ztcl::wasm memory $m write 0 $text
+        \\        ztcl::wasm call $m c $to 200 $n
+        \\        set want $text
+        \\        if {$n} { set want [string replace $text $to [expr {$to + $n - 1}] [string range $text 200 [expr {199 + $n}]]] }
+        \\        if {[ztcl::wasm memory $m read 0 800] ne $want} { lappend bad "$n $by" }
+        \\    }
+        \\}
+        \\list $bad [catch {ztcl::wasm call $m c 65000 0 537}] [catch {ztcl::wasm call $m c 0 65536 0}]
+    , "{} 1 0");
+}
+
+test "ztcl::wasm: the work of a loop with a long body counts" {
+    // The function f counts its param down to 0 in a loop, and `body` runs in
+    // each pass. `pad N` is 4 instructions, N times.
+    const m =
+        \\proc u n { set o ""; while 1 { set b [expr {$n & 127}]; set n [expr {$n >> 7}]
+        \\    if {$n} { append o [format %02x [expr {$b | 128}]] } else { return $o[format %02x $b] } } }
+        \\proc sec {i b} { return $i[u [expr {[string length $b] / 2}]]$b }
+        \\proc units {body n} {
+        \\    set code 000340${body}200041016b22000d000b0b
+        \\    set code 01[u [expr {[string length $code] / 2}]]$code
+        \\    set hex 0061736d01000000[sec 01 0160017f00][sec 03 0100][sec 07 0101660000][sec 0a $code]
+        \\    set i [ztcl::wasm instantiate [ztcl::wasm new [binary decode hex $hex]]]
+        \\    set low 0; set high 1000000
+        \\    while {$high - $low > 1} {
+        \\        set mid [expr {($low + $high) / 2}]
+        \\        if {[catch {ztcl::wasm call $i f -limit $mid -- $n}]} { set low $mid } else { set high $mid }
+        \\    }
+        \\    return [expr {double($high) / $n}]
+        \\}
+        \\proc pad n { string repeat 200041076c1a $n }
+        \\
+    ;
+    // A short body is one unit for each pass, as before.
+    try expect(m ++ "set r [units [pad 10] 1000]; expr {$r >= 1 && $r < 1.01}", "1");
+    // 40,000 instructions in a pass.
+    try expect(m ++ "set r [units [pad 10000] 10]; expr {$r > 600 && $r < 640}", "1");
+    // 1,000 blocks of 61 instructions, each with a branch around 8 more.
+    try expect(m ++ "set r [units [string repeat 0240[pad 14]41010d00[pad 2]0b 1000] 10]; expr {$r > 900}", "1");
+    // The same with an `if` that never runs its body, and with an `else`.
+    try expect(m ++ "set r [units [string repeat [pad 14]41000440[pad 2]0b 1000] 10]; expr {$r > 850}", "1");
+    try expect(m ++ "set r [units [string repeat 41010440[pad 14]05[pad 20]0b 1000] 10]; expr {$r > 850}", "1");
 }
 
 // A memory of 3 pages of 1 byte, with the exports mem, size, grow, and

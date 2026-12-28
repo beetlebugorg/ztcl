@@ -15,9 +15,10 @@
 //! function copies the arguments out, so the host function can call
 //! into the store again, and the stack can grow.
 //!
-//! Limits: each call and each pass of a loop uses one compute unit from
-//! `Store.units`, and the work of a bulk instruction uses one unit for
-//! each 4,096 bytes or elements. A memory grows only when `grow_hook`
+//! Limits: each call, each pass of a loop, and each 64 instructions with
+//! no other unit between them use one compute unit from `Store.units`, and
+//! the work of a bulk instruction uses one unit for each 4,096 bytes or
+//! elements. A memory grows only when `grow_hook`
 //! accepts the new bytes. The count of frames and the count of stack
 //! slots have a maximum, and a deeper call traps.
 //!
@@ -71,6 +72,9 @@ pub const Trap = error{
     MemoryLimit,
     StackExhausted,
     ComputeLimit,
+    /// A call into the store from `MoreUnits.give`, while a function waits
+    /// for its units.
+    AskingForUnits,
     InstanceDeleted,
     /// A WASI program called `proc_exit`; `Store.exit_code` has the code.
     Exit,
@@ -114,6 +118,7 @@ pub fn trapText(e: anyerror) []const u8 {
         error.MemoryLimit => "memory limit exceeded",
         error.StackExhausted => "call stack exhausted",
         error.ComputeLimit => "compute limit reached",
+        error.AskingForUnits => "a call into the engine while a function waits for its compute units",
         error.InstanceDeleted => "the instance of the function is deleted",
         error.Exit => "exit",
         error.Exception => "uncaught exception",
@@ -276,12 +281,22 @@ pub const GrowHook = struct {
     charge: ?*const fn (ctx: ?*anyopaque, len: usize, add: bool) bool = null,
 };
 
+/// For the tests: how often the code of the JIT asked for compute units.
+pub const jit_test = struct {
+    pub threadlocal var asks: usize = 0;
+};
+
 /// Gives a call that runs its compute units in parts. So a program looks from
 /// time to time if the call may go on, also when a loop calls nothing.
 pub const MoreUnits = struct {
     ctx: ?*anyopaque,
     /// The next units, or 0 to end the call with `error.ComputeLimit`.
     give: *const fn (ctx: ?*anyopaque) u64,
+    /// False when `give` has no units to give now. A call then runs in the
+    /// JIT also on a processor where the JIT cannot ask (`jit.asks_for_units`
+    /// is false), and stops when the units are used. Null: `give` can always
+    /// have units.
+    active: ?*const fn (ctx: ?*anyopaque) bool = null,
 };
 
 pub const Store = struct {
@@ -294,9 +309,14 @@ pub const Store = struct {
     /// The compute units left.
     units: *u64,
     own_units: u64 = std.math.maxInt(u64),
-    /// Asked for more compute units when none are left. Only the interpreter
-    /// asks, so a store with it does not use the JIT.
+    /// Asked for more compute units when none are left. The interpreter
+    /// asks, and the JIT of x86-64 and of arm64. A call does not use the
+    /// JIT while `asksForUnits` is true.
     more_units: ?MoreUnits = null,
+    /// True while `more_units.give` runs. A function of the store stands at
+    /// a place where it expects no change of the store, so `invoke` and
+    /// `instantiate` fail with `error.AskingForUnits`.
+    asking: bool = false,
     grow_hook: ?GrowHook = null,
     exit_code: u32 = 0,
     /// The structs and arrays of the GC types (`gc.zig`).
@@ -339,6 +359,9 @@ pub const Store = struct {
     /// The `exnref` of the exception that unwinds now, or of the last
     /// one that left the store with `error.Exception`.
     pending: u64 = 0,
+    /// The shared memories that the instances hold: how many times, and the
+    /// bytes of each that count in the memory count of the store.
+    shared: std.AutoHashMapUnmanaged(*Memory, struct { holds: usize, bytes: usize }) = .empty,
 
     pub fn init(gpa: Allocator) Store {
         var s: Store = .{ .gpa = gpa, .units = undefined };
@@ -357,6 +380,7 @@ pub const Store = struct {
             s.gpa.destroy(inst);
         }
         s.instances.deinit(s.gpa);
+        s.shared.deinit(s.gpa);
         s.funcs.deinit(s.gpa);
         for (s.tags.items) |t| {
             s.gpa.free(t.params);
@@ -378,11 +402,11 @@ pub const Store = struct {
             t.refs.deinit(s.gpa);
             s.gpa.destroy(t);
         }
-        for (inst.shared_imports.items) |m| shared_mem.release(m);
+        for (inst.shared_imports.items) |m| s.dropShared(m);
         inst.shared_imports.deinit(s.gpa);
         for (inst.own_mems[0..inst.made_mems]) |m| {
             if (m.shared) {
-                shared_mem.release(m);
+                s.dropShared(m);
                 continue;
             }
             s.freeBytes(m);
@@ -477,6 +501,42 @@ pub const Store = struct {
         return f(h.ctx, len, add);
     }
 
+    /// Counts a shared memory of an instance, one time for the store.
+    fn holdShared(s: *Store, m: *Memory) Allocator.Error!void {
+        const e = try s.shared.getOrPut(s.gpa, m);
+        if (!e.found_existing) {
+            const n = m.bytes.len;
+            if (!s.charge(n, true)) {
+                _ = s.shared.remove(m);
+                return error.OutOfMemory;
+            }
+            e.value_ptr.* = .{ .holds = 0, .bytes = n };
+        }
+        e.value_ptr.holds += 1;
+    }
+
+    fn dropShared(s: *Store, m: *Memory) void {
+        if (s.shared.getPtr(m)) |h| {
+            h.holds -= 1;
+            if (h.holds == 0) {
+                _ = s.charge(h.bytes, false);
+                _ = s.shared.remove(m);
+            }
+        }
+        shared_mem.release(m);
+    }
+
+    /// Grows a shared memory. The bytes that this store adds count in it.
+    fn growShared(s: *Store, m: *Memory, bytes: usize, more: usize) bool {
+        if (!s.charge(more, true)) return false;
+        if (!shared_mem.grow(m, bytes)) {
+            _ = s.charge(more, false);
+            return false;
+        }
+        if (s.shared.getPtr(m)) |h| h.bytes += more else _ = s.charge(more, false);
+        return true;
+    }
+
     /// Frees the bytes of the memory `m` of the store.
     fn freeBytes(s: *Store, m: *Memory) void {
         if (m.guarded) {
@@ -499,9 +559,32 @@ pub const Store = struct {
         s.units.* -= 1;
     }
 
+    /// True when a call has to ask for units while it runs and the JIT
+    /// cannot do that: such a call runs in the interpreter.
+    fn asksForUnits(s: *const Store) bool {
+        const h = s.more_units orelse return false;
+        // A hook with no `active` can stop a call from another thread. It
+        // makes the count of the store zero, and the code of the JIT has its
+        // count in a register.
+        const on = h.active orelse return true;
+        if (jit.asks_for_units) return false;
+        return on(h.ctx);
+    }
+
+    /// For the code of the JIT, when its count is used: the new count, or 0
+    /// when the call has to stop.
+    pub fn askUnits(s: *Store) u64 {
+        jit_test.asks += 1;
+        s.units.* = 0;
+        s.moreUnits() catch return 0;
+        return s.units.*;
+    }
+
     fn moreUnits(s: *Store) Trap!void {
         @branchHint(.cold);
         const h = s.more_units orelse return error.ComputeLimit;
+        s.asking = true;
+        defer s.asking = false;
         s.units.* = h.give(h.ctx);
         if (s.units.* == 0) return error.ComputeLimit;
     }
@@ -543,7 +626,7 @@ pub const Store = struct {
         if (!s.fits(bytes - m.bytes.len)) return null;
         // The room of a shared memory has the maximum: its bytes are
         // zero already.
-        if (m.shared) return if (shared_mem.grow(m, bytes)) old else null;
+        if (m.shared) return if (s.growShared(m, bytes, bytes - m.bytes.len)) old else null;
         if (m.guarded) {
             if (!s.charge(bytes - m.bytes.len, true)) return null;
             if (!guard.grow(m.bytes.ptr, m.bytes.len, bytes)) {
@@ -610,6 +693,7 @@ pub const Store = struct {
     }
 
     pub fn instantiate(s: *Store, m: *const Module, imports: []const Extern) (LinkError || Error)!*Instance {
+        if (s.asking) return error.AskingForUnits;
         try s.checkImports(m, imports);
         const a = s.gpa;
         try s.instances.ensureUnusedCapacity(a, 1);
@@ -660,6 +744,10 @@ pub const Store = struct {
                 if (x.shared) {
                     try inst.shared_imports.ensureUnusedCapacity(s.gpa, 1);
                     if (!shared_mem.attach(x, s.room())) return error.OutOfMemory;
+                    s.holdShared(x) catch |err| {
+                        shared_mem.release(x);
+                        return err;
+                    };
                     inst.shared_imports.appendAssumeCapacity(x);
                 }
                 inst.mems[mi] = x;
@@ -718,6 +806,10 @@ pub const Store = struct {
                 if (max > @as(u64, std.math.maxInt(usize)) >> l.page_log2) return error.OutOfMemory;
                 if (!s.fits(@intCast(l.min << l.page_log2))) return error.OutOfMemory;
                 const sm = try shared_mem.create(l, max, s.room());
+                s.holdShared(sm) catch |e| {
+                    shared_mem.release(sm);
+                    return e;
+                };
                 inst.own_mems[i] = sm;
                 inst.made_mems += 1;
                 inst.mems[mi + i] = sm;
@@ -897,6 +989,7 @@ pub const Store = struct {
 
     /// Calls the function at `addr` with `args`, and writes `results`.
     pub fn invoke(s: *Store, addr: u32, args: []const u64, results: []u64) Error!void {
+        if (s.asking) return error.AskingForUnits;
         const f = &s.funcs.items[addr];
         std.debug.assert(args.len == mod.slots(f.type.params) and results.len == mod.slots(f.type.results));
         switch (f.kind) {
@@ -1334,7 +1427,7 @@ fn run(s: *Store, addr: u32) Error!void {
         const fi = &s.funcs.items[addr];
         const w = fi.kind.wasm;
         if (w.inst.dead) return error.InstanceDeleted;
-        if (jit.supported and s.jit_on and s.more_units == null) {
+        if (jit.supported and s.jit_on and !s.asksForUnits()) {
             if (try jitCode(w.inst.module)) |c| if (jit.fits(c, w.inst)) {
                 const idx = (@intFromPtr(w.func) - @intFromPtr(w.inst.module.funcs.ptr)) / @sizeOf(mod.Func);
                 return jit.run(s, c, w.inst, idx);
@@ -1819,7 +1912,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
             const nn: usize = @intCast(n);
             if (md != ms) {
                 @memcpy(md.bytes[di .. di + nn], ms.bytes[si .. si + nn]);
-            } else if (di <= si) std.mem.copyForwards(u8, md.bytes[di .. di + nn], md.bytes[si .. si + nn]) else std.mem.copyBackwards(u8, md.bytes[di .. di + nn], md.bytes[si .. si + nn]);
+            } else @memmove(md.bytes[di .. di + nn], md.bytes[si .. si + nn]);
         },
         op.fc + 11 => {
             sp -= 3;
@@ -1849,7 +1942,7 @@ pub inline fn simple(s: *Store, inst: *Instance, st: [*]u64, fp: usize, sp_in: u
             const di: usize = @intCast(d);
             const si: usize = @intCast(src);
             const ni: usize = @intCast(n);
-            if (d <= src) std.mem.copyForwards(u64, td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]) else std.mem.copyBackwards(u64, td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]);
+            @memmove(td.refs.items[di .. di + ni], ts.refs.items[si .. si + ni]);
         },
         op.fc + 15 => {
             sp -= 1;

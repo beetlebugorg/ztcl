@@ -20,6 +20,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const jmem = @import("../jit/mem.zig");
 const mod = @import("module.zig");
 const exec = @import("exec.zig");
@@ -169,6 +170,94 @@ pub fn hSimple(c: *Ctx, frame_off: u64, ins: *const mod.Ins, h: u64) callconv(jc
     defer refresh(c);
     _ = exec.simple(s, instOf(c), s.stack.ptr, fp, fp + @as(usize, @intCast(h)), ins.*) catch |e| return codeOf(e);
     return 0;
+}
+
+/// Asks the store for more compute units, when the count of the code is
+/// used. Gives the new count, or 0 when the call has to stop. The store
+/// lets nothing call into it meanwhile (`Store.asking`), so the frame and
+/// the memory of the code stay where they are.
+pub fn hMore(c: *Ctx) callconv(jcc) u64 {
+    const n = storeOf(c).askUnits();
+    if (builtin.is_test and builtin.cpu.arch == .x86_64) poison();
+    if (builtin.is_test and builtin.cpu.arch == .aarch64) poisonArm();
+    return n;
+}
+
+fn poisonArm() void {
+    asm volatile (
+        \\mov x1, #0x5a5a
+        \\mov x2, x1
+        \\mov x3, x1
+        \\mov x4, x1
+        \\mov x5, x1
+        \\mov x6, x1
+        \\mov x7, x1
+        \\mov x8, x1
+        \\mov x9, x1
+        \\mov x10, x1
+        \\mov x11, x1
+        \\mov x12, x1
+        \\mov x13, x1
+        \\mov x14, x1
+        \\mov x15, x1
+        \\mov x16, x1
+        \\mov x17, x1
+        \\dup v0.2d, x1
+        \\dup v1.2d, x1
+        \\dup v2.2d, x1
+        \\dup v3.2d, x1
+        \\dup v4.2d, x1
+        \\dup v5.2d, x1
+        \\dup v6.2d, x1
+        \\dup v7.2d, x1
+        \\dup v16.2d, x1
+        \\dup v17.2d, x1
+        \\dup v18.2d, x1
+        \\dup v19.2d, x1
+        \\dup v20.2d, x1
+        \\dup v21.2d, x1
+        \\dup v22.2d, x1
+        \\dup v23.2d, x1
+        \\dup v24.2d, x1
+        \\dup v25.2d, x1
+        \\dup v26.2d, x1
+        \\dup v27.2d, x1
+        \\dup v28.2d, x1
+        \\dup v29.2d, x1
+        \\dup v30.2d, x1
+        \\dup v31.2d, x1
+        ::: .{ .x1 = true, .x2 = true, .x3 = true, .x4 = true, .x5 = true, .x6 = true, .x7 = true, .x8 = true, .x9 = true, .x10 = true, .x11 = true, .x12 = true, .x13 = true, .x14 = true, .x15 = true, .x16 = true, .x17 = true, .v0 = true, .v1 = true, .v2 = true, .v3 = true, .v4 = true, .v5 = true, .v6 = true, .v7 = true, .v16 = true, .v17 = true, .v18 = true, .v19 = true, .v20 = true, .v21 = true, .v22 = true, .v23 = true, .v24 = true, .v25 = true, .v26 = true, .v27 = true, .v28 = true, .v29 = true, .v30 = true, .v31 = true });
+}
+
+/// For the tests: writes each register that a call can change, so the code
+/// that asks for units fails a test when it does not keep one of them.
+fn poison() void {
+    asm volatile (
+        \\movq $0x5a5a5a5a5a5a5a5a, %%rcx
+        \\movq %%rcx, %%rdx
+        \\movq %%rcx, %%rsi
+        \\movq %%rcx, %%rdi
+        \\movq %%rcx, %%r8
+        \\movq %%rcx, %%r9
+        \\movq %%rcx, %%r10
+        \\movq %%rcx, %%r11
+        \\pcmpeqd %%xmm0, %%xmm0
+        \\pcmpeqd %%xmm1, %%xmm1
+        \\pcmpeqd %%xmm2, %%xmm2
+        \\pcmpeqd %%xmm3, %%xmm3
+        \\pcmpeqd %%xmm4, %%xmm4
+        \\pcmpeqd %%xmm5, %%xmm5
+        \\pcmpeqd %%xmm6, %%xmm6
+        \\pcmpeqd %%xmm7, %%xmm7
+        \\pcmpeqd %%xmm8, %%xmm8
+        \\pcmpeqd %%xmm9, %%xmm9
+        \\pcmpeqd %%xmm10, %%xmm10
+        \\pcmpeqd %%xmm11, %%xmm11
+        \\pcmpeqd %%xmm12, %%xmm12
+        \\pcmpeqd %%xmm13, %%xmm13
+        \\pcmpeqd %%xmm14, %%xmm14
+        \\pcmpeqd %%xmm15, %%xmm15
+        ::: .{ .rcx = true, .rdx = true, .rsi = true, .rdi = true, .r8 = true, .r9 = true, .r10 = true, .r11 = true, .xmm0 = true, .xmm1 = true, .xmm2 = true, .xmm3 = true, .xmm4 = true, .xmm5 = true, .xmm6 = true, .xmm7 = true, .xmm8 = true, .xmm9 = true, .xmm10 = true, .xmm11 = true, .xmm12 = true, .xmm13 = true, .xmm14 = true, .xmm15 = true });
 }
 
 /// Makes room for `need` slots from the frame.

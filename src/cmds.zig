@@ -1423,6 +1423,7 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// Starts the trace of an error with a given text.
 fn startInfo(it: *Interp, info: Value) Error!void {
+    try @import("interplimit.zig").textCheck(it, info);
     const text = try it.str(info);
     if (text.len == 0) return;
     it.err.active = true;
@@ -1479,6 +1480,9 @@ pub const Caught = struct {
     again: bool = true,
     /// The text that a read decoded before its encoding error (-data).
     data: ?Value = null,
+    /// A limit or a cancel stopped a script of the event loop. No script
+    /// can catch this error.
+    stopped: bool = false,
 
     /// The options dict: the third argument of `catch`.
     pub fn options(c: Caught, it: *Interp) Error!Value {

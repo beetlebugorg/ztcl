@@ -21,6 +21,7 @@
 
 const std = @import("std");
 const chan = @import("chan.zig");
+const chanwait = @import("chanwait.zig");
 const event = @import("event.zig");
 const sys = @import("sys.zig");
 const interp = @import("interp/interp.zig");
@@ -34,7 +35,7 @@ const Value = @import("value.zig").Value;
 const meterIo = chan.meterIo;
 const notConn = chan.notConn;
 const outFd = chan.outFd;
-const settle = chan.settle;
+const settle = chanwait.settle;
 const sysError = chan.sysError;
 
 /// Writes the full buffers of `c`: as in Tcl, each `-buffersize` bytes
@@ -66,11 +67,13 @@ fn scripted(c: *const Channel) ?*Filter {
 
 /// Writes the output that waits to the descriptor, or to TLS.
 fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
-    var data = c.waiting();
     const f = c.filter orelse {
+        const most = try chanwait.waitWrite(it, c);
+        var data = c.waiting();
+        data = data[0..@min(most, data.len)];
         // With a limit of the wait: a write of so many bytes does not wait
         // when a poll says that there is room.
-        if (c.blocking and chan.waits(c) and event.waitLimit(it) > 0) {
+        if (c.blocking and chan.waits(c) and !chanwait.timed(it) and event.waitLimit(it) > 0) {
             data = data[0..@min(data.len, 4096)];
             event.waitFd(it, outFd(c), true) catch |e| {
                 dropOut(c);
@@ -81,6 +84,8 @@ fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
         if (r == .n) meterIo(it, c, false, r.n);
         return r;
     };
+    const data = c.waiting();
+    f.ch = c;
     f.write(f, it, outFd(c), data) catch |e| {
         dropOut(c);
         return e;
@@ -93,7 +98,8 @@ fn send(it: *Interp, c: *Channel) Error!sys.IoResult {
 pub fn flushWhole(it: *Interp, c: *Channel) Error!void {
     try flushOut(it, c);
     while (c.filter != null and scripted(c) == null and flushes(c)) {
-        try event.waitOn(it, outFd(c), true);
+        var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
+        try chanwait.waitIo(it, c, &w);
         try flushOut(it, c);
     }
 }
@@ -131,6 +137,7 @@ fn flushLayer(it: *Interp, c: *Channel, f: *Filter, whole: bool) Error!void {
         // A transform that gives no bytes does not call the driver, so the
         // count of an earlier `EAGAIN` must not stay.
         if (c.drv) |d| d.left = 0;
+        f.ch = c;
         f.write(f, it, outFd(c), data) catch |e| {
             c.in_write = "";
             return e;
@@ -203,6 +210,7 @@ pub fn writeWaiting(it: *Interp, c: *Channel) Error!void {
 
 pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     if (c.wbuf.items.len == 0 and c.in_write.len == 0) return;
+    try chanwait.waitConnect(it, c);
     try settle(it, c);
     if (c.connecting) {
         // The data waits for the end of the connect.
@@ -235,8 +243,9 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
                     try event.watch(it, c.name);
                     return;
                 }
-                event.waitOn(it, outFd(c), true) catch |e| {
-                    dropOut(c);
+                var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
+                chanwait.waitIo(it, c, &w) catch |e| {
+                    if (!chanwait.timed(it)) dropOut(c);
                     return e;
                 };
             },

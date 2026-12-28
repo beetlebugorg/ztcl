@@ -6,6 +6,7 @@
 const I = @import("interp.zig");
 const Interp = I.Interp;
 const std = @import("std");
+const Owner = @import("../heap.zig").Owner;
 const Allocator = std.mem.Allocator;
 const value = @import("../value.zig");
 const thread_mod = @import("../thread.zig");
@@ -162,8 +163,13 @@ pub const Counting = struct {
         // bytes above the cap, so the error of the memory limit reaches
         // the caller.
         const grace: usize = if (c.reporting) report_grace else 0;
+        if (root.own_heap) |h| if (h.own != null) {
+            @branchHint(.unlikely);
+            if (c.overCap(h, more -| grace)) return false;
+        };
         if (c.up) |u| if (!u.fits(more)) {
             c.refused = true;
+            if (root.own_heap) |h| h.capped = u.heapOf().?.capped;
             c.sync();
             return false;
         };
@@ -183,6 +189,21 @@ pub const Counting = struct {
         c.refused = true;
         c.sync();
         return false;
+    }
+
+    /// The heap of a heap root. Null for the counter of another child.
+    fn heapOf(c: *Counting) ?*@import("../heap.zig").Heap {
+        const root: *const Interp = @alignCast(@fieldParentPtr("counter", c));
+        return root.own_heap;
+    }
+
+    /// Notes a request that takes the child that runs, or a child above it,
+    /// past its hard cap. Not inline: a root pays one test in `fits`.
+    noinline fn overCap(c: *Counting, h: *@import("../heap.zig").Heap, more: usize) bool {
+        h.capped = Owner.capped(h.own, more) orelse return false;
+        c.refused = true;
+        c.sync();
+        return true;
     }
 
     /// The check of the hard cap for `more` bytes that a value takes
@@ -228,8 +249,26 @@ pub const Counting = struct {
     pub fn clearRefused(c: *Counting) void {
         if (!c.refused and !c.failed) return;
         c.refused = false;
+        if (c.heapOf()) |h| h.capped = null;
         c.failed = false;
         c.sync();
+    }
+
+    /// The end of a call into a child: a request that the cap of the child
+    /// or of one below it refused does not stop the caller, which runs as
+    /// `from`. In a caller below that owner, the request stays refused, also
+    /// in `to`, the counter of a caller with another heap.
+    pub fn leaveCap(c: *Counting, to: *Counting, from: ?*const Owner) void {
+        const o = c.heapOf().?.capped orelse return;
+        if (from) |f| if (Owner.below(f, o)) {
+            if (c == to) return;
+            to.refused = true;
+            to.heapOf().?.capped = o;
+            to.sync();
+            return c.clearRefused();
+        };
+        var at: ?*Counting = c;
+        while (at) |x| : (at = x.up) if (x.heapOf().?.capped == o) x.clearRefused();
     }
 
     pub fn setOverStart(c: *Counting, on: bool) void {

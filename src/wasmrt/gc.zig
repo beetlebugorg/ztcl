@@ -463,7 +463,7 @@ pub fn run(s: *Store, inst: *Instance, st: [*]u64, sp_in: usize, ins: Ins) Error
             const w = fieldSlots(types[ins.a].fields[0]);
             const dst = od.vals[@intCast(d * w)..@intCast((d + n) * w)];
             const src = os.vals[@intCast(so * w)..@intCast((so + n) * w)];
-            if (@intFromPtr(dst.ptr) <= @intFromPtr(src.ptr)) std.mem.copyForwards(u64, dst, src) else std.mem.copyBackwards(u64, dst, src);
+            @memmove(dst, src);
         },
         // array.init_data, array.init_elem
         18, 19 => {

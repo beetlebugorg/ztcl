@@ -36,6 +36,7 @@ const gc = @import("gc.zig");
 const shared_mem = @import("shared_mem.zig");
 const wasi = @import("wasi.zig");
 const cext = @import("cext.zig");
+const Owner = @import("../heap.zig").Owner;
 
 pub const modules_list = [_]mods.Module{
     .{
@@ -121,6 +122,7 @@ const ModRec = struct {
 
 pub const State = struct {
     store: exec.Store,
+    owned: Owned,
     modules: std.ArrayList(?*ModRec) = .empty,
     insts: std.ArrayList(?*Rec) = .empty,
     /// The Tcl error of a host function, until the call of the store ends.
@@ -134,31 +136,141 @@ pub const State = struct {
     /// The record of the call of `ztcl::wasm call` that runs, for the
     /// count of its traps.
     cur: ?*Rec = null,
+    /// For a call with `-limit` under a limit of `interp limit`: the count
+    /// of units left (`compute_limit + lim_hold`) at which the call stops.
+    floor: ?u64 = null,
+    /// The call stopped at `floor`.
+    at_floor: bool = false,
+    /// The error of the limit of `interp limit` that stopped the call.
+    limit_err: ?Error = null,
 };
 
-fn fits(ctx: ?*anyopaque, more_bytes: usize) bool {
+/// A limit of `interp limit` holds units back (`lim_hold`), and gives them
+/// out in parts. The engine then asks here for the next part when its units
+/// are used, as each Tcl command does with `limitOut`. Without that, a
+/// module under a time limit stopped with "compute limit reached" when the
+/// first part was used, long before the time.
+fn unitsHeld(ctx: ?*anyopaque) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    return it.memUsed() +| more_bytes <= it.mem_limit;
+    return it.lim_hold != 0;
+}
+
+/// The next part of the units, or 0 when a limit stops the call.
+fn moreUnits(ctx: ?*anyopaque) u64 {
+    const it: *Interp = @ptrCast(@alignCast(ctx.?));
+    const st: *State = @ptrCast(@alignCast(it.wasm_state.?));
+    if (it.lim_hold == 0) return 0;
+    if (st.floor) |fl| if (it.compute_limit + it.lim_hold <= fl) {
+        st.at_floor = true;
+        return 0;
+    };
+    it.limitOut() catch |e| {
+        st.limit_err = e;
+        return 0;
+    };
+    holdBelowFloor(it, st);
+    return it.compute_limit;
+}
+
+/// Holds back the units of the current part that are below the floor of
+/// `-limit`, so that the engine stops there and asks.
+fn holdBelowFloor(it: *Interp, st: *State) void {
+    const fl = st.floor orelse return;
+    const allowed = (it.compute_limit + it.lim_hold) -| fl;
+    if (it.compute_limit > allowed) {
+        it.lim_hold += it.compute_limit - allowed;
+        it.compute_limit = allowed;
+    }
+}
+
+fn fits(ctx: ?*anyopaque, more_bytes: usize) bool {
+    return more_bytes <= room(ctx);
 }
 
 fn room(ctx: ?*anyopaque) usize {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    return it.mem_limit -| it.memUsed();
+    return @min(it.mem_limit -| it.memUsed(), Owner.roomLeft(it.mem_own));
 }
 
 /// The memory count of the bytes of a memory with guard pages: the same
-/// count and the same check as an allocation of the bytes.
+/// count and the same check as an allocation of the bytes. A child on the
+/// heap of its parent has only a copy of the count, so the bytes go to the
+/// count of the interpreter that has the heap.
 fn charge(ctx: ?*anyopaque, len: usize, add: bool) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    return interp.Counting.chargeSpan(&it.counter, len, add);
+    if (!interp.Counting.chargeSpan(&it.heapRoot().counter, len, add)) return false;
+    if (add) took(it, len) else Owner.dropOutside(it.mem_own, len);
+    return true;
+}
+
+/// Counts `len` bytes in the limits of `interp limit memory` of `it` and of
+/// each interpreter above it. Past one of them a collection is due, and the
+/// safe point after it checks the limit.
+fn took(it: *Interp, len: usize) void {
+    if (Owner.addOutside(it.mem_own, len)) interp.Counting.ownerOver(&it.heapRoot().counter);
+}
+
+/// The allocator of the store of an interpreter: the one of the heap, and
+/// each byte counts in the memory limit of a child too. So all that a module
+/// holds counts: tables, exceptions, objects, stacks, and its code.
+const Owned = struct {
+    it: *Interp,
+    under: std.mem.Allocator,
+
+    const Alignment = std.mem.Alignment;
+
+    fn allocator(o: *Owned) std.mem.Allocator {
+        return .{ .ptr = o, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, a: Alignment, ra: usize) ?[*]u8 {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        if (!Owner.admits(o.it.mem_own, len)) return null;
+        const p = o.under.rawAlloc(len, a, ra) orelse return null;
+        took(o.it, len);
+        return p;
+    }
+
+    fn resize(ctx: *anyopaque, m: []u8, a: Alignment, len: usize, ra: usize) bool {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        if (len > m.len and !Owner.admits(o.it.mem_own, len - m.len)) return false;
+        if (!o.under.rawResize(m, a, len, ra)) return false;
+        o.moved(m.len, len);
+        return true;
+    }
+
+    fn remap(ctx: *anyopaque, m: []u8, a: Alignment, len: usize, ra: usize) ?[*]u8 {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        if (len > m.len and !Owner.admits(o.it.mem_own, len - m.len)) return null;
+        const p = o.under.rawRemap(m, a, len, ra) orelse return null;
+        o.moved(m.len, len);
+        return p;
+    }
+
+    fn moved(o: *Owned, old: usize, new: usize) void {
+        if (new > old) took(o.it, new - old) else Owner.dropOutside(o.it.mem_own, old - new);
+    }
+
+    fn free(ctx: *anyopaque, m: []u8, a: Alignment, ra: usize) void {
+        const o: *Owned = @ptrCast(@alignCast(ctx));
+        o.under.rawFree(m, a, ra);
+        Owner.dropOutside(o.it.mem_own, m.len);
+    }
+};
+
+/// The allocator of what the store of `it` holds.
+fn storeAlloc(st: *State) std.mem.Allocator {
+    return st.owned.allocator();
 }
 
 fn state(it: *Interp) Error!*State {
     if (it.wasm_state) |p| return @ptrCast(@alignCast(p));
     const gpa = it.heap.backing;
     const s = try gpa.create(State);
-    s.* = .{ .store = exec.Store.init(gpa) };
+    s.* = .{ .store = undefined, .owned = .{ .it = it, .under = gpa } };
+    s.store = exec.Store.init(s.owned.allocator());
     s.store.units = &it.compute_limit;
+    s.store.more_units = .{ .ctx = it, .give = moreUnits, .active = unitsHeld };
     s.store.grow_hook = .{ .ctx = it, .fits = fits, .room = room, .charge = charge };
     it.wasm_state = s;
     return s;
@@ -167,7 +279,7 @@ fn state(it: *Interp) Error!*State {
 /// Frees the store of `it`. `Interp.deinit` calls it.
 pub fn closeAll(it: *Interp) void {
     const s: *State = @ptrCast(@alignCast(it.wasm_state orelse return));
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(s);
     for (s.insts.items) |r| if (r) |x| freeRec(gpa, x);
     s.insts.deinit(gpa);
     while (s.zombies) |x| {
@@ -182,7 +294,7 @@ pub fn closeAll(it: *Interp) void {
         gpa.destroy(x);
     };
     s.modules.deinit(gpa);
-    gpa.destroy(s);
+    it.heap.backing.destroy(s);
     it.wasm_state = null;
 }
 
@@ -216,6 +328,13 @@ fn eql(a: []const u8, b: []const u8) bool {
 fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(usage);
     const sub = try it.str(argv[1]);
+    // The callback of a limit runs while a function of the engine waits for
+    // its units. The function expects no change of the store there: no new
+    // instance, no delete, and no other call.
+    if (it.wasm_state) |p| {
+        const st: *State = @ptrCast(@alignCast(p));
+        if (st.store.asking) return it.failCode("ZTCL WASM BUSY", "ztcl::wasm {s}: a module of this interpreter runs and waits for the callback of a limit", .{sub});
+    }
     if (eql(sub, "load")) return cmdLoad(it, argv);
     if (eql(sub, "new")) return cmdNew(it, argv);
     if (eql(sub, "instantiate")) return cmdInstantiate(it, argv);
@@ -267,7 +386,7 @@ fn readFile(it: *Interp, path: []const u8) Error![]const u8 {
 
 fn addModule(it: *Interp, bytes: []const u8) Error!Value {
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     var diag: mod.Diag = .{};
     const m = mod.decode(gpa, bytes, &diag) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -455,7 +574,16 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
         // A struct or an array of the GC types passed the memory limit.
         error.MemoryLimit => return it.memError(),
         error.ComputeLimit => {
-            if (!capped) return it.limitFail();
+            if (st.limit_err) |err| {
+                st.limit_err = null;
+                st.at_floor = false;
+                return err;
+            }
+            // The floor of a `-limit` of an outer call stops an inner call
+            // too: the error is the one of that limit.
+            const at_floor = st.at_floor;
+            st.at_floor = false;
+            if (!capped and !at_floor) return it.limitFail();
             return it.failCode("ZTCL WASM LIMIT", "wasm trap: compute limit reached", .{});
         },
         else => {
@@ -470,6 +598,20 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
 /// left caps the call: the call then stops with a catchable error, and
 /// the units of the call leave the limit of the interpreter.
 fn withLimit(comptime T: type, it: *Interp, st: *State, limit: ?u64, ctx: anytype, comptime f: anytype) Error!T {
+    // Under a limit of `interp limit`, `compute_limit` is only the part of
+    // the units that the limit gave out. The cap of `-limit` is then a floor
+    // of the count of all units left, and the engine asks for each part.
+    if (it.lim_hold != 0) {
+        const outer = st.floor;
+        defer st.floor = outer;
+        const left = it.compute_limit + it.lim_hold;
+        const capped = if (limit) |n| n < left -| (outer orelse 0) else false;
+        if (capped) {
+            st.floor = left - limit.?;
+            holdBelowFloor(it, st);
+        }
+        return f(ctx) catch |e| return engineError(it, st, e, capped);
+    }
     const saved = it.compute_limit;
     const capped = if (limit) |n| n < saved else false;
     if (capped) it.compute_limit = limit.?;
@@ -487,6 +629,9 @@ fn hostCall(ctx: ?*anyopaque, s: *exec.Store, args: []const u64, results: []u64)
     const h: *TclHost = @ptrCast(@alignCast(ctx.?));
     h.rec.host_calls += 1;
     const it = h.it;
+    // The Tcl code can take a new part of the units, with those below the
+    // floor of `-limit`: they are held back again.
+    defer holdBelowFloor(it, h.st);
     return hostRun(it, h, h.type, args, results) catch |e| {
         if (e == error.OutOfMemory) return error.OutOfMemory;
         h.st.pending = e;
@@ -632,7 +777,7 @@ const CallCtx = struct {
 /// Instantiates a module. Gives the record and its handle.
 fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, name: []const u8 } {
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     const m = mr.m;
     const rec = try gpa.create(Rec);
     rec.* = .{ .inst = undefined };
@@ -1052,7 +1197,7 @@ fn cmdInfo(it: *Interp, argv: []const Value) Error!Value {
 
 fn cmdDelete(it: *Interp, argv: []const Value) Error!Value {
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     for (argv[2..]) |v| {
         const name = try it.str(v);
         if (std.mem.startsWith(u8, name, "wasmmod")) {
@@ -1096,7 +1241,7 @@ fn initName(it: *Interp, file: []const u8, prefix: []const u8) Error![]const u8 
 fn cmdPackage(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 3) return it.wrongArgs("ztcl::wasm package fileName ?prefix? ?-wasi dict?");
     const st = try state(it);
-    const gpa = it.heap.backing;
+    const gpa = storeAlloc(st);
     const file = try it.str(argv[2]);
     var i: usize = 3;
     var prefix: []const u8 = "";

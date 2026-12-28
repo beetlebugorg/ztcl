@@ -57,6 +57,8 @@ const RC = jc.Cache(Compiler, u5);
 /// region for arm64. iOS forbids code made at run time, so the engine
 /// interprets there.
 pub const supported = builtin.cpu.arch == .aarch64 and (builtin.os.tag == .macos or builtin.os.tag == .linux);
+/// The code asks the store for more compute units when its count is used.
+pub const asks_for_units = supported;
 
 const CTX: u5 = 19;
 const FRAME: u5 = 20;
@@ -121,6 +123,11 @@ const Compiler = struct {
     trap_labels: [16]Label = undefined,
     trap_used: u16 = 0,
     trap_x0: Label = undefined,
+    /// The code that asks the store for more compute units (`stubs`).
+    more: Label = undefined,
+    /// One for each `tick` of the function: where it jumps with no unit
+    /// left, and where the function goes on with new units.
+    ticks: std.ArrayList(struct { ask: Label, back: Label }) = .empty,
     /// No bounds checks on loads: the code runs on a memory with guard
     /// pages.
     guarded: bool = false,
@@ -361,6 +368,18 @@ const Compiler = struct {
     /// The trap stubs that the function used.
     fn trapStubs(k: *Compiler) !void {
         const s = &k.s;
+        // No unit is left: each `tick` asks the store for more through
+        // `more`, and goes on when it got some. With none, the count wraps
+        // below zero again, and the trap makes it zero. The function saved
+        // x30 at its start.
+        for (k.ticks.items) |t| {
+            s.bind(t.ask);
+            try s.bl(k.more);
+            try k.w(0xF1000400 | u(UNITS) << 5 | UNITS); // subs x24, x24, #1
+            try s.bcond(.lo, (try k.trap(T.compute)));
+            try s.b(t.back);
+        }
+        k.ticks.clearRetainingCapacity();
         for (k.trap_labels, 0..) |l, code| {
             if (k.trap_used & (@as(u16, 1) << @intCast(code)) == 0) continue;
             s.bind(l);
@@ -393,8 +412,12 @@ const Compiler = struct {
     }
 
     fn tick(k: *Compiler) !void {
+        const ask = try k.s.newLabel();
+        const back = try k.s.newLabel();
+        try k.ticks.append(k.a, .{ .ask = ask, .back = back });
         try k.w(0xF1000400 | u(UNITS) << 5 | UNITS); // subs x24, x24, #1
-        try k.s.bcond(.lo, (try k.trap(T.compute)));
+        try k.s.bcond(.lo, ask);
+        k.s.bind(back);
     }
 
     // ---- Functions ----
@@ -1156,6 +1179,24 @@ const Compiler = struct {
 
     fn stubs(k: *Compiler) !void {
         const s = &k.s;
+        // A tick is in the middle of the code of a function, so this code
+        // keeps each register that a call can change: x0 to x17, x30, and
+        // all 128 bits of v0 to v31, in 672 bytes of the stack. A platform
+        // keeps at most the low half of v8 to v15.
+        s.bind(k.more);
+        try k.w(0xD10003FF | 672 << 10); // sub sp, sp, #672
+        for (0..9) |i| try k.w(0xA9000000 | @as(u32, @intCast(2 * i)) << 15 | @as(u32, @intCast(2 * i + 1)) << 10 | 31 << 5 | @as(u32, @intCast(2 * i))); // stp
+        try k.w(0xF9000000 | 18 << 10 | 31 << 5 | 30); // str x30, [sp, #144]
+        for (0..32) |i| try k.w(0x3D800000 | @as(u32, @intCast(10 + i)) << 10 | 31 << 5 | @as(u32, @intCast(i))); // str q, [sp, #160 + 16 i]
+        try k.movG(0, CTX);
+        try s.movImm(.x16, @bitCast(@as(u64, @intFromPtr(&rt.hMore))));
+        try s.blr(.x16);
+        try k.movG(UNITS, 0);
+        for (0..9) |i| try k.w(0xA9400000 | @as(u32, @intCast(2 * i)) << 15 | @as(u32, @intCast(2 * i + 1)) << 10 | 31 << 5 | @as(u32, @intCast(2 * i))); // ldp
+        try k.w(0xF9400000 | 18 << 10 | 31 << 5 | 30); // ldr x30, [sp, #144]
+        for (0..32) |i| try k.w(0x3DC00000 | @as(u32, @intCast(10 + i)) << 10 | 31 << 5 | @as(u32, @intCast(i))); // ldr q
+        try k.w(0x910003FF | 672 << 10); // add sp, sp, #672
+        try s.ret();
         s.bind(k.trap_x0);
         try k.saveUnits();
         try k.ldCtx(X16, off.saved_rsp);
@@ -1214,6 +1255,7 @@ fn assemble(a: std.mem.Allocator, m: *const mod.Module, s0: Asm, total: usize) !
     var k: Compiler = .{ .s = s0, .m = m, .func_labels = try a.alloc(Label, m.funcs.len), .a = a, .guarded = guard.active() };
     for (k.func_labels) |*l| l.* = try k.s.newLabel();
     k.trap_x0 = try k.s.newLabel();
+    k.more = try k.s.newLabel();
     k.exit = try k.s.newLabel();
     const s = &k.s;
     try s.reserveFor(total / 8 + 64, total / 4 + 64);

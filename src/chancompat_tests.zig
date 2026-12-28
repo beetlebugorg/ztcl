@@ -516,3 +516,116 @@ test "a close of the read side with input that waits keeps the output" {
         \\set out "got $got $done read $shut"
     ));
 }
+
+test "the time limit of an interpreter ends a read that blocks" {
+    try limitEndsWaits(false);
+}
+
+test "the time limit of a child with a heap of its own ends a read that blocks" {
+    // The parent and the child have a record each of a channel that they share.
+    try limitEndsWaits(true);
+}
+
+fn limitEndsWaits(own_heap: bool) !void {
+    if (!tcl.sys.supported or !tcl.fsroot.supported) return error.SkipZigTest;
+    const clock = struct {
+        fn now(_: ?*anyopaque) i64 {
+            return @intCast(@divFloor(std.Io.Clock.real.now(t.io).toNanoseconds(), 1000));
+        }
+        fn sleep(_: ?*anyopaque, us: i64) void {
+            t.io.sleep(.fromMicroseconds(us), .awake) catch {};
+        }
+    };
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.child_own_heap = own_heap;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket) | @backingInt(cap.interp) | @backingInt(cap.clock) | @backingInt(cap.file));
+    it.hosts.clock = .{ .now = clock.now };
+    it.hosts.event = .{ .now = clock.now, .sleep = clock.sleep };
+    // A child gets its channel commands with the files of its parent.
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    // A server that takes the connection and sends nothing. The child
+    // reads from it with a channel that blocks, and has 300 ms.
+    try t.expectEqualStrings("{1 {time limit exceeded}} {0 early} {1 {time limit exceeded}} 1", try ev(&it,
+        \\proc pair {} {
+        \\    set ::keep {}
+        \\    set l [socket -server {apply {{s a p} {set ::keep $s}}} -myaddr 127.0.0.1 0]
+        \\    set c [socket 127.0.0.1 [lindex [fconfigure $l -sockname] 2]]
+        \\    vwait ::keep
+        \\    close $l
+        \\    catch {interp delete k}
+        \\    interp create k
+        \\    interp transfer {} $c k
+        \\    return $c
+        \\}
+        \\proc lim {ms} {
+        \\    set end [expr {[clock milliseconds] + $ms}]
+        \\    interp limit k time -seconds [expr {$end / 1000}] -milliseconds [expr {$end % 1000}]
+        \\}
+        \\set t0 [clock milliseconds]
+        \\set c [pair]; lim 300
+        \\lappend out [list [catch {k eval [list gets $c]} m] $m]
+        \\close $::keep
+        \\# A line that is there is read, with the limit.
+        \\set c [pair]; lim 3000
+        \\puts $::keep early; flush $::keep
+        \\lappend out [list [catch {k eval [list gets $c]} m] $m]
+        \\close $::keep
+        \\# The command of the limit gives more time once: the wait goes on.
+        \\set c [pair]; lim 200; set n 0
+        \\interp limit k time -command {if {[incr ::n] == 1} {lim 200}}
+        \\lappend out [list [catch {k eval [list gets $c]} m] $m]
+        \\close $::keep
+        \\interp delete k
+        \\lappend out [expr {$n >= 2 && [clock milliseconds] - $t0 < 5000}]
+    ));
+    // The peer reads nothing: a write and the last flush of a deleted child
+    // end with the limit, and no script uses the channel in the wait.
+    try t.expectEqualStrings("{1 {time limit exceeded}} {{1 {channel C waits in a read or a write}}} 1 1", try ev(&it,
+        \\set out {}; set seen {}
+        \\set big [string repeat x 9000000]
+        \\set t0 [clock milliseconds]
+        \\set c [pair]; interp share k $c {}; lim 300
+        \\interp limit k time -command {
+        \\    # The parent holds the socket too, so its script can name it.
+        \\    foreach s {{puts C x} {puts -nonewline C [binary format H* 00ff]} {flush C} {close C} {read C 1} {gets C} {eof C} {fconfigure C -blocking 0} {fileevent C readable {}} {interp transfer k C {}} {interp share {} C k}} {
+        \\        lappend seen [list [catch [string map [list C $c] $s] m] [string map [list "\"$c\"" C] $m]]
+        \\    }
+        \\}
+        \\lappend out [list [catch {k eval [list puts -nonewline $c $big]} m] $m] [lsort -unique $seen]
+        \\interp delete k; close $::keep; catch {close $c}
+        \\lappend out [expr {[clock milliseconds] - $t0 < 5000}]
+        \\# The child leaves output with no wait, and the delete ends too.
+        \\set c [pair]; lim 1500
+        \\k eval [list fconfigure $c -blocking 0 -buffersize 1000000]
+        \\catch {k eval [list puts -nonewline $c $big]}
+        \\catch {k eval [list fconfigure $c -blocking 1]}
+        \\interp delete k; close $::keep
+        \\lappend out [expr {[clock milliseconds] - $t0 < 9000}]
+    ));
+    // A slow peer gets each byte, with a limit that comes many times. A
+    // connect with a limit works, and gives the error of a refused one.
+    try t.expectEqualStrings("1 {1 {couldn't open socket: connection refused}} 1", try ev(&it,
+        \\set out {}; set got {}; set data {}
+        \\for {set i 0} {$i < 100000} {incr i} {append data [format %07d, $i]}
+        \\set c [pair]; lim 100
+        \\fconfigure $::keep -blocking 0 -translation binary
+        \\interp limit k time -command {append got [read $::keep]; lim 20}
+        \\k eval [list puts -nonewline $c $data]; k eval [list close $c]
+        \\fconfigure $::keep -blocking 1; append got [read $::keep]; close $::keep
+        \\lappend out [expr {$got eq $data}]
+        \\interp delete k; interp create k; lim 5000
+        \\set l [socket -server {apply {{s a p} {}}} -myaddr 127.0.0.1 0]
+        \\set port [lindex [fconfigure $l -sockname] 2]
+        \\set ok [k eval [list fconfigure [k eval [list socket 127.0.0.1 $port]] -blocking]]
+        \\close $l
+        \\lappend out [list [catch {k eval [list socket 127.0.0.1 $port]} m] $m] $ok
+        \\interp delete k
+        \\set out
+    ));
+}

@@ -38,6 +38,7 @@ const builtin = @import("builtin");
 const proc_ok = proc_mod.supported;
 const ProcTree = if (proc_ok) proc_mod.Tree else struct {};
 const ProcJob = if (proc_ok and @hasDecl(proc_mod, "Job")) proc_mod.Job else void;
+const chanwait = @import("chanwait.zig");
 const event = @import("event.zig");
 const chanout = @import("chanout.zig");
 const flushFull = chanout.flushFull;
@@ -83,6 +84,9 @@ pub const Filter = struct {
     blocking: bool = true,
     again: bool = false,
     left: usize = 0,
+    /// The channel of this read or write, for a wait of the layer. Each
+    /// caller sets it, because the channel can go to another heap.
+    ch: ?*Channel = null,
 };
 
 /// The methods of the driver of a channel with no descriptor. Its
@@ -176,6 +180,9 @@ pub const Channel = struct {
     /// True after a read that found no whole line or no data on a
     /// channel that does not block.
     blocked: bool = false,
+    /// A read or a write waits, and the command of a time limit can run in
+    /// the wait: no script can use the channel then.
+    in_wait: bool = false,
     /// The scripts of `fileevent`, one record for each interpreter that
     /// has one, as in Tcl: the loop runs a script only in the
     /// interpreter that set it.
@@ -477,6 +484,8 @@ pub const Link = struct {
 pub fn sync(it: *Interp, c: *Channel) Error!void {
     const l = c.link orelse return;
     if (l.cur == c) return;
+    // The mark of a wait is in the record that waits, not in `c`.
+    if (l.cur.in_wait) return chanwait.waitErr(it, c);
     if (l.cur.calls > 0) return it.fail("channel \"{s}\" is busy", .{c.name});
     try l.move(it, c);
 }
@@ -567,6 +576,7 @@ pub fn siblings(c: *const Channel) ?*Channel {
 /// `interp share` and `interp transfer` of the channel `c` of `src` to an
 /// interp `dst` with another heap.
 fn passAcross(it: *Interp, src: *Interp, dst: *Interp, c: *Channel, move: bool) Error!void {
+    if (c.state().in_wait) return chanwait.waitErr(it, c);
     const root = dst.heapRoot();
     if (c.link == null) {
         const gpa = @import("probe.zig").embedderAlloc(it);
@@ -672,6 +682,9 @@ pub const State = struct {
     next_rt: u32 = 0,
     /// True while `closeAll` runs: `chan create` and `chan push` fail.
     ending: bool = false,
+    /// The end of each wait of the last flushes, in ms of the awake clock,
+    /// when a time limit held the interpreter (`endWaits`).
+    end_by: ?i64 = null,
     /// True after a `chan create` or a `chan push` of this interpreter.
     handles: bool = false,
     /// The words of the handlers of this interpreter for channels that
@@ -779,6 +792,7 @@ pub fn writeFd(c: *const Channel) i32 {
 /// channel that does not block waits here for data.
 pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
     while (true) {
+        try chanwait.waitRead(it, c);
         if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
         switch (try @import("tape.zig").read(it, c.fd, buf)) {
             .n => |n| {
@@ -787,7 +801,7 @@ pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
             },
             .again => {
                 var w = [_]sys.Want{.{ .fd = c.fd, .read = true }};
-                sys.poll(it.alloc(), &w, -1);
+                try chanwait.waitIo(it, c, &w);
             },
             .err => |f| {
                 if ((c.kind != .file and eql(f.name, "ECONNRESET")) or (c.pty and eql(f.name, "EIO"))) return 0;
@@ -802,14 +816,15 @@ pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
 pub fn rawWrite(it: *Interp, c: *Channel, data: []const u8) Error!void {
     var at: usize = 0;
     while (at < data.len) {
-        switch (sys.write(outFd(c), data[at..])) {
+        const most = try chanwait.waitWrite(it, c);
+        switch (sys.write(outFd(c), data[at..][0..@min(most, data.len - at)])) {
             .n => |n| {
                 at += n;
                 meterIo(it, c, false, n);
             },
             .again => {
                 var w = [_]sys.Want{.{ .fd = outFd(c), .write = true }};
-                sys.poll(it.alloc(), &w, -1);
+                try chanwait.waitIo(it, c, &w);
             },
             .err => |f| return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name})),
         }
@@ -864,6 +879,7 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
     };
     if (src == dst) return;
+    if (c.in_wait) return chanwait.waitErr(it, c);
     if (dst.chans.table.get(name)) |d| if (d != c and (c.link == null or d.link != c.link))
         return it.failCode("TCL OPERATION INTERP CHANNEL", "the interpreter has another channel named \"{s}\"", .{name});
     if (src.heap != dst.heap) {
@@ -891,6 +907,7 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
 pub fn find(it: *Interp, v: Value) Error!*Channel {
     const name = try it.str(v);
     const c = it.chans.table.get(name) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
+    if (c.in_wait) return chanwait.waitErr(it, c);
     try sync(it, c);
     return c;
 }
@@ -914,45 +931,6 @@ pub fn outFd(c: *const Channel) i32 {
 /// True for a channel whose reads and writes can wait for a peer.
 pub fn waits(c: *const Channel) bool {
     return c.kind == .pipe or c.kind == .socket;
-}
-
-/// Waits for the end of a background connect.
-pub fn settle(it: *Interp, c: *Channel) Error!void {
-    if (!c.connecting) return;
-    if (!c.blocking) {
-        // A non-blocking channel does not wait, but a connect that has
-        // ended counts now, with no turn of the event loop
-        // (socket.test 14.8.2).
-        progress(it, c);
-        return;
-    }
-    if (c.dns_job != null) {
-        // A signal can end the wait early (EINTR): the job is done only
-        // when its pipe is ready.
-        var r = [_]sys.Want{.{ .fd = c.fd, .read = true }};
-        while (!r[0].can_read) {
-            try event.waitFd(it, c.fd, false);
-            sys.poll(it.alloc(), &r, -1);
-        }
-        @import("sock.zig").finishLookup(it, c);
-        if (!c.connecting) return;
-    }
-    // A failed address goes on to the next one, so the wait can be
-    // for more than one connect.
-    while (c.connecting) {
-        try event.waitOn(it, c.fd, true);
-        connected(c);
-    }
-}
-
-/// The end of a background connect. A failed connect with more
-/// addresses of the host starts the connect to the next one, as Tcl
-/// tries each address (socket.test 14.0.1).
-fn connected(c: *Channel) void {
-    c.connecting = false;
-    c.fail = sys.connectError(c.fd);
-    if (c.fail != null and c.later.len > 0 and @import("sock.zig").retry(c)) return;
-    if (c.blocking) sys.setBlocking(c.fd, true);
 }
 
 /// Counts the bytes of a system read or write in the meter of `it`.
@@ -984,9 +962,15 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
         c.rbuf.items.len = rest;
         c.rpos = 0;
     }
-    try settle(it, c);
+    try chanwait.waitConnect(it, c);
+    try chanwait.settle(it, c);
     if (c.connecting) return .again;
     if (c.fail != null) return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
+    // A layer waits in its own read (`rawRead`), and a TLS filter can
+    // hold data that the descriptor does not show. The wait stands before
+    // the room is made, because the command of a limit is a script.
+    if (c.drv == null and c.xform == null and c.filter == null) try chanwait.waitRead(it, c);
+    if (c.filter) |f| f.ch = c;
     // A UDP read takes one datagram, so the room holds the largest.
     try c.rbuf.ensureUnusedCapacity(it.alloc(), if (c.kind == .udp) @import("udp.zig").max_recv else 16384);
     // A handler of a layer can read the channel, which changes the read
@@ -1517,6 +1501,7 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
 pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!bool {
     if (v != .bytes) return putsTo(it, name, try it.str(v), newline);
     const c = it.chans.table.get(name) orelse return false;
+    if (c.in_wait) return chanwait.waitErr(it, c);
     try sync(it, c);
     try notCopying(it, c, false, c.writable, "writing");
     try writeData(it, c, v, newline);
@@ -1526,6 +1511,7 @@ pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!b
 /// `puts` on a channel of this module. Gives false for an unknown name.
 pub fn putsTo(it: *Interp, name: []const u8, text: []const u8, newline: bool) Error!bool {
     const c = it.chans.table.get(name) orelse return false;
+    if (c.in_wait) return chanwait.waitErr(it, c);
     try sync(it, c);
     try notCopying(it, c, false, c.writable, "writing");
     try writeText(it, c, text);
@@ -2058,27 +2044,13 @@ pub fn adoptHidden(it: *Interp, fd: i32) Error!*Channel {
     return c;
 }
 
-/// Checks the end of a background connect with no wait.
-pub fn progress(it: *Interp, c: *Channel) void {
-    if (c.dns_job != null) {
-        var r = [_]sys.Want{.{ .fd = c.fd, .read = true }};
-        sys.poll(it.alloc(), &r, 0);
-        if (!r[0].can_read) return;
-        @import("sock.zig").finishLookup(it, c);
-        if (!c.connecting) return;
-    }
-    var w = [_]sys.Want{.{ .fd = c.fd, .write = true }};
-    sys.poll(it.alloc(), &w, 0);
-    if (w[0].can_write) connected(c);
-}
-
 /// Removes the channel `name` from the table of `it` and from the event
 /// loop with no close. Gives the record, or null. `thread::detach` uses
 /// it.
 pub fn release(it: *Interp, name: []const u8) ?*Channel {
     const c = it.chans.table.get(name) orelse return null;
     // Another heap has a record with this name.
-    if (c.link != null) return null;
+    if (c.link != null or c.in_wait) return null;
     event.unwatch(it, name);
     _ = it.chans.table.orderedRemove(name);
     return c;
@@ -2090,8 +2062,10 @@ pub fn install(it: *Interp, c: *Channel) Error!void {
     try it.chans.table.put(it.alloc(), c.name, c);
 }
 
+/// The channel `name`, or null, also for one in the wait of `waitUntil`.
 pub fn lookup(it: *Interp, name: []const u8) ?*Channel {
-    return synced(it, name);
+    const c = synced(it, name) orelse return null;
+    return if (c.in_wait) null else c;
 }
 
 /// The names of the channels of `it` that match `pat`, for `chan names`
@@ -2183,7 +2157,7 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
         return false;
     }
     if (can_write and c.connecting) {
-        connected(c);
+        chanwait.connected(c);
         // A failed address started the connect to the next one: the
         // handlers wait for the end of that one, as Tcl runs them only
         // after the last address (socket.test 14.2, where localhost has

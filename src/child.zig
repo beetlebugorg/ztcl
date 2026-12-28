@@ -52,14 +52,31 @@ fn eql(a: []const u8, b: []const u8) bool {
 /// The memory limit sees the shared bytes as a copy: the check of the
 /// hard cap runs on their length, as for an allocation. So a result
 /// above the limit of the caller stops the script, as a copy did.
+/// A text that cannot fit in the memory limit of `from` is an error in both.
 fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
-    const s = try from.str(v);
+    limit.textCheck(from, v) catch |e| {
+        to.result = from.result;
+        to.err.code = from.err.code;
+        to.err.active = false;
+        return e;
+    };
+    const s = from.str(v) catch |e| return capError(from, to, e);
     if (from.heap == to.heap and (s.len == 0 or from.heap.find(@intFromPtr(s.ptr)) != null)) {
         const root = to.heapRoot();
         if (!root.counter.admits(s.len)) return error.OutOfMemory;
         return .{ .str = s };
     }
     return .{ .str = try to.alloc().dupe(u8, s) };
+}
+
+/// The error in `to` of a request that the hard cap of the memory limit of
+/// `from` refused. `leave` lets `to` go on, so the error gets its text here.
+fn capError(from: *Interp, to: *Interp, e: Error) Error {
+    if (e != error.OutOfMemory or from.heap.capped == null) return e;
+    to.result = .{ .str = "memory limit exceeded" };
+    to.err.code = .{ .str = "TCL LIMIT MEMORY" };
+    to.err.active = false;
+    return error.TclError;
 }
 
 const Saved = struct {
@@ -111,13 +128,29 @@ fn listHasLoad(pc: *const interp.Command, caps: ?u64) bool {
 /// A call from `from` into `to`. A call into an interpreter that is not
 /// below `from`, such as an alias into a parent, starts a new chain of
 /// limits, and its units do not count in `from`.
-pub fn enter(from: *Interp, to: *Interp) Saved {
-    return enterWith(from, to, !inTree(from, to));
+pub inline fn enter(from: *Interp, to: *Interp) Saved {
+    return enterWith(from, to, !inTree(from, to), stackBelow());
 }
 
 /// `enter` with no limit of the chain of `from`: the callback of a limit.
-pub fn enterOpen(from: *Interp, to: *Interp) Saved {
-    return enterWith(from, to, true);
+pub inline fn enterOpen(from: *Interp, to: *Interp) Saved {
+    return enterWith(from, to, true, stackBelow());
+}
+
+/// The address below which each function that the running one calls has its
+/// frame. The frame address of a callee is not that: on Windows and on
+/// arm64 Linux it is inside the frame, below the saved registers. On x86-64
+/// Windows, a callee also owns the 32 bytes above its return address.
+inline fn stackBelow() usize {
+    return switch (@import("builtin").cpu.arch) {
+        .x86_64 => asm volatile ("movq %%rsp, %[sp]"
+            : [sp] "=r" (-> usize),
+        ) + if (@import("builtin").os.tag == .windows) 32 else 0,
+        .aarch64 => asm volatile ("mov %[sp], sp"
+            : [sp] "=r" (-> usize),
+        ),
+        else => @frameAddress(),
+    };
 }
 
 /// The memory limit of `to`. A pending cancel holds `mem_limit` at 0
@@ -130,9 +163,9 @@ fn realMemLimit(to: *Interp) usize {
     return if (to.cancel_flags.load(.acquire) != 0) to.cancel_mem else to.mem_limit;
 }
 
-/// Not inline: `entry_sp` must be below the frame of the caller, which has
-/// the slot of the result (`interplimit.strayBytes`).
-noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
+/// `sp` is `stackBelow` of the caller, whose frame has the slot of the
+/// result: a look at the stack leaves it out (`interplimit.strayBytes`).
+fn enterWith(from: *Interp, to: *Interp, open: bool, sp: usize) Saved {
     const real = from.compute_limit + from.lim_hold;
     // The call must end before the coroutine of the caller can stop:
     // `leave` gives `to` its state back in the order of the calls.
@@ -149,7 +182,7 @@ noinline fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     // interpreter runs with `active` 0, below `Interp.eval`.
     const back = open and (to.active > 0 or inTree(to, from));
     if (to.active == 0) {
-        to.entry_sp = @frameAddress();
+        to.entry_sp = sp;
         // A root interpreter with a compute limit that no `Interp.eval`
         // entered has no count yet: it starts from its saved count. With
         // no limit, the base of `maxInt` counts as it is.
@@ -207,6 +240,7 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     // `from`, the next collection of that heap frees all of it (ztcl#2569).
     to.heap.roots_ctx = if (to.heap == from.heap) from else s.roots;
     if (to.heap == from.heap) to.heap.setOwner(ownOf(from));
+    to.heapRoot().counter.leaveCap(&from.heapRoot().counter, ownOf(from));
     value.precision = @import("trace.zig").currentPrecision(from);
     value.octal_zero = s.octal_zero;
     value.list_join_halves = s.list_join_halves;
@@ -227,15 +261,19 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
 
 /// Gives the error of `to` to `from`.
 pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
+    return capError(to, from, giveError(from, to, e));
+}
+
+fn giveError(from: *Interp, to: *Interp, e: Error) Error {
     if (e == error.OutOfMemory) return e;
-    from.result = carry(to, from, to.result) catch return error.OutOfMemory;
-    from.err.code = carry(to, from, to.err.code) catch return error.OutOfMemory;
+    from.result = carry(to, from, to.result) catch |x| return x;
+    from.err.code = carry(to, from, to.err.code) catch |x| return x;
     if (e == error.TclError) {
         const opts = from.alloc().alloc(Value, to.err.opts.len) catch return error.OutOfMemory;
         for (to.err.opts, opts) |v, *o| o.* = carry(to, from, v) catch return error.OutOfMemory;
         from.giveAgain(opts, false) catch return error.OutOfMemory;
         const info = to.getVarPlain("::errorInfo") catch to.result;
-        const text = carry(to, from, info) catch return error.OutOfMemory;
+        const text = carry(to, from, info) catch |x| return x;
         from.err.active = true;
         from.err.info = .empty;
         from.err.info.appendSlice(from.alloc(), text.str) catch return error.OutOfMemory;

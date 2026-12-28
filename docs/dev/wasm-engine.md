@@ -84,7 +84,7 @@ The code of a module records whether it has bounds checks. Code without them run
 
 ## Limits
 
-- Compute: one unit for each call (wasm, host, or WASI) and each pass of a loop, and one unit for each 4,096 bytes of a bulk instruction. These are the same units as the units of Tcl code, so a C loop stops at the compute limit. Straight code with no loop and no call has a bound of its size, so a unit for each instruction is not needed. `call -limit` caps one call.
+- Compute: one unit for each call (wasm, host, or WASI) and each pass of a loop, one unit for each 64 instructions with no other unit between them, and one unit for each 4,096 bytes of a bulk instruction. These are the same units as the units of Tcl code, so a C loop stops at the compute limit. The decoder counts the instructions since the last unit on each way to a place, jumps too (`Compiler.work` of `module.zig`), and puts a `tick` instruction there, so the interpreter and each JIT count the same. A short loop has the one `tick` at its start. `call -limit` caps one call.
 - Memory: the modules, the memories, the tables, and the value stack are in the counting allocator.
 - Stack: 20,000 frames and 1,048,576 slots, then the trap `call stack exhausted`. A host call into Tcl and back into wasm nests at most 100 times.
 

@@ -180,6 +180,9 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
+    // A child that does not stop at its limit fails the test, and does not
+    // take the memory of the computer.
+    it.mem_limit = 200 << 20;
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     const cases = [_][2][]const u8{
         // The type keeps the error of Tcl, which has no memory limit.
@@ -191,7 +194,7 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         .{ "c limit memory -value -1", "!memory limit value must be at least 0" },
         .{ "c limit memory -granularity 0", "!granularity must be at least 1" },
         // The child stops at its limit, and the parent catches the error.
-        .{ "c limit memory -value 2000000; list [catch {c eval {set s x; while 1 {append s $s}}} m o] $m [dict get $o -errorcode]", "1 {memory limit exceeded} {TCL LIMIT MEMORY}" },
+        .{ "c limit memory -value 2000000; list [catch {c eval {set s [string repeat x 2500000]; while 1 {append s $s}}} m o] $m [dict get $o -errorcode]", "1 {memory limit exceeded} {TCL LIMIT MEMORY}" },
         .{ "c limit memory -value", "2000000" },
         // The value that failed is freed. The child keeps `s`, which is
         // over the limit, so it runs again after the parent raises it.
@@ -199,7 +202,8 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         .{ "c limit memory -value 20000000; c eval {unset s; string length [string repeat x 1000]}", "1000" },
         // The callback runs in the parent and raises the limit. The child holds
         // the string: a precise build counts no string that it dropped (ztcl#2659).
-        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {set s [string repeat x 4000000]; string length $s}] $n", "4000000 1" },
+        // The hard cap refuses a string past twice the limit with no callback.
+        .{ "set n 0; c limit memory -value 1000000 -command {incr n; c limit memory -value 20000000}; list [c eval {set s [string repeat x 1500000]; string length $s}] $n", "1500000 1" },
         // A nested child gets no more than the room of its parent.
         .{ "interp create e; e limit memory -value 2000000; interp create {e g}; e eval {interp limit g memory -value 50000000}; list [catch {e eval {g eval {set s x; while 1 {append s $s}}}} m] $m [interp limit {e g} memory -value]", "1 {memory limit exceeded} 50000000" },
         // The count is the memory of the child: a large value of its
@@ -209,9 +213,12 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         // An empty value removes the limit.
         .{ "c limit memory -value {}; c limit memory -value", "" },
         .{ "c eval {string length [string repeat x 4000000]}", "4000000" },
-        .{ "interp delete c; interp create d; d limit memory -value 1000000 -command {interp delete d}; catch {d eval {string repeat x 4000000}} m; list $m [interp exists d]", "{memory limit exceeded} 0" },
+        .{ "interp delete c; interp create d; d limit memory -value 1000000 -command {interp delete d}; catch {d eval {string repeat x 1500000}} m; list $m [interp exists d]", "{memory limit exceeded} 0" },
     };
-    for (cases) |c| try expectCase(&it, c[0], c[1]);
+    for (cases, 0..) |c, i| {
+        errdefer std.debug.print("case {d}: {s}\n", .{ i, c[0] });
+        try expectCase(&it, c[0], c[1]);
+    }
 }
 
 test "safe children read their plain natives from one table of the parent (#2554)" {
@@ -1377,4 +1384,145 @@ test "no block of the counter grows in place, so the count of an arena is the sa
     // The test allocator has room up to 512 bytes, and the counter still refuses.
     try t.expect(!a.rawResize(mem, .@"16", 432, @returnAddress()));
     try t.expectEqual(used + 288, it.counter.used);
+}
+
+test "the memory limit of a child counts the text of its result" {
+    // The list names one string of 5,000 bytes 4,000 times: 20 MB of text.
+    const big = "[lrepeat 4000 [string repeat y 5000]]";
+    const over = "1 {memory limit exceeded} {TCL LIMIT MEMORY}";
+    for ([_]bool{ false, true }) |own_heap| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        it.child_own_heap = own_heap;
+        _ = try it.eval(
+            \\proc up args {llength $args}
+            \\proc try1 args {
+            \\    interp create -safe c; interp limit c memory -value 1000000; c alias up up
+            \\    set r [list [catch $args m o] $m [dict get [dict merge {-errorcode NONE} $o] -errorcode]]
+            \\    lappend r [catch {c eval {list 5 6}} m] $m
+            \\    interp delete c
+            \\    return $r
+            \\}
+        );
+        inline for (.{
+            "c eval {set x " ++ big ++ "}",
+            "c eval {list a " ++ big ++ "}",
+            "c eval {error " ++ big ++ "}",
+            "c eval {error a b " ++ big ++ "}",
+            "c eval {return -code 5 " ++ big ++ "}",
+            "c eval {up " ++ big ++ "}",
+            "c eval {return -code error " ++ big ++ "}",
+            "c eval {return -code error -errorinfo " ++ big ++ " m}",
+            "c eval {error m " ++ big ++ "}",
+            "c eval {proc f {} {return -code error -errorinfo " ++ big ++ " m}; f}",
+            "c eval {interp alias {} a2 {} up; a2 " ++ big ++ "}",
+        }) |script| try expectCase(&it, "try1 " ++ script, over ++ " 0 {5 6}");
+        // A text that fits still comes back.
+        try expectCase(&it, "try1 c eval {list 7 8}", "0 {7 8} NONE 0 {5 6}");
+        try expectCase(&it, "interp create c; interp limit c memory -value 1000000; string length [c eval {lrepeat 10 [string repeat y 5999]}]", "59999");
+    }
+}
+
+test "the count of the text of a very deep list needs no deep native stack" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create c; interp limit c memory -value 100000000");
+    const child = try @import("child.zig").resolve(&it, .{ .str = "c" });
+    // The test reads the variable: the text of this list as a result would
+    // copy about 25 GB.
+    it.mem_limit = 200 << 20;
+    _ = try it.eval("c eval {set l x; for {set i 0} {$i < 100000} {incr i} {set l [list $l {}]}; llength $l}");
+    const deep = try child.getVarPlain("l");
+    try t.expect(deep == .list);
+    // A list that names one list 9,000,000 times: the count ends early.
+    _ = try it.eval("c eval {set l x; for {set i 0} {$i < 198} {incr i} {set l [list $l]}; set m [lrepeat 3000 [lrepeat 3000 $l]]; llength $m}");
+    const t0 = std.Io.Clock.awake.now(t.io);
+    try @import("interplimit.zig").textCheck(child, try child.getVarPlain("m"));
+    try t.expect(t0.untilNow(t.io, .awake).toMilliseconds() < 2000);
+    const Run = struct {
+        fn go(c: *tcl.Interp, v: tcl.Value, ok: *bool) void {
+            @import("interplimit.zig").textCheck(c, v) catch return;
+            ok.* = true;
+        }
+    };
+    var ok = false;
+    const th = try std.Thread.spawn(.{ .stack_size = 512 << 10 }, Run.go, .{ child, deep, &ok });
+    th.join();
+    try t.expect(ok);
+}
+
+test "a wrong count of stray bytes does not turn off the hard cap of a child (#2678)" {
+    const Owner = @import("heapowner.zig").Owner;
+    // All of the bytes count as stray, and the cap still holds.
+    const all: Owner = .{ .bytes = 10 << 20, .stray = 10 << 20, .limit = 2 << 20 };
+    try std.testing.expect(all.capped(0) != null);
+    try std.testing.expectEqual(@as(usize, 8 << 20), all.held());
+    // A small limit has a cap 1 MiB above it, and true stray bytes fit there.
+    const small: Owner = .{ .bytes = 1_100_000, .stray = 1_000_000, .limit = 100_000 };
+    try std.testing.expectEqual(@as(usize, 100_000), small.held());
+    try std.testing.expect(small.capped(0) == null);
+}
+
+/// The highest address of a frame with many words, for the test below.
+noinline fn deepTop(n: usize) usize {
+    var words: [200]usize = undefined;
+    for (&words, 0..) |*w, i| w.* = n +% i;
+    std.mem.doNotOptimizeAway(&words);
+    return @intFromPtr(&words) + @sizeOf(@TypeOf(words));
+}
+
+test "the entry of a child is above each frame that it runs, and below its caller" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create k");
+    const child = @import("child.zig");
+    const k = try child.resolve(&it, .{ .str = "k" });
+    var here: usize = 1;
+    std.mem.doNotOptimizeAway(&here);
+    const s = child.enter(&it, k);
+    const top = deepTop(here);
+    const at = k.entry_sp;
+    child.leave(&it, k, s);
+    try std.testing.expect(top <= at);
+    try std.testing.expect(@intFromPtr(&here) >= at);
+}
+
+test "the memory limit of a child holds inside one command (#2678)" {
+    // Each script asks for much more than twice the limit of 8 MB in one
+    // command. The parent has 200 MB, and goes on.
+    for ([_]bool{ false, true }) |own| for ([_][]const u8{
+        "string length [join [lrepeat 20000 [string repeat a 1000]] [string repeat - 19000]]",
+        "catch {string length [lrepeat 4000 [string repeat a 300000]]}; set x still",
+        "catch {[lrepeat 4000 [string repeat a 300000]]}; set x still",
+        "string length [string repeat a 100000000]",
+        "interp create g; catch {g eval {string repeat a 100000000}}; set x still",
+        "interp create g; g eval {interp alias {} r {} string repeat}; catch {g eval {r a 100000000}}; set x still",
+    }) |script| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        it.child_own_heap = own;
+        it.mem_limit = 200_000_000;
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        try it.setVar("::script", .{ .str = script });
+        const r = it.eval(
+            \\interp create c; interp limit c memory -value 8000000
+            \\interp alias {} rep c string repeat
+            \\set out [list [catch {c eval $script} m o] $m [dict get $o -errorcode]]
+            \\lappend out [catch {rep a 100000000} m] $m [rep a 3]
+            \\lappend out [c eval {string length [string repeat a 1000]}] [string length [string repeat a 50000000]]
+        ) catch |e| {
+            std.debug.print("script: {s}: {s}\n", .{ script, try it.str(it.result) });
+            return e;
+        };
+        try t.expectEqualStrings("1 {memory limit exceeded} {TCL LIMIT MEMORY} 1 {memory limit exceeded} aaa 1000 50000000", try it.str(r));
+        // The most that the tree held: the cap, and the 50 MB of the parent.
+        try t.expect(it.counter.mem_peak < 120_000_000);
+    };
 }
