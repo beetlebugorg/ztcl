@@ -622,12 +622,12 @@ const Compiler = struct {
 
     /// The slot of a plain variable node, or null.
     fn varNode(c: *Compiler, n: *const Node) Allocator.Error!?u32 {
-        if (n.* != .variable or n.variable.index != null or !plain(n.variable.name)) return null;
+        if (n.* != .variable or n.variable.index() != null or !plain(n.variable.name)) return null;
         return try c.slot(n.variable.name);
     }
 
     fn isVarNode(n: *const Node) bool {
-        return n.* == .variable and n.variable.index == null and plain(n.variable.name);
+        return n.* == .variable and n.variable.index() == null and plain(n.variable.name);
     }
 
     fn isIntNode(n: *const Node) bool {
@@ -735,7 +735,7 @@ const Compiler = struct {
     fn simplePart(p: *const Part) bool {
         return switch (p.*) {
             .lit, .script => true,
-            .variable => |v| plain(v.name) and (v.index == null or simpleIndex(v.index.?)),
+            .variable => |v| plain(v.name) and (v.index() == null or simpleIndex(v.index().?)),
         };
     }
 
@@ -744,7 +744,7 @@ const Compiler = struct {
     fn simpleIndex(parts: []const Part) bool {
         for (parts) |*p| switch (p.*) {
             .lit, .script => {},
-            .variable => |v| if (v.index != null or !plain(v.name)) return false,
+            .variable => |v| if (v.index() != null or !plain(v.name)) return false,
         };
         return parts.len > 0;
     }
@@ -758,7 +758,7 @@ const Compiler = struct {
         switch (p.*) {
             .lit => |s| try c.lit(.{ .str = s }),
             .variable => |v| {
-                if (v.index) |parts| return c.compileElem(v.name, parts);
+                if (v.index()) |parts| return c.compileElem(v.name, parts);
                 _ = try c.emit(.{ .op = .load, .a = try c.slot(v.name) });
                 c.push(1);
             },
@@ -851,7 +851,7 @@ const Compiler = struct {
             .constant => |v| try c.lit(v),
             .variable => |r| {
                 if (!plain(r.name)) return c.fallbackNode(n);
-                if (r.index) |parts| {
+                if (r.index()) |parts| {
                     if (!simpleIndex(parts)) return c.fallbackNode(n);
                     return c.compileElem(r.name, parts);
                 }
@@ -1196,7 +1196,7 @@ const Compiler = struct {
             fn f(word: Word) ?[]const u8 {
                 if (word.kind != .single or word.kind.single != .variable) return null;
                 const v = word.kind.single.variable;
-                if (v.index != null or !plain(v.name)) return null;
+                if (v.index() != null or !plain(v.name)) return null;
                 return v.name;
             }
         }.f;
@@ -1251,7 +1251,7 @@ const Compiler = struct {
         const w = cmd.words[at];
         if (w.kind != .single or w.kind.single != .variable) return null;
         const v = w.kind.single.variable;
-        if (v.index != null or !plain(v.name)) return null;
+        if (v.index() != null or !plain(v.name)) return null;
         return v.name;
     }
 
@@ -1265,7 +1265,7 @@ const Compiler = struct {
         const w = cmd.words[at];
         if (w.kind != .single or w.kind.single != .variable) return false;
         const v = w.kind.single.variable;
-        if (v.index != null or !plain(v.name)) return false;
+        if (v.index() != null or !plain(v.name)) return false;
         if (cmd.words.len == at + 1) return true;
         return c.loadWord(&cmd.words[at + 1]);
     }
@@ -1288,7 +1288,7 @@ const Compiler = struct {
     fn loadPart(c: *Compiler, p: *const Part) Error!bool {
         return switch (p.*) {
             .lit => true,
-            .variable => |v| v.index == null and plain(v.name),
+            .variable => |v| v.index() == null and plain(v.name),
             .script => |s| {
                 if (s.cmds.len != 1) return false;
                 const cmd = &s.cmds[0];
@@ -1302,7 +1302,7 @@ const Compiler = struct {
     fn pureExpr(n: *const Node) bool {
         return switch (n.*) {
             .constant => true,
-            .variable => |v| v.index == null and plain(v.name),
+            .variable => |v| v.index() == null and plain(v.name),
             .unary => |u| pureExpr(u.a),
             .binary => |b| pureExpr(b.a) and pureExpr(b.b),
             .ternary => |t| pureExpr(t[0]) and pureExpr(t[1]) and pureExpr(t[2]),
@@ -1554,7 +1554,7 @@ const Compiler = struct {
     fn readOf(w: Word, name: []const u8) bool {
         if (w.expand or w.kind != .single or w.kind.single != .variable) return false;
         const v = w.kind.single.variable;
-        return v.index == null and std.mem.eql(u8, v.name, name);
+        return v.index() == null and std.mem.eql(u8, v.name, name);
     }
 
     /// The form of the list word of a splice: false for `$name`, true for
@@ -1580,7 +1580,7 @@ const Compiler = struct {
             .lit => return true,
             .single => |p| switch (p) {
                 .lit => return true,
-                .variable => |v| return v.index == null and !(not != null and std.mem.eql(u8, v.name, not.?)),
+                .variable => |v| return v.index() == null and !(not != null and std.mem.eql(u8, v.name, not.?)),
                 .script => {
                     const cmd = onlyCmd(w) orelse return false;
                     if (cmd.has_expand or cmd.words.len < 2) return false;

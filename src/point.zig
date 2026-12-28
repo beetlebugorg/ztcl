@@ -723,7 +723,7 @@ const Compiler = struct {
     }
 
     fn variable(c: *Compiler, r: interp.VarRef) Error!V {
-        if (r.index != null) return c.fail("arrays are not allowed", .{});
+        if (r.index() != null) return c.fail("arrays are not allowed", .{});
         if (c.lookup(r.name)) |l| return l.v;
         return c.fail("variable \"{s}\" is not set on all paths to this line", .{r.name});
     }
@@ -773,7 +773,7 @@ const Compiler = struct {
     }
 
     fn isFeature(c: *Compiler, node: *const expr.Node) bool {
-        if (node.* != .variable or node.variable.index != null) return false;
+        if (node.* != .variable or node.variable.index() != null) return false;
         const l = c.lookup(node.variable.name) orelse return false;
         return l.v.kind == .feature;
     }

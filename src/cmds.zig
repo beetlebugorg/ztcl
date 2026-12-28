@@ -2056,7 +2056,7 @@ fn substVar(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, ref: *const in
 }
 
 fn substIndex(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, ref: *const interp.VarRef, one: *[1]interp.Part) Error!interp.VarRef {
-    const ix = ref.index orelse return ref.*;
+    const ix = ref.index() orelse return ref.*;
     for (ix) |ip| {
         if (ip == .script) break;
     } else return ref.*;
@@ -2075,8 +2075,8 @@ fn substIndex(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, ref: *const 
         },
     };
     one[0] = .{ .lit = idx.items };
-    var flat = ref.*;
-    flat.index = one;
+    var flat: interp.VarRef = .elem(ref.name, one);
+    flat.hint = ref.hint;
     return flat;
 }
 

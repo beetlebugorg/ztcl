@@ -26,11 +26,33 @@ const Frame = interp.Frame;
 
 pub const VarRef = struct {
     name: []const u8,
-    /// The index of an array element, or null for a scalar.
-    index: ?[]const Part = null,
+    /// The parts of the index of an array element, or null for a scalar.
+    /// `index` reads them. The address and the length are two fields, and
+    /// `index_len` has 32 bits, so that no byte of the record is unused: an
+    /// unused byte keeps what stood in the block before, the mark reads the
+    /// record word by word, and half of an old address with zeros is an
+    /// address too. It kept a dead list now and then (ztcl#2695).
+    index_ptr: ?[*]const Part = null,
+    index_len: u32 = 0,
     /// The slot of the name in the frame at the last read. A guess: the
     /// reader checks the name of the slot before it uses the slot.
     hint: u32 = 0,
+
+    comptime {
+        var used: usize = 0;
+        for (@typeInfo(VarRef).@"struct".field_types) |F| used += @sizeOf(F);
+        std.debug.assert(@sizeOf(VarRef) == used);
+    }
+
+    /// The element of the array `name` at the index of `parts`.
+    pub fn elem(name: []const u8, parts: []const Part) VarRef {
+        return .{ .name = name, .index_ptr = parts.ptr, .index_len = @intCast(parts.len) };
+    }
+
+    /// The parts of the index, or null for a scalar.
+    pub inline fn index(r: *const VarRef) ?[]const Part {
+        return if (r.index_ptr) |p| p[0..r.index_len] else null;
+    }
 };
 
 /// A copy of `v` on `a`, for `Part.variable`.

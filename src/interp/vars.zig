@@ -365,7 +365,7 @@ pub fn splitName(name: []const u8) struct { []const u8, ?[]const u8 } {
 }
 
 pub fn readRef(it: *Interp, r: *const VarRef) Error!Value {
-    if (r.index) |parts| {
+    if (r.index()) |parts| {
         it.dropElem();
         // An index of one part needs no copy of its string.
         const idx = if (parts.len == 1 and parts[0] == .lit) parts[0].lit else if (parts.len == 1) try it.str(try it.evalPart(&parts[0])) else try it.concatParts(parts);

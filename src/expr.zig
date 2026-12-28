@@ -818,7 +818,7 @@ inline fn intOperand(it: *Interp, n: *const Node) ?i64 {
     switch (n.*) {
         .constant => |*v| return if (v.* == .int) v.int else null,
         .variable => |*r| {
-            if (r.index != null) return null;
+            if (r.index() != null) return null;
             const c = it.slotCell(r.name, &@constCast(r).hint) orelse return null;
             return if (c.v == .val and c.v.val == .int) c.v.val.int else null;
         },
@@ -830,7 +830,7 @@ pub fn eval(it: *Interp, n: *const Node) Error!Value {
     switch (n.*) {
         .constant => |v| return v,
         .variable => |*r| {
-            if (r.index == null) {
+            if (r.index() == null) {
                 if (it.slotCell(r.name, &@constCast(r).hint)) |c| {
                     if (c.v == .val) return c.v.val;
                 }
