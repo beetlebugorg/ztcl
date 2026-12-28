@@ -250,7 +250,7 @@ fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
                 start = i;
                 continue;
             }
-            try out.append(a, .{ .t = if (n == 6 or n == 8) .isobase else .num, .v = v, .digits = n, .first = start, .last = i - 1, .at = at });
+            try out.append(a, .{ .t = if (n >= 6) .isobase else .num, .v = v, .digits = n, .first = start, .last = i - 1, .at = at });
             start = i;
             continue;
         }
@@ -334,6 +334,15 @@ const Parser = struct {
             .sec_unit, .day_unit, .month_unit, .sec_word, .day_word => true,
             else => false,
         };
+    }
+
+    /// True when the word at `k` is the T before the time of an ISO date.
+    /// Tcl takes a blank before it when the time has seconds.
+    fn isoT(p: *const Parser, k: usize) bool {
+        const t = p.at(k);
+        const n = p.at(k + 1);
+        if (t.t != .zone or n.t != .num or n.at != t.last + 1) return false;
+        return t.at == p.at(k - 1).last + 1 or (isChar(p.at(k + 2), ':') and isChar(p.at(k + 4), ':'));
     }
 
     fn relIndex(t: Tok) usize {
@@ -433,12 +442,11 @@ const Parser = struct {
                         // A T right after the date and right before a number
                         // is the separator `T` of isosep, not a zone: the
                         // lexer of tclGetDate.y returns it as a character.
-                        const sep = p.at(5);
-                        if (sep.t == .zone and sep.at == p.at(4).last + 1 and p.at(6).t == .num and p.at(6).at == sep.last + 1) {
+                        if (p.isoT(5)) {
                             // An ISO date and time with a T between them.
                             try p.need(7, isChar(p.at(7), ':'));
                             try p.need(8, p.at(8).t == .num);
-                            if (sep.v != hour(7) + hour(100)) return error.Abort;
+                            if (p.at(5).v != hour(7) + hour(100)) return error.Abort;
                             var used: usize = 9;
                             p.seconds = 0;
                             if (isChar(p.at(9), ':')) {
@@ -499,9 +507,8 @@ const Parser = struct {
             },
             .isobase => {
                 const n1 = p.at(1);
-                if (isUnit(n1)) {
-                    p.relUnits(t.v, 1);
-                } else if (n1.t == .zone) {
+                // A number of six digits or more is a date, also before a unit.
+                if (n1.t == .zone) {
                     const n2 = p.at(2);
                     if (n2.t == .isobase) {
                         p.isoBase(t.v);
@@ -577,13 +584,9 @@ const Parser = struct {
                 try p.need(0, t.c == '-' or t.c == '+');
                 const sign: i64 = if (t.c == '-') -1 else 1;
                 const n1 = p.at(1);
-                try p.need(1, n1.t == .num or n1.t == .isobase);
+                try p.need(1, n1.t == .num);
                 const n2 = p.at(2);
-                if (n1.t == .isobase) {
-                    // INTNUM of tclGetDate.y: six or eight digits count.
-                    try p.need(2, isUnit(n2));
-                    p.relUnits(sign *% n1.v, 2);
-                } else if (n2.t == .day) {
+                if (n2.t == .day) {
                     p.day_ordinal = sign *% n1.v;
                     p.day_number = n2.v;
                     p.i += 3;
@@ -613,7 +616,7 @@ const Parser = struct {
                     p.have_ord_month += 1;
                 } else if (isUnit(n1)) {
                     p.relUnits(1, 1);
-                } else if (n1.t == .num or n1.t == .isobase) {
+                } else if (n1.t == .num) {
                     const n2 = p.at(2);
                     if (isUnit(n2)) {
                         p.relUnits(n1.v, 2);
