@@ -52,12 +52,13 @@ pub fn write(s: []const u8) void {
 var l1: [512]u64 align(4096) = @splat(0);
 var l2: [512]u64 align(4096) = @splat(0);
 
+const uncached: u64 = 1 | 1 << 2 | 3 << 8 | 1 << 10 | 1 << 54;
+
 /// Turns on the MMU and the caches. The first GB has pages of 2 MB, without
 /// its last 4 MB, which belong to the firmware. The devices are in the GBs
 /// 64 and 65.
 pub fn mmu() void {
     const normal: u64 = 1 | 0 << 2 | 3 << 8 | 1 << 10;
-    const uncached: u64 = 1 | 1 << 2 | 3 << 8 | 1 << 10 | 1 << 54;
     const device: u64 = 1 | 2 << 2 | 1 << 10 | 3 << 53;
     for (&l2, 0..) |*e, i| {
         const a = @as(u64, i) << 21;
@@ -122,17 +123,25 @@ pub fn clockMax(id: u32) u32 {
     return if (property(&s)) s[6] else 0;
 }
 
-pub const Screen = struct { base: usize, width: u32, height: u32, pitch: u32 };
-/// The picture that the firmware sends to HDMI: 32-bit pixels, blue first.
+pub const Screen = struct { base: usize, width: u32, height: u32, pitch: u32, depth: u32 };
+/// The picture that the firmware sends to HDMI, with blue in the low bits.
+/// The firmware made it at the start, and its size and depth stay: with 32
+/// bits asked here, it says yes and shows the old one. `framebuffer_depth` of
+/// the settings changes it.
 pub fn screen() ?Screen {
-    var g = [_]u32{ 32, 0, 0x0004_0003, 8, 0, 0, 0, 0 };
-    var w: u32 = 1920;
-    var h: u32 = 1080;
-    if (property(&g) and g[5] != 0 and g[6] != 0) {
-        w = g[5];
-        h = g[6];
-    }
-    var b = [_]u32{ 35 * 4, 0, 0x0004_8003, 8, 0, w, h, 0x0004_8004, 8, 0, w, h, 0x0004_8009, 8, 0, 0, 0, 0x0004_8005, 4, 0, 32, 0x0004_8006, 4, 0, 0, 0x0004_0001, 8, 0, 4096, 0, 0x0004_0008, 4, 0, 0, 0 };
-    if (!property(&b) or b[28] == 0 or b[33] == 0 or b[20] != 32) return null;
-    return .{ .base = b[28] & 0x3fff_ffff, .width = b[5], .height = b[6], .pitch = b[33] };
+    var b = [_]u32{ 25 * 4, 0, 0x0004_0003, 8, 0, 0, 0, 0x0004_0005, 4, 0, 0, 0x0004_0008, 4, 0, 0, 0x0004_0001, 8, 0, 4096, 0, 0, 0, 0, 0, 0 };
+    b[0] = 22 * 4;
+    if (!property(b[0..22])) return null;
+    const s: Screen = .{ .base = b[18] & 0x3fff_ffff, .width = b[5], .height = b[6], .pitch = b[14], .depth = b[10] };
+    if (s.base == 0 or s.width == 0 or s.height == 0 or (s.depth != 16 and s.depth != 32)) return null;
+    // It can lie in the last 4 MB, which `mmu` leaves out.
+    var a = s.base & ~@as(usize, 0x1f_ffff);
+    while (a < s.base + s.pitch * s.height) : (a += 0x20_0000) l2[a >> 21] = a | uncached;
+    asm volatile (
+        \\dsb sy
+        \\tlbi vmalle1
+        \\dsb sy
+        \\isb
+        ::: .{ .memory = true });
+    return s;
 }

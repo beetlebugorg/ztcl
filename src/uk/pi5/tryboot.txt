@@ -7,5 +7,7 @@ kernel=first5.img
 kernel_address=0x80000
 auto_initramfs=0
 enable_uart=1
+# The firmware makes the picture with this depth, and it stays so.
+framebuffer_depth=32
 # The image has no signature of an operating system for the Pi 5.
 os_check=0

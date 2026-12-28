@@ -54,6 +54,15 @@ comptime {
 }
 const dot = 4;
 
+/// Sets one point, with a color 0xffRRGGBB.
+fn point(f: board.Screen, x: usize, y: usize, c: u32) void {
+    if (f.depth == 32) {
+        @as([*]volatile u32, @ptrFromInt(f.base + y * f.pitch))[x] = c;
+    } else {
+        @as([*]volatile u16, @ptrFromInt(f.base + y * f.pitch))[x] = @truncate((c >> 8 & 0xf800) | (c >> 5 & 0x07e0) | (c >> 3 & 0x001f));
+    }
+}
+
 /// A line on the screen and on the UART.
 fn say(comptime fmt: []const u8, args: anytype) void {
     var buf: [200]u8 = undefined;
@@ -68,8 +77,7 @@ fn say(comptime fmt: []const u8, args: anytype) void {
             const y = 20 + row * 7 * dot + b / 3 * dot;
             if (x + dot > f.width or y + dot > f.height) continue;
             for (y..y + dot) |yy| {
-                const p: [*]volatile u32 = @ptrFromInt(f.base + yy * f.pitch);
-                for (x..x + dot) |xx| p[xx] = 0xffffffff;
+                for (x..x + dot) |xx| point(f, xx, yy, 0xffffffff);
             }
         };
     }
@@ -88,28 +96,29 @@ export fn tclos_main() callconv(.c) noreturn {
     board.write("mmu on\r\n");
     screen = board.screen();
     if (screen) |f| {
-        for (0..f.height) |y| {
-            const p: [*]volatile u32 = @ptrFromInt(f.base + y * f.pitch);
-            for (0..f.width) |x| p[x] = 0xff203040;
-        }
-        say("TclOS on the Pi 5: {d} by {d}, picture at {x}, row {d}", .{ f.width, f.height, f.base, f.pitch });
+        for (0..f.height) |y| for (0..f.width) |x| point(f, x, y, 0xff203040);
+        say("TclOS on the Pi 5", .{});
+        say("{d} by {d}, {d} bits, at {x}", .{ f.width, f.height, f.depth, f.base });
     } else board.write("no picture from the firmware\r\n");
     say("arm {d} MHz", .{board.clockMax(3) / 1_000_000});
     hw.init(table) catch |e| {
-        say("graphics chip: {s}, ident {x} {x}", .{ @errorName(e), hw.ident[0], hw.ident[1] });
+        say("graphics chip: {s}", .{@errorName(e)});
+        say("ident {x} {x}", .{ hw.ident[0], hw.ident[1] });
         hold();
     };
-    say("graphics chip on, ident {x} {x}, {d} MHz", .{ hw.ident[0], hw.ident[1], hw.clock_hz / 1_000_000 });
+    say("graphics chip on, {d} MHz", .{hw.clock_hz / 1_000_000});
     draw();
 }
 
 const count = 200;
 fn draw() noreturn {
     // With no screen, the picture goes to memory: the UART tells the times.
-    const f = screen orelse board.Screen{ .base = board.shared + 0x400_0000, .width = 1920, .height = 1080, .pitch = 7680 };
+    const f = screen orelse board.Screen{ .base = board.shared + 0x400_0000, .width = 1920, .height = 1080, .pitch = 7680, .depth = 32 };
     // The text stays: the chip draws below it.
-    const top = 300;
-    const t: v3d7.Target = .{ .addr = @intCast(f.base + top * f.pitch), .width = f.width, .height = f.height - top, .stride = f.pitch, .bgra = true };
+    const top = 210;
+    // The chip draws 32 bits. With another depth, its picture is copied.
+    const direct = f.depth == 32;
+    const t: v3d7.Target = .{ .addr = @intCast(if (direct) f.base + top * f.pitch else board.shared + 0x400_0000), .width = f.width, .height = f.height - top, .stride = if (direct) f.pitch else f.width * 4, .bgra = true };
     const mem = @as([*]u8, @ptrFromInt(job_at))[0..v3d7.size(t, count)];
     var fills: [count]v3d7.Fill = undefined;
     var n: u32 = 0;
@@ -133,17 +142,22 @@ fn draw() noreturn {
             hold();
         };
         sum += board.nowUs() - t0;
-        if (n == 0) say("first picture of the chip after {d} us", .{sum});
+        if (!direct) for (0..t.height) |y| {
+            const p: [*]volatile u32 = @ptrFromInt(t.addr + y * t.stride);
+            for (0..t.width) |x| point(f, x, y + top, p[x]);
+        };
+        // On a screen, two minutes.
+        if (screen != null and board.nowUs() - start < 115_000_000) board.watchdog(5_000_000);
         if (n == 100) {
             const bad = wrong(t, &fills);
-            say("{d} wrong pixels in the last picture", .{bad});
+            say("{d} wrong pixels", .{bad});
             if (screen == null) {
                 const end = start + if (bad > 0) 70_000_000 else 20_000_000 + sum / 101 * 20_000;
                 while (board.nowUs() < end) board.watchdog(1_000_000);
                 hold();
             }
         }
-        if (n == 100) say("200 boxes: {d} us a picture", .{sum / 101});
+        if (n == 100) say("200 boxes: {d} us", .{sum / 101});
         // About 60 pictures a second.
         while (board.nowUs() < start + @as(u64, n) * 16_667) {}
     }

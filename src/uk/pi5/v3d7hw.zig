@@ -8,7 +8,7 @@
 //! page 0. The caller keeps lists, textures, and images in memory that the
 //! ARM does not cache, or cleans its cache.
 //!
-//! A Pi 5 ran it, with no screen: see `first5.zig`.
+//! A Pi 5 ran it: see `first5.zig`.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
