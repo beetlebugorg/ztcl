@@ -39,12 +39,16 @@ proc finish {tmp code {msg {}}} {
 # only says which: a fault on the Mac in the full run of 765f25fd got no
 # second build, and the line of the status shows why the next time.
 #
-# On a Mac the fault came each time on 2026-12-28, with Zig 0.17.0 and 0.17.1,
-# also with an older commit and also in a second build with the same packages.
-# With `zig build --fetch=all` before it, the build passes. That command gets
-# each lazy package, in a process of its own and with the same check of the
-# hash. Windows builds without it: one lazy package of ghostty has two names
-# that differ only in case, and Zig cannot unpack it there.
+# One cause is known (2026-12-28, Zig 0.17.0 and 0.17.1): two packages need the
+# package aro. The first has it as lazy, from deps.files.ghostty.org, and the
+# second needs it now, from codeberg.org. Zig then fetches it from the second
+# address. When that server does not answer, Zig loses the error and reads
+# the path of a package that is not there (createDependenciesSource in
+# Maker/Fetch.zig). `zig build --fetch=all` needs each package from the
+# start, so it takes the first address, and the build after it finds aro. The
+# hash is checked in the same way. Windows builds without it: one lazy package
+# of ghostty has two names that differ only in case, and Zig cannot unpack it
+# there.
 proc build {zig} {
     set tmp [run::tmpdir sqlite-fresh]
     set ::env(ZIG_GLOBAL_CACHE_DIR) $tmp
