@@ -255,7 +255,8 @@ fn stepIn(k: Kind, st: *enc.State, s: []const u8) Step {
             },
         },
         .table => |e| switch (e) {
-            .utf16 => unreachable,
+            // `kindOf` gives these two as `form`.
+            .utf16, .wide => unreachable,
             .table => |t| {
                 const b = s[0];
                 if (t.lead[b]) {
@@ -550,7 +551,8 @@ fn encodeChar(k: Kind, st: *enc.State, cp: u21, profile: Profile, buf: *[16]u8) 
             },
         },
         .table => |e| switch (e) {
-            .utf16 => unreachable,
+            // `kindOf` gives these two as `form`.
+            .utf16, .wide => unreachable,
             .table => |t| {
                 var word = t.fromChar(cp);
                 if (word == 0 and cp != 0) {

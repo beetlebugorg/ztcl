@@ -319,6 +319,7 @@ test {
     _ = @import("template/cmd.zig");
     _ = @import("notify_windows.zig");
     _ = @import("clockfree.zig");
+    _ = @import("clockfree9.zig");
     _ = value;
     _ = limitflags;
     _ = dns;

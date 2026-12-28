@@ -1057,7 +1057,15 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
 /// in the read buffer.
 fn cutAtEof(c: *Channel, from: usize) void {
     if (c.eof_in == 0 or c.mem or from >= c.rbuf.items.len) return;
-    const k = std.mem.indexOfScalarPos(u8, c.rbuf.items, from, c.eof_in) orelse return;
+    const unit = unitOf(c);
+    const k = if (unit > 1) k: {
+        // A character, and not one byte of it.
+        var i = c.rpos + (from -| c.rpos) / unit * unit;
+        while (i + unit <= c.rbuf.items.len) : (i += unit) {
+            if (unitAt(c, i, unit, c.eof_in)) break :k i;
+        }
+        return;
+    } else std.mem.indexOfScalarPos(u8, c.rbuf.items, from, c.eof_in) orelse return;
     c.eof_drop += c.rbuf.items.len - k;
     c.rbuf.items.len = k;
     c.hit_eof = true;
@@ -1121,8 +1129,12 @@ pub fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, e
     var got = try enc.toUtf(it, e, &c.in_state, raw, end, want, &out);
     while (got.chars == want and got.used < raw.len and c.in_state.fail == null) {
         const n = std.unicode.utf8CountCodepoints(try translate(it, c, out.items, false, false)) catch break;
-        if (n >= limit) break;
-        want += limit - n;
+        if (n >= limit) {
+            // With crlf, the LF after a CR at the end is no character of its own.
+            const cut = n == limit and c.input == .crlf and std.mem.endsWith(u8, out.items, "\r");
+            if (!cut or !lfAt(e, raw[got.used..])) break;
+            want += 1;
+        } else want += limit - n;
         c.in_state = start;
         out.clearRetainingCapacity();
         got = try enc.toUtf(it, e, &c.in_state, raw, end, want, &out);
@@ -2372,11 +2384,33 @@ fn dropAutoLf(c: *Channel, unit: usize) void {
     if (c.input == .auto and unitAt(c, c.rpos, unit, '\n')) c.rpos += unit;
 }
 
-/// True when the whole unit at `at` is in the read buffer and is `ch`. In
-/// UTF-16 a unit has two bytes, and U+010A is no line end.
+/// True when `raw` begins with a LF in the encoding `e`.
+fn lfAt(e: enc.Encoding, raw: []const u8) bool {
+    const n = e.unit();
+    if (raw.len < n) return false;
+    const low = if (e.bigEndian()) n - 1 else 0;
+    for (raw[0..n], 0..) |b, k| if (b != if (k == low) @as(u8, '\n') else 0) return false;
+    return true;
+}
+
+/// The count of bytes of a line end in the encoding of the channel.
+fn unitOf(c: *const Channel) usize {
+    return if (c.enc) |e| e.unit() else 1;
+}
+
+/// The character below U+0100 of the unit at `at`, or null for a larger
+/// one. In UTF-16 a unit has two bytes, and U+010A is no line end.
+fn smallAt(c: *const Channel, at: usize, unit: usize) ?u8 {
+    const b = c.rbuf.items[at..][0..unit];
+    if (unit == 1) return b[0];
+    const low = if (c.enc.?.bigEndian()) unit - 1 else 0;
+    for (b, 0..) |v, k| if (k != low and v != 0) return null;
+    return b[low];
+}
+
+/// True when the whole unit at `at` is in the read buffer and is `ch`.
 fn unitAt(c: *const Channel, at: usize, unit: usize, ch: u8) bool {
-    const b = c.rbuf.items;
-    return at + unit <= b.len and b[at] == ch and (unit == 1 or b[at + 1] == 0);
+    return at + unit <= c.rbuf.items.len and smallAt(c, at, unit) == ch;
 }
 
 pub fn readLine(it: *Interp, c: *Channel) Error!Line {
@@ -2389,15 +2423,14 @@ pub fn readLine(it: *Interp, c: *Channel) Error!Line {
     var end: ?usize = null;
     // In `unicode` (UTF-16), a line end is a unit of two bytes, at an
     // even offset from the read position.
-    const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
+    const unit = unitOf(c);
     var short = false;
     while (true) {
         dropAutoLf(c, unit);
         if (scan < c.rpos) scan = c.rpos;
         var k = scan;
         while (k + unit <= c.rbuf.items.len) : (k += unit) {
-            const ch = c.rbuf.items[k];
-            if (unit == 2 and c.rbuf.items[k + 1] != 0) continue;
+            const ch = smallAt(c, k, unit) orelse continue;
             // A lone `\n` is data in the modes cr and crlf, as in Tcl.
             if ((ch == '\n' and c.input != .cr and c.input != .crlf) or (ch == '\r' and (c.input == .cr or c.input == .auto))) {
                 end = k;
@@ -2424,8 +2457,8 @@ pub fn readLine(it: *Interp, c: *Channel) Error!Line {
     if (end) |e| {
         line = try decode(it, c, c.rbuf.items[c.rpos..e], true);
         var next = e + unit;
-        if (c.rbuf.items[e] == '\r' and c.input != .cr and unitAt(c, next, unit, '\n')) next += unit;
-        c.auto_cr = c.input == .auto and c.rbuf.items[e] == '\r' and next == e + unit and !c.at_eof;
+        if (unitAt(c, e, unit, '\r') and c.input != .cr and unitAt(c, next, unit, '\n')) next += unit;
+        c.auto_cr = c.input == .auto and unitAt(c, e, unit, '\r') and next == e + unit and !c.at_eof;
         c.rpos = next;
     } else if (c.blocked) {
         // A partial line stays in the buffer for the next call. A bad
@@ -2434,7 +2467,11 @@ pub fn readLine(it: *Interp, c: *Channel) Error!Line {
         // end waits for its next bytes.
         if (it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict) {
             const pend = c.rbuf.items[c.rpos..];
-            _ = try decode(it, c, pend[0 .. pend.len - partialTail(pend)], true);
+            if (c.enc) |e| {
+                const state = c.in_state;
+                defer c.in_state = state;
+                _ = try decodeTable(it, c, e, pend, false, std.math.maxInt(usize));
+            } else _ = try decode(it, c, pend[0 .. pend.len - partialTail(pend)], true);
         }
         got_any = false;
         line = "";
@@ -2575,7 +2612,7 @@ pub fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (want == null and c.blocking) try reserveRest(it, c);
     // The LF of a CR LF that the last read cut goes first: it is no character
     // of this read, so the count must not see it.
-    const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
+    const unit = unitOf(c);
     while (true) {
         dropAutoLf(c, unit);
         if (want) |n| if (!readShort(c, n)) break;
@@ -2736,7 +2773,9 @@ fn readTable(it: *Interp, c: *Channel, e: enc.Encoding, want: ?usize, nonl: bool
             var tmp: std.ArrayList(u8) = .empty;
             const got = try enc.toUtf(it, e, &st, c.rbuf.items[c.rpos..], c.hit_eof, std.math.maxInt(usize), &tmp);
             const text = try translate(it, c, tmp.items, false, false);
-            if ((std.unicode.utf8CountCodepoints(text) catch got.chars) >= n) break;
+            const have = std.unicode.utf8CountCodepoints(text) catch got.chars;
+            // With crlf, a CR as the last character can begin a CR LF.
+            if (have > n or (have == n and !(c.input == .crlf and std.mem.endsWith(u8, text, "\r")))) break;
         }
         if (!try fill(it, c)) break;
         if (!c.blocking and c.rbuf.items.len < c.rbuf.capacity) break;
@@ -2749,7 +2788,7 @@ fn readTable(it: *Interp, c: *Channel, e: enc.Encoding, want: ?usize, nonl: bool
     // A CR that ended the decoded bytes in auto mode may lead a CR LF that a
     // later read completes: the next read drops the LF (io-2).
     if (c.input == .auto and r.used > 0) {
-        const u: usize = if (e == .utf16) 2 else 1;
+        const u = e.unit();
         if (r.used >= u and unitAt(c, c.rpos - u, u, '\r')) c.auto_cr = true;
     }
     var text = r.text;
@@ -3175,150 +3214,9 @@ const chancopy = @import("chancopy.zig");
 const cmdFcopy = chancopy.cmdFcopy;
 const Fcopy = chancopy.Fcopy;
 
-pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
-    if (argv.len != 2 and argv.len != 4) return it.wrongArgs("source ?-encoding name? fileName");
-    it.next_site = cmd;
-    const a = it.alloc();
-    var e_name: []const u8 = "utf-8";
-    if (argv.len == 4) {
-        const o = try it.str(argv[1]);
-        if (!eql(o, "-encoding")) return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encoding", .{o});
-        e_name = try it.str(argv[2]);
-        // An empty name is the binary encoding, as in tclsh.
-        if (e_name.len == 0) e_name = "binary";
-    }
-    const path = try it.str(argv[argv.len - 1]);
-    if (try vfs.gate(it, path, .channels, "couldn't read file")) |h| return sourceText(it, argv, path, try sourceDecode(it, e_name, try vfs.read(it, h, "couldn't read file", path)));
-    try fsroot.noUser(it, path);
-    const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't read file \"{s}\": permission denied", .{path});
-    const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {
-        .fd => |x| x,
-        .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "couldn't read file \"{s}\": ", .{path})),
-    };
-    defer sys.close(fd);
-    var text: std.ArrayList(u8) = .empty;
-    while (true) {
-        try text.ensureUnusedCapacity(a, 16384);
-        const room = text.unusedCapacitySlice();
-        const got = switch (sys.readFile(fd, room)) {
-            .n => |x| x,
-            .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "couldn't read file \"{s}\": ", .{path})),
-        };
-        if (got == 0) break;
-        text.items.len += got;
-        try it.checkMem();
-    }
-    return sourceText(it, argv, path, try sourceDecode(it, e_name, text.items));
-}
-
-/// `source` of a script of the payload, for the start of a program with no
-/// channels in its build (ztcl#1388). The command goes before the script
-/// runs, so `source` in the script gives the error of a dropped command.
-pub fn startSource(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    const path = try it.str(argv[1]);
-    const h = (try vfs.gate(it, path, .channels, "couldn't read file")) orelse return it.fail("couldn't read file \"{s}\"", .{path});
-    const text = try sourceDecode(it, "utf-8", try vfs.read(it, h, "couldn't read file", path));
-    _ = try it.eval("::rename ::source {}");
-    return sourceText(it, argv, path, text);
-}
-
-/// The text of the bytes of a script file in the encoding `name`.
-fn sourceDecode(it: *Interp, name: []const u8, raw: []const u8) Error![]const u8 {
-    return Interp.scriptLines(it.alloc(), try sourceBytes(it, name, raw));
-}
-
-/// The text of the bytes before the change of the line ends.
-fn sourceBytes(it: *Interp, name: []const u8, raw: []const u8) Error![]const u8 {
-    if (eql(name, "utf-8") or eql(name, "identity")) return raw;
-    const a = it.alloc();
-    var out: std.ArrayList(u8) = .empty;
-    if (eql(name, "binary") or eql(name, "iso8859-1")) {
-        for (raw) |b| try value.appendCodepoint(a, &out, b);
-        return out.items;
-    }
-    const e = (try enc.forChannel(it, name)) orelse return it.failWord("TCL LOOKUP ENCODING", name, "unknown encoding \"{s}\"", .{name});
-    var st: enc.State = .{};
-    _ = try enc.toUtf(it, e, &st, raw, true, std.math.maxInt(usize), &out);
-    return out.items;
-}
-
-/// Runs the text of the file `path` as `source` does. In a direct call of
-/// a precise build the script runs in the clean chain (`Interp.evalBody`):
-/// the frame keeps the text, the compiled script, and the old script name
-/// across the run, so each of them goes in the `keep` list.
-fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const u8) Error!Value {
-    const a = it.alloc();
-    // The ^Z character ends a script, and a byte order mark at the start
-    // is not part of it.
-    var body = text;
-    if (std.mem.startsWith(u8, body, "\xEF\xBB\xBF")) body = body[3..];
-    if (std.mem.indexOfScalar(u8, body, 26)) |k| body = body[0..k];
-    const saved = it.script_name;
-    it.script_name = try a.dupe(u8, path);
-    defer it.script_name = saved;
-    try @import("pkg.zig").noteSource(it, path);
-    // The `ztcl` program as tclsh names the main file in ::tcl::tclshSource.
-    // The first `source` of it at level 0 is the main one and takes the
-    // name away, so a nested `source` of the same path passes a break
-    // as Tcl does.
-    var main_file = false;
-    if (it.frame.level == 0) if (it.getVarPlain("::tcl::tclshSource")) |v| {
-        if (eql(try it.str(v), path)) {
-            main_file = true;
-            _ = try it.unsetVar("::tcl::tclshSource");
-        }
-    } else |_| {};
-    const script = try it.compile(body);
-    Interp.markFile(script);
-    const keep = [_]usize{ @intFromPtr(script), @intFromPtr(text.ptr), @intFromPtr(saved.ptr) };
-    return it.evalBody(script, argv, &keep) catch |e0| {
-        var e = e0;
-        // The loop of the `ztcl` program as tclsh sources the script at
-        // level 0: a break, a continue, or a return code there is an
-        // error with a trace, as in Tcl_EvalFile (generic/tclBasic.c). A
-        // `source` of the same file in a proc passes the code on.
-        if (main_file and (e == error.TclBreak or e == error.TclContinue or e == error.TclCustom or e == error.TclReturn)) {
-            if (e != error.TclReturn or it.ret_level > 1 or (it.ret_code != .ok and it.ret_code != .@"error")) e = it.unexpectedCode(e);
-        }
-        // A return in the file ends it, and its -code and -level apply
-        // as at the end of a proc body, as TclUpdateReturnInfo of Tcl.
-        if (e == error.TclReturn) {
-            if (it.ret_level > 1) {
-                it.ret_level -= 1;
-                return error.TclReturn;
-            }
-            const code = it.ret_code;
-            it.ret_code = .ok;
-            if (code == .ok) it.ok_opts = it.ret_opts;
-            it.ret_opts = &.{};
-            switch (code) {
-                .ok => return it.result,
-                .@"error" => {
-                    // A given -errorinfo ends at the file: the call logs
-                    // a line, as at the end of a proc.
-                    if (it.err.active) {
-                        it.err.skip_info = false;
-                        it.endEvaluation();
-                    }
-                    return error.TclError;
-                },
-                .@"break" => return error.TclBreak,
-                .@"continue" => return error.TclContinue,
-                .@"return" => return error.TclReturn,
-                else => {
-                    it.err.custom_code = @backingInt(code);
-                    return error.TclCustom;
-                },
-            }
-        }
-        if (e == error.TclError and it.err.active) {
-            it.err.info.print(a, "\n    (file \"{s}\" line {d})", .{ path, it.err.proc_line }) catch {};
-        }
-        // A line of this file is not a line of the file around it.
-        it.err.file_line = 0;
-        return e;
-    };
-}
+const chansource = @import("chansource.zig");
+pub const cmdSource = chansource.cmdSource;
+pub const startSource = chansource.startSource;
 
 /// Puts `chan SUB` in place of the command name in a usage message of a
 /// command that `chan SUB` runs, as in Tcl.

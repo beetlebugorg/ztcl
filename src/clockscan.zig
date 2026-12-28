@@ -769,7 +769,11 @@ pub const Scan = struct {
                             if (@import("clockfree.zig").military(std.ascii.toLower(nm[0]))) |m| f.offset = -(m - 6000) * 60;
                         } else if (p.it.tcl9()) {
                             f.zone = try namedZone(p.it, nm);
-                        } else f.zone_name = nm;
+                            f.offset = null;
+                        } else {
+                            f.zone_name = nm;
+                            f.offset = null;
+                        }
                     }
                 },
                 'E' => {

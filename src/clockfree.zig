@@ -1,4 +1,5 @@
-//! The free-form scan of `clock scan`: a text with no `-format`.
+//! The free-form scan of `clock scan`: a text with no `-format`. This one is
+//! for Tcl 8.6, and `clockfree9.zig` for Tcl 9.1.
 //!
 //! The rules follow the grammar of tclGetDate.y of Tcl 8.6 and its
 //! lexer TclDatelex. The lexer makes tokens: numbers (one of six or more
@@ -43,7 +44,9 @@ pub const Failure = struct { message: []const u8, code: []const u8 };
 
 pub const Outcome = union(enum) { ok: Result, fail: Failure };
 
-const T = enum { num, isobase, id, meridian, month, day, zone, dayzone, dst, sec_unit, day_unit, month_unit, next, ago, epoch, stardate, char, end };
+/// `sec_word` and `day_word` are words such as `now` and `today`. For Tcl 8.6
+/// they are units, and for Tcl 9.1 (`clockfree9.zig`) not after a number.
+const T = enum { num, isobase, id, meridian, month, day, zone, dayzone, dst, sec_unit, day_unit, month_unit, sec_word, day_word, next, ago, epoch, stardate, char, end };
 
 /// A token, with the first and the last column that an error names.
 /// `at` is the column of the first character of the token itself.
@@ -51,7 +54,7 @@ const Tok = struct { t: T, v: i64 = 0, digits: usize = 0, c: u8 = 0, first: usiz
 
 const Word = struct { name: []const u8, t: T, v: i64 };
 
-fn hour(x: i64) i64 {
+pub fn hour(x: i64) i64 {
     return 60 * x;
 }
 
@@ -79,9 +82,9 @@ const units = [_]Word{
 };
 
 const other = [_]Word{
-    .{ .name = "tomorrow", .t = .day_unit, .v = 1 }, .{ .name = "yesterday", .t = .day_unit, .v = -1 },
-    .{ .name = "today", .t = .day_unit, .v = 0 },    .{ .name = "now", .t = .sec_unit, .v = 0 },
-    .{ .name = "last", .t = .num, .v = -1 },         .{ .name = "this", .t = .sec_unit, .v = 0 },
+    .{ .name = "tomorrow", .t = .day_word, .v = 1 }, .{ .name = "yesterday", .t = .day_word, .v = -1 },
+    .{ .name = "today", .t = .day_word, .v = 0 },    .{ .name = "now", .t = .sec_word, .v = 0 },
+    .{ .name = "last", .t = .num, .v = -1 },         .{ .name = "this", .t = .sec_word, .v = 0 },
     .{ .name = "next", .t = .next, .v = 1 },         .{ .name = "ago", .t = .ago, .v = 1 },
     .{ .name = "epoch", .t = .epoch, .v = 0 },       .{ .name = "stardate", .t = .stardate, .v = 0 },
 };
@@ -174,7 +177,7 @@ fn find(table: []const Word, w: []const u8) ?Tok {
 }
 
 /// LookupWord of tclGetDate.y. `buf` is the lower-case word.
-fn lookup(word: []const u8) Tok {
+pub fn lookup(word: []const u8) Tok {
     var buf: [20]u8 = undefined;
     var w = buf[0..word.len];
     @memcpy(w, word);
@@ -214,7 +217,7 @@ fn lookup(word: []const u8) Tok {
 }
 
 /// TclDatelex: the tokens of the text, with `.end` last.
-fn lex(a: std.mem.Allocator, s: []const u8, tcl9: bool) ![]Tok {
+fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
     var out: std.ArrayList(Tok) = .empty;
     var i: usize = 0;
     // The first column of a token is where the lexer starts to look for
@@ -228,17 +231,6 @@ fn lex(a: std.mem.Allocator, s: []const u8, tcl9: bool) ![]Tok {
         if (i >= s.len) break;
         const c = s[i];
         if (std.ascii.isDigit(c)) {
-            const from = i;
-            var e = i;
-            while (e < s.len and std.ascii.isDigit(s[e])) e += 1;
-            // Tcl 9.1 reads 12 or 14 digits as YYYYMMDD and then the time
-            // (tISOBASL of tclGetDate.y).
-            if (tcl9 and (e - from == 12 or e - from == 14)) {
-                var d: i64 = 0;
-                while (i < from + 8) : (i += 1) d = d * 10 + (s[i] - '0');
-                try out.append(a, .{ .t = .isobase, .v = d, .digits = 8, .first = start, .last = i - 1, .at = from });
-                start = i;
-            }
             const at = i;
             var v: i64 = 0;
             var n: usize = 0;
@@ -305,8 +297,6 @@ fn lex(a: std.mem.Allocator, s: []const u8, tcl9: bool) ![]Tok {
 
 const Parser = struct {
     toks: []const Tok,
-    /// The rules of Tcl 9.1: a zone with an offset, such as `GMT+1000`.
-    tcl9: bool = false,
     i: usize = 0,
     have_time: u32 = 0,
     have_zone: u32 = 0,
@@ -340,13 +330,16 @@ const Parser = struct {
     }
 
     fn isUnit(t: Tok) bool {
-        return t.t == .sec_unit or t.t == .day_unit or t.t == .month_unit;
+        return switch (t.t) {
+            .sec_unit, .day_unit, .month_unit, .sec_word, .day_word => true,
+            else => false,
+        };
     }
 
     fn relIndex(t: Tok) usize {
         return switch (t.t) {
             .month_unit => 0,
-            .day_unit => 1,
+            .day_unit, .day_word => 1,
             else => 2,
         };
     }
@@ -531,15 +524,6 @@ const Parser = struct {
                     if (n1.v != hour(7) + hour(100)) return error.Abort;
                     p.have_time += 1;
                     p.have_date += 1;
-                } else if (p.tcl9 and t.digits == 8 and n1.t == .num and n1.digits == 4 and n1.at == t.last + 1) {
-                    // YYYYMMDDhhmm of Tcl 9.1.
-                    p.isoBase(t.v);
-                    p.hour = @divTrunc(n1.v, 100);
-                    p.minutes = @rem(n1.v, 100);
-                    p.seconds = 0;
-                    p.i += 2;
-                    p.have_time += 1;
-                    p.have_date += 1;
                 } else if (n1.t == .isobase) {
                     p.isoBase(t.v);
                     p.hour = @divTrunc(n1.v, 10000);
@@ -572,19 +556,6 @@ const Parser = struct {
                 p.have_day += 1;
             },
             .zone => {
-                // Tcl 9.1: a zone with an offset right after it, such as
-                // GMT+1000 or GMT-1 (tZONEwO4 and tZONEwO2 of tclGetDate.y).
-                const c1 = p.at(1);
-                const n1 = p.at(2);
-                if (p.tcl9 and c1.t == .char and (c1.c == '+' or c1.c == '-') and c1.at == t.last + 1 and n1.t == .num and n1.at == c1.at + 1 and (n1.digits <= 2 or n1.digits == 4)) {
-                    const sign: i64 = if (c1.c == '-') -1 else 1;
-                    const mins = if (n1.digits == 4) @rem(n1.v, 100) +% @divTrunc(n1.v, 100) *% 60 else n1.v *% 60;
-                    p.timezone = t.v -% sign *% mins;
-                    p.dst_mode = 1;
-                    p.i += 3;
-                    p.have_zone += 1;
-                    return;
-                }
                 p.timezone = t.v;
                 if (p.timezone > hour(12)) p.timezone -%= hour(100);
                 if (p.at(1).t == .dst) {
@@ -675,7 +646,7 @@ const Parser = struct {
                 p.have_date += 1;
                 p.have_rel += 1;
             },
-            .sec_unit, .day_unit, .month_unit => p.relUnits(1, 0),
+            .sec_unit, .day_unit, .month_unit, .sec_word, .day_word => p.relUnits(1, 0),
             else => try p.need(0, false),
         }
     }
@@ -693,9 +664,9 @@ fn multiple(what: []const u8) Outcome {
 /// TclClockOldscanObjCmd: the parts of a free-form text. A date with
 /// no year, such as `Jan 5`, takes the year of `base` (year, month,
 /// day).
-pub fn scan(a: std.mem.Allocator, text: []const u8, base: [3]i64, tcl9: bool) !Outcome {
-    const toks = try lex(a, text, tcl9);
-    var p: Parser = .{ .toks = toks, .tcl9 = tcl9, .year = base[0], .month = base[1], .day = base[2] };
+pub fn scan(a: std.mem.Allocator, text: []const u8, base: [3]i64) !Outcome {
+    const toks = try lex(a, text);
+    var p: Parser = .{ .toks = toks, .year = base[0], .month = base[1], .day = base[2] };
     while (p.at(0).t != .end) {
         p.item() catch |e| {
             // YYABORT of Tcl leaves no message.
@@ -718,8 +689,7 @@ pub fn scan(a: std.mem.Allocator, text: []const u8, base: [3]i64, tcl9: bool) !O
         else => (p.hour *% 60 +% p.minutes) *% 60 +% p.seconds,
     });
     if (p.have_zone > 0) r.zone = .{ int(-%p.timezone), 1 - p.dst_mode };
-    // Tcl 9.1 keeps the relative parts as wide integers (tclDate.h).
-    if (p.have_rel > 0) r.rel = if (tcl9) p.rel else .{ int(p.rel[0]), int(p.rel[1]), int(p.rel[2]) };
+    if (p.have_rel > 0) r.rel = .{ int(p.rel[0]), int(p.rel[1]), int(p.rel[2]) };
     if (p.have_day > 0 and p.have_date == 0) r.weekday = .{ int(p.day_ordinal), int(p.day_number) };
     if (p.have_ord_month > 0) r.ord_month = .{ int(p.month_ordinal), int(p.month) };
     if (p.have_time > 0) r.hms = .{ int(p.hour), int(p.minutes), int(p.seconds), p.meridian };
@@ -731,14 +701,14 @@ test "the free-form scan of Tcl" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const r = (try scan(a, "Feb 14, 1992 12:20 PM", .{ 2000, 1, 1 }, false)).ok;
+    const r = (try scan(a, "Feb 14, 1992 12:20 PM", .{ 2000, 1, 1 })).ok;
     try std.testing.expectEqual([3]i64{ 1992, 2, 14 }, r.date.?);
     try std.testing.expectEqual(@as(i64, 12 * 3600 + 20 * 60), r.time.?);
-    try std.testing.expect((try scan(a, "10:00 11:00", .{ 2000, 1, 1 }, false)) == .fail);
-    const z = (try scan(a, "23:59:59 -0100", .{ 2000, 1, 1 }, false)).ok;
+    try std.testing.expect((try scan(a, "10:00 11:00", .{ 2000, 1, 1 })) == .fail);
+    const z = (try scan(a, "23:59:59 -0100", .{ 2000, 1, 1 })).ok;
     try std.testing.expectEqual([2]i64{ -60, 0 }, z.zone.?);
-    const z4 = (try scan(a, "23:59:59 +0030", .{ 2000, 1, 1 }, false)).ok;
+    const z4 = (try scan(a, "23:59:59 +0030", .{ 2000, 1, 1 })).ok;
     try std.testing.expectEqual([2]i64{ 30, 0 }, z4.zone.?);
-    const z2 = (try scan(a, "23:59:59 +03", .{ 2000, 1, 1 }, false)).ok;
+    const z2 = (try scan(a, "23:59:59 +03", .{ 2000, 1, 1 })).ok;
     try std.testing.expectEqual([2]i64{ 180, 0 }, z2.zone.?);
 }
