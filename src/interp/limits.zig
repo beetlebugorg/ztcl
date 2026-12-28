@@ -193,6 +193,16 @@ pub inline fn scrubTop() void {
     }
 }
 
+/// Writes zeros on the native stack below the caller after a collection in
+/// it. The collector reads the old words of the stack, and its own frames
+/// then hold copies of them. The next frames of the script go there, and the
+/// next look found such a copy in a slot that they did not set, so a list
+/// that was gone counted again (ztcl#2695).
+pub inline fn scrubCollect(it: *Interp) void {
+    if (comptime @import("builtin").cpu.arch.isWasm()) return;
+    if (it.native_base -| @frameAddress() + scrub_bytes < it.max_native) scrubStack();
+}
+
 pub noinline fn scrubStack() void {
     var buf: [scrub_bytes]u8 = undefined;
     @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
@@ -240,6 +250,7 @@ pub noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
             if (collected) next = c.used +| @max(h.threshold -| h.live_bytes, 1 << 20);
             if (collected and c.used <= hroot.mem_limit) c.over_start = false;
             if (collected) @import("../interplimit.zig").strayBytes(it);
+            scrubCollect(it);
         }
     }
     // A precise build that waits for a clean safe point keeps `trip`

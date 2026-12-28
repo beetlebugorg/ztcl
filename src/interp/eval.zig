@@ -199,7 +199,13 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     defer if (own_heap) {
         it.gc.pins.items.len = pin_mark;
     };
-    if (own_heap and lim.memOver(it)) it.collect();
+    if (own_heap and lim.memOver(it)) {
+        it.collect();
+        // The collection starts the count of `Owner.stray` again, so the
+        // check needs a new look, as in `memPointBody` (ztcl#2695).
+        lim.strayBytes(it);
+        @import("limits.zig").scrubCollect(it);
+    }
     // A child on the heap of its parent collects in `memPointBody`: with no
     // collection, the values that it dropped in an earlier run stopped it
     // here (ztcl#2630).
