@@ -113,6 +113,11 @@ expect "steady: a broken run is a fault in one run" \
     [dev::suite::steady [list {} [list $b1 $b2 $d1]]] [list [list $b1 $b2] {}]
 expect "steady: the run with no JIT broke" \
     [dev::suite::steady [list [list $b3]]] [list [list $b3] {}]
+expect "seldom: a test that passed in the second run" \
+    [dev::suite::seldom [list [list $d1 $d2] [list $d2]] {}] [list [list $d1 1] [list $d2 2]]
+expect "seldom: a fault is left out" \
+    [dev::suite::seldom [list [list $d1 $d2] [list $d1] [list $d1]] [list $d1]] [list [list $d2 1]]
+expect "seldom: no run" [dev::suite::seldom {} {}] {}
 
 # The records as ./dev suite run -records writes them.
 set path [file join $top .zig-cache suite-compare-[clock milliseconds].tsv]

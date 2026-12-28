@@ -461,6 +461,21 @@ proc dev::suite::steady {runs} {
     list $broken $steady
 }
 
+# The lines of RUNS (as for `steady`) that are no fault: each line that
+# is missing from FAULTS, with the count of the runs where it came, as
+# {LINE COUNT}, in the order of their first run.
+proc dev::suite::seldom {runs faults} {
+    set count [dict create]
+    foreach lines $runs {
+        foreach l [lsort -unique $lines] {
+            if {$l ni $faults} {dict incr count $l}
+        }
+    }
+    set out {}
+    dict for {l n} $count {lappend out [list $l $n]}
+    return $out
+}
+
 # ---- The scheduler -------------------------------------------------------
 #
 # The queue has one entry for each run: {file serial?}. `pump` starts
@@ -769,6 +784,18 @@ dev::sub suite compare {
         foreach line $lines {
             puts "$line ([llength $runs] of $again runs)"
             incr faults
+        }
+        # A test that differed in some runs alone but in each is no
+        # fault, yet a true fault of the JIT can come only now and then:
+        # a warning of GitHub names it, so that a name that comes back
+        # in other runs shows.
+        foreach line [dev::suite::seldom $runs $lines] {
+            lassign $line text n
+            set w "[string map {"FAULT " "" ", alone too" ""} $text] (in $n of [llength $runs] runs alone)"
+            puts "differed now and then: $w"
+            if {[info exists ::env(GITHUB_ACTIONS)]} {
+                puts "::warning title=The JIT differed now and then::[string map {% %25 \r %0D \n %0A} $w]"
+            }
         }
         file delete -force $ra $rb
     }
