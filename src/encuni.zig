@@ -11,12 +11,12 @@
 //!   three-byte forms of its surrogate halves.
 //!
 //! A string of ztcl is UTF-8, and a surrogate half with no pair has its
-//! three-byte form. CESU-8 has a form for each surrogate half, so it
-//! keeps one with no pair. In the other forms, with the profile
-//! `strict`, a surrogate half with no
-//! pair, a code unit above U+10FFFF, or a cut code unit at the end is an
-//! error at its index. With `replace` it is U+FFFD. With `tcl8` a
-//! surrogate half stays as it is, and the other errors are U+FFFD.
+//! three-byte form. CESU-8 has a form for each surrogate half, so
+//! `encoding convertto cesu-8` keeps one with no pair. For the rest, with
+//! the profile `strict`, a surrogate half with no pair, a code unit above
+//! U+10FFFF, or a cut code unit at the end is an error at its index. With
+//! `replace` it is U+FFFD. With `tcl8` a surrogate half stays as it is,
+//! and the other errors are U+FFFD.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -263,13 +263,21 @@ fn decodeCesu(a: Allocator, raw: []const u8, profile: Profile) Allocator.Error!R
     var i: usize = 0;
     while (i < raw.len) {
         const c = nextChar(raw, i);
-        // Strict CESU-8 has no C0 80 for NUL.
-        if (profile == .strict and raw[i] == 0xC0 and c.len == 2) return .{ .text = out.items, .fail = i, .fail_byte = i };
-        const bad = c.len == 1 and raw[i] >= 0x80;
+        // Only the profile tcl8 has C0 80 for NUL.
+        if (profile != .tcl8 and c.len == 2 and c.cp == 0) {
+            if (profile == .strict) return .{ .text = out.items, .fail = i, .fail_byte = i };
+            try putUtf8(a, &out, 0xFFFD);
+            i += 2;
+            continue;
+        }
+        // A form that is longer than its character needs is no character, but
+        // for the C0 80 of NUL: each of its bytes is one error.
+        const long = (c.len == 2 and c.cp < 0x80 and !(raw[i] == 0xC0 and raw[i + 1] == 0x80)) or (c.len == 3 and c.cp < 0x800);
+        const bad = long or (c.len == 1 and raw[i] >= 0x80);
         if (bad or c.len == 4) {
             if (profile == .strict) return .{ .text = out.items, .fail = i, .fail_byte = i };
-            try putUtf8(a, &out, if (profile == .replace or c.len == 4) 0xFFFD else tcl8Byte(raw[i]));
-            i += c.len;
+            try putUtf8(a, &out, if (profile == .replace) 0xFFFD else if (c.len == 4) c.cp else tcl8Byte(raw[i]));
+            i += if (long) 1 else c.len;
             continue;
         }
         if (isHigh(c.cp) and i + 3 < raw.len) {
@@ -280,11 +288,69 @@ fn decodeCesu(a: Allocator, raw: []const u8, profile: Profile) Allocator.Error!R
                 continue;
             }
         }
-        // A surrogate half with no pair stays, as CESU-8 has its form.
-        try putUtf8(a, &out, c.cp);
+        // A surrogate half with no pair stays only with tcl8. The index of the
+        // error of Tcl is after a high half, and before a low one.
+        if (isSurrogate(c.cp) and profile == .strict) {
+            const at = if (isHigh(c.cp)) i + c.len else i;
+            return .{ .text = out.items, .fail = at, .fail_byte = at };
+        }
+        try putUtf8(a, &out, if (isSurrogate(c.cp) and profile == .replace) 0xFFFD else c.cp);
         i += c.len;
     }
     return .{ .text = out.items };
+}
+
+/// The bytes that go on in a form of UTF-8.
+const tails = blk: {
+    var t: [64]u8 = undefined;
+    for (&t, 0x80..) |*b, v| b.* = v;
+    break :blk t;
+};
+
+/// The bytes of the first `limit` characters of `raw`, and their count. A
+/// character that the end of `raw` cuts is not in it, unless `end` is true.
+pub fn span(f: Form, raw: []const u8, end: bool, limit: usize) struct { used: usize, chars: usize } {
+    var i: usize = 0;
+    var n: usize = 0;
+    while (i < raw.len and n < limit) : (n += 1) {
+        const left = raw.len - i;
+        var len: usize = undefined;
+        switch (f.unit) {
+            .utf32 => len = 4,
+            .utf16, .ucs2 => {
+                len = 2;
+                if (left >= 2 and isHigh(@intCast(unitAt(raw, i, f.le, 2)))) {
+                    if (left < 4) {
+                        if (!end) break;
+                    } else if (isLow(@intCast(unitAt(raw, i + 2, f.le, 2)))) len = 4;
+                }
+            },
+            .cesu8 => {
+                const b = raw[i];
+                const c = nextChar(raw, i);
+                len = c.len;
+                const need: usize = if (b & 0xE0 == 0xC0) 2 else if (b & 0xF0 == 0xE0) 3 else 1;
+                if (!end and need > left) {
+                    // The bytes that are here can still begin a character.
+                    if (std.mem.findNone(u8, raw[i + 1 ..], &tails) == null) break;
+                }
+                if (len == 3 and isHigh(c.cp)) {
+                    if (left < 6 and !end) break;
+                    if (left >= 6) {
+                        const d = nextChar(raw, i + 3);
+                        if (d.len == 3 and isLow(d.cp)) len = 6;
+                    }
+                }
+                if ((len == 2 and c.cp < 0x80 and !(b == 0xC0 and raw[i + 1] == 0x80)) or (len == 3 and c.cp < 0x800)) len = 1;
+            },
+        }
+        if (len > left) {
+            if (!end) break;
+            len = left;
+        }
+        i += len;
+    }
+    return .{ .used = i, .chars = n };
 }
 
 test "encuni: UTF-16 and UTF-32 round trips" {

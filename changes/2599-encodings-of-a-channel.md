@@ -1,0 +1,3 @@
+<!-- area: Compatibility -->
+- **Fix channels with UTF-16BE, UTF-32, UCS-2, and CESU-8** (#2599): `fconfigure -encoding` takes all of them at 9.1. `-eofchar` looks for a whole character and not for one byte of it, a count of `read` takes a CR LF as one character with every encoding, and `gets` on a non-blocking channel waits for the rest of a character that is cut.
+- **Fix `encoding convertfrom` for bytes that are no text, at 9.1** (#2599). With `-profile tcl8`, a byte with no character gives the one of cp1252, also with the encodings that have a table. CESU-8 refuses a form that is too long, and half of a pair with `strict` and `replace`.

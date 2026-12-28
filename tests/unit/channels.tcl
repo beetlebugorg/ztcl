@@ -186,3 +186,50 @@ foreach {seek want} {seek {{write read} {write read}} {} {read {read write}}} {
         set r
     }] $want -allow channels
 }
+test {a channel takes each encoding of Unicode (io-18)} {
+    set out {}
+    foreach e {utf-16be utf-16le ucs-2 ucs-2be ucs-2le utf-32 utf-32be utf-32le cesu-8} {
+        lassign [chan pipe] f g; fconfigure $g -encoding $e -translation crlf; puts $g "a\u010a"; puts $g \u20ac; close $g
+        fconfigure $f -translation binary; set raw [read $f]; close $f
+        lassign [chan pipe] f g; fconfigure $g -translation binary; puts -nonewline $g $raw; close $g
+        fconfigure $f -encoding $e; set lines [list [gets $f] [gets $f] [gets $f] [eof $f]]; close $f
+        lappend out [expr {$raw eq [encoding convertto $e "a\u010a\r\n\u20ac\r\n"]}] [expr {$lines eq [list a\u010a \u20ac {} 1]}]
+    }
+    set out
+} [lrepeat 18 1] -tcl 9.1 -allow channels
+test {the bytes of a character come one by one in each encoding of Unicode} {
+    set out {}
+    foreach e {utf-16be utf-32le} {
+        lassign [chan pipe] a b; fconfigure $a -blocking 0 -encoding $e -translation auto; fconfigure $b -translation binary -buffering none
+        set got {}; foreach c [split [encoding convertto $e "x\r\ny\U1F600\nz"] ""] {puts -nonewline $b $c; append got [read $a]}
+        close $b; close $a; lappend out [expr {$got eq "x\ny\U1F600\nz"}]
+    }
+    set out
+} {1 1} -tcl 9.1 -allow channels
+test {the character of -eofchar is a whole one in UTF-16 (io-48)} {
+    set out {}
+    foreach {e b} {utf-16le \r\0a\nb\0 utf-16le b\0a\0b\0 utf-16be \0ba\0\0a\0b utf-32le b\0\0\0a\1\0\0a\0\0\0b\0\0\0} {
+        lassign [chan pipe] f g; fconfigure $g -translation binary; puts -nonewline $g [subst $b]; close $g
+        fconfigure $f -encoding $e -eofchar a; lappend out [string length [read $f]]; close $f
+    }
+    set out
+} {3 1 2 2} -tcl 9.1 -allow channels
+test {a count takes a CR LF as one character with crlf, also with an encoding} {
+    set out {}
+    foreach e {unicode shiftjis utf-8} {
+        lassign [chan pipe] f g; fconfigure $g -encoding $e -translation crlf; puts $g a; puts $g ""; puts -nonewline $g \rb\r; close $g
+        fconfigure $f -encoding $e -translation crlf -buffersize 11
+        set got {}; while {[set c [read $f 1]] ne ""} {lappend got [scan $c %c]}; close $f; lappend out $got
+    }
+    set out
+} [lrepeat 3 {97 10 10 13 98 13}] -allow channels
+test {gets waits for the rest of a character that is cut, and calls it no error} {
+    set out {}
+    foreach {e n} {unicode 3 shiftjis 2 utf-8 3} {
+        lassign [chan pipe] f g; fconfigure $f -blocking 0 -encoding $e; fconfigure $g -translation binary -buffering none
+        set b [encoding convertto $e "a\u3042\n"]
+        puts -nonewline $g [string range $b 0 $n-1]; lappend out [gets $f x] [fblocked $f]
+        puts -nonewline $g [string range $b $n end]; lappend out [gets $f x] [expr {$x eq "a\u3042"}]; close $f; close $g
+    }
+    set out
+} {-1 1 2 1 -1 1 2 1 -1 1 2 1} -allow channels

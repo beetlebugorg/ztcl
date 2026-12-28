@@ -1056,7 +1056,15 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
 /// in the read buffer.
 fn cutAtEof(c: *Channel, from: usize) void {
     if (c.eof_in == 0 or c.mem or from >= c.rbuf.items.len) return;
-    const k = std.mem.indexOfScalarPos(u8, c.rbuf.items, from, c.eof_in) orelse return;
+    const unit = unitOf(c);
+    const k = if (unit > 1) k: {
+        // A character, and not one byte of it.
+        var i = c.rpos + (from -| c.rpos) / unit * unit;
+        while (i + unit <= c.rbuf.items.len) : (i += unit) {
+            if (unitAt(c, i, unit, c.eof_in)) break :k i;
+        }
+        return;
+    } else std.mem.indexOfScalarPos(u8, c.rbuf.items, from, c.eof_in) orelse return;
     c.eof_drop += c.rbuf.items.len - k;
     c.rbuf.items.len = k;
     c.hit_eof = true;
@@ -1120,8 +1128,12 @@ pub fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, e
     var got = try enc.toUtf(it, e, &c.in_state, raw, end, want, &out);
     while (got.chars == want and got.used < raw.len and c.in_state.fail == null) {
         const n = std.unicode.utf8CountCodepoints(try translate(it, c, out.items, false, false)) catch break;
-        if (n >= limit) break;
-        want += limit - n;
+        if (n >= limit) {
+            // With crlf, the LF after a CR at the end is no character of its own.
+            const cut = n == limit and c.input == .crlf and std.mem.endsWith(u8, out.items, "\r");
+            if (!cut or !lfAt(e, raw[got.used..])) break;
+            want += 1;
+        } else want += limit - n;
         c.in_state = start;
         out.clearRetainingCapacity();
         got = try enc.toUtf(it, e, &c.in_state, raw, end, want, &out);
@@ -2371,11 +2383,33 @@ fn dropAutoLf(c: *Channel, unit: usize) void {
     if (c.input == .auto and unitAt(c, c.rpos, unit, '\n')) c.rpos += unit;
 }
 
-/// True when the whole unit at `at` is in the read buffer and is `ch`. In
-/// UTF-16 a unit has two bytes, and U+010A is no line end.
+/// True when `raw` begins with a LF in the encoding `e`.
+fn lfAt(e: enc.Encoding, raw: []const u8) bool {
+    const n = e.unit();
+    if (raw.len < n) return false;
+    const low = if (e.bigEndian()) n - 1 else 0;
+    for (raw[0..n], 0..) |b, k| if (b != if (k == low) @as(u8, '\n') else 0) return false;
+    return true;
+}
+
+/// The count of bytes of a line end in the encoding of the channel.
+fn unitOf(c: *const Channel) usize {
+    return if (c.enc) |e| e.unit() else 1;
+}
+
+/// The character below U+0100 of the unit at `at`, or null for a larger
+/// one. In UTF-16 a unit has two bytes, and U+010A is no line end.
+fn smallAt(c: *const Channel, at: usize, unit: usize) ?u8 {
+    const b = c.rbuf.items[at..][0..unit];
+    if (unit == 1) return b[0];
+    const low = if (c.enc.?.bigEndian()) unit - 1 else 0;
+    for (b, 0..) |v, k| if (k != low and v != 0) return null;
+    return b[low];
+}
+
+/// True when the whole unit at `at` is in the read buffer and is `ch`.
 fn unitAt(c: *const Channel, at: usize, unit: usize, ch: u8) bool {
-    const b = c.rbuf.items;
-    return at + unit <= b.len and b[at] == ch and (unit == 1 or b[at + 1] == 0);
+    return at + unit <= c.rbuf.items.len and smallAt(c, at, unit) == ch;
 }
 
 pub fn readLine(it: *Interp, c: *Channel) Error!Line {
@@ -2388,15 +2422,14 @@ pub fn readLine(it: *Interp, c: *Channel) Error!Line {
     var end: ?usize = null;
     // In `unicode` (UTF-16), a line end is a unit of two bytes, at an
     // even offset from the read position.
-    const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
+    const unit = unitOf(c);
     var short = false;
     while (true) {
         dropAutoLf(c, unit);
         if (scan < c.rpos) scan = c.rpos;
         var k = scan;
         while (k + unit <= c.rbuf.items.len) : (k += unit) {
-            const ch = c.rbuf.items[k];
-            if (unit == 2 and c.rbuf.items[k + 1] != 0) continue;
+            const ch = smallAt(c, k, unit) orelse continue;
             // A lone `\n` is data in the modes cr and crlf, as in Tcl.
             if ((ch == '\n' and c.input != .cr and c.input != .crlf) or (ch == '\r' and (c.input == .cr or c.input == .auto))) {
                 end = k;
@@ -2423,8 +2456,8 @@ pub fn readLine(it: *Interp, c: *Channel) Error!Line {
     if (end) |e| {
         line = try decode(it, c, c.rbuf.items[c.rpos..e], true);
         var next = e + unit;
-        if (c.rbuf.items[e] == '\r' and c.input != .cr and unitAt(c, next, unit, '\n')) next += unit;
-        c.auto_cr = c.input == .auto and c.rbuf.items[e] == '\r' and next == e + unit and !c.at_eof;
+        if (unitAt(c, e, unit, '\r') and c.input != .cr and unitAt(c, next, unit, '\n')) next += unit;
+        c.auto_cr = c.input == .auto and unitAt(c, e, unit, '\r') and next == e + unit and !c.at_eof;
         c.rpos = next;
     } else if (c.blocked) {
         // A partial line stays in the buffer for the next call. A bad
@@ -2433,7 +2466,11 @@ pub fn readLine(it: *Interp, c: *Channel) Error!Line {
         // end waits for its next bytes.
         if (it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict) {
             const pend = c.rbuf.items[c.rpos..];
-            _ = try decode(it, c, pend[0 .. pend.len - partialTail(pend)], true);
+            if (c.enc) |e| {
+                const state = c.in_state;
+                defer c.in_state = state;
+                _ = try decodeTable(it, c, e, pend, false, std.math.maxInt(usize));
+            } else _ = try decode(it, c, pend[0 .. pend.len - partialTail(pend)], true);
         }
         got_any = false;
         line = "";
@@ -2562,7 +2599,7 @@ pub fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (want == null and c.blocking) try reserveRest(it, c);
     // The LF of a CR LF that the last read cut goes first: it is no character
     // of this read, so the count must not see it.
-    const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
+    const unit = unitOf(c);
     while (true) {
         dropAutoLf(c, unit);
         if (want) |n| if (!readShort(c, n)) break;
@@ -2723,7 +2760,9 @@ fn readTable(it: *Interp, c: *Channel, e: enc.Encoding, want: ?usize, nonl: bool
             var tmp: std.ArrayList(u8) = .empty;
             const got = try enc.toUtf(it, e, &st, c.rbuf.items[c.rpos..], c.hit_eof, std.math.maxInt(usize), &tmp);
             const text = try translate(it, c, tmp.items, false, false);
-            if ((std.unicode.utf8CountCodepoints(text) catch got.chars) >= n) break;
+            const have = std.unicode.utf8CountCodepoints(text) catch got.chars;
+            // With crlf, a CR as the last character can begin a CR LF.
+            if (have > n or (have == n and !(c.input == .crlf and std.mem.endsWith(u8, text, "\r")))) break;
         }
         if (!try fill(it, c)) break;
         if (!c.blocking and c.rbuf.items.len < c.rbuf.capacity) break;
@@ -2736,7 +2775,7 @@ fn readTable(it: *Interp, c: *Channel, e: enc.Encoding, want: ?usize, nonl: bool
     // A CR that ended the decoded bytes in auto mode may lead a CR LF that a
     // later read completes: the next read drops the LF (io-2).
     if (c.input == .auto and r.used > 0) {
-        const u: usize = if (e == .utf16) 2 else 1;
+        const u = e.unit();
         if (r.used >= u and unitAt(c, c.rpos - u, u, '\r')) c.auto_cr = true;
     }
     var text = r.text;

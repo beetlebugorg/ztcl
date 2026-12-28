@@ -657,7 +657,31 @@ pub const Escape = struct {
 };
 
 /// `utf16` is the `unicode` encoding of a channel: UTF-16, little endian.
-pub const Encoding = union(enum) { table: *const Table, escape: *Escape, utf16 };
+/// `wide` is another form of Unicode of encuni.zig, such as UTF-32.
+pub const Encoding = union(enum) {
+    table: *const Table,
+    escape: *Escape,
+    utf16,
+    wide: encuni.Form,
+
+    /// The count of bytes of a line end.
+    pub fn unit(e: Encoding) usize {
+        return switch (e) {
+            .table, .escape => 1,
+            .utf16 => 2,
+            .wide => |f| switch (f.unit) {
+                .utf16, .ucs2 => 2,
+                .utf32 => 4,
+                .cesu8 => 1,
+            },
+        };
+    }
+
+    /// True when a unit has its low byte last.
+    pub fn bigEndian(e: Encoding) bool {
+        return e == .wide and !e.wide.le;
+    }
+};
 
 /// The state of a conversion that continues: the current table of an
 /// escape-driven encoding, and true after the output of `init`.
@@ -955,7 +979,7 @@ pub fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
         s.table = try latinTable(it.alloc(), eql(s.name, "ascii"), it.tcl9());
     } else if (try lookup(it, s.name)) |e| switch (e) {
         .table => |t| s.table = t,
-        .escape, .utf16 => {},
+        .escape, .utf16, .wide => {},
     };
     return s.table orelse it.failWord("TCL LOOKUP ENCODING", s.name, "unknown encoding \"{s}\"", .{s.name});
 }
@@ -966,6 +990,7 @@ pub fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
 pub fn forChannel(it: *Interp, name: []const u8) Error!?Encoding {
     if (hidden(it, name)) return null;
     if (eql(name, "unicode") or eql(name, "utf-16") or eql(name, "utf-16le")) return .utf16;
+    if (encuni.form(name)) |f| return .{ .wide = f };
     if (eql(name, "ascii")) {
         if (it.enc_tables.get(name)) |e| return e;
         const e: Encoding = .{ .table = try latinTable(it.alloc(), true, it.tcl9()) };
@@ -977,6 +1002,12 @@ pub fn forChannel(it: *Interp, name: []const u8) Error!?Encoding {
 
 pub const Got = struct { used: usize, chars: usize };
 
+/// The character of a byte that a table has no code for. Tcl 9 takes the
+/// one of cp1252 for 0x80 to 0x9F, and Tcl 8.6 the number of the byte.
+fn byteChar(it: *Interp, b: u8) u16 {
+    return if (it.tcl9()) @intCast(encuni.tcl8Byte(b)) else b;
+}
+
 /// Appends the text of the bytes `src` to `out`, at most `limit`
 /// characters. The first bytes of a character with no end stay: `used`
 /// stops before them, unless `end` is true.
@@ -985,6 +1016,14 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
     var i: usize = 0;
     var n: usize = 0;
     switch (e) {
+        .wide => |f| {
+            const r = encuni.span(f, src, end, limit);
+            const d = try encuni.decode(a, f, src[0..r.used], uniProfile(st.profile));
+            try out.appendSlice(a, d.text);
+            if (d.fail == null) return .{ .used = r.used, .chars = r.chars };
+            st.fail = d.fail_byte;
+            return .{ .used = d.fail_byte, .chars = encuni.span(f, src[0..d.fail_byte], true, limit).chars };
+        },
         .utf16 => {
             while (i + 1 < src.len and n < limit) : (n += 1) {
                 var cp: u21 = @as(u21, src[i]) | (@as(u21, src[i + 1]) << 8);
@@ -1043,7 +1082,7 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
                         st.fail = i;
                         break;
                     }
-                    ch = if (st.profile == .replace) 0xFFFD else b;
+                    ch = if (st.profile == .replace) 0xFFFD else byteChar(it, b);
                 } else {
                     ch = t.toChar(b, src[i + 1]);
                     two = true;
@@ -1055,7 +1094,7 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
                     st.fail = if (two) i + 1 else i;
                     break;
                 }
-                ch = if (st.profile == .replace) 0xFFFD else b;
+                ch = if (st.profile == .replace) 0xFFFD else byteChar(it, b);
                 two = false;
             }
             try put(a, out, ch);
@@ -1155,6 +1194,11 @@ pub fn fromUtf(it: *Interp, e: Encoding, st: *State, text: []const u8, end: bool
     var chars: Chars = .{ .text = text };
     var nchar: usize = 0;
     switch (e) {
+        .wide => |f| {
+            const r = try encuni.encode(a, f, text, uniProfile(st.profile));
+            try out.appendSlice(a, r.text);
+            if (r.fail) |k| st.fail = k;
+        },
         .utf16 => while (chars.next()) |cp_in| : (nchar += 1) {
             // Tcl 9 refuses a lone surrogate with the profile strict, and
             // writes U+FFFD with replace (io-19).

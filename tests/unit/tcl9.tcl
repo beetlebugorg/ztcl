@@ -547,3 +547,10 @@ test {lgamma keeps its digits near the roots at 1 and 2} {list [expr {lgamma(1.0
 test {convertto utf-8 with replace writes U+FFFD for a surrogate (io-22)} {lmap s [list \ud800 a\ud800b\udc00c \u00e9\ud83dx\u20ac abc] {binary encode hex [encoding convertto -profile replace utf-8 $s]}} {efbfbd 61efbfbd62efbfbd63 c3a9efbfbd78e282ac 616263} -tcl 9.1 -allow channels
 test {convertto utf-8 with tcl8 keeps a surrogate} {binary encode hex [encoding convertto -profile tcl8 utf-8 a\ud800b]} 61eda08062 -tcl 9.1 -allow channels
 test {convertto -failindex utf-8 gives the start of the text (io-23)} {lmap s [list a\ud800 \u00e9\ud83dx \ud800 abc] {list [binary encode hex [encoding convertto -failindex i utf-8 $s]] $i}} {{61 1} {c3a9 2} {{} 0} {616263 -1}} -tcl 9.1 -allow channels
+test {a byte with no character is the one of cp1252 with tcl8, also in a table (io-21)} {lmap e {shiftjis cp932 big5 euc-jp tis-620} {scan [encoding convertfrom -profile tcl8 $e \x80] %c}} {8364 8364 8364 8364 8364} -tcl 9.1 -allow channels
+test {a byte with no character is its number in Tcl 8.6} {lmap e {shiftjis big5 euc-jp} {scan [encoding convertfrom $e \x80] %c}} {128 128 128} -tcl 8.6 -allow channels
+test {CESU-8 takes no form that is too long, and no half with strict and replace (io-24)} {lmap b [list \xc1\xb7 \xe0\x80\x80 \xc0\x80 \xed\xa0\xbd \xed\xb8\x80a \xed\xa0\xbd\xed\xb8\x80] {
+    set out {}
+    foreach p {strict replace tcl8} {lappend out [encoding convertfrom -profile $p -failindex i cesu-8 $b] $i}
+    lmap {t i} $out {list [binary encode hex [encoding convertto -profile tcl8 utf-8 $t]] $i}
+}} {{{{} 0} {efbfbdefbfbd -1} {c381c2b7 -1}} {{{} 0} {efbfbdefbfbdefbfbd -1} {c3a0e282ace282ac -1}} {{{} 0} {efbfbd -1} {00 -1}} {{{} 3} {efbfbd -1} {eda0bd -1}} {{{} 0} {efbfbd61 -1} {edb88061 -1}} {{f09f9880 -1} {f09f9880 -1} {f09f9880 -1}}} -tcl 9.1 -allow channels
