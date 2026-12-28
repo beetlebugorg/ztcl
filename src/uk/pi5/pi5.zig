@@ -16,6 +16,7 @@ pub const boot = @import("../a64/boot.zig");
 pub const cache = @import("cache.zig");
 pub const hdmi = @import("hdmi.zig");
 pub const usb = @import("usb.zig");
+pub const eth = @import("eth.zig");
 
 comptime {
     _ = boot;
