@@ -244,7 +244,8 @@ pub fn parseIndex(s: []const u8, wide: bool) IndexParse {
     var word: usize = 0;
     while (word < s.len and word < 3 and s[word] == "end"[word]) word += 1;
     // Tcl 9.1 takes no abbreviation of end (TclGetIntForIndex, tclUtil.c).
-    if (wide and word < 3) word = 0;
+    // Tcl 8.6 takes one only with no offset.
+    if (word < 3 and (wide or word != s.len)) word = 0;
     var base: i128 = 0;
     var rest: []const u8 = undefined;
     const from_end = word > 0 and (word == s.len or s[word] == '+' or s[word] == '-');

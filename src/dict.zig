@@ -488,6 +488,17 @@ const Edit = struct { key: Value, v: ?Value };
 /// and the gone keys leave the buffer in one pass at the end. So the
 /// work is linear in the count of pairs and edits. `items` must have
 /// each key one time.
+/// True when an edit sets a key, or removes a key that `items` has.
+fn touches(it: *Interp, items: []const Value, edits: []const Edit) Error!bool {
+    for (edits) |e| {
+        if (e.v != null) return true;
+        const key = try it.str(e.key);
+        var i: usize = 0;
+        while (i < items.len) : (i += 2) if (std.mem.eql(u8, try it.str(items[i]), key)) return true;
+    }
+    return false;
+}
+
 fn applyEdits(it: *Interp, items: []const Value, edits: []const Edit) Error!Value {
     const a = it.alloc();
     var sets: usize = 0;
@@ -813,7 +824,8 @@ fn writeBack(it: *Interp, var_name: []const u8, path: []const Value, names: Name
     // follows TclDictWithFinish in tclDictObj.c (DICT_PATH_EXISTS).
     const inner = if (path.len == 0) now else try getInOpt(it, now, path) orelse return;
     const base = try pairs(it, inner);
-    const out = try applyEdits(it, base, edits);
+    // A dict keeps its text when no edit changes it.
+    const out = if (try touches(it, base, edits)) try applyEdits(it, base, edits) else inner;
     try it.setVar(var_name, if (path.len == 0) out else try setIn(it, now, path, out));
     before.own();
 }
@@ -907,6 +919,8 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
         if (args.len == 1) return try value.wrapList(a, items);
         const edits = try a.alloc(Edit, args.len - 1);
         for (args[1..], edits) |k, *e| e.* = .{ .key = k, .v = null };
+        // Tcl 9 gives the argument itself when no key goes.
+        if (it.tcl9() and !try touches(it, items, edits)) return args[0];
         return try applyEdits(it, items, edits);
     }
     if (eql(name, "replace")) {

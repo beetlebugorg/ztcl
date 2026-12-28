@@ -644,6 +644,7 @@ fn cmdLpop(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdLremove(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("lremove list ?index ...?");
     const items = try it.list(argv[1]);
+    if (argv.len == 2) return argv[1];
     const a = it.alloc();
     const drop = try a.alloc(bool, items.len);
     @memset(drop, false);
