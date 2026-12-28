@@ -149,8 +149,11 @@ fn cmdUnset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn unsetVar(it: *Interp, name: []const u8, complain: bool) Error!void {
     if (try trace.isConstant(it, name)) {
         if (complain) return it.failCode("TCL UNSET CONST", "can't unset \"{s}\": variable is a constant", .{name});
-    } else if (!try it.unsetVar(name) and complain) {
-        return unsetFail(it, name);
+    } else if (!try it.unsetVar(name)) {
+        if (complain) return unsetFail(it, name);
+        // A variable with no value that `variable` declared goes too.
+        if (it.declared.count() == 0 or Interp.splitName(name)[1] != null) return;
+        if (try it.findVar(it.frame, name, false)) |cell| if (cell.v == .undef and it.declared.swapRemove(cell)) try it.dropGlobal(name, cell);
     }
 }
 
@@ -188,10 +191,7 @@ fn unsetFail(it: *Interp, full: []const u8) Error {
     // n::v`, where a later read is then a lookup). A cell that an `unset`
     // left behind is not found: a lookup.
     if (idx == null) if (try it.findVar(it.frame, name, false)) |cell| {
-        const full_q = try it.qualify(name);
-        if (it.declared.contains(full_q) or it.linked(cell)) {
-            _ = it.declared.swapRemove(name);
-            _ = it.declared.swapRemove(full_q);
+        if (it.declared.swapRemove(cell) or it.linked(cell)) {
             try it.dropGlobal(name, cell);
             return it.failCode("TCL UNSET VARNAME", "can't unset \"{s}\": no such variable", .{full});
         }
@@ -310,7 +310,7 @@ fn cmdVariable(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // the full name.
         const name = try it.qualify(given);
         const target = try it.globalVar(name);
-        if (i + 1 == argv.len and target.v == .undef) try it.declared.put(it.alloc(), name, {});
+        if (i + 1 == argv.len and target.v == .undef) try it.declared.put(it.alloc(), target, {});
         if (i + 1 < argv.len) {
             if (target.v == .arr) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is array", .{name});
             if (target.v == .traced) {

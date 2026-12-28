@@ -1270,7 +1270,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
         x.varGone(e.name);
         // The mark of `variable` goes too: a new namespace of the same
         // name does not have the variable (ztcl#2644).
-        _ = it.declared.swapRemove(e.name);
+        _ = it.declared.swapRemove(e.cell);
         it.removeGlobalAt(i);
     }
     if (x.valid) _ = interp.removeTidy(&x.vars, &x.vars_removed, space);
@@ -1612,7 +1612,7 @@ fn clearVars(it: *Interp, space: []const u8, values: bool) void {
                 continue;
             }
             // The mark of `variable` goes too (ztcl#2644).
-            _ = it.declared.swapRemove(e.name);
+            _ = it.declared.swapRemove(e.cell);
             if (values) {
                 x.spaceVarsGone(e.name);
                 continue;

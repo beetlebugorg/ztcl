@@ -410,8 +410,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
 
     var declared: @TypeOf(it.declared) = .empty;
     try declared.ensureTotalCapacity(a, it.declared.count());
-    for (it.declared.keys()) |k| declared.putAssumeCapacity(k, {});
-    for (declared.keys()) |*k| try c.text(k);
+    for (it.declared.keys()) |k| declared.putAssumeCapacity(try c.cell(k), {});
 
     var import_from: @TypeOf(it.import_from) = .empty;
     try import_from.ensureTotalCapacity(a, it.import_from.count());
