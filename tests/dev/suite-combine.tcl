@@ -186,6 +186,36 @@ check runs-version [metas linux abcdef01 1.0 win abcdef01 1.1] \
 check runs-name [metas =linux abcdef01 1.0] "suite pages: the folder =linux has a run of linux"
 check runs-key [metas linux {} 1.0] "suite pages: linux/meta has no commit"
 check runs-none [metas] "suite pages: no folder of a platform in DIR"
+# A short commit first agrees with two long ones that differ after it,
+# so each one is checked against the longest so far.
+set c1 abcdef01[string repeat 1 32]
+set c2 abcdef01[string repeat 2 32]
+check runs-mixed [metas linux abcdef01 1.0 mac $c1 1.0 win $c2 1.0] \
+    "suite pages: the runs are of different commits: mac $c1, win $c2"
+check runs-mixed-long-first [metas linux $c1 1.0 mac abcdef01 1.0 win $c2 1.0] \
+    "suite pages: the runs are of different commits: linux $c1, win $c2"
+check runs-short-and-long [metas linux abcdef01 1.0 mac $c1 1.0 win abcdef0111 1.0] {linux mac win}
+
+# A run whose list of test files is empty gives no green page.
+proc emptyRun {} {
+    set dir [file join $::top zig-out suite-combine-empty]
+    file delete -force $dir
+    file mkdir [file join $dir linux]
+    set f [open [file join $dir linux meta] w]
+    fconfigure $f -translation lf
+    puts $f "date\t2026-12-22\ncommit\tabcdef01\noptimize\tDebug\nplatform\tlinux\nversion\t1.0"
+    close $f
+    foreach n {files.tsv tests.tsv files-jit.tsv tests-jit.tsv} {close [open [file join $dir linux $n] w]}
+    try {
+        dev::pages::combineRuns $dir [file join $dir out]
+        return combined
+    } on error msg {
+        return $msg
+    } finally {
+        file delete -force $dir
+    }
+}
+check runs-empty [emptyRun] "suite pages: the run of linux has no test file in files.tsv"
 check commit-short [dev::pages::sameCommit b736e655 b736e6556c1d2e3f] 1
 check commit-other [dev::pages::sameCommit b736e655 b736e654] 0
 check commit-too-short [dev::pages::sameCommit b736 b736e655] 0

@@ -24,13 +24,32 @@ if {![info exists tt_verbose]} { set tt_verbose 0 }
 # constraint. The detail of a failure is the start of the result.
 # When the result or the code differs, it is `code G/W: got | want:
 # result`, with G the code of the body and W the expected codes.
+# A character above ASCII in the name or the detail is written as
+# \uXXXX: the runs of Linux and macOS have LANG=C, so the encoding of
+# stdout is iso8859-1, and Tcl 9.1 stops a line at the first character
+# outside it (icu-normalize-nfc-2 of icu.test, ztcl#2610).
 if {![info exists tt_record]} { set tt_record 0 }
+proc tt_ascii {s} {
+    if {[string is ascii $s]} { return $s }
+    set out ""
+    foreach c [split $s ""] {
+        scan $c %c n
+        if {$n < 0x80} {
+            append out $c
+        } elseif {$n <= 0xFFFF} {
+            append out [format \\u%04X $n]
+        } else {
+            append out [format \\U%08X $n]
+        }
+    }
+    return $out
+}
 proc tt_note {kind {why {}} {name {}} {detail {}}} {
     global tt_pass tt_fail tt_skip tt_why tt_record
     if {$tt_record} {
         if {$kind eq "skip"} { set detail $why }
         set detail [string range [string map {\t { } \n { } \r { }} $detail] 0 299]
-        catch {tt_puts stdout "tt\t$kind\t$name\t$detail"}
+        catch {tt_puts stdout [tt_ascii "tt\t$kind\t$name\t$detail"]}
     }
     switch -- $kind {
         pass { incr tt_pass }
