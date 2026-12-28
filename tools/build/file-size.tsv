@@ -8,7 +8,8 @@
 src/audio/cmd.zig	2226
 src/avr/enc_golden.zig	2607
 src/cext/chan.zig	2060
-src/chan.zig	3486
+src/chan.zig	3497
+src/child.zig	2058
 src/cli/main.zig	2596
 src/cmds.zig	2730
 src/heap.zig	2136
