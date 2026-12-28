@@ -544,6 +544,9 @@ const Compiler = struct {
     arm_drop: bool = false,
     /// The result of the command that compiles now is dropped.
     dropped: bool = false,
+    /// The scripts of `textScript`: until the end of the compile nothing else
+    /// that the collector reads has them.
+    texts: std.ArrayList(*interp.Script) = .empty,
     /// The lines of the body with a probe, and the line in the body of
     /// line 1 of the script that compiles now. `bases` has that line for
     /// each nested script that an inline form compiles.
@@ -1599,11 +1602,13 @@ const Compiler = struct {
     fn textScript(c: *Compiler, text: []const u8) Error!?*interp.Script {
         const it = c.it;
         const r, const code, const line = .{ it.result, it.err.code, it.err.line };
-        return it.compile(text) catch |e| {
+        const s = it.compile(text) catch |e| {
             if (e == error.OutOfMemory) return e;
             it.result, it.err.code, it.err.line = .{ r, code, line };
             return null;
         };
+        try c.texts.append(c.keep, s);
+        return s;
     }
 
     /// A `switch` that the compiler does not compile, such as one with

@@ -648,3 +648,15 @@ test "scrubCall leaves no old word directly below the caller (#2624)" {
     }
     try std.testing.expectEqual(@as(usize, 0), left);
 }
+
+test "a switch keeps the scripts of its arms while it compiles" {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    it.setGcStress(1);
+    const r = try it.eval(
+        \\proc h {o i} {switch $o {a {return x} write {if {$i} {return 1}; return 2} default {return {}}}}
+        \\list [h write 0] [h write 1] [h a 0]
+    );
+    try testing.expectEqualStrings("2 1 x", try it.str(r));
+}
