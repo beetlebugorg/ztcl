@@ -233,3 +233,11 @@ test {gets waits for the rest of a character that is cut, and calls it no error}
     }
     set out
 } {-1 1 2 1 -1 1 2 1 -1 1 2 1} -allow channels
+test {the header of gzip has its own flags (io-29)} {
+    set out {}
+    foreach h {{} {crc 1} {type text} {type text crc 1 filename a time 7}} {
+        set z [zlib gzip a -header $h]; zlib gunzip $z -headerVar v
+        set s [zlib stream gunzip]; $s put $z; $s get; lappend out [lsort -stride 2 $v] [lsort -stride 2 [$s header]]; $s close
+    }
+    set out
+} {{crc 0 os 0 size 1 type binary} {crc 0 os 0 type binary} {crc 1 os 0 size 1 type binary} {crc 1 os 0 type binary} {crc 0 os 0 size 1 type text} {crc 0 os 0 type text} {crc 1 filename a os 0 size 1 time 7 type text} {crc 1 filename a os 0 time 7 type text}} -allow channels

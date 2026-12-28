@@ -626,7 +626,7 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
     }
     // As in Tcl, a stream has its header from the first decode on.
     if (stream_now) |s| if (s.head_value.isEmpty()) {
-        s.head_value = try headOf(it, data, name, comment, 0, null);
+        s.head_value = try headOf(it, data, name, comment, null);
     };
     const r = try unpack(it, data[p..], null, more);
     if (more) |m| if (m.set) return .{ .bytes = m.part, .head = Value.empty };
@@ -642,23 +642,23 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
     const size = r.bytes.len + if (stream_now) |s| s.gone else 0;
     if (std.mem.readInt(u32, data[end + 4 ..][0..4], .little) != @as(u32, @truncate(size))) return it.failCode(data_code, "incorrect length check", .{});
     used_now = end + 8;
-    return .{ .bytes = r.bytes, .head = try headOf(it, data, name, comment, crc, size) };
+    return .{ .bytes = r.bytes, .head = try headOf(it, data, name, comment, if (more != null) null else size) };
 }
 
-/// The dict of a gzip header. `data` is the input, which a stream frees
+/// The dict of a gzip header, as Tcl gives it: `crc` is 1 when the header
+/// has a sum of its own, and a time of 0 is left out. `data` is the input, which a stream frees
 /// before the script is done with the dict, so the texts are copies.
-fn headOf(it: *Interp, data: []const u8, name: ?[]const u8, comment: ?[]const u8, crc: u32, size: ?usize) Error!Value {
+fn headOf(it: *Interp, data: []const u8, name: ?[]const u8, comment: ?[]const u8, size: ?usize) Error!Value {
     const a = it.alloc();
     var items: std.ArrayList(Value) = .empty;
-    try items.appendSlice(a, &.{ .{ .str = "crc" }, .{ .int = crc } });
+    try items.appendSlice(a, &.{ .{ .str = "crc" }, .{ .int = @intFromBool(data[3] & 2 != 0) } });
     if (comment) |c| try items.appendSlice(a, &.{ .{ .str = "comment" }, try value.newBytes(a, try a.dupe(u8, c)) });
     if (name) |n| try items.appendSlice(a, &.{ .{ .str = "filename" }, try value.newBytes(a, try a.dupe(u8, n)) });
     try items.appendSlice(a, &.{ .{ .str = "os" }, .{ .int = data[9] } });
     if (size) |n| try items.appendSlice(a, &.{ .{ .str = "size" }, .{ .int = @intCast(n) } });
-    try items.appendSlice(a, &.{
-        .{ .str = "time" }, .{ .int = std.mem.readInt(u32, data[4..8], .little) },
-        .{ .str = "type" }, .{ .str = "binary" },
-    });
+    const time = std.mem.readInt(u32, data[4..8], .little);
+    if (time != 0) try items.appendSlice(a, &.{ .{ .str = "time" }, .{ .int = time } });
+    try items.appendSlice(a, &.{ .{ .str = "type" }, .{ .str = if (data[3] & 1 != 0) "text" else "binary" } });
     return value.newList(a, items.items);
 }
 
@@ -1669,7 +1669,7 @@ test "zlib: a decompress stream drops what it gave (#2660)" {
 }
 
 test "zlib: the header, the checksum, and eof of a stream that has more to give (#2660)" {
-    // The same as tclsh 8.6.14, but for `comment` and for `crc` and `size` at the end.
+    // The same as tclsh 8.6.14, but for `comment`. The header has no `size`.
     const got = try evalOk(
         \\set data {}
         \\for {set i 0} {$i < 200000} {incr i} { append data [expr {$i * 7919 % 100003}] }
@@ -1677,8 +1677,8 @@ test "zlib: the header, the checksum, and eof of a stream that has more to give 
         \\$s put [zlib gzip $data -header {filename a.txt comment hi time 1000000000}]
         \\set r [list [string length [$s get 10]] [expr {[$s checksum] == [zlib crc32 [string range $data 0 9]]}] [$s eof] [$s header]]
         \\set rest [expr {[string length $data] - 10}]
-        \\lappend r [expr {[string length [$s get $rest]] == $rest}] [expr {[$s checksum] == [zlib crc32 $data]}] [$s eof] [expr {[dict get [$s header] size] - $rest}] [string length [$s get]]
+        \\lappend r [expr {[string length [$s get $rest]] == $rest}] [expr {[$s checksum] == [zlib crc32 $data]}] [$s eof] [dict exists [$s header] size] [string length [$s get]]
     );
     defer std.testing.allocator.free(got);
-    try std.testing.expectEqualStrings("10 1 0 {crc 0 comment hi filename a.txt os 0 time 1000000000 type binary} 1 1 1 10 0", got);
+    try std.testing.expectEqualStrings("10 1 0 {crc 0 comment hi filename a.txt os 0 time 1000000000 type binary} 1 1 1 0 0", got);
 }
