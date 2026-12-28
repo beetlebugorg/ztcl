@@ -24,8 +24,12 @@ fn fail(msg: []const u8, ra: ?usize) noreturn {
     say("panic: {s} at {x}", .{ msg, ra orelse 0 });
     hold();
 }
-/// Leaves the text on the screen until the watchdog.
+/// Leaves the text on the screen until the watchdog. With no screen, the time
+/// until the usual system is back tells the result: a fault ends at once, a
+/// hang takes 15 seconds, a wrong pixel 70, and a chip that works 20 seconds
+/// and one more for each 50 microseconds of a picture.
 fn hold() noreturn {
+    if (screen == null) board.watchdog(100_000);
     while (true) asm volatile ("wfe");
 }
 
@@ -130,8 +134,38 @@ fn draw() noreturn {
         };
         sum += board.nowUs() - t0;
         if (n == 0) say("first picture of the chip after {d} us", .{sum});
+        if (n == 100) {
+            const bad = wrong(t, &fills);
+            say("{d} wrong pixels in the last picture", .{bad});
+            if (screen == null) {
+                const end = start + if (bad > 0) 70_000_000 else 20_000_000 + sum / 101 * 20_000;
+                while (board.nowUs() < end) board.watchdog(1_000_000);
+                hold();
+            }
+        }
         if (n == 100) say("200 boxes: {d} us a picture", .{sum / 101});
         // About 60 pictures a second.
         while (board.nowUs() < start + @as(u64, n) * 16_667) {}
     }
+}
+
+/// How many pixels of the picture are not as FILLS say.
+fn wrong(t: v3d7.Target, fills: []const v3d7.Fill) u32 {
+    var bad: u32 = 0;
+    for (0..t.height) |y| {
+        const p: [*]volatile u32 = @ptrFromInt(t.addr + y * t.stride);
+        for (0..t.width) |x| {
+            var want: [4]u8 = .{ 0x30, 0x20, 0x10, 0xff };
+            var i = fills.len;
+            while (i > 0) : (i -= 1) {
+                const f = &fills[i - 1];
+                if (x < f.x0 or x >= f.x1 or y < f.y0 or y >= f.y1) continue;
+                want = .{ f.rgba[2], f.rgba[1], f.rgba[0], 255 };
+                break;
+            }
+            if (p[x] != @as(u32, @bitCast(want))) bad += 1;
+        }
+        if (y % 50 == 0) board.watchdog(15_000_000);
+    }
+    return bad;
 }
