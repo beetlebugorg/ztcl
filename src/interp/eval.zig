@@ -173,6 +173,12 @@ pub fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
     if (own) it.cmd_base = it.cmd_saved +| (it.compute_limit + it.lim_hold);
     defer if (own) {
         it.cmd_saved = it.cmd_base -| (it.compute_limit + it.lim_hold);
+        // A cancel that a child gave is one of this script, and not of
+        // the next one. `child.leave` does this for a child.
+        if (it.parent == null) {
+            it.cancel_unwinding = false;
+            @import("limits.zig").dropCancel(it);
+        }
     };
     // The limits of an embedder on the interpreter itself (libztcl).
     const self_lim = own and !it.self_limited and @import("../interplimit.zig").enterSelf(it);
@@ -372,6 +378,7 @@ pub fn evalScriptAs(it: *Interp, s: *Script, drop: bool) Error!Value {
     defer if (host) {
         it.heap.scopes = 0;
         it.cancel_unwinding = false;
+        @import("limits.zig").dropCancel(it);
     };
     try it.checkNative();
     const counted = infoframe.countsLevel(it, s);

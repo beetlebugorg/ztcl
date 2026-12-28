@@ -707,6 +707,7 @@ pub fn stopWorker(w: *Worker, bits: u32) void {
     _ = w.flags.fetchOr(bits, .acq_rel);
     if (w.it) |x| {
         @atomicStore(usize, &x.mem_limit, 0, .release);
+        x.pokeRunning();
     }
     w.lock.unlock();
     w.ev.signal();
@@ -722,6 +723,23 @@ pub fn limitOf(root: *const Interp) usize {
     const w = root.worker orelse return root.mem_limit;
     if (w.is_main) return root.mem_limit;
     return w.mem_limit;
+}
+
+/// Takes the lock under which a stop writes `mem_limit` of `it`. True
+/// when a stop holds the zero there.
+pub fn lockLimit(it: *Interp) bool {
+    const w = it.worker orelse return false;
+    w.lock.lock();
+    return !w.is_main and w.it == it and w.flags.load(.acquire) != 0;
+}
+
+pub fn unlockLimit(it: *Interp) void {
+    if (it.worker) |w| w.lock.unlock();
+}
+
+/// True when a cancel or a stop of `w` waits for a safe point.
+pub fn stopPending(w: *Worker) bool {
+    return !w.is_main and w.flags.load(.acquire) != 0;
 }
 
 pub fn overLimit(it: *const Interp) bool {
@@ -752,6 +770,18 @@ pub fn checkFlags(it: *Interp, w: *Worker) Error!void {
     // `stopWorker` sets the flags and stores zero in `mem_limit` under
     // the worker lock. So after this lock no zero store is pending.
     w.lock.lock();
+    // An unwind in a child is one of each interpreter above it too: the
+    // flags and the zero stay for the root, which takes them.
+    const pending = w.flags.load(.acquire);
+    if (it.parent != null and !w.is_main and pending & (Flag.stop | Flag.unwind) != 0) {
+        w.lock.unlock();
+        @import("meter.zig").sync(it);
+        it.compute_limit = 0;
+        it.limit_failed = true;
+        it.meter_mark = 0;
+        if (pending & Flag.stop != 0) return it.failCode("TCL CANCEL UNWIND", "the thread was stopped", .{});
+        return it.failCode("TCL CANCEL IUNWIND", "eval unwound", .{});
+    }
     if (!w.is_main) {
         if (w.it) |x| @atomicStore(usize, &x.mem_limit, w.mem_limit, .release);
     }

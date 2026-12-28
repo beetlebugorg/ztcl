@@ -1006,18 +1006,10 @@ pub fn waitLimit(it: *const Interp) i64 {
     return least;
 }
 
-/// The error of a cancel of `it`, or of an interpreter above it. The one
-/// above keeps its cancel, and ends when the child has ended.
+/// The error of a cancel of `it`. A cancel of an interpreter above it is
+/// one of `it` too (`Interp.cancelEval`).
 pub fn waitCancel(it: *Interp) Error!void {
     try it.cancelPoint();
-    var up = it.parent;
-    while (up) |p| : (up = p.parent) {
-        const bits = p.cancel_flags.load(.acquire);
-        if (bits == 0) continue;
-        if (bits & Interp.cancel_bits.unwind == 0) return it.failCode("TCL CANCEL ICANCEL {eval canceled}", "eval canceled", .{});
-        it.cancel_unwinding = true;
-        return it.failCode("TCL CANCEL IUNWIND {eval unwound}", "eval unwound", .{});
-    }
 }
 
 /// A sleep under `Interp.wait_limit`: it ends at the limit or a cancel.

@@ -180,6 +180,131 @@ test "interp cancel and the uncatchable unwind" {
     try std.testing.expectEqual(@as(usize, tcl.Interp.cancel_max), (try it.str(it.result)).len);
 }
 
+test "a cancel reaches a script that runs in a child of a child" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const Ev = struct {
+        fn is(x: *tcl.Interp, want: []const u8, script: []const u8) !void {
+            try std.testing.expectEqualStrings(want, try x.str(try x.eval(script)));
+        }
+    };
+    _ = try it.eval("proc fresh {what} {catch {interp delete s}; interp create s; interp create {s t}; interp alias {s t} A {} {*}$what}");
+    // Tcl 9.1 gives the same for the cancel and the delete of an idle parent.
+    try Ev.is(&it, "1 {eval canceled}", "fresh {interp cancel s}; list [catch {interp eval {s t} {A; set z 1}} m] $m");
+    try Ev.is(&it, "1 {attempt to call eval in deleted interpreter} 0", "fresh {interp delete s}; list [catch {interp eval {s t} {A; set z 1}} m] $m [interp exists s]");
+    // An unwind goes through each `catch` of both, and nothing stays for
+    // the next script of one of them.
+    try Ev.is(&it, "1 {eval unwound}", "fresh {interp cancel -unwind s}; list [catch {interp eval s {catch {interp eval t {catch {A; set z 1}; set z 2}}}} m] $m");
+    try Ev.is(&it, "1 1 3", "list [interp eval s {catch {error x}}] [interp eval {s t} {catch {error x}}] [interp eval s {interp eval t {set z 3}}]");
+    // A cancel of the child stops only the child.
+    try Ev.is(&it, "0 {1 {eval canceled} 5}", "fresh {interp cancel {s t}}; list [catch {interp eval s {list [catch {interp eval t {A; set z 1}} m] $m [set u 5]}} m] $m");
+    // The cancel of an idle parent waits for the parent.
+    try Ev.is(&it, "0 1 1 {eval canceled}", "fresh list; interp cancel s; list [catch {interp eval {s t} {set z 1}} m] $m [catch {interp eval s {set z 2}} m] $m");
+    // The memory limit comes back after a cancel.
+    try Ev.is(&it, "300000", "fresh {interp cancel s}; catch {interp eval s {interp eval t {A; set z 1}}}; interp eval s {interp eval t {string length [string repeat x 300000]}}");
+    // From another thread, as a host stops a script that runs too long.
+    const L = struct {
+        fn run(x: *tcl.Interp) void {
+            const t0 = tcl.thread.nowNs();
+            while (tcl.thread.nowNs() - t0 < 100 * std.time.ns_per_ms) std.Thread.yield() catch {};
+            x.cancelEval(true, "too long") catch {};
+        }
+    };
+    _ = try it.eval("fresh list");
+    const th = try std.Thread.spawn(.{}, L.run, .{&it});
+    const r = it.eval("interp eval s {interp eval t {while 1 {catch {incr i}}}}");
+    th.join();
+    try std.testing.expectError(error.TclError, r);
+    try std.testing.expectEqualStrings("too long", try it.str(it.result));
+    try Ev.is(&it, "1 1", "list [catch {error x}] [interp eval {s t} {catch {error x}}]");
+}
+
+test "a child that starts below a deleted interpreter runs, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try std.testing.expectEqualStrings("gone one two", try it.str(try it.eval(
+        \\proc hit {} {interp delete a; lappend ::L gone}
+        \\interp create a; interp create {a b}; interp create {a b c}
+        \\interp alias {a b} hit {} hit; interp alias {a b c} say {} lappend L
+        \\catch {interp eval a {interp eval b {hit; interp eval c {say one; say two}}}}; set L
+    )));
+}
+
+test "interpreters that a script deletes while they run are freed, the lower one first" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval(
+        \\proc round {run goes} {
+        \\    interp create a; interp create {a b}; interp create {a b c}
+        \\    foreach p {a {a b} {a b c}} {interp alias $p hit {} hit $goes; interp eval $p {set d [string repeat x 20000]}}
+        \\    catch $run m
+        \\    catch {interp delete a}
+        \\    set m
+        \\}
+        \\proc hit {goes} {foreach g $goes {interp delete $g}}
+    );
+    const runs = [_][]const u8{
+        "interp eval a {interp eval b {interp eval c {hit; set z 1}}}",
+        "interp eval {a b c} {hit; set z 1}",
+        "interp eval {a b} {interp eval c {hit; set z 1}}",
+        "interp eval a {interp eval {b c} {hit; set z 1}}",
+        "interp eval a {interp eval b {hit; set z 1}}",
+        "interp eval {a b} {hit; set z 1}",
+    };
+    const goes = [_][]const u8{ "a", "{a b}", "{a b c}", "{a b} a", "{a b c} a", "{a b c} {a b}", "{a b c} {a b} a" };
+    var most: usize = 0;
+    for (0..12) |n| {
+        for (runs) |r| for (goes) |g| {
+            var buf: [200]u8 = undefined;
+            _ = try it.eval(try std.fmt.bufPrint(&buf, "round {{{s}}} {{{s}}}", .{ r, g }));
+            try std.testing.expectEqual(0, it.kids.items.len);
+            try std.testing.expectEqual(0, it.leaving);
+        };
+        it.collect();
+        if (n < 4) most = @max(most, it.memUsed()) else try std.testing.expect(it.memUsed() <= most + 100_000);
+    }
+}
+
+test "cancels from another thread while children start, end, and go" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const S = struct {
+        fn run(x: *tcl.Interp, stop: *std.atomic.Value(bool), n: *std.atomic.Value(u32)) void {
+            while (!stop.load(.acquire)) {
+                x.cancelEval(n.load(.monotonic) % 2 == 0, null) catch {};
+                _ = n.fetchAdd(1, .monotonic);
+                // Some rounds end, and others stop at each place.
+                const t0 = tcl.thread.nowNs();
+                while (tcl.thread.nowNs() - t0 < @as(u64, n.load(.monotonic) % 97) * 200 * std.time.ns_per_us) std.atomic.spinLoopHint();
+            }
+        }
+    };
+    var stop: std.atomic.Value(bool) = .init(false);
+    var n: std.atomic.Value(u32) = .init(0);
+    const th = try std.Thread.spawn(.{}, S.run, .{ &it, &stop, &n });
+    var ended: u32 = 0;
+    var stopped: u32 = 0;
+    for (0..2000) |_| {
+        if (it.eval("catch {interp delete s}; interp create s; interp create {s t}; interp alias {s t} up {} interp eval s; interp eval s {interp eval t {set i 0; up {interp eval t {incr i}}; while {$i < 50} {incr i}}}")) |_| {
+            ended += 1;
+        } else |_| stopped += 1;
+    }
+    stop.store(true, .release);
+    th.join();
+    try std.testing.expect(ended > 0 and stopped > 0);
+    // One cancel can wait for this script.
+    _ = it.eval("set k 1") catch {};
+    try std.testing.expectEqualStrings("1 7", try it.str(try it.eval("catch {interp delete s}; interp create s; list [interp eval s {catch {error x}}] [interp eval s {set z 7}]")));
+}
+
 test "a child has no more capabilities than its parent" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

@@ -523,25 +523,162 @@ pub fn memUsed(it: *const Interp) usize {
 /// with `TCL CANCEL IUNWIND`, which `catch` does not stop. `text` replaces
 /// the message. A script that waits in the event loop of a thread
 /// wakes.
+///
+/// The interpreters below `it` that run now get the same cancel, as in
+/// Tcl (Tcl_CancelEval, TclSetChildCancelFlags): else a script goes on
+/// in a child after the cancel of its parent.
 pub fn cancelEval(it: *Interp, unwind: bool, text: ?[]const u8) Allocator.Error!void {
-    while (!it.cancel_lock.tryLock()) {}
-    if (text) |t| {
-        const n = @min(t.len, cancel_max);
-        @memcpy(it.cancel_buf[0..n], t[0..n]);
-        it.cancel_len = @intCast(n);
-    } else it.cancel_len = null;
+    const bits = cancel_bits.cancel | (if (unwind) cancel_bits.unwind else 0);
+    const root = rootOf(it);
+    {
+        spin(&root.run_lock);
+        defer root.run_lock.unlock();
+        raise(it, bits, text);
+        var next = root.running;
+        while (next) |x| : (next = x.run_next) {
+            if (x != it and isBelow(x, it)) raise(x, bits | cancel_bits.inherited, text);
+        }
+    }
+    if (comptime thread_mod.supported) {
+        if (root.worker) |w| thread_mod.wakeWorker(w);
+    }
+}
+
+/// Cancels only the script of `it` itself with an unwind, on the thread
+/// of `it`. A deleted interpreter stops so: the script of a child of it
+/// goes on until the child is deleted too, as in Tcl.
+pub fn cancelSelf(it: *Interp, text: []const u8) void {
+    raise(it, cancel_bits.cancel | cancel_bits.unwind, text);
+}
+
+/// Sends each interpreter of the tree of `root` that runs a call to its
+/// next safe point, from any thread. `thread.stopWorker` calls it: the
+/// zero in `mem_limit` of the root reaches no script of a child.
+pub fn pokeRunning(root: *Interp) void {
+    spin(&root.run_lock);
+    defer root.run_lock.unlock();
+    var next = root.running;
+    while (next) |x| : (next = x.run_next) if (x != root) raise(x, cancel_bits.poke, null);
+}
+
+/// Puts `to` in the list of its root before it runs a call. A cancel of
+/// an interpreter above it that came before is its cancel too. False
+/// when `to` is in the list already.
+pub fn startRun(to: *Interp) bool {
+    if (to.run_listed) return false;
+    const root = rootOf(to);
+    spin(&root.run_lock);
+    defer root.run_lock.unlock();
+    to.run_listed = true;
+    to.run_next = root.running;
+    root.running = to;
+    var up = to.parent;
+    while (up) |p| : (up = p.parent) {
+        // The cancel of an idle interpreter waits for its own next script.
+        if (p.active == 0 and p.parent != null) continue;
+        // The end of a deleted one is only its own (`cancelSelf`).
+        if (p.doomed) continue;
+        const bits = p.cancel_flags.load(.acquire) & (cancel_bits.cancel | cancel_bits.unwind);
+        if (bits == 0) continue;
+        var buf: [cancel_max]u8 = undefined;
+        spin(&p.cancel_lock);
+        const len = p.cancel_len;
+        if (len) |n| @memcpy(buf[0..n], p.cancel_buf[0..n]);
+        p.cancel_lock.unlock();
+        raise(to, bits | cancel_bits.inherited, if (len) |n| buf[0..n] else null);
+        break;
+    }
+    if (comptime thread_mod.supported) {
+        if (to != root) if (root.worker) |w| if (thread_mod.stopPending(w)) raise(to, cancel_bits.poke, null);
+    }
+    return true;
+}
+
+/// Takes `to` out of the list after its call. A cancel that came from
+/// above, or that a child gave already, ends with the call.
+pub fn endRun(to: *Interp) void {
+    const root = rootOf(to);
+    {
+        spin(&root.run_lock);
+        defer root.run_lock.unlock();
+        var at = &root.running;
+        while (at.*) |x| : (at = &x.run_next) if (x == to) {
+            at.* = to.run_next;
+            break;
+        };
+        to.run_next = null;
+        to.run_listed = false;
+    }
+    // A root runs further below this call.
+    if (to.parent == null or to.active != 0) return;
+    to.cancel_unwinding = false;
+    dropCancel(to);
+}
+
+/// Drops a cancel that is no cancel of the next script of `it`.
+pub fn dropCancel(it: *Interp) void {
+    const b = cancel_bits;
+    if (it.cancel_flags.load(.acquire) & (b.poke | b.inherited | b.passed) == 0) return;
+    var buf: [cancel_max]u8 = undefined;
+    _ = it.takeCancel(&buf);
+}
+
+/// The memory limit of `it` with no regard to a cancel or a stop, which
+/// hold `mem_limit` at zero until the next check point.
+pub fn realMemLimit(it: *Interp) usize {
+    spin(&it.cancel_lock);
+    defer it.cancel_lock.unlock();
+    if (it.cancel_flags.load(.acquire) != 0) return it.cancel_mem;
+    if (comptime thread_mod.supported) return thread_mod.limitOf(it);
+    return it.mem_limit;
+}
+
+/// Sets the memory limit of `it`. A pending cancel or stop stays.
+///
+/// The order of the locks is: the one of the worker, `run_lock`, and
+/// `cancel_lock`. `thread.stopWorker` takes all three.
+pub fn setMemLimit(it: *Interp, bytes: usize) void {
+    const held = if (comptime thread_mod.supported) thread_mod.lockLimit(it) else false;
+    defer if (comptime thread_mod.supported) thread_mod.unlockLimit(it);
+    spin(&it.cancel_lock);
+    defer it.cancel_lock.unlock();
+    const at = if (it.cancel_flags.load(.acquire) != 0) &it.cancel_mem else &it.mem_limit;
+    @atomicStore(usize, at, if (held and at == &it.mem_limit) 0 else bytes, .release);
+}
+
+/// Sets the bits of a cancel in `it`, from any thread.
+fn raise(it: *Interp, bits: u32, text: ?[]const u8) void {
+    spin(&it.cancel_lock);
+    defer it.cancel_lock.unlock();
+    if (bits & cancel_bits.cancel != 0) {
+        if (text) |t| {
+            const n = @min(t.len, cancel_max);
+            @memcpy(it.cancel_buf[0..n], t[0..n]);
+            it.cancel_len = @intCast(n);
+        } else it.cancel_len = null;
+    }
     // `cancel_mem` gets its value before the flags, so a reader that
     // sees the flags in `fits` sees the limit.
     const first = it.cancel_flags.load(.acquire) == 0;
     if (first) @atomicStore(usize, &it.cancel_mem, @atomicLoad(usize, &it.mem_limit, .acquire), .release);
-    _ = it.cancel_flags.fetchOr(cancel_bits.cancel | (if (unwind) cancel_bits.unwind else 0), .acq_rel);
+    _ = it.cancel_flags.fetchOr(bits, .acq_rel);
     if (first) @atomicStore(usize, &it.mem_limit, 0, .release);
-    it.cancel_lock.unlock();
-    if (comptime thread_mod.supported) {
-        var root = it;
-        while (root.parent) |p| root = p;
-        if (root.worker) |w| thread_mod.wakeWorker(w);
-    }
+}
+
+fn spin(m: *std.atomic.Mutex) void {
+    while (!m.tryLock()) std.atomic.spinLoopHint();
+}
+
+fn rootOf(it: *Interp) *Interp {
+    var root = it;
+    while (root.parent) |p| root = p;
+    return root;
+}
+
+fn isBelow(x: *const Interp, top: *const Interp) bool {
+    var up = x.parent;
+    while (up) |p| : (up = p.parent) if (p == top) return true;
+    return false;
 }
 
 /// Takes a pending cancel, and gives back `mem_limit`. Gives the bits.
@@ -561,7 +698,15 @@ pub fn takeCancel(it: *Interp, buf: *[cancel_max]u8) struct { bits: u32, text: ?
 pub fn cancelPoint(it: *Interp) Error!void {
     var buf: [cancel_max]u8 = undefined;
     const c = it.takeCancel(&buf);
-    if (c.bits == 0) return;
+    if (c.bits & cancel_bits.cancel == 0) return;
+    // Each interpreter above with this cancel gives its error too, or ends
+    // with the one that comes from here.
+    if (c.bits & cancel_bits.inherited != 0) {
+        var up = it.parent;
+        while (up) |p| : (up = p.parent) {
+            if (p.cancel_flags.load(.acquire) != 0) _ = p.cancel_flags.fetchOr(cancel_bits.passed, .acq_rel);
+        }
+    }
     const unwind = c.bits & cancel_bits.unwind != 0;
     const msg: []const u8 = c.text orelse if (unwind) "eval unwound" else "eval canceled";
     if (unwind) it.cancel_unwinding = true;
@@ -585,7 +730,10 @@ pub fn cancelPoint(it: *Interp) Error!void {
 pub fn uncatchable(it: *Interp) bool {
     // A count above 0 has units again: a failed limit is over.
     if (it.compute_limit > 0) it.limit_failed = false;
-    return it.limit_failed or it.overLimit() or it.cancel_unwinding;
+    if (it.limit_failed or it.overLimit() or it.cancel_unwinding) return true;
+    // The unwind of a child goes through each `catch` of `it` too.
+    const both = cancel_bits.unwind | cancel_bits.passed;
+    return it.cancel_flags.load(.acquire) & both == both;
 }
 
 /// True when the error at the top of an eval of the embedder is the end of

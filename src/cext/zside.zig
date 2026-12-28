@@ -290,7 +290,7 @@ pub fn command(it: *Interp, qualified: []const u8, f: interp_mod.NativeFn, ctx: 
 /// Each eval in a deleted interp fails. A cancel ends one eval only, so
 /// each eval sets it again.
 fn refuseDeleted(it: *Interp) void {
-    if (it.doomed) it.cancelEval(true, Interp.deleted_text) catch {};
+    if (it.doomed) it.cancelSelf(Interp.deleted_text);
 }
 
 /// Runs a script in the current frame, or at the global level with
@@ -371,7 +371,7 @@ pub fn delete(it: *Interp, name: []const u8, out: *Arg) i32 {
         var msg: [Interp.cancel_max]u8 = undefined;
         break :blk it.takeCancel(&msg).bits != 0;
     } else false;
-    defer if (stops) it.cancelEval(true, Interp.deleted_text) catch {};
+    defer if (stops) it.cancelSelf(Interp.deleted_text);
     var buf: std.ArrayList(u8) = .empty;
     buf.appendSlice(it.alloc(), "rename ") catch |e| return codeOf(it, e, out);
     value.appendElement(it.alloc(), &buf, name, false) catch |e| return codeOf(it, e, out);

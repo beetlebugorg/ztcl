@@ -911,6 +911,14 @@ pub const Interp = struct {
     /// An unwind of `interp cancel -unwind` runs: `catch` and `try` do
     /// not stop it. The end of the outer script of the interp clears it.
     cancel_unwinding: bool = false,
+    /// In the root interpreter: the interpreters of its tree that run a
+    /// call of another one (`child.enter`), the last one first, and the
+    /// lock of this list. A cancel from another thread reads the list, so
+    /// an interpreter leaves it before it can be freed.
+    run_lock: std.atomic.Mutex = .unlocked,
+    running: ?*Interp = null,
+    run_next: ?*Interp = null,
+    run_listed: bool = false,
     depth: u32 = 0,
     max_depth: u64 = 1000,
     /// The scripts that run now and that count as a level of the
@@ -1155,6 +1163,12 @@ pub const Interp = struct {
     active: u32 = 0,
     /// Deleted while it ran. The last call out of it frees it.
     doomed: bool = false,
+    /// `interp delete` took the interpreter out of the children of its
+    /// parent while it ran. The end of its last call frees it (`child.reap`).
+    cut: bool = false,
+    /// The children of this kind that are not free yet. They use this
+    /// interpreter, so it stays until they are gone.
+    leaving: u32 = 0,
     /// True from the start of `deinit`: nothing frees the interpreter
     /// again, such as the end of a call that an alias makes into it.
     ending: bool = false,
@@ -1284,6 +1298,12 @@ pub const Interp = struct {
     pub const cancel_bits = struct {
         pub const cancel: u32 = 1;
         pub const unwind: u32 = 2;
+        /// A stop of the thread: only the way to the next `safePoint`.
+        pub const poke: u32 = 4;
+        /// The cancel came from an interpreter above this one.
+        pub const inherited: u32 = 8;
+        /// A child gave the error of this cancel already.
+        pub const passed: u32 = 16;
     };
 
     // ---- Errors ----
@@ -1396,6 +1416,8 @@ pub const Interp = struct {
     pub const compact = limits_part.compact;
     pub const memUsed = limits_part.memUsed;
     pub const cancelEval = limits_part.cancelEval;
+    pub const cancelSelf = limits_part.cancelSelf;
+    pub const pokeRunning = limits_part.pokeRunning;
     pub const takeCancel = limits_part.takeCancel;
     pub const cancelPoint = limits_part.cancelPoint;
     pub const uncatchable = limits_part.uncatchable;
