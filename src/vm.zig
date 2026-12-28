@@ -884,7 +884,7 @@ const Compiler = struct {
                     c.depth -= 1;
                 },
             },
-            .raw => |x| try c.compileNode(x),
+            .raw => |x| try c.compileNode(x.a),
             .ternary => |*t| {
                 try c.compileNode(t[0]);
                 const other = try c.emit(.{ .op = .jump_false });
@@ -1306,7 +1306,7 @@ const Compiler = struct {
             .variable => |v| v.index == null and plain(v.name),
             .unary => |u| pureExpr(u.a),
             .binary => |b| pureExpr(b.a) and pureExpr(b.b),
-            .raw => |x| pureExpr(x),
+            .raw => |x| pureExpr(x.a),
             .ternary => |t| pureExpr(t[0]) and pureExpr(t[1]) and pureExpr(t[2]),
             .script, .parts, .func, .call => false,
         };
