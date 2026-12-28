@@ -1499,7 +1499,7 @@ pub const Front = struct {
                     },
                 };
             },
-            .raw => |x| return f.lower(x),
+            .raw => |x| return f.lower(x.a),
             .ternary => |t| {
                 const c = try f.lower(t[0]);
                 var x = try f.lower(t[1]);
