@@ -17,6 +17,8 @@ pub const cache = @import("cache.zig");
 pub const hdmi = @import("hdmi.zig");
 pub const usb = @import("usb.zig");
 pub const eth = @import("eth.zig");
+pub const lan = @import("lan.zig");
+pub const rng = @import("rng.zig");
 
 comptime {
     _ = boot;
