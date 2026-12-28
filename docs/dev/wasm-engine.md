@@ -10,6 +10,8 @@ ztcl is a WebAssembly host: `ztcl::wasm` decodes, validates, and runs wasm modul
 | `src/wasmrt/exec.zig` | The store, the instantiation, and the interpreter. |
 | `src/wasmrt/wasi.zig` | The WASI preview 1 imports, on the capabilities of ztcl. |
 | `src/wasmrt/cmd.zig` | The command `ztcl::wasm` (module `ztcl::wasm`, flag `-Dmod-wasmrt`). |
+| `src/wasmrt/component.zig` | The decoder of components, and the check of their types. |
+| `src/wasmrt/component_cmd.zig` | The part of `ztcl::wasm` for components: the links and the calls. |
 | `src/wasmrt/spec_runner.zig` | The runner of the spec tests: `zig build wasm-spec -- FILE.json...`. |
 | `tests/wasm/` | WASI programs in C, Zig, and Go, and `run.sh`, which builds them and compares the output of ztcl with wasmtime. |
 
@@ -108,7 +110,7 @@ WASI 0.2 and 0.3 (the component model) come after the JIT tier. The canonical AB
 | 4. WASI preview 1 | Done: programs of C (`zig cc`), Zig, and TinyGo run with the same output as wasmtime. Rust: no `wasm32-wasip1` target in the local toolchain. |
 | 5. C packages | Done: `ztcl::wasm package FILE ?prefix?` (`src/wasmrt/cext.zig`). The 12 test packages of `tests/cext` that `tools/cext/wasm-check.tcl` runs give the output of tclsh (`tools/cext/engine-check.tcl`). The SQLite package of the spike loads and runs: 20,000 inserts in one transaction took 2,397 ms with the interpreter. Next: `load FILE.wasm` in the `package` capability calls the same code. |
 | 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default, with guard pages and SIMD. |
-| 7. Component model, WASI 0.3 | Later. |
+| 7. Component model | Components with numbers: `ztcl::wasm component` ([wasm-component.md](wasm-component.md)). WASI 0.3 is later. |
 
 ## Spec tests
 

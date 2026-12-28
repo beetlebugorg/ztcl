@@ -75,6 +75,33 @@ A host function is enough for a program in Rust, Go, or JavaScript to drive a na
 
 [`ztcl::wasm::host`](wasm-host.md) gives a module a family of typed imports for a feature of ztcl, when the host grants it and has the capability of the feature. The family `vm` lets a module in Rust or Go start Linux guests of `ztcl::vm` and run programs in them.
 
+## Components
+
+A component is a module with typed functions. Its types include texts, lists, and records, and a [WIT file](https://component-model.bytecodealliance.org/design/wit.html) describes them. `ztcl::wasm component` decodes the bytes of a component, and `instantiate` and `call` run it.
+
+<!-- run: native -->
+```tcl
+package require ztcl::wasm
+# import log: func(x: s32), and export add: func(a: s32, b: s32) -> s32, which calls log with a.
+set bytes [binary decode hex 0061736d0d000100070801400101787a01000a080100036c6f67010008050101000000014f0061736d01000000010b0260017f0060027f7f017f0209010168036c6f670000030201010707010361646400010a0d010b0020001000200020016a0b0011046e616d650002016d01060100036c6f670210020101036c6f67000000000101681200070b01400201617a01627a007a060901000001010361646408060100000100010b0901000361646401010000300e636f6d706f6e656e742d6e616d65010600000100016c010600110100016d01060012010101690107010100036c6f67]
+set c [ztcl::wasm component $bytes]
+puts [ztcl::wasm exports $c]
+set i [ztcl::wasm instantiate $c -imports {log puts}]
+puts [ztcl::wasm call $i add 40 2]
+```
+
+```text
+add func {{a s32 b s32} s32}
+40
+42
+```
+
+A component reaches only the functions that `-imports` gives it. It gets no files, no clock, and no random numbers. ztcl refuses a component that imports WASI, and the error lists the names. In Rust, build for the target `wasm32-unknown-unknown`, because `wasm32-wasip2` adds these imports.
+
+`call` passes values of these types: `bool`, `s8` to `s64`, `u8` to `u64`, `f32`, `f64`, and `char`. A function with a value of another type is an error with the code `ZTCL WASM COMPONENT UNSUPPORTED`. ztcl does not read resources, streams, async functions, and components inside a component.
+
+An error in a call can stop the code in the middle of its work. The instance is then broken, and each later call of it is an error with the code `ZTCL WASM BROKEN`. Make a new instance of the component to go on.
+
 ## The JIT
 
 On x86-64 Linux and Windows, and on arm64 macOS and Linux, the engine compiles a module to machine code at its first call, and the calls run in that code. Elsewhere the interpreter runs. iOS forbids code made at run time, so a guest on iOS always runs in the interpreter; a native form of a module made at build time is the later answer there. The JIT gives the same results, traps, compute units, and NaN bits as the interpreter: the CI runs the spec tests in both, and a fuzzer compares the two on random modules. `ztcl::wasm jit 0` turns the JIT off for the interpreter, and `ztcl::wasm jit` gives 1 when it is on.
