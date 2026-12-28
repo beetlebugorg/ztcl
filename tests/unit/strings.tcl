@@ -267,3 +267,7 @@ test {regexp/2599 the compute limit stops the compile of large bounds} {regexp [
 test {regexp/2599 bounds of the empty text in each other} {regexp {(?:(?:(?:(?:(?:){255}){255}){255}){255}){255}a} a} 1 -limit 5000 -notclsh {tclsh refuses the pattern: too complex}
 test {regexp/2599 back references to empty groups in each other} {set p (); for {set i 1} {$i < 60} {incr i} {append p "(\\$i\\$i)"}; regexp $p a} 1 -limit 50000 -notclsh {tclsh refuses the pattern: out of memory}
 test {regexp -nocase/2599 a range of many characters} {list [regexp -nocase {[\u0100-\U10FFFF]} \u00ff] [regexp -nocase {[\u0100-\U10FFFF]} y] [regexp -nocase {[\u0100-\U10FFFF]} \u4e00] [regexp -nocase {[\x3e-\x81]+} "=>a\x7f\x81\x82"]} {1 0 1 1}
+test {a back reference to a group with no match never matches (re-17) 8.6} {list [regexp {(?:(a)|b)\1} b] [regexp {(?:(a)|b)\1} aa] [regexp {^(a)?\1$} {}]} {0 1 0} -tcl 8.6
+test {a back reference to a group with no match never matches (re-17) 9.1} {list [regexp {(?:(a)|b)\1} b] [regexp {(?:(a)|b)\1} aa] [regexp {^(a)?\1$} {}]} {0 1 0} -tcl 9.1
+test {regexp takes a prefix of -nocase (re-42) 8.6} {set c regexp; list [catch {$c -noc A a}] [regexp -noc A a] [catch {regexp -no A a} m] $m} {1 1 0 1} -tcl 8.6
+test {regexp takes a prefix of -nocase (re-42) 9.1} {set c regexp; list [catch {$c -noc A a}] [regexp -noc A a] [catch {regexp -no A a} m] $m} {1 1 0 1} -tcl 9.1
