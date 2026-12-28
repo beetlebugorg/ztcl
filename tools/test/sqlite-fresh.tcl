@@ -39,20 +39,22 @@ proc finish {tmp code {msg {}}} {
 # only says which: a fault on the Mac in the full run of 765f25fd got no
 # second build, and the line of the status shows why the next time.
 #
-# The two lazy packages (sqlite and ghostty) are what brings the fault: the
-# runner asks build.zig, learns that it needs them, fetches them, and asks
-# again in the same process. On an M1 that stopped three of three builds,
-# two with Zig 0.17.0 and one with 0.17.1. `--fetch=all` gets each package
-# first, in a process of its own and with the same check of the hash, so
-# the build after it finds them all.
+# On a Mac the fault came each time on 2026-12-28, with Zig 0.17.0 and 0.17.1,
+# also with an older commit and also in a second build with the same packages.
+# With `zig build --fetch=all` before it, the build passes. That command gets
+# each lazy package, in a process of its own and with the same check of the
+# hash. Windows builds without it: one lazy package of ghostty has two names
+# that differ only in case, and Zig cannot unpack it there.
 proc build {zig} {
     set tmp [run::tmpdir sqlite-fresh]
     set ::env(ZIG_GLOBAL_CACHE_DIR) $tmp
-    lassign [run::capture $zig build --fetch=all] rc out
-    if {$out ne ""} {puts $out}
-    puts "the fetch ended with the status $rc"
-    flush stdout
-    if {$rc != 0} {return [list $rc $out $tmp]}
+    if {$::tcl_platform(platform) ne "windows"} {
+        lassign [run::capture $zig build --fetch=all] rc out
+        if {$out ne ""} {puts $out}
+        puts "the fetch ended with the status $rc"
+        flush stdout
+        if {$rc != 0} {return [list $rc $out $tmp]}
+    }
     lassign [run::capture $zig build sqlite-smoke -Dmod-sqlite=true --summary line] rc out
     if {$out ne ""} {puts $out}
     puts "the build ended with the status $rc"
