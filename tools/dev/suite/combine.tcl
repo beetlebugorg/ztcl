@@ -69,6 +69,8 @@ proc dev::pages::loadRuns {dir} {
         if {[dict get $meta platform] ne $name} {
             dev::fail "suite pages: the folder $name has a run of [dict get $meta platform]"
         }
+        # Each commit is checked against the longest so far: a short one
+        # first agrees with two long ones that differ after it.
         if {$first eq ""} {set first $meta}
         if {![sameCommit [dict get $first commit] [dict get $meta commit]]} {
             dev::fail "suite pages: the runs are of different commits: [dict get $first platform] [dict get $first commit], $name [dict get $meta commit]"
@@ -76,6 +78,7 @@ proc dev::pages::loadRuns {dir} {
         if {[dict get $first version] ne [dict get $meta version]} {
             dev::fail "suite pages: the runs are of different versions: [dict get $first platform] [dict get $first version], $name [dict get $meta version]"
         }
+        if {[string length [dict get $meta commit]] > [string length [dict get $first commit]]} {set first $meta}
         dict set runs $name [dict create dir $d meta $meta]
     }
     if {![dict size $runs]} {dev::fail "suite pages: no folder of a platform in $dir"}
@@ -293,6 +296,8 @@ proc dev::pages::combineRuns {dir out} {
                 if {![llength $have]} continue
                 if {[llength $have] < 4} {dev::fail "suite pages: the run of $p has only [join $have {, }]"}
                 set pf [loadFiles [file join $d files$lg$mode.tsv]]
+                # An empty list gives a green page with no result.
+                if {![dict size $pf]} {dev::fail "suite pages: the run of $p has no test file in files$lg$mode.tsv"}
                 set pt [loadTests [file join $d tests$lg$mode.tsv]]
                 checkRecords $p$mode $pf $pt
                 dict set data $p [list $pf $pt]
