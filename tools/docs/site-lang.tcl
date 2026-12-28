@@ -113,16 +113,17 @@ browser suite {
             }
         }
         page ${base}reference/lsort/ -size $size {
-            foreach {name word} {Go ztcl.New() Tcl "lsort "} {
+            foreach {name start} {Go {ztcl\.New\(\)} Tcl {^\s*lsort }} {
                 test "$w px: the pane of the search shows the lsort example in $name" {
                     lang $name
                     eval {(() => { const f = document.getElementById("site-q"); if (getComputedStyle(f).display === "none" || !f.offsetWidth) document.querySelector(".fm-find")?.click(); })()}
                     expect visible #site-q
                     eval {(() => { const f = document.getElementById("site-q"); f.value = ""; f.dispatchEvent(new Event("input")); })()}
                     type #site-q lsort
-                    expect visible "#fm-pane .fm-code, .fm-fold .fm-code" -timeout 20000
-                    set code [eval {document.querySelector("#fm-pane .fm-code code, .fm-fold .fm-code code").textContent}]
-                    must {[string first $word $code] >= 0} "the code of the pane in $name: $code"
+                    # The page draws the pane two times, and it is empty in
+                    # between. So one check waits for the code of this
+                    # language and reads it.
+                    expect text $start -regexp -in "#fm-pane .fm-code code, .fm-fold .fm-code code" -timeout 20000
                     key Escape
                     key Escape
                     # On a small screen the field is in a sheet, which moves

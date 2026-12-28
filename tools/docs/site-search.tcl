@@ -227,26 +227,22 @@ browser suite {
     if {$site eq "ztcl"} {
         set root [regsub {[^/]+/$} $url ""]
         page ${root}reference/lsort/ -size 1280x900 {
-            foreach {lang word} {Go ztcl.New() C ztcl_new() Tcl ""} {
+            foreach {lang start} {Go {ztcl\.New\(\)} C {ztcl_new\(\)} Tcl {^\s*lsort }} {
                 test "the pane of lsort shows the code of $lang" {
                     lang $lang
                     ask lsort
-                    expect visible "#fm-pane .fm-code"
-                    set code [eval {document.querySelector("#fm-pane .fm-code code").textContent}]
-                    if {$word eq ""} {
-                        must {[string match "lsort *" $code]} "the Tcl code: $code"
-                    } else {
-                        must {[string first $word $code] >= 0 && [string first "lsort " $code] >= 0} "the $lang code: $code"
-                    }
+                    # The page draws the pane two times, and it is empty in
+                    # between. So one check waits for the code of this
+                    # language and reads it.
+                    set code [expect text $start -regexp -in "#fm-pane .fm-code code"]
+                    must {[string first "lsort " $code] >= 0} "the $lang code: $code"
                     must {[eval {document.querySelector("#fm-pane .fm-lang-note")?.textContent ?? ""}] eq ""} "a note on a command with a port"
                 }
             }
             test "a command with no JavaScript port says so, and shows the Tcl code" {
                 lang JavaScript
                 ask "file mkdir"
-                expect visible "#fm-pane .fm-lang-note"
-                set note [eval {document.querySelector("#fm-pane .fm-lang-note").textContent}]
-                must {[string match "*no example in JavaScript*" $note]} "note: $note"
+                expect text "no example in JavaScript" -in "#fm-pane .fm-lang-note"
                 lang Tcl
             }
         }
@@ -254,9 +250,7 @@ browser suite {
             test "Run it here of the search page shows the Go code, with no button Run" {
                 lang Go
                 eval {location.reload()}
-                expect visible ".fm-run-lang .fm-code"
-                set code [eval {document.querySelector(".fm-run-lang .fm-code code").textContent}]
-                must {[string first ztcl.New() $code] >= 0} "the Go code: $code"
+                expect text ztcl.New() -in ".fm-run-lang .fm-code code"
                 must {[eval {document.querySelectorAll(".fm-run-lang button:not(.fm-copy):not([data-fm-copy])").length}] == 0} "a button Run in Go"
                 lang Tcl
                 eval {location.reload()}
