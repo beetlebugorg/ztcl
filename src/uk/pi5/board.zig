@@ -54,13 +54,18 @@ pub fn write(s: []const u8) void {
     }
 }
 var mute = false;
+/// Text for the log in memory only. The serial line takes 87 us for a letter,
+/// too long for what comes many times in a second.
+pub fn note(s: []const u8) void {
+    keep(s);
+}
 
 /// The log also goes to 32 places of the memory. After the restart, Linux has
 /// not used all of them again, and its root can read them (`/dev/vc-mem`): the
 /// text "TCLOSLOG", the count of bytes, and the bytes.
 pub const log = 0x2800_0000;
 const log_step = 0x80_0000;
-const log_size = 0x8000;
+const log_size = 0x40_0000;
 var log_len: usize = 0;
 /// True after `mmu`.
 var log_on = false;

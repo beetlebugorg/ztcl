@@ -119,7 +119,9 @@ pub const Hid = struct {
 };
 
 const report_max = 64;
+/// The places for reports that the chip fills, and those that wait for `take`.
 const waiting = 32;
+const queue_len = 256;
 pub const Report = struct { bytes: [report_max]u8, len: usize, us: u64 };
 
 const Device = struct {
@@ -145,7 +147,7 @@ const Device = struct {
     }
 };
 var dev: ?Device = null;
-var queue: [waiting]Report = undefined;
+var queue: [queue_len]Report = undefined;
 var queue_in: u32 = 0;
 var queue_out: u32 = 0;
 pub var id: u32 = 0;
@@ -354,8 +356,8 @@ fn events(d: *Device) void {
                 if (order >= input_ring and order < input_ring + Ring.len * 16) {
                     const from = at(order).*;
                     const len = d.size -| (status & 0xff_ffff);
-                    if ((code == 1 or code == 13) and queue_in -% queue_out < waiting) {
-                        const r = &queue[queue_in % waiting];
+                    if ((code == 1 or code == 13) and queue_in -% queue_out < queue_len) {
+                        const r = &queue[queue_in % queue_len];
                         for (r.bytes[0..len], 0..) |*x, i| x.* = @as(*volatile u8, @ptrFromInt(from + i)).*;
                         r.len = len;
                         r.us = board.nowUs();
@@ -408,7 +410,7 @@ var watched: usize = 0;
 pub fn take() ?Report {
     if (queue_out == queue_in) return null;
     defer queue_out +%= 1;
-    return queue[queue_out % waiting];
+    return queue[queue_out % queue_len];
 }
 /// Starts, and remembers the controller for a pulled plug.
 pub fn init() Error!void {
