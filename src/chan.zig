@@ -143,6 +143,8 @@ pub const Channel = struct {
     /// The close runs: an error of the last write is only its reason, as in
     /// Tcl ("no space left on device"), with no "error writing" before it.
     closing: bool = false,
+    /// The next channel in `State.closing`.
+    closing_next: ?*Channel = null,
     /// A flush could not write all. The event loop goes on with it. Output
     /// that is only in the buffer, with no flush, stays there, as in Tcl.
     stuck: bool = false,
@@ -682,6 +684,9 @@ pub const State = struct {
     next_rt: u32 = 0,
     /// True while `closeAll` runs: `chan create` and `chan push` fail.
     ending: bool = false,
+    /// The channels that end now. They are in no table, and their handlers
+    /// still run (`ownerGone`).
+    closing: ?*Channel = null,
     /// The end of each wait of the last flushes, in ms of the awake clock,
     /// when a time limit held the interpreter (`endWaits`).
     end_by: ?i64 = null,
@@ -1746,6 +1751,25 @@ fn setBinary(c: *Channel) void {
     c.output = .lf;
 }
 
+/// Puts `c`, which leaves the table, into `State.closing`. Gives false when
+/// it is there already.
+fn beginClose(it: *Interp, c: *Channel) bool {
+    var at = it.chans.closing;
+    while (at) |x| : (at = x.closing_next) if (x == c) return false;
+    c.closing_next = it.chans.closing;
+    it.chans.closing = c;
+    return true;
+}
+
+fn endClose(it: *Interp, c: *Channel) void {
+    var at = &it.chans.closing;
+    while (at.*) |x| : (at = &x.closing_next) if (x == c) {
+        at.* = c.closing_next;
+        c.closing_next = null;
+        return;
+    };
+}
+
 fn closeFds(it: *Interp, c: *Channel) void {
     c.copy_in = null;
     c.copy_out = null;
@@ -1806,6 +1830,8 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     // The channel leaves the table first, as in Tcl: a handler that runs
     // in the close finds no channel, so the close runs one time.
     if (!c.draining) dropStd(it, c);
+    const first = beginClose(it, c);
+    defer if (first) endClose(it, c);
     unlist(it, c);
     var r: Error!void = if (c.writable and !c.draining) endEncoding(it, c) else {};
     if (c.writable and c.eof_out != 0 and !c.draining) {
@@ -1926,6 +1952,8 @@ pub fn closeAll(it: *Interp) void {
     defer it.chans.ending = false;
     while (it.chans.table.pop()) |kv| {
         const c = kv.value;
+        const first = beginClose(it, c);
+        defer if (first) endClose(it, c);
         flushOut(it, c) catch {};
         if (c.refs > 0) {
             c.dropHandler(it);
@@ -1981,11 +2009,20 @@ fn ownerGone(gone: *Interp) void {
     if (!gone.chans.handles) return;
     var root = gone;
     while (root.parent) |p| root = p;
-    if (root != gone) ownerGoneIn(root, gone);
+    if (root == gone) return;
+    ownerGoneIn(root, gone);
+    var apart = root.apart;
+    while (apart) |x| : (apart = x.apart_next) if (x != gone) ownerGoneIn(x, gone);
 }
 
 fn ownerGoneIn(it: *Interp, gone: *Interp) void {
     for (it.chans.table.values()) |c| {
+        refl_mod.ownerGone(c, gone);
+        xform_mod.ownerGone(c, gone);
+    }
+    // A channel that closes is in no table, and its handlers still run.
+    var closing = it.chans.closing;
+    while (closing) |c| : (closing = c.closing_next) {
         refl_mod.ownerGone(c, gone);
         xform_mod.ownerGone(c, gone);
     }

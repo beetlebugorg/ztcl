@@ -1174,6 +1174,12 @@ pub const Interp = struct {
     /// The children of this kind that are not free yet. They use this
     /// interpreter, so it stays until they are gone.
     leaving: u32 = 0,
+    /// In the root interpreter: the interpreters of its tree that are out of
+    /// the children of their parent and not free yet (`child.release`). Each
+    /// can still have an alias or a handler into an interpreter that ends.
+    apart: ?*Interp = null,
+    apart_next: ?*Interp = null,
+    is_apart: bool = false,
     /// True from the start of `deinit`: nothing frees the interpreter
     /// again, such as the end of a call that an alias makes into it.
     ending: bool = false,

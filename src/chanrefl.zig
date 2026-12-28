@@ -33,6 +33,7 @@ const value = @import("value.zig");
 const chan = @import("chan.zig");
 const more = @import("more.zig");
 const event = @import("event.zig");
+const child = @import("child.zig");
 const coro = @import("coro.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
@@ -242,6 +243,10 @@ fn fCloseWrite(_: *chan.Filter, _: *Interp, _: i32) void {}
 fn fDeinit(f: *chan.Filter, it: *Interp) void {
     const r = of(f);
     if (r.finalized) return;
+    // The handler can delete the interpreter that it runs in.
+    const owner = r.owner;
+    if (owner) |o| child.hold(o);
+    defer if (owner) |o| child.unhold(o);
     // The handlers go first, one by one, and each change of the events
     // calls `watch`, as in Tcl.
     if (r.c.wants() & 1 != 0) {

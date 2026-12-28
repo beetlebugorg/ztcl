@@ -1761,3 +1761,85 @@ test "the heap has no pointer to a deleted interpreter" {
         \\interp eval s {for {set i 0} {$i < 20} {incr i} {interp create c; interp delete c; lrepeat 1500 $i}; set i}
     , "20");
 }
+
+test "a handler or a trace deletes an interpreter that a command works on" {
+    if (comptime !tcl.interp.chan_supported) return;
+    const cwd = std.Io.Dir.cwd();
+    const root = "zig-out/child-held";
+    cwd.deleteTree(t.io, root) catch {};
+    try cwd.createDirPath(t.io, root);
+    defer cwd.deleteTree(t.io, root) catch {};
+    for ([_][]const u8{
+        // The handler of a channel of the child deletes the parent.
+        \\interp create p; interp create {p x}; proc die {} {interp delete p}; interp alias {p x} die {} die
+        \\interp eval {p x} {proc h {o i args} {if {$o eq {finalize}} {catch die}; if {$o eq {initialize}} {return {initialize finalize watch read}}}; chan create read h}
+        \\interp delete {p x}; lappend l [string repeat x 200000]; set l ok
+        ,
+        // A delete trace of an import deletes the parent.
+        \\interp create p; interp create {p x}; proc die {args} {interp delete p}; interp alias p die {} die
+        \\p eval {namespace eval s {namespace export *}; rename x ::s::x; namespace eval d {namespace import ::s::x}; trace add command ::d::x delete die}
+        \\interp delete {p x}; set l ok
+        ,
+        // A close deletes the interpreter of the handler.
+        \\interp create p; proc die {args} {interp delete p}; interp alias p die {} die
+        \\set c [p eval {proc h {o i args} {if {$o eq {finalize}} {catch die}; if {$o eq {initialize}} {return {initialize finalize watch read}}}; chan create read h}]
+        \\catch {interp transfer p $c {}}; catch {close $c}; set l ok
+        ,
+        // Two deletes in a script, and one has the handler of the other.
+        \\interp create O; interp create X
+        \\set c [O eval {proc h {o i args} {if {$o eq {initialize}} {return {initialize finalize watch read}}}; chan create read h}]
+        \\interp transfer O $c X
+        \\proc die {} {interp delete X; interp delete O}
+        \\interp alias X die {} die
+        \\catch {X eval {die; set a 1}}; lappend l [string repeat x 200000]; set l ok
+        ,
+        // An alias of an interpreter that still runs goes into a deleted one.
+        \\interp create O; interp create X; O eval {proc foo args {}}
+        \\proc die {} {interp delete X; interp delete O; lappend ::l [string repeat x 200000]}
+        \\interp alias X die {} die; interp alias X foo O foo
+        \\X eval {proc h {o i args} {if {$o eq {finalize}} {catch foo}; if {$o eq {initialize}} {return {initialize finalize watch read}}}; chan create read h}
+        \\catch {X eval {die; set a 1}}; lappend l [string repeat x 200000]; set l ok
+        ,
+        // A pop deletes the interpreter of the transform.
+        \\interp create O; proc die {} {interp delete O}; interp alias O die {} die
+        \\set c [O eval {proc h {o i args} {if {$o eq {finalize}} {die}; if {$o eq {initialize}} {return {initialize finalize watch read write}}}; proc t {o i args} {if {$o eq {finalize}} {die}; if {$o eq {initialize}} {return {initialize finalize read write}}; lindex $args 0}; set c [chan create {read write} h]; chan push $c t; set c}]
+        \\interp transfer O $c {}; catch {chan pop $c}; catch {puts $c a; flush $c}; catch {close $c}; set l ok
+        ,
+        // A write deletes the interpreter of the handler.
+        \\interp create O; proc die {} {catch {close $::c}; interp delete O}; interp alias O die {} die
+        \\set c [O eval {proc h {o i args} {if {$o eq {write}} {die; return 1}; if {$o eq {initialize}} {return {initialize finalize watch read write}}};  chan create {read write} h}]
+        \\interp transfer O $c {}; catch {puts $c aaaaaaa; flush $c} m; catch {close $c}; set l ok
+        ,
+    }) |script| for ([_]u32{ 0, 7 }) |stress| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        try @import("fsroot.zig").setRoot(&it, root);
+        try it.allow(@backingInt(tcl.interp.Capability.interp) | @backingInt(tcl.interp.Capability.channels));
+        it.setGcStress(stress);
+        try expectCase(&it, script, "ok");
+        try t.expect(it.apart == null and it.leaving == 0);
+    };
+}
+
+test "the heap has no pointer to an interpreter whose set-up failed" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create s");
+    const s = it.children.get("s").?.it;
+    var failed: u32 = 0;
+    var m: u32 = 100_000;
+    while (m < 6_000_000) : (m += 70_000) {
+        var buf: [200]u8 = undefined;
+        const r = try it.eval(try std.fmt.bufPrint(&buf,
+            \\interp limit s memory -value {d}; set r [catch {{interp create {{s c}}}}]
+            \\interp limit s memory -value {{}}; catch {{interp delete {{s c}}}}; set r
+        , .{m}));
+        if (r.int != 0) failed += 1;
+        const root = it.heap.roots_ctx;
+        try t.expect(root == @as(*anyopaque, @ptrCast(&it)) or root == @as(*anyopaque, @ptrCast(s)));
+    }
+    try t.expect(failed > 0);
+}

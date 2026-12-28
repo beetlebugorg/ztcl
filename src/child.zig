@@ -889,13 +889,54 @@ pub fn ownOf(x: *Interp) ?*@import("heap.zig").Owner {
     return x.mem_own;
 }
 
+/// Keeps `x` in memory while a command works on it: a trace or a handler that
+/// runs in the command can delete `x`, also when no script runs in `x`.
+pub fn hold(x: *Interp) void {
+    x.leaving += 1;
+}
+
+/// The end of `hold`. It frees `x` when a delete of it, or of one above, waited.
+pub fn unhold(x: *Interp) void {
+    x.leaving -= 1;
+    if (x.doomed) reap(x);
+}
+
+fn rootOf(x: *Interp) *Interp {
+    var root = x;
+    while (root.parent) |p| root = p;
+    return root;
+}
+
+/// `x` is no child of its parent any more, and is not free yet.
+fn setApart(x: *Interp) void {
+    if (x.is_apart) return;
+    const root = rootOf(x);
+    x.is_apart = true;
+    x.apart_next = root.apart;
+    root.apart = x;
+}
+
+fn endApart(x: *Interp) void {
+    var at = &rootOf(x).apart;
+    while (at.*) |y| : (at = &y.apart_next) if (y == x) {
+        at.* = x.apart_next;
+        return;
+    };
+}
+
+/// Ends and frees `x`, which is no child of its parent any more.
 fn release(x: *Interp) void {
     const owner = x.parent.?;
+    setApart(x);
+    // Runs last: the code below still reads `x`.
+    defer {
+        endApart(x);
+        owner.heap.backing.destroy(x);
+    }
     if (x.isRoot()) {
         // A child with a heap of its own (ztcl#2569) frees the heap.
         x.deinit();
         x.counter.detach();
-        owner.heap.backing.destroy(x);
         return;
     }
     const own = x.mem_own.?;
@@ -918,7 +959,6 @@ fn release(x: *Interp) void {
             break;
         }
     }
-    owner.heap.backing.destroy(x);
 }
 
 /// Frees `x` and the interpreters above it that were deleted while they
@@ -961,6 +1001,8 @@ fn isCommandOf(cmd: *const interp.Command, c: *Child) bool {
 
 /// Removes a child and frees it, or frees it later when it is running.
 pub fn destroy(it: *Interp, name: []const u8) void {
+    hold(it);
+    defer unhold(it);
     const c = it.children.get(name) orelse return;
     dropCommand(it, c, true);
     // A delete trace can have deleted the child, and made a new one with
@@ -998,19 +1040,25 @@ fn childCmdGone(it: *Interp, cmd: *interp.Command) void {
 
 /// Removes a child and frees it, but not its command.
 fn destroyOnly(it: *Interp, name: []const u8) void {
+    // A handler of the child can delete `it` while the child ends.
+    hold(it);
+    defer unhold(it);
     const kv = interp.fetchGone(&it.children, name) orelse return;
     const child = kv.value.it;
     kv.value.gone = true;
     it.epoch += 1;
-    var root = it;
-    while (root.parent) |p| root = p;
+    const root = rootOf(it);
     dropAliases(root, child);
+    // One in the tree of the child keeps its aliases until its own end.
+    var apart = root.apart;
+    while (apart) |x| : (apart = x.apart_next) if (!inTree(child, x)) dropAliases(x, child);
     limit.forget(root, child);
     @import("event.zig").forget(child);
     if (busy(child)) {
         // The script that runs in it stops at its next command, as in
         // Tcl, where each eval in a deleted interpreter fails.
         child.cut = true;
+        setApart(child);
         it.leaving += 1;
         doom(child);
         return;
@@ -1696,16 +1744,19 @@ pub fn childCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
         return it.failWord("TCL LOOKUP COMMAND", name, "invalid command name \"{s}\"", .{name});
     }
     const sub = try it.str(argv[1]);
+    const target = c.it;
+    hold(target);
+    defer unhold(target);
     if (eql(sub, "alias")) {
         if (argv.len < 3) return usage(it, try it.str(argv[0]), sub, "aliasName ?targetName? ?arg ...?");
         const name = try it.str(argv[2]);
-        if (argv.len == 3) return aliasInfo(it, c.it, name);
+        if (argv.len == 3) return aliasInfo(it, target, name);
         if (argv.len == 4 and (try it.str(argv[3])).len == 0) {
-            return deleteAlias(it, c.it, name);
+            return deleteAlias(it, target, name);
         }
-        return makeAlias(it, c.it, name, it, argv[3..]);
+        return makeAlias(it, target, name, it, argv[3..]);
     }
-    if (try common(it, c.it, sub, argv[2..], try it.str(argv[0]), argv, site)) |v| return v;
+    if (try common(it, target, sub, argv[2..], try it.str(argv[0]), argv, site)) |v| return v;
     if (it.tcl9()) return it.failWord("TCL LOOKUP INDEX option", sub, "{s} option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, or set", .{ if (sub.len == 0) "ambiguous" else "bad", sub });
     return it.failWord("TCL LOOKUP INDEX option", sub, "{s} option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, or recursionlimit", .{ if (sub.len == 0) "ambiguous" else "bad", sub });
 }
@@ -1748,9 +1799,13 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             return it.wrongArgs("interp transfer srcPath channelId destPath");
         }
         const src = try resolve(it, args[0]);
+        hold(src);
+        defer unhold(src);
         // The channel comes before the second path, as in tclsh.
         if (comptime @hasField(@TypeOf(it.chans), "std_closed")) try @import("chan.zig").needChan(it, src, try it.str(args[1]));
         const dst = try resolve(it, args[2]);
+        hold(dst);
+        defer unhold(dst);
         return passChanCmd(it, src, dst, try it.str(args[1]), eql(sub, "transfer"));
     }
     if (eql(sub, "create")) {
@@ -1855,6 +1910,8 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if (eql(sub, "alias")) {
         if (args.len < 2) return aliasUsage(it);
         const src = try resolve(it, args[0]);
+        hold(src);
+        defer unhold(src);
         const name = try it.str(args[1]);
         if (args.len == 2) return aliasInfo(it, src, name);
         if (args.len == 3) {
@@ -1862,6 +1919,8 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             return deleteAlias(it, src, name);
         }
         const target = try resolve(it, args[2]);
+        hold(target);
+        defer unhold(target);
         return makeAlias(it, src, name, target, args[3..]);
     }
     if (eql(sub, "target")) {
@@ -1912,6 +1971,8 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if (eql(sub, "limit") and args.len < 2) return it.wrongArgs("interp limit path limitType ?-option value ...?");
     if (eql(sub, "invokehidden") and args.len < 2) return it.wrongArgs("interp invokehidden path ?-namespace ns? ?-global? ?--? cmd ?arg ..?");
     const t = try resolve(it, path);
+    hold(t);
+    defer unhold(t);
     if (try common(it, t, sub, rest, null, argv, site)) |v| return v;
     return it.fail("interp {s} is not available", .{sub});
 }
@@ -1970,6 +2031,8 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         }
         keep = bits;
     }
+    hold(parent);
+    defer unhold(parent);
     const child = create(parent, safe, strict, ver, keep) catch |e| {
         // The setup of the child runs under the memory limits above it.
         // The error goes to `it`, which can be another interpreter than

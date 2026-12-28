@@ -36,6 +36,7 @@ const chanwait = @import("chanwait.zig");
 const zlib = @import("zlib.zig");
 const more = @import("more.zig");
 const refl = @import("chanrefl.zig");
+const child = @import("child.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -163,6 +164,10 @@ pub const Xform = struct {
     fn finalize(x: *Xform, it: *Interp) Error!void {
         if (x.finalized) return;
         x.finalized = true;
+        // The handler can delete the interpreter that it runs in.
+        const owner = x.owner;
+        if (owner) |o| child.hold(o);
+        defer if (owner) |o| child.unhold(o);
         defer if (x.owner) |o| dropHandler(o, x.name);
         _ = try x.call(it, .finalize, null);
     }

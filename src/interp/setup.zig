@@ -104,6 +104,8 @@ pub fn initChild(it: *Interp, parent: *Interp) Allocator.Error!void {
         _ = root.kids.pop();
         root.counter.unfollow(&it.counter);
         if (h.own == own) h.setOwner(parent.mem_own);
+        // A collection in the set-up left `it` as the start of the heap.
+        if (h.roots_ctx == @as(*anyopaque, @ptrCast(it))) h.roots_ctx = parent;
         it.mem_own = null;
     }
     const prev = h.own;
