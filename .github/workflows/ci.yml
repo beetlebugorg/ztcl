@@ -2009,6 +2009,27 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 10
         run: sh tools/ci/windows-shard.sh 29/30
+      # The processes and the free memory after the parts: a program of a
+      # part that still runs, or a machine short of memory, shows here.
+      # The file goes up with the output of the parts.
+      - name: List the processes after the unit tests (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'unit-parts'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $os = Get-CimInstance Win32_OperatingSystem
+          $now = Get-Date
+          & {
+            'free memory: {0:N0} MB of {1:N0} MB' -f ($os.FreePhysicalMemory / 1KB), ($os.TotalVisibleMemorySize / 1KB)
+            Get-Process | Sort-Object WorkingSet64 -Descending |
+              Select-Object Name, Id,
+                @{ n = 'MB'; e = { [int]($_.WorkingSet64 / 1MB) } },
+                @{ n = 'CPU s'; e = { [int]$_.CPU } },
+                @{ n = 'running s'; e = { if ($_.StartTime) { [int]($now - $_.StartTime).TotalSeconds } } } |
+              Format-Table -AutoSize | Out-String -Width 200
+          } | Tee-Object -FilePath (Join-Path $dir 'processes.txt')
       # A cancelled job keeps no log of its steps, also of the steps that
       # ended; an artifact stays. So the output of the parts goes up right
       # after them, before the steps that follow.
