@@ -899,6 +899,9 @@ fn release(x: *Interp) void {
     x.deinit();
     if (x.heap.own == own) x.heap.setOwner(ownOf(owner));
     x.heap.dropOwner(own);
+    // A collection in `x`, also one in its set-up, left it as the start of
+    // the heap, and `grow_fn` writes there.
+    if (x.heap.roots_ctx == @as(*anyopaque, @ptrCast(x))) x.heap.roots_ctx = owner;
     const root = owner.heapRoot();
     // The next safe point collects, and its sweep gives the pages of the
     // child back to the system (#2567).

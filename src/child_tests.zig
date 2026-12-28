@@ -1650,3 +1650,20 @@ test "a new child of an interpreter with a waiting cancel runs its scripts (#259
         \\list [interp create {r u}] [catch {interp eval {r u} {set x 1}} m] $m [interp eval {r u} {set x 2}]
     , "{r u} 0 1 2");
 }
+
+test "the heap has no pointer to a deleted interpreter" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.compute_limit = 500_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.setGcStress(7);
+    for (0..8) |_| {
+        _ = try it.eval("interp create s; interp delete s");
+        try t.expect(it.heap.roots_ctx == @as(*anyopaque, @ptrCast(&it)));
+    }
+    try expectCase(&it,
+        \\interp create s; interp limit s memory -value 20000000
+        \\interp eval s {for {set i 0} {$i < 20} {incr i} {interp create c; interp delete c; lrepeat 1500 $i}; set i}
+    , "20");
+}
