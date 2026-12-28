@@ -122,6 +122,8 @@ pub fn waitUntil(it: *Interp, c: *Channel, w: *[1]sys.Want, end_ms: ?i64) Error!
 /// wasm32-freestanding: `std.Io.Threaded` does not compile there.
 fn awakeMs() i64 {
     if (comptime !sys.supported) return 0;
+    // A component of WASI 0.3 has no import of preview 1, which `std.Io` uses.
+    if (comptime sys.wasi_p3) return @intCast(sys.wasi3.monoNanos() / std.time.ns_per_ms);
     return @intCast(@divFloor(std.Io.Clock.awake.now(@import("procio.zig").io()).toNanoseconds(), std.time.ns_per_ms));
 }
 
