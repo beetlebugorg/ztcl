@@ -35,4 +35,4 @@ dns	16000	ztcl::dns: the command and its Tcl text on the resolver of socket; mea
 markdown	220000	ztcl::markdown: the reader, the HTML, the commands, and the table of the 2,125 HTML entities; measured 198,208 on 2026-12-02 (arm64 macOS, ReleaseFast std runner with and without the module, stripped); ztcl.wasm grows by 114,223 bytes
 edge-x86_64-linux	3040000	ceiling of the edge runtime (zig build edge-runtimes, ztcl#1391), x86-64 Linux; measured 2,951,752 on 2026-12-26, plus 3 %
 edge-aarch64-linux	2511000	ceiling of the edge runtime of arm64 Linux; measured 2,437,392 on 2026-12-26, plus 3 %
-edge-wasm32-wasi	2459000	ceiling of the edge runtime of WASI preview 1; measured 2,387,347 on 2026-12-26, plus 3 %
+edge-wasm32-wasi	2492000	ceiling of the edge runtime of WASI preview 1; measured 2,467,588 on 2026-12-28 with the repairs of beta 30, plus 1 %
