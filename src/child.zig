@@ -231,6 +231,9 @@ pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
     from.result = carry(to, from, to.result) catch return error.OutOfMemory;
     from.err.code = carry(to, from, to.err.code) catch return error.OutOfMemory;
     if (e == error.TclError) {
+        const opts = from.alloc().alloc(Value, to.err.opts.len) catch return error.OutOfMemory;
+        for (to.err.opts, opts) |v, *o| o.* = carry(to, from, v) catch return error.OutOfMemory;
+        from.giveAgain(opts, false) catch return error.OutOfMemory;
         const info = to.getVarPlain("::errorInfo") catch to.result;
         const text = carry(to, from, info) catch return error.OutOfMemory;
         from.err.active = true;
@@ -1187,6 +1190,9 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
         break :blk tmp;
     }) };
     try @import("builtinens.zig").defining(src, name);
+    // A namespace that is missing comes with the alias, as in Tcl.
+    const key = std.mem.trimStart(u8, name, ":");
+    if (std.mem.lastIndexOf(u8, key, "::")) |k| _ = try src.internNs(try a.dupe(u8, key[0..k]));
     // The alias deletes the command that it replaces, as in Tcl. A script
     // of the delete, or the end of the command of a child, can delete
     // `src` or the target, which stays in memory until `reap`.
@@ -1268,6 +1274,8 @@ fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: 
         while (iter.next()) |e| {
             const c = e.value_ptr.*;
             if (!in_hidden) if (skip) |k| if (eql(e.key_ptr.*, std.mem.trimStart(u8, k, ":"))) continue;
+            // An import is another key of the same command.
+            if (!in_hidden and src.import_from.contains(e.key_ptr.*)) continue;
             const al = aliasIn(c) orelse continue;
             if (eql(al.token, token)) return .{ .key = e.key_ptr.*, .al = al, .hidden = in_hidden };
         }
@@ -1279,7 +1287,12 @@ fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: 
 /// that token, also after a rename.
 fn deleteAlias(it: *Interp, src: *Interp, token: []const u8) Error!Value {
     const found = findAlias(src, token, null) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ALIAS {s}", .{token}), "alias \"{s}\" not found", .{token});
-    if (found.hidden) _ = src.hidden.remove(found.key) else _ = src.commands.remove(found.key);
+    if (found.hidden) _ = src.hidden.remove(found.key) else {
+        const key = try src.alloc().dupe(u8, found.key);
+        _ = src.commands.remove(key);
+        // The imports of a deleted command go away.
+        try @import("ns.zig").dropImportsOf(src, key);
+    }
     src.epoch += 1;
     return Value.empty;
 }

@@ -482,6 +482,28 @@ fn setElem(it: *Interp, c: *interp.Var, keys: []const Value, v: Value) Error!boo
 /// unset.
 const Edit = struct { key: Value, v: ?Value };
 
+/// True when an edit sets a key, or removes a key that `items` has. The
+/// keys of the edits go in a table, so each pair is read one time.
+fn touches(it: *Interp, items: []const Value, edits: []const Edit) Error!bool {
+    for (edits) |e| if (e.v != null) return true;
+    if (edits.len == 0) return false;
+    try checkPos(it, 2 * edits.len);
+    const keys = try it.alloc().alloc(Value, 2 * edits.len);
+    const slots = try newSlots(it, keys.len);
+    for (edits, 0..) |e, j| {
+        const h = try hashKey(it, e.key);
+        keys[2 * j] = e.key;
+        keys[2 * j + 1] = e.key;
+        slots[try probe(it, slots, keys, e.key, h)] = .{ .hash = h, .pos = @intCast(2 * j) };
+    }
+    var i: usize = 0;
+    while (i < items.len) : (i += 2) {
+        const at = try probe(it, slots, keys, items[i], try hashKey(it, items[i]));
+        if (slots[at].pos != value.DictSlot.empty_pos) return true;
+    }
+    return false;
+}
+
 /// The dict of the pairs `items` after the edits, in order. A set
 /// writes the value of a key in place, or adds the key at the end. An
 /// unset marks the key as gone. One table of the keys serves each edit,
@@ -813,7 +835,8 @@ fn writeBack(it: *Interp, var_name: []const u8, path: []const Value, names: Name
     // follows TclDictWithFinish in tclDictObj.c (DICT_PATH_EXISTS).
     const inner = if (path.len == 0) now else try getInOpt(it, now, path) orelse return;
     const base = try pairs(it, inner);
-    const out = try applyEdits(it, base, edits);
+    // A dict keeps its text when no edit changes it.
+    const out = if (try touches(it, base, edits)) try applyEdits(it, base, edits) else inner;
     try it.setVar(var_name, if (path.len == 0) out else try setIn(it, now, path, out));
     before.own();
 }
@@ -907,6 +930,8 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
         if (args.len == 1) return try value.wrapList(a, items);
         const edits = try a.alloc(Edit, args.len - 1);
         for (args[1..], edits) |k, *e| e.* = .{ .key = k, .v = null };
+        // Tcl 9 gives the argument itself when no key goes.
+        if (it.tcl9() and !try touches(it, items, edits)) return args[0];
         return try applyEdits(it, items, edits);
     }
     if (eql(name, "replace")) {

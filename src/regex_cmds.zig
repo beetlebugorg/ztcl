@@ -56,7 +56,10 @@ fn startOffset(it: *Interp, v: Value, s: []const u8) Error!?usize {
     return cmds.byteAt(it, s, n, @intCast(k));
 }
 
-pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn cmdRegexp(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
+    // The compiled `regexp` of Tcl takes a prefix of -nocase, and a call
+    // by a computed name does not.
+    const literal = if (cmd) |c| c.words.len > 0 and c.words[0].kind == .lit else false;
     var opts: Options = .{};
     var all = false;
     var inl = false;
@@ -71,8 +74,7 @@ pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             break;
         }
-        // The compiled `regexp` of Tcl takes a prefix of -nocase.
-        const o = if (w.len > 1 and std.mem.startsWith(u8, "-nocase", w)) "-nocase" else optionName(w, &regexp_options) orelse
+        const o = if (literal and w.len > 1 and std.mem.startsWith(u8, "-nocase", w)) "-nocase" else optionName(w, &regexp_options) orelse
             return it.failCode("TCL LOOKUP INDEX switch", "bad option \"{s}\": must be -all, -about, -indices, -inline, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --", .{w});
         if (applyOption(o, &opts)) {
             continue;

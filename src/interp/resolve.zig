@@ -211,8 +211,7 @@ pub fn evalFast(it: *Interp, c: *Cmd) Error!?Value {
         },
         .expr => {
             const n = c.cache[1].getExpr() orelse return null;
-            const v = try expr.eval(it, n);
-            return try expr.numberForm(it, v);
+            return try expr.result(it, n);
         },
         .if_then, .if_else => {
             const n = c.cache[1].getExpr() orelse return null;

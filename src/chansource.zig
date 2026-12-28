@@ -133,7 +133,8 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
             }
             const code = it.ret_code;
             it.ret_code = .ok;
-            if (code == .ok) it.ok_opts = it.ret_opts;
+            if (code == .ok) it.ok_opts = it.ret_opts else it.code_opts = it.ret_opts;
+            if (code == .@"error") it.giveOpts(it.ret_opts);
             it.ret_opts = &.{};
             switch (code) {
                 .ok => return it.result,

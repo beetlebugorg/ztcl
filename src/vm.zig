@@ -884,6 +884,7 @@ const Compiler = struct {
                     c.depth -= 1;
                 },
             },
+            .raw => |x| try c.compileNode(x),
             .ternary => |*t| {
                 try c.compileNode(t[0]);
                 const other = try c.emit(.{ .op = .jump_false });
@@ -1305,6 +1306,7 @@ const Compiler = struct {
             .variable => |v| v.index == null and plain(v.name),
             .unary => |u| pureExpr(u.a),
             .binary => |b| pureExpr(b.a) and pureExpr(b.b),
+            .raw => |x| pureExpr(x),
             .ternary => |t| pureExpr(t[0]) and pureExpr(t[1]) and pureExpr(t[2]),
             .script, .parts, .func, .call => false,
         };
@@ -1449,7 +1451,7 @@ const Compiler = struct {
                 try c.compileNode(node);
                 try c.condRange(at, cmd);
                 // A binary operator always gives a number.
-                if (node.* != .binary) _ = try c.emit(.{ .op = .number_form });
+                if (node.* != .binary and node.* != .raw) _ = try c.emit(.{ .op = .number_form });
             },
             'r' => {
                 if (n == 2) {
@@ -3580,7 +3582,7 @@ pub inline fn opUnary(comptime named: Named, it: *Interp, f: *Frame, code: *cons
 pub inline fn opNumberForm(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
-    if (v == .str or v == .double) stack[sp - 1] = try @call(.never_inline, expr.numberForm, .{ it, v });
+    if (v == .str or v == .double or (v == .list and v.list.len == 1)) stack[sp - 1] = try @call(.never_inline, expr.numberForm, .{ it, v });
 }
 
 /// Adds `i.b` to slot `i.a` and gives the sum.

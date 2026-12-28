@@ -235,6 +235,8 @@ pub fn cmdLreverse(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // each item twice, and the object was a second block (#1654).
     if (argv[1] == .series) return argv[1].series.slice(it.alloc(), 0, argv[1].series.len, true);
     const items = try it.list(argv[1]);
+    // Tcl gives the argument itself when there is nothing to turn.
+    if (items.len == 0 or (items.len == 1 and it.tcl9())) return argv[1];
     const l = try value.allocList(it.alloc(), items.len);
     for (items, 0..) |v, k| l.obj.buf[items.len - 1 - k] = v;
     return .{ .list = l };
@@ -251,7 +253,8 @@ pub fn spliceOf(it: *Interp, insert: bool, len: usize, args: []const Value) Erro
     const n: i64 = @intCast(len);
     if (insert) {
         var i = try index(it, args[0], len);
-        if (std.mem.startsWith(u8, try it.str(args[0]), "end")) i +|= 1;
+        // `e` and `en` of Tcl 8.6 are `end` too.
+        if (std.mem.startsWith(u8, try it.str(args[0]), "e")) i +|= 1;
         const at: usize = @intCast(std.math.clamp(i, 0, n));
         return .{ .first = at, .after = at, .vals = 1 };
     }
@@ -333,6 +336,32 @@ fn searchKey(it: *Interp, items: []const Value, at: usize, path: ?[]const Value)
         key = sub[@intCast(n)];
     };
     return key;
+}
+
+/// The result of `lsearch -subindices` for the element `at`: its index,
+/// with the group and the path of -index.
+fn subPlace(it: *Interp, items: []const Value, at: i64, lead: usize, path: []const Value) Error!Value {
+    const first: Value = .{ .int = at + @as(i64, @intCast(lead)) };
+    if (path.len == 0) return first;
+    const full = try it.alloc().alloc(Value, path.len + 1);
+    full[0] = first;
+    if (at < 0) {
+        // With no element, tclsh counts `end` from the count of the items.
+        for (path, full[1..]) |pw, *f| f.* = .{ .int = try index(it, pw, items.len + 1) };
+        return value.wrapList(it.alloc(), full);
+    }
+    @memcpy(full[1..], path);
+    // The path names the position that each index selects in its own list,
+    // so `end` is a number.
+    var cur = items[@as(usize, @intCast(at)) + lead];
+    for (path, 1..) |pw, k| {
+        const sub = try it.list(cur);
+        const n = try index(it, pw, sub.len);
+        full[k] = .{ .int = n };
+        if (n < 0 or n >= @as(i64, @intCast(sub.len))) break;
+        cur = sub[@intCast(n)];
+    }
+    return value.wrapList(it.alloc(), full);
 }
 
 pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -453,6 +482,7 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // no-match result before it reads the typed pattern. An empty list with
     // no -start still reads it.
     const reads = start_v == null or first < items.len;
+    if (!reads and subindices) return if (inl or all) Value.empty else .{ .int = -1 };
     const want_i: i64 = if (typed and kind == .integer and reads) try it.int(pat_v) else 0;
     const want_f: f64 = if (typed and kind == .real and reads) try it.real(pat_v) else 0;
     // The first exact match needs only equality. A string item of
@@ -475,7 +505,7 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // group only.
     if (match == .sorted and !all and !not) {
         // A start at or past the end finds nothing, as in Tcl.
-        if (first >= items.len) return if (inl) Value.empty else .{ .int = -1 };
+        if (first >= items.len and (start_v != null or !subindices)) return if (inl) Value.empty else .{ .int = -1 };
         // `lo` and `hi` are group indexes: the answer is above `lo` and
         // below `hi`.
         var lo: isize = @divTrunc(@as(isize, @intCast(first)), @as(isize, @intCast(stride))) - 1;
@@ -506,7 +536,7 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             best = if (at < 0) -1 else at * @as(isize, @intCast(stride));
             end = 0;
         } else if (found < 0) {
-            return if (inl) Value.empty else .{ .int = -1 };
+            return if (inl) Value.empty else if (subindices) subPlace(it, items, -1, lead, path.?) else .{ .int = -1 };
         } else {
             first = @as(usize, @intCast(found)) * stride;
             end = first + stride;
@@ -551,35 +581,20 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // subelement in both cases.
             v = if (subindices and (all or it.tcl9())) key else items[i];
         } else if (subindices) {
-            v = .{ .int = @intCast(i + lead) };
-            if (path.?.len > 0) {
-                const full = try it.alloc().alloc(Value, path.?.len + 1);
-                full[0] = v;
-                @memcpy(full[1..], path.?);
-                // The path names the position that each index selects in
-                // its own list, so `end` is a number.
-                var cur = items[i];
-                for (path.?, 1..) |pw, k| {
-                    const sub = try it.list(cur);
-                    const at = try index(it, pw, sub.len);
-                    full[k] = .{ .int = at };
-                    if (at < 0 or at >= @as(i64, @intCast(sub.len))) break;
-                    cur = sub[@intCast(at)];
-                }
-                v = try value.wrapList(it.alloc(), full);
-            }
+            v = try subPlace(it, items, @intCast(i), lead, path.?);
         }
         if (!all) return v;
         try out.append(it.alloc(), v);
     }
     if (bisect and match == .sorted) {
-        if (!inl) return .{ .int = best };
+        if (!inl) return if (subindices) subPlace(it, items, if (best < 0) -@as(i64, @intCast(stride)) else best, lead, path.?) else .{ .int = best };
         if (best < 0) return Value.empty;
         const b: usize = @intCast(best);
+        if (subindices and it.tcl9()) return searchKey(it, items, b + lead, path);
         return if (stride > 1) value.wrapList(it.alloc(), try it.alloc().dupe(Value, items[b .. b + stride])) else items[b];
     }
     if (all) return value.wrapList(it.alloc(), out.items);
-    return if (inl) Value.empty else .{ .int = -1 };
+    return if (inl) Value.empty else if (subindices) subPlace(it, items, -1, lead, path.?) else .{ .int = -1 };
 }
 
 pub fn cmdJoin(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

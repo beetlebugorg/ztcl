@@ -185,6 +185,9 @@ pub const Node = union(enum) {
     unary: struct { op: UnOp, a: *Node },
     binary: struct { op: BinOp, a: *Node, b: *Node },
     ternary: [3]*Node,
+    /// The top of an expression whose result keeps its text: tclsh makes
+    /// no number of a constant in parentheses, so `(0x10)` gives 0x10.
+    raw: *Node,
     func: struct { f: Func, args: []const *Node },
     /// A call of a command in `tcl::mathfunc`.
     call: struct { name: []const u8, args: []const *Node },
@@ -202,6 +205,9 @@ const ExprParser = struct {
     /// The number literals whose text is not their canonical form, as
     /// 01 or 0x10, with that text.
     num_texts: std.ArrayList(struct { *Node, []const u8, Value }) = .empty,
+
+    /// The constant nodes that stand in parentheses.
+    in_parens: std.ArrayList(*Node) = .empty,
 
     const max_nodes = 2000;
     const max_depth = 200;
@@ -287,12 +293,55 @@ const ExprParser = struct {
     }
 
     fn literalText(e: *ExprParser, n: *Node) void {
+        // The text of a branch is the text of the whole.
+        if (n.* == .ternary) {
+            e.literalText(n.ternary[1]);
+            e.literalText(n.ternary[2]);
+            return;
+        }
         for (e.num_texts.items) |t| if (t[0] == n) {
             // A fold such as the unary minus can reuse the node: the text
             // stands only for the value of the literal.
             if (n.* == .constant and std.meta.eql(n.constant, t[2])) n.* = .{ .constant = .{ .str = t[1] } };
             return;
         };
+    }
+
+    /// True when no part of the tree needs the run time.
+    fn constant(n: *const Node) bool {
+        return switch (n.*) {
+            .constant => true,
+            .unary => |u| constant(u.a),
+            .binary => |b| constant(b.a) and constant(b.b),
+            .ternary => |t| constant(t[0]) and constant(t[1]) and constant(t[2]),
+            else => false,
+        };
+    }
+
+    /// True when tclsh does not make a number of the value of `n` at the
+    /// end of an expression (CompileExprTree, generic/tclCompExpr.c): a
+    /// constant in parentheses, and an operator, which gives a number.
+    fn keepsText(e: *ExprParser, n: *const Node) bool {
+        for (e.in_parens.items) |p| if (p == n) return true;
+        return switch (n.*) {
+            .unary, .binary => true,
+            .ternary => |t| (!constant(n) or notNumber(n)) and e.keepsText(t[1]) and e.keepsText(t[2]),
+            else => false,
+        };
+    }
+
+    /// True for a constant `?:` that gives NaN: tclsh cannot fold it.
+    fn notNumber(n: *const Node) bool {
+        var x = n;
+        while (x.* == .ternary) {
+            const c = x.ternary[0];
+            if (c.* != .constant) return false;
+            x = switch (c.constant) {
+                .int => |i| x.ternary[if (i != 0) 1 else 2],
+                else => return false,
+            };
+        }
+        return x.* == .constant and x.constant == .double and std.math.isNan(x.constant.double);
     }
 
     /// Notes the text of a number literal when its value prints another way.
@@ -327,6 +376,10 @@ const ExprParser = struct {
                     e.literalText(left);
                     e.literalText(right);
                 },
+                // The first power of an integer is the operand itself.
+                .pow => if (right.* == .constant and right.constant == .int and right.constant.int == 1) e.literalText(left),
+                // So is a rest by a larger integer in Tcl 9.
+                .mod => if (e.p.tcl9 and right.* == .constant and right.constant != .int) e.literalText(left),
                 else => {},
             }
             left = try e.node(.{ .binary = .{ .op = op, .a = left, .b = right } });
@@ -354,15 +407,15 @@ const ExprParser = struct {
             // Fold a sign into a number literal.
             if (a.* == .constant) {
                 switch (a.constant) {
+                    // A new node: the old one can be a constant in
+                    // parentheses, and that one keeps its text.
                     .int => |i| if (o == .neg) {
-                        a.constant = .{ .int = 0 -% i };
-                        return a;
-                    } else if (o == .pos) return a,
+                        return e.node(.{ .constant = .{ .int = 0 -% i } });
+                    } else if (o == .pos) return e.node(a.*),
                     .double => |d| if (!std.math.isNan(d)) {
                         if (o == .neg) {
-                            a.constant = .{ .double = -d };
-                            return a;
-                        } else if (o == .pos) return a;
+                            return e.node(.{ .constant = .{ .double = -d } });
+                        } else if (o == .pos) return e.node(a.*);
                     },
                     else => {},
                 }
@@ -387,6 +440,7 @@ const ExprParser = struct {
                 e.skip();
                 if (e.p.pos >= s.len or s[e.p.pos] != ')') return e.fail("unbalanced open paren", .{});
                 e.p.pos += 1;
+                if (constant(n)) try e.in_parens.append(e.it.alloc(), n);
                 return n;
             },
             '$' => {
@@ -554,7 +608,9 @@ fn parse(it: *Interp, text: []const u8) Error!*Node {
     const n = try e.ternary();
     e.skip();
     if (e.p.pos < text.len) return e.fail("invalid character \"{c}\"", .{text[e.p.pos]});
-    return n;
+    if (n.* == .binary or n.* == .unary or !e.keepsText(n)) return n;
+    e.literalText(n);
+    return e.node(.{ .raw = n });
 }
 
 // ---- The evaluator ----
@@ -627,10 +683,22 @@ pub fn numberOf(it: *Interp, v: Value) Error!?Value {
 pub fn numberForm(it: *Interp, v: Value) Error!Value {
     const n = switch (v) {
         .str => (try numberOf(it, v)) orelse return v,
+        // A list of one word can have the text of a number.
+        .list => |l| if (l.len == 1) (try numberOf(it, .{ .str = try it.str(v) })) orelse return v else v,
         else => v,
     };
     if (n == .double and std.math.isNan(n.double)) return domainError(it);
     return n;
+}
+
+/// The value of `expr` for the tree `n`. An operator gives a number, or
+/// an operand with its text.
+pub fn result(it: *Interp, n: *const Node) Error!Value {
+    const v = try eval(it, n);
+    return switch (n.*) {
+        .raw, .binary => v,
+        else => numberForm(it, v),
+    };
 }
 
 /// An integer argument of a command: an `int` or big integer text.
@@ -845,6 +913,7 @@ pub fn eval(it: *Interp, n: *const Node) Error!Value {
         .unary => |*u| {
             return unaryOp(it, u.op, try eval(it, u.a));
         },
+        .raw => |x| return eval(it, x),
         .ternary => |*t| {
             return if (try truthy(it, try eval(it, t[0]))) eval(it, t[1]) else eval(it, t[2]);
         },
@@ -1068,12 +1137,18 @@ pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
             const nx = try intOnlyAt(it, x, .left, name);
             const ny = try intOnlyAt(it, y, .right, name);
             if (nx == .int and ny == .int) return intOp(it, op, nx.int, ny.int);
+            // Tcl 9 gives the left operand itself when the right one is
+            // past 64 bits and has the same sign.
+            if (op == .mod and nx == .int and nx.int != 0 and it.tcl9()) {
+                if ((nx.int < 0) == ((try bigint.compare(it, ny, .{ .int = 0 })) == .lt)) return x;
+            }
             return bigint.binary(it, op, nx, ny);
         },
         .add, .sub, .mul, .div, .pow => {
             const name = op.text();
             const nx = try numAt(it, x, .left, name);
             const ny = try numAt(it, y, .right, name);
+            if (op == .pow and ny == .int and ny.int == 1 and nx != .double) return x;
             if (nx == .int and ny == .int) return intOp(it, op, nx.int, ny.int);
             if (nx != .double and ny != .double) return bigint.binary(it, op, nx, ny);
             const fx = toF(nx);

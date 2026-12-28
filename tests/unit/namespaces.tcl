@@ -198,3 +198,5 @@ test {the execution traces of a hidden command} {
     proc x {} {return r}; trace add execution x {enter leave} {lappend ::log}
     interp hide {} x; list [interp invokehidden {} x] $log
 } {r {x enter x 0 r leave}} -allow interp
+test {the end of an alias takes its imports away (dyn-10) 8.6} {interp alias {} n::x {} list A; namespace eval n {namespace export x}; namespace eval im {namespace import ::n::x}; set r [im::x]; interp alias {} n::x {}; list $r [info commands n::x] [info commands im::x]} {A {} {}} -tcl 8.6 -allow interp
+test {the end of an alias takes its imports away (dyn-10) 9.1} {interp alias {} n::x {} list A; namespace eval n {namespace export x}; namespace eval im {namespace import ::n::x}; set r [im::x]; interp alias {} n::x {}; list $r [info commands n::x] [info commands im::x]} {A {} {}} -tcl 9.1 -allow interp

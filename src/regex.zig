@@ -3158,8 +3158,11 @@ pub const Matcher = struct {
     /// The repeat of a back reference: each pass has the same length.
     noinline fn repeatRef(m: *Matcher, sub: *const Node, min: u32, max: u32, lo: usize, hi: usize) Error!bool {
         const k = 2 * @as(usize, sub.kind.backref);
-        const len = if (m.spans[k]) |a| m.spans[k + 1].? - a else 0;
-        if (len == 0) return lo == hi and (min == 0 or m.spans[k] != null);
+        // A back reference to a group with no text set matches nothing,
+        // also with no pass, as in cbrdissect (generic/regexec.c).
+        const start = m.spans[k] orelse return false;
+        const len = m.spans[k + 1].? - start;
+        if (len == 0) return lo == hi;
         const count = (hi - lo) / len;
         if (count * len != hi - lo or count < min or (max != inf and count > max)) return false;
         var at = lo;
