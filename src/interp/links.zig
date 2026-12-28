@@ -137,7 +137,7 @@ pub fn dropGlobal(it: *Interp, name: []const u8, cell: *Var) Allocator.Error!voi
         name
     else
         return;
-    if (it.declared.contains(full)) return;
+    if (it.declared.contains(cell)) return;
     const g = &it.global;
     const i = g.find(it.alloc(), full) orelse return;
     if (g.vars.items[i].cell != cell) return;
@@ -160,7 +160,7 @@ fn sweepGlobals(it: *Interp) void {
     while (i > 0) {
         i -= 1;
         const e = g.vars.items[i];
-        if (e.cell.v != .undef or it.linked(e.cell) or it.declared.contains(e.name)) continue;
+        if (e.cell.v != .undef or it.linked(e.cell) or it.declared.contains(e.cell)) continue;
         it.spaces.index.varGone(e.name);
         it.removeGlobalAt(i);
         it.global_drops +%= 1;
@@ -224,8 +224,7 @@ pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
 /// A declared variable that `unset` removes is no longer declared, and its
 /// entry goes (`dropGlobal`).
 fn forget(it: *Interp, name: []const u8, cell: *Var) Error!void {
-    _ = it.declared.swapRemove(name);
-    if (it.ns.len > 0) _ = it.declared.swapRemove(try it.qualify(name));
+    _ = it.declared.swapRemove(cell);
     try it.dropGlobal(name, cell);
     sweepGlobals(it);
 }

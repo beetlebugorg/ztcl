@@ -361,3 +361,44 @@ test "read and unset of a variable that `variable` declared: found, as in tclsh"
         \\{1 {TCL READ VARNAME} {can't read "n::v": no such variable}} {1 {TCL UNSET VARNAME} {can't unset "n::v": no such variable}} {} {1 {TCL LOOKUP VARNAME n::v} {can't read "n::v": no such variable}} {1 {TCL LOOKUP VARNAME n::v} {can't read "n::v": no such variable}} {1 {TCL UNSET VARNAME} {can't unset "gv": no such variable}} {} {1 {TCL LOOKUP VARNAME gv} {can't read "gv": no such variable}}
     , got);
 }
+
+test "an unset takes the mark of `variable` away, under each name of the variable" {
+    // The output of tclsh 8.6 and 9.1 for the same script.
+    for (@as([2]@FieldType(tcl.Interp, "tcl"), .{ .v8_6, .v9_1 })) |level| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(level);
+        const got = try it.str(try it.eval(
+            \\namespace eval n {}
+            \\set r {}
+            \\namespace eval n {variable b; set b 1}; unset ::n::b; lappend r [info vars ::n::*]
+            \\proc p {} {variable ::n::c; set c 1; unset c; info vars ::n::*}; lappend r [p] [info vars ::n::*]
+            \\proc p {} {variable ::n::c; array set c {x 1}; unset ::n::c; info vars ::n::*}; lappend r [p]
+            \\proc q {} {unset ::n::c}
+            \\proc p {} {variable ::n::c; set c 1; q; info vars ::n::*}; lappend r [p]
+            \\proc p {} {variable ::n::f; info vars ::n::*}; lappend r [p] [info vars ::n::*]
+            \\proc p {} {variable ::n::f; unset -nocomplain f; info vars ::n::*}; lappend r [p] [info vars ::n::*]
+            \\namespace eval n {variable g; upvar 0 g h; set h 1; unset h}; lappend r [info vars ::n::*]
+            \\lappend r [catch {unset ::n::g} m] $m
+        ));
+        try std.testing.expectEqualStrings("{} {} {} {} {} ::n::f ::n::f {} {} ::n::h 1 {can't unset \"::n::g\": no such variable}", got);
+    }
+}
+
+test "a variable that a proc declares, sets, and unsets leaves no entry" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // As http::geturl and http::cleanup do with the state of each request.
+    _ = try it.eval(
+        \\namespace eval ::h {}
+        \\proc get {t} { variable $t; upvar 0 $t state; array set state {a 1 b 2} }
+        \\proc gone {t} { variable $t; upvar 0 $t state; if {[info exists state]} {unset state} }
+        \\get ::h::0; gone ::h::0
+    );
+    const before = it.global.vars.items.len;
+    _ = try it.eval("for {set i 0} {$i < 2000} {incr i} { get ::h::$i; gone ::h::$i }");
+    try std.testing.expect(it.global.vars.items.len < before + 256);
+    try std.testing.expectEqual(0, it.declared.count());
+}

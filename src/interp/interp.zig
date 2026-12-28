@@ -991,11 +991,12 @@ pub const Interp = struct {
     ns: []const u8 = "",
     /// The namespaces of the interpreter, except the current one (`Spaces`, #1638).
     spaces: Spaces = .{},
-    /// The full names that `variable` declared with no value. An unset
+    /// The cells that `variable` declared with no value. An unset takes the
+    /// mark away, also through a link or another form of the name. An unset
     /// variable keeps its cell in the global frame, so these names tell
     /// a declared variable (which exists in Tcl) from one that `unset`
     /// removed (which does not) in the lookups of `liveGlobal`.
-    declared: std.StringArrayHashMapUnmanaged(void) = .empty,
+    declared: std.AutoArrayHashMapUnmanaged(*Var, void) = .empty,
     /// The count of global entries that `dropGlobal` removed. A cache of
     /// a global cell, such as the links of an object, is valid only while
     /// this count stays the same.

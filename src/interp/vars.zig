@@ -263,7 +263,7 @@ pub fn liveGlobal(it: *Interp, comptime keep: bool, name: []const u8) ?*Var {
     const i = it.global.find(it.alloc(), name) orelse return null;
     const entry = it.global.vars.items[i].cell;
     const c = if (keep) entry.target() else entry.settle();
-    if (entry.v != .link and c.v == .undef and !it.declared.contains(name)) return null;
+    if (entry.v != .link and c.v == .undef and !it.declared.contains(c)) return null;
     return c;
 }
 
@@ -389,7 +389,7 @@ pub fn readRef(it: *Interp, r: *const VarRef) Error!Value {
         // VARNAME (as in tclsh: `namespace eval n {variable v}; set n::v`).
         // A cell that an `unset` left behind is not found: a lookup.
         .undef => {
-            if (it.declared.contains(try it.qualify(r.name)) or it.linked(c)) {
+            if (it.declared.contains(c) or it.linked(c)) {
                 return it.readFail(.read, r.name, "can't read \"{s}\": no such variable", .{r.name});
             }
         },

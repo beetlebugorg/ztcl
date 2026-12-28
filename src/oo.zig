@@ -2342,7 +2342,7 @@ fn mVarname(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Val
     // The variable exists from here on, with no value, as in Tcl:
     // `namespace which -variable` finds it.
     const cell = try it.globalVar(name);
-    if (cell.v == .undef and std.mem.indexOfScalar(u8, name, '(') == null) try it.declared.put(it.alloc(), name, {});
+    if (cell.v == .undef and std.mem.indexOfScalar(u8, name, '(') == null) try it.declared.put(it.alloc(), cell, {});
     // In Tcl 9 a link of `namespace upvar` or `upvar` gives the name of
     // its target (oo-19.5, bug 2da1cb0c80); Tcl 8.6 gives the name in the
     // object (oo-19.5.1).
