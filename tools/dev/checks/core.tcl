@@ -41,6 +41,12 @@ check fail-line core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/fail-line.tcl
 }
 
+# The program of the suite stays a build with the C API in a full run,
+# and the suite refuses one without it.
+check check-runner core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/check-runner.tcl
+}
+
 # The compare of a run of the suite with no JIT and one with the JIT.
 check suite-compare core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/suite-compare.tcl

@@ -129,7 +129,10 @@ proc dev::ck::exe {path} {
 # debug is the `ztcl` program of zig-out, a build with the C API
 # (-Dcext=true): the suite and jit-diff use it. safe and
 # fast go to .dev/out/MODE, so a release build replaces no file that
-# another check reads.
+# another check reads. The stamp keeps the time and the size of the
+# program: when another check installed a `ztcl` of its own there, as
+# `zig build install` with no -Dcext=true does in zig-out, it builds the
+# program again.
 proc dev::ck::runner {{mode debug}} {
     set exe [exe ztcl]
     set stamp [file join [env DEV_RUN] .built-$mode]
@@ -139,12 +142,19 @@ proc dev::ck::runner {{mode debug}} {
         fast {set prefix [dev::path .dev out fast]; set opt -Doptimize=ReleaseFast}
         default {error "runner: no mode $mode (debug, safe, fast)"}
     }
-    if {![file exists $stamp]} {
+    set path [file join $prefix bin $exe]
+    if {![file exists $stamp] || [dev::read $stamp] ne [programStamp $path]} {
         step "build the $mode `ztcl` program"
         zig build {*}$opt -p $prefix
-        dev::write $stamp ""
+        dev::write $stamp [programStamp $path]
     }
-    file join $prefix bin $exe
+    return $path
+}
+
+# The time and the size of a program, or "none".
+proc dev::ck::programStamp {path} {
+    if {![file exists $path]} {return none}
+    return "[file mtime $path] [file size $path]"
 }
 
 # Runs the Debug `ztcl` program as a tclsh with files, channels, and exec.
