@@ -214,6 +214,14 @@ fn coreReset(core: u32) bool {
     return true;
 }
 
+/// A wait that does not feed the watchdog. The loop of `serve` waits with it:
+/// with `delayUs` there, a chip that said nothing for `chip_mute_limit`
+/// seconds left the board up with no Wi-Fi, and no restart came.
+fn idleUs(us: i64) void {
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < us) {}
+}
+
 fn delayUs(us: i64) void {
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < us) {}
@@ -372,7 +380,7 @@ fn f2Send(channel: u8, payload: []const u8) bool {
             if (f.channel == 1) event(f.data);
             if (f.channel == 2) hold(f.data);
         }
-        delayUs(20);
+        idleUs(20);
     }
     @memset(&txbuf, 0);
     const n: u16 = @intCast(total);
@@ -720,7 +728,7 @@ pub fn serve(ssid: []const u8) noreturn {
     while (true) {
         // A wait only when no frame came: a wait after each frame lets
         // the queue of the chip fill, and it drops frames.
-        if (!poll()) delayUs(200);
+        if (!poll()) idleUs(200);
     }
 }
 
