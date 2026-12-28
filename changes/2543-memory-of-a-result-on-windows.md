@@ -1,0 +1,1 @@
+- **Fix the memory limit of a child on Windows x86-64 for a value that only its result holds** (#2543): `interp limit CHILD memory` did not stop `CHILD eval {string repeat z 8000000}` with a limit of 4 MB, as the scan of the stack took the result for memory of the caller. Linux and macOS stopped it.

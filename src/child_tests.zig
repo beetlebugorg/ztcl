@@ -210,6 +210,12 @@ test "interp limit memory: the stop, the callback, and a nested child (#2543)" {
         // parent does not count in it (ztcl#2543).
         .{ "interp create p; interp create {p q}; interp limit {p q} memory -value 4000000; p eval {set big [string repeat y 20000000]}; list [p eval {q eval {string length [string repeat z 100000]}}] [catch {p eval {q eval {string repeat z 8000000}}} m] $m", "100000 1 {memory limit exceeded}" },
         .{ "interp delete p; interp exists p", "0" },
+        // A value that only the result of the child holds counts in it.
+        // On Windows x86-64 the frames of the call reach above the frame
+        // address of `child.enterWith`, so the scan of the stray memory
+        // took this value for memory of the caller.
+        .{ "interp create r; interp limit r memory -value 4000000; list [catch {r eval {string repeat z 8000000}} m] $m", "1 {memory limit exceeded}" },
+        .{ "interp delete r; interp exists r", "0" },
         // An empty value removes the limit.
         .{ "c limit memory -value {}; c limit memory -value", "" },
         .{ "c eval {string length [string repeat x 4000000]}", "4000000" },
