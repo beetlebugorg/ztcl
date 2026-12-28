@@ -1634,3 +1634,19 @@ test "a cancel or a delete inside a nested call stops the script around it too (
     };
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
+
+test "a new child of an interpreter with a waiting cancel runs its scripts (#2599)" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.compute_limit = 50_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try expectCase(&it,
+        \\interp create s
+        \\list [catch {interp cancel {}} m] $m [interp create {s u}] [interp eval {s u} {set x 1}] [interp eval {s u} {incr x}]
+    , "1 {eval canceled} {s u} 1 2");
+    try expectCase(&it,
+        \\interp create r; interp cancel r
+        \\list [interp create {r u}] [catch {interp eval {r u} {set x 1}} m] $m [interp eval {r u} {set x 2}]
+    , "{r u} 0 1 2");
+}

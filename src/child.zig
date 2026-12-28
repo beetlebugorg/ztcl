@@ -270,7 +270,7 @@ pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
 /// Tcl. After a delete, only the next command fails.
 fn unlessCanceled(from: *Interp, out: Error!Value) Error!Value {
     const v = try out;
-    if (from.cancel_flags.load(.acquire) != 0 and !from.doomed) try from.cancelPoint();
+    if (!from.doomed) try limits.cancelAfterCall(from);
     return v;
 }
 
@@ -386,7 +386,8 @@ fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?
         stdClosed(child);
         if (comptime @hasField(@TypeOf(child.chans), "limit")) child.chans.limit = @import("chanlimit.zig").default;
     }
-    child.mem_limit = it.mem_limit;
+    // A cancel that waits in `it` holds its field at 0.
+    child.mem_limit = limits.realMemLimit(it);
     // A child starts with the recursion limit of its parent, as in Tcl.
     child.max_depth = it.max_depth;
     child.compute_limit = it.compute_limit;

@@ -588,7 +588,7 @@ pub fn cancelWithError(it: *Interp) Error!void {
     const bits = it.cancel_flags.load(.acquire);
     if (bits & cancel_bits.cancel == 0) return;
     if (bits & cancel_bits.unwind != 0) {
-        if (it.cancel_len != null and !it.doomed) return it.cancelPoint();
+        if (it.cancel_len != null and !it.doomed) return cancelAfterCall(it);
         it.cancel_unwinding = true;
     }
     var buf: [cancel_max]u8 = undefined;
@@ -755,9 +755,22 @@ pub fn takeCancel(it: *Interp, buf: *[cancel_max]u8) struct { bits: u32, text: ?
 pub fn cancelPoint(it: *Interp) Error!void {
     var buf: [cancel_max]u8 = undefined;
     const c = it.takeCancel(&buf);
-    if (c.bits & cancel_bits.cancel == 0) return;
-    const unwind = c.bits & cancel_bits.unwind != 0;
-    const msg: []const u8 = c.text orelse if (unwind) "eval unwound" else "eval canceled";
+    if (c.bits & cancel_bits.cancel != 0) return cancelError(it, c.bits, c.text);
+}
+
+/// The end of a call from `it` into another interpreter: gives the error of
+/// a cancel of `it`. A stop of the thread still waits for its safe point.
+pub fn cancelAfterCall(it: *Interp) Error!void {
+    if (it.cancel_flags.load(.acquire) & cancel_bits.cancel == 0) return;
+    var buf: [cancel_max]u8 = undefined;
+    const c = it.takeCancel(&buf);
+    if (c.bits & cancel_bits.poke != 0) raise(it, cancel_bits.poke, null);
+    return cancelError(it, c.bits, c.text);
+}
+
+fn cancelError(it: *Interp, bits: u32, text: ?[]const u8) Error {
+    const unwind = bits & cancel_bits.unwind != 0;
+    const msg: []const u8 = text orelse if (unwind) "eval unwound" else "eval canceled";
     if (unwind) it.cancel_unwinding = true;
     // A deleted interpreter gives the error code of Tcl.
     if (it.doomed) {
