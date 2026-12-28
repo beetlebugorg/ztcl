@@ -94,6 +94,8 @@ pub fn mmu() void {
     l1[0] = @intFromPtr(&l2) | 3;
     l1[64] = 64 << 30 | device;
     l1[65] = 65 << 30 | device;
+    // The RP1 chip behind PCIe, with the USB plugs.
+    l1[112] = 112 << 30 | device;
     // Attribute 0: normal memory, write back. 1: normal with no cache. 2: device.
     const mair: u64 = 0xff | 0x44 << 8 | 0x04 << 16;
     // 39 bits of address, pages of 4 KB, 40 bits of physical address, and no

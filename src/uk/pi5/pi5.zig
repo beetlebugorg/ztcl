@@ -14,6 +14,8 @@ pub const heap = @import("../heap.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
 pub const cache = @import("cache.zig");
+pub const hdmi = @import("hdmi.zig");
+pub const usb = @import("usb.zig");
 
 comptime {
     _ = boot;
@@ -33,6 +35,9 @@ extern const __image_end: u8;
 pub const table: *align(4096) [1 << 20]u32 = @ptrFromInt(board.shared + 0x10_0000);
 pub const room_at = board.shared + 0x80_0000;
 pub const room = @as([*]align(4096) u8, @ptrFromInt(room_at))[0 .. 64 << 20];
+
+/// The memory of the two pictures of `hdmi.start`.
+pub const pictures = [2]usize{ board.shared + 0x500_0000, board.shared + 0x600_0000 };
 
 /// Starts the board: the memory map first, so that the code after it can read
 /// a word from any address.
