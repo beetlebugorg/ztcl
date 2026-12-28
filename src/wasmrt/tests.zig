@@ -520,8 +520,9 @@ test "ztcl::wasm: what a module of a child takes counts in its memory limit" {
         errdefer std.debug.print("{d} bytes\n", .{own.outside});
         try std.testing.expect(own.outside >= 2 << 20 and own.outside <= c.most);
         try std.testing.expect(it.memUsed() <= before + 2_000_000 + c.most);
-        // A value of the child has no room now.
-        try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {interp eval c {string length [string repeat x 3000000]}}")));
+        // A value of the child has no room now. The child holds it: a precise
+        // build counts no string that it dropped (ztcl#2659).
+        try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {interp eval c {set big [string repeat x 3000000]; string length $big}}")));
         if (inner) {
             _ = try it.eval("interp limit c memory -value 40000000; interp eval c {interp delete d}");
             try std.testing.expectEqual(@as(usize, 0), own.outside);
