@@ -607,7 +607,7 @@ pub fn Parser(comptime B: type) type {
                     if (std.mem.indexOfScalar(u8, name, '(')) |open| {
                         const idx = try p.a.alloc(Part, 1);
                         idx[0] = .{ .lit = name[open + 1 .. name.len - 1] };
-                        return .{ .name = name[0..open], .index = idx };
+                        return .elem(name[0..open], idx);
                     }
                 }
                 return .{ .name = name };
@@ -641,7 +641,7 @@ pub fn Parser(comptime B: type) type {
                 if (tokens) out.varEnd(t, p.pos);
                 const index = try p.keep(Part, try parts.finish());
                 if (p.tmp != null) parts.deinit();
-                return .{ .name = p.src[start..i], .index = index };
+                return .elem(p.src[start..i], index);
             }
             if (i == start) {
                 if (tokens) out.varNone(t);

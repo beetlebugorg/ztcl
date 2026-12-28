@@ -952,7 +952,7 @@ pub const Front = struct {
     fn listWord(f: *Front, w: *const interp.Word) Error!u16 {
         if (w.kind == .single and w.kind.single == .variable) {
             const r = w.kind.single.variable;
-            if (r.index == null) return f.listId(r.name, false);
+            if (r.index() == null) return f.listId(r.name, false);
         }
         return f.fail("the subset reads a list from its variable: $name", .{});
     }
@@ -1225,7 +1225,7 @@ pub const Front = struct {
     fn partValue(f: *Front, p: interp.Part) Error!*Expr {
         return switch (p) {
             .lit => |s| f.number(.{ .str = s }),
-            .variable => |r| f.refExpr(try f.readRef(r.name, try f.indexOf(r.index))),
+            .variable => |r| f.refExpr(try f.readRef(r.name, try f.indexOf(r.index()))),
             .script => |s| f.subst(s),
         };
     }
@@ -1483,7 +1483,7 @@ pub const Front = struct {
     fn lower(f: *Front, n: *const expr.Node) Error!*Expr {
         switch (n.*) {
             .constant => |v| return f.number(v),
-            .variable => |r| return f.refExpr(try f.readRef(r.name, try f.indexOf(r.index))),
+            .variable => |r| return f.refExpr(try f.readRef(r.name, try f.indexOf(r.index()))),
             .script => |s| return f.subst(s),
             .parts => return f.fail("text in an expression is not in the subset", .{}),
             .call => |c| return f.fail("the function \"{s}\" is not in the subset of {s}", .{ c.name, f.profile.name }),

@@ -37,7 +37,14 @@ const expr_diag = @import("../expr_diag.zig");
 /// interpreter (the stubs library of `cext_stubs.zig` has this file).
 const TokenBuild = struct {
     pub const Part = union(enum) { lit: []const u8, variable: VarRef, script: *Script };
-    pub const VarRef = struct { name: []const u8, index: ?[]const Part = null };
+    pub const VarRef = struct {
+        name: []const u8,
+        index: ?[]const Part = null,
+
+        pub fn elem(name: []const u8, parts: []const Part) VarRef {
+            return .{ .name = name, .index = parts };
+        }
+    };
     pub const Word = struct { expand: bool, lit: bool };
     pub const Cmd = struct {};
     pub const Script = struct {};

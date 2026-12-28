@@ -466,6 +466,72 @@ test "a child with its own heap stops at the same step whatever garbage the pare
     for ([_]usize{ 100, 5000, 50000 }) |junk| try std.testing.expectEqual(first, try ownHeapStop(junk, true));
 }
 
+test "a call into a child with its own heap does not count a list that only its caller points to (ztcl#2695)" {
+    // The frame that enters the child can keep an old pointer to a list that
+    // the child dropped. The compiler decides which slots do, so this caller
+    // keeps one itself, and the scan of the heap of the child ends above it.
+    const Host = struct {
+        const child_mod = @import("child.zig");
+        const scrub = @import("interp/limits.zig").scrubStack;
+        /// The address of a block of the child with each bit turned, so the
+        /// frames of the child get no copy of it from a register.
+        var old: usize = 0;
+
+        noinline fn put(slot: *volatile usize) void {
+            slot.* = ~old;
+        }
+
+        noinline fn find(c: *tcl.Interp) void {
+            for (c.heap.spans.items) |s| {
+                if (s.large and s.len >= 400000) old = ~s.base;
+            }
+        }
+
+        noinline fn garbage(c: *tcl.Interp) !void {
+            _ = try c.alloc().alloc(u8, 300000);
+        }
+
+        noinline fn run(it: *tcl.Interp, c: *tcl.Interp, text: []const u8) !void {
+            var kept: usize = 0;
+            if (old != 0) put(&kept);
+            scrub();
+            const s = child_mod.enter(it, c);
+            defer child_mod.leave(it, c, s);
+            c.heap.entry = @frameAddress() + 128;
+            defer c.heap.entry = 0;
+            _ = try c.evalTop(try c.compile(text));
+            std.mem.doNotOptimizeAway(&kept);
+        }
+
+        fn steps(it: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.interp.Error!tcl.Value {
+            const c = it.children.get("c").?.it;
+            const own = c.mem_own.?;
+            old = 0;
+            try run(it, c, "set l [lrepeat 20000 a]");
+            find(c);
+            const both = own.bytes;
+            // The first list is gone, and the second one takes its room. The
+            // two are over the limit, and each of them is below it.
+            try run(it, c, "set l {}; set m [lrepeat 20000 b]");
+            if (old == 0 or own.bytes < both + 400000) return .{ .str = "the caller kept no list" };
+            // Garbage of the child brings its count over the limit again, so
+            // the next call starts with a collection.
+            try garbage(c);
+            if (!@import("interplimit.zig").memOver(c)) return .{ .str = "the call starts below the limit" };
+            try run(it, c, "set n 1");
+            return .{ .str = "ok" };
+        }
+    };
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    it.child_own_heap = true;
+    try it.register("steps", Host.steps);
+    _ = try it.eval("interp create c; interp limit c memory -value 600000");
+    try expectCase(&it, "steps", "ok");
+}
+
 test "a child with its own heap runs aliases, results, and errors across the heaps (#2569)" {
     // The stress mode reaches the heap of the child, and a collection at
     // each allocation frees no value that the child or a call back needs.
