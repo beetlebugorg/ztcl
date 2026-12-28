@@ -497,7 +497,9 @@ test "a call into a child with its own heap does not count a list that only its 
             scrub();
             const s = child_mod.enter(it, c);
             defer child_mod.leave(it, c, s);
-            c.heap.entry = @frameAddress() + 128;
+            // The scan ends above `kept`: on Windows x86-64 it can lie more
+            // than 128 bytes above the frame address.
+            c.heap.entry = @max(@frameAddress() + 128, @intFromPtr(&kept) + @sizeOf(usize));
             defer c.heap.entry = 0;
             _ = try c.evalTop(try c.compile(text));
             std.mem.doNotOptimizeAway(&kept);
