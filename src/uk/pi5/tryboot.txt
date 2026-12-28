@@ -1,0 +1,11 @@
+# The settings for one start of the first image on a Raspberry Pi 5 that
+# has another system. Copy this file and first5.img to its boot partition,
+# and restart it with: sudo reboot '0 tryboot'
+# The start after that uses config.txt again.
+arm_64bit=1
+kernel=first5.img
+kernel_address=0x80000
+auto_initramfs=0
+enable_uart=1
+# The image has no signature of an operating system for the Pi 5.
+os_check=0
