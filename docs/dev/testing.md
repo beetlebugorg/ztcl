@@ -12,7 +12,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 zig build test
 ```
 
-The unit tests of `src/ztcl.zig` are one test binary. Its test runner, `tools/build/test_runner.zig`, splits the tests into shards, and `zig build test` runs one process for each shard at the same time. The count of shards is the count of cores less 1, at most 8: the build runner runs one step less than the count of cores at a time. `-Dtest-shards=N` sets it. The runner puts each test on a shard by its cost: the table `slow` in the runner has the time of each test that takes more than 1 s in a Debug build. Add a test with a long run to the table, or make the test shorter.
+The unit tests of `src/ztcl.zig` are one test binary. Its test runner, `tools/build/test_runner.zig`, splits the tests into shards, and `zig build test` runs one process for each shard at the same time. The count of shards is the count of cores less 1, at most 8: the build runner runs one step less than the count of cores at a time. `-Dtest-shards=N` sets it, and `-Dtest-unit=false` leaves the unit tests out of `zig build test`: the Windows job of CI runs them in 30 steps of its own with `zig build test-bin`, so each runs once. The runner puts each test on a shard by its cost: the table `slow` in the runner has the time of each test that runs more than 1 s in a Debug build. Add a test with a long run to the table, or make the test shorter.
 
 A file with std code only and long tests, such as `src/vm/pgp.zig`, is the root of its own test binary in `build.zig`. A change of the interpreter does not build or run that binary again.
 
