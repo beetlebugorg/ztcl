@@ -553,6 +553,7 @@ fn lineInNode(n: *const expr.Node, x: *const Cmd, depth: u32) ?i64 {
         },
         .unary => |u| return lineInNode(u.a, x, depth + 1),
         .binary => |b| return lineInNode(b.a, x, depth + 1) orelse lineInNode(b.b, x, depth + 1),
+        .raw => |a| return lineInNode(a, x, depth + 1),
         .ternary => |t| {
             for (t) |e| if (lineInNode(e, x, depth + 1)) |l| return l;
             return null;

@@ -1822,18 +1822,18 @@ fn tryCode(it: *Interp, v: Value) Error!i64 {
 }
 
 fn cmdExpr(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
-    if (argv.len == 2) return expr.numberForm(it, try expr.eval(it, try it.exprOf(argv, 1, cmd)));
+    if (argv.len == 2) return expr.result(it, try it.exprOf(argv, 1, cmd));
     if (argv.len < 2) return it.wrongArgs("expr arg ?arg ...?");
     // As in Tcl, a call with the literal name joins the words with one
     // space each; a call with a computed name joins them as concat does.
     const literal = if (cmd) |c| c.words.len > 0 and c.words[0].kind == .lit else false;
-    if (!literal) return expr.numberForm(it, try expr.eval(it, try expr.compile(it, try listcmd.concat(it, argv[1..]))));
+    if (!literal) return expr.result(it, try expr.compile(it, try listcmd.concat(it, argv[1..])));
     var out: std.ArrayList(u8) = .empty;
     for (argv[1..], 0..) |v, i| {
         if (i > 0) try out.append(it.alloc(), ' ');
         try out.appendSlice(it.alloc(), try it.str(v));
     }
-    return expr.numberForm(it, try expr.eval(it, try expr.compile(it, out.items)));
+    return expr.result(it, try expr.compile(it, out.items));
 }
 
 fn cmdEval(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {

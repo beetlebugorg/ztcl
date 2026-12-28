@@ -798,6 +798,7 @@ const Compiler = struct {
                     .bitnot => c.fail("\"~\" is not allowed in a point proc", .{}),
                 };
             },
+            .raw => |x| return c.lower(x),
             .ternary => |t| {
                 const cond = try c.truthy(try c.lower(t[0]));
                 const x = try c.lower(t[1]);
