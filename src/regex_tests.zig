@@ -282,3 +282,41 @@ test "lsearch and binary give the error codes of tclsh 8.6 (#2599)" {
         try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
     }
 }
+
+test "regexp: a search that begins at the first run gives the matches of one that does not" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    var prng = std.Random.DefaultPrng.init(2026);
+    const r = prng.random();
+    const pats = [_][]const u8{ "\\m[0-9a-f]{7,40}\\M", "[0-9a-f]{7}", "([ab]{3})(c|\\1)?", "^[a-f]{3,}", "a{4,}?b", "(?:(x{3,5}))y*", "\\y[a-z]{3}$", "[ab]{3}(?=c)" };
+    const parts = [_][]const u8{ "a", "ab", "abc", "ff00", "0123456", "x", "xxxx", "y", " ", "\n", "-", "G", "\u{e9}", "\u{20ac}" };
+    var hits: usize = 0;
+    for (pats) |pat| {
+        const re = try regex.compile(&it, pat, .{});
+        try std.testing.expect(re.run != null);
+        var slow = re.*;
+        slow.run = null;
+        for (0..400) |_| {
+            var text: std.ArrayList(u8) = .empty;
+            for (0..r.uintLessThan(usize, 60)) |_| try text.appendSlice(it.alloc(), parts[r.uintLessThan(usize, parts.len)]);
+            var m = try Matcher.init(&it, re, text.items);
+            var n = try Matcher.init(&it, &slow, text.items);
+            var from: usize = 0;
+            while (from <= text.items.len) {
+                const found = try n.search(from);
+                try std.testing.expectEqual(found, try m.search(from));
+                if (!found) break;
+                hits += 1;
+                try std.testing.expectEqualSlices(?usize, n.caps, m.caps);
+                from = @max(from + 1, n.caps[1].?);
+                while (from < text.items.len and text.items[from] & 0xC0 == 0x80) from += 1;
+            }
+        }
+    }
+    try std.testing.expect(hits > 1000);
+    // A set with more than ASCII, a short run, and a run that can be empty have none.
+    for ([_][]const u8{ "\\w{7}", "[^a]{7}", "[a\u{e9}]{7}", "a{2}", "a*", "a{3}|b", "(?=a{3})b" }) |pat| {
+        try std.testing.expect((try regex.compile(&it, pat, .{})).run == null);
+    }
+}

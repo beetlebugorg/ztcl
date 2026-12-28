@@ -2479,13 +2479,23 @@ pub fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) Char
         return .{ .end = end, .chars = end, .more = false };
     }
     while (i < raw.len and k < n) : (k += 1) {
-        // A run of bytes that are a character each goes in one step.
-        const end = i + @min(raw.len - i, n - k);
-        const run = if (c.binary) bytescan.find(.of("\r"), raw[0..end], i) else bytescan.find(.with(.of("\r"), .range(0x80, 0xFF)), raw[0..end], i);
-        k += run - i;
-        i = run;
-        if (i == end) break;
         const b = raw[i];
+        if (b >= 0x80 and !c.binary) {
+            const len = std.unicode.utf8ByteSequenceLength(b) catch 1;
+            if (i + len > raw.len) {
+                if (!at_eof) return .{ .end = i, .chars = k, .more = true };
+                // A sequence that the end of the file cuts: each of its
+                // bytes is one character, as each invalid byte is.
+                i += 1;
+                continue;
+            }
+            // A surrogate half in its three-byte form and C0 80 are one
+            // character each. Each byte of another invalid sequence is one.
+            const seq = raw[i .. i + len];
+            const one = len > 1 and (!std.meta.isError(std.unicode.wtf8Decode(seq)) or (len == 2 and seq[0] == 0xC0 and seq[1] == 0x80));
+            i += if (one) len else 1;
+            continue;
+        }
         if (b == '\r' and (c.input == .auto or c.input == .crlf)) {
             if (i + 1 == raw.len and !at_eof) return .{ .end = i, .chars = k, .more = true };
             // A CR is one character; the LF after it belongs to the same end
@@ -2497,23 +2507,14 @@ pub fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) Char
             if (i < raw.len and raw[i] == '\n' and (c.input == .crlf or k + 1 < n)) i += 1;
             continue;
         }
-        if (c.binary or b < 0x80) {
-            i += 1;
-            continue;
-        }
-        const len = std.unicode.utf8ByteSequenceLength(b) catch 1;
-        if (i + len > raw.len) {
-            if (!at_eof) return .{ .end = i, .chars = k, .more = true };
-            // A sequence that the end of the file cuts: each of its
-            // bytes is one character, as each invalid byte is.
-            i += 1;
-            continue;
-        }
-        // A surrogate half in its three-byte form and C0 80 are one
-        // character each. Each byte of another invalid sequence is one.
-        const seq = raw[i .. i + len];
-        const one = len > 1 and (!std.meta.isError(std.unicode.wtf8Decode(seq)) or (len == 2 and seq[0] == 0xC0 and seq[1] == 0x80));
-        i += if (one) len else 1;
+        i += 1;
+        // A run of bytes that are a character each goes in one step. A
+        // space between two Greek words begins none.
+        if (i < raw.len and raw[i] >= 0x80 and !c.binary) continue;
+        const end = i + @min(raw.len - i, n - k - 1);
+        const run = if (c.binary) bytescan.find(.of("\r"), raw[0..end], i) else bytescan.find(.with(.of("\r"), .range(0x80, 0xFF)), raw[0..end], i);
+        k += run - i;
+        i = run;
     }
     return .{ .end = i, .chars = k, .more = false };
 }
