@@ -21,7 +21,8 @@ name: Nightly compat
 #
 # The jobs compat and oom run on our own runner when the variable
 # CI_SELF_HOSTED of the repository is main, and else on a runner of
-# GitHub: the counts do not depend on the machine.
+# GitHub: the counts do not depend on the machine. There the container
+# runs as the user of that runner (ci/runner/container.sh github).
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -46,7 +47,7 @@ jobs:
         with:
           sparse-checkout: ci/runner
       - id: r
-        run: sh ci/runner/container.sh | tee -a "$GITHUB_OUTPUT"
+        run: sh ci/runner/container.sh ${{ vars.CI_SELF_HOSTED != 'main' && 'github' || '' }} | tee -a "$GITHUB_OUTPUT"
 
   compat:
     name: Nightly compat
