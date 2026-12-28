@@ -482,23 +482,34 @@ fn setElem(it: *Interp, c: *interp.Var, keys: []const Value, v: Value) Error!boo
 /// unset.
 const Edit = struct { key: Value, v: ?Value };
 
+/// True when an edit sets a key, or removes a key that `items` has. The
+/// keys of the edits go in a table, so each pair is read one time.
+fn touches(it: *Interp, items: []const Value, edits: []const Edit) Error!bool {
+    for (edits) |e| if (e.v != null) return true;
+    if (edits.len == 0) return false;
+    try checkPos(it, 2 * edits.len);
+    const keys = try it.alloc().alloc(Value, 2 * edits.len);
+    const slots = try newSlots(it, keys.len);
+    for (edits, 0..) |e, j| {
+        const h = try hashKey(it, e.key);
+        keys[2 * j] = e.key;
+        keys[2 * j + 1] = e.key;
+        slots[try probe(it, slots, keys, e.key, h)] = .{ .hash = h, .pos = @intCast(2 * j) };
+    }
+    var i: usize = 0;
+    while (i < items.len) : (i += 2) {
+        const at = try probe(it, slots, keys, items[i], try hashKey(it, items[i]));
+        if (slots[at].pos != value.DictSlot.empty_pos) return true;
+    }
+    return false;
+}
+
 /// The dict of the pairs `items` after the edits, in order. A set
 /// writes the value of a key in place, or adds the key at the end. An
 /// unset marks the key as gone. One table of the keys serves each edit,
 /// and the gone keys leave the buffer in one pass at the end. So the
 /// work is linear in the count of pairs and edits. `items` must have
 /// each key one time.
-/// True when an edit sets a key, or removes a key that `items` has.
-fn touches(it: *Interp, items: []const Value, edits: []const Edit) Error!bool {
-    for (edits) |e| {
-        if (e.v != null) return true;
-        const key = try it.str(e.key);
-        var i: usize = 0;
-        while (i < items.len) : (i += 2) if (std.mem.eql(u8, try it.str(items[i]), key)) return true;
-    }
-    return false;
-}
-
 fn applyEdits(it: *Interp, items: []const Value, edits: []const Edit) Error!Value {
     const a = it.alloc();
     var sets: usize = 0;

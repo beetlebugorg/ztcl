@@ -58,3 +58,12 @@ test {dict set and dict unset take a key path of 100,000 keys/5} {dict unset e a
 test {dict set and dict unset take a key path of 100,000 keys/6} {dict unset e a b nope; set e} {x 2 a {b {d 3}}} -interp same
 test {dict set and dict unset take a key path of 100,000 keys/7} {catch {dict unset e a nope c} m; set m} {key "nope" not known in dictionary} -interp same
 test {dict set and dict unset take a key path of 100,000 keys/8} {catch {dict set e x y z 1} m; set m} {missing value to go with key} -interp same
+# A remove of keys that are not there costs about as much as a remove of
+# keys that are there: each pair is read one time (#2599).
+test {dict remove with many missing keys is linear} {
+    for {set i 0} {$i < 12000} {incr i} {lappend d k$i v; lappend hit k$i; lappend miss z$i}
+    dict remove $d {*}$hit; dict remove $d {*}$miss
+    set a [lindex [time {dict remove $d {*}$hit} 3] 0]
+    set b [lindex [time {dict remove $d {*}$miss} 3] 0]
+    list [expr {$b < 20 * $a + 5000 ? "linear" : "$a against $b"}] [expr {[dict remove $d {*}$miss] eq $d}]
+} {linear 1} -tcl 9.1 -allow clock
